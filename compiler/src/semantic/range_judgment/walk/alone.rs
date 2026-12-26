@@ -70,7 +70,7 @@ pub(super) struct Round {
 }
 
 /// How much a walk had recorded when a round began.
-struct Recorded {
+pub(super) struct Recorded {
     accesses: usize,
     unplaced: usize,
     breaks: BTreeMap<u32, usize>,
@@ -164,6 +164,19 @@ impl Walker<'_> {
         affine: &[CheckedLoopInvariant],
         invariants: Vec<CheckedRangeClause>,
     ) -> (Round, Vec<CheckedLoopInvariant>, Vec<CheckedRangeClause>) {
+        if self.records_apart(inner.id) {
+            return self.walk_recorded_apart(inner, affine, invariants);
+        }
+        self.walk_settled(inner, affine, invariants)
+    }
+
+    /// As [`Self::walk_loop`], recording whatever the walk accesses.
+    pub(super) fn walk_settled(
+        &mut self,
+        inner: &Inner<'_>,
+        affine: &[CheckedLoopInvariant],
+        invariants: Vec<CheckedRangeClause>,
+    ) -> (Round, Vec<CheckedLoopInvariant>, Vec<CheckedRangeClause>) {
         match self.alone {
             Alone::No => {
                 let round = self.round(inner, affine, &invariants);
@@ -211,7 +224,7 @@ impl Walker<'_> {
         }
     }
 
-    fn recorded(&self) -> Recorded {
+    pub(super) fn recorded(&self) -> Recorded {
         let recording = self.recording.as_ref();
         Recorded {
             accesses: recording.map_or(0, |recording| recording.accesses.len()),
@@ -227,6 +240,12 @@ impl Walker<'_> {
             recording.accesses.truncate(recorded.accesses);
             recording.unplaced.truncate(recorded.unplaced);
         }
+        self.leave_since(recorded);
+    }
+
+    /// Forgets the states a walk left its loops and values with, and keeps
+    /// the accesses it recorded.
+    pub(super) fn leave_since(&mut self, recorded: &Recorded) {
         shorten(&mut self.breaks, &recorded.breaks);
         shorten(&mut self.continues, &recorded.continues);
         for (sink, length) in self.gives.iter_mut().zip(&recorded.gives) {
@@ -427,7 +446,7 @@ impl Walker<'_> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
 
     use crate::SemanticOutcome;
@@ -438,14 +457,25 @@ pub(super) mod tests {
         /// For each execution of a certificate, how often each loop inside
         /// was walked from a header.
         static WALKS: RefCell<Vec<BTreeMap<u32, usize>>> = const { RefCell::new(Vec::new()) };
+        /// The same for each execution walked to ask a certificate which
+        /// layers it holds beside.
+        static ASKED: RefCell<Vec<BTreeMap<u32, usize>>> = const { RefCell::new(Vec::new()) };
+        static ASKING: Cell<bool> = const { Cell::new(false) };
     }
 
-    pub(in super::super) fn execution() {
-        WALKS.with(|walks| walks.borrow_mut().push(BTreeMap::new()));
+    pub(in super::super) fn execution(asking: bool) {
+        ASKING.with(|now| now.set(asking));
+        let walks = if asking { &ASKED } else { &WALKS };
+        walks.with(|walks| walks.borrow_mut().push(BTreeMap::new()));
     }
 
     pub(super) fn count(id: CheckedLoopId) {
-        WALKS.with(|walks| {
+        let walks = if ASKING.with(Cell::get) {
+            &ASKED
+        } else {
+            &WALKS
+        };
+        walks.with(|walks| {
             if let Some(walks) = walks.borrow_mut().last_mut() {
                 *walks.entry(id.0).or_default() += 1;
             }
@@ -455,7 +485,7 @@ pub(super) mod tests {
     /// A certified loop with `depth` loops nested in it, each with one header
     /// invariant: one an execution of the body proves where `kept`, and else
     /// one that rests on the certified loop's own.
-    fn nest(depth: usize, kept: bool) -> String {
+    pub(in super::super) fn nest(depth: usize, kept: bool) -> String {
         let mut open = String::new();
         let mut close = String::new();
         for level in 1..=depth {
@@ -493,14 +523,26 @@ fn main() -> status: std::process::ExitStatus pure {{
 
     /// The walks of each loop inside in every execution, outermost first.
     fn walks(source: &str) -> Vec<Vec<usize>> {
-        WALKS.with(|walks| walks.borrow_mut().clear());
+        counted(source, &WALKS)
+    }
+
+    /// As [`walks`], for the executions that ask which layers hold together.
+    pub(in super::super) fn asked(source: &str) -> Vec<Vec<usize>> {
+        counted(source, &ASKED)
+    }
+
+    fn counted(
+        source: &str,
+        walks: &'static std::thread::LocalKey<RefCell<Vec<BTreeMap<u32, usize>>>>,
+    ) -> Vec<Vec<usize>> {
+        walks.with(|walks| walks.borrow_mut().clear());
         with_semantics(source.as_bytes(), |outcome| {
             assert!(
                 matches!(outcome, SemanticOutcome::Complete(_)),
                 "{source}\n{outcome:?}"
             );
         });
-        WALKS.with(|walks| {
+        walks.with(|walks| {
             walks
                 .borrow()
                 .iter()

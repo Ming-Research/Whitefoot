@@ -31,7 +31,7 @@ theorem start_binding (outside : passedRefsOutside s act = true) {r : SRoot} {z 
     (start : rootSel s act r = some z) (root : selRoot z = .binding act x) : r = .binding x := by
   have ok : RootOK act r (selRoot z) := by
     cases z with
-    | one q => exact ov_root_ok outside r q (by rw [start]; simp [ovPlaces, Sel.places])
+    | one q => exact ov_root_ok outside r q (by rw [start]; exact ov_reach_one.mpr rfl)
     | elems b es => exact RowComparison.root_base outside r start
   rw [root] at ok
   cases r with
@@ -76,7 +76,7 @@ theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.dec
     · obtain ⟨q0, hq0⟩ := some_target hw
       obtain ⟨z, start, roots⟩ := known_start (fun bad => resolved _ bad rfl)
         (fun _ hz => start_rooted wf hz) holds hq0
-      have away : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → (Place.binding act x).covers q = false := by
+      have away : ∀ q, (q ∈ w.targets ∨ w.held.basePlace = some q) → (Place.binding act x).covers q = false := by
         intro q hq
         cases under : (Place.binding act x).covers q with
         | false => rfl
@@ -136,7 +136,7 @@ section Step
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A stack has the types it had where its first frame moves within its
 function and activation. -/
 theorem rootTy_top {f' : Frame P} (act : f'.act = f.act) {fn j k : Nat}
@@ -228,7 +228,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     rangesWellFormed m'.store = true ∧ ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
   have reach := hfrom.1
   have law : LawfulCells R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
     exact law
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have order := StackOrder.activationOrder reach mem
@@ -281,9 +281,9 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       rw [← name, Creation.argument_machine] at user
       cases user
     have away := RowTail.anchor_outside outside before sel x
-    rw [types, RowTail.typed_congr (s := m'.store) (u := u) (by
+    rw [types, arg_moved (u := m'.store) (s := u) rfl (by
       rw [set]
-      exact Store.root?_setRoot_other _ _ away)]
+      exact Store.root?_setRoot_other _ _ (by cases z <;> exact away))]
     exact (prepared fn' j' b' point' body').1 i y t param held z before sel
   refine ⟨wf', moved_lands (G := G) hfrom hfr own stack act point body atNode left next edge wf'
     (fun y hy valid kept => ?_) (apart_kept refs apart) temps fun g hg => ?_⟩

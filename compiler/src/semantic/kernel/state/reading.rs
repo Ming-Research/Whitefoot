@@ -97,7 +97,7 @@ impl Tally {
 }
 
 /// The values the definition being formed names.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Collector {
     tally: Tally,
     /// Whether it is a write's through a reference that may name several
@@ -700,9 +700,6 @@ impl State<'_> {
         };
         // A content of the definition, by its position among the contents.
         let given = (0..contents.len()).filter(|at| places[*at] == newest).collect::<Vec<_>>();
-        if given.iter().any(|at| self.freed_binder == Some(contents[*at].1)) {
-            return Ok(ends);
-        }
         let first = contents[given[0]].1;
         match self.graph.defs.get(first.index()).copied().flatten() {
             None => Ok(ends),
@@ -712,6 +709,8 @@ impl State<'_> {
                     None => ends,
                 })
             }
+            // A binder no backedge changes is the header's own value [STATE-5].
+            Some(Def::Parameter { .. }) if self.graph.binders.contains(&first) => Ok(ends),
             Some(Def::Parameter { block, .. }) => self.before_join(asked, contents, block).map(Back::Ends),
             Some(Def::Instruction { block, index }) => {
                 let roots = given.iter().map(|at| contents[*at].0).collect::<Vec<_>>();
@@ -902,6 +901,11 @@ impl State<'_> {
             }
             IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. } => {}
             _ => return Ok(Passed::Ends),
+        }
+        // Two targets of one atomic statement may name one object, so places
+        // of different targets are not apart.
+        if roots.iter().any(|root| self.reaches_states_held_together(*root, instruction)) {
+            return Ok(Passed::Ends);
         }
         let mut reached = Vec::new();
         for access in self.accesses(point)? {

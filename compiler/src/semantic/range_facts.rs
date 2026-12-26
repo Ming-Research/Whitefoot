@@ -184,6 +184,9 @@ pub(crate) struct CheckedRangeClause {
     /// Typed contract reads retained before canonical arithmetic erases
     /// zero-weight or canceled terms. Used only by EFF-5 alias checking.
     pub(crate) contract_reads: Vec<CheckedRangeTerm>,
+    /// Whether it is a type invariant's, read at a value of the type
+    /// [TYPE-11], and no clause the function writes.
+    pub(crate) carried: bool,
 }
 
 /// One `use NAME(arguments);` step of a certificate [RANGE-4].
@@ -201,11 +204,20 @@ pub(crate) struct CheckedApart {
     pub(crate) uses: Vec<CheckedRangeUse>,
 }
 
-/// The range clauses one counted loop's header carries.
+/// The range clauses one loop's header carries, and its moved invariants.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct CheckedRangeLoop {
     pub(crate) invariants: Vec<CheckedRangeClause>,
+    /// The node of each header invariant the new checker alone judges, a
+    /// range clause or not ([`crate::semantic::model::MovedClause`]).
+    pub(crate) moved: Vec<NodePath>,
     pub(crate) apart: Option<CheckedApart>,
+}
+
+impl CheckedRangeLoop {
+    pub(crate) fn states_something(&self) -> bool {
+        !self.invariants.is_empty() || !self.moved.is_empty() || self.apart.is_some()
+    }
 }
 
 /// One counted loop whose certificate holds [RANGE-5]: every element write
@@ -408,7 +420,7 @@ impl CheckedRangeClause {
                 _ => {}
             }
         }
-        let mut clause = self.clone();
+        let mut clause = Self { carried: true, ..self.clone() };
         for binder in &mut clause.binders {
             term(&mut binder.start, root, reference);
             term(&mut binder.end, root, reference);

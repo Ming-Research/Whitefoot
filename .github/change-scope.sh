@@ -68,9 +68,6 @@ docs/guide                                read        read        corpus
 docs/manual                               read        read        corpus
 README.md                                 read        read        corpus
 README.zh-CN.md                           read        read        corpus
-# The helper compiler/Makefile runs for one part of a gate group; the package
-# names it, and the check cannot tell which of its recipes a job runs.
-.github/shard-tests.pl                    read        read
 # A checkout writes each .wf, .wfm and .wfg file byte for byte by this file.
 .gitattributes                            read        read
 #

@@ -1,0 +1,11 @@
+fn probe(x: u64) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  let kept = box_new::<u64>(value: x);
+  let seen = kept.inner;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

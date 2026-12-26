@@ -102,7 +102,7 @@ theorem functionReadback (src : SourceFormat p)
     have read := readFunctionArguments src decls faithful view entry reach (selectedScope selected)
     refine ⟨read.1, read.2, ?_⟩
     simp only [selected, read.1, read.2]
-    rfl
+    exact congrArg (constQuestions sc _ ++ ·) (instancePlacements sc _ _)
 
 end L3
 

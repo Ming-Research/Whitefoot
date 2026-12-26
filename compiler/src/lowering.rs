@@ -422,6 +422,7 @@ pub(crate) use rewrite::RewriteStop;
 #[cfg(test)]
 pub(crate) use rewrite::RewriteFailure;
 #[cfg(test)]
-pub(crate) use rewrite::{WaitSite, WaitSiteKind, wait_sites};
+pub(crate) use rewrite::WaitSite;
+pub(crate) use rewrite::{WaitSiteKind, wait_sites};
 #[cfg(test)]
 pub(crate) use builder::lower_checked_with_layout;

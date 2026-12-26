@@ -1,7 +1,10 @@
 //! The repairs the new checker's answers print under the draft's rules
-//! [`crate::RuleSet::Draft`]: an operation's domain [OP-17], a subscript's
-//! bounds [OP-4], a requirement's or a postcondition's own subscript and a contract's instance
-//! [REL-6] not derived, refuted, unproved or over a ceiling of the derivation [DER-2], each route of its
+//! [`crate::RuleSet::Draft`]: an effect row's order, a window's
+//! length its row leaves out and a measure it writes [EFF-1], an
+//! operation's domain [OP-17], a subscript's
+//! bounds [OP-4], a requirement's or a postcondition's own subscript and a
+//! contract's instance [REL-6] not derived, refuted, unproved or over a
+//! ceiling of the derivation [DER-2], each route of its
 //! repair (decisions `repair-routes-follow-the-goal` and
 //! `over-ceiling-goal-moves-its-computation-out`) carried out as written and
 //! accepted with no goal proved only in a contradictory state. The draft run
@@ -22,6 +25,631 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
 
 pub(super) const DRAFT_SOURCES: &[RepairPair] = &[
+    RepairPair {
+        name: "draft-source-effect-entries-out-of-order.wf",
+        rejected: br#"struct Span {
+  low: u64;
+  high: u64;
+}
+
+fn zero_all(span: &Span, count: &u64) -> result: unit writes(count), writes(span.low), writes(span.high) {
+  set span^.low = 0_u64;
+  set span^.high = 0_u64;
+  set count^ = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a row writes the entries of one category in the order of the parameters at their roots, and those of one parameter in the byte order of their paths\n",
+            "\n  mechanical_fix: reorder the entries: every `reads` entry before the first `writes` entry, within each category the entries of an earlier parameter first, and those of one parameter by the bytes of their paths, as `rows.len` before `rows.next`\n",
+        ],
+        repaired: &[br#"struct Span {
+  low: u64;
+  high: u64;
+}
+
+fn zero_all(span: &Span, count: &u64) -> result: unit writes(span.high), writes(span.low), writes(count) {
+  set span^.low = 0_u64;
+  set span^.high = 0_u64;
+  set count^ = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        // [EFF-1, EFF-2] a page chosen in the body is a write of the filled slots, and choosing it only reads the length.
+        name: "draft-source-page-at-a-computed-index-without-the-length.wf",
+        rejected: br#"fn clear_first(p: &Paged<u64>) -> result: unit writes(p.filled) {
+  let j = 0_u64;
+  if j < p^.pages.len {
+    let page = &p^.pages[j];
+    if 0_u64 < page^.len {
+      set page^[0_u64] = 0_u64;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a row that names a part or a page of a window also names that window's length, in either category, or the window itself, since an operation that reaches the part observes the length\n",
+            "\n  mechanical_fix: name `p.len`: declare the row as `reads(p.len), writes(p.filled)` where the function leaves the length as it is, as when it selects a page or replaces an element, or as `writes(p.filled), writes(p.len)` where it changes the length; or, where the function reaches no such part, delete `writes(p.filled)`, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn clear_first(p: &Paged<u64>) -> result: unit reads(p.len), writes(p.filled) {
+  let j = 0_u64;
+  if j < p^.pages.len {
+    let page = &p^.pages[j];
+    if 0_u64 < page^.len {
+      set page^[0_u64] = 0_u64;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] a page chosen by a parameter.
+        name: "draft-source-page-without-the-length.wf",
+        rejected: br#"fn page_length(p: &Paged<u64>, k: u64) -> result: u64 reads(p.pages[k].len) contract {
+  requires k < p^.pages.len;
+} {
+  let page = &p^.pages[k];
+  return page^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a row that names a part or a page of a window also names that window's length, in either category, or the window itself, since an operation that reaches the part observes the length\n",
+            "\n  mechanical_fix: name `p.len`: declare the row as `reads(p.len), reads(p.pages[k].len)` where the function leaves the length as it is, as when it selects a page or replaces an element, or as `reads(p.pages[k].len), writes(p.len)` where it changes the length; or, where the function reaches no such part, delete `reads(p.pages[k].len)`, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn page_length(p: &Paged<u64>, k: u64) -> result: u64 reads(p.len), reads(p.pages[k].len) contract {
+  requires k < p^.pages.len;
+} {
+  let page = &p^.pages[k];
+  return page^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] a written part whose operation changes the length.
+        name: "draft-source-part-without-the-length-it-changes.wf",
+        rejected: br#"fn drop_last(w: &Slots<u64, 4>) -> result: unit writes(w.last) contract {
+  requires w^.len > 0_u64;
+} {
+  let gone = take_back(window: w);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a row that names a part or a page of a window also names that window's length, in either category, or the window itself, since an operation that reaches the part observes the length\n",
+            "\n  mechanical_fix: name `w.len`: declare the row as `reads(w.len), writes(w.last)` where the function leaves the length as it is, as when it selects a page or replaces an element, or as `writes(w.last), writes(w.len)` where it changes the length; or, where the function reaches no such part, delete `writes(w.last)`, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn drop_last(w: &Slots<u64, 4>) -> result: unit writes(w.last), writes(w.len) contract {
+  requires w^.len > 0_u64;
+} {
+  let gone = take_back(window: w);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] a part of a window inside a part of another: each window's length, one read and one written among the rows.
+        name: "draft-source-nested-part-without-both-lengths.wf",
+        rejected: br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit writes(w.last.items.last);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a row that names a part or a page of a window also names that window's length, in either category, or the window itself, since an operation that reaches the part observes the length\n",
+            "\n  mechanical_fix: name `w.len` and `w.last.items.len`: declare the row as `reads(w.last.items.len), reads(w.len), writes(w.last.items.last)` where the function leaves the length as it is, as when it selects a page or replaces an element, or as `writes(w.last.items.last), writes(w.last.items.len), writes(w.len)` where it changes the length, choosing `reads` or `writes` for each of these lengths on its own; or, where the function reaches no such part, delete `writes(w.last.items.last)`, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit reads(w.last.items.len), reads(w.len), writes(w.last.items.last);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit writes(w.last.items.last), writes(w.last.items.len), writes(w.len);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit reads(w.len), writes(w.last.items.last), writes(w.last.items.len);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit pure;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] a front operation writes the whole window, whose head it moves.
+        name: "draft-source-written-head.wf",
+        rejected: br#"fn drop_first(r: &Ring<u64, 4>) -> result: unit writes(r.head) contract {
+  requires r^.len > 0_u64;
+} {
+  let gone = take_front(window: r);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: if the function changes `r.head`, replace this entry with `writes(r)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `r`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn drop_first(r: &Ring<u64, 4>) -> result: unit writes(r) contract {
+  requires r^.len > 0_u64;
+} {
+  let gone = take_front(window: r);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] the other alternative: nothing changes the head.
+        name: "draft-source-written-head-of-a-row-with-no-change.wf",
+        rejected: br#"fn look(r: &Ring<u64, 4>) -> result: unit writes(r.head) {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: if the function changes `r.head`, replace this entry with `writes(r)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `r`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn look(r: &Ring<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] growth replaces the content of the box, so the row writes the box.
+        name: "draft-source-written-capacity-of-a-box.wf",
+        rejected: br#"fn enlarge(c: &Box<Slots<u64>>) -> result: unit writes(c.inner.cap) contract {
+  requires c^.inner.cap <= 8_u64;
+} {
+  grow(cell: c, capacity: 8_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: if the function changes `c.inner.cap`, replace this entry with `writes(c)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `c`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn enlarge(c: &Box<Slots<u64>>) -> result: unit writes(c) contract {
+  requires c^.inner.cap <= 8_u64;
+} {
+  grow(cell: c, capacity: 8_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] a write of the content beside it does not cover the box, and is deleted with it.
+        name: "draft-source-written-capacity-beside-the-content.wf",
+        rejected: br#"struct Store {
+  cells: Box<Slots<u64>>;
+  used: u64;
+}
+
+fn enlarge(s: &Store) -> result: unit writes(s.cells.inner), writes(s.cells.inner.cap) contract {
+  requires s^.cells.inner.cap <= 8_u64;
+} {
+  grow(cell: &s^.cells, capacity: 8_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: if the function changes `s.cells.inner.cap`, replace this entry with `writes(s.cells)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `s.cells`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"struct Store {
+  cells: Box<Slots<u64>>;
+  used: u64;
+}
+
+fn enlarge(s: &Store) -> result: unit writes(s.cells) contract {
+  requires s^.cells.inner.cap <= 8_u64;
+} {
+  grow(cell: &s^.cells, capacity: 8_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] a measure of a value in a window's part: the new entry names the part, so the row names that window's length.
+        name: "draft-source-written-measure-in-a-part.wf",
+        rejected: br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit writes(w.last.items.cap);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: if the function changes `w.last.items.cap`, replace this entry with `writes(w.last.items)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `w.last.items`, and also name `w.len`, each unless another entry names that length or its window, with `reads` where the function leaves the length as it is and with `writes` where it changes it; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit reads(w.len), writes(w.last.items);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit writes(w.last.items), writes(w.len);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit pure;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] the page count changes with the length, which the row names in its place.
+        name: "draft-source-written-page-count.wf",
+        rejected: br#"fn add(p: &Paged<u64>) -> result: unit writes(p.next), writes(p.pages.len) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: if the function changes `p.pages.len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len` or for `p.pages.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn add(p: &Paged<u64>) -> result: unit writes(p.len), writes(p.next) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] the row names the length already.
+        name: "draft-source-written-page-count-beside-the-length.wf",
+        rejected: br#"fn add(p: &Paged<u64>) -> result: unit writes(p.len), writes(p.next), writes(p.pages.len) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: delete this entry: another `writes` entry of the row covers the change\n",
+        ],
+        repaired: &[
+            br#"fn add(p: &Paged<u64>) -> result: unit writes(p.len), writes(p.next) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] a segment gets another length only with another allocation, so the row writes the box.
+        name: "draft-source-written-length-of-a-segment.wf",
+        rejected: br#"fn renew(c: &Box<Segments<u64>>, fresh: Box<Segments<u64>>, i: u64) -> result: unit writes(c.inner[i].len) {
+  set c^ = move fresh;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: if the function changes `c.inner[i].len`, replace this entry with `writes(c)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `c`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn renew(c: &Box<Segments<u64>>, fresh: Box<Segments<u64>>, i: u64) -> result: unit writes(c) {
+  set c^ = move fresh;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] the length of a page changes with the window's, which the row names in its place.
+        name: "draft-source-written-length-of-a-page.wf",
+        rejected: br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.next), writes(p.pages[k].len) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: if the function changes `p.pages[k].len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len` or for `p.pages.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.len), writes(p.next) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] the row names the window's length already.
+        name: "draft-source-written-length-of-a-page-beside-the-window.wf",
+        rejected: br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.len), writes(p.next), writes(p.pages[k].len) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
+            "\n  mechanical_fix: delete this entry: another `writes` entry of the row covers the change\n",
+        ],
+        repaired: &[
+            br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.len), writes(p.next) contract {
+  requires p^.len < p^.cap;
+} {
+  place_back(window: p, value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
     RepairPair {
         name: "draft-source-domain-unproved.wf",
         rejected: br#"fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {
@@ -1098,7 +1726,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // entry, which the clause reads: a requirement bounds that one, or a test
         // made before the append.
         name: "draft-postcondition-entry-subscript-unproved.wf",
-        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
 } {
@@ -1124,7 +1752,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before the body changes a value it reads, on the way to `return 0_u64;` and to every other exit that this postcondition covers: the postcondition reads the values at function entry, and a test after the change reads the later ones\n",
         ],
         repaired: &[
-            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
@@ -1138,7 +1766,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
 } {
@@ -1220,7 +1848,7 @@ fn main() -> status: std::process::ExitStatus pure {
     RepairPair {
         // No test makes a refuted bound true: what fixes the subscript changes.
         name: "draft-postcondition-entry-subscript-refuted.wf",
-        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i == rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
@@ -1243,7 +1871,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  mechanical_fix: change what reaches `entry(rows)^[i]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `i < entry(rows)^.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[
-            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
@@ -1401,6 +2029,96 @@ pub(super) fn over_ceiling() -> &'static RepairPair {
     })
 }
 
+/// Nine struct declarations, the last of 512 integers, as many as a join
+/// bounds of one value [STATE-4].
+fn many() -> String {
+    let mut text = "struct Manya {\n  left: u64;\n  right: u64;\n}\n\n".to_owned();
+    for (below, level) in ('a'..='h').zip('b'..='i') {
+        text.push_str(&format!("struct Many{level} {{\n  left: Many{below};\n  right: Many{below};\n}}\n\n"));
+    }
+    text
+}
+
+/// A program whose `Wide` is a struct of 512 integers and `last`, declared in
+/// the order `fields` gives, and whose `scaled` is `function` after its name.
+fn wide_value(fields: &str, function: &str) -> String {
+    format!("{}struct Wide {{\n{fields}}}\n\nfn scaled({function}}}\n{MAIN}", many())
+}
+
+/// An integer after the first 512 of a joined value has no bound [STATE-4], so
+/// the product of one that is at most 7 in each input is open. The repair
+/// names it and says why; bound to a binding of its own before the branches
+/// join, its product is accepted. The inputs are elements of two arrays, since
+/// the active checker, which decides the guard's redundancy, bounds the
+/// product of a value built or written in the branches.
+pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
+    static PAIR: OnceLock<RepairPair> = OnceLock::new();
+    PAIR.get_or_init(|| {
+        let leak = |joined: &str, body: &str| -> &'static [u8] {
+            let function = format!(
+                "flag: Bool, left: &Array<Wide, 2>, right: &Array<Wide, 2>, index: u64) -> result: u64 reads(left), reads(right) contract {{\n  requires index < 2_u64;\n}} {{\n  if left^[index].last > 7_u64 {{\n    return 0_u64;\n  }}\n  if right^[index].last > 7_u64 {{\n    return 0_u64;\n  }}\n  let {joined} = if flag {{\n    give left^[index]{field};\n  }} else {{\n    give right^[index]{field};\n  }}\n{body}",
+                field = if joined == "last" { ".last" } else { "" },
+            );
+            Box::leak(wide_value("  many: Manyi;\n  last: u64;\n", &function).into_boxed_str()).as_bytes()
+        };
+        RepairPair {
+            name: "draft-source-past-the-bounded-parts.wf",
+            rejected: leak("value", "  let product = value.last * 1000_u64;\n  return product;\n"),
+            rule: "OP-17",
+            sentences: &[
+                "]: UnprovedObligation\n",
+                "\n  obligation: value.last *defined 1000_u64\n",
+                "\n  disposition: Unproved\n",
+                "\n  mechanical_fix: guard `value.last * 1000_u64` with `if value.last *defined 1000_u64 { ... }`, so that it is reached only where `value.last *defined 1000_u64` holds; or bind `value.last` on its own before the branches join, give that binding its value in each branch and use it in place of `value.last` in `value.last * 1000_u64`, since `value.last` comes after the first 512 integers and lengths of the value the branches join and the join gives it no bound\n",
+            ],
+            repaired: Box::leak(
+                vec![
+                    leak(
+                        "value",
+                        "  if value.last *defined 1000_u64 {\n    let product = value.last * 1000_u64;\n    return product;\n  }\n  return 0_u64;\n",
+                    ),
+                    leak("last", "  let product = last * 1000_u64;\n  return product;\n"),
+                ]
+                .into_boxed_slice(),
+            ),
+        }
+    })
+}
+
+/// [STATE-4, DIAG-1] the same goal on an integer among the first 512, whose
+/// bound is too wide for it, is refused with nothing said of the ones after
+/// them; and so is a binding given an integer after them once the branches
+/// joined, which the repair names.
+#[test]
+fn only_an_integer_past_the_bounded_parts_is_repaired_by_a_binding() {
+    let fix = |fields: &str, body: &str| {
+        let function = format!("flag: Bool, given: Wide) -> result: u64 pure {{\n  let value = given;\n{body}");
+        let source = wide_value(fields, &function);
+        let failure = check_under(
+            &[SourceInput::new("wide-value.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            RuleSet::Draft,
+        )
+        .expect_err("the product may overflow");
+        assert_eq!(failure.rule_id(), Some("OP-17"), "{failure}");
+        failure.to_string()
+    };
+    let set = |greatest: &str| {
+        format!("  if flag {{\n    set value.last = 3_u64;\n  }} else {{\n    set value.last = {greatest};\n  }}\n")
+    };
+    let within = fix(
+        "  last: u64;\n  many: Manyi;\n",
+        &format!("{}  let product = value.last * 1000_u64;\n  return product;\n", set("10000000000000000000_u64")),
+    );
+    assert!(within.contains("guard `value.last * 1000_u64`"), "{within}");
+    assert!(!within.contains("on its own before the branches join"), "{within}");
+    let bound = fix(
+        "  many: Manyi;\n  last: u64;\n",
+        &format!("{}  let taken = value.last;\n  let product = taken * 1000_u64;\n  return product;\n", set("7_u64")),
+    );
+    assert!(bound.contains("` on its own before the branches join"), "{bound}");
+}
+
 /// Guarding a goal the state refutes is no repair [DIAG-1]: where the guard's
 /// entering state is contradictory, the goal inside it is proved only
 /// because of that, and under the draft's rules the new checker, which
@@ -1444,7 +2162,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn the_new_checker_decides_each_repaired_source() {
     let mut wrong = Vec::new();
-    for pair in DRAFT_SOURCES {
+    for pair in DRAFT_SOURCES.iter().chain([past_the_bounded_parts()]) {
         let check = |source: &[u8]| {
             decisions(|| {
                 check_under(&[SourceInput::new(pair.name, source)], CompilerLimits::default(), RuleSet::Draft)

@@ -61,16 +61,16 @@ impl RangeOperand {
             _ => None,
         };
         let Some(variants) = variants.filter(|_| operand) else {
-            return checker.invalid_range(
-                SemanticRule::Range1,
+            return checker.unformed_range(
+                2,
                 node,
                 "a variant relation tests a value that is not an enum element projection or live own-mode enum binding",
                 "test one element projection or own-mode binding whose type is an enum",
             );
         };
         let Some(&(_, tag)) = variants.iter().find(|(name, _)| name == variant) else {
-            return checker.invalid_range(
-                SemanticRule::Range1,
+            return checker.unformed_range(
+                2,
                 node,
                 "a variant relation names no variant of the tested value's enum",
                 "name a variant the tested value's enum declares",
@@ -118,8 +118,8 @@ impl RangeOperand {
     ) -> Result<CheckedRangeTerm, CheckStop> {
         if self.aggregate.is_some() {
             if names.generic != RangeGeneric::Instance {
-                return checker.invalid_range(
-                    SemanticRule::Range1,
+                return checker.unformed_range(
+                    1,
                     node,
                     "a noninteger range operand occurs outside value equality",
                     "use two sides of one equality type with `==`, or an integer range term",
@@ -165,8 +165,8 @@ impl Checker<'_, '_> {
                 names.unformed.set(true);
                 return Ok(Vec::new());
             }
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                2,
                 node,
                 "a noninteger range relation is not `==` between two sides of one equality type",
                 "compare two sides of one equality type with `==`, or compare integer parts",

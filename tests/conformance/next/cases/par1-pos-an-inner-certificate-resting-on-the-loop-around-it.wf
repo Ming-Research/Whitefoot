@@ -1,0 +1,39 @@
+fn nested(count: u64, order: &[u64]) -> result: u64 reads(order) contract {
+  requires count <= order^.len;
+} {
+  for (
+    p in 0_u64..count,
+    invariant forall distinct(x in 0_u64..p, y in 0_u64..x): order^[x] != order^[y]
+  ) {
+    let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+    for (
+      k in 0_u64..p,
+      apart(i, j) {
+        use distinct(i, j);
+        use distinct(j, i);
+      }
+    ) {
+      let at = order^[k];
+      if at < 16_u64 {
+        set own.inner[at] = k;
+      }
+    }
+    let here = order^[p];
+    for (
+      q in 0_u64..p,
+      invariant forall fresh(y in 0_u64..q): here != order^[y]
+    ) {
+      let other = order^[q];
+      if here == other {
+        loop @spin {
+          let idle = 0_u64;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

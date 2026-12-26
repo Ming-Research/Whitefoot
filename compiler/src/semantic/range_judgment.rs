@@ -9,7 +9,9 @@
 //! loop's entry, a back edge or an exit, and checks each counted loop's
 //! cross-iteration certificate. A
 //! certificate that holds is retained for the counted permission judgment
-//! [PAR-2]; it grants nothing by itself.
+//! [PAR-2]; it grants nothing by itself. That judgment asks a retained
+//! certificate again with the facts of layers inside withheld [PAR-1]; the
+//! answer takes permissions only and reports no issue.
 
 mod constants;
 mod facts;
@@ -19,9 +21,13 @@ pub(super) mod solver;
 mod walk;
 mod world;
 
+pub(crate) use walk::{Answer, Question, WithheldLoop};
+
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::NodePath;
 
-use super::model::{CheckedFunction, CheckedNominal};
+use super::model::{CheckedFunction, CheckedLoopId, CheckedNominal};
 
 /// One range judgment failure.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -127,26 +133,24 @@ pub(crate) fn takes_part(
     let mut calls = false;
     for_each_call(
         function.body.as_deref().unwrap_or_default(),
-        &mut |callee, _| {
+        &mut |callee, _, _| {
             calls |= boundary(callee);
         },
     );
     calls
 }
 
-/// Visits every ordinary call in `statements` with its callee and its call
-/// node.
-pub(crate) fn for_each_call(
-    statements: &[super::model::CheckedStatement],
-    visit: &mut dyn FnMut(super::model::FunctionId, &crate::NodePath),
-) {
+/// What [`for_each_call`] visits a call with: its callee, its call node and,
+/// at a call through a function parameter, the formal's contract [FN-5].
+pub(crate) type CallVisitor<'v> =
+    dyn FnMut(super::model::FunctionId, &crate::NodePath, Option<&super::model::CheckedCallContract>) + 'v;
+
+/// Visits every ordinary call in `statements`.
+pub(crate) fn for_each_call(statements: &[super::model::CheckedStatement], visit: &mut CallVisitor<'_>) {
     use super::model::{CheckedStatement, expression_children};
-    fn expression(
-        value: &super::model::CheckedExpression,
-        visit: &mut dyn FnMut(super::model::FunctionId, &crate::NodePath),
-    ) {
-        if let super::model::CheckedExpression::UserCall { function, call, .. } = value {
-            visit(*function, call);
+    fn expression(value: &super::model::CheckedExpression, visit: &mut CallVisitor<'_>) {
+        if let super::model::CheckedExpression::UserCall { function, call, formal_contract, .. } = value {
+            visit(*function, call, formal_contract.as_deref());
         }
         for child in expression_children(value) {
             expression(child, visit);
@@ -215,18 +219,7 @@ pub(crate) fn judge_program(
     scope: JudgmentScope,
     resolved: &crate::ResolvedSyntaxUnit,
 ) -> Vec<RangeJudgment> {
-    let prelude = functions
-        .iter()
-        .filter_map(|function| {
-            let declaration = resolved.declaration(function.declaration)?;
-            let file = resolved
-                .syntax()
-                .classified_bundle()
-                .source_bundle()
-                .file(declaration.origin().coordinate().source())?;
-            file.prelude().map(|_| function.declaration)
-        })
-        .collect::<std::collections::BTreeSet<_>>();
+    let prelude = prelude_declarations(functions, resolved);
     functions
         .iter()
         .enumerate()
@@ -288,6 +281,88 @@ pub(crate) fn judge_program(
             }
         })
         .collect()
+}
+
+fn prelude_declarations(
+    functions: &[&CheckedFunction],
+    resolved: &crate::ResolvedSyntaxUnit,
+) -> BTreeSet<crate::DeclarationId> {
+    functions
+        .iter()
+        .filter_map(|function| {
+            let declaration = resolved.declaration(function.declaration)?;
+            let file = resolved
+                .syntax()
+                .classified_bundle()
+                .source_bundle()
+                .file(declaration.origin().coordinate().source())?;
+            file.prelude().map(|_| function.declaration)
+        })
+        .collect()
+}
+
+/// An accepted program whose certificates the permission judgment asks which
+/// layers inside their loops may overlap with the iterations [PAR-1].
+pub(crate) struct Certificates<'program> {
+    functions: Vec<&'program CheckedFunction>,
+    nominals: &'program [CheckedNominal],
+    elements: &'program [super::model::CheckedType],
+    constants: &'program [super::model::CheckedConstant],
+    prelude: BTreeSet<crate::DeclarationId>,
+}
+
+impl<'program> Certificates<'program> {
+    pub(crate) fn new(
+        functions: &'program [CheckedFunction],
+        nominals: &'program [CheckedNominal],
+        elements: &'program [super::model::CheckedType],
+        constants: &'program [super::model::CheckedConstant],
+        resolved: &crate::ResolvedSyntaxUnit,
+    ) -> Self {
+        let functions = functions.iter().collect::<Vec<_>>();
+        let prelude = prelude_declarations(&functions, resolved);
+        Self {
+            functions,
+            nominals,
+            elements,
+            constants,
+            prelude,
+        }
+    }
+
+    /// Answers `questions` about certified loops of `function`.
+    pub(crate) fn ask(
+        &self,
+        function: &CheckedFunction,
+        questions: Vec<Question>,
+    ) -> BTreeMap<CheckedLoopId, Answer> {
+        walk::Walker::new(
+            &self.functions,
+            self.nominals,
+            self.elements,
+            function,
+            Vec::new(),
+            self.constants,
+            JudgmentScope::Concrete,
+            &self.prelude,
+        )
+        .ask(questions)
+    }
+}
+
+/// Whether a call in `statement` tells its caller what it ensures: a fact
+/// that holds once the statement has completed [FN-9].
+pub(crate) fn ensures_something<'program>(
+    statement: &super::model::CheckedStatement,
+    callee: impl Fn(super::model::FunctionId) -> Option<&'program CheckedFunction>,
+) -> bool {
+    let mut found = false;
+    for_each_call(std::slice::from_ref(statement), &mut |function, _, _| {
+        found |= callee(function).is_none_or(|callee| {
+            !callee.postconditions.is_empty() || !callee.range_facts.postconditions.is_empty()
+        });
+    });
+    found
 }
 
 /// Collect every deferrable record; unrelated debt never disables the walk.

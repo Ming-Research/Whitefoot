@@ -3,20 +3,26 @@
 //! conditions of the joins that guard it, at most 256 times for one fact,
 //! and never by the basis.
 
-use super::super::super::derive::instances::Ceiling;
+use super::super::super::derive::instances::{Ceiling, Reads};
+use super::super::super::derive::literal::{Lin, Rel};
+use super::super::super::derive::problem::Former;
 use super::super::super::derive::{self, Outcome, Shortcuts};
-use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Written};
+use super::super::super::number::Num;
+use super::super::super::relation::{
+    Application, Atom, DomainAtom, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, SelectedRow, Shared, Sum, Version,
+    Written, compare, computed,
+};
 use super::super::derivation::{Derivation, One};
 use super::super::obligations::{self, RecordKind};
 use super::super::payloads::Disposition;
 use super::super::{Claim, Goal};
 use super::{answer_of, atom, bool_targets, entry_of, forms_of, holds, instructions, kept, point, return_point, with_sources_of};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrTerminator};
-use crate::semantic::kernel::state::facts::{Fact, Selected, relation_keys};
+use crate::semantic::kernel::state::facts::{ClauseName, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;
-use crate::semantic::kernel::state::{Point, State};
-use crate::semantic::model::IntegerType;
+use crate::semantic::kernel::state::{Point, State, SumOf};
+use crate::semantic::model::{CheckedType, IntegerType};
 
 fn one() -> One {
     One::new(Shortcuts::On)
@@ -268,19 +274,99 @@ fn a_range_requirement_is_instantiated_at_the_read_a_goal_compares() {
     });
 }
 
-/// A guard the template language cannot express must stop the judgment,
-/// even when a different fact suffices for its goal.
+/// A guard over a row the operation table does not have, which has no value,
+/// must stop the judgment, even when a different fact suffices for its goal.
 fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_>, at: Point, mut goal: Goal) {
     let mut clause = range_requirement(kept);
-    clause.guards.push(Relation::Or(clause.conclusions.clone()));
+    let unknown = computed(Root::Apply(Shared::new(Application {
+        row: SelectedRow { family: "/", types: Vec::new() },
+        operands: vec![Linear::term(computed(Root::Bound(0)))],
+    })));
+    clause.guards.push(compare(&Sum::term(unknown), Written::LessEqual, &Sum::constant(Num::ZERO)));
     goal.assuming.push(Fact::Clause {
-        lexical: None,
+        name: ClauseName::Unnamed,
         clause,
         at: point(0, 0),
         roots: Vec::new(),
     });
     let answer = one().judge(state, at, &goal).expect("judgment");
     assert!(answer.is_none(), "{answer:?}");
+}
+
+/// [DER-1] An instance of a clause and the same relations written over the
+/// element are the same literals over the same atoms: one truth value for a
+/// combination, one parity for an exclusive or, one atom for a domain
+/// query, and the value of a query over literals.
+#[test]
+fn a_relation_of_an_instance_is_the_plain_relation_s_literal() {
+    let items = "fn inner(v: &[u64], b: u64) -> r: unit pure contract {
+  requires forall each(k in 0_u64..v^.len): v^[k] <= 4_u64, b <= 4_u64, v^[k] == b, v^[k] <= 7_u64;
+} {
+  return unit;
+}
+";
+    with_sources_of(items, "inner", &mut one(), |kept, state, _| {
+        let (at, roots) = (point(0, 0), Vec::new());
+        // The active grammar the test's source is read by nests no
+        // comparison, so the combinations are made of the parsed ones.
+        let mut clause = range_requirement(kept);
+        let [low, low_b, same, seven] = clause.conclusions.as_slice() else {
+            panic!("four comparisons: {:?}", clause.conclusions);
+        };
+        let read_of = |relation: &Relation<Read>| {
+            let mut reads = Vec::new();
+            relation_keys(relation, &mut reads);
+            Linear::term(reads.first().expect("a read").clone())
+        };
+        let defined = |ty, operands| {
+            Relation::Atom(Atom::Domain(DomainAtom {
+                row: SelectedRow { family: "+defined", types: vec![CheckedType::Integer(ty)] },
+                operands,
+                positive: true,
+            }))
+        };
+        let never = defined(IntegerType::U8, vec![Linear::constant(250), Linear::constant(6)]);
+        clause.conclusions = vec![
+            Relation::xor(low.clone(), low_b.clone()),
+            Relation::Or(vec![low.clone(), same.clone()]),
+            defined(IntegerType::U64, vec![read_of(low), read_of(low_b)]),
+            Relation::Or(vec![never, seven.clone()]),
+        ];
+        let first = state.constant(IntegerType::U64, 1).expect("constant").expect("a u64");
+        let written = clause
+            .conclusions
+            .iter()
+            .map(|conclusion| {
+                conclusion.map_keys(&mut |read| {
+                    Linear::term(state.clause_value(at, &roots, &[first], read).expect("read").expect("a value"))
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let mut former = Former::new(state, at);
+        let plain = written.iter().flat_map(|relation| former.literals(relation, true).expect("literals")).collect::<Vec<_>>();
+        assert_eq!(plain.len(), 4, "{plain:?}");
+        let named = former.problem.named.len();
+        // The two sides of the exclusive or, itself and the disjunction. The
+        // query over literals is false, so its disjunction is its other
+        // member.
+        assert_eq!(named, 4, "{:?}", former.problem.named);
+
+        let formed = former.clause(&clause, at, &roots).expect("forms").expect("each read has a value");
+        let rules = former.instance(&formed, &[Lin::constant(Num::ONE)]).expect("an instance");
+        let stated = rules.iter().flat_map(|(_, rule)| rule.conclusions.clone()).collect::<Vec<_>>();
+        assert_eq!(stated, plain);
+        assert_eq!(former.problem.named.len(), named, "{:?}", former.problem.named);
+
+        former.open_values().expect("the values open");
+        let parities = former
+            .problem
+            .given
+            .iter()
+            .filter(|given| given.literal.rel == Rel::Eq && given.literal.lin.terms.len() == 4)
+            .count();
+        assert_eq!(parities, 1, "{:?}", former.problem.given);
+    });
 }
 
 /// [DER-1, STATE-4] the walk gives the index its bound. Add the range
@@ -299,7 +385,7 @@ fn a_guarded_range_clause_holds_only_through_its_arm() {
     let at = return_point(&split.form);
     let (yes, no) = bool_targets(&split.form, None);
     let held = Fact::Clause {
-        lexical: None,
+        name: ClauseName::Unnamed,
         clause,
         at: point(0, 0),
         roots: Vec::new(),
@@ -343,7 +429,18 @@ fn caller() -> result: u64 pure {
             let Fact::Clause { clause, roots, .. } = &**fact else { return None };
             Some((&**guard, clause, roots))
         }).expect("the range clause is guarded by Some");
-        let [(crate::semantic::kernel::relation::Root::Result(1), _, _)] = roots.as_slice() else {
+        let [
+            (
+                crate::semantic::kernel::relation::Root::Routed {
+                    ordinal: 1,
+                    field: 0,
+                    ..
+                },
+                _,
+                _,
+            ),
+        ] = roots.as_slice()
+        else {
             panic!("the payload of result 1: {roots:?}");
         };
         let mut reads = Vec::new();
@@ -359,7 +456,7 @@ fn caller() -> result: u64 pure {
                 roots,
                 &[zero],
                 &clause.binders[0].1,
-                Some(IntegerType::U64),
+                SumOf::Operand(Some(IntegerType::U64)),
                 &mut Default::default(),
             )
             .expect("upper bound")
@@ -405,6 +502,70 @@ fn a_state_clause_counts_selected_pairs_against_the_instances_ceiling() {
         let over = derive::judge_with(state, at, &extra, &goal, Shortcuts::On).expect("judged");
         assert_eq!(over.outcome, Outcome::OverCeiling(Ceiling::Instances));
     });
+}
+
+/// A callee keeps each element but one whole, and its caller knows the field
+/// `slot` of each. An element has `fields` more fields.
+fn kept_elements(fields: usize) -> String {
+    let more = (0..fields).map(|field| format!("  more{field}: u64;\n")).collect::<String>();
+    format!(
+        "struct Block {{
+  slot: u64;
+{more}}}
+
+fn keep(cell: &Array<Block, 4>, i: u64) -> r: unit writes(cell) contract {{
+  requires i < 4_u64;
+  ensures forall kept(k in 0_u64..4_u64) when k != i: cell^[k] unchanged;
+}} {{
+  set cell^[i].slot = 0_u64;
+  return unit;
+}}
+
+fn inner(cell: &Array<Block, 4>) -> r: unit writes(cell) contract {{
+  requires forall seven(k in 0_u64..4_u64): cell^[k].slot == 7_u64;
+}} {{
+  keep(cell: cell, i: 0_u64);
+  return unit;
+}}
+"
+    )
+}
+
+/// The outcome of "the element `index`'s `slot` is 7" after the call, and
+/// the size of the largest problem formed for it.
+fn slot_after_the_call(fields: usize, index: i128) -> (Outcome, usize) {
+    let mut answer = None;
+    with_sources_of(&kept_elements(fields), "inner", &mut one(), |kept, state, _| {
+        let mut reads = Vec::new();
+        relation_keys(&range_requirement(kept).conclusions[0], &mut reads);
+        reads[0].version = Version::AtPoint;
+        let slot = element(state, return_point(&kept.form), &reads[0], index);
+        let goal = atom(&[(slot, 1)], Written::Equal, &[], 7);
+        derive::census::start();
+        let judged = derive::judge(state, return_point(&kept.form), &goal).expect("judged");
+        let atoms = derive::census::take().problems.iter().map(|problem| problem.size).max();
+        answer = Some((judged.outcome, atoms.expect("a problem")));
+    });
+    answer.expect("judged")
+}
+
+/// [DER-1] An `unchanged` fact gives a field the problem reads below the
+/// element, in either version, and the caller's own fact of that field is
+/// then instantiated in the second round. The one element the callee does
+/// not keep has no such equality.
+#[test]
+fn an_unchanged_element_gives_the_field_a_goal_reads() {
+    assert_eq!(slot_after_the_call(0, 1).0, Outcome::Proved);
+    assert!(matches!(slot_after_the_call(0, 0).0, Outcome::Open { .. }));
+}
+
+/// [DER-1, DER-2] Only the fields the problem reads are read below an
+/// `unchanged` element, so the fields it does not read add no atom.
+#[test]
+fn an_unchanged_element_adds_no_field_the_problem_does_not_read() {
+    let (narrow, wide) = (slot_after_the_call(0, 1), slot_after_the_call(40, 1));
+    assert_eq!(wide.0, Outcome::Proved);
+    assert_eq!(narrow.1, wide.1);
 }
 
 /// The range requirement of `kept`'s function, as the relation formation
@@ -554,7 +715,7 @@ fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
                 ExitAnswer::Judged { answer, .. } => Some(answer.outcome.clone()),
                 _ => None,
             })),
-            Slot::Other | Slot::Certified => {}
+            Slot::Condition(_) | Slot::Certified | Slot::Unowed => {}
             other => panic!("an unanswered record: {other:?}"),
         }
     }

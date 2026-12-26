@@ -19,6 +19,7 @@ Host functions may declare type parameters under the ordinary generic rules; the
 ### decision host-order-follows-overlapping-footprints
 Two host operations of one context take effect in order exactly when their footprints overlap with a write; operations with disjoint footprints have no host order.
 - rejected: an agent proposed keeping sequential host order under overlap; the owner rejected it, because host order belongs to the interface through the state its operations share, and statement order would forbid overlapping any two host statements or need a hidden global order.
+- rejected: an agent proposed that the draft permit no overlap for a loop with host effects whose iterations are not proved to finish; the overseer rejected it for the owner, because the language has no proof that code finishes, so almost no loop with output could run in parallel.
 
 ### decision host-resource-owners-close-explicitly
 An owner that must close a native resource is declared linear and closes through an explicit consuming function, while the drop of a fieldless opaque struct is empty.

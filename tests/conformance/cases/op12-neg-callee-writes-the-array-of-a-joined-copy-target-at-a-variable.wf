@@ -1,0 +1,22 @@
+fn renewed(old: u64, holder: &Array<u64, 2>) -> result: u64 writes(holder) {
+  set holder^ = array_filled::<u64, 2>(value: 0_u64);
+  return old;
+}
+
+fn turn(c: Bool, i: u64) -> result: unit pure contract {
+  requires i < 2_u64;
+} {
+  doc "The subscript is a variable, which the target and the argument both read before the call, so they are one element of either array.";
+  let x = array_filled::<u64, 2>(value: 1_u64);
+  let w = array_filled::<u64, 2>(value: 2_u64);
+  let r = &x;
+  if c {
+    set r = &w;
+  }
+  set r^[i] = renewed(old: r^[i], holder: &x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

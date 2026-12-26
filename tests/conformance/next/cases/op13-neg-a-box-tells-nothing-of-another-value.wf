@@ -1,0 +1,13 @@
+struct Mark {
+  value: u64;
+  weight: f64;
+}
+
+fn boxed(m: Mark, other: Mark, table: &Array<u64, 16>) -> result: u64 reads(table) {
+  if m.value < 16_u64 {
+    let b = box_new::<Mark>(value: other);
+    let at = b.inner.value;
+    return table^[at];
+  }
+  return 0_u64;
+}

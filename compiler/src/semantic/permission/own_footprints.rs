@@ -13,10 +13,12 @@
 //! variable names (`leave_out_rebound`).
 
 use super::{
-    Access, CheckedFunction, CheckedStatement, Footprint, PermissionSignature, PlaceMap, PlaceRoot, PlaceStep,
-    Program, ResolvedPlace, collect_match_dispatch_reads, push_nested_blocks, set_target_place, visit_read_bindings,
+    Access, CheckedFunction, CheckedStatement, Footprint, NoHandles, PlaceMap, PlaceRoot, PlaceStep,
+    Program, ResolvedPlace, collect_match_dispatch_reads, push_nested_blocks, set_target_place,
 };
 use crate::NodePath;
+use crate::semantic::overlap::recognize::visit_read_bindings;
+use crate::semantic::overlap::storage::CalleeBoundary;
 use crate::semantic::model::{BindingId, CheckedExpression, CheckedSetTarget, expression_children};
 
 /// One statement's own accesses.
@@ -56,9 +58,9 @@ pub(crate) enum Held {
 }
 
 /// Every statement's own footprint in `function`, at any depth.
-pub(crate) fn own_footprints(function: &CheckedFunction, signatures: &[PermissionSignature]) -> Vec<OwnFootprint> {
+pub(crate) fn own_footprints(function: &CheckedFunction, signatures: &[CalleeBoundary]) -> Vec<OwnFootprint> {
     let places = PlaceMap::for_function(function);
-    let program = Program::new(&[], signatures);
+    let program = Program::new(&[], signatures, &NoHandles);
     let mut footprints = Vec::new();
     let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
     while let Some(block) = blocks.pop() {

@@ -20,6 +20,9 @@
 #define READER_SHIFT 48
 #define READER_ONE (1ull << READER_SHIFT)
 #define ADDRESS_MASK (READER_ONE - 1)
+/* Set once half the readers a cell can count are under way; the threads that
+ * find it set and leave again are far fewer than the other half. */
+#define READERS_FULL (1ull << 63)
 /* Cells a map created without a capacity starts with, 64 KiB. */
 #define DEFAULT_CELLS 4096ull
 /* The most keys a map's first table is sized for: 2^27 cells of 16 bytes. */
@@ -49,6 +52,17 @@ typedef struct table {
     struct table *older;      /* moved tables not yet freed, under the map's lock */
 } table;
 
+/* The rest of a block of the current table, from the cell at `index` on, that
+ * a mover left to a statement that has the map to itself. */
+typedef struct listed_block {
+    struct listed_block *next;
+    uint64_t block;
+    uint64_t index;
+} listed_block;
+
+/* The bytes of the includer's lock, all zero when free. */
+#define WF_CMAP_LOCK_BYTES 64
+
 /* Entries are carved in multiples of ENTRY_GRAIN bytes from chunks of
  * ENTRY_CHUNK each user maps from the host, and reused through the user's
  * free lists; an entry larger than ENTRY_LARGEST comes from the pool. */
@@ -68,28 +82,24 @@ typedef struct chunk {
 /* One thread's use of the map: its published table address, an integer
  * token that may outlive the allocation and is never dereferenced; the
  * cells it claimed and the keys it added less those it removed, summed only
- * when a claim may cross the threshold; whether it is inside a keyed
- * statement, which a statement over the whole map waits out; how long its
- * keyed statement has waited for cells and may wait before it holds the
- * map; and its entries' free memory.
- * Then whether it holds the whole map; the hold whose cells it is locking,
- * which a probe of one of its keys may meet; and the memory of an earlier
- * hold's keys, kept for the next. */
+ * when a claim may cross the threshold; how many keyed statements that
+ * entered as it are inside the map, which a statement over the whole map
+ * waits out: one runs on the thread, and others may be suspended, or have
+ * resumed on another thread, with what they hold; its entries' free memory;
+ * and the memory of an earlier hold's keys, kept for the next. All but the
+ * mark is the running thread's alone. */
 struct wf_cmap_user {
     _Alignas(64) _Atomic uintptr_t in;
     _Atomic int64_t used;
     _Atomic int64_t live;
     _Atomic int active;
     wf_cmap *map;
-    uint64_t waited;
-    uint64_t patience;
     _Atomic int busy;
+    unsigned index; /* its place in the map's users */
     free_entry *free[ENTRY_CLASSES];
     char *cursor;
     size_t room;
     chunk *chunks;
-    int holding;
-    const struct wf_cmap_holding *own;
     wf_cmap_held *spare_keys;
     uint64_t spare_room;
 };
@@ -134,14 +144,18 @@ struct wf_cmap {
 #ifdef WF_CMAP_HOST_FIELDS
     WF_CMAP_HOST_FIELDS
 #endif
-    /* Set while one statement holds the whole map, how many keyed
-     * statements found it set and wait to begin, and the tickets that order
-     * statements over the whole map: the next one to take and the one whose
-     * turn it is. */
+    /* Set while one statement holds the whole map or waits for the keyed
+     * statements inside to leave; the name of the one that waits suspended;
+     * the statement that holds the map whole; and the blocks movers left
+     * unmoved. */
     _Alignas(64) _Atomic int gate;
-    _Atomic int waiting;
-    _Atomic uint64_t hold_next;
-    _Atomic uint64_t hold_serving;
+    _Atomic(void *) draining;
+    _Atomic(void *) holder;
+    _Atomic(listed_block *) listed;
+    /* The includer's lock, held to write by the statement that closes the
+     * gate, and for a moment to read by a keyed statement that met it
+     * closed. */
+    _Alignas(64) unsigned char hold_lock[WF_CMAP_LOCK_BYTES];
     /* Where wf_cmap_drain has reached, and the node it handed out last,
      * released on the next call, after the caller releases its value. */
     uint64_t drained;

@@ -1,35 +1,37 @@
-/* Shared-take count witness and claim arbitration fixtures; see the
- * protocol in research/investigations/shared-take-fairness/DESIGN.md.
+/* The claims of statements that wait for a later object: their order against
+ * each other, parked contexts, newcomers and a guard's reservation, one step
+ * at a time, and how many statements overtake a claim while other threads
+ * keep taking the object. The bound and its registered criterion are in
+ * research/investigations/shared-take-fairness/DESIGN.md.
  *
  * Includes the private bridge as cancel_test.c does to place one real
- * context on each driver and dispatch its handwritten frame retries. X
- * holds a real map entry across wf__shared_take; each Y uses the emitted
- * wf__shared_acquire/unlock entries, including park, wake and handed holds.
- * Driver placement/stealing and compiled coroutine construction are outside
- * this witness. The bridge hook counts unsuccessful take looks and, only
- * in the scheduled control, models preemption after the claim is queued.
+ * context on each driver and dispatch its handwritten frame retries. In the
+ * contended runs X holds a real map entry across wf__shared_take; each Y
+ * uses the emitted wf__shared_acquire/unlock entries, including park, wake
+ * and handed holds. Driver placement, stealing and compiled coroutines are
+ * outside this witness.
  *
- * Usage: shared-take-witness N CAP TRIAL [--scheduled]
- *        shared-take-witness --arbitration [order|newcomer|borrow|reservation]
- * N = 0,1,2,8; CAP = 0 for N=0; --scheduled requires N=1 and CAP=65.
- * Count mode exits 0 when the bound passed, 2 when it was exceeded and 1
- * for an invalid run. Arbitration mode runs every case, or the one named,
- * and exits 1 with a message naming the first broken rule.
+ * Usage: shared-take-witness [place|order|newcomer|readers|reservation|contended]
+ * Runs every case, or the one named, and exits 1 with a message naming the
+ * first broken rule.
  */
 #if defined(__linux__)
 #define _GNU_SOURCE
 #endif
-#define WF_SHARED_TAKE_WITNESS 1
+/* Each look of a waiting statement reads the bound, so a case can act between
+ * a statement's miss and its park. */
+static unsigned spin_bound(void);
+#define WF_SHARED_SPINS spin_bound()
 #include "bridge.c"
 
-#include <inttypes.h>
 #include <pthread.h>
 #include <time.h>
 
-enum { MAX_Y = 8, BOUND_PER_Y = 64, DEADLINE_SECONDS = 60 };
-/* The arbitration fixtures' executors, and how many more failed looks a
- * claim allowed to run makes before the fixture decides it did not hold. */
-enum { ARBITRATION_EXECUTORS = 6, LOOKS_WITHOUT_BORROW = 3 };
+/* A claim waits for the hold in force and one hand-off to a parked context
+ * (wf_lock_take, with no claim before it and one holder). */
+enum { MAX_Y = 8, OVERTAKES = 2, STATEMENTS = 256, DEADLINE_SECONDS = 60 };
+/* The step cases' executors. */
+enum { EXECUTORS = 6 };
 
 typedef struct witness_executor {
     wf_driver driver;
@@ -38,23 +40,14 @@ typedef struct witness_executor {
     unsigned index;
     int frame;
     uint32_t write;
-    /* Arbitration fixtures: the take's live claim once it missed, whether
-     * the fixture lets it look again, its failed looks, whether it holds
-     * the object, the fixture's word to unlock it, and whether a miss is
-     * itself a broken rule. */
-    _Atomic unsigned claim_ready, allow_claim, holding, release_hold, probes, must_not_miss;
-    wf_shared_take_claim *claim;
 } witness_executor;
 
 static witness_executor executors[MAX_Y + 1];
 static void *object, *map_object, *table;
-static unsigned n_y, scheduled, arbitration;
-static uint64_t cap, trial;
-static _Atomic unsigned initial_held, first_failure, watchdog_done;
+static unsigned n_y;
+static _Atomic unsigned initial_held, claimed, watchdog_done;
 static _Atomic uint64_t y_completed;
-static uint64_t first_count, acquired_count, failed_probes;
-static unsigned drained_at_acquire;
-static _Thread_local uint64_t missed;
+static uint64_t claimed_count, acquired_count;
 static pthread_t watchdog_thread;
 
 #define CHECK(test) do { if (!(test)) { \
@@ -62,54 +55,24 @@ static pthread_t watchdog_thread;
     fflush(stderr); exit(1); \
 } } while (0)
 
-/* A broken arbitration rule, named by its message; the mutant table in
- * research/investigations/shared-take-fairness/DESIGN.md lists these. */
+static void (*at_spin)(void);
+static unsigned spin_bound(void) {
+    void (*act)(void) = at_spin;
+    at_spin = NULL;
+    if (act != NULL) act();
+    return 256u;
+}
+
+/* A broken rule, named by its message. */
 #define REQUIRE(test, message) do { if (!(test)) { \
     fprintf(stderr, "shared-take-witness: %s\n", message); \
     fflush(stderr); exit(1); \
 } } while (0)
 
-/* Natural trials only count misses. The scheduled control preempts X after
- * its first confirmed miss, outside O's lock and after its claim is queued.
- * Y runs until an unlock grants X's claim, or all 65 statements finish.
- * The production algorithm therefore resumes after one Y completion; the
- * no-escalation build resumes after 65, exceeding B(1)=64 with exit 2.
- * Both builds run this same fixture. It guards the claim, failing on the
- * old spinner for the count criterion rather than a timeout or crash. */
-static void wf_shared_take_witness_missed(void *attempted,
-                                         wf_shared_take_claim *claim) {
-    if (attempted != object) return;
-    missed += 1u;
-    if (arbitration) {
-        witness_executor *executor = &executors[wf_executor_index];
-        REQUIRE(atomic_load_explicit(&executor->must_not_miss, memory_order_relaxed) == 0u,
-                "a take did not borrow the hold handed to a parked context");
-        if (missed == 1u) {
-            executor->claim = claim;
-            atomic_store_explicit(&executor->claim_ready, 1u, memory_order_release);
-        }
-        atomic_fetch_add_explicit(&executor->probes, 1u, memory_order_release);
-        while (atomic_load_explicit(&executor->allow_claim, memory_order_acquire) == 0u)
-            wf_prim_yield();
-        return;
-    }
-    if (missed == 1u) {
-        first_count = atomic_load_explicit(&y_completed, memory_order_relaxed);
-        atomic_store_explicit(&first_failure, 1u, memory_order_release);
-        if (scheduled) {
-            while (atomic_load_explicit(&claim->granted, memory_order_acquire) == 0u &&
-                   atomic_load_explicit(&y_completed, memory_order_relaxed) < 65u)
-                wf_prim_yield();
-        }
-    }
-}
-
 static uint64_t *object_count(void) {
     return (uint64_t *)((unsigned char *)object + WF_SHARED_STATE_OFFSET);
 }
 
-/* OS yielding here services only setup or a parked handwritten frame.
- * Natural trials never withhold wf__shared_take's running X. */
 static void await_flag(_Atomic unsigned *flag) {
     while (atomic_load_explicit(flag, memory_order_acquire) == 0u)
         wf_prim_yield();
@@ -120,7 +83,7 @@ static void bind_executor(witness_executor *executor) {
     wf_driver_self = &executor->driver;
     wf_driver_service = &executor->driver;
     wf_context_current = &executor->context;
-    wf_context_outside = 0u;
+    wf__run_departed = 0u;
     wf_context_parked_away = 0;
 }
 
@@ -130,24 +93,33 @@ static void unbind_executor(void) {
     wf_driver_self = NULL;
 }
 
-/* The native acquire frame has unwound when it answers 1. Commit its wake
- * gate just as the real dispatcher does: an early wake then enqueues it;
- * a later wake owns the enqueue. Retry only after its ready-queue removal. */
+/* The native frame of a take or acquire has unwound when it answers 1.
+ * Commits its wake gate just as the real dispatcher does: an early wake then
+ * enqueues it; a later wake owns the enqueue. */
+static void suspend_executor(witness_executor *executor) {
+    CHECK(wf_context_parked_away != 0);
+    wf_context_current = NULL;
+    wf_context_commit_wake(&executor->context);
+}
+
+static void run_ready(witness_executor *executor, wf_context *ready) {
+    CHECK(ready == &executor->context);
+    CHECK(ready->resume == &executor->frame);
+    ready->resume = NULL;
+    bind_executor(executor);
+}
+
+static void await_ready(witness_executor *executor) {
+    wf_context *ready;
+    while ((ready = wf_run_take(&executor->driver)) == NULL)
+        wf_prim_yield();
+    run_ready(executor, ready);
+}
+
 static void y_acquire(witness_executor *executor) {
     while (wf__shared_acquire(object, 1u, &executor->frame)) {
-        CHECK(wf_context_parked_away != 0);
-        wf_context_current = NULL;
-        wf_context_commit_wake(&executor->context);
-        wf_context *ready;
-        do {
-            ready = wf_run_take(&executor->driver);
-            if (ready == NULL) wf_prim_yield();
-        } while (ready == NULL);
-        CHECK(ready == &executor->context);
-        CHECK(ready->resume == &executor->frame);
-        ready->resume = NULL;
-        wf_context_parked_away = 0;
-        wf_context_current = ready;
+        suspend_executor(executor);
+        await_ready(executor);
     }
 }
 
@@ -162,41 +134,46 @@ static void y_complete(void) {
 static void *y_thread(void *opaque) {
     witness_executor *executor = opaque;
     bind_executor(executor);
-    uint64_t remaining = cap;
+    y_acquire(executor);
     if (executor->index == 1u) {
-        y_acquire(executor);
+        /* The hold X's claim waits behind. */
         atomic_store_explicit(&initial_held, 1u, memory_order_release);
-        /* Setup holder only: ensures one observed failed X probe. This
-         * artificial setup hold is excluded from any source-program claim;
-         * its completion counts as the first of Y0's K statements. */
-        await_flag(&first_failure);
-        y_complete();
-        remaining -= 1u;
-    } else {
-        await_flag(&first_failure);
+        await_flag(&claimed);
     }
-    for (uint64_t statement = 0; statement < remaining; ++statement) {
+    for (unsigned statement = 1u; statement < STATEMENTS; ++statement) {
+        y_complete();
         y_acquire(executor);
-        y_complete();
     }
+    y_complete();
     CHECK(atomic_load_explicit(&executor->context.shared_granted, memory_order_relaxed) == 0u);
     CHECK(wf_run_take(&executor->driver) == NULL);
     unbind_executor();
     return NULL;
 }
 
+static uint64_t *lock_e(void *record, uint32_t flags, witness_executor *executor) {
+    memset(record, 0, WF_TABLE_ENTRY_SIZE);
+    uint64_t *entry = wf__table_lock_entry(table, (const unsigned char *)"E", 1u, flags,
+                                          (struct wf_table_entry *)record, &executor->frame);
+    CHECK(entry != NULL);
+    return entry;
+}
+
 static void *x_thread(void *opaque) {
     witness_executor *executor = opaque;
     bind_executor(executor);
-    if (n_y != 0u) await_flag(&initial_held);
+    await_flag(&initial_held);
     _Alignas(WF_TABLE_ENTRY_ALIGN) unsigned char record[WF_TABLE_ENTRY_SIZE];
-    uint64_t *entry = wf__table_lock_entry(table, (const unsigned char *)"E", 1u, 0u,
-                                          (struct wf_table_entry *)record);
-    CHECK(entry != NULL && entry[0] == 1u && entry[1] == 17u);
-    wf__shared_take(object, 1u);
+    uint64_t *entry = lock_e(record, 0u, executor);
+    CHECK(entry[0] == 1u && entry[1] == 17u);
+    REQUIRE(wf__shared_take(object, 1u, &executor->frame) == 1,
+            "a statement did not park for an object another held");
+    claimed_count = atomic_load_explicit(&y_completed, memory_order_relaxed);
+    suspend_executor(executor);
+    atomic_store_explicit(&claimed, 1u, memory_order_release);
+    await_ready(executor);
+    REQUIRE(wf__shared_take(object, 1u, &executor->frame) == 0, "a granted claim did not hold the object");
     acquired_count = atomic_load_explicit(&y_completed, memory_order_relaxed);
-    failed_probes = missed;
-    drained_at_acquire = n_y != 0u && acquired_count == cap * n_y;
     CHECK(entry[0] == 1u && entry[1] == 17u);
     entry[1] = 18u;
     *object_count() += 1u;
@@ -224,15 +201,6 @@ static void *watchdog(void *unused) {
     return NULL;
 }
 
-static uint64_t argument(const char *text) {
-    char *end;
-    CHECK(*text >= '0' && *text <= '9');
-    errno = 0;
-    unsigned long long value = strtoull(text, &end, 10);
-    CHECK(errno == 0 && *end == '\0' && value <= UINT64_MAX);
-    return (uint64_t)value;
-}
-
 static void executor_init(witness_executor *executor, unsigned index) {
     executor->index = index;
     executor->driver.index = index;
@@ -243,61 +211,34 @@ static void executor_init(witness_executor *executor, unsigned index) {
     executor->context.driver = &executor->driver;
 }
 
-/* ----------------------------------------------- arbitration fixtures */
+/* ------------------------------------------------------ the step cases */
 
-/* A take on its own thread, standing for a statement on another driver
- * that holds an earlier target; it keeps the object until told. */
-static void *arbitration_take(void *opaque) {
-    witness_executor *executor = opaque;
-    bind_executor(executor);
-    wf__shared_take(object, executor->write);
-    atomic_store_explicit(&executor->holding, 1u, memory_order_release);
-    await_flag(&executor->release_hold);
-    wf__shared_unlock(object, executor->write);
-    unbind_executor();
-    return NULL;
-}
-
-/* Starts a take on executor `index` that is expected to miss, and waits
- * until it has missed and waits for the fixture's word, or, against the
- * rule the caller then checks, holds the object at once. */
+/* A statement of executor `index` that holds an earlier target misses the
+ * object, queues its claim and parks. */
 static void start_claim(unsigned index, uint32_t write) {
     witness_executor *executor = &executors[index];
     executor->write = write;
-    executor->claim = NULL;
-    atomic_store_explicit(&executor->claim_ready, 0u, memory_order_relaxed);
-    atomic_store_explicit(&executor->allow_claim, 0u, memory_order_relaxed);
-    atomic_store_explicit(&executor->holding, 0u, memory_order_relaxed);
-    atomic_store_explicit(&executor->release_hold, 0u, memory_order_relaxed);
-    atomic_store_explicit(&executor->probes, 0u, memory_order_relaxed);
-    CHECK(pthread_create(&executor->thread, NULL, arbitration_take, executor) == 0);
-    while (atomic_load_explicit(&executor->claim_ready, memory_order_acquire) == 0u
-           && atomic_load_explicit(&executor->holding, memory_order_acquire) == 0u)
-        wf_prim_yield();
+    bind_executor(executor);
+    REQUIRE(wf__shared_take(object, write, &executor->frame) == 1,
+            "a take was admitted ahead of a hold or a waiting claim");
+    suspend_executor(executor);
+    bind_executor(&executors[0]);
 }
 
-/* Lets a claim's take look again and waits until it holds the object or
- * has looked LOOKS_WITHOUT_BORROW more times; answers whether it holds. */
-static int claim_runs(unsigned index) {
-    witness_executor *executor = &executors[index];
-    unsigned before = atomic_load_explicit(&executor->probes, memory_order_acquire);
-    atomic_store_explicit(&executor->allow_claim, 1u, memory_order_release);
-    while (atomic_load_explicit(&executor->holding, memory_order_acquire) == 0u
-           && atomic_load_explicit(&executor->probes, memory_order_acquire) - before < LOOKS_WITHOUT_BORROW)
-        wf_prim_yield();
-    return atomic_load_explicit(&executor->holding, memory_order_acquire) != 0u;
-}
-
+/* Resumes the statement whose claim was granted, and ends it. */
 static void end_claim(unsigned index) {
-    atomic_store_explicit(&executors[index].release_hold, 1u, memory_order_release);
-    CHECK(pthread_join(executors[index].thread, NULL) == 0);
+    witness_executor *executor = &executors[index];
+    wf_context *ready = wf_run_take(&executor->driver);
+    REQUIRE(ready != NULL, "a granted claim's statement was not made ready");
+    run_ready(executor, ready);
+    REQUIRE(wf__shared_take(object, executor->write, &executor->frame) == 0,
+            "a granted claim did not hold the object");
+    wf__shared_unlock(object, executor->write);
+    bind_executor(&executors[0]);
 }
 
-/* Whether an unlock granted the claim of a take still waiting in the
- * fixture's hook, whose record is therefore live. */
 static unsigned granted_to(unsigned index) {
-    wf_shared_take_claim *claim = executors[index].claim;
-    return claim != NULL && atomic_load_explicit(&claim->granted, memory_order_acquire) != 0u;
+    return executors[index].context.claim.state == WF_CLAIM_GRANTED;
 }
 
 /* The object's claims in queue order, oldest first, under its lock. */
@@ -305,18 +246,10 @@ static unsigned claims_in_order(unsigned first, unsigned second) {
     wf_shared *shared = object;
     wf_spin_lock(&shared->lock);
     wf_shared_take_claim *tail = wf_shared_claims(shared);
-    unsigned ordered = tail == executors[second].claim && tail->next == executors[first].claim
-        && tail->next->next == tail;
+    unsigned ordered = tail == &executors[second].context.claim
+        && tail->next == &executors[first].context.claim && tail->next->next == tail;
     wf_spin_unlock(&shared->lock);
     return ordered;
-}
-
-static unsigned any_claim(void) {
-    wf_shared *shared = object;
-    wf_spin_lock(&shared->lock);
-    unsigned queued = wf_shared_claims(shared) != NULL;
-    wf_spin_unlock(&shared->lock);
-    return queued;
 }
 
 /* Parks executor `index`'s context on the object; `due` primes the count of
@@ -326,30 +259,27 @@ static void park_executor(unsigned index, uint32_t write, int due) {
     witness_executor *executor = &executors[index];
     bind_executor(executor);
     CHECK(wf__shared_acquire(object, write, &executor->frame) == 1);
-    CHECK(wf_context_parked_away != 0);
-    wf_context_current = NULL;
-    wf_context_commit_wake(&executor->context);
+    suspend_executor(executor);
     if (due) executor->context.shared_woken = WF_SHARED_HANDOFF;
     bind_executor(&executors[0]);
 }
 
 static void resume_executor(unsigned index, uint32_t write) {
     witness_executor *executor = &executors[index];
-    CHECK(wf_run_take(&executor->driver) == &executor->context);
-    CHECK(executor->context.resume == &executor->frame);
-    executor->context.resume = NULL;
-    bind_executor(executor);
+    wf_context *ready = wf_run_take(&executor->driver);
+    CHECK(ready != NULL);
+    run_ready(executor, ready);
     CHECK(wf__shared_acquire(object, write, &executor->frame) == 0);
 }
 
-static void arbitration_begin(void) {
+static void case_begin(void) {
     object = wf__shared_new(sizeof(uint64_t));
-    for (unsigned index = 0; index < ARBITRATION_EXECUTORS; ++index)
+    for (unsigned index = 0; index < EXECUTORS; ++index)
         executor_init(&executors[index], index);
     bind_executor(&executors[0]);
 }
 
-static void arbitration_end(void) {
+static void case_end(void) {
     wf_shared *shared = object;
     bind_executor(&executors[0]);
     CHECK(shared->waiting_tail == NULL);
@@ -357,42 +287,67 @@ static void arbitration_end(void) {
     CHECK(shared->take_turn == 0u);
     CHECK(atomic_load_explicit(&shared->holders, memory_order_relaxed) == 0u);
     CHECK(atomic_load_explicit(&shared->granted, memory_order_relaxed) == NULL);
-    CHECK(atomic_load_explicit(&shared->borrowed, memory_order_relaxed) == 0u);
-    for (unsigned index = 0; index < ARBITRATION_EXECUTORS; ++index) {
+    for (unsigned index = 0; index < EXECUTORS; ++index) {
         CHECK(wf_run_take(&executors[index].driver) == NULL);
         CHECK(executors[index].context.shared_holds == 0u);
     }
     unbind_executor();
     CHECK(wf__shared_release(object) != 0);
     wf__shared_free(object);
-    for (unsigned index = 0; index < ARBITRATION_EXECUTORS; ++index) {
+    for (unsigned index = 0; index < EXECUTORS; ++index) {
         CHECK(wf_completion_runtime_destroy(executors[index].driver.runtime) == 0);
         memset(&executors[index], 0, sizeof(executors[index]));
     }
+}
+
+/* A statement has its place from its first miss, before it parks: at its
+ * first look after the miss its claim is queued and a newcomer cannot read
+ * beside the reader that holds the object. An unlock then grants it the
+ * object while it still runs, without making its context ready. */
+static void place_at_spin(void) {
+    wf_shared *shared = object;
+    wf_shared_take_claim *claim = &executors[1].context.claim;
+    REQUIRE(wf_shared_claims(shared) == claim && claim->state == WF_CLAIM_QUEUED,
+            "a statement waited after its first miss without a place");
+    bind_executor(&executors[2]);
+    REQUIRE(wf__shared_try_take(object, 0u) == 0, "a newcomer passed a statement that had missed");
+    bind_executor(&executors[0]);
+    wf__shared_unlock(object, 0u);
+    REQUIRE(granted_to(1u) != 0u, "an unlock did not grant the claim of a running statement");
+    bind_executor(&executors[1]);
+}
+static void case_place(void) {
+    case_begin();
+    CHECK(wf__shared_acquire(object, 0u, &executors[0].frame) == 0);
+    bind_executor(&executors[1]);
+    at_spin = place_at_spin;
+    REQUIRE(wf__shared_take(object, 1u, &executors[1].frame) == 0,
+            "a statement parked though its claim was granted");
+    CHECK(at_spin == NULL && wf_context_parked_away == 0);
+    CHECK(wf_run_take(&executors[1].driver) == NULL);
+    wf__shared_unlock(object, 1u);
+    case_end();
 }
 
 /* Claims queue in arrival order behind readers already holding the object,
  * refuse a reader that arrives after them, and take turns with parked
  * contexts' hand-offs: the parked head gets its hand-off first, then the
  * oldest claim, then the next due parked context, then the next claim. */
-static void arbitration_order(void) {
-    arbitration_begin();
+static void case_order(void) {
+    case_begin();
     wf_shared *shared = object;
     CHECK(wf__shared_acquire(object, 0u, &executors[0].frame) == 0);
     CHECK(wf__shared_acquire(object, 0u, &executors[0].frame) == 0);
     park_executor(4u, 1u, 1);
     park_executor(5u, 1u, 1);
     start_claim(1u, 1u);
-    REQUIRE(any_claim(), "a take that missed queued no claim");
     start_claim(2u, 1u);
     REQUIRE(claims_in_order(1u, 2u), "claims did not queue in arrival order");
     /* A reader arriving while readers hold the object and claims wait. */
     bind_executor(&executors[3]);
     REQUIRE(wf__shared_acquire(object, 0u, &executors[3].frame) == 1,
             "a reader overtook a waiting claim");
-    CHECK(wf_context_parked_away != 0);
-    wf_context_current = NULL;
-    wf_context_commit_wake(&executors[3].context);
+    suspend_executor(&executors[3]);
     bind_executor(&executors[0]);
     wf__shared_unlock(object, 0u);
     CHECK(atomic_load_explicit(&shared->holders, memory_order_relaxed) == 1u);
@@ -406,7 +361,6 @@ static void arbitration_order(void) {
     REQUIRE(granted_to(1u) != 0u && wf_run_take(&executors[5].driver) == NULL,
             "a parked context was handed the object again while a claim waited");
     REQUIRE(granted_to(2u) == 0u, "a release granted a later claim first");
-    REQUIRE(claim_runs(1u), "a granted claim did not hold the object");
     CHECK(wf_run_take(&executors[3].driver) == NULL);
     end_claim(1u);
     REQUIRE(atomic_load_explicit(&shared->granted, memory_order_relaxed) == &executors[5].context
@@ -415,93 +369,56 @@ static void arbitration_order(void) {
     resume_executor(5u, 1u);
     wf__shared_unlock(object, 1u);
     REQUIRE(granted_to(2u) != 0u, "a parked context was handed the object again while a claim waited");
-    REQUIRE(claim_runs(2u), "a granted claim did not hold the object");
     end_claim(2u);
     resume_executor(3u, 0u);
     wf__shared_unlock(object, 0u);
-    arbitration_end();
+    case_end();
 }
 
-/* A newcomer's take while a claim waits queues behind it rather than
- * borrowing a hold handed to a parked context, or reading beside readers. */
-static void arbitration_newcomer(void) {
-    arbitration_begin();
+/* While a claim waits a newcomer's take queues behind it, also where it
+ * reads beside the readers holding the object, and a look that would not
+ * wait takes nothing. */
+static void case_newcomer(void) {
+    case_begin();
     wf_shared *shared = object;
-    CHECK(wf__shared_acquire(object, 1u, &executors[0].frame) == 0);
-    park_executor(4u, 1u, 1);
-    start_claim(1u, 1u);
-    wf__shared_unlock(object, 1u);
-    CHECK(atomic_load_explicit(&shared->granted, memory_order_relaxed) == &executors[4].context);
-    CHECK(granted_to(1u) == 0u);
-    /* The hold is lendable and the oldest claim is held back: a newcomer
-     * that borrowed now would overtake it. */
-    start_claim(2u, 1u);
-    REQUIRE(atomic_load_explicit(&shared->borrowed, memory_order_relaxed) == 0u
-            && claims_in_order(1u, 2u),
-            "a newcomer take borrowed ahead of a waiting claim");
-    REQUIRE(claim_runs(1u), "the oldest claim did not borrow the hold handed to a parked context");
-    end_claim(1u);
-    REQUIRE(claim_runs(2u), "the next claim did not borrow the returned hold");
-    end_claim(2u);
-    resume_executor(4u, 1u);
-    wf__shared_unlock(object, 1u);
-    /* Readers hold the object and a writer's claim waits behind them: a
-     * reading newcomer's take queues too. */
-    bind_executor(&executors[0]);
     CHECK(wf__shared_acquire(object, 0u, &executors[0].frame) == 0);
     start_claim(1u, 1u);
+    REQUIRE(wf__shared_try_take(object, 0u) == 0, "a look read ahead of a waiting claim");
     start_claim(2u, 0u);
     REQUIRE(atomic_load_explicit(&shared->holders, memory_order_relaxed) == 1u
             && claims_in_order(1u, 2u),
             "a newcomer take read ahead of a waiting claim");
     wf__shared_unlock(object, 0u);
     REQUIRE(granted_to(1u) != 0u && granted_to(2u) == 0u, "a release granted a later claim first");
-    REQUIRE(claim_runs(1u), "a granted claim did not hold the object");
     end_claim(1u);
-    REQUIRE(claim_runs(2u), "a granted claim did not hold the object");
+    REQUIRE(granted_to(2u) != 0u, "a writing claim's end did not grant the next claim");
     end_claim(2u);
-    arbitration_end();
+    case_end();
 }
 
-/* A take with no claim before it borrows a hold handed to a parked context;
- * while that borrow is under way two takes queue claims, and once it ends
- * only the oldest borrows, then the next: borrowing never waits for the
- * parked context, which may wait on the very driver a claim keeps, and a
- * borrow's end gives the parked context its hold back. */
-static void arbitration_borrow(void) {
-    arbitration_begin();
+/* A release grants a run of reading claims together and stops before the
+ * next writing one, which the last of the readers grants. */
+static void case_readers(void) {
+    case_begin();
     wf_shared *shared = object;
     CHECK(wf__shared_acquire(object, 1u, &executors[0].frame) == 0);
-    park_executor(4u, 1u, 1);
+    start_claim(1u, 0u);
+    start_claim(2u, 0u);
+    start_claim(3u, 1u);
+    start_claim(4u, 0u);
     wf__shared_unlock(object, 1u);
-    CHECK(atomic_load_explicit(&shared->granted, memory_order_relaxed) == &executors[4].context);
-    atomic_store_explicit(&executors[0].must_not_miss, 1u, memory_order_relaxed);
-    wf__shared_take(object, 1u);
-    atomic_store_explicit(&executors[0].must_not_miss, 0u, memory_order_relaxed);
-    CHECK(atomic_load_explicit(&shared->borrowed, memory_order_relaxed) == 1u);
-    start_claim(1u, 1u);
-    start_claim(2u, 1u);
-    CHECK(claims_in_order(1u, 2u));
-    wf__shared_unlock(object, 1u);
-    REQUIRE(atomic_load_explicit(&shared->granted, memory_order_relaxed) == &executors[4].context,
-            "a borrow's end took the parked context's hold away");
-    REQUIRE(!claim_runs(2u) && granted_to(2u) == 0u
-            && atomic_load_explicit(&shared->borrowed, memory_order_relaxed) == 0u,
-            "a later claim borrowed ahead of the oldest");
-    REQUIRE(claim_runs(1u), "the oldest claim did not borrow the hold handed to a parked context");
-    CHECK(atomic_load_explicit(&shared->borrowed, memory_order_relaxed) == 1u);
-    CHECK(atomic_load_explicit(&executors[2].holding, memory_order_acquire) == 0u);
-    end_claim(1u);
-    await_flag(&executors[2].holding);
-    REQUIRE(atomic_load_explicit(&shared->borrowed, memory_order_relaxed) == 1u,
-            "the next claim did not borrow the returned hold");
+    REQUIRE(granted_to(1u) != 0u && granted_to(2u) != 0u
+            && atomic_load_explicit(&shared->holders, memory_order_relaxed) == 2u,
+            "a release did not grant the reading claims together");
+    REQUIRE(granted_to(3u) == 0u && granted_to(4u) == 0u, "a reading claim overtook a writing one");
     end_claim(2u);
-    REQUIRE(atomic_load_explicit(&shared->borrowed, memory_order_relaxed) == 0u
-            && atomic_load_explicit(&shared->granted, memory_order_relaxed) == &executors[4].context,
-            "a borrow's end took the parked context's hold away");
-    resume_executor(4u, 1u);
-    wf__shared_unlock(object, 1u);
-    arbitration_end();
+    REQUIRE(granted_to(3u) == 0u, "a writing claim was granted beside a reader");
+    end_claim(1u);
+    REQUIRE(granted_to(3u) != 0u && granted_to(4u) == 0u, "the last reader did not grant the next claim alone");
+    end_claim(3u);
+    REQUIRE(granted_to(4u) != 0u, "a writing claim's end did not grant the next claim");
+    end_claim(4u);
+    case_end();
 }
 
 /* A guard's reservation, owned by a context that has not retried yet (its
@@ -511,8 +428,8 @@ static void arbitration_borrow(void) {
  * back when the last claim is granted; the owner's own retry then ends it
  * and the newcomer gets its turn. The reservation is installed as a
  * notification installs it; shared_object_test covers notifications. */
-static void arbitration_reservation(void) {
-    arbitration_begin();
+static void case_reservation(void) {
+    case_begin();
     wf_shared *shared = object;
     wf_context *owner = &executors[5].context;
     CHECK(wf__shared_acquire(object, 1u, &executors[0].frame) == 0);
@@ -532,7 +449,6 @@ static void arbitration_reservation(void) {
     CHECK(wf_run_take(&executors[4].driver) == NULL);
     REQUIRE(shared->arbiter == (uintptr_t)owner,
             "the last claim's grant lost the object's reservation");
-    REQUIRE(claim_runs(1u), "a granted claim did not hold the object");
     end_claim(1u);
     CHECK(wf_run_take(&executors[4].driver) == NULL);
     bind_executor(&executors[5]);
@@ -541,70 +457,29 @@ static void arbitration_reservation(void) {
     CHECK(owner->shared_turn == NULL && owner->guard_reserved == 0u);
     resume_executor(4u, 1u);
     wf__shared_unlock(object, 1u);
-    arbitration_end();
+    case_end();
 }
 
-static const struct {
-    const char *name;
-    void (*run)(void);
-} arbitration_cases[] = {
-    {"order", arbitration_order},
-    {"newcomer", arbitration_newcomer},
-    {"borrow", arbitration_borrow},
-    {"reservation", arbitration_reservation},
-};
-
-static int arbitration_check(const char *selected) {
-    unsigned ran = 0u;
-    arbitration = 1u;
-    CHECK(pthread_create(&watchdog_thread, NULL, watchdog, NULL) == 0);
-    for (size_t index = 0; index < sizeof(arbitration_cases) / sizeof(arbitration_cases[0]); ++index) {
-        if (selected != NULL && strcmp(selected, arbitration_cases[index].name) != 0) continue;
-        arbitration_cases[index].run();
-        printf("shared-take-arbitration: %s passed\n", arbitration_cases[index].name);
-        ran += 1u;
-    }
-    CHECK(ran != 0u);
-    atomic_store_explicit(&watchdog_done, 1u, memory_order_release);
-    CHECK(pthread_join(watchdog_thread, NULL) == 0);
-    CHECK(fflush(stdout) == 0);
-    return 0;
-}
-
-int main(int argc, char **argv) {
-    if (argc >= 2 && strcmp(argv[1], "--arbitration") == 0) {
-        CHECK(argc <= 3);
-        return arbitration_check(argc == 3 ? argv[2] : NULL);
-    }
-    CHECK(argc == 4 || argc == 5);
-    if (argc == 5) {
-        CHECK(strcmp(argv[4], "--scheduled") == 0);
-        scheduled = 1u;
-    }
-    uint64_t requested_n = argument(argv[1]);
-    CHECK(requested_n == 0u || requested_n == 1u || requested_n == 2u || requested_n == 8u);
-    n_y = (unsigned)requested_n;
-    cap = argument(argv[2]);
-    trial = argument(argv[3]);
-    CHECK((n_y == 0u && cap == 0u) || (n_y != 0u && cap != 0u));
-    CHECK(!scheduled || (n_y == 1u && cap == 65u));
-    CHECK(cap <= (UINT64_MAX - 1u) / MAX_Y);
-    CHECK(pthread_create(&watchdog_thread, NULL, watchdog, NULL) == 0);
-
+/* X's claim among n threads that keep taking the object. */
+static void contended(unsigned n) {
+    n_y = n;
+    atomic_store(&initial_held, 0u);
+    atomic_store(&claimed, 0u);
+    atomic_store(&y_completed, 0u);
     object = wf__shared_new(sizeof(uint64_t));
     *object_count() = 0u;
     map_object = wf__shared_map_new(2u * sizeof(uint64_t), _Alignof(uint64_t), 0u);
     table = *(void **)((unsigned char *)map_object + WF_SHARED_STATE_OFFSET);
+    for (unsigned index = 0u; index <= n_y; ++index)
+        executor_init(&executors[index], index);
     _Alignas(WF_TABLE_ENTRY_ALIGN) unsigned char record[WF_TABLE_ENTRY_SIZE];
-    uint64_t *entry = wf__table_lock_entry(table, (const unsigned char *)"E", 1u, 0u,
-                                          (struct wf_table_entry *)record);
-    CHECK(entry != NULL);
+    bind_executor(&executors[0]);
+    uint64_t *entry = lock_e(record, 0u, &executors[0]);
     entry[0] = 1u;
     entry[1] = 17u;
     wf__table_unlock_entry((struct wf_table_entry *)record, 1u);
+    unbind_executor();
 
-    for (unsigned index = 0u; index <= n_y; ++index)
-        executor_init(&executors[index], index);
     for (unsigned index = 1u; index <= n_y; ++index)
         CHECK(pthread_create(&executors[index].thread, NULL, y_thread, &executors[index]) == 0);
     CHECK(pthread_create(&executors[0].thread, NULL, x_thread, &executors[0]) == 0);
@@ -612,24 +487,21 @@ int main(int argc, char **argv) {
         CHECK(pthread_join(executors[index].thread, NULL) == 0);
 
     uint64_t total = atomic_load_explicit(&y_completed, memory_order_relaxed);
-    CHECK(total == cap * n_y && *object_count() == total + 1u);
+    CHECK(total == (uint64_t)STATEMENTS * n_y && *object_count() == total + 1u);
+    uint64_t overtakes = acquired_count - claimed_count;
+    printf("shared-take-witness: %u threads: %llu statements before the claim's\n", n,
+           (unsigned long long)overtakes);
+    REQUIRE(overtakes <= OVERTAKES, "statements overtook a waiting claim");
     wf_shared *shared = object;
     CHECK(atomic_load_explicit(&shared->holders, memory_order_relaxed) == 0u);
     CHECK(shared->waiting_tail == NULL);
     CHECK(shared->arbiter == 0u);
     CHECK(atomic_load_explicit(&shared->granted, memory_order_relaxed) == NULL);
-    CHECK(atomic_load_explicit(&shared->borrowed, memory_order_relaxed) == 0u);
-    CHECK(first_count <= acquired_count && acquired_count <= total);
-    if (n_y != 0u) {
-        CHECK(atomic_load_explicit(&first_failure, memory_order_acquire) == 1u);
-        CHECK(first_count == 0u && failed_probes != 0u);
-    } else {
-        CHECK(failed_probes == 0u && acquired_count == 0u && first_count == 0u);
-    }
-    entry = wf__table_lock_entry(table, (const unsigned char *)"E", 1u, 1u,
-                                 (struct wf_table_entry *)record);
-    CHECK(entry != NULL && entry[0] == 1u && entry[1] == 18u);
+    bind_executor(&executors[0]);
+    entry = lock_e(record, WF_TABLE_READS, &executors[0]);
+    CHECK(entry[0] == 1u && entry[1] == 18u);
     wf__table_unlock_entry((struct wf_table_entry *)record, 1u);
+    unbind_executor();
     CHECK(wf__keyed_table_count(table, 0u, sizeof(uint64_t), 0u) == 1u);
     while (wf__keyed_table_drain(table) != NULL) {
     }
@@ -638,20 +510,42 @@ int main(int argc, char **argv) {
     wf__shared_free(map_object);
     CHECK(wf__shared_release(object) != 0);
     wf__shared_free(object);
-    for (unsigned index = 0u; index <= n_y; ++index)
+    for (unsigned index = 0u; index <= n_y; ++index) {
         CHECK(wf_completion_runtime_destroy(executors[index].driver.runtime) == 0);
+        memset(&executors[index], 0, sizeof(executors[index]));
+    }
+}
+
+static void case_contended(void) {
+    contended(1u);
+    contended(2u);
+    contended(8u);
+}
+
+static const struct {
+    const char *name;
+    void (*run)(void);
+} cases[] = {
+    {"place", case_place},
+    {"order", case_order},
+    {"newcomer", case_newcomer},
+    {"readers", case_readers},
+    {"reservation", case_reservation},
+    {"contended", case_contended},
+};
+
+int main(int argc, char **argv) {
+    CHECK(argc <= 2);
+    unsigned ran = 0u;
+    CHECK(pthread_create(&watchdog_thread, NULL, watchdog, NULL) == 0);
+    for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
+        if (argc == 2 && strcmp(argv[1], cases[index].name) != 0) continue;
+        cases[index].run();
+        printf("shared-take-witness: %s passed\n", cases[index].name);
+        ran += 1u;
+    }
+    CHECK(ran != 0u);
     atomic_store_explicit(&watchdog_done, 1u, memory_order_release);
     CHECK(pthread_join(watchdog_thread, NULL) == 0);
-
-    uint64_t overtakes = acquired_count - first_count;
-    uint64_t bound = (uint64_t)BOUND_PER_Y * n_y;
-    int exceeded = overtakes > bound;
-    puts("mode,n,cap,trial,bound,y_at_first_fail,y_at_acquire,overtakes,failed_probes,y_total,drained_before_acquire,result");
-    printf("%s,%u,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64
-           ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%u,%s\n",
-           n_y == 0u ? "control" : "contended", n_y, cap, trial, bound, first_count,
-           acquired_count, overtakes, failed_probes, total, drained_at_acquire,
-           exceeded ? "bound_exceeded" : "bound_pass");
-    CHECK(fflush(stdout) == 0);
-    return exceeded ? 2 : 0;
+    return 0;
 }

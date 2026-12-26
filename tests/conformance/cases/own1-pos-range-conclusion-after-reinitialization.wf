@@ -1,0 +1,16 @@
+fn probe() -> result: unit pure {
+  doc "The box is given a whole new value after the move, so the header's range conclusion reads a live binding.";
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  release::<Box<Array<u64>>>(value: move boxed);
+  set boxed = box_array_filled::<u64>(count: 2_u64, value: 2_u64);
+  loop (
+    invariant forall kept(k in 0_u64..2_u64): 0_u64 <= boxed.inner[k]
+  ) {
+    break;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

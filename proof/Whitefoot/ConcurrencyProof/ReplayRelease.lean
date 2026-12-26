@@ -2,7 +2,6 @@ import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.ConcurrencyProof.ReplayEntry
 import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.SoloHeld
-import Whitefoot.ConcurrencyProof.JoinStorage
 import Whitefoot.ConcurrencyProof.ChildObjectEvents
 
 /-! # The paired release of the child and the starter (#1679)
@@ -236,34 +235,7 @@ theorem releaseNext {walk : Owned → List ObjId} {p : Place} {st : Strand P} {n
 
 end
 
-/-! ## Places that hold a value, and roots a release consumes -/
-
-/-- A place that holds a value exists, where every binding that holds one
-belongs to an activation that exists. -/
-theorem existsOfGet {s : Store} (bound : FrameStep.Bound s) {p : Place} {held : Held}
-    (get : s.get? p = some held) : s.placeExists p = true := by
-  have roots : ∀ r, (s.root? r).isSome = true → s.rootExists r = true := by
-    intro r some
-    cases r with
-    | binding act name => exact List.contains_iff_mem.mpr (bound act name some)
-    | _ => rfl
-  obtain ⟨r, path⟩ := p
-  cases path with
-  | nil =>
-    rw [Store.get?_root] at get
-    rw [JoinStorage.exists_root]
-    exact roots r (by rw [get]; rfl)
-  | cons i path =>
-    cases held with
-    | owned val => exact (rel_placeExists_of_get roots get).1
-    | _ =>
-      exfalso
-      simp only [Store.get?] at get
-      split at get
-      · contradiction
-      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp get
-        cases e
-      · cases get
+/-! ## Roots a release consumes -/
 
 /-- A root a strand may consume is free (`ReplayKeep.Free`). -/
 theorem free_of_consume {z : StrandId} {holding hs : List ObjId} {p : Place}
@@ -577,7 +549,7 @@ theorem released (held : SoloHeldObjectsLive)
   have stage : Stage b z v q current u w (commit nn₁ e₁) (commit nn₂ e₂) := by
     obtain ⟨es₀, L₀, tr₀, log₀, R₀⟩ := (Stage.start S invU.record).runs
     have edited := R₀.put (x := { kind := .consume, place := p }) (h := none) V₀.layout V₀.ahead site free
-      (existsOfGet invU.bound getU) (existsOfGet invW.bound getW) rfl putU putW
+      (StorePut.existsOfGet invU.bound getU) (StorePut.existsOfGet invW.bound getW) rfl putU putW
     refine ⟨invU'.record, ⟨es₀ ++ ev :: es,
       L₀ ++ [{ kind := .consume, place := p }], ?_, ?_, ?_⟩, ?_⟩
     · have tr : (commit nn₁ e₁).trace.toList = m'.trace.toList := by rw [eqU] <;> rfl

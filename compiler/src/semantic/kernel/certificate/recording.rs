@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
-use super::super::relation::{Arguments, FormationFailure, Formed, Read, Subscript, WrittenComparison};
+use super::super::relation::{Arguments, FormationFailure, Formed, PayloadRead, Read, Subscript, WrittenComparison};
 use super::{Multiplicity, Named, Premise, Step, TypeInvariant};
 use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
@@ -58,6 +58,8 @@ pub(crate) enum WrittenPremise {
         shape: Result<WrittenComparison<Read>, FormationFailure>,
         /// Each subscript the comparison reads [REL-4].
         subscripts: Vec<Subscript>,
+        /// Each payload selection it writes [REL-4].
+        payloads: Vec<PayloadRead>,
     },
     Named {
         name: String,
@@ -129,6 +131,9 @@ pub(crate) trait Lookups {
         declaration: DeclarationId,
         nominal: NominalId,
     ) -> Option<Result<TypeInvariant, String>>;
+
+    /// Whether that invariant is inactive at the instance `nominal` [REL-3].
+    fn inactive_invariant(&self, name: &str, declaration: DeclarationId, nominal: NominalId) -> bool;
 }
 
 impl WrittenCertificate {
@@ -142,8 +147,10 @@ impl WrittenCertificate {
                 let premise = match &step.premise {
                     WrittenPremise::Retired(retired) => return Err(NotPosed::Retired(*retired)),
                     WrittenPremise::Unread(why) => Premise::Unread(why.clone()),
-                    premise if self.concrete && inactive(premise, lookups) => Premise::Inactive,
-                    WrittenPremise::Comparison { formed, shape, subscripts } => Premise::Comparison {
+                    premise if (self.concrete && inactive(premise, lookups)) || names_inactive(premise, lookups) => {
+                        Premise::Inactive
+                    }
+                    WrittenPremise::Comparison { formed, shape, subscripts, payloads } => Premise::Comparison {
                         relation: match formed {
                             Ok(Formed::Plain(relation)) => Ok(relation.clone()),
                             Ok(Formed::Forall(_)) => Err(FormationFailure::Malformed {
@@ -154,6 +161,7 @@ impl WrittenCertificate {
                         shape: shape.as_ref().ok().cloned(),
                         multiplicity: step.multiplicity.clone(),
                         subscripts: subscripts.clone(),
+                        payloads: payloads.clone(),
                     },
                     WrittenPremise::Named {
                         name,
@@ -209,6 +217,16 @@ fn inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
     }
 }
 
+/// Whether a step names a type invariant inactive at the instance its first
+/// value has [REL-3], whatever function writes the step. A name the lexical
+/// lookup finds is no type's.
+fn names_inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
+    let WrittenPremise::Named { name, lexical: None, first_type: Some((declaration, nominal)), .. } = premise else {
+        return false;
+    };
+    lookups.inactive_invariant(name, *declaration, *nominal)
+}
+
 /// A recording's lookups: the relations the new formation formed, and the
 /// type invariants' names.
 struct Recorded<'r> {
@@ -228,6 +246,12 @@ impl Lookups for Recorded<'_> {
         _nominal: NominalId,
     ) -> Option<Result<TypeInvariant, String>> {
         self.records.type_lookup(name, Some(declaration), self.relations)
+    }
+
+    // The active rules, which a recording reads, admit no generic struct's
+    // invariant [TYPE-11].
+    fn inactive_invariant(&self, _name: &str, _declaration: DeclarationId, _nominal: NominalId) -> bool {
+        false
     }
 }
 

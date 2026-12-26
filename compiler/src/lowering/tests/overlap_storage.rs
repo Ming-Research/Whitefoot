@@ -5,6 +5,21 @@
 
 use super::*;
 
+/// The storage answers of the function whose permissions are `permissions`.
+fn storage_of<'checked>(
+    checked: &'checked crate::CheckedProgram,
+    permissions: &crate::semantic::permission::FunctionPermissions,
+) -> &'checked [crate::semantic::overlap::CallStoragePair] {
+    let function = checked
+        .data
+        .permission
+        .functions
+        .iter()
+        .position(|judged| judged.function == permissions.function)
+        .expect("a permission table of the program");
+    &checked.data.overlap.functions[function].storage
+}
+
 /// Implicit awaits do not split an IR block and do not change PAR-1 source
 /// permission. They still end a compute window before the awaiting site,
 /// including when adjacent-pair recovery revisits a discarded singleton.
@@ -170,7 +185,7 @@ fn main() -> status: std::process::ExitStatus pure waits {{
 
 // The recursive owning-element split that lost its offers when the storage
 // boundary discarded the permission judgment's retained range proofs.
-const OWNING_RANGE_VISIT: &str = r#"enum Frontier {
+pub(crate) const OWNING_RANGE_VISIT: &str = r#"enum Frontier {
   doc "A sparse directory over stable element slots.";
   Vacant();
   Mark();
@@ -232,8 +247,7 @@ fn proved_disjoint_owning_ranges_keep_recursive_overlap_and_lane_emission() {
                 )
                 .is_some()
         );
-        let boundary = permissions
-            .storage_pairs
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -296,8 +310,7 @@ fn overlapping_owning_ranges_do_not_form_a_recursive_overlap_group() {
             !pair.verdict.is_eligible(),
             "overlapping writes deny PAR-1: {pair:?}"
         );
-        let boundary = permissions
-            .storage_pairs
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -355,8 +368,7 @@ fn nonadjacent_owning_range_members_use_their_own_pair_proofs() {
             .collect::<Vec<_>>();
         let first = &calls[0].statement;
         let third = &calls[2].statement;
-        let boundary = permissions
-            .storage_pairs
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|pair| pair.first == *first && pair.second == *third)
             .expect("nonadjacent storage pair");
@@ -387,7 +399,7 @@ fn nonadjacent_owning_range_members_use_their_own_pair_proofs() {
 
 // Ignored reference arguments have no read effect, but still need live
 // storage at entry. This isolates lowering's boundary from PAR-1 denial.
-const IGNORED_OWNING_RANGE: &str = r#"fn replace(values: &[Box<u64>]) -> result: unit writes(values) {
+pub(crate) const IGNORED_OWNING_RANGE: &str = r#"fn replace(values: &[Box<u64>]) -> result: unit writes(values) {
   let count = values^.len;
   if 0_u64 < count {
     let fresh = box_new::<u64>(value: 1_u64);
@@ -583,8 +595,7 @@ fn assert_call_rooted_match_storage_boundary(
                 .is_some(),
             "arm effects must survive even when proof separates them: {pair:?}"
         );
-        let boundary = permissions
-            .storage_pairs
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -769,8 +780,7 @@ fn assert_conditional_storage_boundary(source: &[u8], next: &str, conflict_suffi
                 .is_some(),
             "the guarded call must retain its storage effects even when proof separates them: {pair:?}"
         );
-        let boundary = permissions
-            .storage_pairs
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -953,8 +963,7 @@ fn noncall_members_keep_pair_local_release_borrow_boundaries() {
                         && run.sites[2].callee_name == "ignore"
                 })
                 .expect("release, non-call set and final call are source-independent");
-            let boundary = permissions
-                .storage_pairs
+            let boundary = storage_of(&checked, permissions)
                 .iter()
                 .find(|pair| {
                     pair.first == run.sites[0].statement && pair.second == run.sites[1].statement
@@ -986,9 +995,7 @@ fn noncall_members_keep_pair_local_release_borrow_boundaries() {
     }
 }
 
-#[test]
-fn noncall_displaced_owners_join_borrows_before_release() {
-    let source = br#"struct Pair {
+pub(crate) const DISPLACED_OWNERS: &str = r#"struct Pair {
   first: Box<u64>;
   second: Box<u64>;
 }
@@ -1022,7 +1029,10 @@ fn pair_scalar(value: &u64, fresh: u64, seed: u64) -> result: u64 writes(value) 
   return b;
 }
 "#;
-    with_checked(source, |checked| {
+
+#[test]
+fn noncall_displaced_owners_join_borrows_before_release() {
+    with_checked(DISPLACED_OWNERS.as_bytes(), |checked| {
         for (name, conflict) in [
             ("pair_conflicting", true),
             ("pair_disjoint", false),
@@ -1037,8 +1047,7 @@ fn pair_scalar(value: &u64, fresh: u64, seed: u64) -> result: u64 writes(value) 
                 permissions.runs.iter().any(|run| run.sites.len() == 3),
                 "all three statements remain source-independent: {name}"
             );
-            let boundary = permissions
-                .storage_pairs
+            let boundary = storage_of(&checked, permissions)
                 .iter()
                 .find(|pair| pair.second_name == "a set statement")
                 .expect("the borrow/replacement pair has storage evidence");
@@ -2063,9 +2072,7 @@ fn calls_to(program: &IrProgram, caller: &IrFunction, names: &[&str]) -> Vec<IrV
 /// earlier swap releases only storage below `old^.cells.inner[i].a`, which
 /// lies in the block that slot points to. Snowghost's `take_prepared` swaps
 /// sibling fields of one element this way.
-#[test]
-fn a_release_below_a_loaded_owner_slot_keeps_the_overlap_group() {
-    let source = br#"struct Pair {
+pub(crate) const SWAPPED_SIBLINGS: &str = r#"struct Pair {
   a: Box<u64>;
   b: Box<u64>;
 }
@@ -2086,7 +2093,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_checked(source, |checked| {
+
+#[test]
+fn a_release_below_a_loaded_owner_slot_keeps_the_overlap_group() {
+    with_checked(SWAPPED_SIBLINGS.as_bytes(), |checked| {
         let permissions = checked
             .data
             .permission
@@ -2114,7 +2124,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "{pair:?}"
         );
     });
-    with_ir_mode(source, OverlapLowering::On, |program| {
+    with_ir_mode(SWAPPED_SIBLINGS.as_bytes(), OverlapLowering::On, |program| {
         let take = function(program, "take");
         // A generic prelude row's instance carries its instance key after
         // `$instance$`.
@@ -2148,4 +2158,81 @@ fn main() -> status: std::process::ExitStatus pure {
             program.actualization_ledger()
         );
     });
+}
+
+/// A call whose `ensures` the certificate of a permitted loop needs is lowered
+/// into no group with the access it bounds [PAR-1]. Where a test bounds the
+/// access instead, the same two calls form a group.
+#[test]
+fn a_call_a_certificate_around_it_needs_is_not_handed_out_beside_the_access() {
+    let groups = |bound: &str, stated: &str| {
+        let source = format!(
+            r#"fn settled(value: u64) -> result: u64 pure contract {{
+  ensures result == value;
+  ensures result < 4_u64;
+}} {{
+  if value < 4_u64 {{
+    return value;
+  }}
+  loop @spin {{
+    let idle = 0_u64;
+  }}
+}}
+
+fn peek(cell: &u64) -> result: u64 reads(cell) {{
+  return cell^;
+}}
+
+fn cells(count: u64, at: u64, out: &[u64]) -> result: u64 writes(out) contract {{
+  requires count <= 1000_u64;
+}} {{
+  for (
+    k in 0_u64..count,
+    apart(a, b) {{
+    }}
+  ) {{
+    let base = k * 4_u64;
+    if base < out^.len {{
+      set out^[base] = k;
+    }}
+    if at < {bound} {{
+      let p = base + at;
+      if p < out^.len {{
+        let one = settled(value: at);
+{stated}        let two = peek(cell: &out^[p]);
+      }}
+    }}
+  }}
+  return 0_u64;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+        );
+        with_checked(source.as_bytes(), |checked| {
+            let judged = checked.data.permission.named("cells").unwrap();
+            assert!(judged.loops[0].verdict.is_permitted(), "{judged:?}");
+            let program = lower_checked(checked, OverlapLowering::On).expect("the loop lowers");
+            program
+                .functions()
+                .iter()
+                .map(|function| {
+                    let calls = calls_to(&program, function, &["settled", "peek"]);
+                    let holds = |group: &&crate::IrOverlap| {
+                        let held = |call| group.members.contains(call);
+                        calls.iter().filter(|call| held(*call)).count() >= 2
+                    };
+                    function.overlaps().iter().filter(holds).count()
+                })
+                .sum::<usize>()
+        })
+    };
+    assert!(groups("4_u64", "") > 0, "a tested bound leaves the group");
+    assert_eq!(
+        groups("4000_u64", "        invariant small: at < 4_u64;\n"),
+        0,
+        "the certificate needs what `settled` ensures"
+    );
 }

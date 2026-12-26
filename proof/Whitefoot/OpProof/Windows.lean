@@ -4,7 +4,8 @@ import Whitefoot.OpProof.Common
 # The proofs of part L5: windows and pages
 
 The file of item 862, which proves `PagedReplacementCopiesBounded`,
-`PageLengthBound`, `SubscriptInBoundsSelectsFilled`, `LayoutMeasuresAgree`,
+`PageLengthBound`, `SubscriptInBoundsSelectsFilled`, `WindowMeasuresBounded`,
+`EntryOffsetsInjective`, `LayoutMeasuresAgree`,
 `ClearReleasesInOrder` and `FreeEmptyReleasesNoElement` outright, taking no
 other piece's statement as a premise
 (`research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
@@ -71,17 +72,17 @@ theorem pageLengthBound : PageLengthBound := by
 /-! ## A window's view -/
 
 /-- A well-formed window's length is at most its capacity, and its head is
-below a positive capacity (WIN-1). -/
+zero or below the capacity (WIN-1). -/
 theorem view_bounds {L : WindowLayout} {w : Owned} {v : View} (hv : L.view w = some v) :
-    v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) := by
+    v.len ≤ v.cap ∧ (v.head = 0 ∨ v.head < v.cap) := by
   -- The test `view` makes once its measures and slots are read, over any
   -- elements `E` and filled count `F`.
   have key : ∀ (n c h : Nat) (ss : List (Option Owned)) (E : List Owned) (F : Nat),
-      (if (decide (n ≤ c) && ss.length == c && (c == 0 || decide (h < c))) = true then
+      (if (decide (n ≤ c) && ss.length == c && (h == 0 || decide (h < c))) = true then
         (if (E.length == n && F == n) = true then some ({ elems := E, cap := c, head := h } : View)
         else none)
       else none) = some v →
-      v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) := by
+      v.len ≤ v.cap ∧ (v.head = 0 ∨ v.head < v.cap) := by
     intro n c h ss E F hv
     split at hv
     · rename_i hc
@@ -146,6 +147,39 @@ theorem subscriptInBoundsSelectsFilled : SubscriptInBoundsSelectsFilled := by
     show v.elems[((v.head + i) % v.cap + v.cap - v.head % max v.cap 1) % max v.cap 1]? = some v.elems[i]
     rw [slot_index_roundtrip hh hic]
     exact List.getElem?_eq_getElem hlen
+
+theorem windowMeasuresBounded : WindowMeasuresBounded := by
+  intro L w v hv
+  obtain ⟨hl, hh⟩ := view_bounds hv
+  constructor
+  · show ∀ c, some v.cap = some c → v.len ≤ c
+    intro c hc
+    cases hc
+    exact hl
+  · show ∀ c, some v.cap = some c → v.head ≤ c
+    intro c hc
+    cases hc
+    omega
+
+/-- The place of an entry holds the whole key, so two offsets that select one
+place select one key, which stands once in the set. -/
+theorem entryOffsetsInjective : EntryOffsetsInjective := by
+  intro m ks valid i j p hi hj
+  unfold Prelude.KeySet.valid at valid
+  have distinct : ks.keys.Nodup :=
+    (of_decide_eq_true (Bool.and_eq_true_iff.mp valid).1).2.2.2
+  have hi' : (ks.keys.map m.entry)[i]? = some p := hi
+  have hj' : (ks.keys.map m.entry)[j]? = some p := hj
+  rw [List.getElem?_map] at hi' hj'
+  obtain ⟨a, ha, ea⟩ := Option.map_eq_some_iff.mp hi'
+  obtain ⟨b, hb, eb⟩ := Option.map_eq_some_iff.mp hj'
+  have path : m.path ++ [Layout.slots, Sparse.index a] = m.path ++ [Layout.slots, Sparse.index b] :=
+    congrArg Place.path (ea.trans eb.symm)
+  have key : a = b :=
+    Sparse.index_injective (List.cons.inj (List.cons.inj (List.append_cancel_left path)).2).1
+  subst key
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp ha
+  exact (List.Nodup.getElem?_inj lt distinct).mp (ha.trans hb.symm)
 
 theorem layoutMeasuresAgree : LayoutMeasuresAgree := by
   intro L w v hv

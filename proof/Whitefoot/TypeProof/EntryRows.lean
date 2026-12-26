@@ -211,8 +211,8 @@ end L3
 theorem entryRowsRecovered_of_viewSources (views : ViewSources) : EntryRowsRecovered := by
   obtain ⟨enc, faithful, view⟩ := views
   refine ⟨L3.EntryRows.liftRows enc, ?_⟩
-  intro ops sources e inputs vs complete
+  intro ops sources e vs complete
   obtain ⟨sel, u, passed⟩ := e.modules
-  exact L3.EntryRows.recovers faithful (view _ _ sel _ u passed inputs) (sources e) complete
+  exact L3.EntryRows.recovers faithful (view _ _ sel _ u passed) (sources e) complete
 
 end Kernel

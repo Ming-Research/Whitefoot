@@ -255,7 +255,8 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         exact HoldingStep.same hst rfl rfl rfl
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hss
@@ -345,6 +346,16 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             rw [hM1s] at h2
             exact HoldingStep.ends hst h2 rfl
               ⟨f, callers, n, fn, j, k, b, node, x, hmode, hp, hfr, hfn, hb, hnd, hl, hn, rfl, hmode, rfl⟩
+          | input dest n =>
+            have h2 := ctlInput_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
+          | host name args waits dest writes n =>
+            obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
+          | endExecution name args status dest =>
+            exact HoldingStep.unchanged hst ((ctlEnd_strands hss).trans hM1s)
           | _ => exact False.elim stays
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
@@ -355,6 +366,7 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
       · exact HoldingStep.same hst h2 hid hh
       · exact HoldingStep.takes hst h2 hid
           ⟨o, hd, seen, next, g, rest, hmode, hp, hh0, hfr, hwait, hh, hmd, hf'⟩
+    · exact HoldingStep.same hst (resumed_strands hend hs hcomp hexh hp hfr hmode hss) rfl rfl
 
 /-! ## The labels of the stacks -/
 
@@ -461,7 +473,7 @@ def HoldingChangesAreLabelled : Prop :=
   AtomicStackHolds →
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
     (s : StrandId) (st st' : Strand P),
-    R.Reached m → m.strand? s = some st → stepBy R.code R.env m s = some m' → m'.ended = none →
+    R.Reached m → R.Reached m' → m.strand? s = some st → stepBy R.code R.env m s = some m' → m'.ended = none →
     m'.strand? s = some st' →
     (∀ o, st.holding = [] → st'.holding = [o] →
       ∃ (g : Frame P) (rest : List (Frame P)) (x : String), st'.frames = g :: rest ∧
@@ -502,16 +514,12 @@ theorem holdingChangePoints : HoldingChangePoints := by
 
 open HoldingChanges in
 theorem holdingChangesAreLabelled : HoldingChangesAreLabelled := by
-  intro hasl C P Ty _ _ R m m' s st st' hrm hs hstep hend' hs'
+  intro hasl C P Ty _ _ R m m' s st st' hrm hrm' hs hstep hend' hs'
   obtain ⟨⟨st1, hs1, hcase⟩, _, _⟩ := holdingChangePoints C P Ty R m m' s st hrm hs hstep
   have e1 : st1 = st' := Option.some.inj (hs1.symm.trans hs')
   rw [e1] at hcase
   obtain ⟨_, _, hn⟩ := stepBy_next hstep
   obtain ⟨hend, _, _⟩ := stepStrand_next_shape hn
-  have hrm' : R.Reached m' := by
-    obtain ⟨hreal, hproves, hreach, hconst⟩ := hrm
-    unfold Realized.Reached
-    exact ⟨hreal, hproves, hreach.tail (s := .strand s) hstep, hconst⟩
   have A := hasl C P Ty R m s st hrm hend hs
   have A' := hasl C P Ty R m' s st' hrm' hend' hs'
   have hA := A.1

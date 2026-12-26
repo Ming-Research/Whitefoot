@@ -366,7 +366,7 @@ def joinResults (m : Machine P) (s : StrandId) (r : StrandReach) :
 -- spec WAIT-2 37c1d559b090ed8b
 -- spec WAIT-3 b831ecc6b88c2509
 -- spec WAIT-3 108e59243bc084eb
--- spec SHARE-2 2b6245bdd58350e8
+-- spec SHARE-2 35deaf7c891043ea
 -- spec HOST-2 bab4a054b1102861
 -- spec HOST-2 a8b40a50f3fad47d
 -- spec HOST-2 34839e3d310bb09d
@@ -389,7 +389,8 @@ a row's is (`Strand.writes`), so a member reaches the same places under
 either choice and a read-only statement's block writes its state through no
 step.
 
-A host call that waits becomes outstanding and the strand waits legally
+A host call that waits becomes outstanding, its frame moves to the point it
+resumes at, as a call moves its caller's, and the strand waits legally
 until the host produces its outcome (`produceStep`); one that does not wait
 completes in its own step, its outcome produced at once, and may be in a
 member. A host call that ends the execution (`endExecution`) does not
@@ -532,11 +533,11 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     let m := m.setCounts o { c with sites := c.sites + 1 }
     if env.overlap o c.sites then
       let (m', ids) := startMembers m s o c.sites cells st.reach 0 members
-      .next (m'.setStrand { st with mode := .joining ids cells next }) eff
+      .next ((m'.noteLaunch o c.sites f.point).setStrand { st with mode := .joining ids cells next }) eff
     else
       let (m', fs) := inOrderMembers m o c.sites 0 members
       let m' := m'.emit s ((fs.zip members).flatMap fun (g, (_, args)) => bindEvents g.act args)
-      .next (m'.setStrand { st with frames := fs ++ here next }) eff
+      .next ((m'.noteLaunch o c.sites f.point).setStrand { st with frames := fs ++ here next }) eff
   | .create kind walk value dest next =>
     let c := m.counts o
     match create m s st.writes (o, c.creations) kind walk value (st.reached dest) with
@@ -559,7 +560,8 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .scopeExit ends rel next =>
     let rel := rel.map fun (p, w) => (st.reached p, w)
     if rel.all fun (p, _) => ({ kind := .consume, place := p } : Access).admitted st.writes then
-      let m := if ends.isEmpty then m else m.emit s [.scopeEnd ends]
+      let gone := ends.map (Root.binding f.act)
+      let m := if gone.isEmpty then m else m.emit s [.scopeEnd gone]
       .next (m.setStrand { st with frames := here next,
                                    pending := st.pending ++ rel.map fun (p, w) => Pending.release p w }) eff
     else .stop (.stuck "a release of a place whose root does not admit its consumption")
@@ -584,7 +586,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       if st.member then .stop (.stuck whyMemberHost)
       else
         .next ((m.emit s [.hostCall fn args k]).setStrand
-          { st with mode := .host k dest writes next none }) (eff ++ [.host])
+          { st with frames := here next, mode := .host k dest writes next none }) (eff ++ [.host])
     else
       -- A host call that does not wait completes in its own step: the host
       -- produces its outcome and the context resumes with it at once.
@@ -603,7 +605,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       .next ((m.setCounts o { c with inputs := c.inputs + 1 }).setStrand
         { st with frames := here next }) eff
     | .error e => .stop (.stuck e)
-  | .endExecution fn args status =>
+  | .endExecution fn args status _ =>
     if st.member then .stop (.stuck whyMemberHost)
     else
       let c := m.counts o
@@ -646,16 +648,18 @@ def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
       let st := { st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) }
       .next ((m.dropActivation act).setStrand st) []
 
+-- spec EXEC-8 9297a86b16c49d11
 /-- Whether the execution has met exhaustion: the trusted base says that the
-next step of some strand that has not completed meets it. -/
+next step of some strand that has not completed meets it, and with that step
+every strand that has not completed does. -/
 def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
   m.strands.any fun x => !x.completed && env.exhaust x.id x.steps
 
 -- spec SHARE-3 60b70ff63f40e83f
--- spec SHARE-3 479219d99562fc1d
+-- spec SHARE-3 e21f139e01feccd2
 -- spec SHARE-3 8a040f393bd3b2a1
 -- spec SHARE-3 00281fad6c0fb3d0
--- spec SHARE-3 5c4440f7a1faebb5
+-- spec SHARE-3 5a52cd7654cdbef6
 /-- A step of a begun atomic statement on object `o` with header `h`, whose
 guard has read the one-word cells' values `seen` so far. Each word the guard
 reads is a read of its own, a shared effect, before the statement's point;
@@ -665,7 +669,9 @@ the statement takes effect there, a shared effect, and holds the object until
 it completes. Between a word's read and the point another strand may claim
 the word; a test that is false then reads the words again, and one that is
 false with every word's claims unchanged waits, the strand stopping until a
-step of another strand changes the state its test reads or claims a word. -/
+step of another strand changes the state its test reads or claims a word. A
+source's header names no word [SHARE-2], so its statement goes to the point at
+once and its false guard waits for a change of the object's state alone. -/
 def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
     (seen : List (Held × Nat)) (next : P) : StrandStep P :=
   let s := st.id
@@ -702,9 +708,11 @@ def waitingAtJoin (m : Machine P) (ids : List StrandId) : Option StrandId :=
     | none => false
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
--- spec EXEC-8 875e32cb0f8b6392
+-- spec EXEC-8 1df351a35bab7953
+-- spec EXEC-8 31ed5c849fc16372
 -- spec WAIT-3 2b1e5ce64c3d94a3
-/-- The next step of strand `s`. Once the execution has ended no strand takes
+/-- The next step of strand `s`. Once the execution has ended or met resource
+exhaustion no strand takes
 a step, so no join, release or other scope exit executes, and a join of a
 started strand that has not completed stays uncompleted, which is no abort
 [WAIT-3]; the end is the return of the entry, which the root context `[]`
@@ -770,7 +778,7 @@ def terminatesBy (env : Env) (n : Nat) : Bool :=
 /-- Whether the inputs say that the host terminates the execution now. -/
 def terminates (env : Env) (m : Machine P) : Bool := terminatesBy env m.hostDone
 
--- spec EXEC-7 2a11fc496c29c216
+-- spec EXEC-7 ac66785949ef8c9f
 /-- Whether the inputs give strand `s` its turn for an effect that comes `k`
 places after the effects of its kind already taken, the orders naming the
 origin of its running activation. Host effects, the steps
@@ -999,7 +1007,7 @@ inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ src, stepAt c env m src = none
 
--- spec WAIT-2 448d358cdfa11c0d
+-- spec WAIT-2 d5a6ad38ba6c5135
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
 gives the source, a strand or one of the host's steps, that tries to step, is
 fair when each source that can step at some turn either steps or stops being
@@ -1019,13 +1027,15 @@ takes effect, and `StarvationFree` states that part of its promise.
 `Fair` is what the model requires of a schedule, and it requires it of every
 execution and of every source, each member of an overlap site included. The
 runtime is trusted to keep WAIT-2's promise, which the model does not prove,
-and WAIT-2 promises less than `Fair` asks in two places. It promises a context
-its next step only while at most as many contexts as the runtime has drivers
-compute for ever (`BoundedComputing`) and every statement's block ends
-(`BlocksEnd`), and it promises nothing to one member beside another of the
-same run that never completes, whose steps are the steps of one context. A
-statement that takes `Fair` as its premise therefore speaks of the runtime's
-executions where both premises hold and no such member exists, such as each
+and WAIT-2 promises less than `Fair` asks in three places. It promises a
+context its next step only while at most as many contexts as the runtime has
+drivers compute for ever (`BoundedComputing`), whether or not every block
+ends. It promises a begun statement its effect only while, in addition, every
+statement's block ends (`BlocksEnd`). And it promises nothing to one member
+beside another of the same run that never completes, whose steps are the steps
+of one context. A statement that takes `Fair` as its premise therefore speaks
+of the runtime's executions where both premises hold and no such member
+exists, such as each
 fair execution that ends (`reachesWaits_of_ended`, `FairEnd.lean`), among them
 every fair execution of the first case (`firstCase_reachesWaits`). -/
 def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StepSource) : Prop :=
@@ -1102,7 +1112,8 @@ theorem boundedComputing_of_reachesWaits {env : Env} {ms : Nat → Machine P}
     obtain ⟨k, hk, hset⟩ := h n s st hst hmem
     exact absurd hset (hnever k hk)
 
-/-- WAIT-2's second premise of progress, for both alike, read of one execution:
+/-- WAIT-2's second premise of progress, for a begun statement's effect alone
+and not for a context's next step, read of one execution:
 each strand that holds an object, which it does from the step at which its
 statement takes effect until the statement completes, holds none at some later
 turn, unless the execution has ended or met exhaustion by then. The evaluation
@@ -1121,7 +1132,7 @@ def AtStatement (m : Machine P) (s : StrandId) (o : ObjId) (h : Atomic) (next : 
 
 /-- The value at `m` of the guard of a statement on `o` with the header `h`:
 its test on the object's state and on the values the one-word cells it reads
-hold then [SHARE-3]; false where such a cell holds no value or the test is
+hold then; false where such a cell holds no value or the test is
 not defined. A header with no guard has the test that is true. -/
 def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
   match h.words.mapM m.store.get? with
@@ -1131,14 +1142,15 @@ def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
     | .error _ => false
   | none => false
 
--- spec WAIT-2 448d358cdfa11c0d
+-- spec WAIT-2 d5a6ad38ba6c5135
 /-- An unbounded execution `ms` is free of starvation under `drivers` drivers
 when, while at most that many contexts compute for ever (`BoundedComputing`)
 and every statement's block ends (`BlocksEnd`), each atomic statement that has
 begun, and that has no guard or whose guard is true in its object's state and
-in the one-word cells it reads at every turn from some turn on, takes effect:
-at some later turn its strand is no longer at that statement, unless the
-execution has ended [EXEC-8] or met exhaustion [SCOPE-3] by then.
+in the words its header names, none for a source's statement [SHARE-2], at
+every turn from some turn on, takes effect: at some later turn its strand is no
+longer at that statement, unless the execution has ended [EXEC-8] or met
+exhaustion [SCOPE-3] by then.
 
 Unlike `Fair`, it is conditional: of an execution in which more contexts than
 drivers compute for ever, or in which a block never ends, it asks nothing, as

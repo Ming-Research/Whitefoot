@@ -103,7 +103,7 @@ fn priority_queue_sift_rise<interface PriorityOrder<T, E>, const ceiling: u64>(q
   return unit;
 }
 
-fn priority_queue_child<interface PriorityOrder<T, E>, const ceiling: u64>(queue: &PriorityQueue<T, ceiling>, left: u64, env: &E) -> selected: u64 reads(env), reads(queue.storage) contract {
+fn priority_queue_child<interface PriorityOrder<T, E>, const ceiling: u64>(queue: &PriorityQueue<T, ceiling>, left: u64, env: &E) -> selected: u64 reads(queue.storage), reads(env) contract {
   requires left < queue^.storage.inner.len;
   ensures selected >= left;
   ensures selected < queue^.storage.inner.len;
@@ -140,10 +140,8 @@ fn priority_queue_sift_sink_indexed<interface PriorityOrder<T, E>, P, fn placed(
     if at >= parents {
       return unit;
     }
-    invariant children: 2_u64 * at + 2_u64 <= count {
-      use (2_u64 * parents <= count);
-      use 2 times (at < parents);
-    }
+    invariant near: at + parents + 1_u64 <= count;
+    invariant children: 2_u64 * at + 2_u64 <= count;
     let doubled = at * 2_u64;
     let left = doubled + 1_u64;
     let best = priority_queue_child::<PriorityOrder<T, E>, ceiling>(queue: queue, left: left, env: order_env);

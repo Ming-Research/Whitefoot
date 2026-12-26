@@ -1,0 +1,31 @@
+fn probe(x: u64, y: u64, p: u64, q: u64, c: Bool, d: Bool) -> r: unit pure contract {
+  requires p <= 1000_u64;
+  requires q <= 1000_u64;
+  requires y <= p;
+  requires y <= q;
+} {
+  let a = x;
+  let b = y;
+  if c {
+    set a = p;
+    set b = p;
+  } else {
+    set a = q;
+    set b = q;
+  }
+  let e = x;
+  let f = y;
+  if d {
+    set e = p;
+    set f = p;
+  } else {
+    set e = q;
+    set f = q;
+  }
+  invariant kept: y + y <= b + f;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

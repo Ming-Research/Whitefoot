@@ -1,6 +1,6 @@
 # Snapshot export
 
-How source requests a restricted snapshot of a map, what the export holds and encodes, how its records stream, and what its fork route promises.
+How source requests a restricted snapshot of a map, what the export holds and encodes, how its records stream, and what its fork route promises; the draft's library has no `std::snapshot`.
 
 ### decision snapshot-capture-is-a-typed-host-function
 Source requests a restricted snapshot through the generic host function `std::snapshot::capture_export`, given a prepared linear reserve, a whole map and a sequence cut.

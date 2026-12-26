@@ -73,7 +73,7 @@ jobs:
     steps:
       - name: Download the unpublished candidate from this workflow run
         if: inputs.artifact_name != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ${{ inputs.artifact_name }}
           path: candidate
@@ -147,7 +147,7 @@ jobs:
           PY
 
       - name: Keep the verified inputs for both hosts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: package-acceptance-inputs
           path: candidate/
@@ -156,7 +156,7 @@ jobs:
 
       - name: Upload candidate verification logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: package-acceptance-input-verification
           path: ${{ runner.temp }}/package-prepare/
@@ -176,16 +176,16 @@ jobs:
       # github.workflow_sha is the caller's workflow revision for workflow_call,
       # or this dispatch's workflow revision. It owns the maintained runner and
       # witness; prepare's verified commit identifies only the candidate bytes.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: package-acceptance-inputs
           path: candidate
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           path: candidate-source
@@ -275,7 +275,7 @@ jobs:
 
       - name: Upload Linux command, inventory and execution logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: package-acceptance-${{ matrix.mode }}
           path: ${{ runner.temp }}/package-${{ matrix.mode }}/logs/
@@ -292,16 +292,16 @@ jobs:
     steps:
       # Use the same maintained runner and witness revision as Linux, rather
       # than requiring those acceptance files to exist in the candidate commit.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: package-acceptance-inputs
           path: candidate
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           path: candidate-source
@@ -370,7 +370,7 @@ jobs:
 
       - name: Upload macOS command, inventory and denial logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: package-acceptance-macos-arm64
           path: ${{ runner.temp }}/package-macos/logs/
@@ -386,11 +386,11 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: package-acceptance-inputs
           path: candidate
@@ -416,7 +416,7 @@ jobs:
 
       - name: Upload Windows command, inventory and import logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: package-acceptance-windows-x86_64
           path: ${{ runner.temp }}/package-windows/logs/
@@ -445,17 +445,17 @@ jobs:
     steps:
       # The recipe is the workflow revision's; the compiler and its tests are
       # the candidate commit's, which built the archive's compiler.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           path: recipe
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           path: source
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: package-acceptance-inputs
           path: candidate
@@ -498,7 +498,7 @@ jobs:
 
       - name: Upload the logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: selected-clang-tests-${{ matrix.platform }}
           path: ${{ runner.temp }}/gate-tests/
@@ -514,17 +514,17 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           path: recipe
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.commit }}
           path: source
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: package-acceptance-inputs
           path: candidate
@@ -562,7 +562,7 @@ jobs:
 
       - name: Upload the logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: selected-clang-tests-windows-x86_64
           path: ${{ runner.temp }}/gate-tests/

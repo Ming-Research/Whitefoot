@@ -23,7 +23,7 @@ runs:
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
         echo "key=$prefix${sources:?}" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/cache/restore@v4
+    - uses: actions/cache/restore@v6
       id: cache
       with:
         path: compiler/target
@@ -51,7 +51,7 @@ runs:
           *) echo "Unknown build: $ROLE" >&2; exit 1 ;;
         esac
 
-    - uses: actions/cache/save@v4
+    - uses: ./.github/actions/cache-save
       if: steps.warm.outcome == 'success'
       with:
         path: compiler/target

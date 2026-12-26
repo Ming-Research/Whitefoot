@@ -243,6 +243,15 @@ own investigation. Neither is implemented or silently used by this witness.
 
 ## Claim arbitration
 
+This section describes the claims as first built, by statements that kept
+their thread. The queue, its order and its turns with the parked statements
+are still in use, and so is the claim at the first miss. Since then a claimant
+that has watched its claim for a bounded spin parks, its record lies in its
+context, a grant makes a parked claimant's context ready, reading claims directly
+behind a reading one are granted with it, and borrowing is gone, since the
+claimant no longer keeps a driver that a grantee could need. See
+[Statements that wait while they hold something](../driver-handoff/DESIGN.md#statements-that-wait-while-they-hold-something).
+
 The implementation uses **K = 1 failed admission confirmed under O's lock**.
 An optimistic observation is not the registration point: until its claim is
 queued, every look of `wf__shared_take` takes the lock. On the first
@@ -673,6 +682,13 @@ the program) or when the take program's emitted LLVM calls neither
 take). It records image hashes, the call-site counts of both compilers'
 LLVM, and whether the two compilers emit the same LLVM.
 
+Since 2026-12-24 the script counts calls alone. Before, it also counted the
+runtime's declarations, which every image has, so it could not refuse. Today's
+compilers take the object of `take.wf` before the entry, through
+`wf__shared_acquire`, and call neither `wf__shared_take` nor a group
+acquisition (workflow run 51618969452, on main at c5285e963 and on b0ddd5e02),
+so the build refuses `take` until the program is written anew.
+
 **Cells.** Six arms (two programs by three images) on CPU lists `0`,
 `0,2`, `0,2,4,6` and `0,2,4,6,8,10,12,14`, one hyperthread of each of 1, 2,
 4 and 8 P-cores, with `WF_DRIVERS` 1, 2, 4 and 8. Each cell lasts 3 s.
@@ -723,44 +739,46 @@ claims wait, guard reservations or other hosts.
 ## Required regression and pending evidence
 
 `compiler/Makefile` includes `shared-take-witness` in `completion-test` and
-both the claim and disabled-escalation images in `completion-test-images`.
-The maintained `compiler/src/backend/completion/shared_take_check.py` runs
-with `--require-bound`, validates raw counts and child exits independently,
-and rejects missing evidence or runtime errors. The research sweep imports
-that validator; the gate has no research dependency.
+its image in `completion-test-images`. The program
+(`compiler/src/backend/completion/shared_take_witness.c`) checks its own rules
+and exits 1 with a message that names the first broken one. Its cases:
 
-The fixed gate inventory contains:
+- `place`: at its first look after a miss, before it parks, a statement's
+  claim is queued and refuses a newcomer that reads; an unlock grants it the
+  object while it still runs, and does not make its context ready.
+- `order`: claims queue in arrival order behind readers already holding O; a
+  reader arriving then parks; the parked head's due handoff precedes the
+  oldest claim; then the oldest claim precedes the next due parked handoff,
+  and so on in turn.
+- `newcomer`: a newcomer take with a claim waiting queues behind it, and does
+  not read beside the readers.
+- `readers`: a release grants the reading claims at the head of the queue
+  together and stops before the next writing one, which the last of the
+  readers grants.
+- `reservation`: with a reservation installed for a context that has not
+  retried and a newcomer parked behind it, the claim's queue keeps the
+  reservation, the next free unlock grants the claim and wakes no one, and
+  the last grant hands the reservation back to the slot.
+- `contended`: X's claim among 1, 2 and 8 threads that keep taking O. X holds
+  a real map entry and parks. At most two statements may complete between its
+  claim and its hold, the hold in force and one parked handoff, which is far
+  inside the registered 64 x N.
 
-- The arbitration fixtures (`shared-take-witness --arbitration`), four cases,
-  each failing with a message naming the rule it guards:
-  - `order`: a miss queues a claim; claims queue in arrival order behind
-    readers already holding O; a reader arriving then parks; the parked
-    head's due handoff precedes the oldest claim; then the oldest claim
-    precedes the next due parked handoff, and so on in turn.
-  - `newcomer`: a newcomer take with a claim waiting queues behind it,
-    neither borrowing a lendable handed hold nor reading beside readers.
-  - `borrow`: a take with no claim waiting borrows a handed hold; while that
-    borrow is under way claims queue; after it, only the oldest claim
-    borrows, then the next, and the parked grantee keeps its hold.
-  - `reservation`: with a reservation installed for a context that has not
-    retried and a newcomer parked behind it, the claim's queue keeps the
-    reservation, the next free unlock grants the claim and wakes no one, and
-    the last grant hands the reservation back to the slot.
-  Handoff counters and the reservation are primed in these narrow fixtures;
-  `shared_object_test.c` keeps real parked-wake, borrowing and notification
-  coverage.
-- An uncontended control, which must acquire without a failed probe.
-- A scheduled N=1, cap=65 trial, which must acquire after exactly one
-  completion. The fixture pauses X outside the object lock at the first
-  failed-probe hook until its claim is granted or 65 Y completions finish,
-  so the disabled-escalation image must report exactly 65 overtakes and exit
-  2; a crash, timeout or passing mutant is an error. This models host
-  preemption after the failed probe without modifying production admission
-  or release.
-- Two natural trials each at N=1,2,8 and cap=256, all requiring <=64 x N.
-- Validator sensitivity cases for the inclusive 64 boundary, 65 violation,
-  false child verdicts, runtime errors, missing/duplicate rows, incorrect raw
-  subtraction, incomplete Y work and the negative control's intended count.
+Handoff counters and the reservation are primed in the cases before
+`contended`;
+`shared_object_test.c` keeps real parked-wake and notification coverage.
+Workflow run 51621692342, on 267c0af8e, broke the rules one at a time in
+`bridge.c`: with the claim queued only after the spin, with a running claimant
+made ready (`place`), with the newest claim first, and with no turn for claims
+after a handoff (`order`), the witness exits 1 each time, and unchanged it
+passes. Run 51581017452, on ccdffc781, did the same for newcomers that pass a
+waiting claim (`contended`).
+
+The rest of this section is the evidence of the claims as first built, when a
+claimant kept its thread and could borrow a handed hold. The gate then also
+ran a `borrow` case, an uncontended control, a scheduled N=1, cap=65 trial and
+a disabled-escalation image, whose counts a script, `shared_take_check.py`,
+validated. Borrowing, that image and the script are gone.
 
 The retired `tmp-shared-take-witness.yml` (read at revision `f4299910e`)
 ran the repeated sweep on `ubuntu-24.04` and `macos-15` (part 1 of the
@@ -796,8 +814,7 @@ a writer never finds O free while a claim waits, and only a reader (the
 
 The evidence above came from CI on revision `f4299910e`: the sweep, the
 mutant run and the 14900K comparison, each with the retired machinery cited
-there, and no local runtime measurement. The native regression and
-maintained checker stay in the gate. Verified: the sampled bound and the
+there, and no local runtime measurement. Verified: the sampled bound and the
 negative control on both hosts, each mutant failing its named case, and the
 uncontended cost against its limit. Open: the unbounded-schedule argument,
 the contended and guard-reservation costs, and any host or compiler pair

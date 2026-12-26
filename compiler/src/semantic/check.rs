@@ -1,7 +1,11 @@
 mod acceptance;
 mod behavior;
+#[cfg(test)]
+pub(crate) use behavior::counted as instance_work;
+mod boundary_names;
 mod cleanup;
 mod contract_reads;
+mod contradictory_contracts;
 mod control;
 mod decision_cell;
 mod carried_limit;
@@ -37,6 +41,7 @@ pub(in crate::semantic) mod repairs;
 mod requires;
 mod schedule;
 mod separations;
+mod shared_handles;
 mod spawn;
 mod summary_repairs;
 mod support;
@@ -49,16 +54,24 @@ mod types;
 mod wait_report_sources;
 mod write_admission;
 
+/// The bindings judged under the draft's rules, for a test.
+#[cfg(test)]
+pub(crate) use behavior::supplied::judged as judged_bindings;
 /// What the draft's acceptance did with each function, for a test.
 #[cfg(test)]
 pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
+#[cfg(test)]
+pub(crate) use contradictory_contracts::questions as contract_questions;
 
 #[cfg(test)]
 pub(crate) use generics::take_expansion_work;
 #[cfg(test)]
+pub(crate) use relation_shadow::take_reads_met;
+#[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
 #[cfg(test)]
 pub(super) use nominal_instances::judged as object_judgments;
+pub(in crate::semantic) use expressions::calls::named_float_operation;
 pub(crate) use receipts::ProofReceipts;
 pub(crate) use repairs::{
     executable_caller_repair, executable_runner_repair, header_invariant_scope_repair,
@@ -86,8 +99,10 @@ use super::model::{
     CheckedStatement, CheckedType, CheckedValue, DerivedConst, DerivedConstId, FunctionId,
     NominalId, ValueInitializerKind, evaluate_const_operation,
 };
-use super::permission::{PermissionSignature, analyze_permission, plan_permission_separations};
-use super::permission_ledger::{LedgerSource, prepare_storage_ledger, render_ledger};
+use super::overlap::ProgramOverlap;
+use super::overlap::storage::{CalleeBoundary, LedgerSource, prepare_storage_ledger};
+use super::permission::{analyze_permission, plan_permission_separations};
+use super::permission_ledger::render_ledger;
 use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
@@ -140,7 +155,7 @@ struct CheckContext<'scope> {
     writing_module: Option<crate::ModuleId>,
     template_spelling_authority: bool,
     active_postcondition: Option<PostconditionCheckContext>,
-    active_result_datums: &'scope [(String, u32, CheckedType)],
+    active_result_datums: &'scope [ensures::ResultDatum],
     pending_reads: Option<&'scope spawn::PendingReads>,
 }
 
@@ -322,7 +337,10 @@ struct LocalBinding {
     /// passed on every path to here. An index names a row's index parameter
     /// only while it does, since a row evaluates that parameter once at the
     /// call. A write of the binding ends it, and a join or loop header holds
-    /// it only when every incoming edge does.
+    /// it only when every incoming edge does. For a reference parameter it is
+    /// the referent that is as the call passed it: a write anywhere in the
+    /// referent ends it, and so does every loop header, without a restart
+    /// that would ask whether the loop writes there.
     call_value: bool,
 }
 
@@ -491,18 +509,41 @@ struct TypedExpression {
 #[derive(Clone)]
 struct PlaceAccess {
     place: Places,
-    /// This place is the storage selected by the enclosing place expression,
-    /// rather than storage read while evaluating one of its offsets or other
-    /// operands. Effects retain both; borrowed-match path recovery needs only
-    /// the selected members [REF-1, OWN-13].
-    selected: bool,
+    role: AccessRole,
+}
+
+/// What an expression does with a place it accesses. Effects retain every
+/// role; borrowed-match path recovery needs only the selected members
+/// [REF-1, OWN-13].
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AccessRole {
+    /// The storage the enclosing place expression selects.
+    Selected,
+    /// Storage read while evaluating one of its offsets or other operands.
+    Operand,
+    /// The bytes the key of a map subscript names, which evaluating the
+    /// subscript reads [OP-4, SHARE-2].
+    KeyBytes,
 }
 
 impl PlaceAccess {
     fn operand(mut self) -> Self {
-        self.selected = false;
+        if self.role == AccessRole::Selected {
+            self.role = AccessRole::Operand;
+        }
         self
     }
+}
+
+/// The places an expression with `accesses` selects, without those its
+/// offsets and other operands read.
+fn selected_places(accesses: &[PlaceAccess]) -> Places {
+    Places::join(
+        accesses
+            .iter()
+            .filter(|access| access.role == AccessRole::Selected)
+            .map(|access| access.place.clone()),
+    )
 }
 
 impl TypedExpression {
@@ -530,7 +571,7 @@ impl TypedExpression {
             effects,
             accesses: vec![PlaceAccess {
                 place,
-                selected: true,
+                role: AccessRole::Selected,
             }],
         }
     }
@@ -658,6 +699,17 @@ struct TypeContext<'unit> {
     /// Under the draft's rules, what the new checker gave of each function
     /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
     draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
+    /// Under the draft's rules, what the new checker's judgment of each
+    /// contract with a postcondition gave [CALL-6].
+    contract_runs: HashMap<FunctionId, super::analysis_form::self_call::ContractRun>,
+    /// Under the draft's rules, the interface members' contracts not judged
+    /// yet [CALL-6].
+    member_contracts: Vec<contradictory_contracts::MemberContract>,
+    /// Where the unit keeps contracts, the contract of each formal at each
+    /// function supplied for it. Under the draft's rules it is formed, and
+    /// the function judged to meet it [FN-4, REL-6], once, whatever the
+    /// number of calls.
+    bound_contracts: HashMap<behavior::supplied::Bound, super::model::CheckedCallContract>,
     /// Under the draft's rules, each goal the new checker proved only because
     /// the state at its point is contradictory [STATE-1], described, in the
     /// functions it decided, for a test that shows a repair is not dead code.
@@ -678,6 +730,9 @@ struct BodyChecker {
     /// Empty everywhere else: `check_commit` installs it around exactly that
     /// one expression and removes it before any rejection leaves.
     commit_read_outs: Vec<control::CommitReadOut>,
+    /// [DIAG-4] the consumption [OWN-1] or ended use [REF-2] of a bare
+    /// reference variable the statement being checked met, which it rejects.
+    refused_references: control::RefusedReferences,
     /// [EFF-5, REF-2, HOLD-1, SHARE-2] the comparisons of the function being
     /// checked that syntax could not settle, handed to the entailment
     /// fragment with the finished body.
@@ -742,10 +797,17 @@ struct BodyChecker {
     /// [RANGE-1, RANGE-4] the range facts that state nothing at this
     /// concrete instance, which a certificate's `use` of them skips.
     unformed_range_facts: HashSet<DeclarationId>,
-    /// The loop header invariants that read a measure below a computed
-    /// subscript offset, which no certificate step can name: the flow has no
-    /// value for one.
+    /// The loop header and local invariants that read a measure below a
+    /// computed subscript offset, or a step of whose certificate does. No
+    /// certificate step can name one: the flow has no value for it.
     computed_invariants: HashSet<DeclarationId>,
+    /// The loop header and local invariants that state nothing at this
+    /// concrete instance [REL-3]; a step that names one states nothing either
+    /// [PRF-1].
+    inactive_invariants: HashSet<DeclarationId>,
+    /// The local invariants only the new checker judges, which the finished
+    /// body adds to the function's moved clauses.
+    moved_invariants: Vec<super::model::MovedClause>,
     /// [ENT-2, REF-1] the declarations some `set` of the function being
     /// checked names as its bare target; such a reference variable is never
     /// exact.
@@ -968,6 +1030,7 @@ fn check_semantics_attempt(
             let items = checker.types.declarations.item_declarations()?;
             checker.preflight_postcondition_selectors(&CheckContext::default(), &items)?;
         }
+        declarations.check_result_names()?;
         types.select_view(InventoryView::default());
         types.constants.clear();
         types.checked_constants.clear();
@@ -1359,6 +1422,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
         self.collect_type_invariants(check_context)?;
+        self.form_generic_invariants(check_context)?;
+        self.types.judge_member_contracts()?;
         self.judge_constant_invariants(&items)?;
         self.admit_postcondition_selectors(check_context)?;
         self.collect_contract_reads(check_context)?;
@@ -1414,7 +1479,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .signatures
             .iter()
             .map(|signature| {
-                Ok(PermissionSignature {
+                Ok(CalleeBoundary {
                     name: signature.name.clone(),
                     decision_cell: self.types.decision_cell_boundary(signature.id)?,
                     parameter_declarations: signature
@@ -1455,6 +1520,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     ))
         });
 
+        self.form_generic_invariants(check_context)?;
         let postcondition_schedule = self.analyze_function_inventory(
             &mut function_inventory,
             &callees,
@@ -1596,11 +1662,27 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         for (function, judged) in functions.iter_mut().zip(ranges) {
             function.range_facts.certified = judged.certified;
         }
-        let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
+        let certificates = super::range_judgment::Certificates::new(
+            &functions,
+            &self.types.nominals,
+            &self.types.elements,
+            &self.types.checked_constants,
+            self.types.declarations.resolved,
+        );
+        let (permission, permitted) = analyze_permission(
+            &functions,
+            &permission_signatures,
+            &shared_handles::HandleTypes::new(self.types),
+            &ordinary,
+            &|function, questions| certificates.ask(function, questions),
+        );
         #[cfg(test)]
         self.record_permission_verdicts(&functions, &permission_signatures, &permission);
+        let mut overlap = ProgramOverlap::of(&functions, &permission_signatures, permitted);
+        #[cfg(test)]
+        super::kernel::permission::recording::record_overlap(&functions, &permission_signatures, &overlap);
         prepare_storage_ledger(
-            &mut permission,
+            &mut overlap,
             &PermissionLedgerSource {
                 tree: &self.types.declarations.tree,
             },
@@ -1679,7 +1761,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             contract_queries: self.analysis.contract_queries.clone(),
             postcondition_schedule,
             generic_requirements: self.analysis.generic_requirements.clone(),
+            #[cfg(test)]
             permission,
+            #[cfg(test)]
+            boundaries: permission_signatures,
+            overlap,
             permission_ledger,
             lock_ledger_sources,
             target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),
@@ -2058,9 +2144,10 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // judgment below reaches once an operand fixes W. Every other generic
         // row, prelude or source, keeps its symbolic judgment.
         let unsupplied_window_row = self.types.has_unsupplied_window_type_parameter(signature)?;
-        // A clause the active formation stops at is kept with its stop: the
-        // new checker judges it, or the function reports the stop.
+        // A clause only the new checker judges is kept with its stop: that
+        // checker decides the function, or the function reports the stop.
         let mut moved_clauses = Vec::new();
+        let mut stopped_definition = None;
         let (mut requirements, mut requirement_places) = if let Some(node) = self
             .types
             .declarations
@@ -2069,7 +2156,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .filter(|_| !unsupplied_window_row)
         {
             let mut requires_bindings = parameter_bindings.clone();
-            let checked = self.check_requires_moving(
+            let checked = self.check_requires(
                 FunctionContext {
                     check_context,
                     function: signature,
@@ -2080,6 +2167,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 &mut moved_clauses,
             )?;
             self.body.range_facts.requirements = checked.range;
+            stopped_definition = checked.stopped_definition;
             (checked.requirements, checked.places)
         } else {
             (Vec::new(), Vec::new())
@@ -2104,6 +2192,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             },
             &postcondition_selectors,
             &parameter_bindings,
+            &mut moved_clauses,
         )?;
         self.append_range_type_invariant_contracts(signature, &parameters)?;
         postcondition_selectors = self
@@ -2123,15 +2212,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 &selector,
                 &mut postcondition_bindings,
                 &mut counters,
-            );
-            let Some((relation, places)) = self.unless_moved(
-                Some(&mut moved_clauses),
-                signature.id,
-                super::RelationPlace::Postcondition,
-                &selector.block,
-                formed,
-            )?
-            else {
+                &mut moved_clauses,
+            )?;
+            let Some((relation, places)) = formed else {
                 continue;
             };
             formed_selectors.push(selector);
@@ -2139,13 +2222,15 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             postcondition_places.push(places);
         }
         let mut postcondition_selectors = formed_selectors;
-        self.types
-            .declarations
-            .check_published_relation_consistency(
-                signature,
-                &postcondition_selectors,
-                &postcondition_relations,
-            )?;
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            self.types
+                .declarations
+                .check_published_relation_consistency(
+                    signature,
+                    &postcondition_selectors,
+                    &postcondition_relations,
+                )?;
+        }
 
         bindings = parameter_bindings;
         let statements = if summary_source.is_some() {
@@ -2161,7 +2246,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let pending_reads = self
             .types
             .declarations
-            .plan_joins(&statements, &mut self.body.waiting.context_awaits)?;
+            .plan_joins(&statements, &mut self.body.waiting)?;
         let check_context = &CheckContext {
             pending_reads: (!pending_reads.is_empty()).then_some(&pending_reads),
             ..*check_context
@@ -2221,7 +2306,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
         if checked.can_continue {
             return Err(CheckStop::source_issue(SemanticIssue {
-                rule: SemanticRule::Fn1,
+                rule: self.types.declarations.cited(SemanticRule::Fn1, SemanticRule::Fn11),
                 location: SemanticLocation::SourceNode(
                     self.types.declarations.tree.path(signature.node)?.clone(),
                     self.types
@@ -2231,6 +2316,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 ),
                 kind: SemanticIssueKind::FunctionFallthrough,
                 request: None,
+                unformed: None,
             }));
         }
         let exhibited = self
@@ -2436,6 +2522,10 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         } else {
             None
         };
+        moved_clauses.append(&mut self.body.moved_invariants);
+        let open = std::mem::take(&mut self.body.open_pairs);
+        let (separations, mut questions) = self.separations(&open)?;
+        questions.sort_by_key(|question| question.site.components().to_vec());
         let function = CheckedFunction {
             prelude_element,
             formal_hypothesis: signature.formal_parameter.is_some(),
@@ -2476,20 +2566,18 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             routed_requirements,
             postconditions,
             moved_clauses,
+            stopped_definition,
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
+            place_sets: std::sync::Arc::clone(&self.types.places),
             entry_reference_statements: std::mem::take(&mut self.body.entry_reference_statements)
                 .into_iter()
                 .collect(),
             reference_key_sets: std::mem::take(&mut self.body.reference_key_sets),
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
-            call_separations: {
-                let open = std::mem::take(&mut self.body.open_pairs);
-                let mut separations = self.separations(&open)?;
-                separations.sort_by_key(|separation| separation.site.components().to_vec());
-                separations
-            },
+            call_separations: questions,
+            separations,
             permission_separation_queries: Vec::new(),
             waiting: super::model::CheckedWaiting {
                 waits: signature.waits,
@@ -2947,6 +3035,16 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     })
                     .collect::<Result<Vec<_>, _>>()?,
             },
+            CheckedValue::Enum { ty, variant, fields } => CheckedValue::Enum {
+                ty: self.instantiate_goal_type(check_context, *ty, signature, regions)?,
+                variant: *variant,
+                fields: fields
+                    .iter()
+                    .map(|field| {
+                        self.instantiate_goal_value(check_context, field, signature, regions)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+            },
         })
     }
 
@@ -3244,9 +3342,12 @@ impl<'unit> TypeContext<'unit> {
     /// told their row was wrong and left to derive both sides by hand. Both
     /// are in hand here, and so is the exact difference.
     ///
-    /// Each entry names exactly one path, every `reads` entry precedes every
-    /// `writes` entry [EFF-1], so the rendered row is one a declaration can
-    /// carry as written.
+    /// Each entry names exactly one path, and every `reads` entry precedes
+    /// every `writes` entry. Within a category the entries follow the order of
+    /// the parameters at their roots, and those of one parameter the byte
+    /// order of their paths. The draft's rules refuse a row in another order
+    /// [EFF-1] and the active ones admit any order within a category, so a
+    /// declaration can carry the rendered row as written under both.
     fn render_effect_row(
         &self,
         effects: &EffectRow,
@@ -3254,12 +3355,16 @@ impl<'unit> TypeContext<'unit> {
     ) -> Result<String, CheckStop> {
         let mut entries = Vec::with_capacity(effects.reads.len() + effects.writes.len());
         for (category, paths) in [("reads", &effects.reads), ("writes", &effects.writes)] {
+            let mut placed = Vec::with_capacity(paths.len());
             for path in paths {
-                entries.push(format!(
-                    "{category}({})",
-                    self.render_effect_path(path, signature)?
-                ));
+                let parameter = signature
+                    .parameters
+                    .iter()
+                    .position(|parameter| parameter.declaration == path.root);
+                placed.push((parameter, self.render_effect_path(path, signature)?));
             }
+            placed.sort();
+            entries.extend(placed.into_iter().map(|(_, path)| format!("{category}({path})")));
         }
         // [EFF-1] the row has two categories. Allocation carries no effect
         // entry [STOR-8], so an allocating boundary still writes `pure` where
@@ -3418,7 +3523,7 @@ impl<'unit> TypeContext<'unit> {
         // the declaring module.
         if !public && self.declarations.in_published_header(node)? {
             return self.declarations.issue_node(
-                SemanticRule::Mod6,
+                self.declarations.cited(SemanticRule::Mod6, SemanticRule::Mod14),
                 node,
                 SemanticIssueKind::InaccessibleField {
                     field: name.to_owned(),
@@ -3693,6 +3798,9 @@ impl<'unit> TypeContext<'unit> {
             contracts: Default::default(),
             taken_names: Default::default(),
             draft_runs: Default::default(),
+            contract_runs: Default::default(),
+            member_contracts: Vec::new(),
+            bound_contracts: Default::default(),
             #[cfg(test)]
             draft_contradictions: Default::default(),
             functions_by_declaration: Default::default(),

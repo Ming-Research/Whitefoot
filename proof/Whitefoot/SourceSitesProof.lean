@@ -31,7 +31,7 @@ theorem SiteCode.views_run (c : SiteCode) (o : StrandId) (n : Nat) : ∃ ms, c.v
   · exact ⟨_, rfl⟩
 
 /-- The judgment never separates a place from itself. -/
-theorem siteSeparate_self (p : SitePlace) : siteSeparate p p = .notProved := by
+theorem siteSeparate_self (p : SitePlace) : siteSeparate p p = .unproved := by
   unfold siteSeparate overlapsR
   rw [judge_self]
   decide
@@ -43,7 +43,7 @@ theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.vie
   obtain ⟨_, r, rfl, rfl⟩ := hp
   obtain ⟨_, r', rfl, rfl⟩ := hq
   have hproved : siteSeparate ⟨.binding r, []⟩ ⟨.binding r', []⟩ = .proved := by
-    rcases hsep with h | ⟨l, _, _, hv, _, _⟩
+    rcases hsep with h | ⟨_, l, _, _, hv, _, _⟩
     · exact h
     · obtain ⟨ms, hms⟩ := SiteCode.views_run c o n
       rw [hms] at hv

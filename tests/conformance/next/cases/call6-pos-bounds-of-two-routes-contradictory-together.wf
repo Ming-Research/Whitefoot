@@ -1,0 +1,12 @@
+interface Bound {
+  fn bound(x: u64) -> r: Result<u64, u64> pure contract {
+    ensures when Ok(value: v): x <= v;
+    ensures when Ok(value: v): v <= 3_u64;
+    ensures when Err(error: e): e <= x;
+    ensures when Err(error: e): 5_u64 <= e;
+  };
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

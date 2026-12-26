@@ -18,7 +18,7 @@ namespace Kernel
 -- spec HOST-2 d3f1f428bd30448f
 -- spec HOST-2 1cba864c3632569c
 -- spec HOST-2 f798e261da9dcd1a
--- spec HOST-2 153df6af8f802b8a
+-- spec HOST-2 04209826e84f4e59
 -- spec HOST-2 ae59ce969aa9552d
 /-- What one step did that the definitions below read. The host execution
 events are HOST-2's five: a context's host call (`hostCall`), the host's
@@ -254,13 +254,13 @@ def races (t : Array Event) : Bool :=
 /-- A race as a proposition. -/
 def Race (t : Array Event) : Prop := races t = true
 
--- spec EXEC-7 2a11fc496c29c216
+-- spec EXEC-7 ac66785949ef8c9f
 /-- The inputs of an execution, exactly: the outcome the host produces for
 each host call, by origin and by the count of that origin's host calls; the
 order in which outstanding host operations produce their outcomes, which also
 orders the host effects of different strands; the one total order of shared
 effects; the order in which the handles of each object end; which of several
-ends of the execution executes first; and each value a row of the operation
+ends of the execution executes first; and each value or order a row of the operation
 table or a declaration of appendix A or B states to be an input, by origin
 and count. Each order lists origins in turn: a context's origin is its
 strand, and a member of an overlap site has its own whether or not its
@@ -282,7 +282,8 @@ structure Inputs where
   handleEndOrder : ObjId → List StrandId := fun _ => []
   firstEnd : List StrandId := []
   inputValue : StrandId → Nat → Held := fun _ _ => .owned .unit
-  /-- Position and allocation witnesses shared by every map operation.
+  /-- Position, allocation and release-order witnesses shared by every map
+  operation.
   A particular scan's extent remains a counted input. -/
   maps : Prelude.MapInputs := {}
 

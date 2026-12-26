@@ -1,0 +1,13 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn sum(pair: &Pair) -> result: u64 reads(pair) {
+  let Pair(left: one, right: other) = pair;
+  return one +wrap other;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

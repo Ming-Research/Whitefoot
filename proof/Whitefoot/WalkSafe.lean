@@ -135,14 +135,14 @@ theorem terminateStep_isSome {env : Env} {m : Machine P} (h : terminatesBy env m
     simp at h
     simp [h]
 
-/-- A host effect that comes before the last in a list of effects leaves
-fewer host effects before it than the list has. -/
-theorem count_take_lt {e : List Effect} {i : Nat} (hx : e[i]? = some .host) :
-    (e.take i).count .host < e.count .host := by
+/-- Before an effect of a list, the list has fewer effects of its kind than
+in all. -/
+theorem count_take_lt {e : List Effect} {i : Nat} {x : Effect} (hx : e[i]? = some x) :
+    (e.take i).count x < e.count x := by
   obtain ⟨hi, hget⟩ := List.getElem?_eq_some_iff.mp hx
-  have hdrop : e.drop i = Effect.host :: e.drop (i + 1) := by
+  have hdrop : e.drop i = x :: e.drop (i + 1) := by
     rw [List.drop_eq_getElem_cons hi, hget]
-  have hsplit : e.count .host = (e.take i).count .host + (e.drop i).count .host := by
+  have hsplit : e.count x = (e.take i).count x + (e.drop i).count x := by
     rw [← List.count_append, List.take_append_drop]
   rw [hsplit, hdrop, List.count_cons_self]
   omega

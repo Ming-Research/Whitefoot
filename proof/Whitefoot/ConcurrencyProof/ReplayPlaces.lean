@@ -287,7 +287,7 @@ theorem relPlain {ctl : Control P} {E : ReplayEffects.ControlEffect P} {f : Fram
   case scopeExit ends rel next =>
     obtain rfl := Option.some.inj shape
     intro x hx
-    exact all x.1 (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨x, hx, rfl⟩)))
+    exact all x.1 (List.mem_append_left _ (List.mem_map.mpr ⟨x, hx, rfl⟩))
   case host fn args waits dest writes next =>
     cases waits
     · obtain rfl := Option.some.inj shape

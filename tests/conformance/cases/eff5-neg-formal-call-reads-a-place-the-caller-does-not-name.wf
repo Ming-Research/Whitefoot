@@ -1,0 +1,28 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn act(p: &Pair, q: &u64) -> result: unit writes(p.left), writes(q) contract {
+  ensures p^.right == entry(p)^.right;
+} {
+  set p^.left = 0_u64;
+  set q^ = 1_u64;
+  return unit;
+}
+
+fn apply<fn touch(p: &Pair, q: &u64) -> result: unit writes(p.left), writes(q) contract {
+  ensures p^.right == entry(p)^.right;
+}>(t: &Pair, u: &u64) -> result: unit writes(t.left), writes(u) {
+  touch(p: t, q: u);
+  return unit;
+}
+
+fn top(t: &Pair) -> result: unit writes(t) {
+  apply::<fn act>(t: t, u: &t^.right);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

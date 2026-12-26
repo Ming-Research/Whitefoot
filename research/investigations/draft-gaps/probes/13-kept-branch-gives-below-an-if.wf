@@ -1,0 +1,19 @@
+fn probe(x: u64, y: Bool, z: Bool) -> result: u64 pure contract {
+  requires x < 8_u64;
+} {
+  let selected = if x < 9_u64 {
+    if y {
+      if z {
+        give 1_u64;
+      }
+    }
+    give 2_u64;
+  } else {
+    give 3_u64;
+  }
+  return selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

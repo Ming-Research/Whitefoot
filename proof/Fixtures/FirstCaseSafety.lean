@@ -1,4 +1,3 @@
-import Fixtures.BoundContextSchedules
 import Fixtures.FirstCaseProgress
 import Whitefoot.FirstCaseWalk
 
@@ -106,10 +105,6 @@ theorem earlyJoin_false_guard_check :
           !(earlyJoinStop.strands.any fun st => st.holding.contains o)
     | _ => false) = true := by
   decide +kernel
-
-#standard_axioms_only FirstCaseSafetyProbe.waits_of_waitsNotHost
-  FirstCaseSafetyProbe.allWait_of_check FirstCaseSafetyProbe.earlyJoinStop_check
-  FirstCaseSafetyProbe.earlyJoin_stalls FirstCaseSafetyProbe.earlyJoin_false_guard_check
 
 -- The root context waits for the started context at the join.
 #guard match stepStrand earlyJoinCode firstCaseEnv.unordered earlyJoinStop [] with

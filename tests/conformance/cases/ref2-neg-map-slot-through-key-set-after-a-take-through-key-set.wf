@@ -1,0 +1,34 @@
+fn probe(m: &ConcurrentHashMap<Slots<u64, 4>>, keys: &KeySet) -> result: u64 reads(keys), writes(m) {
+  doc "REF-2, OP-10: take_back removes from the window in the entry reached through a key set, which may be the window whose slot the reference names through a key set.";
+  let entries = &m^[keys^];
+  if entries^.len == 0_u64 {
+    return 0_u64;
+  }
+  match entries^[0_u64] {
+    Some(value: bucket) => {
+      if bucket^.len == 0_u64 {
+        return 0_u64;
+      }
+      let kept = &bucket^[0_u64];
+      match entries^[0_u64] {
+        Some(value: window) => {
+          if window^.len <= 1_u64 {
+            return 0_u64;
+          }
+          let got = take_back(window: window);
+          return kept^;
+        }
+        None() => {
+          return 0_u64;
+        }
+      }
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

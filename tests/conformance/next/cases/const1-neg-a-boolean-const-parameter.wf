@@ -1,0 +1,7 @@
+fn probe<const flag: Bool>() -> result: u64 pure {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

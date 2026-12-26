@@ -1,7 +1,8 @@
-import Whitefoot.StateAcceptance
+import Whitefoot.StateJudgments
 import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
+import Whitefoot.LaunchViews
 import Whitefoot.SourceViews
 import Whitefoot.Realize
 import Whitefoot.Modules.Composition
@@ -19,8 +20,8 @@ import Whitefoot.Front
 
 The three theorems of chapter 1, for every program: no execution of an
 accepted program reaches a stuck state [SAFE-1] (`Reader.NeverStuck`), every
-fact recorded at a point holds at every arrival there [SAFE-2]
-(`Reader.FactsHold`), and no execution has a race [SAFE-3]
+fact recorded at a point holds at every arrival there of an execution that
+overlaps no members [SAFE-2] (`Reader.FactsHold`), and no execution has a race [SAFE-3]
 (`Reader.RaceFree`).
 
 The judgments of the chapters read views of a program: chapter 7 a body of
@@ -101,39 +102,39 @@ structure Reader where
   Request : Type
   instances : Modules.InstanceChecks Request
   suppliedDecl : Modules.DeclRef → Bool
-  /-- Chapter 12: the typing its views read, and the judges and views of the
-  overlap sites. -/
+  /-- Chapter 12: the typing its views read, the judges of the overlap sites,
+  and the view of the site launched at each point of the code. An execution
+  reads a launch's view at the point it is made from (`viewsAt`). -/
   typing : SourceProgram → SourceTyping
   OverlapPlace : Type
   judges : SourceProgram → Judges OverlapPlace
-  views : SourceProgram → Views OverlapPlace
+  views : SourceProgram → SourcePt → SiteView OverlapPlace
   certified : SourceProgram → List (CertifiedLoop OverlapPlace)
   /-- Chapters 8, 10 and 11: the setting of the states, what the symbolic
-  code reads of typing, calls and relations, the one derivation, the history
-  a reference's validity reads, and the rejections the states give of an
-  operation's domain, a subscript, an exit and a local invariant. -/
+  code and the judgments of its states read of typing, calls, relations and
+  the operation table, the one derivation, and the history a reference's
+  validity reads. -/
   setting : SourceProgram → StateSetting
   stateParams : (p : SourceProgram) → SourceStateParams (setting p)
   derives : (p : SourceProgram) → State (setting p) → Obligation → Bool
   history : (p : SourceProgram) → Array Event → (setting p).History
-  stateRejections : (p : SourceProgram) → (SPt → Option (State (setting p))) →
-    List PermissionRejection
+  /-- The types the views of chapters 7 and 9 give a body's places, values
+  and declarations. -/
+  BodyTy : Type
+  bodyTyEq : DecidableEq BodyTy
   /-- Chapter 7: the type cells, the ownership bodies and the derivation's
   answers at each function's nodes. -/
-  OwnTy : Type
-  ownTyEq : DecidableEq OwnTy
-  cells : SourceProgram → TypeCells OwnTy
-  bodies : SourceProgram → OwnProgram OwnTy
-  answers : SourceProgram → Nat → Nat → Query OwnTy → Bool
-  /-- Chapter 9: the functions with their boundaries and nodes, and what
+  cells : SourceProgram → TypeCells BodyTy
+  bodies : SourceProgram → OwnProgram BodyTy
+  answers : SourceProgram → Nat → Nat → Query BodyTy → Bool
+  /-- Chapter 9: what it reads of a program's types, from the program's own
+  declarations; the functions with their boundaries and nodes; and what
   OWN-7's judgment reads at each node. -/
-  CallTy : Type
-  callTyEq : DecidableEq CallTy
-  callTypes : TypeSys CallTy
+  bodyTypes : SourceProgram → TypeSys BodyTy
   Clause : Type
   clauseReads : ContractReads Clause
-  functions : SourceProgram → Prog CallTy Clause
-  nodeStates : SourceProgram → String → Nat → OverlapAt CallTy
+  functions : SourceProgram → Prog BodyTy Clause
+  nodeStates : SourceProgram → String → Nat → OverlapAt BodyTy
   layout : SourceProgram → PointLayout SourcePt
   /-- The declaration of each function whose definition the build supplies,
   as its caller reads it, with its result's type and the type of each place
@@ -146,7 +147,7 @@ structure Reader where
   execution [EXEC-7]. -/
   inputTy : (p : SourceProgram) → SourcePt → Option (setting p).Ty
 
-attribute [instance] Reader.ownTyEq Reader.callTyEq Reader.callTypes Reader.clauseReads
+attribute [instance] Reader.bodyTyEq Reader.clauseReads
 
 namespace Reader
 
@@ -179,10 +180,14 @@ delivers its values where GIVE-1 asks; the modules' check, which holds the
 judgments of chapters 3 to 6 and 10 on the records, accepts; and each judgment
 that reads a view of the bodies rejects nothing. An obligation the
 derivation does not derive is among the rejections, so nothing is accepted
-unproved. A projection that leaves out a reachable point or a call gives no
-verdict, so it accepts nothing (`complete`). A call that `spawn` starts owes
+unproved. A projection that leaves out a reachable point or a call, or has a
+step its states do not follow, gives no verdict, so it accepts nothing
+(`complete`); the theorems over accepted programs then say nothing of a program whose steps these definitions cannot
+yet express, though the draft may accept it. A call that `spawn` starts owes
 its callee's requirements at its start, as every other call does where it is
-made (`requirements`). An obligation of a function, an operation, a bound, a reference or
+made (`requirements`). Every other obligation the states decide, of an
+operation, a subscript, a run, an end, an invariant and an entry, is derived
+or refused, and one that cannot be read is refused (`states`). An obligation of a function, an operation, a bound, a reference or
 a separation is one of these judgments' [ERR-4]; an expected failure is a
 value of its operation and enters none. A program is accepted only when every
 one succeeds, so nothing holds of a program part of which is judged [DIAG-4].
@@ -197,14 +202,15 @@ structure Accepts (src : SourceProgram) : Prop where
   modules : Modules.check R.moduleParams (R.fuel src) R.select R.judgments R.instances R.suppliedDecl
     (R.modules src) = .accept
   ownership : accepted (R.cells src) (R.answers src) (R.bodies src) = true
-  calls : Accepted (R.functions src) (R.nodeStates src)
+  calls : letI := R.bodyTypes src; Accepted (R.functions src) (R.nodeStates src)
   complete : incompleteFlow (R.params src) (R.source src) (R.symbolic src)
       (statesOf (R.symbolic src) (R.derives src)) = [] ∧
     missingCalls (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) = [] ∧
-    unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src)) = []
+    unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
+    unformedSteps (R.symbolic src) (R.derives src) (statesOf (R.symbolic src) (R.derives src)) = []
   headers : HeadersAccepted (R.setting src) (R.symbolic src) (R.derives src)
   requirements : callRejections (R.symbolic src) (R.derives src) = []
-  states : R.stateRejections src (R.stateAt src) = []
+  states : stateRejections (R.stateParams src) (R.source src) (R.symbolic src) (R.derives src) = []
   contexts : sourceRejections (R.params src) (R.source src) (R.typing src) = []
   certificates : ∀ l ∈ R.certified src, (R.judges src).certificate l = none
 
@@ -313,7 +319,9 @@ supplies and no host module declares is one of its points; and each row at
 one of those ends in a control that no node kind owns, that is no overlapped
 run and whose continuations are its points, or returns one value for each
 declared result, and is not defined only for a reason chapter 9's judgments
-do not exclude. -/
+do not exclude. The guard of an atomic statement a definition begins is part
+of the condition (`ownedByNoKind`): its test, which the machine evaluates at a
+later step, is not defined only for such a reason either. -/
 def SuppliedConfined {T K : Type} (c : C) (prog : Prog T K) (l : PointLayout P) : Prop :=
   (∀ pt : P, l.supplied pt ≠ none → l.site pt = none) ∧
   ∀ (fn : String) (f : Fn T K), prog.fn? fn = some f → f.body = none → f.host = false →
@@ -329,10 +337,11 @@ def SuppliedConfined {T K : Type} (c : C) (prog : Prog T K) (l : PointLayout P) 
 /-- A definition the build supplies does what its declaration says, as a body
 of the language would [SCOPE-3]: in an activation entered with the
 declaration's conditions met (`EntryMeets`), each step is defined, each
-access outside the activation lies at a place its row names, a write at a
-place its row writes, and the value it returns meets the declaration
+access at a place the activation was passed (`PassedIn`; it opens no state of
+an object itself) lies at a place its row names, a write at a place its row
+writes, and the value it returns meets the declaration
 (`ResultMeets`). -/
-def SuppliedMeets (σ : StateSetting) (hist : Array Event → σ.History)
+def SuppliedMeets [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
     (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty)) (l : PointLayout P) (c : C) (env : Env)
     (start : Machine P) : Prop :=
   ∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (f₀ f : Frame P) (fn : String)
@@ -345,7 +354,7 @@ def SuppliedMeets (σ : StateSetting) (hist : Array Event → σ.History)
     (∀ why, stepStrand c env m s ≠ .stop (.stuck why)) ∧
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P),
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
-      (∀ a ∈ RowEvent.accesses evs, OutsideActivation f.act a.place →
+      (∀ a ∈ RowEvent.accesses evs, PassedIn [] m.store f.act a.place →
         ∃ parts, comparisonParts σ sig m₀.store params = some parts ∧
           ∃ p ∈ parts, (a.writes = true → p.writes = true) ∧ p.place.covers a.place = true) ∧
       ∀ rs, ctl = .ret rs → ∃ v, rs = [v] ∧
@@ -423,13 +432,14 @@ one.
   call [PROG-3].
 - `host`: the host's execution histories meet appendix B, and the outcomes it
   produces its declarations [HOST-2, HOST-3]. The construct table's rows
-  make no host call, receive no host input and end no execution yet, so it
-  constrains no step of `Reader.code` beyond the history.
+  call the host where the reader names a host function's instance
+  (`RowParams.target`).
 - `supplied` and `definitions`: each definition the build supplies implements
   its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
-  of `Prelude/Supplied.lean` yet: a call of one stops at a reason of
-  `StopOwner.unmodeled`.
-- `choice`: the compiler overlaps only what the judgment permits [PAR-1].
+  of `Prelude/Supplied.lean` yet: a call of one stops at the definition's
+  entry (`whyUnlinked`), a reason of `StopOwner.unmodeled`.
+- `choice`: at each launch an execution reaches, the compiler overlaps only
+  what the judgment permits of the place it is made from [PAR-1].
 
 What else the trusted base holds correct, the rest of the compiler and the
 runtime, the allocator, the operating system and the target machine, is that
@@ -448,7 +458,7 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)
   definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
     (R.startOf src start)
-  choice : PermittedChoice (R.judges src) (R.views src) env
+  choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (R.startOf src start)
 
 /-! ## The three statements -/
 
@@ -459,12 +469,16 @@ def NeverStuckAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :
     ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)
 
 /-- Every arrival of every execution of the program from `start` under `env`
-is at a point with a recorded state, and that state covers it: under the
-valuation STATE-1 gives the arrival, each root's version is what the store
-holds and each fact whose condition holds is true (`Covers`). -/
+that overlaps no members (`NoneTaken`) is at a point with a recorded state, and
+that state covers it: under the valuation STATE-1 gives the arrival, each
+root's version is what the store holds and each fact whose condition holds is
+true (`Covers`). A member that overlaps an earlier one may arrive before the
+earlier one has written, so nothing is said of an execution once it overlaps
+members; `NeverStuckAt` and `RaceFreeAt` speak of it all the same, and PAR-1
+says what every place holds at the end of the members. -/
 def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
-  ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms →
-    ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds
+  ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms → (∀ m ∈ ms, NoneTaken m) →
+    ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
         referentBinding (fromStart ms),
       ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
 
@@ -484,11 +498,11 @@ completed and takes no further step is then in one of the three other stops
 def NeverStuck : Prop :=
   ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.NeverStuckAt src env start
 
--- spec SAFE-2 9b42689014c6b053
+-- spec SAFE-2 1aefcc7900f2c705
 -- spec SAFE-2 f2993489237d8bce
 /-- The second theorem of the safety statement [SAFE-2]: every fact the
-checker records at a point of an accepted program holds at every arrival of
-an execution there. -/
+checker records at a point of an accepted program holds at every arrival there
+of an execution that overlaps no members. -/
 def FactsHold : Prop :=
   ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.FactsHoldAt src env start
 

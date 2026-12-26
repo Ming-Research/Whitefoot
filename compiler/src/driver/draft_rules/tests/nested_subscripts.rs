@@ -9,10 +9,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::requirement_subscripts::{decided, decided_of, field};
-use super::{MAIN, judge, span};
+use super::{KEPT, LOOSE, MAIN, judge, span};
 use crate::semantic::ProofReceipts;
 use crate::semantic::draft_decisions::{Decision, decisions};
-use crate::{CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet, SourceInput};
+use crate::semantic::kernel::permission::recording::Recording;
+use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::permission::{Resting, Verdict};
+use crate::{CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet, SourceInput};
 
 macro_rules! case {
     ($name:literal) => {
@@ -37,15 +40,22 @@ fn program(items: &[&str]) -> String {
 
 /// A function that tests what `callee` requires, `width` bounding the element
 /// in the place of 3, and calls it.
-fn caller(head: &str, callee: &str, width: &str) -> String {
+fn caller(callee: &str, width: &str) -> String {
     format!(
-        "fn probe({head}a: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 reads(a), reads(b) {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      if a^[at].len <= {width} {{\n        return {callee}(a: a, b: b, i: 0_u64);\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+        "fn probe(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 reads(a), reads(b) {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      if a^[at].len <= {width} {{\n        return {callee}(a: a, b: b, i: 0_u64);\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
     )
 }
 
-/// A type whose invariant leaves a function that takes a value of it to the
-/// active verdict [INV-2].
-const SPAN: &str = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n";
+/// `probe`, whose last statement returns 0, with a parameter that leaves it to
+/// the active verdict.
+pub(super) fn undecided(probe: &str) -> String {
+    let probe = probe
+        .replacen("probe(", "probe(loose: Loose, out: &[u64], ", 1)
+        .replacen(" pure ", " writes(out) ", 1)
+        .replacen("reads(b) ", "reads(b), writes(out) ", 1)
+        .replacen("\n  return 0_u64;\n}\n", &format!("\n{KEPT}  return 0_u64;\n}}\n"), 1);
+    format!("{LOOSE}{probe}")
+}
 
 /// Checks that `source` stops as an unsupported capability, and gives what
 /// the draft's acceptance did with each function before it.
@@ -121,7 +131,7 @@ fn a_nested_requirement_holds_after_it_and_no_earlier() {
 /// allows at the clause.
 #[test]
 fn a_nested_clause_s_instance_is_owed() {
-    let source = program(&[&declared("narrow", AT_MOST), &caller("", "narrow", "4_u64")]);
+    let source = program(&[&declared("narrow", AT_MOST), &caller("narrow", "4_u64")]);
     let failure = decided_of(&source, "probe").expect_err("4 is more than 3");
     let text = failure.to_string();
     assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
@@ -153,21 +163,22 @@ fn a_function_kept_on_the_active_verdict_stops_at_a_nested_clause() {
         made.iter().any(|(name, decision)| name.starts_with("probe") && matches!(decision, Decision::Kept { .. }))
     };
     for contract in [AT_MOST, RESULT] {
-        let own = declared("probe", contract).replace("probe(", "probe(span: Span, ");
-        assert!(kept(&unsupported(&program(&[SPAN, &own]))), "{contract}");
-        let source = program(&[SPAN, &declared("narrow", contract), &caller("span: Span, ", "narrow", "3_u64")]);
+        let own = undecided(&declared("probe", contract));
+        assert!(kept(&unsupported(&program(&[&own]))), "{contract}");
+        let source = program(&[&declared("narrow", contract), &undecided(&caller("narrow", "3_u64"))]);
         assert!(kept(&unsupported(&source)), "{contract}");
     }
     // Neither stops where the contract has no such clause.
-    let plain = program(&[SPAN, &declared("narrow", ""), &caller("span: Span, ", "narrow", "3_u64")]);
+    let plain = program(&[&declared("narrow", ""), &undecided(&caller("narrow", "3_u64"))]);
     assert!(judge(&plain, RuleSet::Draft).is_ok(), "{plain}");
 }
 
-/// [FN-4] a binding compares the two contracts by the active formation, so
-/// one with a nested clause on either side stops: the actual asks for more
-/// than its formal gives, or promises less.
+/// [FN-4, REL-6] a binding whose formal or actual reads a nested place is
+/// judged as one call of the actual: a requirement of the actual's follows
+/// from the formal's, and a promise of the formal's from the actual's. A
+/// nested place the formal does not name is refused before that.
 #[test]
-fn a_binding_of_a_nested_clause_stops() {
+fn a_binding_of_a_nested_clause_is_judged_as_a_call() {
     let bound = |formal: &str, actual: &str| {
         format!(
             "interface Narrow {{\n  fn apply({PLACES}) -> r: u64 pure contract {{\n{}{}  }};\n}}\n\n{}\nbinding First : Narrow {{\n  apply = narrow;\n}}\n{MAIN}",
@@ -176,38 +187,55 @@ fn a_binding_of_a_nested_clause_stops() {
             declared("narrow", actual)
         )
     };
-    unsupported(&bound("", AT_MOST));
-    unsupported(&bound(RESULT, ""));
-    let plain = bound("", "");
-    let verdict = judge(&plain, RuleSet::Draft);
-    assert!(verdict.is_ok(), "{plain}{verdict:?}");
+    for (formal, actual, refused) in [
+        ("", "", None),
+        ("", AT_MOST, Some("FN-4")),
+        (AT_MOST, AT_MOST, None),
+        ("  requires a^[b^[i].len].len <= 4_u64;\n", AT_MOST, Some("REL-6")),
+        ("  requires b^[0_u64].len < a^.len;\n    requires a^[b^[0_u64].len].len <= 3_u64;\n", AT_MOST, Some("FN-4")),
+        (RESULT, "", Some("REL-6")),
+        (RESULT, "  ensures r == 0_u64;\n", None),
+    ] {
+        let source = bound(formal, actual);
+        match judge(&source, RuleSet::Draft) {
+            Ok(()) => assert_eq!(refused, None, "{source}"),
+            Err(failure) => {
+                assert_eq!(failure.rule_id(), refused, "{source}{failure}");
+                assert_eq!(&source[span(&failure)], "apply = narrow;", "{failure}");
+                if refused == Some("FN-4") {
+                    assert_eq!(field(&failure.to_string(), "place"), "a^[b^[i].len].len", "{failure}");
+                }
+            }
+        }
+    }
 }
 
-/// [EFF-5] a nested read is compared with what the call writes by its root
-/// and the fields above its outer subscript: beside a write of the same run
-/// the call stops, though the caller has tested that the two elements
+/// [EFF-5] a nested read is compared with what the call writes by its whole
+/// path: beside a write of the same run the caller tests that the two elements
 /// differ, and beside a write of another run it is separated.
 #[test]
-fn a_nested_read_beside_a_written_argument_stops_unless_its_root_differs() {
+fn a_nested_read_beside_a_written_argument_is_separated_by_its_element() {
     let source = |run: &str, effects: &str| {
         format!(
-            "fn mark({PLACES}, row: &Slots<u8, 8>) -> r: u64 writes(row.next), writes(row.len) contract {{\n{BOUNDS}{AT_MOST}  requires row^.len < row^.cap;\n}} {{\n  place_back(window: row, value: 0_u8);\n  return 0_u64;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], spare: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 {effects} contract {{\n  requires 5_u64 < rows^.len;\n  requires 5_u64 < spare^.len;\n  requires 0_u64 < b^.len;\n}} {{\n  let at = b^[0_u64].len;\n  if at < rows^.len {{\n    if at != 5_u64 {{\n      if rows^[at].len <= 3_u64 {{\n        if {run}^[5_u64].len < 8_u64 {{\n          return mark(a: rows, b: b, i: 0_u64, row: &{run}^[5_u64]);\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n{MAIN}"
+            "fn mark({PLACES}, row: &Slots<u8, 8>) -> r: u64 writes(row.len), writes(row.next) contract {{\n{BOUNDS}{AT_MOST}  requires row^.len < row^.cap;\n}} {{\n  place_back(window: row, value: 0_u8);\n  return 0_u64;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], spare: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 {effects} contract {{\n  requires 5_u64 < rows^.len;\n  requires 5_u64 < spare^.len;\n  requires 0_u64 < b^.len;\n}} {{\n  let at = b^[0_u64].len;\n  if at < rows^.len {{\n    if at != 5_u64 {{\n      if rows^[at].len <= 3_u64 {{\n        if {run}^[5_u64].len < 8_u64 {{\n          return mark(a: rows, b: b, i: 0_u64, row: &{run}^[5_u64]);\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n{MAIN}"
         )
     };
-    unsupported(&source("rows", "reads(b), writes(rows)"));
-    let apart = source("spare", "reads(rows), reads(b), writes(spare)");
-    let verdict = decided(&apart);
-    assert!(verdict.is_ok(), "{apart}{verdict:?}");
+    let tested = source("rows", "reads(b), writes(rows)");
+    for apart in [&tested, &source("spare", "reads(rows), reads(b), writes(spare)")] {
+        let verdict = decided(apart);
+        assert!(verdict.is_ok(), "{apart}{verdict:?}");
+    }
+    let untested = tested.replace("at != 5_u64", "at != 4_u64");
+    let failure = judge(&untested, RuleSet::Draft).expect_err("the two elements may be one");
+    assert_eq!(failure.rule_id(), Some("EFF-5"), "{untested}{failure}");
 }
 
 /// [INV-1, PRF-1, ENT-2, MSR-1] a measure below a computed subscript in a
 /// local invariant's target, in a relation a step writes, and in the loop
-/// invariant a step names. The active rules admit an offset that is a measure
-/// without a subscript, for which the flow has no value, so it stops, and
-/// reject one read below a subscript. The draft's rules admit both [REL-2],
-/// and both stop: a local invariant and its certificate are keyed by the
-/// record the active formation makes. Alone, a loop invariant of either form
-/// is the new checker's to prove.
+/// invariant a step names, under the active rules, which admit an offset that
+/// is a measure without a subscript, for which the flow has no value, so it
+/// stops, and reject one read below a subscript. Alone, a loop invariant of
+/// either form is the new checker's to prove under the draft's [REL-2].
 #[test]
 fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
     let source = |bound: &str, statements: &str| {
@@ -229,7 +257,6 @@ fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
             (named, "INV-1"),
         ] {
             let source = source(bound, &statements);
-            unsupported(&source);
             let failure = judge(&source, RuleSet::Active).expect_err(&source);
             if admitted {
                 assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
@@ -248,9 +275,45 @@ fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
     }
 }
 
+/// [PAR-1] a call's nested requirement is an obligation of the iteration that
+/// makes the call. Where only the loop's `low`, which the iterations before
+/// established, gives it, the loop has no permission, and the report names
+/// the call; tested in the iteration, it leaves the loop its permission.
+#[test]
+fn a_nested_requirement_resting_on_the_iterations_before_denies_the_loop_its_permission() {
+    let source = |body: &str| {
+        let narrow = declared("narrow", "  requires a^[b^[i].len].len <= most;\n").replace("i: u64)", "i: u64, most: u64)");
+        let probe = format!(
+            "fn probe(count: u64, a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], seen: &[u64], out: &[u64]) -> r: u64 reads(a), reads(b), reads(seen), writes(out) contract {{\n  requires count <= seen^.len;\n  requires count <= out^.len;\n}} {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      let size = a^[at].len;\n      for (\n        k in 0_u64..count,\n        invariant forall low(x in 0_u64..k): size <= seen^[x]\n      ) {{\n        if 0_u64 < k {{\n          let before = k - 1_u64;\n          let most = seen^[before];\n{body}        }}\n        let here = seen^[k];\n        if size > here {{\n          loop @spin {{\n            let idle = 0_u64;\n          }}\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+        );
+        program(&[&narrow, &probe])
+    };
+    let called = "          let v = narrow(a: a, b: b, i: 0_u64, most: most);\n          set out^[k] = v;\n";
+    let tested = "          if size <= most {\n            let v = narrow(a: a, b: b, i: 0_u64, most: most);\n            set out^[k] = v;\n          }\n";
+    for (body, granted) in [(called, false), (tested, true)] {
+        let source = source(body);
+        let recording = Recording::start();
+        let verdict = decided(&source);
+        assert!(verdict.is_ok(), "{source}{verdict:?}");
+        let mut functions = recording.finish().into_iter().filter(|group| group.old.is_some()).flat_map(|group| group.functions);
+        let record = functions.find(|record| record.function == "probe").expect("the new checker judges the loop");
+        let permissions = record.permissions.as_ref().unwrap_or_else(|failure| panic!("{}", failure.0));
+        let [counted] = permissions.loops.as_slice() else { panic!("{source}{permissions:?}") };
+        let as_expected = match &counted.verdict {
+            Verdict::Granted => granted,
+            Verdict::Rests(Resting::Obligation { at, what }) => {
+                let named = record.spell(at);
+                !granted && *what == "a requirement of a call" && named.contains("narrow(a: a") && !named.contains("for (")
+            }
+            _ => false,
+        };
+        assert!(as_expected, "{source}{}", lines(permissions, |node| record.spell(node)).join("\n"));
+    }
+}
+
 /// Proof receipts kept in memory.
 #[derive(Default)]
-struct Kept {
+pub(super) struct Kept {
     receipts: RefCell<HashMap<Vec<u8>, Vec<u8>>>,
     reused: RefCell<usize>,
 }
@@ -267,26 +330,30 @@ impl ProofReceipts for Kept {
     fn missed(&self, _: bool) {}
 }
 
-/// [MOD-8] a caller's receipt stands only for the callee's nested clause it
-/// was proved with. No entry of the driver takes receipts under the draft's
-/// rules, so the test gives the check a store of its own.
-#[test]
-fn an_edit_of_a_callee_s_nested_clause_judges_its_caller_again() {
-    let receipts = Kept::default();
-    let check = |bound: &str| {
-        let source = program(&[&declared("narrow", &AT_MOST.replace("3_u64", bound)), &caller("", "narrow", "3_u64")]);
-        *receipts.reused.borrow_mut() = 0;
+impl Kept {
+    /// The draft's verdict on `source` with these receipts, and how many of
+    /// them it reused. No entry of the driver takes receipts under the
+    /// draft's rules, so a test gives the check a store of its own.
+    pub(super) fn check(&self, source: &str) -> (Result<(), CompilationFailure>, usize) {
+        *self.reused.borrow_mut() = 0;
         let verdict = crate::driver::with_program_receipts(
             &[SourceInput::new("draft.wf", source.as_bytes())],
             None,
             CompilerLimits::default(),
             (RuleSet::Draft, crate::VerdictScope::BUNDLE),
-            Some(&receipts),
+            Some(self),
             |_, _| Ok(()),
         );
-        let reused = *receipts.reused.borrow();
-        (verdict, reused)
-    };
+        (verdict, *self.reused.borrow())
+    }
+}
+
+/// [MOD-8] a caller's receipt stands only for the callee's nested clause it
+/// was proved with.
+#[test]
+fn an_edit_of_a_callee_s_nested_clause_judges_its_caller_again() {
+    let receipts = Kept::default();
+    let check = |bound: &str| receipts.check(&program(&[&declared("narrow", &AT_MOST.replace("3_u64", bound)), &caller("narrow", "3_u64")]));
     let (first, _) = check("3_u64");
     assert!(first.is_ok(), "{first:?}");
     let (again, reused) = check("3_u64");

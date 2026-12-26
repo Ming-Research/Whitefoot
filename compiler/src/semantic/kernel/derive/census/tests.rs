@@ -1,7 +1,7 @@
 //! The counts on small problems whose values are derived by hand.
 
 use super::super::literal::{Lin, Literal};
-use super::super::search::{Choice, Given, JoinChoice, Problem};
+use super::super::search::{AtLevel, Choice, Given, JoinChoice, Problem};
 use super::super::theory::AtomKind;
 use super::super::super::number::Num;
 use super::*;
@@ -17,7 +17,7 @@ fn problem(atoms: usize, given: Vec<Literal>, choices: &[(u32, i128, i128)]) -> 
                 join: None,
             })
             .collect(),
-        rules: Vec::new(),
+        ..Problem::default()
     }
 }
 
@@ -42,34 +42,47 @@ fn two_choices(extra_first: bool) -> Problem {
     problem(3, vec![difference, sum], &choices)
 }
 
-/// A case tried at level 0 refutes nothing without the other choice.
+/// Settling drops no case of either choice alone; one case of `x` and it
+/// drops both of `y`.
 #[test]
-fn two_choices_that_refute_together_need_two_levels() {
+fn two_choices_that_refute_together_need_one_level() {
     let count = count("Relation", &two_choices(false));
     assert!(count.proved);
-    assert_eq!(count.level, Some(Level::At(2)));
+    assert_eq!(count.level, Some(Level::At(1)));
     assert_eq!(count.violation, None);
 }
 
-/// The first choice's atom takes no part, so its second case is skipped by
-/// the backjump. Under its first case the search splits `x`, and each case of
-/// `x` is refuted by the probing of `y`: three cases, where a search without
-/// the backjump would examine six.
+/// The first choice's atom takes no part. The branch followed down takes its
+/// first case and is refuted in both of `x`: three cases. The trials then
+/// leave it open after both of its cases and refute both of `x`: four more.
 #[test]
-fn a_case_a_backjump_skips_is_not_counted() {
+fn each_case_tried_is_counted() {
     let count = count("Relation", &two_choices(true));
     assert!(count.proved);
-    assert_eq!(count.cases, 3);
+    assert_eq!(count.cases, 7);
 }
 
-/// A bound that drops a case it has not refuted proves an open problem, and
-/// the counts name it.
+/// A decision at one level.
+fn decided(refuted: Option<bool>) -> AtLevel {
+    AtLevel {
+        refuted,
+        ended: false,
+        trials: 0,
+    }
+}
+
+/// A level that drops a case it has not refuted proves an open problem, and
+/// one that keeps a refuted case leaves a proved one open: the counts name
+/// both.
 #[test]
-fn a_bounded_proof_the_full_search_denies_is_a_violation() {
+fn a_level_that_answers_otherwise_than_the_checker_is_a_violation() {
     let open = problem(1, Vec::new(), &[(0, 0, 1)]);
     assert_eq!(count("Relation", &open).violation, None);
-    let wrong = count_with("Relation", &open, &|_, _| Some(true));
+    let wrong = count_with("Relation", &open, &|_, _, _| decided(Some(true)));
     assert!(!wrong.proved);
+    assert!(wrong.violation.is_some(), "{wrong:?}");
+    let wrong = count_with("Relation", &two_choices(false), &|_, _, _| decided(Some(false)));
+    assert!(wrong.proved);
     assert!(wrong.violation.is_some(), "{wrong:?}");
 }
 
@@ -83,7 +96,7 @@ fn a_nested_decision_out_of_trials_is_marked() {
         names: vec![0],
     });
     assert!(!count("Relation", &open).joins_out_of_trials);
-    let cut = count_with("Relation", &open, &|_, joins| (!joins).then_some(false));
+    let cut = count_with("Relation", &open, &|_, joins, _| decided((!joins).then_some(false)));
     assert!(cut.joins_out_of_trials, "{cut:?}");
 }
 

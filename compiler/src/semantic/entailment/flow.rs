@@ -66,6 +66,7 @@ use sources::{bound_place, capture_counted_preheader};
 use super::reliance;
 
 use results::{ResultDemand, ResultEvidence};
+pub(crate) use judge::separation_form;
 pub(crate) use sources::computed_integer_image;
 use sources::{MeasureCarry, ValueImage};
 use std::cell::RefCell;
@@ -90,7 +91,7 @@ use super::super::model::{
 use super::super::permission::{PermissionSeparationProof, PermissionSeparationQuery};
 use super::super::places::{
     BindingSummary, CaptureId, CapturedRange, CapturedTerm, CapturedValue, NamingForm, PlaceMap,
-    PlaceStep, ResolvedPlace, SeparationOracle, WindowPart, named_place,
+    PlaceStep, ResolvedPlace, SeparationOracle, WindowPart, named_place, substituted_steps,
 };
 use super::super::postcondition::{
     CheckedPostcondition, NormalizedRelation, ParameterDenotation, PostconditionPlaceRoot,
@@ -1608,7 +1609,7 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
     let mut range_calls = Vec::new();
     super::super::range_judgment::for_each_call(
         function.body.as_deref().unwrap_or_default(),
-        &mut |callee, call| {
+        &mut |callee, call, _| {
             if analyzer
                 .input
                 .context
@@ -2615,14 +2616,17 @@ mod indexed_goal_kill_tests {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
+            stopped_definition: None,
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
+            place_sets: std::sync::Arc::default(),
             entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations: Vec::new(),
@@ -2756,6 +2760,7 @@ mod range_argument_kill_tests {
         CapturedRange {
             start: literal(occurrence, start),
             end: literal(occurrence + 1, end),
+            all: false,
         }
     }
 
@@ -2871,17 +2876,20 @@ mod range_argument_kill_tests {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
+            stopped_definition: None,
             range_facts: Default::default(),
             body: None,
             reference_origins: reference_origins
                 .iter()
                 .map(|places| sets.all(places))
                 .collect(),
+            place_sets: std::sync::Arc::default(),
             entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations: Vec::new(),
@@ -2948,6 +2956,7 @@ mod range_argument_kill_tests {
             let shared = CapturedRange {
                 start: CapturedValue::unknown(),
                 end: CapturedValue::unknown(),
+                all: false,
             };
             analyzer.reasoning().file_range_image(
                 &carrier,

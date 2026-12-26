@@ -2,6 +2,7 @@ fn cut(source: &Slots<Slots<u64, 4>, 8>, destination: &Slots<Slots<u64, 4>, 8>) 
   requires source^.len == 3_u64;
   requires source^[2_u64].len == 1_u64;
   requires destination^.len == 2_u64;
+  requires source^.len - 1_u64 <= destination^.cap - destination^.len;
 } {
   doc "The splitting row puts the source's elements from the index on after the destination's two, so what the requirement says of the source's row 2 holds of the destination's row 3, and the destination holds four rows.";
   split_off(source: source, index: 1_u64, destination: destination);

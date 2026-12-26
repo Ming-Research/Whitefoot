@@ -123,7 +123,7 @@ theorem whole_hits (c : Ctx Ty) (x : String) {t : Loc Ty} (ht : t.root = .bindin
     simp only [invalidates, staticRel, mayPrefixOrSelf, wholeOf, depthsUnknown_self, Bool.false_eq_true,
       ↓reduceIte, hz, Nat.zero_le, decide_true, Bool.true_or, Bool.true_and, bne_iff_ne, ne_eq]
     exact hj _
-  | cover a tgt s =>
+  | cover a tgt s _ =>
     change a.root = _ at ht
     simp [invalidates, staticRel, mayPrefixOrSelf, judgeLoc, separatedBefore, wholeOf, RPlace.take,
       judge, ht, judgeSteps]
@@ -195,7 +195,7 @@ theorem TrackedLive.leaves {a : AState Ty} (ha : TrackedLive track a) (c : Ctx T
   exact TrackedLive.leaf hs c l
 
 theorem TrackedLive.call {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (args : List (Arg Ty))
-    (ws : List (RPlace Ty)) (d : Option String) : TrackedLive track (callStep c a args ws d).1 := by
+    (ws : List (RPlace Ty)) (d : List String) : TrackedLive track (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : TrackedLive track z.1 := by
@@ -209,11 +209,9 @@ theorem TrackedLive.call {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
   | mk s rs =>
     have hw : TrackedLive track (ws.foldl (writeEffect c) s) :=
       fold_inv (TrackedLive track) (show TrackedLive track s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply TrackedLive.bind
-      apply TrackedLive.write
-      exact fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (TrackedLive track) (fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem TrackedLive.pop {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     TrackedLive track (popStep c a p x).1 := by
@@ -236,7 +234,7 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
   have hnp : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, h] at hok
+    | true => simp [accessRejection, placeRejection, h] at hok
   unfold Kernel.resolve
   split
   · rename_i r rest hr he
@@ -247,13 +245,13 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
         have hv : g.invalid = none := by
           cases hgi : g.invalid with
           | none => rfl
-          | some w => simp [accessRejection, hnp, hh, hg, hgi] at hok
+          | some w => simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
         intro l hl
         obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hl
         rw [root_extend]
         exact ha g (List.mem_of_find?_eq_some hg) hv t ht
       · rename_i hg
-        simp [accessRejection, hnp, hh, hg] at hok
+        simp [accessRejection, placeRejection, hnp, hh, hg] at hok
     · have hh : holderOf c p = none := by simp [holderOf, hr, he, hrf]
       simp [writtenSteps, hh, he] at hd
   · rename_i other
@@ -272,7 +270,7 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
         rw [List.contains_iff_mem.mpr hm] at hnd
         cases hnd
       have ho : ownRoot c p = some y := by simp [ownRoot, hy, hown, hnm]
-      simpa [accessRejection, hnp, hh, deadUseRejection, ho] using hok
+      simpa [placeRejection, hnp, hh, deadUseRejection, ho] using access_placed hok
     · exfalso
       cases hs : p.steps with
       | nil => simp [hs] at hhead
@@ -436,7 +434,7 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
@@ -505,13 +503,13 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
     apply fold_inv (TrackedLive track) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
   | scopeExit => exact ha.scopeExit _ _ _
   | start => exact ha.leaves _ _
   | join => exact ha
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
     apply ha.bindRef x
     intro l hl y hy _

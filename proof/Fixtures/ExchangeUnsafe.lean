@@ -14,7 +14,8 @@ independent steps, so they are no evidence for the exchange; the other six
 each have some.
 
 Three more scripts have the pairs of steps that change one array, one object
-or one word in two ways that commute. The facts of a step the proof of the
+or one word in two ways that commute, and one, `wordParts`, a pair that uses
+two parts of one word and does not. The facts of a step the proof of the
 exchange rests on are decided at every state of all of them, and each form
 refuses a machine altered to break it.
 -/
@@ -164,6 +165,30 @@ def shareBesideClaim : Script := ⟨[
 #guard someIndependent (someEvents shareAndClaim) shareBesideClaim (Env.unordered {}) 14
 #guard exchangesHold shareBesideClaim {} 14 && stepFactsHold shareBesideClaim {} 14
 
+/-! ## Two parts of one word -/
+
+/-- A one-word cell made with a value of two parts. The root's guard reads one
+part of the word; the started context claims the other. -/
+def wordParts : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (pair 0 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun _ => .finish (.start (1, 0) [] none (0, 3)),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o
+      { words := [⟨.word firstObject, [1]⟩], test := fun _ => .result true } (0, 4))),
+    fun _ => .finish (.atomicEnd (0, 5)),
+    fun _ => .finish (.join (0, 6)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .claim ⟨.word firstObject, [0]⟩ (claimWith 1) fun _ => .finish (.goto (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+-- The guard's read records the word's count of claims, which the claim of the
+-- other part raises, and the two places do not overlap: independence by places
+-- alone admits the two steps, and they do not exchange.
+#guard safelyReaches wordParts {} 20 fun u m => !diamondBy placesIndependentB wordParts u m
+#guard safelyReaches wordParts {} 20 fun u m => !sequenceBy placesIndependentB wordParts u m
+#guard exchangesHold wordParts {} 20 && stepFactsHold wordParts {} 20
+
 /-! ## Machines the forms refuse -/
 
 /-- `m` with one activation more, or without one. -/
@@ -204,8 +229,7 @@ def withValue (m : M) (y x : Held) : M :=
 
 /-! ## What the proofs of the exchange rest on
 
-`theorems.txt` does not list these theorems, since no statement of part L12
-names them. Each rests on the three axioms of Lean's logic alone. -/
+No statement of part L12 names these theorems. Each rests on the three axioms of Lean's logic alone. -/
 
 /-- info: 'Kernel.StrandOrigins.originsApart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
@@ -222,10 +246,6 @@ names them. Each rests on the three axioms of Lean's logic alone. -/
 /-- info: 'Kernel.StepSquare.commute' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms Kernel.StepSquare.commute
-
-/-- info: 'Kernel.FrameSample.repeats_call' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Kernel.FrameSample.repeats_call
 
 /-- info: 'Kernel.FrameSample.repeats_share' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in

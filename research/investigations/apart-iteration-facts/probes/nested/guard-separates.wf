@@ -1,0 +1,63 @@
+fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64], note: &[u64]) -> result: u64 reads(seen), writes(out), writes(note) contract {
+  requires steps <= note^.len;
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    let mixed = k;
+    if 1_u64 <= k {
+      for (r in 0_u64..3000_u64) {
+        let turned = mixed *wrap 31_u64;
+        set mixed = turned +wrap r;
+      }
+    }
+    if base < out^.len {
+      set out^[base] = mixed;
+    }
+    if k < 1_u64 {
+      let total = 0_u64;
+      for (
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+      ) {
+        if 0_u64 < j {
+          let before = j - 1_u64;
+          let at = seen^[before];
+          if at < 4_u64 {
+            let p = base +wrap at;
+            if p < out^.len {
+              let v = out^[p];
+              set total = total +wrap v;
+              set note^[j] = v;
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      if base < out^.len {
+        set out^[base] = total;
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let n = 1000000_u64;
+  let seen = box_array_filled::<u64>(count: n, value: 3999996_u64);
+  let out = box_array_filled::<u64>(count: 4000000_u64, value: 0_u64);
+  set seen.inner[0_u64] = 1_u64;
+  let note = box_array_filled::<u64>(count: n, value: 0_u64);
+  let done = spread(count: n, steps: n, seen: &seen.inner[0_u64..n], out: &out.inner[0_u64..4000000_u64], note: &note.inner[0_u64..n]);
+  return std::process::exit_status(code: 0_u8);
+}

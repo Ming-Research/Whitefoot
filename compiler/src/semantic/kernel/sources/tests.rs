@@ -18,7 +18,7 @@ use super::operations::{
     integer_row, reinterpret_facts, relation, sum,
 };
 use super::payloads::Disposition;
-use super::{Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
+use super::{Claim, ExitAnswer, Goal, Slot, Sources};
 use crate::SemanticOutcome;
 use crate::diagnostic_repairs::{described, sources as words};
 use crate::ir::{
@@ -37,6 +37,7 @@ use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, IntegerType
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod binders;
 mod clauses;
 mod constants;
 mod edges;
@@ -45,6 +46,7 @@ mod invariants;
 mod one;
 mod ranges;
 mod reads;
+mod separations;
 mod shared;
 mod soundness;
 mod spawn;
@@ -106,7 +108,7 @@ type Residual = Box<dyn FnMut(&Goal) -> Option<Vec<Relation<ValueId>>>>;
 /// A derivation whose intervals, outcomes, residuals and contradictions a
 /// test writes, keeping each goal it judged: `contradictory` answers both
 /// questions of contradiction, and `no_split`, where it is given, the
-/// theory step's with no split alone.
+/// theory step's alone, no case tried.
 struct Scripted {
     outcome: Box<dyn FnMut(&Goal) -> Outcome>,
     residual: Residual,
@@ -157,7 +159,7 @@ impl Derivation for Scripted {
         Ok(Some(judged))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         _: &mut State<'_>,
         _: Point,
@@ -218,7 +220,7 @@ impl Derivation for Narrowing {
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         _: &mut State<'_>,
         _: Point,
@@ -266,7 +268,7 @@ impl Derivation for Reading {
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         state: &mut State<'_>,
         point: Point,
@@ -712,7 +714,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
 
 /// [OP-17] a fact whose computation does not fit i128 is not published, and
 /// a row publishes nothing at a point whose facts the theory step finds
-/// contradictory with no split, and publishes where only the whole state is
+/// contradictory with no case tried, and publishes where only the whole state is
 /// contradictory [STATE-1]; a branch's facts, which are no row's, are
 /// published on its edges at a point contradictory either way [STATE-2].
 #[test]
@@ -860,11 +862,10 @@ fn a_constant_operand_is_one_valued_interval() {
     });
 }
 
-/// [MSR-1] a constant array's `len` is its length where it is read. A
-/// window's length at most its capacity is no fact of the read: the
-/// derivation gives it at every read of a length, a contract's included
-/// (`a_length_has_a_capacity_beside_it_only_in_a_window`), so the source
-/// states it once.
+/// [MSR-1, STATE-2] where it is read, a constant array's `len` is its length
+/// and a window's is at most its capacity. Each is a fact of the measure's
+/// cell and no other fact names the length, so it gives a join no state form
+/// [STATE-4].
 #[test]
 fn measure_reads_state_their_cells() {
     let items = "fn sized(a: Array<u64, 4>) -> r: u64 pure {\n  let n = a.len;\n  return n;\n}\n\nfn filled(row: &Slots<u64, 4>) -> r: u64 reads(row) {\n  let n = row^.len;\n  return n;\n}\n";
@@ -873,7 +874,7 @@ fn measure_reads_state_their_cells() {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
         form.sources(&mut state, &mut proved()).expect("the sources form");
-        let (at, result) = instructions(&form.form)
+        let (at, result, place) = instructions(&form.form)
             .into_iter()
             .find_map(|(at, instruction)| match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
@@ -882,23 +883,24 @@ fn measure_reads_state_their_cells() {
                         Some(crate::ir::IrStep::Measure(CheckedMeasure::Length))
                     ) =>
                 {
-                    Some((at, *result))
+                    Some((at, *result, *place))
                 }
                 _ => None,
             })
             .expect("a measure read");
         let n = state.class(result).expect("a class");
         let facts = state.facts(next(at)).expect("facts");
-        let mentions = facts.iter().any(|fact| match fact {
-            Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
-                compare.terms().contains(&(n, Num::ONE))
+        let relation = match expect {
+            Some(length) => atom(&[(n, 1)], Written::Equal, &[], length),
+            None => {
+                let keep = form.form.analysis.places[place.index()].steps.len() - 1;
+                let capacity = state.place_measure(at, place, keep, CheckedMeasure::Capacity);
+                let capacity = capacity.expect("the capacity forms").expect("a capacity");
+                atom(&[(n, 1)], Written::LessEqual, &[(capacity, 1)], 0)
             }
-            _ => false,
-        });
-        match expect {
-            Some(length) => assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], length)), "{name}: {facts:?}"),
-            None => assert!(!mentions, "{name}: no fact of the read names its length: {facts:?}"),
-        }
+        };
+        let naming = facts.iter().filter(|fact| fact.values().contains(&n)).collect::<Vec<_>>();
+        assert_eq!(naming, [&Fact::Measured { relation }], "{name}: {facts:?}");
     }
 }
 
@@ -1781,17 +1783,14 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
     assert!(!holds_somehow(&facts, &narrowed), "no hull over the tested point's intervals: {facts:?}");
 }
 
-/// [CALL-6] a call through a function-kind formal, whose contract the
-/// contract table does not hold, is listed among the facts not formed.
+/// [FN-5] a call through a function-kind formal is judged by the formal's
+/// contract, whose relations the contract table holds apart from the
+/// supplied function's.
 #[test]
-fn a_formals_call_lists_its_contract_as_not_formed() {
+fn a_formals_call_is_judged_by_the_formals_contract() {
     let items = "interface Make {\n  fn make(value: u64) -> result: u64 pure contract {\n    ensures result == value;\n  };\n}\n\nfn same(value: u64) -> result: u64 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n\nbinding Same : Make {\n  make = same;\n}\n\nfn relay<interface Make>(value: u64) -> result: u64 pure {\n  let made = Make::make(value: value);\n  return made;\n}\n\nfn use_relay() -> result: u64 pure {\n  return relay::<Same>(value: 1_u64);\n}\n";
     with_sources_of(items, "relay", &mut proved(), |_, _, sources| {
-        assert!(
-            sources.unformed.contains(&Unsupported::FormalContract),
-            "the formal's contract is listed: {:?}",
-            sources.unformed
-        );
+        assert!(sources.unformed.is_empty(), "the formal's contract is formed: {:?}", sources.unformed);
     });
 }
 
@@ -1934,7 +1933,7 @@ fn a_record_that_reads_a_const_generic_is_answered() {
             Slot::Exits(exits) => exits
                 .iter()
                 .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
-            Slot::Inputs(_) | Slot::Certified | Slot::Unanswered | Slot::Other => false,
+            Slot::Inputs(_) | Slot::Certified | Slot::Unowed | Slot::Unanswered | Slot::Condition(_) => false,
         };
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }

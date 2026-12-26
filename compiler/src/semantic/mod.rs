@@ -16,6 +16,7 @@ pub(crate) mod kernel;
 mod loop_permission;
 pub(crate) mod model;
 mod obligations;
+pub(crate) mod overlap;
 pub(crate) mod permission;
 mod permission_ledger;
 mod place_graph;
@@ -26,12 +27,13 @@ pub(crate) use places::sets::counted;
 #[cfg(test)]
 pub(crate) use places::UnprovedSeparations;
 pub(crate) use places::{
-    Listing as CheckedPlaceListing, Places as CheckedPlaces, PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
+    Places as CheckedPlaces, PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
     ResolvedPlace as CheckedResolvedPlace,
 };
 mod postcondition;
 mod range_facts;
 mod range_judgment;
+mod storage_depth;
 mod tree;
 
 #[cfg(test)]
@@ -45,7 +47,9 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, draft_decisions, take_expansion_work};
+pub(crate) use check::{
+    DraftKept, contract_questions, draft_decisions, judged_bindings, take_expansion_work, take_reads_met,
+};
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,
@@ -54,22 +58,17 @@ pub(crate) use entry::{EntryRejection, EntryRequest};
 
 /// Each checked function's analysis phase, built again for the rewrites
 /// that take it to the run phase.
-pub(crate) use analysis_form::ProgramAnalysis;
+pub(crate) use analysis_form::{ProgramAnalysis, remove_parameters_of_one_definition};
 
 /// What the analysis phase's build reads beside its function, which a
 /// compiler test that visits each built function receives.
 #[cfg(test)]
 pub(crate) use analysis_form::AnalysisInputs;
 
-/// The permission table the overlap lowering reads. It is the same table the
-/// ledger renders; nothing derives a second judgment from it.
-pub(crate) use permission::FunctionPermissions;
-
-/// One counted loop's [PAR-2] verdict and, where the loop is permitted and
-/// eligible, the two identities actualizing it needs. Lowering reads these; it
-/// never derives a verdict of its own from them.
-pub(crate) use loop_permission::{
-    IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, LoopPermission,
+/// The table the overlap lowering reads, whichever checker permits.
+pub(crate) use overlap::{
+    ConditionalCall, FunctionOverlap, IndexedCall, IndexedFamilyKind, IndexedReduction,
+    LoopActualization, LoopCombine, LoopOverlap, ProgramOverlap, Site, Split, conditional_call,
 };
 
 pub(crate) use model::{
@@ -282,6 +281,31 @@ pub enum SemanticRule {
     /// allows [INV-2]; cited only under the draft's rules
     /// [`crate::RuleSet::Draft`].
     Inv2,
+    /// The spelling of an owned use: `move` exactly where the type lacks copy [OWN-16], which only the draft defines.
+    Own16,
+    /// Use of a dead binding, or a write below one [OWN-17], which only the draft defines.
+    Own17,
+    /// Resolution of an operation spelling to a family and a row, by the draft's [OP-7]; the active
+    /// OP-7 is another rule, a naming convention that rejects nothing.
+    Op7,
+    /// A certificate that separates two iterations of a loop [PAR-3], which only the draft defines.
+    Par3,
+    /// A certificate step that instances a range fact [PRF-2], which only the draft defines.
+    Prf2,
+    /// The parts a consumption leaves behind [PROV-7], which only the draft defines.
+    Prov7,
+    /// The old value an assignment over a live place disposes of [WIN-4], which only the draft defines.
+    Win4,
+    /// Reachable statements, and a body that ends in a return [FN-11], which only the draft defines.
+    Fn11,
+    /// One mode and type of every delivery of an initializer [GIVE-2], which only the draft defines.
+    Give2,
+    /// The arms of an integer match as one set [GRAM-14], which only the draft defines.
+    Gram14,
+    /// What a public signature may name [MOD-14], which only the draft defines.
+    Mod14,
+    /// The types and operations a heap declaration withdraws [PROG-5], which only the draft defines.
+    Prog5,
 }
 
 impl SemanticRule {
@@ -367,6 +391,18 @@ impl SemanticRule {
             Self::Op17 => "OP-17",
             Self::Fn12 => "FN-12",
             Self::Inv2 => "INV-2",
+            Self::Own16 => "OWN-16",
+            Self::Own17 => "OWN-17",
+            Self::Op7 => "OP-7",
+            Self::Par3 => "PAR-3",
+            Self::Prf2 => "PRF-2",
+            Self::Prov7 => "PROV-7",
+            Self::Win4 => "WIN-4",
+            Self::Fn11 => "FN-11",
+            Self::Give2 => "GIVE-2",
+            Self::Gram14 => "GRAM-14",
+            Self::Mod14 => "MOD-14",
+            Self::Prog5 => "PROG-5",
         }
     }
 
@@ -374,12 +410,23 @@ impl SemanticRule {
     /// `spec/next/` and of no active specification, outside the active
     /// definition order.
     #[cfg(test)]
-    pub(crate) const DRAFT_ONLY: [Self; 5] = [
+    pub(crate) const DRAFT_ONLY: [Self; 16] = [
         Self::Op17,
         Self::Rel5,
         Self::Rel6,
         Self::Fn12,
         Self::Inv2,
+        Self::Own16,
+        Self::Own17,
+        Self::Par3,
+        Self::Prf2,
+        Self::Prov7,
+        Self::Win4,
+        Self::Fn11,
+        Self::Give2,
+        Self::Gram14,
+        Self::Mod14,
+        Self::Prog5,
     ];
 
     /// The first rule in the active specification's definition order.
@@ -476,7 +523,19 @@ impl SemanticRule {
             | Self::Rel6
             | Self::Op17
             | Self::Fn12
-            | Self::Inv2 => return None,
+            | Self::Inv2
+            | Self::Own16
+            | Self::Own17
+            | Self::Op7
+            | Self::Par3
+            | Self::Prf2
+            | Self::Prov7
+            | Self::Win4
+            | Self::Fn11
+            | Self::Give2
+            | Self::Gram14
+            | Self::Mod14
+            | Self::Prog5 => return None,
         })
     }
 
@@ -562,14 +621,29 @@ impl SemanticRule {
             Self::Range3 => 68,
             Self::Range4 => 69,
             Self::Range5 => 70,
-            // After every active rule, in the draft's order: a draft-only
-            // rule is cited only where the draft's rules replace an active
-            // outcome, never beside an active rule at one node.
+            // After every active rule, in the draft's order: these are cited
+            // only where the draft's rules replace an active outcome, never
+            // beside an active rule at one node.
             Self::Op17 => 71,
             Self::Rel5 => 72,
             Self::Rel6 => 73,
             Self::Fn12 => 74,
             Self::Inv2 => 75,
+            // These state a condition an active rule states and a check of
+            // the active formation finds, so each ranks as that rule does and
+            // a tie at one node falls the same way.
+            Self::Own16 => 19,
+            Self::Own17 => 19,
+            Self::Op7 => 29,
+            Self::Par3 => 70,
+            Self::Prf2 => 69,
+            Self::Prov7 => 26,
+            Self::Win4 => 27,
+            Self::Fn11 => 38,
+            Self::Give2 => 3,
+            Self::Gram14 => 7,
+            Self::Mod14 => 56,
+            Self::Prog5 => 28,
         }
     }
 }
@@ -909,6 +983,14 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
+    /// [FN-4] a supplied function whose contract reads a place that neither
+    /// the formal's row nor its contract names.
+    UnnamedSuppliedRead {
+        /// The place, as the supplied function's clause spells it.
+        place: String,
+        /// The repair [DIAG-1].
+        mechanical_fix: &'static str,
+    },
     /// [FN-3] an interface application in an argument list whose written
     /// arguments are not, in order, the binders one in-scope introduction of
     /// that interface declares: a literal, a primitive or other concrete
@@ -1000,6 +1082,17 @@ pub enum SemanticIssueKind {
         /// The exact placement-restricted type.
         spelling: String,
         /// Exact restructuring required by TYPE-9.
+        mechanical_fix: String,
+    },
+    /// [TYPE-2] a nominal type is among its own owned parts other than
+    /// through a `Box`, so its layout would be read from itself. Printed only
+    /// under the draft's rules [`crate::RuleSet::Draft`]; the active rules
+    /// stop as unsupported there.
+    NominalContainsItself {
+        /// The nominal types on the cycle in order, beginning at the one that
+        /// declares the reported field.
+        cycle: Vec<String>,
+        /// Exact restructuring required by TYPE-2.
         mechanical_fix: String,
     },
     /// [OP-11] `swap` was written over a copy place. `swap` exists because no
@@ -1168,6 +1261,14 @@ pub enum SemanticIssueKind {
         /// Exact restructuring required by REF-4.
         mechanical_fix: &'static str,
     },
+    /// [REF-4] a relation writes a range step over a base whose type gives no
+    /// range kind.
+    RangeStepOverNoRun {
+        /// The base's type.
+        base: String,
+        /// Exact restructuring required by REF-4.
+        mechanical_fix: &'static str,
+    },
     /// [WIN-3] a move out of a window slot or an array element.
     MoveOutOfSlot {
         /// Exact restructuring required by WIN-3.
@@ -1180,8 +1281,9 @@ pub enum SemanticIssueKind {
     },
     /// [TYPE-7] a range referent was used without an admitted projection.
     RangeReferentUse {
-        /// [DIAG-1] alias the reference, borrow an element or borrow a subrange.
-        mechanical_fix: &'static str,
+        /// [DIAG-1] alias the reference, borrow an element or borrow a
+        /// subrange; in a relation, read an element or the length.
+        mechanical_fix: String,
     },
     /// [OWN-11] a loop body left a binding declared outside it in a
     /// different live-or-dead status than the entering edge did, so one
@@ -1216,6 +1318,9 @@ pub enum SemanticIssueKind {
         residual: String,
         /// The truth the condition is decided to have.
         decided: String,
+        /// Whether deleting the test alone repairs it, `redundant`, or not,
+        /// `decided` [DIAG-1], which only the draft's rules tell apart.
+        disposition: Option<&'static str>,
         /// The source facts of the proofs that decided it.
         facts: Vec<String>,
         /// The repair [DIAG-1]: delete the test and its dead branch.
@@ -1291,6 +1396,15 @@ pub enum SemanticIssueKind {
         second: String,
         mechanical_fix: &'static str,
     },
+    /// The callee's contract reads a place below one reference parameter of
+    /// the enclosing function, and the call writes through another, but the
+    /// enclosing function's row and contract do not name the read place, so
+    /// its callers never compare the two [EFF-5].
+    UnpassedContractRead {
+        unnamed: String,
+        written: String,
+        mechanical_fix: &'static str,
+    },
     /// The row of the callee of an [OP-12] atomic in-place update reaches a
     /// prefix of the updated place: it writes it, moves out of it, or frees
     /// it, any of which would make the old value's transfer and the result's
@@ -1343,7 +1457,10 @@ pub enum SemanticIssueKind {
     UndischargedApart {
         /// The first access pair left overlapping.
         pair: String,
-        mechanical_fix: &'static str,
+        /// What the draft's one derivation found of the pair [PAR-3].
+        disposition: Option<DerivedDisposition>,
+        /// The draft's rules give one only where the pair is refuted.
+        mechanical_fix: Option<String>,
     },
     /// A proof reads the binding before its own join [WAIT-3].
     PendingSpawnResult {
@@ -1392,18 +1509,41 @@ pub enum SemanticIssueKind {
         binding: Option<String>,
         declared_at: Option<SemanticLocation>,
         join: Option<SemanticLocation>,
-        /// The repair [DIAG-5]; none for a bare truth value
-        /// ([`RelationRefusal::BareTruth`]).
+        /// The repair [DIAG-5]; none for an invariant of too many nodes
+        /// ([`RelationRefusal::TooManyNodes`]) that is a truth combination
+        /// other than a conjunction.
         mechanical_fix: Option<String>,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
-    /// range formation's conjunct [REF-4] the new checker does not derive, or
-    /// a local invariant's certificate it rejects [PRF-1, PRF-2], cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// range formation's conjunct [REF-4] the new checker does not derive,
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
     UnprovedObligation {
-        /// The obligation, spelled; a certificate's payload [PRF-1, PRF-2].
+        /// The obligation, spelled.
         obligation: String,
-        /// What the derivation found; none where a certificate fails a
-        /// condition that derives nothing, such as its count of steps.
+        /// What the derivation found.
+        disposition: DerivedDisposition,
+        /// The repair [DIAG-5].
+        mechanical_fix: String,
+    },
+    /// The certificate of a local invariant or of a counted loop's separation
+    /// the new checker rejects at its steps or as a whole [PRF-1, PRF-2],
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    RejectedCertificate {
+        /// The step as written; none for the certificate as a whole and for a
+        /// step's name [PRF-2].
+        step: Option<String>,
+        /// The condition that fails.
+        condition: String,
+        /// The result a step reads before its join, its declaration and the
+        /// join, as written [REL-3].
+        binding: Option<String>,
+        declared_at: Option<String>,
+        join: Option<String>,
+        /// The goal of the derivation the condition asks for, and what is
+        /// left of it; none where the condition derives nothing.
+        goal: Option<String>,
+        residual: Option<String>,
+        /// What that derivation found.
         disposition: Option<DerivedDisposition>,
         /// The repair [DIAG-5].
         mechanical_fix: String,
@@ -1665,9 +1805,11 @@ pub enum SemanticIssueKind {
     /// their establishment point, so every goal a caller submits would
     /// discharge from that contradiction alone.
     ContradictoryPublishedRelations {
-        /// The two clause relations whose conjunction is unsatisfiable, as
-        /// rendered from the declared templates.
+        /// The clauses whose conjunction is unsatisfiable, as written.
         relations: Vec<String>,
+        /// The result's variant the clauses are contradictory in, where the
+        /// new checker judged the contract and a clause is routed.
+        route: Option<String>,
         /// The restructuring this contract needs.
         mechanical_fix: &'static str,
     },
@@ -1857,6 +1999,33 @@ impl SemanticIssueKind {
     }
 }
 
+/// What the draft's [REL-5] rejection says of a relation that is not formed:
+/// its place and the condition it fails. The form is the source the rejection
+/// is located at.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Unformed {
+    /// The relation's place; none for a contract block that holds no relation.
+    pub place: Option<RelationPlace>,
+    /// The ordinal of [REL-5]'s condition.
+    pub condition: u32,
+}
+
+impl Unformed {
+    /// The place of a relation whose node, or a node containing it, has this
+    /// production [REL-3]: a definition reads the roots a requirement reads.
+    pub(crate) const fn place(production: crate::Production) -> Option<RelationPlace> {
+        use crate::Production;
+        Some(match production {
+            Production::RequiresClause | Production::ContractDefine => RelationPlace::Requirement,
+            Production::EnsuresClause => RelationPlace::Postcondition,
+            Production::HeaderInvariant => RelationPlace::LoopHeaderInvariant,
+            Production::InvariantStmt => RelationPlace::LocalInvariant,
+            Production::TypeInvariant | Production::StructDecl => RelationPlace::TypeInvariant,
+            _ => return None,
+        })
+    }
+}
+
 /// One deterministic post-resolution source-language rejection.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SemanticIssue {
@@ -1868,6 +2037,9 @@ pub struct SemanticIssue {
     /// template's source, which owns the failure, and this names the
     /// requester [FN-2, MOD-8].
     pub(crate) request: Option<crate::SyntaxCoordinate>,
+    /// What [REL-5] says of the relation beside the kind, where the draft
+    /// cites it for a kind that does not say so itself.
+    pub(crate) unformed: Option<Unformed>,
 }
 
 impl SemanticIssue {
@@ -1919,6 +2091,9 @@ pub enum UnsupportedSemanticFeature {
     RecursiveNominalLayout,
     /// An ownership-state join not yet covered by the selected finite rule.
     OwnershipJoin,
+    /// A relation or a route of the draft's rules that the active formation
+    /// has no form of.
+    RelationForm,
     /// An OP-1 family outside the implemented scalar and nominal-tag families.
     OperationFamily,
     /// A range derivation whose exact arithmetic [RANGE-3] leaves the
@@ -1939,10 +2114,36 @@ pub enum UnsupportedSemanticFeature {
     /// RANGE-2 forgets only what the body can write.
     RangeLoopNesting,
     /// A call's retained formal row has an unresolved index capture, or a
-    /// query needs a reference frame the range walk cannot version precisely.
+    /// query needs a reference frame the range walk cannot version precisely,
+    /// or a contract names a position whose value at the call this checker
+    /// cannot compare with the one a call inside the body reads.
     RangeCallFootprint,
     /// A page's length in a postcondition has no return-site measure term yet.
     PageLengthPostcondition,
+    /// Whether the requirements of a contract are contradictory without its
+    /// postconditions [CALL-6]: the clauses the checker reads are contradictory
+    /// together, and there is a requirement it does not read.
+    ContractConsistency,
+    /// A place a call or a reference's preservation compares that the new
+    /// checker's state cannot name [EFF-5, OP-11, REF-2]. The rules give every
+    /// such place, so reaching here is a checker gap.
+    UnresolvedPlace,
+    /// Under the draft's rules, a type invariant a function owes [REL-3, INV-2]
+    /// that neither checker judges: the new checker leaves the function to the
+    /// active one, which has no record of it.
+    UnjudgedTypeInvariant,
+    /// Under the draft's rules, a contract clause, a definition or an
+    /// invariant that only the new checker judges, where that checker has no
+    /// form of it yet or does not decide the function that rests on it.
+    UnjudgedClause,
+    /// Under the draft's rules, a loop's separation certificate [PAR-3] that
+    /// the new checker neither holds nor rejects: a fact or a form of it is one
+    /// the checker cannot judge yet.
+    UnjudgedSeparationCertificate,
+    /// Under the draft's rules, a function supplied for a formal whose
+    /// contract, or the formal's, has a clause the new checker cannot form or
+    /// judge [FN-4, REL-6].
+    UnjudgedBinding,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.

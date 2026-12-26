@@ -17,8 +17,8 @@ show that the hypothesis can be met and is no stronger than needed.
   verdict changes from none to MOD-5.
 - Pair 3 varies an unrelated field's depth while keeping a long
   TYPE-2 cycle and its entire diagnostic unchanged.
-- Pair 4 differs only in a private type of another module that one fixed
-  operation supplier names as a result.
+- Pair 4 differs only in the modifier of another module's private type,
+  while the caller compares an operation's result with itself.
 - Pair 5 changes a foreign recursive call, including one whose recorded
   site names the caller's file.
 - Pair 6 changes whether a bundle selects the library module asked about.
@@ -942,19 +942,13 @@ private def tablesAgree (p : Program) (m : ModId) : Bool :=
 #guard tablesAgree (InputChecks.acrossRecords BundleSelection.direct) BundleSelection.x
 #guard tablesAgree (InputChecks.withLoop BundleSelection.direct) BundleSelection.x
 
-/-! ## Pair 4: an operation result naming another module's private type
+/-! ## Pair 4: another module's private type and an operation's result
 
-The chapter 6 judgments are quantified over every supplier, including one
-`externalAt` refuses. Here the same supplier gives `imin` a result that
-neither its operands nor its type arguments name, and the two programs
-differ only in whether `data::Hidden` in `data/sign.wf` is `nocopy`. The
-caller compares the result with itself. -/
+The two programs differ only in whether `data::Hidden` in `data/sign.wf` is
+`nocopy`. The caller compares an operation's result with itself, so its
+reports do not depend on the modifier. -/
 
 private def hidden : Ty := .named (.program dataMod "Hidden") [] [] []
-
-private def supplying (t : Ty) : L3Params :=
-  { l3Fixture with opResult := fun op xs ys =>
-      if op == "imin" then some t else l3Fixture.opResult op xs ys }
 
 private def compareResult (restricted : Bool) : Program :=
   let other : DeclView :=
@@ -979,46 +973,17 @@ private def callerReports (l3 : L3Params) (p : Program) :=
   ScopeView.of closureScope (compareResult true) rootMod
 #guard callerReports l3Fixture (compareResult false) == []
 #guard callerReports l3Fixture (compareResult true) == []
--- externalAt reads the raw supplier, so both programs keep failing it.
-#guard [false, true].all fun b => !(L3.externalResults fixtureParams (supplying hidden) (compareResult b))
-#guard callerReports (supplying hidden) (compareResult false) ==
-  callerReports (supplying hidden) (compareResult true)
 -- The judgments give the same reports as the whole program.
 #guard [false, true].all fun b =>
-  callerReports (supplying hidden) (compareResult b) ==
-    moduleStaged fixtureParams (supplying hidden) (compareResult b) rootMod
+  callerReports l3Fixture (compareResult b) ==
+    moduleStaged fixtureParams l3Fixture (compareResult b) rootMod
 
-/-! The read both typing rules use. It keeps a result whose program types
-come from the operands or the type arguments, at any depth, and withholds
-one that names any other program type. -/
+/-! `==` is the row whose operands may be program types: at two
+`data::Hidden` operands its Result type is `Bool`, which names no program
+type. -/
 
-private def readAt (t : Ty) (ts us : List Ty) : Option Ty := (supplying t).readResult "imin" ts us
-
-private def option (t : Ty) : Ty := Ty.prelude "Option" [t]
-
-#guard readAt hidden [] [Ty.u8, Ty.u8] == none
-#guard readAt (option hidden) [] [Ty.u8, Ty.u8] == none
-#guard readAt (.run false hidden) [] [Ty.u8, Ty.u8] == none
-#guard readAt (option (.named (.program rootMod "Hidden") [] [] [])) [] [hidden] == none
-#guard readAt (option (option hidden)) [] [Ty.u8, option Ty.u8] == none
-#guard readAt Ty.bool [] [Ty.u8, Ty.u8] == some Ty.bool
-#guard readAt hidden [] [hidden] == some hidden
-#guard readAt hidden [option hidden] [Ty.u8] == some hidden
-#guard readAt (.run true (option hidden)) [] [Ty.u8, .run false (option hidden)] ==
-  some (.run true (option hidden))
-#guard readAt (Ty.result hidden Ty.overflow) [] [hidden] == some (Ty.result hidden Ty.overflow)
-
-/-! A supplier that is the operation table is read unchanged. `==` is the
-row whose operands may be program types: at two `data::Hidden` operands its
-Result type is `Bool`, which names no program type. -/
-
-private def tableAt (p : Program) : L3Params :=
-  { l3Fixture with opResult := opRowType (Inventory.ofProgram fixtureParams l3Fixture p) [] }
-
-#guard (tableAt (compareResult false)).readResult "==" [] [hidden, hidden] == some Ty.bool
-#guard [false, true].all fun b =>
-  (tableAt (compareResult b)).readResult "==" [] [hidden, hidden] ==
-    (tableAt (compareResult b)).opResult "==" [] [hidden, hidden]
+#guard opRowType (Inventory.ofProgram fixtureParams l3Fixture (compareResult false)) [] "==" []
+  [hidden, hidden] == some Ty.bool
 
 /-! ## Pair 5: the owner of an FN-6 report
 

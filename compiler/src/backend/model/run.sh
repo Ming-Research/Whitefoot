@@ -19,9 +19,11 @@ backend=$(dirname "$here")
 rows() {
     local case hash model
     # The map: one key's writers (1 to 3), a whole hold (4), a reader (5), a
-    # move (6, 9), two keys at once (7, 8), payload-only writes (10, 11).
+    # move (6, 9), two keys at once (7, 8), payload-only writes (10, 11), a
+    # suspended holder beside another statement of its user (12), a move left
+    # unfinished (13), and the way in past a hold (14).
     for model in rc11 imm; do
-        for case in 1 2 3 4 5 6 7 8 10 11; do
+        for case in 1 2 3 4 5 6 7 8 10 11 12 14; do
             echo "map-$model map good -DCASE=$case $model 600 ok"
         done
         # Patience used up at the first wait: the statement holds the map.
@@ -37,6 +39,8 @@ rows() {
             echo "map-$model map good -DWF_CMAP_TAG_MASK=1,-DCASE=$case $model 1200 ok"
         done
     done
+    # The unfinished move did not finish under IMM in 600 s.
+    echo "map-rc11 map good -DCASE=13 rc11 600 ok"
     # The two keys' move. IMM takes half an hour, so it runs only on request.
     echo "map-rc11 map good -DCASE=9 rc11 1200 ok"
     echo "map-imm-move map good -DCASE=9 imm 2700 ok"
@@ -49,6 +53,10 @@ rows() {
         for case in 4 10 12; do
             echo "shared-short shared good -DCASE=$case,-DDUE=2,-DAGED $model 600 ok"
         done
+    done
+    # A statement that takes to read, which only a map's lock is asked for.
+    for case in 14 15; do
+        echo "shared-short shared good -DCASE=$case,-DDUE=0 rc11 600 ok"
     done
     for case in 5 6 7; do
         echo "shared-short shared good -DCASE=$case,-DDUE=0 rc11 600 ok"
@@ -73,9 +81,18 @@ rows() {
     echo "faults map map-move-unseen -DCASE=9 rc11 300 Assertion violation: cells_of(H, &value) == 1"
     echo "faults map map-reader-unseen -DCASE=5 rc11 300 $race"
     echo "faults map map-reader-late -DCASE=5 rc11 300 $race"
+    # A hold whose wake is lost: it parked, and its thread was never woken.
+    local lost='Assertion violation: atomic_load(&a->woken)'
+    echo "faults map map-drain-late -DCASE=4 rc11 300 $lost"
+    echo "faults map map-exit-unordered -DCASE=4 rc11 300 $lost"
+    echo "faults map map-active-flag -DCASE=12 rc11 300 Assertion violation: inside_k == 0"
+    echo "faults map map-door-early -DCASE=14 rc11 300 Assertion violation: atomic_load_explicit(&map->gate, memory_order_relaxed) == 0"
+    echo "faults map map-block-dropped -DCASE=13 rc11 300 Assertion violation: cells_of(G, &value) == 1"
     echo "faults shared shared-relaxed-unlock -DCASE=1,-DDUE=0 rc11 300 $race"
     echo "faults shared shared-lost-wake -DCASE=1,-DDUE=0 rc11 300 Error: Liveness violation!"
-    echo "faults shared shared-lent-twice -DCASE=7,-DDUE=2 rc11 300 $race"
+    echo "faults shared shared-claim-late -DCASE=3,-DDUE=0 rc11 300 Error: Liveness violation!"
+    echo "faults shared shared-grant-unseen -DCASE=3,-DDUE=0 rc11 300 Error: Liveness violation!"
+    echo "faults shared shared-claim-run -DCASE=14,-DDUE=0 rc11 300 $race"
     echo "faults shared shared-turn-lost -DCASE=12,-DDUE=2,-DAGED rc11 300 Error: Liveness violation!"
 }
 
@@ -92,14 +109,20 @@ FAILED: the expected violation was not found
 FAILED: not finished in 1 s
 FAILED: planted fault unmatched no longer matches the source'
 
-# fault VARIANT FILE FROM TO: a copy of the runtime with one line changed.
+# fault VARIANT FILE FROM TO [FROM TO]...: a copy of the runtime with each
+# FROM, which one line holds, changed.
 fault() {
-    cp -R "$out/good" "$out/$1"
-    if [ "$(grep -cF -- "$3" "$out/$1/$2")" != 1 ]; then
-        rm -rf "${out:?}/$1"
-        return
-    fi
-    FROM=$3 TO=$4 perl -pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "$out/$1/$2"
+    local variant=$1 file=$2
+    shift 2
+    cp -R "$out/good" "$out/$variant"
+    while [ $# -gt 0 ]; do
+        if [ "$(grep -cF -- "$1" "$out/$variant/$file")" != 1 ]; then
+            rm -rf "${out:?}/$variant"
+            return
+        fi
+        FROM=$1 TO=$2 perl -pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "$out/$variant/$file"
+        shift 2
+    done
 }
 plant() {
     case $1 in
@@ -111,7 +134,22 @@ plant() {
         'static inline void unlock(cell *c, uint64_t key) { atomic_store_explicit(&c->key, key, memory_order_release); }' \
         'static inline void unlock(cell *c, uint64_t key) { atomic_store_explicit(&c->key, key, memory_order_relaxed); }' ;;
     map-hold-unseen) fault "$1" concurrent_map.c \
-        'while (atomic_load_explicit(&map->users[i].active, memory_order_seq_cst) != 0)' 'while (0)' ;;
+        'if (atomic_load_explicit(&map->users[i].active, memory_order_seq_cst) != 0)' 'if (0)' ;;
+    map-drain-late) fault "$1" concurrent_map.c 'if (!drained(map) || ' 'if (1 || ' ;;
+    map-exit-unordered) fault "$1" concurrent_map.c \
+        'atomic_fetch_sub_explicit(&u->active, 1, memory_order_seq_cst);' \
+        'atomic_fetch_sub_explicit(&u->active, 1, memory_order_release);' ;;
+    map-active-flag) fault "$1" concurrent_map.c \
+        'atomic_fetch_add_explicit(&u->active, 1, memory_order_seq_cst);' \
+        'atomic_store_explicit(&u->active, 1, memory_order_seq_cst);' \
+        'atomic_fetch_sub_explicit(&u->active, 1, memory_order_seq_cst);' \
+        'atomic_store_explicit(&u->active, 0, memory_order_seq_cst);' ;;
+    map-door-early) fault "$1" concurrent_map.c \
+        'WF_CMAP_LOCK_GIVE(map->hold_lock, 0);' '' \
+        'if (WF_CMAP_LOCK_TAKE(map->hold_lock, 0, frame))' \
+        'if (WF_CMAP_LOCK_TAKE(map->hold_lock, 0, frame) || (WF_CMAP_LOCK_GIVE(map->hold_lock, 0), 0))' ;;
+    map-block-dropped) fault "$1" concurrent_map.c \
+        'if (move_block(map, t, nt, block, index))' 'if (1)' ;;
     map-move-unseen) fault "$1" concurrent_map.c \
         'if (atomic_load_explicit(&t->next, memory_order_seq_cst) == NULL)' 'if (1)' ;;
     map-reader-unseen) fault "$1" concurrent_map.c \
@@ -122,9 +160,12 @@ plant() {
         'atomic_flag_clear_explicit(flag, memory_order_release);' 'atomic_flag_clear_explicit(flag, memory_order_relaxed);' ;;
     shared-lost-wake) fault "$1" completion/bridge.c \
         'if (gate == WF_WAKE_EARLY) wf_context_ready(context);' '' ;;
-    shared-lent-twice) fault "$1" completion/bridge.c \
-        '&& wf_shared_claims(shared)->next == &claim && wf_shared_lendable(shared, 1)) {' \
-        '&& wf_shared_claims(shared)->next == &claim) {' ;;
+    shared-claim-late) fault "$1" completion/bridge.c \
+        'if (wf_shared_claims(shared) == NULL && wf_shared_admits(shared, write)) {' 'if (0) {' ;;
+    shared-grant-unseen) fault "$1" completion/bridge.c \
+        'int parks = atomic_load_explicit(&claim->state, memory_order_relaxed) != WF_CLAIM_GRANTED;' 'int parks = 1;' ;;
+    shared-claim-run) fault "$1" completion/bridge.c \
+        'more = claim != tail && claim->write == 0u && claim->next->write == 0u;' 'more = claim != tail;' ;;
     shared-turn-lost) fault "$1" completion/bridge.c \
         'if (candidate->shared_turn == shared || candidate->shared_holds != 0u' 'if (candidate->shared_holds != 0u' ;;
     unmatched) fault "$1" concurrent_map.c 'no line of the source holds this text' '' ;;

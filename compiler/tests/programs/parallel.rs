@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 use super::support::{
     build_program, build_program_from_fragments, build_program_with_guard_counters, compile_program,
     compile_program_with_overlap, compile_program_without_overlap, fixture_directory,
+    program_permission_ledger, read_program,
 };
 use crate::support::run_command;
 use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
@@ -275,6 +276,121 @@ fn a_range_cut_from_a_per_iteration_origin_keeps_every_update() {
             Some(0),
             "workers={workers}: {output:?}"
         );
+        assert!(output.stderr.is_empty(), "workers={workers}: {output:?}");
+    }
+}
+
+/// Loops and calls over the elements of one `s.all`: a map through a run
+/// formed before the loop and one formed in each round, and two calls on
+/// disjoint ranges. The segments have unequal lengths
+/// and one is empty, and the results are read back through the segments.
+const ALL_OF_SEGMENTS_PROGRAM: &str = r#"fn fill(window: &[u64], value: u64) -> result: unit writes(window) {
+  let count = window^.len;
+  for (j in 0_u64..count) {
+    set window^[j] = value;
+  }
+  return unit;
+}
+
+fn map(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  let count = all^.len;
+  for (i in 0_u64..count) {
+    set all^[i] = i;
+  }
+  return unit;
+}
+
+fn map_formed_inside(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
+  for (i in 0_u64..count) {
+    let all = &s^.all;
+    if i < all^.len {
+      set all^[i] = i;
+    }
+  }
+  return unit;
+}
+
+fn halves(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  if all^.len < 200000_u64 {
+    return unit;
+  }
+  fill(window: &all^[0_u64..100000_u64], value: 3_u64);
+  fill(window: &all^[100000_u64..200000_u64], value: 5_u64);
+  return unit;
+}
+
+fn wrong(run: &[u64], from: u64) -> count: u64 reads(run) {
+  let count = 0_u64;
+  let size = run^.len;
+  for (j in 0_u64..size) {
+    let expected = from +wrap j;
+    if run^[j] != expected {
+      set count = count +wrap 1_u64;
+    }
+  }
+  return count;
+}
+
+fn element(s: &Segments<u64>, segment: u64, at: u64) -> value: u64 reads(s) {
+  if segment < s^.len {
+    if at < s^[segment].len {
+      return s^[segment][at];
+    }
+  }
+  return 999_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let lengths = box_array_filled::<u64>(count: 4_u64, value: 70000_u64);
+  set lengths.inner[0_u64] = 3_u64;
+  set lengths.inner[1_u64] = 0_u64;
+  set lengths.inner[3_u64] = 129997_u64;
+  let s = box_segments_filled::<u64>(lengths: &lengths.inner[0_u64..4_u64], value: 0_u64);
+  halves(s: &s.inner);
+  let left = element(s: &s.inner, segment: 3_u64, at: 29996_u64);
+  let right = element(s: &s.inner, segment: 3_u64, at: 29997_u64);
+  if left != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if right != 5_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  map(s: &s.inner);
+  if s.inner.len == 4_u64 {
+    let bad = wrong(run: &s.inner[3_u64], from: 70003_u64);
+    if bad != 0_u64 {
+      return std::process::exit_status(code: 3_u8);
+    }
+  }
+  halves(s: &s.inner);
+  map_formed_inside(s: &s.inner, count: 200000_u64);
+  if s.inner.len == 4_u64 {
+    let bad = wrong(run: &s.inner[2_u64], from: 3_u64);
+    if bad != 0_u64 {
+      return std::process::exit_status(code: 4_u8);
+    }
+  }
+  let last = element(s: &s.inner, segment: 3_u64, at: 129996_u64);
+  if last != 199999_u64 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [OWN-7, REF-4, PAR-1, PAR-2] one formation of `s.all` is one run, so the
+/// parallel lowering may split a loop over its elements and overlap two calls
+/// on its parts. The results are the sequential ones on every worker count.
+#[test]
+fn loops_and_calls_over_one_run_of_all_segments_keep_their_results() {
+    let parallel = build_program(&super::support::compile_sources_with_cli_parallel_defaults(
+        &[("all_of_segments.wf", ALL_OF_SEGMENTS_PROGRAM.as_bytes())],
+    ));
+    for workers in ["1", "2", "4", "8"] {
+        let output = parallel.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "workers={workers}: {output:?}");
         assert!(output.stderr.is_empty(), "workers={workers}: {output:?}");
     }
 }
@@ -1124,6 +1240,18 @@ fn a_loop_that_selects_a_held_maps_entries_to_write_runs_in_place() {
     assert_eq!(split, [("fill", false), ("fill_beside", false)]);
 }
 
+/// [PAR-2, SHARE-2] a loop that selects a held map's entries by a key set of
+/// its round's own element of a window is split where no round writes a set,
+/// and runs in place where each writes its own.
+#[test]
+fn loops_over_a_window_of_key_sets_give_the_sequential_result() {
+    let parallel = compile_program_with_overlap("key_set_window_loops.wf");
+    let failed = failed_forms("key_set_window_loops.wf", &parallel, 3);
+    let split = split_loops(&parallel, ["own_set", "last_set", "read_own_set"]);
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(split, [("own_set", false), ("last_set", false), ("read_own_set", true)]);
+}
+
 /// Whether the function `name` of `module` takes a lock before its split
 /// loop.
 fn locks_before_split(module: &str, name: &str) -> bool {
@@ -1191,4 +1319,58 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
         [("beside_alias", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
     );
     assert_eq!(split, [("looked_up_in_rounds", true)]);
+}
+
+/// Another context closes one object and then a second, and in order the
+/// second object's handle in `name` ends first, so the context never receives
+/// the first object's state alone, status 1. The members that end the two
+/// handles touch nothing else in common, so the ledger denies them for the
+/// handle, and running them overlapped would give that status. Status 0 says
+/// that both handles ended after the context closed its own, and 3, which a
+/// loaded machine can give, that both ended before.
+///
+/// `statement` is the text that begins the one line where those members
+/// stand, and `denied` how the ledger names them there: the program holds
+/// other members denied for a handle.
+fn handles_end_in_order(name: &str, statement: &str, denied: &str) {
+    let source = String::from_utf8(read_program(name)).expect("the program is text");
+    let lines = (1..)
+        .zip(source.lines())
+        .filter(|(_, text)| text.trim_start().starts_with(statement))
+        .map(|(line, _)| line)
+        .collect::<Vec<u32>>();
+    let [line] = lines[..] else {
+        panic!("{statement} begins {lines:?}");
+    };
+    let site = format!("{name}:{line}  {denied}");
+    let ledger = program_permission_ledger(name);
+    assert!(
+        ledger
+            .iter()
+            .any(|entry| entry.contains(&site) && entry.contains("whose type holds a shared handle")),
+        "{site}: {ledger:#?}"
+    );
+    let program = build_program(&compile_program_with_overlap(name));
+    let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
+    assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
+}
+
+/// [PAR-1, SHARE-1]
+#[test]
+fn statements_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order(
+        "parallel/handle_ends_in_two_calls.wf",
+        "let long = end_after(",
+        "pair(end_after, end_after)",
+    );
+}
+
+/// [PAR-2, SHARE-1]
+#[test]
+fn iterations_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order(
+        "parallel/handle_ends_in_iterations.wf",
+        "for (i in 0_u64..1024_u64) {",
+        "loop  denied",
+    );
 }

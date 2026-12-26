@@ -1,0 +1,102 @@
+fn settled(value: u64) -> result: u64 pure contract {
+  ensures result == value;
+  ensures result < 4_u64;
+} {
+  let total = 0_u64;
+  for (r in 0_u64..30_u64) {
+    for (s in 0_u64..30_u64) {
+      for (t in 0_u64..30_u64) {
+        for (u in 0_u64..30_u64) {
+          let turned = total *wrap 31_u64;
+          let mixed = ixor(turned, s);
+          let more = mixed *wrap 37_u64;
+          let again = ixor(more, t);
+          let last = again *wrap 41_u64;
+          let near = ixor(last, u);
+          set total = near +wrap r;
+        }
+      }
+    }
+  }
+  if value < 4_u64 {
+    if total == 0_u64 {
+      return value;
+    }
+    return value;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn peek(cell: &u64) -> result: u64 reads(cell) {
+  let total = 0_u64;
+  for (r in 0_u64..30_u64) {
+    for (s in 0_u64..30_u64) {
+      for (t in 0_u64..30_u64) {
+        for (u in 0_u64..30_u64) {
+          let turned = total *wrap 31_u64;
+          let mixed = ixor(turned, s);
+          let more = mixed *wrap 37_u64;
+          let again = ixor(more, t);
+          let last = again *wrap 41_u64;
+          let near = ixor(last, u);
+          set total = near +wrap cell^;
+        }
+      }
+    }
+  }
+  return total;
+}
+
+fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires 2_u64 <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    let mixed = k;
+    if 1_u64 <= k {
+      for (r in 0_u64..3000_u64) {
+        let turned = mixed *wrap 31_u64;
+        set mixed = turned +wrap r;
+      }
+    }
+    if k == 999999_u64 {
+      for (r in 0_u64..8000000000_u64) {
+        let turned = mixed *wrap 31_u64;
+        set mixed = turned +wrap r;
+      }
+    }
+    if base < out^.len {
+      set out^[base] = mixed;
+    }
+    if k < 1_u64 {
+      let at = seen^[1_u64];
+      if at < 4000000_u64 {
+        let p = base + at;
+        if p < out^.len {
+          let one = settled(value: at);
+          invariant small: at < 4_u64;
+          let two = peek(cell: &out^[p]);
+          let sum = one +wrap two;
+          set out^[base] = sum;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let n = 1000000_u64;
+  let seen = box_array_filled::<u64>(count: n, value: 3999996_u64);
+  let out = box_array_filled::<u64>(count: 4000000_u64, value: 0_u64);
+  set seen.inner[0_u64] = 1_u64;
+  let done = spread(count: n, seen: &seen.inner[0_u64..n], out: &out.inner[0_u64..4000000_u64]);
+  return std::process::exit_status(code: 0_u8);
+}

@@ -962,6 +962,8 @@ physical cores, and its CPUs `n` and `n+4` are siblings
      the clients bound the rate. That comparison takes the 14900K, by the
      Firn part of the rule above, and only once the owner approves the use of
      the machine.
+     (#1831 later gave the NUC a cheaper client, and these pieces were read
+     there: "GET, SET and MSET at depth 1 on two server CPUs" below.)
 
    The first request, run
    [50514543431](https://github.com/Ming-Research/Whitefoot/actions/runs/50514543431)
@@ -1084,41 +1086,183 @@ file, against the same base (`firn-repeats.csv`):
 | `get-d16-c1` | 51288155256, 51289424260, 51290703728 | 24 | -1.68 to +0.94 % | -1.08 to +1.97 % | within 2 % |
 
 None of the three reads lower, so the slowdown of `mset-d1-c1` is not confirmed,
-and `get-d16-c1` passes. With these, each of the nine pieces the NUC can
-measure is within 2 percent. GET, SET and MSET at depth 1 on two server CPUs
-have no reading here: the NUC's clients, as `compare-firn` places them, bound
-them. #1829 measures those three on the NUC, once #1831 has made `compare-firn`
-able to; performance is no longer measured on the 14900K.
+and `get-d16-c1` passes. With these, each of the nine pieces the NUC could
+measure at that time is within 2 percent.
 
-### Statements that keep their thread while they wait
+### GET, SET and MSET at depth 1 on two server CPUs (2026-12-23)
 
-A context that waits gives its thread back, with one exception. Some waits at
-an atomic statement spin instead of parking. When a block that never ends holds
-what they wait for, each uses up a thread, and the pool has one spare per
-driver.
+These three pieces had no reading above, because the NUC's clients bounded
+them. #1831 gave `compare-firn` a client that costs less CPU a request, and
+#1829 then measured them on the NUC: the base is main before item 159
+(7e630476f), the candidate is 89d3f3c92, whose content is that of item 159's
+merge (ac5a5be0b), and both compile one Firn source. The request was
+`tests=get,set,mset depths=1 cpus=2`, runs 51464502187, 51466554630,
+51467886672 and 51469360275.
 
-| Wait | Keeps its thread | Shown by |
+The rule was written in the message of 89d3f3c92 before the first reading:
+
+1. a piece counts only where the server is at least 97 percent busy and the
+   busiest client at most 90 percent;
+2. `rps` within 2 percent, or read as higher, is not slower;
+3. a piece read as lower is measured once more alone, and is slower only if
+   both readings are lower;
+4. a piece not told apart in its time is measured once more alone.
+
+Requests per second are medians, and the changes are 95 percent intervals:
+
+| Piece | Rounds | Base | Candidate | Candidate against base | Base against itself | Read as |
+|---|---|---|---|---|---|---|
+| `get-d1-c2` | 48 | 258,671 | 261,849 | +0.19 to +1.83 % | -0.43 to +1.23 % | higher |
+| `set-d1-c2` | 12 | 257,042 | 258,731 | -0.62 to +1.55 % | -2.11 to +1.58 % | within 2 % |
+| `mset-d1-c2` | 24 | 201,967 | 202,480 | -1.56 to +1.32 % | -1.46 to +1.64 % | within 2 % |
+
+The server was 99 percent busy, and the busiest client 85, 84 and 70 percent
+for GET, SET and MSET. No piece is slower, and none needed a second reading.
+The higher reading of GET is below 2 percent, about as large as the base's
+spread against itself, and was taken once, so it is no evidence of a speed-up.
+With these, all twelve pieces item 159 asked for have a reading.
+
+### Statements that wait while they hold something
+
+A context that waits gives its thread back. Until this change some waits at
+an atomic statement were an exception: they spun. When a block that never ends
+held what they waited for, each used up a thread, and the pool has one spare
+per driver.
+
+| Wait, or shape | Before | Shown by |
 |---|---|---|
-| The only ordinary object of a statement | no, it parks | `a_sleeper_wakes_beside_statements_waiting_for_one_held_object`, on time at 1 and 2 drivers |
-| One map entry | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry`, 250 ms or more late at 1 and 2 drivers |
-| A second object of one statement | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object`, 250 ms or more late at 1 driver, on time at 2 |
-| A key set, or a whole map | yes | read in `wf__table_hold_take`, not run |
-| A handed object that another statement borrows | yes | read in `wf_shared_acquire_as`, not run |
+| The only ordinary object of a statement | on time at 1 and 2 drivers: it parked | `a_sleeper_wakes_beside_statements_waiting_for_one_held_object` |
+| One map entry | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry` |
+| A second object of one statement | 250 ms or more late at 1 driver, on time at 2 | `a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object` |
+| A key set | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_key_set` |
+| A whole map | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_whole_map` |
+| Adding other keys to a small map with one held entry, whose table must move | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_that_grow_a_map_with_a_held_entry` |
+| Contexts that only begin statements on map entries of their own | 250 ms or more late at 1 and 2 drivers, though no block was endless: a statement whose first target is in a map never passed its driver on | `a_sleeper_wakes_beside_contexts_that_only_begin_map_statements` |
 
-The runs are fast run
+The runs before the change are
+[51466154111](https://github.com/Ming-Research/Whitefoot/actions/runs/51466154111)
+on eb8e3adcd (the first five rows),
+[51510655883](https://github.com/Ming-Research/Whitefoot/actions/runs/51510655883)
+on a06f934df (the table's move) and
+[51465570892](https://github.com/Ming-Research/Whitefoot/actions/runs/51465570892)
+on 05e8edb1e (the last row). At one driver the held map entry showed
+`reassignments=2 reserve_misses=1746` (run
 [51324218803](https://github.com/Ming-Research/Whitefoot/actions/runs/51324218803)
-on e1b252e17. At one driver the held map entry showed `reassignments=2
-reserve_misses=1746`: the monitor kept asking for a spare and found none. Reading
-`wf_cmap_lock_entry` shows that it can spread: a statement past its patience
-asks for the whole map, and statements on other keys then wait behind it.
+on e1b252e17): the monitor kept asking for a spare and found none. With the
+change every row is on time at 1 and 2 drivers (run
+[51511267478](https://github.com/Ming-Research/Whitefoot/actions/runs/51511267478)
+on a8b4684ec).
 
-WAIT-2 therefore promises progress only while every block ends, and the two
-late tests are ignored in the ordinary run. #1887 closes the gap. Its approach
-is that a waiting statement, which has not taken effect, gives back what it
-holds and suspends, and starts again or parks until the release. It has to show
-that such a statement still takes effect, and to measure Firn again, because the
-map's ordinary path changes. More spares would not close it: the number of
-waiting contexts has no bound, and each would spin on a thread of its own.
+**What a statement does now.** It spins for its bound and then parks, with
+everything it holds, in its place in the queue.
+
+- *A later object.* It queues a claim at its first miss, before it spins, and
+  the unlock that reaches the claim hands it the object itself.
+- *A map entry.* Past its patience it asks for the whole map, as before, but
+  parks at the map's lock. That lock is a shared object's, taken only through
+  claims, so whole holds are served in the order they asked. A statement that
+  meets a closed gate waits at the same lock for its turn to enter.
+- *A whole hold waiting for the statements inside the map.* It parks, and the
+  last of them to leave wakes it.
+- *A table's move that meets a held cell.* Past a bound the mover lists what
+  is left of its block and goes on. The map's next user with the map to itself
+  finishes the listed blocks. So a statement whose block has ended leaves the
+  map without waiting for another's block.
+
+A statement may resume on another thread, so what belongs to a thread is given
+up while it is suspended (the snapshot exporter's signal mask) and what it
+marked as a user of the map is counted, not flagged.
+
+All statements take their targets in one order of type, identity and key, so a
+chain of such waits ends at a statement that runs or is ready to.
+
+**Why not otherwise.** More spare threads would not close the gap: the number
+of waiting contexts has no bound, and each would spin on a thread of its own.
+Nor can a statement always give back what it holds and start again: a block
+takes some of its targets at their first use, after it has run in part, and a
+block runs once.
+
+**What an endless block still stops.** The other keys of a map in which it
+holds one. Adding 200 other keys beside a held entry took 250 ms or more
+before the change, alone (run
+[51465856320](https://github.com/Ming-Research/Whitefoot/actions/runs/51465856320)
+on a743590a6) and beside a statement that waits for the held entry (run
+[51466873035](https://github.com/Ming-Research/Whitefoot/actions/runs/51466873035)
+on 5121c4d87), and still may: the statement past its patience waits to hold
+the whole map, and a move cannot end before the held cell is free. WAIT-2
+promises a context its next step beside such a block, and a statement its
+effect only while blocks end. Serving the other keys would need a queue for
+each key and moves that pass a held one.
+
+**What Firn pays.** `compare-firn` on the NUC, the base main at af0e62216 and
+the candidate ccdffc781, which merges it. The rule is that of the section
+above (its points 2 to 4), and its point 1 for depth 1 on two server CPUs. It
+stood in the plan of #1887 before the first reading. Changes in `rps` against
+the base are 95 percent intervals:
+
+| Piece | First request | Rounds | Once more alone | Rounds | By the rule |
+|---|---|---|---|---|---|
+| `get-d1-c1` | -0.19 to +1.50 %, within 2 % | 12 | | | not slower |
+| `set-d1-c1` | -0.79 to +2.35 %, not told apart | 24 | -0.17 to +1.27 %, within 2 % | 48 | not slower |
+| `mset-d1-c1` | +1.81 to +9.57 %, higher | 6 | | | not slower |
+| `get-d16-c1` | -1.52 to -0.14 %, lower | 24 | -1.24 to +1.07 %, no verdict | 12 | not slower |
+| `set-d16-c1` | -2.53 to +0.57 %, not told apart | 24 | -1.28 to +0.34 %, within 2 % | 48 | not slower |
+| `mset-d16-c1` | -0.68 to +2.63 %, not told apart | 24 | -2.23 to -0.01 %, lower | 6 | not slower: lower once of two |
+| `get-d16-c2` | -2.37 to -0.31 %, lower | 12 | -0.95 to +0.94 %, within 2 % | 12 | not slower |
+| `set-d16-c2` | -1.23 to +1.65 %, within 2 % | 6 | | | not slower |
+| `mset-d16-c2` | +0.01 to +1.79 %, higher | 6 | | | not slower |
+| `get-d1-c2` | +0.24 to +2.34 %, higher | 12 | | | not slower |
+| `set-d1-c2` | +0.50 to +2.57 %, higher | 24 | | | not slower |
+| `mset-d1-c2` | +0.20 to +5.33 %, higher | 12 | | | not slower |
+
+`get-d16-c1` had no verdict the second time because the base read against
+itself was off by +0.49 to +2.02 percent. On two server CPUs at depth 1 the
+server was 99 percent busy, and the busiest client 89, 85 and 69 percent for
+GET, SET and MSET (medians).
+
+No piece is slower by the rule, but the rule does not see a cost below its
+resolution. Two readings of GET at depth 16 and one of MSET lie wholly below
+the base, all by less than 2.4 percent. A count of the server's own
+instructions, on 6f30e4f88 (the runtime of ccdffc781, against main at
+434aab346, run 51571395616), found 1.6 to 1.7 percent
+more a request at depth 16 on one CPU: 2,957 against 2,907 for GET, 2,769
+against 2,724 for SET and 12,715 against 12,516 for MSET. So a cost of about
+that size at depth 16 is likely. The higher readings at depth 1 are single
+ones, and no evidence of a speed-up.
+
+The first form of the change (3a6ad40b2) was slower by the rule: GET and SET
+at depth 16 on one CPU read lower in both requests, down to -4.4 percent
+(runs 51519731558 and 51535202507 with their later slices). In the final form
+the ways that wait for the map stand apart from the ordinary take and release
+of one key.
+
+The runs, by request: the nine default pieces 51583103694, 51587909945 and
+51591692000; depth 1 on two CPUs 51581033315, 51586545609 and 51590485176;
+alone, `get-d16-c1` 51600640849 and 51605329884, `get-d16-c2` 51595718581 and
+51601843669, `mset-d16-c1` 51597976856, `set-d16-c1` 51596815681, 51602996023,
+51606508873 and 51609305909, `set-d1-c1` 51599495643, 51604199512, 51607957646
+and 51611263147.
+
+After those readings one part of the runtime changed (267c0af8e): a statement
+that finds a later object held queues its claim at once and spins afterwards,
+where it had spun first. Another thread must hold the object for that, so the
+pieces on two server CPUs were read again, 74ab9683c against main at
+c5285e963, by the same rule:
+
+| Piece | Change in `rps` | Rounds | By the rule |
+|---|---|---|---|
+| `get-d16-c2` | -1.71 to +0.86 %, within 2 % | 6 | not slower |
+| `set-d16-c2` | -1.21 to +0.51 %, within 2 % | 12 | not slower |
+| `mset-d16-c2` | +0.37 to +2.12 %, higher | 6 | not slower |
+| `get-d1-c2` | -0.66 to +1.93 %, within 2 % | 24 | not slower |
+| `set-d1-c2` | +0.03 to +2.19 %, higher | 48 | not slower |
+| `mset-d1-c2` | +0.69 to +2.54 %, higher | 48 | not slower |
+
+At depth 1 the server was 99 percent busy, and the busiest client 85, 85 and
+70 percent for GET, SET and MSET (medians). The pieces on one server CPU were
+not read again: there a take that finds its object free does the same work
+less one look before the lock. The runs: depth 16 51623705199 and 51627464316;
+depth 1 51626127947, 51628545160, 51629838660 and 51631650616.
 
 ### The runtime test fails on each removed condition
 

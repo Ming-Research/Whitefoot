@@ -1,0 +1,44 @@
+enum Slot {
+  Found(index: u64);
+  Absent();
+}
+
+struct Cursor {
+  slot: Slot;
+  count: u64;
+}
+
+fn probe(flag: Bool, other: Bool, a: u64, b: u64, c: u64, d: u64) -> result: u64 pure contract {
+  requires a < b;
+  requires c < d;
+} {
+  let one = Slot::Found(index: a);
+  let two = Slot::Found(index: c);
+  let selected = if other {
+    let inner = if flag {
+      give Cursor(slot: one, count: b);
+    } else {
+      give Cursor(slot: two, count: d);
+    }
+    give inner;
+  } else {
+    let inner = if flag {
+      give Cursor(slot: two, count: d);
+    } else {
+      give Cursor(slot: one, count: b);
+    }
+    give inner;
+  }
+  match selected.slot {
+    Found(index: at) => {
+      return selected.count - at;
+    }
+    Absent() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

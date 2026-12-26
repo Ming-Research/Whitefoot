@@ -1,6 +1,6 @@
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::TerminalPredicate;
@@ -88,7 +88,7 @@ impl<'unit> Checker<'_, 'unit> {
                     &template.region_parameters,
                 )?;
                 self.ensure_source_nominal_instance(check_context, template_index, substitution)?;
-                self.types.reject_recursive_nominal_layouts()
+                self.types.reject_recursive_nominal_layouts(check_context)
             })();
             self.types.select_view(checkpoint);
             match result {
@@ -106,20 +106,27 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(())
     }
 
+    /// `argument` with `regions` substituted below it. `done` holds the
+    /// functions already gone through: one that several others name is
+    /// substituted once.
     fn substitute_function_argument_regions(
         &mut self,
         check_context: &CheckContext<'_>,
         argument: super::behavior::FunctionArgument,
         regions: &[(crate::DeclarationId, crate::DeclarationId)],
+        done: &mut HashMap<super::behavior::FunctionReferenceId, super::behavior::FunctionArgument>,
     ) -> Result<super::behavior::FunctionArgument, CheckStop> {
         use super::generics::GenericArgument;
-        let super::behavior::FunctionArgument::Source { reference, .. } = argument else {
+        let super::behavior::FunctionArgument::Source { reference: id, .. } = argument else {
             return Ok(argument);
         };
         if regions.is_empty() {
             return Ok(argument);
         }
-        let reference = self.types.function_reference(reference)?;
+        if let Some(substituted) = done.get(&id) {
+            return Ok(*substituted);
+        }
+        let reference = self.types.function_reference(id)?;
         let mut bindings = Vec::new();
         for (key, argument) in reference.substitution.entries() {
             let argument =
@@ -128,7 +135,7 @@ impl<'unit> Checker<'_, 'unit> {
                         self.substitute_type_regions(check_context, *ty, regions)?,
                     ),
                     GenericArgument::Function(value) => GenericArgument::Function(
-                        self.substitute_function_argument_regions(check_context, *value, regions)?,
+                        self.substitute_function_argument_regions(check_context, *value, regions, done)?,
                     ),
                     GenericArgument::Const(value) => GenericArgument::Const(*value),
                 };
@@ -141,8 +148,11 @@ impl<'unit> Checker<'_, 'unit> {
             .map(|(formal, actual)| (*formal, Checker::substituted_region(regions, *actual)))
             .collect();
         let substitution = GenericSubstitution::from_bindings(bindings)?.with_regions(axis);
-        self.types
-            .intern_function_reference(reference.declaration, &substitution)
+        let substituted = self
+            .types
+            .intern_function_reference(reference.declaration, &substitution)?;
+        done.insert(id, substituted);
+        Ok(substituted)
     }
 
     pub(super) fn complete_nominals(
@@ -151,7 +161,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         self.types.register_prelude_nominals()?;
         self.complete_pending_source_nominals(check_context)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_nominal_templates(check_context)
     }
 
@@ -168,7 +178,7 @@ impl<'unit> Checker<'_, 'unit> {
             self.ensure_source_constructor_instance(check_context, construct, substitution)?;
         }
         self.ensure_implicit_prelude_nominals(check_context, node, substitution, false)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_object_instances(check_context)
     }
 
@@ -218,7 +228,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         self.ensure_implicit_prelude_nominals(check_context, function, substitution, true)?;
         self.ensure_result_list_nominal(check_context, function, substitution)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_object_instances(check_context)
     }
 
@@ -804,7 +814,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .constructors = constructors;
             }
         }
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.types.select_view(checkpoint);
         Ok(())
     }
@@ -1257,6 +1267,7 @@ impl<'unit> Checker<'_, 'unit> {
             .source_nominal_instance_entry(id)?
             .map(|(template, instance)| (template, instance.clone()))
         {
+            let mut done = HashMap::new();
             let mut changed = false;
             let mut bindings = Vec::with_capacity(instance.entries().len());
             for (declaration, argument) in instance.entries() {
@@ -1277,6 +1288,7 @@ impl<'unit> Checker<'_, 'unit> {
                                 check_context,
                                 *value,
                                 regions,
+                                &mut done,
                             )?;
                             changed |= substituted != *value;
                             super::generics::GenericArgument::Function(substituted)

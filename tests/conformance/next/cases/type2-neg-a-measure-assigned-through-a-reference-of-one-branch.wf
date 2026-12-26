@@ -1,0 +1,14 @@
+fn probe(choose: Bool) -> result: unit pure {
+  let slots = slots_new::<u8, 4>();
+  let own = 0_u64;
+  let word = &own;
+  if choose {
+    set word = &slots.len;
+  }
+  set word^ = 2_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

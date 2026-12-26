@@ -695,6 +695,9 @@ pub enum IrGlobalValue {
     /// One struct-typed rodata constant [CONST-2 candidate]: complete field
     /// values in declared order.
     Struct(Vec<IrGlobalValue>),
+    /// One enum-typed constant [CONST-2]: the tag of its variant and that
+    /// variant's complete payload in declared order.
+    Enum { tag: u32, fields: Vec<IrGlobalValue> },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1377,9 +1380,9 @@ pub enum IrOperation {
     SharedAcquire {
         object: IrValueId,
     },
-    /// [SHARE-2, SHARE-3] for a statement already holding an entry of one of
-    /// its state's tables: waits, without suspending, until this context
-    /// holds the object alone, since the entry's holder keeps its driver.
+    /// [SHARE-2, SHARE-3] for a statement already holding a map's entries or
+    /// an earlier object: waits until this context holds the object alone,
+    /// keeping what the statement holds and its place among those that wait.
     /// Defines `Unit`.
     SharedTake {
         object: IrValueId,
@@ -1428,7 +1431,7 @@ pub enum IrOperation {
     /// [SHARE-2, SHARE-3] takes every target of the statement's first type
     /// group: waits, as `SharedAcquire` does, until this context holds the
     /// group's first object, suspending with nothing held, and then takes
-    /// the others. Defines `Unit`.
+    /// the others, as `AtomicGroupTake` does. Defines `Unit`.
     AtomicGroupAcquire {
         record: IrRecord,
     },
@@ -1480,8 +1483,9 @@ pub enum IrOperation {
     /// [SHARE-3] locks the entry under the bytes the range `key` names in the
     /// table `table`, creating it holding `None` when absent only if `inserts`, and keeps the
     /// lock in `record`; with `read`, beside the other statements that only
-    /// read it. Defines `Unit`; [`Self::TableEntrySlot`] reads the entry's
-    /// address.
+    /// read it. Waits as [`Self::SharedTake`] does; `first` says that the
+    /// statement holds nothing yet. Defines `Unit`;
+    /// [`Self::TableEntrySlot`] reads the entry's address.
     TableLockEntry {
         record: IrRecord,
         table: IrValueId,
@@ -1489,6 +1493,7 @@ pub enum IrOperation {
         read: bool,
         inserts: bool,
         stable_absence: bool,
+        first: bool,
     },
     /// The address of the entry the lock in `record` holds, an `Option<V>` of
     /// the table nominal `nominal`. Defines that address.
@@ -1626,9 +1631,12 @@ pub enum IrOperation {
         record: IrRecord,
     },
     /// [SHARE-3] takes a hold: the entries of its keys, locked in the order
-    /// of their bytes without repeats, or the table whole. Defines `Unit`.
+    /// of their bytes without repeats, or the table whole. Waits as
+    /// [`Self::SharedTake`] does; `first` says that the statement holds
+    /// nothing yet. Defines `Unit`.
     TableHoldTake {
         record: IrRecord,
+        first: bool,
     },
     /// The address of the entry added at `position` to the taken hold
     /// `record`, an `Option<V>` of the table nominal `nominal`.

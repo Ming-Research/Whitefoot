@@ -42,7 +42,7 @@ example : AllocSizeTotal := Kernel.allocSizeTotal
 
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
-    ModuleVerdictSources → ScopeTypeSources := scopeTypeSources_of
+    ModuleVerdictSources → PreludeSignatureTypes → ScopeTypeSources := scopeTypeSources_of
 
 namespace MemberScope
 
@@ -147,25 +147,6 @@ example {u : BoundUnit} (v : L3.Selection.InUnit u (scope (consumer "U"))) :
   v.member (g := groupParam "U") (r := .decl bundleModule "I") List.mem_cons_self rfl
 
 end MemberScope
-
--- The fixture's operation rows keep the caller's domain. The prelude
--- half is PRE-1's own theorem, whatever the parameters.
-theorem fixture_rows : RowsInDomain l3Fixture := by
-  intro inv program
-  refine ⟨?_, preludeSignatureTypes inv program⟩
-  intro ctx nc op ts us t result args
-  simp only [l3Fixture] at result
-  split at result
-  · cases result
-    exact ArgumentType.bool program
-  · split at result
-    · obtain ⟨xs, rfl⟩ := List.getLast?_eq_some_iff.mp result
-      exact args t (by simp)
-    · cases us with
-      | nil => cases result
-      | cons x xs =>
-        cases result
-        exact args _ (List.mem_append_right _ List.mem_cons_self)
 
 namespace FixtureRows
 
@@ -286,12 +267,6 @@ example : ¬ validSig (resultSig "" (tyN "Option")) := by
   change (Except.ok (.named (.prelude "Option") [] [] []) : Except (Option Rejection) Ty) = .ok t at ok
   cases ok
   exact missingOption ht
-
-example : ¬ RowsInDomain { l3Fixture with opResult := fun _ _ _ => some (.param 5) } := by
-  intro h
-  have ht := (h (Inventory.of []) ⟨[], rfl⟩).1 [] 0 "+" [] [Ty.u64, Ty.u64] (.param 5) rfl
-    (by simpa using (ArgumentType.u64 (inv := Inventory.of []) (ctx := []) (nc := 0)))
-  exact Nat.not_lt_zero 5 (ht.2.1 5 List.mem_cons_self)
 
 end FixtureRows
 
@@ -428,6 +403,12 @@ private def cells := actualCells (Inventory.of []) (fun _ => none)
 -- Offsets below one set's entries name distinct keys; two keys of a map may be one.
 #guard (cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
 #guard !(cells.subscript (Ty.prelude "ConcurrentHashMap" [Ty.u8])).injective
+-- A reference holds a captured length where it names a run of elements, and
+-- there alone: a storage has a word for its own.
+#guard [Ty.run false Ty.u8, .run true Ty.u8].all cells.run
+#guard ["Array", "Slots", "Ring", "Paged", "Segments", "Entries", "ConcurrentHashMap"].all fun shape =>
+  !cells.run (Ty.prelude shape [Ty.u8])
+#guard !cells.run Ty.u64
 
 namespace ReleaseProjection
 

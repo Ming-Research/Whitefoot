@@ -23,6 +23,10 @@ namespace DeclaredPlaces
 
 open Kernel Fixture
 
+/-- The parameters of these programs' rows, which read an array's or a run's
+length. -/
+def params : RowParams := measuring
+
 /-! ## Programs -/
 
 def choiceDecl := "enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++
@@ -80,16 +84,22 @@ def releasing (names : List String) : RowParams :=
       (gone.filter fun b => names.contains (b.takeWhile (· != '@')).toString).map fun b =>
         (Place.binding act b, fun _ => []) }
 
-/-- The setting's code of a tree. `checkedTy` types an infix expression of a
-checked row, whose result is an enum the fixture's typing has no name for. -/
-def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) (prm : RowParams := params) :
-    SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+/-- What the setting's code of a tree is made from. `checkedTy` types an infix
+expression of a checked row, whose result is an enum the fixture's typing has
+no name for. -/
+def declaredParams (tree : Tree) (checkedTy : Option Whitefoot.Ty) :
+    SourceStateParams (sourceStateSettingOf (typeDeclsOf tree)) :=
   let src := readSource tree
   let d := typeDeclsOf tree
   let sp := sourceParams src (fnInfos tree src d) d
-  Kernel.srcCode prm { sp with
+  { sp with
     exprTy := fun f pos e =>
-      if e.tokens.any (·.text == "+checked") then checkedTy else sp.exprTy f pos e } src
+      if e.tokens.any (·.text == "+checked") then checkedTy else sp.exprTy f pos e }
+
+/-- The setting's code of a tree. -/
+def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) (prm : RowParams := params) :
+    SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+  Kernel.srcCode prm (declaredParams tree checkedTy) (readSource tree)
 
 /-- The run's machines, from its start. -/
 def machines (code : SourceCode) : List (Machine SourcePt) :=
@@ -106,10 +116,18 @@ def returnedWitness {C : Type} [Code C SourcePt] {σ : StateSetting} (code : C) 
   let name ← edge.result
   let f ← sa.stepped
   let st ← k.prev.strand? sa.strand
-  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
-  return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
+  let .ok _ _ (.ret vs) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+  return (act, { w with own := (name, .owned (packResults vs)) :: w.own.filter (·.1 != name) })
 
-/-- What fails of STATE-1 along the run of a code's `main`, at the run's
+/-- The witnesses before a step's arrivals, with the result of each call that
+returns in it. -/
+def withReturns {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : FactsCarry)
+    (arrivals : List (StepArrival SourcePt)) : List (ActId × Wit) :=
+  let results := arrivals.filterMap (returnedWitness code c k)
+  results ++ k.wits.filter fun w => (results.lookup w.1).isNone
+
+/-- What fails of STATE-1, and of the summaries of the headers passed
+(`Arrive.summariesHold`), along the run of a code's `main`, at the run's
 machines as `alter` gives them. -/
 def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
     (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
@@ -121,9 +139,16 @@ def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
   | m :: rest =>
     let last := rest.foldl (init := factsStart F m) fun k next =>
       let arrivals := stepArrivals k.prev next
-      let results := arrivals.filterMap (returnedWitness code F.sym k)
-      let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
-      factsFrom F k.records wits k.problems arrivals next
+      let wits := withReturns code F.sym k arrivals
+      let after := factsFrom F k.records wits k.problems arrivals next
+      let unheld : List FactsProblem := arrivals.filterMap fun sa => do
+        let [x] := F.sym.arrive (← wits.lookup sa.frame.act).last sa.frame.point | none
+        let a := arrivalRead σ F.hist F.referent (some after.records) sa.strand sa.frame next
+        let v := witnessValuation F.src a sa.frame.act sa.frame.point (← after.wits.lookup sa.frame.act)
+        guard !(x.summariesHold (stateAt F.sym F.derives) a v)
+        return { point := sa.frame.point, strand := sa.strand, arrived := true,
+                 text := "a header's summary does not hold" }
+      { after with problems := after.problems ++ unheld }
     ended ++ last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
 
 /-- What fails of STATE-1 along the run of `main` under a symbolic code, at
@@ -138,12 +163,13 @@ def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tr
 /-- What fails of a symbolic code beside its run: the first two of its
 transfers that are not formed (`SrcCode.premiseProblems`), which
 `StepStaysCovered` takes as a premise and the comparison of a run alone does
-not see, and each point a run may reach from which the code does not go on
+not see, each input a header's summary does not describe (`summaryGaps`), and
+each point a run may reach from which the code does not go on
 (`incompleteFlow`), the runs not taken among them. -/
 def codeProblems {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : List String :=
   let states := Kernel.statesOf c derives
-  (c.premiseProblems derives fun q => states.lookup q).1.take 2 ++
+  (c.premiseProblems derives fun q => states.lookup q).1.take 2 ++ summaryGaps c (fun q => states.lookup q) ++
     (incompleteFlow prm src c states).map fun p => s!"{p.fn} at {p.pos}, phase {p.phase}: the code does not go on"
 
 /-- The first two problems of a run, so that a report names every program. -/
@@ -270,7 +296,7 @@ private def scopeEnds (text : String) : List (List String) :=
   match treeOf text with
   | none => []
   | some tree =>
-    match (machines (codeOf (readSource tree))).getLast? with
+    match (machines { source := readSource tree, params }).getLast? with
     | none => []
     | some m => m.trace.toList.filterMap fun e =>
         match e.kind with
@@ -295,7 +321,7 @@ private def delivers (x : String) := program choiceDecl ["  let m = choose(count
 
 def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
   (treeOf text).any fun tree =>
-    (machines (codeOf (readSource tree))).any fun m =>
+    (machines { source := readSource tree, params }).any fun m =>
       match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
       | some (.owned (.int 64 false z)) => z == n
       | _ => false
@@ -308,6 +334,10 @@ def pathText (p : SPath) : List String := p.map fun
   | .field f => "." ++ f
   | .payload v f => s!".{v}.{f}"
   | .index i => s!"[{i}]"
+
+/-- A changed place as text, `**` standing for an unknown tail. -/
+def placeText (c : ChangedPlace) : List String :=
+  (c.above.map fun R => pathText R ++ ["**"]).getD [] ++ pathText c.path ++ c.word.toList
 
 /-- The places the edge into a point reads, by root and path. -/
 private def readsInto (text : String) (pos : SPos) : List (String × List String) :=
@@ -392,7 +422,7 @@ private def borrowOf (place : String) : Option (List String × String × List St
 def headerWrites (text : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn := "main", pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p.path ++ p.word.toList))
+    | .header _ _ h => some (h.writes.map fun (r, p) => (r, placeText p))
     | _ => none
 
 -- An element below a field is written at any subscript [STATE-5].
@@ -410,7 +440,7 @@ def headerWrites (text : String) (q : SPos) : Option (List (String × List Strin
 private def heldKinds (text x : String) (pos : SPos) : List String :=
   match treeOf text with
   | none => ["no tree"]
-  | some tree => ((machines (codeOf (readSource tree))).filterMap fun m =>
+  | some tree => ((machines { source := readSource tree, params }).filterMap fun m =>
       (m.store.get? (Place.binding ([], 0) (binderName x pos))).map fun
         | .owned _ => "an owned value"
         | .ref .. => "a reference"
@@ -419,7 +449,7 @@ private def heldKinds (text x : String) (pos : SPos) : List String :=
 /-- Whether a binding of `main`'s activation ever holds the reference to the
 place at `path` below another binding. -/
 private def refersTo (text x : String) (pos : SPos) (root : String) (at_ : SPos) (path : List Nat) : Bool :=
-  (treeOf text).any fun tree => (machines (codeOf (readSource tree))).any fun m =>
+  (treeOf text).any fun tree => (machines { source := readSource tree, params }).any fun m =>
     match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
     | some (.ref p []) => p == { Place.binding ([], 0) (binderName root at_) with path }
     | _ => false
@@ -427,7 +457,7 @@ private def refersTo (text x : String) (pos : SPos) (root : String) (at_ : SPos)
 /-- The consumptions of the bindings `xs` in a run, in order, each with the
 length of the path below the binding: 0 for the whole binding. -/
 def consumed (text : String) (xs : List String) : List (String × Nat) :=
-  match (treeOf text).bind fun tree => (machines (codeOf (readSource tree))).getLast? with
+  match (treeOf text).bind fun tree => (machines { source := readSource tree, params }).getLast? with
   | none => []
   | some m => m.trace.toList.filterMap fun e =>
       match e.kind with
@@ -458,8 +488,7 @@ def changed (tree : Tree) (change : Act (sourceStateSettingOf (typeDeclsOf tree)
     | i => i) }
 
 /-- Whether the state at a point of `main` derives that a binding has a value:
-that it is at least and at most the value, as the stand-in derivation refutes
-no disequality. -/
+that it is at least and at most the value. -/
 def derivesAt (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) (pos : SPos) (x : String)
     (n : Int) : Bool :=
   ((Kernel.statesOf c srcDerives).lookup { fn := "main", pos }).any fun st =>
@@ -558,7 +587,7 @@ private def movedArgument := program (purseDecl ++
 -- What is left of the owner is released before the callee, the arm or the
 -- return uses the part [WIN-3].
 #guard consumed movedArgument ["s", "old"] == [("s", 1), ("s", 0), ("old", 0)]
-#guard consumed (matchMoved "make_folder" "o.ticket") ["o", "%held0"] == [("o", 1), ("o", 0), ("%held0", 0)]
+#guard consumed (matchMoved "make_folder" "o.ticket") ["o", "#held0"] == [("o", 1), ("o", 0), ("#held0", 0)]
 
 def payDecl := purseDecl ++ "fn pay(count: u64, token: Token) -> made: u64 pure {\n" ++
   "  return count +wrap token.number;\n}\n\n"
@@ -604,7 +633,7 @@ private def movedResult := program (purseDecl ++ "fn token_of(first: u64) -> mad
     "  let s = make_purse(first: first);\n  return move s.token;\n}\n\n")
   ["  let t = token_of(first: 6_u64);", "  let n = t.number;"]
 #guard endHolds movedResult "n" [1] 6
-#guard consumed movedResult ["s", "%held0"] == [("s", 1), ("s", 0), ("%held0", 0)]
+#guard consumed movedResult ["s", "#held0"] == [("s", 1), ("s", 0), ("#held0", 0)]
 
 /-- A payload field moved out of the value that holds it. -/
 private def movedPayload := program (folderDecl ++ "nocopy enum Pouch {\n  Empty();\n  Full(pass: Ticket, rank: u64);\n}\n\n" ++
@@ -623,8 +652,8 @@ private def payloadTakenApart := program (purseDecl ++
   ["  let u = fill(first: 6_u64);", "  let Token(number: n, ..) = move u.Full.pass;", "  let x = n;"]
 #guard endHolds takenApart "x" [2] 6
 #guard endHolds payloadTakenApart "x" [2] 6
-#guard consumed takenApart ["s", "%held0"] == [("s", 1), ("s", 0), ("%held0", 0)]
-#guard consumed payloadTakenApart ["u", "%held0"] == [("u", 1), ("u", 0), ("%held0", 0)]
+#guard consumed takenApart ["s", "#held0"] == [("s", 1), ("s", 0), ("#held0", 0)]
+#guard consumed payloadTakenApart ["u", "#held0"] == [("u", 1), ("u", 0), ("#held0", 0)]
 
 /-- The owner is built again from the part it lost [SET-1]. -/
 private def movedAndRebuilt := program purseDecl ["  let s = make_purse(first: 6_u64);",

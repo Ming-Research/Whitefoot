@@ -1316,7 +1316,7 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
   have hnc : nodeContent σ (entryValuation σ sig a) (evalAll σ (entryValuation σ sig a) (entryRoots σ sig))
       (entryRoots σ sig).tyOf ⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ = some h := by
     have hmode : (formalReads σ sig x).mode = sig.ranges.lookup x := rfl
-    simp only [nodeContent, paramRef, hmode, List.find?_cons, RefTarget.selected, SValuation.holds,
+    simp only [nodeContent, RefTarget.given, paramRef, hmode, List.find?_cons, RefTarget.selected, SValuation.holds,
       List.all_nil, choiceHolds, Bool.and_self]
     cases hm : sig.ranges.lookup x with
     | none =>
@@ -1335,13 +1335,13 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
           simp [contentValue, hc1]
         have hpq : (entryValuation σ sig a).place (referentName x) = some q := hq
         have own : (entryValuation σ sig a).own ("&" ++ x) = some (.ref q ks) := entryOwn_ref hf hp hpl hh
-        simp [hpq, hv1, hty1, walkPath, own, Held.selectors]
+        simp [hpq, hv1, hty1, walkPath, own, Held.selectors, Capture.isRun, Capture.mode?, Capture.isSaved]
       | owned w => simp [captureTyped] at hct
       | range b es => simp [captureTyped, hm] at hct
     | some m =>
       cases h with
       | range b es =>
-        simp [entryValuation, entryOwn_ref hf hp hpl hh]
+        simp [entryValuation, entryOwn_ref hf hp hpl hh, Capture.isRun, Capture.mode?, RefTarget.fits]
       | owned w => simp [captureTyped] at hct
       | ref q' => simp [captureTyped, hm] at hct
   rw [hnc]
@@ -1819,10 +1819,12 @@ theorem available_roots {f : RelFrame σ.toRelSetting} (rs : List (RootEntry σ.
   cases hs : u.selection with
   | none =>
     simp only [hs] at H ⊢
-    unfold readHolds at H ⊢
+    refine ⟨?_, fun e he => H.2 e ((h _).trans he)⟩
+    have H1 := H.1
+    unfold readHolds at H1 ⊢
     rw [← readAt_roots f rs (.name u.root) false (fun y _ _ => h y),
       ← evalVal_roots f rs (.name u.root) (fun y _ _ => h y)]
-    exact H
+    exact H1
   | some b =>
     simp only [hs] at H ⊢
     obtain ⟨e, ty, w, he, hv, hty, hcap, hsh, hub⟩ := H
@@ -1920,7 +1922,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     have hmd : (formalReads σ sig x).mode = none := hm
     rw [hm] at hproj
     simp only [Option.bind_none] at hproj
-    simp [hplace, hrv, hiv, htyq, hproj, hmd, pathTy, selectedPlace, hl.same_ty_refl]
+    simp [hplace, hrv, hiv, htyq, hproj, hmd, parentIn, pathTy, selectedPlace, hl.same_ty_refl]
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
     obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
@@ -1936,18 +1938,20 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
       cases hel
     | some el =>
       rw [he] at hel
-      have hall : (es.all fun q' => q.covers q' &&
-          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some q) (some (.range q es ks)) q').isSome) =
+      have hall : (es.all fun q' => b.covers q' &&
+          (((entryRoots σ sig).rangeSource (referentName x) "").versionPath (some b.toPlace) (some (.range b es ks)) q').isSome) =
             true := by
         rw [List.all_eq_true]
         intro q' hq'
         have hcov := ((Bool.and_eq_true _ _).mp (List.all_eq_true.1 hel q' hq')).1
-        have hi : es.idxOf q' < es.length := List.idxOf_lt_length_iff.2 hq'
+        have hself : q'.covers q' = true := by simp [Place.covers, List.isPrefixOf_iff_prefix]
+        obtain ⟨e, he'⟩ := Option.isSome_iff_exists.1
+          (List.find?_isSome.2 ⟨q', hq', hself⟩ : (es.find? fun e => e.covers q').isSome = true)
         rw [hcov, Bool.true_and]
-        simp [State.rangeSource, RangeSource.relative, hproj, hi, guard]
-      simp only [hplace, hrv, hiv, htyq, hproj, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
+        simp [State.rangeSource, RangeSource.versionPath, hproj, he']
+      simp only [hplace, hrv, hiv, htyq, hproj, parentIn, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
         ↓reduceIte, Option.map_some, Option.getD_some, List.isEmpty_nil, Bool.true_or, Bool.and_true]
-      simp [hnd]
+      simp [hnd, he, Capture.isRun, Capture.mode?, Capture.leadsTo]
 
 /-- The reads of the entry's clauses have their sources in the entry's roots
 under every valuation that covers them. -/

@@ -30,7 +30,7 @@ structure Prem (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : 
   L : Lookups pr l3 p m
   E : Expansions pr l3 p m
   T : Tables pr l3 p m
-  O : Operations l3
+  O : Operations pr l3 p m
   hm : m ∈ p.unitModules
 
 variable {u0 : Modules.BoundUnit}

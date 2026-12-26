@@ -56,7 +56,9 @@ the partial operations: exact `-` and `%`, an exact `cvt`, the length of
    iterations, not range ones.
 3. It looked only at the body's obligations, not at the separations and
    certificates by which parts of the body overlap in turn, nor at a range
-   type invariant owed where a struct is built.
+   type invariant owed where a struct is built. The amendment refused the loop
+   whose invariant separates two statements of its body; [the later
+   one](#layers-inside-one-another) refuses the two statements instead.
 
 ## Approaches that do not work
 
@@ -90,14 +92,22 @@ lets a program overlap. The answers below are those of #1753's branch at
 |---|---|---|
 | `INNER_AFFINE`, `LOCAL`, `OPERATION_INTERVAL` | certificate rejected, loop not permitted | yes |
 | `KEPT_INNER`, `RANGE_KEPT`, `CONSTRUCTED_ALONE` | permitted | yes |
-| `NESTED_PAIR` | the pair is not permitted, the outer loop is | yes, while adjacent statements are judged without the function's facts |
+| `NESTED_PAIR` | the pair is not permitted, the outer loop is | yes, since the amendment [below](#layers-inside-one-another) |
 | `NESTED_CERTIFICATE` | outer and inner loop both permitted | no |
 | `RANGE_OBLIGATION`, `CONSTRUCTED` | loop permitted | no |
 | `CONSTRUCTED_AFTER` | the call and the construction permitted | no |
 
-It compares accesses and judges no obligation of a member, a certificate
-inside included. #480, which makes the new checker the deciding one, has to
-add that condition first. #1753's draft text states it.
+#1767 then had it judge what a counted loop's iteration owes with no fact of
+the iterations before, nested loops together (run 51426173734). Of
+`NESTED_CERTIFICATE` only the inner loop is permitted now, and the loops of
+`RANGE_OBLIGATION` and `CONSTRUCTED` are not.
+
+#1945 then had it judge each statement of a pair or a run, and each iteration of
+every counted loop, in a state that has the function's facts and lacks what the
+members before establish. `CONSTRUCTED_AFTER`'s pair and the inner pair of
+`NESTED_PAIR` are not permitted, and where an outer permission holds by what a
+statement inside it gives the next, the outer one is kept and those two are not
+overlapped (`compiler/src/semantic/tests/kernel_permission/alone.rs`).
 
 ## Programs that lose a permission
 
@@ -109,6 +119,90 @@ byte the same:
 | Firn, `firn` | `97b419016c67` | 280 | `18cdf4b20d0d...` |
 | Halo, `test` of `tests/halo-e2e` | `555dac4f918a` | 141 | `d68dca13cdbc...` |
 | Snowghost, `layout_oracle` | `d807aa7831a5` | 362 | `2228ac54b0b1...` |
+
+## Layers inside one another
+
+Item #1827 asks the same of permissions that lie in one another: does a
+permitted loop's certificate use a fact that a layer inside it establishes in
+order, while that layer overlaps too? The layer is a loop, whose fact is its
+header invariant, or a run of statements, whose fact is what an earlier
+member's call ensures. The question and the criterion are those above.
+
+The rules are [PAR-1] and [PAR-2] as amended by the [log](../../../spec/log.md)'s
+entry of 2026-12-23, "permissions of overlapped layers are taken together only
+on grounds free of either's earlier members".
+
+### Programs and results
+
+Every program is in `probes/nested/`, is accepted by both compilers, and keeps
+its outer loop permitted under both. Main is the compiler at `3d1a4f5c8`; both
+columns are run 51330432936 of 2026-12-23.
+
+| program | what separates two outer iterations | main permits | amended |
+|---|---|---|---|
+| `inner-local-invariant-separates.wf` | the inner loop's range invariant, through a local one | the inner loop | inner loop denied |
+| `inner-affine-invariant-separates.wf` | the inner loop's affine invariant | the inner loop | inner loop denied |
+| `item-example-stated.wf` | the same as the first, with the inner loop's four iterations written | the inner loop | inner loop denied |
+| `three-inner.wf` | the innermost of three loops' invariant | the innermost loop | innermost loop denied |
+| `three-middle.wf` | the middle loop's invariant; the middle is refused for a shared write | the innermost loop | the same |
+| `three-either.wf` | either invariant; the middle is refused as above | the innermost loop | the same |
+| `guard-separates.wf` | a test in the inner body | the inner loop | the same |
+| `earlier-call-stated-separates.wf` | what the call `settled` ensures, through a local invariant | `settled` and `peek` in one run | `peek` begins a run of its own |
+
+Two of them were run under ThreadSanitizer with four workers. Iteration 0
+never ends in order, because the fact the certificate uses is false there, so
+each run ends at its time limit of 150 s.
+
+| program | main | amended |
+|---|---|---|
+| `inner-local-invariant-separates.wf` | a data race reported, two runs of two | none, two runs of two |
+| `earlier-call-stated-separates.wf` | a data race reported, two runs of two | none, two runs of two |
+
+An earlier form of both programs was silent on main as well (runs 51307482194
+and 51309526287), although the stacks of a stopped run showed several
+threads inside `spread` at once (run 51315040694). The last iteration now computes for a long time
+before it writes, and ThreadSanitizer reports the race (run 51318255099).
+
+### Cause
+
+The certificate and each layer inside it were judged apart, each in a state
+where the other runs in order. The certificate used the inner invariant as a
+fact, which holds at an iteration only once those before it complete; the
+inner loop's permission rests on nothing of the outer one. Each was right
+alone, and the two together were not. The compiler now asks each permitted
+loop's certificate again with the facts of the layers inside withheld, and a
+layer the certificate needs keeps its source order.
+
+### Limits
+
+While a layer is withheld, a fact inside it counts only where [RANGE-3]'s
+derivation proves it again, as under [Limits](#limits). So a layer can lose its
+permission although the certificate does not need its earlier members: the
+program is accepted and that layer runs in order. The compiler asks one
+certificate at most eight times, whatever the nesting. Past that, a layer
+keeps its permission only if the first question, which withholds every layer
+at once, left nothing open in it, or if it is a run of statements the
+certificate already answered for.
+
+A pair's separation often has several proofs. Where the one found uses a fact
+of a layer around the pair, the compiler looks once for one that uses neither
+such a fact nor one an earlier statement of the pair's own block establishes.
+A pair whose every proof uses a fact of its own block can therefore lose its
+permission to a fact of a layer around it that another proof would not need.
+
+### Permissions of real programs
+
+The three programs under [Programs that lose a
+permission](#programs-that-lose-a-permission), at the same commits, lose none.
+Main's compiler at `c19383902` and the amended one write the same ledger, byte
+for byte (run 51351776705; the last form of both compilers
+gives the same ledgers in run 51462995967):
+
+| program | lines | SHA-256 of the ledger |
+|---|---|---|
+| Firn, `firn` | 17,949 | `d707a21d702c...` |
+| Halo, `test` of `tests/halo-e2e` | 7,555 | `d68dca13cdbc...` |
+| Snowghost, `layout_oracle` | 16,191 | `2228ac54b0b1...` |
 
 ## A body that never returns to its header (#1836)
 
