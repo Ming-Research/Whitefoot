@@ -200,9 +200,19 @@ private def joinBetween := body "fn note(x: u64) -> result: unit pure {\n  retur
 
 private def across : List SourceSite := [{ fn := "main", first := [3], count := 2 }]
 
-/-- A guard that moves, which [SHARE-2] refuses. -/
+/-- A guard whose row consumes a place. The draft refuses this program for
+more than its guard: a `Bool` has copy, so [OWN-16] refuses the `move`. It
+shows the reason such a row stops for. -/
 private def movingGuard := body ""
   ["let t = 1_u64 == 1_u64;", "atomic value = &cell when move t {", "  set value^ = 1_u64;", "}"]
+
+/-- A guard that moves a value whose type has no copy into a call. Of the
+draft's rules only [SHARE-2] refuses it: a guard writes no path, and a
+consumption is a write [EXEC-3]. -/
+private def consumingGuard := body
+  ("nocopy struct Token {\n  n: u64;\n}\n\n" ++
+    "fn spent(token: Token) -> result: Bool pure {\n  return token.n == 0_u64;\n}\n\n")
+  ["let t = Token(n: 1_u64);", "atomic value = &cell when spent(token: move t) {", "  set value^ = 1_u64;", "}"]
 
 /-- A starting call of an operation, which [WAIT-3] refuses. -/
 private def startedOperation := body "" ["let a = spawn array_filled::<u64, 3>(value: 1_u64);"]
@@ -234,6 +244,7 @@ private def refused (text : String) : List String :=
 #eval expectNone "what acceptance says of the codes that stop" <|
   problem (refused startedOperation == ["its callee does not wait; call it without starting a strand"])
     s!"a started operation: {refused startedOperation}" ++
-  problem (refused movingGuard == []) s!"a guard that moves: {refused movingGuard}"
+  problem (refused movingGuard == []) s!"a guard that moves: {refused movingGuard}" ++
+  problem (refused consumingGuard == []) s!"a guard that moves into a call: {refused consumingGuard}"
 
 end JoinsDefined
