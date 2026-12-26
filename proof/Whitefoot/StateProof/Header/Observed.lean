@@ -798,10 +798,12 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
 /-! ## A mix is observed as the two contents are -/
 
 /-- Equal layout words come from equal paths and equal words at them. -/
-theorem words_known (base : Path) (f g : Path → Option Owned) : ∀ l l' : List Path,
-    l.map (fun p => ({ path := base ++ p, value := f p, support := true, descriptor := true } : ObservedPart)) =
-      l'.map (fun p => { path := base ++ p, value := g p, support := true, descriptor := true }) →
-    ∀ p ∈ l, f p = g p
+theorem words_known (base : Path) (f g : Path → Option Owned) (m n : Path → Option (Int × Bool)) :
+    ∀ l l' : List Path,
+    l.map (fun p => ({ path := base ++ p, value := f p, support := true, descriptor := true,
+                       lookup := m p } : ObservedPart)) =
+      l'.map (fun p => { path := base ++ p, value := g p, support := true, descriptor := true, lookup := n p }) →
+    ∀ p ∈ l, f p = g p ∧ m p = n p
   | [], _, _, _, hp => nomatch hp
   | q :: l, [], h, _, _ => nomatch h
   | q :: l, q' :: l', h, p, hp => by
@@ -809,9 +811,25 @@ theorem words_known (base : Path) (f g : Path → Option Owned) : ∀ l l' : Lis
     obtain ⟨h1, h2⟩ := List.cons.inj h
     have hq : q = q' := List.append_cancel_left (congrArg ObservedPart.path h1)
     have hv : f q = g q' := congrArg ObservedPart.value h1
+    have hl : m q = n q' := congrArg ObservedPart.lookup h1
     rcases List.mem_cons.1 hp with rfl | hp
-    · rw [hv, hq]
-    · exact words_known base f g l l' h2 p hp
+    · exact ⟨by rw [hv, hq], by rw [hl, hq]⟩
+    · exact words_known base f g m n l l' h2 p hp
+
+/-- A mix of two lengths that both admit a position admits it, and one of two
+that both do not does not. -/
+theorem mix_admits {a b c : Option Owned} (hm : OMix a b c) {z : Int} (h : lengthAdmits a z = lengthAdmits b z) :
+    lengthAdmits c z = lengthAdmits a z := by
+  rcases hm with rfl | rfl | ⟨u, v, w, rfl, rfl, rfl, hm⟩
+  · rfl
+  · exact h.symm
+  · cases hm with
+    | left => rfl
+    | right => exact h.symm
+    | parts _ _ _ head _ _ _ =>
+      rcases head with hh | hh
+      · cases hh <;> rfl
+      · cases hh <;> exact h.symm
 
 /-- Where the two contents have equal layout words, a mix with the first one's
 tag and number of parts answers the query as the first does. -/
@@ -819,13 +837,22 @@ theorem layout_mix (laws : StateLaws σ) {o x z : Owned} (hm : Mix o x z) (hh : 
     (ty : σ.Ty) (q q' : LayoutQuery)
     (h : layoutWords σ false base ty (some o) q = layoutWords σ false base ty (some x) q') :
     SameLayout σ ty o z q ∧ layoutWords σ false base ty (some z) q = layoutWords σ false base ty (some o) q := by
-  have hv : ∀ p ∈ layoutPaths σ ty o q, z.at? p = o.at? p := fun p hp =>
-    hm.at_same (words_known base (fun p => o.at? p) (fun p => x.at? p) _ _ h p hp)
-  have hs := laws.layout_stable ty o z q hh.1 hh.2 fun p hp => (hv p hp).symm
-  refine ⟨hs, ?_⟩
-  show (layoutPaths σ ty z q).map _ = (layoutPaths σ ty o q).map _
-  rw [← hs.1]
-  exact List.map_congr_left fun p hp => by rw [hv p hp]
+  obtain ⟨hs, hw⟩ := layout_listed laws hh.1 hh.2 fun p hp => by
+    obtain ⟨hv, hl⟩ := words_known base (listedValue σ ty o q) (listedValue σ ty x q') (lookupOf σ ty o q)
+      (lookupOf σ ty x q') _ _ h p hp
+    cases h0 : lookupOf σ ty o q p with
+    | none =>
+      have hx : lookupOf σ ty x q' p = none := hl.symm.trans h0
+      rw [listedValue_whole h0, listedValue_whole hx] at hv
+      have hz := hm.at_same hv
+      exact ⟨(lookupOf_same laws ty z o q p hz).trans h0, listedValue_same laws ty z o q p hz⟩
+    | some k =>
+      obtain ⟨k, y⟩ := k
+      have hx : lookupOf σ ty x q' p = some (k, y) := hl.symm.trans h0
+      have h1 := mix_admits (hm.at p) ((lookupOf_bit h0).trans (lookupOf_bit hx).symm)
+      rw [← h0]
+      exact lookupOf_admits laws ty o z q p h0 h1.symm
+  exact ⟨hs, hw base⟩
 
 /-- What the observation below a step keeps, as the steps above it use it. -/
 def Keeps (σ : StateSetting) (idx : String → Option Int) (o : ObservationPath) : Prop :=

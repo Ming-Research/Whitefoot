@@ -37,8 +37,18 @@ structure SPt where
   tag : String := ""
   deriving DecidableEq, Repr, Hashable
 
-/-- The machine point of the symbolic code at a point of the rows. -/
-def SPt.of (pt : SourcePt) : SPt := { fn := pt.fn, pos := pt.pos, phase := pt.phase }
+/-- The point of the symbolic code at a point of the rows. An overlap member is
+its statement: at its entry the statement's point, and at its return the point
+after the statement's call, which is the call of its one edge
+(`SymEdge.callPoint`). -/
+def SPt.of (pt : SourcePt) : SPt :=
+  { fn := pt.fn, pos := pt.pos, phase := if pt.returnsMember then 0 else pt.phase,
+    tag := if pt.returnsMember then "call 0" else "" }
+
+/-- A point that is no member's is its own. -/
+theorem SPt.of_plain {pt : SourcePt} (h : pt.caller = none) :
+    SPt.of pt = { fn := pt.fn, pos := pt.pos, phase := pt.phase } := by
+  simp [SPt.of, SourcePt.returnsMember, h]
 
 /-- The point after an edge's call, from which the edge's walk goes on. -/
 def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }
@@ -462,8 +472,8 @@ structure FnCode (σ : StateSetting) where
 
 /-- The phases the rows of the statement at `pos` may run in: those of any
 statement; for a return, two for each expression of its result list
-(`listStage?`); and for a test, one for each of its edges that leaves a scope
-(`leavePhase`). -/
+(`listStage?`); and for a test, one for each of its edges, for those that take
+a row of their own (`leavePhase`). -/
 def stmtPhases (f : SourceFn) (pos : SPos) : List Nat :=
   let listed := match (stmtAt f.body pos).map (·.stmt) with
     | some s => if s.prod == "return_stmt" then (s.kids.filter (·.prod == "expr")).length else 0
