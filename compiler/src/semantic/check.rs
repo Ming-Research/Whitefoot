@@ -96,8 +96,10 @@ use super::model::{
     CheckedStatement, CheckedType, CheckedValue, DerivedConst, DerivedConstId, FunctionId,
     NominalId, ValueInitializerKind, evaluate_const_operation,
 };
-use super::permission::{PermissionSignature, analyze_permission, plan_permission_separations};
-use super::permission_ledger::{LedgerSource, prepare_storage_ledger, render_ledger};
+use super::overlap::ProgramOverlap;
+use super::overlap::storage::{CalleeBoundary, LedgerSource, prepare_storage_ledger};
+use super::permission::{analyze_permission, plan_permission_separations};
+use super::permission_ledger::render_ledger;
 use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
@@ -1458,7 +1460,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .signatures
             .iter()
             .map(|signature| {
-                Ok(PermissionSignature {
+                Ok(CalleeBoundary {
                     name: signature.name.clone(),
                     decision_cell: self.types.decision_cell_boundary(signature.id)?,
                     parameter_declarations: signature
@@ -1648,7 +1650,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             &self.types.checked_constants,
             self.types.declarations.resolved,
         );
-        let mut permission = analyze_permission(
+        let (permission, permitted) = analyze_permission(
             &functions,
             &permission_signatures,
             &shared_handles::HandleTypes::new(self.types),
@@ -1657,8 +1659,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         );
         #[cfg(test)]
         self.record_permission_verdicts(&functions, &permission_signatures, &permission);
+        let mut overlap = ProgramOverlap::of(&functions, &permission_signatures, permitted);
+        #[cfg(test)]
+        super::kernel::permission::recording::record_overlap(&functions, &permission_signatures, &overlap);
         prepare_storage_ledger(
-            &mut permission,
+            &mut overlap,
             &PermissionLedgerSource {
                 tree: &self.types.declarations.tree,
             },
@@ -1737,7 +1742,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             contract_queries: self.analysis.contract_queries.clone(),
             postcondition_schedule,
             generic_requirements: self.analysis.generic_requirements.clone(),
+            #[cfg(test)]
             permission,
+            #[cfg(test)]
+            boundaries: permission_signatures,
+            overlap,
             permission_ledger,
             lock_ledger_sources,
             target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),
