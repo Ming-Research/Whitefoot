@@ -18,7 +18,7 @@ use super::operations::{
     integer_row, reinterpret_facts, relation, sum,
 };
 use super::payloads::Disposition;
-use super::{Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
+use super::{Claim, ExitAnswer, Goal, Slot, Sources};
 use crate::SemanticOutcome;
 use crate::diagnostic_repairs::{described, sources as words};
 use crate::ir::{
@@ -1783,17 +1783,14 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
     assert!(!holds_somehow(&facts, &narrowed), "no hull over the tested point's intervals: {facts:?}");
 }
 
-/// [CALL-6] a call through a function-kind formal, whose contract the
-/// contract table does not hold, is listed among the facts not formed.
+/// [FN-5] a call through a function-kind formal is judged by the formal's
+/// contract, whose relations the contract table holds apart from the
+/// supplied function's.
 #[test]
-fn a_formals_call_lists_its_contract_as_not_formed() {
+fn a_formals_call_is_judged_by_the_formals_contract() {
     let items = "interface Make {\n  fn make(value: u64) -> result: u64 pure contract {\n    ensures result == value;\n  };\n}\n\nfn same(value: u64) -> result: u64 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n\nbinding Same : Make {\n  make = same;\n}\n\nfn relay<interface Make>(value: u64) -> result: u64 pure {\n  let made = Make::make(value: value);\n  return made;\n}\n\nfn use_relay() -> result: u64 pure {\n  return relay::<Same>(value: 1_u64);\n}\n";
     with_sources_of(items, "relay", &mut proved(), |_, _, sources| {
-        assert!(
-            sources.unformed.contains(&Unsupported::FormalContract),
-            "the formal's contract is listed: {:?}",
-            sources.unformed
-        );
+        assert!(sources.unformed.is_empty(), "the formal's contract is formed: {:?}", sources.unformed);
     });
 }
 

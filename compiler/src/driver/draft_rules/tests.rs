@@ -14,6 +14,7 @@ mod changed_places;
 mod computed_values;
 mod condition_corners;
 mod conditions;
+mod constant_product_corners;
 mod constants;
 mod contract_check_corners;
 mod contract_subscript_corners;
@@ -21,6 +22,7 @@ mod contradictory_contracts;
 mod corners;
 mod effect_order;
 mod expansion;
+mod function_parameters;
 mod given_and_ranged;
 mod grammars;
 mod join_part_places;
@@ -43,7 +45,9 @@ mod node_forms;
 mod node_limit;
 mod permissions;
 mod postcondition_subscripts;
+mod products;
 mod range_clauses;
+mod range_disequalities;
 mod refusals;
 mod relation_place_corners;
 mod relation_places;
@@ -57,8 +61,11 @@ mod row_length_corners;
 mod row_lengths;
 mod self_containment;
 mod sources;
+mod supplied_function_corners;
 mod truth_values;
 mod type_invariants;
+mod value_equality;
+mod value_equality_corners;
 mod variants;
 mod window_measures;
 
@@ -68,12 +75,19 @@ use crate::{
     SourceInput,
 };
 
-/// An equality of more parts than the new checker lists [OP-16], which leaves
-/// its function to the active verdict, and a write of the range `out`.
-const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
-  for (spot in 0_u64..2_u64) {
+/// A type whose range invariant concludes a domain query, which the new
+/// checker's derivation does not express: it leaves each function with a
+/// parameter `loose` of the type and an obligation to the active verdict.
+const LOOSE: &str = "struct Loose {
+  cells: Array<u64, 2>;
+  invariant(loose): forall room(k in 0_u64..2_u64): loose^.cells[k] +defined 1_u64;
+}
+
+";
+
+/// An obligation of a function with a parameter of the type [`LOOSE`]
+/// declares: a write of the range `out`.
+const KEPT: &str = "  for (spot in 0_u64..2_u64) {
     if spot < out^.len {
       set out^[spot] = spot;
     }
