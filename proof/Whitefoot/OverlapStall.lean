@@ -115,7 +115,8 @@ private theorem stallFix_reached {env : Env} (x : Machine SourcePt)
     (hx : Reaches overlapStallCode env.unordered (Machine.start overlapStallCode) x) :
     stallFix x.forget = x.forget := by
   have fixed : Machine.fixUp (atomicHeaderAt overlapCaseParams overlapStallSource) firstCaseWalk x = x :=
-    codeFixed_of_rows (siteRowsFixed overlapStallCode (overlapCase_walks _)) _ x hx
+    codeFixed_of_rows (siteRowsFixed overlapStallCode (overlapCase_walks _))
+      (fun _ h => absurd h List.not_mem_nil) _ x hx
   unfold stallFix
   rw [fixUp_forget, fixed]
 
@@ -221,7 +222,7 @@ theorem overlapStallHostHistory : OverlapStallHostHistory := by
     · obtain ⟨m', ht', hend, hhist⟩ := terminateStep_alike (y := Machine.start overlapStallPlainCode)
         hxt hd rfl hrec (by rw [← Machine.history_forget x]; exact hh) rfl
       have hmay : (Machine.start overlapStallPlainCode : Machine SourcePt).hostMay env.unordered = true := by
-        simp [Machine.hostMay, exhausted_unordered, Machine.start]
+        simp [Machine.hostMay, exhausted_unordered, Machine.start, Machine.startAt]
       refine ⟨m', Reaches.step _ m' m' .terminate ?_ (Reaches.refl _), hend, by rw [hhist]⟩
       simp [stepAt, hmay, ht']
     · cases hxt

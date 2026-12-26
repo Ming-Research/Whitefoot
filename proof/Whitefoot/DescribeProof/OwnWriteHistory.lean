@@ -265,19 +265,20 @@ end Row
 
 section Machine
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {acc : List RowEvent}
   {p : Place} {h : Option Held} {t : Store}
 
-theorem recording (K : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+theorem recording (K : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand) : m.record = true :=
   ExitHistory.recording (row_runs K free reach ready found).1
 
 /-- After the change the row makes, the last reference the trace records at a root
 that holds one is the one it holds. -/
-theorem makes_recorded (K : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+theorem makes_recorded (K : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand)
     (makes : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t) :
     ∀ r x ts, t.root? r = some x → x.targets = some ts → ∃ i,

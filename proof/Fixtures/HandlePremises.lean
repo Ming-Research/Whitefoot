@@ -1,5 +1,6 @@
 import Whitefoot.HandlePremiseForms
 import Fixtures.CleanupTransfer
+import Fixtures.EntryArguments
 
 /-!
 # The premises on handles, against the conclusions they are for
@@ -139,6 +140,36 @@ def wrapEnds : Env := endsBy [[]] [[]]
 -- A walk that leaves the value's handle out.
 #guard !creationsB (wraps .frozen fun _ => []) wrapEnds && notMadeB (wraps .frozen fun _ => []) wrapEnds
 #guard !cleanupB (wraps .frozen fun _ => []) wrapEnds
+
+/-! ## The objects an entry receives (`CreationsListHandles.start`) -/
+
+/-- The objects of `wraps` before the entry runs, which receives the handle of
+the outer one. -/
+def heldBefore (kind : ObjKind) (walk : Owned → List ObjId) : EntryStart :=
+  { args := [("o", .owned (.handle outer))]
+    objects := [⟨kind, 1, u8 7, Owned.handles⟩, ⟨.frozen, 1, .handle inner, walk⟩] }
+
+/-- The entry releases the handle it receives. -/
+def releasesReceived : Script := ⟨[
+  [ fun a => .finish (.scopeExit [] [(v a "o", Owned.handles)] (0, 1)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ] ]⟩
+
+def received : Started Script :=
+  ⟨releasesReceived, heldBefore .frozen Owned.handles, OwnFixture.EntryArguments.formed_of_check (by decide +kernel)⟩
+
+def receivedOfShared : Started Script :=
+  ⟨releasesReceived, heldBefore .shared Owned.handles, OwnFixture.EntryArguments.formed_of_check (by decide +kernel)⟩
+
+def receivedShort : Started Script :=
+  ⟨releasesReceived, heldBefore .frozen fun _ => [], OwnFixture.EntryArguments.formed_of_check (by decide +kernel)⟩
+
+#guard accepted pathJudges (oneSite noAccess) received wrapEnds
+-- The frozen object holds a handle of a shared one.
+#guard !creationsB receivedOfShared wrapEnds && notMadeB receivedOfShared wrapEnds
+#guard !frozenB receivedOfShared wrapEnds
+-- Its walk leaves the handle out.
+#guard !creationsB receivedShort wrapEnds && notMadeB receivedShort wrapEnds
+#guard !cleanupB receivedShort wrapEnds
 
 /-! ## Views (`ViewsTellHandles`) -/
 
