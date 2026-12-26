@@ -423,6 +423,11 @@ theorem reduceAll {r : StrandReach} {acts : List ActId} :
     rename_i first
     exact reduceAll (h.reduceOne first) ok
 
+/-- A machine of the same record and trace, with more events. -/
+theorem logged {y : StrandId} {es : List EvKind} (rec : n.record = m.record) (tr : n.trace = m.trace) :
+    Goes m (n.emit y es) :=
+  (same (refl m) rec tr).emit y es
+
 theorem results {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, Goes a m → joinResults m y r ids = .ok n → Goes a n
   | [], _, _, h, ok => by cases ok; exact h
