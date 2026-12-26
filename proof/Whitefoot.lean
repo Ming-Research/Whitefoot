@@ -1468,6 +1468,7 @@ import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Closed
 import Whitefoot.DescribeProof.Forms.PlainGroup
+import Whitefoot.DescribeProof.Forms.SharingJumps
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries

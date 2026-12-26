@@ -285,6 +285,24 @@ theorem late_stands (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
 def Resumes (s : Tree) : Prop :=
   s.prod = "return_stmt" ∨ s.prod = "let_stmt" ∨ s.prod = "give_stmt" ∨ s.prod = "break_stmt" ∨ s.prod = "continue_stmt"
 
+/-- A statement read by its test, where it has one, is of the kind it is read as
+where that is no test's. -/
+theorem tested_kind {s : Tree} {k : String} (noIf : k ≠ "if_stmt") (noMatch : k ≠ "match_stmt")
+    (eq : (testKind? s).getD s.prod = k) : s.prod = k := by
+  cases test : testKind? s with
+  | none =>
+    rw [test] at eq
+    exact eq
+  | some t =>
+    rw [test] at eq
+    have eq : t = k := eq
+    have tests : t = "if_stmt" ∨ t = "match_stmt" := by
+      unfold testKind? at test
+      split at test <;> cases test <;> simp
+    rcases tests with is | is
+    · exact absurd (eq.symm.trans is) noIf
+    · exact absurd (eq.symm.trans is) noMatch
+
 /-- Only these have an edge at the phase after the completion. -/
 theorem resumes_of_edge {s : Tree} {rd : ActReads σ} {fuel : Nat} (phase : pt.phase = 13)
     (some_ : stmtEdges prm sp src fn pt s rd fuel ≠ []) : Resumes s := by
@@ -293,30 +311,15 @@ theorem resumes_of_edge {s : Tree} {rd : ActReads σ} {fuel : Nat} (phase : pt.p
   have early : (leavePhase 0 ≤ ph) = False := by
     rw [phase]
     exact DescribeProof.Formed.early13
-  have plain : ∀ k, k ≠ "if_stmt" → k ≠ "match_stmt" → (testKind? s).getD s.prod = k → s.prod = k := by
-    intro k noIf noMatch eq
-    cases test : testKind? s with
-    | none =>
-      rw [test] at eq
-      exact eq
-    | some t =>
-      rw [test] at eq
-      have eq : t = k := eq
-      have tests : t = "if_stmt" ∨ t = "match_stmt" := by
-        unfold testKind? at test
-        split at test <;> cases test <;> simp
-      rcases tests with is | is
-      · exact absurd (eq.symm.trans is) noIf
-      · exact absurd (eq.symm.trans is) noMatch
   simp only [stmtEdges, early, ↓reduceIte] at some_
   split at some_ <;> first
     | (exact absurd phase (by decide))
     | (exact absurd rfl some_)
-    | (exact .inl (plain _ (by decide) (by decide) (by assumption)))
-    | (exact .inr (.inl (plain _ (by decide) (by decide) (by assumption))))
-    | (exact .inr (.inr (.inl (plain _ (by decide) (by decide) (by assumption)))))
-    | (exact .inr (.inr (.inr (.inl (plain _ (by decide) (by decide) (by assumption))))))
-    | (exact .inr (.inr (.inr (.inr (plain _ (by decide) (by decide) (by assumption))))))
+    | (exact .inl (tested_kind (by decide) (by decide) (by assumption)))
+    | (exact .inr (.inl (tested_kind (by decide) (by decide) (by assumption))))
+    | (exact .inr (.inr (.inl (tested_kind (by decide) (by decide) (by assumption)))))
+    | (exact .inr (.inr (.inr (.inl (tested_kind (by decide) (by decide) (by assumption))))))
+    | (exact .inr (.inr (.inr (.inr (tested_kind (by decide) (by decide) (by assumption))))))
 
 /-- Their rows there take no value the statement kept. -/
 theorem resumes_unread {pi : PosInfo} {act : ActId} (phase : pt.phase = 13) (kind : Resumes pi.stmt) :

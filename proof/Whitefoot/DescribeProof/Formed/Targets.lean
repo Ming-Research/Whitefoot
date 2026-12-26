@@ -307,11 +307,12 @@ theorem around_under {body : List Tree} {pos c : SPos} {s : Tree} (at' : stmtAt 
   rw [k0] at split
   exact ⟨prod, pos.drop (n + 1), by rw [List.append_assoc]; exact split⟩
 
-/-- Entering a block of a statement, and going on past it, leaves no atomic
-statement's block but at its end. -/
-theorem stays {body : List Tree} {pos : SPos} {phase : Nat} {a : Arrival} {s : Tree}
+/-- Going to a point inside each atomic statement's block around a statement, or to
+the end of that block, leaves none of them. -/
+theorem reached_stays {body : List Tree} {pos : SPos} {phase : Nat} {a : Arrival} {s : Tree}
     (at' : stmtAt body pos = some s)
-    (h : followingWith body pos = some a ∨ ∃ k, enterWith body pos k = some a) :
+    (reach : ∀ c, prodAt body c = some "atomic_stmt" → c.length % 2 = 1 → (c ++ [0]) <+: pos →
+      ((c ++ [0]) <+: a.1.1 ∧ (c ++ [0]).length < a.1.1.length) ∨ a.1 = (c, 7)) :
     throughCompletion body pos phase a = a := by
   have no : leavesAtomic body pos a.1.1 a.1.2 = false := by
     unfold leavesAtomic
@@ -319,24 +320,13 @@ theorem stays {body : List Tree} {pos : SPos} {phase : Nat} {a : Arrival} {s : T
     | none => rfl
     | some c =>
       obtain ⟨prod, under⟩ := around_under at' around
-      have odd := stmtAt_length pos body s at'
       have oddc : c.length % 2 = 1 := by
         unfold prodAt at prod
         cases eq : stmtAt body c with
         | none => simp [eq] at prod
         | some t => exact stmtAt_length c body t eq
-      have reach : ((c ++ [0]) <+: a.1.1 ∧ (c ++ [0]).length < a.1.1.length) ∨ a.1 = (c, 7) := by
-        have le := under.length_le
-        rw [List.length_append, List.length_singleton] at le
-        rcases h with h | ⟨k, h⟩
-        · refine resume_inside prod oddc _ _ _ _ a ?_ ?_ h
-          · rw [List.length_dropLast]; omega
-          · exact List.prefix_of_prefix_length_le under (List.dropLast_prefix pos) (by
-              rw [List.length_append, List.length_singleton, List.length_dropLast]; omega)
-        · refine resume_inside prod oddc _ _ _ _ a ?_ (under.trans (List.prefix_append _ _)) h
-          rw [List.length_append, List.length_singleton]; omega
       show (!inBlock (c ++ [0]) a.1.1 && !(a.1.1 == c && a.1.2 == 7)) = false
-      rcases reach with ⟨pre, lt⟩ | eq
+      rcases reach c prod oddc under with ⟨pre, lt⟩ | eq
       · have inside : inBlock (c ++ [0]) a.1.1 = true := by
           unfold inBlock
           rw [Bool.and_eq_true]
@@ -347,6 +337,33 @@ theorem stays {body : List Tree} {pos : SPos} {phase : Nat} {a : Arrival} {s : T
         simp
   unfold throughCompletion
   simp [no]
+
+/-- Going on in the statement's own block, or past it, leaves no atomic
+statement's block but at its end. -/
+theorem resumed_stays {body : List Tree} {pos : SPos} {phase fuel i : Nat} {here : Bool} {a : Arrival} {s : Tree}
+    (at' : stmtAt body pos = some s) (h : resumeCore body fuel here pos.dropLast i = some a) :
+    throughCompletion body pos phase a = a := by
+  refine reached_stays at' fun c prod oddc under => ?_
+  have odd := stmtAt_length pos body s at'
+  have le := under.length_le
+  rw [List.length_append, List.length_singleton] at le
+  refine resume_inside prod oddc _ _ _ _ a ?_ ?_ h
+  · rw [List.length_dropLast]; omega
+  · exact List.prefix_of_prefix_length_le under (List.dropLast_prefix pos) (by
+      rw [List.length_append, List.length_singleton, List.length_dropLast]; omega)
+
+/-- Entering a block of a statement, and going on past it, leaves no atomic
+statement's block but at its end. -/
+theorem stays {body : List Tree} {pos : SPos} {phase : Nat} {a : Arrival} {s : Tree}
+    (at' : stmtAt body pos = some s)
+    (h : followingWith body pos = some a ∨ ∃ k, enterWith body pos k = some a) :
+    throughCompletion body pos phase a = a := by
+  rcases h with h | ⟨k, h⟩
+  · exact resumed_stays at' h
+  · refine reached_stays at' fun c prod oddc under => ?_
+    have odd := stmtAt_length pos body s at'
+    refine resume_inside prod oddc _ _ _ _ a ?_ (under.trans (List.prefix_append _ _)) h
+    rw [List.length_append, List.length_singleton]; omega
 
 theorem next_past {body : List Tree} {pos : SPos} {a : Arrival} {s : Tree} (at' : stmtAt body pos = some s)
     (h : followingWith body pos = some a) : Past pos a.1.1 a.1.2 := by

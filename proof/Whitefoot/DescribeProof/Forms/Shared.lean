@@ -60,11 +60,10 @@ theorem joined_takes (row : AtPoint R src m s f st0 strand fn ⟨name, pos, 6, c
       · simp only [stmtEdges, early6, binding, block, ↓reduceIte]
       · simp only [stmtRow, early6, binding, block, ↓reduceIte]
 
-/-- The row that releases a handle no binding takes. -/
+/-- The row that releases a value no binding takes: a handle, or what a call of the
+library gave. -/
 theorem released_takes {s0 : Tree}
     (stands : stmtAt fn.body pos = some s0) (own : s0.stmt.prod = "expr_stmt") (kind : pi.stmt.prod = "expr_stmt")
-    {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest) {made : ObjectOp × List Tree}
-    (object : objectOf (R.params src) (R.source src) (.node "expr" [c]) = some made)
     (hidden : ∀ y ∈ st0.roots, y.1 ≠ hiddenName "result" pos)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 15, none⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 15, none⟩ pi rd fuel a.store acc := by
@@ -72,14 +71,10 @@ theorem released_takes {s0 : Tree}
   have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 15, none⟩ pi.stmt rd fuel =
       mkEdge fn ⟨name, pos, 15, none⟩ [] 0 (some ((pos, 1), [])) [] none [] := by
     simp only [stmtEdges, early15, test, kind, Option.getD_none, ↓reduceIte]
-  have steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 15, none⟩ f.readAct fn pi =
-      .finish (.scopeExit [hiddenName "result" pos]
-        [(Place.binding f.readAct (hiddenName "result" pos), (R.params src).handleWalk)]
-        ({ fn := name, pos, phase := 1 } : SourcePt)) := by
-    simp only [stmtRow, early15, kind, kids, object, List.head?_cons, Option.bind_some, ↓reduceIte]
   have quiet := release_quiet stands own
   unfold Takes
-  rw [edges, steps]
+  rw [edges]
+  simp only [stmtRow, early15, kind, ↓reduceIte]
   let e : SymEdge (R.setting src) :=
     { src := ⟨name, pos, 15, none⟩, k := 0, dst := { fn := name, pos, phase := 1 }, passed := []
       acts := [] ++ (leavingRootsBy posInfo fn pos 15 pos 1 []).map Act.leave, owns := [] }
@@ -87,32 +82,44 @@ theorem released_takes {s0 : Tree}
     show [] ++ (leavingRootsBy posInfo fn pos 15 pos 1 []).map Act.leave = _
     rw [quiet]
     rfl
-  have owed : leftOwed strand.reach (st0.applyAll e.acts) f.readAct
-      (.scopeExit [hiddenName "result" pos]
-        [(Place.binding f.readAct (hiddenName "result" pos), (R.params src).handleWalk)]
+  have owed : ∀ walk, leftOwed strand.reach (st0.applyAll e.acts) f.readAct
+      (.scopeExit [hiddenName "result" pos] [(Place.binding f.readAct (hiddenName "result" pos), walk)]
         ({ fn := name, pos, phase := 1 } : SourcePt)) = [] := by
+    intro walk
     rw [acts]
     refine owed_first strand.reach (first := []) (fun _ h => by cases h) fun x mem => ?_
     rw [List.mem_singleton.1 mem]
     exact ⟨_, List.mem_singleton.2 rfl, rfl, hidden⟩
-  refine does_finish ⟨e, ?_, rfl, rfl, within_nil.opens acts, [], [hiddenName "result" pos], [], [], [], a, held, {
-    acts
-    early := fun _ mem => by cases mem
-    leaves := fun _ _ _ eq => by simp at eq
-    bound := fun _ h => by simp at h
-    leads := .inr ⟨_, rfl⟩
-    extras := fun _ mem => by cases mem
-    hidden := fun x mem => .inl (by
-      rw [List.mem_singleton.1 mem]
-      exact ⟨hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pos, hidden⟩)
-    along := begun.along
-    places := fun r => by rw [begun.along.begins]
-    left := by
-      rw [owed]
-      exact .same begun.stood.valid [] }⟩
-  unfold mkEdge
-  rw [Option.map_some, show throughCompletion fn.body pos 15 ((pos, 1), []) = ((pos, 1), []) from stays_here stands]
-  exact List.mem_singleton.2 rfl
+  have goes : ∀ walk, Does strand.reach
+      (Went R src m prior s f st0 inputs strand.reach
+        (mkEdge fn ⟨name, pos, 15, none⟩ [] 0 (some ((pos, 1), [])) [] none []))
+      (R.SiteReached src)
+      (.finish (.scopeExit [hiddenName "result" pos] [(Place.binding f.readAct (hiddenName "result" pos), walk)]
+        ({ fn := name, pos, phase := 1 } : SourcePt))) a.store acc := by
+    intro walk
+    refine does_finish ⟨e, ?_, rfl, rfl, within_nil.opens acts, [], [hiddenName "result" pos], [], [], [], a, held, {
+      acts
+      early := fun _ mem => by cases mem
+      leaves := fun _ _ _ eq => by simp at eq
+      bound := fun _ h => by simp at h
+      leads := .inr ⟨_, rfl⟩
+      extras := fun _ mem => by cases mem
+      hidden := fun x mem => .inl (by
+        rw [List.mem_singleton.1 mem]
+        exact ⟨hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pos, hidden⟩)
+      along := begun.along
+      places := fun r => by rw [begun.along.begins]
+      left := by
+        rw [owed walk]
+        exact .same begun.stood.valid [] }⟩
+    unfold mkEdge
+    rw [Option.map_some, show throughCompletion fn.body pos 15 ((pos, 1), []) = ((pos, 1), []) from stays_here stands]
+    exact List.mem_singleton.2 rfl
+  split
+  · exact goes _
+  · split
+    · exact goes _
+    · exact does_outside fun owner => absurd owner (by decide +kernel)
 
 end Shared
 
