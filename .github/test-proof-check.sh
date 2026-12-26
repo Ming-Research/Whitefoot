@@ -1617,7 +1617,8 @@ rm -r .github proof/whitefoot-times
 
 # When there is room (.github/proof-room.sh), with a stand-in for `gh`. The run
 # is number 100. Another run is written `ID:KIND`, listed as in progress, or
-# `ID:KIND:queued`; KIND says what its jobs are.
+# `ID:KIND:queued`; KIND says what its jobs are. Every listing comes in two
+# pages, the first with one entry, so that the counts need the second.
 mkdir "$work/room-bin"
 cat > "$work/room-bin/gh" <<'STANDIN'
 #!/usr/bin/env bash
@@ -1631,7 +1632,11 @@ rate_limit) listing=rate ;;
 *) echo "gh $*" >&2; exit 1 ;;
 esac
 [ "$listing" != "${FAKE_ROOM_FAILS:-}" ] || { echo 'HTTP 503' >&2; exit 1; }
-cat "$FAKE_ROOM/$listing"
+# Without --paginate, gh gives the first page only.
+case "$listing $*" in
+rate\ * | *--paginate*) cat "$FAKE_ROOM/$listing" ;;
+*) jq '.[0]' "$FAKE_ROOM/$listing" ;;
+esac
 STANDIN
 chmod +x "$work/room-bin/gh"
 # The jobs of a run of each kind, as GitHub lists them.
@@ -1640,7 +1645,7 @@ def job($name; $status): {name: $name, status: $status, steps: []};
 def start($gave): {name: "proof-start", status: "completed",
     steps: [{name: "Give the parts", status: "completed", conclusion: $gave}]};
 def parts($count; $status): [range($count) | job("Lean part (\(.))"; $status)];
-[{jobs: (
+(
     if $kind == "tests" then [job("tests"; "in_progress"), job("proof-start"; "completed"),
         job("Lean part (${{ matrix.part }})"; "completed")]
     elif $kind == "several" then [job("tests"; "in_progress"), job("static"; "queued"), start("skipped"), job("proof"; "in_progress")]
@@ -1651,7 +1656,7 @@ def parts($count; $status): [range($count) | job("Lean part (\(.))"; $status)];
     elif $kind == "six" then [start("success")] + parts(6; "in_progress")
     elif $kind == "three" then [start("success")] + parts(3; "in_progress")
     elif $kind == "joining" then [start("success")] + parts(6; "completed") + [job("proof"; "in_progress")]
-    else error("no kind \($kind)") end)}]
+    else error("no kind \($kind)") end) | [{jobs: .[:1]}, {jobs: .[1:]}]
 JQ
 # expect_room CASE WAITED "RUN ..." STATUS SAID [OWN_TESTS [REMAINING]]
 expect_room() {
@@ -1660,8 +1665,8 @@ expect_room() {
     rm -rf "$FAKE_ROOM"
     mkdir "$FAKE_ROOM"
     jq -n --argjson waited "$2" --arg tests "${6:-completed}" '("2026-12-25T12:00:05Z" | fromdate) as $made
-        | [{jobs: [{name: "tests", status: $tests, created_at: ($made | todate), started_at: ($made + 500 | todate)},
-                   {name: "proof-start", status: "in_progress", created_at: ($made | todate), started_at: ($made + $waited | todate)}]}]' > "$FAKE_ROOM/jobs-100"
+        | [{jobs: [{name: "proof-start", status: "in_progress", created_at: ($made | todate), started_at: ($made + $waited | todate)}]},
+           {jobs: [{name: "tests", status: $tests, created_at: ($made | todate), started_at: ($made + 500 | todate)}]}]' > "$FAKE_ROOM/jobs-100"
     jq -n --argjson remaining "${7:-5000}" '{resources: {core: {remaining: $remaining}}}' > "$FAKE_ROOM/rate"
     : > "$FAKE_ROOM/queued.ids"
     echo 100 > "$FAKE_ROOM/running.ids"
@@ -1671,7 +1676,7 @@ expect_room() {
         jq -n --arg kind "$kind" -f "$work/room-jobs.jq" > "$FAKE_ROOM/jobs-$id"
     done
     for state in queued running; do
-        jq -Rn '[{workflow_runs: [inputs | {id: tonumber}]}]' < "$FAKE_ROOM/$state.ids" > "$FAKE_ROOM/$state"
+        jq -Rn '[inputs | {id: tonumber}] | [{workflow_runs: .[:1]}, {workflow_runs: .[1:]}]' < "$FAKE_ROOM/$state.ids" > "$FAKE_ROOM/$state"
     done
     : > "$FAKE_ROOM/output"
     PATH=$work/room-bin:$PATH RUNNER_TEMP=$work GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 GITHUB_JOB=proof-start \
@@ -1694,6 +1699,7 @@ for held in tests:1 alone:1 several:3 joining:1 six:6 three:3 given:7 choosing:7
     expect_machines "a run of kind ${held%:*}" "90:${held%:*}" "${held#*:}" 6
 done
 expect_machines 'a queued run' '90:several:queued' 3 6
+expect_machines 'queued runs on two pages' '90:several:queued 91:alone:queued' 4 6
 expect_machines 'a run in both listings' '90:several:queued 90:several' 3 6
 fourteen='90:six 91:six 92:joining 93:tests'
 expect_machines 'room for exactly six' "$fourteen" 14 6
