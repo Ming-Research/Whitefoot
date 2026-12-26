@@ -764,7 +764,6 @@ theorem joins_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 pt
     obtain ⟨t', r, there, start'⟩ := binding
     exact .join there start' phase
 
-set_option linter.unusedSimpArgs false in
 set_option maxHeartbeats 2000000 in
 /-- The rows of a binding statement of a starting call. -/
 theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands src scope pt0 pt f t pi.stmt)
