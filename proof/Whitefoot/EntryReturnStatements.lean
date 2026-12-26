@@ -290,8 +290,9 @@ continuations, whatever arrival after the call is `BodyKept`. The callee's run
 reached its end (`Reader.EndsAt`), whose state derived the postconditions, and
 what the clauses read there is what the callee's last machine holds
 (`EndReads`). That each read reaches a value (`exitReads`) follows from
-`ReturnedReferencesValid` (`FormsProof.exitReads_of`), and #2063 gives each
-referent its source (`ExitSources`). -/
+`ReturnedReferencesValid` and from what the obligation names and what its route
+binds (`FormsProof.exitReads_of`, of `ExitNamed` and `RouteFits`). #2063 gives
+those two, and each referent its source (`ExitSources`). -/
 def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events entry given dests resume,

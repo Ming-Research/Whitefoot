@@ -11,9 +11,11 @@ a route's binder, whose field the returned value has (`payloadFrame_made`). A
 read through a reference parameter needs that the reference is valid and that
 its place holds something. `ReturnedReferencesValid` gives both of the machine
 in which the function returned, and `Reader.EndReads` carries them to the
-arrival at the end (`EndReads.valid`). `exitReads_of` puts these together; its
-premises on names and types (`ExitNamed`, `RouteFits`) are of the contract's
-formation [REL-5] and not of the run.
+arrival at the end (`EndReads.valid`). `exitReads_of` puts these together. It
+also takes `RouteFits` and `ExitNamed`, which #2063 is to give. What they say of
+names, types and variants is of the contract's formation [REL-5]. Two parts of
+`ExitNamed` are of the run: a parameter of a reference's type holds a reference,
+and a named constant that does not fold to an integer has a value in the store.
 -/
 
 namespace Kernel
@@ -166,8 +168,9 @@ theorem payloadFrame_made (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {
 
 /-- Each read of a root that an exit's obligation makes reads the result, a
 parameter, a binder of its route or a constant, and one that selects a referent
-reads a reference parameter: what the contract's formation gives [REL-5], and
-that a parameter of a reference's type holds a reference. -/
+reads a reference parameter: what the contract's formation gives [REL-5]. Of
+the run, a constant reaches a value in the store `now` or by its folding, and a
+parameter of a reference's type holds a reference. -/
 structure ExitNamed (σ : StateSetting) (c : Contract) (params : List (RootEntry σ.toRelSetting)) (now : Store)
     (o : Obligation) : Prop where
   roots : ∀ t ∈ o.rootReads, ∃ x, t.rootName? = some x ∧
