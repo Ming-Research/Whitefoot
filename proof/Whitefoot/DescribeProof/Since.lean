@@ -472,7 +472,7 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
           obtain ⟨_, y, hy, _, _, run, _⟩ := row.ready
           cases hx.symm.trans hy
           cases run.symm.trans waiting
-        · have gone := ((frameRecords _ _ (R.code src) env n n1 (.host z) reach step).1 s same changed).1
+        · have gone := ((frameRecords _ _ (R.started src start received) env n n1 (.host z) reach step).1 s same changed).1
           rw [row.running] at gone
           cases gone
       | terminate =>
