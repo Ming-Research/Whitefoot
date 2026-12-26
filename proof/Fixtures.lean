@@ -8,6 +8,7 @@ import Fixtures.KeyReads
 import Fixtures.KeyReadsTesting
 import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
+import Fixtures.ReferenceTable
 import Fixtures.MapScans
 import Fixtures.FragmentRelations
 import Fixtures.Examples
@@ -221,6 +222,7 @@ import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.JoinPartBounds
+import Fixtures.JoinRunLengths
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.ContractTruthValues
@@ -279,6 +281,7 @@ import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
+import Fixtures.OperationSites
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.RowPrefixes

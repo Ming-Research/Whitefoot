@@ -186,13 +186,13 @@ def returnedB (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : Arri
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Bool :=
   callCompared σ st info v a.store params &&
     (((callWrites σ info st.canon).all fun w => (writtenAt st v a.store w).any fun (t, qs) => qs.all fun q =>
-        attributedWrite st a t.root q && (placeApart st a t.root q && (placeApart st a' t.root q &&
-          ancestorsKept a.store a'.store q))) &&
+        attributedWrite st a t.root q && (placeApart st a t.root q (atCall := true) &&
+          (placeApart st a' t.root q (atCall := true) && ancestorsKept a.store a'.store q))) &&
       (shownAlike σ st v a a' (callPlaces σ st info v a.store) &&
-        (namesRead (returnFrame σ params result a.store a'.store a'.history)
+        (lookupsKept st a a' (callPlaces σ st info v a.store) && (namesRead (returnFrame σ params result a.store a'.store a'.history)
             (info.returnClauses.flatMap fun x => x.1.readUses) &&
           (storeTyped σ st a' && (rowExecuted σ info.callee params result a.store a'.store &&
-            rowAgrees σ st info v a a' params)))))
+            rowAgrees σ st info v a a' params))))))
 
 theorem returnedB_sound (constants : ∀ x, σ.constant x = none) {st : State σ} {info : CallInfo σ} {v : SValuation}
     {a : ArrivalAt σ} {t s' : Store} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
@@ -204,8 +204,8 @@ theorem returnedB_sound (constants : ∀ x, σ.constant x = none) {st : State σ
     rw [constants x] at hx
     cases hx
   simp only [returnedB, Bool.and_eq_true] at h
-  obtain ⟨compared, writes, shown, uses, typed, executed, agrees⟩ := h
-  refine ⟨⟨rfl, rfl, rfl, kept _ _⟩, compared, fun p apart => ?_, fun w hw => ?_, shown, fun s tag hs u hu => ?_,
+  obtain ⟨compared, writes, shown, found, uses, typed, executed, agrees⟩ := h
+  refine ⟨⟨rfl, rfl, rfl, kept _ _⟩, compared, fun p apart => ?_, fun w hw => ?_, shown, found, fun s tag hs u hu => ?_,
     typed, kept _ _, executed, agrees⟩
   · refine takenFrom_apart taken fun q hq => ?_
     obtain ⟨w, hw, hq⟩ := List.mem_flatMap.mp hq

@@ -282,7 +282,7 @@ impl Judging<'_, '_, '_> {
         site: &crate::NodePath,
         state: &mut ProofFlowState,
     ) -> bool {
-        self.judge_event_preservations(site, state, false)
+        self.judge_event_preservations(site, None, state)
     }
 
     /// [OP-10] ask the captured selection bound in the call's exit state,
@@ -291,16 +291,44 @@ impl Judging<'_, '_, '_> {
     pub(super) fn judge_window_bounds(
         &mut self,
         site: &crate::NodePath,
+        arguments: &[GoalExpression],
         state: &mut ProofFlowState,
     ) {
-        self.judge_event_preservations(site, state, true);
+        self.judge_event_preservations(site, Some(arguments), state);
+    }
+
+    /// The window a call was handed, over the terms its published exit
+    /// relations use. `None` where the call names no such place, or where its
+    /// facts are delivered at a later statement, which may read the actual's
+    /// offsets anew [CALL-6].
+    fn argument_window(
+        &self,
+        site: &crate::NodePath,
+        separation: &super::super::super::model::CheckedCallSeparation,
+        arguments: &[GoalExpression],
+    ) -> Option<ResolvedPlace> {
+        let named = separation.argument_window.as_ref()?;
+        let waiting = &self.input.function.waiting;
+        if waiting.context_awaits.iter().any(|plan| {
+            site.components().starts_with(plan.statement.components())
+        }) {
+            return None;
+        }
+        let (root, projections) = self
+            .input
+            .call_parameter_place(arguments.get(named.argument as usize)?, &named.below)?;
+        Some(ResolvedPlace {
+            atomic_aliases: Vec::new(),
+            root,
+            path: projections.into_iter().map(GoalProjection::place_step).collect(),
+        })
     }
 
     fn judge_event_preservations(
         &mut self,
         site: &crate::NodePath,
+        after_call: Option<&[GoalExpression]>,
         state: &mut ProofFlowState,
-        post_call: bool,
     ) -> bool {
         let pending: Vec<_> = self
             .input
@@ -310,7 +338,7 @@ impl Judging<'_, '_, '_> {
             .enumerate()
             .filter(|(query, _)| !self.output.judged_separations.contains(query))
             .filter(|(_, separation)| {
-                if post_call {
+                if after_call.is_some() {
                     separation.occasion == CheckedSeparationOccasion::WindowBound
                         && separation.site == *site
                 } else {
@@ -321,8 +349,13 @@ impl Judging<'_, '_, '_> {
             .map(|(query, separation)| (query, separation.clone()))
             .collect();
         let mut all_discharged = true;
-        for (query, separation) in pending {
+        for (query, mut separation) in pending {
             self.output.judged_separations.insert(query);
+            if let Some(arguments) = after_call
+                && let Some(window) = self.argument_window(site, &separation, arguments)
+            {
+                separation.window = Some(window);
+            }
             let discharged = if separation.contract_indices.is_empty() {
                 self.judge_one_separation(query, &separation, state)
             } else {

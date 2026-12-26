@@ -1,0 +1,22 @@
+fn f(xs: &[u64], n: u64, m: u64, c: Bool, d: Bool) -> r: unit reads(xs) contract {
+  requires n <= m;
+  requires m <= xs^.len;
+} {
+  doc "Each arm forms a reference to a range of its own length.";
+  let a = &xs^[0_u64..n];
+  if c {
+    set a = &xs^[0_u64..m];
+  }
+  let b = &xs^[0_u64..n];
+  if d {
+    set b = &xs^[0_u64..m];
+  }
+  let one = a^.len;
+  let two = b^.len;
+  invariant both: n + n <= one + two;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
