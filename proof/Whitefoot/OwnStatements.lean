@@ -71,6 +71,47 @@ end Realized
 
 end
 
+/-! ## What a call's paths name during the call -/
+
+section
+variable {Ty : Type}
+
+/-- The part a call that names a window's part may reach: where it names the
+slot after the last element it may append, so it reaches each free slot in
+turn, and where it names the last element it may remove, so it reaches each
+filled one [WIN-2]. -/
+def WinPart.duringCall : WinPart → WinPart
+  | .next => .free
+  | .last => .filled
+  | w => w
+
+/-- `WinPart.duringCall` of a part step; every other step as it is. -/
+def StepR.duringCall : StepR Ty → StepR Ty
+  | .part t w => .part t w.duringCall
+  | s => s
+
+/-- Steps with the last one read as a call reaches it. A step below a part is
+left as it is, with the part it is below. -/
+def stepsDuringCall : List (StepR Ty) → List (StepR Ty)
+  | [] => []
+  | [s] => [s.duringCall]
+  | s :: t :: ss => s :: stepsDuringCall (t :: ss)
+
+/-- What a path a call names reaches during the whole call, read in the store
+the call begins in: a last `next` as `free` and a last `last` as `filled`,
+since each names the slot of the moment and a call's appends or removals move
+it [WIN-2], and a call's row lists its paths once for all its steps [EFF-2,
+EFF-5]. -/
+def RPlace.duringCall (p : RPlace Ty) : RPlace Ty := { p with steps := stepsDuringCall p.steps }
+
+/-- `RPlace.duringCall` of a location: of a loop-header summary, on the suffix
+below its current target. -/
+def Loc.duringCall : Loc Ty → Loc Ty
+  | .path p => .path p.duringCall
+  | .cover a t suffix measured => .cover a t (stepsDuringCall suffix) measured
+
+end
+
 /-- The places a reference that root `r` holds selects in a store. -/
 def heldTargets (st : Store) (r : Root) : List Place :=
   ((st.root? r).bind Held.targets).getD []
