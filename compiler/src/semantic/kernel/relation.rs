@@ -48,7 +48,7 @@ use super::number::Num;
 pub(crate) use equality::{NoEquality, Part, Parts, equality_parts, in_one_order};
 pub(crate) use form::{
     Arguments, CallForm, Env, Literal, Name, Operand, PayloadRead, Selected, Selection, StepForm, Subscript,
-    Unanswered, Untyped, WrittenText, form_atoms, form_with_text, selections, value_failure, written_comparison,
+    Unanswered, Untyped, WrittenText, computed, form_atoms, form_with_text, selections, value_failure, written_comparison,
 };
 pub(crate) use shared::Shared;
 
@@ -627,6 +627,17 @@ impl<K> Relation<K> {
 }
 
 impl<K> Relation<K> {
+    /// Whether it names a domain atom.
+    pub(crate) fn names_domain(&self) -> bool {
+        match self {
+            Self::True | Self::False | Self::Atom(Atom::Compare(_) | Atom::Whole(_)) => false,
+            Self::Atom(Atom::Domain(_)) => true,
+            Self::Not(inner) => inner.names_domain(),
+            Self::And(parts) | Self::Or(parts) => parts.iter().any(Self::names_domain),
+            Self::Xor(sides) => sides.iter().any(Self::names_domain),
+        }
+    }
+
     /// Whether it names an equality of more parts than a problem holds atoms
     /// ([`unlisted`]).
     pub(crate) fn names_unlisted(&self) -> bool {
@@ -854,6 +865,9 @@ pub enum Refusal {
     /// A value equality whose two sides are not of one equality type
     /// [OP-16].
     NotAnEqualityType,
+    /// A range binder, or an affine expression over one, as an operand of a
+    /// row: it has no integer type to select the row by [REL-3].
+    BinderOperand,
     /// A type invariant whose relation does not read its binder.
     BinderUnread,
     /// A range clause with more than two bound variables.
@@ -866,7 +880,7 @@ pub enum Refusal {
 impl Refusal {
     /// Every reason, in declaration order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 16] = [
+    pub(crate) const ALL: [Self; 17] = [
         Self::Product,
         Self::NotAValue,
         Self::NotAnInteger,
@@ -880,6 +894,7 @@ impl Refusal {
         Self::NoTwoVersions,
         Self::NotAVariant,
         Self::NotAnEqualityType,
+        Self::BinderOperand,
         Self::BinderUnread,
         Self::ManyBinders,
         Self::ConflictingVariants,
@@ -897,7 +912,9 @@ impl Refusal {
             | Self::RelationAsValue
             | Self::TooManyNodes
             | Self::NoSuchStep
-            | Self::UnboundRoot | Self::PendingSpawnResult => 1,
+            | Self::UnboundRoot
+            | Self::PendingSpawnResult
+            | Self::BinderOperand => 1,
             Self::NoTwoVersions | Self::NotAVariant | Self::NotAnEqualityType => 2,
             Self::BinderUnread => 4,
             Self::ManyBinders | Self::ConflictingVariants => 5,
@@ -928,6 +945,7 @@ impl Refusal {
             | Self::NoTwoVersions
             | Self::NotAVariant
             | Self::NotAnEqualityType
+            | Self::BinderOperand
             | Self::BinderUnread
             | Self::ManyBinders
             | Self::ConflictingVariants => &[],

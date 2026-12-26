@@ -149,7 +149,7 @@ structure BodyKept (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
 /-! ## What each part takes -/
 
 /-- A part takes what `EntriesAndReturns` takes, and that each reference read
-through selects one target (`ReferencesSelect`, #2096). -/
+through selects one target (`ReferencesSelect`, #2161). -/
 def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →

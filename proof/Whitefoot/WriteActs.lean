@@ -161,7 +161,7 @@ member stands at the points of its function too, so this is of every point that
 Positions are compared by kind. That one names the same value in the act and in
 the views is a statement about a run, and no part of this one.
 
-#2081 gives it, which reads the two bodies and the symbolic code from one
+#2170 gives it, which reads the two bodies and the symbolic code from one
 source. -/
 def WriteActsListed {σ : StateSetting} {Ty : Type}
     (transfers : List (SPt × Option (State σ) × List (Act σ))) (nodeOf : SourcePt → Option (Nat × Nat))

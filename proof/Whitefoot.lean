@@ -1451,6 +1451,8 @@ import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.OwnWriteApart
+import Whitefoot.DescribeProof.OwnWriteHistory
+import Whitefoot.DescribeProof.OwnWriteTaken
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
@@ -1491,7 +1493,6 @@ import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.RootTypes.Kept
 import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.DescribeProof.RootTypes.Code

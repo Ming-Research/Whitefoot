@@ -130,15 +130,13 @@ c5a89e319 (run 51932308742).
   `function_parameters::a_function_that_writes_many_places_keeps_the_lengths_it_promises`
   copies the two members' contracts and rows and is accepted.
 
-Two forms of range clause still stop a binding as unsupported: one that states
-a domain query, such as `forall room(k in 0_u64..2_u64): a^[k] +defined
-1_u64`, and one that applies an operation other than a product to an element,
-such as `forall low(k in 0_u64..2_u64): imin(a^[k], 9_u64) <= 9_u64`. The
-derivation has no form for either in any range clause, so they are no gap of
-bindings, and item 2126 is to add them. A program that binds a member or a
-function with such a clause in either contract stops and is never accepted. A
-comparison or a disjunction there is judged
-(`function_parameters::a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted`).
+A range clause in either contract of a binding is judged whatever relation it
+states, a domain query such as `forall room(k in 0_u64..2_u64): a^[k] +defined
+1_u64` and an operation applied to an element such as `forall low(k in
+0_u64..2_u64): imin(a^[k], 9_u64) <= 9_u64` among them, since item 2126
+(`function_parameters::a_binding_over_any_range_conclusion_is_judged`). An
+operation that only a contract applies has no result facts [OP-17], so that
+second clause follows only from what is given of the same operation.
 
 `grow_vector_truncate` and `priority_queue_sift_sink_indexed` are accepted as
 `lib/std` writes them since item 2101, with no `use` step in either.

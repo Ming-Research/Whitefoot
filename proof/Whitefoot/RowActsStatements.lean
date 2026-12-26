@@ -11,8 +11,8 @@ the two orders form by form, and `LEAN-L8/1911.md` says how each part is to be
 proved.
 
 - `ExpressionsTakeActs`: one walk, from an arrival part of the way along an edge
-  (#2153), and the walk of a call's arguments (#2154).
-- `ReferencesSelect` (`DescribeStatements.lean`, #2096): one reference.
+  (#2181, #2182), and the walk of a call's arguments (#2154).
+- `ReferencesSelect` (`DescribeStatements.lean`, #2161): one reference.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
   versions still follow the store after an act that changes it.
 - `FormsTakeActs`: each form of a statement, from those before it. It is cut
@@ -89,12 +89,17 @@ def PlaceAt.paths (q : PlaceAt) : List ActPath :=
   (q.root.map fun r => ⟨.root r, q.path⟩).toList ++ (q.through.map fun ref => ⟨.through ref, q.path⟩).toList
 
 /-- A place as the acts reach it is the storage `p`: the root's path selects
-it, and so does the one target the reference has, whichever the code knows. -/
+it, and so does the one target the reference has, whichever the code knows. A
+place reached through no reference is of a binding of the function's own, and
+the reference another is reached through is valid at the arrival and resolves
+in its store [REF-2]. The walk that found the place says so of the reference:
+it read the binding, or an act of the walk made the value. -/
 def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : Place) : Prop :=
-  (∀ r, q.root = some r → placeUnder σ st v r q.path = some p) ∧
-    ∀ ref, q.through = some ref → ∃ t,
+  (∀ r, q.root = some r → placeUnder σ st v r q.path = some p ∧ (q.through = none → referentBinding r = none)) ∧
+    ∀ ref, q.through = some ref → (∃ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-        throughPlace σ st v a.store ref t q.path = some p
+        throughPlace σ st v a.store ref t q.path = some p) ∧
+      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
 
 /-- The state and the acts still to come on the edge have the place in use. A
 place reached through no reference has its root in the state, and a place with
@@ -265,6 +270,8 @@ other direction is not said: `s` may lack what a row has consumed and an act
 has not (`DescribeProof/Complete.lean`).
 
 - `kept`: each complete value `s` holds at a place, `t` holds there.
+- `references`: each reference `t` holds at a root, `s` holds there. A row takes
+  owned values alone, so it leaves the binding of a reference as it was.
 - `leaves`: where both hold something at a place and `t` holds a value of no
   parts or a reference, they hold the same. A walk from the arrival goes on by
   the index or the reference it finds in `t`, and the row by what it finds in
@@ -272,9 +279,10 @@ has not (`DescribeProof/Complete.lean`).
   an index, and the two would go on to different places. -/
 structure KeepsComplete (s t : Store) : Prop where
   kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
+  references : ∀ r h, t.root? r = some h → h.targets.isNone = false → s.root? r = some h
   leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
 
-/-! ## Evaluation (#2153, #2154) -/
+/-! ## Evaluation (#2181, #2182, #2154) -/
 
 /-- Each walk takes its acts. A walk of a strand's row is one the row came to
 stand before, with the records `acc` (`RowPrefix`), and the complete values the
@@ -369,7 +377,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
 
 /-- The place and the content of one write of the function's own, or of the
 binding a declaration makes, as the act gives them. The binding's root is its own
-and stands for no referent. -/
+and stands for no referent, and what it is given is a value. -/
 def WrittenAt {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalAt σ) (p : Place) (h : Option Held) :
     Act σ → Prop
   | .write root path w _ => placeUnder σ st v root path = some p ∧ WriteGives st (evalAll σ v st) h w
@@ -377,8 +385,22 @@ def WrittenAt {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalA
     (∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       throughPlace σ st v a.store ref t path = some p) ∧ WriteGives st (evalAll σ v st) h w
   | .declare _ root x _ =>
-    referentBinding root = none ∧ a.place root = some p ∧ h = contentIn (evalAll σ v st) (st.canon x)
+    referentBinding root = none ∧ a.place root = some p ∧ h = contentIn (evalAll σ v st) (st.canon x) ∧
+      h.isSome = true
   | _ => False
+
+/-- What a write of the function's own has beside its place and its content. A
+write at a root is of a binding of the function's own, and the parameters'
+referents are written through references alone. A consumption takes a whole
+binding: a part is moved by a write of what is left. A write through a
+reference leaves a value, and the reference is valid and resolves in the store
+[REF-2], which is what the walk that found the place says of it
+(`PlaceAt.Is`). -/
+def WriteStands {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Prop
+  | .write root path w _ => referentBinding root = none ∧ (w = .consumed → path = [])
+  | .through ref _ w _ =>
+    w ≠ .consumed ∧ referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
+  | _ => True
 
 /-- Whether an act is a write of the function's own, at a place or through a
 reference. -/
@@ -422,52 +444,58 @@ def FollowsAfter (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
       ∀ v, out v → CoversUnder (R.setting src) (st.perform act) a1 v →
         versionsFollow (R.setting src) (st.perform act) v a1 = true
 
-/-- The row `start`, executed from the store `initial`, makes a write or a
-consumption at the place `p` next after the records `acc`: the access makes the
-records `added` and leaves the store `t`. Or it completed with the store `t`,
-and its strand owes the consumption at `p` next (`RowReleases`). -/
-def RowMakes {P : Type} (r : StrandReach) (start : Row P) (initial : Store) (acc : List RowEvent) (p : Place)
-    (added : List RowEvent) (t : Store) : Prop :=
-  (∃ row s x next, RowPrefix r start initial row s acc ∧ RowAdvance r row s x added next t ∧ x.kind ≠ .read ∧
-    x.place = p) ∨
-  RowReleases r start initial acc p ∧ added = [.access { kind := .consume, place := p } none] ∧
-    ∃ events c, execRow r start initial [] = .ok t events c
+/-- The records of a change of the store that leaves `h` at the place `p`: of a
+write, or of a consumption where it leaves nothing. -/
+def changeRecords (p : Place) : Option Held → List RowEvent
+  | some v => RowEvent.ofWrite { kind := .write, place := p } p v
+  | none => [.access { kind := .consume, place := p } none]
 
-/-- Each reference the store `s` holds at a root of the state, `t` holds
+/-- The row `start`, executed from the store `initial`, makes the change of the
+store that leaves `h` at the place `p` next after the records `acc`, and leaves
+the store `t`. Or it completed with the store `t`, and its strand owes the
+consumption at `p` next (`RowReleases`). The row's access is of the act's kind:
+a row that writes a place again where the act that consumed it is still to come
+does not make that act. -/
+def RowMakes {P : Type} (r : StrandReach) (start : Row P) (initial : Store) (acc : List RowEvent) (p : Place)
+    (h : Option Held) (t : Store) : Prop :=
+  (∃ row s x next, RowPrefix r start initial row s acc ∧ RowAdvance r row s x (changeRecords p h) next t) ∨
+  RowReleases r start initial acc p ∧ h = none ∧ ∃ events c, execRow r start initial [] = .ok t events c
+
+/-- Each reference the store `t` holds at a root of the state, `s` holds
 there. -/
 def KeepsReferences {σ : StateSetting} (st : State σ) (act : ActId) (s t : Store) : Prop :=
-  ∀ r ∈ st.roots, ∀ h : Held, s.root? (.binding act r.1) = some h → h.targets.isNone = false →
-    t.root? (.binding act r.1) = some h
+  ∀ r ∈ st.roots, ∀ h : Held, t.root? (.binding act r.1) = some h → h.targets.isNone = false →
+    s.root? (.binding act r.1) = some h
 
 /-- The writes of a row.
 
-- `takes`: where the row, after the records `acc`, writes or consumes at the
-  place `p` the act names (`RowWrites`), or completed and left its release to
-  the strand (`RowReleases`), and the act leaves `h` there, the act
+- `takes`: where the act names the place `p` and leaves `h` there, and the row,
+  after the records `acc`, makes that change next or completed and left the
+  release to its strand (`RowMakes`), the act
   is taken into the store with that change and every root's place as before it,
   the one a declaration makes among them, so the bindings after it are still
   where the row writes them. So the write is attributed to the
   function's row, and is apart from what another root reads (`PlaceApart`); a
   binding's place is fresh (`FreshPlacement`), whichever row makes it; and
   what the store then holds is typed (`StoreTyped`), as the value written has
-  its place's type (`Act.WritesTyped`). Where the arrival's store
-  has the references the row's has after that access (`KeepsReferences`), the
-  arrival has the validity its records leave (`ValidOn`).
+  its place's type (`Act.WritesTyped`). Where the row makes that change
+  (`RowMakes`), and its store has the references the arrival's has after it
+  (`KeepsReferences`), the arrival has the validity its records leave
+  (`ValidOn`).
 - `follows`: the versions follow the store after each act that changes it
   (`Act.changesStore`). `FormsTakeActs` owes the same of the acts that do not. -/
 structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   takes : ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ act st a held acc, InRow R src m prior s f acc [act] st a held → act.WritesTyped st →
-    ∀ p h store, (∀ v, held v → CoversUnder (R.setting src) st a v → WrittenAt st v a p h act) →
-      (act.writes = true →
-        RowWrites strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p ∨
-          RowReleases strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p) →
+    ∀ p h store, (∀ v, held v → CoversUnder (R.setting src) st a v →
+        WrittenAt st v a p h act ∧ WriteStands st v a act) →
+      (act.writes = true → ∃ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t) →
       a.store.put p h = some store →
       ∃ a1 out, ActsTaken (R.setting src) st [act] a a1 held out ∧ a1.store = store ∧ a1.place = a.place ∧
-        ∀ added t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p added t →
+        ∀ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t →
           KeepsReferences (st.perform act) f.readAct t store →
-          ValidOn m s f.readAct acc added st a (st.perform act) a1
+          ValidOn m s f.readAct acc (changeRecords p h) st a (st.perform act) a1
   follows : ∀ s f, Ready m s f → ∀ act, act.changesStore = true → FollowsAfter R src m prior s f act
 
 /-! ## What the ownership views say of the storage a row's acts reach -/

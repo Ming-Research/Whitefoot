@@ -204,7 +204,7 @@ theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     (kids : n.kids = [.leaf o, .node "place" [.node "pbase" [.leaf t]]]) (scope : List.lookup t.text rd.names = some r)
     (gives : atomActs rd name (fuel + 3) n = some (acts, x)) {later : List (Act (R.setting src))}
     (edge : OnEdge R src m prior s f (acts ++ later) st a held) (formed : st.actsFormed acts = true)
-    (own : st.formal? r = none) (temporary : ∀ i, r ≠ tempName "arg" i)
+    (own : st.formal? r = none) (named : referentBinding r = none) (temporary : ∀ i, r ≠ tempName "arg" i)
     (place : a.place r = some (Place.binding f.readAct r)) (placed : RootsPlaced R src m prior s f a)
     (row : RowAt R src m s f strand E (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n k)
       acc st a) :
@@ -271,12 +271,15 @@ theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     rw [kept.roots]
     exact valid
   -- the consumption
+  have changed := step
+  rw [stays] at changed
   have written : ∀ v, FromAct st (.read x r []) a a held v →
       CoversUnder (R.setting src) (st.perform (.read x r [])) a v →
       WrittenAt (st.perform (.read x r [])) v a (Place.binding f.readAct r) none
-        (.write r [] .consumed (x ++ " consumed")) := by
+        (.write r [] .consumed (x ++ " consumed")) ∧
+        WriteStands (st.perform (.read x r [])) v a (.write r [] .consumed (x ++ " consumed")) := by
     intro v _ covers
-    refine ⟨?_, rfl⟩
+    refine ⟨⟨?_, rfl⟩, named, fun _ => rfl⟩
     have version : (st.perform (.read x r [])).rootVer r = some ver := by
       unfold State.rootVer
       rw [kept.roots]
@@ -290,9 +293,12 @@ theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     unfold placeAtPath
     simp [covers.2.1, place, version, direct]
   obtain ⟨b, out, taken', store, _, left⟩ := writes.takes s f strand ready found _ _ a _ acc ⟨edge', valid', fun _ _ _ => placed⟩ trivial
-    (Place.binding f.readAct r) none t' written (fun _ => .inl ⟨_, u, _, _, _, u', path, step, by simp, stays⟩) gone
-  have left : ValidOn m s f.readAct acc [.access { kind := .consume, place := _ } none] _ a _ b :=
-    left _ u' (.inl ⟨_, u, _, _, path, step, by simp, stays⟩) (keeps'.references _ _)
+    (Place.binding f.readAct r) none t' written (fun _ => ⟨u', .inl ⟨_, u, _, _, path, changed⟩⟩) gone
+  have left : ValidOn m s f.readAct acc
+      [.access { kind := .consume, place := (Place.binding f.readAct r).redirectBy strand.reach.redirect } none]
+      (st.perform (.read x r [])) a ((st.perform (.read x r [])).perform (.write r [] .consumed (x ++ " consumed"))) b := by
+    rw [stays]
+    exact left u' (.inl ⟨_, u, _, _, path, changed⟩) (keeps'.keepsReferences _ _)
   refine .gives _ z y b out (by rw [store]; exact walk) (taken.append taken') ⟨left.1, fun as => left.2 ?_⟩ ?_ alike
     ⟨⟨u', .step path step, by rw [store]; exact keeps', fun e => store.trans (after e)⟩, left.1⟩
   · unfold ValidAs at as ⊢
