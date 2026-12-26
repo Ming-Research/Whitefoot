@@ -120,8 +120,9 @@ pub(crate) enum Fact {
     /// gives a later join no state form; a bound the join also carries does,
     /// as a [`Carried`] form.
     Bound { relation: Relation<ValueId> },
-    /// A measure's bound by the one beside it, given where a statement or a
-    /// relation reads the measure [STATE-2]. It connects the two as a relation
+    /// What a measure's cell states of it: the constant it is, and its bound
+    /// by the measure beside it, given where a statement or a relation reads
+    /// the measure [STATE-2, MSR-1]. It connects its values as a relation
     /// does, and gives a later join no state form [STATE-4].
     Measured { relation: Relation<ValueId> },
 }

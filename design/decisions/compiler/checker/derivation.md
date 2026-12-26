@@ -74,3 +74,12 @@ A join's choice is near through values that only grow along a branch, compared b
 The new derivation tries the cases of a truth value the program computed to the depth of decision cases-are-tried-two-deep, like those of a combination a contract writes.
 - replaced: splitting such a value into every case until each branch closed was on main; the overseer changed it for the owner, because each further undecided `Bool` about doubled the branches (data: `research/investigations/bounded-case-trials/README.md`).
 - rejected: an agent proposed splitting no case of a computed truth value, taking one only where the known facts leave one; the owner rejected it, because programs the draft accepts would be rejected, and a contract's own conditions would still have the growth that rule avoids.
+
+### decision an-exclusion-and-its-negation-contradict
+The theory step finds an exclusion and the negation of the same exclusion contradictory, in the draft's DER-1 step 3, its Lean model and the new derivation alike.
+- rejected: an agent proposed instead not taking an inclusion already known as holding in the checker and the Lean model; the work followed the recommendation against it, because that adds a special case to both for a state no known program reaches.
+
+### decision a-measure-s-bound-gives-no-state-form
+What a measure's cell states of it where it is read gives a later join every form but a state form, in the draft's STATE-4, its Lean model and the new derivation alike.
+- rejected: an agent proposed giving no form at all from it; the work followed the recommendation against it, because programs that set a field to a length and one to its capacity, accepted before, would then be refused.
+- rejected: an agent proposed giving state forms from it too; the work followed the recommendation against it, because a chain of reads and joins then carries more at each one, and its work grew up to 7.4 times per doubling, past the 5 allowed.

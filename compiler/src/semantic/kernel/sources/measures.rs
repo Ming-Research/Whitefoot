@@ -152,12 +152,15 @@ fn measure_facts(
     let Some(ty) = state.place_type(point, place, keep)? else {
         return Ok(Vec::new());
     };
+    let is = |constant: &[(ValueId, i128)], more| Fact::Measured {
+        relation: relation(&sum(&[(value, 1)], 0), Written::Equal, &sum(constant, more)),
+    };
     Ok(match fixed_measure_const(ty, measure) {
-        Some(CheckedConst::Value(constant)) => vec![holds(&[(value, 1)], Written::Equal, &[], i128::from(constant))],
+        Some(CheckedConst::Value(constant)) => vec![is(&[], i128::from(constant))],
         // At the symbolic instance the argument may name const generics.
         Some(argument) => {
             let fixed = state.const_argument(argument, IntegerType::U64)?;
-            vec![holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0)]
+            vec![is(&[(fixed, 1)], 0)]
         }
         None => Vec::new(),
     })
