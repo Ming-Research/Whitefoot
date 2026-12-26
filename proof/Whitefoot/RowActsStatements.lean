@@ -169,7 +169,7 @@ def OnEdge (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Li
   ∃ st0 before after inputs,
     (SPt.of f.point, some st0, before ++ acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) ∧
       R.stateAt src (SPt.of f.point) = some st0 ∧ st = st0.applyAll before ∧
-      R.Standing src m prior s f.act (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       ActsTaken (R.setting src) st0 before (R.reading src m prior s f) a inputs held
 
 /-- Whether each reference of the state's roots that is valid after the trace
@@ -214,7 +214,7 @@ that read then read what the row read before it. -/
 def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (acc : List RowEvent) (acts : List (Act (R.setting src))) (st : State (R.setting src))
     (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
-  OnEdge R src m prior s f acts st a held ∧ ValidWith m s f.act acc st a
+  OnEdge R src m prior s f acts st a held ∧ ValidWith m s f.readAct acc st a
 
 /-! ## The complete values of two stores -/
 
@@ -232,7 +232,7 @@ def Parts.complete : Parts → Bool
   | .full v r => Owned.complete v && Parts.complete r
 
 def Sparse.complete : Sparse → Bool
-  | .nil => true
+  | .nil _ => true
   | .cell _ ps r => (ps.length != 0 && Parts.complete ps) && Sparse.complete r
 end
 
@@ -254,7 +254,9 @@ row can read there are in the arrival's store (`KeepsComplete`). Otherwise the
 row could stop at an index whose value in the arrival is another, and the walk
 from the arrival go on to a reference the row never reads. After a walk of a
 row that gives its result, the arrival has the validity its events leave
-(`ValidOn`), as `InRow` asks of the next.
+(`ValidOn`), as `InRow` asks of the next. The names of a statement are those of
+the activation it belongs to, for an overlap member the one that reached the
+site.
 
 - `values`: an expression that enters no function, whose value the name
   `exprActs` gives it has. However the walk ends, the acts give that name a
@@ -280,10 +282,10 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ st a held acc, InRow R src m prior s f acc acts st a held →
     TypedAfter rd st acts e x ∧
     ((∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-        (withExpr (R.params src) (R.source src) f.act rd.names fuel e k) s0 acc ∧ KeepsComplete s0 a.store) →
+        (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) s0 acc ∧ KeepsComplete s0 a.store) →
       ∀ fin : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
-          (withExpr (R.params src) (R.source src) f.act rd.names fuel e) fin →
-        WalkTaken st acts a held (fun events a1 => ValidOn m s f.act acc events st a (st.applyAll acts) a1)
+          (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin →
+        WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
           (fun _ v h =>
             contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin)
   places : ∀ s f strand, Ready m s f → m.strand? s = some strand →
@@ -293,10 +295,10 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ p, p.prod = "place" → Walked fn q w p → ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
     ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
     (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (withPlace (R.params src) (R.source src) f.act rd.names fuel p k) s0 acc ∧ KeepsComplete s0 a.store) →
+      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) s0 acc ∧ KeepsComplete s0 a.store) →
     ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
-        (withPlace (R.params src) (R.source src) f.act rd.names fuel p) fin →
-      WalkTaken st acts a held (fun events a1 => ValidOn m s f.act acc events st a (st.applyAll acts) a1)
+        (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
+      WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
         (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
           at_.Is (st.applyAll acts) a1 v place) at_.paths fin
   guards : ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
@@ -309,7 +311,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ st a held, InRow R src m prior s f [] acts st a held →
     TypedAfter rd st acts g x ∧
     ∀ fin : WalkEnd Held, TestWalks [o] a.store
-        (withExpr (R.params src) (R.source src) f.act rd.names fuel g) fin →
+        (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
       WalkTaken st acts a held (fun _ _ => True) (fun _ v h =>
         contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin
   calls : CallsTake R src env start m prior
@@ -394,8 +396,8 @@ structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
       a.store.put p h = some store →
       ∃ a1 out, ActsTaken (R.setting src) st [act] a a1 held out ∧ a1.store = store ∧ a1.place = a.place ∧
         ∀ added t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p added t →
-          KeepsReferences (st.perform act) f.act t store →
-          ValidOn m s f.act acc added st a (st.perform act) a1
+          KeepsReferences (st.perform act) f.readAct t store →
+          ValidOn m s f.readAct acc added st a (st.perform act) a1
   follows : ∀ s f, Ready m s f → ∀ act, act.changesStore = true → FollowsAfter R src m prior s f act
 
 def WritesTakeActs : Prop :=
@@ -487,20 +489,20 @@ def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
     e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
     e.dst = g.point ∧ e.call = none ∧ e.exit = none ∧
     R.stateAt src (SPt.of f.point) = some st0 ∧
-    R.Standing src m prior s f.act (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
     R.StartedHold src (m :: prior) s f inputs ∧ R.StartGives src m s f (st0.applyAll e.acts) out ∧
     e.acts = made ++ gone ∧ (∀ root, made.getLast? ≠ some (.leave root)) ∧
     ActsTaken (R.setting src) st0 made (R.reading src m prior s f) a inputs mid ∧
-    LeavesIn g.act t ends (st0.applyAll made) gone a mid b out ∧
+    LeavesIn g.readAct t ends (st0.applyAll made) gone a mid b out ∧
     (∀ r, e.opens.any (·.1 == r) = false → b.place r = (R.reading src m prior s f).place r) ∧
     (∀ r ∈ e.opens, ∃ o ∈ st1.holding, b.place r.1 = some { root := .state o, path := [] }) ∧
     ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll e.acts) b v →
       let b1 := { b with store := m1.store.emptied st1.owedPlaces }
       Untouched (R.setting src) (st0.applyAll e.acts) v b b1 ∧
         versionsFollow (R.setting src) (st0.applyAll e.acts) v b1 = true ∧
-        slotsAgree (R.setting src) (st0.applyAll e.acts) v b1 g.act
+        slotsAgree (R.setting src) (st0.applyAll e.acts) v b1 g.readAct
           (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
-            g.act) = true
+            g.readAct) = true
 
 /-- What one step of a strand is of the edges of its point, but for a call.
 
@@ -515,7 +517,7 @@ def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
 structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
-    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoMember m1 → m1.strand? s = some st1 →
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
       st1.goesOn = some g → g.act = f.act →
       ∀ strand store events c, m.strand? s = some strand →
         execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
@@ -529,7 +531,7 @@ structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start :
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
       R.EdgeTaken src m prior s f g m1 st1 m1.trace []
   ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
-    ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
+    f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src m prior s f rs (m.afterRow s store events)
@@ -537,11 +539,12 @@ structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start :
     stuckOwner why = some .operations → R.SiteReached src
 
 /-- `FormsTake.arrives` alone: an arrival after a point that makes no call is
-reached from a run there. -/
+reached from a run there. The step of an overlap member's return is
+`SiteStepsTake.returns`'. -/
 def ArrivalsReached (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
-    ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
+    p.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
 
 /-- Each form of a statement's row is its walks and writes in an order its
 edge's acts allow, among them the forms whose row consumes first; and each

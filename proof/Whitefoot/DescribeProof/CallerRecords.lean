@@ -64,7 +64,7 @@ private theorem find_set_other {k k' : StrandId × ActId} (hk : k' ≠ k) (r : A
       rw [ih]
 
 theorem get_put_self (w : ArrivalState P) (s : StrandId) (act : ActId) (r : ArrivalRecord P) :
-    (w.put s act r).get s act = some r := by
+    (w.put (s, act) r).get (s, act) = some r := by
   unfold ArrivalState.put ArrivalState.get
   by_cases h : (w.any fun e => e.1 == (s, act)) = true
   · rw [ite_eq_left h, find_set_self (s, act) r w h]
@@ -75,7 +75,7 @@ theorem get_put_self (w : ArrivalState P) (s : StrandId) (act : ActId) (r : Arri
     simp
 
 theorem get_put_other (w : ArrivalState P) {s s' : StrandId} {act act' : ActId} (r : ArrivalRecord P)
-    (other : (s', act') ≠ (s, act)) : (w.put s act r).get s' act' = w.get s' act' := by
+    (other : (s', act') ≠ (s, act)) : (w.put (s, act) r).get (s', act') = w.get (s', act') := by
   unfold ArrivalState.put ArrivalState.get
   by_cases h : (w.any fun e => e.1 == (s, act)) = true
   · rw [ite_eq_left h, find_set_other other r w]
@@ -91,34 +91,35 @@ end Lists
 
 section Steps
 
-variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+  {opens : P → List (String × String)}
 
 /-- The record an arrival gives its activation. -/
 theorem step_get_self (w : ArrivalState P) (a : StepArrival P) (m : Machine P) :
-    (arrivalStep joinOf preds opens w a m).get a.strand a.frame.act =
-      some (match w.get a.strand a.frame.act with
+    (arrivalStep joinOf preds opens w a m).get (a.strand, a.frame.readAct) =
+      some (match w.get (a.strand, a.frame.readAct) with
         | none => { entry := m.store, last := a.frame.point, took := [], opened := [] }
         | some r =>
           { entry := r.entry, last := a.frame.point,
             took := match joinOf a.frame.point with
-              | some j => setTook r.took j ((preds a.frame.point).findIdx? (· == r.last))
+              | some j => setTook r.took j ((preds a.frame.point).findIdx? (· == PointReading.statement r.last))
               | none => r.took,
-            opened := openedAfter m.store a.frame.act (opens r.last) r.opened }) := by
-  unfold arrivalStep
+            opened := openedAfter m.store a.frame.readAct (opens (PointReading.statement r.last)) r.opened }) := by
+  unfold arrivalStep recordKey
   exact get_put_self _ _ _ _
 
 theorem step_get_other (w : ArrivalState P) (a : StepArrival P) (m : Machine P) {s : StrandId} {act : ActId}
-    (other : (s, act) ≠ (a.strand, a.frame.act)) :
-    (arrivalStep joinOf preds opens w a m).get s act = w.get s act := by
-  unfold arrivalStep
+    (other : (s, act) ≠ (a.strand, a.frame.readAct)) :
+    (arrivalStep joinOf preds opens w a m).get (s, act) = w.get (s, act) := by
+  unfold arrivalStep recordKey
   exact get_put_other _ _ other
 
 theorem into_get_other {m : Machine P} {s : StrandId} {act : ActId} :
-    ∀ (as : List (StepArrival P)) (w : ArrivalState P), (∀ a ∈ as, (s, act) ≠ (a.strand, a.frame.act)) →
-      (arrivalsInto joinOf preds opens w as m).get s act = w.get s act
+    ∀ (as : List (StepArrival P)) (w : ArrivalState P), (∀ a ∈ as, (s, act) ≠ (a.strand, a.frame.readAct)) →
+      (arrivalsInto joinOf preds opens w as m).get (s, act) = w.get (s, act)
   | [], _, _ => rfl
   | a :: as, w, h => by
-    show (arrivalsInto joinOf preds opens (arrivalStep joinOf preds opens w a m) as m).get s act = _
+    show (arrivalsInto joinOf preds opens (arrivalStep joinOf preds opens w a m) as m).get (s, act) = _
     rw [into_get_other as _ fun b hb => h b (List.mem_cons_of_mem _ hb)]
     exact step_get_other w a m (h a List.mem_cons_self)
 
@@ -126,16 +127,16 @@ theorem into_get_other {m : Machine P} {s : StrandId} {act : ActId} :
 its activation. -/
 theorem into_get_self {m : Machine P} {a : StepArrival P} :
     ∀ (as : List (StepArrival P)) (w : ArrivalState P), (as.map (·.strand)).Nodup → a ∈ as →
-      (arrivalsInto joinOf preds opens w as m).get a.strand a.frame.act =
-        (arrivalStep joinOf preds opens w a m).get a.strand a.frame.act
+      (arrivalsInto joinOf preds opens w as m).get (a.strand, a.frame.readAct) =
+        (arrivalStep joinOf preds opens w a m).get (a.strand, a.frame.readAct)
   | [], _, _, ha => by cases ha
   | b :: as, w, nd, ha => by
     rw [List.map_cons, List.nodup_cons] at nd
-    show (arrivalsInto joinOf preds opens (arrivalStep joinOf preds opens w b m) as m).get a.strand a.frame.act = _
+    show (arrivalsInto joinOf preds opens (arrivalStep joinOf preds opens w b m) as m).get (a.strand, a.frame.readAct) = _
     rcases List.mem_cons.mp ha with rfl | later
     · exact into_get_other as _ fun x hx e =>
         nd.1 (List.mem_map.mpr ⟨x, hx, (congrArg Prod.fst e).symm⟩)
-    · have apart : (a.strand, a.frame.act) ≠ (b.strand, b.frame.act) := fun e =>
+    · have apart : (a.strand, a.frame.readAct) ≠ (b.strand, b.frame.readAct) := fun e =>
         nd.1 (List.mem_map.mpr ⟨a, later, congrArg Prod.fst e⟩)
       rw [into_get_self as _ nd.2 later, step_get_self, step_get_self, step_get_other w b m apart]
 
@@ -216,8 +217,8 @@ end Strands
 
 section Left
 
-variable {C P : Type} [Code C P] [BEq P] {c : C} {env : Env} {joinOf : P → Option String} {preds : P → List P}
-  {opens : P → List (String × String)}
+variable {C P : Type} [Code C P] [BEq P] [PointReading P] {c : C} {env : Env} {joinOf : P → Option String}
+  {preds : P → List P} {opens : P → List (String × String)}
 
 /-- The records after an execution's newest machine. -/
 def recordsAt (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
@@ -249,16 +250,16 @@ theorem recordsAt_some : ∀ (before : List (Machine P)) (m : Machine P),
     obtain ⟨r, h⟩ := recordsAt_some before m0
     exact ⟨_, recordsAt_cons h⟩
 
-omit [BEq P] in
+omit [BEq P] [PointReading P] in
 theorem execution_tail {m m0 : Machine P} {before : List (Machine P)} (ex : Execution c env (m :: m0 :: before)) :
     (∃ from_, stepAt c env m0 from_ = some m) ∧ Execution c env (m0 :: before) := ex
 
-omit [BEq P] in
+omit [BEq P] [PointReading P] in
 theorem newest_reached {m : Machine P} {before : List (Machine P)} (ex : Execution c env (m :: before)) :
     Reaches c env (Machine.start c) m :=
   execution_reaches ex _ _ (fromStart_last m before)
 
-omit [Code C P] [BEq P] in
+omit [Code C P] [BEq P] [PointReading P] in
 /-- A strand of a machine has one running frame. -/
 theorem ready_frame {m : Machine P} {s : StrandId} {f g : Frame P} (hf : Ready m s f) (hg : Ready m s g) : f = g := by
   obtain ⟨_, st, hs, _, _, _, rest, e⟩ := hf
@@ -271,15 +272,15 @@ theorem ready_frame {m : Machine P} {s : StrandId} {f g : Frame P} (hf : Ready m
 strand `s` executes a row of activation `act` next. -/
 def LeftFrom (ms : List (Machine P)) (s : StrandId) (act : ActId) (made : Machine P) (earlier : List (Machine P))
     (f : Frame P) : Prop :=
-  (made :: earlier) <:+ ms ∧ Ready made s f ∧ f.act = act ∧
-    ∀ n later, (n :: later) <:+ ms → earlier.length < later.length → ∀ g, g.act = act → ¬ Ready n s g
+  (made :: earlier) <:+ ms ∧ Ready made s f ∧ f.readAct = act ∧
+    ∀ n later, (n :: later) <:+ ms → earlier.length < later.length → ∀ g, g.readAct = act → ¬ Ready n s g
 
 /-- The record of an activation is the one it had at the last machine at which
 it executed a row next, whose point the record keeps. -/
 theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c env (m :: before) →
-    ∀ s act r, (recordsAt joinOf preds opens (m :: before)).bind (·.get s act) = some r →
+    ∀ s act r, (recordsAt joinOf preds opens (m :: before)).bind (·.get (s, act)) = some r →
       ∃ made earlier f, LeftFrom (m :: before) s act made earlier f ∧ f.point = r.last ∧
-        (recordsAt joinOf preds opens (made :: earlier)).bind (·.get s act) = some r := by
+        (recordsAt joinOf preds opens (made :: earlier)).bind (·.get (s, act)) = some r := by
   intro before
   induction before with
   | nil =>
@@ -288,7 +289,7 @@ theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c
     have nd := strandIds_nodup (newest_reached ex)
     have h' := h
     rw [recordsAt_one, Option.bind_some] at h'
-    by_cases arr : ∃ a ∈ startArrivals m, (s, act) = (a.strand, a.frame.act)
+    by_cases arr : ∃ a ∈ startArrivals m, (s, act) = (a.strand, a.frame.readAct)
     · obtain ⟨a, ha, e⟩ := arr
       injection e with es ea
       have ready : Ready m a.strand a.frame := by
@@ -317,7 +318,7 @@ theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c
     obtain ⟨w, hw⟩ := recordsAt_some (joinOf := joinOf) (preds := preds) (opens := opens) before m0
     have h' := h
     rw [recordsAt_cons hw, Option.bind_some] at h'
-    by_cases arr : ∃ a ∈ stepArrivals m0 m, (s, act) = (a.strand, a.frame.act)
+    by_cases arr : ∃ a ∈ stepArrivals m0 m, (s, act) = (a.strand, a.frame.readAct)
     · obtain ⟨a, ha, e⟩ := arr
       injection e with es ea
       have ready : Ready m a.strand a.frame := by
@@ -340,11 +341,11 @@ theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c
     · have kept := into_get_other (joinOf := joinOf) (preds := preds) (opens := opens) (m := m) (s := s) (act := act)
         _ w fun a ha e => arr ⟨a, ha, e⟩
       rw [kept] at h'
-      have h0 : (recordsAt joinOf preds opens (m0 :: before)).bind (·.get s act) = some r := by
+      have h0 : (recordsAt joinOf preds opens (m0 :: before)).bind (·.get (s, act)) = some r := by
         rw [hw, Option.bind_some]
         exact h'
       obtain ⟨made, earlier, f, ⟨sub, ready, act_, last⟩, point, record⟩ := ih m0 earlier_ s act r h0
-      by_cases here : ∃ g, g.act = act ∧ Ready m s g
+      by_cases here : ∃ g, g.readAct = act ∧ Ready m s g
       · obtain ⟨g, ga, rg⟩ := here
         have same : m.strand? s = m0.strand? s := by
           by_cases same : m.strand? s = m0.strand? s
@@ -380,7 +381,7 @@ theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c
 record in the newest. -/
 theorem record_of_ready : ∀ (before : List (Machine P)) (m : Machine P), Execution c env (m :: before) →
     ∀ n later s g, (n :: later) <:+ (m :: before) → Ready n s g →
-      ∃ r, (recordsAt joinOf preds opens (m :: before)).bind (·.get s g.act) = some r := by
+      ∃ r, (recordsAt joinOf preds opens (m :: before)).bind (·.get (s, g.readAct)) = some r := by
   intro before
   induction before with
   | nil =>
@@ -402,13 +403,13 @@ theorem record_of_ready : ∀ (before : List (Machine P)) (m : Machine P), Execu
     have nd := strandIds_nodup (newest_reached ex)
     obtain ⟨w, hw⟩ := recordsAt_some (joinOf := joinOf) (preds := preds) (opens := opens) before m0
     rw [recordsAt_cons hw, Option.bind_some]
-    by_cases arr : ∃ a ∈ stepArrivals m0 m, (s, g.act) = (a.strand, a.frame.act)
+    by_cases arr : ∃ a ∈ stepArrivals m0 m, (s, g.readAct) = (a.strand, a.frame.readAct)
     · obtain ⟨a, ha, e⟩ := arr
       injection e with es ea
       rw [es, ea, into_get_self _ w (stepArrivals_strands nd) ha, step_get_self]
       exact ⟨_, rfl⟩
     · rw [into_get_other _ w fun a ha e => arr ⟨a, ha, e⟩]
-      have h0 : ∃ r, (recordsAt joinOf preds opens (m0 :: before)).bind (·.get s g.act) = some r := by
+      have h0 : ∃ r, (recordsAt joinOf preds opens (m0 :: before)).bind (·.get (s, g.readAct)) = some r := by
         rcases List.suffix_cons_iff.mp sub with eq | shorter
         · injection eq with en _
           subst en
@@ -427,9 +428,9 @@ entry store, and the places its atomic statements gave the states they
 opened, but for those the row it left by opens. -/
 theorem record_after {m : Machine P} {prior : List (Machine P)} (ex : Execution c env (m :: prior)) {s : StrandId}
     {f : Frame P} (arrives : ∃ a ∈ arrivalsAt (fromStart (m :: prior)) prior.length, a.strand = s ∧ a.frame = f)
-    {r : ArrivalRecord P} (h : (recordsAt joinOf preds opens prior).bind (·.get s f.act) = some r) :
-    ∃ r', (recordsAt joinOf preds opens (m :: prior)).bind (·.get s f.act) = some r' ∧ r'.entry = r.entry ∧
-      r'.opened = openedAfter m.store f.act (opens r.last) r.opened := by
+    {r : ArrivalRecord P} (h : (recordsAt joinOf preds opens prior).bind (·.get (s, f.readAct)) = some r) :
+    ∃ r', (recordsAt joinOf preds opens (m :: prior)).bind (·.get (s, f.readAct)) = some r' ∧ r'.entry = r.entry ∧
+      r'.opened = openedAfter m.store f.readAct (opens (PointReading.statement r.last)) r.opened := by
   cases prior with
   | nil => simp [recordsAt, arrivalRecords, fromStart] at h
   | cons m0 before =>
@@ -449,7 +450,7 @@ theorem record_after {m : Machine P} {prior : List (Machine P)} (ex : Execution 
     rw [recordsAt_cons hw, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) ha, step_get_self, h]
     exact ⟨_, rfl, rfl, rfl⟩
 
-omit [BEq P] in
+omit [BEq P] [PointReading P] in
 private theorem rowStep_ran {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {es : List Effect} (frames : st.frames = f :: callers) (row : rowStep c env m st = .next n es) :
     ∃ store events ctl, execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl := by
@@ -461,7 +462,7 @@ private theorem rowStep_ran {m n : Machine P} {st : Strand P} {f : Frame P} {cal
     simp only [hr] at row
     cases row
 
-omit [BEq P] in
+omit [BEq P] [PointReading P] in
 /-- The row a ready strand executed, where a machine after it does not keep
 the strand's record. -/
 theorem row_ran {m m' : Machine P} {s : StrandId} {f : Frame P} {st : Strand P} {from_ : StepSource}
@@ -499,7 +500,7 @@ theorem row_ran {m m' : Machine P} {s : StrandId} {f : Frame P} {st : Strand P} 
       simpa only [stepStrand, hend, running, hc, room, Bool.false_eq_true, ↓reduceIte, hp, hm] using next
     exact rowStep_ran (st := { st' with steps := st'.steps + 1 }) hf row
 
-omit [BEq P] in
+omit [BEq P] [PointReading P] in
 /-- The machine after an earlier one of an execution, which steps to it. -/
 theorem next_machine : ∀ (ms : List (Machine P)) (made : Machine P) (earlier : List (Machine P)),
     Execution c env ms → (made :: earlier) <:+ ms → earlier.length + 1 < ms.length →
@@ -524,7 +525,7 @@ theorem next_machine : ∀ (ms : List (Machine P)) (made : Machine P) (earlier :
         subst em ee
         exact ⟨m, List.suffix_refl _, step⟩
 
-omit [BEq P] in
+omit [BEq P] [PointReading P] in
 /-- An execution up to an earlier machine of one is an execution. -/
 theorem execution_suffix : ∀ (ms : List (Machine P)) (n : Machine P) (later : List (Machine P)),
     Execution c env ms → (n :: later) <:+ ms → Execution c env (n :: later)
@@ -596,16 +597,23 @@ end Left
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
+/-- What `Reader.Arrives` says of the arrival, without that it begins no
+overlap site. -/
+theorem arrives_any {ms : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} (h : Reader.Arrives ms s f) :
+    ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f := by
+  obtain ⟨a, ha, strand, frame, _⟩ := h
+  exact ⟨a, ha, strand, frame⟩
+
 /-- Each root of an activation has at its arrival in the newest machine the
 place it had at the machine it left last, where the row there opens no atomic
 statement's state. -/
 theorem places_kept {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f g : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) {p : SourcePt} (point : R.lastPoint src prior s f = some p)
-    (closed : (R.symbolic src).opens p = []) :
-    ∀ made earlier, LeftFrom prior s f.act made earlier g →
-      (∀ r, ((R.recordsOf src prior).bind (·.get s f.act)) = some r →
-        ((R.recordsOf src (made :: earlier)).bind (·.get s f.act)) = some r) →
+    (closed : (R.symbolic src).opens (PointReading.statement p) = []) :
+    ∀ made earlier, LeftFrom prior s f.readAct made earlier g →
+      (∀ r, ((R.recordsOf src prior).bind (·.get (s, f.readAct))) = some r →
+        ((R.recordsOf src (made :: earlier)).bind (·.get (s, f.readAct))) = some r) →
       (R.reading src m prior s f).place = (R.reading src made earlier s g).place ∧
         (R.reading src m prior s f).entry = (R.reading src made earlier s g).entry := by
   intro made earlier left same
@@ -614,28 +622,28 @@ theorem places_kept {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   · cases point
   · obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp point
     obtain ⟨r', hr', entry, opened⟩ := record_after (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
-      (opens := (R.symbolic src).opens) ex arrives hr
+      (opens := (R.symbolic src).opens) ex (arrives_any arrives) hr
     have before := same r hr
-    have ga : g.act = f.act := left.2.2.1
-    have here : (R.recordsOf src (m :: prior)).bind (·.get s f.act) = some r' := hr'
+    have ga : g.readAct = f.readAct := left.2.2.1
+    have here : (R.recordsOf src (m :: prior)).bind (·.get (s, f.readAct)) = some r' := hr'
     rw [closed] at opened
     have opened : r'.opened = r.opened := opened
-    unfold Reader.reading arrivalRead
+    unfold Reader.reading arrivalRead recordKey
     simp only [ga, here, before, Option.map_some, Option.getD_some, entry, opened, and_self]
 
 /-- An activation that executed a row next at a machine before the newest had
 arrived before it. -/
 theorem arrived_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {n : Machine SourcePt} {later : List (Machine SourcePt)}
-    {s : StrandId} {f g : Frame SourcePt} (sub : (n :: later) <:+ prior) (ready : Ready n s g) (own : g.act = f.act) :
+    {s : StrandId} {f g : Frame SourcePt} (sub : (n :: later) <:+ prior) (ready : Ready n s g) (own : g.readAct = f.readAct) :
     R.lastPoint src prior s f ≠ none := by
   cases prior with
   | nil => exact absurd (List.suffix_nil.mp sub) (List.cons_ne_nil _ _)
   | cons m0 before =>
     obtain ⟨r, hr⟩ := record_of_ready (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
       (opens := (R.symbolic src).opens) before m0 (execution_tail ex).2 n later s g sub ready
-    have hr : (R.recordsOf src (m0 :: before)).bind (·.get s f.act) = some r := own ▸ hr
-    simp only [Reader.lastPoint, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hr, Option.map_some, ne_eq,
+    have hr : (R.recordsOf src (m0 :: before)).bind (·.get (s, f.readAct)) = some r := own ▸ hr
+    simp only [Reader.lastPoint, recordKey, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hr, Option.map_some, ne_eq,
       reduceCtorEq, not_false_eq_true]
 
 /-- The point an activation arrived at last is that of the machine it left
@@ -643,7 +651,7 @@ last. -/
 theorem last_left {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} {p : SourcePt}
     (point : R.lastPoint src prior s f = some p) :
-    ∃ made earlier g, LeftFrom prior s f.act made earlier g ∧ g.point = p := by
+    ∃ made earlier g, LeftFrom prior s f.readAct made earlier g ∧ g.point = p := by
   unfold Reader.lastPoint at point
   split at point
   · cases point
@@ -653,7 +661,7 @@ theorem last_left {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     | cons m0 before =>
       obtain ⟨made, earlier, g, left, gp, _⟩ :=
         left_from (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
-          (opens := (R.symbolic src).opens) before m0 (execution_tail ex).2 s f.act r record
+          (opens := (R.symbolic src).opens) before m0 (execution_tail ex).2 s f.readAct r record
       exact ⟨made, earlier, g, left, gp.trans last⟩
 
 /-- The record of an activation's first arrival: no edge is taken and no state
@@ -661,9 +669,9 @@ is opened. -/
 theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
-    ∃ r, (R.recordsOf src (m :: prior)).bind (·.get s f.act) = some r ∧ r.opened = [] ∧ r.took = [] := by
+    ∃ r, (R.recordsOf src (m :: prior)).bind (·.get (s, f.readAct)) = some r ∧ r.opened = [] ∧ r.took = [] := by
   have nd := strandIds_nodup (newest_reached ex)
-  obtain ⟨a, ha, rfl, rfl⟩ := arrives
+  obtain ⟨a, ha, rfl, rfl, _⟩ := arrives
   cases prior with
   | nil =>
     have ha : a ∈ startArrivals m := by
@@ -676,9 +684,9 @@ theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   | cons m0 before =>
     obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
       (opens := (R.symbolic src).opens) before m0
-    have none_ : w.get a.strand a.frame.act = none := by
+    have none_ : w.get (a.strand, a.frame.readAct) = none := by
       have hw' : R.recordsOf src (m0 :: before) = some w := hw
-      simp only [Reader.lastPoint, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hw', Option.bind_some,
+      simp only [Reader.lastPoint, recordKey, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hw', Option.bind_some,
         Option.map_eq_none_iff] at first
       exact first
     have len : (fromStart (m0 :: before)).length = before.length + 1 := by simp [fromStart]
@@ -697,10 +705,10 @@ theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 theorem first_reading {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
-    R.AtMachine src (m :: prior) f.act (R.reading src m prior s f) := by
+    R.AtMachine src (m :: prior) f.readAct (R.reading src m prior s f) := by
   obtain ⟨r, hr, none_, _⟩ := first_record ex arrives first
   refine ⟨m, List.mem_cons_self, rfl, rfl, ?_⟩
-  unfold Reader.reading arrivalRead
+  unfold Reader.reading arrivalRead recordKey
   simp only [hr, Option.map_some, Option.getD_some, none_]
 
 /-- The first arrival of an activation took no edge, and none was recorded
@@ -708,29 +716,29 @@ before it. -/
 theorem first_took {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
-    (R.reading src m prior s f).took = R.tookBefore src prior s f.act := by
+    (R.reading src m prior s f).took = R.tookBefore src prior s f.readAct := by
   obtain ⟨r, hr, _, none_⟩ := first_record ex arrives first
-  have before : (R.recordsOf src prior).bind (·.get s f.act) = none := by
+  have before : (R.recordsOf src prior).bind (·.get (s, f.readAct)) = none := by
     cases prior with
     | nil => simp [Reader.recordsOf, arrivalRecords, fromStart]
     | cons m0 before =>
-      simp only [Reader.lastPoint, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Option.map_eq_none_iff] at first
+      simp only [Reader.lastPoint, recordKey, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Option.map_eq_none_iff] at first
       exact first
   funext j
-  show ((R.recordsOf src (m :: prior)).bind (·.get s f.act)).bind (·.took.lookup j) =
-    ((R.recordsOf src prior).bind (·.get s f.act)).bind (·.took.lookup j)
+  show ((R.recordsOf src (m :: prior)).bind (·.get (s, f.readAct))).bind (·.took.lookup j) =
+    ((R.recordsOf src prior).bind (·.get (s, f.readAct))).bind (·.took.lookup j)
   simp only [hr, before, none_, Option.bind_some, Option.bind_none, List.lookup_nil]
 
 /-- What the joins took at the machine an activation left last is what its
 record holds before the step to its next arrival. -/
 theorem took_left {made : Machine SourcePt} {earlier prior : List (Machine SourcePt)} {s : StrandId}
-    {f g : Frame SourcePt} (own : g.act = f.act) {r : ArrivalRecord SourcePt}
-    (record : (R.recordsOf src prior).bind (·.get s f.act) = some r)
-    (same : (R.recordsOf src (made :: earlier)).bind (·.get s f.act) = some r) :
-    (R.reading src made earlier s g).took = R.tookBefore src prior s f.act := by
+    {f g : Frame SourcePt} (own : g.readAct = f.readAct) {r : ArrivalRecord SourcePt}
+    (record : (R.recordsOf src prior).bind (·.get (s, f.readAct)) = some r)
+    (same : (R.recordsOf src (made :: earlier)).bind (·.get (s, f.readAct)) = some r) :
+    (R.reading src made earlier s g).took = R.tookBefore src prior s f.readAct := by
   funext j
-  show ((R.recordsOf src (made :: earlier)).bind (·.get s g.act)).bind (·.took.lookup j) =
-    ((R.recordsOf src prior).bind (·.get s f.act)).bind (·.took.lookup j)
+  show ((R.recordsOf src (made :: earlier)).bind (·.get (s, g.readAct))).bind (·.took.lookup j) =
+    ((R.recordsOf src prior).bind (·.get (s, f.readAct))).bind (·.took.lookup j)
   rw [own, same, record]
 
 end DescribeProof

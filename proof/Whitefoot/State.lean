@@ -377,7 +377,7 @@ def Owned.takePart (post : Owned) (q : Path) (w : Owned) : Option Owned :=
 
 /-- The keys of a map's stored entries. -/
 def Sparse.keys : Sparse → List Nat
-  | .nil => []
+  | .nil _ => []
   | .cell gap _ tail => gap :: tail.keys.map (· + gap + 1)
 
 /-- The numbers of an aggregate's parts, or the keys of a map's stored entries. -/
@@ -723,7 +723,7 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
       decide (b = b' ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
         es = (es'.drop l.toNat).take (u.toNat - l.toNat))
     | some (.ref p _), some l, some u =>
-      decide (b = p ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
+      decide (b.toPlace = p ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
     | _, _, _ => false
   | .interval _ lo hi none, .range _ es _ =>
     match idx lo, idx hi with

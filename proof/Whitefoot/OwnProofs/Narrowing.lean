@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ArgumentWords
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Resolution
 import Whitefoot.OwnProofs.RowPrefixReferences
@@ -74,15 +75,24 @@ theorem has_targets {steps : List RowStep} {h : Held} {q : Place}
 
 variable {chosen : Place → Prop} {b : Body Ty} {act : ActId} {s : Store}
 
-theorem Within.entry (h : Within chosen b act s) (tc : TypeCells Ty) (v : Valuation)
-    {e : RowEntry} (he : e ∈ b.row) (hw : e.cat = .writes)
-    {q : Place} (hq : q ∈ selPlaces tc v s act e.path.place) : Under chosen q := by
-  rw [ov_selPlaces, concretize_entry] at hq
+/-- What a path writes below a held reference, as its selection's places. -/
+theorem held_places {path : RowPath} {h : Held} {q : Place} (hq : q ∈ ovPlaces (rowSels path.steps h.sel?)) :
+    q ∈ heldRowPlaces path (some h) := by
+  unfold heldRowPlaces
+  rw [Option.bind_some]
+  cases s : rowSels path.steps h.sel? with
+  | none => rw [s] at hq; exact absurd hq ov_mem_none
+  | some x => rw [s] at hq; exact hq
+
+omit [DecidableEq Ty] in
+theorem Within.entry (h : Within chosen b act s) {e : RowEntry} (he : e ∈ b.row) (hw : e.cat = .writes)
+    {q : Place} (hq : q ∈ heldRowPlaces e.path (s.root? (.binding act (entryName e.path.param)))) :
+    Under chosen q := by
   cases hr : s.root? (.binding act (entryName e.path.param)) with
-  | none => simp [hr, sels_none, ovPlaces] at hq
+  | none => rw [hr, heldRowPlaces_none] at hq; cases hq
   | some held =>
-    rw [hr, Option.bind_some] at hq
-    exact h e he hw _ (.inl rfl) held hr q hq
+    rw [hr] at hq
+    exact h e he hw _ (.inl rfl) held hr q (FirstEvent.row_places hq)
 
 /-! ## Preparing a self-tail argument -/
 
@@ -112,42 +122,6 @@ theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
         · obtain rfl := List.mem_singleton.mp hl
           exact List.mem_singleton_self _
 
-/-- A captured prefix suffices for an exact path. For a cover the anchor
-stays fixed and the row steps can only descend from a captured target. -/
-theorem extend_selection {tc : TypeCells Ty} {v : Valuation} {l : Loc Ty} {held : Held}
-    {ts : List Place} {steps : List RowStep} {q : Place} (ht : held.targets = some ts)
-    (hl : locHolds tc v s act l ts held.base = true)
-    (hq : q ∈ ovPlaces (rowSels steps held.sel?)) :
-    concretizesB tc v s act (l.extend (steps.map RowStep.toStepR)) q = true := by
-  rw [← fold_rowSteps (tc := tc) (val := v) (st := s)] at hq
-  cases l with
-  | path p =>
-    obtain ⟨x, walk, hx, hc, hp⟩ := FirstEvent.exact_selection ht hl
-    rw [hx] at hq
-    cases hy : (steps.map RowStep.toStepR).foldl (ovStep tc v s) (some x) with
-    | none => rw [hy] at hq; exact absurd hq ov_mem_none
-    | some y =>
-      rw [hy] at hq
-      obtain ⟨z, hz, pre⟩ := FirstEvent.extend_prefix _ hp hy
-      apply List.contains_iff_mem.mpr
-      change q ∈ selPlaces tc v s act (p.extend (steps.map RowStep.toStepR))
-      rw [ov_selPlaces]
-      unfold RPlace.extend
-      rw [ov_conc_append, hc, hz]
-      exact pre.places_subset hq
-  | cover anchor tag suf _ =>
-    have nd : ∀ k ∈ steps.map (RowStep.toStepR (Ty := Ty)), k ≠ .deref := by
-      intro k hk
-      obtain ⟨r, _, rfl⟩ := List.mem_map.mp hk
-      cases r <;> simp [RowStep.toStepR]
-    obtain ⟨y, hy, hyq⟩ := ov_fold_covers_nd _ nd _ q hq
-    have hs : ovPlaces held.sel? = ts := by cases held <;> cases ht <;> rfl
-    rw [hs] at hy
-    have hm := locHolds_concretizesB hl y hy
-    simp only [Loc.extend, concretizesB, List.any_eq_true] at hm ⊢
-    obtain ⟨z, hz, hzy⟩ := hm
-    exact ⟨z, hz, ov_covers_trans hzy hyq⟩
-
 variable {d : RowWhole C P Ty}
 
 /-- A structural entry stays structural when a self-tail call substitutes the
@@ -171,11 +145,7 @@ private theorem prepared_structural {e : RowEntry} (parts : d.b.structural d.R.t
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp arg).1)
   simp only [arg, Nat.add_zero, param, Bool.and_eq_true] at one
   obtain ⟨⟨_, layout⟩, agrees⟩ := one
-  have places : q ∈ heldRowPlaces e.path (some held) := by
-    simp only [heldRowPlaces, Option.bind_some]
-    cases hs : rowSels e.path.steps held.sel? with
-    | none => simp [hs, ovPlaces] at hq
-    | some x => simpa [hs, ovPlaces] using hq
+  have places : q ∈ heldRowPlaces e.path (some held) := held_places hq
   cases type : d.b.placeTy d.R.tc p with
   | none => simp [type] at agrees
   | some u =>
@@ -183,7 +153,9 @@ private theorem prepared_structural {e : RowEntry} (parts : d.b.structural d.R.t
     exact StructuralRow.substituted distinct (List.mem_of_getElem? param) layout type agrees
       (Held.sel?_of_selects selects) (concretize_of_resolveFormation formed) places parts
 
-private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Within chosen part d.f.act d.m.store)
+private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part)
+    (old : ∀ r ∈ part.row, r.cat = .writes →
+      ∀ y ∈ heldRowPlaces r.path (d.m.store.root? (.binding d.f.act (entryName r.path.param))), Under chosen y)
     {e : RowEntry} (he : e ∈ part.row) (hw : e.cat = .writes)
     {x : String} (slot : Slot part e x) {held : Held} {ts : List Place}
     (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act x) = some held)
@@ -252,14 +224,19 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
             (RowPrefixReferencesProof.tail_args_typed mem) arg hq
           simp only [write, structural, Bool.not_true, Bool.false_or] at one
           exact List.all_eq_true.mp one _ (resolve_subst member e.path)
-      have conc := extend_selection ht (Bool.and_eq_true_iff.mp checks).2 hq
+      -- The judgment refuses a location that crosses a measure at a written parameter.
+      have through : l.throughMeasure = false :=
+        PassesArgs.noMeasure_at (.inl ⟨_, _, _, _, rfl, rfl, d.body⟩)
+          (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode
+            (Realized.ins_of_stateAt d.body d.state) events)
+          arg param (List.any_eq_true.mpr ⟨e, of.rows he, by simp [hw]⟩) member
+      have conc := FirstEvent.extend_stored ht checks through hq
       have ext : (l.extend (e.path.steps.map RowStep.toStepR)).known.root = l.known.root := by
         cases l <;> rfl
       obtain ⟨r, hr, wr, er, y, hy, hyq⟩ := selectedEntry under conc (.inr (by rw [ext]; exact fromParam))
       rw [ext] at er
-      rw [er, ov_selPlaces, concretize_entry, formationStore, Store.root?_setRoot_self] at hy
-      obtain ⟨z, hz, hzy⟩ := old.entry d.R.tc (d.R.val d.m d.f) hr wr (q := y)
-        (by rw [ov_selPlaces, concretize_entry]; exact hy)
+      rw [er, formationStore, Store.root?_setRoot_self] at hy
+      obtain ⟨z, hz, hzy⟩ := old r hr wr y hy
       exact ⟨z, hz, ov_covers_trans hzy hyq⟩
 
 /-! ## The row that installs a reference -/
@@ -287,6 +264,23 @@ private theorem reserved_record (d : RowWhole C P Ty) {x : String} {ts : List Pl
       rw [← (Root.binding.inj eq).2, reserved] at hy
       contradiction
 
+/-- A place the next activation may write through a prepared argument lies
+under one this activation may write through its own arguments. -/
+theorem prepared_under (d : RowWhole C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (hw : e.cat = .writes) {i : Nat}
+    {t : Ty} (param : d.b.params[i]? = some (e.path.param, t, .ref)) {held : Held} {ts : List Place}
+    (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act (tempName "arg" i)) = some held)
+    (bind : RowEvent.refBind (.binding d.f.act (tempName "arg" i)) ts held.support ∈ d.events)
+    {q : Place} (hq : q ∈ heldRowPlaces e.path (some held)) :
+    ∃ r ∈ d.b.row, r.cat = .writes ∧
+      ∃ y ∈ heldRowPlaces r.path (d.m.store.root? (.binding d.f.act (entryName r.path.param))),
+        y.covers q = true := by
+  have hq := FirstEvent.row_places hq
+  obtain ⟨y, ⟨r, hr, wr, hy⟩, cover⟩ := prepared (d := d) (chosen := fun y => ∃ r ∈ d.b.row, r.cat = .writes ∧
+      y ∈ heldRowPlaces r.path (d.m.store.root? (.binding d.f.act (entryName r.path.param)))) .whole
+    (fun r hr wr y hy => ⟨y, ⟨r, hr, wr, hy⟩, ov_covers_refl y⟩) he hw (.inr ⟨i, t, param, rfl⟩) ht root
+    (reserved_record d (Creation.argument_machine i) bind) hq
+  exact ⟨r, hr, wr, y, hy, cover⟩
+
 /-- An ordinary node prepares arguments and forms source references, so it
 records no reference for an entry name. -/
 theorem entry_kept (d : RowWhole C P Ty) (x : String) {ts : List Place} {support : RefSupport}
@@ -308,7 +302,8 @@ private theorem ordinary (d : RowWhole C P Ty) {part : Body Ty} (of : Part d.R.t
     rcases slot with rfl | ⟨i, _, _, rfl⟩
     · exact Creation.entry_machine _
     · exact Creation.argument_machine i
-  exact prepared (d := d) of old he hw slot ht root (reserved_record d reserved bind) hq
+  exact prepared (d := d) of (fun _ hr wr _ hy => old.entry hr wr hy) he hw slot ht root
+    (reserved_record d reserved bind) hq
 
 omit [Code C P] in
 private theorem transfer {R : Realized C P Ty} {fn : Nat} {t : Store} {c : Ctx Ty} {part : Body Ty}

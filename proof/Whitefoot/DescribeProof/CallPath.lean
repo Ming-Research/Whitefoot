@@ -303,7 +303,9 @@ end Path
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
-/-- The machines from a call that ran a body to its callee's end. -/
+/-- The machines from a call that ran a body to its callee's end. The caller's
+frame is read in one activation at each of them (`kept`), a member's frame in
+that of its statement and any other frame in its own. -/
 theorem callee_path {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {act : ActId}
     {made n atEnd : Machine SourcePt} {earlier later : List (Machine SourcePt)} {g h below : Frame SourcePt}
@@ -311,7 +313,9 @@ theorem callee_path {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {rs : List Owned} {callers : List (Frame SourcePt)}
     (row : CallRow R src prior s act made earlier g strand store events ctl)
     (returns : FrameReturns R src prior s under n later h rs atEnd) (after : earlier.length < later.length)
-    (frames : under.frames = h :: below :: callers) (caller : below.act = act) :
+    (frames : under.frames = h :: below :: callers) (caller : below.act = g.act)
+    (kept : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
+      g'.readAct = g.readAct) :
     ∃ n₁, stepBy (R.started src start received) env made s = some n₁ ∧
       ReachesAbove (R.started src start received) env s strand.frames.length n₁ n := by
   have older := execution_suffix _ n later ex (returns.before.trans (List.suffix_cons _ _))
@@ -319,11 +323,12 @@ theorem callee_path {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     refine List.suffix_of_suffix_length_le row.before ((List.suffix_cons _ _).trans returns.before) ?_
     exact after
   refine call_path older sub row.ready row.running ?_ returns.ready.1 ?_
-  · intro k l sub' lt g' own
-    exact row.last k l (sub'.trans returns.before) lt g' (own.trans row.own)
+  · intro k l sub' lt g' own now
+    have there := sub'.trans returns.before
+    exact row.last k l there lt g' ((kept k l there g' now own).trans row.own) now
   · refine ⟨under, FrameReach.key h, FrameReach.key below :: callers.map FrameReach.key, returns.running, ?_, ?_⟩
     · rw [FrameReach.keys, frames, List.map_cons, List.map_cons]
-    · rw [List.map_cons, row.own, ← caller]
+    · rw [List.map_cons, ← caller]
       exact List.mem_cons_self
 
 end DescribeProof

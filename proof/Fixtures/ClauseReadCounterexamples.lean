@@ -586,7 +586,7 @@ open Kernel
 
 /-- A range of as many elements as a length above `u64`'s values counts is
 excluded. -/
-theorem beyond_u64 (b : Place) (es : List Place) (n : Nat) (len : es.length = n) (big : 2 ^ 64 ≤ n) :
+theorem beyond_u64 (b : RunBase) (es : List Place) (n : Nat) (len : es.length = n) (big : 2 ^ 64 ≤ n) :
     ¬ (Held.range b es).counted := by
   intro h
   have h' : es.length < 2 ^ 64 := h

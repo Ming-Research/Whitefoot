@@ -39,7 +39,9 @@ records (#762). Two things stand between them.
 `research/investigations/spec-redesign/S5-PREMISES.md` lists what gives each
 premise of `ChapterPremises`, and the item that owes it;
 `S5-PREMISES/1882.md` and `S5-PREMISES/2067.md` beside it do so for chapter 12,
-and `S5-PREMISES/1824.md` for what the entry receives.
+`S5-PREMISES/1824.md` for what the entry receives, and `S5-PREMISES/1915.md` has
+the rows that parallel groups concern; each holds where it differs from the
+list.
 -/
 
 namespace Kernel
@@ -119,7 +121,7 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
   exact along _ m reach (.refl _) (start_raceFree _)
 
 /-- The symbolic code describes the code: every execution has a newest
-machine, which is of one of the three kinds. -/
+machine, which is of one of the two kinds. -/
 theorem StatePremises.describes (h : StatePremises (R := R) src env start received)
     (free : RaceFreeRuns (R.started src start received) env) :
     Describes (R.setting src) (R.symbolic src) (R.started src start received) env (R.derives src) (R.history src)
@@ -128,8 +130,7 @@ theorem StatePremises.describes (h : StatePremises (R := R) src env start receiv
   cases ms with
   | nil => exact (ex : False).elim
   | cons m prior =>
-    rcases memberKinds m with kind | kind | kind
-    · exact h.noMember.describes free m prior ex kind
+    rcases memberKinds m with kind | kind
     · exact h.inOrder.describes free m prior ex kind
     · exact h.overlapped.describes free m prior ex kind
 
@@ -142,8 +143,7 @@ theorem StatePremises.stops (h : StatePremises (R := R) src env start received)
     StopsExcluded (R.started src start received) env .operations := by
   intro m s why reach stuck
   obtain ⟨prior, ex⟩ := execution_of_reaches reach
-  rcases memberKinds m with kind | kind | kind
-  · exact h.noMember.stops free m prior ex kind (cov _ ex) s why stuck
+  rcases memberKinds m with kind | kind
   · exact h.inOrder.stops free m prior ex kind (cov _ ex) s why stuck
   · exact h.overlapped.stops free m prior ex kind (cov _ ex) s why stuck
 

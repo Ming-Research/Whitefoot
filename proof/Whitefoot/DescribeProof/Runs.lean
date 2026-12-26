@@ -7,9 +7,9 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 # Runs that read an execution, and the executions before it (part L8)
 
 A run that reads an execution (`Reader.Traced`) is a run (`traced_run`) and
-reads every longer execution (`traced_later`). An execution that reaches no
-parallel group reached none before (`noMember_before`), and its records are
-those of its beginning (`arrivalRecords_append`).
+reads every longer execution (`traced_later`). An execution that takes no
+parallel group's permission took none before (`noneTaken_before`), and its
+records are those of its beginning (`arrivalRecords_append`).
 -/
 
 namespace Kernel
@@ -49,26 +49,25 @@ theorem traced_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.se
   | [] => h
   | m :: more => .later m (more ++ ms) p a inputs (traced_later h more)
 
-/-! ## No parallel group before -/
+/-! ## No permission taken before -/
 
-/-- An execution up to a machine reached no parallel group where it reached
-none up to a later one. -/
-theorem noMember_before {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: m0 :: before)) (none_ : NoMember m) : NoMember m0 := by
+/-- An execution up to a machine took no group's permission where it took none
+up to a later one. -/
+theorem noneTaken_before {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: m0 :: before)) (none_ : NoneTaken m) : NoneTaken m0 := by
   have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
       Execution (R.started src start received) env (m0 :: before) := ex
   obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
   have grow := members_of_reaches reach ((Reaches.refl m0).tail step)
-  have none' : m.members = [] := none_
-  rw [none'] at grow
-  exact List.eq_nil_of_subset_nil grow
+  exact fun x hx => none_ x (grow hx)
 
 /-! ## The records of the execution's beginning -/
 
 section Records
 
-variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+  {opens : P → List (String × String)}
 
 theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalState P) (m : Machine P) (i : Nat),
     i < rest.length →

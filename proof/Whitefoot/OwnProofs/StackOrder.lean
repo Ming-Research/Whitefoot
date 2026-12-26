@@ -75,7 +75,7 @@ private theorem Below.outside {a : ActId} {p : Place} (h : Below a p.root) :
 
 /-! ## Where a selection can point -/
 
-private def Targets (a : ActId) (ts : List Place) (base : Option Place) : Prop :=
+private def Targets (a : ActId) (ts : List Place) (base : Option RunBase) : Prop :=
   (∀ q ∈ ts, Before a q.root) ∧ ∀ b, base = some b → Before a b.root
 
 private def Selected (a : ActId) : Option Sel → Prop
@@ -83,7 +83,7 @@ private def Selected (a : ActId) : Option Sel → Prop
   | some (.one p) => Before a p.root
   | some (.elems b es) => Before a b.root ∧ ∀ q ∈ es, Before a q.root
 
-private theorem Targets.trans {a b : ActId} {ts : List Place} {base : Option Place}
+private theorem Targets.trans {a b : ActId} {ts : List Place} {base : Option RunBase}
     (h : Targets b ts base) (le : Le b a) : Targets a ts base :=
   ⟨fun q hq => (h.1 q hq).trans le, fun p hp => (h.2 p hp).trans le⟩
 
@@ -126,7 +126,7 @@ private theorem Keys.outside {a b : ActId} {ks : List Place} (h : Keys b ks) (e 
   List.all_eq_true.mpr fun q hq => Below.outside ((h q hq).below e lt)
 
 private theorem places_outside {a : ActId} {support : RefSupport}
-    (base : support.base.all (outsideAct a) = true)
+    (base : support.base.all (fun b => outsideAct a b.toPlace) = true)
     (keys : support.selectors.all (outsideAct a) = true) :
     support.places.all (outsideAct a) = true := by
   simp only [RefSupport.places, List.all_append, Bool.and_eq_true]
@@ -149,9 +149,9 @@ private def Limits (a : ActId) (x : String) (ts : List Place) (support : RefSupp
   Targets a ts support.base ∧ Keys a support.selectors ∧ ((isEntryName x || isArgName x) = true →
     ts.all (outsideAct a) = true ∧ support.places.all (outsideAct a) = true)
 
-private theorem Targets.outside {a b : ActId} {ts : List Place} {base : Option Place}
+private theorem Targets.outside {a b : ActId} {ts : List Place} {base : Option RunBase}
     (h : Targets b ts base) (e : b.1 = a.1) (lt : b.2 < a.2) :
-    ts.all (outsideAct a) = true ∧ base.all (outsideAct a) = true := by
+    ts.all (outsideAct a) = true ∧ base.all (fun b => outsideAct a b.toPlace) = true := by
   constructor
   · exact List.all_eq_true.mpr fun q hq => Below.outside ((h.1 q hq).below e lt)
   · cases hb : base with
@@ -168,7 +168,8 @@ private theorem Limits.roots {a : ActId} {x : String} {ts : List Place} {support
     (h : Limits a x ts support) : ExitFacts.rootsOf ts support (ExitFacts.accessible a) :=
   ⟨h.1.1, fun q hq => by
     rcases List.mem_append.mp hq with hb | hk
-    · exact h.1.2 q (by simpa using hb)
+    · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
+      exact h.1.2 b (Option.mem_toList.mp hm)
     · exact h.2.1 q hk⟩
 
 /-- Every reference the store holds is in a binding and selects places at
@@ -279,7 +280,7 @@ private theorem Selected.plain {o : Option Sel} (ho : Selected a o) {k : StepR T
     cases sel with
     | one p =>
       rcases ov_one_shape (tc := tc) (val := val) (st := s) p k hk with
-        he | ⟨_, _, he⟩ | ⟨es, he, slots⟩
+        he | ⟨_, _, he⟩ | ⟨_, es, he, slots⟩
       · rw [he]; trivial
       · rw [he]; exact ho
       · rw [he]
@@ -288,10 +289,11 @@ private theorem Selected.plain {o : Option Sel} (ho : Selected a o) {k : StepR T
         exact ho
     | elems b es =>
       rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es k hk with
-        he | ⟨q, hq, he⟩ | ⟨_, sub, he⟩
+        he | ⟨q, hq, he⟩ | ⟨_, sub, he⟩ | ⟨_, _, he⟩
       · rw [he]; trivial
       · rw [he]; exact ho.2 q hq
       · rw [he]; exact ⟨ho.1, fun q hq => ho.2 q (sub.subset hq)⟩
+      · rw [he]; exact ho.1
 
 private theorem Closed.step (h : Closed a s) {o : Option Sel} (ho : Selected a o) (k : StepR Ty) :
     Selected a (ovStep tc val s o k) := by
@@ -346,14 +348,22 @@ private theorem place_of {act : ActId} {l : Loc Ty} (hp : Selected a (concretize
     exact places_of hp (by simpa using hq)
   | cover p _ _ _ =>
     change Selected a (concretize tc val s act p) at hp
-    change (selPlaces tc val s act p).any (fun r => r.covers q) = true at hq
-    obtain ⟨r, hr, hc⟩ := List.any_eq_true.mp hq
+    obtain ⟨r, hr, hc⟩ := Joins.under_iff.mp hq
     rw [(ov_covers_iff.mp hc).1]
-    exact places_of hp hr
+    cases he : concretize tc val s act p with
+    | none => rw [he] at hr; exact absurd hr ov_cell_none
+    | some sel =>
+      rw [he] at hp hr
+      cases sel with
+      | one => rw [ov_cell_one.mp hr]; exact hp
+      | elems =>
+        rcases ov_cell_elems.mp hr with hr | ⟨_, n, rfl⟩
+        · exact hp.2 r hr
+        · exact hp.1
 
 /-- A range under a cover can keep the anchor's base even when it selects
 no elements. -/
-private theorem location_of {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+private theorem location_of {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option RunBase}
     (hp : Selected a (concretize tc val s act l.known))
     (hl : locHolds tc val s act l ts base = true) : Targets a ts base := by
   refine ⟨fun q hq => place_of hp (locHolds_concretizesB hl q hq), ?_⟩
@@ -385,17 +395,17 @@ private theorem location_of {act : ActId} {l : Loc Ty} {ts : List Place} {base :
         exact hp.1
       · cases hb
 
-private theorem argLoc_parts {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+private theorem argLoc_parts {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option RunBase}
     (h : argLocHolds tc val s act l ts base = true) :
     l.known.hasDeref = false ∧ locHolds tc val s act l ts base = true := by
   unfold argLocHolds at h
   simp only [Bool.and_eq_true] at h
-  exact ⟨by simpa using h.1.1, h.2⟩
+  exact ⟨by simpa using h.1.1.1, h.2⟩
 
 /-- A self-tail temporary has no referent step, so only its root reads a
 store: the store on entry for a reference parameter's. -/
 private theorem tail_targets {entry now : Store} {act : ActId} {l : Loc Ty} {ts : List Place}
-    {base : Option Place} (hc : Closed a entry) (ha : Le act a)
+    {base : Option RunBase} (hc : Closed a entry) (ha : Le act a)
     (hl : argLocHolds tc val (formationStore entry now act l.known.root) act l ts base = true) :
     Targets a ts base := by
   obtain ⟨plain, holds⟩ := argLoc_parts hl
@@ -506,7 +516,7 @@ private theorem resolve_selected {c : Ctx Ty} {now : Store} {act : ActId}
   · exact fold _ _ (h.root ha _)
 
 /-- The selection a record gives is the record's targets and base. -/
-private theorem recordSel_targets {ts : List Place} {base : Option Place} {sel : Sel}
+private theorem recordSel_targets {ts : List Place} {base : Option RunBase} {sel : Sel}
     (h : recordSel ts base = some sel) (hs : Selected a (some sel)) : Targets a ts base := by
   cases base with
   | some b =>
@@ -1143,7 +1153,7 @@ private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : 
         · obtain ⟨l, _, hq⟩ := List.any_eq_true.mp hd
           intro d hmem
           rw [List.mem_singleton.mp hmem]
-          exact place_of (post.path (Le.refl act) l.known) hq
+          exact place_of (post.path (Le.refl act) l.known) (Bool.and_eq_true_iff.mp hq).1
         · simp at hd
     · cases hh
   case start entry args dest next walk =>
@@ -1231,7 +1241,7 @@ private theorem Frames.dests {fs : List (Frame P)} (h : Frames fs) :
 
 private theorem Refs.outside {s : Store} (h : Refs s) {a f : ActId} (e : a.1 = f.1) (lt : a.2 < f.2)
     {v : Held} (hv : v ∈ s.activation a) :
-    (v.targets.getD []).all (outsideAct f) = true ∧ v.base.toList.all (outsideAct f) = true := by
+    (v.targets.getD []).all (outsideAct f) = true ∧ v.base.toList.all (fun b => outsideAct f b.toPlace) = true := by
   obtain ⟨⟨r, w⟩, mem, eq⟩ := List.mem_filterMap.mp hv
   cases r with
   | binding b x =>
@@ -2169,7 +2179,7 @@ theorem arguments (d : RowWhole C P Ty) : Passed d.m.counts d.f.origin d.ctl := 
   case call =>
     intro z hz ts ht
     have out : ts.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true ∧
-        z.2.base.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true :=
+        z.2.base.all (fun b => outsideAct (d.f.origin, (d.m.counts d.f.origin).acts) b.toPlace) = true :=
       ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz).1).outside orig.symm lt
     have keys : z.2.selectors.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true :=
       (pushed.1 z hz).2.outside orig.symm lt

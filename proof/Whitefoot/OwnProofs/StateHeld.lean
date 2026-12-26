@@ -562,7 +562,8 @@ private theorem uses_held {ts : List Place} {support : RefSupport} {holding : Li
   · cases root : q.root with
     | state o =>
       rcases List.mem_append.mp hq with base | selector
-      · exact sel o (.inl (.inr ⟨q, Option.mem_toList.mp base, root⟩))
+      · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp base
+        exact sel o (.inl (.inr ⟨b, Option.mem_toList.mp hb, root⟩))
       · exact sel o (.inr ⟨q, selector, root⟩)
     | _ => exact True.intro
 

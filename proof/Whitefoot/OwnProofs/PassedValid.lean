@@ -78,7 +78,8 @@ theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (reach : R.Reached 
     fun o eq => .inl (.inl ⟨q, hq, eq⟩), fun q hq => old q (reachable.2 q hq)
     (List.all_eq_true.mp outside.2 q hq) fun o eq => ?_⟩
   rcases List.mem_append.mp hq with base | key
-  · exact .inl (.inr ⟨q, Option.mem_toList.mp base, eq⟩)
+  · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp base
+    exact .inl (.inr ⟨b, Option.mem_toList.mp hb, eq⟩)
   · exact .inr ⟨q, key, eq⟩
 
 /-- **A passed reference is valid at the callee's return.** `m₀` makes the call

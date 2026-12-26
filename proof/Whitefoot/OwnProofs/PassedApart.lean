@@ -195,7 +195,8 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
       ∀ b, v.base = some b → c.covers b = false by
     refine ⟨both.1, fun q hq => ?_⟩
     rcases List.mem_append.mp hq with base | key
-    · exact both.2 q (Option.mem_toList.mp base)
+    · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp base
+      exact both.2 b (Option.mem_toList.mp hb)
     · exact (keys q ⟨(x, t, .ref), List.mem_of_getElem? param, v, bind.lookup passed, key⟩).2 f inRow cat c
         (by rw [copy]; exact hc)
   by_cases eq : k = j

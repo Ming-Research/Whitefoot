@@ -70,9 +70,9 @@ private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
   constructor
   · intro e he hw x slot h root q hq
     rcases slot with rfl | ⟨i, _, _, rfl⟩
-    · refine ⟨q, selected e he hw q ?_, ov_covers_refl q⟩
-      rw [ov_selPlaces, concretize_entry, root, Option.bind_some]
-      exact hq
+    · refine ⟨q, selected e he hw q (selPlaces_entry ?_), ov_covers_refl q⟩
+      rw [root]
+      exact held_places hq
     · obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
       have missing := ReleaseOwners.no_argument (R := R) (args := args) formed point
         (by simp [hb, names]) i
@@ -176,7 +176,7 @@ theorem callAliasing : CallAliasing := by
   have body : R.prog[fn]? = some b := by rw [same]; exact hb
   refine writes_under_call hr body ?_ res ha hw ho
   intro r he wr q hq
-  obtain ⟨p, ⟨written, mem, hp⟩, covers⟩ := within.entry R.tc (R.val m f) he wr hq
+  obtain ⟨p, ⟨written, mem, hp⟩, covers⟩ := within.entry he wr hq
   exact ⟨written, mem, p, hp, covers⟩
 
 end Kernel

@@ -333,7 +333,7 @@ def storeRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : R
   st.roots.all fun (x, _) =>
     (a.place x).all (·.root != r) &&
       (st.formal? x).all fun d => (a.capture d).all fun h =>
-        (h.targets.getD [] ++ h.base.toList).all (·.root != r)
+        (h.targets.getD [] ++ (h.base.map RunBase.toPlace).toList).all (·.root != r)
 
 abbrev StoreRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
   storeRootApart st a r = true
@@ -425,7 +425,7 @@ def intervalSource {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (t
     pure (Sel.one base, n)
   | some x =>
     match get x with
-    | some (.range b es _) => if b = base then some (Sel.elems b es, es.length) else none
+    | some (.range b es _) => if b.toPlace = base then some (Sel.elems b es, es.length) else none
     | _ => none
 
 /-- What a selector selects at a place, by the slot map and the stored
