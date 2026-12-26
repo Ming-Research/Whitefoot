@@ -1256,6 +1256,7 @@ import Whitefoot.DescribeProof.ClauseReads.InPlace
 import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.ClauseReads.Uses
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
