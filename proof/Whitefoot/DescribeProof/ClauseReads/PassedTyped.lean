@@ -1,3 +1,4 @@
+import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 
 /-!
