@@ -1011,8 +1011,6 @@ pub enum ResolutionRule {
     Mod9,
     /// The standard library's own qualifier.
     Mod10,
-    /// The names a binder list writes, under the draft.
-    Gram8,
     /// The family an operation's spelling names, under the draft.
     Op7,
     /// The range fact a certificate step names, under the draft.
@@ -1058,7 +1056,6 @@ impl ResolutionRule {
             Self::Mod7 => "MOD-7",
             Self::Mod9 => "MOD-9",
             Self::Mod10 => "MOD-10",
-            Self::Gram8 => "GRAM-8",
             Self::Op7 => "OP-7",
             Self::Prf2 => "PRF-2",
             Self::Mod12 => "MOD-12",

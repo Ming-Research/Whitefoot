@@ -964,13 +964,13 @@ fn either(one: &Cells, other: &Cells, pick: u64) -> result: unit writes(one), wr
   return unit;
 }
 
-fn each<fn act(cells: &Cells) -> result: unit writes(cells.sum)>(held: &Cells) -> result: unit writes(held.sum) {
-  act(cells: held);
+fn each<fn act(cells: &Cells) -> result: unit writes(cells.sum)>(kept: &Cells) -> result: unit writes(kept.sum) {
+  act(cells: kept);
   return unit;
 }
 
 fn applies(cells: &Cells) -> result: unit writes(cells.sum) {
-  each::<fn total>(held: cells);
+  each::<fn total>(kept: cells);
   return unit;
 }
 
@@ -990,6 +990,6 @@ fn a_write_through_a_reference_is_recorded_in_the_storage_it_names() {
         assert_eq!(recorded(forms, "runs"), ["run[2]", "run[..][1]", "run[..]"]);
         assert_eq!(recorded(forms, "either"), ["one.1", "other.1"]);
         assert_eq!(recorded(forms, "applies"), ["cells.1"]);
-        assert_eq!(recorded(forms, "each"), ["held.1"]);
+        assert_eq!(recorded(forms, "each"), ["kept.1"]);
     });
 }

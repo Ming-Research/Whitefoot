@@ -221,7 +221,7 @@ fn a_moved_clause_reads_only_live_values_and_valid_references() {
     let step = |read: &str| format!("  invariant low: n <= n {{\n    use ({read});\n  }}\n");
     let mut wrong = Vec::new();
     for (rule, read, items) in [
-        ("OWN-1", "b.inner", &moved as &dyn Fn(&str) -> String),
+        ("OWN-17", "b.inner", &moved as &dyn Fn(&str) -> String),
         ("REF-2", "at^", &ended),
     ] {
         for clause in [
@@ -535,7 +535,7 @@ fn a_step_naming_a_moved_range_clause_reads_only_what_it_may() {
     }
     let ended = "  let spare = slots_new::<u64, 4>();\n  place_back(window: &spare, value: 1_u64);\n  let at = &spare[0_u64];\n  clear(window: &spare);\n";
     for (parameters, before, value, rule) in [
-        ("b: Box<u64>", "  let c = move b;\n", "b.inner", Some("OWN-1")),
+        ("b: Box<u64>", "  let c = move b;\n", "b.inner", Some("OWN-17")),
         ("n: u64", ended, "at^", Some("REF-2")),
         ("n: u64", "", "n", None),
     ] {

@@ -787,14 +787,18 @@ fn use_rule(role: LexicalUseRole, rules: crate::RuleSet) -> ResolutionRule {
         LexicalUseRole::EffectRoot | LexicalUseRole::EffectIndex => ResolutionRule::Eff1,
         LexicalUseRole::Const => ResolutionRule::Const1,
         LexicalUseRole::ConstValue => ResolutionRule::Const2,
-        LexicalUseRole::IntegerMatchValue => ResolutionRule::Gram12,
+        LexicalUseRole::IntegerMatchValue => {
+            rules.select(ResolutionRule::Gram12, ResolutionRule::Type6)
+        }
         LexicalUseRole::IdentifierCallee | LexicalUseRole::OperationCallee => {
             rules.select(ResolutionRule::Op1, ResolutionRule::Op7)
         }
         // FN-3 selects the function named by a binding group's member;
         // FN-4 checks its compatibility after resolution.
         LexicalUseRole::FunctionBinding => ResolutionRule::Fn3,
-        LexicalUseRole::GenericNumericSuffix => ResolutionRule::Form5,
+        LexicalUseRole::GenericNumericSuffix => {
+            rules.select(ResolutionRule::Form5, ResolutionRule::Type6)
+        }
         LexicalUseRole::InvariantValue => ResolutionRule::Inv1,
         LexicalUseRole::ProofValue => ResolutionRule::Prf1,
         LexicalUseRole::InvariantFact => rules.select(ResolutionRule::Inv1, ResolutionRule::Prf2),

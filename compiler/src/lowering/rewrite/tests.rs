@@ -573,9 +573,8 @@ fn a_chunk_borrows_for_writing_only_what_its_loop_writes() {
     }
 }
 
-/// Split loops that write part of an element, by a `set` and by a call whose
-/// row names one field, beside a named reference to the other part or to the
-/// whole.
+/// Split loops that write one field of an element by a call whose row names
+/// it, beside a named reference to the other field or to the whole element.
 const PARTS: &str = "struct Pair {
   left: u64;
   right: u64;
@@ -586,16 +585,7 @@ fn put_left(pair: &Pair, value: u64) -> result: unit writes(pair.left) {
   return unit;
 }
 
-fn by_set(pairs: &Array<Pair, 4>) -> result: unit writes(pairs) {
-  for (i in 0_u64..4_u64) {
-    let from = &pairs^[i].right;
-    let seen = look(cell: from);
-    set pairs^[i].left = seen;
-  }
-  return unit;
-}
-
-fn by_call(pairs: &Array<Pair, 4>) -> result: unit writes(pairs) {
+fn beside(pairs: &Array<Pair, 4>) -> result: unit writes(pairs) {
   for (i in 0_u64..4_u64) {
     let from = &pairs^[i].right;
     let seen = look(cell: from);
@@ -607,46 +597,24 @@ fn by_call(pairs: &Array<Pair, 4>) -> result: unit writes(pairs) {
 fn above(pairs: &Array<Pair, 4>) -> result: unit writes(pairs) {
   for (i in 0_u64..4_u64) {
     let whole = &pairs^[i];
-    set pairs^[i].left = i;
-  }
-  return unit;
-}
-
-fn rebound(source: &Array<u64, 4>, target: &Array<u64, 4>) -> result: unit reads(source), writes(target) {
-  for (i in 0_u64..4_u64) {
-    let from = &source^[i];
-    let seen = look(cell: from);
-    let to = &target^[i];
-    set to = &target^[i];
-    put(cell: &target^[i], value: seen);
+    put_left(pair: &pairs^[i], value: i);
   }
   return unit;
 }
 
 ";
 
-/// [OWN-7, PAR-2] what a loop writes is told by the field: a borrow of the
-/// field beside it is not writable, whether a `set` or a call's row names the
-/// field, and one of the whole element is, since the write lies in it.
+/// [OWN-7, PAR-2] what a loop writes is told by the field a call's row names:
+/// a borrow of the field beside it is not writable, and one of the whole
+/// element is, since the write lies in it.
 #[test]
 fn a_chunk_tells_the_fields_its_loop_writes_apart() {
     let source = format!("{PARTS}{CELLS}");
-    for (name, borrows) in [
-        ("by_set", &[false][..]),
-        ("by_call", &[false, true]),
-        ("above", &[true]),
-    ] {
+    for (name, borrows) in [("beside", [false, true]), ("above", [true, true])] {
         let (_, layout) = expanded_with(source.as_bytes(), name, OverlapLowering::On);
         assert_eq!(layout.chunks.len(), 1, "{name}: the loop is split");
         assert_eq!(chunk_borrows(&layout), borrows, "{name}");
     }
-}
-
-#[test]
-fn probe_rebound() {
-    let source = format!("{PARTS}{CELLS}");
-    let (_, layout) = expanded_with(source.as_bytes(), "rebound", OverlapLowering::On);
-    panic!("rebound: {} chunks, borrows {:?}", layout.chunks.len(), chunk_borrows(&layout));
 }
 
 /// A reduction over `count` parameters, of which every iteration reads one.

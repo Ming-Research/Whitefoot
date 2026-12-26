@@ -395,7 +395,7 @@ fn match_binder_issue(
         || !arm_entry_conflicts.is_empty()
     {
         return Ok(Some(ResolutionIssue {
-            rule: tables.rules.select(ResolutionRule::Gram10, ResolutionRule::Gram8),
+            rule: tables.rules.select(ResolutionRule::Gram10, ResolutionRule::Type6),
             origin: declaration.origin.clone(),
             kind: ResolutionIssueKind::MatchBinderFreshness {
                 spelling: declaration.spelling.clone(),
@@ -441,7 +441,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             prelude_conflicts,
-            declaration_collision_rule(declaration),
+            declaration_collision_rule(declaration, tables.rules),
             COLLIDES_WITH_PRELUDE,
         )));
     }
@@ -484,7 +484,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             same_scope,
-            declaration_collision_rule(declaration),
+            declaration_collision_rule(declaration, tables.rules),
             COLLIDES_IN_ONE_SCOPE,
         )));
     }
@@ -529,7 +529,7 @@ fn collision_issue(
         collision(
             declaration,
             shadows,
-            declaration_collision_rule(declaration),
+            declaration_collision_rule(declaration, tables.rules),
             if shadows_prelude {
                 COLLIDES_WITH_PRELUDE
             } else if shadows_top_level {
@@ -541,9 +541,12 @@ fn collision_issue(
     }))
 }
 
-const fn declaration_collision_rule(declaration: &DeclarationRecord) -> ResolutionRule {
+fn declaration_collision_rule(
+    declaration: &DeclarationRecord,
+    rules: crate::RuleSet,
+) -> ResolutionRule {
     if matches!(declaration.role(), DeclarationRole::Invariant) {
-        ResolutionRule::Inv1
+        rules.select(ResolutionRule::Inv1, ResolutionRule::Type6)
     } else {
         ResolutionRule::Type6
     }
