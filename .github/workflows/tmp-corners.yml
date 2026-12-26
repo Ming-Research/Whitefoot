@@ -1,0 +1,24 @@
+name: tmp-1955-corners
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Build
+        run: perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
+      - name: Tests
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 600
+        run: |
+          status=0
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --nocapture --exact driver::draft_rules::tests::value_equality_corners::a_difference_of_long_arrays_is_the_negation driver::draft_rules::tests::value_equality_corners::a_range_clause_is_guarded_by_a_difference_of_payloads driver::draft_rules::tests::constant_product_corners::the_domain_atom_of_a_product_by_a_const_generic driver::draft_rules::tests::constant_product_corners::a_quotient_length_is_a_factor driver::draft_rules::tests::value_equality_corners::probe_times > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
+          grep -vE '^warning|^ +Compiling' "$RUNNER_TEMP/out.txt" | cut -c1-3000 | head -1500
+          exit $status
