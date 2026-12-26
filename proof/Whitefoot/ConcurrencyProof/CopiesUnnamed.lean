@@ -511,7 +511,7 @@ private theorem produced {s : StrandId}
 
 /-- An execution starts from such a machine. -/
 theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Machine.start c : Machine P).Plain := by
-  refine ⟨fun r h found => ?_, fun st hst => ?_, fun e he => absurd he List.not_mem_nil⟩
+  refine ⟨fun r h found => ?_, fun st hst => ?_, fun e he => ?_⟩
   · unfold Store.root? at found
     obtain ⟨⟨r', h'⟩, e, rfl⟩ := Option.map_eq_some_iff.mp found
     intro p hp
@@ -519,6 +519,17 @@ theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Machine.sta
     exact caller.admits admits
   · obtain rfl := List.mem_singleton.mp hst
     exact new rfl rfl
+  · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨x, v, ts, arg, targets, k⟩⟩ := Machine.start_event he
+    · rw [k]
+      exact True.intro
+    · rw [k]
+      exact True.intro
+    · rw [k]
+      intro p mem
+      refine caller.admits ((Code.entryStart_formed c).refs _ arg p ?_)
+      rcases mem with mem | mem
+      · exact .inl (by show p ∈ v.targets.getD []; rw [targets]; exact mem)
+      · exact .inr mem
 
 /-- Every machine an execution whose steps stay local passes through is
 plain. -/
