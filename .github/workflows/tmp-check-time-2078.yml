@@ -1,0 +1,57 @@
+name: tmp-check-time-2078
+# Item #2078: does the compiler check the same input slower than before the
+# compiler test steps slowed? Removed once read.
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: build both compilers
+        run: |
+          git worktree add ../old db42f347849f59f38cd0b4ce71d95c159311d8ba
+          git worktree add ../new c47edade5a383a63c2b6037af89e3ec110236952
+          for side in old new; do
+            cargo build --manifest-path ../$side/compiler/Cargo.toml --profile gate --locked --bin whitefootc
+          done
+      - name: check the old tree's programs with both compilers
+        run: |
+          cat > ../time.py <<'PY'
+          import glob, os, subprocess, sys, time
+          old = os.path.abspath('../old/compiler/target/gate/whitefootc')
+          new = os.path.abspath('../new/compiler/target/gate/whitefootc')
+          root = os.path.abspath('../old/tests')
+          files = sorted(glob.glob(root + '/conformance/cases/*.wf') + glob.glob(root + '/programs/**/*.wf', recursive=True))
+          def run(binary, path):
+              start = time.perf_counter()
+              p = subprocess.run([binary, '--check', path], capture_output=True, timeout=600)
+              return time.perf_counter() - start, p.returncode
+          rows = []
+          for path in files:
+              best = {}
+              code = {}
+              for round_ in range(3):
+                  order = [('old', old), ('new', new)]
+                  if round_ % 2: order.reverse()
+                  for side, binary in order:
+                      seconds, status = run(binary, path)
+                      best[side] = min(seconds, best.get(side, seconds))
+                      code[side] = status
+              rows.append((os.path.relpath(path, root), best['old'], best['new'], code['old'], code['new']))
+          def total(rs): return (len(rs), round(sum(r[1] for r in rs), 3), round(sum(r[2] for r in rs), 3))
+          print('all (files, old s, new s)', total(rows))
+          same = [r for r in rows if r[3] == r[4]]
+          print('same exit status', total(same))
+          for name, pick in (('conformance', 'conformance/'), ('programs', 'programs/')):
+              print(name, total([r for r in same if r[0].startswith(pick)]))
+          print('exit statuses differ', len(rows) - len(same))
+          print('largest increases')
+          for r in sorted(same, key=lambda r: r[1] - r[2])[:30]:
+              print('%8.3f %8.3f %s %s' % (r[1], r[2], r[3], r[0]))
+          PY
+          perl .github/run-check.pl compare python3 -I ../time.py
