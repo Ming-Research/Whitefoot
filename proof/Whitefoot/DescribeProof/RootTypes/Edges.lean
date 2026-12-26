@@ -15,6 +15,7 @@ row holds meanwhile, the parts of a place, and references to them.
 namespace Kernel.DescribeProof.RootTypes
 
 open StateProof StateProof.Growing StateProof.ValueActs
+open StateProof.Extend hiding Plain
 open _root_.Kernel.DescribeProof.Formed (Rootless rootless_append rootless_nil rootless_cons rootless_one Plain
   plain_append plain_nil plain_cons place_rootless atom_rootless target_rootless expr_rootless)
 
@@ -113,16 +114,16 @@ theorem ending_good {v : Option SymExit} (h : Good False C s acts) : AllGood C s
     ({ src := pt, k, dst := pt, passed := [], acts, call := none, exit := some x } : SymEdge σ)) := by
   intro e he
   obtain ⟨x, _, rfl⟩ := List.mem_map.1 he
-  exact ⟨fun _ => h.mono fun ne => ne rfl, fun _ e => nomatch e, fun _ e => nomatch e, fun _ _ e => nomatch e,
-    fun _ e => nomatch e⟩
+  exact ⟨fun _ => h.mono fun ne => ne rfl, fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ _ e => (nomatch e),
+    fun _ e => (nomatch e)⟩
 
 theorem ending_call {v : Option SymExit} {info : CallInfo σ} {after : List (Act σ)} (quiet : Rootless acts)
     (all : ∀ t, AllWanted C t after) : AllGood C s (v.toList.map fun x =>
       ({ src := pt, k, dst := pt, passed := [], acts, call := some { info, after }, exit := some x } : SymEdge σ)) := by
   intro e he
   obtain ⟨x, _, rfl⟩ := List.mem_map.1 he
-  refine ⟨fun e => nomatch e, fun _ _ => silent_wanted (rootless_silent quiet), fun c e _ _ => ?_, fun _ c e => ?_,
-    fun _ e => nomatch e⟩
+  refine ⟨fun e => (nomatch e), fun _ _ => silent_wanted (rootless_silent quiet), fun c e _ _ => ?_, fun _ c e => ?_,
+    fun _ e => (nomatch e)⟩
   · cases e
     exact (good_still fun _ => all _).mono fun ne => ne rfl
   · cases e
@@ -156,15 +157,22 @@ theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨⟨take, put'⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨⟨acts', info'⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
-  cases h
-  have both : Formed.rooting take = false ∧ Formed.rooting put = false := by
-    split at made <;> cases made <;> exact ⟨rfl, rfl⟩
-  refine ⟨info_rootless (fun name a => ?_) called, both.2⟩
-  split
-  · exact Formed.gives_some (rootless_append (place_rootless hp) (rootless_one both.1))
-  · exact fun ⟨_, _⟩ e => atom_rootless e
+  have given : ∀ {take : Act σ} (old : String), Formed.rooting take = false → ∀ name a,
+      Formed.Gives (if name == old then some (as ++ [take], old) else atomActs rd name fuel a)
+        fun x => Rootless x.1 := by
+    intro take old still name a
+    split
+    · exact Formed.gives_some (rootless_append (place_rootless hp) (rootless_one still))
+    · exact fun ⟨_, _⟩ e => atom_rootless e
+  dsimp only at h
+  split at h
+  all_goals
+    obtain ⟨⟨take, put'⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
+    cases made
+  all_goals
+    obtain ⟨⟨acts', info'⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
+    cases h
+    exact ⟨info_rootless (given _ rfl) called, rfl⟩
 
 /-! ## Acts of one row -/
 
@@ -309,7 +317,8 @@ theorem parts_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {B : Stri
 
 /-- What an arm's edge adds once the scrutinee's value `v` is in the state. -/
 def ArmStep (s : Tree) (pos : SPos) (v : String) (m : Option (Matched σ)) (steps : List (Act σ)) : Prop :=
-  ∃ a k pats n, (armsOf s)[k]? = some a ∧ (steps = [.arm v pats k n] ∨ ∃ m' t rest takes, m = some m' ∧
+  ∃ a k pats n, (armsOf s)[k]? = some a ∧ (steps = [.arm v pats k n] ∨
+    ∃ (m' : Matched σ) (t : Tok) (rest : List Tree) (takes : List (List (Act σ))), m = some m' ∧
     a.kids = .leaf t :: rest ∧ steps = .arm v pats k n :: (m'.hold ++ takes.flatten ++ m'.drop) ∧
     ∀ l ∈ takes, ∃ b ∈ armBinders a, ∃ name take ver, m'.payload name t.text b.1 = some take ∧
       l = [take, .declare b.2 (binderName b.2 (pos ++ [k])) name ver])
@@ -400,7 +409,7 @@ theorem held_steps (laws : StateLaws σ) (w : WF s) (quiet : Rootless acts) {t :
 
 /-- An arm of a match on a place: its payloads are read or referred to where
 the scrutinee's evaluation, and nothing after it, has changed the state. -/
-theorem place_steps (laws : StateLaws σ) (w : WF s) {first more after : List (Act σ)} (quiet : Rootless first)
+theorem arm_place (laws : StateLaws σ) (w : WF s) {first more after : List (Act σ)} (quiet : Rootless first)
     (quiet1 : Rootless more) (quiet2 : Rootless after) (typed : Typed W s) {t : Tree} {pos : SPos} {v : String}
     {m : Matched σ} {steps : List (Act σ)} (hold : m.hold = []) (drop : m.drop = [])
     (still : ∀ name tag field take, m.payload name tag field = some take → Formed.rooting take = false)
@@ -450,12 +459,12 @@ theorem place_matched {rd : ActReads σ} {fuel : Nat} {v : String} {pl : Tree} {
   refine ⟨as, q, hp, ?_⟩
   obtain ⟨root, path, through, referent⟩ := q
   cases byRef <;> cases root <;> cases through <;> cases h
-  · exact ⟨rfl, rfl, fun _ _ _ _ _ _ pay => pay, fun e => by cases e⟩
-  · exact ⟨rfl, rfl, fun _ _ _ _ _ _ pay => pay, fun e => by cases e⟩
-  · refine ⟨rfl, rfl, fun _ alone => ?_, fun e => by cases e⟩
+  · exact ⟨rfl, rfl, fun _ _ _ _ _ _ pay => pay, fun e => (nomatch e)⟩
+  · exact ⟨rfl, rfl, fun _ _ _ _ _ _ pay => pay, fun e => (nomatch e)⟩
+  · refine ⟨rfl, rfl, fun _ alone => ?_, fun e => (nomatch e)⟩
     rcases alone with a | a <;> cases a
   all_goals
-    refine ⟨rfl, rfl, fun e => by cases e, fun _ name tag field take pay => ?_⟩
+    refine ⟨rfl, rfl, fun e => (nomatch e), fun _ name tag field take pay => ?_⟩
     obtain ⟨ty, hr, rfl⟩ := Option.map_eq_some_iff.1 pay
     first
       | exact ⟨_, _, ty, hr, .inl rfl⟩
