@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Returning.Ends
 import Whitefoot.DescribeProof.Forms.Returning.Roots
 import Whitefoot.DescribeProof.Forms.Returning.Slots
+import Whitefoot.DescribeProof.Forms.Returning.Values
 
 /-!
 # A return once its values are known (part L8, #2124)
