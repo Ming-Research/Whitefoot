@@ -138,7 +138,7 @@ theorem call_valid {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : L
 theorem emit_after (n : Machine P) (record : n.record = true) (y : StrandId) (k : EvKind) (ks : List EvKind) :
     (n.emit y (k :: ks)).trace = (({ n with
       trace := n.trace.push { strand := y, kind := k, origin := n.originOf y } } : Machine P).emit y ks).trace := by
-  rw [FrameStep.emit_eq n y (k :: ks) record, FrameStep.emit_eq _ y ks record]
+  simp only [Machine.emit, record, ↓reduceIte, List.map_cons]
   exact history_cons _ _ _
 
 /-- A start binds each reference it passes, and nothing ends one after. -/
@@ -152,8 +152,10 @@ theorem start_valid {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : 
   let child := f.origin ++ [(m.counts f.origin).started]
   let n : Machine P := ({ m with
       store := bindArgs m.store (child, 0) args
-      strands := m.strands ++ [{ id := child, frames := [{ point := entry, act := (child, 0), origin := child }],
-        resultTo := dest, resultRelease := walk }] } : Machine P).setCounts f.origin
+      strands := m.strands ++ [{ id := child
+                                 frames := [{ point := entry, act := (child, 0), origin := child }]
+                                 resultTo := dest
+                                 resultRelease := walk }] } : Machine P).setCounts f.origin
     { m.counts f.origin with started := (m.counts f.origin).started + 1 }
   have same : m₂.trace = (n.emit st.id (.start child :: bindEvents (child, 0) args)).trace := by
     simp only [applyControl] at h

@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.ClauseReads.EntryFree
 import Whitefoot.DescribeProof.ExitReads
 import Whitefoot.StateProof.CallReads
+import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.StateProof.ViewTargets
 
@@ -21,6 +22,8 @@ namespace Kernel
 namespace EntryFrame
 
 open StateProof ExitProof ClauseReads ClauseRoots RelSubst
+open StateProof.Growing (canon_of_has)
+open StateProof.Iterations (has_of_content)
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation} {a : ArrivalAt σ}
   {params : List (RootEntry σ.toRelSetting)} {callee : RelFrame σ.toRelSetting}
@@ -214,7 +217,7 @@ theorem constant_free (laws : StateLaws σ) (h : OperandView st V bs)
     obtain ⟨b, hb, rfl⟩ := List.mem_map.1 mem
     rw [Option.isNone_iff_eq_none.1 (madeName_not_const laws (h.made b hb))] at constant
     cases constant
-  rw [h.lookup_kept out]
+  rw [OperandView.lookup_kept out]
   cases look : (pointFrame σ st v a).lookup x with
   | none => rfl
   | some e =>
@@ -343,8 +346,9 @@ theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ 
       cases hx
   obtain ⟨k, i, owed⟩ := clause_owed (args := args) (entered.owes s hs)
   have over := entryClause_over entered.formed s hs
+  rw [← entered.contract] at over
   have rooted := entry_rooted laws read.constants entered.formed s hs
-  have carries : Carries (EntryName σ sig) (EntryReference σ sig)
+  have carries : ClauseRoots.Carries (EntryName σ sig) (EntryReference σ sig)
       (ReadsName (viewFrame σ st V v a' (fun _ => root) bs))
       (ReadsThrough V (viewValuation st V v) (viewFrame σ st V v a' (fun _ => root) bs))
       (info.contract.params.zip args) := by
