@@ -39,21 +39,24 @@ def wordBeside (q : Place) : Place := ⟨q.root, q.path.dropLast.dropLast ++ [La
 /-- The runs the third clause speaks of at an arrival. -/
 def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) : List HeldRun :=
   let memo := evalAll σ v st
-  st.roots.flatMap fun (root, ver) => (do
-    let _ ← (st.tyOf ver).bind σ.referent
-    guard (st.readsTarget ver && st.placesKnown ver)
-    let p ← a.place root
-    guard (σ.refValid a.history p.root)
-    let .range _ es _ ← contentIn memo ver | none
-    return ((st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo)).map fun (t : RefTarget) =>
-      let slotted := fun (es : List Place) => es.all fun q =>
-        t.inSlot σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (st.tyOf t.ver) q
-      ({ size := es.length, saved := t.capture.isSaved
-         ofReference := match t.capture with
-           | .interval _ _ _ (some _) => true
-           | _ => false
-         ofParameter := t.projection.isSome && t.path.isEmpty
-         inSlots := slotted es, words := slotted (es.map wordBeside) } : HeldRun)).getD []
+  st.roots.flatMap fun (root, ver) =>
+    let found : Option (List HeldRun) := do
+      let _ ← (st.tyOf ver).bind σ.referent
+      guard (st.readsTarget ver && st.placesKnown ver)
+      let p ← a.place root
+      guard (σ.refValid a.history p.root)
+      let .range _ es _ ← contentIn memo ver | none
+      let selected : List RefTarget := (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo)
+      return selected.map fun (t : RefTarget) =>
+        let slotted := fun (es : List Place) => es.all fun q =>
+          t.inSlot σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (st.tyOf t.ver) q
+        { size := es.length, saved := t.capture.isSaved
+          ofReference := match t.capture with
+            | .interval _ _ _ (some _) => true
+            | _ => false
+          ofParameter := t.projection.isSome && t.path.isEmpty
+          inSlots := slotted es, words := slotted (es.map wordBeside) }
+    found.getD []
 
 /-- `heldRuns` at each point where an activation executes a row next. -/
 def runsAlong (text : String) : Except String (List HeldRun) := do
