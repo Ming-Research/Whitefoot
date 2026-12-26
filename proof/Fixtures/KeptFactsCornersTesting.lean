@@ -978,15 +978,15 @@ def loopHi : St := iff 1 (acts [set_ "w" "secret" "one" "w9"]) id (loop "L" [("w
 #guard derived loopHi (is (lo (n "w")) 6) && derived loopHi (is (hi (n "z")) 8)
 #guard !derived loopHi (is (hi (n "w")) 7)
 
-/-! A change of the field itself, before or after steps beside it. -/
+/-! A change of the field itself, before or after steps beside it. After two branches
+beside it the bound of the field is lost (`limit`, #2093). -/
 def early : St := chain 3 (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id start)
 #guard derived early (atMost (hi (n "w")) 7) && derived early (atMost (hi (deref "r")) 8)
 #guard !derived early (is (hi (n "w")) 7) && !derived early (is (hi (n "w")) 1)
-def late : St := iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 3 start)
+def late : St := iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start)
 #guard derived late (atMost (hi (n "w")) 7)
 #guard limit late (atMost (hi (deref "r")) 8)
 #guard derived (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 1 start)) (atMost (hi (deref "r")) 8)
-#guard limit (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start)) (atMost (hi (deref "r")) 8)
 #guard derived (iff 6 (acts [set_ "w" "secret" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start))) (atMost (hi (n "w")) 7)
 #guard derived (iff 6 (acts [set_ "w" "hi" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id start)) (atMost (hi (n "w")) 7)
 #guard limit (iff 6 (acts [set_ "w" "hi" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start))) (atMost (hi (n "w")) 7)
@@ -996,7 +996,8 @@ def equal : St := chain 2 (iff 5 (acts [set_ "w" "hi" "one" "v5"]) (acts [set_ "
 #guard derived equal (is (hi (n "w")) 1)
 #guard !derived equal (is (hi (n "w")) 7)
 
-/-! Copies: `let t = w;`, `set w = t;` and `let t = r^;` among the branches. -/
+/-! Copies: `let t = w;`, `set w = t;` and `let t = r^;` among the branches. A write to
+one field of the last loses the others (`limit`, #2093). -/
 def snapshot (x : String) (v ver : String) : List (Act stSetting) := [.read v x [], .declare "t" "t" v ver]
 def copied : St := iff 5 (acts [.write "t" [.field "secret"] (.value "one") "t5"]) id ((chain 2 start).applyAll (snapshot "w" "vt" "t0"))
 #guard derived copied (is (hi (n "t")) 7) && derived copied (is (lo (n "t")) 6)
@@ -1045,7 +1046,8 @@ def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinu
 #guard !derived (ranged 2) (Elements.every hi 4)
 #guard derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 
-/-- `if .. { set xs[0] = 1; }` `m` times: `xs[1]` is one value, the subscripts being literals [STATE-3]. -/
+/-- `if .. { set xs[0] = 1; }` `m` times: `xs[1]` is one value, the subscripts being literals
+[STATE-3]. It is lost after two (`limit`, #2093). -/
 def literals (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [.write "xs" [.index "zero"] (.value "one") s!"xs{i}"]) id st)
   ((stateAtEntry stSetting (sig ([("xs", .arr u64, false), ("m", u64, false)] ++ flags.map (fun x => (x, u64, false)))
     [is (len (n "xs")) 4, is (.index (n "xs") (lit 1)) 5, is (.index (n "xs") (lit 0)) 5])).applyAll (small ++ [.lit "zero" (u 0) u64, .lit "one" (u 1) u64]))
