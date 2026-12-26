@@ -68,7 +68,6 @@ theorem self_path {x : String} {i : Nat} {paths : List CodePath} {p : CodePath}
   unfold selfArgs at arg
   rw [List.getElem?_map] at arg
   obtain ⟨q, hq, e⟩ := Option.map_eq_some_iff.mp arg
-  dsimp only at e
   split at e
   · cases e
   · cases e

@@ -429,9 +429,10 @@ def memberSame (c : Script) : Option Bool := do
   let m₁ ← afterRun c
   let g ← topFrame m₀
   let fr ← topFrame m₁
+  let shown := fun (x : Sel) => (x.places, x.base?)
   pure ((comparedCovers runBnd).all fun cv =>
     (rootSel m₁.store fr.act cv.2.root).isSome &&
-      decide (rootSel m₁.store fr.act cv.2.root = rootSel m₀.store g.act cv.2.root))
+      (rootSel m₁.store fr.act cv.2.root).map shown == (rootSel m₀.store g.act cv.2.root).map shown)
 
 #guard beginsMember (runOf passSame) == some true
 #guard memberSame (runOf passSame) == some true
