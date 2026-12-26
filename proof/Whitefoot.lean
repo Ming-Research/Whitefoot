@@ -1406,6 +1406,7 @@ import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Values
+import Whitefoot.HostValuesFit
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 

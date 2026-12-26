@@ -20,6 +20,7 @@ import Fixtures.RowLengthsTesting
 import Fixtures.DispatchValues
 import Fixtures.ExactFit
 import Fixtures.LibraryValues
+import Fixtures.PassedValues
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
 import Fixtures.FirstCaseTyped
