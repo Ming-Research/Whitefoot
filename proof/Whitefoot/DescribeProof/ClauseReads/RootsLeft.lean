@@ -1,3 +1,4 @@
+import Whitefoot.CallReadStatements
 import Whitefoot.DescribeProof.Since
 import Whitefoot.OwnProofs.LeftNode
 
@@ -25,11 +26,6 @@ section Machines
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {act : ActId}
-
-/-- The strand runs in the activation, as `Reader.RunsIn` says of a source
-machine. -/
-def Acts (m : Machine P) (s : StrandId) (act : ActId) : Prop :=
-  ∃ st g callers, m.strand? s = some st ∧ st.mode = .run ∧ st.frames = g :: callers ∧ g.act = act
 
 /-- A step of the strand itself, with what the proofs of its steps ask. -/
 theorem step_from (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)

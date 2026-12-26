@@ -1,3 +1,4 @@
+import Whitefoot.CallReadStatements
 import Whitefoot.DescribeStatements
 
 /-!
@@ -88,10 +89,11 @@ structure InvariantRoots (R : Reader) (src : SourceProgram) (m : Machine SourceP
 at (`clauseRejections`, `InvariantReadsListed`), and the judgment's answers are
 true of the machine there (`OwnershipPremises.holds`). That what a reference
 refers to is of the type the state gives it is `ReferencesSelect`'s: chapter 7
-has types of its own for the bindings of a body. -/
+has types of its own for the bindings of a body. Of a read judged after a call,
+that it stands when the callee has returned is `CallsKeepReads`. -/
 def InvariantRootsLive : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
-    EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
+    CallsKeepReads → EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
 
 /-! ## The reads of the invariants -/
 
@@ -101,7 +103,8 @@ summaries give the targets of the references its body rebinds
 (`JoinsAndHeaders`). -/
 def InvariantsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → JoinsAndHeaders →
-    ReferencesSelect → InvariantRootsLive → EveryDescribed fun R src _ m prior => InvariantReads R src m prior
+    ReferencesSelect → CallsKeepReads → InvariantRootsLive →
+      EveryDescribed fun R src _ m prior => InvariantReads R src m prior
 
 /-! ## The reads of a return -/
 

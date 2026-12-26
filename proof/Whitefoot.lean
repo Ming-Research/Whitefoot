@@ -1275,6 +1275,7 @@ import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.CallReadStatements
 import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
@@ -1297,6 +1298,8 @@ import Whitefoot.DescribeProof.ClauseReads.RootsKept
 import Whitefoot.DescribeProof.ClauseReads.RootsBefore
 import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.ClauseReads.RootsAfter
+import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+import Whitefoot.DescribeProof.ClauseReads.RootsLive
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing

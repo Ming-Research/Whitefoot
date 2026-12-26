@@ -149,9 +149,9 @@ theorem acts_cover {w : Witness R} {permits : HostPermits} (h : DescribePremises
 
 /-- A root whose binding stands at the moment a way agrees with is live at the
 arrival on the way. `T` is the state the root is read in, and `S` the state at
-the arrival's point, which keeps its roots. -/
+the arrival's point, which has the root too. -/
 theorem root_live {T S : State (R.setting src)} (wfT : T.WellFormed = true) (wfS : S.WellFormed = true)
-    (kept : RootsKept T S) {a : ArrivalAt (R.setting src)} {v : SValuation}
+    (same : S.known = T.known) {a : ArrivalAt (R.setting src)} {v : SValuation}
     (covers : CoversUnder (R.setting src) T a v)
     (refers : ∀ root ver q held ty rty, (root, ver) ∈ T.roots → a.place root = some q →
       (R.setting src).refValid a.history q.root = true → contentIn (evalAll (R.setting src) v T) ver = some held →
@@ -161,24 +161,25 @@ theorem root_live {T S : State (R.setting src)} (wfT : T.WellFormed = true) (wfS
     (valid : Reader.bindingsPlaced S act a = true ∧ Reader.validAt S act t.trace ends a = true ∧
       Reader.holdsAt S t.store a = true)
     {x ver : String} {ty : (R.setting src).Ty} (root : T.rootVer x = some ver) (typed : T.tyOf ver = some ty)
-    (known : ((R.setting src).referent ty).isSome = true → T.placesKnown ver = true) (plain : T.formal? x = none)
-    {p : RPlace R.BodyTy} {b : Body R.BodyTy} {mode : BindMode} (is : T.modeOf x = some mode)
+    {through : Bool} (known : through = true → ((R.setting src).referent ty).isSome = true → T.placesKnown ver = true)
+    (plain : T.formal? x = none) (rootS : (S.rootVer x).isSome = true) {p : RPlace R.BodyTy} {b : Body R.BodyTy}
+    {mode : BindMode} (is : T.modeOf x = some mode)
     (declared : (b.decl? x).map (·.2) = some mode ∧ p.steps = (if mode = .ref then [.deref] else []) ∧
       referentBinding x = none)
     (stands : Stands t.store (t.trace.push ⟨[], .scopeEnd (endedIn S act ends), [], false⟩) b act x)
-    (counted : ∀ held, t.store.root? (.binding act x) = some held → held.counted) {through : Bool}
+    (counted : ∀ held, t.store.root? (.binding act x) = some held → held.counted)
     (steps : through = true → p.steps ≠ []) : RootLive (R.setting src) T a x through := by
   rw [modeOf_root root typed] at is
   obtain rfl := Option.some.inj is
   obtain ⟨mode, shape, own⟩ := declared
-  obtain ⟨verS, rootS⟩ := Option.isSome_iff_exists.mp (kept.roots x (by rw [root]; rfl))
-  have shown := shown_of_stands stands mode own rootS (plain_of_known wfT wfS kept.known plain) valid.1 valid.2.1
+  obtain ⟨verS, rootS⟩ := Option.isSome_iff_exists.mp rootS
+  have shown := shown_of_stands stands mode own rootS (plain_of_known wfT wfS same plain) valid.1 valid.2.1
     valid.2.2 counted
   have ref : ((if ((R.setting src).referent ty).isSome then BindMode.ref else .own) == .ref) =
       ((R.setting src).referent ty).isSome := by
     cases ((R.setting src).referent ty).isSome <;> rfl
   rw [ref] at shown
-  refine rootLive_of_shown root typed shown (fun yes => ?_) fun held rty refers' there still => ?_
+  refine rootLive_of_shown root typed shown (fun yes => ?_) fun yes held rty refers' there still => ?_
   · cases is : ((R.setting src).referent ty).isSome with
     | true => rfl
     | false =>
@@ -187,32 +188,7 @@ theorem root_live {T S : State (R.setting src)} (wfT : T.WellFormed = true) (wfS
   · obtain ⟨q, place, content⟩ := agreed covers root plain
     obtain rfl : Place.binding act x = q := Option.some.inj (shown.1.symm.trans place)
     exact refers x ver _ held ty rty (StateProof.mem_of_lookup _ root) place still (content.symm.trans there) typed
-      refers' (known (by rw [refers']; rfl))
-
-/-- What the arrivals of a way have of the root of a read listed before the node
-the frame stands at. -/
-theorem read_before {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
-    (moment : R.Moment src m prior s f t ends) {T S : State (R.setting src)} (wfT : T.WellFormed = true)
-    (wfS : S.WellFormed = true) (kept : RootsKept T S) {a : ArrivalAt (R.setting src)} {v : SValuation}
-    (covers : CoversUnder (R.setting src) T a v)
-    (refers : ∀ root ver q held ty rty, (root, ver) ∈ T.roots → a.place root = some q →
-      (R.setting src).refValid a.history q.root = true → contentIn (evalAll (R.setting src) v T) ver = some held →
-      T.tyOf ver = some ty → (R.setting src).referent ty = some rty → T.placesKnown ver = true →
-      ReferentThere (R.setting src) a.store rty held)
-    (valid : Reader.bindingsPlaced S f.readAct a = true ∧ Reader.validAt S f.readAct t.trace ends a = true ∧
-      Reader.holdsAt S t.store a = true)
-    {x ver : String} {ty : (R.setting src).Ty} (root : T.rootVer x = some ver) (typed : T.tyOf ver = some ty)
-    (known : ((R.setting src).referent ty).isSome = true → T.placesKnown ver = true) (plain : T.formal? x = none)
-    {p : RPlace R.BodyTy} (at_ : p.root = .binding x) {through : Bool} (steps : through = true → p.steps ≠ [])
-    (listed : ReadBefore (R.bodies src) (w.nodeOf f.point) p (T.modeOf x)) :
-    RootLive (R.setting src) T a x through := by
-  have is := modeOf_root root typed
-  rw [is] at listed
-  obtain ⟨b, declared, stands, counted⟩ := before_stands h free ex ready arrives moment S listed at_
-  exact root_live wfT wfS kept covers refers valid root typed known plain is declared stands counted steps
+      refers' (known yes (by rw [refers']; rfl))
 
 end DescribeProof.RootsLive
 end Kernel

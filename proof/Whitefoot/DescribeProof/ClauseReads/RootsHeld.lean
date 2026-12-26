@@ -122,7 +122,7 @@ theorem rootLive_of_shown {st : State σ} {a : ArrivalAt σ} {act : ActId} {x ve
     (root : st.rootVer x = some ver) (typed : st.tyOf ver = some ty)
     (shown : Shown a act x (σ.referent ty).isSome) {through : Bool}
     (is : through = true → (σ.referent ty).isSome = true)
-    (there : ∀ h rty, σ.referent ty = some rty → a.store.get? (Place.binding act x) = some h →
+    (there : through = true → ∀ h rty, σ.referent ty = some rty → a.store.get? (Place.binding act x) = some h →
       σ.refValid a.history (.binding act x) = true → ReferentThere σ a.store rty h) : RootLive σ st a x through := by
   obtain ⟨place, h, here, counted, kind⟩ := shown
   refine ⟨_, h, place, here, fun ver' ty' root' typed' none_ => ?_, fun yes => ?_⟩
@@ -136,7 +136,7 @@ theorem rootLive_of_shown {st : State σ} {a : ArrivalAt σ} {act : ActId} {x ve
     rcases kind with ⟨own, _⟩ | ⟨_, valid⟩
     · rw [ref] at own
       cases own
-    · exact ⟨valid, counted, ver, ty, rty, root, typed, ref, there h rty ref here valid⟩
+    · exact ⟨valid, counted, ver, ty, rty, root, typed, ref, there yes h rty ref here valid⟩
 
 end DescribeProof.RootsLive
 end Kernel

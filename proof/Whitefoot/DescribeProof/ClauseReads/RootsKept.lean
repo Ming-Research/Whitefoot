@@ -10,7 +10,7 @@ at each point (`Reader.ValidIn`), and an invariant's reads are taken in the
 state its input gives. So a root read there has to be one of the point's state
 too, and no referent there that the state observes. A header gives each root it
 changes another version, and an invariant statement leaves the roots as they
-were (`header_keeps`, `invariant_keeps`).
+were (`header_keeps`, `invariant_quiet`).
 
 The counter of a loop takes its next value from its own root
 (`counter_next`), which the header's state has with the binder.
@@ -44,12 +44,16 @@ theorem plain_of_known {T S : State σ} (one : T.WellFormed = true) (two : S.Wel
   rw [Iterations.formal?_known two, known, ← Iterations.formal?_known one]
   exact plain
 
+theorem lookup_first {β : Type} (x : String) (y : β) (l : List (String × β)) : List.lookup x ((x, y) :: l) = some y := by
+  simp [List.lookup]
+
 /-- The state with a header's versions and its binder keeps the roots, and has
-the binder's. -/
+the binder's under its name. -/
 theorem headerValues_keeps (laws : StateLaws σ) (derives : State σ → Obligation → Bool) {h : HeaderInfo}
     {st : State σ} {nexts : List (State σ)} (wf : st.WellFormed = true) (formed : h.formedIn st nexts = true) :
     RootsKept st (headerValues σ derives st h) ∧
-      ∀ b, h.counted = some b → ((headerValues σ derives st h).rootVer b.root).isSome = true := by
+      ∀ b, h.counted = some b → (headerValues σ derives st h).names.lookup b.name = some b.root ∧
+        ((headerValues σ derives st h).rootVer b.root).isSome = true := by
   have made := headerSummaries_made laws (wellFormed_iff.1 wf) (headerOk_of formed)
   have base : ∀ r, (st.rootVer r).isSome = true → ((headerSummaries st h).rootVer r).isSome = true :=
     fun r some_ => headerSummaries_hasRoot some_
@@ -111,16 +115,16 @@ theorem headerValues_keeps (laws : StateLaws σ) (derives : State σ → Obligat
       · rw [addFact_rootVer, addFact_rootVer]
         exact roots r some_
       · obtain rfl := Option.some.inj eq
-        rw [addFact_rootVer, addFact_rootVer]
-        exact binder
+        rw [addFact_rootVer, addFact_rootVer, addFact_names, addFact_names]
+        exact ⟨lookup_first _ _ _, binder⟩
     · refine ⟨⟨?_, fun r some_ => ?_⟩, fun b' eq => ?_⟩
       · rw [addFact_known]
         exact known
       · rw [addFact_rootVer]
         exact roots r some_
       · obtain rfl := Option.some.inj eq
-        rw [addFact_rootVer]
-        exact binder
+        rw [addFact_rootVer, addFact_names]
+        exact ⟨lookup_first _ _ _, binder⟩
 
 /-- The invariants a header publishes read its values and add facts. -/
 theorem header_quiet (laws : StateLaws σ) (derives : State σ → Obligation → Bool) {h : HeaderInfo} {st : State σ}
@@ -143,22 +147,23 @@ theorem header_quiet (laws : StateLaws σ) (derives : State σ → Obligation �
   · exact Quiet.refl _
 
 /-- A header's state, with the measures its relations read, keeps the roots of
-the state on entering the loop, and has the binder's. -/
+the state on entering the loop, and has the binder's under its name. -/
 theorem header_keeps (laws : StateLaws σ) (derives : State σ → Obligation → Bool) {h : HeaderInfo} {st : State σ}
     {nexts : List (State σ)} (wf : st.WellFormed = true) (formed : h.formedIn st nexts = true) :
     RootsKept st (header σ derives st h).readMeasures ∧
-      ∀ b, h.counted = some b → ((header σ derives st h).readMeasures.rootVer b.root).isSome = true := by
+      ∀ b, h.counted = some b → (header σ derives st h).readMeasures.names.lookup b.name = some b.root ∧
+        ((header σ derives st h).readMeasures.rootVer b.root).isSome = true := by
   have values := (headerValues_wf laws derives (wellFormed_iff.1 wf) (headerOk_of formed)).2
   have quiet := (header_quiet laws derives values).trans
     (readMeasures_more laws (header_wf laws derives values).2).quiet
   obtain ⟨kept, binder⟩ := headerValues_keeps laws derives wf formed
-  exact ⟨kept.trans (.of_quiet quiet), fun b eq => by rw [quiet.rootVer]; exact binder b eq⟩
+  exact ⟨kept.trans (.of_quiet quiet), fun b eq => by rw [quiet.rootVer, quiet.names]; exact binder b eq⟩
 
-/-- An invariant statement's state, with the measures its relations read, keeps
-the roots. -/
-theorem invariant_keeps (laws : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ}
+/-- An invariant statement's state, with the measures its relations read, has the
+names and roots there were. -/
+theorem invariant_quiet (laws : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ}
     (inv : LocalInvariant) (site : String) (wf : st.WellFormed = true) :
-    RootsKept st (st.localInvariant derives inv site).readMeasures := by
+    Quiet st (st.localInvariant derives inv site).readMeasures := by
   have w := wellFormed_iff.1 wf
   have made : Quiet st (st.localInvariant derives inv site) ∧ WF (st.localInvariant derives inv site) := by
     unfold State.localInvariant
@@ -173,7 +178,7 @@ theorem invariant_keeps (laws : StateLaws σ) (derives : State σ → Obligation
       have facts := addMapped_wf read.wf site (.rel inv.rel) m .invariant none (Or.inl rfl)
       exact ⟨read.quiet.trans facts.1.quiet, facts.2⟩
     · exact ⟨Quiet.refl st, w⟩
-  exact .of_quiet (made.1.trans (readMeasures_more laws made.2).quiet)
+  exact made.1.trans (readMeasures_more laws made.2).quiet
 
 /-! ## A loop's counter -/
 

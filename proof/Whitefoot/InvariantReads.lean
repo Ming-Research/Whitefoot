@@ -98,6 +98,15 @@ the last of those read up to it. -/
 def Arrive.counterAt (a : Arrive σ) (i : Nat) : Option String :=
   if i + 1 = a.reads.length then a.counter else none
 
+/-- `x` is a root where the edge's `i`th relations, of the input `input`, are
+read. Those of a loop's header, the last ones, are read where the state that
+enters the loop holds too: a binding of a block that a further iteration's edge
+ends is no root there. -/
+def Arrive.rootAt (state : SPt → Option (State σ)) (a : Arrive σ) (i : Nat) (input : SPt × List (Act σ))
+    (x : String) : Prop :=
+  RootAt state input x ∧
+    (i + 1 = a.reads.length → ∀ h entering last, a.passes = some (h, entering, last) → RootAt state entering x)
+
 /-- Each binding a site's relations and their steps read is `listed`, with the
 mode its type in the state there gives it. A bound variable is no
 binding, a named constant has none, and `counter`, the counter's name of a loop
@@ -134,7 +143,8 @@ point its node.
   is where a loop's invariants and one before a statement are judged, and the
   second one at the end of a block: after a join of two arms it would be judged
   with the state of the other arm too.
-- One after a loop's header is listed at the loop's head.
+- One after a loop's header is listed at the loop's head. It reads the loop's
+  counter itself and no referent of it, a counter being an integer.
 - One before a function's first statement is listed at its first node.
 
 Part L2 gives a program's bodies this form, once #762 reads both the bodies and
@@ -144,13 +154,14 @@ def InvariantReadsListed (c : SrcCode σ) (state : SPt → Option (State σ)) (f
   (∀ e ∈ c.arrivals, ∀ a ∈ e.2,
     (∀ (i : Nat) (r : ReadSite σ), a.reads[i]? = some r → r.Listed state (a.counterAt i) fun p mode =>
       ReadBefore prog (nodeOf e.1.2) p mode ∨
-        ReadAfter prog (nodeOf e.1.1) (RootAt state r.input) (RootAt state (SPt.of e.1.2, [])) p mode) ∧
-    (∀ r ∈ a.afterHeader, r.Listed state a.counter (ReadBefore prog (nodeOf e.1.2))) ∧
+        ReadAfter prog (nodeOf e.1.1) (a.rootAt state i r.input) (RootAt state (SPt.of e.1.2, [])) p mode) ∧
+    (∀ r ∈ a.afterHeader, r.Listed state a.counter (ReadBefore prog (nodeOf e.1.2)) ∧
+      ∀ u ∈ r.readUses, (∀ b ∈ u.scope, b.var ≠ u.root) → a.counter = some u.root → u.selection = none) ∧
     ∀ h entering last, a.passes = some (h, entering, last) → ∀ st, state last.1 = some st →
       ∀ x through, HeaderRead h (st.applyAll last.2) x through →
         ReadBefore prog (nodeOf e.1.2) (headerPlace x through) ((st.applyAll last.2).modeOf x) ∨
-          ReadAfter prog (nodeOf e.1.1) (RootAt state last) (RootAt state (SPt.of e.1.2, []))
-            (headerPlace x through) ((st.applyAll last.2).modeOf x)) ∧
+          ReadAfter prog (nodeOf e.1.1) (fun y => RootAt state last y ∧ RootAt state entering y)
+            (RootAt state (SPt.of e.1.2, [])) (headerPlace x through) ((st.applyAll last.2).modeOf x)) ∧
   ∀ f ∈ fns, ∀ e ∈ c.entryReads, e.1 = f.name → ∀ r ∈ e.2,
     r.Listed state none (ReadBefore prog (nodeOf (entryWith f).1))
 

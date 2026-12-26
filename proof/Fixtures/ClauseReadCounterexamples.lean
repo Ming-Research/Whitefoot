@@ -23,8 +23,8 @@ what its statement needs to say so:
   derived, and what it reads holds no value.
 - `Listing`: the premise that the body lists those reads. It fails of the body
   that lists none, of one that leaves out what a certificate's step reads, and
-  of one that lists a read before the ends of scopes it comes after. It asks for
-  the reads of a range clause too.
+  of one that lists a read before the ends of scopes it comes after, at a loop's
+  header those the loop's body ends. It asks for the reads of a range clause too.
 - `Counts`: the premise that a range's count is a `u64`.
 -/
 
@@ -565,7 +565,7 @@ theorem holds_between :
       have hxs : xs ∈ [["k"]] := hxs
       obtain rfl := List.mem_singleton.1 hxs
       obtain rfl := List.mem_singleton.1 hx
-      exact ⟨inBoth, rfl, by decide⟩
+      exact ⟨⟨inBoth, rfl, by decide⟩, fun _ _ _ _ hp => by cases hp⟩
     · rintro xs hxs x hx ⟨st, hst, root⟩
       have hst : some named = some st := hst
       cases hst
@@ -593,7 +593,7 @@ theorem fails_before_both :
         injection e with e
         exact e.symm
       subst same
-      obtain ⟨st, hst, root⟩ := still ["t"] List.mem_cons_self "t" List.mem_cons_self
+      obtain ⟨⟨st, hst, root⟩, -⟩ := still ["t"] List.mem_cons_self "t" List.mem_cons_self
       have hst : some inBoth = some st := hst
       cases hst
       exact absurd root (by decide)
@@ -602,6 +602,48 @@ theorem fails_before_both :
 -- premise asks for, and only the other one would accept it.
 #guard InBody.rules (endsBefore 1) == [("REF-2", 4)]
 #guard InBody.ok (endsBefore 0)
+
+/-! The same edge of a loop's body, whose further iteration comes to the
+header with the invariant `r^ == r^`: the outer block's `k` is a root on the
+edge and none in the state that enters the loop, so the header reads the
+invariant once both blocks have ended. A listing after the inner end alone,
+which would admit a reference to `k`, does not meet the premise. -/
+
+def head : HeaderInfo := { name := "H", writes := [] }
+
+def loopEdge : Arrive cx :=
+  { betweenEdge with passes := some (head, (SPt.of after, []), (SPt.of last, [.leave "t"])) }
+
+def loopCode : SrcCode cx :=
+  { table := [], nexts := [], order := [], arrivals := [((last, after), [loopEdge])] }
+
+theorem fails_inside_loop :
+    ¬ InvariantReadsListed loopCode betweenState [] nodeOf (endsBefore 1).prog := by
+  intro h
+  have at_ := (h.1 _ (List.mem_singleton.2 rfl) loopEdge (List.mem_singleton.2 rfl)).1 0 _ rfl inBoth rfl
+    through (List.mem_cons_self) (by intro b hb; cases hb) (by decide) "r" (by decide)
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -, -, judged⟩
+  · cases hat
+    obtain rfl := Option.some.inj hb
+    obtain rfl := Option.some.inj hn
+    cases mem
+  · cases hat
+    obtain rfl := Option.some.inj hb
+    obtain rfl := Option.some.inj hn
+    obtain rfl := List.mem_singleton.1 mem
+    rcases judged with ⟨-, none_, -⟩ | ⟨scopes, hs, still, -⟩
+    · exact none_ [["t"], ["k"]] (List.mem_singleton.2 rfl)
+    · have same : scopes = [["t"], ["k"]] := by
+        have e := Option.some.inj hs
+        injection e with e
+        exact e.symm
+      subst same
+      have at_ : ["k"] ∈ [["t"], ["k"]].drop 1 := List.mem_singleton.2 rfl
+      obtain ⟨-, entering⟩ := still ["k"] at_ "k" List.mem_cons_self
+      obtain ⟨st, hst, root⟩ := entering rfl head _ _ rfl
+      have hst : some named = some st := hst
+      cases hst
+      exact absurd root (by decide)
 
 /-- `forall kept(k in 0_u64..n^): r^[k] == b`. -/
 def ranged : Stated := .range {

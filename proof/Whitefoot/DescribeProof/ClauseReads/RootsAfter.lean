@@ -17,33 +17,13 @@ what the judgment says (`after_stands`):
 - after a row that goes on otherwise, at the first machine at which the strand
   runs in the activation again (`left_first`);
 - after a row that makes a call, at the machine the call returned to, which is
-  the premise `CallsKeepReads`.
+  the premise `CallsKeepReads` (#2030).
 -/
 
 namespace Kernel
 namespace DescribeProof.RootsLive
 
 open ReadyArrivalsProof RowBoundary
-
-/-! ## What a call leaves -/
-
-/-- A call leaves what a relation after it may read (#2030). At the first machine
-at which the strand runs again in the activation `f.act` that made a call by the
-row at `x`, each binding usable in the state the call's node leaves stands: its
-callee ends none of the references of its callers that the judgment keeps
-[EFF-5], and its return gives the bindings their results. -/
-def CallsKeepReads : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
-    (∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n) →
-    ∀ (x n1 y : Machine P) (earlier before : List (Machine P)) (s : StrandId) (st : Strand P) (f : Frame P)
-      (store : Store) (evs : List RowEvent) (entry : P) (args : List (String × Held)) (dests : List Place)
-      (resume : P),
-      Execution R.code R.env (y :: before) → y.ended = none → (n1 :: x :: earlier) <:+ (y :: before) →
-      stepBy R.code R.env x s = some n1 → Ready x s f → x.strand? s = some st →
-      R.result x st f = .ok store evs (.call entry args dests resume) → Acts y s f.act →
-      (∀ n rest, (n :: rest) <:+ before → earlier.length < rest.length → ¬ Acts n s f.act) →
-      ∀ fn j b o z, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → R.outAt fn j = some o →
-        Usable b o z → Stands y.store y.trace b f.act z
 
 /-! ## The scopes a node ends -/
 
@@ -453,8 +433,8 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
     have stands : Stands y.store y.trace b g.act x := by
       by_cases called : ∃ entry args dests resume, c = .call entry args dests resume
       · obtain ⟨entry, args, dests, resume, rfl⟩ := called
-        exact calls _ _ _ (w.realized src env) good n n1 y earlier later s strand g store events entry args dests resume
-          exy livey between mine row.ready row.running res actsy firsty i j b out x at'.point at'.body at'.left usable
+        exact calls R w permits src env h free n n1 y earlier later s strand g store events entry args dests resume exy
+          livey between mine row.ready row.running res actsy firsty i j b out x at'.point at'.body at'.left usable
       · obtain ⟨fn2, j2, b2, o2, val, rt, releasing, point2, body2, left2, agree⟩ :=
           left_first (R := w.realized src env) good exy livey between mine changed row.ready row.running res
             (fun fn' j' b' node' point' body' here' => by
