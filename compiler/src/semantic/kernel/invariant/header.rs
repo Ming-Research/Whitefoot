@@ -142,7 +142,8 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
 /// and no relation, as not formed for `why`, at each input that owes it.
 fn open(walk: &mut Walk<'_>, at: Point, node: &NodePath, why: Unsupported) {
     walk.settle_everywhere(node, &OwnSlot::Unanswered(why.clone()));
-    walk.open(at, why);
+    walk.open(at, Some(node), why.clone());
+    walk.unformed(why, Some(node));
 }
 
 /// The facts `members` are of the values at the start of `header`; a relation
@@ -155,7 +156,7 @@ fn facts(walk: &mut Walk<'_>, state: &mut State<'_>, header: IrBlockId, members:
         match member.relation {
             FormedRelation::Plain(relation) => match binder.instance(state, relation)? {
                 Ok(instance) => facts.push(Fact::Relation(instance)),
-                Err(unsupported) => walk.sources.unformed.push(unsupported),
+                Err(unsupported) => walk.unformed(unsupported, Some(member.site)),
             },
             FormedRelation::Forall(clause) => {
                 binder.state_measures(state, clause_measures(clause))?;

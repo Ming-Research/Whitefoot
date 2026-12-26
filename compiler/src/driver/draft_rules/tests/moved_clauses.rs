@@ -4,7 +4,7 @@
 //! formation refuses each, and the new checker alone judges it.
 
 use super::expansion::Modules;
-use super::{KEPT, LOOSE, MAIN, assert_accepted, judge, rejected};
+use super::{LOOSE, MAIN, assert_accepted, judge, rejected};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::take_reads_met;
 use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits, RuleSet};
@@ -288,19 +288,16 @@ fn a_moved_clause_reads_no_private_field() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The active checker judged neither the clause nor the call that owes it, so
-/// a function that keeps its verdict stops at a moved clause, its own or its
-/// callee's, neither accepted nor rejected.
+/// Decision `unimplemented-source-stops-as-unsupported`: a function with a
+/// fact the new checker does not form stops at its clause where every moved
+/// clause it owes, its own or its callee's, is proved.
 #[test]
-fn a_moved_clause_of_a_function_that_keeps_the_active_verdict_stops() {
+fn a_moved_clause_beside_a_fact_not_formed_stops() {
     let bounded = "  requires n <= table[1_u64];\n";
-    let kept = |parameters: &str, clauses: &str, body: &str| {
-        unit_fn("probe", &format!("{parameters}loose: Loose, out: &[u64]"), clauses, &format!("{KEPT}{body}"))
-            .replacen(" pure", " writes(out)", 1)
-    };
-    stops("own clause", &format!("{LOOSE}{TABLE}{}", kept("n: u64, ", bounded, "")));
+    stops("own clause", &format!("{LOOSE}{TABLE}{}", unit_fn("probe", "n: u64, loose: Loose", bounded, "")));
     let need = unit_fn("need", "n: u64", bounded, "");
-    stops("callee's clause", &format!("{LOOSE}{TABLE}{need}{}", kept("", "", "  need(n: 5_u64);\n")));
+    let calls = unit_fn("probe", "loose: Loose", "", "  need(n: 5_u64);\n");
+    stops("callee's clause", &format!("{LOOSE}{TABLE}{need}{calls}"));
 }
 
 /// [REL-3, REL-4, REL-6] a type's invariant over a product with a const generic,

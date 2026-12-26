@@ -39,7 +39,7 @@ mod answers;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use super::super::sources::Unsupported;
+use super::super::sources::Gap;
 use super::super::state::{State, StateFailure};
 use super::accumulate::Summaries;
 use super::alone::{Alone, Cut, Found, Judged, Layer, Loop, Pause, Start, Walked, copied};
@@ -363,7 +363,7 @@ impl<'a, 'f> Layers<'a, 'f> {
         // Each item in the order the walk reaches it, or in source order
         // where which is judged first matters.
         let mut found = Vec::new();
-        let mut each = |layers: &mut Self, state: &State<'f>, unformed: &[Unsupported], item: usize| -> Result<(), StateFailure> {
+        let mut each = |layers: &mut Self, state: &State<'f>, unformed: &[Gap], item: usize| -> Result<(), StateFailure> {
             if layers.passed(before, item) {
                 return Ok(());
             }
@@ -497,7 +497,7 @@ impl<'a, 'f> Layers<'a, 'f> {
         &mut self,
         items: &[Item],
         item: &Item,
-        (state, unformed): (&State<'f>, &[Unsupported]),
+        (state, unformed): (&State<'f>, &[Gap]),
         summaries: &mut Summaries<'_, '_>,
     ) -> Result<(), StateFailure> {
         let Some(pair) = item.overlapped() else {

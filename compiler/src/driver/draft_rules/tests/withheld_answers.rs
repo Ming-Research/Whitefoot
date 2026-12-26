@@ -22,7 +22,7 @@ fn probe(parameters: &str, clauses: &str, body: &str) -> String {
 fn hold(cases: &[(&str, String, &[OwnKind])]) {
     let mut wrong = Vec::new();
     for (name, items, kinds) in cases {
-        let source = format!("{TABLE}{items}\n{MAIN}");
+        let source = format!("{TABLE}{items}{MAIN}");
         if let Err(failure) = judge(&source, RuleSet::Draft) {
             wrong.push(format!("== {name}: expected acceptance, got {failure}"));
         }
@@ -99,17 +99,24 @@ fn a_function_with_an_unanswered_record_is_never_accepted() {
 /// binding, a member's contract and a type's own invariant.
 #[test]
 fn a_declaration_with_an_unanswered_record_is_never_accepted() {
-    let promise = "contract {\n    requires n <= 5_u64;\n    ensures r <= 5_u64;\n  }";
-    let ranged = format!("contract {{\n    requires {LOW};\n    ensures {LOW};\n  }}");
+    // A member's clauses are written one level further in than a function's.
+    let contract = |clauses: [&str; 2], depth: &str| {
+        format!("contract {{\n{depth}  {}\n{depth}  {}\n{depth}}}", clauses[0], clauses[1])
+    };
+    let promise = ["requires n <= 5_u64;", "ensures r <= 5_u64;"];
+    let (member, function) = (contract(promise, "  "), contract(promise, ""));
+    let (requires, ensures) = (format!("requires {LOW};"), format!("ensures {LOW};"));
+    let ranged = [requires.as_str(), ensures.as_str()];
+    let (ranged_member, ranged_function) = (contract(ranged, "  "), contract(ranged, ""));
     hold(&[
         (
             "a binding",
-            format!("interface Make {{\n  fn make(n: u64) -> r: u64 pure {promise};\n}}\n\nfn keep(n: u64) -> r: u64 pure {promise} {{\n  return n;\n}}\n\nbinding Bound : Make {{\n  make = keep;\n}}\n"),
+            format!("interface Make {{\n  fn make(n: u64) -> r: u64 pure {member};\n}}\n\nfn keep(n: u64) -> r: u64 pure {function} {{\n  return n;\n}}\n\nbinding Bound : Make {{\n  make = keep;\n}}\n"),
             &[OwnKind::MovedRequirement, OwnKind::MovedPostcondition],
         ),
         (
             "a binding of range clauses",
-            format!("interface Scan {{\n  fn scan(rows: &Array<u64, 4>) -> r: unit pure {ranged};\n}}\n\nfn keep(rows: &Array<u64, 4>) -> r: unit pure {ranged} {{\n  return unit;\n}}\n\nbinding Bound : Scan {{\n  scan = keep;\n}}\n"),
+            format!("interface Scan {{\n  fn scan(rows: &Array<u64, 4>) -> r: unit pure {ranged_member};\n}}\n\nfn keep(rows: &Array<u64, 4>) -> r: unit pure {ranged_function} {{\n  return unit;\n}}\n\nbinding Bound : Scan {{\n  scan = keep;\n}}\n"),
             &[OwnKind::RangeRequirement, OwnKind::RangePostcondition],
         ),
         (

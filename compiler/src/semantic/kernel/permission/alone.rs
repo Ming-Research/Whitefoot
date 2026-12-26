@@ -48,7 +48,7 @@ use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::One;
 use super::super::sources::obligations::{self, OwnKind, RecordKind};
 use super::super::sources::own::Own;
-use super::super::sources::{self, Context, Slot, Unsupported, Vacuity, Walk};
+use super::super::sources::{self, Context, Gap, Slot, Unsupported, Vacuity, Walk};
 use super::super::state::{Contradicted, Point, State, StateFailure};
 use super::members::{Extent, Tree};
 use super::{Read, Resting};
@@ -101,7 +101,7 @@ pub(super) struct Cut {
 pub(super) struct Start<'f> {
     pub(super) state: State<'f>,
     /// Each fact a source could not form before them, with why.
-    pub(super) unformed: Vec<Unsupported>,
+    pub(super) unformed: Vec<Gap>,
 }
 
 /// What a state is walked with.
@@ -125,7 +125,7 @@ pub(super) struct Judged<'v, 'c, 'f> {
     /// themselves, by the node each is written at: no facts of the state.
     pub(super) withheld: &'v [NodePath],
     /// Each fact a source could not form, with why.
-    pub(super) unformed: &'v [Unsupported],
+    pub(super) unformed: &'v [Gap],
 }
 
 /// A point the walk stops before, with what is asked there.
@@ -569,7 +569,7 @@ pub(super) fn copied<'f>(state: &State<'f>) -> State<'f> {
 
 /// What a walk hands over where it stops: the state, each fact a source could
 /// not form so far, and what is asked there.
-type At<'w, 'f> = &'w mut dyn FnMut(&State<'f>, &[Unsupported], usize) -> Result<(), StateFailure>;
+type At<'w, 'f> = &'w mut dyn FnMut(&State<'f>, &[Gap], usize) -> Result<(), StateFailure>;
 
 /// Walks the instructions of `extent`, stopping before each of `pauses`.
 fn go_over<'f>(

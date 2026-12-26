@@ -49,7 +49,7 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
 pub(crate) use check::{
-    DraftKept, contract_questions, draft_decisions, judged_bindings, take_expansion_work, take_reads_met,
+    contract_questions, draft_decisions, judged_bindings, take_expansion_work, take_reads_met,
 };
 #[cfg(test)]
 pub(crate) use kernel::sources::own::withheld;
@@ -2102,13 +2102,16 @@ pub enum UnsupportedSemanticFeature {
     /// such place, so reaching here is a checker gap.
     UnresolvedPlace,
     /// Under the draft's rules, a type invariant a function owes [REL-3, INV-2]
-    /// that neither checker judges: the new checker leaves the function to the
-    /// active one, which has no record of it.
+    /// that the new checker has no form of yet.
     UnjudgedTypeInvariant,
     /// Under the draft's rules, a contract clause, a definition or an
-    /// invariant that only the new checker judges, where that checker has no
-    /// form of it yet or does not decide the function that rests on it.
+    /// invariant the new checker has no form of yet, which the function that
+    /// states it or rests on it owes.
     UnjudgedClause,
+    /// Under the draft's rules, what an operation, a range formation or two
+    /// places owe that the new checker cannot judge yet [OP-4, OP-17, REF-4,
+    /// EFF-5].
+    UnjudgedObligation,
     /// Under the draft's rules, a loop's separation certificate [PAR-3] that
     /// the new checker neither holds nor rejects: a fact or a form of it is one
     /// the checker cannot judge yet.
@@ -2168,6 +2171,22 @@ pub enum SemanticCompilerFailure {
         /// The function instance's dense identity.
         function: u32,
     },
+    /// The new checker's state of a function did not form: a defect of the
+    /// analysis phase or of the state, never a source verdict.
+    DraftState {
+        /// The function instance's dense identity.
+        function: u32,
+        /// Why, in the state's words.
+        reason: &'static str,
+    },
+}
+
+impl SemanticCompilerFailure {
+    /// The failure of `function`'s state for `why`. It ends the check, so its
+    /// words are kept for the rest of the process.
+    pub(crate) fn state(function: model::FunctionId, why: kernel::state::StateFailure) -> Self {
+        Self::DraftState { function: function.0, reason: why.0.leak() }
+    }
 }
 
 /// Whole-unit semantic success and its only lowering authority.

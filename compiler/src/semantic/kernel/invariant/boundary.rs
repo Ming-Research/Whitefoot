@@ -555,7 +555,7 @@ pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>, at: Point) -> Re
         for owed in owed {
             match fact(state, &owed, &binder, at)? {
                 Ok(fact) => state.add(at, fact),
-                Err(unsupported) => walk.sources.unformed.push(unsupported),
+                Err(unsupported) => walk.unformed(unsupported, Some(&owed.carried.invariant.node)),
             }
         }
     }
@@ -736,7 +736,7 @@ pub(crate) fn deliver(
     for owed in owed {
         match fact(state, &owed, &binder, after)? {
             Ok(fact) => facts.push(fact),
-            Err(unsupported) => walk.sources.unformed.push(unsupported),
+            Err(unsupported) => walk.unformed(unsupported, Some(&owed.carried.invariant.node)),
         }
     }
     Walk::publish(state, after, facts);
@@ -940,7 +940,7 @@ pub(crate) fn hold(
     for owed in owed_of_hold(walk, state, &hold)? {
         match fact(state, &owed, &binder, after)? {
             Ok(fact) => facts.push(fact),
-            Err(unsupported) => walk.sources.unformed.push(unsupported),
+            Err(unsupported) => walk.unformed(unsupported, Some(&owed.carried.invariant.node)),
         }
     }
     Walk::publish(state, after, facts);

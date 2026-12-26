@@ -65,11 +65,19 @@ pub(crate) struct OwnRecord {
 }
 
 /// The own records of one function.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Own {
     pub(crate) records: Vec<OwnRecord>,
     by_key: HashMap<OwnKey, usize>,
     by_point: HashMap<Point, Vec<usize>>,
+}
+
+/// The records alone: the two indexes are of their keys, and list them in no
+/// order of their own.
+impl std::fmt::Debug for Own {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_list().entries(&self.records).finish()
+    }
 }
 
 /// What the walk gave of one own record.

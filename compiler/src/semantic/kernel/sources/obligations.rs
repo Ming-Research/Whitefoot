@@ -108,6 +108,17 @@ impl RecordKind {
         }
     }
 
+    /// Whether the proof of the record's goal gives the state a fact after it.
+    pub(crate) const fn adds_a_fact(self) -> bool {
+        matches!(
+            self,
+            Self::HeaderInvariant
+                | Self::LocalInvariant
+                | Self::RangeFormation(_)
+                | Self::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
+        )
+    }
+
     /// Whether the record is a question about places, which a judgment of
     /// [`CheckedFunction::separations`] stands behind.
     pub(crate) const fn separation(self) -> bool {

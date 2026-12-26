@@ -67,7 +67,7 @@ impl Checker<'_, '_> {
         );
         #[cfg(test)]
         self.record_apart_verdicts(&functions, &ranges);
-        self.types.drop_decided_range_issues(&baseline_functions, &mut ranges);
+        self.types.drop_draft_range_issues(&mut ranges);
         if self.reject_entailment {
             let mut rejections = Vec::new();
             let mut rejected = vec![false; baseline_functions.len()];
@@ -84,7 +84,6 @@ impl Checker<'_, '_> {
                     .types
                     .entailment_rejection_after_range(
                         function,
-                        &baseline_functions,
                         &ranges[index],
                     )
                     .map_err(|stop| {
@@ -295,7 +294,7 @@ impl Checker<'_, '_> {
             crate::semantic::range_judgment::JudgmentScope::Symbolic,
             self.types.declarations.resolved,
         );
-        self.types.drop_decided_range_issues(&range_functions, &mut ranges);
+        self.types.drop_draft_range_issues(&mut ranges);
         for (index, declaration) in canonical {
             let checked = functions
                 .get(*index)
@@ -304,7 +303,6 @@ impl Checker<'_, '_> {
             self.types
                 .entailment_rejection_after_range(
                     &checked.function,
-                    &range_functions,
                     &ranges[*index],
                 )
                 .map_err(|stop| {

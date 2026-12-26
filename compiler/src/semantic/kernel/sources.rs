@@ -248,6 +248,18 @@ pub(crate) enum Unsupported {
     AtomicTargets,
 }
 
+/// A fact a source could not form, or a goal with no shared record that the
+/// walk could not form or judge.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Gap {
+    pub(crate) why: Unsupported,
+    /// The clause it is of, or the construct where no one clause is.
+    pub(crate) at: Option<NodePath>,
+    /// Whether the state is without a fact for it, so that a goal not proved
+    /// may be one the fact proves.
+    pub(crate) fact: bool,
+}
+
 /// The answer to one of the checker's own records: where its goal is posed
 /// and how the derivation answered it.
 #[derive(Clone, Debug)]
@@ -330,8 +342,8 @@ pub(crate) struct Sources {
     pub(crate) unselected_clauses: Vec<NodePath>,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
-    /// yet, with why.
-    pub(crate) unformed: Vec<Unsupported>,
+    /// yet.
+    pub(crate) unformed: Vec<Gap>,
     /// Each obligation with no record that the walk of a member judged
     /// alone could not form or judge: the point it is owed at, and why.
     pub(crate) unjudged: Vec<(Point, Unsupported)>,
@@ -1239,7 +1251,7 @@ impl<'c> Walk<'c> {
         if let Some(record) = self.sources.own.find(key) {
             self.sources.own_answers[record] = OwnSlot::Unanswered(why.clone());
         }
-        self.open(key.point, why);
+        self.open(key.point, Some(&key.clause), why);
     }
 
     /// Gives `slot` to each own record of the clause at `clause` owed at
@@ -1417,28 +1429,30 @@ impl<'c> Walk<'c> {
         let function = self.context.function;
         if self.context.alone.is_some()
             && why != Unsupported::NoInstruction
-            && function.obligations.get(record as usize).is_some_and(|entry| {
-                matches!(
-                    obligations::kind(function, entry),
-                    RecordKind::HeaderInvariant
-                        | RecordKind::LocalInvariant
-                        | RecordKind::RangeFormation(_)
-                        | RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
-                )
-            })
+            && function
+                .obligations
+                .get(record as usize)
+                .is_some_and(|entry| obligations::kind(function, entry).adds_a_fact())
         {
-            self.sources.unformed.push(why.clone());
+            let at = function.obligations.get(record as usize).map(|entry| entry.site.clone());
+            self.sources.unformed.push(Gap { why: why.clone(), at, fact: true });
         }
         self.stops.insert(record, why);
     }
 
-    /// Lists an obligation with no record, owed at `point`, that the walk
-    /// could not form or judge for `why`.
-    pub(crate) fn open(&mut self, point: Point, why: Unsupported) {
+    /// Lists a fact of the clause at `at` as not formed for `why`.
+    pub(crate) fn unformed(&mut self, why: Unsupported, at: Option<&NodePath>) {
+        self.sources.unformed.push(Gap { why, at: at.cloned(), fact: true });
+    }
+
+    /// Lists an obligation of the clause at `at` with no record, owed at
+    /// `point`, that the walk could not form or judge for `why`. What proves
+    /// or takes the clause as a fact has it as it would with the goal judged.
+    pub(crate) fn open(&mut self, point: Point, at: Option<&NodePath>, why: Unsupported) {
         if self.context.alone.is_some() {
             self.sources.unjudged.push((point, why.clone()));
         }
-        self.sources.unformed.push(why);
+        self.sources.unformed.push(Gap { why, at: at.cloned(), fact: false });
     }
 
     /// The outcomes of the records of `kind` that guard the instruction at

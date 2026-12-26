@@ -151,13 +151,11 @@ impl TypeContext<'_> {
                 const_generics: &const_generics,
             },
         };
-        let sources = judge_supplied(&declared, SUPPLIED, self.declarations.tree.path(node)?, &inputs)?;
+        let sources = judge_supplied(&declared, SUPPLIED, self.declarations.tree.path(node)?, &inputs)
+            .map_err(|stop| self.draft_stop(&stop))?;
         #[cfg(test)]
         judged::note(&formal.name, &actual.name);
-        match sources {
-            Some(sources) => self.binding_verdict(node, formal, actual, &sources),
-            None => self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node),
-        }
+        self.binding_verdict(node, formal, actual, &sources)
     }
 
     fn callee_of(&self, signature: &FunctionSignature) -> Result<EntailmentCallee, CheckStop> {

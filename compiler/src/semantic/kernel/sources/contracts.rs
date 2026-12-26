@@ -103,7 +103,7 @@ impl Contract {
     /// Whether the relation owes a read at an entry it holds from: any it
     /// selects, or in a range clause one in its ranges, whose guards and
     /// conclusions owe none [REL-4].
-    fn owes_reads(&self) -> bool {
+    pub(crate) fn owes_reads(&self) -> bool {
         match &self.formed {
             Ok(FormedRelation::Forall(clause)) => clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()),
             _ => !self.selections().is_empty(),
@@ -884,7 +884,7 @@ pub(crate) fn entry_requirement(
         return Ok(());
     }
     let Some(contract) = walk.context.contracts.requirement(function.id, &requirement.clause) else {
-        walk.sources.unformed.push(Unsupported::NoContract);
+        walk.unformed(Unsupported::NoContract, Some(&requirement.clause));
         return Ok(());
     };
     let after = Point {
@@ -892,7 +892,7 @@ pub(crate) fn entry_requirement(
         index: point.index + 1,
     };
     match &contract.formed {
-        Err(why) => walk.sources.unformed.push(Unsupported::Unformed(why.clone())),
+        Err(why) => walk.unformed(Unsupported::Unformed(why.clone()), Some(&contract.node)),
         Ok(FormedRelation::Plain(relation)) => {
             match (Binder::Body {
                 at: point,
@@ -901,7 +901,7 @@ pub(crate) fn entry_requirement(
             .instance(state, relation)?
             {
                 Ok(relation) => state.add(after, Fact::Relation(relation)),
-                Err(unsupported) => walk.sources.unformed.push(unsupported),
+                Err(unsupported) => walk.unformed(unsupported, Some(&contract.node)),
             }
         }
         // A range clause has no record, and [`unrecorded_requirement`] adds
@@ -965,7 +965,7 @@ pub(crate) fn unrecorded_requirement(
     let reads_owed = walk.context.contracts.owes_entry_reads();
     let fact = match &contract.formed {
         Err(why) => {
-            walk.sources.unformed.push(Unsupported::Unformed(why.clone()));
+            walk.unformed(Unsupported::Unformed(why.clone()), Some(&contract.node));
             return Ok(());
         }
         Ok(FormedRelation::Forall(clause)) => {
@@ -1006,7 +1006,7 @@ pub(crate) fn unrecorded_requirement(
             match binder.instance(state, relation)? {
                 Ok(relation) => Fact::Relation(relation),
                 Err(unsupported) => {
-                    walk.sources.unformed.push(unsupported);
+                    walk.unformed(unsupported, Some(&contract.node));
                     return Ok(());
                 }
             }
@@ -1438,7 +1438,7 @@ pub(crate) fn launch(
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     let Some(of) = call.judged_by() else {
-        walk.open(point, Unsupported::NoContract);
+        walk.open(point, state.site(point).as_ref(), Unsupported::NoContract);
         crate::semantic::kernel::invariant::boundary::unjudged(walk, point, &Unsupported::NoContract);
         return Ok(());
     };
@@ -1556,7 +1556,7 @@ pub(crate) fn deliver(
             Ok(true) => {}
             Ok(false) => return Ok(()),
             Err(unsupported) => {
-                walk.sources.unformed.push(unsupported);
+                walk.unformed(unsupported, state.site(before).as_ref());
                 return Ok(());
             }
         }
@@ -1571,7 +1571,7 @@ pub(crate) fn deliver(
         let binder = binder_at(Some(results));
         let fact = match &contract.formed {
             Err(why) => {
-                walk.sources.unformed.push(Unsupported::Unformed(why.clone()));
+                walk.unformed(Unsupported::Unformed(why.clone()), Some(&contract.node));
                 continue;
             }
             Ok(FormedRelation::Forall(clause)) => match clause_roots(state, &binder, clause)? {
@@ -1582,14 +1582,14 @@ pub(crate) fn deliver(
                     roots,
                 },
                 Err(unsupported) => {
-                    walk.sources.unformed.push(unsupported);
+                    walk.unformed(unsupported, Some(&contract.node));
                     continue;
                 }
             },
             Ok(FormedRelation::Plain(relation)) => match binder.instance(state, relation)? {
                 Ok(instance) => Fact::Relation(instance),
                 Err(unsupported) => {
-                    walk.sources.unformed.push(unsupported);
+                    walk.unformed(unsupported, Some(&contract.node));
                     continue;
                 }
             },
@@ -1597,7 +1597,7 @@ pub(crate) fn deliver(
         facts.push(match contract.route {
             Some(route) => {
                 let Some(routed) = results.result(state, contract.ordinal)? else {
-                    walk.sources.unformed.push(Unsupported::NoContract);
+                    walk.unformed(Unsupported::NoContract, Some(&contract.node));
                     continue;
                 };
                 Fact::When {
@@ -1959,7 +1959,7 @@ pub(crate) fn unrecorded_exits(
             Err(unsupported) => {
                 walk.selected_clauses.insert(contract.node.clone());
                 walk.settle(end, &contract.node, &OwnSlot::Unanswered(unsupported.clone()));
-                walk.open(end, unsupported);
+                walk.open(end, Some(&contract.node), unsupported);
                 continue;
             }
         };

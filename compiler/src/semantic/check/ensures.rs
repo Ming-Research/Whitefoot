@@ -3373,20 +3373,6 @@ impl<'unit> TypeContext<'unit> {
                 .components()
                 .cmp(right.statement.components())
         });
-        // Under the draft's rules the returns the active rules reject for
-        // want of a datum are kept, in source order, for the new checker.
-        let unadmitted = selected_returns
-            .iter()
-            .filter(|selected| {
-                named.iter().any(|ordinal| {
-                    selected
-                        .values
-                        .get(*ordinal as usize)
-                        .is_some_and(Option::is_none)
-                })
-            })
-            .map(|selected| selected.statement.clone())
-            .collect();
         Ok(CheckedPostcondition {
             selector,
             type_substitutions,
@@ -3394,7 +3380,6 @@ impl<'unit> TypeContext<'unit> {
             relation,
             selected_returns,
             places: Vec::new(),
-            unadmitted,
         })
     }
     #[allow(clippy::too_many_arguments)]
@@ -3474,7 +3459,7 @@ impl<'unit> TypeContext<'unit> {
                             .or_else(|| evaluated_return_datum(produced, ordinal))
                         };
                         // Under the draft's rules the new checker judges the
-                        // value returned [REL-6], `unadmitted` keeping it.
+                        // value returned [REL-6].
                         if datum.is_none()
                             && named.contains(&ordinal)
                             && self.declarations.rule_set() == crate::RuleSet::Active

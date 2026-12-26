@@ -20,6 +20,7 @@ mod contract_check_corners;
 mod contract_subscript_corners;
 mod contradictory_contracts;
 mod corners;
+mod declared_contracts;
 mod effect_order;
 mod expansion;
 mod function_parameters;
@@ -75,22 +76,13 @@ use crate::{
 };
 
 /// A type whose range invariant concludes a domain query, which the new
-/// checker's derivation does not express: it leaves each function with a
-/// parameter `loose` of the type and an obligation to the active verdict.
+/// checker's derivation does not express: a function with a parameter `loose`
+/// of the type is without the fact it gives.
 const LOOSE: &str = "struct Loose {
   cells: Array<u64, 2>;
   invariant(loose): forall room(k in 0_u64..2_u64): loose^.cells[k] +defined 1_u64;
 }
 
-";
-
-/// An obligation of a function with a parameter of the type [`LOOSE`]
-/// declares: a write of the range `out`.
-const KEPT: &str = "  for (spot in 0_u64..2_u64) {
-    if spot < out^.len {
-      set out^[spot] = spot;
-    }
-  }
 ";
 
 fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {

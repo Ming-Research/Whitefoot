@@ -8,8 +8,8 @@
 //! INV-2 counts as a type of its own; a `&Entries<V>` carries nothing.
 //!
 //! The limit is judged at the parameters and the results of a function whose
-//! body the build checks, at a call of a function whose definition the build
-//! supplies, at a close of a shared object, whose state carries its type's
+//! body the build checks, which each call of it reports at the same written
+//! types, at a call of a function whose definition the build supplies, at a close of a shared object, whose state carries its type's
 //! invariants though the call owes none of them, at a formation and at an
 //! atomic statement's hold, for every such function before its fact sources
 //! are formed, since they list the invariants.
@@ -214,6 +214,11 @@ pub(crate) enum LimitSite {
     Parameter(NodePath),
     /// The written type of a result, this node.
     Result(NodePath),
+    /// The written type of a parameter of a function the body calls, whose
+    /// own body the build checks.
+    CalleeParameter { callee: FunctionId, ordinal: u32 },
+    /// The written type of a result of such a function.
+    CalleeResult { callee: FunctionId, ordinal: u32 },
     /// The call, the formation or the atomic statement's target at this node.
     Construct(NodePath),
 }
@@ -274,6 +279,31 @@ pub(crate) fn at_exit(types: Types<'_>, function: &CheckedFunction, row: Option<
     results.chain(referents).collect()
 }
 
+/// The function `instruction` calls or whose started call it awaits, with the
+/// type of the value it hands back there, where that is no reference.
+fn checked_call(form: &IrFunction, instruction: &IrAnalysisInstruction) -> Option<(FunctionId, Option<CheckedType>)> {
+    let handed = |call: &IrAnalysisCall, result: IrValueId| {
+        call.returned_borrow_argument.is_none().then(|| content_type(form, result)).flatten()
+    };
+    match instruction {
+        IrAnalysisInstruction::Call { call, result } => Some((call.callee, handed(call, *result))),
+        IrAnalysisInstruction::ContextStart { call, .. } => Some((call.callee, None)),
+        IrAnalysisInstruction::ContextAwait { result, start: awaited, .. } => {
+            let instructions = form.blocks.iter().flat_map(|block| &block.instructions);
+            instructions
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start, call, .. }) => {
+                        (start == awaited).then_some(call)
+                    }
+                    _ => None,
+                })
+                .map(|call| (call.callee, handed(call, *result)))
+                .next()
+        }
+        _ => None,
+    }
+}
+
 /// The first position of `function`, whose analysis phase is `form`, whose
 /// type carries an invariant on more paths than the limit allows.
 pub(crate) fn over_limit(
@@ -305,10 +335,21 @@ pub(crate) fn over_limit(
             let IrInstruction::Analysis(instruction) = instruction else {
                 continue;
             };
-            // A callee whose body the build checks reports its own parameters.
-            if let IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } = instruction
-                && !(inputs.names.supplied)(call.callee)
-            {
+            // A callee whose body the build checks is refused at its own
+            // written types: this function's state has no form of what the
+            // call owes and gives.
+            if let Some((callee, result)) = checked_call(form, instruction).filter(|(callee, _)| !(inputs.names.supplied)(*callee)) {
+                let taken = inputs.callees.get(callee.0 as usize).into_iter().flat_map(arguments).map(|taken| {
+                    let site = LimitSite::CalleeParameter { callee, ordinal: taken.ordinal };
+                    ((taken.owner, taken.mode), site)
+                });
+                let given = result.into_iter().flat_map(|ty| results(types, ty)).map(|given| {
+                    let site = LimitSite::CalleeResult { callee, ordinal: given.ordinal };
+                    ((given.ty.into(), CheckedMode::Own), site)
+                });
+                if let Some(over) = taken.chain(given).find_map(|(position, site)| judge(position, site)) {
+                    return Some(over);
+                }
                 continue;
             }
             let closed = match instruction {

@@ -475,17 +475,14 @@ impl<'unit> TypeContext<'unit> {
     }
 
     /// The verdict of a function the analysis judged, after the range walk
-    /// gave `range`, `functions` being the program's by id: under the draft's rules the
-    /// new checker's where it decides the function, and otherwise the
-    /// active checker's [`Self::entailment_rejection`], to which the new
-    /// checker adds a postcondition it finds no exit selects [REL-5].
+    /// gave `range`: under the draft's rules the new checker's, and otherwise
+    /// the active checker's [`Self::entailment_rejection`].
     pub(super) fn entailment_rejection_after_range(
         &self,
         function: &CheckedFunction,
-        functions: &[&CheckedFunction],
         range: &crate::semantic::range_judgment::RangeJudgment,
     ) -> Result<(), CheckStop> {
-        if let Some(verdict) = self.draft_verdict(function, functions, range) {
+        if let Some(verdict) = self.draft_verdict(function) {
             return verdict;
         }
         self.active_rejection(function, &range.discharged, &range.inconclusive)

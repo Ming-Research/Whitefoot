@@ -60,7 +60,7 @@ mod write_admission;
 pub(crate) use behavior::supplied::judged as judged_bindings;
 /// What the draft's acceptance did with each function, for a test.
 #[cfg(test)]
-pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
+pub(crate) use draft_acceptance::log as draft_decisions;
 #[cfg(test)]
 pub(crate) use contradictory_contracts::questions as contract_questions;
 
@@ -700,7 +700,7 @@ struct TypeContext<'unit> {
     draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
     /// Under the draft's rules, what the new checker's judgment of each
     /// contract with a postcondition gave [CALL-6].
-    contract_runs: HashMap<FunctionId, super::analysis_form::self_call::ContractRun>,
+    contract_runs: HashMap<FunctionId, Result<super::kernel::sources::contradiction::Judged, super::analysis_form::DraftStop>>,
     /// Under the draft's rules, the interface members' contracts not judged
     /// yet [CALL-6].
     member_contracts: Vec<contradictory_contracts::MemberContract>,
@@ -1965,10 +1965,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // judgment below reaches once an operand fixes W. Every other generic
         // row, prelude or source, keeps its symbolic judgment.
         let unsupplied_window_row = self.types.has_unsupplied_window_type_parameter(signature)?;
-        // A clause only the new checker judges is kept with its stop: that
-        // checker decides the function, or the function reports the stop.
+        // The clauses only the new formation has, which the new checker judges.
         let mut moved_clauses = Vec::new();
-        let mut stopped_definition = None;
         let (mut requirements, mut requirement_places) = if let Some(node) = self
             .types
             .declarations
@@ -1988,7 +1986,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 &mut moved_clauses,
             )?;
             self.body.range_facts.requirements = checked.range;
-            stopped_definition = checked.stopped_definition;
             (checked.requirements, checked.places)
         } else {
             (Vec::new(), Vec::new())
@@ -2386,7 +2383,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             routed_requirements,
             postconditions,
             moved_clauses,
-            stopped_definition,
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),

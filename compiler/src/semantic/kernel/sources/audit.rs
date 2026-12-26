@@ -134,7 +134,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         // The shared list has a record of every obligation of the other kinds.
         if own::stands_for(drafted.kind, drafted.carried.as_ref().map(|carried| carried.position)).is_none() {
             audit.defects.push(format!(
-                "a {:?} goal in block {} has no shared record",
+                "a {:?} goal in block {} has no record of the shared list",
                 drafted.kind, drafted.point.block.0
             ));
         }

@@ -145,10 +145,26 @@ fn certificates(
 #[derive(Clone, Debug)]
 pub(crate) enum DraftStop {
     /// Its state did not form.
-    State,
+    State(SemanticCompilerFailure),
     /// A type at one of its positions carries an invariant on more paths than
     /// the limit allows, which rejects the function [INV-2].
     OverLimit(Box<super::kernel::invariant::positions::OverLimit>),
+}
+
+impl From<SemanticCompilerFailure> for DraftStop {
+    fn from(failure: SemanticCompilerFailure) -> Self {
+        Self::State(failure)
+    }
+}
+
+/// [INV-2] whether the type at each position of `function`, whose analysis
+/// phase is `form`, is within the limit on carried invariants: the state of a
+/// function with a type over it does not form.
+fn within_limit(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Result<(), DraftStop> {
+    match super::kernel::invariant::positions::over_limit(function, form, inputs) {
+        Some(over) => Err(DraftStop::OverLimit(Box::new(over))),
+        None => Ok(()),
+    }
 }
 
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
@@ -170,16 +186,16 @@ pub(crate) fn check_form(
     #[cfg(test)]
     super::kernel::permission::recording::observe(function, &form, inputs);
     Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
-        if let Some(over) = super::kernel::invariant::positions::over_limit(function, &form, inputs) {
+        if let Err(over) = within_limit(function, &form, inputs) {
             return DraftRun {
-                sources: Err(DraftStop::OverLimit(Box::new(over))),
+                sources: Err(over),
                 certificates: std::collections::BTreeMap::new(),
             };
         }
         let judged =
             super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY);
         DraftRun {
-            sources: judged.map(|(sources, _)| sources).map_err(|_| DraftStop::State),
+            sources: judged.map(|(sources, _)| sources).map_err(|why| DraftStop::State(SemanticCompilerFailure::state(function.id, why))),
             certificates: certificates(function, &form, inputs),
         }
     }))

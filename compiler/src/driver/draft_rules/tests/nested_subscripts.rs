@@ -1,21 +1,18 @@
 //! [REL-3, REL-4, REL-6, EFF-5] contract clauses with a subscript inside a
 //! subscript, which the active formation stops at as unimplemented and the
-//! draft's formation forms. The new checker is their only judge: where it
-//! decides the function, both subscripts are owed defined, each below its own
-//! base's length, and where anything else would have to speak for the clause
-//! the program stops as an unsupported capability and is never accepted.
+//! draft's formation forms: the new checker owes both subscripts defined, each
+//! below its own base's length.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::requirement_subscripts::{decided, decided_of, field};
-use super::{KEPT, LOOSE, MAIN, judge, span};
+use super::{MAIN, judge, span};
 use crate::semantic::ProofReceipts;
-use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::kernel::permission::recording::Recording;
 use crate::semantic::kernel::permission::report::lines;
 use crate::semantic::kernel::permission::{Resting, Verdict};
-use crate::{CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet, SourceInput};
+use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits, RuleSet, SourceInput};
 
 macro_rules! case {
     ($name:literal) => {
@@ -44,27 +41,6 @@ fn caller(callee: &str, width: &str) -> String {
     format!(
         "fn probe(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 reads(a), reads(b) {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      if a^[at].len <= {width} {{\n        return {callee}(a: a, b: b, i: 0_u64);\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
     )
-}
-
-/// `probe`, whose last statement returns 0, with a parameter that leaves it to
-/// the active verdict.
-pub(super) fn undecided(probe: &str) -> String {
-    let probe = probe
-        .replacen("probe(", "probe(loose: Loose, out: &[u64], ", 1)
-        .replacen(" pure ", " writes(out) ", 1)
-        .replacen("reads(b) ", "reads(b), writes(out) ", 1)
-        .replacen("\n  return 0_u64;\n}\n", &format!("\n{KEPT}  return 0_u64;\n}}\n"), 1);
-    format!("{LOOSE}{probe}")
-}
-
-/// Checks that `source` stops as an unsupported capability, and gives what
-/// the draft's acceptance did with each function before it.
-fn unsupported(source: &str) -> Vec<(String, Decision)> {
-    let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
-    let failure = verdict.expect_err(source);
-    assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
-    assert_eq!(failure.stage(), CompilationStage::Semantics, "{source}{failure}");
-    made
 }
 
 /// [REL-3, REL-4] each of the two subscripts is owed where the clause is,
@@ -152,25 +128,6 @@ fn a_nested_postcondition_no_exit_selects_is_rejected() {
     );
     let failure = judge(&source, RuleSet::Draft).expect_err("no exit returns Some");
     assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
-}
-
-/// The active checker judged neither the clause nor the call it binds, so its
-/// verdict does not stand for a function that has the clause or calls one
-/// with it.
-#[test]
-fn a_function_kept_on_the_active_verdict_stops_at_a_nested_clause() {
-    let kept = |made: &[(String, Decision)]| {
-        made.iter().any(|(name, decision)| name.starts_with("probe") && matches!(decision, Decision::Kept { .. }))
-    };
-    for contract in [AT_MOST, RESULT] {
-        let own = undecided(&declared("probe", contract));
-        assert!(kept(&unsupported(&program(&[&own]))), "{contract}");
-        let source = program(&[&declared("narrow", contract), &undecided(&caller("narrow", "3_u64"))]);
-        assert!(kept(&unsupported(&source)), "{contract}");
-    }
-    // Neither stops where the contract has no such clause.
-    let plain = program(&[&declared("narrow", ""), &undecided(&caller("narrow", "3_u64"))]);
-    assert!(judge(&plain, RuleSet::Draft).is_ok(), "{plain}");
 }
 
 /// [FN-4, REL-6] a binding whose formal or actual reads a nested place is

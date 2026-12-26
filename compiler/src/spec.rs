@@ -65,7 +65,8 @@ pub enum RuleSet {
     Active,
     /// The draft specification's grammar, its shared-state and
     /// relation-formation rules and its read at a ring element's formation,
-    /// beside the active rules for everything else.
+    /// beside the active rules for everything else; the new checker alone
+    /// judges what they owe a proof of.
     Draft,
 }
 
