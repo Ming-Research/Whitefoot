@@ -692,8 +692,8 @@ fn ordinary_loop_header_invariants_use_the_same_multiline_layout() {
 /// operators and assignment retain their ordinary spaces [FORM-2].
 #[test]
 fn caret_attaches_to_places_without_absorbing_the_following_operator() {
-    let canonical = b"fn probe(p: &u64, q: &u64) -> result: unit writes(p), reads(q) {\n  let sum = p^ +wrap q^;\n  let greater = p^ > q^;\n  set p^ = q^;\n  return unit;\n}\n";
-    let spaced = b"fn probe(p: &u64, q: &u64) -> result: unit writes(p), reads(q) {\n  let sum = p ^+wrap q ^;\n  let greater = p ^>q ^;\n  set p ^=q ^;\n  return unit;\n}\n";
+    let canonical = b"fn probe(p: &u64, q: &u64) -> result: unit reads(q), writes(p) {\n  let sum = p^ +wrap q^;\n  let greater = p^ > q^;\n  set p^ = q^;\n  return unit;\n}\n";
+    let spaced = b"fn probe(p: &u64, q: &u64) -> result: unit reads(q), writes(p) {\n  let sum = p ^+wrap q ^;\n  let greater = p ^>q ^;\n  set p ^=q ^;\n  return unit;\n}\n";
     assert!(reaches_canonical_syntax(canonical));
     assert!(!reaches_canonical_syntax(spaced));
     assert_eq!(

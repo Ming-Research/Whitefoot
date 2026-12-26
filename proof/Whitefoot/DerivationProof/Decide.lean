@@ -56,10 +56,6 @@ theorem all_false_of {α : Type} {l : List α} {p : α → Bool} {x : α} (hx : 
     (hp : p x = false) : l.all p = false :=
   List.all_eq_false.2 ⟨x, hx, by rw [hp]; exact Bool.false_ne_true⟩
 
-theorem any_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
-    l.any p = false :=
-  List.any_eq_false.2 (fun x hx => by rw [h x hx]; exact Bool.false_ne_true)
-
 /-- What `below` gives is its first argument. -/
 theorem below_val {α : Type} {f : α → Nat} {a b : α} {x : {x : α // f x < f b}}
     (h : below f a b = some x) : x.1 = a := by
@@ -333,11 +329,7 @@ theorem clash_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c 
 theorem contra_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
     {ls w : List Lit} (hls : ∀ l ∈ ls, l.holds I) (hw : ∀ l ∈ w, l.holds I) : c.contra ls w = false := by
   unfold Ctx.contra
-  rw [clash_false hT hc (all_append hls hw), Bool.or_false]
-  apply any_false_of
-  intro l hl
-  refine Bool.eq_false_iff.2 (fun h => ?_)
-  exact (Lit.holds_neg I l).1 (hls _ (List.contains_iff_mem.1 h)) (hw l hl)
+  exact clash_false hT hc (all_append hls hw)
 
 /-- Some case of a premise that does not hold holds. -/
 theorem failing_cover {I : Interp} {l : Lit} (h : ¬ l.holds I) : Has I (failing l) := by
@@ -1287,8 +1279,65 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
             · obtain ⟨m, hm, hw⟩ := List.mem_flatMap.1 hw
               exact hside m (hns m hm) w hw
           unfold Ctx.contra
-          rw [hcw, Bool.or_true]
+          rw [hcw]
           exact Bool.false_ne_true
+
+/-! ## One choice for each join -/
+
+theorem oneInput_of_holds {I : Interp} {w w' : List Lit} (h : ∀ l ∈ w, l.holds I)
+    (h' : ∀ l ∈ w', l.holds I) : oneInput w w' = true := by
+  unfold oneInput
+  split
+  · rename_i e e' he he'
+    have h1 : e.eval I.val = 0 := h _ (List.mem_of_mem_head? he)
+    have h2 : e'.eval I.val = 0 := h' _ (List.mem_of_mem_head? he')
+    have h3 : (e - e').eval I.val = e.eval I.val - e'.eval I.val := by rw [Affine.sub_def, Affine.eval_sub]
+    cases hc : (e - e').coeffs with
+    | cons t ts => simp
+    | nil =>
+      have h4 : (e - e').eval I.val = (e - e').const := by
+        simp [Affine.eval, hc]
+      have h5 : (e - e').const = 0 := by omega
+      simp [h5]
+  · rfl
+
+theorem with_holds {I : Interp} {c d : Choice} (hc : ∃ w ∈ c.cases, ∀ l ∈ w, l.holds I)
+    (hd : ∃ w ∈ d.cases, ∀ l ∈ w, l.holds I) : ∃ w ∈ (c.with d).cases, ∀ l ∈ w, l.holds I := by
+  obtain ⟨w, hw, h⟩ := hc
+  obtain ⟨w', hw', h'⟩ := hd
+  refine ⟨w ++ w', List.mem_flatMap.2 ⟨w, hw, List.mem_map.2
+    ⟨w', List.mem_filter.2 ⟨hw', oneInput_of_holds h h'⟩, rfl⟩⟩, all_append h h'⟩
+
+theorem addToJoin_holds {I : Interp} {c : Choice} (hc : ∃ w ∈ c.cases, ∀ l ∈ w, l.holds I) :
+    ∀ ds : List Choice, (∀ d ∈ ds, ∃ w ∈ d.cases, ∀ l ∈ w, l.holds I) →
+      ∀ d ∈ addToJoin c ds, ∃ w ∈ d.cases, ∀ l ∈ w, l.holds I
+  | [], _, d, hd => by
+    rcases List.mem_singleton.1 hd with rfl
+    exact hc
+  | e :: ds, h, d, hd => by
+    unfold addToJoin at hd
+    split at hd
+    · rcases List.mem_cons.1 hd with rfl | hd
+      · exact with_holds (h e List.mem_cons_self) hc
+      · exact h d (List.mem_cons_of_mem _ hd)
+    · rcases List.mem_cons.1 hd with rfl | hd
+      · exact h d List.mem_cons_self
+      · exact addToJoin_holds hc ds (fun x hx => h x (List.mem_cons_of_mem _ hx)) d hd
+
+theorem byJoin_holds {I : Interp} {cs : List Choice}
+    (h : ∀ c ∈ cs, ∃ w ∈ c.cases, ∀ l ∈ w, l.holds I) :
+    ∀ c ∈ byJoin cs, ∃ w ∈ c.cases, ∀ l ∈ w, l.holds I := by
+  have key : ∀ (cs acc : List Choice), (∀ c ∈ cs, ∃ w ∈ c.cases, ∀ l ∈ w, l.holds I) →
+      (∀ c ∈ acc, ∃ w ∈ c.cases, ∀ l ∈ w, l.holds I) →
+      ∀ c ∈ cs.foldl (fun acc c => addToJoin c acc) acc, ∃ w ∈ c.cases, ∀ l ∈ w, l.holds I := by
+    intro cs
+    induction cs with
+    | nil => exact fun _ _ ha => ha
+    | cons c cs ih =>
+      intro acc hcs ha
+      exact ih _ (fun x hx => hcs x (List.mem_cons_of_mem _ hx))
+        (addToJoin_holds (hcs c List.mem_cons_self) acc ha)
+  exact key cs [] h (fun _ hc => nomatch hc)
 
 end Kernel.Der.Decide
 
@@ -1307,7 +1356,7 @@ theorem derDecisionSound : DerDecisionSound := by
       fun i hi => himpl i (List.mem_append.2 (Or.inr hi)),
       fun d hd => by
         obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hd
-        exact hdefs x hx, hchoices⟩
+        exact hdefs x hx, Der.Decide.byJoin_holds hchoices⟩
   have hf := Der.Decide.refutes_sound hT hc trialLevels e.st.lits
     (fun l hl => hlits l (List.mem_append.2 (Or.inl hl)))
   have ht : (e.ctx s).refutes trialLevels e.st.lits = true := href

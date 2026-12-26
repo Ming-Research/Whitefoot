@@ -9,11 +9,9 @@ nothing of a row that is stuck, since such a row makes no step. The
 statements of part L4 on stuck reasons need the comparison for those rows
 too: each access a row attempts is its node's next, whether or not the store
 lets it happen. `RowsAttemptTheirNode` says so, beside `RealizesProgram`,
-and does not say that an attempted access is defined, but for one read: a
-read of a byte of a map's key is compared with the key's value, so it is asked
-to find that byte (`keyHeld`). A completed row that makes no
-claim and realizes its node meets it (`attempts_of_realized`), so it adds
-nothing about the rows `RealizesProgram` already judges.
+and does not say that an attempted access is defined. A completed row that
+makes no claim and realizes its node meets it (`attempts_of_realized`), so it
+adds nothing about the rows `RealizesProgram` already judges.
 
 The other premises here are read of what no row shows: whether an atomic
 statement's header is read-only as its handle is, and which place each read of
@@ -102,7 +100,7 @@ def writeEntryAt : Nat → List (SAccess Ty) → List (Written Ty) → Option (W
 
 /-- What the static access at index `m` of the events from index `k` on
 leaves at its place, `n` accesses having been made before them. -/
-def nodeWriteAt (kw : KeyWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+def nodeWriteAt (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     Nat → Nat → AState Ty → List (Ev Ty) → Nat → Option (Written Ty)
   | _, _, _, [], _ => none
   | k, n, st, e :: es, m =>
@@ -147,7 +145,7 @@ def rowSourcesTo (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (entry : 
 `accs` made so far, for a row that may end early: an event's accesses are
 counted from index `n`, and a selection's operand is taken by its first ones.
 A selection whose operand is still to be read is not judged. -/
-def variantsHeldTo (kw : KeyWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+def variantsHeldTo (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     Nat → Nat → AState Ty → List (Ev Ty) → Bool
   | _, _, _, [] => true
   | k, n, st, e :: es =>
@@ -174,8 +172,8 @@ itself is not one of chapter 7's.
 
 The access is not said to be defined: whether its place exists, holds a value
 and admits it is what the statements on stuck reasons conclude. The read of a
-byte of a map's key is the one exception: `keyHeld` compares what it finds with
-the key's byte, so there the premise itself asks for the value. -/
+byte of a map's key is compared with that byte where its place holds a value
+(`keyHeld`). -/
 def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
@@ -241,7 +239,7 @@ def readOnlyStatement (c : Ctx Ty) (node : Node Ty) : Bool :=
 
 /-- The reads the guard of a node's atomic statement makes at the point, in
 order (`Ev.guardAccesses`). -/
-def guardReads (kw : KeyWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
+def guardReads (kw : ReadWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
   match node.evs with
   | [e] => e.guardAccesses kw c st0
   | _ => []

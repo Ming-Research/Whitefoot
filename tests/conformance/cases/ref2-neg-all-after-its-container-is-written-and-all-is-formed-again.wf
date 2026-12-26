@@ -1,0 +1,15 @@
+fn probe(w: &Box<Segments<Box<u64>>>, fresh: Box<Segments<Box<u64>>>) -> result: u64 writes(w) {
+  doc "REF-2: The segments are replaced whole between two formations of all, which ends the first, and forming all again gives the first no validity.";
+  let first = &w^.inner.all;
+  if first^.len == 0_u64 {
+    return 0_u64;
+  }
+  set w^ = move fresh;
+  let second = &w^.inner.all;
+  let seen = second^.len;
+  return first^[0_u64].inner;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

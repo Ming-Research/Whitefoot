@@ -55,7 +55,7 @@ made their correction.
 | `memberEnds` | `NonCompletingIteration` | `Control.waits` does not list the step that ends the execution, so `SitesFaithful` lets a permitted member take it; after a member that does not complete it ends an execution that in order never ends | `Control.waits` lists `Control.endExecution`, the end being a waiting host call [HOST-2]; item 494's branch makes the same edit |
 | `lateRelease` | `NonCompletingIteration` as this table proposes to correct it at `laterMemberState` | A later member that received an object's one handle ends it, and the object's state is released, though no strand holds the object and no late member created it | The states compared are those of objects no strand holds, that no late origin created and none of whose handles a late origin ended |
 | `shortOrder` | `PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState` | An order of the inputs with no entry left gives every strand its turn, so an execution may take more ordered effects than the order names; `MemberReordering` exchanges entries and adds none, and under the one-entry order no execution that overlaps nothing takes the first member's host effect | The three simulation statements and the reordering piece take `OrdersCover env m`, which EXEC-7 gives (the inputs of an execution are exactly these orders) and `InputsDetermineContexts` already takes |
-| `terminatedLocal` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | The host terminates the execution once a count of host effects has taken effect, whatever the strands hold; taken, both members of `localWrite` complete and the host terminates before the starter's join, which would drop their activations, while executed in order each member's activation goes at its return, so no final that overlaps nothing holds the same store | The statements that start from an execution of the permitted choice, and the pieces, take `¬ HostTerminated m`; no statement yet says what overlap permission promises of an execution the host terminates, and an observation of part L6 asks part L12's owner for one, with this case and `terminatedHosts` as its witnesses |
+| `terminatedLocal` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | The host terminates the execution once a count of host effects has taken effect, whatever the strands hold; taken, both members of `localWrite` complete and the host terminates before the starter's join, which would drop their activations, while executed in order each member's activation goes at its return, so no final that overlaps nothing holds the same store | The statements that start from an execution of the permitted choice, and the pieces, take `¬ HostTerminated m`; of an execution the host terminated `TerminatedFollowsInOrder` speaks, which compares only the history and the end, and `Fixtures/HostTermination.lean` checks this case and `terminatedHosts` against it (`LEAN-L12/2091.md`) |
 | `terminatedHosts` | `NonCompletingIteration`, `HostEffectsFollowSharedState`, `TakenReordersToSerial` | The termination's count includes the second member's host effect, taken while the first member, which the termination then cuts short, has not taken its own; executed in order the first member executes first, so every execution that overlaps nothing and has ended holds the first member's host event, which no history of the taken execution merged with late host events holds | the same |
 | `divergentCell` | `SerialMatchesInOrder` (b), `HostEffectsFollowSharedState`, `NonCompletingIteration` | A member branches on its cell's value and never returns, so `CellsAccumulate`, which compares runs that return, asks nothing of it; taken, its copy starts at the identity and it makes another host call than in order | The statements take `MemberSite.Contributions`, which compares the two runs alone at every prefix, through `ChoiceFaithful` (section 3) |
 | `copyRead` | `SerialMatchesInOrder` (b), `PermissionKeepsInOrder` (b) | A member reads the reserved name of its copy, a binding that exists only when the site is taken | `CopyNamesApart`, through `ChoiceFaithful` |
@@ -352,7 +352,10 @@ with the second invariant (`Realized.AgreedRun`) at every reached machine,
 and L2's `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType`.
 A reachable machine there is one with the facts of the machines passed
 (`Realized.Reached`), which `reached_of_realizes` gives together with the count,
-from which functions wait and the fit of the states' contents besides.
+from which functions wait, the fit of the states' contents, that the rows keep
+the types of the handles they hand on (`RowsKeepHandleTypes`) and that no literal
+holds a handle (`literalsWithoutHandles`) besides
+([#1952](LEAN-L4/1952.md)).
 
 **Separation at a certified loop.** Part L10 merged after this note was
 first written (PR693): `SeparationSound` now takes the views and admits the
@@ -4260,9 +4263,9 @@ that excludes a waiting step from a member.
 The source-derived code has no member whose first frame is a function body: a
 member's entry is its call statement's row (`memberCallRow`, which gives a
 call), so a callee's transfer is from the callee's frame, ending that frame's
-activation and not the member's. The source rows give no transfer at all yet
-(`Rows.lean`: a `musttail` call waits for the machine's transfer), so the
-hand-written `tailMarkNested` is the positive control: the member calls a
+activation and not the member's. The source rows give that transfer for
+`return musttail f(..)` (`tailRow`, `Rows.lean`). The hand-written
+`tailMarkNested` is the positive control: the member calls a
 function that transfers, the premise holds, and the two choices end alike.
 `tailMark`, `tailNoTouch` and `tailMembers` fail it (`firstFramesHold`) while
 every other premise holds (`proof` run

@@ -1,0 +1,13 @@
+fn probe(w: &Slots<u64, 4>, fresh: Slots<u64, 4>) -> result: u64 writes(w) {
+  doc "REF-2: The window is written whole, and the reference names one element.";
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let r = &w^[0_u64];
+  set w^ = move fresh;
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

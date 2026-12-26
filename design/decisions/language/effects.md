@@ -11,6 +11,11 @@ Forming `&s[i]` reads the segment's length `s[i].len` and forming `&s.all` reads
 - rejected: an agent proposed that both forms read `s.len`, as selecting a page reads `p.len`; the overseer rejected it for the owner, because a function with `writes(s[i])` that forms `&s[i]` would also have to declare `reads(s.len)`.
 - rejected: an agent proposed counting the read for overlap only and leaving it out of effect rows; the overseer rejected it for the owner, because a caller would not see the read of a callee, and a wrong permission would remain across a call.
 
+### decision ring-element-formation-reads-the-element
+In the draft `spec/next/`, forming a reference through a subscript written on a `Ring`, as `&r^[i]` or `&r^[i].a`, reads the place it names, in effect rows and in the overlap judgment.
+- rejected: an agent proposed counting it as a read of `r.head`; the owner rejected it, because a function that forms and then writes the element would declare `reads(r.head)`, which a direct write does not, and rows would show how the ring is stored.
+- rejected: an agent proposed leaving the rule and calling the read of `head` internal to an implementation; the owner rejected it, because the checker would still permit the overlap, each implementation would have to order the two itself, and `pure` would no longer mean reading nothing.
+
 ### decision rows-only-on-reference-parameters
 An effect row is declared only on reference parameters and holds only `reads` and `writes`; a by-value argument's consumption or copy is recorded at the call from its own place.
 - rejected: an agent proposed rows over owned parameters; the owner rejected it, because a row exists to tell a caller which of its storage a callee may reach, and the fate of an owned argument is already visible where it is written.
@@ -34,6 +39,10 @@ A row lists no entry that another of its entries covers, and a covered entry is 
 In the draft `spec/next/`, a row's read entries come before its write entries, and each category's entries are in parameter order and then in the byte order of their paths.
 - rejected: an agent proposed no order within a category; the overseer rejected it for the owner, because one set of entries would have several spellings, against principle one-meaning-one-spelling.
 - rejected: an agent proposed parameter order alone, with one parameter's entries in any order; the overseer rejected it for the owner, because those entries would still have several spellings.
+
+### decision rows-name-the-length-with-a-part
+In the draft `spec/next/`, a row that names a part or a page of a window also names its length or the window, and a write entry names no measure but a window's `len`.
+- rejected: an agent proposed still accepting such entries and proving in Lean that they never happen; the owner rejected it, because Lean would need a notion of entries that can be performed, checked again for each new operation, and writers would get no hint.
 
 ### decision proofs-add-no-effects
 Contracts and invariants are erased proof syntax and add no effect to a row.
