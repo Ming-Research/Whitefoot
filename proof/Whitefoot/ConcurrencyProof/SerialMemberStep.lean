@@ -180,8 +180,9 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
   · obtain ⟨site, loc, apart, agree⟩ := knownV a ha
     obtain ⟨i, ev, le, found, kind⟩ := seenV a ha
     have site := held_at h held site (touched ev (List.mem_iff_getElem?.mpr ⟨i - o.actual.trace.size, by
-      rw [List.getElem?_drop, Nat.add_sub_cancel' (by rw [← h.twin.trace]; exact le), Array.getElem?_toList,
-        ← doneA, ← tw.trace]
+      unfold stepEvents
+      rw [← doneA, ← tw.trace, List.getElem?_drop, Nat.add_sub_cancel' (by rw [← h.twin.trace]; exact le),
+        Array.getElem?_toList]
       exact found⟩) a kind)
     obtain ⟨p, plain, eq⟩ := row_plain _ _ _ _ _ _ checkedV (fun a ha => by simp [RowEvent.accesses] at ha) a ha
     obtain ⟨s₀, _, defined, acts⟩ := row_defined rowV a ha
