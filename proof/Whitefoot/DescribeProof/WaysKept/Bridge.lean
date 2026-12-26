@@ -114,7 +114,7 @@ theorem wordPos_word (cover : StepsCover σ tc ownType) (roots : RootsMatch ownT
     rw [typed] at h
     have word : wordPath tc s (q.path.drop n) = true := h
     obtain ⟨el, known, led⟩ := addressTy_led cover roots typed
-    have split_ := ownedAt_suffix st ⟨q.root, q.path.take n⟩ (q.path.drop n)
+    have split_ := StateProof.ownedAt_suffix st ⟨q.root, q.path.take n⟩ (q.path.drop n)
     rw [List.take_append_drop] at split_
     cases above : ownedAt st ⟨q.root, q.path.take n⟩ with
     | none =>

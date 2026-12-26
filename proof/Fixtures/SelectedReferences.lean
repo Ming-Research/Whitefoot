@@ -164,7 +164,7 @@ def Followed.edges (r : Followed) : Except String (List (Passed (tracedOf r.d)))
                 s!"content {isRun (contentIn memo (now.canon ref))}, run {isRun run}, own {isRun (u.own name)}, same {sameHeld (u.own name) run}, " ++
                 s!"later {isRun ((r.value k' g).own name)}, has {now.has name}, " ++
                 s!"lo {(contentIn memo (now.canon lo)).isSome}, hi {(contentIn memo (now.canon hi)).isSome}, " ++
-                s!"new {((now.perform act).nodes.filter fun n => !now.has n.name).map fun n => (n.name, (contentIn memo' n.name).isSome)}, " ++
+                s!"new {((now.perform act).nodes.filter fun n : SNode _ => !now.has n.name).map fun n : SNode _ => (n.name, (contentIn memo' n.name).isSome)}, " ++
                 s!"at {sliceAt _ now u b name ref mode lo hi ty (now.canonTerm x)}"
               | none => "a slice after an act not taken"
             | _ => "an act of another kind"
