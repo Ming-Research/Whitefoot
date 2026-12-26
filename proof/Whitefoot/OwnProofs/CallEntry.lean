@@ -20,6 +20,7 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowPrefixes
 import Whitefoot.OwnProofs.SlotOfFit
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.Store
@@ -310,20 +311,6 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
 
-theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
-    (∃ t, (x, t, BindMode.own) ∈ b.params) ∨
-      ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) := by
-  rcases List.mem_append.mp hx with hp | hs
-  · obtain ⟨⟨y, t, mode⟩, hm, rfl⟩ := List.mem_map.mp hp
-    cases mode with
-    | own => exact .inl ⟨t, hm⟩
-    | ref => exact .inr ⟨y, t, hm, .inl rfl⟩
-  · obtain ⟨⟨y, t, mode⟩, hm, rfl⟩ := List.mem_map.mp hs
-    obtain ⟨hp, hm⟩ := List.mem_filter.mp hm
-    have he : mode = .ref := beq_iff_eq.mp hm
-    subst mode
-    exact .inr ⟨y, t, hp, .inr rfl⟩
-
 /-- Neither an ordinary parameter nor a saved entry copy can be
 mistaken for an argument temporary of a self transfer. -/
 theorem bound_not_arg [DecidableEq Ty] {prog : OwnProgram Ty} {b : Body Ty}
@@ -398,7 +385,7 @@ private theorem root (h : EntryBindings b store act args) {r : Root}
     · simp [ha] at he
   | _ => cases he
 
-private theorem temporary (h : EntryBindings b store act args) (i : Nat) :
+theorem temporary (h : EntryBindings b store act args) (i : Nat) :
     (bindArgs store act args).root? (.binding act (tempName "arg" i)) = none := by
   cases he : (bindArgs store act args).root? (.binding act (tempName "arg" i)) with
   | none => rfl
@@ -493,41 +480,6 @@ theorem bindArgs_exists (store : Store) (act : ActId) (args : List (String × He
 
 section
 variable [DecidableEq Ty]
-
-structure TargetAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
-    (t : Ty) (q : Place) : Prop where
-  present : store.placeExists q = true
-  fits : holdsFitExcept tc store t q [] = true
-  typed : typedAt tc store rt t q = true
-
-/-- The descriptor word a reference argument selects: it exists, holds a
-value of the word's type and is a word of a storage that is a part of its
-root. -/
-structure WordAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
-    (t : Ty) (q : Place) : Prop where
-  present : store.placeExists q = true
-  fits : holdsFitExcept tc store t q [] = true
-  word : wordTyped tc store rt t q = true
-
-def ReferenceAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
-    (t : Ty) : Held → Prop
-  | .owned _ => False
-  | .ref q _ => TargetAt tc store rt t q ∨ WordAt tc store rt t q
-  | .range base es _ =>
-    rangeHeldOk (base.root, .range base es) = true ∧
-      ∃ e, tc.elem t = some e ∧ ∀ q ∈ es, TargetAt tc store rt e q
-
-structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
-    (b : Body Ty) (args : List (String × Held)) : Prop where
-  owned : ∀ x t, (x, t, BindMode.own) ∈ b.params →
-    ∃ v, (x, Held.owned v) ∈ args ∧ fitsTy tc t v = true
-  reference : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
-    ∀ v, (x, v) ∈ args → ReferenceAt tc store rt t v ∧
-      (v.base.isNone || (tc.rangeElem? t).isSome) = true
-  selectors : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args → selectorRootsLive store v = true
-  /-- What a parameter the row writes receives is no descriptor word. -/
-  parts : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.writesParam x = true →
-    ∀ q ks, (x, Held.ref q ks) ∈ args → TargetAt tc store rt t q
 
 variable {tc : TypeCells Ty} {store : Store} {act : ActId} {rt rt' : Root → Option Ty}
   {b : Body Ty} {args : List (String × Held)} {t : Ty} {v : Held}
@@ -627,6 +579,48 @@ private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
   | range base es =>
     obtain ⟨hw, e, he, hs⟩ := hr
     exact ⟨hw, e, he, fun q hq => (hs q hq).bind ha args ht⟩
+
+/-- What an argument selects before it is bound, from what it selects after. -/
+private theorem TargetAt.unbind {q : Place} (h : TargetAt tc (bindArgs store act args) rt t q)
+    (ho : ∀ x, q.root ≠ .binding act x) : TargetAt tc store rt t q := by
+  refine ⟨(bindArgs_exists store act args ho).symm.trans h.present, ?_, ?_⟩
+  · simpa only [holdsFitExcept, bindArgs_get store act args ho] using h.fits
+  · have hg := bindArgs_get store act args (q := ⟨q.root, []⟩) ho
+    have hq := h.typed
+    unfold typedAt at hq ⊢
+    cases he : q.root <;> rw [he] at hg hq <;> simpa only [typeUnder, hg] using hq
+
+private theorem WordAt.unbind {q : Place} (h : WordAt tc (bindArgs store act args) rt t q)
+    (ho : ∀ x, q.root ≠ .binding act x) : WordAt tc store rt t q := by
+  refine ⟨(bindArgs_exists store act args ho).symm.trans h.present, ?_, ?_⟩
+  · simpa only [holdsFitExcept, bindArgs_get store act args ho] using h.fits
+  · rw [← wordTyped_congr (rt := rt) (rt' := rt) rfl (bindArgs_get store act args (q := ⟨q.root, []⟩) ho)]
+    exact h.word
+
+/-- What a call passes, read in the store before it binds its arguments. -/
+theorem ArgumentValues.unbind (h : ArgumentValues tc (bindArgs store act args) rt b args)
+    (out : ∀ x v, (x, v) ∈ args → ∀ q, q ∈ v.targets.getD [] ∨ q ∈ v.support.places →
+      ∀ y, q.root ≠ .binding act y) : ArgumentValues tc store rt b args := by
+  refine ⟨h.owned, ?_, ?_, fun x t hp written q ks hx =>
+    (h.parts x t hp written q ks hx).unbind (out x _ hx q (.inl (List.mem_singleton_self _)))⟩
+  · intro x t hp v hv
+    obtain ⟨hr, hk⟩ := h.reference x t hp v hv
+    refine ⟨?_, hk⟩
+    cases v with
+    | owned _ => exact False.elim hr
+    | ref q =>
+      have away := out x _ hv q (.inl (List.mem_singleton_self _))
+      rcases hr with part | word
+      · exact Or.inl (part.unbind away)
+      · exact Or.inr (word.unbind away)
+    | range base es =>
+      obtain ⟨hw, e, he, hs⟩ := hr
+      exact ⟨hw, e, he, fun q hq => (hs q hq).unbind (out x _ hv q (.inl hq))⟩
+  · intro x t hp v hv
+    refine List.all_eq_true.mpr fun q hq => ?_
+    have live := List.all_eq_true.mp (h.selectors x t hp v hv) q hq
+    rw [bindArgs_get store act args (out x v hv q (.inr (List.mem_append_right _ hq)))] at live
+    exact live
 
 private theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
     (v.targets.getD []).all store.placeExists = true := by

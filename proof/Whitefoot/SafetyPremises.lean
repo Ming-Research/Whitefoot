@@ -30,9 +30,10 @@ Each field also names the item that owes it.
 conjunct, with the statement that gives each where there is one. Beside it,
 `S5-PREMISES/1882.md` and `S5-PREMISES/1923.md` list those of
 `ContextPremises`, `S5-PREMISES/2067.md` those about what its judges separate,
-`S5-PREMISES/1205.md` the rows #1205 changed, and `S5-PREMISES/1915.md` those
-of `StatePremises` that parallel groups concern; each holds where it differs
-from the list. #762 owes every view the reader gives.
+`S5-PREMISES/1205.md` the rows #1205 changed, `S5-PREMISES/1915.md` those of
+`StatePremises` that parallel groups concern, and `S5-PREMISES/1824.md` those
+of what the entry receives; each holds where it differs from the list. #762
+owes every view the reader gives.
 
 These are conditions of the proof and none of acceptance: a program that
 meets no premise here is accepted all the same, and its safety is then not
@@ -63,7 +64,7 @@ names there, if it resolves to one. What a view's place stands for is not
 chosen: `launchDenotes` reads it from these (`launchReading`). The reading of a
 program gives the last two (#762). -/
 structure Witness (R : Reader) where
-  nodeOf : SourcePt → Option (Nat × Nat)
+  nodeOf : NodeMap SourcePt R.BodyTy
   views : ViewMap
   inMember : SourcePt → Option String
   memberEnd : SourcePt → Option String
@@ -93,6 +94,11 @@ def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Rea
   okTag := w.okTag
   errTag := w.errTag
 
+/-- The code of a program whose entry receives `start`: the runs from its
+start are the program's from `start` (`startWith_started`). -/
+def Reader.started (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed) :
+    Started SiteCode := ⟨R.code src, start, received⟩
+
 /-- How a witness reads the views of the program's sites at their launches,
 with chapter 9's values and targets. -/
 def Witness.launchReading {R : Reader} (w : Witness R) (src : SourceProgram) :
@@ -105,9 +111,9 @@ def Witness.launchReading {R : Reader} (w : Witness R) (src : SourceProgram) :
 
 /-- Chapter 7's view of the program and its execution under a witness, as
 part L4's statements take it. -/
-def Witness.realized {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) :
-    Realized SiteCode SourcePt R.BodyTy where
-  code := R.code src
+def Witness.realized {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed) : Realized (Started SiteCode) SourcePt R.BodyTy where
+  code := R.started src start received
   env := env
   tc := R.cells src
   pr := R.answers src
@@ -115,7 +121,8 @@ def Witness.realized {R : Reader} (w : Witness R) (src : SourceProgram) (env : E
   nodeOf := w.nodeOf
   val := w.ownVal
 
-variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
+variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+  (received : start.Formed)
 
 /-! ## Chapter 7 -/
 
@@ -225,15 +232,16 @@ of chapter 7's. -/
 structure OwnershipPremises : Prop where
   views : letI := R.bodyTypes src; ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src)
     (R.nodeStates src) w.views
-  realizes : RaceFreeRuns (R.code src) env →
-    RealizesRest (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
-  holds : RaceFreeRuns (R.code src) env →
-    ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
-  counted : RaceFreeRuns (R.code src) env → RangesCounted (P := SourcePt) (R.code src) env
+  realizes : RaceFreeRuns (R.started src start received) env →
+    RealizesRest (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
+  holds : RaceFreeRuns (R.started src start received) env →
+    ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  counted : RaceFreeRuns (R.started src start received) env →
+    RangesCounted (P := SourcePt) (R.started src start received) env
   constants : constantsHeld (R.cells src) (R.bodies src)
-    (Machine.start (R.code src) : Machine SourcePt).store = true
-  attempts : RaceFreeRuns (R.code src) env → RowsAttemptTheirNode (w.realized src env)
-  headers : RaceFreeRuns (R.code src) env → HeadersMatchTheirStatements (w.realized src env)
+    (Machine.start (R.started src start received) : Machine SourcePt).store = true
+  attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
+  headers : RaceFreeRuns (R.started src start received) env → HeadersMatchTheirStatements (w.realized src env start received)
   transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
   invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
@@ -241,15 +249,15 @@ structure OwnershipPremises : Prop where
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
-  copies : RaceFreeRuns (R.code src) env → ReturnedCopiesOwnNothing (w.realized src env)
-  handles : RaceFreeRuns (R.code src) env → RowsKeepHandles (w.realized src env)
-  quiet : RaceFreeRuns (R.code src) env → HostValuesHoldNoHandle (w.realized src env)
-  walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)
-  starts : RaceFreeRuns (R.code src) env → StartsWalkTheirType (w.realized src env)
-  edges : RaceFreeRuns (R.code src) env → EdgeInputs (w.realized src env)
+  copies : RaceFreeRuns (R.started src start received) env → ReturnedCopiesOwnNothing (w.realized src env start received)
+  handles : RaceFreeRuns (R.started src start received) env → RowsKeepHandles (w.realized src env start received)
+  quiet : RaceFreeRuns (R.started src start received) env → HostValuesHoldNoHandle (w.realized src env start received)
+  walks : RaceFreeRuns (R.started src start received) env → ExitsWalkTheirType (w.realized src env start received)
+  starts : RaceFreeRuns (R.started src start received) env → StartsWalkTheirType (w.realized src env start received)
+  edges : RaceFreeRuns (R.started src start received) env → EdgeInputs (w.realized src env start received)
   waits : ∃ waits, WaitsFormed waits (R.bodies src)
-  contents : RaceFreeRuns (R.code src) env → StateContentsFit (w.realized src env)
-  types : RaceFreeRuns (R.code src) env → RowsKeepHandleTypes (w.realized src env)
+  contents : RaceFreeRuns (R.started src start received) env → StateContentsFit (w.realized src env start received)
+  types : RaceFreeRuns (R.started src start received) env → RowsKeepHandleTypes (w.realized src env start received)
   literals : literalsWithoutHandles (R.bodies src) = true
 
 /-! ## Chapter 9 -/
@@ -271,10 +279,10 @@ and the other chapters give (part L6).
   (`CellsMatchTypes`; #762). `actualCellsMatch` proves it of the cells read
   from a program's declarations. -/
 structure CallPremises : Prop where
-  realizes : RaceFreeRuns (R.code src) env →
-    RealizesCalls (R.code src) env (R.functions src) (w.realization src)
-  structural : ControlCellsStructural (R.code src) (R.functions src) (w.realization src)
-  members : MembersRealized (R.code src) (R.functions src) (w.realization src)
+  realizes : RaceFreeRuns (R.started src start received) env →
+    RealizesCalls (R.started src start received) env (R.functions src) (w.realization src)
+  structural : ControlCellsStructural (R.started src start received) (R.functions src) (w.realization src)
+  members : MembersRealized (R.started src start received) (R.functions src) (w.realization src)
   cells : letI := R.bodyTypes src; CellsMatchTypes (R.cells src) w.variantOf w.okTag w.errTag
 
 /-! ## Chapters 8, 10 and 11 -/
@@ -303,15 +311,15 @@ newest machine is `NoneTaken`.
   since acceptance derived its obligation. A strand that waits at a guard is
   among them: it executes no row next, so `describes` does not speak of it. -/
 structure DescribedInOrder : Prop where
-  describes : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
-    Execution (R.code src) env (m :: prior) → NoneTaken m →
+  describes : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+    Execution (R.started src start received) env (m :: prior) → NoneTaken m →
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior)
-  stops : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
-    Execution (R.code src) env (m :: prior) → NoneTaken m →
+  stops : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+    Execution (R.started src start received) env (m :: prior) → NoneTaken m →
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior) →
-    ∀ (s : StrandId) (why : String), stepStrand (R.code src) env m s = .stop (.stuck why) →
+    ∀ (s : StrandId) (why : String), stepStrand (R.started src start received) env m s = .stop (.stuck why) →
       stuckOwner why ≠ some .operations
 
 /-- What `StepStaysCovered` and `DescribedRunsCovered` take beside
@@ -341,7 +349,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   of a loop's header or of an invariant statement read through points where the
   state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
   exit's clauses read through (`ExitSources`, #2180); that each write leaves a
-  value (`WriteGives`, #2153, #2154 and #2025 for a row's writes, #2180 and #1995
+  value (`WriteGives`, #2182, #2154 and #2025 for a row's writes, #2180 and #1995
   about a call); and that each value whose measure a relation of the state reads has
   its type (`MeasuresTyped`, #1967).
 - `overlapped`: of an execution that takes a permission, only that no strand is
@@ -354,10 +362,10 @@ structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
   ordered : SymCode.Ordered (R.symbolic src)
-  inOrder : DescribedInOrder (R := R) src env
-  overlapped : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
-    Execution (R.code src) env (m :: prior) → MembersOverlapped m →
-    ∀ (s : StrandId) (why : String), stepStrand (R.code src) env m s = .stop (.stuck why) →
+  inOrder : DescribedInOrder (R := R) src env start received
+  overlapped : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+    Execution (R.started src start received) env (m :: prior) → MembersOverlapped m →
+    ∀ (s : StrandId) (why : String), stepStrand (R.started src start received) env m s = .stop (.stuck why) →
       stuckOwner why ≠ some .operations
 
 /-! ## Chapter 12 -/
@@ -400,8 +408,9 @@ structure StatePremises : Prop where
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
   a member's copy of a cell, and the reader releases no such place (#762).
-  With it, and with `places`, by which the host supplies values, no step names
-  a copy (`siteCode_copiesUnnamed`).
+  With it, with `places`, by which the host supplies values, and with the
+  names of the caller's bindings the trusted base gives (`StartTyped`), no step
+  names a copy (`siteCode_copiesUnnamed`).
 
 No premise is of a reason of chapter 12's. In an accepted source contexts are
 joined, joins have results and no statement starts a host function
@@ -416,13 +425,13 @@ That every start passes only values is proved of the code itself
 (`siteCode_startArgsAreValues`), so it is no premise. -/
 structure ContextPremises : Prop where
   own7 : SeparatesAsOwn7 (R.code src) (R.judges src) (w.launchReading src)
-  facts : LaunchFactsHold (R.code src) env (R.judges src) (w.launchReading src)
-  apart : WidenedApartHolds (R.code src) env (R.judges src) (w.launchReading src)
-  spared : WritesSpareWords (R.code src) env (w.launchReading src)
-  covered : MemberAccessesCovered (R.code src) env (R.views src) (launchDenotes (w.launchReading src))
-  places : RowsNameTheirPlaces (P := SourcePt) (R.code src) env
-  waits : WaitsAreInTheView (R.code src) env (R.judges src) (R.views src)
-  counted : HandlesAreCounted (P := SourcePt) (R.code src) env
+  facts : LaunchFactsHold (R.started src start received) env (R.judges src) (w.launchReading src)
+  apart : WidenedApartHolds (R.started src start received) env (R.judges src) (w.launchReading src)
+  spared : WritesSpareWords (R.started src start received) env (w.launchReading src)
+  covered : MemberAccessesCovered (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))
+  places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
+  waits : WaitsAreInTheView (R.started src start received) env (R.judges src) (R.views src)
+  counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
   sites : SitesFormed (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   names : ReaderNames (R.code src).base.params (R.code src).base.source
@@ -459,17 +468,18 @@ structure RowPremises : Prop where
   formed : SourceFormed (R.code src).base.params (R.code src).base.source
   typed : SourceTyped w.types (R.code src) (R.cells src) (R.answers src) (R.bodies src) w.nodeOf
     (R.functions src) (R.layout src).site
-  references : RaceFreeRuns (R.code src) env → ReferencesKinded (w.realized src env) w.types.runs
-  modeled : StopsExcluded (R.code src) env .unmodeled
+  references : RaceFreeRuns (R.started src start received) env →
+    ReferencesKinded (w.realized src env start received) w.types.runs
+  modeled : StopsExcluded (R.started src start received) env .unmodeled
   texts : ReaderTexts (R.code src).base.params (R.code src).base.source
 
 /-- What each chapter's statements take of one program under one
-environment. -/
+environment, from one start of its entry. -/
 structure ChapterPremises : Prop where
-  ownership : OwnershipPremises w src env
-  calls : CallPremises w src env
-  states : StatePremises (R := R) src env
-  contexts : ContextPremises w src env
-  rows : RowPremises w src env
+  ownership : OwnershipPremises w src env start received
+  calls : CallPremises w src env start received
+  states : StatePremises (R := R) src env start received
+  contexts : ContextPremises w src env start received
+  rows : RowPremises w src env start received
 
 end Kernel

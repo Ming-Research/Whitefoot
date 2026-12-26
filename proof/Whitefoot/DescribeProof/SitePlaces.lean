@@ -135,12 +135,12 @@ theorem places_local {entry : Store} (ok : Lineage.Roots entry) {opened : List (
   · cases at_
     exact own_local _ _
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- Every machine of an execution holds references only to bindings above the
 one that holds them. -/
-theorem stores_local (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.code src) env last)
-    {ms : List (Machine SourcePt)} (ex : Execution (R.code src) env ms) : ∀ n ∈ ms, Lineage.Roots n.store := by
+theorem stores_local (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last)
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) : ∀ n ∈ ms, Lineage.Roots n.store := by
   intro n hn
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem hn
   have reach := newest_reached (execution_suffix ms n earlier ex ⟨later, eq.symm⟩)
