@@ -645,7 +645,9 @@ import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.ConcurrencyProof.SourceMembers
 import Whitefoot.ConcurrencyProof.VariedStore
 import Whitefoot.ConcurrencyProof.OperandRows
+import Whitefoot.ConcurrencyProof.CellRows
 import Whitefoot.ConcurrencyProof.VariedStep
+import Whitefoot.ConcurrencyProof.CellSteps
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable
