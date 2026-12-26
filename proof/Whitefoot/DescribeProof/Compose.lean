@@ -99,7 +99,7 @@ theorem kept_way {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {t : Array Event} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) {p0 : SPt} {acts0 : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (given : (p0, acts0, info) ∈ (R.symbolic src).starts) {first : SPt}
-    (from_ : first = p0 ∨ startReach p0 first = true) (reached : startReach p0 (SPt.of f.point) = true)
+    (from_ : first = p0 ∨ Reader.startReach p0 first = true) (reached : Reader.startReach p0 (SPt.of f.point) = true)
     {args : List (String × Held)} {p r : SPt} {a last : ArrivalAt (R.setting src)} {before to_ : SValuation → Prop}
     (way : R.StepWay src (R.ValidIn src f.act t ends) p a before r last to_) :
     r = SPt.of f.point → R.Traced src s f.act (m :: prior) p a before →
@@ -131,7 +131,7 @@ theorem way_begins {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {g : Frame SourcePt} {args : List (String × Held)} {acts : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (row : R.StartRow src (m :: prior) s f.act n later g args acts info)
     (reach : Reader.InReach (m :: prior) s f.act later (SPt.of g.point)) :
-    ∃ first, (first = SPt.of g.point ∨ startReach (SPt.of g.point) first = true) ∧
+    ∃ first, (first = SPt.of g.point ∨ Reader.startReach (SPt.of g.point) first = true) ∧
       (start = first ∨ (R.Between src start ∧ R.Leads src first start)) := by
   have sub := start_before row
   unfold Reader.StartsFrom at from_
@@ -176,7 +176,7 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     slots, ?_⟩
   intro n later g args acts info row reach
   obtain ⟨first, near, came⟩ := way_begins ex from_ row reach
-  have reached : startReach (SPt.of g.point) (SPt.of f.point) = true := by
+  have reached : Reader.startReach (SPt.of g.point) (SPt.of f.point) = true := by
     refine reach m prior (List.suffix_refl _) ?_ f ready rfl
     have size := (start_before row).length_le
     simp only [List.length_cons] at size

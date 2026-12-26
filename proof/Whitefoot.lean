@@ -1238,6 +1238,7 @@ import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.StartedCalls
+import Whitefoot.DescribeProof.ExitReads
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing

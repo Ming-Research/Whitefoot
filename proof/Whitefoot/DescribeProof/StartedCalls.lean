@@ -115,8 +115,8 @@ theorem transfer_congr {derives : State σ → Obligation → Bool} {l l' : SPt 
   | step p acts => simp only [transferRule, same p List.mem_cons_self]
   | join j f ins =>
     have looks : ∀ (ins : List (SPt × List (Act σ))), (∀ x ∈ ins, l x.1 = l' x.1) →
-        ins.mapM (fun (p, acts) => (l p).map (·.applyAll acts)) =
-          ins.mapM (fun (p, acts) => (l' p).map (·.applyAll acts)) := by
+        ins.mapM (fun ((p, acts) : SPt × List (Act σ)) => (l p).map fun st => st.applyAll acts) =
+          ins.mapM (fun ((p, acts) : SPt × List (Act σ)) => (l' p).map fun st => st.applyAll acts) := by
       intro ins
       induction ins with
       | nil => intro _; rfl
@@ -142,9 +142,6 @@ theorem state_made {c : SrcCode σ} {derives : State σ → Obligation → Bool}
   have unfolded : statesOf c derives = (SymCode.order c).foldl next [] := by
     unfold statesOf
     congr 1
-    funext acc p
-    simp only [next]
-    cases transfer σ derives (fun q => acc.lookup q) (SymCode.into c p) <;> rfl
   have keeps : ∀ (post : List SPt) (acc : List (SPt × State σ)) (d : SPt), d ∉ post →
       (post.foldl next acc).lookup d = acc.lookup d := by
     intro post
@@ -466,7 +463,7 @@ theorem leads_on {first p q : SPt} (came : p = first ∨ (R.Between src p ∧ R.
 arguments of the call it started. -/
 theorem step_kept (known : CodeKnown R src) {p0 : SPt} {acts0 : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (given : (p0, acts0, info) ∈ (R.symbolic src).starts) {first last : SPt}
-    (from_ : first = p0 ∨ startReach p0 first = true) (to_ : startReach p0 last = true) {p q : SPt}
+    (from_ : first = p0 ∨ Reader.startReach p0 first = true) (to_ : Reader.startReach p0 last = true) {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop} {args : List (String × Held)}
     (step : SymStep (R.symbolic src) (R.derives src) p a before q b after) (run : R.Run src q b after)
     (came : p = first ∨ (R.Between src p ∧ R.Leads src first p))
