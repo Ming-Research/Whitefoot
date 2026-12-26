@@ -329,7 +329,7 @@ impl<'unit> Checker<'_, 'unit> {
         // dead root would leave the rest uninitialized.
         if !local.live && !suffixes.is_empty() {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
                 node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
@@ -1039,14 +1039,14 @@ impl<'unit> Checker<'_, 'unit> {
                 let copy = self.types.is_copy_type(check_context, ty)?;
                 if options.explicit_move && copy && Checker::judges_class_spelling(check_context) {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.moved_copy_rule(node)?,
                         use_node,
                         self.ownership_issue(check_context, node, ty, true, None, None)?,
                     );
                 }
                 if !copy && !options.explicit_move {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                         use_node,
                         self.ownership_issue(check_context, node, ty, false, None, None)?,
                     );
@@ -1298,7 +1298,7 @@ impl<'unit> Checker<'_, 'unit> {
                 let constant = self.types.constant(constant)?;
                 if !self.types.is_copy_type(check_context, constant.ty)? {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                         use_node,
                         self.ownership_issue(
                             check_context,
@@ -2130,7 +2130,7 @@ impl<'unit> TypeContext<'unit> {
             super::linearity::LinearityClass::Linear
         ) {
             return self.declarations.issue_node(
-                SemanticRule::Win3,
+                self.declarations.cited(SemanticRule::Win3, SemanticRule::Win4),
                 node,
                 SemanticIssueKind::LinearAssignmentTarget {
                     target_type: self.checked_type_name(ty)?,

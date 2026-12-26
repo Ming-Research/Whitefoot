@@ -360,7 +360,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let covered = self
             .types
-            .covered_field_releases(check_context, place, &fields, &covered)?;
+            .covered_field_releases(check_context, (place, node), &fields, &covered)?;
         Ok(Checker::continuing_statement(
             CheckedStatement::DestructuringLet {
                 node_path: self.types.declarations.tree.path(node)?.clone(),
@@ -687,11 +687,12 @@ impl<'unit> TypeContext<'unit> {
     /// The owner ceases to exist at the statement, so each covered field's
     /// own release action runs there. A covered field that is linear has no
     /// such action: it is a remaining linear part of a consumed owner, which
-    /// is [WIN-3]'s hard error at the complete consumed `place`.
+    /// is [WIN-3]'s hard error at the complete consumed `place`, and under the
+    /// draft [PROV-7]'s at the destructuring that covers it.
     fn covered_field_releases(
         &self,
         check_context: &CheckContext<'_>,
-        place: NodeId,
+        (place, destructuring): (NodeId, NodeId),
         fields: &[super::super::super::model::CheckedField],
         covered: &[usize],
     ) -> Result<Vec<CheckedProjectedDrop>, CheckStop> {
@@ -705,8 +706,8 @@ impl<'unit> TypeContext<'unit> {
                 .is_some()
             {
                 return self.declarations.issue_node(
-                    SemanticRule::Win3,
-                    place,
+                    self.declarations.cited(SemanticRule::Win3, SemanticRule::Prov7),
+                    self.declarations.rule_set().select(place, destructuring),
                     SemanticIssueKind::InvalidElementMove {
                         mechanical_fix:
                             "take it in the same destructuring: let N(f: a, ..) = move v;",
@@ -967,7 +968,7 @@ impl<'unit> DeclarationInventory<'unit> {
         node: NodeId,
     ) -> Result<T, CheckStop> {
         self.issue_node(
-            SemanticRule::Gram10,
+            self.cited(SemanticRule::Gram10, SemanticRule::Gram8),
             node,
             SemanticIssueKind::InvalidMatchFields {
                 variant: written.to_owned(),

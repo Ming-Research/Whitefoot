@@ -143,7 +143,7 @@ impl<'unit> Checker<'_, 'unit> {
                     if direct_give {
                         SemanticRule::Give1
                     } else {
-                        SemanticRule::Fn1
+                        self.types.declarations.cited(SemanticRule::Fn1, SemanticRule::Fn11)
                     },
                     statement,
                     if direct_give {
@@ -429,7 +429,7 @@ impl<'unit> Checker<'_, 'unit> {
                     Some(earlier) if earlier == delivered => {}
                     Some((mode, ty)) => {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Give1,
+                            self.types.declarations.cited(SemanticRule::Give1, SemanticRule::Give2),
                             node,
                             SemanticIssueKind::type_mismatch(
                                 self.types.checked_value_name(mode, ty)?,

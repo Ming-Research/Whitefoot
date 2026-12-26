@@ -571,7 +571,7 @@ impl Checker<'_, '_> {
             return invalid;
         };
         let Some((expected, found)) = operand else {
-            return self.types.declarations.issue_value(SemanticRule::Op1, at, SemanticIssueKind::invalid_operation());
+            return self.types.declarations.issue_value(SemanticRule::Op7, at, SemanticIssueKind::invalid_operation());
         };
         let named = |ty| self.types.checked_value_name(CheckedMode::Own, ty);
         match (named(expected), named(found)) {

@@ -221,6 +221,11 @@ impl<'unit> DeclarationInventory<'unit> {
             .find(|usage| usage.role() == role)
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
     }
+    /// The rule a rejection cites: `active` under the active specification,
+    /// `draft` where the draft states the failed condition in another rule.
+    pub(super) fn cited(&self, active: SemanticRule, draft: SemanticRule) -> SemanticRule {
+        self.rule_set().select(active, draft)
+    }
     pub(super) fn issue_value(
         &self,
         rule: SemanticRule,

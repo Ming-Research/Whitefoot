@@ -413,7 +413,7 @@ impl Checker<'_, '_> {
         };
         if first.spelling() == second.spelling() {
             return self.invalid_range(
-                SemanticRule::Range5,
+                self.types.declarations.cited(SemanticRule::Range5, SemanticRule::Par3),
                 node,
                 "a certificate names its two iterations alike",
                 "give the two iterations of `apart` distinct names",
@@ -459,7 +459,7 @@ impl Checker<'_, '_> {
                 .has_fixed(step, FixedTerminal::Times)?
             {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     step,
                     "a certificate step repeats a premise",
                     "write each instance as its own `use NAME(arguments);` step",
@@ -478,7 +478,7 @@ impl Checker<'_, '_> {
                 .first_child_with(premise, Production::AtomList)?
             else {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     step,
                     "a certificate step does not instantiate a range fact",
                     "write `use NAME(arguments);` naming a range fact and one term per bound variable",
@@ -499,7 +499,7 @@ impl Checker<'_, '_> {
             }
             let Some(arity) = facts.get(&declaration).copied() else {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     premise,
                     "the named fact is not a range fact this loop may use",
                     "name a range `requires` of this function or a range invariant of an enclosing counted loop",
@@ -512,7 +512,7 @@ impl Checker<'_, '_> {
                 .children_with(list, Production::Atom)?;
             if atoms.len() != arity {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     premise,
                     "the step gives a different number of terms than the fact has bound variables",
                     "give one term for each bound variable of the fact, in order",
@@ -553,7 +553,7 @@ impl Checker<'_, '_> {
             .has_fixed(step, FixedTerminal::Times)?
         {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 step,
                 "a certificate step repeats a premise",
                 "write each instance as its own `use NAME(arguments);` step",
@@ -566,7 +566,7 @@ impl Checker<'_, '_> {
             .first_child_with(premise, Production::AtomList)?
         else {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 premise,
                 "a range fact needs an instance",
                 "write `use NAME(arguments);` with one term per bound variable",
@@ -593,7 +593,7 @@ impl Checker<'_, '_> {
             .map(|clause| clause.binders.len());
         let Some(arity) = arity else {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 premise,
                 "the named fact is not a range fact this proof may use",
                 "name a range requirement or a range invariant of an enclosing loop",
@@ -606,7 +606,7 @@ impl Checker<'_, '_> {
             .children_with(list, Production::Atom)?;
         if atoms.len() != arity {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 premise,
                 "the step gives a different number of terms than the fact has bound variables",
                 "give one term for each bound variable of the fact, in order",
@@ -766,7 +766,7 @@ impl Checker<'_, '_> {
                 };
                 (
                     node,
-                    SemanticRule::Range5,
+                    self.types.declarations.cited(SemanticRule::Range5, SemanticRule::Par3),
                     SemanticIssueKind::UndischargedApart {
                         pair,
                         disposition: None,

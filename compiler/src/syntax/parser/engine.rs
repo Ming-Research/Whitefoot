@@ -185,6 +185,7 @@ impl<'classified> Parser<'classified> {
             .last()
             .ok_or(Stop::Compiler(ParseCompilerFailure::MissingProductionFrame))?;
         let mut context = ProbeContext {
+            rules: self.classified.source_bundle().rule_set(),
             production: frame.production,
             atom_only: frame.atom_only,
             in_contract: frame.in_contract,

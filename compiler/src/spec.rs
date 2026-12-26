@@ -52,7 +52,9 @@ impl fmt::Display for SpecHash {
 /// ordinary value made by `map_new`, and an atomic block that rebinds its
 /// binding leaves the state's type invariants unproved at each edge that
 /// leaves it [REL-6]. A relation the draft does not form is rejected where
-/// it is written [REL-5], with the reason and its repair.
+/// it is written [REL-5], with the reason and its repair. A rejection both make
+/// cites the rule of the set it is judged under that states the failed
+/// condition.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum RuleSet {
@@ -62,6 +64,16 @@ pub enum RuleSet {
     /// The draft specification's shared-state and relation-formation rules,
     /// beside the active ones.
     Draft,
+}
+
+impl RuleSet {
+    /// `active` under the active specification, `draft` under the draft.
+    pub(crate) fn select<Value>(self, active: Value, draft: Value) -> Value {
+        match self {
+            Self::Active => active,
+            Self::Draft => draft,
+        }
+    }
 }
 
 /// Repository-relative stable paths of the active kernel specification's two

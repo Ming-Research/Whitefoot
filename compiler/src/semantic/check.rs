@@ -2273,7 +2273,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
         if checked.can_continue {
             return Err(CheckStop::source_issue(SemanticIssue {
-                rule: SemanticRule::Fn1,
+                rule: self.types.declarations.cited(SemanticRule::Fn1, SemanticRule::Fn11),
                 location: SemanticLocation::SourceNode(
                     self.types.declarations.tree.path(signature.node)?.clone(),
                     self.types
@@ -3478,7 +3478,7 @@ impl<'unit> TypeContext<'unit> {
         // the declaring module.
         if !public && self.declarations.in_published_header(node)? {
             return self.declarations.issue_node(
-                SemanticRule::Mod6,
+                self.declarations.cited(SemanticRule::Mod6, SemanticRule::Mod14),
                 node,
                 SemanticIssueKind::InaccessibleField {
                     field: name.to_owned(),

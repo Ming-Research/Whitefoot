@@ -535,6 +535,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
         let declaration_index = DeclarationIndex::build(&declarations);
         let modules = ModuleView {
             modules: bundle.modules(),
+            rules: bundle.rule_set(),
         };
         // [MOD-7] an interface declaration and its definition are one
         // function; [MOD-4] every alias target resolves before inventory, so
@@ -565,7 +566,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
             &declaration_by_role,
             &prelude.builtins,
             &alias_issues,
-            bundle.modules(),
+            &modules,
         )? {
             return Err(BuildStop::Issue(Box::new(issue)));
         }

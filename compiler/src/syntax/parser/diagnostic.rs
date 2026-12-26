@@ -46,6 +46,8 @@ pub(crate) struct DiagnosticSite<'tokens> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct ProbeContext {
+    /// The rules the source is judged under, which a rejection cites.
+    pub(crate) rules: crate::RuleSet,
     pub(crate) production: Production,
     pub(crate) atom_only: bool,
     /// Whether an open production frame is the `contract_block` of GRAM-2.
@@ -595,7 +597,7 @@ fn qualified_value_override(context: ProbeContext, cursor: usize) -> Option<Synt
         )));
     }
     Some(SyntaxIssue {
-        rule: SyntaxRule::Mod5,
+        rule: context.rules.select(SyntaxRule::Mod5, SyntaxRule::Mod13),
         coordinate: site.path.path(),
         expected: expected.finish(),
         mechanical_fix: Some(SyntaxRepair::QualifiedValue(site.path)),
@@ -1335,6 +1337,7 @@ fn probe(
                 match node.kind() {
                     GrammarNodeKind::Production(production) => {
                         let nested = ProbeContext {
+                            rules: task_context.rules,
                             production,
                             atom_only: node.is_atom_only_reference(),
                             in_contract: task_context.in_contract

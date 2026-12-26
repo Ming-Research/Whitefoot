@@ -77,6 +77,7 @@ struct InventoryTables<'a> {
     /// The first match-field role of each owner node, so a binder finds
     /// its paired field without scanning every role.
     match_fields: std::collections::HashMap<NodeId, usize>,
+    rules: crate::RuleSet,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -90,7 +91,7 @@ pub(super) fn check_declaration_inventory(
     declaration_by_role: &[Option<usize>],
     prelude_origins: &[super::super::PreludeDeclarationId],
     alias_issues: &[(usize, ResolutionIssue)],
-    modules: &[crate::ModuleRecord],
+    modules: &super::lookup::ModuleView<'_>,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     check_inventory(
         topology,
@@ -118,7 +119,7 @@ fn check_inventory(
     declaration_by_role: &[Option<usize>],
     prelude_origins: &[super::super::PreludeDeclarationId],
     alias_issues: &[(usize, ResolutionIssue)],
-    modules: &[crate::ModuleRecord],
+    modules: &super::lookup::ModuleView<'_>,
     include: impl Fn(&ClassifiedRole) -> bool,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     if declarations.len() != metas.len()
@@ -145,6 +146,7 @@ fn check_inventory(
         index,
         prelude_origins,
         match_fields,
+        rules: modules.rules,
     };
     for (role_index, role) in roles.iter().enumerate() {
         if !include(role) {
@@ -170,7 +172,7 @@ fn check_inventory(
                 !index.with_spelling(candidate).is_empty()
             });
             return Ok(Some(ResolutionIssue {
-                rule: ResolutionRule::Form3,
+                rule: modules.rules.select(ResolutionRule::Form3, ResolutionRule::Type6),
                 origin: role.origin.clone(),
                 kind: ResolutionIssueKind::ReservedName {
                     spelling: checked_spelling.to_owned(),
@@ -241,11 +243,12 @@ fn check_inventory(
                 .as_bytes()
                 .first()
                 .is_some_and(u8::is_ascii_lowercase)
-            && let Some(parent) = modules.get(module.index())
+            && let Some(parent) = modules.modules.get(module.index())
         {
             let mut child = parent.path().to_vec();
             child.push(declaration.spelling.clone());
             if modules
+                .modules
                 .iter()
                 .any(|module| module.is_at(parent.package(), &child))
             {
@@ -392,7 +395,7 @@ fn match_binder_issue(
         || !arm_entry_conflicts.is_empty()
     {
         return Ok(Some(ResolutionIssue {
-            rule: ResolutionRule::Gram10,
+            rule: tables.rules.select(ResolutionRule::Gram10, ResolutionRule::Gram8),
             origin: declaration.origin.clone(),
             kind: ResolutionIssueKind::MatchBinderFreshness {
                 spelling: declaration.spelling.clone(),

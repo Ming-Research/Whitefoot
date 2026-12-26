@@ -50,7 +50,7 @@ impl TypeContext<'_> {
             }
         }
         if let Some(ty) = selected {
-            self.require_equality_type(context.check_context, node, ty, SemanticRule::Op1)?;
+            self.require_equality_type(context.check_context, node, ty, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))?;
         }
         Ok(())
     }
@@ -167,7 +167,7 @@ impl TypeContext<'_> {
         }
         if left.mode != CheckedMode::Own {
             return self.declarations.issue_node(
-                SemanticRule::Op1,
+                self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                 *left_node,
                 SemanticIssueKind::InvalidEqualityType {
                     mechanical_fix: super::super::repairs::value_equality_repair(
@@ -177,7 +177,7 @@ impl TypeContext<'_> {
                 },
             );
         }
-        self.require_equality_type(context, node, selected, SemanticRule::Op1)
+        self.require_equality_type(context, node, selected, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))
     }
 
     pub(in crate::semantic::check) fn require_equality_type(

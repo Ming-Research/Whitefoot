@@ -4,6 +4,23 @@ use super::*;
 
 impl Checker<'_, '_> {
     #[allow(clippy::too_many_arguments)]
+    /// The rule a `move` written on the copy value at `place` breaks: under
+    /// the draft, its spelling is OWN-16's where the place is rooted in an
+    /// own-mode binding, and consuming a place a reference reaches is
+    /// OWN-1's, the rule defined first [DIAG-4].
+    pub(in crate::semantic::check) fn moved_copy_rule(
+        &self,
+        place: NodeId,
+    ) -> Result<crate::SemanticRule, CheckStop> {
+        let declarations = &self.types.declarations;
+        let draft = if declarations.tree.place_has_dereference(place)? {
+            crate::SemanticRule::Own1
+        } else {
+            crate::SemanticRule::Own16
+        };
+        Ok(declarations.cited(crate::SemanticRule::Own1, draft))
+    }
+
     pub(in crate::semantic::check) fn ownership_issue(
         &self,
         check_context: &CheckContext<'_>,

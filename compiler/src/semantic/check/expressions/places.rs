@@ -275,7 +275,7 @@ impl<'unit> Checker<'_, 'unit> {
         let copy = place.measure.is_some() || self.types.is_copy_type(check_context, place.ty)?;
         if copy && options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.moved_copy_rule(node)?,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -460,7 +460,7 @@ impl<'unit> Checker<'_, 'unit> {
                 || !self.types.declarations.tree.place_has_dereference(node)?
             {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Own1,
+                    self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                     use_node,
                     self.ownership_issue(
                         check_context,
@@ -1659,7 +1659,7 @@ impl<'unit> TypeContext<'unit> {
                     // enum still cannot be abandoned by this consume.
                     if let Some(obligation) = self.linear_release_obligation(check_context, ty)? {
                         return self.declarations.issue_node(
-                            SemanticRule::Prov6,
+                            self.declarations.cited(SemanticRule::Prov6, SemanticRule::Prov7),
                             place_node,
                             SemanticIssueKind::LinearValuePartiallyConsumed {
                                 obligation,

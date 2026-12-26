@@ -2701,7 +2701,7 @@ impl<'unit> DeclarationInventory<'unit> {
             return Ok(());
         }
         self.issue_node(
-            SemanticRule::Own1,
+            self.cited(SemanticRule::Own1, SemanticRule::Own17),
             node,
             SemanticIssueKind::UseAfterMove {
                 mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,

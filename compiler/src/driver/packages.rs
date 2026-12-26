@@ -13,7 +13,7 @@ use crate::graph::{
     form_package_graph, graph_bindings, registered_paths,
 };
 use crate::{
-    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, Package,
+    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, Package, RuleSet,
     discover_module_sources, read_graph_record,
 };
 
@@ -98,7 +98,7 @@ fn compute_module_program_format(
     graph_path: &Path,
     limits: CompilerLimits,
 ) -> Result<Vec<FormattedFile>, ModuleProgramFailure> {
-    let (graph, mut files) = load_module_program_graph(graph_path, limits, true)?;
+    let (graph, mut files) = load_module_program_graph(graph_path, limits, RuleSet::Active, true)?;
     let root = program_root(graph_path);
     let sources = discover_module_sources(&root, &graph)?;
     let inputs = sources
@@ -160,13 +160,24 @@ pub fn form_module_program_graph(
     graph_path: &Path,
     limits: CompilerLimits,
 ) -> Result<ModuleGraph, ModuleProgramFailure> {
-    load_module_program_graph(graph_path, limits, false).map(|(graph, _)| graph)
+    form_module_program_graph_under(graph_path, limits, RuleSet::Active)
+}
+
+/// [`form_module_program_graph`] citing the rules of `rule_set`.
+#[doc(hidden)]
+pub fn form_module_program_graph_under(
+    graph_path: &Path,
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+) -> Result<ModuleGraph, ModuleProgramFailure> {
+    load_module_program_graph(graph_path, limits, rule_set, false).map(|(graph, _)| graph)
 }
 
 /// The package walk and graph judgments shared by checking and formatting.
 fn load_module_program_graph(
     graph_path: &Path,
     limits: CompilerLimits,
+    rules: RuleSet,
     formatting: bool,
 ) -> Result<(ModuleGraph, Vec<FormattedFile>), ModuleProgramFailure> {
     let root = program_root(graph_path);
@@ -214,7 +225,7 @@ fn load_module_program_graph(
             },
         )
         .map_err(graph_compiler_failure)?
-        .map_err(|issue| rejection(&package.bundle, &issue))?;
+        .map_err(|issue| rejection(&package.bundle, &issue, rules))?;
         formed.push(FormedPackage {
             package: kind,
             label: package.label.clone(),
@@ -252,6 +263,7 @@ fn walk(
                     coordinate: binding.coordinate,
                     kind,
                 },
+                RuleSet::default(),
             ))
         };
         let mut reached = packages[place].root.clone();
@@ -381,7 +393,7 @@ fn load(
     let canonical = canonical_syntax(&bundle, limits, true)?;
     let written = graph_bindings(&canonical)
         .map_err(graph_compiler_failure)?
-        .map_err(|issue| rejection(&bundle, &issue))?;
+        .map_err(|issue| rejection(&bundle, &issue, RuleSet::default()))?;
     Ok(LoadedPackage {
         root,
         identity,
@@ -402,11 +414,12 @@ fn identity_of(path: &Path) -> Result<PathBuf, DiscoveryFailure> {
     })
 }
 
-/// A graph rejection at its record [MOD-1, MOD-11].
-fn rejection(bundle: &SourceBundle, issue: &GraphIssue) -> CompilationFailure {
+/// A graph rejection at its record [MOD-1, MOD-11]. What a graph's bindings
+/// break has one rule in every set; what its rows break is cited by `rules`.
+fn rejection(bundle: &SourceBundle, issue: &GraphIssue, rules: RuleSet) -> CompilationFailure {
     CompilationFailure::at_source(
         CompilationStage::ModuleGraph,
-        issue.rule_id(),
+        issue.rule_id(rules),
         issue,
         bundle,
         issue.coordinate(),

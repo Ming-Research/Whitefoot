@@ -1011,10 +1011,25 @@ pub enum ResolutionRule {
     Mod9,
     /// The standard library's own qualifier.
     Mod10,
+    /// The names a binder list writes, under the draft.
+    Gram8,
+    /// The family an operation's spelling names, under the draft.
+    Op7,
+    /// The range fact a certificate step names, under the draft.
+    Prf2,
+    /// The place of the alias header, under the draft.
+    Mod12,
+    /// What a public signature may name, under the draft.
+    Mod14,
+    /// A definition that repeats its interface declaration, under the draft.
+    Mod15,
+    /// Where a heap declaration may stand, under the draft.
+    Prog4,
 }
 
 impl ResolutionRule {
-    /// Returns the exact numbered rule spelling from the active kernel specification.
+    /// Returns the exact numbered rule spelling from the specification the unit
+    /// is judged under.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
@@ -1043,6 +1058,13 @@ impl ResolutionRule {
             Self::Mod7 => "MOD-7",
             Self::Mod9 => "MOD-9",
             Self::Mod10 => "MOD-10",
+            Self::Gram8 => "GRAM-8",
+            Self::Op7 => "OP-7",
+            Self::Prf2 => "PRF-2",
+            Self::Mod12 => "MOD-12",
+            Self::Mod14 => "MOD-14",
+            Self::Mod15 => "MOD-15",
+            Self::Prog4 => "PROG-4",
         }
     }
 }

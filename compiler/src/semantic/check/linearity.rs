@@ -468,7 +468,7 @@ impl<'unit> TypeContext<'unit> {
         let obligation = self.checked_type_name(ty)?;
         let kind = self.linear_value_kind(check_context, ty)?;
         self.declarations.issue_node(
-            SemanticRule::Prov6,
+            self.declarations.cited(SemanticRule::Prov6, SemanticRule::Prov7),
             node,
             SemanticIssueKind::LinearValuePartiallyConsumed {
                 residual: obligation.clone(),
@@ -491,7 +491,7 @@ impl<'unit> TypeContext<'unit> {
                 continue;
             };
             self.declarations.issue_node::<()>(
-                SemanticRule::Prov6,
+                self.declarations.cited(SemanticRule::Prov6, SemanticRule::Prov7),
                 node,
                 SemanticIssueKind::LinearValuePartiallyConsumed {
                     obligation,
@@ -599,7 +599,7 @@ impl<'unit> TypeContext<'unit> {
         }
         let argument = self.checked_type_name(argument)?;
         self.declarations.issue_node::<()>(
-            SemanticRule::Prov6,
+            self.declarations.cited(SemanticRule::Prov6, SemanticRule::Fn2),
             node,
             SemanticIssueKind::LinearityBoundMismatch {
                 parameter: parameter.to_owned(),

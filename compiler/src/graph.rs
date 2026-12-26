@@ -288,7 +288,7 @@ pub struct GraphIssue {
 impl GraphIssue {
     /// Returns the numbered rule owning the rejection.
     #[must_use]
-    pub const fn rule_id(&self) -> &'static str {
+    pub fn rule_id(&self, rules: crate::RuleSet) -> &'static str {
         match self.kind {
             GraphIssueKind::StandardPath { .. }
             | GraphIssueKind::UnknownStandardModule { .. }
@@ -296,9 +296,11 @@ impl GraphIssue {
             GraphIssueKind::InvalidLocation { .. }
             | GraphIssueKind::DuplicateBindingName { .. }
             | GraphIssueKind::DuplicatePackage { .. }
-            | GraphIssueKind::BindingCycle { .. }
-            | GraphIssueKind::UnboundPackage { .. }
-            | GraphIssueKind::UnknownBoundModule { .. } => "MOD-11",
+            | GraphIssueKind::BindingCycle { .. } => "MOD-11",
+            // A dependency rooted at a bound name, which the draft states
+            // apart from the binding.
+            GraphIssueKind::UnboundPackage { .. }
+            | GraphIssueKind::UnknownBoundModule { .. } => rules.select("MOD-11", "MOD-16"),
             _ => "MOD-1",
         }
     }

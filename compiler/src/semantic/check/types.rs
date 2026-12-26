@@ -491,7 +491,7 @@ impl<'unit> Checker<'_, 'unit> {
             && !self.types.declarations.tree.is_prelude_node(node)?
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Stor8,
+                self.types.declarations.cited(SemanticRule::Stor8, SemanticRule::Prog5),
                 node,
                 SemanticIssueKind::HeapTypeUnderNoHeap {
                     spelling: expected.to_owned(),

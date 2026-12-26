@@ -172,7 +172,7 @@ impl<'unit> Checker<'_, 'unit> {
             .is_some()
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Gram11,
+                self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
                 node,
                 SemanticIssueKind::InvalidNamedArguments {
                     callee: spelling.to_owned(),
@@ -209,7 +209,7 @@ impl<'unit> Checker<'_, 'unit> {
         let operand_count = operation.operand_count();
         if atoms.len() != operand_count {
             return self.types.declarations.issue_node(
-                SemanticRule::Op1,
+                self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -275,7 +275,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         let [source, destination] = arguments.as_slice() else {
             return self.types.declarations.issue_node(
-                SemanticRule::Op1,
+                self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -289,7 +289,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .first_child_with(argument, Production::Type)?
                 .ok_or_else(|| {
                     self.types.declarations.issue_value(
-                        SemanticRule::Op1,
+                        self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                         node,
                         SemanticIssueKind::invalid_operation(),
                     )
@@ -308,7 +308,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             let Some(ty) = CheckedNumericType::from_type(ty) else {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Op1,
+                    self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                     node,
                     SemanticIssueKind::invalid_operation(),
                 );
@@ -404,7 +404,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         if targs.len() != 1 {
             return self.types.declarations.issue_node(
-                SemanticRule::Op1,
+                self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -416,7 +416,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(targs[0], Production::Type)?
             .ok_or_else(|| {
                 self.types.declarations.issue_value(
-                    SemanticRule::Op1,
+                    self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                     node,
                     SemanticIssueKind::invalid_operation(),
                 )
@@ -464,7 +464,7 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Result<(), CheckStop> {
         if self.tree.argument_list(node)?.is_some() {
             return self.issue_node(
-                SemanticRule::Op1,
+                self.cited(SemanticRule::Op1, SemanticRule::Op7),
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -484,7 +484,7 @@ impl<'unit> DeclarationInventory<'unit> {
             .is_some()
         {
             return self.issue_node(
-                SemanticRule::Gram11,
+                self.cited(SemanticRule::Gram11, SemanticRule::Gram8),
                 node,
                 SemanticIssueKind::InvalidNamedArguments {
                     callee: spelling.to_owned(),
@@ -504,7 +504,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 return Ok(Vec::new());
             }
             return self.issue_node(
-                SemanticRule::Op1,
+                self.cited(SemanticRule::Op1, SemanticRule::Op7),
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -512,14 +512,14 @@ impl<'unit> DeclarationInventory<'unit> {
         let atoms = self.tree.children_with(list, Production::Atom)?;
         if atoms.len() < expected {
             return self.issue_node(
-                SemanticRule::Op1,
+                self.cited(SemanticRule::Op1, SemanticRule::Op7),
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
         }
         if atoms.len() > expected {
             return self.issue_node(
-                SemanticRule::Op1,
+                self.cited(SemanticRule::Op1, SemanticRule::Op7),
                 atoms[expected],
                 SemanticIssueKind::invalid_operation(),
             );
@@ -543,7 +543,7 @@ impl<'unit> TypeContext<'unit> {
         let operand_count = operation.operand_count();
         if operands.len() != operand_count {
             return self.declarations.issue_node(
-                SemanticRule::Op1,
+                self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -678,7 +678,7 @@ impl<'unit> TypeContext<'unit> {
                             _ => SemanticIssueKind::invalid_operation(),
                         };
                         return self.declarations.issue_node(
-                            SemanticRule::Op1,
+                            self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                             node,
                             kind,
                         );

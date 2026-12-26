@@ -837,7 +837,7 @@ impl<'unit> Checker<'_, 'unit> {
             if header == MatchArmHeader::Else {
                 if fallback.is_some() || ordinal + 1 != arm_nodes.len() {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Gram12,
+                        self.types.declarations.cited(SemanticRule::Gram12, SemanticRule::Gram14),
                         arm_node,
                         SemanticIssueKind::InvalidIntegerMatchArm {
                             reason: "an integer match has at most one `else`, in its final arm"
@@ -921,7 +921,7 @@ impl<'unit> Checker<'_, 'unit> {
             };
             if let Some(earlier) = seen.insert(integer, arm_node) {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Gram12,
+                    self.types.declarations.cited(SemanticRule::Gram12, SemanticRule::Gram14),
                     arm_node,
                     SemanticIssueKind::DuplicateIntegerMatchValue {
                         value: integer,
@@ -942,7 +942,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         if seen.is_empty() {
             return self.types.declarations.issue_node(
-                SemanticRule::Gram12,
+                self.types.declarations.cited(SemanticRule::Gram12, SemanticRule::Gram14),
                 node,
                 SemanticIssueKind::InvalidIntegerMatchArm {
                     reason: "an integer match has at least one value arm".to_owned(),
@@ -1149,7 +1149,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .is_some()
                 {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Win3,
+                        self.types.declarations.cited(SemanticRule::Win3, SemanticRule::Prov7),
                         arm,
                         SemanticIssueKind::InvalidElementMove {
                             mechanical_fix: "bind the linear payload in the arm and consume it: V(f: a, ..) => { ... }",
@@ -1350,7 +1350,7 @@ impl<'unit> DeclarationInventory<'unit> {
         node: NodeId,
     ) -> Result<ResultValue, CheckStop> {
         self.issue_node(
-            SemanticRule::Gram10,
+            self.cited(SemanticRule::Gram10, SemanticRule::Gram8),
             node,
             SemanticIssueKind::InvalidMatchFields {
                 variant: variant.name.clone(),

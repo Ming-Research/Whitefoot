@@ -29,7 +29,7 @@ impl<'unit> Checker<'_, 'unit> {
             .is_some()
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Gram11,
+                self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
                 node,
                 SemanticIssueKind::InvalidNamedArguments {
                     callee: spelling.to_owned(),
@@ -42,7 +42,7 @@ impl<'unit> Checker<'_, 'unit> {
             let source_type = self.types.checked_type_name(source.ty())?;
             let destination_type = self.types.checked_type_name(destination.ty())?;
             return self.types.declarations.issue_node(
-                SemanticRule::Op1,
+                self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                 node,
                 SemanticIssueKind::InvalidOperation {
                     operation: Some(spelling.to_owned()),

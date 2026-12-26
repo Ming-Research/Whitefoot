@@ -283,6 +283,30 @@ pub enum SemanticRule {
     /// allows [INV-2]; cited only under the draft's rules
     /// [`crate::RuleSet::Draft`].
     Inv2,
+    /// The spelling of an owned use: `move` exactly where the type lacks copy [OWN-16], which only the draft defines.
+    Own16,
+    /// Use of a dead binding, or a write below one [OWN-17], which only the draft defines.
+    Own17,
+    /// Resolution of an operation spelling to a family and a row [OP-7], which only the draft defines.
+    Op7,
+    /// A certificate that separates two iterations of a loop [PAR-3], which only the draft defines.
+    Par3,
+    /// A certificate step that instances a range fact [PRF-2], which only the draft defines.
+    Prf2,
+    /// The parts a consumption leaves behind [PROV-7], which only the draft defines.
+    Prov7,
+    /// The old value an assignment over a live place disposes of [WIN-4], which only the draft defines.
+    Win4,
+    /// Reachable statements, and a body that ends in a return [FN-11], which only the draft defines.
+    Fn11,
+    /// One mode and type of every delivery of an initializer [GIVE-2], which only the draft defines.
+    Give2,
+    /// The arms of an integer match as one set [GRAM-14], which only the draft defines.
+    Gram14,
+    /// What a public signature may name [MOD-14], which only the draft defines.
+    Mod14,
+    /// The types and operations a heap declaration withdraws [PROG-5], which only the draft defines.
+    Prog5,
 }
 
 impl SemanticRule {
@@ -368,6 +392,18 @@ impl SemanticRule {
             Self::Op17 => "OP-17",
             Self::Fn12 => "FN-12",
             Self::Inv2 => "INV-2",
+            Self::Own16 => "OWN-16",
+            Self::Own17 => "OWN-17",
+            Self::Op7 => "OP-7",
+            Self::Par3 => "PAR-3",
+            Self::Prf2 => "PRF-2",
+            Self::Prov7 => "PROV-7",
+            Self::Win4 => "WIN-4",
+            Self::Fn11 => "FN-11",
+            Self::Give2 => "GIVE-2",
+            Self::Gram14 => "GRAM-14",
+            Self::Mod14 => "MOD-14",
+            Self::Prog5 => "PROG-5",
         }
     }
 
@@ -375,12 +411,24 @@ impl SemanticRule {
     /// `spec/next/` and of no active specification, outside the active
     /// definition order.
     #[cfg(test)]
-    pub(crate) const DRAFT_ONLY: [Self; 5] = [
+    pub(crate) const DRAFT_ONLY: [Self; 17] = [
         Self::Op17,
         Self::Rel5,
         Self::Rel6,
         Self::Fn12,
         Self::Inv2,
+        Self::Own16,
+        Self::Own17,
+        Self::Op7,
+        Self::Par3,
+        Self::Prf2,
+        Self::Prov7,
+        Self::Win4,
+        Self::Fn11,
+        Self::Give2,
+        Self::Gram14,
+        Self::Mod14,
+        Self::Prog5,
     ];
 
     /// The first rule in the active specification's definition order.
@@ -477,7 +525,19 @@ impl SemanticRule {
             | Self::Rel6
             | Self::Op17
             | Self::Fn12
-            | Self::Inv2 => return None,
+            | Self::Inv2
+            | Self::Own16
+            | Self::Own17
+            | Self::Op7
+            | Self::Par3
+            | Self::Prf2
+            | Self::Prov7
+            | Self::Win4
+            | Self::Fn11
+            | Self::Give2
+            | Self::Gram14
+            | Self::Mod14
+            | Self::Prog5 => return None,
         })
     }
 
@@ -563,14 +623,29 @@ impl SemanticRule {
             Self::Range3 => 68,
             Self::Range4 => 69,
             Self::Range5 => 70,
-            // After every active rule, in the draft's order: a draft-only
-            // rule is cited only where the draft's rules replace an active
-            // outcome, never beside an active rule at one node.
+            // After every active rule, in the draft's order: these are cited
+            // only where the draft's rules replace an active outcome, never
+            // beside an active rule at one node.
             Self::Op17 => 71,
             Self::Rel5 => 72,
             Self::Rel6 => 73,
             Self::Fn12 => 74,
             Self::Inv2 => 75,
+            // These state a condition an active rule states and a check of
+            // the active formation finds, so each ranks as that rule does and
+            // a tie at one node falls the same way.
+            Self::Own16 => 19,
+            Self::Own17 => 19,
+            Self::Op7 => 29,
+            Self::Par3 => 70,
+            Self::Prf2 => 69,
+            Self::Prov7 => 26,
+            Self::Win4 => 27,
+            Self::Fn11 => 38,
+            Self::Give2 => 3,
+            Self::Gram14 => 7,
+            Self::Mod14 => 56,
+            Self::Prog5 => 28,
         }
     }
 }

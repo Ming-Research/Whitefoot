@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 use whitefoot::{
     CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure, OverlapLowering, RuleSet,
     SourceInput, check_module_entry_under, check_module_program_under, check_under,
-    compile_with_overlap_under, discover_module_sources, form_module_program_graph,
+    compile_with_overlap_under, discover_module_sources, form_module_program_graph_under,
 };
 
 use super::super::corpus::{self, DiagnosticCoordinate, Expectation, Span, Verdict};
@@ -475,7 +475,7 @@ pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), Compil
             RuleSet::Draft,
         );
     }
-    let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
+    let graph = match form_module_program_graph_under(&root.join("modules.wfg"), limits, RuleSet::Draft) {
         Ok(graph) => graph,
         Err(ModuleProgramFailure::Compilation(failure)) => return Err(failure),
         Err(ModuleProgramFailure::Discovery(failure)) => panic!("{id}: {failure}"),

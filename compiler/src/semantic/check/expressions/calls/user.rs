@@ -329,7 +329,7 @@ impl<'unit> Checker<'_, 'unit> {
             || fields.len() != signature.parameters.len()
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Gram11,
+                self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
                 node,
                 self.invalid_named_arguments(signature, node)?,
             );
@@ -361,7 +361,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             if self.types.declarations.identifier(field)? != parameter.name {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Gram11,
+                    self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
                     field,
                     self.invalid_named_arguments(signature, node)?,
                 );
@@ -2321,7 +2321,7 @@ impl<'unit> TypeContext<'unit> {
             return Ok(());
         }
         self.declarations.issue_node(
-            SemanticRule::Stor8,
+            self.declarations.cited(SemanticRule::Stor8, SemanticRule::Prog5),
             node,
             SemanticIssueKind::HeapTypeUnderNoHeap {
                 spelling: self.render_called_function(signature, node)?,

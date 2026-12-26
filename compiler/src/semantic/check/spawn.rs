@@ -517,13 +517,13 @@ impl DeclarationInventory<'_> {
                         .flatten()
                         .is_some();
                     return Ok(Some(if range {
-                        SemanticRule::Range4
+                        self.cited(SemanticRule::Range4, SemanticRule::Prf2)
                     } else {
                         SemanticRule::Prf1
                     }));
                 }
                 Production::RangeClause => return Ok(Some(SemanticRule::Range1)),
-                Production::ApartClause => return Ok(Some(SemanticRule::Range5)),
+                Production::ApartClause => return Ok(Some(self.cited(SemanticRule::Range5, SemanticRule::Par3))),
                 Production::HeaderInvariant | Production::InvariantStmt => {
                     return Ok(Some(SemanticRule::Inv1));
                 }
