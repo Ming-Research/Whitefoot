@@ -156,15 +156,16 @@ theorem judgeLoc_widen {l r l' r' : Loc T} (hl : LocReached l l') (hr : LocReach
   cases hl with
   | @path root ts ts' hp =>
     cases hr with
-    | path hq =>
-      exact ViewsProof.judge_reached steps_widened rfl rfl hp hq h fun _ _ says =>
-        widened_apart.mpr ⟨_, _, says, rfl, rfl, hp, hq⟩
+    | @path other us us' hq =>
+      exact ViewsProof.judge_reached (p := ⟨root, ts⟩) (q := ⟨other, us⟩) (p' := ⟨root, ts'⟩) (q' := ⟨other, us'⟩)
+        steps_widened rfl rfl hp hq h fun _ _ says =>
+          widened_apart.mpr ⟨⟨root, ts⟩, ⟨other, us⟩, says, rfl, rfl, hp, hq⟩
     | @cover b u s s' m hs =>
       have sep : separatedBefore tc ans b ⟨root, ts⟩ = true := by
         by_cases e : separatedBefore tc ans b ⟨root, ts⟩ = true
         · exact e
         · simp [judgeLoc, e] at h
-      exact ite_eq_left (before (a' := b) (q' := ⟨root, ts'⟩) rfl rfl (.inl rfl) hp sep)
+      exact ite_eq_left (before (a := b) (q := ⟨root, ts⟩) (a' := b) (q' := ⟨root, ts'⟩) rfl rfl (.inl rfl) hp sep)
   | @cover a t s s' m hs =>
     cases hr with
     | @path root ts ts' hq =>
@@ -172,7 +173,7 @@ theorem judgeLoc_widen {l r l' r' : Loc T} (hl : LocReached l l') (hr : LocReach
         by_cases e : separatedBefore tc ans a ⟨root, ts⟩ = true
         · exact e
         · simp [judgeLoc, e] at h
-      exact ite_eq_left (before (a' := a) (q' := ⟨root, ts'⟩) rfl rfl (.inl rfl) hq sep)
+      exact ite_eq_left (before (a := a) (q := ⟨root, ts⟩) (a' := a) (q' := ⟨root, ts'⟩) rfl rfl (.inl rfl) hq sep)
     | @cover b u w w' m' hw =>
       by_cases eq : t = u
       · subst u
@@ -185,7 +186,7 @@ theorem judgeLoc_widen {l r l' r' : Loc T} (hl : LocReached l l') (hr : LocReach
           · exact e
           · simp [judgeLoc, eq, e] at h
         exact (ite_eq_right ne).trans
-          (ite_eq_left (before (a' := a) (q' := b) rfl rfl (.inl rfl) (.inl rfl) sep))
+          (ite_eq_left (before (a := a) (q := b) (a' := a) (q' := b) rfl rfl (.inl rfl) (.inl rfl) sep))
 
 /-! ## The rows' answers -/
 

@@ -271,12 +271,13 @@ def RPlace.StandsBelow [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st 
 passed, of which `RowApartOn` says nothing: what the range holds below the
 present length is apart from what the other place selects, and clears the
 storage of every part of the other's path that meets its bounds, also where the
-whole path does not. The other may be such a range too, or be read as a call
-reaches it (`stepsDuringCall`). -/
+whole path does not. The other may be such a range too. It says so of each path
+as a call reaches it too (`stepsDuringCall`), as `RowApartOn` does. -/
 def RowRangesApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
     (val : Valuation) (now : Store) (act : ActId) : Prop :=
-  ∀ (p q : RPlace T) (qs : List (StepR T)) (x : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
-    StepsReached q.steps qs → p.StandsBelow o.tc val now act x →
+  ∀ (p q : RPlace T) (ps qs : List (StepR T)) (x : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
+    StepsReached p.steps ps → StepsReached q.steps qs →
+    (⟨p.root, ps⟩ : RPlace T).StandsBelow o.tc val now act x →
     (∀ y, ((⟨q.root, qs⟩ : RPlace T).Stands o.tc val now act y ∨
         (⟨q.root, qs⟩ : RPlace T).StandsBelow o.tc val now act y) → x.Apart y) ∧
       ∀ k z, (⟨q.root, qs.take k⟩ : RPlace T).Stands o.tc val now act z → x.clears z
