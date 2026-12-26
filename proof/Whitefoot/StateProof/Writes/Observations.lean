@@ -264,9 +264,9 @@ theorem positionsOf_slots {sel : SRowSelection} (hs : ∀ lo hi, sel ≠ .interv
   | interval lo hi => exact absurd rfl (hs lo hi)
   | _ => rfl
 
-theorem positionWords_slots {sel : SRowSelection} (hs : ∀ lo hi, sel ≠ .interval lo hi) (projected : Bool)
-    (base : Path) (ty : σ.Ty) (w : Option Owned) :
-    positionWords σ projected base ty w sel = layoutWords σ projected base ty w (.rowSlots sel) := by
+theorem positionWords_slots {sel : SRowSelection} (hs : ∀ lo hi, sel ≠ .interval lo hi) (i : String → Option Int)
+    (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned) :
+    positionWords σ i projected base ty w sel = layoutWords σ projected base ty w (.group i sel) := by
   cases sel with
   | interval lo hi => exact absurd rfl (hs lo hi)
   | _ => rfl
@@ -303,7 +303,7 @@ theorem observe_interval (i : String → Option Int) (lo hi : String) (o : Obser
 theorem observe_group (i : String → Option Int) (sel : SRowSelection) (o : ObservationPath) (base : Path) (ty : σ.Ty)
     (a : Owned) (hs : ∀ lo hi, sel ≠ .interval lo hi) :
     observePath σ i (.group sel :: o) base ty (some a) false =
-      layoutWords σ false base ty (some a) (.rowSlots sel) ++ slotsPart σ i o base ty a (σ.rowSlots ty a sel i) := by
+      layoutWords σ false base ty (some a) (.group i sel) ++ slotsPart σ i o base ty a (σ.rowSlots ty a sel i) := by
   rw [step_group, positionWords_slots hs,
     show positionsOf σ i false ty (some a) sel = σ.rowSlots ty a sel i from positionsOf_slots hs i false ty a]
   congr 1
@@ -320,7 +320,7 @@ theorem observe_group_range (i : String → Option Int) (sel : SRowSelection) (o
   rw [step_group, positionWords_slots hs,
     show positionsOf σ i true ty (some a) sel = σ.rowSlots (σ.projectionTy ty) a sel i from
       positionsOf_slots hs i true ty a,
-    show layoutWords σ true base ty (some a) (.rowSlots sel) = [] from rfl, List.nil_append]
+    show layoutWords σ true base ty (some a) (.group i sel) = [] from rfl, List.nil_append]
   cases σ.rowSlots (σ.projectionTy ty) a sel i with
   | none => rfl
   | some ks =>
@@ -1013,8 +1013,8 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty t el a b a' b')
         have h4 : slotsPart σ i o base ty a (σ.rowSlots ty a sel i) =
             slotsPart σ i o base ty b (σ.rowSlots ty b sel i) := by rw [hm, hm', h2, h3]
         obtain ⟨w1, w2, l1, l2⟩ := B.lookups laws h1
-        have e1 : σ.rowSlots ty a sel i = σ.rowSlots ty a' sel i := l1.2 i
-        have e2 : σ.rowSlots ty b sel i = σ.rowSlots ty b' sel i := l2.2 i
+        have e1 : σ.rowSlots ty a sel i = σ.rowSlots ty a' sel i := group_slots l1
+        have e2 : σ.rowSlots ty b sel i = σ.rowSlots ty b' sel i := group_slots l2
         rw [w1, w2, ← e1, ← e2, h1, B.slots laws i o base _ _ h4]
 
 /-! ## The whole way -/
