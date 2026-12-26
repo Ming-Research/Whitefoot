@@ -369,11 +369,11 @@ def shorter : Stated := .rel (le (len (deref "v")) (len (deref "p")))
 #guard !derived (on (.arr u64) [shorter, under]) (under .lt)
 
 /-- The definedness of a read under a binder, asked by itself. -/
-def scoped (st : St) (top : Term) (t : Term) : Bool :=
+def definedUnder (st : St) (top : Term) (t : Term) : Bool :=
   st.WellFormed && ObligationProblem.derives st (.scopedDefined .localInvariant 0 [{ var := "k", lo := lit 0, hi := top }] t)
-#guard scoped (on (.arr .pair) []) (len (deref "v")) (lo (.index (deref "v") (n "k")))
-#guard !scoped (on (.arr .pair) []) (.add (len (deref "v")) (lit 1)) (lo (.index (deref "v") (n "k")))
-#guard scoped (on (.arr u64) [four (deref "v")]) (lit 4) (.index (deref "v") back)
+#guard definedUnder (on (.arr .pair) []) (len (deref "v")) (lo (.index (deref "v") (n "k")))
+#guard !definedUnder (on (.arr .pair) []) (.add (len (deref "v")) (lit 1)) (lo (.index (deref "v") (n "k")))
+#guard definedUnder (on (.arr u64) [four (deref "v")]) (lit 4) (.index (deref "v") back)
 
 /-- `let r = if m < 10 { &xs } else { &ys };`, each element at most 5, and
 `let t = if m < 10 { xs } else { ys };`. -/
