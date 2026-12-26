@@ -121,16 +121,19 @@ def WritableAt (R : Realized C P Ty) (t : History) (g : Frame P) (o : ObjId) : P
   ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ labelAt b j = some (some x) ∧
     b.readsOnly R.tc x = false ∧ bindsTo t g.act x o
 
+omit [Code C P] [DecidableEq Ty] in
 theorem WritableAt.writable {R : Realized C P Ty} {t : History} {g : Frame P} {o : ObjId}
     (h : WritableAt R t g o) : Writable R g :=
   have ⟨fn, j, b, x, point, body, label, write, _⟩ := h
   ⟨fn, j, b, x, point, body, label, write⟩
 
+omit [Code C P] [DecidableEq Ty] in
 theorem WritableAt.keep {R : Realized C P Ty} {t t' : History} {g : Frame P} {o : ObjId} (q : Quiet g.act t t')
     (h : WritableAt R t g o) : WritableAt R t' g o :=
   have ⟨fn, j, b, x, point, body, label, write, k, support, last⟩ := h
   ⟨fn, j, b, x, point, body, label, write, k, support, (q _).trans last⟩
 
+omit [DecidableEq Ty] in
 /-- A binding of the open statement that is not read-only is its target's. -/
 theorem open_written {tc : TypeCells Ty} {b : Body Ty} {j : Nat} {x : String} (h : isOpen b j x)
     (write : b.readsOnly tc x = false) : labelAt b j = some (some x) := by

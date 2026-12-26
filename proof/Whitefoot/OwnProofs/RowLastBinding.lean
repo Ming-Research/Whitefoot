@@ -521,7 +521,7 @@ selects at that access (`FormedPlacesPresentAt`), which a boundary induction
 supplies access by access. -/
 theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : RowSharingInduction)
     (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (h : Holder Ty)
-    (present : FormedPlacesPresentAt d x) (matched : x.Matched) (survives : x.SurvivesTo h)
+    (present : FormedPlacesPresentAt d x) (_ : x.Matched) (survives : x.SurvivesTo h)
     (binds : BindsRoot (.binding d.f.act h.name) x.added) :
     ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   obtain ⟨pre', s', prior', cut', hmem', hvalid, tail, htail, notBound⟩ := survives

@@ -597,7 +597,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
     | nil => exact absurd (g.target_named x p) (by rw [eq]; exact List.not_mem_nil)
     | cons y ys =>
       have first : y ∈ g.named x p := by rw [eq]; exact List.mem_cons_self
-      simp only [eq, List.flatMap_cons, List.append_assoc, List.singleton_append, List.cons_append] at h
+      simp only [eq, List.flatMap_cons, List.append_assoc, List.cons_append] at h
       exact access (named_ y first) (admitted y first) h
   | formRef r p =>
     have ok : formationRejection c a p = none := by

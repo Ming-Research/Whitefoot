@@ -218,7 +218,6 @@ which a cell's word is not. -/
 theorem guardReadsDefined : GuardReadsDefined := by
   intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
-  have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
   have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
   obtain ⟨fn, j, b, node, a, G, x, p, guard, free, point, body, atNode, state, only, agree, shared, bound⟩ :=

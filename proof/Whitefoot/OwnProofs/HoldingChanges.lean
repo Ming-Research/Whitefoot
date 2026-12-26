@@ -421,6 +421,7 @@ theorem holds_target {store : Store} {act : ActId} {b : Body Ty} {x : String} {o
     ∃ o ∈ objs, store.root? (.binding act x) = some (.ref ⟨.state o, []⟩) :=
   h.each x (b.target_binder x)
 
+omit [DecidableEq Ty] in
 /-- The objects the bindings of the statement open on entry to a node name are
 those whose states are open there. -/
 theorem open_state {store : Store} {act : ActId} {b : Body Ty} {j : Nat} {x : String} {objs : List ObjId}

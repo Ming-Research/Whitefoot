@@ -64,14 +64,12 @@ partial def count (c : LinkedCode SourcePt) (e : Env) (most : Nat) : List (Machi
   | (m, k) :: rest, n, d =>
     if n ≥ most then (n, d) else count c e most ((nextMachines c e m).map (·, k + 1) ++ rest) (n + 1) (max d k)
 
+-- The build fails here and names what it found.
 #eval show IO Unit from do
   let some l := linked | throw (IO.userError "no link")
-  for x in collect l.code (Machine.start l.code) [] do IO.println x
-  IO.println s!"definitions {l.code.definitions.map (·.fn.name)}"
-
-#eval show IO Unit from do
-  let some l := linked | throw (IO.userError "no link")
-  IO.println s!"tree under the environment {count l.code env 3000000 [(Machine.start l.code, 0)] 0 0}"
-  IO.println s!"tree unordered {count l.code env.unordered 3000000 [(Machine.start l.code, 0)] 0 0}"
+  let env0 := count l.code env 300000 [(Machine.start l.code, 0)] 0 0
+  let env1 := count l.code env.unordered 300000 [(Machine.start l.code, 0)] 0 0
+  throw (IO.userError ("\n".intercalate (collect l.code (Machine.start l.code) [] ++
+    [s!"definitions {l.code.definitions.map (·.fn.name)}", s!"tree {env0}, unordered {env1}"])))
 
 end Probe2125

@@ -82,12 +82,12 @@ theorem mem_freshObjects {o : ObjId} : ∀ {os seen : List ObjId}, o ∈ freshOb
   | p :: os, seen => by
     simp only [freshObjects]
     by_cases old : seen.contains p = true
-    · rw [if_pos old, mem_freshObjects, List.mem_cons]
+    · rw [ite_eq_left old, mem_freshObjects, List.mem_cons]
       refine ⟨fun h => ⟨.inr h.1, h.2⟩, fun h => ⟨h.1.resolve_left fun eq => h.2 ?_, h.2⟩⟩
       rw [eq]
       exact List.contains_iff_mem.mp old
     · have new : p ∉ seen := fun mem => old (List.contains_iff_mem.mpr mem)
-      rw [if_neg old, List.mem_cons, mem_freshObjects, List.mem_cons, List.mem_cons]
+      rw [ite_eq_right old, List.mem_cons, mem_freshObjects, List.mem_cons, List.mem_cons]
       constructor
       · rintro (rfl | ⟨mem, out⟩)
         · exact ⟨.inl rfl, new⟩
@@ -225,15 +225,15 @@ theorem Body.mem_statementBinders {Ty : Type} {b : Body Ty} {x y : String} :
       have named : y ∈ (if z == x then g.beside.map (·.1) else []) := mem
       by_cases same : z = x
       · subst same
-        rw [if_pos (beq_self_eq_true z)] at named
+        rw [ite_eq_left (beq_self_eq_true z)] at named
         obtain ⟨⟨w, q⟩, beside, rfl⟩ := List.mem_map.mp named
         exact ⟨node, hn, h, g, he, q, beside⟩
-      · rw [if_neg fun eq => same (beq_iff_eq.mp eq)] at named
+      · rw [ite_eq_right fun eq => same (beq_iff_eq.mp eq)] at named
         exact (List.not_mem_nil named).elim
     | _ => simp at mem
   · rintro ⟨node, hn, h, g, he, q, beside⟩
     refine List.mem_flatMap.mpr ⟨node, hn, List.mem_flatMap.mpr ⟨_, he, ?_⟩⟩
-    simp only [beq_self_eq_true, if_true]
+    simp only [beq_self_eq_true, ite_true]
     exact List.mem_map.mpr ⟨(y, q), beside, rfl⟩
 
 /-- The bindings of a statement are those its one begin names: a body's

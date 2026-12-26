@@ -815,6 +815,7 @@ name. -/
 theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m :=
   h.invariant (fun m => BindersTyped R m) typed_start fun _ _ _ hr _ inv step => typed_step hr inv step
 
+omit [DecidableEq Ty] in
 /-- An object a statement binding names keeps its declared type across what `Back` relates. -/
 theorem Back.same {u : Machine P} (back : Back R m u) (inv : BindersTyped R m) {o : ObjId}
     {d d' : Option (Ty × BindMode)} (h : BinderNames R m o d) (h' : BinderNames R u o d') : d' = d := by

@@ -458,11 +458,13 @@ theorem open_step (d : RowWhole C P Ty) {k : Nat} (edge : k ∈ d.node.succ ∨ 
   have ⟨t, hl, mem⟩ := hx
   ⟨t, label_step d edge hl nb ne, mem⟩
 
+omit [DecidableEq Ty] in
 /-- A binding of an open statement is one of the body's. -/
 theorem open_binder {b : Body Ty} {j : Nat} {x : String} (h : isOpen b j x) : x ∈ b.atomicBinders :=
   have ⟨_, hl, mem⟩ := h
   Body.statementBinders_atomic (label_binder b (j + 1) j (Nat.lt_succ_self _) hl) mem
 
+omit [DecidableEq Ty] in
 /-- A node with no begin begins no statement with any binding. -/
 theorem none_begun {evs : List (Ev Ty)} (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ evs) (x : String) :
     ∀ e ∈ evs, x ∉ e.begun :=

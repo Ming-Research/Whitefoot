@@ -1546,7 +1546,7 @@ theorem entry_target (d : RowDone C P Ty) (typed : RowEntriesTyped) {x : Place}
             rw [hr'] at held
             cases held
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- Each binding of the statement open on entry is a reference variable that
 references a whole state, which fits at the row's end the type the binding
 declares, but at the control's pending destinations (`openStateFit`). -/
