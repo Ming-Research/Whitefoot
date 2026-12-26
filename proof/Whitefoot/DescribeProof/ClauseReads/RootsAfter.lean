@@ -413,8 +413,8 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
         exact frameActivationsExist _ _ (R.code src) env n s strand reach found g
           (by rw [frames]; exact List.mem_cons_self)
       exact Retired.apart (R := w.realized src env) (good y reachy).1 reachy
-        (Retired.since good (.inr ⟨numbered, .inr (LeftNode.row_tails from_ pend runs frames res)⟩) later y exy between
-          livey) actsy
+        (Retired.since (R := w.realized src env) good
+          (.inr ⟨numbered, .inr (LeftNode.row_tails from_ pend runs frames res)⟩) later y exy between livey) actsy
     have usable : Usable b out x := by
       rw [at'.output, Joins.passEvents_fst]
       refine usable_out judged ?_
