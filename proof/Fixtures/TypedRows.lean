@@ -44,7 +44,7 @@ def chosen (k : Nat) : Row SourcePt :=
   | some f =>
     match posInfo f [1] with
     | some pi =>
-      match testTarget posInfo f [1] 2 [] k (testEdge f.body [1] pi.stmt pi.next k) with
+      match testTarget posInfo f [1] 2 [] pi.stmt k (testEdge f.body [1] pi.stmt pi.next k) with
       | some q => .finish (.goto { fn := "main", pos := q.1.1, phase := q.1.2 })
       | none => .outside whyNormalExit
     | none => .outside whyNormalExit
