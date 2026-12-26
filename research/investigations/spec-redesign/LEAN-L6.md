@@ -119,9 +119,11 @@ places are apart, the way it asks whether two positions are. A node of a
 function answers it by the function's row and contract (`rowApart`): two
 places at different reference parameters are apart when each lies under a
 path every caller compared across the two arguments, an entry of the row or
-a read of the function's own requirements (`selfFootprint`; its
-postconditions are left out, since a call through a function parameter
-compares only the formal's contract [FN-4]), and at least one is
+a read of the function's own contract (`selfFootprint`; its postconditions
+count, since a call through a function parameter compares the formal's row
+and contract, which name every place an actual's contract reads, as part L3's
+`refines` judges [FN-4]), and
+at least one is
 under a `writes` entry; a place under a `writes` entry is apart from a named
 constant, since no call passes a constant to a written parameter (CONST-2).
 A referent is apart from a state an atomic statement of the function opens,
@@ -131,8 +133,8 @@ binding of one of its own statements, neither path with a referent step
 (`besideOpened`), the pairs L4's `apartGround` accepts: a parameter may name a
 state its caller opened. The premise speaks of the same pairs
 (`ParametersMissOpenedStates`, which part L4's `ParameterStateApart` proves of a
-realized step). Chapter 9's
-judgments read this answer through `OverlapAt.withRow`; L4's validity
+step of a realized run, from the run alone: it takes no fact of
+`MachineFacts`). Chapter 9's judgments read this answer through `OverlapAt.withRow`; L4's validity
 relations and L12's permission judgment take their answers as a parameter,
 with no boundary in reach. `ViewsAgree` asks that chapter 7's answers at a
 node be `(r.states fn i).withRow` of its function, which #762 gives when it
@@ -149,7 +151,7 @@ stored `head` and `cap`, a page, `all` and a window part from the stored
 `len`, a segment from the stored value, a referent step from a stored
 reference) selects other places later than at the call, so
 `CoversSelectCallPlaces` is false of such correct code, `two(v: &Slots<u8,
-4>)` with the row `writes(v.next), writes(v.len)` calling `place_back` twice
+4>)` with the row `writes(v.len), writes(v.next)` calling `place_back` twice
 among it, and the statement says nothing of a program that reaches one. The
 restated premise and statement, the compared side read as the argument's
 referent fixed at the call with the cover's steps in the later store, an
@@ -588,26 +590,19 @@ against the host's production of an outcome:
   runs has one from the root context's run, which holds every machine an
   execution reaches. No statement of parts L1 or L12 yet says that code
   that starts no overlapped run gives no strand a copy.
-- **EFF-1's canonical order.** The rule states the order, every read entry
-  before every write entry, each in written argument order, and its
-  rejection line names three other conditions and not the order. A row in
-  another order is a second spelling of the same row, which the rule's own
-  sentence on the one spelling excludes, and the verdict of
-  `eff1-neg-wrong-order-row`, with no ledger entry, is a rejection by EFF-1.
-  So the model's judgment checks the order as a fourth condition, after the
-  three, at the first entry in written order that differs from the canonical
-  row's entry at that place; the rejection line gives this condition no site
-  or payload, and that site is the model's choice. The rejection line is the
-  text to change.
+- **EFF-1's order of conditions.** The rule judges each entry in written
+  order: a read entry stands after no write entry, then its root, its steps,
+  its place in the order of its category (`Entry.after`) and a repeated path.
+  The entries another entry covers come after every entry has passed those. A
+  read entry after a write entry, and an entry out of its category's order,
+  are rejected at the complete row.
 - **EFF-1's steps by type.** Each field named below an effect path's root is
-  a deferred use EFF-1 judges by its owner's type (draft line 1038), and a
-  path continues only through the steps its root's type supplies (lines 1723
-  and 1724), so a row naming `values.cap` of an `Array` or `values.head` of a
-  `Slots` is rejected by EFF-1, as the manifest's three cases say. The model's
-  judgment checks it right after the root, at the entry, with the first step
-  not supplied (`Eff1Why.stepNotSupplied`), reading each step's type by
-  `TypeSys.step`; the rejection line names no condition or payload for it,
-  and that site is the model's choice. A source generic supplies no window
+  a deferred use EFF-1 judges by its owner's type, and a path continues only
+  through the steps its root's type supplies, so a row naming `values.cap` of
+  an `Array` or `values.head` of a `Slots` is rejected by EFF-1 at the entry,
+  as the manifest's three cases say. The model's judgment checks it right
+  after the root, with the first step not supplied (`Eff1Why.stepNotSupplied`),
+  reading each step's type by `TypeSys.step`. A source generic supplies no window
   part; PRE-1's window parameter is the compiler's, and the rows over it are
   the operation table's window rows, judged at each call at the operand's
   type (OP-10), which `eff1Check` does not judge.

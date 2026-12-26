@@ -28,6 +28,10 @@ pub(crate) enum AccessKind {
     /// A consumption, which the parallel footprint counts as a write
     /// [PAR-1].
     Consume,
+    /// A read of the length a run reference captured where it was formed or
+    /// passed in, a value of the reference and no access of its storage
+    /// [REF-4, MSR-1, EFF-1].
+    CapturedLength,
 }
 
 impl AccessKind {
@@ -68,6 +72,13 @@ pub(crate) struct Access {
     pub(crate) through: Through,
 }
 
+/// Whether an access of `kind` is asked whether it reads a captured length.
+/// A loop's write set keeps no read, and a length may be a value of the very
+/// loop whose write set is being found.
+const fn captures(kind: AccessKind, subscripts: Subscripts) -> bool {
+    matches!((kind, subscripts), (AccessKind::Read, Subscripts::Classes))
+}
+
 impl State<'_> {
     /// Whether every path of `place` ends in a measure [TYPE-12].
     pub(crate) fn in_measure(&self, place: &Accessed) -> bool {
@@ -89,6 +100,20 @@ impl State<'_> {
     /// The accesses of the instruction at `point`, its subscripts as
     /// `subscripts` gives them.
     pub(super) fn accesses_with(&mut self, point: Point, subscripts: Subscripts) -> Result<Vec<Access>, StateFailure> {
+        let mut accesses = self.noted_accesses(point, subscripts)?;
+        accesses.retain(|access| access.kind != AccessKind::CapturedLength);
+        Ok(accesses)
+    }
+
+    /// [`Self::noted_accesses`], each subscript its value class.
+    #[cfg(test)]
+    pub(crate) fn every_access(&mut self, point: Point) -> Result<Vec<Access>, StateFailure> {
+        self.noted_accesses(point, Subscripts::Classes)
+    }
+
+    /// The accesses at `point` with the reads of a captured length, which
+    /// the active checker's footprints count as reads of the storage.
+    pub(super) fn noted_accesses(&mut self, point: Point, subscripts: Subscripts) -> Result<Vec<Access>, StateFailure> {
         let form = self.form;
         let instruction = form
             .blocks
@@ -335,6 +360,11 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
         self.selecting_accesses(place, point, subscripts, accesses)?;
+        let kind = if captures(kind, subscripts) && self.referent_measure_read(point, place)?.is_some() {
+            AccessKind::CapturedLength
+        } else {
+            kind
+        };
         let Some(placed) = self.resolve_place(place, point, subscripts)? else {
             let mut within = self.reachable_roots(place);
             within.extend(reached.iter().copied());
@@ -349,17 +379,14 @@ impl State<'_> {
             return Ok(());
         };
         let named = self.placed_accesses(kind, &placed, (None, Through::Place(place, point)), accesses);
-        for root in reached {
-            if !named.contains(root) {
-                accesses.push(Access {
-                    kind,
-                    place: Accessed::Unresolved {
-                        within: Some(vec![*root]),
-                    },
-                    argument: None,
-                    through: Through::Itself,
-                });
-            }
+        let unnamed = self.unnamed_roots(&named, reached);
+        if !unnamed.is_empty() {
+            accesses.push(Access {
+                kind,
+                place: Accessed::Unresolved { within: Some(unnamed) },
+                argument: None,
+                through: Through::Itself,
+            });
         }
         Ok(())
     }
@@ -450,20 +477,30 @@ impl State<'_> {
             }
             let entries = callee.parameter_writes.get(position).map_or(&[][..], Vec::as_slice);
             let reached = self.row_accesses(AccessKind::Write, call, position, entries, subscripts, accesses)?;
-            for root in &reference.roots {
-                if !reached.contains(root) {
-                    accesses.push(Access {
-                        kind: AccessKind::Write,
-                        place: Accessed::Unresolved {
-                            within: Some(vec![*root]),
-                        },
-                        argument: at,
-                        through: Through::Itself,
-                    });
-                }
+            let unnamed = self.unnamed_roots(&reached, &reference.roots);
+            if !unnamed.is_empty() {
+                accesses.push(Access {
+                    place: Accessed::Unresolved { within: Some(unnamed) },
+                    ..unknown(AccessKind::Write)
+                });
             }
         }
         Ok(())
+    }
+
+    /// The roots of `possible`, those the function lists for an access, that
+    /// it may reach beside the roots `named` of its resolved places. The
+    /// value of a reference names every place it may name at the access, and
+    /// its variable names others only elsewhere; but the state of an atomic
+    /// target may be another target's too.
+    fn unnamed_roots(&self, named: &[IrRootId], possible: &[IrRootId]) -> Vec<IrRootId> {
+        let held = |root: &IrRootId| self.graph.held_states.contains(root);
+        let shared = named.iter().any(held);
+        possible
+            .iter()
+            .filter(|root| named.is_empty() || (shared && held(root) && !named.contains(root)))
+            .copied()
+            .collect()
     }
 
     /// The accesses of one kind a reference argument's row entries give, the
@@ -525,9 +562,21 @@ impl State<'_> {
             };
             return Ok(self.placed_accesses(kind, &unknown, reached, accesses));
         };
+        let captured = match call.arguments.get(position) {
+            Some(argument) if captures(kind, subscripts) => {
+                self.reference_measure(argument.value, CheckedMeasure::Length)?.is_some()
+            }
+            _ => false,
+        };
         let mut named = Vec::new();
         for below in &substituted {
             let entry = self.below_node(placed.clone(), below, subscripts)?;
+            // A run parameter's `len` is its argument's own [EFF-1, REF-4].
+            let kind = if captured && matches!(below.as_slice(), [Raw::Measure(CheckedMeasure::Length)]) {
+                AccessKind::CapturedLength
+            } else {
+                kind
+            };
             named = self.placed_accesses(kind, &entry, reached, accesses);
         }
         Ok(named)

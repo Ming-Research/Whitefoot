@@ -16,14 +16,15 @@ are compared too, so that each part is seen to matter.
 
 The programs have ordinary steps, a call that writes through a reference it is
 given, a loop entered, gone round and left, a row that ends two blocks with an
-invariant statement between the ends, and rows that release an owner that stays
-in scope. A return releases the owners in scope before it ends the activation,
-and a statement that moves a part releases what is left of the part's owner.
-The strand consumes these after the row (`owedConsumes`) and the edge by acts of
-its own, so the records `InRow` and `WritesTake.takes` are given for the later
-of these acts have them too (`RowReleases`). The releases of `u64` bindings are
-the stand-in `releasing` gives; what they are of does not bear on which
-references they end.
+invariant statement between the ends, a propagation that fails and one that does
+not, and rows that release an owner the next state still has. A return's row
+ends its scopes and leaves the releases of their owners, while the state at the
+point that gives its value back has them all; and a statement that moves a part
+releases what is left of the part's owner. The strand consumes these after the
+row (`owedConsumes`) and the edge by acts of its own, so the records `InRow`
+and `WritesTake.takes` are given for the later of these acts have them too
+(`RowReleases`). The releases of `u64` bindings are the stand-in `releasing`
+gives; what they are of does not bear on which references they end.
 -/
 
 namespace ArrivalMoments
@@ -138,7 +139,7 @@ structure Seen where
   noEnds : Bool
   allEnds : Bool
 
-/-- What a step whose row releases owners that stay in scope comes to.
+/-- What a step whose row releases owners the next state still has comes to.
 
 - `placed`: the strand owes the consumptions the edge's acts make, in their
   order.
@@ -150,11 +151,18 @@ structure Releases where
   deriving BEq, Repr
 
 /-- A step of an activation, from one of its points to the next, with the
-arrivals on the way, the last first. -/
+arrivals on the way, the last first. `leaving` has the arrivals `LeavesIn`
+speaks of, which are on no point: that after the edge's acts up to the roots
+that leave scope at its end, and that after each root. Of each it says whether
+the arrival counts the same references valid as the moment's trace does with
+the ends so far, and as it does without the ends. `early` says whether a root
+leaves on the edge before its last act of another kind. -/
 structure Step where
   text : String
   seen : List Seen
   releases : Option Releases
+  leaving : List (Bool × Bool)
+  early : Bool
 
 /-- Whether the one strand runs in an activation. -/
 def runsIn (m : Machine SourcePt) (act : ActId) : Bool :=
@@ -170,7 +178,7 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
     let src := readSource tree
     let code : SourceCode := { source := src, params := prm }
     let sym : SrcCode σ := Kernel.srcCode prm (tracedParams tree) src
-    let derives : State σ → Obligation → Bool := IntervalTheory.derives σ
+    let derives : State σ → Obligation → Bool := ObligationProblem.derives
     let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
     let ks : List FactsCarry := match machines code with
       | [] => []
@@ -205,8 +213,10 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
           | _ => some (after events)
         let some atEnd := ended | .error "the callee's last row does not complete"
         let (owed, trace, ends) : List RowEvent × History × List Root := match c with
-          | .scopeExit gone rel _ =>
-            let owed := owedConsumes reach gone rel
+          | .scopeExit names rel _ =>
+            let gone := names.map (Root.binding f.act)
+            let left := (stateAt sym derives (SPt.of f'.point)).elim gone (endedIn · f'.act gone)
+            let owed := owedConsumes reach left rel
             (owed, (after (events ++ owed)).trace, gone)
           | _ => ([], resumed.prev.trace, [])
         let (_, _, seen) ← walk recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
@@ -234,7 +244,27 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
           let owedPlaces : List Place := (RowEvent.accesses owed).map (·.place)
           let placed := owedPlaces == consumed.map fun (root, _) => Place.binding f.act root
           .ok (some { placed, partWay })
-        return ({ text := head, seen, releases } : Step) : Except String Step).mapError fun e => s!"{head}: {e}"
+        let left : List (Bool × Bool) × Bool ← match (src.fn? f.point.fn).bind fun fn =>
+            (symEdgesOf prm (tracedParams tree) src fn f.point).find? fun (e : SymEdge σ) =>
+              e.dst == f'.point && e.call.isNone && e.exit.isNone with
+          | none => .ok ([], false)
+          | some e => do
+            let some st := stateAt sym derives (SPt.of f.point) | .error "no state before the edge"
+            let isLeave := fun (act : Act σ) => match act with
+              | .leave _ => true
+              | _ => false
+            -- As `EdgeTaken` splits the edge: every root that leaves at its end.
+            let made := e.acts.length - (e.acts.reverse.takeWhile isLeave).length
+            let arrivals ← (List.range (e.acts.length + 1 - made)).mapM fun i =>
+              let acts := e.acts.take (made + i)
+              match takeActsWith recorded (value k' f') st acts (read k f) (value k f) with
+              | some (b, _) =>
+                let valid := fun (ends : List Root) => Reader.validAt (st.applyAll acts) f.act trace ends b
+                Except.ok (valid ends, valid [])
+              | none => .error "an act of the edge is not taken"
+            .ok (arrivals, (e.acts.take made).any isLeave)
+        return ({ text := head, seen, releases, leaving := left.1, early := left.2 } : Step) : Except String Step).mapError
+          fun e => s!"{head}: {e}"
 
 /-- The arrivals of a run for which a comparison fails, and the steps that
 cannot be checked. -/
@@ -268,29 +298,66 @@ def between : String := program "" ["  let a = 1_u64;", "  let p = &a;", "  let 
   "    let o = 2_u64;", "    set q = &o;", "    if a == 1_u64 {", "      let t = 3_u64;", "      set p = &t;", "    }",
   "    invariant bounded: o <= 2_u64;", "  }", "  let e = a;"]
 
-/-- A return that releases two owners, the later one referred to. -/
+/-- A return that releases two owners, the later one referred to. `q` refers to
+a binding that needs no release. -/
 def released : String := program ("fn go() -> made: u64 pure {\n  let c = 8_u64;\n  let b = 7_u64;\n" ++
-  "  let r = &b;\n  return 0_u64;\n}\n\n") ["  let x = go();"]
+  "  let r = &b;\n  let k = 1_u64;\n  let q = &k;\n  return 0_u64;\n}\n\n") ["  let x = go();"]
 
 /-- A move out of an owner that `r` refers into. -/
 def parted : String := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let r = &s.count;",
   "  let Token(number: n, mark: m) = move s.token;", "  let x = n;"]
+
+/-- `go` propagates the outcome it is given. A failure ends the root that holds
+the outcome, constructs what `go` returns, and releases two owners, the later
+one referred to; a success goes on to the return, which releases them. `q` refers
+to a binding that needs no release. -/
+def propagated : String := program (sumDecl ++ "fn checked(n: u64) -> made: Sum pure {\n  if n == 0_u64 {\n" ++
+  "    let o = Overflow();\n    return Err(error: o);\n  }\n  return Ok(value: n);\n}\n\n" ++
+  "fn go(n: u64) -> made: Sum pure {\n  let c = 8_u64;\n  let b = 7_u64;\n  let r = &b;\n  let k = 1_u64;\n" ++
+  "  let q = &k;\n  let given = checked(n: n);\n  let x = propagate given;\n  return Ok(value: x);\n}\n\n")
+  ["  let failed = go(n: 0_u64);", "  let passed = go(n: 4_u64);"]
 
 def steppedSteps := stepsOf DeclaredPlaces.params stepped
 def loopedSteps := stepsOf DeclaredPlaces.params looped
 def betweenSteps := stepsOf DeclaredPlaces.params between
 def releasedSteps := stepsOf (releasing ["b", "c"]) released
 def partedSteps := stepsOf DeclaredPlaces.params parted
+def propagatedSteps := stepsOf (releasing ["b", "c"]) propagated
+
+/-- The steps of the six runs. -/
+def allSteps := [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps, propagatedSteps]
 
 /-! ## The trace of the moment
 
 Every step of every run is checked, and each arrival on its way counts the
 references valid that the moment's trace does. -/
 
-#guard [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps].map (·.length) == [7, 14, 10, 5, 6]
-#guard [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps].flatMap (failing (·.moment)) == []
+#guard allSteps.map (·.length) == [7, 15, 10, 7, 6, 20]
+#guard allSteps.flatMap (failing (·.moment)) == []
 -- The loop's header is passed as the loop is entered and twice going round.
 #guard (loopedSteps.flatMap fun | .ok s => s.seen.map (·.tag) | .error _ => []).count "header" == 3
+
+def leavingOf (steps : List (Except String Step)) : List (List (Bool × Bool)) :=
+  steps.filterMap fun
+    | .ok s => some s.leaving
+    | .error _ => none
+
+-- Each edge's arrivals between the roots that leave at its end do too.
+#guard allSteps.all fun steps =>
+  (leavingOf steps).all (·.all (·.1))
+-- One edge ends two blocks. Without the ends the arrival after the first, whose
+-- end `p` does not outlive, does not.
+#guard (leavingOf betweenSteps).any fun arrivals => arrivals.length ≥ 3 && arrivals.any (!·.2)
+
+def earlyOf (steps : List (Except String Step)) : List String :=
+  steps.filterMap fun
+    | .ok s => if s.early then some s.text else none
+    | .error _ => none
+
+-- Of all these edges the failed propagation's alone has a root that leaves
+-- before other acts: the outcome's, before the construction and the releases.
+-- What follows the first root that leaves is there not roots that leave alone.
+#guard allSteps.flatMap earlyOf == ["go [6] 0 to [6] 4"]
 
 /-! ## Traces that leave out a part of it -/
 
@@ -308,8 +375,12 @@ references valid that the moment's trace does. -/
   ["main [3, 0, 2, 0, 1] 0 to [4] 0", "main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
 #guard failing (·.allEnds) betweenSteps == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
 -- Without the releases the row leaves.
-#guard failing (·.row) releasedSteps == ["go [3] 0 to [3] 4"]
+#guard failing (·.row) releasedSteps == ["go [5] 0 to [5] 4"]
+-- The return's row ends every scope of the body, and the state it goes on to
+-- has all of them: there `q` is still valid.
+#guard failing (·.allEnds) releasedSteps == ["go [5] 0 to [5] 4"]
 #guard failing (·.row) partedSteps == ["main [2] 0 to [2] 11"]
+#guard failing (·.row) propagatedSteps == ["go [6] 0 to [6] 4", "go [7] 0 to [7] 4"]
 
 /-! ## Between the releases -/
 
@@ -318,5 +389,7 @@ references valid that the moment's trace does. -/
 #guard releasesOf releasedSteps == [{ placed := true, partWay := [(true, true), (true, false)] }]
 -- The row that takes `s.token` out leaves the release of the rest of `s`.
 #guard releasesOf partedSteps == [{ placed := true, partWay := [(true, true)] }]
+-- The failed propagation and the return after the other each release both.
+#guard releasesOf propagatedSteps == List.replicate 2 { placed := true, partWay := [(true, true), (true, false)] }
 
 end ArrivalMoments

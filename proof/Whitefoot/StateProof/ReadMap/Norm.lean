@@ -105,6 +105,10 @@ theorem readAt_norm (f : RelFrame σ) {V : List String} :
     show readAt σ f false (.lit b s z) = _
     rw [rel_readAt_lit, rel_readAt_lit]
     rfl
+  | .flt b p, a, _ => by
+    show readAt σ f false (.flt b p) = _
+    rw [rel_readAt_flt, rel_readAt_flt]
+    rfl
   | .name x, a, _ => by
     cases a with
     | false =>
@@ -152,6 +156,7 @@ theorem evalVal_norm (f : RelFrame σ) {V : List String} :
     ∀ t : Term, Shaped V t → evalVal σ f (t.normAt false) = evalVal σ f t ∧
       (t.isRead = true → evalVal σ f (t.normAt true) = evalVal σ f (.entry t))
   | .lit .., _ => ⟨rfl, fun h => by simp [Term.isRead] at h⟩
+  | .flt .., _ => ⟨rfl, fun h => by simp [Term.isRead] at h⟩
   | .name x, _ => ⟨rfl, fun _ => rfl⟩
   | .entry t, h => by
     have ih := (evalVal_norm f t h.2).2 h.1
@@ -247,6 +252,7 @@ theorem read_value (f : RelFrame σ) :
   | .name _, _, h, _ => by simp [Term.selectsReferent] at h
   | .measure .., _, _, h => by simp [Term.endsInMeasure] at h
   | .lit .., h, _, _ => by simp [Term.isRead] at h
+  | .flt .., h, _, _ => by simp [Term.isRead] at h
   | .row .., h, _, _ => by simp [Term.isRead] at h
   | .add .., h, _, _ => by simp [Term.isRead] at h
   | .sub .., h, _, _ => by simp [Term.isRead] at h
@@ -279,6 +285,7 @@ theorem measure_value (f : RelFrame σ) :
   | .deref _, h => by simp [Term.endsInMeasure] at h
   | .index .., h => by simp [Term.endsInMeasure] at h
   | .lit .., h => by simp [Term.endsInMeasure] at h
+  | .flt .., h => by simp [Term.endsInMeasure] at h
   | .row .., h => by simp [Term.endsInMeasure] at h
   | .add .., h => by simp [Term.endsInMeasure] at h
   | .sub .., h => by simp [Term.endsInMeasure] at h
@@ -336,6 +343,14 @@ def nf : Rel → Rel
   | .paired a b => .paired a.norm b.norm
   | .bare t => .bare t.norm
 
+/-- A term is a row where its form is. -/
+theorem isRow_norm {V : List String} {t : Term} (h : Shaped V t) : t.norm.isRow = t.isRow := by
+  cases t with
+  | entry u =>
+    have h' : u.isRead = true := h.1
+    exact Term.isRow_of_isRead (isRead_normAt true u h')
+  | _ => rfl
+
 theorem evalRel_nf (f : RelFrame σ) {V : List String} :
     ∀ R : Rel, RelShaped V R → evalRel σ f (nf R) = evalRel σ f R
   | .truth1 k a, h => by
@@ -357,7 +372,8 @@ theorem evalRel_nf (f : RelFrame σ) {V : List String} :
   | .isV t neg v, h => by
     have hr : readAt σ f false t.norm = _ := readAt_norm f t false h
     simp only [nf]
-    rw [evalRel_isV, evalRel_isV, hr, orFlag_isV]
+    exact evalRel_isV_sim neg v (isRow_norm h) (by simp only [Term.norm, rel_typeOf_norm])
+      (evalVal_norm f t h).1 (by rw [hr, orFlag_isV])
   | .unchanged t, h => by
     obtain ⟨hv, he⟩ := evalVal_norm f t h.2.2
     simp only [nf]
@@ -373,6 +389,7 @@ theorem evalRel_nf (f : RelFrame σ) {V : List String} :
         have ih := evalVals_norm f args h
         simp only [nf, Term.norm, Term.normAt, evalRel, evalQuery, ih, rel_typesOf_norm]
       | lit _ _ _ => rfl
+      | flt _ _ => rfl
       | add _ _ => rfl
       | sub _ _ => rfl
       | mul _ _ => rfl
@@ -402,6 +419,7 @@ mutual
 /-- A term whose entry formers each enclose a name is in formation's form. -/
 theorem norm_of_normal : ∀ t : Term, EntryNormal t → t.normAt false = t
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .name _, _ => rfl
   | .entry t, h => by
     obtain ⟨x, rfl⟩ := h
@@ -426,6 +444,7 @@ theorem bareName_norm : ∀ (t : Term) (a : Bool), bareName (t.normAt a) = bareN
   | .name _, true => rfl
   | .entry t, _ => bareName_norm t true
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .field .., _ => rfl
   | .payload .., _ => rfl
   | .deref _, _ => rfl
@@ -439,6 +458,7 @@ theorem bareName_norm : ∀ (t : Term) (a : Bool), bareName (t.normAt a) = bareN
 mutual
 theorem shaped_norm {V : List String} : ∀ (t : Term) (a : Bool), Shaped V t → Shaped V (t.normAt a)
   | .lit .., _, _ => trivial
+  | .flt .., _, _ => trivial
   | .name _, false, _ => trivial
   | .name _, true, _ => ⟨rfl, trivial⟩
   | .entry t, _, h => shaped_norm t true h.2
@@ -462,6 +482,7 @@ mutual
 theorem norm_rename {φ : String → Term} (hφ : ∀ y, ∃ v, φ y = .name v) :
     ∀ (t : Term) (a : Bool), (mapT φ t).normAt a = mapT φ (t.normAt a)
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .name y, a => by
     obtain ⟨v, hv⟩ := hφ y
     cases a <;> simp [mapT, Term.normAt, hv]
@@ -485,6 +506,7 @@ end
 mutual
 theorem occ_norm : ∀ (t : Term) (a : Bool), Frames.occ (t.normAt a) = Frames.occ t
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .name _, false => rfl
   | .name _, true => rfl
   | .entry t, _ => occ_norm t true

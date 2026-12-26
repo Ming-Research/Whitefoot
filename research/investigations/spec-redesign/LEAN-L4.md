@@ -1186,15 +1186,17 @@ In the model:
   `rootsApart` the statement's premise to carry. `apartGround` accepts the pair of a reference parameter
   of the body and the state of one of its statements with no row entry, and part
   L6's `rowApart` answers it so, for the same pairs (`besideOpened`).
-- The ground is checked of each realized step. `atomicSources` and
-  `Body.refsOutsideState` read every reference parameter, where they read only
+- The ground is a fact of the run (since #1943 no part of a realized step,
+  [the facts of a run](LEAN-L4/1943.md)).
+  `atomicSources` and `Body.refsOutsideState` read every reference parameter, where they read only
   those the row reaches. A function that passes on a parameter its row does not
   name needs this: `stateWrittenWhole` in `Fixtures/DraftReferenceGaps.lean`
   writes its state whole and then passes such a parameter to a function with an
   empty row.
-- `ParameterStateApart` (`OwnProofs/StatesApart.lean`) says that the answer holds
-  in the store a step starts from. Its proof reads `atomicSources` and no answer
-  of the judgment. `StatesApart.at_access` and `at_boundary` give the same ground
+- `ParameterStateApart` (`OwnProofs/OpenBelow.lean`) says that the answer holds
+  in the store a step starts from. Its proof reads the run
+  (`OpenBelow.entry_apart`), no fact of the machines passed and no answer of the
+  judgment. `StatesApart.at_access` and `at_boundary` give the same ground
   in the stores inside a row: a row that begins no statement binds no statement
   binding (`binder_kept`).
 - `RowComparisons` has a second alternative for this pair, whose roots select
@@ -1285,8 +1287,8 @@ over the run's steps (`reaches_invariant`), following the step cases of
   no reference (`StackOrder.Plain`: a return, creation, further handle,
   release, end of life or join), keep the store, or bind arguments only in
   the new activation;
-* at a begin, `SharedStates` checks every binding of the strand that names
-  the object, in the store the row leaves, against each type the object was
+* at a begin, `ContentsFit.beginType` gives every binding of the strand that names
+  the object, in the store the row leaves, each type the object was
   created at (`beginAtType`). The type is the one an older binding naming
   the object has, or else the creation that `WalkOrder.objects` recovers
   from the machine's walks.
@@ -1373,18 +1375,21 @@ declarations removing the old record from type lookup made no difference.
 With the ring declaration it changed the result from `u64` to
 `Ring<Shared>` and restored the typed position. Only this run reported
 `RowLastBinding` there. Neither run has a reached parameter into that
-state. These examples distinguish lookup from holding. General evidence
-that a lowered program satisfies the source restriction, including for
-closed scopes and transfers, remains due from #1225.
+state. These examples distinguish lookup from holding. #1943 derives the
+source restriction from the waiting rules for any code that realizes its
+program, closed scopes and transfers included (`outsideState_of_unheld`).
+Its remaining premise on the source, `WaitsFormed`, is due from #762.
 
 **Use in the proofs.** The shared `atomicSources` of parts 4d and 6c2a
 checks both boundaries with `Held.allStates` and `Body.stateApart`.
-`stepRealizes_atomicSources` extracts it from a successful row.
+`RowWhole.outside_state` gives it at a row that completes, and `RowContext.entry_state` what it
+says of a member of `E` rooted in state.
 `atomicSources_holder` rules out a valid holder naming state at a begin.
 `atomicSources_entry` projects both comparisons for an entry target or
-base. `atomicSources_noLocalState` excludes a begin and a local state
-location, as needed with `matchedNodeWrite`. `RowRun.entry_state` gives
-the entry and access facts for a member of `E` rooted in state.
+base, and `atomicSources_noBegin` excludes a begin. Until #1943 the check
+also refused a local state location at such a node. That clause is gone:
+`WriteSource.write_origin` traces the place an access found instead
+([the facts of a run](LEAN-L4/1943.md)).
 The boundary comparisons alone say nothing about intermediate stores.
 
 Item 1516's state obligations (see the investigation at `c8baab9a1`)
@@ -1487,7 +1492,7 @@ word, so the descriptor stays equal.
 
 Finally `storageAt` at `p` reads only `rt p.root`. The lookup of a
 binding's type is independent of the store. A row that reaches a state
-target begins no statement (`atomicSources_noLocalState`), and such a row
+target begins no statement (`atomicSources_noBegin`), and such a row
 writes no statement binding of any frame (`RowShares.boundary_types`), so
 the records consulted for the object stay unchanged at each event boundary.
 `EntriesTyped.rootTy_kept` states it for an entry target.
@@ -1531,8 +1536,8 @@ rooted at a constant. A formation adds no referent step after the first
 (`freshStep`), so the place lies under a target of that holder's start
 binding. The proof of preservation above then applies unchanged. A
 write to a state root comes through a reached parameter: when the entry
-target names state, `atomicSources_noLocalState` excludes any location
-rooted at a statement of this activation. The record of a caller's
+target names state, `Body.stateApart` excludes a place found through a
+statement of this activation (`StatesApart.at_access`). The record of a caller's
 statement binding stays as it was, since `callsTyped` declares every
 atomic binder in reference mode, so no typed entry target is rooted
 there (`RowKept.Covered`). These steps are inferred from the
@@ -1734,25 +1739,26 @@ These comparisons concern lowered graphs.
 
 #### Evidence for the state obligations
 
-Item 1516's `state-evidence` answer (version 1, option 1) puts these
-obligations in realization. `SharedStates` checks the captured object at
-begin and the store at guard evaluation. `stepLeaves` checks
-`openStateFit` when a row finishes. None takes a holder's selection or
+Item 1516's `state-evidence` answer (version 1, option 1) put these
+obligations in realization. Since #1943 they are `ContentsFit`, a fact of each
+machine a run passes. It has the captured object at begin
+(`beginType`), the store at guard evaluation (`guardFit`) and
+`openStateFit` when a row finishes (`openFit`). None takes a holder's selection or
 frame agreement as input.
 
-* `firstAtomic_realizes` uses the subtree walk to check the object key
+* `firstCase_realizes` uses the first case's walk to check the object key
   and declarations at begin, the state at guard attempts, the open
-  state at row exit and full fit at handback. The kernel checks that
-  the list of creation types in `firstMain` and `firstWait` is exactly
-  `["u64"]`. Every creation witness names a node in that list's
-  construction (`CreatedAs.declared`).
+  state at row exit and full fit at handback. Since #1943 the walk judges a
+  begin against the creations of its own path
+  ([types from the creation history](LEAN-L4/1943.md#types-from-the-creation-history)).
 * `SecondCaseRuns.LoweredWalk.realizes` uses its walk to rule out
   creation controls, begins and waiting statements. Its running rows
   pass the strengthened exit check. Neither instance takes a new
   hypothesis or uses the theorem about recorded walks below.
 
-Item 1225, part 3, still owes the general derivation from translation
-and execution. It must connect creation to the handle read by the
+Items #1952 (`beginType`) and #1953 (`guardFit`, `openFit`) owe the general
+derivation, and #1225 what it needs of the translation table's rows
+([what the two derivations prove](LEAN-L4/1943.md#what-1952-and-1953-prove)). Together they must connect creation to the handle read by the
 statement through value transfers [EXEC-2, TYPE-4, TYPE-5, FN-1, SHARE-2],
 establish restoration from the operations [SET-1, OP-10 through OP-12],
 and obtain guard fit from initialization or the last handback and
@@ -2122,8 +2128,8 @@ and nothing reaches `r` afterwards. The analysis ends `r` at the assignment:
 two reference parameters' targets lie at depths of a caller's storage the
 body does not know, so below two different roots one of which is a reference
 parameter a write may be a proper prefix of every place it is not judged
-disjoint from (`depthsUnknown`, `mayProperPrefix`, `mayPrefixOrSelf`), the
-conservative judgment [REF-2] asks for. `ContentWriteKeepsValidity` speaks of
+disjoint from (`depthsUnknown`, `mayProperPrefix`, `mayPrefixOrSelf`), unless
+the row shows otherwise (`reachedApart`). `ContentWriteKeepsValidity` speaks of
 a write and a reference on one root.
 
 The overlap judgment's question `Query.apart p q` and `judge`'s case for two
@@ -2229,7 +2235,8 @@ conjuncts 1 and 4.
   of a selected place ends the holder [REF-2]: a move or release of an
   ancestor, a structural write of a proper ancestor, a window operation that
   destroys the selection, and, below another reference parameter, every write
-  not judged disjoint (`depthsUnknown`).
+  not judged disjoint (`depthsUnknown`) nor shown by the row to be above no
+  place of the target (`reachedApart`).
 - Content writes at or below the target write values of the target's type,
   which is block D's, through `fitsAfter` and the writes' own typing.
 
@@ -2647,7 +2654,7 @@ its entry.
 | `rebindParam`: a callee forms `s = &r^.0`, then rebinds `r = &local` | `FramesAgree`: every step realized its node, and the frames that did not agree were the callee's after the rebinding and, by the argument clause, the caller's | `rootSel` read `.refParam r` from `r`'s current binding | each reference parameter keeps its entry target in `$in r` (`entryName`), which `rootSel` reads; a call binds it, a self transfer writes it, and `entryHeld` checks the transfer |
 | `paramUnderParam`: `f(&w, &w[1])`, where `f` writes `p^` and never reaches `r` | `FramesAgree`, by `fitsAfter`: the assignment's step was not realized, since `r`'s target held no value | the parameter conjunct spoke of every valid reference parameter, while EFF-5 compares only the paths the row names | the conjunct speaks of the parameters the row reaches (`Body.row`, `Body.inRow`); `rowsCover`, `writesFromRows` and `refArgsApart` are premises |
 | `exchangeTransfer`: `step(more, src, dst)` transfers to `step(false, &dst^, &src^)` | `FramesAgree`, by `argsHeld`: `main`'s frame did not hold what it passed after the transfer | the clause asked for parameter `k`'s reference under argument `k` | the reference is under some reference argument of the call |
-| `paramUnderParam`, after the row's correction | `StaticValidityIsRefValid` and `FramesAgree`: after the assignment the analysis held `r` valid, which the trace had ended | `mayProperPrefix` compared the depths of `p^` and `r^` below their own roots, which say nothing of where a caller's two targets lie | below two different roots one of which is a reference parameter, a write may be a proper prefix of every place it is not judged disjoint from (`depthsUnknown`) [REF-2]; `ContentWriteKeepsValidity` takes one root |
+| `paramUnderParam`, after the row's correction | `StaticValidityIsRefValid` and `FramesAgree`: after the assignment the analysis held `r` valid, which the trace had ended | `mayProperPrefix` compared the depths of `p^` and `r^` below their own roots, which say nothing of where a caller's two targets lie | below two different roots one of which is a reference parameter, a write may be a proper prefix of every place it is not judged disjoint from (`depthsUnknown`), unless the row shows otherwise (`reachedApart`); `ContentWriteKeepsValidity` takes one root |
 | `slotsAsArray`: `f(&s)` with `s: Slots<u64>` of length 1 and capacity 2, and `f(a: &Array<u64>)` | `FramesAgree`, through `CallEntryAgrees`: the call's step realized its node, and at `f`'s entry `a` selected a window `Array<u64>` does not take | `callsTyped` (`tyAgrees`) compared element types for every reference argument | element types are compared only for an argument that forms a range [TYPE-8] |
 
 Checks of the new clauses and premises, not instances: `crossedEntry`
@@ -2668,19 +2675,24 @@ The conservative judgment compares a write below one reference parameter with
 the whole target of another parameter's holder, `.refParam r` with no steps,
 not with the parts of it the row names. `rowApart` answers `.apart` only for
 places under compared paths, and a whole target lies under no entry
-`reads(r^.0)`. So a body that writes structurally below one parameter (an
-aggregate or window assignment, a call whose written path is no primitive, an
-update's commit) and then reads another, whose row names only parts of it, is
-refused [REF-2], as the draft states REF-2 (`spec/next/kernel-spec.md`, REF-2:
-a proper prefix of the selected path, judged by OWN-7 conservatively).
+`reads(r^.0)`. The draft's REF-2 says that a write through one reference
+parameter writes no prefix of a path below another, so such a write ends no
+reference below another parameter. The model reaches that verdict where the
+row shows it: a write apart from a place that an entry of the row names at or
+below the target is above no place of that target, since it would then be above
+the entry's place too (`reachedApart`, read by `mayProperPrefixAt`).
 `narrowRowRead` is its check: `writeThenRead` with `f`'s row
-`writes(p^), reads(r^.0)` and the pair that row gives meets every premise and
-is refused at `f`'s node 1. Its row must name the parameter's whole referent
-for the read to be accepted. Whether REF-2 should instead keep `r` valid when
-every row entry of its parameter at or below its target is apart from the
-write is a rule of the draft, handed to item 494, which owns `rowApart` and
-its reading by part L4, and to part L6, beside the calls the cut rows leave
-out. If it is so decided, `narrowRowRead`'s guard becomes an accepted run.
+`writes(p^), reads(r^.0)` and the pair that row gives meets every premise, is
+accepted and runs clean.
+
+The model stays stricter than the draft for a target that no entry of the row
+reaches, also where the row names another place of the same parameter
+(`otherFieldRow`; the conformance case is
+`ref2-pos-reference-below-an-unnamed-path-outlives-a-write`). The draft accepts
+the program, whose body may only pass such a reference on to a callee that
+never reads it. The model refuses it at the use: its invariant holds that a
+valid reference selects storage that exists, and a caller may pass storage
+that the write releases. It refuses more and admits nothing the draft refuses.
 
 ### Block C's corrections: the header summaries and the releases of a node
 
@@ -3203,9 +3215,10 @@ Changing the answer to yes for an exact path would leave block D's part
 a write. Item 1083 leaves that answer unchanged.
 
 Who discharges what the corrections add. `CapturesKept` constrains the
-valuation, which parts L8 and L9 supply, and they discharge it as they do
-`ProvesHolds`, given that the lowering gives each formation its own symbols
-(`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
+valuation. Parts L8 and L9 supply the integers of the identities of loop
+heads and prove what it asks of them ([LEAN-L4/1205.md](LEAN-L4/1205.md)); what
+it asks of the symbols a formation captures needs that the lowering gives
+each formation its own (`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
 `ProvesHolds` in `RunPremises` and `Reached`, so that one definition changes
 and every statement has it, as the cells' premise of item 815, part L3's to
 discharge, is; `StartAgrees` then takes it and does not read it. The
@@ -4129,7 +4142,7 @@ fits its type with no exempt place when the row starts (`fitsIn`), so the
 window at `p` below it has the shape of [WIN-1] and counts each slot that
 holds a value (`filled_of_fit`), which `t` does. Under a named constant the fit
 is the constant's own (`constantsHeld_fit`). A state open in this activation
-is above no entry target (`RowRun.entry_state`).
+is above no entry target (`RowContext.entry_state`).
 
 **Controls** (`Fixtures/OwnershipHeldFit.lean`). `boundaryFindings` reports
 `EntryOccupancyKept` at each boundary where a reached entry target lost its
@@ -4305,9 +4318,9 @@ statement's binding declares, but at the places the frames above it write on
 their return (`OpenStates.OpenFit`). On entry to a row of the frame the
 statement is open in, no frame is above it, so nothing is left out.
 
-- A guard takes effect on a state of the type, by realization
+- A guard takes effect on a state of the type, by the facts of the machine
   (`guardStateFit`).
-- After a row of the opening frame the state has it by realization
+- After a row of the opening frame the state has it by the same facts
   (`openStateFit`), but at the place the row's call returns to.
 - A row of a frame above keeps the shape of the state's whole root
   (`RowEdits.kept_fit`): its writes fall outside that root or under what its
@@ -4675,7 +4688,8 @@ in Lean, not results of the runs.
    incoming comparison excludes a strict ancestor, including when the
    other projection has no place. Use `RowKept.Edit.typed` for each
    edit. `OutsideActivation` covers other bindings only. For a state
-   root, exclude a statement's own access by `atomicSources` and trace
+   root, exclude a statement's own access by the place it found
+   (`WriteSource.location_source`) and trace
    the resolved location back to a parameter by the same prefix proof.
    For a state type lookup use stack order at every frame cut and the
    separation of atomic binders from ordinary writes. A begin stands
@@ -4860,8 +4874,8 @@ distinguish object identity from content fit. The restrictions in
 `atomicSources` concern simultaneous routes to state and nested
 begins in one call chain. They require no whole-state fit at begin
 and do not bar another strand from waiting. This work checks the
-specific graphs and the realization clause. #1225 owns deriving
-that clause from the complete rules. #1516's content obligations
+specific graphs and the clause, which #1943 derives from the waiting rules
+(`outsideState_of_unheld`). #1516's content obligations
 remain separate.
 
 [Proof run 50584824029](https://github.com/Ming-Research/Whitefoot/actions/runs/50584824029)
@@ -4966,8 +4980,10 @@ isolation. Removing the parameter from the output must not suppress
 a conflict at the saved empty range's base. Adding it only in the
 output must not create a conflict. Distinguish the object, activation,
 whole-state path and row membership. These variations are unit tests
-of the clause. They are not executions. #1225 must justify the shared
-premise from the full rules, including the status of stored bindings.
+of the clause. They are not executions. #1943 derives the shared premise
+from the waiting rules, the status of stored bindings included
+(`outsideState_of_unheld`); its remaining premise on the source,
+`WaitsFormed`, is due from #762.
 Neither the timing of a state's fit nor `RowHeldFit` is a conclusion
 of this trial.
 
@@ -5036,11 +5052,11 @@ without findings while the ended statement's binding still stored its
 reference. The earlier fixtures, `stateSourceInputs` with its sixth case,
 which isolates the frames below, and the instance walks kept their
 results. The wide build took 699.248 s against 235 s, so this run gives
-no marginal cost for the check. #1225 must derive the stack form of the
-premise from the full waiting rules. The architect chose this form for the
+no marginal cost for the check. #1943 derives the stack form of the
+premise from the waiting rules (`outsideState_of_unheld`). The architect chose this form for the
 owner (this work's question `atomic-stack`, option 1).
 
-Main's #1516 then added `beginAtType` to `SharedStates`. At each begin it
+Main's #1516 then added `beginAtType` to what is now `ContentsFit`. At each begin it
 compares every matching declaration on the stack with the creation. With
 the different declarations, the second begins of `shadowStateType`,
 `deeperShadow`, `handleOnlyShadow` and the window view of `stateOverField`
@@ -5137,14 +5153,14 @@ premise. It follows obligation 2 above as follows:
   depth. On another parameter `rowApartFrom_protected` excludes a strict
   ancestor.
 - A write in this activation has another root (`ov_entry_outside`).
-- For a write rooted at a state, `Cover.lean` adds `stateWriteSource`. It
-  is the state counterpart of `stepWriteCover` and keeps the place a
-  parameter's `writes` entry selects. When no such entry covers the write,
-  it comes from a statement of the node, and `atomicSources_noLocalState`
-  excludes that.
+- For a write rooted at a state, `WriteSource.location_source` (in place of
+  this work's `stateWriteSource`) is the state counterpart of `stepWriteCover`
+  and keeps the place a parameter's `writes` entry selects. When no such entry
+  covers the write, it was found through the binding of a statement of this
+  body, and `StatesApart.at_access` excludes that.
 - A constant is never written (`RowKept.edit_of_advance`).
 - A state root keeps its declared type because a row that reaches the state
-  begins no statement (`atomicSources_noLocalState`), and such a row writes
+  begins no statement (`atomicSources_noBegin`), and such a row writes
   no statement binding of any frame (`RowShares.boundary_types`). Since
   #1636 `rootTy_kept` says so at every event boundary, not only at the row's
   end.
@@ -5159,7 +5175,7 @@ premise. It follows obligation 2 above as follows:
 On `7119f8f9b`, [proof run 50637683422](https://github.com/Ming-Research/Whitefoot/actions/runs/50637683422)
 passed all six stages. The build includes `StandardAxioms`, and the
 theorem stage checks the table. After main's merge at `b6d975ec2`, the proof
-uses main's `RowRun.atomic_sources` and `atomicSources_noLocalState` in place
+used main's `RowRun.atomic_sources` and `atomicSources_noLocalState` in place
 of its own copies. The new file then has 613 lines, and the additions to
 `Cover.lean` have 77. No fixture changed, and every fixture kept its
 result.
@@ -6270,8 +6286,8 @@ slices of one array [OWN-7].
 
 The concurrent walk proof from #1224 uses an arbitrary answer function.
 `answersGroundedAt` supplies its covering comparisons at the machines
-that pass the walk's test. In `firstAtomic_realizes` the answer function
-is constantly false, so the theorem still has no extra hypothesis.
+that pass the walk's test. In `firstCase_realizes` the answer function
+(`firstCaseNoFacts`) is constantly false, so the theorem still has no extra hypothesis.
 
 In `emptyAtTake` the required pair is `q` and `p`. The first run has
 no entry for `q` and the two whole windows coincide. Dropping the
@@ -7968,7 +7984,7 @@ selecting under a state whose type that lookup takes from a stale binder.
 entry or argument temporary of the running frame or of its callers holds a
 reference into state. With that premise, the binder write and the change of
 `stackRootTy` at state roots leave every other witness as it was. The new
-holder's typing comes from `beginAtType` of `SharedStates` in the store the row
+holder's typing comes from `beginAtType` of `ContentsFit` in the store the row
 leaves (`Realizes.lean:2762`), once the object's creation is recovered.
 
 **Arbitrary selections.** `keepsTests` reads only `w.targets` and
@@ -8017,7 +8033,7 @@ event that the event writes no reference to (`Passes`):
   type, and the root types at state roots, which no valid holder selects at a
   begin (`atomicSources`), so every other witness is kept (`witness_moved`).
   The binder selects the state its control names, whose root type is the
-  binder's declared type (`beginAtType` of `SharedStates`, with the creation
+  binder's declared type (`beginAtType` of `ContentsFit`, with the creation
   `WalkOrder.objects` recovers from the machine's walks).
 
 `RowShares.accessWitnesses` gives the witness before each access of every
@@ -10449,7 +10465,7 @@ The first case of "state over field, selection and fit" in
 at function 1 node 0 on ad6818683
 ([run 50636357849](https://github.com/Ming-Research/Whitefoot/actions/runs/50636357849)).
 Its window of length zero leaves the selected slot outside the window, as
-`finalFit` reports, and the realization check excludes that begin. The ring
+`finalFit` reports, and `atomicSources` excludes that begin. The ring
 case of "closed binding at a later begin, with or without a type change" in
 the same file gained the finding for `v` at function 0 node 6 on 13635e743
 ([run 50638321388](https://github.com/Ming-Research/Whitefoot/actions/runs/50638321388)),
@@ -10459,7 +10475,7 @@ entry-window clause's finding for the parameter's entry target, the field at
 slot zero's offsets of the record at the row's start, which the begin's
 window view of length zero leaves outside its window
 ([run 50703634133](https://github.com/Ming-Research/Whitefoot/actions/runs/50703634133)).
-The same realization check excludes that begin, and
+`atomicSources` excludes that begin too, and
 `EntryOccupancyKept`'s own finding (#1636) reports the same target there.
 The first case of "a place written again under a binding", `fieldRewritten`
 of the same file, gained `RowLastBinding` for `y` at function 0 node 1
@@ -10651,7 +10667,7 @@ no further handle; item 1798 proves them of every realized program.
 | --- | --- | --- | --- |
 | Trace | `Handles.lean` | `ReleaseTrace.of_reaches` gives C1 and C3 | realization, reachability and `ReachableWellFormed` |
 | Scope exits and returns | `ReleaseOwners.lean` | `scopeAndReturn` proves `Realized.ScopeAndReturn` (C4 and C5), and `rowReleases` says it of a row at any reached machine | the row, frame and program premises |
-| Count | `StrandJoins.lean`, `ReturnPlaces.lean`, `HandleMoves.lean`, `StrandCount.lean`, `CountRows.lean`, `CountControls.lean`, `CountReturns.lean`, `CountSteps.lean`, over the store sums of `HandleCount.lean` and the walks of `ReleaseWalks.lean` | `countHandles` proves `Realized.CountHandles` at every passed machine | `Realized.AgreedRun` at every reached machine, `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` |
+| Count | `StrandJoins.lean`, `ReturnPlaces.lean`, `HandleMoves.lean`, `StrandCount.lean`, `CountRows.lean`, `CountControls.lean`, `CountReturns.lean`, `CountSteps.lean`, over the store sums of `HandleCount.lean` and the walks of `ReleaseWalks.lean` | `countHandles` proves `Realized.CountHandles` at every passed machine | `Realized.Reached` of the machine, `Realized.AgreedRun` at every reached machine, `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` |
 | End | `HandlesAtEnd.lean`, and `TerminalHandles.lean` for sequential programs | `terminalHandles` proves `Realized.TerminalHandles` (C2), and `releasedExactlyOnce_of_obligations` joins the parts | those of the count and of C5 |
 
 `releasedExactlyOnce_of_obligations` takes `ReachableWellFormed`,
@@ -10792,28 +10808,33 @@ step ends the life of an object that has a handle. So neither is proved of a
 whole run before the other.
 
 - **What a statement about a machine takes.** `Realized.Reached m` and
-  `RunPremises` have `StatementObjectsLiveTo`: every machine passed on the way
-  to `m`, by whatever path and `m` included, keeps these objects live.
+  `RunPremises` have `PassedFacts`: every machine passed on the way
+  to `m`, by whatever path and `m` included, has the facts of `MachineFacts`,
+  whose field `statementsLive` says that these objects live there. #1884 had
+  this fact alone, and #1943 the structure
+  ([the facts of a run](LEAN-L4/1943.md)).
   `RealizesProgram` says nothing of them. Before #1884 it asked for them at
   every machine the execution reaches, the later ones too, so a proof about
   `m` had to assume what was still to be proved.
 - **Where it is read.** Five proofs read it, each at its own machine, by
-  `Realized.Reached.statementsLive` (`ConsumeKeeps.lean`, `EntryKeySets.lean`,
+  `Realized.ReachedWith.statementsLive` (`ConsumeKeeps.lean`, `EntryKeySets.lean`,
   `OpenStateShaped.lean`, `ExitHolding.lean`, `WaitingValid.lean`).
-- **Earlier and later machines.** `Realized.Reached.earlier` gives `Reached`
-  of a machine passed, and `Realized.Reached.invariant` is the induction over
-  a run whose step has `Reached` of both its machines. A later machine needs
+- **Earlier and later machines.** `Realized.ReachedWith.earlier` gives
+  `Reached` of a machine passed, and `Realized.ReachedWith.invariant` is the
+  induction over a run whose step has `Reached` of both its machines. Since
+  #1943 both hold of `ReachedWith` for any facts `K` of the machines passed. A later machine needs
   the fact of itself, so `Realized.StepFrom` carries it of the machine the
   step leads to (`Realized.StepFrom.next_reached`), and
   `HoldingChangesAreLabelled` takes `Reached` of that machine. A call's
   history keeps `Reached` of the machine its row ran at (`CallHistory.lean`).
 - **The joint theorem.** `reached_of_realizes` (`CountedRuns.lean`) gives
   `Reached`, the agreed run and the count at every machine a realized run
-  reaches, from the realization, `ProvesHolds`, the constants and the three
-  facts of the rows `countHandles` takes. `statementObjectsLive_of_realizes`
+  reaches, from the realization, `ProvesHolds`, the constants, the three
+  facts of the rows `countHandles` takes and, since #1943, which functions wait
+  and the fit of the states' contents. `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
-  `ownershipStepsProgress_of` (`Stops.lean`) takes `RunPremises` from it.
-- **Why the induction is on a measure.** `StatementObjectsLiveTo` speaks of
+  `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
+- **Why the induction is on a measure.** `PassedFacts` speaks of
   every path to `m`, and an induction on one path covers only its own
   machines. `Machine.taken` counts the steps the strands have taken, and one
   more once the execution has ended. Every step of a realized run raises it
@@ -11530,9 +11551,10 @@ step and replay proofs. A check in every `endHandle` would also obstruct
 legitimate completion, since `completeStatement` ends the handle before
 the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
-of it: it follows from the realization, `ProvesHolds`, the constants and the
-three facts of the rows' handles. It only protects the objects of unfinished
-statements. The release and counting statements still need their own
+of it: it follows from the realization, `ProvesHolds`, the constants, the three
+facts of the rows' handles and, since #1943, which functions wait
+(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`). It
+only protects the objects of unfinished statements. The release and counting statements still need their own
 stronger inputs.
 
 ### The premise on the objects of statements
@@ -11541,9 +11563,9 @@ The fact is `Machine.statementsLive` (`proof/Whitefoot/Realizes.lean`): each
 object `o` with `o ∈ st.holding ∨ st.mode.begun o = true` for a strand `st`
 has a live entry, `HeldObjectsLive`'s conclusion word for word.
 `statementObjectsLiveB` decides it at one machine
-(`statementObjectsLiveB_iff`). `StatementObjectsLiveTo` says it of the
-machines passed on the way to one, and is a part of `Realized.Reached` and
-`RunPremises`; `StatementObjectsLive` says it of every machine an execution
+(`statementObjectsLiveB_iff`). `PassedFacts` says it of the
+machines passed on the way to one, as the field `statementsLive` of
+`MachineFacts`, and is a part of `Realized.Reached` and `RunPremises`; `StatementObjectsLive` says it of every machine an execution
 reaches, ended ones included. It was a conjunct of `RealizesProgram` until
 #1884 ([the count and the objects statements hold](#the-count-and-the-objects-statements-hold-1838-1884)).
 `StepFrom` reaches it through `Reached`, so `OwedStepAgrees` keeps its
@@ -11556,8 +11578,8 @@ A walk whose test at each machine includes the Bool gives
 The host's termination keeps the strands and the objects
 (`terminate_shape`, `terminate_objects`). `runPremises_of_walk` takes that
 test. Both instances add it to their walks:
-`realizedTest`, which the kernel checks over the 102 subtrees of
-`firstAtomic`, and the second case's `node` in `SecondCaseWalk.lean`. The
+`firstCaseRealized`, part of the test of the first case's walk (until #1942
+the test of the transcription's 102 subtrees), and the second case's `node` in `SecondCaseWalk.lean`. The
 counterexamples fixture walks every interleaving with exactly the Bool as
 its test. The results are false for `earlyEnd` and `twice` and true for
 `atomicShell`, `two` and `atomicG`, and the same walks with no test are all
@@ -11588,7 +11610,8 @@ statement that the statement's whole state is present. Since that check, the
 step after the state release does not realize its node in either faulty run:
 `checkRun` reports only `function 0 node 4: open state` for `earlyEnd` and
 `function 0 node 5: open state` for `twice`. So neither run meets every
-premise of `RealizesProgram` any longer, and the refutation at `5c8566c74`
+premise any longer (the check was part of `RealizesProgram` then, and is
+`ContentsFit.openFit` since #1943), and the refutation at `5c8566c74`
 does not carry over. The liveness premise refuses both one machine
 earlier, at the end of life.
 
@@ -11605,7 +11628,7 @@ third end meets an object that has no handle, and the run is stuck there,
 so no row runs once the state is gone. The fixture checks that:
 
 * `thrice` meets `premisesHold`, its run ends stuck, and every step of the
-  run realizes its node, `openStateFit` included (no `realizes` finding);
+  run realizes its node and meets `openStateFit` (no `realizes` finding);
 * its `RowsKeepHandles` findings are the two moves, and that statement is
   an input of the release and counting statements, not of `StepFrom`;
 * at the machine whose next step releases the state, `machineChecks`
@@ -11953,7 +11976,8 @@ keeps the parent holding and the child's guard cannot take effect then.
 **Since #1516 merged.** Its `openStateFit` in `Realizes.lean` checks the
 state an end hands back at the statement the forward pass finds open,
 and has no case for an end at a node where it finds none. So on main the
-callee's end row no longer realizes its node, and the two `interference`
+callee's end row no longer passed the realization, of which the check was
+part until #1943, and the two `interference`
 walks and the two `outsideBlock` walks with `skippedEnd` fail realization
 before this work's graph check applies. `ScopeExitResearch.lean` now
 checks that failure at that row (`endRefused`), while the `ordinary`
@@ -12239,8 +12263,8 @@ theorems.
 Used as proved: `exitStackOrigins`, `writesUnderRow`, `StackOrder.targetsAt`
 and `refsAt`, `reachableWellFormed` (the store's roots have distinct keys),
 `reached_strands` (an ordinary strand has no `within` set),
-`ExitHistory.frame_ids` and `ExitHistory.endingNames`, and
-`capturesKept_of_realizes`.
+`ExitHistory.frame_ids` and `capturesKept_of_realizes`. A scope exit ends only
+bindings of the running activation, by the definition of the control.
 
 **Structure.**
 
@@ -15248,7 +15272,7 @@ have nothing to do with strands:
    `w %lower@[1], w %upper@[1], w index@[1, 0]` and ends with `goto`.
 2. A return whose scope has releases writes its value to `%ret`, ends with
    `scopeExit [] rel` and returns from a later row (`returnRest`), while
-   `controlMatches` asks a `scopeExit` control to carry the roots its node's
+   `controlMatches` asks a `scopeExit` control to carry the names its node's
    scope exit ends, and a node's return follows its scope exits. By reading.
 3. `set p = e` is one write and `goto`; `Ev.assign` over a live place of a
    type with drop is `Target.displaces`, whose accesses read the old value
@@ -15261,8 +15285,10 @@ have nothing to do with strands:
 No code other than the fixtures' lowering (`Fixtures/Lowering.lean`) has been
 shown to realize a program, and no theorem states `RealizesProgram` of any
 code. (Since #1224 one does, of the fixtures' lowering of the first case's
-transcription: `OwnFixture.firstAtomic_realizes`, in the section
-"Realization for several strands (#1224)" below.) Bringing the construct table's rows and the relation together is work
+transcription, in the section "Realization for several strands (#1224)"
+below. #1942 has since repaired the four reasons and proved the relation of
+`firstCaseCode` itself, in place of the transcription:
+[its section](#the-first-case-on-the-construct-tables-code-1942).) Bringing the construct table's rows and the relation together is work
 of its own, which a whole program proved through parts L2 and L4 (#1222) and
 the delivery of the interface (#762) meet too.
 
@@ -15679,6 +15705,12 @@ applies them to it.
 
 ## Realization for several strands (#1224): the first case's instance theorem
 
+This section records the proof of the hand transcription. #1942 retired it,
+with its modules `Fixtures/OwnershipAtomicRealizesWalk*.lean` and the
+`firstAtomic_*` theorems named here, once
+[the same was proved of the construct table's code](#the-first-case-on-the-construct-tables-code-1942).
+`WalkSplit.lean` and `WalkRealizes.lean` serve that proof.
+
 The third of the three items #1221 split the work into: a theorem that the
 first case's transcription, lowered by the fixtures' lowering
 (`OwnFixture.firstAtomic`, `Fixtures/OwnershipAtomic.lean`), realizes its
@@ -15785,12 +15817,12 @@ bridge takes the table with the premise that it is the analysis's (`hins`).
 ### The walk as it is checked
 
 - `WalkSplit.lean` (`Whitefoot`) holds the generic split. `walkTop` walks a
-  machine to a depth as `walk` does with nothing carried, and at that depth
-  asks only that the path of successor indices that reached the machine be
-  in a list. `walk_of_split_at` gives the whole walk from a true top and a
-  true walk (`walkAt`) of the machine each listed path names (`machineAt`),
-  with the steps left. `pathsAt` computes the paths at a depth; nothing rests
-  on it, since the top asks every path it meets to be listed.
+  machine to a depth as `walk` does, with the value the walk carries along
+  each path, and `walkTopWith` also checks that a given list is the paths of
+  the machines at that depth (`pathsAt`). `walk_of_split_at` gives the whole
+  walk from a true top and a true walk (`walkAt`) of the machine each listed
+  path names, with the steps left. That walk starts from the value carried
+  along the path (`machineAt` gives both).
 - `Fixtures/OwnershipAtomicRealizesWalk.lean` lists the 102 paths at depth 16
   (`firstAtomicFrontier`, computed natively by `lit%`) and defines the
   subtree walks of the 18 steps left. `OwnershipAtomicRealizesWalk1.lean` to
@@ -15882,11 +15914,16 @@ a body, and a premise of the proof of safety
 (`OwnershipPremises`, `proof/Whitefoot/SafetyPremises.lean`). No program is
 rejected for it, and it is no part of `Reader.Accepts`.
 
-**What is proved, and of which code.** The first concurrent case's instance
-theorem (the section above) is of code a lowering in the fixtures gives from
-a body transcribed by hand. The second whole program's ownership is of a
-lowered transcription too. Neither is of the code `Rows.lean` gives, and
-neither carries over to it: that code differs from its body in the ways below.
+This section is what #502 found. #1942 has repaired the differences and
+proved the first case's code
+([the next section](#the-first-case-on-the-construct-tables-code-1942)).
+
+**What was proved then, and of which code.** The first concurrent case's
+instance theorem (the section above) was of code a lowering in the fixtures
+gives from a body transcribed by hand. The second whole program's ownership
+is of a lowered transcription too. Neither is of the code `Rows.lean` gives,
+and neither carried over to it: that code differed from its body in the ways
+below.
 
 **The comparison.** `proof/Fixtures/RowsAgainstRealization.lean` runs
 `firstCaseCode`, the construct table's code of
@@ -15917,9 +15954,69 @@ executions. It says nothing of the rows this program does not use. It is a
 mismatch between two parts of the model: nothing here shows a defect of the
 draft or of the compiler.
 
-**Who repairs it.** #1225 decides on each row which side changes, and then
-empties the pinned list. The safety statement does not depend on its choice:
-the relation is named only in the premises.
+## The first case on the construct table's code (#1942)
+
+`firstCase_realizes` (`proof/Whitefoot/FirstCaseRealizes.lean`) proves
+`RealizesProgram` of `firstCaseCode`, the code the construct table gives for
+`tests/programs/bound_context_block_end.wf`, under every environment.
+`firstCase_realizesCalls` (`proof/Fixtures/FirstCaseCalls.lean`) proves
+chapter 9's `RealizesCalls` of it. The walk under both is the one the case's
+safety and progress use
+([its record](../places-and-progress/FIRST-CASE.md#the-generated-code-realizes-its-program-1942)).
+The theorem of the hand transcription and its walk of 102 subtrees are
+retired. The transcription itself, `OwnFixture.firstAtomic`, stays as the
+base of the fixtures' faulty variants.
+
+**What changed.** The rows changed, and `RealizesProgram` did not. The
+numbers are the table's in [the section above](#the-construct-tables-code-against-the-realization-502).
+
+| | What the rows do now | Rule |
+|---|---|---|
+| 1 | a creation and every release carry `releaseWalk` of the type | STOR-3 |
+| 2 | bindings the rows make for themselves start with `#`, and the bodies declare them as locals | GRAM-13 |
+| 3 | the row that tests a value only chooses the successor; where that edge leaves a scope, a row at `leavePhase k` takes it | STOR-3 |
+| 4 | an assignment over a held value reads it, writes the new one and releases the old one on the edge, for every type | SET-1, WIN-4 |
+| 5 | a return holds its results in locals, releases on one edge, then takes the results back and returns | EXEC-6, OWN-16 |
+| 6 | an edge releases every live own binding, also where the release does no work | STOR-3 |
+
+A call that stands as a statement gives each result a local and releases it
+in a step of its own (`discardPhase`), where the parameters give the releases
+(`RowParams.discarded`).
+
+**What the parts that supply the bodies have to follow** (#762, #1225).
+
+- **One scope for each binding, the last declared first.** The rows end
+  bindings in that order. A body read off the derivation tree therefore
+  gives each binding a scope of its own in that order (`releaseParam`,
+  `Interface/Constructs.lean`). `edgeReleases` gives the same releases, in
+  the same order, for one scope that lists the block in declaration order.
+  The other way, one scope for each block, would have the rows list each
+  scope in declaration order and release in reverse. A counted loop's two
+  captures belong to the loop: they come after its binder and before every
+  binding declared outside it, on each edge that leaves the loop
+  (`rootsBefore`). A binding the rows make for a call's result, which no
+  source declares, comes first.
+- **A held result with copy is read.** A return takes such a result back by a
+  read, since a use of a value with copy does not consume it [OWN-16].
+  Chapter 9's `TakesToReturn` (`Realize.lean`) asked for a consuming take of
+  every result; it now admits a read where the result's type has copy.
+- **A call binds each reference parameter's entry target.** Chapter 7 reads
+  the target a parameter had at entry from the binding `entryName` gives.
+  The machine's call now writes that binding beside the parameter's own.
+  The draft asks for the target at entry in three rules. A row's path rooted
+  at reference parameter i takes actual argument i's path (EFF-5). An access
+  is attributed to the path its reference names, not to the reference variable
+  (EFF-2). An assignment that rebinds a reference variable writes no storage
+  (REF-1), so after one the parameter's own binding no longer gives the target
+  the first two rules speak of.
+- **Several results.** The rows give one value for each declared result, as
+  chapter 9 asks. Chapter 7's bodies name at most one result and
+  `controlMatches` compares a return's values with it, so a function with
+  several results realizes no body. #1891 owns this.
+
+**What stays open.** Every other program (#1225), the constructs
+`controlMatches` does not admit (#1876, #1889, #1890), and bodies read off
+the source in place of hand-written ones (#762).
 
 ## The frame proofs for several strands (#1514)
 
@@ -15949,7 +16046,7 @@ same store at the roots it reads and the same record, and
 `StackLocal.lean` carries the invariant over. The proof has no case for one
 kind of control, so starts, joins and atomic steps read it too.
 
-**The call history.** `Realized.Reached.stack` (`CallHistory.lean`) gives, of
+**The call history.** `Realized.ReachedWith.stack` (`CallHistory.lean`) gives, of
 each strand of a machine that has not ended, the call that began each frame:
 its destinations and the point where its caller waits come from one execution
 of the caller's row, and each reference an entry binding of the caller holds
@@ -16081,7 +16178,10 @@ to be read.
 `stepRealizes` that `attemptRealizes` does not repeat was read for a stuck row
 that meets every premise. None was found, for the reason given. A reason that
 names a refused program or a theorem is checked by it, the others are from
-reading:
+reading. Three of the checks, `atomicSources`, `atomicSelectors` and
+`openStateFit`, were comparisons of `stepRealizes` when this was written. Since
+#1943 they are facts of the machines passed (`MachineFacts`), which make no claim
+of a row without a result either, for the reasons the table keeps:
 
 | comparison | why a stuck row needs no clause for it |
 |---|---|
@@ -16089,11 +16189,11 @@ reading:
 | `eventSelectionsMatch`, a self-tail call's preparation | only scope exits follow the call in its node (`tailCallsTransfer`), and they make no access, so no later access of the same row reads an argument temporary. The row that reads them is the transfer's, reached only once this row completed and was compared |
 | `runReadsMatch` | a page step's length read is an access of its own with a written place (`resolveAccesses`), so `accessHeld` asks for the descriptor of the window the step selects. `formsPage` reads another place: refused |
 | `matchRefRecords`, a source binding's record | the write that binds is of a reference (`Written.stores`) and of the whole binding, so it leaves a record (`RowEvent.ofWrite`), which `recordsFollow` compares before the next access. `storesOwned` with a reference to another place, read in the same node: refused |
-| `atomicSources`, `atomicSelectors` | they read which state the activation's entry targets, references and key sets name, not what an access finds. A statement of the activation was begun by a row that completed and was compared, and each completed row is also judged on the statements open after it. What a stuck begin attempts is the read of its handle and the write of its binding, which these do not speak of |
+| `atomicSources`, `atomicSelectors` (`MachineFacts.outsideState`) | they read which state the activation's entry targets, references and key sets name, not what an access finds. A statement of the activation was begun by a row that completed and was compared, and each completed row is also judged on the statements open after it. What a stuck begin attempts is the read of its handle and the write of its binding, which these do not speak of |
 | `boundSelectorsCovered` | it follows from what a partial row is compared on. `recordsFollow` asks that a formed reference records exactly the key sets its formation captured, and `RowKeySets.bound_depends` shows that each of those is an argument's or selected by a dependency the analysis holds. `RowKeySets.boundaries_keyed` carries this over a row's boundaries from what the frame shares on entry (`keysShared`), without `boundSelectorsCovered`. That comparison is read in one place, `ExitHistory.run_tracks`, which follows the roots of references to the end of a completed row. `boundary_sound` reaches it only through the history of the rows before the one it speaks of, which completed for a stuck row too |
 | `boundRefsHeld` | it reads in the final store the references whose records `recordsFollow` compares as they are made |
 | `controlMatches`, `callArgsMatch`, `retFits`, `pendingFit`, the object `writesMatchSources` compares with a creation | they judge the row's control, which a stuck row has not given |
-| `openStateFit`, `fitsAfter`, `entryHeld`, `transferLeaves`, `tailArgsHeld`, `noPreparedRefs` | they judge the store the row leaves to the next one. What a stuck row wrote before its stop was compared write by write (`nodeWriteAt`), and what it found on entry was left by completed rows |
+| `openStateFit` (`ContentsFit.openFit`), `fitsAfter`, `entryHeld`, `transferLeaves`, `tailArgsHeld`, `noPreparedRefs` | they judge the store the row leaves to the next one. What a stuck row wrote before its stop was compared write by write (`nodeWriteAt`), and what it found on entry was left by completed rows |
 
 **What the comparison leaves out.** Two parts of a completed row's realization
 read what a stuck row has not given. A recorded reference that is no source
@@ -16121,9 +16221,9 @@ its site and its text. `stopSites` gives each with its rules, and
 
 | group | reasons and sites | state |
 |---|---|---|
-| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1934, from [four statements](#the-rows-stops-in-four-parts-1934) |
+| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [four statements](#the-rows-stops-in-four-parts-1934) |
 | handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
-| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
+| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, #1895) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a host call, an input or a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
 
@@ -16168,16 +16268,12 @@ The statement takes `RowsKeepHandles`, `ExitsWalkTheirType` and
 `StartsWalkTheirType`, which the count needs and each of which a code of
 `proof/Fixtures/OwnershipStopsTesting.lean` shows necessary. It takes no
 `RowsAttemptTheirNode`: each step of the group is the control of a completed
-row or a release the strand owes, so no stuck row is read. The composition from
-the two groups still open is `ownershipStepsProgress_of_open`.
+row or a release the strand owes, so no stuck row is read. The composition of
+the groups is `ownershipStepsProgress_of` (`ReleaseStops.lean`), and
+`ownershipStepsProgress` (`RowStops.lean`) proves `OwnershipStepsProgress` by it.
 
-**What the open groups start from** (routes read, not tried).
-
-- #1934: the two statements open below.
-- #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
-  `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
-  discarded result, the return's own check leaves no release work in the
-  activation and the release before the drop empties the result's place.
+The releases' proof is described in [LEAN-L4/1895.md](LEAN-L4/1895.md), the
+rows' in the next section.
 
 ### The rows' stops in four parts (#1934)
 
@@ -16217,25 +16313,20 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   temporary that held a value at the start of the row
   (`TransferArguments.prepared`). Only a consumption of the temporary removes
   the value, and the transfer consumes each once.
-- The four statements of `RowPart.lean`, the guard's, the transfer's and the two below,
-  together give `RowStopsExcluded` (`rowStopsExcluded_of`, `RowStops.lean`),
-  with no other hypothesis.
+- The facts of the frame hold at every event boundary a partial row reaches
+  (`partBoundariesHold`, `PartBoundaries.lean`, #1935;
+  [LEAN-L4/1935.md](LEAN-L4/1935.md)).
+- Within an event of an ordinary node, each access past its first is defined,
+  given those facts (`laterAccessesDefined`, `LaterAccesses.lean`, #1936;
+  [LEAN-L4/1936.md](LEAN-L4/1936.md)).
+- These four statements of `RowPart.lean`, on the boundaries, the later
+  accesses, the transfer and the guard, together give `RowStopsExcluded`
+  (`rowStopsExcluded_of`, `RowStops.lean`), with no other hypothesis. So it is
+  proved (`rowStopsExcluded`).
 
-**What is open.** None of the statements assumes that the row completed.
-
-| item | statement (`RowPart.lean`) | says | starts from |
-|---|---|---|---|
-| #1935 | `PartBoundariesHold` | the frame's facts hold at every event boundary a partial row reaches | the lemmas under `boundary_sound`, restated over `RowPart`; `ready_after_init` and `ready_after_select` in `PartRows.lean` are the first two events. For the live key sets, `boundaries_keyed` restated the same way: it needs no premise that a partial row's key sets are covered (`boundSelectorsCovered`) |
-| #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, the event's own accesses before this one, and `resolved_there` (`PlaceReads.lean`) for the reads of a place's resolution |
-
-A fact these proofs may meet has its own owner: that a callee which can write a
-shared object's state has below it a call layer that opened the object with a
-writable handle is proved for #1895. A part that needs it takes it as a premise.
-
-The rows' stops were one item before. They are four so that the corrected
-premise reaches main first and the four proofs proceed and are reviewed at
-once; the price is that `RowStopsExcluded` waits for all four and that four
-more items need planning and review.
+None of the statements assumes that the row completed. For the bytes of a map's
+key they rest on `RowsAttemptTheirNode`, which asks each such read to find its
+byte ([LEAN-L4/1936.md](LEAN-L4/1936.md#a-keys-bytes)).
 
 ## What the rows ask of part L4 for a measure (#1843)
 
@@ -16251,8 +16342,8 @@ storage type, from the resolved types, is still to be given with the field
 steps.
 
 A whole statement or a result list that makes a handle holds it in a slot of
-the activation until it is released or returned. Those slots are `%result` and
-`%list` with the expression's number, and the statement's end releases the
+the activation until it is released or returned. Those slots are `#result` and
+`#list` with the expression's number, and the statement's end releases the
 first [STOR-3].
 
 ## The reads of a map's key (#1828)
@@ -16270,7 +16361,7 @@ functions that list accesses therefore take the number of reads of each key
 
 | Number of reads | Where | What it is for |
 | --- | --- | --- |
-| `oneRead`: one, also for a key that turns out empty | `rowsCover`, `structuralWritesCovered`, `noLocalState` | judging a row, which must declare the read of `k` |
+| `oneRead`: one, also for a key that turns out empty | `rowsCover`, `structuralWritesCovered` | judging a row, which must declare the read of `k` |
 | `keyWidths val`: the bytes of the key whose code the valuation gives the symbol | the realization of a step, and every position counted in a step's accesses | comparing a step's accesses with the list, one to one |
 
 `nodeAccesses_listed` (`StaticAccesses.lean`) carries a judgment of kinds,

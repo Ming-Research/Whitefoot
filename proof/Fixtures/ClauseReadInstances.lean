@@ -14,9 +14,7 @@ At each step that reaches one of them, the conclusion of the part of
 and the trace there:
 
 - `EntryReads`: at the called function's first arrival;
-- `ReturnReads`: at its return, in the machine in which the call ended, its
-  trace with the entry target `RefArgsRealized` asks a call to bind
-  (`withEntryTargets`);
+- `ReturnReads`: at its return, in the machine in which the call ended;
 - `InvariantRoots` and `InvariantReads`: at each invariant statement passed, at
   the loop's header as it is entered and as it is gone round to.
 
@@ -47,15 +45,18 @@ def referentB (σ : StateSetting) (s : Store) (ty : σ.Ty) : Held → Bool
   | _ => false
 
 def rootLiveB (st : State σ) (a : ArrivalAt σ) (x : String) (through : Bool) : Bool :=
-  (a.place x).any fun p => (a.store.get? p).any fun h => !through ||
+  (a.place x).any fun p => (a.store.get? p).any fun h =>
+    (((st.rootVer x).bind st.tyOf).all fun ty => (σ.referent ty).isSome || EntryReturnInstances.ownedB h) && (!through ||
     (σ.refValid a.history p.root && (st.rootVer x).any fun ver => (st.tyOf ver).any fun ty =>
-      (σ.referent ty).any fun rty => referentB σ a.store rty h)
+      (σ.referent ty).any fun rty => referentB σ a.store rty h))
 
 theorem rootLiveB_sound {st : State σ} {a : ArrivalAt σ} {x : String} {through : Bool}
     (h : rootLiveB st a x through = true) : RootLive σ st a x through := by
   simp only [rootLiveB, Option.any_eq_true, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨p, hp, held, hh, e⟩ := h
-  refine ⟨p, held, hp, hh, fun yes => ?_⟩
+  obtain ⟨p, hp, held, hh, plain, e⟩ := h
+  refine ⟨p, held, hp, hh, fun ver ty hv ht none_ => ?_, fun yes => ?_⟩
+  · simp only [hv, Option.bind_some, ht, Option.all_some, none_, Option.isSome_none, Bool.false_or] at plain
+    exact EntryReturnInstances.ownedB_sound plain
   rcases e with no | ⟨valid, ver, hv, ty, ht, rty, hr, there⟩
   · rw [yes] at no
     cases no
@@ -99,7 +100,8 @@ theorem endpointsLiveB_sound {st : State σ} {a : ArrivalAt σ} {h : HeaderInfo}
 place where it goes through one. -/
 def availableB (f : RelFrame σ.toRelSetting) (u : ReadUse) : Bool :=
   u.scope.isEmpty && match u.selection with
-    | none => readHolds σ.toRelSetting f (.name u.root)
+    | none => readHolds σ.toRelSetting f (.name u.root) &&
+        (f.lookup u.root).all fun e => (σ.referent e.ty).isSome || EntryReturnInstances.ownedB e.held
     | some atEntry => (f.lookup u.root).any fun e => σ.refValid f.history e.root &&
         (σ.referent e.ty).any fun ty => match e.held with
           | .ref p ks => (captureContents (if atEntry then f.entry else f.now) (.ref p ks)).any fun w =>
@@ -116,7 +118,12 @@ theorem availableB_sound {f : RelFrame σ.toRelSetting} {u : ReadUse} (h : avail
   simp only [availableB, Bool.and_eq_true, List.isEmpty_iff] at h
   obtain ⟨rfl, h⟩ := h
   cases selection with
-  | none => exact h
+  | none =>
+    simp only [Bool.and_eq_true] at h
+    refine ⟨h.1, fun e he plain => ?_⟩
+    have owned := h.2
+    simp only [he, Option.all_some, plain, Option.isSome_none, Bool.false_or] at owned
+    exact EntryReturnInstances.ownedB_sound owned
   | some atEntry =>
     simp only [Option.any_eq_true, Bool.and_eq_true] at h
     obtain ⟨⟨name, held_root, held, ety⟩, he, valid, ty, hty, h⟩ := h
@@ -170,24 +177,6 @@ def allEnded (s : Store) (t : History) : History := t.push ⟨[], .scopeEnd (s.r
 /-- The arrival with every reference ended. -/
 def ended (a : ArrivalAt (tracedOf d)) : ArrivalAt (tracedOf d) :=
   { a with history := allEnded a.store a.history }
-
-/-- The trace with the entry target of each of an activation's reference
-parameters, bound beside the parameter and ended with it, which
-`RefArgsRealized` asks of a call. The rows of a source's call bind the
-parameter alone (`callRow`), so a run of them has no such binding; once
-#1942 is merged `callRow` binds it, and this definition goes. The body here
-binds no parameter again. -/
-def withEntryTargets (act : ActId) (params : List String) (t : History) : History :=
-  t.foldl (init := #[]) fun t e =>
-    match e.kind with
-    | .refBind (.binding a n) targets support =>
-      if a == act && params.contains n then
-        (t.push e).push { e with kind := .refBind (.binding a (entryName n)) targets support }
-      else t.push e
-    | .scopeEnd rs => t.push { e with kind := .scopeEnd (rs.flatMap fun r => match r with
-        | .binding a n => if a == act && params.contains n then [r, .binding a (entryName n)] else [r]
-        | _ => [r]) }
-    | _ => t.push e
 
 /-- The arrival with nothing in its stores. -/
 def emptied (a : ArrivalAt (tracedOf d)) : ArrivalAt (tracedOf d) :=
@@ -294,18 +283,15 @@ def shownAt (c : SrcCode (tracedOf d)) (derives : State (tracedOf d) → Obligat
       { name := info.contract.result, root := .binding act info.contract.result, held := .owned value,
         ty := info.resultTy }
     let ss := info.returnClauses.map (·.1)
-    let bound := withEntryTargets act (params.map (·.name))
     let reads := fun (now : Store) (t : History) =>
       (ss.flatMap Stated.readUses).all (availableB (returnFrame σ params result a1.store now t))
     return [{ text := s!"{text}, return of {info.callee}", through := readThrough ss
               covered := covers S a1 w && EntryReturnInstances.argsB S info w params
-              holds := [reads atEnd.1 (bound atEnd.2)]
-              -- The last two are the machine in which the caller goes on, where
-              -- the callee's bindings have ended, and a call that binds no
-              -- entry target.
-              wrong := [reads atEnd.1 (allEnded atEnd.1 (bound atEnd.2)),
-                reads { atEnd.1 with roots := [] } (bound atEnd.2), reads atEnd.1 (bound next),
-                reads atEnd.1 atEnd.2] }]
+              holds := [reads atEnd.1 atEnd.2]
+              -- The last is the machine in which the caller goes on, where the
+              -- callee's bindings have ended.
+              wrong := [reads atEnd.1 (allEnded atEnd.1 atEnd.2), reads { atEnd.1 with roots := [] } atEnd.2,
+                reads atEnd.1 next] }]
   | _ => .ok []
 
 end OnWay
@@ -318,7 +304,7 @@ def shownOf (prm : RowParams) (text : String) : List (Except String (List Shown)
     let src := readSource tree
     let code : SourceCode := { source := src, params := prm }
     let sym : SrcCode σ := Kernel.srcCode prm (tracedParams tree) src
-    let derives : State σ → Obligation → Bool := IntervalTheory.derives σ
+    let derives : State σ → Obligation → Bool := ObligationProblem.derives
     let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
     let ks : List FactsCarry := match machines code with
       | [] => []

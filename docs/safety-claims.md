@@ -14,7 +14,7 @@ Each claim below has a table. Its rows are specification rules; the columns say 
 | Contribution | What the rule adds to the claim, in a clause. |
 | Rejecting cases | Conformance cases whose declared verdict is a rejection citing that rule. They show that an accepted program has cleared the rule. |
 | Accepting cases | Cases that cite the rule and are declared accepted, or compiled and run to a declared exit status. They show that the rule admits the safe form and that the safe form executes. |
-| Other evidence | For a rule that no source verdict can tell apart (such as a permission an implementation may or may not take), the `covered_by` key of the rule's annotation in the manifest, then the test files that name the rule. The key is the manifest's name for a kind of evidence, not a file: the annotation's `reason` describes in prose what the tests do, and `policy` marks a standing disposition of the checker that no test asserts on its own. The files are compiler and program tests that `make check` runs; `make conformance-run` does not. The check requires each file to exist and to contain the rule's ID, and cannot say that the test checks what the rule requires. |
+| Other evidence | For a rule that no source verdict can tell apart (such as a permission an implementation may or may not take), the `covered_by` key of the rule's annotation in `tests/conformance/annotations.jsonl`, then the test files that name the rule. The key is the manifest's name for a kind of evidence, not a file: the annotation's `reason` describes in prose what the tests do, and `policy` marks a standing disposition of the checker that no test asserts on its own. The files are compiler and program tests that `make check` runs; `make conformance-run` does not. The check requires each file to exist and to contain the rule's ID, and cannot say that the test checks what the rule requires. |
 
 The cases are a readable sample: the manifest lists every case, and each case's `rules` field names the rules it exercises. A case named here can be opened at `tests/conformance/cases/<id>.wf`, or a directory of that name for a module-form case, and its `doc` field in the manifest says what it protects.
 
@@ -22,7 +22,7 @@ The cases are a readable sample: the manifest lists every case, and each case's 
 
 - a rule named here is not defined in the specification;
 - a case named here is not in the manifest, no longer cites the rule, or no longer has the verdict its column promises;
-- an "other evidence" key differs from the rule's annotation in the manifest, or a test file named beside it is missing or does not contain the rule's ID;
+- an "other evidence" key differs from the rule's annotation in `tests/conformance/annotations.jsonl`, or a test file named beside it is missing or does not contain the rule's ID;
 - a claim has no rejecting case or no accepting case;
 - a table's header differs from the one this page uses;
 - one of the five limits under [Not claimed](#not-claimed) is missing, or its quotation no longer occurs verbatim in the rule it cites;
@@ -40,7 +40,7 @@ An accepted program does not read or write outside an object's storage, use a va
 |---|---|---|---|---|
 | `OP-4` | Every subscript carries the obligation `i < len`. The checker proves it or rejects the program; no bounds check is emitted. | `op4-neg-index-undischarged`, `op4-neg-counted-past-array-end`, `op4-neg-segments-index-past-count` | `op4-pos-index-discharged` | |
 | `OWN-1` | Every value has one owner. A binding whose value was moved is dead, and a later use is rejected. | `own1-neg-index-atom-after-move` | `own1-pos-consume-once` | |
-| `REF-2` | A reference is valid only until a write, move, release or window change reaches its path; using an invalid one is rejected. | `ref2-neg-paged-element-after-grow` | `ref2-pos-reference-used-before-sibling-move` | |
+| `REF-2` | A reference is valid only until a write, move, release or window change reaches its path; using an invalid one is rejected. | `ref2-neg-paged-element-after-grow`, `ref2-neg-update-takes-the-key-of-a-later-entry-with-its-binding` | `ref2-pos-reference-used-before-sibling-move` | |
 | `REF-3` | A reference never escapes the function that formed it: it cannot be returned or stored in an aggregate. | `own4-neg-return-local-borrow` | `ref3-pos-index-result` | |
 | `LIV-1` | Every join agrees on which bindings are live, so each release at scope exit is unconditional and runs once. | `liv1-neg-branches-disagree-on-liveness` | `liv1-pos-loop-moves-and-restores-an-outer-binding` | |
 | `STOR-3` | Releases are derived by the compiler and run exactly once on every edge that leaves the owner's scope. | | `stor3-pos-box-drop-region`, `continue-pos-cleanup` | |
@@ -64,7 +64,7 @@ The specification mentions its data-race guarantee only in `CAP-1`, which makes 
 | `PAR-1` | An implementation may overlap two adjacent statements exactly when each one's write paths are disjoint from the other's read and write paths and each Goal of the second is discharged with no fact the first establishes; where one overlapped statement or iteration lies inside another, both overlap only where no Goal, certificate or disjointness they rest on uses a fact of an earlier member of either; a statement that contains a waiting call, or that writes or consumes a place outside the storage it creates whose type holds a `Shared` or `SharedRead` handle, has no overlap permission. | | `par1-pos-a-view-argument-is-a-footprint-on-its-origin` `par1-run-calls-that-end-shared-handles` | `compiler-permission-judgment` `compiler/src/semantic/tests/permission.rs` `compiler/tests/programs/parallel.rs` |
 | `PAR-2` | An implementation may overlap two iterations of a `for` loop only when the conditions this rule states on the body's footprint hold and every Goal of the body and every certificate of a loop inside is established with no fact another iteration establishes; a body that contains a waiting call, or that writes or consumes a place holding a `Shared` or `SharedRead` handle other than its own iteration's storage, has no overlap permission. | | | `compiler-permission-judgment` `compiler/src/semantic/tests/loop_permission.rs` `compiler/tests/programs/parallel.rs` |
 
-The two permission rules grant an implementation room over an already accepted sequential program, and the lack of a permission never rejects the source (`ERR-4`). Under a permitted overlap, bindings and every Whitefoot state place equal the source-order result (`PAR-1`), so no source verdict can tell an overlapped execution from a sequential one. The permission judgment and that equality are therefore checked by compiler and program tests, which the files in the last column name and the manifest annotation of each rule describes.
+The two permission rules grant an implementation room over an already accepted sequential program, and the lack of a permission never rejects the source (`ERR-4`). Under a permitted overlap, bindings and every Whitefoot state place equal the source-order result (`PAR-1`), so no source verdict can tell an overlapped execution from a sequential one. The permission judgment and that equality are therefore checked by compiler and program tests, which the files in the last column name and the annotation of each rule in `tests/conformance/annotations.jsonl` describes.
 
 ### No uninitialized reads
 
@@ -160,4 +160,4 @@ make conformance-run
 
 `make conformance-run` builds the compiler's test harness and runs every case in the manifest through the ordinary compiler, comparing each result with the verdict the manifest declares. The gate runs the same test as part of `make check`.
 
-`make safety-claims` runs this page's check: the checker's own tests, then the page against the specification and the manifest.
+`make safety-claims` runs this page's check: the checker's own tests, then the page against the specification, the manifest and the annotations.

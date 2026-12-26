@@ -37,11 +37,15 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
           ∀ x, ownedAt s p = some x → typedHeld σ (.owned x) el = true
     | _ => False
 
-/-- The root `x` of a state holds a value at an arrival [OWN-17]; and, where a
-clause reads `through` it, a valid reference [REF-2] to values of its type,
-no more of them than a length counts. -/
+/-- The root `x` of a state holds a value at an arrival [OWN-17], an owned one
+where its type is no reference's [TYPE-12]; and, where a clause reads `through`
+it, a valid reference [REF-2] to values of its type, no more of them than a
+length counts. That the state covers the arrival does not say the second: a
+type with neither a range nor variants is met by any reference
+(`typedHeld`). -/
 def RootLive (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (x : String) (through : Bool) : Prop :=
   ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
+    (∀ ver ty, st.rootVer x = some ver → st.tyOf ver = some ty → σ.referent ty = none → ∃ w, h = .owned w) ∧
     (through = true → σ.refValid a.history p.root = true ∧ h.counted ∧
       ∃ ver ty rty, st.rootVer x = some ver ∧ st.tyOf ver = some ty ∧ σ.referent ty = some rty ∧
         ReferentThere σ a.store rty h)

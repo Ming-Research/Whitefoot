@@ -116,11 +116,12 @@ theorem measure_unroot {a b : Option (ReadSoFar τ)} (m : String) (h : a.map unr
       show (c.measure τ ty m).map Val.int = (c'.measure τ ty m).map Val.int
       rw [← forget_measure c, h1, forget_measure c']
 
-/-- A variant atom of a value reads its type and its content alone. -/
+/-- A variant atom of a read tests its type and its content alone. -/
 theorem isV_unroot {f g : RelFrame τ} {a b : Term} {n : Bool} {w : String}
-    (h : (readAt τ f false a).map unroot = (readAt τ g false b).map unroot) :
+    (h : (readAt τ f false a).map unroot = (readAt τ g false b).map unroot)
+    (ha : a.isRow = false) (hb : b.isRow = false) :
     evalRel τ f (.isV a n w) = evalRel τ g (.isV b n w) := by
-  simp only [evalRel]
+  simp only [evalRel, variantOperand, ha, hb, Bool.false_eq_true, ↓reduceIte]
   generalize readAt τ f false a = p at h ⊢
   generalize readAt τ g false b = q at h ⊢
   cases p with
@@ -136,7 +137,8 @@ theorem isV_unroot {f g : RelFrame τ} {a b : Term} {n : Bool} {w : String}
       obtain ⟨c', ty', e'⟩ := y
       obtain ⟨h1, h2⟩ := unroot_some (by simpa using h)
       subst h2
-      dsimp only
+      show ((c.value?).map fun u => (ty, u)).bind (holdsVariant τ n w) =
+        ((c'.value?).map fun u => (ty, u)).bind (holdsVariant τ n w)
       rw [← forget_value c, h1, forget_value c']
 
 /-- A part of one value reads as the same part of another that reads
@@ -197,22 +199,30 @@ theorem mapAtoms_holds {f g : RelFrame τ} {ρ : Term → Term} {F : Lin} {c : I
       rw [hi p hp]]
     exact h2
 
-theorem isV_true {f : RelFrame τ} {t : Term} {w : String} (h : evalRel τ f (.isV t false w) = some true) :
+theorem isV_true {f : RelFrame τ} {t : Term} {w : String} (h : evalRel τ f (.isV t false w) = some true)
+    (ht : t.isRow = false) :
     ∃ c ty b vs u n, readAt τ f false t = some (c, ty, b) ∧ τ.variants ty = some vs ∧ c.value? = some u ∧
       indexIn w vs = some n ∧ u.tag? = some n := by
-  simp only [evalRel] at h
-  split at h
-  · rename_i c ty b hr
-    split at h
-    · rename_i vs u hvs hval
-      split at h
-      · rename_i n tag hix htag
-        have e : tag = n := by simpa using h
-        rw [e] at htag
-        exact ⟨c, ty, b, vs, u, n, hr, hvs, hval, hix, htag⟩
-      · cases h
-    · cases h
-  · cases h
+  simp only [evalRel, variantOperand, ht, Bool.false_eq_true, ↓reduceIte] at h
+  obtain ⟨⟨ty, u⟩, ho, hv⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨c, ty', b⟩, hr, ho⟩ := Option.bind_eq_some_iff.1 ho
+  have ho' : (c.value?).map (fun x => (ty', x)) = some (ty, u) := ho
+  obtain ⟨u', hval, e⟩ := Option.map_eq_some_iff.1 ho'
+  have e' : (ty', u') = (ty, u) := e
+  obtain ⟨e1, e2⟩ := Prod.mk.inj e'
+  subst e1
+  subst e2
+  cases hvs : τ.variants ty' with
+  | none => simp [holdsVariant, hvs] at hv
+  | some vs =>
+    cases hix : indexIn w vs with
+    | none => simp [holdsVariant, hvs, hix] at hv
+    | some n =>
+      cases htag : u'.tag? with
+      | none => simp [holdsVariant, hvs, hix, htag] at hv
+      | some tag =>
+        have e3 : tag = n := by simpa [holdsVariant, hvs, hix, htag] using hv
+        exact ⟨c, ty', b, vs, u', n, hr, hvs, hval, hix, by rw [htag, e3]⟩
 
 theorem indexIn_get {x : String} : ∀ {l : List String} {n : Nat}, indexIn x l = some n → l[n]? = some x
   | [], n, h => by simp [indexIn] at h
@@ -370,7 +380,7 @@ theorem route_passed (A : Arrived st T v entry now history []) {ends : List (Str
   have hx : q.2 = x := by simpa using List.find?_some hq
   rw [he, hx] at hs
   have h1 := isV_unroot (n := false) (w := w)
-    (same_name (entry := entry) (now := now) (history := history) A.wf A.wfJ hs).1
+    (same_name (entry := entry) (now := now) (history := history) A.wf A.wfJ hs).1 rfl rfl
   have h2 : evalRel σ.toRelSetting frT (.isV (.name x) false w) = some true := hsel x w hr
   show evalRel σ.toRelSetting fr (.isV (.name e) false w) = some true
   rw [← h1]
@@ -445,7 +455,7 @@ theorem read_value {s : State σ} (hw : s.WellFormed = true) {n : SNode σ} (hn 
 theorem may_hold (A : Arrived st T v entry now history []) {e x w : String}
     (h : Holds σ.toRelSetting fr (routeTest e w)) (S : Same v st T e x) : st.mayHold e w = true := by
   have h' : evalRel σ.toRelSetting fr (.isV (.name e) false w) = some true := h
-  obtain ⟨c, ty, b, vs, u, n, hread, hvs, hval, hix, htag⟩ := isV_true h'
+  obtain ⟨c, ty, b, vs, u, n, hread, hvs, hval, hix, htag⟩ := isV_true h' rfl
   unfold State.mayHold
   rw [Bool.and_eq_true]
   refine ⟨?_, ?_⟩
@@ -462,7 +472,7 @@ theorem may_hold (A : Arrived st T v entry now history []) {e x w : String}
       have hw' : w' ≠ w := by simpa using h2.2
       rw [hy] at hold
       have hold' : evalRel σ.toRelSetting fr (.isV (.name e) false w') = some true := hold
-      obtain ⟨c2, ty2, b2, vs2, u2, n2, hread2, hvs2, hval2, hix2, htag2⟩ := isV_true hold'
+      obtain ⟨c2, ty2, b2, vs2, u2, n2, hread2, hvs2, hval2, hix2, htag2⟩ := isV_true hold' rfl
       rw [hread] at hread2
       obtain ⟨e1, e2⟩ := Prod.mk.inj (Option.some.inj hread2)
       have e3 := (Prod.mk.inj e2).1

@@ -3,10 +3,11 @@ import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.ClauseReads.Entry
 
 /-!
-# The parts give two of the statements about rows (part L8)
+# The parts give the statements about rows and reads (part L8)
 
-`RowTakesActs` from the parts `RowActsStatements.lean` states, and
-`ClauseReadsAvailable` from those of `ClauseReadStatements.lean`.
+`RowTakesActs` from the parts `RowActsStatements.lean` states,
+`ClauseReadsAvailable` from those of `ClauseReadStatements.lean`, and
+`FormsTakeActs` from the step of a row and the way from it to the next arrival.
 -/
 
 namespace Kernel
@@ -28,5 +29,13 @@ theorem clauseReadsAvailable_of_parts (others : OthersAndAtomic) (rows : RowTake
     toReturnReads := returns covered formed others rows R w permits src env h free m prior so
     toInvariantReads :=
       invariants covered formed others rows joins references roots R w permits src env h free m prior so }
+
+theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
+  intro covered formed references writes expressions others R w permits src env h free m prior so
+  have step := steps covered formed references writes expressions others R w permits src env h free m prior so
+  exact {
+    arrives := arrivals covered formed references writes expressions others steps R w permits src env h free m prior so
+    ends := step.ends
+    stops := step.stops }
 
 end Kernel

@@ -123,7 +123,7 @@ theorem compared_path [ContractReads K] {b : BodyView T} {i : Nat} {site : CallS
         split at hx
         next paths ha =>
           obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
-          exact ⟨p, refs j paths p ha hp, _, kept_noSummary (written.2 k hk r hr), rfl⟩
+          exact ⟨p, refs j paths p ha hp, _, kept_noSummary (written.2 k hk r (List.mem_filter.mp hr).1), rfl⟩
         next => cases hx
   · unfold keySetReads at hx
     obtain ⟨⟨j, p⟩, hq, rfl⟩ := List.mem_map.mp hx

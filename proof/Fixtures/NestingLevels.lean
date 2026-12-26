@@ -59,6 +59,7 @@ def positionB (n u : Machine P) (z : Strand P) : Bool :=
       z.completed == t.completed && z.redirect == t.redirect &&
       Probe.Determinism.listSame Probe.Determinism.pendingSame
         (z.pending.filter (Pending.programPlace n)) (t.pending.filter (Pending.programPlace u)) &&
+      t.pending.head?.all (Pending.programPlace u) &&
       n.origins.all fun (o, k) => !z.id.isPrefixOf o || Probe.Determinism.countsSame k (u.counts o)
   | none => false
 
@@ -371,6 +372,18 @@ def siteBesideContext : Script := ⟨[
     fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
   addingContext 1, [ fun _ => .finish (.ret []) ], addingMember ]⟩
 
+/-- A mark of a cell that holds no value before the site. -/
+def vacantMark : Script := ⟨[
+  [ fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [])]
+      [{ cell := v a "C", family := .mark (u8 9) }] (0, 1)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .write p (.owned (u8 9)) (.finish (.ret []))
+      | _ => .outside "not a reference" ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
 /-- A member takes the cell's value out, reaches a site of its own and writes
 the value back with 1 added, so the inner launch finds the cell empty. -/
 def launchWhileTaken : Script := ⟨[
@@ -483,6 +496,8 @@ each pair of every script. -/
 #guard partsHold twoSites takeAll 1 [.rows, .calls, .launch, .join, .others]
 #guard partsHold siteBesideContext takeAll 1 [.rows, .calls, .launch, .join, .others]
 #guard partsHold siteBesideContext takeAll 0 [.rows, .calls, .launch, .join, .others]
+-- A launch at a cell that holds no value before the site.
+#guard partsHold vacantMark takeAll 0 [.calls, .launch, .join]
 -- A launch in a member that took the value of the cell its own site lists out.
 #guard partsHold launchWhileTaken takeAll 0 [.rows, .calls, .launch, .join]
 #guard partsHold launchWhileTaken takeAll 1 [.rows, .calls, .launch, .join]
@@ -555,10 +570,10 @@ def partView : Member Path' :=
 
 def partSites : Sites := oneSite [partView, partView]
 
-/-- The first member's run alone from the launch after two steps of the root,
-its copy holding `x`: what it shows, whether it returned, and its copy. -/
-def contributed (c : Script) (x : Owned) : Option (List Event × Bool × Option String) :=
-  (afterSteps c takeAll [[], []]).map fun m =>
+/-- The first member's run alone from the launch after `steps` steps of the
+root, its copy holding `x`: what it shows, whether it returned, and its copy. -/
+def contributed (c : Script) (x : Owned) (steps : Nat := 2) : Option (List Event × Bool × Option String) :=
+  (afterSteps c takeAll (List.replicate steps [])).map fun m =>
     let start := { m with store := m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned x)) }
     let last := runStrand c takeAll.solo [0] 20 start
     (last.trace.toList, (last.strand? [0]).any (·.completed),

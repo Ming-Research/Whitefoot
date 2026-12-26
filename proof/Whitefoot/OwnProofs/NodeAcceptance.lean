@@ -95,6 +95,7 @@ private theorem body_clean {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty �
     (hb : prog[fn]? = some b) :
     (analyzeBody tc (pr fn) b).rejections = [] ∧
       measureRejections tc (pr fn) prog b (analyzeBody tc (pr fn) b).pass = [] ∧
+      updateArgumentRejections tc (pr fn) b (analyzeBody tc (pr fn) b).pass = [] ∧
       clauseRejections tc (pr fn) b (analyzeBody tc (pr fn) b).pass = [] := by
   simp only [accepted, Bool.and_eq_true] at ha
   have hnil : checkOwnership tc pr prog = [] := List.isEmpty_iff.mp ha.1
@@ -102,9 +103,10 @@ private theorem body_clean {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty �
   unfold checkOwnership at hnil
   have one := List.flatMap_eq_nil_iff.mp hnil fn (List.mem_range.mpr hf)
   simp only [hb] at one
-  obtain ⟨first, clauses⟩ := List.append_eq_nil_iff.mp one
-  obtain ⟨events, measures⟩ := List.append_eq_nil_iff.mp first
-  exact ⟨events, measures, clauses⟩
+  obtain ⟨rest, clauses⟩ := List.append_eq_nil_iff.mp one
+  obtain ⟨both, later⟩ := List.append_eq_nil_iff.mp rest
+  obtain ⟨own, measures⟩ := List.append_eq_nil_iff.mp both
+  exact ⟨own, measures, later, clauses⟩
 
 /-- Acceptance excludes both pass and backedge rejections in each body. -/
 theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}

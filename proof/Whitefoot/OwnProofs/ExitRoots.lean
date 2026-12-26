@@ -388,7 +388,7 @@ private theorem last_covered {tc : TypeCells Ty} {val : Valuation} {name : Strin
 
 variable [Code C P]
 
-private theorem from_capture (d : RowRun C P Ty) {g : Holder Ty} (hg : g ∈ d.output.holders)
+private theorem from_capture (d : RowWhole C P Ty) {g : Holder Ty} (hg : g ∈ d.output.holders)
     (valid : g.invalid = none) (written : g.name ∈ d.node.evs.flatMap Ev.boundRefs)
     {r : Root} (points : RootPoints d.store d.f.act g.name r) :
     Joins.Has (fun l => RootOK d.f.act l.root r) g.targets ∨
@@ -489,7 +489,7 @@ theorem inherited_held (d : RowRun C P Ty) {a : ActId} {name : String}
     (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites ∧ machineName name = false) :
     ∀ held ts, d.store.root? (.binding a name) = some held → held.targets = some ts →
       d.m.store.root? (.binding a name) = some held := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun s _ => ∀ held ts, s.root? (.binding a name) = some held → held.targets = some ts →
       d.m.store.root? (.binding a name) = some held) (fun _ _ h _ => h) ?_
@@ -498,14 +498,9 @@ theorem inherited_held (d : RowRun C P Ty) {a : ActId} {name : String}
   obtain ⟨_, events⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
   have claims k value (mem : RowEvent.access k value ∈ added) (claim : k.claim = true) :
       (value.bind Held.targets).isNone = true := by
-    have acts := d.stepChecks.1
-    simp only [stepActs, Bool.and_eq_true] at acts
-    have member : RowEvent.access k value ∈ d.events := by
-      rw [events]
-      exact List.mem_append_left _ (List.mem_append_right acc mem)
-    have check := List.all_eq_true.mp acts.1.1.1 _ member
-    simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at check
-    exact check.1
+    refine d.claims k value ?_ claim
+    rw [events]
+    exact List.mem_append_left _ (List.mem_append_right acc mem)
   rcases step.reference_origin claims hv ht with prior | record
   · exact ih held ts prior ht
   rcases d.source_records.2 w _ _ _ record with tr | atomic |
@@ -526,11 +521,11 @@ theorem inherited_held (d : RowRun C P Ty) {a : ActId} {name : String}
       List.mem_append_left _ (List.mem_of_getElem? binder)⟩)).elim
 
 /-- The same read as the roots the binding selects or depends on. -/
-theorem inherited (d : RowRun C P Ty) {a : ActId} {name : String}
+theorem inherited (d : RowWhole C P Ty) {a : ActId} {name : String}
     (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites ∧ machineName name = false) :
     ∀ r, RootPoints d.store a name r → RootPoints d.m.store a name r := by
   rintro r ⟨held, ts, get, ht, sel⟩
-  exact ⟨held, ts, inherited_held d free held ts get ht, ht, sel⟩
+  exact ⟨held, ts, inherited_held d.toRowRun free held ts get ht, ht, sel⟩
 
 /-- The holder an atomic begin binds selects the state of its statement. -/
 private theorem atomic_holder {c : Ctx Ty} {st : AState Ty} {x : String} {p : RPlace Ty}
@@ -548,7 +543,7 @@ private theorem atomic_holder {c : Ctx Ty} {st : AState Ty} {x : String} {p : RP
 
 /-- A surviving holder either selects what the last source capture recorded,
 names shared state or was carried unchanged from the input. -/
-theorem run_tracks (d : RowRun C P Ty) (input : RootTracks d.m.store d.f.act d.input) :
+theorem run_tracks (d : RowWhole C P Ty) (input : RootTracks d.m.store d.f.act d.input) :
     RootTracks d.store d.f.act d.output := by
   intro g hg valid r p
   have user : machineName g.name = false := d.output_user hg
@@ -590,13 +585,13 @@ theorem run_tracks (d : RowRun C P Ty) (input : RootTracks d.m.store d.f.act d.i
     have before := EntryHolder.earlier_of_unbound d.context d.node.evs write valid hg
     exact input g before valid r (inherited d (fun _ => ⟨write, user⟩) r p)
 
-/-- Resolve the names in the scope-end event against the output, before
-the machine emits the event or takes the edge. -/
-theorem scope_names (d : RowRun C P Ty) {ends : List Root}
+/-- A name a scope exit ends is no name, target or selector of a holder the
+output keeps valid, before the machine emits the event or takes the edge. -/
+theorem scope_names (d : RowWhole C P Ty) {ends : List String}
     {rs : List (Place × (Owned → List ObjId))} {n : P}
     (exit : d.ctl = .scopeExit ends rs n) {g : Holder Ty} (hg : g ∈ d.output.holders)
-    (valid : g.invalid = none) {r : Root} (hr : r ∈ ends) :
-    ∃ x, r = .binding d.f.act x ∧ g.name ≠ x ∧ (∀ l ∈ g.targets, l.root ≠ .binding x) ∧
+    (valid : g.invalid = none) {x : String} (hx : x ∈ ends) :
+    g.name ≠ x ∧ (∀ l ∈ g.targets, l.root ≠ .binding x) ∧
       ∀ dep ∈ g.dependencies, dep.selector.root ≠ .binding x := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true, exit] at acts
@@ -605,12 +600,11 @@ theorem scope_names (d : RowRun C P Ty) {ends : List Root}
   generalize pair : nodeReleases d.context d.input d.node.evs = rels at control
   obtain ⟨rels, names⟩ := rels
   simp only [Bool.and_eq_true, beq_iff_eq] at control
-  rw [control.1.1] at hr
-  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
+  rw [control.1.1] at hx
   have listed : x ∈ (nodeReleases d.context d.input d.node.evs).2 := by rw [pair]; exact hx
   obtain ⟨pre, scopes, last, gone⟩ :=
     ReleaseOwners.exit_last d.context 0 d.input d.node.evs x listed
   rw [d.output_after, last, List.foldl_append, List.foldl_cons, List.foldl_nil] at hg
-  exact ⟨x, rfl, misses_scope _ _ scopes gone hg valid⟩
+  exact misses_scope _ _ scopes gone hg valid
 
 end Kernel.ExitHistory

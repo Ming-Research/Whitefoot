@@ -60,11 +60,25 @@ def Machine.cleans (n : Machine P) (o : ObjId) : Pending → Bool
   | .release p _ => n.cleanupObject? p == some o
   | .drop _ => false
 
+/-- Every live object counts at least the handles of it the store holds. A
+machine an execution reaches counts all it holds (`HandlesCountedIn`); the
+cleanups of frozen and one-word objects need no more than this. -/
+def StoredHandlesCounted (n : Machine P) : Prop :=
+  ∀ (o : ObjId) (ob : Obj), n.obj? o = some ob → ob.live = true → (storeHandles n.store).count o ≤ ob.handles
+
+theorem HandlesCountedIn.stored {n : Machine P} (h : HandlesCountedIn n) : StoredHandlesCounted n := by
+  intro o ob found live
+  rw [h o ob found live]
+  unfold handlesHeld storeHandles
+  omega
+
 /-- What the cleanups of frozen and one-word objects rely on, of a machine
-that need not be reached. -/
+that need not be reached. Each clause reads only what two equivalent machines
+agree on (`Machine.AlikeButCleanup`), so that a step of the one leads to such
+a machine where the step of the other does (`EquivalentSteps.lean`). -/
 structure Machine.Cleanable (n : Machine P) : Prop where
   distinct : n.Distinct
-  counted : HandlesCountedIn n
+  counted : StoredHandlesCounted n
   noShared : FrozenHoldsNoShared n
   owned : CleanupOwned n
   /-- The cleanup of an object is owed once. -/
@@ -80,12 +94,12 @@ structure Machine.Cleanable (n : Machine P) : Prop where
   done : ∀ st ∈ n.strands, st.completed = true → st.pending = []
   /-- `follows` reads what the cleanups record. -/
   recorded : n.record = true
-  /-- The trace names the end of life of no object that lives. Otherwise the
-  end of that life would make a cleanup of events before it
+  /-- No strand's events name the end of life of an object that lives.
+  Otherwise the end of that life would make a cleanup of events before it
   (`Machine.splitCleanup`), of which `Machine.AlikeButCleanup` compares less
   than of a strand's own. -/
-  lives : ∀ e ∈ n.trace.toList, ∀ (o : ObjId) (toClose : Bool), e.kind = .endOfLife o toClose →
-    ∃ ob, n.obj? o = some ob ∧ ob.live = false
+  lives : ∀ (s : StrandId), ∀ e ∈ strandEvents n.trace s, ∀ (o : ObjId) (toClose : Bool),
+    e.kind = .endOfLife o toClose → ∃ ob, n.obj? o = some ob ∧ ob.live = false
 
 /-! ## The statements of the parts -/
 

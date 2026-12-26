@@ -70,11 +70,11 @@ instance : DecidableEq unread.Ty := inferInstanceAs (DecidableEq T)
 /-- No reading of the trace makes it read validity there. -/
 theorem unread_not_traced (hist : Array Event → unread.History) : ¬ ReadsTrace unread hist := by
   intro reads
-  have valid : true = refValid #[] (.binding act0 "r") := (reads #[] act0 "r").1
+  have valid : true = refValid #[] (.binding act0 "r") := (reads #[] (.binding act0 "r")).1
   exact absurd valid (by decide +kernel)
 
 /-- With REF-2's validity over the trace every setting reads it there. -/
-theorem withOwnership_traced (σ : StateSetting) : ReadsTrace σ.withOwnership id := fun _ _ _ => ⟨rfl, rfl⟩
+theorem withOwnership_traced (σ : StateSetting) : ReadsTrace σ.withOwnership id := fun _ _ => ⟨rfl, rfl⟩
 
 def unreadAt (acts : List (Act unread)) : Option Read :=
   (StatementInstances.takeActs nothing {} acts (start unread ([] : List Root)) nothing).map fun (a, v) =>

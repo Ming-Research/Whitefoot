@@ -194,7 +194,21 @@ theorem entry_available (laws : StateLaws σ)
   | none =>
     unfold ReadUse.available
     rw [sel]
-    refine holds_root rfl ?_
+    refine ⟨holds_root rfl ?_, fun e he plain => ?_⟩
+    rotate_left
+    · -- What the frame binds is a parameter, which is a value where it is no
+      -- reference parameter.
+      unfold RelFrame.lookup at he
+      obtain ⟨⟨y, ty, r⟩, hq, -, p, hp, hh, -, hty⟩ := entryFrame_name (List.mem_of_find?_eq_some he)
+      have hp : a.place y = some p := hp
+      have hty : e.ty = ty := hty
+      have hr : (σ.referent ty).isSome = r := ((params_apart formed).2.2 _ hq).2
+      rw [hty] at plain
+      have own : r = false := by rw [← hr, plain]; rfl
+      obtain ⟨p', h, hp', hh', -, owned, -⟩ := meets.1 _ _ _ hq
+      cases hp.symm.trans hp'
+      cases hh.symm.trans hh'
+      exact owned own
     rcases named with ⟨ty, r, hp⟩ | hc
     · obtain ⟨p, h, hpl, hh, -⟩ := meets.1 _ _ _ hp
       exact Or.inl ⟨_, entryFrame_lookup formed hp hpl hh⟩

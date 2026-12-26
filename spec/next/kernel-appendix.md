@@ -161,7 +161,7 @@ fn slots_into_array<T, const n: u64>(values: Slots<T, n>) -> result: Array<T, n>
   requires values.len == n;
   ensures result.len == n;
 };
-fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.next), writes(window.len) contract {
+fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
 };
@@ -169,7 +169,7 @@ fn take_back<W, T>(window: &W) -> value: T writes(window.last), writes(window.le
   requires window^.len > 0_u64;
   ensures window^.len + 1_u64 == entry(window)^.len;
 };
-fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.next), writes(window.len) contract {
+fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.len), writes(window.next) contract {
   requires index <= window^.len;
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
@@ -295,9 +295,9 @@ This appendix owns the exact interface text of the six host modules whose defini
 
 The fieldless opaque structs of the host modules take this row of the type property table [TYPE-12]:
 
-| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter`, `std::io::HandleFactory`, `std::io::InputStream`, `std::io::OutputStream`, `std::text::Args`, `std::text::HostString`, `std::fs::DirectoryRead`, `std::fs::DirectorySource`, `std::fs::DirectoryWrite`, `std::fs::HostPaths`, `std::fs::ReadFile`, `std::fs::RelativePath`, `std::fs::WriteFile`, `std::net::SocketAddress`, `std::net::TcpListener`, `std::net::TcpReceive`, `std::net::TcpSend`, `std::process::ExitStatus`, `std::process::ProcessExit`, `std::process::StopListener`, `std::process::StopSignals` | none | by parts | by parts | by parts | any but const item | inline | none | none | no | by host table | host handle | (32, 16) | none |
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter`, `std::io::HandleFactory`, `std::io::InputStream`, `std::io::OutputStream`, `std::text::Args`, `std::text::HostString`, `std::fs::DirectoryRead`, `std::fs::DirectorySource`, `std::fs::DirectoryWrite`, `std::fs::HostPaths`, `std::fs::ReadFile`, `std::fs::RelativePath`, `std::fs::WriteFile`, `std::net::SocketAddress`, `std::net::TcpListener`, `std::net::TcpReceive`, `std::net::TcpSend`, `std::process::ExitStatus`, `std::process::ProcessExit`, `std::process::StopListener`, `std::process::StopSignals` | none | by parts | by parts | by parts | any but const item | inline | none | none | no | by host table | by host table | host handle | (32, 16) | none |
 
 [PRE-2] The host modules are the six standard library modules [MOD-10] `std::time`, `std::io`, `std::text`, `std::fs`, `std::net` and `std::process`, registered by these rows of the standard library's graph:
 
@@ -313,7 +313,7 @@ pkg::process: [pkg::io, pkg::text, pkg::fs, pkg::time];
 A host module has no implementation record, and its interface record is exactly the text this rule gives for it. Each function it declares is a host function [HOST-3], and a call of one is a host call [HOST-2]. What each module states below of a host function is the outcomes the host may produce for its calls and the histories of host execution events the module permits; a host that meets this appendix gives no other history.
 A host handle is an opaque struct [TYPE-2] a host module declares with no fields: it has a host-supplied representation and the row above of the type property table [TYPE-12], and only a host function returns one.
 An opaque struct a host module declares with fields, `Instant`, `CancelState`, `CancelSource` or `CancelWatch`, takes the row of its class in the type property table [TYPE-12], and its fields have their declared visibility [MOD-6]. Its values originate in definitions the build supplies [TYPE-2].
-Each module's table below gives, for each opaque struct its record declares, its cell in the column Changes by itself of the type property table [TYPE-12].
+Each module's table below gives, for each opaque struct its record declares, its cells in the columns Changes by itself and Settles once of the type property table [TYPE-12].
 
 `std::time`, the record `time/module.wfm`:
 
@@ -357,7 +357,7 @@ public opaque struct CancelWatch {
   state: SharedRead<CancelState>;
 }
 
-public opaque struct CancelState {
+public opaque nocopy struct CancelState {
   public fired: Bool;
 }
 
@@ -388,17 +388,17 @@ For a call of `local_offset_seconds(clock: c, at: t)`, the host reads its local 
 | Another host whose C library has `localtime` | The broken-down time that `localtime` gives for s |
 | Another host whose C library has no `localtime` | s itself, so the result is `Some` containing zero |
 
-`CancelSource` and `CancelWatch` are opaque structs whose private fields hold, respectively, a `Shared<CancelState>` and a `SharedRead<CancelState>` of one shared cancellation state. Their capabilities and field-wise release follow [PROV-6]. `cancel_source` creates that state with `fired` false; `cancel_share` returns another source of the same state and `cancel_watch` returns a watch of it. `cancel_state` returns a `SharedRead<CancelState>` retaining that same state, with its readable `fired: Bool` field. The waiting `cancel_fire` performs the false-to-true transition as an atomic state update in [SHARE-3]'s order, waking guards that observe it and supplying the host-wait cancellation below; repeated firings leave it true. A statement observing true is ordered after that transition, and its state observations have [SHARE-3]'s single-point meaning, including shared-state updates completed before the firing. Firing does not mean cancelled host calls have resumed, contexts have joined or cleanup has completed, and supplies no independent order on unrelated host effects, whose order remains [HOST-1]'s. Dropping a source or watch releases only its shared handle and neither fires nor clears the state; the explicit `close_cancel_source` and `close_cancel_watch` consume and drop their argument; sources, watches and shared views retain it under [SHARE-1]. `cancel_never` returns a watch retaining a private shared state for which no source is made available, so its state and every view of it remain false. These handles consume no host handle credit.
+`CancelSource` and `CancelWatch` are opaque structs whose private fields hold, respectively, a `Shared<CancelState>` and a `SharedRead<CancelState>` of one shared cancellation state. Their capabilities and field-wise release follow [PROV-6]. `cancel_source` creates that state with `fired` false; `cancel_share` returns another source of the same state and `cancel_watch` returns a watch of it. `cancel_state` returns a `SharedRead<CancelState>` retaining that same state, with its readable `fired: Bool` field. The waiting `cancel_fire` performs the false-to-true transition as an atomic state update in [SHARE-3]'s order, waking guards that observe it and supplying the host-wait cancellation below; repeated firings leave it true. A program holds no `CancelState` outside such an object, the type being `nocopy` and no function returning one, so nothing else changes a cancellation state, and its settles-once cell holds `yes`. A statement observing true is ordered after that transition, and its state observations have [SHARE-3]'s single-point meaning, including shared-state updates completed before the firing. Firing does not mean cancelled host calls have resumed, contexts have joined or cleanup has completed, and supplies no independent order on unrelated host effects, whose order remains [HOST-1]'s. Dropping a source or watch releases only its shared handle and neither fires nor clears the state; the explicit `close_cancel_source` and `close_cancel_watch` consume and drop their argument; sources, watches and shared views retain it under [SHARE-1]. `cancel_never` returns a watch retaining a private shared state for which no source is made available, so its state and every view of it remain false. These handles consume no host handle credit.
 A host function of any host module with a parameter `deadline: Option<Instant>` bounds the wait for its outcome by it and takes `cancel: &CancelWatch` immediately after it. With `None` no clock deadline bounds the wait. With `Some(d)`, when the host has produced no outcome for the call by the time the monotonic clock reaches `d`, the outcome `DeadlinePassed` is produced then. When the watch fires while the call is outstanding and no outcome has been produced for it, the outcome `Cancelled` is produced; for a watch already fired when the call starts, `Cancelled` is produced at once. Both outcomes are carried by `ReadFailed` where the error type is `ReadStop`, and with either the function has transferred nothing: it read, wrote, received or sent no byte and accepted or opened no connection and consumed no stop request. The context then resumes with that outcome as every waiting call resumes once its outcome has been produced [HOST-2]. `DeadlinePassed` is produced only by reaching the supplied deadline, and `Cancelled` only by the supplied watch firing. A call has one produced outcome, the first [HOST-2]: a deadline reached or a watch fired after the host has produced the call's outcome produces nothing, so the context resumes with the host's outcome and neither discards a completed transfer. A deadline and a firing that race may produce either outcome; that selection and a race with the host's own outcome are inputs of the execution [EXEC-7]. `sleep_until` takes a watch after its required deadline; the outcome produced when the clock reaches the deadline is `Ok(value: unit)` and the one produced by a firing is `Err(error: unit)`, under the same race rule. File-system functions take neither bound.
 
-| Opaque struct | Changes by itself |
-|---|---|
-| `Clock` | yes |
-| `WallClock` | yes |
-| `Instant` | no |
-| `CancelSource` | no |
-| `CancelWatch` | no |
-| `CancelState` | no |
+| Opaque struct | Changes by itself | Settles once |
+|---|---|---|
+| `Clock` | yes | no |
+| `WallClock` | yes | no |
+| `Instant` | no | no |
+| `CancelSource` | no | no |
+| `CancelWatch` | no | no |
+| `CancelState` | no | yes |
 
 `std::io`, the record `io/module.wfm`:
 
@@ -474,7 +474,7 @@ public fn error_copy_class_description(error: &IoError, destination: &[u8], star
 
 public fn factory_share(factory: &HandleFactory) -> result: HandleFactory reads(factory) doc "Returns a factory that draws on the same host handle budget as factory; an acquisition through either spends a credit of that one budget and a close through either returns one.";
 
-public fn write_once(factory: &HandleFactory, output: &OutputStream, source: &[u8], start: u64, end: u64, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<u64, IoError> reads(cancel), reads(source), writes(factory), writes(output) waits contract {
+public fn write_once(factory: &HandleFactory, output: &OutputStream, source: &[u8], start: u64, end: u64, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<u64, IoError> reads(source), reads(cancel), writes(factory), writes(output) waits contract {
   requires start <= end;
   requires end <= source^.len;
   ensures when Ok(value: next): start <= next;
@@ -589,11 +589,11 @@ The fixed texts are ASCII bytes, without the table's backticks:
 
 Each description function selects at most one description by its rule above. For a selected description of byte length n, a window of length at least n receives all n bytes beginning at `start` and the host produces `Ok(start + n)`; every byte outside that copied range is unchanged, and no terminating NUL is written. For a shorter window the host produces `DescriptionTooSmall(required: n)` and leaves the entire destination unchanged. For a code the host cannot describe, a class with no code on the host, or a failure to obtain or encode the selected description, the host produces `DescriptionUnavailable` and leaves the entire destination unchanged.
 
-| Opaque struct | Changes by itself |
-|---|---|
-| `HandleFactory` | yes |
-| `OutputStream` | no |
-| `InputStream` | no |
+| Opaque struct | Changes by itself | Settles once |
+|---|---|---|
+| `HandleFactory` | yes | no |
+| `OutputStream` | no | no |
+| `InputStream` | no | no |
 
 `std::text`, the record `text/module.wfm`:
 
@@ -653,10 +653,10 @@ public fn host_copy_utf8(value: &HostString, destination: &[u8], start: u64, end
 
 The name bytes of a sequence of host code units, a path component or the text of a `HostString`, are its bytes on a POSIX host, and on a Windows host the WTF-8 encoding of its UTF-16 code units: each surrogate pair is the UTF-8 encoding of the scalar value it denotes, and each other code unit, an unpaired surrogate included, is the one to three bytes of the UTF-8 encoding form applied to its value. A sequence that is text therefore has its UTF-8 encoding as its name bytes on both hosts, and distinct sequences have distinct name bytes; `host_copy_name_bytes` copies a `HostString`'s.
 
-| Opaque struct | Changes by itself |
-|---|---|
-| `Args` | no |
-| `HostString` | no |
+| Opaque struct | Changes by itself | Settles once |
+|---|---|---|
+| `Args` | no | no |
+| `HostString` | no | no |
 
 `std::fs`, the record `fs/module.wfm`:
 
@@ -848,15 +848,15 @@ A host-path open's path is a sequence of native code units: a byte on a POSIX ho
 The normalized form of a path is the one the host's `GetFullPathNameW` produces from it: each `/` becomes `\`, each `.` component is removed, each `..` component removes the component before it but never the drive or share root, and the last component loses its trailing periods and spaces; a relative or root-relative path is normalized after the path the host reports for base when the open looks it up. A relative path, or a drive-relative path on base's drive, whose normalized form begins with the path the host reports for base, compared code unit for code unit, and then ends or continues after a separator is looked up from base's directory object by the components after base, so a rename of base or of a directory above it does not change what it opens; every other normalized path, one that spells base in another letter case included, is looked up by its full spelling, and for one the host normalizes to a device path it produces `InvalidPath` carrying `ERROR_INVALID_NAME` and origin 1. The open creates no entry, changes no process state such as the working directory, and makes one lookup of the path; for a host refusal of the lookup or the open the host produces `Err` carrying its code and origin 1 — on a POSIX host `ENOENT` as `NotFound`, `ENOTDIR` as `NotDirectory`, and `EACCES` and `EPERM` as `PermissionDenied`, and on a Windows host `ERROR_FILE_NOT_FOUND` and `ERROR_PATH_NOT_FOUND` as `NotFound`, `ERROR_DIRECTORY` as `NotDirectory`, and `ERROR_ACCESS_DENIED` as `PermissionDenied`.
 `open_host_read` and `open_host_read_bytes` open a regular file; for a directory they open the host produces `IsDirectory`, and for another kind of object they open `Unsupported`, each a runtime-synthesized condition that closes what was opened. The other four open an existing directory and never create one; for an object that is not a directory the host produces `NotDirectory`. `open_host_directory` and `open_host_directory_bytes` produce the read and write halves of the one directory the lookup opened, which close separately, and spend two handle credits; when either half cannot be obtained, the host produces `Err`, holds neither half and spends no credit. A directory a host-path open produces is an ordinary `DirectoryRead` or `Directory`, below which the name rule above holds.
 
-| Opaque struct | Changes by itself |
-|---|---|
-| `RelativePath` | no |
-| `DirectoryRead` | no |
-| `DirectoryWrite` | no |
-| `ReadFile` | no |
-| `WriteFile` | no |
-| `DirectorySource` | no |
-| `HostPaths` | no |
+| Opaque struct | Changes by itself | Settles once |
+|---|---|---|
+| `RelativePath` | no | no |
+| `DirectoryRead` | no | no |
+| `DirectoryWrite` | no | no |
+| `ReadFile` | no | no |
+| `WriteFile` | no | no |
+| `DirectorySource` | no | no |
+| `HostPaths` | no | no |
 
 `std::net`, the record `net/module.wfm`:
 
@@ -906,7 +906,7 @@ public fn tcp_listen(factory: &HandleFactory, address: &SocketAddress) -> result
 
 public fn tcp_accept(factory: &HandleFactory, listener: &TcpListener, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<AcceptedConnection, IoError> reads(cancel), writes(factory), writes(listener) waits doc "Accepts the next connection on listener and returns it with the address of its peer; DeadlinePassed or Cancelled reports that the wait ended with no connection accepted.";
 
-public fn tcp_connect(factory: &HandleFactory, address: &SocketAddress, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<TcpConnection, IoError> reads(cancel), reads(address), writes(factory) waits doc "Opens a TCP connection to address; DeadlinePassed or Cancelled reports that the wait ended with no connection opened.";
+public fn tcp_connect(factory: &HandleFactory, address: &SocketAddress, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<TcpConnection, IoError> reads(address), reads(cancel), writes(factory) waits doc "Opens a TCP connection to address; DeadlinePassed or Cancelled reports that the wait ended with no connection opened.";
 
 public fn receive_next(receive: &TcpReceive, destination: &[u8], start: u64, end: u64, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<u64, ReadStop> reads(cancel), writes(receive), writes(destination) waits contract {
   requires start <= end;
@@ -915,7 +915,7 @@ public fn receive_next(receive: &TcpReceive, destination: &[u8], start: u64, end
   ensures when Ok(value: next): next <= end;
 } doc "Receives bytes into destination from start toward end with one host receive; Ok carries the index after the last byte received, ReadEnd reports that the peer finished sending, and DeadlinePassed or Cancelled reports that the wait ended with no byte received.";
 
-public fn send_once(send: &TcpSend, source: &[u8], start: u64, end: u64, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<u64, IoError> reads(cancel), reads(source), writes(send) waits contract {
+public fn send_once(send: &TcpSend, source: &[u8], start: u64, end: u64, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<u64, IoError> reads(source), reads(cancel), writes(send) waits contract {
   requires start <= end;
   requires end <= source^.len;
   ensures when Ok(value: next): start <= next;
@@ -938,12 +938,12 @@ A `SocketAddress` is one IPv4 address or one IPv6 address together with a port. 
 For a call of `local_address`, the host produces its report of the local endpoint of the connection whose receiving half `receive` is: for a connection `tcp_accept` returned, the address and port its peer reached; for a connection `tcp_connect` opened, the address and port the host gave its own end. A receiving half denotes its connection until `close_receive` consumes it, whether or not the sending half has been closed. The query transfers no byte and leaves the connection's state unchanged.
 For a call of `listener_address`, the host produces its report of the endpoint the listener `listener` is bound to, which for a listener opened on port 0 is the port the host chose. A listener denotes its endpoint until `close_listener` consumes it. The query accepts no connection and leaves the listener's state unchanged. For a host refusal of either query the host produces `Err` carrying its code and origin 10.
 
-| Opaque struct | Changes by itself |
-|---|---|
-| `SocketAddress` | no |
-| `TcpListener` | no |
-| `TcpReceive` | no |
-| `TcpSend` | no |
+| Opaque struct | Changes by itself | Settles once |
+|---|---|---|
+| `SocketAddress` | no | no |
+| `TcpListener` | no | no |
+| `TcpReceive` | no | no |
+| `TcpSend` | no | no |
 
 `std::process`, the record `process/module.wfm`:
 
@@ -1049,13 +1049,13 @@ The open-files limit is the host's per-process limit on the files a process may 
 | POSIX | `Ok` containing the soft and hard `RLIMIT_NOFILE` limits `getrlimit` reports | `Ok` containing the limits, unchanged, when w is at most the soft limit; otherwise the outcome of `setrlimit` setting the soft limit to w and keeping the hard limit, which the host refuses when w exceeds the hard limit, and whose success returns `Ok` containing the limits `getrlimit` reports after it and adds max(0, c(m) - c(n)) credits to the budget f draws on, n being the soft limit before the call and m the soft limit after it |
 | Every other host, Windows included | `Unsupported`, a runtime-synthesized condition | `Unsupported`, a runtime-synthesized condition, changing nothing |
 
-| Opaque struct | Changes by itself |
-|---|---|
-| `ExitStatus` | no |
-| `StopSignals` | no |
-| `StopListener` | no |
-| `MemoryMeter` | yes |
-| `ProcessExit` | no |
+| Opaque struct | Changes by itself | Settles once |
+|---|---|---|
+| `ExitStatus` | no | no |
+| `StopSignals` | no | no |
+| `StopListener` | no | no |
+| `MemoryMeter` | yes | no |
+| `ProcessExit` | no | no |
 
 Rejection: none.
 

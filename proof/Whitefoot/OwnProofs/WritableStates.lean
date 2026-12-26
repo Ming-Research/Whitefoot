@@ -115,7 +115,7 @@ def Writable (R : Realized C P Ty) (g : Frame P) : Prop :=
 
 section Row
 
-variable (d : RowRun C P Ty)
+variable (d : RowWhole C P Ty)
 
 /-- A row that calls leaves the entry targets a location selects from as they
 were when it started. -/
@@ -125,7 +125,7 @@ theorem entry_selection {entry n : P} {args : List (String × Held)} {dests : Li
     ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
   have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result)
+    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran)
   intro name root
   obtain ⟨r, hr, _⟩ := rootCovers nd here
   rw [root] at hr
@@ -164,7 +164,7 @@ theorem state_source {entry n : P} {args : List (String × Held)} {dests : List 
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  rcases WriteSource.location_source d under here (entry_selection d ctl nd here) with
+  rcases WriteSource.location_source d.toRowRun under here (entry_selection d ctl nd here) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root'⟩ | ⟨y, o', known, root', ks, bound⟩
   · exact .inl (input.entry (recordedAt d.reached) mem writes hz cover root)
   · cases root'.symm.trans root
@@ -173,7 +173,7 @@ theorem state_source {entry n : P} {args : List (String × Held)} {dests : List 
         have eq := root'.symm.trans root
         cases eq
         rfl
-      have start := WriteSource.binder_start d (binder y known) (fun p g begins => by
+      have start := WriteSource.binder_start d.toRowRun (binder y known) (fun p g begins => by
         cases (StateHeld.call_edge d ctl).2 _ begins) d.finalBoundary bound
       exact (OpenBelow.binder_unnamed d.reached d.running d.point d.body (binder y known)
         ⟨_, [⟨.state o', []⟩], start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩
@@ -223,9 +223,9 @@ theorem location_binder {pre : List (Ev Ty)} {e : Ev Ty} (he : d.node.evs = pre 
     (mem : p ∈ e.places) {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) (steps : List (StepR Ty)) :
     ∀ y, (l.extend steps).known.root = .state y → y ∈ d.b.atomicBinders := by
   intro y known
-  have good := RowBinding.state_good (d := d) (pre := pre) ⟨[e], he.symm⟩
+  have good := RowBinding.state_good (d := d.toRowRun) (pre := pre) ⟨[e], he.symm⟩
   have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
-    (fun name eq => (RowTail.place_not_state d (by rw [he]; simp) mem name eq).elim) hl
+    (fun name eq => (RowTail.place_not_state d.toRowRun (by rw [he]; simp) mem name eq).elim) hl
   refine state y ?_
   rw [← LiveTargets.root_extend l steps, ← Joins.known_root]
   exact known
@@ -318,7 +318,7 @@ theorem written_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
       ∀ q ∈ ovPlaces (rowSels r.path.steps h.sel?), ∀ o, q.root = .state o →
         S ∨ ∃ x, labelAt d.b d.j = some (some x) ∧ d.b.readsOnly d.R.tc x = false := by
   have tin := StateHeld.tracked_in atomicStackHolds d.reached d.running frames _ _ _ _ d.point d.body d.state
-  have res := d.result
+  have res := d.ran
   rw [ctl] at res
   obtain ⟨_, fa, e, ws, _, _, enter', last, hcallee, _⟩ :=
     callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode (by rw [← ctl]; exact StateHeld.ordinary_control d)
@@ -411,9 +411,9 @@ private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
   obtain ⟨fn, j, b, _, rf⟩ := Hold.row_facts reach run res
   obtain ⟨node, a, o', atNode, ordinary, state, out⟩ :=
     ExitOthers.row_node reach run res (fun _ h => by cases h) rf.point rf.body
-  let d : RowRun C P Ty :=
+  let d : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o'
-      store := u, events := es, ctl := .call entry args dests n, reached := reach, running := run
+      store := u, events := es, ctl := .call entry args dests n, runs := reach.bare, running := run
       point := rf.point, body := rf.body, atNode, ordinary, state, out, result := res }
   have own := input.1 fn j b rf.point rf.body
   have lift : (Above R callers ∨ ∃ x, labelAt b j = some (some x) ∧ b.readsOnly R.tc x = false) →
@@ -454,7 +454,7 @@ private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
 /-- The fact as one of the induction over a run. It reads the points of the
 frames below and no holding. -/
 def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) :
-    FrameSteps.Tracking R where
+    FrameSteps.Tracking R R.facts where
   At u t _ g rest := Kept R u t g rest
   Wait _ _ _ _ _ := True
   Closed _ := True

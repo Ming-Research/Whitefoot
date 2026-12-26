@@ -109,7 +109,7 @@ row effects, and a footprint read of one argument against a row effect of
 another (`comparedPairs`). The callee's parameters select the places the
 arguments named there (`RefArgsRealized`), so two of the callee's paths
 covered at different parameters, one by a `writes` entry and the other by an
-entry or a read of its requirements (`selfFootprint`), lie inside a pair the caller
+entry or a read of its contract (`selfFootprint`), lie inside a pair the caller
 proved disjoint: by `ResolvedOverlapSound` for the state's answers, by this
 statement at the caller for the caller's own row. A kept position of a
 footprint read is `.same` at the node only where the state proves it equal
@@ -353,7 +353,9 @@ def ForwardedFailureReturned : Prop :=
       ((ctl = .ret [v] ∧ CallerReceives st fr v m₁) ∨
        ∃ q ends rel sink next,
          ctl = .scopeExit ends rel sink ∧ WritesThen [q] [.owned v] (onErr (.owned v)) ctl ∧
-         r.site sink = some (f.name, b.returnSink) ∧ ConsumesToReturn [q] [] (Code.rowAt c sink fr.act) ∧
+         r.site sink = some (f.name, b.returnSink) ∧
+         TakesToReturn (r.states f.name b.returnSink).tc.copy ([q].zip f.boundary.results) []
+           (Code.rowAt c sink fr.act) ∧
          m₁.store.get? (st.reached q) = some (.owned v) ∧ m₁.strand? s = some next ∧
          next.pending = rel.map (fun x => Pending.release (st.reached x.1) x.2) ∧
          FailureAtSink c env m₁ s st fr sink q v)

@@ -9,10 +9,14 @@ mod boxed_contents;
 mod carried_limit;
 mod carried_limit_corners;
 mod carried_positions;
+mod certificates;
 mod changed_places;
+mod condition_corners;
+mod conditions;
 mod constants;
 mod contract_subscript_corners;
 mod corners;
+mod effect_order;
 mod expansion;
 mod given_and_ranged;
 mod join_part_places;
@@ -21,9 +25,13 @@ mod joined_references;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
+mod misplaced_types;
 mod measures;
 mod nested_map_key_sets;
 mod nested_subscripts;
+mod node_forms;
+mod node_limit;
+mod permissions;
 mod postcondition_subscripts;
 mod range_clauses;
 mod refusals;
@@ -31,6 +39,7 @@ mod relation_subscripts;
 mod requirement_subscripts;
 mod self_containment;
 mod sources;
+mod truth_values;
 mod type_invariants;
 mod variants;
 mod window_measures;
@@ -41,13 +50,12 @@ use crate::{
     SourceInput,
 };
 
-/// A loop whose separation certificate leaves a function that writes the
-/// range `out` to the active verdict [PAR-3].
-const APART: &str = "  for (
-    spot in 0_u64..2_u64,
-    apart(one, two) {
-    }
-  ) {
+/// An equality of more parts than the new checker lists [OP-16], which leaves
+/// its function to the active verdict, and a write of the range `out`.
+const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
+  let right = array_filled::<u8, 4097>(value: 1_u8);
+  let same = left == right;
+  for (spot in 0_u64..2_u64) {
     if spot < out^.len {
       set out^[spot] = spot;
     }
@@ -425,8 +433,9 @@ const KEY_SET_TARGET: &str =
 }
 ";
 
-/// [SHARE-2] under the draft's rules a statement names one target, a handle
-/// place alone: a second target is refused at its place, and an entry or a
+/// [SHARE-2] under the draft's rules a statement names one target whose state
+/// may change more than once, each target a handle place alone: a second such
+/// target is refused at its place, and an entry or a
 /// key-set target at its index atom. The active rules accept all three.
 #[test]
 fn draft_rules_refuse_a_second_target_and_a_target_that_names_entries() {
@@ -1052,7 +1061,7 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
 fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
     let source = |body: &str| {
         format!(
-            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         )
     };
     let append = "    let fresh = slots_new::<u8, 8>();\n    place_back(window: rows, value: move fresh);\n";
