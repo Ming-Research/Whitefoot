@@ -184,8 +184,10 @@ binding [FN-4] where either contract has a form only the draft forms or the
 formal's has a range clause, the seven ready lines that waited for them, and
 the three limits above. All of these are done (`../formal-contracts/README.md`).
 
-**Item 2126**: a range clause that states a domain query, which the derivation
-has no form for. It stops as unsupported, a binding's two contracts included.
+**Item 2126**: a range clause that states a domain query, or that applies an
+operation other than a product to an element, such as `imin(a^[k], high) <=
+4_u64`. The derivation has no form for either, so they stop as unsupported, a
+binding's two contracts included.
 
 ## A read of an enum constant by its name
 
