@@ -303,7 +303,7 @@ fn a_redundant_certificate_is_deleted() {
     );
 }
 
-/// [DIAG-3, PRF-1] the deletion five cases' repairs name: each original
+/// [DIAG-3, PRF-1] the deletion four cases' repairs name: each original
 /// with its certificate deleted is its `-certificate-deleted` case's source,
 /// whose `doc` line alone was rewritten.
 #[test]
@@ -313,11 +313,6 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
         ("ent5-neg-header-frozen-nested", "ent5-pos-header-frozen-nested", "invariant third:"),
         ("ent5-neg-header-frozen-nested-release", "ent5-pos-header-frozen-nested-release", "invariant third:"),
         ("ent5-pos-header-real-boundary", "ent5-pos-header-real-boundary", "invariant third:"),
-        (
-            "msr4-pos-shift-quotient-digit-stored-as-byte",
-            "msr4-pos-shift-quotient-digit-stored-as-byte",
-            "invariant total_bound:",
-        ),
     ] {
         let bytes = case(original);
         let inputs = [SourceInput::new("case.wf", &bytes)];

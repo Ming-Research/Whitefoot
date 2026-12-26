@@ -364,6 +364,7 @@ import Fixtures.StartedArguments
 import Fixtures.StartedArgumentsTesting
 import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
+import Fixtures.JoinHistories
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
