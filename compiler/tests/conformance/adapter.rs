@@ -621,6 +621,18 @@ fn outcome(case: &Case, reached: &Verdict) -> Outcome {
     }
 }
 
+/// The threads a walk judges its cases on: one per processor. A sanitized
+/// case can also use threads inside its `--par` executable, so a sanitized
+/// walk takes half as many.
+fn case_workers() -> usize {
+    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    if sanitizer().is_some() {
+        processors.div_ceil(2)
+    } else {
+        processors
+    }
+}
+
 /// Workers take the next case when free, with one result slot per case.
 fn run_cases<T: Sync, R: Send + Sync>(
     cases: &[T],
@@ -655,7 +667,7 @@ fn run_cases<T: Sync, R: Send + Sync>(
 }
 
 #[test]
-fn sanitizer_case_workers_overlap_and_return_results_in_selection_order() {
+fn case_workers_overlap_and_return_results_in_selection_order() {
     use std::sync::{Mutex, mpsc};
     use std::time::Duration;
 
@@ -723,13 +735,12 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
             .iter()
             .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id))),
     );
-    let mut checked = (named.is_none() && sanitizer().is_some()).then(|| {
-        // The cases can also use threads inside their --par executables.
-        let workers = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .div_ceil(2);
-        run_cases(&walked, workers, |case| reach(case)).into_iter()
-    });
+    // Cases asked for by name are reached one at a time, so that each one's
+    // lines and seconds are its own; a walk reaches its cases together first
+    // and reports them in manifest order.
+    let mut checked = named
+        .is_none()
+        .then(|| run_cases(&walked, case_workers(), |case| reach(case)).into_iter());
     for case in walked {
         if named.is_some() {
             println!("case conformance/{} started", case.id);
