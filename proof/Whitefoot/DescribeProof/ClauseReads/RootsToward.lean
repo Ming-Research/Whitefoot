@@ -32,7 +32,7 @@ theorem loop_kind {body : List Tree} {b : SPos} (loop : isLoopBody body b = true
     · have ne : b ≠ [] := by
         rintro rfl
         simp at last
-      have same := List.dropLast_append_getLast ne
+      have same := List.dropLast_concat_getLast ne
       rw [List.getLast?_eq_some_getLast ne] at last
       rw [Option.some.inj last] at same
       exact same.symm
@@ -78,7 +78,7 @@ theorem entryLoop_cases {body : List Tree} {pos q : SPos} {phase : Nat} (h : ent
               simp at shape
             refine .inr (.inr ⟨ss, _, kind, by rw [← shape]; exact block, first, ?_, zero⟩)
             rw [← shape, List.getLast?_eq_some_getLast ne]
-            exact (List.dropLast_append_getLast ne).symm
+            exact (List.dropLast_concat_getLast ne).symm
           · rw [no_first_join] at join
             cases join
         · cases h
@@ -310,9 +310,9 @@ theorem header_dst {e e' : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (he' 
 theorem toward_class {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) :
     tagClass x.tag = 1 ∨ tagClass x.tag = 2 ∨ tagClass x.tag = 3 ∨ tagClass x.tag = 4 := by
   cases h with
-  | entry _ c => exact .inl c
-  | edge _ _ _ on => rcases on.class with c | c <;> simp [c]
-  | header _ _ _ _ c => simp [c]
+  | entry c => exact .inl c
+  | edge _ _ on => rcases on.class with c | c <;> simp [c]
+  | header _ _ _ c => simp [c]
 
 /-- The end of an edge's walk goes on to where the edge does. -/
 theorem last_toward {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) {e : SymEdge σ}
@@ -324,11 +324,11 @@ theorem last_toward {x : SPt} {d : SourcePt} (h : Toward prm sp src f x d) {e : 
     rcases toward_class h with c | c | c | c <;> rw [zero] at c <;> cases c
   have on := from_.resolve_left untagged
   cases h with
-  | entry _ c => rcases on.class with c' | c' <;> rw [c] at c' <;> cases c'
-  | edge _ e' he' on' =>
+  | entry c => rcases on.class with c' | c' <;> rw [c] at c' <;> cases c'
+  | edge e' he' on' =>
     cases OnWalk.same (live_edge he').1 he on' on
     exact ⟨he', on, rfl⟩
-  | header _ _ _ _ c => rcases on.class with c' | c' <;> rw [c] at c' <;> cases c'
+  | header _ _ _ c => rcases on.class with c' | c' <;> rw [c] at c' <;> cases c'
 
 /-- The next point of the code from one that goes on to `d` is `d`, or goes on
 to `d` too. -/
@@ -356,8 +356,8 @@ theorem next_toward {sig : EntrySig σ} (entry : sp.entry f = some sig) {x : SPt
         exact tagClass_entryInvariant n
     cases h with
     | entry => rfl
-    | edge _ _ _ on => rcases on.class with c | c <;> rw [one] at c <;> cases c
-    | header _ _ _ _ c => rw [one] at c; cases c
+    | edge _ _ on => rcases on.class with c | c <;> rw [one] at c <;> cases c
+    | header _ _ _ c => rw [one] at c; cases c
   have entryKey : ∀ z ∈ (entryChain (σ := σ) (sp.localInvariant f) f).1, tagClass z.1.tag = 1 := by
     intro z hz
     obtain ⟨new, list, keys, _⟩ :=
@@ -436,9 +436,9 @@ theorem next_toward {sig : EntrySig σ} (entry : sp.entry f = some sig) {x : SPt
           · obtain ⟨z, hz, rfl⟩ := List.mem_map.1 mem
             exact key z hz
         cases h with
-        | entry _ c => rw [here.2] at c; cases c
-        | edge _ _ _ on => rcases on.class with c | c <;> rw [here.2] at c <;> cases c
-        | header _ e he passes' _ =>
+        | entry c => rw [here.2] at c; cases c
+        | edge _ _ on => rcases on.class with c | c <;> rw [here.2] at c <;> cases c
+        | header e he passes' _ =>
           rw [here.1] at passes'
           exact header_dst he he0 passes' passes
       rcases List.mem_append.1 mem with mem | mem
