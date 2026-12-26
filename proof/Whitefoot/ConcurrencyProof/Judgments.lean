@@ -123,26 +123,23 @@ theorem word_of_proved {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : P
 /-- The word a member reads to find a place it reads or writes overlaps no
 place another member's view writes, wherever the judgment permits the pair:
 where the two places are proved apart, and where the two are uses of one
-accumulated cell, each of which stands for the cell `cell` alone. -/
+accumulated cell, each of which stands for the cell `cell` alone: the word was
+read to find it. -/
 theorem word_of_pair {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : PositionReadsApart J V den)
     {o : StrandId} {n k k' : Nat} {sep : Q → Q → Derived}
     (valid : sep = J.separate ∨ ∃ l b rels, V o n = .certified l ∧
       judgeProofSteps (J.steps l) b l.steps = .ok rels ∧ sep = J.separateWith rels)
     {acc : Nat → Option AccBy} {u v : FootAccess Q} {p q : Q} {w y : Place} (ne : k ≠ k')
-    (told : u ∈ ((V o n).member k).accesses) (listed : v ∈ ((V o n).member k').accesses)
-    (hu : u.own = false) (hv : v.own = false)
+    (listed : v ∈ ((V o n).member k').accesses) (hu : u.own = false) (hv : v.own = false)
     (pu : u.place = some p) (pv : v.place = some q) (writes : v.use.writes = true)
     (hw : (den o n).words k p w) (hy : den o n k' q y)
-    (cell : accumulatingPair acc u.use v.use = true → ∃ c, den o n k p c ∧ y = c)
+    (cell : accumulatingPair acc u.use v.use = true → ∃ c, (den o n).found k p c w ∧ y = c)
     (forth : pairOk sep acc u v = true) (back : pairOk sep acc v u = true) : w.overlaps y = false := by
   have either : (u.use.writes || v.use.writes) = true := by rw [writes, Bool.or_true]
   cases both : accumulatingPair acc u.use v.use with
   | true =>
-    obtain ⟨c, stands, rfl⟩ := cell both
-    have use : u.use.cell? ≠ none := by
-      intro none_
-      simp [accumulatingPair, none_] at both
-    have h := sound.2 o n k p _ w ⟨u, told, pu, use⟩ stands hw
+    obtain ⟨c, found, rfl⟩ := cell both
+    have h := sound.2 o n k p _ w found
     simpa only [Place.overlaps, Bool.or_comm] using h
   | false =>
     have proved : sep p q = .proved := by

@@ -71,7 +71,7 @@ theorem gives_over (base : ι) (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i))
     goes _ _ (each i).2 (combines.value _ _ (each i).1 typed')⟩
 
 /-- The value of an operand alone, one in every run. -/
-theorem gives_operand (base : ι) (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) {E : Row Held}
+theorem gives_operand (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) {E : Row Held}
     (owned : ∀ s' evs h, execRow r E s [] = .ok s' evs (.goto h) → ∃ d, h = .owned d)
     (still : ∀ s' evs ctl, execRow r E s [] = .ok s' evs ctl → ∀ a ∈ RowEvent.accesses evs, V a.place.root = false)
     (ok : execRow r (graft k E) s [] = .ok s' evs ctl) :
@@ -156,7 +156,7 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {cells : CellMap} {temps : 
 
 /-- An assignment to a binding that is no cell, which displaces nothing: it holds
 then what the value is said to be. -/
-theorem Kept.toTemp (h : Kept cells temps start m n) {base : ι} (here : n base = m)
+theorem Kept.toTemp (h : Kept cells temps start m n) {base : ι}
     (raw : stepStrand c env m s = .next m' es) {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     (found : m.strand? s = some st) (run : st.mode = .run) (idle : st.pending = []) (frames : st.frames = f :: fs)
     {T : Place} {ctl C' : Control P} {act : ActId} {x : String} {s₁ : Store} {evs : List RowEvent} {v : ι → Owned}
@@ -210,9 +210,8 @@ theorem Kept.toCell (h : Kept cells temps start m n) (laws : cells.Lawful) {base
   have present := h.holds.cellTyped laws cell
   have now : ∀ i, (n i).store.root? (.binding act x) = some (.owned (present i).choose) :=
     fun i => (present i).choose_spec.2
-  have first : m.store.root? (.binding act x) = some (.owned (present base).choose) := by
-    have now := now base
-    rwa [here] at now
+  have first : m.store.root? (.binding act x) = some (.owned (present base).choose) :=
+    (congrArg (fun z : Machine P => z.store.root? (.binding act x)) here).symm.trans (now base)
   have wider : ∀ q, differs cells temps q = true →
       differs cells ((temps.spoil (.binding act x)).put (.binding own y) (some ⟨.binding act x, .varied⟩)) q = true := by
     intro q hq

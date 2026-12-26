@@ -105,7 +105,8 @@ by what `Begun.stands` gives, and the numbers read on its way in the same
 machine. -/
 def Begun.reading (b : Begun) (y : StrandId) (a : ActId) : PlaceReading SitePlace :=
   { place := fun _ q z => b.stands y a q = some z,
-    words := fun _ q w => ∃ n ∈ q.positionReads, b.stands y a n = some w }
+    words := fun _ q w => ∃ n ∈ q.positionReads, b.stands y a n = some w,
+    found := fun _ q z w => b.stands y a q = some z ∧ ∃ n ∈ q.positionReads, b.stands y a n = some w }
 
 /-! ## The premise -/
 
@@ -207,7 +208,9 @@ theorem covers_of_coversTest {u : FootAccess SitePlace} {b : Begun} {y : StrandI
       · obtain ⟨n, among, at_⟩ := List.any_eq_true.mp word
         obtain ⟨w, stands, covers⟩ := (Option.any_eq_true _ _).mp at_
         refine .inr (.inr ⟨reads, q, w, rfl, ⟨n, among, stands⟩, covers, ?_⟩)
-        exact cell.imp Option.isNone_iff_eq_none.mp Option.isSome_iff_exists.mp
+        refine cell.imp Option.isNone_iff_eq_none.mp fun some_ => ?_
+        obtain ⟨z, at_⟩ := Option.isSome_iff_exists.mp some_
+        exact ⟨z, at_, at_, n, among, stands⟩
 
 theorem calleeAccessCovered_of_test {c : SiteCode} {m : Machine SourcePt} {y : StrandId} {f : Frame SourcePt}
     {now : Option Begun} {a : Access} (h : calleeAccessCovered c m y f now a = true) :

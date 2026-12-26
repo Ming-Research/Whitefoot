@@ -70,9 +70,9 @@ variable {P Q T : Type}
   the launching frame names them, and the machine place a place of that store
   is. A place names its root's binding and no activation, and a frame that is a
   member of an outer site launches a site whose places name bindings of the
-  activations that reached the outer one. `keeps`: two places apart in the
-  store read so are apart in the machine. `under`: a place under another there
-  is under it in the machine. -/
+  activations that reached the outer one. `keeps` and `covers`: two places
+  apart in the store read so are apart in the machine, and one over another is
+  over it there. -/
 structure LaunchReading (P Q T : Type) where
   views : P → SiteView Q
   cells : P → TypeCells T
@@ -85,7 +85,7 @@ structure LaunchReading (P Q T : Type) where
   store : Machine P → Frame P → Store
   place : P → ActId → Place → Place
   keeps : ∀ pt act x y, (place pt act x).overlaps (place pt act y) = true → x.overlaps y = true
-  under : ∀ pt act x y, x.covers y = true → (place pt act x).covers (place pt act y) = true
+  covers : ∀ pt act x y, x.covers y = true → (place pt act x).covers (place pt act y) = true
 
 /-- The reading of views whose members compute no offset, as calls do: every
 symbol has the value the launching machine gives it, whichever member reads
@@ -104,7 +104,7 @@ def LaunchReading.ofLaunch (views : P → SiteView Q) (states : P → OverlapAt 
   store m _ := m.store
   place _ _ x := x
   keeps _ _ _ _ h := h
-  under _ _ _ _ h := h
+  covers _ _ _ _ h := h
 
 /-- What reads the views of a code whose members are calls: the view of each
 point; the state of OWN-7's judgment there; the location each place of the view
@@ -164,6 +164,12 @@ def Selects (v : Valuation) (l : Loc T) (x : Place) : Prop :=
   ∃ sel, l.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some sel ∧
     ∃ y ∈ sel.reach, x = r.place f.point f.act y
 
+/-- A location selects something in the launch's store, and machine place `w` is
+a word that is read to find it (`Loc.positionReads`). -/
+def Reads (v : Valuation) (l : Loc T) (w : Place) : Prop :=
+  (∃ sel, l.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some sel) ∧
+    ∃ wl ∈ l.positionReads (r.cells f.point), r.Selects m₀ f v wl w
+
 /-- A question of the judgment is true in the launch's store. -/
 def Holds (v : Valuation) (q : Query T) : Prop :=
   q.holds (r.cells f.point) v (r.store m₀ f) f.act = true
@@ -176,35 +182,18 @@ at the launch's point selects in `m₀`'s store (`Selects`), with a last `next` 
 `free` and a last `last` as `filled` (`Loc.duringCall`), its symbols having the
 values the member's own run gives them where it makes the access. The member
 lists `q`, and the location stands there. Its words are those of
-`Loc.positionReads` under such values, of a location that selects something
-there. -/
+`Loc.positionReads` at such values, of a location that selects something there
+(`Reads`), and a word finds the places it selects at the same ones. -/
 def launchDenotes (r : LaunchReading P Q T) : Machine P → Frame P → PlaceReading Q := fun m₀ f =>
   { place := fun k q x => (r.views f.point).Lists k q ∧
       ∃ l v, r.loc f.point q = some l ∧ r.value m₀ f k q v ∧ r.Stands m₀ f v l.duringCall ∧
         r.Selects m₀ f v l.duringCall x
     words := fun k q w => (r.views f.point).Lists k q ∧
       ∃ l v, r.loc f.point q = some l ∧ r.value m₀ f k q v ∧ r.Stands m₀ f v l.duringCall ∧
-        (∃ sel, l.duringCall.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some sel) ∧
-        ∃ wl ∈ l.duringCall.positionReads (r.cells f.point), r.Selects m₀ f v wl w }
-
-/-- No place the view of the site `f` launches writes is a word that a place
-of the view is found through, or lies under one: a program writes no `head`,
-`cap` or boundary, for a path through a measure is read only, whether its
-steps show the measure or a reference parameter names it [TYPE-2, EFF-1]. It
-asks this of the places and not of the steps, since a parameter's root does
-not show what its caller passed. A write over the whole storage is another
-matter: the judgment refuses it beside a read below the storage
-(`launchWordsApart`).
-
-A place told as an accumulated cell overlaps none of its own words, whichever
-of the member's accesses gives the one its values and which the other: a cell
-is a whole binding, which is found through no word [PAR-4]. -/
-structure WritesSpareWordsAt (r : LaunchReading P Q T) (m₀ : Machine P) (f : Frame P) : Prop where
-  written : ∀ k k' p q w y, (launchDenotes r m₀ f).words k p w → launchDenotes r m₀ f k' q y →
-    (∃ v ∈ ((r.views f.point).member k').accesses, v.own = false ∧ v.place = some q ∧ v.use.writes = true) →
-    w.covers y = false
-  cells : ∀ k p x w, (∃ u ∈ ((r.views f.point).member k).accesses, u.place = some p ∧ u.use.cell? ≠ none) →
-    launchDenotes r m₀ f k p x → (launchDenotes r m₀ f).words k p w → x.overlaps w = false
+        r.Reads m₀ f v l.duringCall w
+    found := fun k q x w => (r.views f.point).Lists k q ∧
+      ∃ l v, r.loc f.point q = some l ∧ r.value m₀ f k q v ∧ r.Stands m₀ f v l.duringCall ∧
+        r.Selects m₀ f v l.duringCall x ∧ r.Reads m₀ f v l.duringCall w }
 
 /-- Where members compute no offset, a view's place stands for what it selects
 in the launch's store under the launch's own values. -/
@@ -219,6 +208,19 @@ theorem launchDenotes_ofLaunch {views : P → SiteView Q} {states : P → Overla
     exact ⟨lists, l, el, stands, selects⟩
   · rintro ⟨lists, l, el, stands, selects⟩
     exact ⟨lists, l, _, el, rfl, stands, selects⟩
+
+/-- No place the view of the site `f` launches writes is a word that a place
+of the view is found through, or lies under one: a program writes no `head`,
+`cap` or boundary, for a path through a measure is read only, whether its
+steps show the measure or a reference parameter names it [TYPE-2, EFF-1]. It
+asks this of the places and not of the steps, since a parameter's root does
+not show what its caller passed. A write over the whole storage is another
+matter: the judgment refuses it beside a read below the storage
+(`launchWordsApart`). -/
+def WritesSpareWordsAt (r : LaunchReading P Q T) (m₀ : Machine P) (f : Frame P) : Prop :=
+  ∀ k k' p q w y, (launchDenotes r m₀ f).words k p w → launchDenotes r m₀ f k' q y →
+    (∃ v ∈ ((r.views f.point).member k').accesses, v.own = false ∧ v.place = some q ∧ v.use.writes = true) →
+    w.covers y = false
 
 /-- What the judges are asked of place `p` of member `k` and place `q` of
 member `k'` and prove: that the two are disjoint, or, with the relations of a
