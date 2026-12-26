@@ -101,11 +101,13 @@ theorem mem_before {b : SPos} {ss : List Tree} (block : blockAt f.body b = some 
     · rw [List.concat_eq_append] at block ⊢
       rw [blockAt_snoc] at block
       obtain ⟨s, at', blk⟩ := Option.bind_eq_some_iff.1 block
-      refine ⟨_, fun j => ?_⟩
-      show rootsBefore f (q ++ [k] ++ [j]) = _
-      unfold rootsBefore
-      rw [List.append_assoc]
-      exact congrArg (List.map (·.2)) (scope_inside _ q f.body [] _ at' blk j)
+      have inner : ∀ keeps env0, ∃ env, ∀ j, scopeIn keeps f.body [] (q ++ [k] ++ [j]) env0 =
+          letsBefore ss (q ++ [k]) 0 j env := fun keeps env0 =>
+        ⟨boundIn s k (q ++ [k]) ++ (keeps s q ++ scopeIn keeps f.body [] q env0), fun j => by
+          rw [List.append_assoc]
+          exact scope_inside keeps q f.body [] env0 at' blk j⟩
+      obtain ⟨env, is⟩ := inner _ _
+      exact ⟨env, fun j => congrArg (List.map (·.2)) (is j)⟩
   obtain ⟨env, is⟩ := all
   have zero : before f b 0 = env.map (·.2) := by rw [is, RootTypes.lets_zero]
   rw [zero, is, List.mem_map, List.mem_map]

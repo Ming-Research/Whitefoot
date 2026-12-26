@@ -18,7 +18,7 @@ namespace Kernel.DescribeProof.Scope
 open StateProof StateProof.Extend StateProof.Growing
 open _root_.Kernel.DescribeProof.Formed
 open _root_.Kernel.FormsProof (HasRoot setRoot_root same_root addNode_root foldl_root act_root staying)
-open RootTypes (From Measured Placed rootTyOf_ver rootTyOf_some applyAll_wf perform_wf chainOf_none chainOf_some)
+open RootTypes (From Measured rootTyOf_ver rootTyOf_some applyAll_wf perform_wf chainOf_none chainOf_some)
 
 variable {σ : StateSetting} {z : String}
 
@@ -295,8 +295,8 @@ def Carries (due : SPos → Nat → Prop) (z : String) (e : SymEdge σ) : Prop :
 
 /-- The state of each point from which the code goes on to one where the root is
 due has the root. -/
-theorem due_rooted (laws : StateLaws σ) (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig)
-    {due : SPos → Nat → Prop}
+theorem due_rooted (laws : StateLaws σ) (P : RootTypes.Placed prm sp src f settled c derives)
+    (entry : sp.entry f = some sig) {due : SPos → Nat → Prop}
     (first : due (entryOf f).pos (entryOf f).phase → sig.formed = true → HasRoot (stateAtEntry σ sig) z)
     (edges : ∀ e ∈ liveEdges prm sp src f, Carries due z e) :
     ∀ p st, stateAt c derives p = some st → p.fn = f.name → ∀ d, HeadsFor prm sp src f p d → due d.pos d.phase →

@@ -119,7 +119,10 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       simp only [h.caller, h.fn_, info, stmt, stage]
       unfold listRow
       simp only [at_, scope, fuels, whole, no_call gives, no_instance gives f.point.fn none, object]
-      all_goals rfl
+      exact congrArg (fun c => withExpr (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
+        (s0.stmt.tokens.length * 4 + 8) e fun v => .write (Place.binding f.readAct s!"#list{0}") v
+          (.finish (.goto { fn := f.point.fn, pos := f.point.pos, phase := afterListed es.length 0, caller := c })))
+        h.caller
     have rootless : Rootless acts := expr_rootless gives
     have edge : OnEdge R src f st0 acts := by
       obtain ⟨acts', begins, there⟩ := coded _ (by rw [edges]; exact List.mem_singleton.2 rfl)
@@ -165,6 +168,8 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
           rw [List.mem_singleton.1 mem]
           exact ⟨list_reserved 0, absent⟩), fun _ _ no => by cases no⟩ }⟩
     intro r mem
+    show _ = Kernel.refValid (m.emit s ((acc ++ more ++ []).map RowEvent.toEvKind)).trace _
+    rw [List.append_nil]
     exact ((stood.valid r mem).trans (same (.binding f.readAct r.1) fun x inside is => absent r mem (by
       rw [(Root.binding.inj is).2]
       exact List.mem_singleton.1 inside)).symm)

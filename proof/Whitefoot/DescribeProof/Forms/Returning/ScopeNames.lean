@@ -51,7 +51,7 @@ private theorem numbers_same {x y : Nat} {l l' : List Nat}
   obtain ⟨d, r', eq', no'⟩ := tail_head l'
   rw [eq, eq'] at h ⊢
   obtain ⟨same, rest⟩ := digits_sep _ _ (digits_of x) (digits_of y) no no' h
-  exact ⟨digits_inj same, rest⟩
+  exact ⟨digits_inj same, by rw [rest.1, rest.2]⟩
 
 private theorem tail_same : ∀ (l l' : List Nat), tail l ++ [']'] = tail l' ++ [']'] → l = l'
   | [], [], _ => rfl

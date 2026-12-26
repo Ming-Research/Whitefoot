@@ -321,12 +321,6 @@ def apart : String := program purseDecl ["  let t = Token(number: 6_u64, mark: 4
 
 def parted : Step := { assigned with from_ := ([1], 0) }
 
-/-- The acts without those that consume a place. -/
-def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
-  acts.filter fun
-    | .write _ _ .consumed _ => false
-    | _ => true
-
 -- The row consumes the binding and writes one for each field.
 #guard stepsOf DeclaredPlaces.params apart "main" [1] 0 == [some parted]
 -- Without the consumption the acts leave a value where the row leaves none.
