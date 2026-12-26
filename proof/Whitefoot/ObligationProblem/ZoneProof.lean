@@ -580,15 +580,57 @@ theorem walk_below {idx : String → Option Int} : ∀ (path : SPath) (w : Owned
   | .index _ :: _, _, _, _, _, ha, _ => by simp [isField] at ha
   | .payload _ _ :: _, _, _, _, _, ha, _ => by simp [isField] at ha
 
+/-- What is left of a path is below a value of the type the symbolic path
+leads to. -/
+theorem after_ty {idx : String → Option Int} : ∀ (path : SPath) (ty : σ.Ty) (q : Path) {e : σ.Ty} {r : Path},
+    afterPath σ idx ty path q = some (e, r) → pathTy σ ty path = some e
+  | [], ty, q, _, _, h => by
+    simp only [afterPath, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    rfl
+  | .field f :: rest, ty, q, e, r, h => by
+    cases hf : σ.field ty f with
+    | none => simp only [afterPath, hf, reduceCtorEq] at h
+    | some x =>
+      cases q with
+      | nil => simp only [afterPath, hf, reduceCtorEq] at h
+      | cons j q =>
+        simp only [afterPath, hf] at h
+        split at h
+        · simp only [pathTy, hf, Option.bind_some, after_ty rest x.2 q h]
+        · cases h
+  | .payload vn f :: rest, ty, q, e, r, h => by
+    cases hf : σ.payloadField ty vn f with
+    | none => simp only [afterPath, hf, reduceCtorEq] at h
+    | some x =>
+      cases q with
+      | nil => simp only [afterPath, hf, reduceCtorEq] at h
+      | cons j q =>
+        simp only [afterPath, hf] at h
+        split at h
+        · simp only [pathTy, hf, Option.bind_some, after_ty rest x.2 q h]
+        · cases h
+  | .index x :: rest, ty, q, e, r, h => by
+    cases he : σ.element ty with
+    | none => simp only [afterPath, he, reduceCtorEq] at h
+    | some e1 =>
+      cases hk : slotUnder σ ty q with
+      | none => simp only [afterPath, he, hk, reduceCtorEq] at h
+      | some k =>
+        simp only [afterPath, he, hk] at h
+        split at h
+        · simp only [pathTy, he, Option.bind_some, after_ty rest e1 _ h]
+        · cases h
+
 theorem after_below {idx : String → Option Int} {n : Nat} {el e : σ.Ty} {r : Path} (h0 : PartBelow σ e n r el) :
     ∀ (path : SPath) (ty : σ.Ty) (q : Path),
       path.all (fun s => match s with | .payload _ _ => false | _ => true) = true →
-      afterPath σ idx ty path q = some (e, r) → PartBelow σ ty (path.length + n) q el ∧ pathTy σ ty path = some e
+      afterPath σ idx ty path q = some (e, r) → PartBelow σ ty (path.length + n) q el
   | [], ty, q, _, h => by
     simp only [afterPath, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [List.length_nil, Nat.zero_add]
-    exact ⟨h0, rfl⟩
+    exact h0
   | .payload _ _ :: _, _, _, ha, _ => by simp at ha
   | .field f :: rest, ty, q, ha, h => by
     rw [List.all_cons, Bool.and_eq_true] at ha
@@ -602,11 +644,8 @@ theorem after_below {idx : String → Option Int} {n : Nat} {el e : σ.Ty} {r : 
         split at h
         · next hj =>
           subst hj
-          obtain ⟨h1, h2⟩ := after_below h0 rest x.2 q ha.2 h
-          refine ⟨?_, ?_⟩
-          · rw [List.length_cons, Nat.add_right_comm]
-            exact PartBelow.field hf h1
-          · simp only [pathTy, hf, Option.bind_some, h2]
+          rw [List.length_cons, Nat.add_right_comm]
+          exact PartBelow.field hf (after_below h0 rest x.2 q ha.2 h)
         · cases h
   | .index x :: rest, ty, q, ha, h => by
     rw [List.all_cons, Bool.and_eq_true] at ha
@@ -621,13 +660,10 @@ theorem after_below {idx : String → Option Int} {n : Nat} {el e : σ.Ty} {r : 
         subst hq
         simp only [afterPath, he, hk, drop_slot] at h
         split at h
-        · obtain ⟨h1, h2⟩ := after_below h0 rest e1 d ha.2 h
-          refine ⟨?_, ?_⟩
-          · rw [List.length_cons, Nat.add_right_comm]
-            have hp : σ.slotsPath ty ++ k :: d = (σ.slotsPath ty ++ [k]) ++ d := by simp
-            rw [hp]
-            exact PartBelow.slot he h1
-          · simp only [pathTy, he, Option.bind_some, h2]
+        · rw [List.length_cons, Nat.add_right_comm]
+          have hp : σ.slotsPath ty ++ k :: d = (σ.slotsPath ty ++ [k]) ++ d := by simp
+          rw [hp]
+          exact PartBelow.slot he (after_below h0 rest e1 d ha.2 h)
         · cases h
 
 /-- A value put at a part is what a path that selects the part holds then. -/

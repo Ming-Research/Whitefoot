@@ -2537,30 +2537,37 @@ theorem Base.bound_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
   obtain ⟨l, hl, h⟩ := bind_ok h
   obtain ⟨as, has, h⟩ := bind_ok h
   cases pure_ok h
-  have hlen := B.len_val hJ hl
-  unfold ZBound.val
-  rw [← hlen]
-  clear hl hlen h
-  generalize b.names = xs at has ⊢
-  induction xs generalizing as with
-  | nil =>
-    rw [List.mapM_nil] at has
-    cases pure_ok has
-    show (Der.Affine.add l (Der.Affine.ofConst b.off)).eval J.val = l.eval J.val + b.off
+  have key : ∀ (e0 : Affine) (xs : List String) (as : List Der.Atom),
+      (xs.mapM fun x => do
+        let v ← E.ver (.node x)
+        E.key (.read v [])) = .ok as →
+      (as.foldr (fun a e => Affine.var a + e) e0).eval J.val =
+        xs.foldr (fun x z => E.mem v (evalAll σ v E.st) x [] + z) (e0.eval J.val) := by
+    intro e0 xs
+    induction xs with
+    | nil =>
+      intro as has
+      rw [List.mapM_nil] at has
+      cases pure_ok has
+      rfl
+    | cons x xs ih =>
+      intro as has
+      rw [List.mapM_cons] at has
+      obtain ⟨a, ha, has⟩ := bind_ok has
+      obtain ⟨as', has', has⟩ := bind_ok has
+      cases pure_ok has
+      obtain ⟨n, hn, ha⟩ := bind_ok ha
+      have h1 : J.val a = E.versMem v (evalAll σ v E.st) n [] := B.key_val hJ ha
+      rw [Env.mem_ok v _ hn] at h1
+      show (Der.Affine.add (Der.Affine.var a) (as'.foldr (fun a e => Der.Affine.var a + e) e0)).eval J.val = _
+      rw [Der.Affine.eval_add, ih as' has', Der.Affine.eval_var, h1]
+      rfl
+  have h0 : (l + Affine.ofConst b.off).eval J.val = l.eval J.val + b.off := by
+    show (Der.Affine.add l (Der.Affine.ofConst b.off)).eval J.val = _
     rw [Der.Affine.eval_add, Der.Affine.eval_ofConst]
-  | cons x xs ih =>
-    rw [List.mapM_cons] at has
-    obtain ⟨a, ha, has⟩ := bind_ok has
-    obtain ⟨as', has', has⟩ := bind_ok has
-    cases pure_ok has
-    obtain ⟨n, hn, ha⟩ := bind_ok ha
-    have h1 : J.val a = E.versMem v (evalAll σ v E.st) n [] := B.key_val hJ ha
-    rw [Env.mem_ok v _ hn] at h1
-    have h2 := ih as' has'
-    show (Der.Affine.add (Der.Affine.var a)
-      (as'.foldr (fun a e => Der.Affine.var a + e) (l + Der.Affine.ofConst b.off))).eval J.val = _
-    rw [Der.Affine.eval_add, h2, Der.Affine.eval_var, h1]
-    rfl
+  refine (key _ _ _ has).trans ?_
+  unfold ZBound.val
+  rw [h0, B.len_val hJ hl]
 
 theorem tr_mapM_of {α β : Type} {g : α → Tr σ β} : ∀ {xs : List α} {ws : List β}, xs.mapM g = .ok ws →
     ∀ {x : α}, x ∈ xs → ∃ w ∈ ws, g x = .ok w
@@ -3028,8 +3035,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                 show (⟨b.root, b.path ++ qp ++ r⟩ : Place) = _
                 rw [List.append_assoc]
               rw [hxe]
-              unfold RangeSource.versionPath
-              rw [hproj, hb]
+              rw [hb]
               exact versionPath_plain hproj b _ _
         | slots old src path wk =>
           cases path with
@@ -3196,8 +3202,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
         rw [hpath, Option.any_some] at h10
         have hyt := named_ty B.laws h10
         have hafter' := after_append r _ _ _ _ _ hafter
-        have hcty : pathTy σ ty u.path = some cty := (after_below (.nil cty) u.path ty _ hplain (by
-          simpa using after_ty hafter)).2
+        have hcty : pathTy σ ty u.path = some cty := after_ty u.path ty _ hafter
         rw [hcty, Option.bind_some] at h9
         cases hce : σ.element cty with
         | none => rw [hce] at h9; cases h9
@@ -3205,7 +3210,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
           rw [hce, Option.any_some] at h9
           have h11 := B.laws.same_ty _ _ h9
           subst h11
-          have h12 := (after_below (PartBelow.slot (k := m) hce hr) u.path ty _ hplain hafter').1
+          have h12 := after_below (PartBelow.slot (k := m) hce hr) u.path ty _ hplain hafter'
           have hne : qp ++ r ≠ [] := by
             intro he
             have h13 := after_nil _ _ _ _ (he ▸ hafter')
