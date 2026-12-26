@@ -147,8 +147,8 @@ point its node.
   counter itself and no referent of it, a counter being an integer.
 - One before a function's first statement is listed at its first node.
 
-Part L2 gives a program's bodies this form, once #762 reads both the bodies and
-the symbolic code from one source. -/
+Part L2 gives a program's bodies this form (#2081), once #762 reads both the
+bodies and the symbolic code from one source. -/
 def InvariantReadsListed (c : SrcCode σ) (state : SPt → Option (State σ)) (fns : List SourceFn)
     (nodeOf : SourcePt → Option (Nat × Nat)) (prog : OwnProgram Ty) : Prop :=
   (∀ e ∈ c.arrivals, ∀ a ∈ e.2,

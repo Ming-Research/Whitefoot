@@ -6,7 +6,8 @@ import Whitefoot.DescribeStatements
 
 What a contract or an invariant reads is there where it is judged
 (`ReadsThere`). `DescribeProof/ClauseReads/Entry.lean` proves it of an entry.
-Three parts give the rest, each a statement of its own;
+Three parts give the rest, each a statement of its own, the first of them
+proved (`DescribeProof/ClauseReads/RootsLive.lean`);
 `DescribeProof/Rows.lean` proves that they do, and
 `research/investigations/spec-redesign/LEAN-L8/1911.md` says how each is to be
 proved and at which machines it may use the answers of chapter 7's derivation.

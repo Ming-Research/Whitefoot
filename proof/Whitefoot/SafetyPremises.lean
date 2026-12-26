@@ -171,7 +171,7 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   (`RowParams.discarded`; #1872 for releases that do work).
 - `invariantReads`: the bodies list what the loops' invariants and the local
   invariants read, their certificates' steps included, which chapter 7 judges
-  there (`InvariantReadsListed`; #762).
+  there (`InvariantReadsListed`; #2081, under #762).
 - `copies`: what a return leaves in a binding of a copied type owns nothing
   (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
   live at a return, since a returned copy is read and not moved.
