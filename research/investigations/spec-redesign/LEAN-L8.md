@@ -24,9 +24,9 @@ and 9b share, each piece has a
 file for its proofs, and `proof/Whitefoot/CoverCheck.lean` proves that a
 cover check reporting no problem gives cover. Its fixtures are
 `proof/Fixtures/States.lean`, `SourceStates.lean`, `FirstCaseStates.lean`,
-`SecondCase.lean`, `StateCounterexamples.lean` and `JoinPartBounds.lean`.
-The fixtures and the two whole programs use part L9's derivation
-(`ObligationProblem.derives`).
+`SecondCase.lean`, `StateCounterexamples.lean`, `JoinPartBounds.lean` and
+`JoinRunLengths.lean`. The fixtures and the two whole programs use part L9's
+derivation (`ObligationProblem.derives`).
 `proof/Runs.lean` decides STATE-1 and the premises the statements take during the runs of
 the fragment's cases on part L2's construct-table rows and of the first
 concurrent case's two schedules. This note records how the part meets the
@@ -174,6 +174,7 @@ read premise of `DerivesSound`.
   rows' (the construct table's half of `Describes`);
   [the record of #1881](LEAN-L8/1881.md) compares the two form by form, and
   [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
+  [That of #1913](LEAN-L8/1913.md) says the same of `JoinsAndHeaders`.
   [That of #1914](LEAN-L8/1914.md) says what other sources' steps keep.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
@@ -224,7 +225,8 @@ read premise of `DerivesSound`.
   (`rowExecuted`) and that the row gives at the versions' operands what it
   gives at the store's (`rowAgrees`). At every call it also
   gives that each written place is apart from what the other roots read after
-  the call, as before it (`PlaceApart` at both arrivals). Why these hold along
+  the call, as before it (`PlaceApart` at both arrivals), and that each element
+  looked up is found as it was (`lookupsKept`). Why these hold along
   a run is argued, not proved, in "The writes of a call (item 1680)".
 - **Part L9: the problem of an obligation.** `toProblem` and the
   normalization are not written by part L8.
@@ -387,6 +389,18 @@ read premise of `DerivesSound`.
   value's type facts with no condition ("What a type fact says of its
   value"), makes no joined value for such an input, where the rule bounds
   one.
+- **A read beside or at a write.** STATE-3 makes the read of a written version
+  one value with the value its case gives where the steps of the two paths
+  settle the case. `State.oneValue` decides that for every read. A transfer
+  gives such a read the older name (`State.olderRead`) except where a join
+  looks for the read by its version and path (`State.joinReads`): a part along
+  fields alone, or a value that has a measure. Under the older name the join
+  would not find the part, and its bound would be lost (`MeasureOfPart`). Nor
+  does it do so past a call's write. `State.oneValue` itself compares only
+  literals: it settles nothing by an offset that a rule forms as a sum of
+  them, such as a slice's element's in its base, nor by what a row of the
+  operation table leaves in a window. The state then keeps two names for one
+  value, which only leaves a goal open that the draft decides.
 - **Contradiction.** STATE-1's "a state with no arrival" is read through the
   derivation: a state `derives` finds contradictory. `ContradictoryHasNoArrival`
   is proved in `StateProof/Basics.lean` from `DerivesSound` alone, the
@@ -497,8 +511,8 @@ Three assumptions that these statements share are stronger since #1205:
   in `Step.lean`, whose `execRow` puts `some v`), and an operand that holds no
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
-  acts gives it for a row's writes (#1998, #2025), and the steps about a call
-  for theirs (#1994, #1995).
+  acts gives it for a row's writes (#2033, #2025), and the steps about a call
+  for theirs (#2063, #1995).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
@@ -1431,9 +1445,9 @@ element reads (`ComparedPart.descriptor`) are not compared, of one argument
 or of two, since each entry is evaluated before any of them writes [EFF-5]
 and a measure overlaps no slot [WIN-2]. The places the entries declare are
 compared, those of a measure included, so a row that writes an element and a
-length inside the same element is refused. `PlaceApart` still compares such a
-word with what a call writes; [1912.md](LEAN-L8/1912.md) gives the limit this
-leaves. Widening grants no new symbolic read.
+length inside the same element is refused. With what a call writes,
+`PlaceApart` compares such a word where it is not the length of an element's
+lookup; [1997.md](LEAN-L8/1997.md) gives the limit this leaves. Widening grants no new symbolic read.
 
 L4's `underRow` checks resolution and `refArgsApart` compares different
 arguments' row accesses. In `Realizes.lean`, `formedRefs` resolves
@@ -1449,7 +1463,9 @@ and the L3 layout laws. Internal slot distinctness gives no separation
 between arguments.
 
 `PlaceApart` checks the actual write against other placed roots and
-other formals' protected observations. `physicalObservation` maps the
+other formals' protected observations. At a call it passes over the length an
+element is looked up by, and `lookupsKept` says that the element is found as it
+was. `physicalObservation` maps the
 logical slot to its captured place before descending to the field.
 A traversal prefix forbids an ancestor replacement. The terminal
 observation excludes any overlap. `get?_put_apart`,
@@ -2336,9 +2352,9 @@ every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
-(#1993 and #1994, open), and one a row makes in place, of an operation table's
+(#1993 and #2063, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #1998, #2009, #2010, #2025 and #2026) gives only the evaluation of the call's
+its parts are #2009, #2010, #2025, #2026 and #2033) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -2377,7 +2393,8 @@ formal, a length or a value with another tag.
   that slot or below it. Another argument can still name the whole window and
   write the slot as `next`. That entry's lookup reads the length the call
   writes. `callCompared` does not refuse the pair for that word, so here the
-  limit `LookupLengthsRead` is needed until #1997: it asks that the other
+  limit `LookupLengthsRead` is needed until #2070 where the part is a window
+  part, a page or a segment. The limit asks that the other
   argument's row or contract read the length openly, and `callCompared` then
   compares the two declared places and refuses the pair.
 - After a new tag, the part lies below a value the row writes through the
@@ -3085,7 +3102,7 @@ none yet.
 **What an assembly owes.** An assembly that proves `Describes` for a
 program owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1993 and #1994, open):
+`EntriesAndReturns` (#1993 and #2063, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -3652,7 +3669,8 @@ of the version that input passes, so it agrees with the stores as it did.
 A fact is that input's own, or another input's under a false literal, or
 of a joined value. The join makes a joined value only where that input
 has a value of the place whose type's facts it holds with no condition,
-which gives the joined value its content (`read_placed`, `measure_placed`).
+which gives the joined value its content (`read_placed`, `measure_placed`,
+`lengthPlace_facts`).
 The premises `joinFormed` gained are used for the entry store's comparison,
 the measures' range and the reads of a range formal's version.
 
@@ -3991,6 +4009,10 @@ a payload's bound under its variant, over the inputs that may hold it, and the
 state that records it with no variant, which does not cover an arrival at
 another variant; the order of two fields; a delivered container's length below
 a parameter; and which part stands for a value two fields pass.
+`proof/Fixtures/JoinRunLengths.lean` holds those of the length of a joined run
+reference: two joins whose inputs' runs are each at least `n` long, over which
+the sum of the two lengths is derived, an input that states nothing of its run,
+over which it is not, and a length no input names, which is no place.
 
 In `Interfaces`, the checked rewrite of the exchange's length comparison
 succeeds once. That same body holds for the mapped array of length 3 and
@@ -4120,7 +4142,17 @@ that run as its parent. `Act.formRange` states the root and the path the
 storage lies at. Where the parent was bound by a delivery, where its
 reference is bound again or where it lies below a subscript, the code does
 not know them, and `Act.slice` takes them from the parent's reference value,
-one target for each of its paths. An arrival lists each run its edge forms with the
+one target for each of its paths. The parent of a slice may also be a
+reference to one place that has a range, such as an array: in
+`let slot = &part^[i];`, `&slot^[lo..hi]` is a run of the element `slot`
+refers to. Where the base lies further below what the reference names, as in
+`&slot^.cells[lo..hi]` and `&part^[i][lo..hi]`, or below a reference a loop
+binds again, a reference of its own to that base is formed first
+(`Act.refPart`, `runActs`), and it is the slice's parent. A separate captured
+form for a run inside a selected element would add a case to each definition
+and proof that reads a capture, and would leave the run below a rebound
+reference without a form. An arrival lists
+each run its edge forms with the
 state that forms it (`Arrive.formed`), and its elements are computed from the
 base and the endpoints there (`Wit.withRuns`), so that the comparison with
 what the machine stored sees a wrong range. The run's length is no value of
@@ -4179,17 +4211,9 @@ pointed as the block was entered ([1911](LEAN-L8/1911.md)).
 run programs over each of these and compare them with their states. They
 also give each comparison a wrong input that it must report: a state without
 the fact of a run's formation, a run formed with a wrong endpoint, an element
-reference without its run, a parameter's referent placed by the current
+reference without its run, a part of an element taken of another element or
+of no array, a parameter's referent placed by the current
 store, and a handle that is not released.
-
-**Open.**
-- A range step below an element, `&slot^[lo..hi]` where `slot` refers to an
-  element of a run, has no edge: a run's parent is a run, and the capture
-  has no form for a run of a part of a selected element.
-- A run of an array reached through a reference whose place the code does not
-  know, `&x^.cells[lo..hi]` where a loop binds `x` again, has no edge:
-  `runSource` needs the array's root and path, and only a slice of a run takes
-  them from a reference value.
 
 ### Calls, references and scope ends
 
@@ -4201,8 +4225,7 @@ its own unless an operation table row gives it. The exchange,
 each with the other's value [OP-11]. A loop's header lists both, and a third
 place of the same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
-function, and a statement whose expression refers to a part of a run whose
-place is not known, as above, have no edge, though the rows carry both out. A
+function has no edge, though the rows carry it out. A
 result list that holds a call has none either, and the rows end outside the
 model there.
 

@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Runs
 
 /-!
 # A caller's arrival record while it waits for a call (part L8)
@@ -13,7 +13,9 @@ statements opened but for those the row at that machine opens
 (`record_after`); so where that row opens none, each root has at the arrival
 after the call the place it had at the call (`places_kept`), a local
 reference's referent and an open atomic statement's state among them.
-`row_ran` gives the row the strand executed there.
+`row_ran` gives the row the strand executed there. An activation that executed
+a row next before the newest machine had a record (`record_of_ready`), and the
+point it keeps is that of the machine the activation left last (`last_left`).
 -/
 
 namespace Kernel
@@ -374,6 +376,52 @@ theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c
           exact here ⟨g, ga, rn⟩
         · exact last n later shorter lt g ga rn
 
+/-- An activation that executes a row next at a machine of the execution has a
+record in the newest. -/
+theorem record_of_ready : ∀ (before : List (Machine P)) (m : Machine P), Execution c env (m :: before) →
+    ∀ n later s g, (n :: later) <:+ (m :: before) → Ready n s g →
+      ∃ r, (recordsAt joinOf preds opens (m :: before)).bind (·.get s g.act) = some r := by
+  intro before
+  induction before with
+  | nil =>
+    intro m ex n later s g sub ready
+    have start : m = Machine.start c := ex
+    have nd := strandIds_nodup (newest_reached ex)
+    have en : n = m := by
+      rcases List.suffix_cons_iff.mp sub with eq | shorter
+      · injection eq
+      · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
+    subst en
+    obtain ⟨_, st, hs, _, _, _, rest, hf⟩ := ready
+    obtain ⟨a, ha, rfl, rfl⟩ := startArrivals_of hs hf
+    rw [recordsAt_one, Option.bind_some, into_get_self _ [] (startArrivals_strands nd) ha, step_get_self]
+    exact ⟨_, rfl⟩
+  | cons m0 before ih =>
+    intro m ex n later s g sub ready
+    obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+    have nd := strandIds_nodup (newest_reached ex)
+    obtain ⟨w, hw⟩ := recordsAt_some (joinOf := joinOf) (preds := preds) (opens := opens) before m0
+    rw [recordsAt_cons hw, Option.bind_some]
+    by_cases arr : ∃ a ∈ stepArrivals m0 m, (s, g.act) = (a.strand, a.frame.act)
+    · obtain ⟨a, ha, e⟩ := arr
+      injection e with es ea
+      rw [es, ea, into_get_self _ w (stepArrivals_strands nd) ha, step_get_self]
+      exact ⟨_, rfl⟩
+    · rw [into_get_other _ w fun a ha e => arr ⟨a, ha, e⟩]
+      have h0 : ∃ r, (recordsAt joinOf preds opens (m0 :: before)).bind (·.get s g.act) = some r := by
+        rcases List.suffix_cons_iff.mp sub with eq | shorter
+        · injection eq with en _
+          subst en
+          have same : n.strand? s = m0.strand? s := by
+            by_cases same : n.strand? s = m0.strand? s
+            · exact same
+            · obtain ⟨a, ha, as_, af⟩ := stepArrives (newest_reached earlier) step ready same
+              exact (arr ⟨a, ha, by rw [as_, af]⟩).elim
+          exact ih m0 earlier m0 before s g (List.suffix_refl _) (ready_of_same (running_of_stepAt step) ready same)
+        · exact ih m0 earlier n later s g shorter ready
+      rw [hw, Option.bind_some] at h0
+      exact h0
+
 /-- What an arrival after the first keeps of its activation's record: the
 entry store, and the places its atomic statements gave the states they
 opened, but for those the row it left by opens. -/
@@ -575,47 +623,115 @@ theorem places_kept {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     unfold Reader.reading arrivalRead
     simp only [ga, here, before, Option.map_some, Option.getD_some, entry, opened, and_self]
 
-/-- The first arrival of an activation reads its entry: no edge is taken and
-no state is opened. -/
+/-- An activation that executed a row next at a machine before the newest had
+arrived before it. -/
+theorem arrived_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: prior)) {n : Machine SourcePt} {later : List (Machine SourcePt)}
+    {s : StrandId} {f g : Frame SourcePt} (sub : (n :: later) <:+ prior) (ready : Ready n s g) (own : g.act = f.act) :
+    R.lastPoint src prior s f ≠ none := by
+  cases prior with
+  | nil => exact absurd (List.suffix_nil.mp sub) (List.cons_ne_nil _ _)
+  | cons m0 before =>
+    obtain ⟨r, hr⟩ := record_of_ready (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
+      (opens := (R.symbolic src).opens) before m0 (execution_tail ex).2 n later s g sub ready
+    have hr : (R.recordsOf src (m0 :: before)).bind (·.get s f.act) = some r := own ▸ hr
+    simp only [Reader.lastPoint, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hr, Option.map_some, ne_eq,
+      reduceCtorEq, not_false_eq_true]
+
+/-- The point an activation arrived at last is that of the machine it left
+last. -/
+theorem last_left {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} {p : SourcePt}
+    (point : R.lastPoint src prior s f = some p) :
+    ∃ made earlier g, LeftFrom prior s f.act made earlier g ∧ g.point = p := by
+  unfold Reader.lastPoint at point
+  split at point
+  · cases point
+  · obtain ⟨r, record, last⟩ := Option.map_eq_some_iff.mp point
+    cases prior with
+    | nil => simp [Reader.recordsOf, arrivalRecords, fromStart] at record
+    | cons m0 before =>
+      obtain ⟨made, earlier, g, left, gp, _⟩ :=
+        left_from (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
+          (opens := (R.symbolic src).opens) before m0 (execution_tail ex).2 s f.act r record
+      exact ⟨made, earlier, g, left, gp.trans last⟩
+
+/-- The record of an activation's first arrival: no edge is taken and no state
+is opened. -/
+theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
+    ∃ r, (R.recordsOf src (m :: prior)).bind (·.get s f.act) = some r ∧ r.opened = [] ∧ r.took = [] := by
+  have nd := strandIds_nodup (newest_reached ex)
+  obtain ⟨a, ha, rfl, rfl⟩ := arrives
+  cases prior with
+  | nil =>
+    have ha : a ∈ startArrivals m := by
+      rw [← arrivalsAt_zero (fromStart_last m [])]
+      exact ha
+    have e : R.recordsOf src [m] = _ := recordsAt_one (joinOf := (R.symbolic src).joinOf)
+      (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) m
+    rw [e, Option.bind_some, into_get_self _ [] (startArrivals_strands nd) ha, step_get_self]
+    exact ⟨_, rfl, rfl, rfl⟩
+  | cons m0 before =>
+    obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
+      (opens := (R.symbolic src).opens) before m0
+    have none_ : w.get a.strand a.frame.act = none := by
+      have hw' : R.recordsOf src (m0 :: before) = some w := hw
+      simp only [Reader.lastPoint, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hw', Option.bind_some,
+        Option.map_eq_none_iff] at first
+      exact first
+    have len : (fromStart (m0 :: before)).length = before.length + 1 := by simp [fromStart]
+    have h0 : (fromStart (m :: m0 :: before))[before.length]? = some m0 := by
+      rw [fromStart_cons, snoc_get, len, ite_eq_left (Nat.lt_succ_self _)]
+      exact fromStart_last m0 before
+    have h1 : (fromStart (m :: m0 :: before))[before.length + 1]? = some m := fromStart_last m (m0 :: before)
+    have ha : a ∈ stepArrivals m0 m := by
+      rw [← arrivalsAt_succ h0 h1]
+      exact ha
+    have e : R.recordsOf src (m :: m0 :: before) = _ := recordsAt_cons (m := m) hw
+    rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) ha, step_get_self, none_]
+    exact ⟨_, rfl, rfl, rfl⟩
+
+/-- The first arrival of an activation reads its entry. -/
 theorem first_reading {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
     R.AtMachine src (m :: prior) f.act (R.reading src m prior s f) := by
-  have nd := strandIds_nodup (newest_reached ex)
-  have opened : ∃ r, (R.recordsOf src (m :: prior)).bind (·.get s f.act) = some r ∧ r.opened = [] := by
-    obtain ⟨a, ha, rfl, rfl⟩ := arrives
-    cases prior with
-    | nil =>
-      have ha : a ∈ startArrivals m := by
-        rw [← arrivalsAt_zero (fromStart_last m [])]
-        exact ha
-      have e : R.recordsOf src [m] = _ := recordsAt_one (joinOf := (R.symbolic src).joinOf)
-        (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) m
-      rw [e, Option.bind_some, into_get_self _ [] (startArrivals_strands nd) ha, step_get_self]
-      exact ⟨_, rfl, rfl⟩
-    | cons m0 before =>
-      obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
-        (opens := (R.symbolic src).opens) before m0
-      have none_ : w.get a.strand a.frame.act = none := by
-        have hw' : R.recordsOf src (m0 :: before) = some w := hw
-        simp only [Reader.lastPoint, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hw', Option.bind_some,
-          Option.map_eq_none_iff] at first
-        exact first
-      have len : (fromStart (m0 :: before)).length = before.length + 1 := by simp [fromStart]
-      have h0 : (fromStart (m :: m0 :: before))[before.length]? = some m0 := by
-        rw [fromStart_cons, snoc_get, len, ite_eq_left (Nat.lt_succ_self _)]
-        exact fromStart_last m0 before
-      have h1 : (fromStart (m :: m0 :: before))[before.length + 1]? = some m := fromStart_last m (m0 :: before)
-      have ha : a ∈ stepArrivals m0 m := by
-        rw [← arrivalsAt_succ h0 h1]
-        exact ha
-      have e : R.recordsOf src (m :: m0 :: before) = _ := recordsAt_cons (m := m) hw
-      rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) ha, step_get_self, none_]
-      exact ⟨_, rfl, rfl⟩
-  obtain ⟨r, hr, none_⟩ := opened
+  obtain ⟨r, hr, none_, _⟩ := first_record ex arrives first
   refine ⟨m, List.mem_cons_self, rfl, rfl, ?_⟩
   unfold Reader.reading arrivalRead
   simp only [hr, Option.map_some, Option.getD_some, none_]
+
+/-- The first arrival of an activation took no edge, and none was recorded
+before it. -/
+theorem first_took {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
+    (R.reading src m prior s f).took = R.tookBefore src prior s f.act := by
+  obtain ⟨r, hr, _, none_⟩ := first_record ex arrives first
+  have before : (R.recordsOf src prior).bind (·.get s f.act) = none := by
+    cases prior with
+    | nil => simp [Reader.recordsOf, arrivalRecords, fromStart]
+    | cons m0 before =>
+      simp only [Reader.lastPoint, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Option.map_eq_none_iff] at first
+      exact first
+  funext j
+  show ((R.recordsOf src (m :: prior)).bind (·.get s f.act)).bind (·.took.lookup j) =
+    ((R.recordsOf src prior).bind (·.get s f.act)).bind (·.took.lookup j)
+  simp only [hr, before, none_, Option.bind_some, Option.bind_none, List.lookup_nil]
+
+/-- What the joins took at the machine an activation left last is what its
+record holds before the step to its next arrival. -/
+theorem took_left {made : Machine SourcePt} {earlier prior : List (Machine SourcePt)} {s : StrandId}
+    {f g : Frame SourcePt} (own : g.act = f.act) {r : ArrivalRecord SourcePt}
+    (record : (R.recordsOf src prior).bind (·.get s f.act) = some r)
+    (same : (R.recordsOf src (made :: earlier)).bind (·.get s f.act) = some r) :
+    (R.reading src made earlier s g).took = R.tookBefore src prior s f.act := by
+  funext j
+  show ((R.recordsOf src (made :: earlier)).bind (·.get s g.act)).bind (·.took.lookup j) =
+    ((R.recordsOf src prior).bind (·.get s f.act)).bind (·.took.lookup j)
+  rw [own, same, record]
 
 end DescribeProof
 

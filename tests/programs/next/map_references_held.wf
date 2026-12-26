@@ -22,6 +22,11 @@ fn fill(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys)
   return unit;
 }
 
+fn stored(value: u64) -> result: u64 pure {
+  doc "Returns its argument, which its signature does not say, so a test of an entry written with the result is not decided where it stands.";
+  return value;
+}
+
 fn named(map: &ConcurrentHashMap<u64>) -> code: u8 writes(map) {
   doc "A reference to an absent entry names the entry later writes make, while other entries are made and removed.";
   let a = &names[0_u64..1_u64];
@@ -39,7 +44,8 @@ fn named(map: &ConcurrentHashMap<u64>) -> code: u8 writes(map) {
     None() => {
     }
   }
-  set map^[a] = Some<u64>(value: 5_u64);
+  let kept = stored(value: 5_u64);
+  set map^[a] = Some<u64>(value: kept);
   match first^ {
     Some(value: seen) => {
       if seen^ != 5_u64 {

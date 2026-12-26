@@ -1942,23 +1942,25 @@ example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAg
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
     (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) : HandlesEndedOrKept m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg).2.1
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R) :
+    HandlesEndedOrKept m :=
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg hc).2.1
 
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
     (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true)
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R)
     (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o) : AllHandlesEnded m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg).2.1.allEnded acyclic
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg hc).2.1.allEnded acyclic
 
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
     (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) : AllHandlesEnded m :=
-  allHandlesEnded_of_sequential hWF hRow hEdge R hRun hseq m hm hr he hs hg
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R) :
+    AllHandlesEnded m :=
+  allHandlesEnded_of_sequential hWF hRow hEdge R hRun hseq m hm hr he hs hg hc
 
 /-- info: 'Kernel.releasedExactlyOnce_of_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
@@ -2746,11 +2748,9 @@ the destination, or the destination itself. The callee's entry agrees: the
 destination keeps its value, and no place strictly inside it is a reached
 entry target the update takes.
 
-The model's program form lets a copy update's destination be only primitive
-(`resultsLandDead`), so no reference argument selects a place strictly inside
-it: `copyInsidePair` is the program form's refusal of a `Pair` destination
-with a field passed, and `copyInside` passes the primitive destination
-itself. -/
+A destination of a struct type has places strictly inside it, and
+`copyInsidePair` passes a reference to one. In `copyInside` the destination
+is primitive and is itself what the reference selects. -/
 
 /-- `f(&r, &r.s, &r.s.n)` with `f(p: &R, x: &S, y: &u64) writes(y) reads(x.c)`,
 here `R` is `Deep`, `S` its field `Outer`, `n` the second field of `Outer`
@@ -2815,21 +2815,17 @@ def copyInsidePair : Lowered :=
         nd [.read (via "q")] [1],
         nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
 
-#eval expectEq "copyNested, copyInside: rejections, missing premises, realization, exit and findings"
-  ([copyNested, copyInside].map fun L =>
+#eval expectEq "copyNested, copyInside, copyInsidePair: rejections, missing premises, realization, exit and findings"
+  ([copyNested, copyInside, copyInsidePair].map fun L =>
     let r := checkRun L
     (rejectionsOf L, premisesMissed L, realizedThroughout r, r.exit, r.findings.map (·.1)))
-  (List.replicate 2 ([], [], true, some 0, []))
+  (List.replicate 3 ([], [], true, some 0, []))
 #guard runPremises copyNested && cleanRun copyNested
 #guard runPremises copyInside && cleanRun copyInside
-#eval expectEq "h's entry past a copy update's destination, around and at a passed place"
-  ([copyNested, copyInside].map fun L => (waitingAt L (2, 0)).map fun (b, _, a) => (b, a))
-  [some (true, []), some (true, [])]
-#eval expectEq "copyInsidePair: the judgment, the nodes' form and the results' landing"
-  (Kernel.accepted cells copyInsidePair.pr copyInsidePair.prog, unformedNodes copyInsidePair,
-    resultsLandDead cells copyInsidePair.pr copyInsidePair.prog,
-    programFormed cells copyInsidePair.pr copyInsidePair.prog)
-  (true, [], false, false)
+#guard runPremises copyInsidePair && cleanRun copyInsidePair
+#eval expectEq "h's entry past a copy update's destination, around, at and inside a passed place"
+  ([copyNested, copyInside, copyInsidePair].map fun L => (waitingAt L (2, 0)).map fun (b, _, a) => (b, a))
+  [some (true, []), some (true, []), some (true, [])]
 
 /-! ## A return to an update of a place nested in an older frame [OP-12, FN-3]
 

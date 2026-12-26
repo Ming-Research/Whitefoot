@@ -1,0 +1,107 @@
+struct Slot {
+  k: u64;
+  n: u64;
+}
+
+fn redo(w: &Slots<Slot, 4>, i: u64) -> result: unit writes(w[i]) contract {
+  requires i < w^.len;
+} {
+  set w^[i] = Slot(k: 1_u64, n: 1_u64);
+  return unit;
+}
+
+fn redo_row_write_of_a_range(w: &Slots<Slot, 4>, m: u64, n: u64) -> result: unit writes(w[m..n]) contract {
+  requires m < n;
+  requires n <= w^.len;
+} {
+  let part = &w^[m..n];
+  set part^[0_u64] = Slot(k: 1_u64, n: 1_u64);
+  return unit;
+}
+
+fn redo_row_write_of_a_run(w: &[Slot]) -> result: unit writes(w) contract {
+  requires 0_u64 < w^.len;
+} {
+  set w^[0_u64] = Slot(k: 1_u64, n: 1_u64);
+  return unit;
+}
+
+fn redo_row_write_of_the_filled_part(w: &Slots<Slot, 4>) -> result: unit writes(w.filled), writes(w.len) {
+  clear(window: w);
+  return unit;
+}
+
+fn redo_row_write_of_the_last_slot(w: &Slots<Slot, 4>) -> result: unit writes(w.last), writes(w.len) {
+  if 0_u64 < w^.len {
+    let old = take_back(window: w);
+  }
+  return unit;
+}
+
+fn field_after_a_call_writes_its_element(w: &Slots<Slot, 4>) -> result: u64 writes(w) {
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &w^[0_u64].k;
+  let seen = kept^;
+  redo(w: w, i: 0_u64);
+  return seen;
+}
+
+fn field_after_a_call_writes_a_range_of_its_element(w: &Slots<Slot, 4>) -> result: u64 writes(w) {
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &w^[0_u64].k;
+  let seen = kept^;
+  redo_row_write_of_a_range(w: w, m: 0_u64, n: 1_u64);
+  return seen;
+}
+
+fn field_after_a_call_writes_a_run_over_its_element(w: &Slots<Slot, 4>) -> result: u64 writes(w) {
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &w^[0_u64].k;
+  let seen = kept^;
+  redo_row_write_of_a_run(w: &w^[0_u64..1_u64]);
+  return seen;
+}
+
+fn field_after_a_call_writes_the_filled_part(w: &Slots<Slot, 4>) -> result: u64 writes(w) {
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &w^[0_u64].k;
+  let seen = kept^;
+  redo_row_write_of_the_filled_part(w: w);
+  return seen;
+}
+
+fn field_after_a_call_writes_the_last_slot(w: &Slots<Slot, 4>) -> result: u64 writes(w) {
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &w^[0_u64].k;
+  let seen = kept^;
+  redo_row_write_of_the_last_slot(w: w);
+  return seen;
+}
+
+fn field_of_a_slot_after_insert_at(w: &Slots<Slot, 4>) -> result: u64 writes(w) {
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  if w^.cap <= w^.len {
+    return 0_u64;
+  }
+  let new = Slot(k: 1_u64, n: 1_u64);
+  let kept = &w^[0_u64].k;
+  let seen = kept^;
+  insert_at(window: w, index: 0_u64, value: new);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
