@@ -268,11 +268,6 @@ theorem guarded {p : Prop} [Decidable p] {α : Type} {k : Unit → Option α} {v
     have h : (none : Option α) = some v := h
     cases h
 
-theorem or_some {α : Type} {a b : Option α} {v : α} (h : (a <|> b) = some v) : a = some v ∨ b = some v := by
-  cases a with
-  | none => exact .inr (by simpa using h)
-  | some _ => exact .inl (by simpa using h)
-
 /-- The `let` that makes the binding `r` a reference to the place `p`. -/
 def FromLet (s : Tree) (pos : SPos) (r : String) (p : Tree) : Prop :=
   s.prod = "let_stmt" ∧ ∃ w x rest rhs e ak, s.kids = w :: .leaf x :: rest ∧ binderName x.text pos = r ∧
@@ -294,7 +289,7 @@ theorem source_of {positions : List SPos} {r : String} {p : Tree} {payload : SPa
   obtain ⟨at_, mem, h⟩ := List.exists_of_findSome?_eq_some h
   obtain ⟨s, hs, h⟩ := Option.bind_eq_some_iff.1 h
   dsimp only at h
-  rcases or_some h with h | h
+  rcases Growing.orElse_cases h with h | h
   · obtain ⟨is, h⟩ := guarded h
     split at h
     · next w x rest hk =>
@@ -444,7 +439,7 @@ theorem rooted_names (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
       rw [held]
     rw [of]
     refine ⟨fun ty ht => ?_, fun u hu => ?_⟩
-    · obtain ⟨ver, hv, ht⟩ := rootAt_ver ht
+    · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
       rcases is with is | none_
       · rw [← roots.held m is (x, a) mem (H.typed (x, a) mem) ver hv]
         exact ht
@@ -469,10 +464,10 @@ theorem rooted_names (W : Words f) (here : q ∈ fnPositions f) {phase : Nat}
     have bound := scope_root here hx
     rw [nameTy_scope held, hx, Option.bind_some]
     refine ⟨fun ty ht => ?_, fun u hu ty ht => ?_⟩
-    · obtain ⟨ver, hv, ht⟩ := rootAt_ver ht
+    · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
       rw [← roots.bindings r bound ver hv]
       exact ht
-    · obtain ⟨ver, hv, ht⟩ := rootAt_ver ht
+    · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
       rw [refers] at hu
       rw [← roots.referents r bound u (.inr hu) ver hv]
       exact ht
@@ -530,10 +525,10 @@ theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : Roots
       exact scope_root here hy
   rw [nameTy_scope (by rw [none_]; rfl), guard_scope hs is one, hy, Option.bind_some, refers]
   refine ⟨fun ty ht => ?_, fun u hu ty ht => ?_⟩
-  · obtain ⟨ver, hv, ht⟩ := rootAt_ver ht
+  · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
     rw [← roots.bindings r bound ver hv]
     exact ht
-  · obtain ⟨ver, hv, ht⟩ := rootAt_ver ht
+  · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
     dsimp only at hu
     split at hu
     · next e =>

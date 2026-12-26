@@ -188,12 +188,12 @@ theorem applyAll_append (st : State σ) (xs ys : List (Act σ)) : st.applyAll (x
   List.foldl_append
 
 /-- After roots leave, each of them is gone and every other is as it was. -/
-theorem rootAt_leaving : ∀ (gone : List String) (st : State σ) (r : String),
-    rootAt (st.applyAll (leaving gone)) r = if r ∈ gone then none else rootAt st r
+theorem rootTyOf_leaving : ∀ (gone : List String) (st : State σ) (r : String),
+    (st.applyAll (leaving gone)).rootTyOf r = if r ∈ gone then none else st.rootTyOf r
   | [], st, r => by simp [leaving, State.applyAll]
   | g :: gone, st, r => by
     have step : st.applyAll (leaving (g :: gone)) = (st.leave g).applyAll (leaving gone) := rfl
-    rw [step, rootAt_leaving gone, rootAt_leave]
+    rw [step, rootTyOf_leaving gone, rootTyOf_leave]
     by_cases h1 : r ∈ gone
     · simp [h1]
     · by_cases h2 : r = g
@@ -222,7 +222,7 @@ part the acts. -/
 def Does (passes : Prop) (want : String → σ.Ty → Prop) (gone : List String) (Q : State σ → Prop) (s : State σ)
     (acts : List (Act σ)) : Prop :=
   ∃ core rest, acts = core ++ leaving rest ∧ (passes → Formed.Plain core) ∧ (s.actsFormed core = true →
-    AllWanted want s core ∧ (∀ r ∈ gone, r ∈ rest ∨ rootAt (s.applyAll core) r = none) ∧ Q (s.applyAll core))
+    AllWanted want s core ∧ (∀ r ∈ gone, r ∈ rest ∨ (s.applyAll core).rootTyOf r = none) ∧ Q (s.applyAll core))
 
 /-- The acts still to make at a point whose state has the types `want` has. -/
 structure Pending (passes : Prop) (want : String → σ.Ty → Prop) (gone : List String) (Q : State σ → Prop) (s : State σ)
@@ -257,7 +257,7 @@ theorem Pending.along (hl : StateLaws σ) {passes : Prop} {want : String → σ.
 theorem Pending.done (hl : StateLaws σ) {passes : Prop} {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop}
     (stable : Stable Q) {s : State σ} {acts : List (Act σ)} (h : Pending passes want gone Q s acts)
     (hf : s.actsFormed acts = true) : WF (s.applyAll acts) ∧ Q (s.applyAll acts) ∧
-      ∀ r ty, rootAt (s.applyAll acts) r = some ty → want r ty ∧ r ∉ gone := by
+      ∀ r ty, (s.applyAll acts).rootTyOf r = some ty → want r ty ∧ r ∉ gone := by
   have typed := h.along hl (List.append_nil acts).symm hf
   obtain ⟨core, rest, e, _, cond⟩ := h.parts
   subst e
@@ -268,7 +268,7 @@ theorem Pending.done (hl : StateLaws σ) {passes : Prop} {want : String → σ.T
   refine ⟨applyAll_wf hl h.wf hf, ?_, fun r ty hr => ⟨typed r ty hr, fun mem => ?_⟩⟩
   · rw [applyAll_append]
     exact stable _ _ (keeps_acts hl w hf'.2) q
-  · rw [applyAll_append, rootAt_leaving] at hr
+  · rw [applyAll_append, rootTyOf_leaving] at hr
     rcases left r mem with h1 | h1
     · simp [h1] at hr
     · rw [h1] at hr
@@ -278,12 +278,12 @@ theorem Pending.done (hl : StateLaws σ) {passes : Prop} {want : String → σ.T
 has them, and only the roots `rest` are still to leave. -/
 theorem pending_left (hl : StateLaws σ) {want : String → σ.Ty → Prop} {gone rest : List String} {Q : State σ → Prop}
     (stable : Stable Q) {t s : State σ} (w : WF t) (typed : Typed want t)
-    (off : ∀ r ∈ gone, r ∈ rest ∨ rootAt t r = none) (q : Q t) (m : Measured t s)
+    (off : ∀ r ∈ gone, r ∈ rest ∨ t.rootTyOf r = none) (q : Q t) (m : Measured t s)
     {passes : Prop} : Pending passes want gone Q s (leaving rest) := by
-  have g := m (fun t => WF t ∧ Typed want t ∧ (∀ r ∈ gone, r ∈ rest ∨ rootAt t r = none) ∧ Q t)
+  have g := m (fun t => WF t ∧ Typed want t ∧ (∀ r ∈ gone, r ∈ rest ∨ t.rootTyOf r = none) ∧ Q t)
     (fun t ⟨h1, h2, h3, h4⟩ =>
-      ⟨(readMeasures_more hl h1).wf, fun r ty hr => h2 r ty ((rootAt_measures hl h1 r).symm.trans hr),
-        fun r hr => (h3 r hr).imp_right fun h => (rootAt_measures hl h1 r).trans h,
+      ⟨(readMeasures_more hl h1).wf, fun r ty hr => h2 r ty ((rootTyOf_measures hl h1 r).symm.trans hr),
+        fun r hr => (h3 r hr).imp_right fun h => (rootTyOf_measures hl h1 r).trans h,
         stable _ _ (keeps_measures hl h1) h4⟩)
     ⟨w, typed, off, q⟩
   exact ⟨g.1, g.2.1, [], rest, rfl, fun _ => plain_nil, fun _ => ⟨trivial, g.2.2.1, g.2.2.2⟩⟩
@@ -374,7 +374,7 @@ theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ �
           have w1 := applyAll_wf hl K.wf hf'.1
           have w2 := now.1
           obtain ⟨_, off, q⟩ := cond hf'.1
-          have quiet := fun r => rootAt_invariant hl derives w2 i s!"invariant {ipos}" r
+          have quiet := fun r => rootTyOf_invariant hl derives w2 i s!"invariant {ipos}" r
           dsimp only
           rw [e1]
           refine pending_left hl stable (invariant_quiet hl derives w2 _ _).2
@@ -385,9 +385,9 @@ theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ �
               | true => exact .inl (List.mem_filter.2 ⟨h, hk⟩)
               | false =>
                 refine .inr ((quiet r).trans ?_)
-                rw [applyAll_append, rootAt_leaving, ite_eq_left (List.mem_filter.2 ⟨h, by simp [hk]⟩)]
+                rw [applyAll_append, rootTyOf_leaving, ite_eq_left (List.mem_filter.2 ⟨h, by simp [hk]⟩)]
             · refine .inr ((quiet r).trans ?_)
-              rw [applyAll_append, rootAt_leaving, h]
+              rw [applyAll_append, rootTyOf_leaving, h]
               split <;> rfl
           · rw [applyAll_append]
             exact stable _ _ (keeps_acts hl w1 hf'.2) q

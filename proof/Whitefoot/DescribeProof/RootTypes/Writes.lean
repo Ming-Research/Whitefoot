@@ -133,14 +133,14 @@ theorem held_wanted (hl : StateLaws σ) {t : State σ} {h v n : String} {ty : σ
     (hf : t.actsFormed (.declare h h v n :: ls.flatten) = true) : AllWanted C t (.declare h h v n :: ls.flatten) := by
   obtain ⟨f1, f2⟩ := formed_cons hf
   have w1 := perform_wf hl w f1
-  have at1 : ∀ ty', rootAt (t.perform (.declare h h v n)) h = some ty' → ty' = ty := by
+  have at1 : ∀ ty', (t.perform (.declare h h v n)).rootTyOf h = some ty' → ty' = ty := by
     intro ty' e
     have f := f1
     simp only [Act.formedIn, Bool.and_eq_true] at f
-    have e := (rootAt_declare w (fresh_name f.1.1).new f.2 h).symm.trans e
+    have e := (rootTyOf_declare w (fresh_name f.1.1).new f.2 h).symm.trans e
     rw [ite_eq_left rfl] at e
     exact Option.some.inj (e.symm.trans val)
-  refine ⟨fun r ty' g => ?_, flatten_wanted hl (fun s => ∀ ty', rootAt s h = some ty' → ty' = ty) ls _ w1 at1 f2
+  refine ⟨fun r ty' g => ?_, flatten_wanted hl (fun s => ∀ ty', s.rootTyOf h = some ty' → ty' = ty) ls _ w1 at1 f2
     fun l mem s w i f => ?_⟩
   · obtain ⟨rfl, _⟩ := g
     exact free _
@@ -154,8 +154,8 @@ theorem held_wanted (hl : StateLaws σ) {t : State σ} {h v n : String} {ty : σ
   cases path'
   have w2 := perform_wf hl w g1
   refine ⟨⟨fun _ _ g => g.elim, declare_wanted val' c⟩, fun ty' e => ?_⟩
-  rcases rootAt_perform hl w2 g2 e with e | ⟨e, _⟩
-  · rcases rootAt_perform hl w g1 e with e | e
+  rcases rootTyOf_perform hl w2 g2 e with e | ⟨e, _⟩
+  · rcases rootTyOf_perform hl w g1 e with e | e
     · exact i _ e
     · exact e.elim
   · exact absurd e.symm ne

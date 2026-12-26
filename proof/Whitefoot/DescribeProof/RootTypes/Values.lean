@@ -78,9 +78,9 @@ theorem valueTy_readVer (hl : StateLaws σ) {st : State σ} (w : WF st) {name ve
     exact valueTy_older w hn mem _ _ _
 
 theorem valueTy_readPlace (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath}
-    (hn : VersionName st name) {ty : σ.Ty} (h : ((rootAt st root).bind fun t => pathTy σ t path) = some ty) :
+    (hn : VersionName st name) {ty : σ.Ty} (h : ((st.rootTyOf root).bind fun t => pathTy σ t path) = some ty) :
     valueTy (st.readPlace name root path) name = some ty := by
-  unfold rootAt at h
+  unfold State.rootTyOf at h
   unfold State.readPlace
   split
   · unfold State.readInto
@@ -177,12 +177,12 @@ theorem valueTy_addNode {st : State σ} {name : String} (hn : VersionName st nam
 
 theorem valueTy_readMeasured (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath}
     (hn : VersionName st name) (m : String) {ty : σ.Ty}
-    (h : ((rootAt st root).bind fun t => pathTy σ t path) = some ty) :
+    (h : ((st.rootTyOf root).bind fun t => pathTy σ t path) = some ty) :
     valueTy (st.readMeasured name root path m) name = some ty := by
   unfold State.readMeasured
   split
   · exact valueTy_readPlace hl w hn h
-  · unfold rootAt at h
+  · unfold State.rootTyOf at h
     cases hr : st.rootVer root with
     | none =>
       rw [hr] at h
@@ -221,7 +221,7 @@ theorem valueTy_readMeasuredThrough (hl : StateLaws σ) {st : State σ} (w : WF 
 the root's. -/
 theorem value_read (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath}
     (hf : (Act.read name root path : Act σ).formedIn st = true) :
-    ∃ t u, rootAt st root = some t ∧ pathTy σ t path = some u ∧
+    ∃ t u, st.rootTyOf root = some t ∧ pathTy σ t path = some u ∧
       valueTy (st.perform (.read name root path)) name = some u := by
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   have hc := hf.1.2
@@ -229,7 +229,7 @@ theorem value_read (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : 
   rw [Bool.and_eq_true] at hc
   obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hc.1
   obtain ⟨ver, t, hv, ht, hp⟩ := versionType_spec hu
-  have root' := rootAt_some hv ht
+  have root' := rootTyOf_some hv ht
   exact ⟨t, u, root', hp, valueTy_readPlace hl w (fresh_name hf.1.1) (by rw [root']; exact hp)⟩
 
 /-- A read through a reference gives one of the type its path reaches from the
@@ -307,7 +307,7 @@ theorem value_measureAt (hl : StateLaws σ) {st : State σ} (w : WF st) {name ro
   obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hc.1
   obtain ⟨ver, t, hv, ht, hp⟩ := versionType_spec hu
   exact valueTy_measureOf hl h1.2 m ⟨N.has hne hn.new, (N.aliases name hne).trans hn.free, hn.noConst, hn.notRead⟩
-    (valueTy_readMeasured hl w hy m (by rw [rootAt_some hv ht]; exact hp))
+    (valueTy_readMeasured hl w hy m (by rw [rootTyOf_some hv ht]; exact hp))
 
 theorem value_measureThrough (hl : StateLaws σ) {st : State σ} (w : WF st) {name ref : String} {path : SPath}
     {m : String} (hf : (Act.measureThrough name ref path m : Act σ).formedIn st = true) :

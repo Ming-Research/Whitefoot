@@ -146,15 +146,15 @@ theorem last_formed (hl : StateLaws σ) {st : State σ} (w : WF st) {acts : List
   exact ⟨applyAll_wf hl w h1, formed_one h2, applyAll_append st acts [act]⟩
 
 /-- No act of an evaluation gives a root a type it had not. -/
-theorem rootAt_back (hl : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, WF st → st.actsFormed acts = true →
-    Rootless acts → ∀ {r : String} {ty : σ.Ty}, rootAt (st.applyAll acts) r = some ty → rootAt st r = some ty
+theorem rootTyOf_back (hl : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, WF st → st.actsFormed acts = true →
+    Rootless acts → ∀ {r : String} {ty : σ.Ty}, (st.applyAll acts).rootTyOf r = some ty → st.rootTyOf r = some ty
   | [], _, _, _, _, _, _, h => h
   | act :: acts, st, w, hf, still, r, ty, h => by
     have hf' : (act.formedIn st && (st.perform act).actsFormed acts) = true := hf
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 hf'
-    have back := rootAt_back hl (perform_wf hl w h1) h2 (fun a ha => still a (List.mem_cons_of_mem _ ha))
+    have back := rootTyOf_back hl (perform_wf hl w h1) h2 (fun a ha => still a (List.mem_cons_of_mem _ ha))
       (acts := acts) (r := r) (ty := ty) h
-    rcases rootAt_perform hl w h1 back with h' | h'
+    rcases rootTyOf_perform hl w h1 back with h' | h'
     · exact h'
     · have none' := still act List.mem_cons_self
       cases act <;> first | exact False.elim h' | cases none'
@@ -164,14 +164,14 @@ theorem rootAt_back (hl : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State
 /-- The roots of a state have the types of the names in scope, `B` giving each
 name's, and the root of a reference's referent the type it refers to. -/
 def Rooted (rd : ActReads σ) (B : String → Option σ.Ty) (st : State σ) : Prop :=
-  ∀ x r, rd.names.lookup x = some r → (∀ ty, rootAt st r = some ty → B x = some ty) ∧
-    ∀ u, rd.referent r = some u → ∀ ty, rootAt st u = some ty → (B x).bind σ.referent = some ty
+  ∀ x r, rd.names.lookup x = some r → (∀ ty, st.rootTyOf r = some ty → B x = some ty) ∧
+    ∀ u, rd.referent r = some u → ∀ ty, st.rootTyOf u = some ty → (B x).bind σ.referent = some ty
 
 theorem Rooted.along (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {st : State σ} (w : WF st)
     {acts : List (Act σ)} (hf : st.actsFormed acts = true) (still : Rootless acts) (h : Rooted rd B st) :
     Rooted rd B (st.applyAll acts) := fun x r hx =>
-  ⟨fun ty ht => (h x r hx).1 ty (rootAt_back hl w hf still ht),
-    fun u hu ty ht => (h x r hx).2 u hu ty (rootAt_back hl w hf still ht)⟩
+  ⟨fun ty ht => (h x r hx).1 ty (rootTyOf_back hl w hf still ht),
+    fun u hu ty ht => (h x r hx).2 u hu ty (rootTyOf_back hl w hf still ht)⟩
 
 /-- The type `o` is the one the place's path reaches: from its name's type, or
 from what that refers to; or from the elements of the run its first range step

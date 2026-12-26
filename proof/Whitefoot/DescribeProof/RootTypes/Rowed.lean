@@ -511,14 +511,14 @@ theorem binder_bound (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
 
 /-- After such an edge's acts the binder's root has a type. -/
 theorem Binds.typed (laws : StateLaws σ) {x root : String} {q : SPos} {e : SymEdge σ} (h : Binds x root q e) (w : WF st)
-    (formed : st.actsFormed e.acts = true) : ∃ ty, rootAt (st.applyAll e.acts) root = some ty := by
+    (formed : st.actsFormed e.acts = true) : ∃ ty, (st.applyAll e.acts).rootTyOf root = some ty := by
   obtain ⟨_, _, pre, l, ver, rest, acts, stays⟩ := h
   rw [acts] at formed ⊢
   obtain ⟨w', act, after⟩ := last_formed laws w (formed_append formed).1
   simp only [Act.formedIn, Bool.and_eq_true] at act
-  rw [applyAll_append, rootAt_leaving, ite_eq_right stays, after]
+  rw [applyAll_append, rootTyOf_leaving, ite_eq_right stays, after]
   obtain ⟨ty, ht⟩ := tyOf_of_has (has_of_isVal act.2)
-  refine ⟨ty, (rootAt_declare w' (fresh_name act.1.1).new act.2 root).trans ?_⟩
+  refine ⟨ty, (rootTyOf_declare w' (fresh_name act.1.1).new act.2 root).trans ?_⟩
   rw [ite_eq_left rfl]
   exact ht
 

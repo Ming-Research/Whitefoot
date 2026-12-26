@@ -235,7 +235,7 @@ theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
   have at_ : ∀ {r ver : String}, st.rootVer r = some ver → ∃ ty, st.tyOf ver = some ty ∧
       Want prm sp src f pos phase r ty := fun hv => by
     obtain ⟨ty, ht⟩ := Writes.version_typed w hv
-    exact ⟨ty, ht, typed _ ty (rootAt_some hv ht)⟩
+    exact ⟨ty, ht, typed _ ty (rootTyOf_some hv ht)⟩
   have bindings : ∀ b ∈ bindingRoots f, ∀ ver, st.rootVer b = some ver → st.tyOf ver = rootTy b := by
     intro b hb ver hv
     obtain ⟨ty, ht, want⟩ := at_ hv
@@ -266,7 +266,7 @@ theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
     (fixed : Fixed prm sp src f b t) (h : σ.referent t = some ty) : Clean prm sp src f (referentName b) ty := by
   refine ⟨fun hb => absurd rfl (binding_no_referent reads hf hb b), fun b' _ e => ?_, .inr (.inl ⟨b, rfl⟩),
     fun s => absurd rfl (slot_no_referent s)⟩
-  have same : some b = some b' := by rw [← referent_own b, e, referent_own]
+  have same : some b = some b' := by rw [← referentBinding_referentName b, e, referentBinding_referentName]
   cases same
   exact ⟨t, fixed, h⟩
 
@@ -279,8 +279,8 @@ theorem want_machine (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
 /-- The roots a function's state begins with have the types its entry states. -/
 theorem want_entry (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     {sig : EntrySig σ} (entry : sp.entry f = some sig)
-    (formed : sig.formed = true) (h : rootAt (stateAtEntry σ sig) r = some ty) : Clean prm sp src f r ty := by
-  obtain ⟨p, hp, h⟩ := rootAt_entry laws formed h
+    (formed : sig.formed = true) (h : (stateAtEntry σ sig).rootTyOf r = some ty) : Clean prm sp src f r ty := by
+  obtain ⟨p, hp, h⟩ := rootTyOf_entry laws formed h
   have param : p.1 ∈ bindingRoots f := by
     obtain ⟨sig', entry', _, names, _⟩ := reads.entry f hf
     rw [entry] at entry'

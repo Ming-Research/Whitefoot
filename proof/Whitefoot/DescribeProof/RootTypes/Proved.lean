@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.DescribeProof.RootTypes.Arrive
 import Whitefoot.DescribeProof.RootTypes.Placed
 import Whitefoot.DescribeProof.RootTypes.Rowed
@@ -18,8 +19,8 @@ namespace Kernel.DescribeProof.RootTypes
 
 open StateProof StateProof.Growing StateProof.ValueActs
 open StateProof.Extend hiding Plain
-open _root_.Kernel.DescribeProof.Formed (liveEdges exitEdges fnPoints fnEdges_eq edge_at symEdges_fine buildFn_table
-  same_of_nodup_map tagClass_empty)
+open _root_.Kernel.DescribeProof.Formed (liveEdges exitEdges live_edge exit_edge fnPoints edge_at symEdges_fine
+  buildFn_table same_of_nodup_map tagClass_empty)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {bound : List (String × Owned)} {f : SourceFn}
@@ -36,24 +37,6 @@ theorem at_position {e : SymEdge σ} (h : e ∈ (fnPoints f).flatMap (symEdgesOf
   obtain ⟨phase, _, at_⟩ := List.mem_map.1 at_
   rw [same, ← at_]
   exact here
-
-theorem live_edge {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) :
-    e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f) ∧ e.exit = none := by
-  have h := (List.mem_filter.1 he).1
-  rw [fnEdges_eq] at h
-  obtain ⟨mem, stays⟩ := List.mem_filter.1 h
-  refine ⟨mem, ?_⟩
-  cases exit : e.exit with
-  | none => rfl
-  | some x =>
-    rw [exit] at stays
-    cases stays
-
-theorem exit_edge {e : SymEdge σ} (he : e ∈ exitEdges prm sp src f) :
-    e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f) ∧ e.exit.isSome = true := by
-  have h := (List.mem_filter.1 he).1
-  rw [fnEdges_eq] at h
-  exact List.mem_filter.1 h
 
 theorem source_same {a b : SourcePt} (h1 : a.fn = b.fn) (h2 : a.pos = b.pos) (h3 : a.phase = b.phase)
     (h4 : a.caller = b.caller) : a = b := by
@@ -242,7 +225,7 @@ theorem want_named {pos : SPos} {phase : Nat} {st : State σ} (w : WF st) (typed
     ∀ r ver, st.rootVer r = some ver → Named prm src f pos phase r := by
   intro r ver hv
   obtain ⟨ty, ht⟩ := Writes.version_typed w hv
-  have want := typed r ty (rootAt_some hv ht)
+  have want := typed r ty (rootTyOf_some hv ht)
   by_cases slot : Slot r
   · obtain ⟨m, hm, x, hx, e, _⟩ := want.slot slot
     exact .inr (.inr (.inr ⟨m, slots_held hm, x, hx, e⟩))

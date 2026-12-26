@@ -1,3 +1,4 @@
+import Whitefoot.StateAnswers
 import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.Measures
@@ -6,13 +7,13 @@ import Whitefoot.StateProof.Writes
 /-!
 # What a transfer does to the types of a state's roots (#2031)
 
-`rootAt st r` is the type of the version the root `r` has in `st`. A write
+`st.rootTyOf r` is the type of the version the root `r` has in `st`. A write
 gives a root a version of its old one's type, so of the acts only a binding's
 coming to exist, an atomic statement's entry and a constant's read give a root
-a type it did not have (`rootAt_perform`). A call's continuation gives none
-(`rootAt_call`), a join only one an input has (`rootAt_join`), and a
+a type it did not have (`rootTyOf_perform`). A call's continuation gives none
+(`rootTyOf_call`), a join only one an input has (`rootTyOf_join`), and a
 function's entry those of its parameters and of their referents
-(`rootAt_entry`). `Headers.lean` says what a loop's header gives.
+(`rootTyOf_entry`). `Headers.lean` says what a loop's header gives.
 -/
 
 namespace Kernel.DescribeProof.RootTypes
@@ -21,23 +22,20 @@ open StateProof StateProof.Extend StateProof.Growing StateProof.ValueActs
 
 variable {σ : StateSetting}
 
-/-- The type of the version a root has in a state. -/
-def rootAt (st : State σ) (r : String) : Option σ.Ty := (st.rootVer r).bind st.tyOf
-
-theorem rootAt_some {st : State σ} {r ver : String} {ty : σ.Ty} (hv : st.rootVer r = some ver)
-    (ht : st.tyOf ver = some ty) : rootAt st r = some ty := by
-  unfold rootAt
+theorem rootTyOf_some {st : State σ} {r ver : String} {ty : σ.Ty} (hv : st.rootVer r = some ver)
+    (ht : st.tyOf ver = some ty) : st.rootTyOf r = some ty := by
+  unfold State.rootTyOf
   rw [hv]
   exact ht
 
-theorem rootAt_ver {st : State σ} {r : String} {ty : σ.Ty} (h : rootAt st r = some ty) :
+theorem rootTyOf_ver {st : State σ} {r : String} {ty : σ.Ty} (h : st.rootTyOf r = some ty) :
     ∃ ver, st.rootVer r = some ver ∧ st.tyOf ver = some ty :=
   Option.bind_eq_some_iff.1 h
 
 /-- A root at the same version has the same type once nodes are added. -/
-theorem rootAt_same {st T : State σ} (w : WF st) (k : NodesKept st T) {r : String} (h : T.rootVer r = st.rootVer r) :
-    rootAt T r = rootAt st r := by
-  unfold rootAt
+theorem rootTyOf_same {st T : State σ} (w : WF st) (k : NodesKept st T) {r : String} (h : T.rootVer r = st.rootVer r) :
+    T.rootTyOf r = st.rootTyOf r := by
+  unfold State.rootTyOf
   rw [h]
   cases hv : st.rootVer r with
   | none => rfl
@@ -46,42 +44,38 @@ theorem rootAt_same {st T : State σ} (w : WF st) (k : NodesKept st T) {r : Stri
     show T.tyOf ver = st.tyOf ver
     rw [ht, k.tyOf ty ht]
 
-theorem rootAt_quiet {st T : State σ} (w : WF st) (q : Quiet st T) (r : String) : rootAt T r = rootAt st r :=
-  rootAt_same w q.adds.kept (q.rootVer r)
-
-theorem rootVer_of_roots {st T : State σ} (h : T.roots = st.roots) (r : String) : T.rootVer r = st.rootVer r := by
-  unfold State.rootVer
-  rw [h]
+theorem rootTyOf_quiet {st T : State σ} (w : WF st) (q : Quiet st T) (r : String) : T.rootTyOf r = st.rootTyOf r :=
+  rootTyOf_same w q.adds.kept (q.rootVer r)
 
 /-- A root given a new version has the new version's type, and every other
 root keeps its own. -/
-theorem rootAt_placed {st : State σ} (w : WF st) {root ver : String} {k : NodeKind} {ty : σ.Ty}
+theorem rootTyOf_placed {st : State σ} (w : WF st) {root ver : String} {k : NodeKind} {ty : σ.Ty}
     (hn : st.has ver = false) (r : String) :
-    rootAt ((st.addNode ver k ty).setRoot root ver) r = if r = root then some ty else rootAt st r := by
+    ((st.addNode ver k ty).setRoot root ver).rootTyOf r = if r = root then some ty else st.rootTyOf r := by
   by_cases h : r = root
   · rw [ite_eq_left h, h]
-    refine rootAt_some (setRoot_rootVer_self _ _ _) ?_
+    refine rootTyOf_some (setRoot_rootVer_self _ _ _) ?_
     rw [setRoot_tyOf]
     exact Extend.tyOf_of_node? (addNode_node?_self st ver k ty hn)
   · rw [ite_eq_right h]
-    refine rootAt_same w (T := (st.addNode ver k ty).setRoot root ver) (addNode_kept st ver k ty) ?_
+    refine rootTyOf_same w (T := (st.addNode ver k ty).setRoot root ver) (addNode_kept st ver k ty) ?_
     rw [setRoot_rootVer_ne _ _ h, addNode_rootVer]
 
 /-! ## The acts -/
 
-theorem rootAt_declare {st : State σ} (w : WF st) {x root v ver : String} (hn : st.has ver = false)
+theorem rootTyOf_declare {st : State σ} (w : WF st) {x root v ver : String} (hn : st.has ver = false)
     (hv : st.isVal (st.canon v) = true) (r : String) :
-    rootAt (st.declare x root v ver) r = if r = root then st.tyOf (st.canon v) else rootAt st r := by
+    (st.declare x root v ver).rootTyOf r = if r = root then st.tyOf (st.canon v) else st.rootTyOf r := by
   obtain ⟨ty, ht⟩ := tyOf_of_has (has_of_isVal hv)
   have he : st.declare x root v ver =
       { (st.addNode ver (.ver (.value (st.canon v))) ty).setRoot root ver with names := (x, root) :: st.names } := by
     simp only [State.declare, ht]
   rw [he, ht]
-  exact rootAt_placed w hn r
+  exact rootTyOf_placed w hn r
 
-theorem rootAt_atomic (hl : StateLaws σ) {st : State σ} (w : WF st) {root ver : String} {ty : σ.Ty} {site : String}
+theorem rootTyOf_atomic (hl : StateLaws σ) {st : State σ} (w : WF st) {root ver : String} {ty : σ.Ty} {site : String}
     (hn : VersionName st ver) (hf : st.aliases.lookup (versionReadName ver []) = none) (r : String) :
-    rootAt (st.atomicEntry root ver ty site) r = if r = root then some ty else rootAt st r := by
+    (st.atomicEntry root ver ty site).rootTyOf r = if r = root then some ty else st.rootTyOf r := by
   have hT := atomicEntry_wf hl w (root := root) ty site hn hf
   have hnode := addNode_node?_self st ver (.ver .base) ty hn.new
   have grown : JoinStages.Grows
@@ -97,22 +91,22 @@ theorem rootAt_atomic (hl : StateLaws σ) {st : State σ} (w : WF st) {root ver 
     · exact JoinStages.addRead_grows _ _ _ _ _ _
     · exact JoinStages.Grows.refl _
   have hver : ∀ r, (st.atomicEntry root ver ty site).rootVer r =
-      ((st.addNode ver (.ver .base) ty).setRoot root ver).rootVer r := rootVer_of_roots grown.roots
+      ((st.addNode ver (.ver .base) ty).setRoot root ver).rootVer r := HeaderSummary.rootVer_of_roots grown.roots
   by_cases h : r = root
   · rw [ite_eq_left h, h]
-    refine rootAt_some ((hver root).trans (setRoot_rootVer_self _ _ _)) ?_
+    refine rootTyOf_some ((hver root).trans (setRoot_rootVer_self _ _ _)) ?_
     have hm : (⟨ver, .ver .base, ty⟩ : SNode σ) ∈ (st.atomicEntry root ver ty site).nodes :=
       grown.nodes.subset (List.mem_of_find?_eq_some hnode)
     exact tyOf_of_mem hT.2.nodup hm
   · rw [ite_eq_right h]
-    refine rootAt_same w hT.1.kept ?_
+    refine rootTyOf_same w hT.1.kept ?_
     rw [hver, setRoot_rootVer_ne _ _ h, addNode_rootVer]
 
 /-- The read of a constant gives a version to the constant's root alone. -/
-theorem rootAt_constant (hl : StateLaws σ) {st : State σ} (w : WF st) {name k : String} (hfr : st.fresh name = true)
+theorem rootTyOf_constant (hl : StateLaws σ) {st : State σ} (w : WF st) {name k : String} (hfr : st.fresh name = true)
     (hf : st.constantFormed k = true) {r : String} (h : r ≠ State.constRootName k) :
-    rootAt (st.constRead name k) r = rootAt st r := by
-  refine rootAt_same w (constRead_wf hl w hfr hf).1.kept ?_
+    (st.constRead name k).rootTyOf r = st.rootTyOf r := by
+  refine rootTyOf_same w (constRead_wf hl w hfr hf).1.kept ?_
   have grown : JoinStages.Grows (st.constRoot k) (st.constRead name k) := by
     unfold State.constRead
     dsimp only
@@ -120,7 +114,7 @@ theorem rootAt_constant (hl : StateLaws σ) {st : State σ} (w : WF st) {name k 
     split
     · exact h0.trans ((JoinStages.addFact_grows _ _ _ _ _ _).trans (JoinStages.addFact_grows _ _ _ _ _ _))
     · exact h0
-  rw [rootVer_of_roots grown.roots]
+  rw [HeaderSummary.rootVer_of_roots grown.roots]
   unfold State.constRoot
   dsimp only
   split
@@ -128,8 +122,8 @@ theorem rootAt_constant (hl : StateLaws σ) {st : State σ} (w : WF st) {name k 
   · rfl
 
 /-- A write of a place gives its root a version of its old one's type. -/
-theorem rootAt_write {st : State σ} (w : WF st) {root ver : String} {place : SPath} {wk : WriteKind}
-    (hn : st.has ver = false) (r : String) : rootAt (st.write root place wk ver) r = rootAt st r := by
+theorem rootTyOf_write {st : State σ} (w : WF st) {root ver : String} {place : SPath} {wk : WriteKind}
+    (hn : st.has ver = false) (r : String) : (st.write root place wk ver).rootTyOf r = st.rootTyOf r := by
   unfold State.write
   cases hr : st.rootVer root with
   | none => rfl
@@ -139,20 +133,20 @@ theorem rootAt_write {st : State σ} (w : WF st) {root ver : String} {place : SP
     | none => rfl
     | some ty =>
       dsimp only
-      rw [rootAt_placed w hn]
+      rw [rootTyOf_placed w hn]
       by_cases h : r = root
-      · rw [ite_eq_left h, h, rootAt_some hr ht]
+      · rw [ite_eq_left h, h, rootTyOf_some hr ht]
       · rw [ite_eq_right h]
 
 /-- A write through a reference gives each root it reaches a version of its
 old one's type. -/
-theorem rootAt_through {st : State σ} (w : WF st) {ref : String} {targets : List RefTarget} {place : SPath}
+theorem rootTyOf_through {st : State σ} (w : WF st) {ref : String} {targets : List RefTarget} {place : SPath}
     {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))}
     (F : Writes.ThroughFormed st ref targets place wk ver region) (r : String) :
-    rootAt (st.writeThrough ref targets place wk ver region) r = rootAt st r := by
+    (st.writeThrough ref targets place wk ver region).rootTyOf r = st.rootTyOf r := by
   have fold : ∀ (l : List RefTarget) (k : Nat) (s : State σ), (∀ t ∈ l, t ∈ targets) →
       k + l.length ≤ targets.length → Writes.Stage st s ver k →
-        rootAt ((l.zipIdx k).foldl (throughStep ref place wk ver region) s) r = rootAt s r := by
+        ((l.zipIdx k).foldl (throughStep ref place wk ver region) s).rootTyOf r = s.rootTyOf r := by
     intro l
     induction l with
     | nil => exact fun _ _ _ _ _ => rfl
@@ -165,17 +159,17 @@ theorem rootAt_through {st : State σ} (w : WF st) {ref : String} {targets : Lis
       rcases h3 with ⟨h3, _⟩ | ⟨old, ty, P⟩
       · rw [h3]
       · by_cases h : r = t.root
-        · rw [h, rootAt_some P.self (Extend.tyOf_of_node? P.chosen), rootAt_some P.rootVer P.oldTy]
-        · exact rootAt_same I.inv.wf (throughStep_kept ref place wk ver region s (t, k)) (P.other r h)
+        · rw [h, rootTyOf_some P.self (Extend.tyOf_of_node? P.chosen), rootTyOf_some P.rootVer P.oldTy]
+        · exact rootTyOf_same I.inv.wf (throughStep_kept ref place wk ver region s (t, k)) (P.other r h)
   rw [writeThrough_eq]
   exact fold targets 0 st (fun _ h => h) (by omega) (Writes.Stage.start w ver)
 
 /-- A root that leaves scope takes its type with it, and the others keep
 theirs. -/
-theorem rootAt_leave (st : State σ) (root r : String) :
-    rootAt (st.leave root) r = if r = root then none else rootAt st r := by
+theorem rootTyOf_leave (st : State σ) (root r : String) :
+    (st.leave root).rootTyOf r = if r = root then none else st.rootTyOf r := by
   have ht : (st.leave root).tyOf = st.tyOf := rfl
-  unfold rootAt
+  unfold State.rootTyOf
   rw [ht]
   by_cases h : r = root
   · rw [ite_eq_left h, h]
@@ -199,20 +193,20 @@ def Gives (st : State σ) : Act σ → String → σ.Ty → Prop
   | _, _, _ => False
 
 /-- A type a root has after an act is one it had, or one the act gives. -/
-theorem rootAt_perform (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (hf : act.formedIn st = true)
-    {r : String} {ty : σ.Ty} (h : rootAt (st.perform act) r = some ty) : rootAt st r = some ty ∨ Gives st act r ty := by
+theorem rootTyOf_perform (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (hf : act.formedIn st = true)
+    {r : String} {ty : σ.Ty} (h : (st.perform act).rootTyOf r = some ty) : st.rootTyOf r = some ty ∨ Gives st act r ty := by
   cases hq : act.quiet with
-  | true => exact Or.inl ((rootAt_quiet w (perform_quiet hl w act hf hq).1 r).symm.trans h)
+  | true => exact Or.inl ((rootTyOf_quiet w (perform_quiet hl w act hf hq).1 r).symm.trans h)
   | false =>
     cases act with
     | constant name k =>
       simp only [Act.formedIn, Bool.and_eq_true] at hf
       by_cases he : r = State.constRootName k
       · exact Or.inr he
-      · exact Or.inl ((rootAt_constant hl w hf.1 hf.2 he).symm.trans h)
+      · exact Or.inl ((rootTyOf_constant hl w hf.1 hf.2 he).symm.trans h)
     | declare x root v ver =>
       simp only [Act.formedIn, Bool.and_eq_true] at hf
-      have h1 := (rootAt_declare w (fresh_name hf.1.1).new hf.2 r).symm.trans h
+      have h1 := (rootTyOf_declare w (fresh_name hf.1.1).new hf.2 r).symm.trans h
       by_cases he : r = root
       · rw [ite_eq_left he] at h1
         exact Or.inr ⟨he, h1⟩
@@ -220,11 +214,11 @@ theorem rootAt_perform (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Ac
         exact Or.inl h1
     | write root place wk ver =>
       simp only [Act.formedIn, Bool.and_eq_true] at hf
-      exact Or.inl ((rootAt_write w (fresh_name hf.1.1.1.1.1).new r).symm.trans h)
-    | through ref place wk ver => exact Or.inl ((rootAt_through w (Writes.through_formed w hf) r).symm.trans h)
+      exact Or.inl ((rootTyOf_write w (fresh_name hf.1.1.1.1.1).new r).symm.trans h)
+    | through ref place wk ver => exact Or.inl ((rootTyOf_through w (Writes.through_formed w hf) r).symm.trans h)
     | atomic root ver t site =>
       simp only [Act.formedIn, Bool.and_eq_true] at hf
-      have h1 := (rootAt_atomic hl w (site := site) (root := root) (ty := t) (fresh_name hf.1.1.1.1)
+      have h1 := (rootTyOf_atomic hl w (site := site) (root := root) (ty := t) (fresh_name hf.1.1.1.1)
         (Option.isNone_iff_eq_none.1 hf.1.2) r).symm.trans h
       by_cases he : r = root
       · rw [ite_eq_left he] at h1
@@ -232,7 +226,7 @@ theorem rootAt_perform (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Ac
       · rw [ite_eq_right he] at h1
         exact Or.inl h1
     | leave root =>
-      have h1 := (rootAt_leave st root r).symm.trans h
+      have h1 := (rootTyOf_leave st root r).symm.trans h
       by_cases he : r = root
       · rw [ite_eq_left he] at h1
         cases h1
@@ -267,7 +261,7 @@ theorem AllWanted.append {want : String → σ.Ty → Prop} : ∀ {xs ys : List 
     · exact fun h => ⟨h.1.1, ih.2 ⟨h.1.2, h.2⟩⟩
 
 /-- Each root of a state has a type `want` has. -/
-def Typed (want : String → σ.Ty → Prop) (st : State σ) : Prop := ∀ r ty, rootAt st r = some ty → want r ty
+def Typed (want : String → σ.Ty → Prop) (st : State σ) : Prop := ∀ r ty, st.rootTyOf r = some ty → want r ty
 
 theorem Typed.applyAll (hl : StateLaws σ) {want : String → σ.Ty → Prop} : ∀ {acts : List (Act σ)} {st : State σ}, WF st →
     st.actsFormed acts = true → AllWanted want st acts → Typed want st → Typed want (st.applyAll acts)
@@ -276,34 +270,34 @@ theorem Typed.applyAll (hl : StateLaws σ) {want : String → σ.Ty → Prop} : 
     have hf' : (act.formedIn st && (st.perform act).actsFormed acts) = true := hf
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 hf'
     refine Typed.applyAll hl (acts := acts) (perform_wf hl w h1) h2 g.2 fun r ty hr => ?_
-    rcases rootAt_perform hl w h1 hr with hr | hr
+    rcases rootTyOf_perform hl w h1 hr with hr | hr
     · exact h r ty hr
     · exact g.1 r ty hr
 
-theorem rootAt_measures (hl : StateLaws σ) {st : State σ} (w : WF st) (r : String) :
-    rootAt st.readMeasures r = rootAt st r :=
-  rootAt_quiet w (readMeasures_more hl w).quiet r
+theorem rootTyOf_measures (hl : StateLaws σ) {st : State σ} (w : WF st) (r : String) :
+    st.readMeasures.rootTyOf r = st.rootTyOf r :=
+  rootTyOf_quiet w (readMeasures_more hl w).quiet r
 
 /-! ## A call's continuation, a local invariant and a function's entry -/
 
 /-- A call's continuation gives each root a version of its old one's type. -/
-theorem rootAt_call (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ} (hf : info.formedIn st = true)
-    (r : String) : rootAt (callContinuation σ st info) r = rootAt st r := by
+theorem rootTyOf_call (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ} (hf : info.formedIn st = true)
+    (r : String) : (callContinuation σ st info).rootTyOf r = st.rootTyOf r := by
   have F := callFormed_of hf
   have V := CallReads.callValued_versions w.wellFormed info F.formed.nodes
-  exact (rootAt_quiet (callValued_inv hl w F).wf (callContinuation_quiet hl w hf).1 r).trans (V.types r)
+  exact (rootTyOf_quiet (callValued_inv hl w F).wf (callContinuation_quiet hl w hf).1 r).trans (V.types r)
 
 /-- A local invariant adds values and facts alone. -/
-theorem rootAt_invariant (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ} (w : WF st)
+theorem rootTyOf_invariant (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ} (w : WF st)
     (inv : LocalInvariant) (site : String) (r : String) :
-    rootAt (st.localInvariant derives inv site) r = rootAt st r := by
+    (st.localInvariant derives inv site).rootTyOf r = st.rootTyOf r := by
   unfold State.localInvariant
   split
   · dsimp only
     have h := valuesFor_inv hl w (Stated.rel inv.rel).names (fun _ => none) (some (Stated.rel inv.rel).readUses)
     generalize st.valuesFor (Stated.rel inv.rel).names (fun _ => none) (some (Stated.rel inv.rel).readUses) = p at h ⊢
     obtain ⟨t, m⟩ := p
-    exact rootAt_quiet w (h.quiet.trans (addMapped_wf h.wf site (.rel inv.rel) m .invariant none (Or.inl rfl)).1.quiet) r
+    exact rootTyOf_quiet w (h.quiet.trans (addMapped_wf h.wf site (.rel inv.rel) m .invariant none (Or.inl rfl)).1.quiet) r
   · rfl
 
 /-- A list of relations added through one map adds facts alone. -/
@@ -313,8 +307,8 @@ theorem addMapped_fold {st : State σ} (w : WF st) (m : ReadMap) (src : FactSour
 
 /-- A root of a function's entry state is a parameter, of its type, or a
 reference parameter's referent, of the type it refers to. -/
-theorem rootAt_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) {r : String} {ty : σ.Ty}
-    (h : rootAt (stateAtEntry σ sig) r = some ty) : ∃ p ∈ sig.params,
+theorem rootTyOf_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) {r : String} {ty : σ.Ty}
+    (h : (stateAtEntry σ sig).rootTyOf r = some ty) : ∃ p ∈ sig.params,
       r = p.1 ∧ ty = p.2.1 ∨ p.2.2 = true ∧ r = referentName p.1 ∧ σ.referent p.2.1 = some ty := by
   have w := wellFormed_iff.1 (entryRoots_wellFormed hl hf)
   have q : Quiet (entryRoots σ sig) (stateAtEntry σ sig) := by
@@ -329,8 +323,8 @@ theorem rootAt_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = 
     have h1 := addMapped_fold h0.wf m .entry (fun i => s!"entry requirement {i}") sig.contract.requires
     have h2 := addMapped_fold h1.2 m .entry (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
     exact (h0.quiet.trans h1.1).trans h2.1
-  rw [rootAt_quiet w q] at h
-  obtain ⟨ver, hv, ht⟩ := rootAt_ver h
+  rw [rootTyOf_quiet w q] at h
+  obtain ⟨ver, hv, ht⟩ := rootTyOf_ver h
   have hm := mem_of_lookup _ hv
   rw [(entryRoots_shape hf).roots] at hm
   obtain ⟨⟨x, t, isRef⟩, hp, hm⟩ := List.mem_flatMap.1 hm
@@ -358,9 +352,9 @@ theorem rootAt_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = 
 /-! ## A join -/
 
 /-- A type a root has after a join is the one it has in some input. -/
-theorem rootAt_join (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+theorem rootTyOf_join (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (hf : joinFormed j fork inputs = true) (hw : ∀ s ∈ inputs, WF s) {r : String} {ty : σ.Ty}
-    (h : rootAt (join σ j fork inputs) r = some ty) : ∃ s ∈ inputs, rootAt s r = some ty := by
+    (h : (join σ j fork inputs).rootTyOf r = some ty) : ∃ s ∈ inputs, s.rootTyOf r = some ty := by
   have F := Bounds.formed_of hl hf
   have I := inputs_of hl hf hw
   have wJ := wellFormed_iff.1 (joinExtends σ hl j fork inputs hf fun s hs => (hw s hs).wellFormed).1
@@ -368,17 +362,17 @@ theorem rootAt_join (hl : StateLaws σ) {j : String} {fork : State σ} {inputs :
   have hfi : first ∈ inputs := List.mem_of_getElem? (JoinStages.mem_liveInputs hfl)
   have hB := (base_kept F I hw (first := first) (liveInputs σ inputs)).2.2.2.2 first hfi
   have G := G.trans (JoinStages.join_whole_grows j fork inputs)
-  obtain ⟨ver, hv, ht⟩ := rootAt_ver h
+  obtain ⟨ver, hv, ht⟩ := rootTyOf_ver h
   refine ⟨first, hfi, ?_⟩
   have hm := mem_of_lookup _ hv
   rw [G.roots] at hm
   -- A root of the first input has there the type its version has in the base.
-  have base : ∀ p ∈ first.roots, ∃ t, rootAt first p.1 = some t ∧
+  have base : ∀ p ∈ first.roots, ∃ t, first.rootTyOf p.1 = some t ∧
       (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first).tyOf p.2 = some t := by
     intro p hp
     have hl1 := Bounds.lookup_mem_nodup first.roots (F.roots first hfi) (r := p.1) (ver := p.2) hp
     obtain ⟨t, ht⟩ := Writes.version_typed (hw first hfi) hl1
-    exact ⟨t, rootAt_some hl1 ht, hB.tyOf t ht⟩
+    exact ⟨t, rootTyOf_some hl1 ht, hB.tyOf t ht⟩
   have joined : ∀ q ∈ joinedRoots (liveInputs σ inputs) first, q ∈ first.roots := fun q hq =>
     (List.mem_filter.1 (List.mem_filter.1 hq).1).1
   have hhas : ∀ q ∈ joinedRoots (liveInputs σ inputs) first,

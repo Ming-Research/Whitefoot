@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.RootTypes.Restored
 import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.SyntaxProof.ReferentOperand
 import Whitefoot.TypeProof.BoundaryDecode
 
 /-!
@@ -104,14 +105,9 @@ theorem binder_name {x y : String} {p q : SPos} (h : binderName x p = binderName
   rw [binder_chars, binder_chars] at h
   exact String.toList_injective (split_last (position_free p) (position_free q) h)
 
-theorem referent_own (x : String) : referentBinding (referentName x) = some x := by
-  unfold referentBinding referentName
-  rw [String.toList_append, show "^".toList = ['^'] by decide, List.reverse_append]
-  simp
-
 theorem binder_no_referent (x y : String) (pos : SPos) : binderName x pos ≠ referentName y := fun h => by
   have own := FormsProof.binder_own x pos
-  rw [h, referent_own] at own
+  rw [h, referentBinding_referentName] at own
   cases own
 
 /-! ## Words -/

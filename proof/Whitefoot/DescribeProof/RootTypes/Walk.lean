@@ -285,7 +285,7 @@ structure WalkOk (want : SPos → Nat → String → σ.Ty → Prop) (clean : St
     (Res : SPos → Nat → State σ → Prop) (gone : SymEdge σ → List String) : Prop where
   cleanWant : ∀ pos phase r ty, clean r ty → want pos phase r ty
   stable : ∀ pos phase, Stable (Res pos phase)
-  entry : ∀ r ty, rootAt (stateAtEntry σ sig) r = some ty → clean r ty
+  entry : ∀ r ty, (stateAtEntry σ sig).rootTyOf r = some ty → clean r ty
   resFirst : ∀ st, Res (entryOf f).pos (entryOf f).phase st
   resHeader : ∀ e ∈ liveEdges prm sp src f, Formed.headerOf e.passed ≠ none → ∀ st, Res e.dst.pos e.dst.phase st
   resJoin : ∀ e ∈ liveEdges prm sp src f, ∀ e' ∈ liveEdges prm sp src f, e.dst = e'.dst → e.src ≠ e'.src →
@@ -304,7 +304,7 @@ structure WalkOk (want : SPos → Nat → String → σ.Ty → Prop) (clean : St
     Kernel.headerOf prm sp src f q e.dst (liveEdges prm sp src f) = some o →
     (headerInfo f settled q o).counted = some b → e.call = none ∧ (∃ rest, e.passed = .header q :: rest) ∧
       ∀ st, stateAt c derives (SPt.of e.src) = some st → At want Res e.src.pos e.src.phase st →
-        st.actsFormed e.acts = true → ∃ ty, rootAt (st.applyAll e.acts) b.root = some ty
+        st.actsFormed e.acts = true → ∃ ty, (st.applyAll e.acts).rootTyOf b.root = some ty
 
 /-- The function's code is a part of a formed code. -/
 structure Placed : Prop where
@@ -325,7 +325,7 @@ theorem Placed.came (P : Placed prm sp src f settled c derives) {x : SPt × Into
 theorem typed_measured (hl : StateLaws σ) {want : String → σ.Ty → Prop} {a b : State σ} (m : Measured a b) (w : WF a)
     (typed : Typed want a) : Typed want b :=
   (m (fun t => WF t ∧ Typed want t) (fun _ ⟨h1, h2⟩ => ⟨(readMeasures_more hl h1).wf, fun r ty hr =>
-    h2 r ty ((rootAt_measures hl h1 r).symm.trans hr)⟩) ⟨w, typed⟩).2
+    h2 r ty ((rootTyOf_measures hl h1 r).symm.trans hr)⟩) ⟨w, typed⟩).2
 
 theorem stable_measured (hl : StateLaws σ) {Q : State σ → Prop} (stable : Stable Q) {a b : State σ}
     (m : Measured a b) (w : WF a) (q : Q a) : Q b :=
@@ -380,7 +380,7 @@ theorem edge_ready (hl : StateLaws σ) (P : Placed prm sp src f settled c derive
       have w2 := (callContinuation_quiet hl w1 hi).2
       have t1 := Typed.applyAll hl A.wf hf (K.before call called hf) A.typed
       have t2 : Typed (want e.src.pos e.src.phase) (callContinuation σ (s0.applyAll e.acts) call.info) :=
-        fun r ty hr => t1 r ty ((rootAt_call hl w1 hi r).symm.trans hr)
+        fun r ty hr => t1 r ty ((rootTyOf_call hl w1 hi r).symm.trans hr)
       rw [e2] at ha m
       have ha' := ha
       rw [FormsProof.actsFormed_append, Bool.and_eq_true] at ha'
@@ -399,9 +399,9 @@ theorem edge_ready (hl : StateLaws σ) (P : Placed prm sp src f settled c derive
           | true => exact .inl (List.mem_filter.2 ⟨h, hk⟩)
           | false =>
             refine .inr ?_
-            rw [applyAll_append, rootAt_leaving, ite_eq_left (List.mem_filter.2 ⟨h, by simp [hk]⟩)]
+            rw [applyAll_append, rootTyOf_leaving, ite_eq_left (List.mem_filter.2 ⟨h, by simp [hk]⟩)]
         · refine .inr ?_
-          rw [applyAll_append, rootAt_leaving, h]
+          rw [applyAll_append, rootTyOf_leaving, h]
           split <;> rfl
       · rw [applyAll_append]
         exact O.stable _ _ _ _ (keeps_acts hl w3 ha'.2) q
@@ -475,9 +475,9 @@ theorem base_source {e : SymEdge σ} (caller : e.src.caller = none) (fn : e.src.
   rw [SPt.of_plain caller] at this
   exact this
 
-theorem rootAt_versionType {st : State σ} (w : WF st) {r : String} {ty : σ.Ty} (h : rootAt st r = some ty) :
+theorem rootTyOf_versionType {st : State σ} (w : WF st) {r : String} {ty : σ.Ty} (h : st.rootTyOf r = some ty) :
     st.versionType r [] = some ty := by
-  obtain ⟨ver, hv, ht⟩ := rootAt_ver h
+  obtain ⟨ver, hv, ht⟩ := rootTyOf_ver h
   obtain ⟨n, k, hn, hk⟩ := isVer_iff.1 (w.rootsVer (r, ver) (mem_of_lookup _ hv))
   rw [Extend.tyOf_of_node? hn] at ht
   obtain ⟨name, kind, t⟩ := n
@@ -519,7 +519,7 @@ theorem header_clean (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig c 
     Typed clean (header σ derives (s.applyAll (chainOf f (sp.localInvariant f) e).2.2.1.2)
       (headerInfo f settled q o)) := by
   intro r ty hr
-  rcases rootAt_header hl derives w hh hr with h | ⟨b, root, hb, rfl, hn, ht⟩
+  rcases rootTyOf_header hl derives w hh hr with h | ⟨b, root, hb, rfl, hn, ht⟩
   · exact typed r ty h
   · obtain ⟨called, ⟨rest, passes⟩, has⟩ := O.binder e he q o b own headed opened hb
     have last : (chainOf f (sp.localInvariant f) e).2.2.1 = (SPt.of e.src, e.acts) := by
@@ -528,9 +528,9 @@ theorem header_clean (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig c 
     rw [last] at hs hf w typed hh ht hn
     obtain ⟨ty0, h0⟩ := has s hs (here s hs) hf
     obtain ⟨rl, ru, vl, vu, tl, C⟩ := HeaderBinder.countedOk_of hl hh hb
-    have e1 := C.root ty0 (rootAt_versionType w h0)
+    have e1 := C.root ty0 (rootTyOf_versionType w h0)
     have e2 : root = rl := Option.some.inj (hn.symm.trans C.nameLower)
-    have e3 : rootAt (s.applyAll e.acts) rl = some tl := rootAt_some C.verLower C.tyLower
+    have e3 : (s.applyAll e.acts).rootTyOf rl = some tl := rootTyOf_some C.verLower C.tyLower
     rw [e2] at ht
     have e4 : ty = tl := Option.some.inj (ht.symm.trans e3)
     exact typed _ _ (by rw [h0, e1, e4])
@@ -759,7 +759,7 @@ theorem base_all (hl : StateLaws σ) (P : Placed prm sp src f settled c derives)
         exact arrive e1 he1 s0 h0 base hf
       refine fin _ dcaller m ⟨wellFormed_iff.1 ((transfersExtend σ derives hl).2.2.2.2.2.2 j fs sts hj
         fun s hs => (all s hs).wf.wellFormed).1, fun r ty hr => ?_, O.resJoin e he e' he' dst'.symm ne _⟩
-      obtain ⟨s, hs, h⟩ := rootAt_join hl hj (fun s hs => (all s hs).wf) hr
+      obtain ⟨s, hs, h⟩ := rootTyOf_join hl hj (fun s hs => (all s hs).wf) hr
       exact (all s hs).typed r ty h
   · -- The ends of the activations.
     obtain ⟨r, hr, hi⟩ := List.mem_flatMap.1 hi
@@ -844,7 +844,7 @@ theorem call_typed (hl : StateLaws σ) {W : String → σ.Ty → Prop} {s : Stat
       Typed W (callContinuation σ (s.applyAll acts) info) := by
   have w1 := applyAll_wf hl w hf
   exact ⟨(callContinuation_quiet hl w1 hi).2, fun r ty hr =>
-    Typed.applyAll hl w hf all typed r ty ((rootAt_call hl w1 hi r).symm.trans hr)⟩
+    Typed.applyAll hl w hf all typed r ty ((rootTyOf_call hl w1 hi r).symm.trans hr)⟩
 
 /-- Every state on the way through a list of acts of a function's code has the
 types its point wants. -/

@@ -6,9 +6,9 @@ import Whitefoot.StateProof.PointReads
 # What a loop's header does to the types of a state's roots (#2031)
 
 A header gives each root the loop writes or summarizes a version of its old
-one's type (`rootAt_summaries`). Its counted binder has the type of the value
+one's type (`rootTyOf_summaries`). Its counted binder has the type of the value
 read for the lower endpoint, which is that of the root the endpoint names
-(`valuesFor_typed`). `rootAt_header` puts the two together.
+(`valuesFor_typed`). `rootTyOf_header` puts the two together.
 -/
 
 namespace Kernel.DescribeProof.RootTypes
@@ -21,7 +21,7 @@ variable {σ : StateSetting}
 
 /-- Each name a map gives is mapped to a value of the type of the name's root. -/
 def NamesTyped (st0 : State σ) (r : State σ × ReadMap) : Prop :=
-  ∀ y v, r.2.name y = some v → ∃ root ty, st0.names.lookup y = some root ∧ rootAt st0 root = some ty ∧
+  ∀ y v, r.2.name y = some v → ∃ root ty, st0.names.lookup y = some root ∧ st0.rootTyOf root = some ty ∧
     r.1.tyOf v = some ty
 
 /-- The value the read of a whole version is named by has the version's type. -/
@@ -89,7 +89,7 @@ theorem nameStep_typed (hl : StateLaws σ) {st0 t : State σ} {m : ReadMap} (w0 
         rw [ite_eq_left (beq_self_eq_true y)] at hy'
         exact (Option.some.inj hy').symm
       refine ⟨r, ty, by rw [← hinv.1.quiet.names]; exact h1,
-        (rootAt_quiet w0 hinv.1.quiet r).symm.trans (rootAt_some h2 hty), ?_⟩
+        (rootTyOf_quiet w0 hinv.1.quiet r).symm.trans (rootTyOf_some h2 hty), ?_⟩
       rw [hv]
       refine up ?_ (headName_typed hl w hs hT hty)
       rw [e]
@@ -112,22 +112,22 @@ theorem valuesFor_typed (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : Li
 /-! ## The header -/
 
 /-- The header's versions and summaries give no root a type it did not have. -/
-theorem rootAt_summaries (hl : StateLaws σ) {st : State σ} (w : WF st) {h : HeaderInfo} {nexts : List (State σ)}
-    (hf : h.formedIn st nexts = true) {r : String} {ty : σ.Ty} (hr : rootAt (headerSummaries st h) r = some ty) :
-    rootAt st r = some ty := by
-  cases h0 : rootAt st r with
+theorem rootTyOf_summaries (hl : StateLaws σ) {st : State σ} (w : WF st) {h : HeaderInfo} {nexts : List (State σ)}
+    (hf : h.formedIn st nexts = true) {r : String} {ty : σ.Ty} (hr : (headerSummaries st h).rootTyOf r = some ty) :
+    st.rootTyOf r = some ty := by
+  cases h0 : st.rootTyOf r with
   | some t =>
-    obtain ⟨ev, hv, ht⟩ := rootAt_ver h0
+    obtain ⟨ev, hv, ht⟩ := rootTyOf_ver h0
     obtain ⟨sv, h1, h2⟩ := HeaderBinder.summaries_typed hl w.wellFormed hf hv ht
-    rw [rootAt_some h1 h2] at hr
+    rw [rootTyOf_some h1 h2] at hr
     exact hr
   | none =>
     have hno : ∀ ev, st.rootVer r ≠ some ev := by
       intro ev he
       obtain ⟨t, ht⟩ := Writes.version_typed w he
-      rw [rootAt_some he ht] at h0
+      rw [rootTyOf_some he ht] at h0
       cases h0
-    obtain ⟨sv, hv, _⟩ := rootAt_ver hr
+    obtain ⟨sv, hv, _⟩ := rootTyOf_ver hr
     rcases Iterations.headerSummaries_roots st h (r, sv) (mem_of_lookup _ hv) with ⟨⟨r', ts⟩, hx, he⟩ | hm
     · have he' : r' = r := he
       subst he'
@@ -148,7 +148,7 @@ binder's, and then at the type of the root its lower endpoint names. -/
 theorem headerValues_roots (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ} (w : WF st)
     {h : HeaderInfo} {nexts : List (State σ)} (hf : h.formedIn st nexts = true) :
     (headerValues σ derives st h).roots = (headerSummaries st h).roots ∨
-      ∃ b root t, h.counted = some b ∧ st.names.lookup b.lower = some root ∧ rootAt st root = some t ∧
+      ∃ b root t, h.counted = some b ∧ st.names.lookup b.lower = some root ∧ st.rootTyOf root = some t ∧
         (headerValues σ derives st h).roots = (b.root, b.ver) :: (headerSummaries st h).roots.filter (·.1 != b.root) ∧
         (⟨b.ver, .ver (.value b.value), t⟩ : SNode σ) ∈ (headerValues σ derives st h).nodes := by
   have hm := headerSummaries_made hl w (headerOk_of hf)
@@ -186,7 +186,7 @@ theorem headerValues_roots (hl : StateLaws σ) (derives : State σ → Obligatio
             ⟨b.ver, .ver (.value b.value), t⟩ ∈ L := by
           rintro _ rfl
           exact List.mem_cons_self
-        refine Or.inr ⟨b, root, t, rfl, ?_, rootAt_summaries hl w hf h2, ?_, hin _ hB.nodes⟩
+        refine Or.inr ⟨b, root, t, rfl, ?_, rootTyOf_summaries hl w hf h2, ?_, hin _ hB.nodes⟩
         · rw [← hm.rooted.names]
           exact h1
         · rw [← hq]
@@ -194,24 +194,24 @@ theorem headerValues_roots (hl : StateLaws σ) (derives : State σ → Obligatio
 
 /-- A type a root has after a loop's header is one it had, or, for the counted
 binder, that of the root its lower endpoint names. -/
-theorem rootAt_header (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ} (w : WF st)
+theorem rootTyOf_header (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ} (w : WF st)
     {h : HeaderInfo} {nexts : List (State σ)} (hf : h.formedIn st nexts = true) {r : String} {ty : σ.Ty}
-    (hr : rootAt (header σ derives st h) r = some ty) :
-    rootAt st r = some ty ∨ ∃ b root, h.counted = some b ∧ r = b.root ∧ st.names.lookup b.lower = some root ∧
-      rootAt st root = some ty := by
+    (hr : (header σ derives st h).rootTyOf r = some ty) :
+    st.rootTyOf r = some ty ∨ ∃ b root, h.counted = some b ∧ r = b.root ∧ st.names.lookup b.lower = some root ∧
+      st.rootTyOf root = some ty := by
   have ok := headerOk_of hf
   have wS := (headerSummaries_made hl w ok).wf
   obtain ⟨A, wV⟩ := headerValues_wf hl derives w ok
-  rw [rootAt_quiet wV (header_wf hl derives wV).1] at hr
+  rw [rootTyOf_quiet wV (header_wf hl derives wV).1] at hr
   rcases headerValues_roots hl derives w hf with e | ⟨b, root, t, hc, h1, h2, e, hn⟩
-  · rw [rootAt_same wS A.kept (rootVer_of_roots e r)] at hr
-    exact Or.inl (rootAt_summaries hl w hf hr)
+  · rw [rootTyOf_same wS A.kept (HeaderSummary.rootVer_of_roots e r)] at hr
+    exact Or.inl (rootTyOf_summaries hl w hf hr)
   · have e' : ∀ r, (headerValues σ derives st h).rootVer r =
-        ((headerSummaries st h).setRoot b.root b.ver).rootVer r := rootVer_of_roots e
+        ((headerSummaries st h).setRoot b.root b.ver).rootVer r := HeaderSummary.rootVer_of_roots e
     by_cases he : r = b.root
-    · rw [he, rootAt_some ((e' _).trans (setRoot_rootVer_self _ _ _)) (tyOf_of_mem wV.nodup hn)] at hr
+    · rw [he, rootTyOf_some ((e' _).trans (setRoot_rootVer_self _ _ _)) (tyOf_of_mem wV.nodup hn)] at hr
       exact Or.inr ⟨b, root, hc, he, h1, h2.trans hr⟩
-    · rw [rootAt_same wS A.kept ((e' r).trans (setRoot_rootVer_ne _ _ he))] at hr
-      exact Or.inl (rootAt_summaries hl w hf hr)
+    · rw [rootTyOf_same wS A.kept ((e' r).trans (setRoot_rootVer_ne _ _ he))] at hr
+      exact Or.inl (rootTyOf_summaries hl w hf hr)
 
 end Kernel.DescribeProof.RootTypes
