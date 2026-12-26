@@ -917,7 +917,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     exfalso
     have fresh := StatementBindings.fresh_root (A := (f.origin ++ [(M1.counts f.origin).started], 0)) reach res
       (fun inside => by
-        have bound := (PlaceFrame.reached reach.2.2.1.raw).2.2.child _ _ inside
+        have bound := reach.2.2.1.placed.2.2.child _ _ inside
         rw [S.hM1c] at bound
         exact Nat.lt_irrefl _ bound) (entryName p.1)
     rw [start_store hss, S.hM1] at saved
@@ -940,7 +940,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       · exact first
     have fresh := StatementBindings.fresh_root (A := (f.origin, (M1.counts f.origin).acts)) reach res
       fun inside => by
-        have bound := (PlaceFrame.reached reach.2.2.1.raw).2.2.number _ inside
+        have bound := reach.2.2.1.placed.2.2.number _ inside
         rw [S.hM1c] at bound
         exact Nat.lt_irrefl _ bound
     refine set_keys_one (st := st) h2 rfl others

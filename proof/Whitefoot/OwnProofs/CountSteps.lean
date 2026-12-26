@@ -177,7 +177,7 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
     (due : st.pending = p :: rest)
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e)
     (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
-  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
+  have unique : Unique m.store := reach.2.2.1.wellFormed.2.1
   have out := count.out mem (Moves.still (Θ := .nothing) (s := st.id) (hs := st.holding) (m' := m) rfl rfl rfl rfl rfl)
   have ready := (count.queue st mem).ready
   have item := (count.queue st mem).items p (by rw [due]; exact List.mem_cons_self)
@@ -295,7 +295,7 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
           exact .inr ⟨w, List.mem_cons_self⟩
         · cases h
       · -- the object lived until now, so no strand owed the release of its state
-        obtain ⟨ob', found', _, alive⟩ := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.2.2.2.2.2 st mem o none
+        obtain ⟨ob', found', _, alive⟩ := reach.2.2.1.wellFormed.2.2.2.2.2.2 st mem o none
           (by rw [due]; exact List.mem_cons_self)
         have lives : HandleCount.life m o = some true := by
           unfold HandleCount.life
@@ -365,7 +365,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have all := reached_inv1 reach.1 reach.2.2.1
   have nd := all.1.1
-  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
+  have unique : Unique m.store := reach.2.2.1.wellFormed.2.1
   have strands := joining_full live found open_ more idle mode frames hss
   have done := joining_done live found open_ more idle mode hss
   have within : st.within = [] := (all.1.2.2 st mem).within
@@ -602,13 +602,13 @@ theorem whole_step (reach : R.Reached m) (joins : Joins R m.strands) (found : m.
     (count : Count R (fun _ => 0) m hist) (listed : Listed R hist hist' m st.id)
     (names : StatementBindings.Back R m m₂) (hss : stepStrand R.code R.env m st.id = .next m₂ e) :
     Whole R st.id m m₂ hist' := by
-  have inv := FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)
+  have inv := reach.2.2.1.inv
   have more := ((FrameStep.frameWalk R.code R.env st.id).strandStep (FrameStep.Rel.refl inv) hss).trace
   refine ⟨names, fun h => h.back more, fun y hy ne owes a ha eq => ?_, fun H' eq => ?_⟩
   rotate_right
   · obtain ⟨_, _, H, before, grows⟩ := listed H' eq
     exact (count.typed H before).passed reach count.registry count.active grows names
-  have record := StrandOrigins.everyone reach.2.2.1.raw st.id st found
+  have record := reach.2.2.1.everyone st.id st found
   obtain ⟨_, moved⟩ := StrandOrigins.own inv record found hss
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
   have there := strand?_of_nodup nd hy
@@ -647,7 +647,7 @@ theorem row_taken (keeps : R.RowsKeepHandles) (starts : R.StartsWalkTheirType) (
   have fresh_ : ∀ o ob, (o, ob) ∈ (m.afterRow st.id store evs).objects → o.2 < (m.counts o.1).creations := by
     intro o ob h
     obtain ⟨ob', h⟩ := claims_objects _ _ h
-    refine (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.2.2.2.1 o ob' ?_
+    refine reach.2.2.1.wellFormed.2.2.2.2.1 o ob' ?_
     have same : (Machine.emit ({ m with store := store } : Machine P) st.id (evs.map RowEvent.toEvKind)).objects =
         m.objects := by
       unfold Machine.emit
@@ -669,7 +669,7 @@ theorem row_taken (keeps : R.RowsKeepHandles) (starts : R.StartsWalkTheirType) (
     · refine good_root fun v here => absurd (active _ _ _ here) ?_
       have exec := res
       unfold Realized.result at exec
-      rw [(row_kept _ ⟨(reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1, count.active, rfl⟩ exec).acts]
+      rw [(row_kept _ ⟨reach.2.2.1.wellFormed.2.1, count.active, rfl⟩ exec).acts]
       exact new
     · refine good_root fun v here => ?_
       obtain ⟨ob, found⟩ := Option.isSome_iff_exists.mp
@@ -900,7 +900,7 @@ theorem counted (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (e
     | terminate =>
       have counted : HandlesCountedIn m := (old here).elim Count.counted fun h => h.2.1
       obtain ⟨status, ended, _, _, _, _, _, traced⟩ := stepAt_terminate taken
-      have recorded := (ReleaseTrace.of_reaches (R := R) reachableWellFormed here.1 here.2.2.1).1
+      have recorded := (ReleaseTrace.of_reaches (R := R) SeqRun.machinesWellFormed here.1 here.2.2.1).1
       exact .inr ⟨by rw [ended]; rfl, counted.terminate taken, .inl ⟨_,
         by rw [traced recorded, Array.toList_push]; exact List.mem_append_right _ List.mem_cons_self, status, rfl⟩⟩
 

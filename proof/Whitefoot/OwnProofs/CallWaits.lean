@@ -1354,7 +1354,7 @@ inductive FirstOperand (d : RowDone C P Ty) (before : Store) : Ev Ty → Prop wh
 boundary, even if the node has already written other roots. -/
 private theorem RowDone.constantsBefore (cut : d.boundary d.node.evs.dropLast before prior)
     {b : Body Ty} (member : b ∈ d.R.prog) : constantsHeld d.R.tc [b] before = true := by
-  have hc := constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1.raw
+  have hc := d.reached.2.2.1.constantsHeld d.reached.2.2.2.1
   have body := List.all_eq_true.mp hc b member
   obtain ⟨row, _, rest⟩ := cut.2.2
   have suffix := ConstantsKept.execRow_consts d.st.reach row rest
@@ -1434,7 +1434,7 @@ private theorem RowDone.inheritedSlot {dest : Place} {old : Owned}
   | constant _ =>
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     obtain ⟨_, path, _⟩ := cut.2.2
-    have bound := path.boundAt (FrameStep.inv_reaches d.running.1.raw (FrameStep.inv_start d.R.code)).bound
+    have bound := path.boundAt d.running.1.inv.bound
     have roots (r : Root) (present : (before.root? r).isSome = true) : before.rootExists r = true := by
       cases r with
       | binding act name => exact List.contains_iff_mem.mpr (bound act name present)
@@ -1805,7 +1805,7 @@ private theorem CheckedCall.localArgument
       exact after
   refine ⟨?_, full, by simp [typedAt, typeUnder, Place.binding, Place.covers, rt]⟩
   obtain ⟨_, path, _⟩ := cut.2.2
-  have bound := path.boundAt (FrameStep.inv_reaches d.running.1.raw (FrameStep.inv_start d.R.code)).bound
+  have bound := path.boundAt d.running.1.inv.bound
   have active := bound d.f.act x (holds_of_holdsFitExcept_nil full)
   simp [Store.placeExists, Place.binding, Store.rootExists, active]
 
@@ -1973,7 +1973,7 @@ private theorem LengthsPlaced.of_held {pre : List (Ev Ty)} {p : RPlace Ty} (cut 
   have len := h n i b es step pick
   obtain ⟨_, m, _, _, _, _, value⟩ := lengthPlace_iff.mp len
   obtain ⟨_, path, _⟩ := cut.2.2
-  have bound := path.boundAt (FrameStep.inv_reaches d.running.1.raw (FrameStep.inv_start d.R.code)).bound
+  have bound := path.boundAt d.running.1.inv.bound
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   have prim : d.context.tc.primitive d.context.tc.word = true := law.word_primitive
   refine PlacedAt.of_word (lengthPlace_word len) (rel_placeExists_of_get ?_ value).1
@@ -2127,7 +2127,7 @@ theorem CheckedCall.argumentRoots {G : TargetMap}
     obtain rfl : t = u := congrArg Prod.fst (Option.some.inj (decl.symm.trans declared))
     obtain rfl : x = y := Option.some.inj (sel.symm.trans picked)
     obtain ⟨_, path, _⟩ := cut.2.2
-    have bound := path.boundAt (FrameStep.inv_reaches d.running.1.raw (FrameStep.inv_start d.R.code)).bound
+    have bound := path.boundAt d.running.1.inv.bound
     refine ⟨v, x, root, sel, ?_⟩
     by_cases typed : RowEdit.selectionTyped d.R.tc before (d.R.rootTy d.st.frames before) t x = true
     · refine Or.inl (SelectionAt.of_fit bound typed ?_)
@@ -3375,7 +3375,7 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
   have present := List.all_eq_true.mp sel.existsAt q qw
   have law := facts.cells
   obtain ⟨_, path, _⟩ := cut.2.2
-  have bound := path.boundAt (FrameStep.inv_reaches d.running.1.raw (FrameStep.inv_start d.R.code)).bound
+  have bound := path.boundAt d.running.1.inv.bound
   -- a selected place in an older activation fits but at the selection's holes
   have outer (hout : outsideAct d.f.act q = true) : ∃ a,
       (RowEdit.addressTy d.R.tc before (d.R.rootTy d.st.frames before) q = some a ∨

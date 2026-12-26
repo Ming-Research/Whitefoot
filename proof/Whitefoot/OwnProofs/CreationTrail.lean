@@ -134,7 +134,7 @@ omit [DecidableEq Ty] in
 theorem creates_fresh {o : ObjId} {t : Ty} (h : Creates R m s o t) :
     m.obj? o = none ∧ ∀ w, (o, w) ∉ m.walks := by
   obtain ⟨_, f, _, _, _, _, _, _, _, _, _, _, _, _, _, run, _, _, _, _, _, key⟩ := h
-  have bound := (reachableWellFormed C P R.code R.env m run.1.raw).2.2.2.2.1
+  have bound := run.1.wellFormed.2.2.2.2.1
   have none_ : ∀ ob, (o, ob) ∉ m.objects := fun ob mem => by
     have less := bound o ob mem
     rw [key] at less
@@ -148,7 +148,7 @@ theorem creates_fresh {o : ObjId} {t : Ty} (h : Creates R m s o t) :
       rw [eq] at hx
       exact none_ ob hx
     simp [Machine.obj?, absent]
-  · have keyed := ObjectWalks.reached run.1.raw
+  · have keyed := run.1.keyed
     have mem : o ∈ m.objects.map Prod.fst := by
       rw [keyed]
       exact List.mem_map.mpr ⟨_, mem, rfl⟩

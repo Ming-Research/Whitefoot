@@ -81,7 +81,7 @@ private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
           t.root? (.binding w.act (tempName "arg" i)) :=
         bind_fold_other args (t.beginActivation w.act) missing
       rw [store, eq] at root
-      have inv := FrameStep.inv_reaches run.1.raw (FrameStep.inv_start R.code)
+      have inv := run.1.inv
       obtain ⟨bound, acts, _⟩ := FrameStep.execRow_frame _ _ _ _ _ _ row inv.bound
       have mem := bound w.act (tempName "arg" i) (by rw [root]; rfl)
       rw [acts] at mem
@@ -137,7 +137,7 @@ theorem SeqRun.callAliasing : SeqRun.CallAliasing := by
     entry_places_selected reach.1 run₀ point₀ row hb' hn' last called (run₀.1.honest step)
   have pos : 0 < f₁.act.2 := by
     rw [fresh]
-    exact (FrameStep.inv_reaches run₀.1.raw (FrameStep.inv_start R.code)).first _
+    exact run₀.1.inv.first _
   let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, pos⟩
   let chosen := fun p => ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path
   have started : R.At m₁ := run₀.1.tail step

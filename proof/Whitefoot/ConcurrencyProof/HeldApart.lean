@@ -185,4 +185,13 @@ theorem heldApart {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
   · exact (StepWalk.source (HeldApart.movesWalk c env src.concerns) (HeldApart.movesHost src.concerns)
       (HeldApart.Moves.refl _ _) step).apart old
 
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.heldApart (h : R.At m) : HeldApart.Apart m := Kernel.heldApart h.raw
+
+end
+
 end Kernel

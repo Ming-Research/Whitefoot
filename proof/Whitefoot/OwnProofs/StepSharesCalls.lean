@@ -177,7 +177,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
           intro x v old
           have none : store.root? (.binding A x) = none := StatementBindings.fresh_root reach hres (fun inside => by
             rw [actEq] at inside
-            exact Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1.raw).2.2.number _ inside)) x
+            exact Nat.lt_irrefl _ (reach.2.2.1.placed.2.2.number _ inside)) x
           unfold Store.root? at none
           have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
           simp at no

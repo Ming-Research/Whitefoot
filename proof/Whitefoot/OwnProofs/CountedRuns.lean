@@ -45,7 +45,7 @@ private theorem grows {u v : Machine P} (path : R.Passes u v)
   induction path with
   | refl => exact Nat.le_refl _
   | step a b d src first _ ih =>
-    exact Nat.le_trans (Nat.le_of_lt (StrandSteps.taken_lt reach.raw (reach.honest first))) (ih (reach.tail first))
+    exact Nat.le_trans (Nat.le_of_lt (reach.taken_lt first)) (ih (reach.tail first))
 
 /-- What `Realized.Reached` of a machine gives there: both invariants and the
 count. -/
@@ -98,7 +98,7 @@ private theorem facts (real : R.realizes)
     have outside := outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare
     have passed : ∀ (u : Machine P) (src : StepSource), R.At u →
         R.Goes u src m → u.taken < n ∧ R.Reached u := fun u src before last =>
-      have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt before.raw (before.honest last)) (Nat.le_of_lt_succ below)
+      have less : u.taken < n := Nat.lt_of_lt_of_le (before.taken_lt last) (Nat.le_of_lt_succ below)
       ⟨less, real, holds, before, constants, fun w start path =>
         ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
     refine ⟨?_, outside, contents m reach,
@@ -106,7 +106,7 @@ private theorem facts (real : R.realizes)
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u src before last
-      exact HeldLive.All.step (ih u before less).statementsLive (OtherStep.Inv.path before.raw (OtherStep.Inv.start R.code))
+      exact HeldLive.All.step (ih u before less).statementsLive before.owes
         (agreed keeps quiet exits starts here).2 (before.honest last)
 
 end CountedRuns

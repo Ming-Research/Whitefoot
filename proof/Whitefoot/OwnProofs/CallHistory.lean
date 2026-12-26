@@ -1357,7 +1357,7 @@ theorem SeqRun.StepFrom.callFresh {entry resume : P} {args : List (String × Hel
   have old : a ∉ m.store.acts := by
     intro mem
     have bound : ((m.afterRow st.id store evs).counts f.origin).acts < (m.counts f.origin).acts :=
-      (PlaceFrame.reached h.1.2.2.1.raw).2.2.number _ mem
+      h.1.2.2.1.placed.2.2.number _ mem
     rw [Machine.afterRow_counts] at bound
     exact Nat.lt_irrefl _ bound
   have none := StatementBindings.fresh_root h.1 hr old

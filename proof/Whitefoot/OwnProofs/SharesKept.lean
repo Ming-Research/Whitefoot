@@ -1222,10 +1222,10 @@ structure After (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P
 
 theorem roots_nodup (reach : R.Reached m) (res : R.result m st f = .ok store evs ctl) :
     (store.roots.map (·.1)).Nodup := by
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
+  have wf := reach.2.2.1.wellFormed
   have exec := res
   unfold Realized.result at exec
-  exact (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1.raw⟩ exec).1
+  exact (Reachability.Clean.row _ ⟨wf.2.1, reach.2.2.1.activationIds_nodup⟩ exec).1
 
 /-- The node's run and its machine's agreement as one context. -/
 def contextOf (reach : R.Reached m) (history : R.AgreedRun m)

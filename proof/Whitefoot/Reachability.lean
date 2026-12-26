@@ -939,4 +939,18 @@ theorem reachableWellFormed : ReachableWellFormed := by
   have none := List.filter_eq_nil_iff.mp (List.length_eq_zero_iff.mp zero)
   exact none _ owed (by simp)
 
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.wellFormed (h : R.At m) : m.WellFormed := reachableWellFormed C P R.code R.env m h.raw
+
+theorem SeqRun.At.activationIds_nodup (h : R.At m) : m.store.acts.Nodup := Kernel.activationIds_nodup h.raw
+
+end
+
+/-- Every machine of a run is well formed. -/
+theorem SeqRun.machinesWellFormed : SeqRun.MachinesWellFormed := fun _ _ _ _ _ _ h => h.wellFormed
+
 end Kernel

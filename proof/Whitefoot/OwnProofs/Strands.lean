@@ -1453,7 +1453,7 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             rw [hM1s] at h2
             rw [hM1c] at hSid
             unfold StrandsShape; rw [h2]
-            have inv := FrameStep.inv_reaches hrm.raw (FrameStep.inv_start R.code)
+            have inv := hrm.inv
             have fresh : ∀ y ∈ m.strands, y.id ≠ S.id := by
               intro y hy he
               have r := inv.ids y hy

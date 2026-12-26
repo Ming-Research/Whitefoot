@@ -847,7 +847,7 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   obtain ⟨prem, ⟨s, run⟩, point⟩ := hr
   obtain ⟨real, proves, reached, _, _, constants, _⟩ := prem
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
-  obtain ⟨k, le, fit, nderef⟩ := start frame (constantsHeld_reached constants reached.raw)
+  obtain ⟨k, le, fit, nderef⟩ := start frame (reached.constantsHeld constants)
     (List.mem_of_getElem? hb) place root nonempty typed
   have all := follow law (proves m s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed
     fit nderef (p.steps.length - k) (by omega)

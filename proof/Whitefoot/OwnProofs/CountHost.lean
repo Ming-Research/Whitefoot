@@ -547,7 +547,7 @@ theorem production (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (r
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have idle : st.pending = [] := HostCalls.idle reach.1 reach.2.2.1 mem ⟨_, _, _, _, _, mode⟩
-  have unique := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
+  have unique := reach.2.2.1.wellFormed.2.1
   have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id ks)
       (says R hist' m'.strands) := .emit _ _ _
   have wrote' := writes_none (R := R) (hist := hist') (xs := m'.strands) (s := st.id) (hs := st.holding)
@@ -564,7 +564,7 @@ theorem production (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (r
       fun _ => rfl
     all_goals rfl
   have back : Whole R st.id m m' hist' := by
-    have inv := FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)
+    have inv := reach.2.2.1.inv
     have more := (FrameStep.stepAt_rel inv step).trace
     refine ⟨StatementBindings.production_back reach step, fun edge => edge.back more, fun _ _ _ _ a there _ => ?_,
       typed⟩
@@ -603,7 +603,7 @@ theorem resume (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (run :
     · rw [Option.some.inj (given.symm.trans some')]
       exact outcome
   rw [Strand.reached_nil shape.redirect] at wrote
-  have unique := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
+  have unique := reach.2.2.1.wellFormed.2.1
   have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id [.hostResume k])
       (says R hist' m₂.strands) := .emit _ _ _
   have put := write_none (R := R) (hist := hist') (xs := m₂.strands) (start.unique unique) wrote (count.out mem start)

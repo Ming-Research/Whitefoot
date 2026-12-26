@@ -1281,4 +1281,17 @@ theorem memberOtherSteps : MemberOtherSteps := by
   exact memberKept before.reached (before.faithful.counted m ⟨before.reached, .refl _⟩) state h hx active mem
     taken (concerns_ne state h still mem taken ne) current
 
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
+
+theorem SeqRun.At.owes (h : R.At m) : OtherStep.Inv m := OtherStep.Inv.path h.raw (OtherStep.Inv.start R.code)
+
+theorem SeqRun.At.deadStays {src : StepSource} (h : R.At m) (step : stepAt R.code R.env m src = some m') :
+    OtherStep.DeadStays m m' :=
+  OtherStep.deadStays_step h.raw step
+
+end
+
 end Kernel

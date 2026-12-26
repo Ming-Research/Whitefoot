@@ -796,7 +796,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
   · intro x named
     rw [Machine.afterRow_counts] at named
     have child : f.origin ++ [(m.counts f.origin).started] = t := named
-    have below := (FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)).ids other memT
+    have below := reach.2.2.1.inv.ids other memT
     rw [ExitOthers.strand_id hother, ← child] at below
     exact Nat.lt_irrefl _ (below f.origin (m.counts f.origin).started (List.prefix_refl _))
   · intro kind named
@@ -1063,6 +1063,11 @@ theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop} {src : StepSource}
     subst root
     exact moved (quiet.acts b x hr).symm
 
+omit [DecidableEq Ty] in
+theorem _root_.Kernel.SeqRun.At.same_of_quiet {Z : Root → Prop} {src : StepSource} (h : R.At m)
+    (step : stepAt R.code R.env m src = some m') (quiet : Quiet Z m m') : SameOn Z m.store m'.store :=
+  OtherStrands.same_of_quiet h.raw step quiet
+
 /-- A step of a strand, one it owes included, leaves every root another strand
 with a frame can read as it was. What a step owes writes no store, or consumes
 a binding of an activation of its own strand, or the root of an object whose
@@ -1072,7 +1077,7 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
     SameOn (Readable t other.holding) m.store m'.store := by
   obtain ⟨reach, _, found, step, _⟩ := id hfrom
   by_cases pending : st.pending = []
-  · exact same_of_quiet (src := .strand s) reach.2.2.1.raw step (step_quiet hfrom pending ne hother busy)
+  · exact reach.2.2.1.same_of_quiet (src := .strand s) step (step_quiet hfrom pending ne hother busy)
   obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
   have live := (stepStrand_next_shape next).1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
@@ -1152,7 +1157,7 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
   have kept : m'.strand? t = some other := by
     apply Classical.byContradiction
     intro changed
-    have absent := ((frameRecords C P R.code R.env m m' (.strand s) reach.2.2.1.raw step).1 t ne
+    have absent := ((reach.2.2.1.records (src := .strand s) step).1 t ne
       (by rw [hother]; exact changed)).1
     rw [hother] at absent
     cases absent
@@ -1170,7 +1175,7 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
       obtain ⟨new, after, apart⟩ := quiet.events
       rw [← frames]
       exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach live hfrom.2.2.2.2.2.2.2 hother kept rfl
-        (OtherStrands.same_of_quiet (src := .strand s) reach.2.2.1.raw step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
+        (reach.2.2.1.same_of_quiet (src := .strand s) step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
         ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
   · exact (owedStepAgrees C P Ty R m m' s st hfrom pending).2 going t other kept
 

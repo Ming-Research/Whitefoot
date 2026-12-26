@@ -2129,7 +2129,7 @@ private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
   intro m m' src hr _ inv step
   have step := hr.2.2.1.honest step
   have hrm := hr.2.2.1
-  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm.raw (FrameStep.inv_start R.code)) step
+  have rel := FrameStep.stepAt_rel hrm.inv step
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m s = some m' := step

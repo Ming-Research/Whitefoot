@@ -307,7 +307,7 @@ theorem start_clean : Clean d d.m.store := by
         · rw [Creation.argument_machine] at user
           cases user
     | constant x =>
-      have held := constantsHeld_fit (s := d.m.store) (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1.raw) ty
+      have held := constantsHeld_fit (s := d.m.store) (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1) ty
       obtain ⟨w, get, _⟩ := holdsFit_get held (by simp [exemptUnder])
       rw [Store.get?_root, root] at get
       cases get

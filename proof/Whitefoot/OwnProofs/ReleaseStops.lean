@@ -425,7 +425,7 @@ theorem control_excluded (S : Setting R m st) (running : R.Running m st.id st f)
     exact (PlaceFrame.rowFrame exec).1
   have there : f.act ∈ (m.afterRow st.id store evs).store.acts := by
     rw [made, acts]
-    exact frameActivationsExist C P R.code R.env m st.id st S.reach.2.2.1.raw S.found f
+    exact S.reach.2.2.1.frameLive (f := f) S.found
       (by rw [stack]; exact List.mem_cons_self)
   cases ctl
   case ret r =>
@@ -442,8 +442,8 @@ theorem control_excluded (S : Setting R m st) (running : R.Running m st.id st f)
     have unique : Unique store := by
       have exec := res
       unfold Realized.result at exec
-      exact (Reachability.Clean.row _ ⟨(reachableWellFormed C P R.code R.env m S.reach.2.2.1.raw).2.1,
-        activationIds_nodup S.reach.2.2.1.raw⟩ exec).1
+      exact (Reachability.Clean.row _ ⟨S.reach.2.2.1.wellFormed.2.1,
+        S.reach.2.2.1.activationIds_nodup⟩ exec).1
     have idle : ((m.afterRow st.id store evs).store.held f.act (x.redirect.map (·.2))).any Held.releaseWork =
         false := by
       rw [made]
@@ -540,7 +540,7 @@ theorem join_stops (reach : R.Reached m) (found : m.strand? st.id = some st) (re
       cases step
       rfl
     | some v =>
-      have there := frameActivationsExist C P R.code R.env m st.id st reach.2.2.1.raw found g
+      have there := reach.2.2.1.frameLive (f := g) found
         (by rw [frames]; exact List.mem_cons_self)
       obtain ⟨M, wrote⟩ := whole_written (M := m.emit st.id ([i].map EvKind.join)) (s := st.id)
         (hs := st.reach.writeHolding) (a := g.act) (y := name) (v := v) (by rw [Machine.emit_store]; exact there)
@@ -589,7 +589,7 @@ theorem SeqRun.releaseStopsExcluded : SeqRun.ReleaseStopsExcluded := by
     | drop a =>
       have ready := (count.queue st mem).ready
       rw [due] at ready
-      have idle := activation_idle (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1 ready.2.1
+      have idle := activation_idle reach.2.2.1.wellFormed.2.1 ready.2.1
       simp only [pendingStep, idle, Bool.false_eq_true, ↓reduceIte] at step
       cases step
   | nil =>

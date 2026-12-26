@@ -421,7 +421,7 @@ theorem consts : ConstantsKept.ConstsSame d.m.store d.store :=
 /-- A constant has its type's shape at the cut. -/
 theorem constant_fit {x : String} {t : Ty} (ty : d.R.rootTy d.st.frames d.store (.constant x) = some t) :
     holdsFitExcept d.R.tc d.store t ⟨.constant x, []⟩ [] = true :=
-  constantsHeld_fit (constantsHeld_same d.consts (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1.raw)) ty
+  constantsHeld_fit (constantsHeld_same d.consts (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1)) ty
 
 theorem acts : d.store.acts = d.m.store.acts :=
   d.path.keeps (Q := fun s => s.acts = d.m.store.acts) rfl fun move h => (RowFormedStep.advance_acts move).trans h

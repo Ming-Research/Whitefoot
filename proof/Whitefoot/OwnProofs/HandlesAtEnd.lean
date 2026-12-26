@@ -115,7 +115,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : R.
       exact ⟨h1, h2, h3, h4⟩
     · obtain ⟨h1, h2, h3, h4, _⟩ := over y hy (rest y hy root)
       exact ⟨h1, h2, h3, h4⟩
-  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
+  have unique : Unique m.store := reach.2.2.1.wellFormed.2.1
   have clean : ∀ a ∈ m.store.acts, Clean m.store a := by
     intro a ha
     obtain ⟨y, hy, _, cover⟩ := count.cover a ha
@@ -175,7 +175,7 @@ theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun 
     · have := balance o
       have := left o
       omega
-    · have root := Store.root?_of_mem (wf C P R.code R.env m reach.2.2.1.raw).2.1 mem
+    · have root := Store.root?_of_mem (wf _ _ _ R m reach.2.2.1).2.1 mem
       have := held o (by rw [root]; rfl)
       have := balance o
       omega
@@ -186,7 +186,7 @@ the scope and return, count and terminal parts. The agreement of the machines
 the run reaches is what `allAgree_of_reached` gives from the step obligations
 of `FramesAgree`. -/
 theorem releasedExactlyOnce_of_obligations
-    (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P) :
     R.premises m → R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType →
@@ -264,7 +264,7 @@ theorem HandlesEndedOrKept.allEnded {P : Type} {m : Machine P} (h : HandlesEnded
 /-- Every handle of a sequential program has ended when its entry returns with
 a handle-free status. -/
 theorem allHandlesEnded_of_sequential
-    (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
     (hm : R.premises m) (rows : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (exits : R.ExitsWalkTheirType)

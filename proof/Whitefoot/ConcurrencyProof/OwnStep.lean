@@ -379,4 +379,13 @@ theorem strand?_of_nodup {P : Type} {m : Machine P} {y : Strand P} (nd : (m.stra
     (hy : y ∈ m.strands) : m.strand? y.id = some y :=
   OwnStep.find?_of_nodup nd hy
 
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.strandIds_nodup (h : R.At m) : (m.strands.map (·.id)).Nodup := Kernel.strandIds_nodup h.raw
+
+end
+
 end Kernel

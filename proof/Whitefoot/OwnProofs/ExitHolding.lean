@@ -261,7 +261,7 @@ theorem unheld {s : StrandId} {st : Strand P} (reach : R.Reached m) (hs : m.stra
   obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
   have same : q = (z, (m.counts z).creations) := by simpa using List.find?_some hq
   subst same
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
+  have wf := reach.2.2.1.wellFormed
   exact Nat.lt_irrefl _ (wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq))
 
 end Hold

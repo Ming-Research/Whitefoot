@@ -464,11 +464,11 @@ theorem returnAgrees : ReturnAgrees := by
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
         reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
         shared := SeqRun.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
-    have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
+    have wf := reach.2.2.1.wellFormed
     have clean : Reachability.Clean store := by
       have exec := hr
       unfold Realized.result at exec
-      exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1.raw⟩ exec
+      exact Reachability.Clean.row _ ⟨wf.2.1, reach.2.2.1.activationIds_nodup⟩ exec
     obtain ⟨⟨found, none⟩, control⟩ := returned h hp hm hs hr
     rcases control with ⟨saved, stored, trace⟩ | ⟨q, v, saved, rfl, fixed, put, trace⟩
     · obtain ⟨head, _, older⟩ := popped (d := d) hs rfl before clean.1
@@ -484,7 +484,7 @@ theorem returnAgrees : ReturnAgrees := by
     · obtain ⟨t, v', result, eq, fit, fi, k, next, bg, nodeg, prev, sid, caller, site, post, events, entry, args,
         pointg, edge, bodyg, atNodeg, called, runs, pointSite, act, res, kept, kind⟩ := h.received hp hm hs hr point body saved
       obtain rfl := (List.cons.inj eq).1
-      have wf' := reachableWellFormed C P R.code R.env m' (reach.2.2.1.tail h.2.2.2.2.2.2.2).raw
+      have wf' := (reach.2.2.1.tail h.2.2.2.2.2.2.2).wellFormed
       obtain ⟨head, older⟩ := result_agrees (d := d) (m' := m') hs rfl before clean.1 (clean.drop f.act).1 wf'.2.1
         saved result fit fixed put ⟨_, _, trace⟩ (by
           intro fi' next' b' a' point' body' state' entries

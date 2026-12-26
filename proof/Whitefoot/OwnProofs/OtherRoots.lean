@@ -335,7 +335,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
       cases r with
       | constant c =>
         have next : R.At m' := here.2.2.1.tail goes
-        exact ((reaches_keeps_constants next.raw).1 c).trans ((reaches_keeps_constants here.2.2.1.raw).1 c).symm
+        exact (next.constants c).trans (here.2.2.1.constants c).symm
       | binding a x => exact kept _ read fun _ h => nomatch h
       | state o => exact kept _ read fun _ h => nomatch h
       | frozen o => exact kept _ read fun _ h => nomatch h

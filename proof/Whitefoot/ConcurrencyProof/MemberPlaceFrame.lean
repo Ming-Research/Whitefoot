@@ -1658,4 +1658,13 @@ theorem memberPlaceFrame : MemberPlaceFrame := by
   intro C P inst c env u v src p r ok out
   exact (PlaceFrame.step (PlaceFrame.reached r) ok).finish out
 
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.placed (h : R.At m) : PlaceFrame.Valid m := PlaceFrame.reached h.raw
+
+end
+
 end Kernel

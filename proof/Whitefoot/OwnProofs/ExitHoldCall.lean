@@ -28,7 +28,7 @@ theorem act_ne_called {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : 
 theorem id_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
     y.id ≠ o ++ [(m.counts o).started] := by
   intro hid
-  have r := (FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)).ids y hy
+  have r := reach.2.2.1.inv.ids y hy
   rw [hid] at r
   exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
 

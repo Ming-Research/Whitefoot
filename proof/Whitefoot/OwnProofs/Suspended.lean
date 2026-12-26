@@ -306,11 +306,11 @@ open WaitingWrites (entry_writes parts) in
 /-- Block F, part 4 (#1144): `SuspendedFramesAgree`, for every program. -/
 theorem suspendedFramesAgree : SuspendedFramesAgree := by
   intro C P Ty _ _ R m s st f callers store evs ctl reach run stack running old history res
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
+  have wf := reach.2.2.1.wellFormed
   have nd' : (store.roots.map (·.1)).Nodup := by
     have exec := res
     unfold Realized.result at exec
-    exact (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1.raw⟩ exec).1
+    exact (Reachability.Clean.row _ ⟨wf.2.1, reach.2.2.1.activationIds_nodup⟩ exec).1
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := running
   have hi := Realized.ins_of_stateAt body state
   have pass := (Joins.final_pass reach.1.1 reach.1.2.1 body).choose_spec

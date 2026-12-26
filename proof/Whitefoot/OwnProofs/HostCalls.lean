@@ -156,7 +156,7 @@ theorem step_waits {R : SeqRun C P Ty}
             rcases ret_strands hss with h2 | ⟨_, res, _, h2⟩ | ⟨_, _, _, h2⟩ | ⟨g, rest, _, h2⟩
             · rw [h2, hM1s] at hx2
               refine .inl ⟨hx2, fun e => ?_⟩
-              have found := strand?_of_nodup (strandIds_nodup hrm.raw) hx2
+              have found := strand?_of_nodup hrm.strandIds_nodup hx2
               rw [e, hs] at found
               rw [← Option.some.inj found] at hh
               exact running hmode hh
@@ -204,7 +204,7 @@ theorem step_waits {R : SeqRun C P Ty}
           | endExecution name args status dest =>
             rw [ctlEnd_strands hss, hM1s] at hx2
             refine .inl ⟨hx2, fun e => ?_⟩
-            have found := strand?_of_nodup (strandIds_nodup hrm.raw) hx2
+            have found := strand?_of_nodup hrm.strandIds_nodup hx2
             rw [e, hs] at found
             rw [← Option.some.inj found] at hh
             exact running hmode hh
@@ -255,13 +255,13 @@ theorem hostCall_induction {R : SeqRun C P Ty}
     cases h
   · intro m m' src hrm inv goes x hx hh
     have step := hrm.honest goes
-    have found' := strand?_of_nodup (strandIds_nodup (hrm.tail goes).raw) hx
+    have found' := strand?_of_nodup (hrm.tail goes).strandIds_nodup hx
     cases src with
     | strand s =>
       rcases step_waits hreal hrm step (fun y hy hh => (inv y hy hh).1) hx hh with ⟨mem, ne⟩ |
           ⟨st, f, callers, store, evs, name, args, dest, writes, next, made, rfl⟩
       · obtain ⟨idle, q⟩ := inv x mem hh
-        refine ⟨idle, other hrm goes (strand?_of_nodup (strandIds_nodup hrm.raw) mem) found' hh ?_ q⟩
+        refine ⟨idle, other hrm goes (strand?_of_nodup hrm.strandIds_nodup mem) found' hh ?_ q⟩
         rintro t (h | h)
         · cases h
           exact ne
@@ -282,7 +282,7 @@ theorem hostCall_induction {R : SeqRun C P Ty}
         subst hid
         exact ⟨idle, produce hrm goes hs hm q⟩
       · obtain ⟨idle, q⟩ := inv x mem hh
-        refine ⟨idle, other hrm goes (strand?_of_nodup (strandIds_nodup hrm.raw) mem) found' hh ?_ q⟩
+        refine ⟨idle, other hrm goes (strand?_of_nodup hrm.strandIds_nodup mem) found' hh ?_ q⟩
         rintro t (h | h)
         · cases h
         · cases h
@@ -292,7 +292,7 @@ theorem hostCall_induction {R : SeqRun C P Ty}
       obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate step
       rw [hs] at hx
       obtain ⟨idle, q⟩ := inv x hx hh
-      refine ⟨idle, other hrm goes (strand?_of_nodup (strandIds_nodup hrm.raw) hx) found' hh ?_ q⟩
+      refine ⟨idle, other hrm goes (strand?_of_nodup hrm.strandIds_nodup hx) found' hh ?_ q⟩
       rintro t (h | h) <;> cases h
 
 /-- Every strand that waits on the host at a machine of a realized run made

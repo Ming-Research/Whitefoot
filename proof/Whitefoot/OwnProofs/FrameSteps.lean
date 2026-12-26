@@ -1420,7 +1420,7 @@ private theorem step_quiet (reach : R.ReachedWith K m) (step : stepStrand R.code
           simp only [hfr, res] at step
           by_cases same : a = f.act
           · have hf : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-            have inv := FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)
+            have inv := reach.2.2.1.inv
             rw [same]
             refine .inr (.inr ⟨StackOrder.counted reach mem hf, ?_⟩)
             rw [← StackOrder.frameOrigin reach mem f hf]
@@ -1447,7 +1447,7 @@ theorem unrecorded (reach : R.ReachedWith K m) : ∀ a, ¬ FrameStep.Allocated m
   intro x y src hr _ k step a no name
   have step := hr.2.2.1.honest step
   have path := hr.2.2.1
-  have inv := FrameStep.inv_reaches path.raw (FrameStep.inv_start R.code)
+  have inv := path.inv
   have rel := FrameStep.stepAt_rel inv step
   have older : ¬ FrameStep.Allocated x a := fun h =>
     no ⟨Nat.lt_of_lt_of_le h.1 (rel.grow a.1).1, FrameStep.reservedGrow h.2 fun z => (rel.grow z).2⟩
@@ -1529,7 +1529,7 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
   · intro z hz eq
     rw [Machine.afterRow_strands] at hz
     rw [count] at eq
-    have inv := FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)
+    have inv := reach.2.2.1.inv
     have reserved := inv.ids z hz
     rw [eq] at reserved
     exact Nat.lt_irrefl _ (reserved f.origin (m.counts f.origin).started (List.prefix_refl _))

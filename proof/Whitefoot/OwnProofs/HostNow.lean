@@ -143,7 +143,7 @@ theorem now_shares : d.R.AllShare m' := by
     exact level.rests.ranges
   have here : (rowFrames d callers).At d.R d.f d.b d.output := .inl ⟨rfl, rfl, rfl⟩
   refine SharesKept.allShare_step from_ replaced id wf (fun t o ne ho busy r reads => ?_) ?_
-  · exact (OtherStrands.same_of_quiet (src := .strand d.strand) d.reached.2.2.1.raw from_.2.2.2.1
+  · exact (d.reached.2.2.1.same_of_quiet (src := .strand d.strand) from_.2.2.2.1
       (OtherStrands.step_quiet from_ d.running.2.2.2.1 ne ho busy)).root r reads
   · obtain ⟨G, shared⟩ := level.rests.shares
     refine SharesKept.moved_lands (G := G) from_ stack own (f' := { d.f with point := n }) rfl rfl d.point d.body
@@ -192,7 +192,7 @@ theorem others_hold {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : 
     have empty : y.holding = [] := holds
     rw [empty] at ho
     cases ho
-  exact (OtherStrands.same_of_quiet (src := .strand s) from_.1.2.2.1.raw from_.2.2.2.1
+  exact (from_.1.2.2.1.same_of_quiet (src := .strand s) from_.2.2.2.1
     (OtherStrands.step_quiet from_ owes ne (OtherRoots.strand_of from_.1 hy) busy)).root (.state o) ho
 
 theorem others_fit (from_ : d.R.StepFrom d.m d.strand d.st m') : ∀ y ∈ d.m.strands, y.id ≠ d.st.id →

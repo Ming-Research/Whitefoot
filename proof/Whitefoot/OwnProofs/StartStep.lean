@@ -344,7 +344,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have ids : ∀ g ∈ d.st.frames, g.act.1 = d.strand :=
     fun g hg => (ExitHistory.frame_ids d.reached live mem g hg).trans own
   have unused : ∀ y ∈ d.m.strands, y.id ≠ child d :=
-    OwnStep.fresh_child (FrameStep.inv_reaches d.reached.2.2.1.raw (FrameStep.inv_start d.R.code)) d.f.origin
+    OwnStep.fresh_child d.reached.2.2.1.inv d.f.origin
   have apart : d.strand ≠ child d := by
     rw [← own]
     exact unused d.st mem
@@ -395,7 +395,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   -- the new activation is in neither the machine's store nor the row's
   have exec := d.ran
   unfold Realized.result at exec
-  have valid := PlaceFrame.reached d.reached.2.2.1.raw
+  have valid := d.reached.2.2.1.placed
   have unborn : (child d, 0) ∉ d.store.acts := by
     rw [(PlaceFrame.rowFrame exec).1]
     exact PlaceFrame.fresh_child valid (PlaceFrame.Grows.refl _) d.f.origin
@@ -404,8 +404,8 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     have ex := (valid.2.1.row exec) _ _ hv
     exact unborn (by simpa [Store.rootExists] using ex)
   have clean : Reachability.Clean d.store := by
-    have wf := reachableWellFormed C P d.R.code d.R.env d.m d.reached.2.2.1.raw
-    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup d.reached.2.2.1.raw⟩ exec
+    have wf := d.reached.2.2.1.wellFormed
+    exact Reachability.Clean.row _ ⟨wf.2.1, d.reached.2.2.1.activationIds_nodup⟩ exec
   have ranged : rangesWellFormed m'.store = true := by
     rw [store]
     apply List.all_eq_true.mpr

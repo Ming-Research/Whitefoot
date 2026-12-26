@@ -511,7 +511,7 @@ theorem roots_since {gone : List String} {N : Nat} {row₁ : Row P} {s₁ : Stor
 
 /-- A root that holds something at the cut exists. -/
 theorem roots_exist (d : RowPart C P Ty) : RootsExist d.store :=
-  d.path.keeps (Q := RootsExist) (PlaceFrame.reached d.reached.2.2.1.raw).2.1 fun move => RowFormedStep.advance_roots move
+  d.path.keeps (Q := RootsExist) d.reached.2.2.1.placed.2.1 fun move => RowFormedStep.advance_roots move
 
 /-- An atomic statement's binding is a reference variable. -/
 theorem binder_ref (d : RowPart C P Ty) {x : String} (atomic : x ∈ d.b.atomicBinders) : d.b.isRef x = true := by

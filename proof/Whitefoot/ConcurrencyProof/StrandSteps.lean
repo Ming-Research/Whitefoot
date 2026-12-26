@@ -383,4 +383,14 @@ theorem taken_lt {u v : Machine P} {src : StepSource} (reach : Reaches c env (Ma
     · exact rising open_ look found (taken_of_steps count)
 
 end StrandSteps
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
+
+theorem SeqRun.At.taken_lt {src : StepSource} (h : R.At m) (goes : R.Goes m src m') : m.taken < m'.taken :=
+  StrandSteps.taken_lt h.raw (h.honest goes)
+
+end
+
 end Kernel

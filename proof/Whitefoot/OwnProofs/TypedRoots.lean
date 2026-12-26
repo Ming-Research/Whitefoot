@@ -116,8 +116,8 @@ theorem linked_live {K : Machine P → Prop} (reach : R.ReachedWith K m) {z : St
     {a : ActId} {i : StrandId} (h : Linked z a i) : a ∈ m.store.acts := by
   have found := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hz
   rcases h with ⟨g, rest, frames, rfl, _⟩ | ⟨g, hg, rfl, _⟩
-  · exact StrandOrigins.frameLive reach.2.2.1.raw found (by rw [frames]; exact List.mem_cons_self)
-  · exact StrandOrigins.frameLive reach.2.2.1.raw found hg
+  · exact reach.2.2.1.frameLive found (by rw [frames]; exact List.mem_cons_self)
+  · exact reach.2.2.1.frameLive found hg
 
 omit [DecidableEq Ty] in
 /-- A root with a type after a step has that type before, or its activation or
@@ -206,7 +206,7 @@ theorem root_named {K : Machine P → Prop} (reach : R.ReachedWith K m) (frames 
     exact named
   · rw [act] at new
     have found := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hy
-    exact absurd (StrandOrigins.frameLive reach.2.2.1.raw found hf) new.2
+    exact absurd (reach.2.2.1.frameLive found hf) new.2
 
 omit [DecidableEq Ty] in
 /-- A handle has one pair, its object's with the type of the state its own type

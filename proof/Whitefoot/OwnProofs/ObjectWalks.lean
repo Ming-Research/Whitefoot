@@ -311,4 +311,13 @@ theorem Keyed.walk? (h : Keyed m) {o : ObjId} {v : Obj} (found : m.obj? o = some
     simp at none
 
 end ObjectWalks
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.keyed (h : R.At m) : ObjectWalks.Keyed m := ObjectWalks.reached h.raw
+
+end
+
 end Kernel

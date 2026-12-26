@@ -267,7 +267,7 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
   have hids : ∀ g ∈ other.frames, g.act.1 = t :=
     fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (ExitOthers.strand_id hother)
-  have wf0 := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
+  have wf0 := reach.2.2.1.wellFormed
   have hwalk : WalkFacts (Readable t other.holding) m.store :=
     walkFacts_readable reach t other.holding hrangeOld
   have hframes : ∀ g ∈ other.frames, ∀ n, Readable t other.holding (.binding g.act n) :=
@@ -303,7 +303,7 @@ theorem ExitOthers.stackAgrees_kept {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   have reach' : R.At m' :=
     reach.2.2.1.tail step
   exact ExitOthers.stackAgrees_unread (R := R) (v := R.val) states reach hend hother
-    (reachableWellFormed C P R.code R.env m' reach'.raw).2.1 hSame hrangeOld hrange hnew
+    reach'.wellFormed.2.1 hSame hrangeOld hrange hnew
     (val_of_kept (R := R) reach.1 reach.2.2.1 goes step hother hother' hfr) old
 
 /-- `stackAgrees_kept` at a step of a strand. -/

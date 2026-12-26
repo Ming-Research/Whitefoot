@@ -1763,4 +1763,17 @@ theorem started {C : Type} [Code C P] {c : C} {env : Env} {src : StepSource}
   · exact ⟨j, e⟩
 
 end StrandOrigins
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.everyone (h : R.At m) : StrandOrigins.Everyone m := StrandOrigins.everyone h.raw
+
+theorem SeqRun.At.frameLive (h : R.At m) {s : StrandId} {x : Strand P} {f : Frame P} (hs : m.strand? s = some x)
+    (hf : f ∈ x.frames) : f.act ∈ m.store.acts :=
+  StrandOrigins.frameLive h.raw hs hf
+
+end
+
 end Kernel

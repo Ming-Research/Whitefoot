@@ -203,7 +203,7 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
       recorded := fun r w ts root targets => ?_
       rests :=
         { ranges := ExitOthers.rangesWellFormed_of_frameAgrees agree
-          nd := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
+          nd := reach.2.2.1.wellFormed.2.1
           facts := ?_, names := ?_, shares := ?_
           keeps := fun g hg => shares g (List.mem_cons_of_mem _ hg)
           roots := fun above g rest suf p hp => ?_, opened := fun g hg t opened o ho => ?_ }
@@ -355,7 +355,7 @@ theorem produced_level (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
   obtain ⟨_, _, _, _, _, live, _⟩ := HostCalls.produced_strands step
   obtain ⟨bare, _, ready⟩ := awaits f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1)
+    (bare reach.2.2.1.wellFormed.2.1)
   obtain ⟨vs, u, wrote, eq⟩ := OtherRoots.produced_event reach mem mode step
   obtain ⟨td, v, out, fit, after, lands⟩ := (ready rfl).produced reach (stands.static reach mem) wrote
     (Machine.emit_store _ _ _) (Level.emit level _ trivial)
@@ -389,7 +389,7 @@ theorem awaits_waiting (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
         · exact own g (List.mem_cons_of_mem _ hg) y
     refine ⟨fun nd => ?_, ?_, fun fresh => (ready fresh).map move⟩
     · exact unprepared_same (fun n _ => own f List.mem_cons_self n) nd
-        (bare (reachableWellFormed C P R.code R.env m here.2.2.1.raw).2.1)
+        (bare here.2.2.1.wellFormed.2.1)
     · obtain ⟨td, v, out, fit, lands⟩ := last
       exact ⟨td, v, out, fit, move _ List.mem_cons_self _ lands⟩
   · intro m m' x k d ws n here agreed step before mode old k' d' ws' n' p mode' f callers b a stands
@@ -458,7 +458,7 @@ theorem production_others (reach : R.Reached m) (run : R.AgreedRun m) {s t : Str
 theorem production_agrees (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
     (goes : R.Goes m (.host s) m') : R.AllAgree m' := by
   have step := reach.2.2.1.honest goes
-  refine ⟨(FrameStep.inv_reaches (reach.2.2.1.tail goes).raw (FrameStep.inv_start R.code)).record, fun _ t o found => ?_⟩
+  refine ⟨(reach.2.2.1.tail goes).inv.record, fun _ t o found => ?_⟩
   by_cases same : t = s
   · subst same
     exact (production_own reach run goes found).1
@@ -472,7 +472,7 @@ theorem production_agrees (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
     obtain ⟨new, after, apart⟩ := quiet.events
     rw [← frames]
     exact ExitOthers.stackAgrees_kept (src := .host s) stateRootsHeld reach live (fun h => nomatch h) goes before found rfl
-      (OtherStrands.same_of_quiet reach.2.2.1.raw step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
+      (reach.2.2.1.same_of_quiet step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
       ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
 
 theorem production_shares (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
@@ -486,7 +486,7 @@ theorem production_shares (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
   intro g hg
   have ranges : rangesWellFormed m.store = true := ranges_at live run.agree before hg
   exact others_keep_at reach (src := .host s) (fun h => nomatch h) goes live run.agree run.share before found rfl (quiet.ranges ranges)
-    (OtherStrands.same_of_quiet reach.2.2.1.raw step quiet).root g hg
+    (reach.2.2.1.same_of_quiet step quiet).root g hg
 
 theorem production_fits (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
     (step : stepAt R.code R.env m (.host s) = some m') : OpenFit R m' := by
@@ -530,7 +530,7 @@ theorem resumed {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending =
       exact out
   rw [value] at wrote
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1)
+    (bare reach.2.2.1.wellFormed.2.1)
   have after := write_outcome reach (stands.static reach mem) (Level.emit level s (k := .hostResume k) trivial)
     (by rw [Machine.emit_store]; exact lands) fit wrote
   exact ⟨m₁, f, callers, b, a, stands, after, by rw [eq]; rfl, by rw [eq]; rfl, by rw [eq]; exact strands⟩
@@ -558,7 +558,7 @@ theorem resume_shares {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pen
   have found := own_strand from_ strands id
   refine allShare_step from_ strands id (by rw [store]; exact level.rests.ranges) (fun t o ne ho busy r reads => ?_)
     fun g hg => ?_
-  · exact (OtherStrands.same_of_quiet (src := .strand s) from_.1.2.2.1.raw from_.2.2.2.1
+  · exact (from_.1.2.2.1.same_of_quiet (src := .strand s) from_.2.2.2.1
       (OtherStrands.step_quiet from_ owes ne ho busy)).root r reads
   · exact (level.arrives stands from_.1 (src := .strand s) (fun h => nomatch h) from_.2.2.2.2.2.2.2 from_.2.2.1 found rfl
       store (fun r ok => by rw [trace]; exact ok)).2 g hg

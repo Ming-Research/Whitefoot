@@ -365,7 +365,7 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Re
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
+  have wf := reach.2.2.1.wellFormed
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
   have perm := (keeps m s st f fn j store evs ctl running rf.point res).1
   have agrees := (running_agrees run running stack).1

@@ -244,7 +244,7 @@ theorem top_frame {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.
 
 theorem fresh_call {K : Machine P → Prop} (reach : R.ReachedWith K m) (o : StrandId) (name : String) :
     m.store.root? (.binding (o, (m.counts o).acts) name) = none := by
-  obtain ⟨_, roots, bounds⟩ := PlaceFrame.reached reach.2.2.1.raw
+  obtain ⟨_, roots, bounds⟩ := reach.2.2.1.placed
   cases h : m.store.root? (.binding (o, (m.counts o).acts) name) with
   | none => rfl
   | some w =>
@@ -254,7 +254,7 @@ theorem fresh_call {K : Machine P → Prop} (reach : R.ReachedWith K m) (o : Str
 
 theorem fresh_child {K : Machine P → Prop} (reach : R.ReachedWith K m) (o : StrandId) (name : String) :
     m.store.root? (.binding (o ++ [(m.counts o).started], 0) name) = none := by
-  obtain ⟨_, roots, bounds⟩ := PlaceFrame.reached reach.2.2.1.raw
+  obtain ⟨_, roots, bounds⟩ := reach.2.2.1.placed
   cases h : m.store.root? (.binding (o ++ [(m.counts o).started], 0) name) with
   | none => rfl
   | some w =>

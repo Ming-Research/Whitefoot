@@ -862,4 +862,19 @@ theorem constantsHeld_reached {Ty : Type} [Code C P] {c : C} {env : Env} {tc : T
     (hr : Reaches c env (Machine.start c) m) : constantsHeld tc prog m.store = true :=
   constantsHeld_same (reaches_keeps_constants hr).1 h
 
+/-! ## At a machine of a run -/
+
+section
+variable {Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.constants (h : R.At m) : ConstantsKept.ConstsSame (Machine.start R.code : Machine P).store m.store :=
+  (reaches_keeps_constants h.raw).1
+
+theorem SeqRun.At.constantsHeld {tc : TypeCells Ty} {prog : OwnProgram Ty} (h : R.At m)
+    (start : Kernel.constantsHeld tc prog (Machine.start R.code : Machine P).store = true) :
+    Kernel.constantsHeld tc prog m.store = true :=
+  constantsHeld_reached start h.raw
+
+end
+
 end Kernel

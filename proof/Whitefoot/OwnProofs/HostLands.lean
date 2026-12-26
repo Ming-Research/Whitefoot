@@ -386,7 +386,7 @@ theorem enters_state (headers : R.HeadersMatchTheirStatements) (reach : R.Reache
 
 /-- The activation of each frame of a strand's stack exists. -/
 theorem frames_live (reach : R.Reached m) {x : Strand P} (mem : x ∈ m.strands) : ∀ g ∈ x.frames, g.act ∈ m.store.acts :=
-  fun g hg => frameActivationsExist C P R.code R.env m x.id x reach.2.2.1.raw (OtherRoots.strand_of reach mem) g hg
+  fun g hg => reach.2.2.1.frameLive (OtherRoots.strand_of reach mem) hg
 
 theorem row_live (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers) :
     ∀ g ∈ d.f :: callers, g.act ∈ d.store.acts := fun g hg => by
@@ -471,7 +471,7 @@ theorem produce_lands (headers : R.HeadersMatchTheirStatements)
   obtain ⟨f, callers, b, a, stands, _⟩ := stands_waiting reach run live mem mode
   obtain ⟨bare, _, ready⟩ := awaits_waiting reach run mem mode f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1)
+    (bare reach.2.2.1.wellFormed.2.1)
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   have all : writes.map x.reached = writes :=
     (List.map_congr_left fun p _ => Strand.reached_nil red p).trans (List.map_id _)
@@ -494,7 +494,7 @@ theorem resume_lands (headers : R.HeadersMatchTheirStatements)
   obtain ⟨f, callers, b, a, stands, _⟩ := stands_waiting reach run live mem mode
   obtain ⟨bare, ⟨td, v, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1)
+    (bare reach.2.2.1.wellFormed.2.1)
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   have value : w = .owned v := by
     rcases (HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode).2 with none' | some'

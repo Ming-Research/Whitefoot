@@ -53,7 +53,7 @@ theorem release_runs (reach : R.Reached m) (count : Count R (fun _ => 0) m) (mem
     {walk : Owned → List ObjId} {rest : List Pending} (due : st.pending = .release q walk :: rest) {held : Held}
     (get : m.store.get? q = some held) (put : m.store.put q none = some store) (x : Strand P) :
     ∃ n e, pendingStep m x (.release q walk) = .next n e := by
-  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
+  have unique : Unique m.store := reach.2.2.1.wellFormed.2.1
   refine releaseRuns get put fun v eq o => ?_
   subst eq
   have bound := walk_count unique get put (release_visits count mem due get) o

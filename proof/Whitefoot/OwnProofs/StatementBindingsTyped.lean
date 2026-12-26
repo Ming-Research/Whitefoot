@@ -269,7 +269,7 @@ theorem binder_not_bound (reach : R.Reached m) {fn : Nat} {b : Body Ty} (hb : R.
 theorem fresh_root (reach : R.Reached m)
     (hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok u es ctl)
     {A : ActId} (hA : A ∉ m.store.acts) (x : String) : u.root? (.binding A x) = none := by
-  obtain ⟨_, hroots, _⟩ := PlaceFrame.reached reach.2.2.1.raw
+  obtain ⟨_, hroots, _⟩ := reach.2.2.1.placed
   refine PlaceFrame.missing (RootsExist.row hroots hex) ?_
   simp [Store.rootExists, (PlaceFrame.rowFrame hex).1, hA]
 
@@ -464,7 +464,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       exact call_store hss
     have hA : (f.origin, (M1.counts f.origin).acts) ∉ m.store.acts := by
       intro hin
-      have hb := (PlaceFrame.reached reach.2.2.1.raw).2.2.number _ hin
+      have hb := reach.2.2.1.placed.2.2.number _ hin
       rw [hM1c] at hb
       exact Nat.lt_irrefl _ hb
     refine back_of (frames_set h2 fun c hc => ?_) fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
@@ -513,7 +513,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       exact start_store hss
     have hA : (f.origin ++ [(M1.counts f.origin).started], 0) ∉ m.store.acts := by
       intro hin
-      have hb := (PlaceFrame.reached reach.2.2.1.raw).2.2.child _ _ hin
+      have hb := reach.2.2.1.placed.2.2.child _ _ hin
       rw [hM1c] at hb
       exact Nat.lt_irrefl _ hb
     obtain ⟨kn, hkn, _⟩ := hedge

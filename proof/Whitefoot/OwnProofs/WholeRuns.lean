@@ -215,7 +215,7 @@ theorem releaseFixedPerEdge : ReleaseFixedPerEdge :=
   releaseFixedPerEdge_of_parts distinctReleases (occupiedReleases_of_framesAgree framesAgree)
 
 theorem releasedExactlyOnce : ReleasedExactlyOnce := fun _ _ _ _ _ R m =>
-  releasedExactlyOnce_of_obligations reachableWellFormed
+  releasedExactlyOnce_of_obligations SeqRun.machinesWellFormed
     (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
     edgeKeepsAgreement R (allAgree_of_agreeing returnAgrees R) m
 

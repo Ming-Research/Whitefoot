@@ -142,7 +142,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
       simp only [programFormed, Bool.and_eq_true] at wf
       have roots : RootsExist store := by
         rw [← hs]
-        exact (PlaceFrame.reached hfrom.next_reached.2.2.1.raw).2.1
+        exact hfrom.next_reached.2.2.1.placed.2.1
       have types : R.rootTy st.frames store = R.rootTy st.frames m.store :=
         WaitingKept.types_kept hfrom.1 run hres hj hb hn (fun _ h => h) (by
           intro _ _ _ y p q mem

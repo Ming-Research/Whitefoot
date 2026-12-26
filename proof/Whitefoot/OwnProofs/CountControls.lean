@@ -53,7 +53,7 @@ theorem nodup (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m�
   (reached_inv1 T.reach.1 T.reach.2.2.1).1.1
 
 theorem unique (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) : Unique m.store :=
-  (reachableWellFormed C P R.code R.env m T.reach.2.2.1.raw).2.1
+  T.reach.2.2.1.wellFormed.2.1
 
 theorem kept (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) : Kept m.store u := by
   have exec := T.res
@@ -709,7 +709,7 @@ theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
     rw [← (Prod.mk.inj (Option.some.inj point)).1] at named
     exact passed_good T.reach names (fun p hp => T.handed H eq e last p (same ▸ hp)) mem named
   · have found := strand?_of_nodup T.nodup hy
-    exact absurd (act ▸ StrandOrigins.frameLive T.reach.2.2.1.raw found hg) fresh
+    exact absurd (act ▸ T.reach.2.2.1.frameLive found hg) fresh
 
 theorem call {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (T : Taken R m st f callers u evs (.call entry args dests resume) M1 fn j b node hist hist' m₂)
@@ -722,7 +722,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
   have fresh : (f.origin, (M1.counts f.origin).acts) ∉ M1.store.acts := by
     intro mem
     rcases T.moves.acts _ mem with mem | mem
-    · have less := (PlaceFrame.reached T.reach.2.2.1.raw).2.2.number _ mem
+    · have less := T.reach.2.2.1.placed.2.2.number _ mem
       rw [T.row.hM1c] at less
       exact Nat.lt_irrefl _ less
     · cases mem
@@ -796,7 +796,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
   have fresh : (f.origin ++ [(m.counts f.origin).started], 0) ∉ M1.store.acts := by
     intro mem
     rcases T.moves.acts _ mem with mem | mem
-    · exact Nat.lt_irrefl _ ((PlaceFrame.reached T.reach.2.2.1.raw).2.2.child _ _ mem)
+    · exact Nat.lt_irrefl _ (T.reach.2.2.1.placed.2.2.child _ _ mem)
     · cases mem
   have good := T.arguments (args := args) (entry := entry) (a := (f.origin ++ [(m.counts f.origin).started], 0))
     (.inr ⟨_, _, _, rfl⟩) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun y hy g hg act => by

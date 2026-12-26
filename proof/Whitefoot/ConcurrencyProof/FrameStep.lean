@@ -1502,4 +1502,23 @@ theorem frameWrites : FrameWrites := by
   intro C P _ c env m m' s q reach step hq
   exact (stepAt_rel (inv_reaches reach (inv_start c)) step).store q hq
 
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
+
+theorem SeqRun.At.inv (h : R.At m) : FrameStep.Inv m := FrameStep.inv_reaches h.raw (FrameStep.inv_start R.code)
+
+/-- What a step of a source leaves of the strands, objects, counts and members
+that are not its own (`FrameRecords`). -/
+theorem SeqRun.At.records {src : StepSource} (h : R.At m) (step : stepAt R.code R.env m src = some m') :
+    (∀ t, t ≠ src.concerns → m'.strand? t ≠ m.strand? t →
+      m.strand? t = none ∧ ∃ e ∈ stepEvents m m', e.kind = .start t) ∧
+    (∀ o, m'.obj? o ≠ m.obj? o → ∃ e ∈ stepEvents m m', o ∈ e.objects) ∧
+    (∀ x, x ≠ m.originOf src.concerns → m'.counts x = m.counts x) ∧
+    ∀ y ∈ m.members, y ∈ m'.members :=
+  frameRecords C P R.code R.env m m' src h.raw step
+
+end
+
 end Kernel

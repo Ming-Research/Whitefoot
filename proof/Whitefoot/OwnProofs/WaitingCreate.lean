@@ -175,10 +175,10 @@ theorem state_write {o : ObjId} {ctl : Control P} (reach : R.Reached m)
     (fresh : o ∉ st.holding) (ranges : rangesWellFormed store = true) :
     StateWrite store o v s st.holding := by
   have clean : Reachability.Clean store := by
-    have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
+    have wf := reach.2.2.1.wellFormed
     have exec := hres
     unfold Realized.result at exec
-    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1.raw⟩ exec
+    exact Reachability.Clean.row _ ⟨wf.2.1, reach.2.2.1.activationIds_nodup⟩ exec
   refine ⟨state_same fresh s, clean.1, HandleCount.unique_set clean.1 _ _, ranges, ?_,
     walkFacts_of_refs ?_ s st.holding ranges⟩
   · apply List.all_eq_true.mpr

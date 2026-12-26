@@ -95,6 +95,10 @@ theorem At.honest {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h :
     stepAt R.code R.env m src = some m' :=
   (h.1 m h.2).2 src m' goes
 
+/-- `ReachableWellFormed` of the machines of every run. -/
+def MachinesWellFormed : Prop :=
+  ∀ (C P Ty : Type) [Code C P] (R : SeqRun C P Ty) (m : Machine P), R.At m → m.WellFormed
+
 /-- What the run's start has and its steps keep holds at its machines. -/
 theorem At.invariant {R : SeqRun C P Ty} (Q : Machine P → Prop) (start : Q (Machine.start R.code))
     (keep : ∀ (m m' : Machine P) (src : StepSource), R.At m → Q m → R.Goes m src m' → Q m') {m : Machine P}

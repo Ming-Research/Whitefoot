@@ -488,7 +488,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
     rw [output] at left
     refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left ?_ ?_
     · rw [stored]
-      exact bound_object agree carried (PlaceFrame.reached reach.2.2.1.raw).2.1 saved
+      exact bound_object agree carried reach.2.2.1.placed.2.1 saved
         (atomicBindingValid reach run mem hm hfr begins) decl stateTy fit
     · rw [hfr]
       exact ConsumeKeeps.suspendedAgree_valid stored carried rest [] g below
@@ -581,7 +581,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     exact notMine (eq ▸ hi)
   have after : (R.valuedAt m).StackAgrees x [] [] st.frames :=
     ExitOthers.stackAgrees_unread (v := fun _ g => R.val m g) stateRootsHeld reach live hs
-      (dropped_single _ _ (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1) same ranges
+      (dropped_single _ _ reach.2.2.1.wellFormed.2.1) same ranges
       (ranges'.trans ranges.symm)
       ⟨J, E, rfl, fun e he => apart_of_inert (inert e he), endsApart⟩ (fun _ _ _ _ _ _ _ _ _ => .inl rfl) before
   rw [hfr] at after

@@ -1129,7 +1129,7 @@ private theorem goto_frames {st : Strand P} {g : Frame P} {rest : List (Frame P)
   rfl
 
 private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
-    (hseq : R.prog.sequential = true) (wf : ReachableWellFormed) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
+    (hseq : R.prog.sequential = true) (wf : SeqRun.MachinesWellFormed) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
     (hr : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x) (prem : R.premises m) : Inv m := by
   have reach := SeqRun.reached_of_premises prem
@@ -1200,7 +1200,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C 
         refine pending (st := {st with steps := st.steps + 1, pending := rest})
           ⟨hc.id, hc.mode, hc.holding, hc.within, hc.result⟩ h ?_ hs
         intro o r he
-        have hz := (wf C P R.code R.env x pathx.raw).2.2.2.2.2.2 st (by simp [ht])
+        have hz := (wf _ _ _ R x pathx).2.2.2.2.2.2 st (by simp [ht])
         exact hz o r (by rw [hp, he]; exact List.mem_cons_self)
       | nil =>
         rcases hc.mode with mode | ⟨k, dest, writes, next, produced, mode⟩
@@ -1243,7 +1243,7 @@ end Terminal
 ended if the returned status carries none. The other parts supply the return
 and count facts. -/
 theorem Terminal.allHandlesEnded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
-    (hseq : R.prog.sequential = true) (wf : ReachableWellFormed) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
+    (hseq : R.prog.sequential = true) (wf : SeqRun.MachinesWellFormed) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
     (rows : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (owners : ∀ m, R.premises m → R.OwnersReleasedAtRows m) {m : Machine P} (prem : R.premises m)
     (trace : ReleaseTrace m) (count : HandlesCountedIn m) : AllHandlesEnded m := by
@@ -1251,7 +1251,7 @@ theorem Terminal.allHandlesEnded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R 
   rcases Terminal.reached hseq wf agreed rows bare owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
   · simp [h.running] at ended
   · have path := prem.2.2.1
-    have unique := (wf C P R.code R.env m path.raw).2.1
+    have unique := (wf _ _ _ R m path).2.1
     exact trace.ended_eq o (done noHost unique count status o)
 
 end Kernel

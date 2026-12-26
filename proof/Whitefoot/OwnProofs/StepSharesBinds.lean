@@ -440,7 +440,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
   let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowWhole
   -- the started strand's identity is new
-  have inv := FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)
+  have inv := reach.2.2.1.inv
   have fresh : ∀ y ∈ m.strands, y.id ≠ S.id := by
     intro y hy eq
     have r := inv.ids y hy
@@ -518,7 +518,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       have none : store.root? (.binding (S.id, 0) (entryName x.1)) = none := by
         rw [idS]
         exact StatementBindings.fresh_root reach hres
-          (fun inside => Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1.raw).2.2.child _ _ inside)) _
+          (fun inside => Nat.lt_irrefl _ (reach.2.2.1.placed.2.2.child _ _ inside)) _
       rw [stored] at root
       rcases bindArgs_roots store _ args _ (ov_root?_mem root) with old | ⟨y, w, mem, eq⟩
       · unfold Store.root? at none

@@ -368,7 +368,7 @@ theorem holdingsDisjoint {m : Machine P} {K : Machine P → Prop} (hr : R.Reache
     ∀ o ∈ st.holding, o ∉ other.holding := by
   have h1 := strandAt_some (xs := m.strands) hs
   have h2 := strandAt_some (xs := m.strands) ht
-  exact heldApart hr.2.2.1.raw st h1.1 other h2.1 (by rw [h1.2, h2.2]; exact fun e => hne e.symm)
+  exact hr.2.2.1.heldApart st h1.1 other h2.1 (by rw [h1.2, h2.2]; exact fun e => hne e.symm)
 
 end
 
