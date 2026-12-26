@@ -140,18 +140,18 @@ def differences (written read : RecordView) : List String :=
     else if item (fun _ => default) w == item (fun _ => default) r then
       [s!"{nameOf r}: the sites of {reprStr w} are not the text's {reprStr r}"]
     else [s!"{nameOf r}: {reprStr w} is not the text's {reprStr r}"]
-  let given {α : Type} [BEq α] (a b : Option α) : Bool := a.isNone || a == b
+  let keeps {α : Type} [BEq α] (a b : Option α) : Bool := a.isNone || a == b
   let aliasSites := (written.aliases.zip read.aliases).filterMap fun (w, r) =>
-    if given w.pathSite r.pathSite then none else some s!"{r.name}: the site of the alias's path"
+    if keeps w.pathSite r.pathSite then none else some s!"{r.name}: the site of the alias's path"
   let tables := (written.decls.zip read.decls).flatMap fun (w, r) =>
     [(w.argumentSites.all r.argumentSites.contains, "a type argument's sites"),
      (w.rawArgSites.all r.rawArgSites.contains, "a function argument's site"),
      (w.rawQualifierSites.all r.rawQualifierSites.contains, "a function argument's qualifier site"),
      (w.clientNames == r.clientNames || w.clientNames.isEmpty && !w.isPublic, "the names a client reads"),
-     ((w.entries.zip r.entries).all fun (a, b) => given a.qualifierSite b.qualifierSite, "an entry's qualifier site"),
-     ((w.header.generics.zip r.header.generics).all fun (a, b) => given a.groupSite b.groupSite && given a.site b.site,
+     ((w.entries.zip r.entries).all fun (a, b) => keeps a.qualifierSite b.qualifierSite, "an entry's qualifier site"),
+     ((w.header.generics.zip r.header.generics).all fun (a, b) => keeps a.groupSite b.groupSite && keeps a.site b.site,
       "a type parameter's site"),
-     ((w.writtenCalls.zip r.writtenCalls).all fun (a, b) => given a.2.calleeSite b.2.calleeSite, "a callee's site")
+     ((w.writtenCalls.zip r.writtenCalls).all fun (a, b) => keeps a.2.calleeSite b.2.calleeSite, "a callee's site")
     ].filterMap fun (ok, what) => if ok then none else some s!"{r.name}: {what} is not the text's"
   count ++ itemsDiffer ++ uses ++ aliasSites ++ tables
 
