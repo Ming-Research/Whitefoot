@@ -708,13 +708,14 @@ namespace FormsProof
 
 open DescribeProof
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
 
 /-- The row of a frame of an accepted program keeps clear of the parts it took,
 where it writes whole bindings only. -/
-theorem operands_apart_row (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+theorem operands_apart_row (h : DescribePremises w permits src env entryStart received) (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand)
     (whole : ∀ row u acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc →
       ∀ x v, RowEvent.access x v ∈ acc → x.kind = .write → x.place.path = []) :

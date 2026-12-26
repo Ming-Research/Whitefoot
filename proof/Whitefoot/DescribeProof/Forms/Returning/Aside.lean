@@ -233,7 +233,8 @@ end Spared
 
 section Outcome
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
   {fn : SourceFn} {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
@@ -241,7 +242,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
 
 /-- The arm of a value's variant is entered: the roots stay, and the value and
 its type are what they were. -/
-theorem outcome_armed (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem outcome_armed (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {v site variant : String} {pats : List ArmPattern} {k tag : Nat} {heap : Bool} {parts : Parts}
     {names : List String} {ty : (R.setting src).Ty} (edge : OnEdge R src f st0 (done ++ [.arm v pats k site]))
     (along : Along R src m prior s f st0 inputs done a held) (pattern : pats[k]? = some (.variant variant))
@@ -279,7 +280,7 @@ theorem outcome_armed (row : AtReads R src env m prior s f st0 strand fn stmt rd
   rw [shape]
 
 /-- A binding only the acts have comes to exist with an owned value. -/
-theorem aside_declared (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem aside_declared (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (history : ReadsTrace (R.setting src) (R.history src)) {v o ver : String} {x : Owned} {ty : (R.setting src).Ty}
     (edge : OnEdge R src f st0 (done ++ [.declare o o v ver]))
     (along : Along R src m prior s f st0 inputs done a held)
@@ -323,7 +324,7 @@ binding `o`. The arrival's store then holds the value at `o`, where the row's
 has nothing, its places are those before the acts, and it has the history of
 the row's trace. The state has the binding, of the function's own, at the
 version `ver`. -/
-theorem outcome_held (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem outcome_held (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (history : ReadsTrace (R.setting src) (R.history src)) {v o site ver variant : String}
     {pats : List ArmPattern} {k tag : Nat} {heap : Bool} {parts : Parts} {names : List String}
     {ty : (R.setting src).Ty}
@@ -352,7 +353,7 @@ theorem outcome_held (row : AtReads R src env m prior s f st0 strand fn stmt rd 
 /-- **The payload of a value's variant, read in a binding only the acts have.**
 After the acts of `outcome_held` the payload is read from the binding `o`. The
 arrival stays, and the read's name has the payload. -/
-theorem outcome_read (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem outcome_read (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (history : ReadsTrace (R.setting src) (R.history src)) {v o site ver pay variant field : String}
     {pats : List ArmPattern} {k tag i : Nat} {heap : Bool} {parts : Parts} {names : List String} {y : Owned}
     {ty el : (R.setting src).Ty}

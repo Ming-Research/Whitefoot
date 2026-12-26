@@ -32,7 +32,8 @@ theorem partsList_get : ∀ (ps : Parts) (i : Nat), (partsOf.partsList ps)[i]? =
 
 section Aside
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
   {fn : SourceFn} {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
@@ -70,7 +71,7 @@ structure Aside (acc : List RowEvent) (done : List (Act (R.setting src))) (a : A
 
 /-- A payload of the value is read in such a binding. The arrival stays, and the
 name of the read has the payload. -/
-theorem aside_part (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
+theorem aside_part (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
     {v u : Owned} {ty : (R.setting src).Ty} {y : PartTaken (R.setting src)}
     (edge : OnEdge R src f st0 (done ++ [y.act])) (along : Along R src m prior s f st0 inputs done a held)
     (aside : Aside R src m s f st0 acc done a o ver v ty) {variant field : String}
@@ -141,7 +142,7 @@ theorem aside_part (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
 
 /-- The payloads are read there one after the other, and at the end each names
 its part. -/
-theorem aside_parts (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
+theorem aside_parts (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
     {v : Owned} {ty : (R.setting src).Ty}
     (full : ∀ step i, StepsTo (R.setting src) ty v step i → ∃ u, (partsOf v)[i]? = some (some u)) :
     ∀ (xs : List (PartTaken (R.setting src))) {done : List (Act (R.setting src))} {held : SValuation → Prop},
@@ -185,7 +186,7 @@ theorem aside_parts (row : AtReads R src env m prior s f st0 strand fn stmt rd f
 /-- The binders' writes, each by the act that declares its binding, where the
 row's store `t` differs from the arrival's at the bindings `aside`, none of
 which holds a reference in it. -/
-theorem does_binds_beside (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {aside : List String} {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop} :
     ∀ (ys : List Binds) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
       {t : Store} {acc : List RowEvent}, Along R src m prior s f st0 inputs done a held →

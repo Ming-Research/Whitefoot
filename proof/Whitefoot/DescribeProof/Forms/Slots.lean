@@ -22,7 +22,8 @@ open StrandLocal DescribeProof.Formed
 
 section Take
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {acc : List RowEvent}
   {x : String} {s0 : Store}
@@ -179,14 +180,15 @@ theorem resumed_quiet {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt 
 
 section Test
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
   {caller : Option ActId} {acc : List RowEvent}
 
 /-- A row that takes its condition's value out of a slot and branches on it. -/
-theorem taken_test {P : SourcePt} (row : AtRow R src env m prior s f st0 strand fn P pi rd fuel written)
+theorem taken_test {P : SourcePt} (row : AtRow R src env entryStart m prior s f st0 strand fn P pi rd fuel written)
     {x v yes no : String} {copy : Option Bool} {established : List String} {first other : Option Arrival}
     (stays : ∀ k, leavesAtomic fn.body P.pos P.pos (leavePhase k) = false)
     (quiet : ∀ k, leavingRootsBy posInfo fn P.pos P.phase P.pos (leavePhase k) [] = [])
@@ -239,7 +241,7 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env m prior s f st0 strand 
   · exact does_outside fun owner => absurd owner (by decide +kernel)
 
 /-- A conditional whose condition a call returned. -/
-theorem if_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
+theorem if_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "if_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
     (typed : st0.tyOf (st0.canon s!"{pos}.0 {"result"}") = some (R.setting src).truth)
     (free : SlotFree R src m f strand (hiddenName "result" pos))
@@ -271,7 +273,7 @@ theorem if_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
 
 /-- A binding whose initializer is such a conditional. -/
 theorem value_if_after_takes
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") (bound : formOf pi.stmt = none) {w : Tree}
     (form : valueForm? pi.stmt = some w) (cond : w.prod = "value_if") {s0 : Tree}
     (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)

@@ -174,7 +174,8 @@ def EndsWhole {σ : StateSetting} (moved : Bool) (q : PlaceAt) (ends : List (Act
 
 section Parts
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {b : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {stmt : Tree}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {acc : List RowEvent}
@@ -183,7 +184,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
 /-- The value at a found place is taken: the acts read it whole, add what `mid`
 says of it, read its parts and end the binding that is moved. The row goes on
 with the value, where each name has what it stands for. -/
-theorem does_parts_between (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {near : Nat} (reads : PlaceReads R src m prior s f st0 inputs strand fn rd near written) {p : Tree} {tag : String}
     {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
     (found : Found R src m prior s f st0 inputs strand fn rd near written p tag acts q place done b held acc)
@@ -335,7 +336,7 @@ theorem does_parts_between (row : AtReads R src env m prior s f st0 strand fn st
 /-- The value at a found place is taken, and the acts read it and its parts and
 end the binding that is moved. The row goes on with the value, where each name
 has what it stands for. -/
-theorem does_parts (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem does_parts (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (reads : PlaceReads R src m prior s f st0 inputs strand fn rd fuel written) {p : Tree} {tag : String}
     {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
     (found : Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc)

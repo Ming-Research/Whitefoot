@@ -165,7 +165,8 @@ def armName (pos : SPos) (k : Nat) (tag : String) : String := s!"{pos}.{0} {s!"a
 
 section Step
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
@@ -175,7 +176,7 @@ set_option maxHeartbeats 1000000 in
 /-- The row of a match on a place of its own goes on by the edge of the arm it
 enters. -/
 theorem place_match_takes
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (reads : ∀ near, fuel = near + 1 → PlaceReads R src m prior s f st0 inputs strand fn rd near written)
     (self : pi.stmt.stmt = pi.stmt) (loops : pi.stmt.prod ≠ "for_stmt") (holds : pi.stmt.prod ≠ "atomic_stmt")
     (test : (testKind? pi.stmt).getD pi.stmt.prod = "match_stmt") {c : Tree}

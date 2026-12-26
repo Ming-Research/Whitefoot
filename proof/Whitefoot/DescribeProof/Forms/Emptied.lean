@@ -245,7 +245,8 @@ end Walk
 
 section Past
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn}
   {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
@@ -275,7 +276,7 @@ theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x r
   owned := fun _ _ mem => nomatch mem
 
 /-- A place of the statement, found as `does_place` finds it. -/
-theorem past_place (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+theorem past_place (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {tag : String} {q : PlaceAt}
     {acts later : List (Act (R.setting src))} (gives : placeActs rd tag fuel p = some (acts, q))
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts ++ later))
@@ -318,7 +319,7 @@ theorem past_place (row : AtRow R src env m prior s f st0 strand fn pt pi rd fue
       (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- A write whose act names its place and its content, as `does_write` takes it. -/
-theorem past_write (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
+theorem past_write (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
     {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))
@@ -383,7 +384,7 @@ structure Spare (strand : Strand SourcePt) : Prop where
 
 /-- An assignment's write over a value: the row reads the value, keeps it in
 the temporary and writes. The edge has only the write. -/
-theorem past_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
+theorem past_displaced (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
     {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))

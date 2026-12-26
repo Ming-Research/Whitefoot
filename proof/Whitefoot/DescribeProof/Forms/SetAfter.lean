@@ -32,14 +32,15 @@ theorem unslotted_after {σ : StateSetting} {st : State σ} {acts : List (Act σ
 
 section SetAfter
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pt : SourcePt} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
   {caller : Option ActId} {acc : List RowEvent} {x : String} {s0 : Store}
 
 /-- A target found by a row past its slot, as `does_target` finds it. -/
-theorem past_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+theorem past_target (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {tag v : String}
     {ws done : List (Act (R.setting src))} (gives : targetActs rd fuel tag v p = some ws)
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ ws)) {h : Held}
@@ -80,7 +81,7 @@ variable (R src f st0) in
 def WritesFit : Prop := ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done)
 
 /-- An assignment whose value a call returned. -/
-theorem set_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
+theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "set_stmt") {p : Tree} (target : pi.stmt.kids.find? (·.prod == "place") = some p)
     (within : Walked fn f.point.pos written p) (place : p.prod = "place")
     (update : updateOf (R.params src) (R.source src) pi.stmt = none)

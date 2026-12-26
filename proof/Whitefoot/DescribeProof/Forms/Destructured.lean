@@ -262,14 +262,15 @@ theorem apart_row {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn}
 
 section Step
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
   {caller : Option ActId} {acc : List RowEvent}
 
 /-- A destructuring's row goes on by the edge of its point. -/
-theorem destructure_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
+theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (reads : PlaceReads R src m prior s f st0 inputs strand fn rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") (test : testKind? pi.stmt = none) {k : String}
     (form : formOf pi.stmt = some (k, "destructure")) {p : Tree}

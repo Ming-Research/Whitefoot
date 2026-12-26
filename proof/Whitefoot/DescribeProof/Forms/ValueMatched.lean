@@ -30,7 +30,8 @@ theorem binds_apart {σ : StateSetting} {z : String} : ∀ (ys : List Binds) {st
 
 section Dispatch
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos} {phase : Nat}
@@ -50,7 +51,7 @@ was taken from.
 - `vacant`, `apart`, `fresh`: the row's store holds no reference at `%scrutinee`
   or `aside`, no root of the state is one of `aside`, and no binder is any. -/
 theorem value_dispatched
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
     (history : ReadsTrace (R.setting src) (R.history src))
     (self : pi.stmt.stmt = pi.stmt) (loops : pi.stmt.prod ≠ "for_stmt") (holds : pi.stmt.prod ≠ "atomic_stmt")
     {taken : List String} {nm : String → String} {v : String} {matched : Option (Matched (R.setting src))}
@@ -383,7 +384,7 @@ theorem value_dispatched
       rfl
 
 /-- The acts before what the arms add are on an edge of the match's point. -/
-theorem armed_onEdge (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
+theorem armed_onEdge (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
     {taken : List String} {next : Option Arrival} {steps : List (List (Act (R.setting src)) × List String)}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, caller⟩ pi.stmt rd fuel =
       armedEdges fn ⟨name, pos, phase, caller⟩ pi.stmt taken next done steps)
@@ -401,7 +402,7 @@ does one on any expression whose arms bind nothing.
   arm binds, as a measure's.
 - `spares`, `vacant`: as for `value_dispatched`, of the store before the row. -/
 theorem value_match_takes
-    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (history : ReadsTrace (R.setting src) (R.history src))
     (self : pi.stmt.stmt = pi.stmt) (loops : pi.stmt.prod ≠ "for_stmt") (holds : pi.stmt.prod ≠ "atomic_stmt")
     (test : (testKind? pi.stmt).getD pi.stmt.prod = "match_stmt") {c : Tree}

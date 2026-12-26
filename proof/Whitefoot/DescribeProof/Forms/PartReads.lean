@@ -97,7 +97,8 @@ end Part
 
 section Parts
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a b : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {stmt : Tree}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {acc : List RowEvent}
@@ -162,7 +163,7 @@ structure PartTaken (σ : StateSetting) where
 
 /-- The reads of the parts are taken one after the other, and at the end each
 names its part. -/
-theorem parts_taken (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+theorem parts_taken (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {near : Nat} (reads : PlaceReads R src m prior s f st0 inputs strand fn rd near written) {p : Tree} {tag : String}
     {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
     (found : Found R src m prior s f st0 inputs strand fn rd near written p tag acts q place done b held acc)
@@ -216,7 +217,7 @@ theorem parts_taken (row : AtReads R src env m prior s f st0 strand fn stmt rd f
       · exact values z mem
 
 /-- A consumption of a whole binding is taken by the act that consumes it. -/
-theorem does_consumed (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {root ver : String}
+theorem does_consumed (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {root ver : String}
     {p : Place} {k : Held → Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop}
     (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.write root [] .consumed ver]))
@@ -284,7 +285,7 @@ def Binds.act {σ : StateSetting} (y : Binds) : Act σ := .declare y.source y.ro
 def Binds.write (act : ActId) (y : Binds) : Place × Held := (Place.binding act y.root, .owned y.value)
 
 /-- The binders' writes, each by the act that declares its binding. -/
-theorem does_binds (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {next : Row SourcePt}
+theorem does_binds (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {next : Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} :
     ∀ (ys : List Binds) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
       {acc : List RowEvent}, Along R src m prior s f st0 inputs done a held →
