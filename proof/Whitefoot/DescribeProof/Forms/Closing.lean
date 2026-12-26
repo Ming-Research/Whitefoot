@@ -25,14 +25,16 @@ theorem reference_whole {t : Store} {p : Place} {h : Held} (there : t.get? p = s
   cases path with
   | nil => exact there
   | cons k path =>
-    unfold Store.get? at there
-    dsimp only at there ⊢
-    split at there
-    · rename_i none_ _
-      cases none_
-    · obtain ⟨w, _, rfl⟩ := Option.map_eq_some_iff.1 there
-      cases refers
-    · cases there
+    cases held : t.root? root with
+    | none => simp [Store.get?, held] at there
+    | some v =>
+      cases v with
+      | owned w =>
+        simp [Store.get?, held] at there
+        obtain ⟨_, _, rfl⟩ := there
+        cases refers
+      | ref _ _ => simp [Store.get?, held] at there
+      | range _ _ _ => simp [Store.get?, held] at there
 
 /-- The places a held reference selects are its targets. -/
 theorem heldPlaces_targets {h : Held} {q : Place} (mem : q ∈ heldPlaces h) : ∃ ts, h.targets = some ts ∧ q ∈ ts := by
