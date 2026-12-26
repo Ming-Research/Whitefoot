@@ -12,16 +12,13 @@
 //! cited id mapped through the rule map, since the compiler cites the active
 //! specification's ids and a target cites the draft's. A rule the draft
 //! defines and the active specification does not, which the compiler cites
-//! only under the draft's rules, is compared as itself. A `run` target whose
-//! program makes a map with `map_new`, names a cancellation state with
-//! `cancel_state`, or declares a const whose value holds a construction, is
+//! only under the draft's rules, is compared as itself. A `run` target is
 //! built under the draft's rules, sequentially and with the `--par` lowering,
-//! and run, and each exit status is compared: the draft lowers maps its own
-//! way, it relates the targets of a statement that names a cancellation state
-//! by rules of its own [SHARE-2], and it alone admits a const of an enum
-//! [CONST-2], which no active lowering has met. Every other `run` target is
-//! compared as acceptance: its draft lowering is the active one, which the walk
-//! runs.
+//! and each build that is not the active rules' build of the same source is
+//! run, and its exit status compared: the draft lowers maps its own way, takes
+//! the overlaps it hands out from the new checker's permissions, and admits
+//! programs the active rules do not. A build the active rules give too is the
+//! one the walk runs.
 //! A manifest case with neither an entry nor a ready line keeps its verdict,
 //! with its rule's one destination in the rule map. It is judged beside the
 //! entries, as an entry with that target, so that a rule of the draft that
@@ -473,36 +470,38 @@ fn reach_under_draft(entry: &Entry) -> Verdict {
 }
 
 /// The exit status of the case `id` in `directory`, built under the draft's
-/// rules, where its program makes a map, names a cancellation state or
-/// declares a const that holds a construction;
-/// acceptance for any other.
+/// rules, where one of its builds is not the active rules' own; acceptance
+/// for any other, and for a case in module form.
 /// The sequential and the parallel build must reach one status.
 fn run_under_draft(directory: &Path, id: &str) -> Verdict {
     let Ok(source) = std::fs::read(directory.join(format!("{id}.wf"))) else {
         return Verdict::Accept;
     };
-    let text = String::from_utf8_lossy(&source);
-    let constructed = text
-        .split("\nconst ")
-        .skip(1)
-        .any(|declared| declared.split(';').next().is_some_and(|value| value.contains('(')));
-    if !constructed && !["= map_new::<", "::cancel_state("].iter().any(|form| text.contains(form)) {
-        return Verdict::Accept;
-    }
     let logical = format!("{id}.wf");
     let inputs = [SourceInput::new(&logical, &source)];
-    let run = |overlap| {
-        match compile_with_overlap_under(&inputs, CompilerLimits::default(), overlap, RuleSet::Draft) {
-            Ok(module) => execute(&sanitized(module), None),
+    let build = |overlap, rules| compile_with_overlap_under(&inputs, CompilerLimits::default(), overlap, rules);
+    let mut builds = Vec::new();
+    let mut own = false;
+    for overlap in [OverlapLowering::Off, OverlapLowering::OnWithCallGrain] {
+        match build(overlap, RuleSet::Draft) {
+            Ok(module) => {
+                own |= build(overlap, RuleSet::Active).map_or(true, |active| active.as_str() != module.as_str());
+                builds.push(module);
+            }
             // The case is accepted, so a stop here is no source verdict.
-            Err(failure) => Verdict::Stopped(format!("the {overlap:?} build failed: {failure}")),
+            Err(failure) => return Verdict::Stopped(format!("the {overlap:?} build failed: {failure}")),
         }
+    }
+    if !own {
+        return Verdict::Accept;
+    }
+    let mut statuses = builds.into_iter().map(|module| execute(&sanitized(module), None));
+    let (Some(sequential), Some(parallel)) = (statuses.next(), statuses.next()) else {
+        return Verdict::Stopped("two builds were made".to_owned());
     };
-    let sequential = run(OverlapLowering::Off);
     if !matches!(sequential, Verdict::Run(_)) {
         return sequential;
     }
-    let parallel = run(OverlapLowering::OnWithCallGrain);
     if parallel != sequential {
         return Verdict::Stopped(format!(
             "the --par build reached {parallel:?}, the ordinary build {sequential:?}"

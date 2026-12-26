@@ -9,9 +9,9 @@ use super::super::{
 };
 use super::nested_subscripts::Kept;
 use super::{MAIN, judge};
-use crate::driver::{BuildCache, with_program_receipts};
+use crate::driver::{BuildCache, Selection, compile_selected, with_program_receipts};
 use crate::semantic::overlap::ProgramOverlap;
-use crate::{CompilationFailure, CompilerLimits, ModuleEntry, RuleSet, SourceInput, VerdictScope};
+use crate::{CompilationFailure, CompilerLimits, ModuleEntry, OverlapLowering, RuleSet, SourceInput, VerdictScope};
 
 /// What lowering and the report read of an accepted program.
 type Permitted = (ProgramOverlap, Vec<String>);
@@ -284,9 +284,14 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// The entry of the program whose `bump` has the body `update`, checked under
-/// the draft's rules after its modules, with the records in `cache`.
-fn entry(update: &str, cache: Option<&BuildCache>) -> Result<Permitted, CompilationFailure> {
+/// What `read` gives of the entry's composition of the program whose `bump`
+/// has the body `update`, whose modules are checked under the draft's rules
+/// first, with the records in `cache`.
+fn composed<T>(
+    update: &str,
+    cache: Option<&BuildCache>,
+    read: impl FnOnce(&[SourceInput<'_>], &[crate::ModuleRecord], &Selection<'_>, FrontEnd<'_>) -> Result<T, CompilationFailure>,
+) -> Result<T, CompilationFailure> {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_graph(SourceInput::new("modules.wfg", GRAPH), limits)?;
     let body = format!("fn bump(cell: &u64, by: u64) -> result: unit writes(cell) {{\n  {update}\n  return unit;\n}}\n");
@@ -302,9 +307,28 @@ fn entry(update: &str, cache: Option<&BuildCache>) -> Result<Permitted, Compilat
     let selection = entry_selection(&graph, ModuleEntry::Named("app"))?;
     let (modules, selected) = composition_inputs(&graph, inputs, selection.module);
     require_module_verdicts(&graph, inputs, &modules, limits, front)?;
-    with_checked_program_using(&selected, Some(graph.modules()), limits, front, VerdictScope::Composition, |checked, _| {
-        Ok(permitted(&checked))
+    read(&selected, graph.modules(), &selection, front)
+}
+
+/// What the composition's check permits.
+fn entry(update: &str, cache: Option<&BuildCache>) -> Result<Permitted, CompilationFailure> {
+    composed(update, cache, |inputs, modules, _, front| {
+        let limits = CompilerLimits::default();
+        with_checked_program_using(inputs, Some(modules), limits, front, VerdictScope::Composition, |checked, _| {
+            Ok(permitted(&checked))
+        })
     })
+}
+
+/// The module the entry of [`entry`] lowers to with every permitted overlap
+/// handed out, with the records in `cache`.
+fn lowered(update: &str, cache: Option<&BuildCache>) -> String {
+    composed(update, cache, |inputs, modules, selection, front| {
+        let limits = CompilerLimits::default();
+        let reported = compile_selected(inputs, Some(modules), limits, OverlapLowering::On, selection, front)?;
+        Ok(reported.module.into_string())
+    })
+    .unwrap_or_else(|failure| panic!("{failure}"))
 }
 
 /// The checks of the modules keep the proofs an entry's composition reads,
@@ -320,6 +344,8 @@ fn an_entry_reads_the_proofs_its_modules_kept() {
         let (after, now_keyless) = cache.receipt_misses();
         assert_eq!(keyless, now_keyless, "each function has a key");
         assert_eq!(permitted, entry(update, None).unwrap_or_else(|failure| panic!("{failure}")), "{update}");
+        // Lowering reads the restored functions as it reads checked ones.
+        assert_eq!(lowered(update, Some(&cache)), lowered(update, None), "{update}");
         (permitted, after - before)
     };
     let (added, _) = checked(ADDED);

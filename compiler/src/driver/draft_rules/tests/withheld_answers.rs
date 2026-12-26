@@ -40,6 +40,28 @@ fn hold(cases: &[(&str, String, &[OwnKind])]) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// [STATE-1, REL-3] a body whose requirements no caller can meet is lowered
+/// to no code under the draft's rules: the new checker says that its entry is
+/// contradictory. The same body with requirements one caller can meet keeps
+/// its call.
+#[test]
+fn a_body_with_a_contradictory_entry_is_lowered_to_no_code() {
+    let body = |second: &str| {
+        let source = format!(
+            "fn child() -> result: unit pure {{\n  return unit;\n}}\n\nfn probe(value: i32) -> result: unit pure contract {{\n  requires value >= 0_i32;\n  requires {second};\n}} {{\n  child();\n  return unit;\n}}\n{MAIN}"
+        );
+        let inputs = [crate::SourceInput::new("draft.wf", source.as_bytes())];
+        let module = super::compile_under(&inputs, crate::CompilerLimits::default(), RuleSet::Draft)
+            .unwrap_or_else(|failure| panic!("{failure}"))
+            .into_string();
+        let definition = module.split("\ndefine ").find(|definition| definition.lines().next().is_some_and(|head| head.contains("@wf_probe")));
+        definition.expect("the function is defined").split("\n}").next().unwrap_or_default().to_owned()
+    };
+    let (met, unmet) = (body("value <= 9_i32"), body("value < 0_i32"));
+    assert!(met.contains("@wf_child"), "{met}");
+    assert!(unmet.contains("unreachable") && !unmet.contains("@wf_child"), "{unmet}");
+}
+
 /// [REL-3, REL-4, REL-6, INV-2, STATE-5] an obligation of a function's own
 /// body, of each kind.
 #[test]
