@@ -1073,12 +1073,12 @@ private theorem Safe.no_race (h : Safe m fs ps) : ¬ Race m.trace := by
     · rfl
   simp [Race, races, none]
 
-private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    (hseq : R.prog.sequential = true) (hr : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x)
     (prem : R.premises m) {s : StrandId} {st : Strand P} {f : Frame P}
     (hc : Clean st) (hp : st.pending = []) (hf : st.frames = f :: fs)
-    (run : RunningFrame R.code R.env m s st f) (h : Safe m (f :: fs) [])
+    (run : R.Running m s st f) (h : Safe m (f :: fs) [])
     {e : List Effect} (he : rowStep R.code R.env m {st with steps := st.steps + 1} = .next m' e) :
     Inv m' := by
   obtain ⟨fn, j, node, hrz⟩ := realizes_at prem.1 run
@@ -1128,11 +1128,11 @@ private theorem goto_frames {st : Strand P} {g : Frame P} {rest : List (Frame P)
   subst h
   rfl
 
-private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     (hseq : R.prog.sequential = true) (wf : ReachableWellFormed) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
-    (hr : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (hr : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x) (prem : R.premises m) : Inv m := by
-  have reach := Realized.reached_of_premises prem
+  have reach := SeqRun.reached_of_premises prem
   obtain ⟨real, proves, _, _, _, consts, _⟩ := prem
   refine reach.invariant Inv ?_ ?_
   · let st : Strand P := {id := [], frames := [{point := Code.entry R.code, act := ([], 0), origin := []}]}
@@ -1199,7 +1199,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         refine pending (st := {st with steps := st.steps + 1, pending := rest})
           ⟨hc.id, hc.mode, hc.holding, hc.within, hc.result⟩ h ?_ hs
         intro o r he
-        have hz := (wf C P R.code R.env x pathx).2.2.2.2.2.2 st (by simp [ht])
+        have hz := (wf C P R.code R.env x pathx.raw).2.2.2.2.2.2 st (by simp [ht])
         exact hz o r (by rw [hp, he]; exact List.mem_cons_self)
       | nil =>
         rcases hc.mode with mode | ⟨k, dest, writes, next, produced, mode⟩
@@ -1241,16 +1241,16 @@ end Terminal
 /-- At a realized entry return of a sequential program, every handle has
 ended if the returned status carries none. The other parts supply the return
 and count facts. -/
-theorem Terminal.allHandlesEnded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem Terminal.allHandlesEnded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     (hseq : R.prog.sequential = true) (wf : ReachableWellFormed) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
-    (rows : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (rows : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (owners : ∀ m, R.premises m → R.OwnersReleasedAtRows m) {m : Machine P} (prem : R.premises m)
     (trace : ReleaseTrace m) (count : HandlesCountedIn m) : AllHandlesEnded m := by
   intro ended status noHost o
   rcases Terminal.reached hseq wf agreed rows bare owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
   · simp [h.running] at ended
   · have path := prem.2.2.1
-    have unique := (wf C P R.code R.env m path).2.1
+    have unique := (wf C P R.code R.env m path.raw).2.1
     exact trace.ended_eq o (done noHost unique count status o)
 
 end Kernel

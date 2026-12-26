@@ -102,21 +102,21 @@ structure Frames (P Ty : Type) where
 abbrev Frames.all (T : Frames P Ty) : List (Frame P) := T.f :: T.callers
 
 /-- Frame `g` of the stack stands at the state `a` of body `b`. -/
-def Frames.At (T : Frames P Ty) (R : Realized C P Ty) (g : Frame P) (b : Body Ty) (a : AState Ty) : Prop :=
+def Frames.At (T : Frames P Ty) (R : SeqRun C P Ty) (g : Frame P) (b : Body Ty) (a : AState Ty) : Prop :=
   (g = T.f ∧ b = T.b ∧ a = T.a) ∨ (g ∈ T.callers ∧ ∃ fn r, R.nodeOf g.point = some (fn, r) ∧
     R.prog[fn]? = some b ∧ R.stateAt fn r = some a)
 
 /-- What no write changes of the stack. -/
-structure Frames.Static (T : Frames P Ty) (R : Realized C P Ty) : Prop where
+structure Frames.Static (T : Frames P Ty) (R : SeqRun C P Ty) : Prop where
   order : T.all.Pairwise fun f g => g.act.2 < f.act.2
   body : ∃ fn r, R.nodeOf T.f.point = some (fn, r) ∧ R.prog[fn]? = some T.b
   paths : ∀ z ∈ T.a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved
 
 /-- The code read with the valuations of the stack. -/
-abbrev Frames.held (T : Frames P Ty) (R : Realized C P Ty) : Realized C P Ty :=
+abbrev Frames.held (T : Frames P Ty) (R : SeqRun C P Ty) : SeqRun C P Ty :=
   { R with val := fun _ g => T.v g }
 
-variable {R : Realized C P Ty} {T : Frames P Ty} {N N' m₀ : Machine P} {s : StrandId} {h : List ObjId}
+variable {R : SeqRun C P Ty} {T : Frames P Ty} {N N' m₀ : Machine P} {s : StrandId} {h : List ObjId}
   {q q' : Place} {ty ty' : Ty} {v : Owned} {L L₀ : List Place}
 
 omit [Code C P] in
@@ -127,7 +127,7 @@ theorem Frames.At.body {g : Frame P} {b : Body Ty} {a : AState Ty} (here : T.At 
   · exact ⟨List.mem_cons_of_mem _ mem, fn, r, point, body⟩
 
 /-- What the agreement and the shares of every frame rest on in store `u`. -/
-structure Rests (R : Realized C P Ty) (T : Frames P Ty) (u : Store) : Prop where
+structure Rests (R : SeqRun C P Ty) (T : Frames P Ty) (u : Store) : Prop where
   ranges : rangesWellFormed u = true
   nd : (u.roots.map (·.1)).Nodup
   facts : ∀ g b a, T.At R g b a → Facts R.tc (T.v g) u (R.rootTy T.all u) b g.act a
@@ -141,14 +141,14 @@ structure Rests (R : Realized C P Ty) (T : Frames P Ty) (u : Store) : Prop where
 /-- What a write of a value of type `ty` at `q` needs in store `u`: the place
 has the type and is there, every frame bears the write, and each place a frame
 saves for its return lies apart from it. -/
-structure Lands (R : Realized C P Ty) (T : Frames P Ty) (u : Store) (q : Place) (ty : Ty) : Prop where
+structure Lands (R : SeqRun C P Ty) (T : Frames P Ty) (u : Store) (q : Place) (ty : Ty) : Prop where
   fixed : ∀ c, q.root ≠ .constant c
   position : pendingPosition R.tc u (R.rootTy T.all u) ty q = true
   site : ∀ g b a, T.At R g b a → Site u b g.act a q
   aside : ∀ above g rest, (above :: g :: rest) <:+ T.all → ∀ p ∈ above.dests, Aside R.tc ty q p
 
 /-- Every frame of the stack agrees with machine `N` but at the places `L`. -/
-structure Level (R : Realized C P Ty) (T : Frames P Ty) (N : Machine P) (L : List Place) : Prop where
+structure Level (R : SeqRun C P Ty) (T : Frames P Ty) (N : Machine P) (L : List Place) : Prop where
   record : N.record = true
   recorded : ∀ r w ts, N.store.root? r = some w → w.targets = some ts →
     ∃ i, lastBind N.trace r = some (i, ts, w.support)

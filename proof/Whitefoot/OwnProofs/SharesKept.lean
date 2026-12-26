@@ -520,25 +520,25 @@ end Witness
 /-! ## One frame -/
 
 section Frames
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {v : Valuation} {u w : Store} {frames frames' : List (Frame P)} {f g : Frame P}
 
 /-- `Realized.AllShare` of frame `g` alone, under the valuation `v`, in the
 store `u` and of the stack `frames`. -/
-def Keeps (R : Realized C P Ty) (v : Valuation) (u : Store) (frames : List (Frame P)) (g : Frame P) : Prop :=
+def Keeps (R : SeqRun C P Ty) (v : Valuation) (u : Store) (frames : List (Frame P)) (g : Frame P) : Prop :=
   (∃ fn j b a G, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     frameShared R.tc v u (R.rootTy frames u) b g.act G a) ∧ R.PreparedAt u frames g
 
 /-- The names of the references the state on entry to a frame's node reads,
 and of its argument temporaries. -/
-def Reads (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
+def Reads (R : SeqRun C P Ty) (g : Frame P) (x : String) : Prop :=
   ∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     ((∃ z ∈ a.holders, z.invalid = none ∧ x = z.name) ∨
       ∃ (i : Nat) (y : String) (t : Ty), b.params[i]? = some (y, t, .ref) ∧ x = tempName "arg" i)
 
 /-- The roots what those references hold in `u` lies in, the key sets they
 depend on included. -/
-def Named (R : Realized C P Ty) (u : Store) (g : Frame P) (r : Root) : Prop :=
+def Named (R : SeqRun C P Ty) (u : Store) (g : Frame P) (r : Root) : Prop :=
   ∃ x held ts, u.root? (.binding g.act x) = some held ∧ held.targets = some ts ∧
     (ExitHistory.Selects ts held.base r ∨ ∃ q ∈ held.selectors, q.root = r) ∧ Reads R g x
 
@@ -583,7 +583,7 @@ theorem Idle.kept {act : ActId} (idle : Idle u act) (refs : RefsKept u w act) : 
 omit [Code C P] in
 theorem Keeps.types (eq : R.rootTy frames' u = R.rootTy frames u) (keeps : Keeps R v u frames g) :
     Keeps R v u frames' g := by
-  unfold Keeps Realized.PreparedAt at keeps ⊢
+  unfold Keeps SeqRun.PreparedAt at keeps ⊢
   rw [eq]
   exact keeps
 
@@ -592,7 +592,7 @@ omit [Code C P] in
 record: only its point and activation count. -/
 theorem Keeps.frame (point : f.point = g.point) (act : f.act = g.act) (keeps : Keeps R v u frames g) :
     Keeps R v u frames f := by
-  unfold Keeps Realized.PreparedAt at keeps ⊢
+  unfold Keeps SeqRun.PreparedAt at keeps ⊢
   rw [point, act]
   exact keeps
 
@@ -603,7 +603,7 @@ theorem rootTy_same (same : ∀ g ∈ frames, ∀ n, w.root? (.binding g.act n) 
   funext r
   cases r <;> try rfl
   case state o =>
-    simp only [Realized.rootTy, stackRootTy]
+    simp only [SeqRun.rootTy, stackRootTy]
     refine Kernel.findSome?_congr_mem fun g mem => ?_
     simp only [same g mem]
 
@@ -718,7 +718,7 @@ theorem Keeps.land (reach : R.Reached m) (wf : rangesWellFormed u = true) {v' : 
 /-- The valuation of a frame that is on one stack before and after the step,
 first on both or waiting on both. -/
 theorem carried_at (reach : R.Reached m) {src : StepSource} (goes : src ≠ .terminate)
-    (step : stepAt R.code R.env m src = some m') {t t' : StrandId}
+    (step : R.Goes m src m') {t t' : StrandId}
     {o o' : Strand P} {g' f0 f1 : Frame P} {rest rest' : List (Frame P)} (ho : m.strand? t = some o)
     (ho' : m'.strand? t' = some o') (before : o.frames = f0 :: rest) (after : o'.frames = f1 :: rest')
     (act : g'.act = g.act) (place : (g = f0 ∧ g' = f1) ∨ (g ∈ rest ∧ g' ∈ rest')) :
@@ -738,7 +738,7 @@ theorem carried_at (reach : R.Reached m) {src : StepSource} (goes : src ≠ .ter
   · exact .inr (kept.2.2 f0 rest f1 rest' before mem after mem')
 
 /-- `carried_at` at a step of a strand. -/
-theorem carried (reach : R.Reached m) (step : stepBy R.code R.env m s = some m') {t t' : StrandId}
+theorem carried (reach : R.Reached m) (step : R.Goes m (.strand s) m') {t t' : StrandId}
     {o o' : Strand P} {g' f0 f1 : Frame P} {rest rest' : List (Frame P)} (ho : m.strand? t = some o)
     (ho' : m'.strand? t' = some o') (before : o.frames = f0 :: rest) (after : o'.frames = f1 :: rest')
     (act : g'.act = g.act) (place : (g = f0 ∧ g' = f1) ∨ (g ∈ rest ∧ g' ∈ rest')) :
@@ -752,7 +752,7 @@ theorem carried (reach : R.Reached m) (step : stepBy R.code R.env m s = some m')
 /-- Every frame of a strand whose stack the step leaves keeps what `AllShare`
 says of it, where the store agrees at every root the strand reads. -/
 theorem others_keep_at (reach : R.Reached m) {src : StepSource} (goes : src ≠ .terminate)
-    (step : stepAt R.code R.env m src = some m') (live : m.ended = none)
+    (step : R.Goes m src m') (live : m.ended = none)
     (agree : R.AllAgree m) (shares : R.AllShare m) {t : StrandId} {o o' : Strand P}
     (ho : m.strand? t = some o) (ho' : m'.strand? t = some o') (stack : o'.frames = o.frames)
     (wf' : rangesWellFormed m'.store = true)
@@ -785,7 +785,7 @@ theorem others_keep_at (reach : R.Reached m) {src : StepSource} (goes : src ≠ 
     · exact .inr ⟨hg, hg⟩
 
 /-- `others_keep_at` at a step of a strand. -/
-theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some m') (live : m.ended = none)
+theorem others_keep (reach : R.Reached m) (step : R.Goes m (.strand s) m') (live : m.ended = none)
     (agree : R.AllAgree m) (shares : R.AllShare m) {t : StrandId} {o o' : Strand P}
     (ho : m.strand? t = some o) (ho' : m'.strand? t = some o') (stack : o'.frames = o.frames)
     (wf' : rangesWellFormed m'.store = true)
@@ -798,7 +798,7 @@ theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some
 /-- The frame at the end of an edge, first on the stack after the step or
 left waiting there by a call, has its targets shared, where those of the
 node's output state that stay valid across it are. -/
-theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some m') {t t' : StrandId}
+theorem edge_lands (reach : R.Reached m) (step : R.Goes m (.strand s) m') {t t' : StrandId}
     {o o' : Strand P} {f' : Frame P} {callers : List (Frame P)} (ho : m.strand? t = some o)
     (ho' : m'.strand? t' = some o') (before : o.frames = f :: callers)
     (after : (∃ rest, o'.frames = f' :: rest) ∨ ∃ g0 rest, o'.frames = g0 :: rest ∧ f' ∈ rest)
@@ -831,7 +831,7 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
     rw [List.mem_singleton.mp mem']
     exact (shared a state y hy valid kept).1
   · intro x hx valid held root q hq
-    simp only [Realized.outAt, Realized.analysis, body, Option.map_some, Option.bind_some] at left
+    simp only [SeqRun.outAt, Realized.analysis, body, Option.map_some, Option.bind_some] at left
     have tr := Joins.edge_transfer pass reach.1.2.1 body atNode edge left ins
     obtain ⟨y, hy, name, yvalid, keep⟩ := KeySets.transfer (rt := R.rootTy o'.frames m'.store) (G := G) tr
       (SelectorIdentities.analysis_separate (named_body reach body) ins) carry
@@ -1016,7 +1016,7 @@ theorem below (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fram
       d.R.SuspendedAgree d.m d.st.frames holes above rest → ∀ g ∈ rest, Below d g
   | [], _, _, _, _, _, _, _ => fun g mem => by cases mem
   | g :: rest, holes, above, suffix, apart, structural, writes, old => by
-    simp only [Realized.SuspendedAgree] at old
+    simp only [SeqRun.SuspendedAgree] at old
     obtain ⟨_, waiting, _, older⟩ := old
     obtain ⟨fn, r, b, a, waits⟩ := WaitingWrites.waits_of d.reached waiting
     have here : WaitingKept.Here d callers above g rest fn r b a := ⟨stack, suffix, waits, apart, structural, writes⟩
@@ -1083,7 +1083,7 @@ end Row
 /-! ## The machine a row's step leaves -/
 
 section Step
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
   {ctl : Control P}
 
@@ -1092,12 +1092,12 @@ theorem live_of (hfrom : R.StepFrom m s st m') : m.ended = none := by
   exact (stepStrand_next_shape hu).1
 
 theorem running_of (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hfr : st.frames = f :: callers) : RunningFrame R.code R.env m s st f :=
+    (hfr : st.frames = f :: callers) : R.Running m s st f :=
   ⟨hfrom.1.2.2.1, live_of hfrom, hfrom.2.2.1, hp, hm, callers, hfr⟩
 
 /-- The node a realized row runs, its states and what the step's checks say of
 it. -/
-structure At (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (store : Store)
+structure At (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (store : Store)
     (evs : List RowEvent) (ctl : Control P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (a out : AState Ty) :
     Prop where
   point : R.nodeOf f.point = some (fn, j)
@@ -1119,7 +1119,7 @@ theorem At.control {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState T
   simp only [stepActs, Bool.and_eq_true] at acts
   exact acts.2
 
-theorem at_of (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem at_of (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl) : ∃ fn j b node a out, At R m st f store evs ctl fn j b node a out := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
   have exec := res
@@ -1134,7 +1134,7 @@ theorem at_of (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
   have input := Option.some.inj (Option.some.inj ((pass.atNode inside).before.symm.trans ins))
   simp only [Joins.output, input, atNode, Option.getD_some] at left
   exact ⟨fn, j, b, node, a, _, point, body, atNode, Realized.stateAt_of (R := R) body ins,
-    Realized.outAt_of (R := R) body left, rfl, formed, acts, leaves⟩
+    SeqRun.outAt_of (R := R) body left, rfl, formed, acts, leaves⟩
 
 /-- A node that begins an atomic statement has no other event. -/
 theorem begin_only {c : Ctx Ty} {a : AState Ty} {node : Node Ty} (formed : nodeFormed c a node.evs = true)
@@ -1188,7 +1188,7 @@ theorem ordinary_of (reach : R.Reached m) {ctl : Control P} {fn j : Nat} {b : Bo
 
 /-- The machine's agreement of the running frame, where its strand owes no
 release. -/
-theorem agrees_top (agree : R.AllAgree m) (run : RunningFrame R.code R.env m s st f)
+theorem agrees_top (agree : R.AllAgree m) (run : R.Running m s st f)
     (hfr : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
@@ -1209,7 +1209,7 @@ theorem agrees_top (agree : R.AllAgree m) (run : RunningFrame R.code R.env m s s
 running one, what its node's output state reads, under the map the frame had.
 A node that begins a statement writes the statement's binding, which no
 reference held on entry is, so its key sets are left to its own step. -/
-structure After (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P))
+structure After (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P))
     (store : Store) (b : Body Ty) (node : Node Ty) (out : AState Ty) : Prop where
   ranges : rangesWellFormed store = true
   top : ∃ G, targetsShared R.tc (R.val m f) store (R.rootTy st.frames store) b f.act G out = true ∧
@@ -1222,14 +1222,14 @@ structure After (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame
 
 theorem roots_nodup (reach : R.Reached m) (res : R.result m st f = .ok store evs ctl) :
     (store.roots.map (·.1)).Nodup := by
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
   have exec := res
   unfold Realized.result at exec
-  exact (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec).1
+  exact (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1.raw⟩ exec).1
 
 /-- The node's run and its machine's agreement as one context. -/
 def contextOf (reach : R.Reached m) (history : R.AgreedRun m)
-    (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+    (run : R.Running m s st f) (hfr : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState Ty}
     (at' : At R m st f store evs ctl fn j b node a out) (ordinary : node.transfers = false) :
     RowDone C P Ty :=
@@ -1238,10 +1238,10 @@ def contextOf (reach : R.Reached m) (history : R.AgreedRun m)
     reached := reach, running := run, point := at'.point, body := at'.body, atNode := at'.atNode, ordinary
     state := at'.state, out := at'.left, result := res
     agrees := (agrees_top history.agree run hfr at'.point at'.body at'.state).1
-    shared := Realized.shares_of_running history.share run at'.point at'.body at'.state, history }
+    shared := SeqRun.shares_of_running history.share run at'.point at'.body at'.state, history }
 
 theorem after_row (reach : R.Reached m) (history : R.AgreedRun m)
-    (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+    (run : R.Running m s st f) (hfr : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState Ty}
     (at' : At R m st f store evs ctl fn j b node a out) (ordinary : node.transfers = false)
     (begins : node.beginsAtomic = true → st.holding = []) : After R m st f callers store b node out := by
@@ -1266,7 +1266,7 @@ theorem After.frame {b : Body Ty} {node : Node Ty} {out : AState Ty} (after : Af
   exact ⟨G, targets, keys quiet, after.apart⟩
 
 /-- The row of the step leaves what another strand reads as it was. -/
-theorem row_unread (reach : R.Reached m) (agree : R.AllAgree m) (run : RunningFrame R.code R.env m s st f)
+theorem row_unread (reach : R.Reached m) (agree : R.AllAgree m) (run : R.Running m s st f)
     (hfr : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) {t : StrandId} {o : Strand P}
     (ne : t ≠ s) (ho : m.strand? t = some o) :
     StrandLocal.SameOn (StrandLocal.Readable t o.holding) m.store store := by
@@ -1324,7 +1324,7 @@ theorem allShare_step (hfrom : R.StepFrom m s st m') {X : Strand P}
   intro _ t o ho g mem
   rcases strand_after strands id ho with ⟨_, rfl⟩ | ⟨ne, before⟩
   · exact own g mem
-  · exact others_keep hfrom.1 hfrom.2.2.2.1 (live_of hfrom) hfrom.2.1 hfrom.2.2.2.2.1 before ho rfl wf
+  · exact others_keep hfrom.1 hfrom.2.2.2.2.2.2.2 (live_of hfrom) hfrom.2.1 hfrom.2.2.2.2.1 before ho rfl wf
       (unread t o ne before fun empty => by rw [empty] at mem; cases mem) g mem
 
 /-- A frame that waits before and after the step, in a stack of the same
@@ -1351,7 +1351,7 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
   have own : m'.strand? s = some X := own_strand hfrom strands id
   have types : R.rootTy X.frames = R.rootTy st.frames := by
     funext u
-    simp only [Realized.rootTy, stack, hfr]
+    simp only [SeqRun.rootTy, stack, hfr]
     rw [stackRootTy_point at'.point next]
   refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_) fun g mem => ?_
   · rw [stored]
@@ -1360,7 +1360,7 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     rw [stack] at mem'
     rcases List.mem_cons.mp mem' with rfl | hg
     · obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
-      refine ⟨edge_lands (G := G) reach hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) rfl at'.body
+      refine ⟨edge_lands (G := G) reach hfrom.2.2.2.2.2.2.2 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) rfl at'.body
         at'.atNode at'.left next edge wf (fun _ _ y hy valid _ => ?_) ?_, ?_⟩
       · rw [stored, types]
         exact holder_of_frame shared hy valid

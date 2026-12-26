@@ -32,7 +32,7 @@ namespace WaitingWrites
 
 open ExitFacts ExitHistory StateRuns StateHeld
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
   {s : StrandId} {st : Strand P} {f g above : Frame P} {rest callers gs : List (Frame P)} {p : Place}
 
 /-! ## The roots frames name -/
@@ -40,7 +40,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 /-- A root the frames `gs` name: a binding of an activation of theirs or an
 older one, a named constant, or a state while one of them has a statement
 open. -/
-def Foot (R : Realized C P Ty) (gs : List (Frame P)) : Root → Prop
+def Foot (R : SeqRun C P Ty) (gs : List (Frame P)) : Root → Prop
   | .binding a _ => ∃ g ∈ gs, a.1 = g.act.1 ∧ a.2 ≤ g.act.2
   | .state _ => ∃ g ∈ gs, Opened R g
   | .constant _ => True
@@ -82,7 +82,7 @@ theorem Foot.accessible {r : Root} (h : ExitFacts.accessible g.act r)
 
 /-- Down a stack the activations are older, and below a frame with a
 statement open no frame has one. -/
-structure Order (R : Realized C P Ty) (gs : List (Frame P)) : Prop where
+structure Order (R : SeqRun C P Ty) (gs : List (Frame P)) : Prop where
   acts : gs.Pairwise fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2
   opened : gs.Pairwise fun f g => Opened R f → ¬ Opened R g
 
@@ -119,16 +119,16 @@ theorem order_of (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s
 
 /-- The places the entries `view` keeps of frame `a`'s row select, read at
 the frame's own point: with `id` those it may write. -/
-def Writes (R : Realized C P Ty) (m : Machine P) (view : Body Ty → Body Ty) (a : Frame P) (w : Place) : Prop :=
+def Writes (R : SeqRun C P Ty) (m : Machine P) (view : Body Ty → Body Ty) (a : Frame P) (w : Place) : Prop :=
   ∃ fn j b, R.nodeOf a.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ w ∈ writeEntryPlaces m.store (view b) a.act
 
 /-- The structural entries of a body's row. -/
-abbrev parts (R : Realized C P Ty) (b : Body Ty) : Body Ty := b.structuralRow R.tc
+abbrev parts (R : SeqRun C P Ty) (b : Body Ty) : Body Ty := b.structuralRow R.tc
 
 /-- What `waitsHeld` says of frame `g`, at node `r` of body `b`, below the
 frame `above`: its view allows each place `above` may write, and each its
 structural entries select besides. -/
-structure Waits (R : Realized C P Ty) (m : Machine P) (g above : Frame P) (fn r : Nat) (b : Body Ty)
+structure Waits (R : SeqRun C P Ty) (m : Machine P) (g above : Frame P) (fn r : Nat) (b : Body Ty)
     (a : AState Ty) : Prop where
   point : R.nodeOf g.point = some (fn, r)
   body : R.prog[fn]? = some b
@@ -182,7 +182,7 @@ theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r 
 
 /-- The place `p` is under one the entries `view` keeps of the row of the
 frame `above` select, or in a root no frame of `gs` names. -/
-def Apart (R : Realized C P Ty) (m : Machine P) (view : Body Ty → Body Ty) (above : Frame P) (gs : List (Frame P))
+def Apart (R : SeqRun C P Ty) (m : Machine P) (view : Body Ty → Body Ty) (above : Frame P) (gs : List (Frame P))
     (p : Place) : Prop :=
   (∃ w, Writes R m view above w ∧ w.covers p = true) ∨ ¬ Foot R gs p.root
 
@@ -286,7 +286,7 @@ private theorem stack_at {K : Machine P → Prop} {T : FrameSteps.Tracking R K} 
     · exact stack_at k.2 suf
 
 /-- A frame that names a state has a frame with an open statement below it. -/
-theorem named_open (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem named_open (reach : R.Reached m) (run : R.Running m s st f)
     (suf : (g :: rest) <:+ st.frames) {o : ObjId} (named : Names m.trace g o) : ∃ x ∈ rest, Opened R x := by
   have ready := FrameSteps.ready (heldTracking atomicStackHolds R) reach run.2.1
     (List.mem_of_find?_eq_some run.2.2.1)
@@ -295,7 +295,7 @@ theorem named_open (reach : R.Reached m) (run : RunningFrame R.code R.env m s st
 
 /-- A binding of the frame that holds a reference is a reference variable, an
 entry copy or an argument temporary. -/
-theorem reference_name (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem reference_name (reach : R.Reached m) (run : R.Running m s st f)
     (suf : (g :: rest) <:+ st.frames) {fn j : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, j))
     (body : R.prog[fn]? = some b) {x : String} {v : Held} {ts : List Place}
     (root : m.store.root? (.binding g.act x) = some v) (ht : v.targets = some ts) :
@@ -307,7 +307,7 @@ theorem reference_name (reach : R.Reached m) (run : RunningFrame R.code R.env m 
   exact names fn j b point body x r ⟨v, ts, root, ht, .inl sel⟩
 
 /-- The entry target of a parameter lies in a root the frame names. -/
-theorem entry_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem entry_foot (reach : R.Reached m) (run : R.Running m s st f)
     (suf : (g :: rest) <:+ st.frames) {x : String} {v : Held} {ts : List Place}
     (root : m.store.root? (.binding g.act (entryName x)) = some v) (ht : v.targets = some ts) {q : Place}
     (hq : q ∈ ts) : Foot R (g :: rest) q.root := by
@@ -319,7 +319,7 @@ theorem entry_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st
 
 /-- What a reference the frame's state holds valid selects, and each key set it
 depends on [PRE-1], lies in a root the frame names. -/
-theorem holder_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem holder_foot (reach : R.Reached m) (run : R.Running m s st f)
     (suf : (g :: rest) <:+ st.frames) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a)
     {h : Holder Ty} (mem : h ∈ a.holders) (valid : h.invalid = none) {v : Held} {ts : List Place}
@@ -341,7 +341,7 @@ theorem holder_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s s
 
 /-- A place the frame above saves for its return, typed in the frames below
 it, lies in a root they name. -/
-theorem dest_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem dest_foot (reach : R.Reached m) (run : R.Running m s st f)
     (suf : (above :: g :: rest) <:+ st.frames) {d : Place} (hd : d ∈ above.dests) {u : Store} {t : Ty}
     (typed : typedAt R.tc u (R.rootTy (g :: rest) u) t d = true) : Foot R (g :: rest) d.root := by
   rcases StrandLocal.typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) typed with

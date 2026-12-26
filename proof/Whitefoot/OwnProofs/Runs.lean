@@ -1,0 +1,479 @@
+import Whitefoot.StatementHeaders
+import Whitefoot.Determinism
+
+/-!
+# The runs the invariants of part L4 are proved over
+
+Chapter 7 reads a member that runs in order as the statement of the activation
+that launched it [PAR-1]: in what it says of a run, that activation's own frame
+goes from the launch to the first member's call, on to the next, and past the
+last. The machine gives each member a frame and an activation of its own. So
+the invariants are proved over a run (`SeqRun`) that gives its steps itself
+(`SeqRun.Goes`): one path of an execution, each of its machines read so.
+
+What the run's machines and steps are to the machine's own is `SeqRun.Sound`,
+which each fact about a machine of the run carries (`SeqRun.At`). The
+definitions below are those of `Realizes.lean`, `OwnStatements.lean`,
+`StatementHeaders.lean` and `StopStatements.lean`, asked at the machines of the
+run alone; `RunStops.lean` has those that speak of attempts and stops.
+
+Nothing here formalizes a sentence of the specification: it is proof
+machinery over part L4's relation and part L1's machine.
+-/
+
+namespace Kernel
+
+/-- What a proof about a run is given: what `Realized` gives, and the steps of
+the run. -/
+structure SeqRun (C P Ty : Type) extends Realized C P Ty where
+  /-- The run goes from a machine to the next by a step of a source. -/
+  Goes : Machine P → StepSource → Machine P → Prop
+
+/-- Machines joined by steps `goes`. -/
+inductive StepPath {P : Type} (goes : Machine P → StepSource → Machine P → Prop) : Machine P → Machine P → Prop where
+  | refl (m : Machine P) : StepPath goes m m
+  | step (m m' m'' : Machine P) (src : StepSource) : goes m src m' → StepPath goes m' m'' → StepPath goes m m''
+
+theorem StepPath.tail {P : Type} {goes : Machine P → StepSource → Machine P → Prop} {a b d : Machine P}
+    {src : StepSource} (path : StepPath goes a b) : goes b src d → StepPath goes a d := by
+  induction path with
+  | refl m => exact fun h => .step m d d src h (.refl d)
+  | step m m₁ m₂ t first _ ih => exact fun h => .step m m₁ d t first (ih h)
+
+/-- `StepPath` of steps after each of which strand `s` has more than `d` frames
+(`ReachesAbove`). -/
+inductive PathAbove {P : Type} (goes : Machine P → StepSource → Machine P → Prop) (s : StrandId) (d : Nat) :
+    Machine P → Machine P → Prop where
+  | refl (m : Machine P) : PathAbove goes s d m m
+  | step (m m' n : Machine P) (src : StepSource) :
+      goes m src m' → (∀ st, m'.strand? s = some st → d < st.frames.length) →
+      PathAbove goes s d m' n → PathAbove goes s d m n
+
+namespace SeqRun
+
+section
+variable {C P Ty : Type}
+
+/-- The run goes from one machine to another. -/
+def Passes (R : SeqRun C P Ty) : Machine P → Machine P → Prop := StepPath R.Goes
+
+/-- The run goes from one machine to another with strand `s` deeper than `d`
+frames all the way. -/
+def PassesAbove (R : SeqRun C P Ty) (s : StrandId) (d : Nat) : Machine P → Machine P → Prop :=
+  PathAbove R.Goes s d
+
+variable [Code C P]
+
+/-- What the run's machines and steps are to the machine's own: every machine
+it reaches is one an execution reaches, and every step it takes from there is
+the machine's. -/
+def Sound (R : SeqRun C P Ty) : Prop :=
+  ∀ m : Machine P, R.Passes (Machine.start R.code) m →
+    Reaches R.code R.env (Machine.start R.code) m ∧
+      ∀ src m', R.Goes m src m' → stepAt R.code R.env m src = some m'
+
+/-- `m` is a machine of the run. -/
+def At (R : SeqRun C P Ty) (m : Machine P) : Prop := R.Sound ∧ R.Passes (Machine.start R.code) m
+
+/-- The machine a step of the run leads to is one of the run. -/
+theorem At.tail {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R.At m) (goes : R.Goes m src m') :
+    R.At m' :=
+  ⟨h.1, h.2.tail goes⟩
+
+theorem At.start {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.At (Machine.start R.code) :=
+  ⟨h.1, .refl _⟩
+
+/-- An execution reaches a machine of the run. -/
+theorem At.raw {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : Reaches R.code R.env (Machine.start R.code) m :=
+  (h.1 m h.2).1
+
+/-- A step of the run is the machine's. -/
+theorem At.honest {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R.At m) (goes : R.Goes m src m') :
+    stepAt R.code R.env m src = some m' :=
+  (h.1 m h.2).2 src m' goes
+
+/-- What the run's start has and its steps keep holds at its machines. -/
+theorem At.invariant {R : SeqRun C P Ty} (Q : Machine P → Prop) (start : Q (Machine.start R.code))
+    (keep : ∀ (m m' : Machine P) (src : StepSource), R.At m → Q m → R.Goes m src m' → Q m') {m : Machine P}
+    (h : R.At m) : Q m := by
+  obtain ⟨sound, path⟩ := h
+  have key : ∀ {a b : Machine P}, StepPath R.Goes a b → R.At a → Q a → Q b := by
+    intro a b path
+    induction path with
+    | refl => exact fun _ q => q
+    | step a b d src first _ ih => exact fun here q => ih (here.tail first) (keep a b src here q first)
+  exact key path ⟨sound, .refl _⟩ start
+
+/-- A machine of the run is its start or one its last step leads to. -/
+theorem At.last {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) :
+    m = Machine.start R.code ∨ ∃ u src, R.At u ∧ R.Goes u src m := by
+  refine h.invariant (fun m => m = Machine.start R.code ∨ ∃ u src, R.At u ∧ R.Goes u src m) (.inl rfl) ?_
+  exact fun u _ src here _ goes => .inr ⟨u, src, here, goes⟩
+
+/-- `RunningFrame` at a machine of the run. -/
+def Running (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) : Prop :=
+  R.At m ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ ∃ rest, st.frames = f :: rest
+
+variable [DecidableEq Ty]
+
+/-- `CreationsWalkTheirType` at the machines of the run. -/
+def creationsWalk (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
+    R.Running m s st f →
+    execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.create k w v d n) →
+    ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
+      R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
+      node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk R.tc t
+
+/-- `HostValuesFit` at the machines of the run. -/
+def hostValuesFit (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (ctl : Control P) (fn j : Nat) (b : Body Ty) (node : Node Ty),
+    R.Running m s st f → st.completed = false →
+    execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl →
+    R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
+    controlValuesFit R.env { tc := R.tc, pr := R.pr fn, body := b, node := j, counted := countedAt b j }
+      (R.val m f) R.prog node store m f ctl = true
+
+/-- `Kernel.CreatedAs` of a creation the run made on the way to `m`. -/
+def CreatedAs (R : SeqRun C P Ty) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
+  ∃ (before next : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
+    (store : Store) (es : List RowEvent) (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place)
+    (n : P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty),
+    R.Running before s st f ∧
+    execRow st.reach (Code.rowAt R.code f.point f.act) before.store [] = .ok store es (.create k w v d n) ∧
+    R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
+    node.evs.getLast? = some (.share x src t) ∧
+    o = (f.origin, (before.counts f.origin).creations) ∧ R.Goes before (.strand s) next ∧
+    R.Passes next m
+
+/-- `CapturesKept` of the steps of the run. -/
+def capturesKept (R : SeqRun C P Ty) : Prop :=
+  ∀ (m m' : Machine P) (src : StepSource) (t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
+    R.At m → src ≠ .terminate → R.Goes m src m' →
+    m.strand? t = some st → g ∈ st.frames → m'.strand? t' = some st' → g'.act = g.act →
+    (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
+      (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
+      CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
+      HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
+    (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
+      ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
+      (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
+      CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
+      HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
+    (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
+      R.val m' g' = R.val m g)
+
+/-- `OutsideState` at a machine of the run. -/
+def outsideState (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), R.Running m s st f →
+    R.nodeOf f.point = some (fn, j) →
+    rowOutsideState (nodeAt? R.tc R.prog R.pr fn j) (nodeAt? R.tc R.prog R.pr) R.nodeOf m.store f.act st.frames
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true
+
+/-- `Kernel.ContentsFit` at a machine of the run. -/
+structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop where
+  /-- A begin names an object some creation made, at each type a creation on a
+  path to `m` made it with (`beginAtType`). Key membership is required even
+  before recovering a creation from realization. -/
+  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture R.code m st = some (f, after, o) →
+    m.walks.any (·.1 == o) = true ∧
+      ∀ t, R.CreatedAs m o t → beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true
+  /-- A guard about to be tested reads a whole state of its statement's type
+  (`guardStateFit`). -/
+  guardFit : m.ended = none → ∀ st ∈ m.strands, guardStateFit R.tc R.prog R.nodeOf m st = true
+  /-- A row leaves the state its frame's statement has open whole, but for the
+  pending result of a consuming update (`openStateFit`). -/
+  openFit : ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), R.Running m s st f →
+    R.nodeOf f.point = some (fn, j) →
+    rowStateFit (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true
+
+/-- `Kernel.MachineFacts` at a machine of the run. -/
+structure MachineFacts (R : SeqRun C P Ty) (m : Machine P) : Prop where
+  /-- The objects atomic statements hold or have begun on live. -/
+  statementsLive : m.statementsLive
+  /-- The strand of a begin names no state, and a frame passed a state reaches
+  it through no statement of its own. -/
+  outsideState : R.outsideState m
+  /-- The states of the objects fit their creation types. -/
+  contents : R.ContentsFit m
+
+/-- `PassedFacts` of the machines the run passed on the way to `m`. -/
+def passedFacts (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ m₀ : Machine P, R.At m₀ → R.Passes m₀ m →
+    R.MachineFacts m₀
+
+/-- `RealizesProgram` of the machines and steps of the run. -/
+def realizes (R : SeqRun C P Ty) : Prop :=
+  accepted R.tc R.pr R.prog = true ∧ programFormed R.tc R.pr R.prog = true ∧ programArgsApart R.tc R.pr R.prog = true ∧
+  callsTyped R.tc R.prog = true ∧ tailArgsFromParams R.tc R.pr R.prog = true ∧
+  rowsCover R.tc R.pr R.prog = true ∧ writesFromRows R.prog = true ∧ refArgsApart R.tc R.pr R.prog = true ∧
+  namesFormed R.prog = true ∧ R.nodeOf (Code.entry R.code) = some (0, 0) ∧ entryTakesNothing R.prog = true ∧
+  (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), R.Running m s st f →
+    ∃ fn j, R.nodeOf f.point = some (fn, j) ∧
+      stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
+        (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
+      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
+      ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
+        apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true) ∧
+  (R.creationsWalk ∧ R.hostValuesFit) ∧
+    R.capturesKept ∧ LawfulCells R.tc
+
+/-- `ProvesHolds` at the machines of the run. -/
+def provesHolds (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
+    R.Running m s st f → R.nodeOf f.point = some (fn, j) →
+    ∀ v, KeyVals (R.val m f) v → ∀ q, R.pr fn j q = true → q.holds R.tc v m.store f.act = true
+
+/-- `RunPremises` at a machine of the run. -/
+def premises (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  R.realizes ∧ R.provesHolds ∧ R.At m ∧ m.record = true ∧ ¬ Race m.trace ∧
+    constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧ R.passedFacts m
+
+/-- `Realized.runs` at a machine of the run. -/
+def runs (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat) : Prop :=
+  R.premises m ∧ (∃ s, R.Running m s st f) ∧ R.nodeOf f.point = some (fn, j)
+
+/-- `Kernel.EdgeInputs` at the machines of the run. -/
+def EdgeInputs (R : SeqRun C P Ty) : Prop :=
+  releaseInputsFormed R.prog = true ∧
+  ∀ (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+    (∀ e ∈ node.evs, e.endsStep = true → ∃ scopes, e = .scopeExit scopes) →
+    ∀ store evs ctl, R.result m st f = .ok store evs ctl →
+      edgeMovesFit R.tc b f.act st.reach (Code.rowAt R.code f.point f.act) f.point m.store
+        node.evs (RowEvent.accesses evs) = true
+
+/-- `Kernel.RowsKeepHandles` at the machines of the run. -/
+def RowsKeepHandles (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
+    (evs : List RowEvent) (ctl : Control P),
+    R.Running m s st f → R.nodeOf f.point = some (fn, j) →
+    R.result m st f = .ok store evs ctl →
+    (storeHandles store ++ ctl.carriedHandles).Perm (storeHandles m.store) ∧
+    ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+      R.stateAt fn j = some a →
+      ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
+        b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
+
+/-- `Kernel.HostValuesHoldNoHandle` at the machines of the run. -/
+def HostValuesHoldNoHandle (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (ctl : Control P), R.Running m s st f → R.result m st f = .ok store evs ctl →
+    ctl.hostHandles R.env f.origin (m.counts f.origin) store = []
+
+/-- `Kernel.ExitsWalkTheirType` at the machines of the run. -/
+def ExitsWalkTheirType (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
+    (a : AState Ty) (store : Store) (evs : List RowEvent) (ends : List String)
+    (rel : List (Place × (Owned → List ObjId))) (n : P),
+    R.Running m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    b.nodes[j]? = some node → R.stateAt fn j = some a →
+    R.result m st f = .ok store evs (.scopeExit ends rel n) →
+    ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+      (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
+      ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
+
+/-- `Kernel.ReturnedCopiesOwnNothing` at the machines of the run. -/
+def ReturnedCopiesOwnNothing (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (store : Store)
+    (evs : List RowEvent) (h : List Owned),
+    R.Running m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    R.result m st f = .ok store evs (.ret h) →
+    ∀ (x : String) (t : Ty) (v : Owned), b.decl? x = some (t, .own) →
+      store.root? (.binding f.act x) = some (.owned v) → copyOwnsNothing R.tc t v = true
+
+/-- `Kernel.StartsWalkTheirType` at the machines of the run. -/
+def StartsWalkTheirType (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (ctl : Control P), R.Running m s st f → R.result m st f = .ok store evs ctl →
+    StartWalkAgrees R.tc R.prog R.nodeOf ctl
+
+/-- `Kernel.HeadersReadOnly` at the machines of the run. -/
+def HeadersReadOnly (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId)
+    (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+    (node : Node Ty),
+    R.At m → m.ended = none → m.strand? s = some st →
+    st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
+    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
+    R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    h.readOnly = readOnlyStatement c node
+
+/-- `Kernel.StateContentsFit` at the machines of the run. -/
+def StateContentsFit (R : SeqRun C P Ty) : Prop :=
+  ∀ m : Machine P, R.At m →
+    R.ContentsFit m
+
+/-- `Realized.OwnersReleasedAtRows` at a machine of the run. -/
+def OwnersReleasedAtRows (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+      (∀ (ends : List String) (rel : List (Place × (Owned → List ObjId))) (n : P),
+        ctl = .scopeExit ends rel n → ∀ r ∈ ends.map (Root.binding f.act), ∀ v, store.root? r = some (.owned v) →
+          v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
+      (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
+        v.releaseWork = false)
+
+end
+
+/-! ## The statements, of a run -/
+
+/-- `Kernel.OverlapSound` of the run's machines. -/
+def OverlapSound : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
+    ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
+      boundsHold R.tc (R.val m f) m.store f.act p = true → boundsHold R.tc (R.val m f) m.store f.act q = true →
+      shapedAlong R.tc (R.val m f) m.store f.act p = true → shapedAlong R.tc (R.val m f) m.store f.act q = true →
+      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
+
+/-- `Kernel.SameOrDisjointSound` of the run's machines. -/
+def SameOrDisjointSound : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
+    ∀ p q : RPlace Ty,
+      (judge R.tc (R.pr fn j) p q = .same → R.places m f p = R.places m f q) ∧
+      (judge R.tc (R.pr fn j) p q = .sameOrDisjoint →
+        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false) ∧
+      (equalOrDisjoint p q = true →
+        ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false)
+
+/-- `Kernel.OnReleaseEdge` of the run's machines. -/
+def OnReleaseEdge (post : Store → List (Place × (Owned → List ObjId)) → Prop) : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → R.EdgeInputs →
+    ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
+      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) → post store rel
+
+/-- `Kernel.ReleaseFixedPerEdge` of the run's machines. -/
+def ReleaseFixedPerEdge : Prop :=
+  OnReleaseEdge fun store rel => (rel.map (·.1)).Nodup ∧ ∀ pw ∈ rel, store.holds pw.1 = true
+
+/-- `Kernel.ReleasedExactlyOnce` of the run's machines. -/
+def ReleasedExactlyOnce : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P),
+    R.premises m → R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType →
+    programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing →
+    (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
+    HandlesEndedOrKept m ∧
+    (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
+      ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
+        d.kind = .access a ∧ a.kind = .consume) ∧
+    R.OwnersReleasedAtRows m
+
+/-- `Kernel.ReleaseWalkOrder` of the run's machines. -/
+def ReleaseWalkOrder : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P),
+    R.premises m →
+    (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t) ∧
+    ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+      ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
+      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) →
+        ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+          R.stateAt fn j = some a →
+          ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+            ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
+              ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v
+
+/-- `Kernel.NoReferenceInValues` of the run's machines. -/
+def NoReferenceInValues : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+      ∀ (r : Root) (ts : List Place) (base : RefSupport), RowEvent.refBind r ts base ∈ evs →
+        ∃ x, r = .binding f.act x
+
+/-- `Kernel.RangeLenIsDifference` of the run's machines. -/
+def RangeLenIsDifference : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+      (∀ r base lo hi, node.evs.getLast? = some (.formRange r base lo hi) →
+        ∃ q es ks, store.root? (.binding f.act r) = some (.range q es ks) ∧ es.length = R.val m f hi - R.val m f lo) ∧
+      (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
+        ∃ q es n ks, store.root? (.binding f.act r) = some (.range q es ks) ∧
+          ((R.stateAt fn j).bind fun input =>
+            pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act
+              (rowStoreBefore R.code m st f) input node.evs base) = some (q.toPlace, n) ∧
+          es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
+
+/-- `Kernel.EffectCover` of the run's machines. -/
+def EffectCover : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat) (b : Body Ty), R.runs m st f fn j → R.prog[fn]? = some b →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+      ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
+        ∃ e ∈ b.row, e.cat = .writes ∧ ∃ q ∈ R.places m f e.path.place, q.covers a.place = true
+
+/-- `Kernel.NoHoleObserved` of the run's machines. -/
+def NoHoleObserved : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+    ∀ e ∈ node.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace Ty) (t : Ty) (i : Sym),
+      p = base.extend [.index t i] → boundedIn (R.pr fn j) p = true → variantsProved (R.pr fn j) p = true →
+      stepsTyped R.tc b p = true → namesPart p = false →
+      ∀ sel, resolvePlace R.tc b (R.val m f) m.store f.act p = some sel → ∀ q ∈ sel.places, m.store.holds q = true
+
+/-- `Kernel.ConsumedNotReused` of the run's machines. -/
+def ConsumedNotReused : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (a : AState Ty) (x : String), R.stateAt fn j = some a → x ∈ a.live →
+      m.store.holds (Place.binding f.act x) = true
+
+/-- `Kernel.HeaderSummaryCovers` of the run's machines. -/
+def HeaderSummaryCovers : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn h : Nat), R.runs m st f fn h →
+    ∀ (b : Body Ty) (a : AState Ty), R.prog[fn]? = some b → h ∈ heads b → R.stateAt fn h = some a →
+      ∀ hd ∈ a.holders, hd.invalid = none → ∀ q ∈ heldTargets m.store (.binding f.act hd.name),
+        ∃ l ∈ hd.targets, concretizesB R.tc (R.val m f) m.store f.act l q = true
+
+/-- `Kernel.ValidReferenceExists` of the run's machines. -/
+def ValidReferenceExists : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (an : Analysis Ty) (r : String), R.analysis fn = some an → staticValid an j r = true →
+      ∀ q ∈ heldTargets m.store (.binding f.act r), m.store.placeExists q = true
+
+/-- `Kernel.StaticValidityIsRefValid` of the run's machines. -/
+def StaticValidityIsRefValid : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (an : Analysis Ty) (r : String), R.analysis fn = some an → staticValid an j r = true →
+      refValid m.trace (.binding f.act r) = true
+
+/-- `Kernel.ResolveAgreesWithConcretize` of the run's machines. -/
+def ResolveAgreesWithConcretize : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+      R.stateAt fn j = some a →
+      ∀ e ∈ node.evs.head?.toList, ∀ p ∈ e.places, ∀ sel,
+        resolvePlace R.tc b (R.val m f) m.store f.act p = some sel →
+        ∀ q ∈ sel.places, ∃ l ∈ resolve a p, concretizesB R.tc (R.val m f) m.store f.act l q = true
+
+/-- `Kernel.CallAliasing` of the run's machines. -/
+def CallAliasing : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m₀ m₁ m : Machine P)
+    (s : StrandId) (st₀ st : Strand P) (g₀ f : Frame P) (fn' j' fn j : Nat) (store₀ : Store)
+    (evs₀ : List RowEvent) (entry resume : P) (args : List (String × Held)) (dests : List Place)
+    (b' : Body Ty) (node' : Node Ty) (e : Ev Ty) (callee : Nat) (writes : List (RPlace Ty)),
+    R.Running m₀ s st₀ g₀ → R.nodeOf g₀.point = some (fn', j') →
+    R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume) →
+    R.prog[fn']? = some b' → b'.nodes[j']? = some node' → node'.evs.getLast? = some e →
+    e.callee = some (callee, writes) →
+    R.Goes m₀ (.strand s) m₁ → R.PassesAbove s st₀.frames.length m₁ m →
+    R.runs m st f fn j → R.Running m s st f → st.frames.length = st₀.frames.length + 1 →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+      ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
+        ∃ w ∈ writes, ∃ q ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w, q.covers a.place = true
+
+end SeqRun
+
+end Kernel

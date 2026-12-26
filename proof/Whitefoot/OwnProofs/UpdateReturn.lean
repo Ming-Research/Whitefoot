@@ -98,12 +98,12 @@ theorem callers_type (stack : d.st.frames = d.f :: callers) {x : Root} (out : Ro
   cases x with
   | binding a n =>
     have ne : (d.f.act == a) = false := beq_false_of_ne fun eq => out.own n (by rw [eq])
-    simp only [Realized.rootTy, stackRootTy, List.find?_cons, ne]
+    simp only [SeqRun.rootTy, stackRootTy, List.find?_cons, ne]
   | state o =>
     have no : (d.b.atomicBinders.find? fun y =>
         d.m.store.root? (.binding d.f.act y) == some (.ref ⟨.state o, []⟩)) = none :=
       List.find?_eq_none.mpr fun y hy is => out.statement y hy o [] (beq_iff_eq.mp is) rfl
-    simp only [Realized.rootTy, stackRootTy, List.findSome?_cons, d.point, Option.bind_some, d.body, no,
+    simp only [SeqRun.rootTy, stackRootTy, List.findSome?_cons, d.point, Option.bind_some, d.body, no,
       Option.bind_none]
   | _ => rfl
 
@@ -224,7 +224,7 @@ theorem wrote_types {gs : List (Frame P)} (sub : ∀ x ∈ gs, x ∈ callers) :
 theorem untyped (n : String) (s : Store) : d.R.rootTy callers s (.binding d.f.act n) = none := by
   have order := (order_of d.reached d.running.2.1 d.running.2.2.1).acts
   rw [k.stack] at order
-  simp only [Realized.rootTy, stackRootTy]
+  simp only [SeqRun.rootTy, stackRootTy]
   cases found : callers.find? (·.act == d.f.act) with
   | none => rfl
   | some g =>
@@ -360,10 +360,10 @@ theorem source_live (h : Here d callers above g rest fn r b a)
     obtain ⟨u, typed, _⟩ := typed_binding root typed
     rw [root] at typed
     cases decl : b.decl? x with
-    | none => simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
+    | none => simp [SeqRun.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
     | some w =>
       obtain ⟨t, mode⟩ := w
-      cases mode <;> simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
+      cases mode <;> simp [SeqRun.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
       simp [Body.isOwn, decl]
   · rw [root] at root'
     cases root'

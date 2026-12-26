@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SlotOfFit
 import Whitefoot.OwnProofs.WritableStates
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # The place a return writes takes its result (part L4)
@@ -289,7 +290,7 @@ theorem owner_fit (stack : d.st.frames = d.f :: callers)
   | [], _, _, _, _, _, _, k, hk, _, _ => by cases hk
   | g :: rest, holes, above, suffix, place, clear, old, k, hk, x, root => by
     obtain ⟨fn, r, b, a, h, _, _⟩ := callers_here stack before suffix
-    simp only [Realized.SuspendedAgree, List.cons_append] at old
+    simp only [SeqRun.SuspendedAgree, List.cons_append] at old
     obtain ⟨⟨fn₁, r₁, b₁, a₁, point₁, body₁, state₁, held⟩, _, ⟨_, ready⟩, older⟩ := old
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node h point₁ body₁ state₁
     have clear' : ∀ p ∈ holes ++ above.dests, q.overlaps p = false := by
@@ -326,7 +327,7 @@ theorem owner_fit (stack : d.st.frames = d.f :: callers)
 but at the place written and at places apart from it, and the strand may write
 it. -/
 theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    (headers : HeadersMatchTheirStatements d.R) (stack : d.st.frames = d.f :: callers) {results : List Owned}
+    (headers : d.R.HeadersMatchTheirStatements) (stack : d.st.frames = d.f :: callers) {results : List Owned}
     (ctl : d.ctl = .ret results) (saved : d.f.dests = [q]) {o : ObjId} (root : q.root = .state o) :
     d.st.writes.contains o = true ∧ ∃ T L,
       d.R.rootTy callers (d.store.dropActivation d.f.act) q.root = some T ∧
@@ -384,7 +385,7 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
 /-- After the row of a return the place its result goes to exists, admits the
 strand's write and takes the result. -/
 theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    (headers : HeadersMatchTheirStatements d.R) (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret [v])
+    (headers : d.R.HeadersMatchTheirStatements) (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret [v])
     (saved : d.f.dests = [q]) :
     ({ kind := .write, place := q } : Access).defined (d.store.dropActivation d.f.act) d.st.writes = true ∧
       ∃ s, (d.store.dropActivation d.f.act).put q (some (.owned v)) = some s := by
@@ -392,11 +393,11 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
   have found := d.running.2.2.1
   have hq : q ∈ d.f.dests := by rw [saved]; exact List.mem_singleton_self _
   obtain ⟨_, before⟩ := OpenStates.running_agrees d.history d.running stack
-  have wf := reachableWellFormed C P d.R.code d.R.env d.m d.reached.2.2.1
+  have wf := reachableWellFormed C P d.R.code d.R.env d.m d.reached.2.2.1.raw
   have clean : Reachability.Clean d.store := by
     have exec := d.ran
     unfold Realized.result at exec
-    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup d.reached.2.2.1⟩ exec
+    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup d.reached.2.2.1.raw⟩ exec
   obtain ⟨head, ⟨_, ready⟩, older⟩ := popped stack ctl before clean.1
   obtain ⟨fa, ja, ba, t, pointA, bodyA, result, position⟩ := ready q hq
   have pointA : d.R.nodeOf d.f.point = some (fa, ja) := pointA
@@ -430,7 +431,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
     · have below := d.reached.stack live found
       rw [stack, StackBelow] at below
       have waiting := before
-      simp only [Realized.SuspendedAgree] at waiting
+      simp only [SeqRun.SuspendedAgree] at waiting
       exact writesNotConstant d.reached fs _ g _ waiting.2.2.2 below.2.2.2 fi next b here.waits.point here.waits.body
         z (WriteSource.entry_place he writes hz) c ((ov_covers_iff.mp cover).1.symm.trans eq)
     · rw [root] at eq
@@ -456,8 +457,8 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
         exact put_ready fixed position top held apart fit
   cases root : q.root with
   | constant c => exact (fixed c root).elim
-  | frozen o => simp [typedAt, root, Realized.rootTy, stackRootTy] at typed
-  | word o => simp [typedAt, root, Realized.rootTy, stackRootTy] at typed
+  | frozen o => simp [typedAt, root, SeqRun.rootTy, stackRootTy] at typed
+  | word o => simp [typedAt, root, SeqRun.rootTy, stackRootTy] at typed
   | state o =>
     obtain ⟨writes, fits⟩ := state_fit readOnly headers stack ctl saved root
     rw [root] at fits

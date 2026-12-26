@@ -1,6 +1,6 @@
 import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseProof.Fixed
-import Whitefoot.OwnProofs.WalkOrder
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # The first case's generated code realizes its program

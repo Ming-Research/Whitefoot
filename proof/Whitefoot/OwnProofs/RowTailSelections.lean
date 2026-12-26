@@ -1182,7 +1182,7 @@ theorem rootTy_agree (d : RowContext C P Ty) {s u : Store} (agree : Agree d.b d.
   funext r
   cases r <;> try rfl
   case state o =>
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     apply findSome_congr
     intro g hg
     cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with

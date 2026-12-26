@@ -36,7 +36,7 @@ namespace ExitFacts
 resume point. A frame with an open statement accounts for the strand's
 one holding and leaves none for older frames. A closed frame or a body
 without atomic events passes the holding down to its callers. -/
-def stackHolding {C P Ty : Type} (R : Realized C P Ty) (store : Store) :
+def stackHolding {C P Ty : Type} (R : SeqRun C P Ty) (store : Store) :
     List (Frame P) → List ObjId → Prop
   | [], objects => objects = []
   | f :: rest, objects =>
@@ -79,7 +79,7 @@ the object, but the strand acquires it only on taking effect. After the
 end, the binding may remain in the store until its scope exits [SHARE-2].
 Only the open statement owns the holding, exclusive across strands. -/
 def AtomicStackHolds : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P),
     R.ReachedWith K m → m.ended = none → m.strand? s = some st →
     ExitFacts.stackHolding R m.store st.frames st.holding ∧
@@ -90,7 +90,7 @@ def AtomicStackHolds : Prop :=
 its valid references, entry and argument selections and saved destinations
 (including the return of an in-place update). -/
 def StateRootsHeld : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P),
     R.ReachedWith K m → m.ended = none → m.strand? s = some st →
     ∀ f ∈ st.frames,
@@ -100,7 +100,7 @@ def StateRootsHeld : Prop :=
 /-- The place the outcome of a host call goes to is in no state but one the
 strand that waits for it holds [HOST-2, SHARE-2]. -/
 def AwaitedStatesHeld : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P),
     R.Reached m → m.ended = none → m.strand? s = some st →
     ∀ d ∈ st.awaited, ExitFacts.stateHeld st.holding d.root
@@ -108,7 +108,7 @@ def AwaitedStatesHeld : Prop :=
 /-- The acting row and scope end preserve the running and waiting frames
 of every other strand, with the releases it actually owes. -/
 def OtherExitStacksAgree : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (es : List String) (rs : List (Place × (Owned → List ObjId))) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →

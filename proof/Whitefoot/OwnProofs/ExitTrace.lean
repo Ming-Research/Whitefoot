@@ -279,7 +279,7 @@ private theorem Kept.release (h : Kept m) {p : Place} {walk : Owned → List Obj
       | exact ha.endMany he
   · cases he
 
-private theorem Kept.life [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+private theorem Kept.life [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {o : ObjId} {recv : Option Place}
     (he : endOfLife m s o recv = .ok (n, ps)) : Kept n := by
   simp only [endOfLife] at he
@@ -486,10 +486,10 @@ private theorem Kept.join (h : Kept m) (sid : StrandId) (ids : List StrandId) (r
 
 /-! ## Execution from the entry point -/
 
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
 private theorem Kept.after (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} {f : Frame P}
-    {es : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m s st f)
+    {es : List RowEvent} {ctl : Control P} (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (id : StrandId) :
     Kept (m.afterRow id u es) ∧ (ctl.realizable || ctl.concurrent) = true := by
   obtain ⟨fn, j, _, hrz⟩ := realizes_at reach.1 run
@@ -546,7 +546,7 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
       cases hfr : st.frames with
       | nil => simp [hfr] at step
       | cons f callers =>
-        have run : RunningFrame R.code R.env m s st f :=
+        have run : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, mode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at step
@@ -584,6 +584,7 @@ private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept
     obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some hx
     simp [Held.targets] at ht
   intro x y src hr _ h step
+  have step := hr.2.2.1.honest step
   have path := hr.2.2.1
   cases src with
   | host =>
@@ -621,7 +622,7 @@ theorem recording {K : Machine P → Prop} (reach : R.ReachedWith K m) : m.recor
 theorem recordedAt {K : Machine P → Prop} (reach : R.ReachedWith K m) : Logged m.store m.trace := (kept reach).2
 
 theorem recordedAfter {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} {f : Frame P}
-    {es : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m s st f)
+    {es : List RowEvent} {ctl : Control P} (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
     Logged u (m.afterRow s u es).trace := by
   have logged := ((kept reach).after reach run res s).1.2

@@ -47,7 +47,7 @@ def Tracks (store : Store) (act : ActId) (a : AState Ty) : Prop :=
     Joins.Has (fun l => l.root = .binding x) h.targets ∨
       Joins.HasSet (fun l => l.root = .binding x) h.dependencies
 
-def Aligned [DecidableEq Ty] (R : Realized C P Ty) (store : Store) (f : Frame P) : Prop :=
+def Aligned [DecidableEq Ty] (R : SeqRun C P Ty) (store : Store) (f : Frame P) : Prop :=
   atFrame R f fun _ a => Tracks store f.act a
 
 /-- The reference bound to `name` of activation `act` actually selects the
@@ -68,7 +68,7 @@ def RootTracks (store : Store) (act : ActId) (a : AState Ty) : Prop :=
     Joins.Has (fun l => RootOK act l.root r) h.targets ∨
       Joins.HasSet (fun l => RootOK act l.root r) h.dependencies
 
-def RootAligned [DecidableEq Ty] (R : Realized C P Ty) (store : Store) (f : Frame P) : Prop :=
+def RootAligned [DecidableEq Ty] (R : SeqRun C P Ty) (store : Store) (f : Frame P) : Prop :=
   atFrame R f fun _ a => RootTracks store f.act a
 
 /-- A location compatible with a binding of this activation is rooted at
@@ -92,7 +92,7 @@ theorem RootTracks.tracks (h : RootTracks u act a) : Tracks u act a := by
   · exact .inl ⟨l, hl, RootOK.local ok⟩
   · exact .inr ⟨d, hd, RootOK.local ok⟩
 
-theorem RootAligned.tracks [DecidableEq Ty] {R : Realized C P Ty} {f : Frame P}
+theorem RootAligned.tracks [DecidableEq Ty] {R : SeqRun C P Ty} {f : Frame P}
     (h : RootAligned R u f) : Aligned R u f :=
   fun fn j b a pt hb ha => (h fn j b a pt hb ha).tracks
 

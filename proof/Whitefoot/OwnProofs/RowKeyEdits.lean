@@ -238,7 +238,7 @@ theorem compare_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d
 
 theorem node_named (d : RowRun C P Ty) : ∀ e ∈ d.node.evs, SelectorIdentities.Named e := by
   have formed := d.reached.1
-  unfold RealizesProgram at formed
+  unfold SeqRun.realizes at formed
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := formed
   exact fun e he => (SelectorIdentities.bodyNamed names (List.mem_of_getElem? d.body)).events d.whole
     (List.mem_of_getElem? d.atWhole) e (d.mem_whole he)
@@ -248,7 +248,7 @@ apart from those of targets. -/
 theorem prefix_separate (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
     SelectorIdentities.AllSeparate (d.j + 1) (d.j + 1) (d.captures pre).input.holders := by
   have formed := d.reached.1
-  unfold RealizesProgram at formed
+  unfold SeqRun.realizes at formed
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := formed
   have named := SelectorIdentities.bodyNamed names (List.mem_of_getElem? d.body)
   have start := SelectorIdentities.analysis_separate named (Realized.ins_of_stateAt d.body d.state)

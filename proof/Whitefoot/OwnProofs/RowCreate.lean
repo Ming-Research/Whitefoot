@@ -227,15 +227,15 @@ theorem ordinary {c : Ctx Ty} {input : AState Ty} {node : Node Ty}
     simp [eq, Ev.isTransfer] at he
 
 omit [Code C P] in
-theorem stack_types {R : Realized C P Ty} {m : Machine P} {fs gs : List (Frame P)}
+theorem stack_types {R : SeqRun C P Ty} {m : Machine P} {fs gs : List (Frame P)}
     (ht : R.rootTy gs = R.rootTy fs) (holes : List Place) (f : Frame P) (callers : List (Frame P))
     (h : R.SuspendedAgree m fs holes f callers) : R.SuspendedAgree m gs holes f callers := by
   induction callers generalizing f holes with
   | nil => trivial
   | cons g rest ih =>
-    simp only [Realized.SuspendedAgree] at h ⊢
+    simp only [SeqRun.SuspendedAgree] at h ⊢
     refine ⟨?_, h.2.1, h.2.2.1, ih _ _ h.2.2.2⟩
-    unfold Realized.FrameAgreesAt
+    unfold SeqRun.FrameAgreesAt
     rw [ht]
     exact h.1
 

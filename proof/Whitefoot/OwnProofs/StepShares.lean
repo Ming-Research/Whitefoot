@@ -15,7 +15,7 @@ namespace StepShares
 
 open RowShares SharesKept
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
 
 /-! ## Steps that move the frame along an edge -/
@@ -83,7 +83,7 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
     cases List.mem_singleton.mp begins
   have typesX : R.rootTy X.frames = R.rootTy st.frames := by
     funext u
-    simp only [Realized.rootTy, stack, hfr]
+    simp only [SeqRun.rootTy, stack, hfr]
     rw [stackRootTy_point at'.point next]
   have wf : rangesWellFormed m'.store = true := by rw [stored]; exact ranges
   have own : m'.strand? s = some X := own_strand hfrom strands id

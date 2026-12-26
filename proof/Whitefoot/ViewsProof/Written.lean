@@ -53,7 +53,7 @@ theorem rowWrites_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizati
   have named := runs.1 fr.point k j point
   rw [site] at named
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj named)
-  obtain ⟨k', j', point', step⟩ := realizes_at real run
+  obtain ⟨k', j', point', step⟩ := real.running run
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   rw [result] at step

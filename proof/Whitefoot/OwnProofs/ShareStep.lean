@@ -24,7 +24,7 @@ open Creation in
 /-- The own-mode binding a node's last event writes and binds receives the
 value, and no valid reference of the node's output names an atomic statement's
 state by it. -/
-theorem Creation.receiver_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+theorem Creation.receiver_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     (reach : R.Reached m) {frames callers : List (Frame P)} {f : Frame P} (stack : frames = f :: callers)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) {out : AState Ty}
@@ -34,7 +34,7 @@ theorem Creation.receiver_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Re
   have real := reach.1
   refine ⟨⟨decl, ?_, declared_name real.2.2.2.2.2.2.2.2.1 body decl, ?_⟩, ?_⟩
   · rw [stack]
-    simp [Realized.rootTy, stackRootTy, point, body, decl]
+    simp [SeqRun.rootTy, stackRootTy, point, body, decl]
   · obtain ⟨u, shape⟩ := written
     rw [shape]
     simp only [AState.bind]
@@ -45,7 +45,7 @@ theorem Creation.receiver_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Re
   · have lt := (List.getElem?_eq_some_iff.mp atNode).1
     obtain ⟨_, pass⟩ := Joins.final_pass_for (allow := (· ≠ SRoot.state name)) real.1 real.2.1 body
       (fun _ e => by cases e) (formation_roots_own real.2.2.2.1 body decl)
-    have eq := Realized.outAt_of (R := R) body (pass.atNode lt).after
+    have eq := SeqRun.outAt_of (R := R) body (pass.atNode lt).after
     rw [left] at eq
     rw [Option.some.inj eq]
     exact (pass.goodAt lt).2

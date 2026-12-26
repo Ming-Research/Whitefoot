@@ -117,7 +117,7 @@ theorem join_agrees (others : OtherStrandsAgree) (h : d.R.StepFrom d.m d.strand 
   refine stay d h frames (cs := cs) (acting_found h eq strands rfl) rfl ?_ ?_
   · rw [store, trace]
     exact d.agrees
-  · exact (Realized.suspendedAgree_valuedAt (R := d.R) (m := d.m) (x := m') (y := d.m) store.symm trace.symm []
+  · exact (SeqRun.suspendedAgree_valuedAt (R := d.R) (m := d.m) (x := m') (y := d.m) store.symm trace.symm []
       d.f callers (fun _ _ => rfl)).mpr waits
 
 /-! ## The begin of an atomic statement -/

@@ -440,8 +440,8 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
         rw [root] at bound
         exact absurd hr (StatesApart.at_access d w x t y o' ks v z param binder bound saved (.inl hz))
     | constant c => exact absurd (same.trans hr) (nc c)
-    | frozen o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
-    | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+    | frozen o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
+    | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
   · exact protect_apart same
 
 /-- What an edit of no proper ancestor of an entry target keeps holds in the

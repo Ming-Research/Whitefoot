@@ -98,7 +98,7 @@ theorem openStateRootTyped : OpenStateRootTyped := by
     fun hy => ⟨d.st, hmem, hfm, d.fn, d.j, d.point, d.body, hy⟩
   have hnx : StatementBindings.BinderNames d.R d.m o (some (t, .ref)) :=
     ⟨d.f, d.b, x, binder hxb, saved, hdecl⟩
-  simp only [Realized.rootTy, stackRootTy, hfr, List.findSome?_cons, d.point, d.body, Option.bind_some]
+  simp only [SeqRun.rootTy, stackRootTy, hfr, List.findSome?_cons, d.point, d.body, Option.bind_some]
   cases hfind : d.b.atomicBinders.find?
       (fun y => d.m.store.root? (.binding d.f.act y) == some (.ref ⟨.state o, []⟩)) with
   | none =>

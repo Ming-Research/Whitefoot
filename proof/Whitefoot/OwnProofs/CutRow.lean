@@ -254,7 +254,7 @@ its frame's function. -/
 theorem typed_binding {u : Store} {a : ActId} {x : String} {t : Ty}
     (ty : d.R.rootTy d.st.frames u (.binding a x) = some t) : ∃ g fn j b, g ∈ d.st.frames ∧ g.act = a ∧
       d.R.nodeOf g.point = some (fn, j) ∧ d.R.prog[fn]? = some b ∧ b.decl? x = some (t, .own) := by
-  simp only [Realized.rootTy, stackRootTy] at ty
+  simp only [SeqRun.rootTy, stackRootTy] at ty
   cases found : d.st.frames.find? (·.act == a) with
   | none => simp [found] at ty
   | some g =>
@@ -307,14 +307,14 @@ theorem start_clean : Clean d d.m.store := by
         · rw [Creation.argument_machine] at user
           cases user
     | constant x =>
-      have held := constantsHeld_fit (s := d.m.store) (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1) ty
+      have held := constantsHeld_fit (s := d.m.store) (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1.raw) ty
       obtain ⟨w, get, _⟩ := holdsFit_get held (by simp [exemptUnder])
       rw [Store.get?_root, root] at get
       cases get
       rfl
     | state o => exact StackOrder.object_owned d.reached (k := .shared) (o := o) root
-    | word o => simp [Realized.rootTy, stackRootTy] at ty
-    | frozen o => simp [Realized.rootTy, stackRootTy] at ty
+    | word o => simp [SeqRun.rootTy, stackRootTy] at ty
+    | frozen o => simp [SeqRun.rootTy, stackRootTy] at ty
 
 /-- An access of a written place finds no reference. -/
 theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess Ty} {prior : List RowEvent}

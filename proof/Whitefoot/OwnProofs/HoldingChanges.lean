@@ -209,13 +209,12 @@ theorem hasAtomic_of_end {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
 
 /-- A step of a strand from a machine a realized run reaches changes the
 holding of strands only as `HoldingStep` says. -/
-theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
-    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
+theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
+    (hreal : R.realizes)
     {m m₂ : Machine P} {s : StrandId} {e : List Effect}
-    (hrm : Reaches c env (Machine.start c) m) (hsh : StrandsShape tc prog nodeOf m)
-    (hss : stepStrand c env m s = .next m₂ e) :
-    ∃ st, m.strand? s = some st ∧ HoldingStep prog nodeOf m.strands m₂.strands st := by
+    (hrm : R.At m) (hsh : StrandsShape R.tc R.prog R.nodeOf m)
+    (hss : stepStrand R.code R.env m s = .next m₂ e) :
+    ∃ st, m.strand? s = some st ∧ HoldingStep R.prog R.nodeOf m.strands m₂.strands st := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   refine ⟨st, hs, ?_⟩
   have hst : strandAt m.strands st.id = some st := by
@@ -264,16 +263,16 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have hrun : RunningFrame c env m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
+        have hrun : R.Running m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
         obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
-        cases hex : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+        cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           rw [hex] at hrz
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧
-              applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
                 ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], hss⟩
           obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hrz
@@ -281,7 +280,7 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
           unfold stepActs at hacts
           simp only [Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have hct : callsTyped tc prog = true := hreal.2.2.2.1
+          have hct : callsTyped R.tc R.prog = true := hreal.2.2.2.1
           have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
             intro f' k hl
             have hty := (callsTyped_at hct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
@@ -372,7 +371,7 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
 
 /-- Frame `f` is at a node of a body with atomic events whose label on entry
 says statement `x` is open (`some y`), or none is open (`none`). -/
-def opensAt {C P Ty : Type} (R : Realized C P Ty) (f : Frame P) (x : Option String) : Prop :=
+def opensAt {C P Ty : Type} (R : SeqRun C P Ty) (f : Frame P) (x : Option String) : Prop :=
   ∃ (fn j : Nat) (b : Body Ty), R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
     b.hasAtomic = true ∧ (b.opensOnEntry[j]?).bind id = some x
 
@@ -380,7 +379,7 @@ def opensAt {C P Ty : Type} (R : Realized C P Ty) (f : Frame P) (x : Option Stri
 body without atomic events it passes the objects down; a closed frame passes
 them down; an open frame accounts for the one object its binding names and
 leaves none for the frames below. -/
-theorem stackHolding_cons {C P Ty : Type} {R : Realized C P Ty} {store : Store} {f : Frame P}
+theorem stackHolding_cons {C P Ty : Type} {R : SeqRun C P Ty} {store : Store} {f : Frame P}
     {rest : List (Frame P)} {objs : List ObjId}
     (h : ExitFacts.stackHolding R store (f :: rest) objs) :
     ∃ (fn j : Nat) (b : Body Ty), R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
@@ -412,7 +411,7 @@ theorem stackHolding_cons {C P Ty : Type} {R : Realized C P Ty} {store : Store} 
 /-- Frames that account for no object in one store account for none in any
 store: no frame of such a stack is open, so every object a stack of the same
 frames accounts for is none. -/
-theorem stackHolding_empty {C P Ty : Type} (R : Realized C P Ty) {s1 s2 : Store}
+theorem stackHolding_empty {C P Ty : Type} (R : SeqRun C P Ty) {s1 s2 : Store}
     (fs : List (Frame P)) :
     ∀ (objs : List ObjId), ExitFacts.stackHolding R s2 fs [] → ExitFacts.stackHolding R s1 fs objs →
       objs = [] := by
@@ -450,7 +449,7 @@ the statement's object, or, where a statement ends, holds nothing. Every
 other strand holds what it held, and a strand the step starts holds nothing
 [SHARE-3]. -/
 def HoldingChangePoints : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
     (s : StrandId) (st : Strand P),
     R.Reached m → m.strand? s = some st → stepBy R.code R.env m s = some m' →
     (∃ st', m'.strand? s = some st' ∧
@@ -471,7 +470,7 @@ ends, the frame that ends it is labelled with the open statement, whose
 binding names the object, and the frame it goes on in is labelled closed. -/
 def HoldingChangesAreLabelled : Prop :=
   AtomicStackHolds →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
     (s : StrandId) (st st' : Strand P),
     R.Reached m → R.Reached m' → m.strand? s = some st → stepBy R.code R.env m s = some m' → m'.ended = none →
     m'.strand? s = some st' →

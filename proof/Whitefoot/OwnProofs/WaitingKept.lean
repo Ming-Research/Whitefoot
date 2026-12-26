@@ -157,7 +157,7 @@ end Names
 /-! ## The declared types of a stack's roots -/
 
 section Types
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers gs : List (Frame P)}
 
 private theorem find?_mem_congr {α : Type} {l : List α} {p q : α → Bool} (h : ∀ x ∈ l, p x = q x) :
@@ -170,7 +170,7 @@ private theorem find?_mem_congr {α : Type} {l : List α} {p q : α → Bool} (h
 /-- A row keeps the declared types the frames `gs` of its stack give, where the
 running frame is not one of them or its node begins no statement. -/
 theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (reach : R.Reached m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (sub : ∀ k ∈ gs, k ∈ st.frames)
     (quiet : ∀ k ∈ gs, k.act = f.act → ∀ y p q, Ev.atomicBegin y p q ∉ node.evs) :
@@ -183,7 +183,7 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
   funext r
   cases r with
   | state o =>
-    simp only [Realized.rootTy, stackRootTy]
+    simp only [SeqRun.rootTy, stackRootTy]
     refine findSome?_congr_mem fun k hk => ?_
     cases hp : R.nodeOf k.point with
     | none => rfl
@@ -199,7 +199,7 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
           refine BinderSet.row_keeps reach run res point body atNode ?_ ?_ ?_
           · obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
             intro s'
-            simp only [Realized.rootTy, stackRootTy]
+            simp only [SeqRun.rootTy, stackRootTy]
             cases hf : st.frames.find? (·.act == k.act) with
             | none => rfl
             | some y =>
@@ -224,7 +224,7 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
 select only narrows at the strand's row. -/
 theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} {above : Frame P} {fa ja : Nat}
     {b part : Body Ty} (of : CallScope.Part R.tc b part) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (mem : above ∈ st.frames) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some b) :
     WritesNarrow (writeEntryPlaces m.store part above.act) (writeEntryPlaces u part above.act) := by
   have strand : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
@@ -244,7 +244,7 @@ theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} {above :
 leaves its entry copies, its argument temporaries and what its valid
 references hold as they were. -/
 theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above : Frame P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (reach : R.Reached m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (mem : above ∈ st.frames) (same : SameMachine m.store u g.act) (nd : (u.roots.map (·.1)).Nodup)
     (holders : ∀ fn r b a, Waits R m g above fn r b a → ∀ z ∈ a.holders, z.invalid = none →
       u.root? (.binding g.act z.name) = m.store.root? (.binding g.act z.name))
@@ -268,7 +268,7 @@ statement binding that names the object. -/
 theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
     (h : R.rootTy gs m.store (.state o) = some u) :
     StatementBindings.BinderNames R m o (some (u, .ref)) := by
-  simp only [Realized.rootTy, stackRootTy] at h
+  simp only [SeqRun.rootTy, stackRootTy] at h
   obtain ⟨k, hk, named⟩ := List.exists_of_findSome?_eq_some h
   cases hp : R.nodeOf k.point with
   | none => simp [hp] at named
@@ -295,7 +295,7 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
   obtain ⟨pre, eq⟩ := suf
   cases r with
   | binding a x =>
-    simp only [Realized.rootTy, stackRootTy] at h ⊢
+    simp only [SeqRun.rootTy, stackRootTy] at h ⊢
     cases hf : gs.find? (·.act == a) with
     | none => simp [hf] at h
     | some k =>
@@ -315,7 +315,7 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
     have bound := named_binder mem (fun k hk => by rw [← eq]; exact List.mem_append_right _ hk) h
     cases full : R.rootTy st.frames m.store (.state o) with
     | none =>
-      simp only [Realized.rootTy, stackRootTy] at full h
+      simp only [SeqRun.rootTy, stackRootTy] at full h
       rw [← eq, List.findSome?_append, h] at full
       simp at full
     | some v =>
@@ -323,8 +323,8 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
       cases (StatementBindings.bindersTyped_reached reach).agree _ _ _ other bound
       rfl
   | constant c => exact h
-  | frozen o => simp [Realized.rootTy, stackRootTy] at h
-  | word o => simp [Realized.rootTy, stackRootTy] at h
+  | frozen o => simp [SeqRun.rootTy, stackRootTy] at h
+  | word o => simp [SeqRun.rootTy, stackRootTy] at h
 
 /-- Of a place typed by the lower frames the whole stack gives the same type
 of its root. -/
@@ -351,7 +351,7 @@ end Types
 /-! ## The entry targets of a waiting frame -/
 
 section EntryTargets
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
   {s : StrandId} {st : Strand P} {f above g : Frame P} {rest : List (Frame P)}
 
 omit [Code C P] [DecidableEq Ty] in
@@ -378,7 +378,7 @@ theorem dead_apart {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m
 inside a place that is under one the frame above may write, or in a root the
 frames from `g` down do not name. -/
 theorem entry_protects {fn r : Nat} {b : Body Ty} {a : AState Ty} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (suf : (g :: rest) <:+ st.frames) (order : Order R (g :: rest))
+    (run : R.Running m s st f) (suf : (g :: rest) <:+ st.frames) (order : Order R (g :: rest))
     (waits : Waits R m g above fn r b a) {p : Place} (place : WaitingWrites.Apart R m id above (g :: rest) p)
     (apart : rowsApartHeld m.store b g.act = true) (wf : heldWellFormed m.store g.act = true)
     {x : String} (row : b.inRow x = true) {v : Held}
@@ -476,7 +476,7 @@ theorem end_types {x : Root} (state : ∀ o, x = .state o → d.node.beginsAtomi
 
 /-- The locations of the state on entry to a node have no referent step in
 their known paths or below their targets. -/
-theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+theorem state_paths {R : SeqRun C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (reach : R.Reached m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
     ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved := by
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
@@ -722,7 +722,7 @@ theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
 theorem own_type {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) :
     startTy d.toRowContext (.binding g.act x) = some t := by
   refine root_suffix d.reached (strand (d := d)) h.suf ?_
-  simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl]
+  simp [SeqRun.rootTy, stackRootTy, h.waits.point, h.waits.body, decl]
 
 theorem own_typed {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) (s : Store) :
     typedAt d.R.tc s (startTy d.toRowContext) t (Place.binding g.act x) = true := by

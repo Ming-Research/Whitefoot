@@ -26,7 +26,7 @@ namespace Kernel
 machine before it (`Realized.AgreedRun`, whose `agree` and `share` give the
 two at the machine itself), where returns keep the frame invariant. -/
 theorem allAgree_of_agreeing (hRet : ReturnAgrees)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m :=
   allAgree_of_reached startAgrees owedStepAgrees gotoStepAgrees scopeExitStepAgrees createStepAgrees
     callEntryAgrees hRet otherStepsAgree startStepAgrees joinStepAgrees shareStepAgrees
@@ -39,6 +39,6 @@ theorem allAgree_of_agreeing (hRet : ReturnAgrees)
 /-- The frame invariant of every realized run, where returns keep it. -/
 theorem framesAgree_of_agreeing (hRet : ReturnAgrees) : FramesAgree := by
   intro C P Ty _ _ R m hp
-  exact (allAgree_of_agreeing hRet R m (Realized.reached_of_premises hp)).agree
+  exact (allAgree_of_agreeing hRet R m (SeqRun.reached_of_premises hp)).agree
 
 end Kernel

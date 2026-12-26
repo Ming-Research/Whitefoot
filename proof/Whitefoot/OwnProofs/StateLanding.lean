@@ -2025,7 +2025,7 @@ theorem OutKept.land (d : RowWhole C P Ty) {trace : History} {held : List ObjId}
     (ha : d.R.stateAt d.fn k = some a) : trackedAt d.store trace held d.f.act d.b k a := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have out := d.out
-  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at out
+  simp only [SeqRun.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at out
   have tr := Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode edge out
     (Realized.ins_of_stateAt d.body ha)
   refine ⟨?_, ?_, ?_, ?_⟩
@@ -2873,7 +2873,7 @@ theorem stateOriginsLanding : StateOriginsLanding := by
       { R, m, strand := s, st, f, fn, j, b, node, input := a', output := _
         store, events := evs, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+        out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     exact ordinary_landing d hasl frames tin
   | true =>
     have single := SelfTransfer.singleton reach.1.2.2.2.1 body hn formed tr

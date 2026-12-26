@@ -1,4 +1,4 @@
-import Whitefoot.Attempts
+import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.ExitHolding
 import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.OpenStateRootTyped
@@ -41,7 +41,7 @@ namespace OpenStates
 open ExitFacts BinderSet Pr Strands ControlSame Hold
 open Realized (OpenIn OpenAs StatesFit HeaderFit OpenFit)
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-! ## The shape of the states a stack holds -/
 
@@ -209,7 +209,7 @@ theorem state_type (reach : R.Reached m) {st : Strand P} (mem : st ∈ m.strands
     exact congrArg some (Prod.mk.inj (Option.some.inj eq)).1
   | none =>
     exfalso
-    simp only [Realized.rootTy, stackRootTy] at found
+    simp only [SeqRun.rootTy, stackRootTy] at found
     have gives := List.findSome?_eq_none_iff.mp found g here
     simp only [point, body, Option.bind_some] at gives
     cases hf : b.atomicBinders.find?
@@ -239,7 +239,7 @@ theorem pending_of_suspended {x : Machine P} {frames : List (Frame P)} :
     simp only [List.length_cons, List.length_nil, List.length_append] at len
     omega
   | c :: callers, holes, top, agree, younger, above, g, rest, eq, q, hq => by
-    simp only [Realized.SuspendedAgree] at agree
+    simp only [SeqRun.SuspendedAgree] at agree
     cases younger with
     | nil =>
       obtain ⟨rfl, tail⟩ := List.cons.inj eq
@@ -257,7 +257,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {evs : List RowEvent} {ctl : Control P}
 
 /-- The strand's frames agree where it runs a row. -/
-theorem running_agrees (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+theorem running_agrees (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) :
     R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
   have all := run.agree.2 running.2.1 s st running.2.2.1
@@ -279,7 +279,7 @@ theorem lower_act (reach : R.Reached m) (mem : st ∈ m.strands) (stack : st.fra
 at the places the row's control writes later and those the frames called from
 inside the statement write on their return. -/
 theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) :
     StatesFit R store st.frames st.holding ctl.pendingDest := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
@@ -310,8 +310,8 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+        out := SeqRun.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+        agrees := agree, shared := SeqRun.shares_of_running run.share running rf.point rf.body state
         history := run }
     cases younger with
     | nil =>
@@ -401,7 +401,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
 
 /-- A row writes no root another strand's frames can read. -/
 theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {y : Strand P} (hy : y ∈ m.strands) (ne : y.id ≠ st.id)
     {r : Root} (read : StrandLocal.Readable y.id y.holding r) : RootKept.Same r m.store store := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
@@ -424,7 +424,7 @@ theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
 /-- Every control but a call and a host call, which may send a value to an
 update's target, writes, of the places it writes after its row, only bindings
 of the running activation. -/
-theorem dest_own (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+theorem dest_own (reach : R.Reached m) (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl) (other : ctl.sends = false) :
     ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
@@ -572,7 +572,7 @@ theorem set_fit_one {st' : Strand P} (old : OpenFit R m) (hs : m₂.strands = se
 /-- A return to a caller fills the place the frame was called for. -/
 theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : List Owned}
     (reach : R.Reached m) (run : R.AgreedRun m) (from_ : R.StepFrom m s st m')
-    (running : RunningFrame R.code R.env m s st f)
+    (running : R.Running m s st f)
     (stack : st.frames = f :: g :: rest) (res : R.result m st f = .ok u evs (.ret r))
     (S : Hold.RowStep R m st f (g :: rest) u (.ret r) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: g :: rest, steps := st.steps + 1 } f (g :: rest) (.ret r)
@@ -665,7 +665,7 @@ theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : L
 /-- A row and its control keep the fit of the states strands hold, if a host
 call does. -/
 theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
-    (from_ : R.StepFrom m s st m') (running : RunningFrame R.code R.env m s st f)
+    (from_ : R.StepFrom m s st m') (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl)
     (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
@@ -1105,10 +1105,11 @@ end Waits
 /-- A step of a strand keeps the fit of the states strands hold, if the step
 of a host call and its resume do. -/
 theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m) {s : StrandId}
-    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m') (after : R.Reached m')
+    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m')
+    (goes : R.Goes m (.strand s) m') (after : R.Reached m')
     (hss : stepStrand R.code R.env m s = .next m₂ e)
     (call : ∀ st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
-      RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+      R.Running m s st f → st.frames = f :: callers →
       R.result m st f = .ok store evs (.host name args waits d ws n) → OpenFit R m₂)
     (resume : ∀ st, R.StepFrom m s st m' → st.pending = [] → st.atHost → OpenFit R m₂) : OpenFit R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
@@ -1128,7 +1129,7 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f :=
+        have running : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
@@ -1147,29 +1148,30 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
-          have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩
+          have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2, goes⟩
           refine control_fit reach run old from_ running hfr res S hss ?_
           rintro name args waits d ws n rfl
           exact call st f callers store evs name args waits d ws n from_ running hfr res
     · exact joining_fit reach old hend hs hcomp hexh hp hmode hfr hjoin hss
     · exact atomic_fit reach run old hend hs hcomp hexh hp hmode hfr hh0 hwait hss
-    · exact resume st ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩ hp ⟨_, _, _, _, _, hmode⟩
+    · exact resume st ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2, goes⟩ hp ⟨_, _, _, _, _, hmode⟩
 
-theorem reaches_of_agreed (run : R.AgreedRun m) : Reaches R.code R.env (Machine.start R.code) m := by
+theorem reaches_of_agreed (run : R.AgreedRun m) : R.At m := by
   induction run with
-  | start _ _ => exact Reaches.refl _
+  | @start here _ _ => exact here
   | step src _ step _ _ _ ih => exact ih.tail step
 
 /-- A step keeps the fit of the states strands hold, if the steps of a host
 call do: the call, the host's production of its outcome and the resume. -/
 theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') (run : R.AgreedRun m)
     {src : StepSource}
-    (step : stepAt R.code R.env m src = some m')
+    (goes : R.Goes m src m')
     (call : ∀ s st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
-      RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+      R.Running m s st f → st.frames = f :: callers →
       R.result m st f = .ok store evs (.host name args waits d ws n) → OpenFit R m')
     (resume : ∀ s st, R.StepFrom m s st m' → st.pending = [] → st.atHost → OpenFit R m')
     (produce : ∀ s, src = .host s → OpenFit R m') : OpenFit R m' := by
+  have step := reach.2.2.1.honest goes
   have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → OpenFit R x → OpenFit R y := by
     intro x y hs ht fit z hz
     rw [hs] at hz
@@ -1189,7 +1191,7 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') 
     have back : OpenFit R m' → OpenFit R u := fun fit => by
       rw [eq] at fit
       exact carry (x := commit u e) rfl rfl fit
-    have now := step_fit reach run run.fits taken after hu
+    have now := step_fit reach run run.fits taken goes after hu
       (fun st f callers store evs name args waits d ws n from_ running stack res =>
         back (call s st f callers store evs name args waits d ws n from_ running stack res))
       fun st from_ owes waits => back (resume s st from_ owes waits)
@@ -1202,7 +1204,7 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') 
 
 /-- A strand that is read-only is inside statements on read-only handles only
 [SHARE-2]. -/
-theorem openReadOnly (headers : HeadersMatchTheirStatements R) (run : R.AgreedRun m)
+theorem openReadOnly (headers : R.HeadersMatchTheirStatements) (run : R.AgreedRun m)
     {st : Strand P} (mem : st ∈ m.strands) (set : st.readOnly = true) {g : Frame P} (hg : g ∈ st.frames)
     {b : Body Ty} {x : String} (opened : OpenIn R g b x) : b.readsOnly R.tc x = true :=
   (run.fits st mem).2 headers.readOnly set g hg b x opened

@@ -241,7 +241,7 @@ variable {C P : Type} [Code C P]
 /-- A row step of a strand of a realized run that owes no step and runs rows:
 `stepBy` commits what `applyControl` makes of the machine just after the row
 (`Machine.afterRow`), the strand's step counted. -/
-theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem rowStep_of_stepFrom {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs ctl) :
@@ -250,7 +250,7 @@ theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : Strand
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m'' e ∧ m' = commit m'' e := by
   have hid : st.id = s := strand?_id hfrom.2.2.1
-  unfold Realized.StepFrom at hfrom
+  unfold SeqRun.StepFrom at hfrom
   obtain ⟨_, _, hs, hstep, _⟩ := hfrom
   obtain ⟨m'', e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m'' e := by
@@ -274,7 +274,7 @@ theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : Strand
 
 /-- A strand that runs rows and owes no step has a frame, whose row is
 defined, wherever it steps. -/
-theorem row_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem row_of_stepFrom {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) :
     ∃ f callers store evs ctl, st.frames = f :: callers ∧ R.result m st f = .ok store evs ctl := by
   obtain ⟨m'', e, hss⟩ := stepBy_next hfrom.2.2.2.1
@@ -293,7 +293,7 @@ theorem row_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} 
 
 /-- The machine a realized row step that goes on at `n` leaves: the machine
 just after its row, its strand's running frame at `n`, committed. -/
-theorem goto_machine {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem goto_machine {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {n : P}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.goto n)) :
@@ -307,7 +307,7 @@ theorem goto_machine {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st
 /-- The machine a realized row step that creates a shared object leaves: the
 object made from the machine just after the row (`create`), the origin's
 count of creations advanced, its strand's running frame at `n`, committed. -/
-theorem create_machine {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem create_machine {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
     {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
@@ -332,9 +332,9 @@ end
 /-- At a running frame of a realized run, the analysis has a state on entry
 to the frame's node: the step clause of `RealizesProgram` holds there, and
 `stepRealizes` is false where `nodeAt?` gives nothing. -/
-theorem stateAt_running {C P : Type} [Code C P] {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} (hrun : RunningFrame R.code R.env m s st f) :
+theorem stateAt_running {C P : Type} [Code C P] {R : SeqRun C P Ty}
+    (hreal : R.realizes)
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} (hrun : R.Running m s st f) :
     ∃ fn j b a node, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
       b.nodes[j]? = some node := by
   obtain ⟨fn, j, hn, hrz⟩ := realizes_at hreal hrun
@@ -374,10 +374,10 @@ omit [Code C P] in
 /-- A waiting frame holds what the frame above it may write alike when the
 frame above moves to another node of its function: the clause reads only the
 frame above's function, activation and saved destinations (`waitsHeld`). -/
-theorem waitsHeldAt_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} {n : P} {fn j k : Nat}
+theorem waitsHeldAt_point {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P} {n : P} {fn j k : Nat}
     (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
     R.WaitsHeldAt m g { f with point := n } ↔ R.WaitsHeldAt m g f := by
-  unfold Realized.WaitsHeldAt
+  unfold SeqRun.WaitsHeldAt
   constructor
   · rintro ⟨fg, r, fa, ja, h1, h2, h3⟩
     have h2' : R.nodeOf n = some (fa, ja) := h2
@@ -397,11 +397,11 @@ omit [Code C P] in
 /-- A waiting frame keeps the places the frame above it writes alike when
 that frame moves to another node of its function: the clause reads only the
 frame above's function and saved destinations (`PendingHeld`). -/
-theorem pendingHeld_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} {rest : List (Frame P)}
+theorem pendingHeld_point {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P} {rest : List (Frame P)}
     {holes : List Place} {n : P} {fn j k : Nat}
     (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
     R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
-  unfold Realized.PendingHeld
+  unfold SeqRun.PendingHeld
   refine and_congr Iff.rfl ⟨fun h d hd => ?_, fun h d hd => ?_⟩
   · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
     have h1' : R.nodeOf n = some (fa, ja) := h1
@@ -416,13 +416,13 @@ theorem pendingHeld_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} 
 omit [Code C P] in
 /-- The frames that wait agree alike when the running frame above them moves
 to another node of its function. -/
-theorem suspendedAgree_point {R : Realized C P Ty} {m : Machine P} {frames : List (Frame P)} {f : Frame P}
+theorem suspendedAgree_point {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame P)} {f : Frame P}
     {n : P} {fn j k : Nat} (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k))
     (holes : List Place) (callers : List (Frame P)) :
     R.SuspendedAgree m frames holes { f with point := n } callers ↔ R.SuspendedAgree m frames holes f callers := by
   cases callers with
-  | nil => simp [Realized.SuspendedAgree]
-  | cons g rest => simp only [Realized.SuspendedAgree, waitsHeldAt_point hj hk, pendingHeld_point hj hk]
+  | nil => simp [SeqRun.SuspendedAgree]
+  | cons g rest => simp only [SeqRun.SuspendedAgree, waitsHeldAt_point hj hk, pendingHeld_point hj hk]
 
 /-! ## The valuations across a step -/
 
@@ -430,10 +430,10 @@ theorem suspendedAgree_point {R : Realized C P Ty} {m : Machine P} {frames : Lis
 next agrees at the machine reached under its own valuation where it agrees
 there under the valuation the frame `f` of its activation had at the machine
 the step starts from (`CapturesKept`). -/
-theorem frameAgreesAt_of_valued {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+theorem frameAgreesAt_of_valued {R : SeqRun C P Ty}
+    (hreal : R.realizes)
     {m m' : Machine P} {s t t' : StrandId} {st st' : Strand P} {f f' : Frame P} {callers rest : List (Frame P)}
-    (hreach : Reaches R.code R.env (Machine.start R.code) m) (hstep : stepBy R.code R.env m s = some m')
+    (hreach : R.At m) (hstep : R.Goes m (.strand s) m')
     (hst : m.strand? t = some st) (hfr : st.frames = f :: callers) (hst' : m'.strand? t' = some st')
     (hfr' : st'.frames = f' :: rest) (hact : f'.act = f.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (hn : R.nodeOf f'.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)
@@ -449,14 +449,14 @@ running one, they agree at the machine reached exactly when they agree there
 with every frame valued as at the machine the step starts from
 (`Realized.valuedAt`): a step keeps every symbol of a frame that waits
 (`CapturesKept`). -/
-theorem suspendedAgree_after {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+theorem suspendedAgree_after {R : SeqRun C P Ty}
+    (hreal : R.realizes)
     {m m' : Machine P} {s t t' : StrandId} {st st' : Strand P} {f f' : Frame P} {callers : List (Frame P)}
-    (hreach : Reaches R.code R.env (Machine.start R.code) m) (hstep : stepBy R.code R.env m s = some m')
+    (hreach : R.At m) (hstep : R.Goes m (.strand s) m')
     (hst : m.strand? t = some st) (hfr : st.frames = f :: callers) (hst' : m'.strand? t' = some st')
     (hfr' : st'.frames = f' :: callers) (frames : List (Frame P)) (holes : List Place) :
     (R.valuedAt m).SuspendedAgree m' frames holes f' callers ↔ R.SuspendedAgree m' frames holes f' callers := by
-  refine Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') (frames := frames) rfl rfl
+  refine SeqRun.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') (frames := frames) rfl rfl
     holes f' callers ?_
   intro g hg
   exact (capturesKept_step hreal m m' s t t' st st' g g hreach hstep hst
@@ -660,10 +660,10 @@ private theorem same_ref {a b : Held} (h : a.sameRef b = true) :
 
 /-- Extract the row facts from realization once, for the history and the
 proof of agreement at re-entry. -/
-def TransferRow.ofStep {C : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+def TransferRow.ofStep {C : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     {m : Machine P} (s : StrandId) {st : Strand P} {f : Frame P} {fn : Nat} (j : Nat)
     {b : Body Ty} {a : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {n : P}
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (real : R.realizes)
     (record : m.record = true) (hb : R.prog[fn]? = some b)
     (transfers : node.transfers = true) (single : node.evs = [.transfer fn b.params.length])
     (res : R.result m st f = .ok store evs (.goto n))

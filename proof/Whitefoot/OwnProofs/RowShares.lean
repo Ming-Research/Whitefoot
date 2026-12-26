@@ -261,7 +261,7 @@ private theorem typed_binder (d : RowRun C P Ty) {s : Store} {g : Frame P} {b : 
       obtain ⟨fn, j⟩ := pt
       exact ⟨fn, j, rfl, by simpa [hp] using hb⟩
   obtain ⟨t', decl⟩ := binder_ref d hprog hn
-  simp only [Realized.rootTy, stackRootTy] at typed
+  simp only [SeqRun.rootTy, stackRootTy] at typed
   cases hf : d.st.frames.find? (·.act == g.act) with
   | none => simp [hf] at typed
   | some h =>
@@ -2409,7 +2409,7 @@ theorem binder_untyped {d : RowRun C P Ty} {n : String} (hn : n ∈ d.b.atomicBi
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The stack's root types read the store at state roots only. -/
-theorem rootTy_off_state (R : Realized C P Ty) (frames : List (Frame P)) (s u : Store) {r : Root}
+theorem rootTy_off_state (R : SeqRun C P Ty) (frames : List (Frame P)) (s u : Store) {r : Root}
     (hr : ∀ o, r ≠ .state o) : R.rootTy frames u r = R.rootTy frames s r := by
   cases r <;> first | rfl | exact absurd rfl (hr _)
 
@@ -2542,7 +2542,7 @@ theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {g
   have declY : d.b.decl? y = some (t, .ref) := by
     have ok := List.all_eq_true.mp allF y (List.mem_of_find?_eq_some hy)
     simpa [boundState, rootY] using ok
-  simp only [Realized.rootTy, stackRootTy, frames, List.findSome?_cons, d.point, d.body, Option.bind_some, hy,
+  simp only [SeqRun.rootTy, stackRootTy, frames, List.findSome?_cons, d.point, d.body, Option.bind_some, hy,
     declY]
 
 /-- The atomic begin's obligations of the induction: its binder write keeps

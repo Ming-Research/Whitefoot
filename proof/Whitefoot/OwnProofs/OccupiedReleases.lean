@@ -1555,9 +1555,9 @@ private theorem tail_filled (c : Ctx Ty) {fn : Nat} {args : List (Arg Ty)} {ws :
 /-- The row of a node with a self-tail call leaves a value in the argument
 temporary of each argument [FN-10]: only scope exits come after the call, and
 they consume nothing. -/
-theorem present_after_tail {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+theorem present_after_tail {C : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
     {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs ctl)
+    (reach : R.Reached m) (run : R.Running m s st f) (res : R.result m st f = .ok store evs ctl)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) {pre post : List (Ev Ty)} {callee : Nat}
     {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dest : Option String}

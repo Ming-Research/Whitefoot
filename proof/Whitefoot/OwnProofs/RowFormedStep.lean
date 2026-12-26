@@ -301,7 +301,7 @@ theorem before_none {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {pr
     (none_ : boundaryHoles d pre = []) (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false)
     (shaped : BoundaryShaped d pre s) : Before d pre s := by
   obtain ⟨params, held⟩ := refs_at cut
-  obtain ⟨_, roots, _⟩ := PlaceFrame.reached d.reached.2.2.1
+  obtain ⟨_, roots, _⟩ := PlaceFrame.reached d.reached.2.2.1.raw
   obtain ⟨live, entries, opened⟩ := shaped
   rw [none_] at live entries opened
   exact {

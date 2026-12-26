@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.HostLands
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.TransferArguments
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # No strand is stuck where a value of the host's goes (part L4)
@@ -18,15 +19,15 @@ namespace HostStops
 
 open HostSites HostLands RowControl
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
   {ctl : Control P} {why : String}
 
 /-- The control of a completed row is not stuck where a value of the host's
 goes. -/
-theorem control_excluded (headers : HeadersMatchTheirStatements R)
+theorem control_excluded (headers : R.HeadersMatchTheirStatements)
     (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (live : st.completed = false) (stack : st.frames = f :: callers)
+    (run : R.Running m s st f) (live : st.completed = false) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {accs : List Access} {eff : List Effect}
     (step : applyControl R.env (m.afterRow s store evs) { st with frames := f :: callers, steps := st.steps + 1 } f
       callers ctl accs eff = .stop (.stuck why)) (owner : stuckOwner why = some .ownership) {site : StopSite}
@@ -71,7 +72,7 @@ theorem control_excluded (headers : HeadersMatchTheirStatements R)
       have lands : ∃ N₁, writePairs (x.emit st.id [k]) st.id st.writes
             (writes.zip (R.env.inputs.hostWrites f.origin c.hostCalls)) = .ok N₁ ∧
           ∃ N₂, lifecycleWrite N₁ st.id st.writes dest (R.env.inputs.hostOutcome f.origin c.hostCalls) = .ok N₂ :=
-        HostPlaces.with_control (Q := fun R m f st store => HeadersMatchTheirStatements R →
+        HostPlaces.with_control (Q := fun R m f st store => R.HeadersMatchTheirStatements →
             readOnlyStatesKept R.tc R.pr R.prog = true → st.completed = false → x.store = store →
             (∀ evs, R.result m st f = .ok store evs (.host name args false dest writes n) →
               x.trace = (m.afterRow st.id store evs).trace →
@@ -111,9 +112,9 @@ end HostStops
 
 open HostStops HostLands
 
-theorem hostStopsExcluded : HostStopsExcluded := by
+theorem SeqRun.hostStopsExcluded : SeqRun.HostStopsExcluded := by
   intro C P Ty _ _ R m s premises headers readOnly
-  have reach := Realized.reached_of_premises premises
+  have reach := SeqRun.reached_of_premises premises
   refine ⟨fun why ⟨step, owner, site, hsite, group⟩ => ?_, fun st k dest writes n live found mode =>
     produce_lands headers readOnly reach live (List.mem_of_find?_eq_some found) mode⟩
   obtain ⟨live, st, found, open_, more⟩ := Stops.stuck_at step
@@ -155,7 +156,7 @@ theorem hostStopsExcluded : HostStopsExcluded := by
           cases group
         | ok store evs ctl =>
           simp only [ran] at hsite
-          have running : RunningFrame R.code R.env m st.id st f :=
+          have running : R.Running m st.id st f :=
             ⟨reach.2.2.1, live, found, due, mode, callers, frames⟩
           have reach_ : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
           unfold rowStep at step

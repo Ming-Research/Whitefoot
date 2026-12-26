@@ -120,10 +120,10 @@ private theorem below_retyped (stack : d.st.frames = d.f :: callers)
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
       (d.R.valuedAt d.m).SuspendedAgree N d.st.frames holes above rest →
       (d.R.valuedAt d.m).SuspendedAgree N callers holes above rest
-  | [], _, _, _, _ => by simp [Realized.SuspendedAgree]
+  | [], _, _, _, _ => by simp [SeqRun.SuspendedAgree]
   | g :: rest, holes, above, suffix, old => by
     obtain ⟨fn, r, b, a, h, share, _⟩ := callers_here stack before suffix
-    simp only [Realized.SuspendedAgree] at old ⊢
+    simp only [SeqRun.SuspendedAgree] at old ⊢
     obtain ⟨⟨fn', r', b', a', point, body, state, held⟩, waiting, pending, older⟩ := old
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node h point body state
     refine ⟨⟨fn', r', b', a', point, body, state, ?_⟩, waiting, pending,
@@ -213,7 +213,7 @@ theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret result
     exact congrFun (drop_types stack fun _ hx => hx) q
   have ranges : rangesWellFormed (dropped d).store = true :=
     RootKept.dropActivation_ranges d.f.act (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
-  simp only [Realized.SuspendedAgree, List.nil_append] at old
+  simp only [SeqRun.SuspendedAgree, List.nil_append] at old
   obtain ⟨⟨fn, j, b, a, point, body, state, agree⟩, _, pending, older⟩ := old
   have middle := lower g List.mem_cons_self
   refine ⟨⟨fn, j, b, a, point, body, state,
@@ -302,7 +302,7 @@ private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ct
 /-! ## The step -/
 
 section Step
-variable {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand P} {f g : Frame P}
+variable {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand P} {f g : Frame P}
   {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
 
 omit [DecidableEq Ty] [Code C P] in
@@ -412,11 +412,11 @@ private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: f
   constructor
   · obtain ⟨fn, j, b, a, hn, hb, hu, agree⟩ := head
     have mem : g ∈ st.frames := by rw [hs]; exact List.mem_cons_of_mem _ List.mem_cons_self
-    exact ⟨fn, j, b, a, hn, hb, hu, frameAgrees_of_capturesKept (R := R) h.1.1 h.1.2.2.1 h.2.2.2.1 h.2.2.1 mem found
+    exact ⟨fn, j, b, a, hn, hb, hu, frameAgrees_of_capturesKept (R := R) h.1.1 h.1.2.2.1 h.2.2.2.2.2.2.2 h.2.2.1 mem found
       frames rfl hn hb hu agree⟩
-  · refine (Realized.suspendedAgree_valuedAt (R := R) (x := m') (y := m') rfl rfl [] g fs fun x hx => ?_).mp older
+  · refine (SeqRun.suspendedAgree_valuedAt (R := R) (x := m') (y := m') rfl rfl [] g fs fun x hx => ?_).mp older
     have mem : x ∈ g :: fs := List.mem_cons_of_mem _ hx
-    exact (capturesKept_step h.1.1 m m' s s s st X x x h.1.2.2.1 h.2.2.2.1 h.2.2.1
+    exact (capturesKept_step h.1.1 m m' s s s st X x x h.1.2.2.1 h.2.2.2.2.2.2.2 h.2.2.1
       (by rw [hs]; exact List.mem_cons_of_mem _ mem) found rfl).2.2 f (g :: fs) g fs hs mem frames hx
 
 /-- The last return of a strand leaves it no frame. -/
@@ -463,12 +463,12 @@ theorem returnAgrees : ReturnAgrees := by
     let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
         reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
-        shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
-    have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+        shared := SeqRun.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
+    have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
     have clean : Reachability.Clean store := by
       have exec := hr
       unfold Realized.result at exec
-      exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec
+      exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1.raw⟩ exec
     obtain ⟨⟨found, none⟩, control⟩ := returned h hp hm hs hr
     rcases control with ⟨saved, stored, trace⟩ | ⟨q, v, saved, rfl, fixed, put, trace⟩
     · obtain ⟨head, _, older⟩ := popped (d := d) hs rfl before clean.1
@@ -479,12 +479,12 @@ theorem returnAgrees : ReturnAgrees := by
         refine ⟨fn, j, b, a, hn, hb, hu, ?_⟩
         rw [stored, trace]
         exact agree
-      · exact (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m) (x := dropped d) (y := m')
+      · exact (SeqRun.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m) (x := dropped d) (y := m')
           stored trace [] g fs fun _ _ => rfl).mp older
     · obtain ⟨t, v', result, eq, fit, fi, k, next, bg, nodeg, prev, sid, caller, site, post, events, entry, args,
         pointg, edge, bodyg, atNodeg, called, runs, pointSite, act, res, kept, kind⟩ := h.received hp hm hs hr point body saved
       obtain rfl := (List.cons.inj eq).1
-      have wf' := reachableWellFormed C P R.code R.env m' (reach.2.2.1.tail (s := .strand st.id) h.2.2.2.1)
+      have wf' := reachableWellFormed C P R.code R.env m' (reach.2.2.1.tail h.2.2.2.2.2.2.2)
       obtain ⟨head, older⟩ := result_agrees (d := d) (m' := m') hs rfl before clean.1 (clean.drop f.act).1 wf'.2.1
         saved result fit fixed put ⟨_, _, trace⟩ (by
           intro fi' next' b' a' point' body' state' entries

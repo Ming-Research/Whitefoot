@@ -45,7 +45,7 @@ theorem emit_trace_store (m : Machine P) (store : Store) (s : StrandId) (ks : Li
   split <;> rfl
 
 section
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent}
 
@@ -98,7 +98,7 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
   induction fs generalizing above next holes with
   | nil => trivial
   | cons z zs ih =>
-    rw [Realized.SuspendedAgree] at old ⊢
+    rw [SeqRun.SuspendedAgree] at old ⊢
     rw [hd]
     rw [List.append_assoc] at old
     obtain ⟨⟨fn, j, b, a, hn, hb, hu, hf⟩, ⟨fg, k, fa, ja, hg, hab, hwait⟩,
@@ -133,13 +133,13 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
 
 /-- A call's new head has a node even if its first row gets stuck.
 Realization at the reached machine supplies it before judging that row. -/
-private theorem Realized.StepFrom.entryNode {fn : Nat} {b : Body Ty}
+private theorem SeqRun.StepFrom.entryNode {fn : Nat} {b : Body Ty}
     (h : R.StepFrom m s st m') (hi : Installed m' s (f :: fs)) (hend : m'.ended = none)
     (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :
     0 < b.nodes.length := by
   obtain ⟨_, x, hs, hp, hm, hf⟩ := hi
-  have hr := h.1.2.2.1.tail (s := .strand s) h.2.2.2.1
-  have run : RunningFrame R.code R.env m' s x f := ⟨hr, hend, hs, hp, hm, fs, hf⟩
+  have hr := h.1.2.2.1.tail h.2.2.2.2.2.2.2
+  have run : R.Running m' s x f := ⟨hr, hend, hs, hp, hm, fs, hf⟩
   obtain ⟨i, j, he, hstep⟩ := realizes_at h.1.1 run
   have eq := Option.some.inj (he.symm.trans hn)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
@@ -154,29 +154,29 @@ private theorem Realized.StepFrom.entryNode {fn : Nat} {b : Body Ty}
 
 /-- An activation that waits before and after the step keeps its entire
 valuation. -/
-private theorem Realized.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Frame P}
+private theorem SeqRun.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Frame P}
     {rest : List (Frame P)} (hs0 : st.frames = x0 :: rest)
     (hi : Installed m' s (f :: fs)) {x y : Frame P} (hx : x ∈ rest)
     (hy : y ∈ fs) (ha : y.act = x.act) : R.val m' y = R.val m x := by
   obtain ⟨_, t, hs, _, _, hf⟩ := hi
-  exact (capturesKept_step h.1.1 m m' s s s st t x y h.1.2.2.1 h.2.2.2.1
+  exact (capturesKept_step h.1.1 m m' s s s st t x y h.1.2.2.1 h.2.2.2.2.2.2.2
     h.2.2.1 (by rw [hs0]; exact List.mem_cons_of_mem _ hx) hs ha).2.2 x0 rest f fs hs0 hx hf hy
 
 /-- A call leaves its caller waiting at the resume node, whose valuation
 carries the captured symbols the caller's valid references at that node
 name, from the calling frame's valuation before the step. -/
-private theorem Realized.StepFrom.resumeCarried (h : R.StepFrom m s st m')
+private theorem SeqRun.StepFrom.resumeCarried (h : R.StepFrom m s st m')
     (hs : st.frames = f :: fs) {callee g : Frame P} (hi : Installed m' s (callee :: g :: fs))
     (ha : g.act = f.act) {fn k : Nat} {b : Body Ty} {u : AState Ty}
     (hk : R.nodeOf g.point = some (fn, k)) (hb : R.prog[fn]? = some b)
     (hu : R.stateAt fn k = some u) :
     CapturesCarried R.tc (reboundAt b k) u (R.val m f) (R.val m' g) m'.store g.act := by
   obtain ⟨_, t, hst, _, _, hf⟩ := hi
-  exact ((capturesKept_step h.1.1 m m' s s s st t f g h.1.2.2.1 h.2.2.2.1
+  exact ((capturesKept_step h.1.1 m m' s s s st t f g h.1.2.2.1 h.2.2.2.2.2.2.2
     h.2.2.1 (by rw [hs]; exact List.mem_cons_self) hst ha).2.1 fs callee (g :: fs) hs hf
     List.mem_cons_self fn k b u hk hb (Realized.ins_of_stateAt hb hu)).1
 
-private theorem Realized.StepFrom.callPlaced {entry resume : P} {args : List (String × Held)}
+private theorem SeqRun.StepFrom.callPlaced {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
     let row := m.afterRow st.id store evs
@@ -197,7 +197,7 @@ private theorem Realized.StepFrom.callPlaced {entry resume : P} {args : List (St
 /-- The call installs its callee above the caller at the saved resume
 point. Its only changes to the row's store and trace are argument binding
 and the reference binding events. -/
-theorem Realized.StepFrom.callControl {entry resume : P} {args : List (String × Held)}
+theorem SeqRun.StepFrom.callControl {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
     let row := m.afterRow st.id store evs
@@ -213,7 +213,7 @@ theorem Realized.StepFrom.callControl {entry resume : P} {args : List (String ×
   exact ⟨placed, stored, traced, x, found, same⟩
 
 /-- A call changes no strand but its own. -/
-theorem Realized.StepFrom.callOthers {entry resume : P} {args : List (String × Held)}
+theorem SeqRun.StepFrom.callOthers {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     {t : StrandId} (ne : t ≠ s) : m'.strand? t = m.strand? t := by
@@ -369,7 +369,7 @@ theorem updateEntryApart : UpdateEntryApart := by
 /-- After a call each root outside the new activation has the type it had
 after the row. The new activation holds no reference in a statement binding,
 so it types no state, and the older frames' bindings are as they were. -/
-theorem Realized.StepFrom.callTypes {entry resume : P} {args : List (String × Held)}
+theorem SeqRun.StepFrom.callTypes {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     {fn j k fa : Nat} {cb : Body Ty} (hfn : R.nodeOf f.point = some (fn, j))
@@ -393,7 +393,7 @@ theorem Realized.StepFrom.callTypes {entry resume : P} {args : List (String × H
     have hne : act ≠ a := by
       intro he
       exact out x (by rw [he])
-    simp [Realized.rootTy, stackRootTy, callee, hne]
+    simp [SeqRun.rootTy, stackRootTy, callee, hne]
   | state o =>
     have fresh := StatementBindings.fresh_entry (R := R) (t := bindArgs store act args) (c := callee) h.1 rfl
       (h.callFresh hp hm hs hr).2.1 ⟨fa, hen, by rw [hcb]; exact names⟩ rfl rfl
@@ -402,14 +402,14 @@ theorem Realized.StepFrom.callTypes {entry resume : P} {args : List (String × H
       apply List.find?_eq_none.mpr
       intro x hx held
       exact fresh fa 0 cb hen hcb x hx _ (beq_iff_eq.mp held)
-    simp only [Realized.rootTy, stackRootTy, List.findSome?_cons, callee, hen, hcb, Option.bind_some, none,
+    simp only [SeqRun.rootTy, stackRootTy, List.findSome?_cons, callee, hen, hcb, Option.bind_some, none,
       Option.bind_none]
   | _ => rfl
 
 /-- Install the actuals and their entry copies in the fresh frame. The
 resume edge supplies the range invariant on the store left by the row.
 The callee's first node may also be a loop header. -/
-theorem Realized.StepFrom.calleeFrame {entry resume : P} {args : List (String × Held)}
+theorem SeqRun.StepFrom.calleeFrame {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     (hend : m'.ended = none)
@@ -440,7 +440,7 @@ theorem Realized.StepFrom.calleeFrame {entry resume : P} {args : List (String ×
 /-- The first waiting frame has changed its point, and agrees at its
 resume node in the valuation it has after the step. All the older frames
 keep their points as well as their valuations. -/
-private theorem Realized.StepFrom.callVal (h : R.StepFrom m s st m')
+private theorem SeqRun.StepFrom.callVal (h : R.StepFrom m s st m')
     (hs : st.frames = f :: fs) {fn k : Nat} {b : Body Ty} {a : AState Ty}
     (hk : R.nodeOf g.point = some (fn, k)) (hb : R.prog[fn]? = some b)
     (hu : R.stateAt fn k = some a) (callee : Frame P)
@@ -458,14 +458,14 @@ private theorem Realized.StepFrom.callVal (h : R.StepFrom m s st m')
     exact h.waitingVal hs hi hx (List.mem_cons_of_mem _ hx) rfl
   apply Installed.agree hi others
   refine ⟨head, ⟨fn, k, b, a, hk, hb, hu, caller⟩, waits, pending, ?_⟩
-  exact (Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m')
+  exact (SeqRun.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m')
     (frames := callee :: g :: fs) rfl rfl callee.dests g fs hrest).mp older
 
 /-- Once the callee and its link to the caller are established, the
 argument fold preserves agreement all the way down the old stack.
 Only the caller's point changes. Its result and every older pending
 result remain exempt at exactly the same places as after the row. -/
-theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × Held)}
+theorem SeqRun.StepFrom.callBelow {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (h : R.StepFrom m s st m') (hw : SuspendedFramesAgree)
     (hothers : OtherStrandsAgree) (hedge : EdgeKeepsAgreement)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
@@ -668,7 +668,7 @@ private theorem resultOutput {c : Ctx Ty} {input : AState Ty} {events : List (Ev
 
 /-- The binding a call returns to is live where its caller resumes: the call
 binds the name last, and the settled pass preserves its liveness. -/
-theorem Realized.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b : Body Ty} {a : AState Ty}
+theorem SeqRun.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b : Body Ty} {a : AState Ty}
     {name : String} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {K : Machine P → Prop} (h : R.ReachedWith K m) (hb : R.prog[fi]? = some b)
     (hn : b.nodes[j]? = some node) (hed : k ∈ node.succ ∨ node.back = some k)
     (he : node.evs.getLast? = some (.call fn args ws (some name) false)) (ha : R.stateAt fi k = some a) :
@@ -695,7 +695,7 @@ theorem Realized.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b :
   · simp
 
 /-- Read the destination at the actual successor, including a backedge. -/
-theorem Realized.ReachedWith.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
+theorem SeqRun.ReachedWith.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
     {a : AState Ty} {name : String} {t : Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     {K : Machine P → Prop} (h : R.ReachedWith K m) (point : R.nodeOf g.point = some (fi, k))
     (hb : R.prog[fi]? = some b) (hn : b.nodes[j]? = some node)
@@ -726,8 +726,8 @@ theorem Realized.ReachedWith.receiver {fi j k fn : Nat} {node : Node Ty} {b : Bo
     simp only [o, Joins.output, hn, Option.getD_some]
     exact resultOutput he
   refine ⟨⟨hd, ?_, Creation.declared_name real.2.2.2.2.2.2.2.2.1 hb hd, ?_⟩,
-    settled, o, Realized.outAt_of (R := R) hb output, tr.refs, ?_⟩
-  · simp [Realized.rootTy, stackRootTy, point, hb, hd]
+    settled, o, SeqRun.outAt_of (R := R) hb output, tr.refs, ?_⟩
+  · simp [SeqRun.rootTy, stackRootTy, point, hb, hd]
   · exact h.result_live hb hn hed he ha
   · intro np z hz valid l hl resolved root
     rw [hu] at hz

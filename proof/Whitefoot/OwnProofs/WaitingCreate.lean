@@ -54,12 +54,12 @@ theorem create_ended {P : Type} {m m' : Machine P} {s : StrandId} {holding : Lis
   simp only [create] at h
   rw [lifecycleWrite_ended h, emit_ended]
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
 
 /-- What a creation's step leaves, in the terms of its two writes. -/
-structure Step (R : Realized C P Ty) (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
+structure Step (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (store : Store) (evs : List RowEvent) (v : Owned) (d : Place)
     (o : ObjId) (n : P) : Prop where
   reached : R.Reached m'
@@ -70,7 +70,7 @@ structure Step (R : Realized C P Ty) (m m' : Machine P) (s : StrandId) (st : Str
   trace : m'.trace = Creation.createdTrace (m.afterRow s store evs).trace s
     ((m.afterRow s store evs).originOf s) o d
 
-theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+theorem step_of (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.create .shared w v d n)) :
     Step R m m' s st f callers store evs v d (f.origin, (m.counts f.origin).creations) n := by
   have sid : st.id = s := ExitOthers.strand_id hfrom.2.2.1
@@ -102,7 +102,7 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     exact written
 
 /-- The handle goes to a declared own-mode binding of the running frame. -/
-theorem destination (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem destination (reach : R.Reached m) (run : R.Running m s st f)
     (hres : R.result m st f = .ok store evs (.create .shared w v d n)) :
     ∃ name fn j b, d = Place.binding f.act name ∧ machineName name = false ∧
       R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.isOwn name = true := by
@@ -171,14 +171,14 @@ structure StateWrite (x : Store) (o : ObjId) (v : Owned) (s : StrandId) (holding
   walk : WalkFacts (Readable s holding) x
 
 theorem state_write {o : ObjId} {ctl : Control P} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (hres : R.result m st f = .ok store evs ctl)
+    (run : R.Running m s st f) (hres : R.result m st f = .ok store evs ctl)
     (fresh : o ∉ st.holding) (ranges : rangesWellFormed store = true) :
     StateWrite store o v s st.holding := by
   have clean : Reachability.Clean store := by
-    have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+    have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
     have exec := hres
     unfold Realized.result at exec
-    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec
+    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1.raw⟩ exec
   refine ⟨state_same fresh s, clean.1, HandleCount.unique_set clean.1 _ _, ranges, ?_,
     walkFacts_of_refs ?_ s st.holding ranges⟩
   · apply List.all_eq_true.mpr
@@ -198,7 +198,7 @@ theorem below_of_accessible {a : ActId} {k : Nat} {r : Root} (h : ExitFacts.acce
 /-- What the first write leaves of the frames that wait: each agrees as it did
 after the row, the handle's place still exempt. -/
 theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
-    (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+    (run : R.Running m s st f) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs (.create .shared w v d n))
     (step : Step R m m' s st f callers store evs v d o n)
     (root : ∃ name, d = Place.binding f.act name) (fresh : o ∉ st.holding)
@@ -288,7 +288,7 @@ the state after its node: the frame uses only states its strand holds, and the
 new object is none of them. -/
 theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {input out : AState Ty}
     {holes : List Place} {name : String} {src : Src Ty} {ty : Ty}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+    (reach : R.Reached m) (run : R.Running m s st f) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs (.create .shared w v d n)) (fresh : o ∉ st.holding)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (atNode : b.nodes[j]? = some node) (ordinary : node.transfers = false)
@@ -382,17 +382,17 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
   have reach := hfrom.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   obtain ⟨_, _, hss⟩ := stepBy_next hfrom.2.2.2.1
-  have run : RunningFrame R.code R.env m s st f :=
+  have run : R.Running m s st f :=
     ⟨reach.2.2.1, (stepStrand_next_shape hss).1, hfrom.2.2.1, hp, hm, callers, hfr⟩
   -- with no frame waiting there is nothing to keep, and a waiting frame gives the ranges
   by_cases empty : callers = []
   · subst empty
-    simp [Realized.SuspendedAgree]
+    simp [SeqRun.SuspendedAgree]
   have ranges : rangesWellFormed store = true := by
     cases callers with
     | nil => exact absurd rfl empty
     | cons g rest =>
-      rw [Realized.SuspendedAgree] at old
+      rw [SeqRun.SuspendedAgree] at old
       obtain ⟨⟨_, _, _, _, _, _, _, agree⟩, _⟩ := old
       rw [Machine.afterRow_store] at agree
       exact ExitOthers.rangesWellFormed_of_frameAgrees agree

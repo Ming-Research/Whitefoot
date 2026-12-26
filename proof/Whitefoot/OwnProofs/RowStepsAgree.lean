@@ -36,7 +36,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A step that goes on at a node of the same function keeps the invariant
 where the stack it leaves its strand agrees. -/
-private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+private theorem next_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {n : P}
     (hfrom : R.StepFrom m s st m') (pend : st.pending = []) (mode : st.mode = .run) {M : Machine P} {e : List Effect}
     (left : m' = commit (M.setStrand
@@ -55,7 +55,7 @@ private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Strand
 /-- While a transfer binds the parameters, its old state has no live
 own-mode binding beyond primitives. This follows from scope closure
 because the abstract transfer event leaves that state unchanged. -/
-private theorem transfer_live {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
+private theorem transfer_live {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {a : AState Ty}
     (hc : accepted R.tc R.pr R.prog = true) (hf : programFormed R.tc R.pr R.prog = true)
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
@@ -130,10 +130,10 @@ theorem gotoStepAgrees : GotoStepAgrees := by
     rw [hs] at carried ⊢
     rw [ht]
     rcases kind with ⟨ordinary, edge⟩ | ⟨transfers, rfl⟩
-    · have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+    · have ho := SeqRun.outAt_of (R := R) hb (pass.atNode lt).after
       exact edgeKeepsAgreement C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn edge ho ha'
         carried (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn
-          ordinary ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres)
+          ordinary ha ho before (SeqRun.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres)
     · have event := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha event
       have fit := (stepLeaves_parts leaves).fitsAfter
@@ -142,7 +142,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
       simp only [programFormed, Bool.and_eq_true] at wf
       have roots : RootsExist store := by
         rw [← hs]
-        exact (PlaceFrame.reached (hfrom.1.2.2.1.tail (s := .strand s) hfrom.2.2.2.1)).2.1
+        exact (PlaceFrame.reached hfrom.next_reached.2.2.1.raw).2.1
       have types : R.rootTy st.frames store = R.rootTy st.frames m.store :=
         WaitingKept.types_kept hfrom.1 run hres hj hb hn (fun _ h => h) (by
           intro _ _ _ y p q mem
@@ -163,7 +163,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
         obtain ⟨⟨x, ty, mode⟩, mem, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp hrow e' hmemb)
         simp only [Bool.and_eq_true, beq_iff_eq] at eq
         exact ⟨ty, by rw [← eq.1, ← eq.2]; exact mem⟩
-  · exact (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m)
+  · exact (SeqRun.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m)
       (x := m.afterRow s store evs) (y := m') (frames := st.frames)
       (hs.trans (Machine.afterRow_store m s store evs).symm) ht [] f callers (fun _ _ => rfl)).mp hw
 
@@ -175,9 +175,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- After the first write of a creation, some object is named by no root of
 the store, and the trace still records what each binding selects. -/
-private theorem created_tracked {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+private theorem created_tracked {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {store : Store} {es : List RowEvent} {ctl : Control P} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store es ctl) (o : ObjId) (x : Owned)
+    (run : R.Running m s st f) (res : R.result m st f = .ok store es ctl) (o : ObjId) (x : Owned)
     (a : StrandId) :
     ∃ o', Tracked o' (store.setRoot (.state o) (some (.owned x)))
       (WaitingCreate.stateWritten (m.afterRow s store es) s a o x).trace := by

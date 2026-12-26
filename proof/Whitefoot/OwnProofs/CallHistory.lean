@@ -189,9 +189,9 @@ theorem EarlierRefs.of_accessible {t : Store} (refs : ∀ r v ts, (r, v) ∈ t.r
 
 /-- In a row's store no reference of an activation below `n` selects a newer
 one (`StackOrder.refsAfterRow`). -/
-theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+theorem earlierAfterRow [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
-    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
+    (run : R.Running m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
     EarlierRefs n t :=
   .of_accessible (fun _ _ _ hv ht => StackOrder.refsAfterRow h run res hv ht) n
 
@@ -214,9 +214,9 @@ theorem KeysBelow.of_accessible {t : Store} (refs : ∀ r v ts, (r, v) ∈ t.roo
 
 /-- A row's store keeps each activation's key sets no newer than it
 (`StackOrder.refsAfterRow`). -/
-theorem keysAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+theorem keysAfterRow [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
-    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
+    (run : R.Running m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
     KeysBelow n t :=
   .of_accessible (fun _ _ _ hv ht => StackOrder.refsAfterRow h run res hv ht) n
 
@@ -386,12 +386,12 @@ private theorem typedAt_eq [DecidableEq Ty] {rt rt' : Root → Option Ty}
 
 /-- The declared types of the roots of a stack whose frames lie below the
 view read the same bindings in both stores. -/
-theorem rootTy_eq {R : Realized C P Ty} {frames : List (Frame P)}
+theorem rootTy_eq {R : SeqRun C P Ty} {frames : List (Frame P)}
     (hf : ∀ w ∈ frames, w.act.2 < n) (r : Root) :
     R.rootTy frames v r = R.rootTy frames u r := by
   cases r with
   | state o =>
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     show List.findSome? _ frames = List.findSome? _ frames
     apply findSome?_congr_mem
     intro w hw
@@ -403,7 +403,7 @@ theorem rootTy_eq {R : Realized C P Ty} {frames : List (Frame P)}
 /-- Below the view, walking to a slot's storage and reading its descriptor
 use only the unchanged root. A newer binding has no declared type in the
 waiting stack, so it fails the result check in both stores. -/
-theorem pendingPosition_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : List (Frame P)}
+theorem pendingPosition_frames [DecidableEq Ty] {R : SeqRun C P Ty} {frames : List (Frame P)}
     (hf : ∀ w ∈ frames, w.act.2 < n) (d : Place) (t : Ty) :
     pendingPosition R.tc v (R.rootTy frames v) t d =
       pendingPosition R.tc u (R.rootTy frames u) t d := by
@@ -434,7 +434,7 @@ theorem pendingPosition_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : 
           apply List.find?_eq_none.mpr
           intro w hw he
           exact hd (show a.2 < n by rw [← beq_iff_eq.mp he]; exact hf w hw)
-        simp [Realized.rootTy, stackRootTy, hn]
+        simp [SeqRun.rootTy, stackRootTy, hn]
       simp only [pendingPosition, typedAt, hnone, Bool.false_and]
     | _ => exact absurd trivial hd
 
@@ -775,7 +775,7 @@ theorem afterRow_state (m : Machine P) (s : StrandId) (store : Store) (evs : Lis
   split <;> exact ⟨rfl, rfl, rfl⟩
 
 section
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent}
 
@@ -950,7 +950,7 @@ private theorem rootSlot {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
 
 /-- The root the place `z` is in fits its type but at places that do not cover
 `z`. -/
-def RootFits (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)) (z : Place) : Prop :=
+def RootFits (R : SeqRun C P Ty) (m : Machine P) (frames : List (Frame P)) (z : Place) : Prop :=
   ∃ t holes, R.rootTy frames m.store z.root = some t ∧
     holdsFitExcept R.tc m.store t ⟨z.root, []⟩ holes = true ∧ ∀ d ∈ holes, d.covers z = false
 
@@ -1237,7 +1237,7 @@ place's root, where it has parts, fits its type but at places that do not cover
 that place: a waiting frame that owns the root keeps it so (`ownerRoot`), and
 so does the statement that holds the object of a state (`stateRoot`). -/
 theorem writtenRoot {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty} (h : R.Reached m)
-    (all : R.AllAgree m) (history : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f) (point : R.nodeOf f.point = some (fn, j))
+    (all : R.AllAgree m) (history : R.AgreedRun m) (running : R.Running m s st f) (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) {q z : Place} {t0 : Ty} (start : R.rootTy st.frames m.store z.root = some t0)
     (parts : R.tc.primitive t0 = false) (holds : ∀ o, z.root = .state o → o ∈ st.holding)
     (write : q ∈ writeEntryPlaces m.store b f.act) (cover : q.covers z = true) : RootFits R m st.frames z := by
@@ -1272,7 +1272,7 @@ theorem writtenRoot {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b
       ((ov_covers_iff.mp cover).1.symm.trans root)).elim
   | _ =>
     rw [root] at start
-    simp [Realized.rootTy, stackRootTy] at start
+    simp [SeqRun.rootTy, stackRootTy] at start
 
 /-- A slot outside the running frame's activation, under a place its row
 writes and holding a value where the row starts, is in its storage's window
@@ -1325,13 +1325,13 @@ theorem RowDone.entryValue (d : RowDone C P Ty) {name : String} {t : Ty} {E : Pl
     | range b es => exact present_of_selFits fit (by simpa [Held.targets, Sel.places] using target)
 
 /-- A machine that steps has not ended. -/
-theorem Realized.StepFrom.live (h : R.StepFrom m s st m') : m.ended = none := by
+theorem SeqRun.StepFrom.live (h : R.StepFrom m s st m') : m.ended = none := by
   obtain ⟨_, _, hss⟩ := stepBy_next h.2.2.2.1
   exact (stepStrand_next_shape hss).1
 
 /-- After a row no reference of an activation selects a newer one, and each
 frame of the strand is older than the activation a call would begin. -/
-theorem Realized.StepFrom.rowBound {ctl : Control P}
+theorem SeqRun.StepFrom.rowBound {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs ctl) :
     (∀ n, EarlierRefs n store) ∧
@@ -1347,7 +1347,7 @@ theorem Realized.StepFrom.rowBound {ctl : Control P}
 
 /-- The number used by the call is fresh even after the row has run.
 No current frame has it and no old binding can survive under it. -/
-theorem Realized.StepFrom.callFresh {entry resume : P} {args : List (String × Held)} {dests : List Place}
+theorem SeqRun.StepFrom.callFresh {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
     let a : ActId := (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts)
@@ -1357,7 +1357,7 @@ theorem Realized.StepFrom.callFresh {entry resume : P} {args : List (String × H
   have old : a ∉ m.store.acts := by
     intro mem
     have bound : ((m.afterRow st.id store evs).counts f.origin).acts < (m.counts f.origin).acts :=
-      (PlaceFrame.reached h.1.2.2.1).2.2.number _ mem
+      (PlaceFrame.reached h.1.2.2.1.raw).2.2.number _ mem
     rw [Machine.afterRow_counts] at bound
     exact Nat.lt_irrefl _ bound
   have none := StatementBindings.fresh_root h.1 hr old
@@ -1373,7 +1373,7 @@ theorem Realized.StepFrom.callFresh {entry resume : P} {args : List (String × H
 
 /-- A range the row passes to a call has its base outside the activation the
 call begins. -/
-theorem basesOutside (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem basesOutside (reach : R.Reached m) (run : R.Running m s st f)
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) (b : Body Ty) :
     BasesOutside b (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args := by
@@ -1387,11 +1387,11 @@ theorem basesOutside (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
 /-- The saved destination is the one passed by a real call of this
 function, with this resume point. A return cannot redirect that place. The
 references the caller's entry bindings hold are those its row started with. -/
-theorem Realized.Reached.returnSite (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
+theorem SeqRun.Reached.returnSite (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
     (hs : st.frames = f :: g :: fs) :
     (∀ p, st.reached p = p) ∧ (∀ u ∈ g :: fs, u.act ≠ f.act) ∧
     ∃ prev sid caller site post events entry args,
-      R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
+      R.Reached prev ∧ R.Running prev sid caller site ∧ site.act = g.act ∧
       R.result prev caller site = .ok post events (.call entry args f.dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst ∧
       CallScope.EntriesFrom prev.store m.store g.act := by
@@ -1408,10 +1408,10 @@ theorem Realized.Reached.returnSite (h : R.Reached m) (live : m.ended = none) (f
     rw [he] at hlt
     exact Nat.lt_irrefl _ hlt
 
-theorem Realized.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs) :
+theorem SeqRun.StepFrom.returnSite (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: fs) :
     (∀ p, st.reached p = p) ∧ (∀ u ∈ g :: fs, u.act ≠ f.act) ∧
     ∃ prev sid caller site post events entry args,
-      R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧ site.act = g.act ∧
+      R.Reached prev ∧ R.Running prev sid caller site ∧ site.act = g.act ∧
       R.result prev caller site = .ok post events (.call entry args f.dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst ∧
       CallScope.EntriesFrom prev.store m.store g.act :=
@@ -1461,12 +1461,12 @@ update the selection and its variant checks belong to the calling
 row, even if a later write changes the store used to interpret the path. Each
 reference an entry binding of the caller holds in `now` is the one it held
 where that row started. -/
-def Realized.ResultSite (R : Realized C P Ty) (now : Store) (g : Frame P) (fn : Nat) (d : Place) (t : Ty) : Prop :=
+def SeqRun.ResultSite (R : SeqRun C P Ty) (now : Store) (g : Frame P) (fn : Nat) (d : Place) (t : Ty) : Prop :=
   ∃ (fi k next : Nat) (b : Body Ty) (node : Node Ty),
   ∃ prev sid caller site post events entry args,
     R.nodeOf g.point = some (fi, next) ∧ (next ∈ node.succ ∨ node.back = some next) ∧
     R.prog[fi]? = some b ∧
-    b.nodes[k]? = some node ∧ R.Reached prev ∧ RunningFrame R.code R.env prev sid caller site ∧
+    b.nodes[k]? = some node ∧ R.Reached prev ∧ R.Running prev sid caller site ∧
     R.nodeOf site.point = some (fi, k) ∧ site.act = g.act ∧
     R.result prev caller site = .ok post events (.call entry args [d] g.point) ∧
     CallScope.EntriesFrom prev.store now g.act ∧
@@ -1478,7 +1478,7 @@ def Realized.ResultSite (R : Realized C P Ty) (now : Store) (g : Frame P) (fn : 
         resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d)))
 
 /-- A saved destination requires a declared result of its type. -/
-theorem Realized.Reached.savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
+theorem SeqRun.Reached.savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
     (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st) (hs : st.frames = f :: g :: fs)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb)
     (hd : f.dests = [d]) : ∃ t, cb.result = some t ∧ R.ResultSite m.store g fn d t := by
@@ -1560,7 +1560,7 @@ private theorem toList_short (o : Option Place) : o.toList = [] ∨ ∃ d, o.toL
 
 /-- A call saves at most one result destination: a call's binding or an
 update's one place. -/
-theorem Realized.Reached.savedDests (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
+theorem SeqRun.Reached.savedDests (h : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
     (hs : st.frames = f :: g :: fs) : f.dests = [] ∨ ∃ d, f.dests = [d] := by
   obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, _, hrun, _, hr, _⟩ :=
     h.returnSite live found hs
@@ -1592,7 +1592,7 @@ theorem savedDests (h : R.StepFrom m s st m')
 
 /-- A successful return to a destination has a value to write, of the
 type promised at the call. -/
-theorem Realized.StepFrom.received {fn j : Nat} {cb : Body Ty} {d : Place} {r : List Owned}
+theorem SeqRun.StepFrom.received {fn j : Nat} {cb : Body Ty} {d : Place} {r : List Owned}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: g :: fs) (hr : R.result m st f = .ok store evs (.ret r))
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some cb) (hd : f.dests = [d]) :

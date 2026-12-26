@@ -21,7 +21,7 @@ namespace Dests
 
 open BinderSet
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
 /-- An event whose control writes its result to binding `y` after the row. -/
@@ -197,7 +197,7 @@ theorem accessesMatch_partner {tc : TypeCells Ty} {val : Valuation} {entry : Sto
 binding that holds a reference, which the row keeps. -/
 theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {r : Root} {q0 : Place}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node)

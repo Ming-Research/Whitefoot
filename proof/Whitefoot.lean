@@ -653,6 +653,7 @@ import Whitefoot.HandlePremises
 import Whitefoot.HandlePremiseForms
 import Whitefoot.SourceHandles
 import Whitefoot.OwnProofs.Store
+import Whitefoot.OwnProofs.Runs
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Strands
 import Whitefoot.OwnProofs.ConstantsKept
@@ -1242,6 +1243,8 @@ import Whitefoot.OwnProofs.HostStops
 import Whitefoot.OwnProofs.RowStops
 import Whitefoot.OwnProofs.HandleStops
 import Whitefoot.OwnProofs.ReleaseStops
+import Whitefoot.OwnProofs.RunStops
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine

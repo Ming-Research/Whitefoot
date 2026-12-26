@@ -148,16 +148,16 @@ theorem extend {r : Root} {o : ObjId} : ∀ (new : List Event) {t : History} {i 
 
 /-! ## The strands that wait -/
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st y : Strand P} {o : ObjId} {g : Frame P} {x : String}
 
 /-- Strand `y` waits, its running frame `g` at the begin of the statement that
 binds `x`, for the guard to take effect on the object `o`. -/
-def Waits (R : Realized C P Ty) (y : Strand P) (o : ObjId) (g : Frame P) (x : String) : Prop :=
+def Waits (R : SeqRun C P Ty) (y : Strand P) (o : ObjId) (g : Frame P) (x : String) : Prop :=
   (∃ hd seen next, y.mode = .atomic o hd seen next) ∧ (∃ rest, y.frames = g :: rest) ∧ Pr.BeginAt R g x
 
 /-- Every waiting statement's binding holds a valid reference. -/
-def Valid (R : Realized C P Ty) (m : Machine P) : Prop :=
+def Valid (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, ∀ o g x, Waits R y o g x → refValid m.trace (.binding g.act x) = true
 
 /-- That reference is the one the trace last recorded there, to the state of
@@ -568,12 +568,14 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
     cases mode
   | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) step
+    have goes := step
+    have step := here.2.2.1.honest step
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step
       obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
-      exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.2.2.2.2⟩ (old here)
+      exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.2.2.2.2, goes⟩ (old here)
     | host s => exact production_valid here run.agree.1 step (old here)
     | terminate =>
       obtain ⟨status, _, _, strands, _, _, _, grows⟩ := stepAt_terminate step

@@ -122,7 +122,7 @@ theorem walkFacts_of_refs {store : Store}
   walkFacts_of_closed refs (fun _ _ _ hz hq => readable_or_nb hz hq) hrange
 
 /-- The store of a machine a realized run reaches gives a walk what it needs. -/
-theorem walkFacts_readable {R : Realized C P Ty} {m : Machine P} (reach : R.Reached m)
+theorem walkFacts_readable {R : SeqRun C P Ty} {m : Machine P} (reach : R.Reached m)
     (id : StrandId) (holding : List ObjId) (hrange : rangesWellFormed m.store = true) :
     WalkFacts (Readable id holding) m.store := by
   refine walkFacts_of_refs ?_ id holding hrange
@@ -151,7 +151,7 @@ leaves the roots `Z` names as they were, appends events none of which names one
 of them, keeps the stack's root types and gives the frame a valuation that
 keeps or carries the old one's. What the frame reads is bounded by the roots it can reach and the states its
 strand holds [SHARE-2]. -/
-theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+theorem frameAgreesAt_roots {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
@@ -223,7 +223,7 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
 omit [Code C P] in
 /-- The case where `Z` names the bindings of every frame of the stack, which
 keeps the stack's root types. -/
-theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+theorem frameAgreesAt_local {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
@@ -246,7 +246,7 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
     hz hrange origins hstates hnew hval ha
 
 omit [Code C P] in
-theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Frame P}
+theorem waitsHeldAt_local {R : SeqRun C P Ty} {m m' : Machine P} {g above : Frame P}
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hg : ∀ n, Z (.binding g.act n))
     (ha : ∀ n, Z (.binding above.act n)) (hw : R.WaitsHeldAt m g above) :
@@ -282,7 +282,7 @@ omit [Code C P] in
 /-- The frames `older` that wait keep their agreement where each piece of it
 is kept. The running frame need not agree: it enters only as the frame above
 the first that waits. -/
-theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames older : List (Frame P)}
+theorem suspendedAgree_local {R : SeqRun C P Ty} {m m' : Machine P} {frames older : List (Frame P)}
     (hsub : ∀ g ∈ older, g ∈ frames)
     (hT : ∀ g ∈ older, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →
       R.FrameAgreesAt m' frames g holes rel)
@@ -292,9 +292,9 @@ theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames ol
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), above ∈ frames →
       (∀ g ∈ rest, g ∈ older) →
       R.SuspendedAgree m frames holes above rest → R.SuspendedAgree m' frames holes above rest
-  | [], _, _, _, _, _ => by simp [Realized.SuspendedAgree]
+  | [], _, _, _, _, _ => by simp [SeqRun.SuspendedAgree]
   | g :: rest, holes, above, habove, hrest, hs => by
-    simp only [Realized.SuspendedAgree] at hs ⊢
+    simp only [SeqRun.SuspendedAgree] at hs ⊢
     obtain ⟨h1, h2, h3, h4⟩ := hs
     have ho : g ∈ older := hrest g (List.mem_cons_self ..)
     have hg : g ∈ frames := hsub g ho
@@ -304,7 +304,7 @@ theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames ol
       suspendedAgree_local hsub hT hW hP rest (holes ++ above.dests) g hg hrest' h4⟩
 
 omit [Code C P] in
-theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {holes releasing : List Place} :
+theorem stackAgrees_local {R : SeqRun C P Ty} {m m' : Machine P} {holes releasing : List Place} :
     ∀ (frames : List (Frame P)),
       (∀ g ∈ frames, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →
         R.FrameAgreesAt m' frames g holes rel) →
@@ -312,9 +312,9 @@ theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {holes releas
       (∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
         R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above) →
       R.StackAgrees m holes releasing frames → R.StackAgrees m' holes releasing frames
-  | [], _, _, _, _ => by simp [Realized.StackAgrees]
+  | [], _, _, _, _ => by simp [SeqRun.StackAgrees]
   | f :: rest, hT, hW, hP, hag => by
-    simp only [Realized.StackAgrees] at hag ⊢
+    simp only [SeqRun.StackAgrees] at hag ⊢
     obtain ⟨h1, h2⟩ := hag
     exact ⟨hT f (List.mem_cons_self ..) holes releasing h1,
       suspendedAgree_local (older := rest) (fun _ hg => List.mem_cons_of_mem _ hg)
@@ -328,12 +328,12 @@ theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {holes releas
 /-- A strand's frames after a step that leaves the strand's record as it was
 have, each, the valuation they had or one that carries it
 (`CapturesKept`). -/
-theorem val_of_kept {R : Realized C P Ty} {m m' : Machine P} {src : StepSource} {t : StrandId}
+theorem val_of_kept {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} {t : StrandId}
     {st st' : Strand P}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hreach : Reaches R.code R.env (Machine.start R.code) m)
+    (hreal : R.realizes)
+    (hreach : R.At m)
     (goes : src ≠ .terminate)
-    (hstep : stepAt R.code R.env m src = some m') (hst : m.strand? t = some st)
+    (hstep : R.Goes m src m') (hst : m.strand? t = some st)
     (hst' : m'.strand? t = some st') (hfr : st'.frames = st.frames) :
     ∀ g ∈ st.frames, ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
       R.stateAt fn j = some a →

@@ -10,7 +10,7 @@ open Joins LiveTargets
 split of the node's events, each own-mode root of a valid reference is
 live in the state left by the prefix, including the empty and full prefixes. -/
 def ValidRootsLiveAfterPrefix : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j : Nat) (b : Body Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (fn j : Nat) (b : Body Ty)
     (node : Node Ty) (a : AState Ty) (pre post : List (Ev Ty)),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
     b.nodes[j]? = some node → R.stateAt fn j = some a → node.evs = pre ++ post →
@@ -19,12 +19,12 @@ def ValidRootsLiveAfterPrefix : Prop :=
       b.isOwn x = true → x ∈ st.live
 
 private theorem liveAtEndpoint {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (hc : accepted R.tc R.pr R.prog = true) (hf : programFormed R.tc R.pr R.prog = true)
     (hb : R.prog[fn]? = some b) (hs : R.stateAt fn j = some a ∨ R.outAt fn j = some a) :
     TrackedLive (fun x => b.isOwn x = true) a := by
   obtain ⟨extra, hp⟩ := final_pass hc hf hb
-  simp only [Realized.stateAt, Realized.outAt, Realized.analysis, hb, Option.map_some,
+  simp only [Realized.stateAt, SeqRun.outAt, Realized.analysis, hb, Option.map_some,
     Option.bind_some] at hs
   have hj : j < b.nodes.length := by
     apply Nat.lt_of_not_ge

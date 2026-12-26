@@ -31,7 +31,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-! ## The machine a step leaves -/
 
 section Step
-variable {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand P}
+variable {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand P}
 
 /-- The invariant after a step of strand `s`, from its stack and that of a
 strand the step starts. -/
@@ -178,7 +178,7 @@ theorem silent_row {r : StrandReach} {row : Row P} {u v : Store} {es : List RowE
 /-- To prove a step's `AllAgree` where its strand runs a row that does not end
 with a jump, it is enough to prove it of the row's `RowDone`, with the
 frames that wait below the running one in agreement. -/
-theorem ofRow {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+theorem ofRow {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
@@ -190,7 +190,7 @@ theorem ofRow {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Stra
   exact use (StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
       reached := h.1, running := run, point, body, atNode, ordinary, state, out, result := hres
-      agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run point body state
+      agrees, shared := SeqRun.shares_of_running h.2.2.2.2.1 run point body state
       history := h.2.2.2.2.2.1 })
     h hfr both.2 rfl
 
@@ -231,7 +231,7 @@ theorem edge_cases {node : Node Ty} {k : Nat} (h : (node.succ.contains k || node
 
 omit [Code C P] in
 /-- The stack of a strand that waits for no outcome of the host. -/
-theorem stack_quiet {R : Realized C P Ty} {m : Machine P} {X : Strand P} {releasing : List Place}
+theorem stack_quiet {R : SeqRun C P Ty} {m : Machine P} {X : Strand P} {releasing : List Place}
     {frames : List (Frame P)} (quiet : X.awaited = []) (stack : R.StackAgrees m [] releasing frames) :
     R.StackAgrees m X.awaited releasing frames := by
   rw [quiet]
@@ -265,11 +265,11 @@ theorem stay (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f
   show d.R.FrameAgreesAt m' ({ d.f with children := cs } :: callers) { d.f with children := cs } [] [] ∧
     d.R.SuspendedAgree m' ({ d.f with children := cs } :: callers) [] { d.f with children := cs } callers
   constructor
-  · refine frameAgreesAt_of_valued (R := d.R) d.reached.1 d.reached.2.2.1 h.2.2.2.1 h.2.2.1 frames found now rfl
+  · refine frameAgreesAt_of_valued (R := d.R) d.reached.1 d.reached.2.2.1 h.2.2.2.2.2.2.2 h.2.2.1 frames found now rfl
       d.point d.body d.state ?_
     rw [types]
     exact agree
-  · apply (suspendedAgree_after (R := d.R) d.reached.1 d.reached.2.2.1 h.2.2.2.1 h.2.2.1 frames found now
+  · apply (suspendedAgree_after (R := d.R) d.reached.1 d.reached.2.2.1 h.2.2.2.2.2.2.2 h.2.2.1 frames found now
       ({ d.f with children := cs } :: callers) []).mp
     exact Creation.stack_types (R := d.R.valuedAt d.m) (fs := d.st.frames) types [] { d.f with children := cs }
       callers (StackNext.suspendedAgree_children waits)

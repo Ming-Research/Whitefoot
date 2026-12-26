@@ -51,16 +51,16 @@ theorem Names.earlier {t t' : History} {g : Frame P} {o : ObjId} (q : Quiet g.ac
 variable [Code C P] [DecidableEq Ty]
 
 /-- A statement is open at the frame's point. -/
-def Opened (R : Realized C P Ty) (g : Frame P) : Prop :=
+def Opened (R : SeqRun C P Ty) (g : Frame P) : Prop :=
   ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ labelAt b j = some (some x)
 
 omit [Code C P] [DecidableEq Ty] in
-theorem closed_opened {R : Realized C P Ty} {g : Frame P} (closed : StateRuns.Closed R g) : ¬ Opened R g :=
+theorem closed_opened {R : SeqRun C P Ty} {g : Frame P} (closed : StateRuns.Closed R g) : ¬ Opened R g :=
   fun ⟨fn, j, b, x, point, body, label⟩ => closed fn j b x point body label
 
 /-- The strand holds each object whose state the frame names, and a frame
 below it has an open statement. -/
-def NamesHeld (R : Realized C P Ty) (t : History) (h : List ObjId) (g : Frame P) (rest : List (Frame P)) : Prop :=
+def NamesHeld (R : SeqRun C P Ty) (t : History) (h : List ObjId) (g : Frame P) (rest : List (Frame P)) : Prop :=
   ∀ o, Names t g o → o ∈ h ∧ ∃ x ∈ rest, Opened R x
 
 /-! ## The target of an in-place update -/
@@ -130,7 +130,7 @@ end Target
 
 /-- What a row leaves of the names of its frame, and what its control gives
 the frames of a call or a start. -/
-structure RowLeaves (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
+structure RowLeaves (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (u : Store) (es : List RowEvent) (ctl : Control P) : Prop where
   /-- The row gives its frame no new name. -/
   names : ∀ o, Names (m.afterRow s u es).trace f o → Names m.trace f o
@@ -397,12 +397,12 @@ private theorem entry_param (d : SelfTransfer.TransferRow P Ty) {y : String} {ts
 
 end Transfer
 
-variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+variable {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
   {callers : List (Frame P)} {u : Store} {es : List RowEvent} {ctl : Control P}
 
 /-- Where the states the running frame uses come from, at the start of its row. -/
 theorem tracked_in (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers) :
+    (run : R.Running m s st f) (stack : st.frames = f :: callers) :
     trackedFrame R m.store m.trace st.holding f := by
   have ready := FrameSteps.ready (stateTracking H stateOriginsLanding R) reach run.2.1
     (List.mem_of_find?_eq_some run.2.2.1)
@@ -410,7 +410,7 @@ theorem tracked_in (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.Re
   exact k
 
 /-- What the row of a running frame leaves, a self transfer's included. -/
-theorem row_leaves (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem row_leaves (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl) :
     RowLeaves R m s st f callers u es ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
@@ -429,7 +429,7 @@ theorem row_leaves (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.Re
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+        out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     exact ordinary_leaves d H stack tin
   | true =>
     have single := SelfTransfer.singleton reach.1.2.2.2.1 body hn formed tr
@@ -489,7 +489,7 @@ theorem row_leaves (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.Re
 
 /-- The holding of the states a frame names, as a fact of the induction over
 a run. It reads neither the store nor the frame's own point. -/
-def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : Realized C P Ty) :
+def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : SeqRun C P Ty) :
     FrameSteps.Tracking R K where
   At _ t h g rest := NamesHeld R t h g rest
   Wait _ t h g rest := NamesHeld R t h g rest
@@ -592,7 +592,7 @@ theorem named_held (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.Re
 
 /-- A place a row's call to the host names is in no state but one the strand
 holds. -/
-theorem host_held (H : AtomicStackHolds) (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem host_held (H : AtomicStackHolds) (reach : R.Reached m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) {name : String} {args : List Owned} {waits : Bool} {dest : Place}
     {writes : List Place} {n : P} (res : R.result m st f = .ok u es (.host name args waits dest writes n)) :
     ∀ q ∈ dest :: writes, stateHeld st.holding q.root := by

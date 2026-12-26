@@ -22,7 +22,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty} {k : L
 
 theorem lawful (d : RowWhole C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
-  unfold RealizesProgram at all
+  unfold SeqRun.realizes at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-- A named constant's value is the one it had. -/

@@ -22,7 +22,7 @@ induction of `FrameSteps.lean`.
 namespace Kernel
 namespace TransferArguments
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {f g : Frame P} {callers : List (Frame P)} {u v : Store} {es : List RowEvent}
   {ctl : Control P}
 
@@ -32,7 +32,7 @@ def Transfers (b : Body Ty) (j : Nat) : Prop :=
 
 /-- The activation of frame `g` exists, and at a node that transfers each
 parameter's argument temporary holds a value. -/
-def Prepared (R : Realized C P Ty) (u : Store) (g : Frame P) : Prop :=
+def Prepared (R : SeqRun C P Ty) (u : Store) (g : Frame P) : Prop :=
   g.act ∈ u.acts ∧ ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → Transfers b j →
     ∀ i < b.params.length, (u.root? (.binding g.act (tempName "arg" i))).isSome = true
 
@@ -80,7 +80,7 @@ theorem split {node : Node Ty} (ends : tailCallEnds node.evs = true) (tail : nod
 /-- The row of a node with an edge to one that transfers leaves the argument
 temporaries there. -/
 private theorem landed (form : transfersFollowTailCalls R.prog = true) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) {fn j : Nat} {b : Body Ty}
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) {fn j : Nat} {b : Body Ty}
     {node : Node Ty} (rf : Hold.RowFacts R f u ctl fn j b node) (alive : f.act ∈ u.acts) {n : P}
     (edge : Strands.EdgeTo R.nodeOf fn node n) : Prepared R u { f with point := n } := by
   refine ⟨alive, fun fn' k b' pt hb moves i lt => ?_⟩
@@ -114,7 +114,7 @@ theorem row_acts {r : StrandReach} {row : Row P} {initial final : Store} {evs : 
 
 /-- A caller waits at no node that transfers. -/
 private theorem caller_plain (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.prog = true)
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (reach : R.Reached m) (run : R.Running m s st f) (stack : st.frames = f :: callers)
     (mem : g ∈ callers) {fn j : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, j))
     (body : R.prog[fn]? = some b) : ¬ Transfers b j := by
   have all := (frames m reach).2 run.2.1 s st run.2.2.1
@@ -157,7 +157,7 @@ private theorem caller_plain (frames : R.ReachableFrames) (form : transfersFollo
 
 /-- A row leaves the bindings of a frame of another strand as they are. -/
 private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) {y : Strand P}
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) {y : Strand P}
     (mem : y ∈ m.strands) (ne : y.id ≠ st.id) (own : g.act.1 = y.id) (x : String) :
     u.root? (.binding g.act x) = m.store.root? (.binding g.act x) := by
   have sid := ExitOthers.strand_id run.2.2.1
@@ -248,7 +248,7 @@ def tracking (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.pro
 /-- The activation of a running frame exists, and at a node that transfers each
 parameter's argument temporary holds a value. -/
 theorem prepared (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.prog = true)
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) : Prepared R m.store f := by
+    (reach : R.Reached m) (run : R.Running m s st f) : Prepared R m.store f := by
   have ready := FrameSteps.ready (tracking frames form) reach run.2.1 (List.mem_of_find?_eq_some run.2.2.1)
   have all := ready.running run.2.2.2.2.1
   obtain ⟨rest, stack⟩ := run.2.2.2.2.2

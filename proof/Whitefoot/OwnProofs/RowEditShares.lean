@@ -115,7 +115,7 @@ structure Case (d : RowContext C P Ty) where
 
 theorem lawful (d : RowContext C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
-  unfold RealizesProgram at all
+  unfold SeqRun.realizes at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 namespace Case
@@ -137,7 +137,7 @@ theorem rootTy_own (d : RowContext C P Ty) (s : Store) {y : String} {t : Ty}
     (decl : d.b.decl? y = some (t, .own)) :
     d.R.rootTy d.st.frames s (.binding d.f.act y) = some t := by
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
-  simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, decl]
+  simp [SeqRun.rootTy, stackRootTy, frames, d.point, d.body, decl]
 
 /-- A binding that is no own-mode declaration of the activation has no type from its root. -/
 theorem rootTy_none (d : RowContext C P Ty) (s : Store) {y : String}
@@ -145,12 +145,12 @@ theorem rootTy_none (d : RowContext C P Ty) (s : Store) {y : String}
     d.R.rootTy d.st.frames s (.binding d.f.act y) = none := by
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
   cases hd : d.b.decl? y with
-  | none => simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, hd]
+  | none => simp [SeqRun.rootTy, stackRootTy, frames, d.point, d.body, hd]
   | some pr =>
     obtain ⟨t, m⟩ := pr
     cases m with
     | own => exact absurd hd (decl t)
-    | ref => simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, hd]
+    | ref => simp [SeqRun.rootTy, stackRootTy, frames, d.point, d.body, hd]
 
 /-- The access's tests, bindings and classification give `RowEditShares` through the proved walk. -/
 theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)

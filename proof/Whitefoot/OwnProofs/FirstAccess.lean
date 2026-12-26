@@ -1,4 +1,4 @@
-import Whitefoot.StopStatements
+import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.DistinctReleases
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.OccupiedReleases
@@ -790,10 +790,10 @@ their nodes do, no row of a running frame is stuck at its first access, a
 transfer's included. It is the part of `RowStopsExcluded` (`RowStops.lean`)
 that the frame invariant alone gives. -/
 def FirstAccessesDefined : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
-    (st : Strand P) (f : Frame P), R.premises m → RowsAttemptTheirNode R →
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P), R.premises m → R.RowsAttemptTheirNode →
     transfersFollowTailCalls R.prog = true → programPlacesNamed R.tc R.pr R.prog = true →
-    RunningFrame R.code R.env m s st f → (Code.rowAt R.code f.point f.act).StartsDefined st.reach m.store
+    R.Running m s st f → (Code.rowAt R.code f.point f.act).StartsDefined st.reach m.store
 
 namespace FirstAccess
 
@@ -1253,7 +1253,7 @@ end RowPart
 
 theorem firstAccessesDefined : FirstAccessesDefined := by
   intro C P Ty _ _ R m s st f premises attempt transfers named run
-  have reached := Realized.reached_of_premises premises
+  have reached := SeqRun.reached_of_premises premises
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached run
   exact (RowPart.ofPrefix reached attempt run point body atNode state .entry).start_defined transfers named rfl
 

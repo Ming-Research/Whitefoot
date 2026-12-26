@@ -45,7 +45,7 @@ variable {C P Ty : Type}
 
 /-- A call compares the substituted paths at its running frame. The
 node's answers already hold there, with no premise about races. -/
-theorem Realized.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem SeqRun.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {rest : List (Frame P)}
     {fn j : Nat} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: rest) (hn : R.nodeOf f.point = some (fn, j))
@@ -58,7 +58,7 @@ theorem Realized.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : Realized C P
   obtain ⟨⟨hreal, hprov, hreach, _⟩, hagree, hst, hstep, _⟩ := h
   obtain ⟨_, _, hnext⟩ := stepBy_next hstep
   have hend := (stepStrand_next_shape hnext).1
-  have hrun : RunningFrame R.code R.env m s st f := ⟨hreach, hend, hst, hp, hm, rest, hs⟩
+  have hrun : R.Running m s st f := ⟨hreach, hend, hst, hp, hm, rest, hs⟩
   have hstack := hagree.2 hend s st hst
   rw [Strand.awaited_run hm, hs] at hstack
   obtain ⟨_, _, _, _, _, _, _, hf⟩ := hstack.1
@@ -4034,21 +4034,21 @@ theorem typed_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram
   exact (callsTyped_at ht hb (List.mem_of_getElem? hn) (Ev.mem_of_getLast? he)).1
 
 section
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent}
 
-theorem Realized.StepFrom.running {rest : List (Frame P)}
+theorem SeqRun.StepFrom.running {rest : List (Frame P)}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hs : st.frames = f :: rest) : RunningFrame R.code R.env m s st f := by
+    (hs : st.frames = f :: rest) : R.Running m s st f := by
   obtain ⟨_, _, hnext⟩ := stepBy_next h.2.2.2.1
   exact ⟨h.1.2.2.1, (stepStrand_next_shape hnext).1, h.2.2.1, hp, hm, rest, hs⟩
 
-theorem Realized.StepFrom.strandId (h : R.StepFrom m s st m') : st.id = s := by
+theorem SeqRun.StepFrom.strandId (h : R.StepFrom m s st m') : st.id = s := by
   have hst := h.2.2.1
   unfold Machine.strand? at hst
   simpa using List.find?_some hst
 
-theorem Realized.StepFrom.beforeRow {rest : List (Frame P)}
+theorem SeqRun.StepFrom.beforeRow {rest : List (Frame P)}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: rest) :
     R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f rest := by
@@ -4059,7 +4059,7 @@ theorem Realized.StepFrom.beforeRow {rest : List (Frame P)}
 
 /-- Calls add their result place to the holes of all older callers.
 Returns leave those callers with just the holes already on the stack. -/
-theorem Realized.StepFrom.waitingAfterRow {rest : List (Frame P)} {ctl : Control P}
+theorem SeqRun.StepFrom.waitingAfterRow {rest : List (Frame P)} {ctl : Control P}
     (h : R.StepFrom m s st m') (hw : SuspendedFramesAgree)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: rest)
     (hr : R.result m st f = .ok store evs ctl) :
@@ -4070,7 +4070,7 @@ theorem Realized.StepFrom.waitingAfterRow {rest : List (Frame P)} {ctl : Control
 
 /-- Realization at the actual running frame of this step needs only the
 reached machine and the step, including when no race premise is available. -/
-theorem Realized.StepFrom.realizesRow {rest : List (Frame P)} {ctl : Control P} {fn j : Nat}
+theorem SeqRun.StepFrom.realizesRow {rest : List (Frame P)} {ctl : Control P} {fn j : Nat}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs ctl)
     (hnode : R.nodeOf f.point = some (fn, j)) :
@@ -4086,7 +4086,7 @@ theorem Realized.StepFrom.realizesRow {rest : List (Frame P)} {ctl : Control P} 
 
 /-- A declared result is present by the typing of the return event and
 the control match. Its value then has the shape checked by `retFits`. -/
-theorem Realized.StepFrom.returnValue {rest : List (Frame P)} {r : List Owned}
+theorem SeqRun.StepFrom.returnValue {rest : List (Frame P)} {r : List Owned}
     {fn j : Nat} {b : Body Ty} {t : Ty}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs (.ret r))
@@ -4125,7 +4125,7 @@ theorem Realized.StepFrom.returnValue {rest : List (Frame P)} {r : List Owned}
 
 /-- A successful step with a defined row commits exactly the result of
 its control, after the row's writes and its recorded events. -/
-theorem Realized.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
+theorem SeqRun.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs ctl) :
     ∃ n e, applyControl R.env (m.afterRow st.id store evs) { st with steps := st.steps + 1 } f rest

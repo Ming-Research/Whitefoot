@@ -14,7 +14,7 @@ namespace Hold
 
 open ExitFacts BinderSet Pr Strands ControlSame
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 omit [DecidableEq Ty] in
 /-- A node whose last event ends a statement is in a body with atomic events. -/

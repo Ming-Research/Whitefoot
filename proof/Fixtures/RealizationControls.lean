@@ -89,7 +89,7 @@ theorem realizes_nothing {Ty : Type} [DecidableEq Ty] {c : C} {env : Env} {name 
       · rename_i f rest hp hmode hf
         have hrun : RunningFrame c env m [] st f :=
           ⟨hr, by simpa using hend, hs, hp, hmode, rest, hf⟩
-        obtain ⟨fn, j, _, hz⟩ := realizes_at hreal hrun
+        obtain ⟨fn, j, _, hz⟩ := hreal.running hrun
         split at hm
         · rename_i store evs ctl hrow
           rw [hrow] at hz

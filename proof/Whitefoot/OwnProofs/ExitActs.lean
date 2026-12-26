@@ -15,7 +15,7 @@ frame alone, whichever strand's step names it.
 namespace Kernel
 namespace ExitActs
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- A frame older than another in a strand's stack has another activation. -/
 theorem older_ne {store : Store} {younger older : List (Frame P)} {f g : Frame P}

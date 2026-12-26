@@ -19,7 +19,7 @@ namespace StepShares
 open RowShares SharesKept
 
 section Named
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {st : Strand P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {st : Strand P}
   {v : Valuation} {u : Store} {frames : List (Frame P)} {g : Frame P}
 
 /-- A root a lower part of a reached stack types has that type in the whole
@@ -177,7 +177,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
           intro x v old
           have none : store.root? (.binding A x) = none := StatementBindings.fresh_root reach hres (fun inside => by
             rw [actEq] at inside
-            exact Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1).2.2.number _ inside)) x
+            exact Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1.raw).2.2.number _ inside)) x
           unfold Store.root? at none
           have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
           simp at no
@@ -203,7 +203,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   rcases List.mem_cons.mp mem with eq | hg
   · -- the caller, at the node it resumes at
     rw [eq]
-    refine ⟨edge_lands (G := G) reach hfrom.2.2.2.1 hs own hfr
+    refine ⟨edge_lands (G := G) reach hfrom.2.2.2.2.2.2.2 hs own hfr
       (.inr ⟨callee, _, stack, List.mem_cons_self⟩) callerAct at'.body at'.atNode at'.left callerPoint edge wf
       (fun a' state y hy valid kept => ?_) apart, ?_⟩
     · exact (tops y hy valid ⟨a', state, kept⟩).kept (output_paths row at'.output y hy) wf (.of_same fun _ => rfl)

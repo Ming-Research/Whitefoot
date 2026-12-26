@@ -77,17 +77,17 @@ theorem claimed_cons (x : Strand P) (xs : List (Strand P)) : claimed (x :: xs) =
 
 end Lists
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- Where no binding receives the strand's result, the strand is no member of
 an overlap site and keeps the walk that releases one, if the function it began
 with declares one. -/
-def Walked (R : Realized C P Ty) (y : Strand P) : Prop :=
+def Walked (R : SeqRun C P Ty) (y : Strand P) : Prop :=
   y.resultTo = none → ∀ fn b t, lastFn R.nodeOf y.frames = some fn → R.prog[fn]? = some b → b.result = some t →
     y.member = false ∧ ∃ w, y.resultRelease = some w
 
 /-- What a run keeps of the strands that are still to join. -/
-structure Joins (R : Realized C P Ty) (xs : List (Strand P)) : Prop where
+structure Joins (R : SeqRun C P Ty) (xs : List (Strand P)) : Prop where
   /-- No strand is to be joined twice. -/
   once : (claimed xs).Nodup
   /-- A strand that has not completed is to be joined, unless it is the root. -/
@@ -374,7 +374,7 @@ theorem atomic_full {c : C} {m m₂ : Machine P} {s : StrandId} {o : ObjId} {hd 
 end Steps
 
 /-- The strands a step leaves keep what a run keeps of the strands to join. -/
-theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old : Joins R m.strands)
+theorem step_joins (starts : R.StartsWalkTheirType) (reach : R.Reached m) (old : Joins R m.strands)
     {s : StrandId} {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) :
     Joins R m₂.strands := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
@@ -441,7 +441,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f :=
+        have running : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
@@ -707,10 +707,11 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
         rfl rfl rfl rfl
 
 /-- Every machine a realized run reaches keeps what `Joins` says. -/
-theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : Joins R m.strands := by
+theorem reached_joins (starts : R.StartsWalkTheirType) (reach : R.Reached m) : Joins R m.strands := by
   refine reach.invariant (fun x => Joins R x.strands) ?_ ?_
   · constructor <;> simp [Machine.start, claimed, kids, awaited]
   · intro m₁ m₂ src here _ old step
+    have step := here.2.2.1.honest step
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m₁ s = some m₂ := step

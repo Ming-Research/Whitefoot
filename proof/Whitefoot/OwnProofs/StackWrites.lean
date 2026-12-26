@@ -452,13 +452,13 @@ end Edit
 
 /-! ## The frames that wait in a stack -/
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {y y' : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {y y' : Machine P}
   {gs full : List (Frame P)} {q : Place} {ty : Ty} {v : Owned}
 
 /-- Frame `g`, below the frame `above`, bears a write at `q` that leaves the
 store `t`: its own agreement does, and each place `above` saves for its return
 is settled, of a root whose type the frames from `g` down declare as `gs` do. -/
-def Bears (R : Realized C P Ty) (y : Machine P) (gs : List (Frame P)) (q : Place) (t : Store) (above g : Frame P)
+def Bears (R : SeqRun C P Ty) (y : Machine P) (gs : List (Frame P)) (q : Place) (t : Store) (above g : Frame P)
     (rest : List (Frame P)) : Prop :=
   ∃ fn r b a, R.nodeOf g.point = some (fn, r) ∧ R.prog[fn]? = some b ∧ R.stateAt fn r = some a ∧
     Facts R.tc (R.val y g) y.store (R.rootTy gs y.store) b g.act a ∧ Site y.store b g.act a q ∧
@@ -476,7 +476,7 @@ theorem pending_clear {N : Machine P} {frames : List (Frame P)} {d : Place} :
             x.selectsInside d = false
   | [], _, _, _, _ => fun g hg => by cases hg
   | h :: rest, holes, above, mem, agree => by
-    simp only [Realized.SuspendedAgree] at agree
+    simp only [SeqRun.SuspendedAgree] at agree
     obtain ⟨_, _, ⟨⟨fn, j, b, a, point, body, state, clear⟩, _⟩, below⟩ := agree
     intro g hg
     rcases List.mem_cons.mp hg with rfl | hg
@@ -503,11 +503,11 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       (∀ p ∈ holes₀, p ∈ q :: holes) → (∀ p ∈ holes, p ∈ holes₀) →
       SameMachine y.store y'.store above.act → (∀ p ∈ holes, Settled q y'.store p) →
       R.SuspendedAgree y gs holes₀ above rest → R.SuspendedAgree y' gs holes above rest
-  | [], _, _, _, _, _, _, _, _, _ => by simp [Realized.SuspendedAgree]
+  | [], _, _, _, _, _, _, _, _, _ => by simp [SeqRun.SuspendedAgree]
   | g :: rest, holes₀, holes, above, suffix, sub, sup, same, settled, old => by
     obtain ⟨fn, r, b, a, point, body, state, facts, site, saved⟩ := bears above g rest suffix
     have suf : (g :: rest) <:+ full := (List.suffix_cons above _).trans suffix
-    simp only [Realized.SuspendedAgree] at old ⊢
+    simp only [SeqRun.SuspendedAgree] at old ⊢
     obtain ⟨⟨fn₁, r₁, b₁, a₁, point₁, body₁, state₁, held⟩, waiting,
       ⟨⟨fn₂, r₂, b₂, a₂, point₂, body₂, state₂, inner⟩, ready⟩, older⟩ := old
     rw [point] at point₁ point₂

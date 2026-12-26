@@ -20,7 +20,7 @@ an object's root keeps the invariant. It is `OwedStepAgrees` for such a head,
 under `ExitStackOrigins`, `StateRootsHeld` and `AwaitedStatesHeld`. -/
 def OwedObjectReleaseAgrees : Prop :=
   ExitStackOrigins → StateRootsHeld → AwaitedStatesHeld →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (p : Place) (walk : Owned → List ObjId) (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail →
     (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) → R.AllAgree m'

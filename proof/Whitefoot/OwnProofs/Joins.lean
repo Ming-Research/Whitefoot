@@ -207,7 +207,7 @@ theorem startAgrees : StartAgrees := by
   have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.1
   let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
   let st : Strand P := { id := [], frames := [f] }
-  have hrun : RunningFrame R.code R.env (Machine.start R.code) [] st f :=
+  have hrun : R.Running (Machine.start R.code) [] st f :=
     ⟨.refl _, rfl, rfl, rfl, rfl, [], rfl⟩
   obtain ⟨fn, j, hpoint, hs⟩ := realizes_at hr hrun
   change R.nodeOf (Code.entry R.code) = _ at hpoint
@@ -2683,7 +2683,7 @@ end Joins
 still has a witness in the valid destination holder. Rebinding at a
 loop header gives captured indices fresh symbols. -/
 def EdgeKeepsSelectors : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (fn j k : Nat) (b : Body Ty)
     (node : Node Ty) (o a : AState Ty) (x : Holder Ty),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
     b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →
@@ -2698,7 +2698,7 @@ def EdgeKeepsSelectors : Prop :=
 theorem edgeKeepsSelectors : EdgeKeepsSelectors := by
   intro C P Ty code dec R fn j k b node o a x hc hf hb hn he ho ha hx hv
   obtain ⟨ex, hp⟩ := Joins.final_pass hc hf hb
-  simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
+  simp only [SeqRun.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
   have tr := Joins.edge_transfer hp hf hb hn he ho (Realized.ins_of_stateAt hb ha)
   obtain ⟨y', hy', name, valid, kept⟩ := tr.refs x hx hv
   let rb := reboundAt b k
@@ -2725,7 +2725,7 @@ theorem edgeKeepsAgreement : EdgeKeepsAgreement := by
     hc hf hb hn he ho ha hcarry hagree
   obtain ⟨ex, hp⟩ := Joins.final_pass hc hf hb
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
-  simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
+  simp only [SeqRun.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
   have tr := Joins.edge_transfer hp hf hb hn he ho (Realized.ins_of_stateAt hb ha)
   exact tr.agrees (hp.outGood hj ho) hcarry hagree
 

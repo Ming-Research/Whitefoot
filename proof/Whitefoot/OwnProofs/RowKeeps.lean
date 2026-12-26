@@ -113,7 +113,7 @@ theorem Here.held (H : Here d pre e post s prior) :
 
 theorem Here.typed (H : Here d pre e post s prior) : evTyped d.R.tc d.R.prog d.fn d.b e = true := by
   have typed := d.reached.1
-  unfold RealizesProgram at typed
+  unfold SeqRun.realizes at typed
   exact (callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole H.mem)).1
 
 theorem Here.ok (H : Here d pre e post s prior) : RowOwners.EvOk d.context d.R.prog d.fn e :=

@@ -60,7 +60,7 @@ end RowRoots
 
 namespace BinderSet
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
 /-- A row of a running frame at an ordinary node, which keeps a root of an atomic
@@ -68,7 +68,7 @@ statement's binding that the stack gives no type, makes no write or consumption
 at it. -/
 theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {r : Root}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (tr : node.transfers = false)
@@ -101,7 +101,7 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+      out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }
   refine RowRoots.root_accesses d r ?_ hnone
   intro e he y hy heq
   have hyb := hbin y heq

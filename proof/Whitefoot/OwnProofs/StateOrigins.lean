@@ -137,7 +137,7 @@ theorem originsAt_of_trackedAt {Ty : Type} {store : Store} {trace : History} {he
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The tracked facts at a frame, read at the frame's point. -/
-def trackedFrame (R : Realized C P Ty) (store : Store) (trace : History) (held : List ObjId)
+def trackedFrame (R : SeqRun C P Ty) (store : Store) (trace : History) (held : List ObjId)
     (g : Frame P) : Prop :=
   ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
     R.stateAt fn j = some a → trackedAt store trace held g.act b j a
@@ -148,7 +148,7 @@ frame's resumption, with the holding the control leaves. A join and an
 atomic begin leave the frame at its own point while the strand waits, so the
 frame is also read there. A call or a start gives the new frame arguments
 whose states have the caller's origins. -/
-def originLanding (R : Realized C P Ty) (store : Store) (trace : History) (held : List ObjId)
+def originLanding (R : SeqRun C P Ty) (store : Store) (trace : History) (held : List ObjId)
     (f : Frame P) (b : Body Ty) (j : Nat) (a : AState Ty) : Control P → Prop
   | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n | .input _ n | .host _ _ _ _ _ n =>
     trackedFrame R store trace held {f with point := n}
@@ -173,7 +173,7 @@ temporaries, apart from the entry copies, the saved destinations and the
 waiting frames' resume points. -/
 def FrameStateOrigins : Prop :=
   AtomicStackHolds →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P),
     R.ReachedWith K m → m.ended = none → m.strand? s = some st →
     ∀ f ∈ st.frames, ∀ fn j b a, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
@@ -184,11 +184,11 @@ tracked, leaves the origins its control needs at the next point. The row's
 store and trace are those after its events, before the control takes effect. -/
 def StateOriginsLanding : Prop :=
   AtomicStackHolds →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
     (fn j : Nat) (b : Body Ty) (a : AState Ty) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
-    R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.ReachedWith K m → R.Running m s st f → st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
     ExitFacts.trackedAt m.store m.trace st.holding f.act b j a →
     R.result m st f = .ok store evs ctl →

@@ -1321,7 +1321,7 @@ theorem binding_untyped {e : Ev Ty} {s : Store} {name : String} (ev : e ∈ d.no
     (member : name ∈ e.boundRefs) : d.R.rootTy d.st.frames s (.binding d.f.act name) = none := by
   obtain ⟨t, decl⟩ := binding_declared (d := d.toRowRun) ev member
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
-  simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, decl]
+  simp [SeqRun.rootTy, stackRootTy, frames, d.point, d.body, decl]
 
 private theorem binding_user_name {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : machineName name = false := by
@@ -1475,7 +1475,7 @@ theorem root_types_kept {e : Ev Ty} {s u : Store} (ev : e ∈ d.node.evs)
   funext r
   cases r <;> try rfl
   case state o =>
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     apply findSome_eq
     intro g hg
     cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with

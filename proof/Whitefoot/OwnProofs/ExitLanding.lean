@@ -74,10 +74,10 @@ private theorem fold_other {a : ActId} (ne : a ≠ act) {name : String} {r : Roo
 theorem Keeps.bind : KeepsExcept act u (bindArgs u act args) :=
   fun _ ne _ _ p => fold_other (u := u.beginActivation act) ne p
 
-variable [DecidableEq Ty] {R : Realized C P Ty} {f : Frame P}
+variable [DecidableEq Ty] {R : SeqRun C P Ty} {f : Frame P}
 
 /-- Source names at the callee's entry, including the entry copies. -/
-def Entry (R : Realized C P Ty) (entry : P) (args : List (String × Held)) : Prop :=
+def Entry (R : SeqRun C P Ty) (entry : P) (args : List (String × Held)) : Prop :=
   ∃ fn, R.nodeOf entry = some (fn, 0) ∧ args.map Prod.fst = ((R.prog[fn]?).map Body.boundNames).getD []
 
 variable [Code C P] {m : Machine P} {s : StrandId} {st : Strand P}
@@ -116,7 +116,7 @@ theorem Entry.aligned (d : Entry R f.point args) {K : Machine P → Prop} (reach
 
 /-- What the row has established at the continuation, even if that
 continuation will wait for a call, a join or an atomic statement. -/
-def Landing (R : Realized C P Ty) (u : Store) (f : Frame P) : Control P → Prop
+def Landing (R : SeqRun C P Ty) (u : Store) (f : Frame P) : Control P → Prop
   | .call entry args _ n | .start entry args _ n _ =>
     RootAligned R u {f with point := n} ∧ Entry R entry args
   | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n
@@ -138,7 +138,7 @@ private theorem edge (d : RowWhole C P Ty) (input : RootAligned d.R d.m.store d.
   cases hb
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have out := d.out
-  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at out
+  simp only [SeqRun.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at out
   have post := run_tracks d (input d.fn d.j d.b d.input d.point d.body d.state)
   exact post.transfer (Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode follows out
     (Realized.ins_of_stateAt d.body ha))
@@ -207,7 +207,7 @@ private theorem ordinary (d : RowWhole C P Ty) (input : RootAligned d.R d.m.stor
 /-- A binding event belongs to the row's activation. Claims cannot
 install references even at places the row does not otherwise access. -/
 theorem other_row {es : List RowEvent} {ctl : Control P}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) {a : ActId} (ne : a ≠ f.act) :
     ∀ name r, RootPoints u a name r → RootPoints m.store a name r := by
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
@@ -239,7 +239,7 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
     exact (ne (Root.binding.inj eq).1).elim
 
 theorem row_landing {es : List RowEvent} {ctl : Control P}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (input : RootAligned R m.store f) :
     Landing R u f ctl ∧ StackOrder.Passed m.counts f.origin ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
@@ -257,7 +257,7 @@ theorem row_landing {es : List RowEvent} {ctl : Control P}
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+        out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     exact ⟨ordinary d input, StackOrder.arguments d⟩
   | true =>
     have single := SelfTransfer.singleton reach.1.2.2.2.1 body hn formed tr

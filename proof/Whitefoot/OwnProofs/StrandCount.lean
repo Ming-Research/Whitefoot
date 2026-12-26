@@ -440,20 +440,20 @@ def Covers (s : Store) (y : Strand P) (a : ActId) : Prop :=
 
 end Owing
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m₂ : Machine P}
 
 /-- The entry has returned: its strand owes, joins and holds nothing, and
 its one frame is where a return's row left it. -/
-def Returned (R : Realized C P Ty) (m : Machine P) : Prop :=
+def Returned (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, y.id = [] → y.pending = [] ∧ kids y = [] ∧ y.mode = .run ∧ y.holding = [] ∧
     ∃ f, y.frames = [f] ∧
-    ∃ m₀ s st evs r, R.Reached m₀ ∧ RunningFrame R.code R.env m₀ s st f ∧
+    ∃ m₀ s st evs r, R.Reached m₀ ∧ R.Running m₀ s st f ∧
       R.result m₀ st f = .ok m.store evs (.ret r)
 
 /-- What says that each place a scope exit releases holds a value: the machines
 of a run without a race agree with the analysis, the edges of this run meet
 their inputs, and it has no race so far. -/
-def Edged (R : Realized C P Ty) (m : Machine P) : Prop := FramesAgree ∧ EdgeInputs R ∧ ¬ Race m.trace
+def Edged (R : SeqRun C P Ty) (m : Machine P) : Prop := FramesAgree ∧ R.EdgeInputs ∧ ¬ Race m.trace
 
 theorem Edged.back (h : Edged R m₂) (more : m.trace.toList <+: m₂.trace.toList) : Edged R m :=
   ⟨h.1, h.2.1, fun race => h.2.2 (race_of_prefix race more)⟩
@@ -461,14 +461,14 @@ theorem Edged.back (h : Edged R m₂) (more : m.trace.toList <+: m₂.trace.toLi
 /-- What a step of strand `s` keeps of the machine as a whole: the bindings its
 statements hold open, the events before it, and the activations of each other
 strand that owes a step. -/
-structure Whole (R : Realized C P Ty) (s : StrandId) (m m₂ : Machine P) : Prop where
+structure Whole (R : SeqRun C P Ty) (s : StrandId) (m m₂ : Machine P) : Prop where
   names : StatementBindings.Back R m m₂
   early : Edged R m₂ → Edged R m
   stays : ∀ y ∈ m.strands, y.id ≠ s → y.pending ≠ [] → ∀ a ∈ m.store.acts, a.1 = y.id → a ∈ m₂.store.acts
 
 /-- What a machine keeps of its handles, where a control still carries the
 handles `k`. -/
-structure Count (R : Realized C P Ty) (k : ObjId → Nat) (m : Machine P) : Prop where
+structure Count (R : SeqRun C P Ty) (k : ObjId → Nat) (m : Machine P) : Prop where
   registry : Registry m
   active : Active m.store
   balance : ∀ o, m.outstanding o = (storeHandles m.store).count o + hands m.strands o + heldCount o m.ended + k o

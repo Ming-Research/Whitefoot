@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.RowPart
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # Two whole rows none of whose cuts is stuck (part L4)
@@ -442,15 +443,15 @@ end RowPart
 /-! ## The rows of a realized program -/
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {input : AState Ty}
 
 /-- OWN-17 and SET-1: in a realized run whose rows attempt what their nodes
 do, a row of an initialization with literals and an event of one access is
 stuck for no reason of chapter 7's. -/
 theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached : R.Reached m)
-    (attempt : RowsAttemptTheirNode R) (transfers : transfersFollowTailCalls R.prog = true)
-    (named : programPlacesNamed R.tc R.pr R.prog = true) (run : RunningFrame R.code R.env m s st f)
+    (attempt : R.RowsAttemptTheirNode) (transfers : transfersFollowTailCalls R.prog = true)
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (run : R.Running m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input) (form : node.evs = [.init x src, e])
     (quiet : src.leaves.flatMap (leafAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) input) = [])
@@ -464,8 +465,8 @@ theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached 
 /-- OWN-1, OWN-17 and STATE-2: the same of a row of a selection that takes a
 whole binding and binds one field, and an event of one access. -/
 theorem selection_not_stuck {y x : String} {v i : Nat} {e : Ev Ty} (reached : R.Reached m)
-    (attempt : RowsAttemptTheirNode R) (transfers : transfersFollowTailCalls R.prog = true)
-    (named : programPlacesNamed R.tc R.pr R.prog = true) (run : RunningFrame R.code R.env m s st f)
+    (attempt : R.RowsAttemptTheirNode) (transfers : transfersFollowTailCalls R.prog = true)
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (run : R.Running m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input)
     (form : node.evs = [.select (.use (wholeOf y) .move) v [(x, i)] [], e])

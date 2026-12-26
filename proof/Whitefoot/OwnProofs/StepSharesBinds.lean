@@ -19,7 +19,7 @@ namespace StepShares
 
 open RowShares SharesKept
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
   {ctl : Control P}
 
@@ -364,7 +364,7 @@ theorem next_of_start {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P
     exact ⟨k, by rw [onward.1], onward.2⟩
 
 /-- A running frame's function has the node it is at. -/
-theorem entry_node (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
+theorem entry_node (reach : R.Reached m) (run : R.Running m s st f) {fn j : Nat} {b : Body Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) : j < b.nodes.length := by
   obtain ⟨fn', j', at0, hz⟩ := realizes_at reach.1 run
   rw [point] at at0
@@ -440,7 +440,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
   let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowWhole
   -- the started strand's identity is new
-  have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
+  have inv := FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)
   have fresh : ∀ y ∈ m.strands, y.id ≠ S.id := by
     intro y hy eq
     have r := inv.ids y hy
@@ -490,7 +490,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       apart prepared keeps g gmem
   · have old : t ≠ S.id := fun eq => fresh o (List.mem_of_find?_eq_some before)
       ((ExitOthers.strand_id before).trans eq)
-    refine others_keep reach hfrom.2.2.2.1 live hfrom.2.1 shares before ho rfl wf (fun r reads => ?_) g gmem
+    refine others_keep reach hfrom.2.2.2.2.2.2.2 live hfrom.2.1 shares before ho rfl wf (fun r reads => ?_) g gmem
     rw [same t old o.holding r reads]
     exact (row_unread reach hfrom.2.1 run hfr hres other before).root r reads
   · -- the started strand's one frame is at its function's entry, with no reference parameter
@@ -518,7 +518,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       have none : store.root? (.binding (S.id, 0) (entryName x.1)) = none := by
         rw [idS]
         exact StatementBindings.fresh_root reach hres
-          (fun inside => Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1).2.2.child _ _ inside)) _
+          (fun inside => Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1.raw).2.2.child _ _ inside)) _
       rw [stored] at root
       rcases bindArgs_roots store _ args _ (ov_root?_mem root) with old | ⟨y, w, mem, eq⟩
       · unfold Store.root? at none

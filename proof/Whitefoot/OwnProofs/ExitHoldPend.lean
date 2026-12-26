@@ -21,7 +21,7 @@ namespace Hold
 
 open ExitFacts BinderSet Pr Strands
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-! ## The work the ends of handles queue -/
 

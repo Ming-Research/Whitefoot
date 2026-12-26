@@ -19,21 +19,21 @@ namespace CountControls
 
 open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount CountRows Hold
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m M1 m₂ : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m M1 m₂ : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
   {evs : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {env : Env}
   {accs : List Access} {eff e : List Effect}
 
 /-- A machine that keeps the count of its handles, a row it runs, and the
 machine `M1` the row leaves to its control. -/
-structure Taken (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P))
+structure Taken (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P))
     (u : Store) (evs : List RowEvent) (ctl : Control P) (M1 : Machine P) (fn j : Nat) (b : Body Ty)
     (node : Node Ty) : Prop where
   reach : R.Reached m
   run : R.AgreedRun m
   count : Count R (fun _ => 0) m
   joins : Joins R m.strands
-  running : RunningFrame R.code R.env m st.id st f
+  running : R.Running m st.id st f
   res : R.result m st f = .ok u evs ctl
   row : Hold.RowStep R m st f callers u ctl M1 fn j b node
   moves : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m M1
@@ -48,7 +48,7 @@ theorem nodup (T : Taken R m st f callers u evs ctl M1 fn j b node) : (m.strands
   (reached_inv1 T.reach.1 T.reach.2.2.1).1.1
 
 theorem unique (T : Taken R m st f callers u evs ctl M1 fn j b node) : Unique m.store :=
-  (reachableWellFormed C P R.code R.env m T.reach.2.2.1).2.1
+  (reachableWellFormed C P R.code R.env m T.reach.2.2.1.raw).2.1
 
 theorem top (T : Taken R m st f callers u evs ctl M1 fn j b node) : f ∈ st.frames := by
   rw [T.row.hfr]
@@ -450,7 +450,7 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
       cases c
 
 theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    (exits : ExitsWalkTheirType R) (T : Taken R m st f callers u evs (.scopeExit es rs n) M1 fn j b node)
+    (exits : R.ExitsWalkTheirType) (T : Taken R m st f callers u evs (.scopeExit es rs n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.scopeExit es rs n) accs eff = .next m₂ e) (back : Whole R st.id m m₂) :
     Count R (fun _ => 0) m₂ := by
@@ -530,7 +530,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
   have fresh : (f.origin, (M1.counts f.origin).acts) ∉ M1.store.acts := by
     intro mem
     rcases T.moves.acts _ mem with mem | mem
-    · have less := (PlaceFrame.reached T.reach.2.2.1).2.2.number _ mem
+    · have less := (PlaceFrame.reached T.reach.2.2.1.raw).2.2.number _ mem
       rw [T.row.hM1c] at less
       exact Nat.lt_irrefl _ less
     · cases mem
@@ -586,7 +586,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
   have fresh : (f.origin ++ [(m.counts f.origin).started], 0) ∉ M1.store.acts := by
     intro mem
     rcases T.moves.acts _ mem with mem | mem
-    · exact Nat.lt_irrefl _ ((PlaceFrame.reached T.reach.2.2.1).2.2.child _ _ mem)
+    · exact Nat.lt_irrefl _ ((PlaceFrame.reached T.reach.2.2.1.raw).2.2.child _ _ mem)
     · cases mem
   have mv : Moves st.id st.holding [] [(f.origin ++ [(m.counts f.origin).started], 0)] []
       (fun o => (args.flatMap fun x => x.2.handleList).count o) (fun _ => 0) M1 m₂ := by

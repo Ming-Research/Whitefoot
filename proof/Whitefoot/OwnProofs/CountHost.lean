@@ -138,7 +138,7 @@ namespace CountHost
 
 open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount CountRows CountControls Hold
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' M1 m₂ : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' M1 m₂ : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
   {evs : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
   {accs : List Access} {eff e : List Effect}
@@ -201,7 +201,7 @@ theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
 
 /-- The place a control sends a value to after its row holds no handle then:
 it is a binding that owns nothing, it is empty, or its type is primitive. -/
-theorem dest_empty (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+theorem dest_empty (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl) {q : Place}
     (hq : q ∈ ctl.pendingDest) (o : ObjId) : heldCount o (u.get? q) = 0 := by
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
@@ -222,8 +222,8 @@ theorem dest_empty (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+        out := SeqRun.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+        agrees := agree, shared := SeqRun.shares_of_running run.share running rf.point rf.body state
         history := run }
     have hd : q ∈ d.ctl.pendingDest := hq
     rcases RowOwners.dest_holds d hd with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
@@ -466,7 +466,7 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
 
 /-- What a strand that waits for the host has it write holds no handle, nor
 does the place its outcome goes to, nor what the host gives it. -/
-theorem waiting_bare (premise : HostValuesHoldNoHandle R) {m : Machine P} (reach : R.Reached m)
+theorem waiting_bare (premise : R.HostValuesHoldNoHandle) {m : Machine P} (reach : R.Reached m)
     (run : R.AgreedRun m) {x : Strand P} (hx : x ∈ m.strands) {k : Nat} {dest : Place} {writes : List Place} {next : P}
     {produced : Option Held} (mode : x.mode = .host k dest writes next produced) :
     (R.env.inputs.hostOutcome x.origin k).handleList = [] ∧
@@ -513,7 +513,7 @@ theorem host_mine (reach : R.Reached m) {x : Strand P} (hx : x ∈ m.strands) {k
   exact read
 
 /-- The host's production of an outcome keeps the count of handles. -/
-theorem production (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (run : R.AgreedRun m)
+theorem production (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (run : R.AgreedRun m)
     (count : Count R (fun _ => 0) m) (step : stepAt R.code R.env m (.host s) = some m') : Count R (fun _ => 0) m' := by
   obtain ⟨st, k, dest, writes, next, live, _, mem, sid, open_, mode, strands⟩ := HostCalls.produced_strands step
   subst sid
@@ -522,7 +522,7 @@ theorem production (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (r
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have idle : st.pending = [] := HostCalls.idle reach.1 reach.2.2.1 mem ⟨_, _, _, _, _, mode⟩
-  have unique := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
+  have unique := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
   have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id ks) := .emit _ _ _
   have wrote' := writes_none (s := st.id) (hs := st.holding)
     (fun o h => ExitSeparate.writeHolding_mem shape.within h) _ (start.unique unique) wrote (count.out mem start)
@@ -537,7 +537,7 @@ theorem production (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (r
       fun _ => rfl
     all_goals rfl
   have back : Whole R st.id m m' := by
-    have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
+    have inv := FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)
     have more := (FrameStep.stepAt_rel inv step).trace
     refine ⟨StatementBindings.production_back reach step, fun edge => edge.back more, fun _ _ _ _ a there _ => ?_⟩
     have acts : m'.store.acts = m.store.acts := by
@@ -552,7 +552,7 @@ theorem production (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (r
 
 /-- A strand's resume with the outcome of its host call keeps the count of
 handles. -/
-theorem resume (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (run : R.AgreedRun m)
+theorem resume (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (run : R.AgreedRun m)
     (count : Count R (fun _ => 0) m) (live : m.ended = none) (found : m.strand? st.id = some st)
     (open_ : st.completed = false) (more : m.exhausted R.env = false) (idle : st.pending = []) {k : Nat} {dest : Place}
     {writes : List Place} {produced : Option Held} {g : Frame P} {rest : List (Frame P)}
@@ -571,7 +571,7 @@ theorem resume (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (run :
     · rw [Option.some.inj (given.symm.trans some')]
       exact outcome
   rw [Strand.reached_nil shape.redirect] at wrote
-  have unique := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
+  have unique := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
   have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id [.hostResume k]) := .emit _ _ _
   have put := write_none (start.unique unique) wrote (count.out mem start)
     (fun o h => ExitSeparate.writeHolding_mem shape.within h) (host_mine reach mem mode dest List.mem_cons_self) bare

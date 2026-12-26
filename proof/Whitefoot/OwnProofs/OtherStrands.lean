@@ -616,14 +616,14 @@ end Quiet
 /-! ## The row -/
 
 section
-variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s t : StrandId} {st other : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
 
 /-- A row keeps every range reference well formed, a self transfer's too, and
 moves no object's state away whole: it takes values from bindings of its
 activation and from slots of a window. -/
-private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
     rangesWellFormed store = true ∧
       (∀ entry args dests n, ctl = .call entry args dests n →
@@ -673,8 +673,8 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
     let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
         reached := reach, running := run, point, body, atNode, ordinary := kind, state
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
-        agrees, shared := Realized.shares_of_running share run point body state, history }
+        out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res
+        agrees, shared := SeqRun.shares_of_running share run point body state, history }
     have ranges : rangesWellFormed store = true :=
       ExitOthers.rangesWellFormed_of_frameAgrees
         (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode kind
@@ -728,7 +728,7 @@ private theorem reached_unread (reach : R.Reached m) (live : m.ended = none) (fo
   | _ => exact id
 
 /-- What a row's control writes, binds and ends is nothing another strand reads. -/
-private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) (ne : t ≠ s)
     (hother : m.strand? t = some other) :
     Quiet.Unread (Readable t other.holding) (m.afterRow st.id store evs) f callers ctl ∧
@@ -761,7 +761,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
   · intro x named
     rw [Machine.afterRow_counts] at named
     have child : f.origin ++ [(m.counts f.origin).started] = t := named
-    have below := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).ids other memT
+    have below := (FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)).ids other memT
     rw [ExitOthers.strand_id hother, ← child] at below
     exact Nat.lt_irrefl _ (below f.origin (m.counts f.origin).started (List.prefix_refl _))
   · intro kind named
@@ -810,7 +810,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
       (StateHeld.host_held atomicStackHolds reach run frames res q hq)
 
 /-- The row of a step, its records and the store it leaves. -/
-private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) (ne : t ≠ s)
     (hother : m.strand? t = some other) :
     Quiet (Readable t other.holding) m (m.afterRow st.id store evs) := by
@@ -940,7 +940,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     cases frames : st.frames with
     | nil => simp [frames] at step
     | cons f callers =>
-      have run : RunningFrame R.code R.env m s st f :=
+      have run : R.Running m s st f :=
         ⟨reach.2.2.1, live, found, pending, mode, callers, frames⟩
       cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
       | stuck why => simp [frames, res] at step
@@ -1031,7 +1031,7 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
     SameOn (Readable t other.holding) m.store m'.store := by
   obtain ⟨reach, _, found, step, _⟩ := id hfrom
   by_cases pending : st.pending = []
-  · exact same_of_quiet (src := .strand s) reach.2.2.1 step (step_quiet hfrom pending ne hother busy)
+  · exact same_of_quiet (src := .strand s) reach.2.2.1.raw step (step_quiet hfrom pending ne hother busy)
   obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
   have live := (stepStrand_next_shape next).1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
@@ -1111,7 +1111,7 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
   have kept : m'.strand? t = some other := by
     apply Classical.byContradiction
     intro changed
-    have absent := ((frameRecords C P R.code R.env m m' (.strand s) reach.2.2.1 step).1 t ne
+    have absent := ((frameRecords C P R.code R.env m m' (.strand s) reach.2.2.1.raw step).1 t ne
       (by rw [hother]; exact changed)).1
     rw [hother] at absent
     cases absent
@@ -1128,8 +1128,8 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
         exact ExitOthers.rangesWellFormed_of_frameAgrees agrees
       obtain ⟨new, after, apart⟩ := quiet.events
       rw [← frames]
-      exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach live step hother kept rfl
-        (OtherStrands.same_of_quiet (src := .strand s) reach.2.2.1 step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
+      exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach live hfrom.2.2.2.2.2.2.2 hother kept rfl
+        (OtherStrands.same_of_quiet (src := .strand s) reach.2.2.1.raw step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
         ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
   · exact (owedStepAgrees C P Ty R m m' s st hfrom pending).2 going t other kept
 

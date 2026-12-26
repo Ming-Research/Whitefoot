@@ -41,7 +41,7 @@ structure Reads (Z : Root → Prop) (store store' : Store) (frames : List (Frame
   named : ∀ g ∈ frames, ∀ n, NamedIn Z store g.act n
   ranges : rangesWellFormed store' = rangesWellFormed store
 
-variable {C Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {x y : Machine P}
+variable {C Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty} {x y : Machine P}
 
 theorem Reads.agrees (h : Reads Z store store' frames) {g : Frame P} (mem : g ∈ frames) {tc : TypeCells Ty}
     {val : Valuation} {trace : History} {rt : Root → Option Ty} {b : Body Ty} {holes releasing : List Place}
@@ -344,7 +344,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have ids : ∀ g ∈ d.st.frames, g.act.1 = d.strand :=
     fun g hg => (ExitHistory.frame_ids d.reached live mem g hg).trans own
   have unused : ∀ y ∈ d.m.strands, y.id ≠ child d :=
-    OwnStep.fresh_child (FrameStep.inv_reaches d.reached.2.2.1 (FrameStep.inv_start d.R.code)) d.f.origin
+    OwnStep.fresh_child (FrameStep.inv_reaches d.reached.2.2.1.raw (FrameStep.inv_start d.R.code)) d.f.origin
   have apart : d.strand ≠ child d := by
     rw [← own]
     exact unused d.st mem
@@ -395,7 +395,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   -- the new activation is in neither the machine's store nor the row's
   have exec := d.ran
   unfold Realized.result at exec
-  have valid := PlaceFrame.reached d.reached.2.2.1
+  have valid := PlaceFrame.reached d.reached.2.2.1.raw
   have unborn : (child d, 0) ∉ d.store.acts := by
     rw [(PlaceFrame.rowFrame exec).1]
     exact PlaceFrame.fresh_child valid (PlaceFrame.Grows.refl _) d.f.origin
@@ -404,8 +404,8 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     have ex := (valid.2.1.row exec) _ _ hv
     exact unborn (by simpa [Store.rootExists] using ex)
   have clean : Reachability.Clean d.store := by
-    have wf := reachableWellFormed C P d.R.code d.R.env d.m d.reached.2.2.1
-    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup d.reached.2.2.1⟩ exec
+    have wf := reachableWellFormed C P d.R.code d.R.env d.m d.reached.2.2.1.raw
+    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup d.reached.2.2.1.raw⟩ exec
   have ranged : rangesWellFormed m'.store = true := by
     rw [store]
     apply List.all_eq_true.mpr
@@ -475,8 +475,8 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       exact List.mem_cons_of_mem _ hg
   · -- the new strand
     rw [only t x old now, Strand.awaited_run smode, spend, sframes]
-    refine ⟨?_, by simp [Realized.SuspendedAgree]⟩
-    have run : RunningFrame d.R.code d.R.env m' (child d) S (started d entry) :=
+    refine ⟨?_, by simp [SeqRun.SuspendedAgree]⟩
+    have run : d.R.Running m' (child d) S (started d entry) :=
       ⟨next.2.2.1, live', there, spend, smode, [], sframes⟩
     have node : 0 < cb.nodes.length := by
       obtain ⟨i, j, here, step⟩ := realizes_at next.1 run

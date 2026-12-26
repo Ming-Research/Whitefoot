@@ -123,7 +123,7 @@ theorem WritesNarrow.apart (h : WritesNarrow old new) {d : Place}
 /-! ## Strict separation when an update enters its callee -/
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
 /-- The argument and row comparisons at the last event both see the
 state after all preceding events. -/
@@ -213,7 +213,7 @@ theorem UpdatePush.selected (u : UpdatePush R) :
     resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
       some (.one u.dest) := by
   obtain ⟨_, _, hs⟩ := stepBy_next u.step.2.2.2.1
-  have run : RunningFrame R.code R.env u.before u.strand u.st u.caller :=
+  have run : R.Running u.before u.strand u.st u.caller :=
     ⟨u.step.1.2.2.1, (stepStrand_next_shape hs).1, u.step.2.2.1, u.pending, u.mode, u.callers, u.frames⟩
   obtain ⟨fn, j, point, rz⟩ := realizes_at u.step.1.1 run
   rw [u.point] at point

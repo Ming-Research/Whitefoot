@@ -4,7 +4,7 @@ import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SafetyProof
 import Whitefoot.StateProof.Untouched
 import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.OwnProofs.CountedRuns
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.OwnProofs.OtherStrands
 
 /-!
@@ -42,14 +42,15 @@ namespace Others
 
 section Isolation
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P}
 
 /-- A step that is neither one of strand `s` nor the host's production for it
 keeps the store at every root `s` can read. -/
 theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
-    (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s) (away : src ≠ .host s)
+    (goes : R.Goes m src m') (other : src ≠ .strand s) (away : src ≠ .host s)
     (found : m.strand? s = some st) (busy : st.frames ≠ []) : SameOn (Readable s st.holding) m.store m'.store := by
+  have step := reach.2.2.1.honest goes
   cases src with
   | strand t =>
     have ne : s ≠ t := fun e => other (by rw [e])
@@ -61,10 +62,10 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
         obtain ⟨_, _, raw⟩ := stepBy_next step'
         simp only [stepStrand, h] at raw
         split at raw <;> cases raw
-    exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2⟩ ne found busy
+    exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2, goes⟩ ne found busy
   | host t =>
     have ne : s ≠ t := fun e => away (by rw [e])
-    exact OtherStrands.same_of_quiet reach.2.2.1 step
+    exact OtherStrands.same_of_quiet reach.2.2.1.raw step
       (OtherStrands.production_quiet reach (ExitHistory.recording reach) step ne found)
   | terminate =>
     obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
@@ -75,13 +76,14 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
 was is no step of `s` and no production for it, so it keeps the store at every
 root `s` can read. -/
 theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
-    (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (found : m.strand? s = some st)
+    (goes : R.Goes m src m') (live : m'.ended = none) (found : m.strand? s = some st)
     (same : m'.strand? s = m.strand? s) (busy : st.frames ≠ []) :
     SameOn (Readable s st.holding) m.store m'.store := by
-  refine source_keeps reach run next step ?_ ?_ found busy
+  have step := reach.2.2.1.honest goes
+  refine source_keeps reach run next goes ?_ ?_ found busy
   · intro own
     subst own
-    rcases StrandSteps.ownCount reach.2.2.1 step found with ended | ⟨z, now, count⟩
+    rcases StrandSteps.ownCount reach.2.2.1.raw step found with ended | ⟨z, now, count⟩
     · rw [live] at ended
       cases ended
     · rw [same, found] at now
@@ -512,7 +514,7 @@ program that no execution races in. -/
 theorem owned_reached {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) :
-    (w.realized src env).Reached m ∧ (w.realized src env).AgreedRun m := by
+    (w.realized src env).run.Reached m ∧ (w.realized src env).run.AgreedRun m := by
   have all := reached_of_realizes (R := w.realized src env) (codeRealizes h.accepts h.ownership free)
     (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free)
     (h.ownership.walks free) (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) m reach

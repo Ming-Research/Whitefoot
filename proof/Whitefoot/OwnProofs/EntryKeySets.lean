@@ -41,12 +41,12 @@ open CallScope (EntriesFrom)
 open OtherRoots (strand_of dest_readable both_read)
 open HostPlaces (write_root)
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-! ## The key sets of a stack -/
 
 /-- An argument frame `g` was passed depends on key set `q`. -/
-def Key (R : Realized C P Ty) (s : Store) (g : Frame P) (q : Place) : Prop :=
+def Key (R : SeqRun C P Ty) (s : Store) (g : Frame P) (q : Place) : Prop :=
   ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ EntryKey s b g.act q
 
 /-- Place `q` holds a live key set. -/
@@ -54,12 +54,12 @@ def Backed (s : Store) (q : Place) : Prop := selectorBacked (s.get? q) = true
 
 /-- The key sets the frames of a stack were passed are live, and no place a
 frame writes on its return covers one of a frame below it. -/
-structure StackKeys (R : Realized C P Ty) (s : Store) (gs : List (Frame P)) : Prop where
+structure StackKeys (R : SeqRun C P Ty) (s : Store) (gs : List (Frame P)) : Prop where
   live : ∀ g ∈ gs, ∀ q, Key R s g q → Backed s q
   clear : gs.Pairwise fun above g => ∀ q, Key R s g q → ∀ d ∈ above.dests, d.covers q = false
 
 /-- `StackKeys` of every strand. -/
-def KeysHeld (R : Realized C P Ty) (m : Machine P) : Prop :=
+def KeysHeld (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, StackKeys R m.store y.frames
 
 omit [Code C P] [DecidableEq Ty] in
@@ -383,7 +383,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- The row of a self transfer keeps the key sets of the frames that wait, and
 passes on those of its argument temporaries or keeps the frame's own. -/
-theorem transfer_live (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+theorem transfer_live (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (transfers : node.transfers = true) (old : StackKeys R m.store (f :: callers)) :
@@ -438,7 +438,7 @@ theorem transfer_live (reach : R.Reached m) (run : R.AgreedRun m) (running : Run
 entry bindings as they were, or a jump; places to write that cover no live key
 set or are the activation's own; arguments with live key sets for a call and
 without references for a start. -/
-structure RowKeys (R : Realized C P Ty) (m : Machine P) (f : Frame P) (callers : List (Frame P)) (store : Store)
+structure RowKeys (R : SeqRun C P Ty) (m : Machine P) (f : Frame P) (callers : List (Frame P)) (store : Store)
     (ctl : Control P) : Prop where
   held : StackKeys R store (f :: callers)
   entries : (∃ n, ctl = .goto n) ∨ EntriesFrom m.store store f.act
@@ -448,7 +448,7 @@ structure RowKeys (R : Realized C P Ty) (m : Machine P) (f : Frame P) (callers :
   started : ∀ entry args dest n walk, ctl = .start entry args dest n walk → ∀ z ∈ args, z.2.targets = none
 
 theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) : RowKeys R m f callers store ctl := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
   have mine := old st mem
@@ -476,8 +476,8 @@ theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+        out := SeqRun.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+        agrees := agree, shared := SeqRun.shares_of_running run.share running rf.point rf.body state
         history := run }
     have live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q := mine.live f List.mem_cons_self
     refine ⟨whole (fun g hg q key back => waiting_kept d stack hg key back) (running_live d live),
@@ -491,7 +491,7 @@ theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m
 
 /-- A row keeps the key sets of the other strands' frames. -/
 theorem row_others (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {y : Strand P} (hy : y ∈ m.strands) (ne : y.id ≠ st.id) :
     (∀ g ∈ y.frames, EntriesFrom m.store store g.act) ∧ StackKeys R store y.frames := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
@@ -688,7 +688,7 @@ theorem set_keys_one {st' : Strand P} (hs : m₂.strands = setL m.strands st') (
 /-- No place a host call names covers a key set an argument of its strand's
 stack depends on. -/
 theorem call_off {name : String} {args : List Owned} {waits : Bool} {d : Place} {ws : List Place} {n : P}
-    (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs (.host name args waits d ws n)) :
     ∀ p ∈ d :: ws, ∀ g ∈ st.frames, ∀ q, Key R m.store g q → p.covers q = false :=
   HostPlaces.with_call
@@ -761,7 +761,7 @@ theorem written_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
 /-- A call to the host keeps the key sets of every frame's arguments. -/
 theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place} {ws : List Place} {n : P}
     (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u evs (.host name args waits d ws n))
     (S : Hold.RowStep R m st f callers u (.host name args waits d ws n) M1 fn j b node)
     (vals : HostCalls.supplied env M1 f.origin (.host name args waits d ws n))
@@ -807,7 +807,7 @@ theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place}
 
 /-- A row and its control keep the key sets of every frame's arguments. -/
 theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u evs ctl) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
     (vals : HostCalls.supplied env M1 f.origin ctl)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
@@ -917,7 +917,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     exfalso
     have fresh := StatementBindings.fresh_root (A := (f.origin ++ [(M1.counts f.origin).started], 0)) reach res
       (fun inside => by
-        have bound := (PlaceFrame.reached reach.2.2.1).2.2.child _ _ inside
+        have bound := (PlaceFrame.reached reach.2.2.1.raw).2.2.child _ _ inside
         rw [S.hM1c] at bound
         exact Nat.lt_irrefl _ bound) (entryName p.1)
     rw [start_store hss, S.hM1] at saved
@@ -940,7 +940,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       · exact first
     have fresh := StatementBindings.fresh_root (A := (f.origin, (M1.counts f.origin).acts)) reach res
       fun inside => by
-        have bound := (PlaceFrame.reached reach.2.2.1).2.2.number _ inside
+        have bound := (PlaceFrame.reached reach.2.2.1.raw).2.2.number _ inside
         rw [S.hM1c] at bound
         exact Nat.lt_irrefl _ bound
     refine set_keys_one (st := st) h2 rfl others
@@ -1261,7 +1261,7 @@ theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R 
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f :=
+        have running : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
@@ -1302,6 +1302,8 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
     cases root
   | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
+    have goes := step
+    have step := here.2.2.1.honest step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by
       intro x y hs ht held z hz
       rw [hs] at hz

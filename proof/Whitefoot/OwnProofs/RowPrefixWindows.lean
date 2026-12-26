@@ -394,7 +394,7 @@ private theorem take_clear {d : RowRun C P Ty} (k : RowAccess d) {sa : SAccess T
   have types : d.R.rootTy d.st.frames k.after = d.R.rootTy d.st.frames k.before := by
     funext r
     cases r <;> try rfl
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     simp only [references_kept put inside]
   refine ⟨⟨put, .inr ?_⟩, refs⟩
   obtain ⟨_, _, _, _, typed⟩ := operand p place
@@ -531,7 +531,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   let n := a.accesses + addr.length
   let resultType := d.b.placeTy d.R.tc p
   have typed := d.reached.1
-  unfold RealizesProgram at typed
+  unfold SeqRun.realizes at typed
   have typeCheck := callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole)
     (d.mem_whole (show .pop p dest ∈ d.node.evs by rw [events]; simp))
   have someType : ∃ t, resultType = some t := by
@@ -710,7 +710,7 @@ theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
     apartGround d.context.tc d.context.proves d.context.body (d.R.val d.m d.f)
       d.m.store d.f.act p q = true := by
   have allSteps := d.reached.1
-  unfold RealizesProgram at allSteps
+  unfold SeqRun.realizes at allSteps
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
   obtain ⟨fn, j, point, _, _, ground⟩ := step d.m d.strand d.st d.f d.running
   rw [d.point] at point

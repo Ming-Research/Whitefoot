@@ -306,7 +306,7 @@ private theorem ordinary (d : RowWhole C P Ty) {part : Body Ty} (of : Part d.R.t
     (reserved_record d reserved bind) hq
 
 omit [Code C P] in
-private theorem transfer {R : Realized C P Ty} {fn : Nat} {t : Store} {c : Ctx Ty} {part : Body Ty}
+private theorem transfer {R : SeqRun C P Ty} {fn : Nat} {t : Store} {c : Ctx Ty} {part : Body Ty}
     (of : Part R.tc b part) (old : Within chosen part act s) (hb : R.prog[fn]? = some b)
     (form : programFormed R.tc R.pr R.prog = true) (body : c.body = b)
     (entries : entryHeld c t act [.transfer fn b.params.length] = true)
@@ -341,12 +341,12 @@ private theorem transfer {R : Realized C P Ty} {fn : Nat} {t : Store} {c : Ctx T
     have none := List.all_eq_true.mp empty _ (ov_root?_mem hr)
     simp [Creation.argument_name, ht] at none
 
-variable {R : Realized C P Ty} {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+variable {R : SeqRun C P Ty} {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
   {t : Store} {evs : List RowEvent} {ctl : Control P} {fn : Nat}
 
 /-- A reference the store holds after a row was there before it, or the row
 installed it in a binding of its own activation. -/
-theorem row_reference {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+theorem row_reference {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m sid st f)
     (res : R.result m st f = .ok t evs ctl) {r : Root} {held : Held} {ts : List Place}
     (hr : t.root? r = some held) (ht : held.targets = some ts) :
     m.store.root? r = some held ∨
@@ -385,7 +385,7 @@ theorem row_reference {K : Machine P → Prop} (reach : R.ReachedWith K m) (run 
 installed by this row. At this activation a transfer changes the whole
 entry set together, and an ordinary node can only prepare arguments. -/
 theorem Within.row {part : Body Ty} (of : Part R.tc b part) (old : Within chosen part act m.store) (hb : R.prog[fn]? = some b)
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m sid st f)
     (here : f.act = act → ∃ j, R.nodeOf f.point = some (fn, j))
     (res : R.result m st f = .ok t evs ctl) : Within chosen part act t := by
   obtain ⟨g, j, hn, hz⟩ := realizes_at reach.1 run
@@ -414,7 +414,7 @@ theorem Within.row {part : Body Ty} (of : Part R.tc b part) (old : Within chosen
         node := node, input := input, output := _, store := t, events := evs, ctl := ctl
         runs := reach.bare, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
         state := Realized.stateAt_of hb hi
-        out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+        out := SeqRun.outAt_of (R := R) hb (pass.atNode lt).after
         result := res }) of old he hw slot ht hr bind hq
   | true =>
     have formed := nodeFormed_of_programFormed reach.1.2.1 hat
@@ -481,7 +481,7 @@ theorem EntriesFrom.bind {s : Store} {a fresh : ActId} (ne : a ≠ fresh) (args 
   rwa [(FrameStep.bindArgs_roots s fresh args).2 _ (fun _ he => ne (Root.binding.inj he).1)] at hr
 
 /-- A row installs no reference in a binding of another activation. -/
-theorem EntriesFrom.row {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+theorem EntriesFrom.row {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m sid st f)
     (res : R.result m st f = .ok t evs ctl) {a : ActId} (ne : a ≠ f.act) : EntriesFrom m.store t a := by
   intro x w ts hr ht
   rcases row_reference reach run res hr ht with prior | ⟨⟨_, eq⟩, _⟩
@@ -490,7 +490,7 @@ theorem EntriesFrom.row {K : Machine P → Prop} (reach : R.ReachedWith K m) (ru
 
 /-- A row that calls installs no reference in an entry binding: only a
 transfer writes those. -/
-theorem EntriesFrom.calls {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+theorem EntriesFrom.calls {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m sid st f)
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (res : R.result m st f = .ok t evs (.call entry args dests resume)) : EntriesFrom m.store t f.act := by
   intro x w ts hr ht
@@ -523,7 +523,7 @@ theorem EntriesFrom.calls {K : Machine P → Prop} (reach : R.ReachedWith K m) (
       ctl := .call entry args dests resume
       runs := reach.bare, running := run, point := hn, body := hb, atNode := hnd, ordinary := ordinary
       state := Realized.stateAt_of hb hi
-      out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+      out := SeqRun.outAt_of (R := R) hb (pass.atNode lt).after
       result := res }) x bind).elim
 
 /-! ## The frame above the original caller -/
@@ -835,7 +835,7 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
 
 /-! ## Following the call through the execution -/
 
-def Live (w : Call) (R : Realized C P Ty) (chosen : Place → Prop) (b : Body Ty)
+def Live (w : Call) (R : SeqRun C P Ty) (chosen : Place → Prop) (b : Body Ty)
     (m : Machine P) : Prop :=
   Within chosen b w.act m.store ∧ Located w R.nodeOf m.strands
 
@@ -894,7 +894,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
       cases hfr : st.frames with
       | nil => simp [hfr] at hu
       | cons f callers =>
-        have run : RunningFrame R.code R.env m sid st f := ⟨h.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
+        have run : R.Running m sid st f := ⟨h.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at hu
         | ok t evs ctl =>

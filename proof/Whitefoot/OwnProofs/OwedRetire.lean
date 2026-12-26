@@ -26,7 +26,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- A step of a strand with no frame, before or after it, keeps the invariant
 where it leaves the other strands and every root they can read as they were,
 adds only events apart from those roots, and adds no root. -/
-theorem frameless_step_agrees {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem frameless_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (hS : StateRootsHeld) (hfrom : R.StepFrom m s st m')
     (hmine : ∀ st', m'.strand? s = some st' → st'.frames = [])
     (hothers : ∀ t st', t ≠ s → m'.strand? t = some st' → m.strand? t = some st')
@@ -43,15 +43,15 @@ theorem frameless_step_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
   by_cases hts : t = s
   · subst hts
     rw [hmine other hother']
-    simp [Realized.StackAgrees]
+    simp [SeqRun.StackAgrees]
   have hother := hothers t other hts hother'
   have old := agree.2 hend t other hother
   cases hfr : other.frames with
-  | nil => simp [Realized.StackAgrees]
+  | nil => simp [SeqRun.StackAgrees]
   | cons g0 rest =>
     have hrangeOld : rangesWellFormed m.store = true := by
       rw [hfr] at old
-      simp only [Realized.StackAgrees] at old
+      simp only [SeqRun.StackAgrees] at old
       obtain ⟨⟨fn, j, b, a, _, _, _, hag⟩, _⟩ := old
       exact ExitOthers.rangesWellFormed_of_frameAgrees hag
     have hrange : rangesWellFormed m'.store = rangesWellFormed m.store := by
@@ -65,7 +65,7 @@ theorem frameless_step_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
         ∀ e ∈ new1, EvApart (Readable t other.holding) e := by
       obtain ⟨new, htrace, hapart⟩ := hnew
       exact ⟨new, [], by simpa using htrace, hapart t other.holding hts, by simp⟩
-    exact ExitOthers.stackAgrees_of_unread hS reach hend step hother hother' rfl (hsame t other.holding hts)
+    exact ExitOthers.stackAgrees_of_unread hS reach hend hfrom.2.2.2.2.2.2.2 hother hother' rfl (hsame t other.holding hts)
       hrangeOld hrange hadd old
 
 end
@@ -134,7 +134,7 @@ strand owes once its last frame has returned, keeps the invariant. It is
 `OwedStepAgrees` for the third origin `PendingHeadOrigin` gives a release. -/
 def OwedDiscardAgrees : Prop :=
   StateRootsHeld →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (a : ActId) (walk : Owned → List ObjId) (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release (discardedResultPlace a) walk :: tail →
     st.frames = [] → a.1 = s → R.AllAgree m'
@@ -184,7 +184,7 @@ frame left keeps the invariant. It is `OwedStepAgrees` for a queue whose head
 is a retirement. -/
 def OwedDropAgrees : Prop :=
   StateRootsHeld →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (a : ActId) (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.drop a :: tail → st.frames = [] → a.1 = s → R.AllAgree m'
 

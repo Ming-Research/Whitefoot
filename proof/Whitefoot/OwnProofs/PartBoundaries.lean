@@ -698,7 +698,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
   have above := RowHeldFit.ancestors there
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesProgram at all
+    unfold SeqRun.realizes at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have value : ∀ {t : Ty} {p : Place}, holdsFitExcept d.R.tc d.store t p [] = true → d.store.holds p = true :=
     fun fit => RowHeldFit.holds_of_fit fit rfl

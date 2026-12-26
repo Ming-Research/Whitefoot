@@ -37,22 +37,22 @@ agreement under the next machine's own: the first frame of each strand by
 `frameAgreesAt_of_valued`, the frames that wait by `suspendedAgree_after`
 (`CapturesKept`). The strand's queue is not read: the places it owes are those
 of the hypothesis. -/
-theorem allAgree_of_valuedAt_kept {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+theorem allAgree_of_valuedAt_kept {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
     {st : Strand P} (hfrom : R.StepFrom m s st m')
     (hsame : ∀ t st', m'.strand? t = some st' →
       ∃ st0, m.strand? t = some st0 ∧ st'.frames = st0.frames)
     (h : (R.valuedAt m).AllAgree m') : R.AllAgree m' := by
-  obtain ⟨hreach, _, _, hstep, _⟩ := hfrom
+  obtain ⟨hreach, _, _, _, _, _, _, hstep⟩ := hfrom
   obtain ⟨hrec, hall⟩ := h
   refine ⟨hrec, fun hne t st' hst' => ?_⟩
   obtain ⟨st0, hst0, hfr⟩ := hsame t st' hst'
   have hag := hall hne t st' hst'
   cases hfr' : st'.frames with
-  | nil => simp [Realized.StackAgrees]
+  | nil => simp [SeqRun.StackAgrees]
   | cons f' rest =>
     rw [hfr'] at hag
     have hfr0 : st0.frames = f' :: rest := hfr.symm.trans hfr'
-    simp only [Realized.StackAgrees] at hag ⊢
+    simp only [SeqRun.StackAgrees] at hag ⊢
     obtain ⟨⟨fn, j, b, a, hn, hb, ha, hf⟩, hsus⟩ := hag
     refine ⟨?_, ?_⟩
     · exact frameAgreesAt_of_valued hreach.1 hreach.2.2.1 hstep hst0 hfr0 hst' hfr' rfl hn hb ha hf
@@ -65,7 +65,7 @@ that changes no store, keeps the invariant. It is `OwedStepAgrees` for a queue
 whose head is an end of life; `PendingHeadOrigin` gives it no receiver. -/
 def OwedEndOfLifeAgrees : Prop :=
   PendingHeadOrigin →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
     R.StepFrom m s st m' →
     (∃ (o : ObjId) (r : Option Place) (tail : List Pending), st.pending = Pending.endOfLife o r :: tail) →

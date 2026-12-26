@@ -5,6 +5,7 @@ import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.ReturnWrites
 import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # A value the host gives is written where it goes (#1876)
@@ -31,7 +32,7 @@ open HostPlaces HostWrites HostSites RowKept WaitingWrites WaitingKept WritableS
 open Realized (OpenAs StatesFit)
 open ExitFacts (labelAt)
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {T : Frames P Ty} {N m m₀ : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {T : Frames P Ty} {N m m₀ : Machine P}
   {s : StrandId} {hs : List ObjId} {q dest : Place} {ty : Ty} {v : Owned} {L writes : List Place}
 
 /-! ## The root of a place that takes a value -/
@@ -44,7 +45,7 @@ theorem low_holes {frames : List (Frame P)} : ∀ (gs : List (Frame P)) (L : Lis
       ∀ p ∈ holes, p ∈ L ∨ ∃ above g' rest, (above :: g' :: rest) <:+ (top :: gs) ∧ p ∈ above.dests
   | [], _, _, _, g, mem => by cases mem
   | y :: ys, L, top, agree, g, mem => by
-    simp only [Realized.SuspendedAgree] at agree
+    simp only [SeqRun.SuspendedAgree] at agree
     have split : ∀ p ∈ L ++ top.dests,
         p ∈ L ∨ ∃ above g' rest, (above :: g' :: rest) <:+ (top :: y :: ys) ∧ p ∈ above.dests := by
       intro p hp
@@ -71,7 +72,7 @@ theorem next_below {above g : Frame P} : ∀ {younger older : List (Frame P)}, a
 
 /-- What a write into a state needs of the strand: it holds the object under a
 handle that is not read-only, and a frame has a statement open on it. -/
-def Enters (R : Realized C P Ty) (T : Frames P Ty) (hs : List ObjId) (q : Place) : Prop :=
+def Enters (R : SeqRun C P Ty) (T : Frames P Ty) (hs : List ObjId) (q : Place) : Prop :=
   ∀ o, q.root = .state o → o ∈ hs ∧ o ∈ T.objects ∧ ∃ g ∈ T.all, ∃ t, OpenAs R g t
 
 omit [Code C P] in
@@ -119,7 +120,7 @@ theorem root_fits (at' : Level R T N L) (place : Lands R T N.store q ty)
   | binding act x =>
     rw [root] at declared
     obtain ⟨g, hg, same⟩ : ∃ g ∈ T.all, g.act = act := by
-      simp only [Realized.rootTy, stackRootTy] at declared
+      simp only [SeqRun.rootTy, stackRootTy] at declared
       split at declared
       · rename_i g found
         exact ⟨g, List.mem_of_find?_eq_some found, by simpa using List.find?_some found⟩
@@ -371,7 +372,7 @@ theorem writes_held {x : Strand P} {o : ObjId} (held : o ∈ x.holding) (open_ :
 
 /-- A frame inside a statement on a writable handle lets its strand write each
 state the strand holds. -/
-theorem enters_state (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) {x : Strand P}
+theorem enters_state (headers : R.HeadersMatchTheirStatements) (reach : R.Reached m) {x : Strand P}
     (mem : x ∈ m.strands) {o : ObjId} (held : o ∈ x.holding) {g : Frame P} (hg : g ∈ x.frames) (write : Writable R g) :
     o ∈ x.writes ∧ ∃ t, OpenAs R g t := by
   have open_ : x.readOnly = false := by
@@ -395,7 +396,7 @@ theorem row_live (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
 /-! ## The steps -/
 
 /-- A host call that does not wait writes the host's values and its outcome. -/
-theorem now_lands {d : RowDone C P Ty} {callers : List (Frame P)} (headers : HeadersMatchTheirStatements d.R)
+theorem now_lands {d : RowDone C P Ty} {callers : List (Frame P)} (headers : d.R.HeadersMatchTheirStatements)
     (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) (stack : d.st.frames = d.f :: callers)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (live : d.st.completed = false) {name : String}
     {args : List Owned} {waits : Bool} {n : P} (ctl : d.ctl = .host name args waits dest writes n) {k : EvKind}
@@ -430,7 +431,7 @@ theorem now_lands {d : RowDone C P Ty} {callers : List (Frame P)} (headers : Hea
     exact row_live d stack g hg
 
 /-- A strand that waits for the host may write each place its call names. -/
-theorem waiting_enters (headers : HeadersMatchTheirStatements R) (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true)
+theorem waiting_enters (headers : R.HeadersMatchTheirStatements) (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true)
     (reach : R.Reached m) {x : Strand P} (mem : x ∈ m.strands) {k : Nat} {next : P} {produced : Option Held}
     (mode : x.mode = .host k dest writes next produced) {f : Frame P} {callers : List (Frame P)} {b : Body Ty}
     {a : AState Ty} (frames : x.frames = f :: callers) :
@@ -461,7 +462,7 @@ theorem waiting_enters (headers : HeadersMatchTheirStatements R) (readOnly : rea
   exact ⟨admits, held, g, by rw [frames] at hg; exact hg, t, opened⟩
 
 /-- The writes of the host's production for a strand that waits are defined. -/
-theorem produce_lands (headers : HeadersMatchTheirStatements R)
+theorem produce_lands (headers : R.HeadersMatchTheirStatements)
     (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) (reach : R.Reached m) (live : m.ended = none)
     {x : Strand P} (mem : x ∈ m.strands) {k : Nat} {next : P} (mode : x.mode = .host k dest writes next none) :
     ∃ m', produce m s x.writes k (R.env.inputs.hostOutcome x.origin k)
@@ -470,7 +471,7 @@ theorem produce_lands (headers : HeadersMatchTheirStatements R)
   obtain ⟨f, callers, b, a, stands, _⟩ := stands_waiting reach run live mem mode
   obtain ⟨bare, _, ready⟩ := awaits_waiting reach run mem mode f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1)
+    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1)
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   have all : writes.map x.reached = writes :=
     (List.map_congr_left fun p _ => Strand.reached_nil red p).trans (List.map_id _)
@@ -484,7 +485,7 @@ theorem produce_lands (headers : HeadersMatchTheirStatements R)
   exact ⟨N₁.markHost m.trace.size, by simp only [produce, wrote, Except.map]⟩
 
 /-- The outcome a strand takes at its resume is written to its place. -/
-theorem resume_lands (headers : HeadersMatchTheirStatements R)
+theorem resume_lands (headers : R.HeadersMatchTheirStatements)
     (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) (reach : R.Reached m) (live : m.ended = none)
     {x : Strand P} (mem : x ∈ m.strands) {k : Nat} {next : P} {w : Held}
     (mode : x.mode = .host k dest writes next (some w)) :
@@ -493,7 +494,7 @@ theorem resume_lands (headers : HeadersMatchTheirStatements R)
   obtain ⟨f, callers, b, a, stands, _⟩ := stands_waiting reach run live mem mode
   obtain ⟨bare, ⟨td, v, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1)
+    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1)
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   have value : w = .owned v := by
     rcases (HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode).2 with none' | some'

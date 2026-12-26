@@ -68,7 +68,7 @@ theorem gives_of {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} : ∀ (ps : Li
 /-! ## What a frame's agreement rests on -/
 
 section Facts
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 theorem facts_of (reach : R.Reached m) {fs : List (Frame P)} (order : fs.Pairwise fun f g => g.act.2 < f.act.2)
     {g : Frame P} (here : g ∈ fs) {fn r : Nat} {b : Body Ty} {a : AState Ty} (point : R.nodeOf g.point = some (fn, r))
@@ -87,7 +87,7 @@ theorem facts_of (reach : R.Reached m) {fs : List (Frame P)} (order : fs.Pairwis
     cases no
   declared x t decl := by
     have found := StackOrder.find_frame order g here
-    simp [Realized.rootTy, stackRootTy, found, point, body, decl]
+    simp [SeqRun.rootTy, stackRootTy, found, point, body, decl]
   resolved z hz l hl := (paths z hz l hl).1
   named x p ks held := names x p.root ⟨_, [p], held, rfl, .inl (.inl ⟨p, List.mem_singleton_self _, rfl⟩)⟩
   known z mem valid := by
@@ -172,7 +172,7 @@ theorem onward (d : RowDone C P Ty) {n : P} (goes : Strands.EdgeTo d.R.nodeOf d.
   have inside := ExitHistory.edge_lt (R := d.R) d.reached.1.2.1 d.body d.atNode edge
   have state := Realized.stateAt_of (R := d.R) d.body (pass.atNode inside).before
   have left := d.out
-  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at left
+  simp only [SeqRun.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at left
   exact ⟨k, _, next, edge, state,
     Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode edge left (Realized.ins_of_stateAt d.body state)⟩
 
@@ -183,7 +183,7 @@ theorem goes (_h : HostCall d dest writes) {name : String} {args : List Owned} {
   exact edge.2
 
 /-- A binding live in a state is declared to own its value. -/
-theorem state_own {R : Realized C P Ty} {m : Machine P} (reach : R.Reached m) {fn j : Nat} {b : Body Ty}
+theorem state_own {R : SeqRun C P Ty} {m : Machine P} (reach : R.Reached m) {fn j : Nat} {b : Body Ty}
     {a : AState Ty} (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) {x : String} (live : x ∈ a.live) :
     ∃ t, b.decl? x = some (t, .own) := by
   have ins := Realized.ins_of_stateAt body state
@@ -660,7 +660,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
       have found := StackOrder.find_frame (stack_order stack) d.f List.mem_cons_self
       have address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) (Place.binding d.f.act x) =
           some T := by
-        simp [RowEdit.addressTy, Place.binding, RowEdit.route, Realized.rootTy, stackRootTy, stack, d.point, d.body,
+        simp [RowEdit.addressTy, Place.binding, RowEdit.route, SeqRun.rootTy, stackRootTy, stack, d.point, d.body,
           decl]
       rw [← pending h] at fits
       exact EntryOccupancy.filled_of_fit address fits free (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩) same occ
@@ -709,7 +709,7 @@ theorem dest_ready : ∃ td, h.cb.result = some td ∧
             simp only [evTyped, h.body, de, res, Bool.and_eq_true, beq_iff_eq] at typed
             exact ⟨ty, rfl, congrArg some typed.2.1.symm⟩
     refine ⟨td, result, ?_, ?_⟩
-    · simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, Realized.rootTy, stackRootTy, stack,
+    · simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, SeqRun.rootTy, stackRootTy, stack,
         d.point, d.body, decl, ov_covers_refl]
     · have out : ∃ u, d.output = (writeEffect d.context u (wholeOf x)).bind x := by
         rw [h.output, ev]
@@ -792,7 +792,7 @@ theorem beside {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
       obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
       have own : T = u := by
         rw [root] at start
-        simpa [Realized.rootTy, stackRootTy, stack, d.point, d.body, decl] using start.symm
+        simpa [SeqRun.rootTy, stackRootTy, stack, d.point, d.body, decl] using start.symm
       rw [own] at route
       have leaf := RowEdit.primitive_leaf prim route
       rw [leaf] at route
@@ -879,7 +879,7 @@ theorem given (h : HostCall d dest writes) (live : d.st.completed = false) :
 
 /-- What a host call leaves its frames ready for: the values the host writes,
 each at a place that takes it and beside the others, and the outcome. -/
-structure Ready (R : Realized C P Ty) (T : Frames P Ty) (u : Store) (dest : Place) (writes : List Place)
+structure Ready (R : SeqRun C P Ty) (T : Frames P Ty) (u : Store) (dest : Place) (writes : List Place)
     (gives : List Held) (outcome : Held) : Prop where
   last : ∃ td v, outcome = .owned v ∧ fitsTy R.tc td v = true ∧ Lands R T u dest td ∧
     ∃ ps : List (Place × Ty), writes = ps.map Prod.fst ∧ Gives R.tc ps (writes.zip gives) ∧

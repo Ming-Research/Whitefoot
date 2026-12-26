@@ -134,12 +134,11 @@ theorem atomic_frames {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machin
 
 /-- A step of any strand from a machine a realized run reaches keeps each
 strand's frames its own. -/
-theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
-    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
-    {m m' : Machine P} {s : StrandId} (hrm : Reaches c env (Machine.start c) m)
-    (hsh : StrandsShape tc prog nodeOf m) (hinv : FramesOwn m.strands)
-    (hstep : stepBy c env m s = some m') : FramesOwn m'.strands := by
+theorem step_framesOwn {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
+    (hreal : R.realizes)
+    {m m' : Machine P} {s : StrandId} (hrm : R.At m)
+    (hsh : StrandsShape R.tc R.prog R.nodeOf m) (hinv : FramesOwn m.strands)
+    (hstep : stepBy R.code R.env m s = some m') : FramesOwn m'.strands := by
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m₂ e := by
     unfold stepBy at hstep
@@ -194,18 +193,18 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have hrun : RunningFrame c env m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
+        have hrun : R.Running m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
         obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
         have hFf : ∀ g ∈ f :: callers, OwnFrame st.id g := by rw [← hfr]; exact hF
         have hf := hFf f List.mem_cons_self
-        cases hex : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+        cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           rw [hex] at hrz
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
-              applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
                 ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl, hss⟩
@@ -214,7 +213,7 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
           unfold stepActs at hacts
           simp only [Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have hct : callsTyped tc prog = true := hreal.2.2.2.1
+          have hct : callsTyped R.tc R.prog = true := hreal.2.2.2.1
           have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
             intro f' k hl
             have hty := (callsTyped_at hct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
@@ -322,18 +321,17 @@ end Strands
 open Strands in
 /-- Every machine a realized run reaches has the shape of its strands, and
 each strand's frames are its own. -/
-theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
-    {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
-    (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
-    (hr : Reaches c env (Machine.start c) m) :
-    StrandsShape tc prog nodeOf m ∧ FramesOwn m.strands := by
-  refine reaches_invariant (fun m => StrandsShape tc prog nodeOf m ∧ FramesOwn m.strands)
-    ⟨start_shape hreal, start_framesOwn⟩ ?_ hr
+theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
+    (hreal : R.realizes) {m : Machine P}
+    (hr : R.At m) :
+    StrandsShape R.tc R.prog R.nodeOf m ∧ FramesOwn m.strands := by
+  refine hr.invariant (fun m => StrandsShape R.tc R.prog R.nodeOf m ∧ FramesOwn m.strands)
+    ⟨start_shape hreal, start_framesOwn⟩ ?_
   intro m₁ m₂ src hrm hq hstep
+  have hstep := hrm.honest hstep
   cases src with
   | strand s =>
-    have hs : stepBy c env m₁ s = some m₂ := hstep
+    have hs : stepBy R.code R.env m₁ s = some m₂ := hstep
     exact ⟨step_shape hreal hrm hq.1 hs, step_framesOwn hreal hrm hq.1 hq.2 hs⟩
   | host s =>
     obtain ⟨st, k, dest, writes, next, _, _, mem, _, _, _, eq⟩ := HostCalls.produced_strands hstep
@@ -345,7 +343,7 @@ theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C
     exact ⟨StrandsShape.of_strands hs hq.1, by rw [hs]; exact hq.2⟩
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
 open Strands in
 /-- A strand waiting at an atomic statement's begin holds no object. -/
@@ -370,7 +368,7 @@ theorem holdingsDisjoint {m : Machine P} {K : Machine P → Prop} (hr : R.Reache
     ∀ o ∈ st.holding, o ∉ other.holding := by
   have h1 := strandAt_some (xs := m.strands) hs
   have h2 := strandAt_some (xs := m.strands) ht
-  exact heldApart hr.2.2.1 st h1.1 other h2.1 (by rw [h1.2, h2.2]; exact fun e => hne e.symm)
+  exact heldApart hr.2.2.1.raw st h1.1 other h2.1 (by rw [h1.2, h2.2]; exact fun e => hne e.symm)
 
 end
 

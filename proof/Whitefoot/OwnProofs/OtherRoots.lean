@@ -23,7 +23,7 @@ namespace OtherRoots
 open ExitFacts Strands ControlSame StrandLocal OpenStates
 open StoreSame (Spares)
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m₂ : Machine P} {s : StrandId}
   {st y z : Strand P} {f g : Frame P} {callers : List (Frame P)} {e : List Effect} {r : Root}
 
 theorem strand_of (reach : R.Reached m) (hy : y ∈ m.strands) : m.strand? y.id = some y :=
@@ -198,7 +198,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f :=
+        have running : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         have top : f ∈ st.frames := by
           rw [hfr]
@@ -326,14 +326,16 @@ theorem waiting {Q : Machine P → Strand P → Prop}
     cases mode
   | @step m m' src run step agree share fits old =>
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
+    have goes := step
+    have step := here.2.2.1.honest step
     -- the constants are the start's at both machines
     have whole : ∀ {x : Strand P}, (∀ r, Readable x.id x.holding r → (∀ c, r ≠ .constant c) →
         RootKept.Same r m.store m'.store) → ∀ r, Readable x.id x.holding r → RootKept.Same r m.store m'.store := by
       intro x kept r read
       cases r with
       | constant c =>
-        have next : Reaches R.code R.env (Machine.start R.code) m' := here.2.2.1.tail step
-        exact ((reaches_keeps_constants next).1 c).trans ((reaches_keeps_constants here.2.2.1).1 c).symm
+        have next : R.At m' := here.2.2.1.tail goes
+        exact ((reaches_keeps_constants next.raw).1 c).trans ((reaches_keeps_constants here.2.2.1.raw).1 c).symm
       | binding a x => exact kept _ read fun _ h => nomatch h
       | state o => exact kept _ read fun _ h => nomatch h
       | frozen o => exact kept _ read fun _ h => nomatch h

@@ -110,7 +110,7 @@ theorem no_work {r : List Owned} (one : r = [] ∨ ∃ v, r = [v]) (h : r.any Ow
 
 end Results
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m M1 m₂ : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m M1 m₂ : Machine P}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
   {evs : List RowEvent} {r : List Owned} {fn j : Nat} {b : Body Ty} {node : Node Ty} {env : Env}
   {accs : List Access} {eff e : List Effect}
@@ -506,7 +506,7 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (outer : st.i
 
 /-- A row and its control keep the count of handles, but for a host call that
 ends the execution, of which `CountHost.ended` speaks. -/
-theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
+theorem control {ctl : Control P} (exits : R.ExitsWalkTheirType)
     (T : Taken R m st f callers u evs ctl M1 fn j b node)
     (bare : ctl.hostHandles R.env f.origin (m.counts f.origin) u = [])
     (stays : ∀ name args status dest, ctl ≠ .endExecution name args status dest)

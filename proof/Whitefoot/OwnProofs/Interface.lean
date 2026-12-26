@@ -994,11 +994,9 @@ theorem Strand.awaited_mode {P : Type} {x y : Strand P} (h : x.mode = y.mode) : 
   rw [h]
 
 /-- A strand that owes a step waits for no outcome of the host. -/
-theorem Strand.awaited_owing {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
-    {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
-    (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
-    (reach : Reaches c env (Machine.start c) m) {st : Strand P} (mem : st ∈ m.strands)
+theorem Strand.awaited_owing {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
+    (hreal : R.realizes) {m : Machine P}
+    (reach : R.At m) {st : Strand P} (mem : st ∈ m.strands)
     (owes : st.pending ≠ []) : st.awaited = [] := by
   unfold Strand.awaited
   split
@@ -1017,29 +1015,29 @@ def Held.selectsInside (d : Place) : Held → Bool
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-namespace Realized
+namespace SeqRun
 
 /-- The analysis's state after the events of node `j` of function `fn`. -/
-def outAt (R : Realized C P Ty) (fn j : Nat) : Option (AState Ty) :=
+def outAt (R : SeqRun C P Ty) (fn j : Nat) : Option (AState Ty) :=
   (R.analysis fn).bind fun an => (an.pass.outs[j]?).bind id
 
 omit [Code C P] in
 /-- The analysis's state after the events of node `j` of function `fn`, read
 from its pass. -/
-theorem outAt_of {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {o : AState Ty}
+theorem outAt_of {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty} {o : AState Ty}
     (hb : R.prog[fn]? = some b) (ho : (analyzeBody R.tc (R.pr fn) b).pass.outs[j]? = some (some o)) :
     R.outAt fn j = some o := by
-  simp [Realized.outAt, Realized.analysis, hb, ho]
+  simp [SeqRun.outAt, Realized.analysis, hb, ho]
 
 /-- Look up the root's declared type using the stack and the statement
 bindings present in this store (`stackRootTy`). -/
-def rootTy (R : Realized C P Ty) (frames : List (Frame P)) (store : Store) : Root → Option Ty :=
+def rootTy (R : SeqRun C P Ty) (frames : List (Frame P)) (store : Store) : Root → Option Ty :=
   stackRootTy R.prog R.nodeOf frames store
 
 /-- Frame `f` of `m`, of the stack `frames`, agrees with the analysis's state
 on entry to its node (`frameAgrees`), but at the places `holes` and
 `releasing`. -/
-def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)) (f : Frame P)
+def FrameAgreesAt (R : SeqRun C P Ty) (m : Machine P) (frames : List (Frame P)) (f : Frame P)
     (holes releasing : List Place) : Prop :=
   ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy frames m.store) b f.act holes releasing a = true
@@ -1049,7 +1047,7 @@ def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)
 places saved in `above.dests`; what it may write at a structural path is also
 covered by `g`'s structural entries and preserves `g`'s valid references
 (`waitsHeld`). -/
-def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
+def WaitsHeldAt (R : SeqRun C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
   ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
     waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dests = true
 
@@ -1060,7 +1058,7 @@ each place the frame `above` it writes has that function's result type and,
 for a slot, belongs to its current window. The check uses the declarations
 of `g` and the frames below it (`pendingPosition`) [OP-12, FN-3, WIN-1].
 The call that saves a place gives both facts and the return uses both. -/
-def PendingHeld (R : Realized C P Ty) (m : Machine P) (g : Frame P) (rest : List (Frame P))
+def PendingHeld (R : SeqRun C P Ty) (m : Machine P) (g : Frame P) (rest : List (Frame P))
     (holes : List Place) (above : Frame P) : Prop :=
   (∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     ∀ z ∈ a.holders, z.invalid = none → ∀ x, m.store.root? (.binding g.act z.name) = some x →
@@ -1072,7 +1070,7 @@ def PendingHeld (R : Realized C P Ty) (m : Machine P) (g : Frame P) (rest : List
 each but at the places `holes` the frames above it write on their return, and
 each holds what the frame above it may write (`WaitsHeldAt`) and keeps those
 places ready for their results (`PendingHeld`). -/
-def SuspendedAgree (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)) :
+def SuspendedAgree (R : SeqRun C P Ty) (m : Machine P) (frames : List (Frame P)) :
     List Place → Frame P → List (Frame P) → Prop
   | _, _, [] => True
   | holes, above, g :: rest =>
@@ -1083,7 +1081,7 @@ def SuspendedAgree (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P
 /-- A strand's frames agree: its first one, but at the places `holes` a step
 of the strand writes before the frame's node runs (`Strand.awaited`) and at the
 places `releasing` whose releases the strand owes, and those waiting on calls. -/
-def StackAgrees (R : Realized C P Ty) (m : Machine P) (holes releasing : List Place)
+def StackAgrees (R : SeqRun C P Ty) (m : Machine P) (holes releasing : List Place)
     (frames : List (Frame P)) : Prop :=
   match frames with
   | [] => True
@@ -1093,7 +1091,7 @@ def StackAgrees (R : Realized C P Ty) (m : Machine P) (holes releasing : List Pl
 while the execution has not ended every strand's frames agree, the first
 frame but at the place a host call's outcome goes to while the strand waits for
 it, and at the places of the releases the strand owes. -/
-def AllAgree (R : Realized C P Ty) (m : Machine P) : Prop :=
+def AllAgree (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   m.record = true ∧
     (m.ended = none → ∀ s st, m.strand? s = some st → R.StackAgrees m st.awaited (pendingPlaces st.pending) st.frames)
 
@@ -1104,47 +1102,47 @@ program's named constants (`constantsHeld`), so the machine's store does
 (`constantsHeld_reached`), and `K` holds of each machine passed on the way to
 this one, itself included. A lemma that reads no such fact is stated for any
 `K`, so it serves a proof of the facts themselves. -/
-def ReachedWith (R : Realized C P Ty) (K : Machine P → Prop) (m : Machine P) : Prop :=
-  RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val ∧
-    ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val ∧ Reaches R.code R.env (Machine.start R.code) m ∧
+def ReachedWith (R : SeqRun C P Ty) (K : Machine P → Prop) (m : Machine P) : Prop :=
+  R.realizes ∧
+    R.provesHolds ∧ R.At m ∧
     constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧
-    ∀ m₀ : Machine P, Reaches R.code R.env (Machine.start R.code) m₀ → Reaches R.code R.env m₀ m → K m₀
+    ∀ m₀ : Machine P, R.At m₀ → R.Passes m₀ m → K m₀
 
 /-- The facts about shared objects at a machine of the run (`MachineFacts`). -/
-abbrev facts (R : Realized C P Ty) (m : Machine P) : Prop :=
-  MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf m
+abbrev facts (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  R.MachineFacts m
 
 /-- What the statements about a machine of a realized run take: the facts
 about shared objects hold at each machine passed on the way to it
 (`PassedFacts`). Of a later machine it says nothing, so a step to one is given
 `Reached` of the machine it leads to as well (`StepFrom`).
 `reached_of_realizes` proves it of every machine a realized run reaches. -/
-abbrev Reached (R : Realized C P Ty) (m : Machine P) : Prop := R.ReachedWith R.facts m
+abbrev Reached (R : SeqRun C P Ty) (m : Machine P) : Prop := R.ReachedWith R.facts m
 
 /-- The part of the run premises used before reasoning about the trace. -/
-theorem reached_of_premises {R : Realized C P Ty} {m : Machine P} (h : R.premises m) : R.Reached m := by
+theorem reached_of_premises {R : SeqRun C P Ty} {m : Machine P} (h : R.premises m) : R.Reached m := by
   obtain ⟨hreal, hproves, hreach, _, _, hconst, hfacts⟩ := h
   exact ⟨hreal, hproves, hreach, hconst, hfacts⟩
 
 /-- What is known of the machines passed holds at the one reached. -/
-theorem ReachedWith.known {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
+theorem ReachedWith.known {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
     (h : R.ReachedWith K m) : K m :=
   h.2.2.2.2 m h.2.2.1 (.refl _)
 
 /-- A reached machine with nothing said of the machines passed. -/
-theorem ReachedWith.bare {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
+theorem ReachedWith.bare {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
     (h : R.ReachedWith K m) : R.ReachedWith (fun _ => True) m :=
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, fun _ _ _ => trivial⟩
 
 /-- At a reached machine the objects atomic statements hold or have begun on
 live. -/
-theorem ReachedWith.statementsLive {R : Realized C P Ty} {m : Machine P} (h : R.ReachedWith R.facts m) : m.statementsLive :=
+theorem ReachedWith.statementsLive {R : SeqRun C P Ty} {m : Machine P} (h : R.ReachedWith R.facts m) : m.statementsLive :=
   h.known.statementsLive
 
 /-- A machine passed on the way to a reached one is reached. -/
-theorem ReachedWith.earlier {R : Realized C P Ty} {K : Machine P → Prop} {m₀ m : Machine P}
-    (h : R.ReachedWith K m) (reach : Reaches R.code R.env (Machine.start R.code) m₀)
-    (path : Reaches R.code R.env m₀ m) : R.ReachedWith K m₀ := by
+theorem ReachedWith.earlier {R : SeqRun C P Ty} {K : Machine P → Prop} {m₀ m : Machine P}
+    (h : R.ReachedWith K m) (reach : R.At m₀)
+    (path : R.Passes m₀ m) : R.ReachedWith K m₀ := by
   refine ⟨h.1, h.2.1, reach, h.2.2.2.1, fun m₁ start before => h.2.2.2.2 m₁ start ?_⟩
   clear reach start
   induction before with
@@ -1152,18 +1150,18 @@ theorem ReachedWith.earlier {R : Realized C P Ty} {K : Machine P → Prop} {m₀
   | step a b d src first _ ih => exact .step _ _ _ src first (ih path)
 
 /-- The machine a step to a reached one is taken from is reached. -/
-theorem ReachedWith.before {R : Realized C P Ty} {K : Machine P → Prop} {m m' : Machine P} {src : StepSource}
-    (h : R.ReachedWith K m') (reach : Reaches R.code R.env (Machine.start R.code) m)
-    (step : stepAt R.code R.env m src = some m') : R.ReachedWith K m :=
+theorem ReachedWith.before {R : SeqRun C P Ty} {K : Machine P → Prop} {m m' : Machine P} {src : StepSource}
+    (h : R.ReachedWith K m') (reach : R.At m)
+    (step : R.Goes m src m') : R.ReachedWith K m :=
   h.earlier reach (.step _ _ _ src step (.refl _))
 
 /-- What the start has and each step between reached machines keeps holds at
 a reached machine. -/
-theorem ReachedWith.invariant {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
+theorem ReachedWith.invariant {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
     (h : R.ReachedWith K m) (Q : Machine P → Prop) (start : Q (Machine.start R.code))
     (keep : ∀ (m₁ m₂ : Machine P) (src : StepSource), R.ReachedWith K m₁ → R.ReachedWith K m₂ → Q m₁ →
-      stepAt R.code R.env m₁ src = some m₂ → Q m₂) : Q m := by
-  refine reaches_invariant (fun x => R.ReachedWith K x → Q x) (fun _ => start) ?_ h.2.2.1 h
+      R.Goes m₁ src m₂ → Q m₂) : Q m := by
+  refine h.2.2.1.invariant (fun x => R.ReachedWith K x → Q x) (fun _ => start) ?_ h
   intro m₁ m₂ src path old step after
   have here := after.before path step
   exact keep m₁ m₂ src here after (old here) step
@@ -1172,7 +1170,7 @@ theorem ReachedWith.invariant {R : Realized C P Ty} {K : Machine P → Prop} {m 
 which the state on entry to its node reads below them, and the key sets its
 references depend on are those the analysis holds of them or its arguments'
 (`frameShared`). -/
-def SharesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)) (f : Frame P) : Prop :=
+def SharesAt (R : SeqRun C P Ty) (m : Machine P) (frames : List (Frame P)) (f : Frame P) : Prop :=
   ∃ fn j b a G, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     frameShared R.tc (R.val m f) m.store (R.rootTy frames m.store) b f.act G a
 
@@ -1182,7 +1180,7 @@ the key sets of the arguments are apart from what the next activation may write
 through the temporaries (`argumentKeysApart`): the self transfer that ends the
 function's row gives the parameter what the temporary holds, with no later
 check of either [FN-10, EFF-5]. -/
-def PreparedAt (R : Realized C P Ty) (store : Store) (frames : List (Frame P)) (f : Frame P) : Prop :=
+def PreparedAt (R : SeqRun C P Ty) (store : Store) (frames : List (Frame P)) (f : Frame P) : Prop :=
   ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     (∀ i x t, b.params[i]? = some (x, t, .ref) → ∀ v z,
       store.root? (.binding f.act (tempName "arg" i)) = some v → v.sel? = some z →
@@ -1194,40 +1192,40 @@ execution has not ended, every frame of every strand, the frames that wait on
 calls and those of a strand that owes releases among them, has a map of what
 its target identities stand for (`SharesAt`), and its argument temporaries
 hold references of their parameters' types (`PreparedAt`). -/
-def AllShare (R : Realized C P Ty) (m : Machine P) : Prop :=
+def AllShare (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   m.ended = none → ∀ s st, m.strand? s = some st → ∀ f ∈ st.frames,
     R.SharesAt m st.frames f ∧ R.PreparedAt m.store st.frames f
 
 /-- Frame `g`, of body `b`, is inside the statement that binds `x`. -/
-def OpenIn (R : Realized C P Ty) (g : Frame P) (b : Body Ty) (x : String) : Prop :=
+def OpenIn (R : SeqRun C P Ty) (g : Frame P) (b : Body Ty) (x : String) : Prop :=
   ∃ fn j, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.hasAtomic = true ∧
     (b.opensOnEntry[j]?).bind id = some (some x)
 
 /-- Frame `g` is inside a statement whose binding is declared a reference to
 type `t`. -/
-def OpenAs (R : Realized C P Ty) (g : Frame P) (t : Ty) : Prop :=
+def OpenAs (R : SeqRun C P Ty) (g : Frame P) (t : Ty) : Prop :=
   ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.hasAtomic = true ∧
     (b.opensOnEntry[j]?).bind id = some (some x) ∧ b.decl? x = some (t, .ref)
 
 /-- In store `s` the state of each object of `objects` has the type the frame
 of `frames` that is inside a statement gives it, but at the places `holes` and
 those the frames above that one write on their return. -/
-def StatesFit (R : Realized C P Ty) (s : Store) (frames : List (Frame P)) (objects : List ObjId)
+def StatesFit (R : SeqRun C P Ty) (s : Store) (frames : List (Frame P)) (objects : List ObjId)
     (holes : List Place) : Prop :=
   ∀ younger g older, frames = younger ++ g :: older → ∀ t, OpenAs R g t → ∀ o ∈ objects,
     holdsFitExcept R.tc s t ⟨.state o, []⟩ (holes ++ younger.flatMap (·.dests)) = true
 
 /-- A strand that is read-only is inside statements on read-only handles only,
 where the header each guard takes effect with is its statement's. -/
-def HeaderFit (R : Realized C P Ty) (frames : List (Frame P)) (readOnly : Bool) : Prop :=
-  HeadersReadOnly R → readOnly = true →
+def HeaderFit (R : SeqRun C P Ty) (frames : List (Frame P)) (readOnly : Bool) : Prop :=
+  R.HeadersReadOnly → readOnly = true →
     ∀ g ∈ frames, ∀ b x, OpenIn R g b x → b.readsOnly R.tc x = true
 
 /-- The state of every object a strand holds has its statement's type, but at
 the places the frames called from inside the statement write on their return
 and the place the outcome of a host call the strand waits on goes to, and the
 strand is read-only only as its statement's handle is. -/
-def OpenFit (R : Realized C P Ty) (m : Machine P) : Prop :=
+def OpenFit (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, StatesFit R m.store y.frames y.holding y.awaited ∧ HeaderFit R y.frames y.readOnly
 
 /-- Both invariants hold of `m` and of every machine a run from the start
@@ -1238,19 +1236,19 @@ states is part of the run itself: that a host call's writes keep it rests on
 what a call's arguments select, which is proved from the fit at the call.
 The step obligations only pass it on: a frame that waits keeps what its
 return needs in `AllAgree` itself (`PendingHeld`). -/
-inductive AgreedRun (R : Realized C P Ty) : Machine P → Prop
-  | start : R.AllAgree (Machine.start R.code) → R.AllShare (Machine.start R.code) →
+inductive AgreedRun (R : SeqRun C P Ty) : Machine P → Prop
+  | start {here : R.At (Machine.start R.code)} : R.AllAgree (Machine.start R.code) → R.AllShare (Machine.start R.code) →
       AgreedRun R (Machine.start R.code)
-  | step {m m' : Machine P} (src : StepSource) : AgreedRun R m → stepAt R.code R.env m src = some m' →
+  | step {m m' : Machine P} (src : StepSource) : AgreedRun R m → R.Goes m src m' →
       R.AllAgree m' → R.AllShare m' → R.OpenFit m' → AgreedRun R m'
 
-theorem AgreedRun.agree {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.AllAgree m := by
+theorem AgreedRun.agree {R : SeqRun C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.AllAgree m := by
   cases h <;> assumption
 
-theorem AgreedRun.share {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.AllShare m := by
+theorem AgreedRun.share {R : SeqRun C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.AllShare m := by
   cases h <;> assumption
 
-theorem AgreedRun.fits {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.OpenFit m := by
+theorem AgreedRun.fits {R : SeqRun C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.OpenFit m := by
   cases h with
   | start _ _ =>
     intro y hy
@@ -1263,23 +1261,23 @@ theorem AgreedRun.fits {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m)
 invariants hold, as at every machine before it (`AgreedRun`), to `m'`, on the
 way to which the machines have the facts about shared objects (`PassedFacts`),
 as on the way to `m`. -/
-def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
+def StepFrom (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m ∧
-    R.AgreedRun m ∧ PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m'
+    R.AgreedRun m ∧ R.passedFacts m' ∧ R.Goes m (.strand s) m'
 
 /-- A step leads to a reached machine. -/
-theorem StepFrom.next_reached {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem StepFrom.next_reached {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (h : R.StepFrom m s st m') : R.Reached m' :=
-  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2.1, h.2.2.2.2.2.2⟩
+  ⟨h.1.1, h.1.2.1, h.1.2.2.1.tail h.2.2.2.2.2.2.2, h.1.2.2.2.1, h.2.2.2.2.2.2.1⟩
 
 /-- The running frame of a machine at which `AllShare` holds has a map under
 which it and the state on entry to its node share what they name. -/
-theorem shares_of_running {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+theorem shares_of_running {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {fn j : Nat} {a : AState Ty} (hsh : R.AllShare m)
-    (hrun : RunningFrame R.code R.env m s st f) (hp : R.nodeOf f.point = some (fn, j))
+    (hrun : R.Running m s st f) (hp : R.nodeOf f.point = some (fn, j))
     {b : Body Ty} (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
     ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a := by
-  unfold RunningFrame at hrun
+  unfold SeqRun.Running at hrun
   obtain ⟨_, hend, hs, _, _, rest, hfr⟩ := hrun
   have hf : f ∈ st.frames := by
     rw [hfr]
@@ -1296,10 +1294,10 @@ theorem shares_of_running {R : Realized C P Ty} {m : Machine P} {s : StrandId} {
 statement about the machine just after a row (`Machine.afterRow`), which no
 run reaches, judges its frames under the valuation of the step's own machine.
 -/
-def valuedAt (R : Realized C P Ty) (m : Machine P) : Realized C P Ty :=
+def valuedAt (R : SeqRun C P Ty) (m : Machine P) : SeqRun C P Ty :=
   { R with val := fun _ g => R.val m g }
 
-end Realized
+end SeqRun
 
 end
 
@@ -1370,10 +1368,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 with the state on entry to its node under the valuation the frame of its
 activation had in the machine the step starts from agrees with it under the
 next machine's valuation (`CapturesKept`, `frameAgrees_of_carried`). -/
-theorem frameAgrees_of_capturesKept {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+theorem frameAgrees_of_capturesKept {R : SeqRun C P Ty}
+    (hreal : R.realizes)
     {m m' : Machine P} {s t t' : StrandId} {st st' : Strand P} {g g' : Frame P} {rest : List (Frame P)}
-    (hreach : Reaches R.code R.env (Machine.start R.code) m) (hstep : stepBy R.code R.env m s = some m')
+    (hreach : R.At m) (hstep : R.Goes m (.strand s) m')
     (hst : m.strand? t = some st) (hg : g ∈ st.frames) (hst' : m'.strand? t' = some st')
     (hfr : st'.frames = g' :: rest) (hact : g'.act = g.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (hn : R.nodeOf g'.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)
@@ -1384,13 +1382,13 @@ theorem frameAgrees_of_capturesKept {R : Realized C P Ty}
     ((capturesKept_step hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr
       fn j b a hn hb (Realized.ins_of_stateAt hb ha)).1 h
 
-namespace Realized
+namespace SeqRun
 
 /-- A frame agrees at machine `x` under the valuations of machine `m`
 (`valuedAt`) exactly when it agrees at a machine `y` of `x`'s store and trace,
 where `y` gives the frame `m`'s valuation. -/
 theorem frameAgreesAt_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    {R : Realized C P Ty} {m x y : Machine P} {frames : List (Frame P)} {g : Frame P}
+    {R : SeqRun C P Ty} {m x y : Machine P} {frames : List (Frame P)} {g : Frame P}
     {holes releasing : List Place} (hs : y.store = x.store) (ht : y.trace = x.trace) (hv : R.val y g = R.val m g) :
     (R.valuedAt m).FrameAgreesAt x frames g holes releasing ↔ R.FrameAgreesAt y frames g holes releasing := by
   unfold FrameAgreesAt valuedAt
@@ -1401,7 +1399,7 @@ write at machine `x` under the valuations of machine `m` exactly when it does
 at a machine `y` of `x`'s store: the clause reads no valuation
 (`waitsHeld`). -/
 theorem waitsHeldAt_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    {R : Realized C P Ty} {m x y : Machine P} {g above : Frame P}
+    {R : SeqRun C P Ty} {m x y : Machine P} {g above : Frame P}
     (hs : y.store = x.store) :
     (R.valuedAt m).WaitsHeldAt x g above ↔ R.WaitsHeldAt y g above := by
   unfold WaitsHeldAt valuedAt
@@ -1411,7 +1409,7 @@ theorem waitsHeldAt_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
 the valuations of machine `m` exactly when they are at a machine `y` of `x`'s
 store: the clause reads no valuation (`PendingHeld`). -/
 theorem pendingHeld_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    {R : Realized C P Ty} {m x y : Machine P} {g above : Frame P} {rest : List (Frame P)}
+    {R : SeqRun C P Ty} {m x y : Machine P} {g above : Frame P} {rest : List (Frame P)}
     {holes : List Place} (hs : y.store = x.store) :
     (R.valuedAt m).PendingHeld x g rest holes above ↔ R.PendingHeld y g rest holes above := by
   unfold PendingHeld valuedAt
@@ -1421,7 +1419,7 @@ theorem pendingHeld_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
 `m` exactly when they agree at a machine `y` of `x`'s store and trace that
 gives each of them `m`'s valuation, as a step keeps a waiting frame's
 (`CapturesKept`). -/
-theorem suspendedAgree_valuedAt {R : Realized C P Ty} {m x y : Machine P} {frames : List (Frame P)}
+theorem suspendedAgree_valuedAt {R : SeqRun C P Ty} {m x y : Machine P} {frames : List (Frame P)}
     (hs : y.store = x.store) (ht : y.trace = x.trace) :
     ∀ (holes : List Place) (above : Frame P) (callers : List (Frame P)),
       (∀ g ∈ callers, R.val y g = R.val m g) →
@@ -1432,7 +1430,7 @@ theorem suspendedAgree_valuedAt {R : Realized C P Ty} {m x y : Machine P} {frame
     rw [frameAgreesAt_valuedAt hs ht (hv g List.mem_cons_self), waitsHeldAt_valuedAt hs,
       pendingHeld_valuedAt hs, suspendedAgree_valuedAt (frames := frames) hs ht _ g rest (fun g' hg' => hv g' (List.mem_cons_of_mem _ hg'))]
 
-end Realized
+end SeqRun
 
 end
 
@@ -1442,7 +1440,7 @@ end
 of every strand (`Realized.AllAgree`). Part L4's block Z (#814) proves it
 from the obligations below (`framesAgree_of_obligations`). -/
 def FramesAgree : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P),
     R.premises m → R.AllAgree m
 
 /-! ## The statements between the obligations -/
@@ -1460,10 +1458,10 @@ on with the state on entry to the body (`entryState`), which no edge reaches,
 so `GotoStepAgrees` judges it against that state. A begin defers only
 the new binder's content fit until the guard can read it [SHARE-3]. -/
 def RowEventsAgree : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (a o : AState Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
-    R.Reached m → RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    R.Reached m → R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     R.prog[fn]? = some b → b.nodes[j]? = some node → node.transfers = false →
     R.stateAt fn j = some a → R.outAt fn j = some o →
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
@@ -1481,10 +1479,10 @@ obligations take it with the hypotheses from `Realized.StepFrom`;
 `rowEventsAgree_of_shared` gives `RowEventsAgree` back once every reached
 machine has such a run. -/
 def RowEventsAgreeShared : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (a o : AState Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
-    R.Reached m → RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    R.Reached m → R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     R.prog[fn]? = some b → b.nodes[j]? = some node → node.transfers = false →
     R.stateAt fn j = some a → R.outAt fn j = some o →
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
@@ -1499,12 +1497,12 @@ run before the row, where both invariants hold along the run to every reached
 machine: the running frame's map is `AllShare`'s. The release block reads `RowEventsAgree` at reached machines
 (`Realized.ReachableFrames`), and the final composition gives it so. -/
 theorem rowEventsAgree_of_shared (row : RowEventsAgreeShared)
-    (history : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
+    (history : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P),
       R.Reached m → R.AgreedRun m) :
     RowEventsAgree := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl hr hrun hp hb hn ht ha ho hag hok
   exact row C P Ty R m s st f fn j b node a o store evs ctl hr hrun hp hb hn ht ha ho hag
-    (Realized.shares_of_running (history C P Ty R m hr).share hrun hp hb ha) (history C P Ty R m hr) hok
+    (SeqRun.shares_of_running (history C P Ty R m hr).share hrun hp hb ha) (history C P Ty R m hr) hok
 
 /-! ## Block D, the row and its obligations
 
@@ -1558,7 +1556,7 @@ whole (`begun`). It says that its machine is reached (`runs`), and nothing of
 the facts of the machines passed, since a proof of those facts runs a row
 too. -/
 structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
-  R : Realized C P Ty
+  R : SeqRun C P Ty
   m : Machine P
   strand : StrandId
   st : Strand P
@@ -1575,7 +1573,7 @@ structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   events : List RowEvent
   ctl : Control P
   runs : R.ReachedWith (fun _ => True) m
-  running : RunningFrame R.code R.env m strand st f
+  running : R.Running m strand st f
   point : R.nodeOf f.point = some (fn, j)
   body : R.prog[fn]? = some b
   atWhole : b.nodes[j]? = some whole
@@ -1632,7 +1630,7 @@ passed and the running frame's agreement and sharing on entry, which
 `StepRowContext` adds. `StepRow.whole` gives the
 completed row. -/
 structure StepRow (C P Ty : Type) [Code C P] [DecidableEq Ty] where
-  R : Realized C P Ty
+  R : SeqRun C P Ty
   m : Machine P
   strand : StrandId
   st : Strand P
@@ -1647,7 +1645,7 @@ structure StepRow (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   events : List RowEvent
   ctl : Control P
   runs : R.ReachedWith (fun _ => True) m
-  running : RunningFrame R.code R.env m strand st f
+  running : R.Running m strand st f
   point : R.nodeOf f.point = some (fn, j)
   body : R.prog[fn]? = some b
   atNode : b.nodes[j]? = some node
@@ -2065,7 +2063,7 @@ identity `(j, n)` is held by `n` alone, with no suffix [REF-1]. So a frame
 that arrives at a head may take the head's identities anew without changing
 what any other location reads below (`EdgeKeepsSharing`). -/
 def TargetIdentitiesOwn : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j : Nat) (a : AState Ty),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (fn j : Nat) (a : AState Ty),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true →
     (R.stateAt fn j = some a ∨ R.outAt fn j = some a) →
     ∀ h ∈ a.holders, ∀ (anchor : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (crossed : Bool),
@@ -2085,7 +2083,7 @@ its entries for the identities of a head it arrives at taken anew from what
 their reference variables hold, is one under which the state on entry to the
 node the edge reaches reads below its target identities. -/
 def EdgeKeepsSharing : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (fn j k : Nat) (b : Body Ty)
     (node : Node Ty) (o a : AState Ty) (val val' : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (act : ActId) (holes releasing : List Place) (G : TargetMap),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
@@ -2278,7 +2276,7 @@ reference selects and covers no base of it. This single-store statement
 uses an admitted operand and grounded answers in that store. Later
 accesses and call arguments use the two stores of `CompareAt`. -/
 def SharedTargetsApart : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (f : Frame P)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (f : Frame P)
     (fn j : Nat) (b : Body Ty) (a : AState Ty) (store : Store) (trace : History) (rootTy : Root → Option Ty)
     (holes releasing : List Place) (G : TargetMap) (p : RPlace Ty) (sel : Sel) (h : Holder Ty)
     (held : Held) (ts : List Place),
@@ -2677,8 +2675,8 @@ def RowEditWalk : Prop :=
 A write to one of its bindings therefore leaves every older frame's
 statement bindings unchanged in the search by `stackRootTy`. -/
 def FramesDistinct : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop} (m : Machine P) (s : StrandId)
-    (st : Strand P) (f : Frame P), R.ReachedWith K m → RunningFrame R.code R.env m s st f →
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) {K : Machine P → Prop} (m : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P), R.ReachedWith K m → R.Running m s st f →
     ∀ g ∈ st.frames, g.act = f.act → g = f
 
 /-- Use the pre-event witnesses, including the old value of a name
@@ -2979,7 +2977,7 @@ that the final event invalidates. The projection uses it at a row's states
 (`d.input`, `d.output`), where a value the binding held no longer fits once
 the binding is dead. -/
 def ValidRootsLive : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j : Nat) (b : Body Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (fn j : Nat) (b : Body Ty)
     (a : AState Ty),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
     (R.stateAt fn j = some a ∨ R.outAt fn j = some a ∨
@@ -3005,7 +3003,7 @@ structural graph's (`Body.edgesFormed`), so the pass judged the state it
 reaches against the node it leaves, and the scopes agree where the edges meet
 (`scopesClosed`). -/
 def EdgeKeepsAgreement : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (fn j k : Nat) (b : Body Ty)
     (node : Node Ty) (o a : AState Ty) (val val' : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (act : ActId) (holes releasing : List Place),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
@@ -3033,16 +3031,16 @@ def StackOrdered {P : Type} (store : Store) (frames : List (Frame P)) : Prop :=
 store after a running row. Its new control destination has yet to be saved
 and may belong to the running activation. -/
 def WaitingStackOrder : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop} (m : Machine P),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) {K : Machine P → Prop} (m : Machine P),
     R.ReachedWith K m →
     (∀ st ∈ m.strands, StackOrdered m.store st.frames) ∧
-    (∀ s st f store evs ctl, RunningFrame R.code R.env m s st f →
+    (∀ s st f store evs ctl, R.Running m s st f →
       R.result m st f = .ok store evs ctl → StackOrdered store st.frames)
 
 /-- An actual in-place update at the point that pushed the callee.
 The two nodes are looked up before the call and at entry. A common
 resume node does not identify which call ran. -/
-structure UpdatePush {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) where
+structure UpdatePush {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) where
   before : Machine P
   after : Machine P
   strand : StrandId
@@ -3082,12 +3080,12 @@ structure UpdatePush {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C
 /-- The call proof establishes strict separation at the actual update,
 including an update of a whole primitive binding [OP-12, EFF-5]. -/
 def UpdateEntryApart : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (u : UpdatePush R),
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (u : UpdatePush R),
     (writeEntryPlaces u.after.store u.body u.callee.act).all (apartFromDest [u.dest]) = true
 
 /-- The writes of one particular adjacent pair while the caller waits.
 Its callee may have moved to another node or pushed a further frame. -/
-def Realized.WaitingWrites {C P Ty : Type} (R : Realized C P Ty) (m : Machine P)
+def SeqRun.WaitingWrites {C P Ty : Type} (R : SeqRun C P Ty) (m : Machine P)
     (s : StrandId) (upper lower : ActId) (dest : Place) (ws : List Place) : Prop :=
   ∃ (st : Strand P) (younger : List (Frame P)) (f g : Frame P) (older : List (Frame P))
       (fn j : Nat) (b : Body Ty), m.strand? s = some st ∧
@@ -3098,7 +3096,7 @@ def Realized.WaitingWrites {C P Ty : Type} (R : Realized C P Ty) (m : Machine P)
 /-- Block F (#1144): propagate separation for the saved destination as
 long as the same pair waits, without reselecting the place at resumption. -/
 def WaitingDestApart : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
     (s : StrandId) (st : Strand P) (waiting : StrandId) (upper lower : ActId)
     (d : Place) (old new : List Place),
     R.StepFrom m s st m' → R.WaitingWrites m waiting upper lower d old →
@@ -3124,10 +3122,10 @@ told apart from such a write by the storage types the second invariant gives
 row (`Realized.AgreedRun`). The frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
 waits keeps every symbol's value across the step (`CapturesKept`). -/
 def SuspendedFramesAgree : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
-    R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.Reached m → R.Running m s st f → st.frames = f :: callers →
     R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers → R.AgreedRun m →
     R.result m st f = .ok store evs ctl →
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest f callers
@@ -3141,7 +3139,7 @@ conclusion is the premise here). The frames are judged with the stack of the
 step's machine and valued as at it (`Realized.valuedAt`). `CreateStepAgrees`
 takes it for the frames that wait. `createKeepsSuspended` proves it. -/
 def CreateKeepsSuspended : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3158,10 +3156,10 @@ the frame's row selects below the target `e`'s parameter was passed on entry
 from that parameter's entry binding (`rootSel`), and the row covers each such
 location of a write under a `writes` entry (`rowsCover`). -/
 def WritesUnderRow : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (a : AState Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
-    R.Reached m → RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    R.Reached m → R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     R.prog[fn]? = some b → R.stateAt fn j = some a →
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
     R.result m st f = .ok store evs ctl →
@@ -3177,13 +3175,13 @@ takes no parameter, and its state on entry is the entry state, whose
 reference variables' descriptions are joined with the header's summary where
 node 0 is a loop head (`enterHolders`). -/
 def StartAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
-    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → R.AllAgree (Machine.start R.code)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty),
+    R.realizes → R.AllAgree (Machine.start R.code)
 
 /-- Block E (#1072): a step a strand owes after a scope exit, a release or an
 end of life, keeps the invariant. -/
 def OwedStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
     R.StepFrom m s st m' → st.pending ≠ [] → R.AllAgree m'
 
@@ -3193,7 +3191,7 @@ function keeps the invariant (`RowEventsAgreeShared`, `EdgeKeepsAgreement`,
 out, goes on at the body's first node with the state on entry to the body
 (`entryState`), against which it is judged directly. -/
 def GotoStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.goto n) → R.AllAgree m'
@@ -3202,7 +3200,7 @@ def GotoStepAgrees : Prop :=
 invariant: the bindings that leave scope, and the releases the strand then
 owes. -/
 def ScopeExitStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (es : List String) (rs : List (Place × (Owned → List ObjId))) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3211,7 +3209,7 @@ def ScopeExitStepAgrees : Prop :=
 /-- Block D (#817): a realized row step that creates a shared object keeps
 the invariant. -/
 def CreateStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3221,7 +3219,7 @@ def CreateStepAgrees : Prop :=
 invariant: the callee's frame agrees with its entry state, and the caller
 waits on it. -/
 def CallEntryAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3230,7 +3228,7 @@ def CallEntryAgrees : Prop :=
 /-- Block F, part 3 (#930): a realized row step that returns keeps the
 invariant: the caller resumes with its result written. -/
 def ReturnAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (r : List Owned),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3239,7 +3237,7 @@ def ReturnAgrees : Prop :=
 /-- Block D (#1514): a step of one strand, of whatever kind, leaves every
 other strand of the machine as it was and its frames in agreement. -/
 def OtherStrandsAgree : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s t : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s t : StrandId)
     (st other : Strand P),
     R.StepFrom m s st m' → m'.ended = none → t ≠ s → m.strand? t = some other →
     m'.strand? t = some other ∧ R.StackAgrees m' other.awaited (pendingPlaces other.pending) other.frames
@@ -3249,7 +3247,7 @@ starting frame goes on at its node's successor, its arguments moved or copied
 into the started strand, whose one frame agrees with the state on entry to
 its function [WAIT-3]. -/
 def StartStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (entry : P) (args : List (String × Held)) (dest : Option Place) (n : P) (walk : Option (Owned → List ObjId)),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3260,7 +3258,7 @@ whose result goes to a binding, keeps the invariant: the strand waits at the
 join's node, whose only event is the join (`nodeFormed`), its frame judged
 against the state on entry to the node [WAIT-3]. -/
 def JoinStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3271,7 +3269,7 @@ def JoinStepAgrees : Prop :=
 object the handle its node's event reads names gains a handle, written to the
 event's binding [EXEC-2]. -/
 def ShareStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (o : ObjId) (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3283,7 +3281,7 @@ it read names, and the strand waits at the begin's node, whose only event is
 the begin (`nodeFormed`), its frame judged against the state on entry to the
 node, until the statement takes effect [SHARE-2, SHARE-3]. -/
 def AtomicBeginStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (o : ObjId) (h : Atomic) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3295,7 +3293,7 @@ the statement held its last handle, and the analysis ends every reference
 rooted at the statement's state at the end (`evStep`), before the binding's
 scope exit that follows (`Body.atomicsFormed`) [SHARE-3, EXEC-2]. -/
 def AtomicEndStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3312,7 +3310,7 @@ resume of a strand that waited on the host is `HostResumeAgrees`'s. A
 realized run reaches no overlap site: `controlMatches` admits no control that
 does (`reached_strands`, `OwnProofs/Strands.lean`). -/
 def OtherStepsAgree : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
     R.StepFrom m s st m' → st.pending = [] →
     ¬ (st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
@@ -3322,7 +3320,7 @@ def OtherStepsAgree : Prop :=
 /-- A realized row step that takes an input keeps the invariant: the input's
 value, of the shape of its binding's type, goes to the event's binding [EXEC-7]. -/
 def InputStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3331,7 +3329,7 @@ def InputStepAgrees : Prop :=
 /-- A realized row step whose host call ends the execution keeps the
 invariant, which then asks only that the machine keep its trace [HOST-2]. -/
 def EndExecutionStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (name : String) (args : List Owned) (status : Held) (d : Option Place),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3342,7 +3340,7 @@ that waits leaves the frame at the point the call goes on at, but for the
 place its outcome goes to (`Strand.awaited`); one that does not writes what
 the host gives and its outcome in the same step [HOST-2, WAIT-2]. -/
 def HostCallStepAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (name : String) (args : List Owned) (waits : Bool) (d : Place) (writes : List Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3352,7 +3350,7 @@ def HostCallStepAgrees : Prop :=
 invariant: the outcome fills the one place the strand's first frame did not
 hold what its state gives it [HOST-2, WAIT-2]. -/
 def HostResumeAgrees : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
     R.StepFrom m s st m' → st.pending = [] → st.atHost → R.AllAgree m'
 
@@ -3363,17 +3361,17 @@ invariant asks only that the machine keep its trace. Both invariants hold of
 every machine so far (`Realized.AgreedRun`), the one the call was made at
 included. -/
 def HostStepsAgree : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → R.AgreedRun m → (∀ s, src ≠ .strand s) → stepAt R.code R.env m src = some m' →
+    R.Reached m → R.AgreedRun m → (∀ s, src ≠ .strand s) → R.Goes m src m' →
     R.AllAgree m'
 
 /-- Every step keeps the fit of the states strands hold with their
 statements' types (`Realized.OpenFit`). -/
 def StepsKeepStates : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → R.Reached m' → R.AgreedRun m → stepAt R.code R.env m src = some m' → R.OpenFit m'
+    R.Reached m → R.Reached m' → R.AgreedRun m → R.Goes m src m' → R.OpenFit m'
 
 /-! ## The obligations of the second invariant, one per kind of step
 
@@ -3387,13 +3385,13 @@ Block D's part 5c proves them: the start in part 5c2, the others in part
 invariant: its frame's state on entry reads below the identities of the head
 node 0 is, if it is one, under the map those identities take there. -/
 def StartShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
-    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → R.AllShare (Machine.start R.code)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty),
+    R.realizes → R.AllShare (Machine.start R.code)
 
 /-- Part 5c5: a step a strand owes after a scope exit, a release or an end
 of life, keeps the second invariant. -/
 def OwedStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
     R.StepFrom m s st m' → st.pending ≠ [] → R.AllShare m'
 
@@ -3402,7 +3400,7 @@ a self transfer's included, keeps the second invariant (`RowKeepsSharing`,
 and `EdgeKeepsSharing` under the frame's valuations before and after the
 step, which `CapturesKept` relates by `CapturesCarried`). -/
 def GotoStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.goto n) → R.AllShare m'
@@ -3410,7 +3408,7 @@ def GotoStepShares : Prop :=
 /-- Part 5c5: a realized row step that leaves scopes keeps the second
 invariant. -/
 def ScopeExitStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (es : List String) (rs : List (Place × (Owned → List ObjId))) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3419,7 +3417,7 @@ def ScopeExitStepShares : Prop :=
 /-- Part 5c5: a realized row step that creates a shared object keeps the
 second invariant. -/
 def CreateStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3429,7 +3427,7 @@ def CreateStepShares : Prop :=
 callee's frame on entry to its body, and the caller, which waits while the
 callee writes, at the node it resumes at. -/
 def CallEntryShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3438,7 +3436,7 @@ def CallEntryShares : Prop :=
 /-- Part 5c5: a realized row step that returns keeps the second invariant:
 the caller resumes with its result written. -/
 def ReturnShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (r : List Owned),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3448,7 +3446,7 @@ def ReturnShares : Prop :=
 strand in the mode that joins, a step of a strand whose atomic statement has
 begun and not taken effect, and a step that gives no machine. -/
 def OtherStepsShare : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
     R.StepFrom m s st m' → st.pending = [] →
     ¬ (st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
@@ -3459,7 +3457,7 @@ def OtherStepsShare : Prop :=
 invariant: the starting frame at its node's successor, and the started
 strand's one frame on entry to its function. -/
 def StartStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (entry : P) (args : List (String × Held)) (dest : Option Place) (n : P) (walk : Option (Owned → List ObjId)),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3468,7 +3466,7 @@ def StartStepShares : Prop :=
 /-- Part 5c5: a realized row step that joins every strand its frame started,
 or the one whose result goes to a binding, keeps the second invariant. -/
 def JoinStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3477,7 +3475,7 @@ def JoinStepShares : Prop :=
 
 /-- A realized row step that takes an input keeps the second invariant. -/
 def InputStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3486,7 +3484,7 @@ def InputStepShares : Prop :=
 /-- A realized row step whose host call ends the execution keeps the second
 invariant, which asks nothing of an execution that has ended. -/
 def EndExecutionStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (name : String) (args : List Owned) (status : Held) (d : Option Place),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3495,7 +3493,7 @@ def EndExecutionStepShares : Prop :=
 /-- A realized row step that calls a host function keeps the second
 invariant. -/
 def HostCallStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (name : String) (args : List Owned) (waits : Bool) (d : Place) (writes : List Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3504,7 +3502,7 @@ def HostCallStepShares : Prop :=
 /-- The step in which a strand takes the outcome of its host call keeps the
 second invariant. -/
 def HostResumeShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
     R.StepFrom m s st m' → st.pending = [] → st.atHost → R.AllShare m'
 
@@ -3513,15 +3511,15 @@ through a call's arguments leaves every frame's references as they were, and
 once the host has terminated the execution the invariant asks nothing of the
 machine. -/
 def HostStepsShare : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → R.AgreedRun m → (∀ s, src ≠ .strand s) → stepAt R.code R.env m src = some m' →
+    R.Reached m → R.AgreedRun m → (∀ s, src ≠ .strand s) → R.Goes m src m' →
     R.AllShare m'
 
 /-- A realized row step that gives a further handle keeps the second
 invariant. -/
 def ShareStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (o : ObjId) (d : Place) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3530,7 +3528,7 @@ def ShareStepShares : Prop :=
 /-- A realized row step that begins an atomic statement keeps the second
 invariant: the strand waits at the begin's node. -/
 def AtomicBeginStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (o : ObjId) (h : Atomic) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3539,7 +3537,7 @@ def AtomicBeginStepShares : Prop :=
 /-- A realized row step that completes an atomic statement keeps the second
 invariant. -/
 def AtomicEndStepShares : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -3570,10 +3568,10 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
     (sResume : HostResumeShares) (hStates : StepsKeepStates)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m := by
   have hreal := hp.1
-  refine hp.invariant (fun m => R.AgreedRun m) (.start (hStart C P Ty R hreal) (sStart C P Ty R hreal)) ?_
+  refine hp.invariant (fun m => R.AgreedRun m) (.start (here := hp.2.2.1.start) (hStart C P Ty R hreal) (sStart C P Ty R hreal)) ?_
   intro m₁ m₂ src hreached hafter history hstep
   have hr := hreached.2.2.1
   have hq : R.AllAgree m₁ ∧ R.AllShare m₁ := ⟨history.agree, history.share⟩
@@ -3587,18 +3585,19 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     exact ⟨hHost C P Ty R m₁ m₂ .terminate hreached history (by intro _ h; cases h) hstep,
       sHost C P Ty R m₁ m₂ .terminate hreached history (by intro _ h; cases h) hstep⟩
   | strand s =>
-    have hstep : stepBy R.code R.env m₁ s = some m₂ := hstep
+    have goes := hstep
+    have hstep : stepBy R.code R.env m₁ s = some m₂ := hr.honest hstep
     obtain ⟨_, _, hn⟩ := stepBy_next hstep
     obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
     have hfrom : R.StepFrom m₁ s st m₂ := by
-      unfold Realized.StepFrom
-      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter.2.2.2.2⟩
+      unfold SeqRun.StepFrom
+      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter.2.2.2.2, goes⟩
     by_cases hpend : st.pending = []
     · by_cases hrow : st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
           R.result m₁ st f = .ok store evs ctl
       · obtain ⟨hmode, f, callers, store, evs, ctl, hfr, hres⟩ := hrow
-        have hrun : RunningFrame R.code R.env m₁ s st f := by
-          unfold RunningFrame
+        have hrun : R.Running m₁ s st f := by
+          unfold SeqRun.Running
           exact ⟨hr, hend, hs, hpend, hmode, callers, hfr⟩
         obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
         have hres' := hres
@@ -3680,6 +3679,6 @@ theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgree
   exact (allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hRet hOther hStartStep hJoinStep
     hShareStep hBeginStep hEndStep hHost hInput hEnd hCallHost hResume sStart sOwed sGoto sExit sCreate sCall sRet sOther sStartStep
     sJoinStep sShareStep sBeginStep sEndStep sHost sInput sEnd sCallHost
-    sResume hStates R m (Realized.reached_of_premises hp)).agree
+    sResume hStates R m (SeqRun.reached_of_premises hp)).agree
 
 end Kernel

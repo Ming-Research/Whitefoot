@@ -511,7 +511,7 @@ theorem roots_since {gone : List String} {N : Nat} {row₁ : Row P} {s₁ : Stor
 
 /-- A root that holds something at the cut exists. -/
 theorem roots_exist (d : RowPart C P Ty) : RootsExist d.store :=
-  d.path.keeps (Q := RootsExist) (PlaceFrame.reached d.reached.2.2.1).2.1 fun move => RowFormedStep.advance_roots move
+  d.path.keeps (Q := RootsExist) (PlaceFrame.reached d.reached.2.2.1.raw).2.1 fun move => RowFormedStep.advance_roots move
 
 /-- An atomic statement's binding is a reference variable. -/
 theorem binder_ref (d : RowPart C P Ty) {x : String} (atomic : x ∈ d.b.atomicBinders) : d.b.isRef x = true := by
@@ -533,7 +533,7 @@ theorem types_since {gone : List String} {s u : Store} (plain : ∀ y ∈ gone, 
   funext r
   cases r <;> try rfl
   case state o =>
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     apply RowTail.findSome_congr
     intro g hg
     cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with
@@ -767,7 +767,7 @@ theorem type_of_decl (d : RowPart C P Ty) (u : Store) {x : String} {t : Ty} (dec
     d.R.rootTy d.st.frames u (.binding d.f.act x) = some t := by
   obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
   rw [stack]
-  simp [Realized.rootTy, stackRootTy, d.point, d.body, decl]
+  simp [SeqRun.rootTy, stackRootTy, d.point, d.body, decl]
 
 /-- A location whose root reaches a place at or above one of a binding of the
 activation is rooted at that binding. -/

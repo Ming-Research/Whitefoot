@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.ConcurrencyProof.MemberHandles
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # No strand is stuck at a share or the end of a handle (part L4)
@@ -42,7 +43,7 @@ theorem write_reason {hs : List ObjId} {d : Place} {v : Held} (h : lifecycleWrit
 
 end Machines
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m M1 : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m M1 : Machine P}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
   {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {why : String}
 
@@ -52,7 +53,7 @@ theorem release_runs (reach : R.Reached m) (count : Count R (fun _ => 0) m) (mem
     {walk : Owned → List ObjId} {rest : List Pending} (due : st.pending = .release q walk :: rest) {held : Held}
     (get : m.store.get? q = some held) (put : m.store.put q none = some store) (x : Strand P) :
     ∃ n e, pendingStep m x (.release q walk) = .next n e := by
-  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
+  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
   refine releaseRuns get put fun v eq o => ?_
   subst eq
   have bound := walk_count unique get put (release_visits count mem due get) o
@@ -125,9 +126,9 @@ end HandleStops
 
 open HandleStops
 
-theorem handleStopsExcluded : HandleStopsExcluded := by
+theorem SeqRun.handleStopsExcluded : SeqRun.HandleStopsExcluded := by
   intro C P Ty _ _ R m s why premises keeps quiet exits starts ⟨step, _, site, hsite, group⟩
-  have reach := Realized.reached_of_premises premises
+  have reach := SeqRun.reached_of_premises premises
   have run : R.AgreedRun m := allAgree_of_agreeing returnAgrees R m reach
   obtain ⟨live, st, found, open_, more⟩ := Stops.stuck_at step
   obtain rfl : st.id = s := ExitOthers.strand_id found
@@ -188,7 +189,7 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
           cases group
         | ok store evs ctl =>
           simp only [ran] at hsite
-          have running : RunningFrame R.code R.env m st.id st f :=
+          have running : R.Running m st.id st f :=
             ⟨reach.2.2.1, live, found, due, mode, callers, frames⟩
           obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken keeps starts reach run count running frames ran
           have reach_ : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl

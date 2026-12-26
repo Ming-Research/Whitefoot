@@ -125,12 +125,12 @@ theorem ready_exit {full : Prop} {i : StrandId} : ∀ {rel : List (Place × (Own
 
 end Stores
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
 
 /-- What the realization of a step says of its node and its control. -/
-structure Judged (R : Realized C P Ty) (m : Machine P) (f : Frame P) (store : Store) (ctl : Control P)
+structure Judged (R : SeqRun C P Ty) (m : Machine P) (f : Frame P) (store : Store) (ctl : Control P)
     (fn j : Nat) (b : Body Ty) (node : Node Ty) (a : AState Ty) : Prop where
   point : R.nodeOf f.point = some (fn, j)
   body : R.prog[fn]? = some b
@@ -140,7 +140,7 @@ structure Judged (R : Realized C P Ty) (m : Machine P) (f : Frame P) (store : St
     store f.act ctl = true
   returns : retFits (ctxAt R.tc (R.pr fn) b j) ctl = true
 
-theorem judged (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+theorem judged (reach : R.Reached m) (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl) :
     ∃ fn j b node a, Judged R m f store ctl fn j b node a := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
@@ -153,7 +153,7 @@ theorem judged (reach : R.Reached m) (running : RunningFrame R.code R.env m s st
   exact ⟨fn, j, b, node, a, point, hb, hj, Realized.stateAt_of (R := R) hb hi, control, returns⟩
 
 /-- The names a call or a start binds its arguments to are distinct. -/
-theorem argument_names (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+theorem argument_names (reach : R.Reached m) (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl) {args : List (String × Held)}
     (is : (∃ entry dests n, ctl = .call entry args dests n) ∨ ∃ entry dest n w, ctl = .start entry args dest n w) :
     (args.map Prod.fst).Nodup := by
@@ -188,7 +188,7 @@ theorem argument_names (reach : R.Reached m) (running : RunningFrame R.code R.en
     · contradiction
 
 /-- A return has at most one result. -/
-theorem return_length {r : List Owned} (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+theorem return_length {r : List Owned} (reach : R.Reached m) (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs (.ret r)) : r = [] ∨ ∃ v, r = [v] := by
   obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
   have hc := J.control
@@ -210,7 +210,7 @@ theorem return_length {r : List Owned} (reach : R.Reached m) (running : RunningF
 
 /-- A return's result fits the result type of the function that returns. -/
 theorem return_fits {v : Owned} {fn : Nat} {b : Body Ty} {t : Ty} (reach : R.Reached m)
-    (running : RunningFrame R.code R.env m s st f)
+    (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs (.ret [v])) (point : (R.nodeOf f.point).map Prod.fst = some fn)
     (body : R.prog[fn]? = some b) (result : b.result = some t) : fitsTy R.tc t v = true := by
   obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
@@ -233,12 +233,12 @@ theorem quiet_count {t : Store} {d : Place} (h : Quiet t d) (o : ObjId) : heldCo
 
 theorem cells_lawful (reach : R.Reached m) : LawfulCells R.tc := by
   have all := reach.1
-  unfold RealizesProgram at all
+  unfold SeqRun.realizes at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-- A creation gives a walk that visits its state exactly. -/
 theorem creation_visits {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
-    (running : RunningFrame R.code R.env m s st f)
+    (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs (.create .shared w v d n)) : Visits (w v) v := by
   obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
   have hc := J.control
@@ -262,7 +262,7 @@ theorem context_quiet (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pending
   intro v hv
   simpa [root, hv] using all
 
-theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) {q : Place}
     (hq : q ∈ ctl.pendingDest) {x : String} (root : q.root = .binding f.act x) : Quiet store q := by
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
@@ -283,8 +283,8 @@ theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+        out := SeqRun.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+        agrees := agree, shared := SeqRun.shares_of_running run.share running rf.point rf.body state
         history := run }
     exact context_quiet d hq root
 
@@ -301,7 +301,7 @@ private theorem hole_quiet {tc : TypeCells Ty} {val : Valuation} {t : Store} {tr
   simpa [hx, hv] using he
 
 omit [Code C P] in
-private theorem waiting_quiet {R : Realized C P Ty} {m : Machine P} {frames : List (Frame P)} {p : Place}
+private theorem waiting_quiet {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame P)} {p : Place}
     {act : ActId} {x : String} (hx : p.root = .binding act x) :
     ∀ {callers : List (Frame P)} {holes : List Place} {f : Frame P}, R.SuspendedAgree m frames holes f callers →
       p ∈ holes ++ f.dests → act ∈ callers.map Frame.act → Quiet m.store p
@@ -314,7 +314,7 @@ private theorem waiting_quiet {R : Realized C P Ty} {m : Machine P} {frames : Li
     · exact waiting_quiet hx hs.2.2.2 (List.mem_append_left _ hp) hm
 
 /-- The place of a return in a binding is a waiting frame's. -/
-theorem return_act (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+theorem return_act (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) {g : Frame P} {rest : List (Frame P)} (split : callers = g :: rest)
     {q : Place} (hq : q ∈ f.dests) {a : ActId} {x : String} (root : q.root = .binding a x) :
     a ∈ callers.map Frame.act := by
@@ -329,7 +329,7 @@ theorem return_act (run : R.AgreedRun m) (running : RunningFrame R.code R.env m 
     | none => simp [h] at typed
     | some _ => rfl
   rw [split]
-  unfold Realized.rootTy at some_
+  unfold SeqRun.rootTy at some_
   simp only [stackRootTy] at some_
   split at some_
   · rename_i k hk
@@ -340,7 +340,7 @@ theorem return_act (run : R.AgreedRun m) (running : RunningFrame R.code R.env m 
 
 /-- After the row of a return the places it writes own nothing. -/
 theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers) {g : Frame P}
+    (running : R.Running m s st f) (stack : st.frames = f :: callers) {g : Frame P}
     {rest : List (Frame P)} (split : callers = g :: rest)
     (res : R.result m st f = .ok store evs ctl) {q : Place} (hq : q ∈ f.dests)
     (root : (∃ a x, q.root = .binding a x) ∨ ∃ o, q.root = .state o) : Quiet store q := by
@@ -354,8 +354,8 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
   · exact return_quiet reach run running stack res hq root
 
 /-- A row takes the handles its control carries from the store. -/
-theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepHandles R)
-    (count : Count R (fun _ => 0) m) (running : RunningFrame R.code R.env m s st f)
+theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : R.RowsKeepHandles)
+    (count : Count R (fun _ => 0) m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
     Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
@@ -363,7 +363,7 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
   have perm := (keeps m s st f fn j store evs ctl running rf.point res).1
   have agrees := (running_agrees run running stack).1

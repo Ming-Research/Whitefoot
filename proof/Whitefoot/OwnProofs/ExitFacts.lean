@@ -54,7 +54,7 @@ def parameterRoots {Ty : Type} (store : Store) (act : ActId) (b : Body Ty) : Pro
 
 /-- Read the analysis at a frame's current node, including the resume node
 of a caller and the destination of an exit with releases still pending. -/
-def atFrame {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
+def atFrame {C P Ty : Type} [DecidableEq Ty] (R : SeqRun C P Ty) (f : Frame P)
     (fact : Body Ty → AState Ty → Prop) : Prop :=
   ∀ fn j b a, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     R.stateAt fn j = some a → fact b a
@@ -63,7 +63,7 @@ def atFrame {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
 bindings and selections, entry targets and argument temporaries alone.
 When it consumes only a part, another release still covers that root for
 `ownersLive`. -/
-def bindingRelease {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (store : Store)
+def bindingRelease {C P Ty : Type} [DecidableEq Ty] (R : SeqRun C P Ty) (store : Store)
     (f : Frame P) (p : Place) (tail : List Pending) : Prop :=
   ∃ x, p.root = .binding f.act x ∧
     (∀ y, x ≠ entryName y) ∧ (∀ i, x ≠ tempName "arg" i) ∧
@@ -78,7 +78,7 @@ end ExitFacts
 /-- The strand has no redirects. The stack is newest first, and a waiting
 frame's references cannot name bindings of a frame above it. -/
 def ExitStackOrigins : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P),
     R.Reached m → m.ended = none → m.strand? s = some st →
     st.redirect = [] ∧ st.frames.Pairwise (fun f g => g.act.2 < f.act.2) ∧
@@ -90,11 +90,11 @@ def ExitStackOrigins : Prop :=
 frames' holders have matching records disjoint from the coming scope end.
 The running frame is still at the source point here. -/
 def ScopeExitRecords : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
     (fn j : Nat) (o : AState Ty) (store : Store) (evs : List RowEvent) (ends : List String)
     (rs : List (Place × (Owned → List ObjId))) (n : P),
-    R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.Reached m → R.Running m s st f → st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → R.outAt fn j = some o →
     R.result m st f = .ok store evs (.scopeExit ends rs n) →
     let trace := (m.afterRow s store evs).trace
@@ -105,10 +105,10 @@ def ScopeExitRecords : Prop :=
 /-- A self transfer binds each reference parameter again in this row.
 Every earlier scope end precedes this binding, even for an unchanged target. -/
 def TransferRecords : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat)
     (b : Body Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (n : P),
-    R.Reached m → RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    R.Reached m → R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     R.prog[fn]? = some b → b.nodes[j]? = some node → node.transfers = true →
     R.result m st f = .ok store evs (.goto n) →
     let trace := (m.afterRow s store evs).trace
@@ -124,7 +124,7 @@ has no frame left: it releases that result, and the retirement of its last
 activation is the last work it owes [WAIT-3]. A realized transfer is a jump,
 so no other step queues a retirement. -/
 def PendingHeadOrigin : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P) (head : Pending) (tail : List Pending),
     R.Reached m → m.ended = none → m.strand? s = some st → st.pending = head :: tail →
     match head with

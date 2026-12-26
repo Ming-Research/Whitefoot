@@ -1,4 +1,4 @@
-import Whitefoot.StopStatements
+import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.OwnProofs.CountedRuns
@@ -227,7 +227,7 @@ theorem machineStopsExcluded : MachineStopsExcluded := by
 namespace Stops
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {why : String}
 
 /-- The control of a realized row is one the relation admits. -/
@@ -236,7 +236,7 @@ theorem row_control (reach : R.Reached m) (live : m.ended = none) (hs : m.strand
     (hf : st.frames = f :: callers) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl) :
     (ctl.realizable || ctl.concurrent) = true := by
-  have run : RunningFrame R.code R.env m s st f := ⟨reach.2.2.1, live, hs, hp, hm, callers, hf⟩
+  have run : R.Running m s st f := ⟨reach.2.2.1, live, hs, hp, hm, callers, hf⟩
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   rw [hr] at hz
   exact stepRealizes_controls hz
@@ -254,9 +254,9 @@ end
 
 end Stops
 
-theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
+theorem SeqRun.unadmittedStopsExcluded : SeqRun.UnadmittedStopsExcluded := by
   intro C P Ty _ _ R m s why premises ⟨step, _, site, hsite, hgroup⟩
-  have reach := Realized.reached_of_premises premises
+  have reach := SeqRun.reached_of_premises premises
   obtain ⟨live, st, hs, hc, hx⟩ := stuck_at step
   have found : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st found

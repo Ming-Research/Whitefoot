@@ -1,4 +1,4 @@
-import Whitefoot.StopStatements
+import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.GuardReads
 import Whitefoot.OwnProofs.LaterAccesses
@@ -31,7 +31,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Wherever a row is cut, what it does next is defined, given the three
 statements on rows. -/
 theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
-    (transfer : TransferAccessesDefined) (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+    (transfer : TransferAccessesDefined) (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) : d.row.StartsDefined d.st.reach d.store := by
@@ -76,9 +76,9 @@ open RowStops Stops
 holds between a row's events, an event's later accesses, a transfer's, and a
 guard's reads. -/
 theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
-    (transfer : TransferAccessesDefined) (guard : GuardReadsDefined) : RowStopsExcluded := by
+    (transfer : TransferAccessesDefined) (guard : GuardReadsDefined) : SeqRun.RowStopsExcluded := by
   intro C P Ty _ _ R m s why premises attempt headers transfers named states ⟨step, owned, site, hsite, hgroup⟩
-  have reach := Realized.reached_of_premises premises
+  have reach := SeqRun.reached_of_premises premises
   obtain ⟨live, st, hs, hc, hx⟩ := stuck_at step
   have found : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st found
@@ -108,7 +108,7 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
         | nil => exact .inl rfl
         | cons f callers => exact .inr ⟨f, callers, rfl⟩
       · simp [hm, hf] at hsite
-      · have run : RunningFrame R.code R.env m s st f := ⟨reach.2.2.1, live, hs, hp, hm, callers, hf⟩
+      · have run : R.Running m s st f := ⟨reach.2.2.1, live, hs, hp, hm, callers, hf⟩
         obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reach run
         have goes : ∀ row u acc, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
             row.StartsDefined st.reach u := fun row u acc path =>
@@ -178,11 +178,11 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
       cases hgroup
 
 /-- No row is stuck for a reason of chapter 7's. -/
-theorem rowStopsExcluded : RowStopsExcluded :=
+theorem SeqRun.rowStopsExcluded : SeqRun.RowStopsExcluded :=
   rowStopsExcluded_of partBoundariesHold laterAccessesDefined transferAccessesDefined guardReadsDefined
 
 /-- No strand of a realized run is stuck for a reason of chapter 7's. -/
-theorem ownershipStepsProgress : OwnershipStepsProgress :=
-  ownershipStepsProgress_of rowStopsExcluded
+theorem SeqRun.ownershipStepsProgress : SeqRun.OwnershipStepsProgress :=
+  SeqRun.ownershipStepsProgress_of SeqRun.rowStopsExcluded
 
 end Kernel

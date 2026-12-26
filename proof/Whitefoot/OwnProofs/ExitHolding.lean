@@ -25,17 +25,17 @@ namespace Hold
 
 open ExitFacts BinderSet Pr Strands ControlSame
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-! ## The start of a run -/
 
 /-- The first function of a realized program has a body: its first node is where the
 start's one frame runs. -/
 theorem start_body {K : Machine P → Prop} (h : R.ReachedWith K m) : ∃ b, R.prog[0]? = some b := by
-  have hrun : RunningFrame R.code R.env (Machine.start R.code : Machine P) []
+  have hrun : R.Running (Machine.start R.code : Machine P) []
       { id := [], frames := [{ point := Code.entry R.code, act := ([], 0), origin := [] }] }
       { point := Code.entry R.code, act := ([], 0), origin := [] } :=
-    ⟨Reaches.refl _, rfl, by first | rfl | simp [Machine.strand?, Machine.start], rfl, rfl,
+    ⟨h.2.2.1.start, rfl, by first | rfl | simp [Machine.strand?, Machine.start], rfl, rfl,
       [], rfl⟩
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 hrun
   have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
@@ -84,7 +84,7 @@ theorem hold_start {K : Machine P → Prop} (h : R.ReachedWith K m) : HoldInv R 
 
 /-- No place the call a strand waits for the host at names is the binding of
 a statement open in that strand. -/
-def HostAvoids (R : Realized C P Ty) (y : Strand P) : Prop :=
+def HostAvoids (R : SeqRun C P Ty) (y : Strand P) : Prop :=
   ∀ k dest writes next produced, y.mode = .host k dest writes next produced →
     ∀ q ∈ dest :: writes, q.path = [] → ∀ a x, PrS R y a x → q.root ≠ .binding a x
 
@@ -158,7 +158,7 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have hrun : RunningFrame R.code R.env m s st f :=
+        have hrun : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
@@ -211,6 +211,7 @@ theorem hold_inv {K : Machine P → Prop} (h : R.ReachedWith K m) : HoldInv R m 
     subst hy
     cases hm
   intro m₁ m₂ src hr _ ⟨inv, avoids⟩ step
+  have step := hr.2.2.1.honest step
   have hrm := hr.2.2.1
   cases src with
   | strand s =>
@@ -260,7 +261,7 @@ theorem unheld {s : StrandId} {st : Strand P} (reach : R.Reached m) (hs : m.stra
   obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
   have same : q = (z, (m.counts z).creations) := by simpa using List.find?_some hq
   subst same
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
   exact Nat.lt_irrefl _ (wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq))
 
 end Hold

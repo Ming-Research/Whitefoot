@@ -18,7 +18,7 @@ namespace StepShares
 
 open SharesKept
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' m1 : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' m1 : Machine P} {s : StrandId}
   {st X : Strand P}
 
 /-- A step that replaces one strand by one with its frames keeps every
@@ -94,7 +94,7 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
   | nil => rw [before] at mem; cases mem
   | cons f0 rest =>
     have after : o'.frames = f0 :: rest := stack.trans before
-    refine keeps.land reach wf' (SharesKept.carried reach hfrom.2.2.2.1 ho ho' before after rfl ?_)
+    refine keeps.land reach wf' (SharesKept.carried reach hfrom.2.2.2.2.2.2.2 ho ho' before after rfl ?_)
     rw [before] at mem
     rcases List.mem_cons.mp mem with rfl | hg
     · exact .inl ⟨rfl, rfl⟩
@@ -116,7 +116,7 @@ theorem frameless_keep (hfrom : R.StepFrom m s st m') (gone : st.frames = [])
     rw [eq] at ho
     rw [Option.some.inj (ho.symm.trans hfrom.2.2.1), gone] at mem
     cases mem
-  exact others_keep hfrom.1 hfrom.2.2.2.1 live hfrom.2.1 hfrom.2.2.2.2.1 ho ho' stack
+  exact others_keep hfrom.1 hfrom.2.2.2.2.2.2.2 live hfrom.2.1 hfrom.2.2.2.2.1 ho ho' stack
     (ranges (ranges_at live hfrom.2.1 ho mem)) (fun r reads => same t _ r ne reads) g mem'
 
 /-- Every step a strand owes. -/
@@ -141,7 +141,7 @@ theorem _root_.Kernel.owedStepShares : OwedStepShares := by
         (show ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s from sid) rfl
         extends'.strands (by rw [eq] at ho'; exact ho')
       have mem : g ∈ o.frames := by rw [← stack]; exact mem'
-      exact others_keep reach step live agree shares ho ho' stack
+      exact others_keep reach hfrom.2.2.2.2.2.2.2 live agree shares ho ho' stack
         (by rw [store]; exact ranges_at live agree ho mem) (fun r _ => by rw [store]) g mem'
     | release p walk =>
       obtain ⟨m1, pend, e, release, eq⟩ := ConsumeKeeps.release_step_shape step hs hp

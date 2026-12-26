@@ -28,7 +28,7 @@ The fact is an instance of the induction over a run in `FrameSteps.lean`, so
 it holds of the frames of every strand. -/
 
 section
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m N : Machine P} {s : StrandId}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m N : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {u v : Store} {t t' : History} {es : List RowEvent}
 
 /-- The row that called a frame saves the frame's destinations and the point
@@ -36,12 +36,12 @@ where the frame below it waits. Each reference an entry binding of that
 caller holds is as `entries` says, from the store where that row started. A
 strand's first frame saves nothing, and its function takes only values: it is
 the program's entry or the function a start names. -/
-private def CalledBy (R : Realized C P Ty) (entries : Store → ActId → Prop) (fn : Option Nat)
+private def CalledBy (R : SeqRun C P Ty) (entries : Store → ActId → Prop) (fn : Option Nat)
     (dests : List Place) : List (Frame P) → Prop
   | [] => dests = [] ∧ ∀ i b, fn = some i → R.prog[i]? = some b → ∀ x ty, (x, ty, BindMode.ref) ∉ b.params
   | g :: _ =>
     ∃ m s st f store evs entry args,
-      R.Reached m ∧ RunningFrame R.code R.env m s st f ∧ f.act = g.act ∧
+      R.Reached m ∧ R.Running m s st f ∧ f.act = g.act ∧
       R.result m st f = .ok store evs (.call entry args dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = fn ∧ entries m.store g.act
 
@@ -93,7 +93,7 @@ private theorem EntriesRecorded.held (logged : ExitHistory.Logged u t) {s : Stor
   exact hw'
 
 /-- A row goes on in its function. -/
-private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
     ∃ fn j, ∃ node : Node Ty, R.nodeOf f.point = some (fn, j) ∧ Strands.ControlStays R.nodeOf fn node ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
@@ -153,7 +153,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
 /-- A call leaves the caller's entry bindings with the references its row
 started with. -/
 private theorem call_entries_recorded {entry n : P} {args : List (String × Held)} {dests : List Place}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.call entry args dests n)) (after : R.Reached N)
     (store : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
     EntriesRecorded N.store N.trace m.store f.act := by
@@ -173,7 +173,7 @@ private theorem call_entries_recorded {entry n : P} {args : List (String × Held
 
 /-- The function a start names takes only values [WAIT-2]. -/
 private theorem start_values {entry n : P} {args : List (String × Held)} {dest : Option Place}
-    {walk : Option (Owned → List ObjId)} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {walk : Option (Owned → List ObjId)} (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.start entry args dest n walk)) :
     ∀ i b, (R.nodeOf entry).map Prod.fst = some i → R.prog[i]? = some b →
       ∀ x ty, (x, ty, BindMode.ref) ∉ b.params := by
@@ -203,7 +203,7 @@ private theorem start_values {entry n : P} {args : List (String × Held)} {dest 
   · cases last
 
 /-- The saved call as a fact of the induction over a run. -/
-private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
+private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.facts where
   At u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
@@ -237,7 +237,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts w
 
 /-- The saved call of each frame, with the caller's entry references read in
 the store `now`. -/
-private def Calls (R : Realized C P Ty) (now : Store) : List (Frame P) → Prop
+private def Calls (R : SeqRun C P Ty) (now : Store) : List (Frame P) → Prop
   | [] => True
   | f :: fs => CalledBy R (fun s a => CallScope.EntriesFrom s now a) ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧
       Calls R now fs
@@ -284,7 +284,7 @@ private theorem reached_calls (h : R.Reached m) (live : m.ended = none) (mem : s
 began it: its destinations and the point where its caller waits come from one
 execution of the caller's row, and each reference an entry binding of the
 caller holds in `now` was there when that row started. -/
-def StackBelow (R : Realized C P Ty) (now : Store) : Nat → List (Frame P) → Prop
+def StackBelow (R : SeqRun C P Ty) (now : Store) : Nat → List (Frame P) → Prop
   | _, [] => True
   | n, f :: fs => f.origin = f.act.1 ∧ f.act.2 < n ∧
     CalledBy R (fun s a => CallScope.EntriesFrom s now a) ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧
@@ -315,7 +315,7 @@ private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
 
 /-- Each strand of a machine a realized run reaches keeps the calls that began
 its frames, in every program. -/
-theorem Realized.ReachedWith.stack (h : R.ReachedWith R.facts m) (live : m.ended = none) (hs : m.strand? s = some st) :
+theorem SeqRun.ReachedWith.stack (h : R.ReachedWith R.facts m) (live : m.ended = none) (hs : m.strand? s = some st) :
     StackBelow R m.store (m.counts st.id).acts st.frames := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   refine stackBelow (StackOrder.activationOrder h mem) (StackOrder.frameOrigin h mem) (fun g hg => ?_)
@@ -326,7 +326,7 @@ theorem Realized.ReachedWith.stack (h : R.ReachedWith R.facts m) (live : m.ended
 end
 
 section
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- A strand's first frame runs a function with no reference parameter, so
 its row has no entry and it writes nothing through a reference. -/

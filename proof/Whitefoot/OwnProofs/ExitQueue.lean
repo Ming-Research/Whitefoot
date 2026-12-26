@@ -23,7 +23,7 @@ variable {C P Ty : Type} {b : Body Ty} {a : AState Ty}
 /-- A local release can affect neither a surviving holder nor any of its
 possible local targets or key sets. A release below the root leaves the root
 due. The binding is no reference variable of the frame's function. -/
-def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
+def DueBinding [DecidableEq Ty] (R : SeqRun C P Ty) (f : Frame P)
     (p : Place) (tail : List Pending) : Prop :=
   ∃ x, p.root = .binding f.act x ∧
     (∀ y, x ≠ entryName y) ∧ (∀ i, x ≠ tempName "arg" i) ∧
@@ -35,7 +35,7 @@ def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
 
 /-- The pending work of one strand, with the remaining queue attached
 to each entry. Other strands' work never enters this queue. -/
-def DueHead [DecidableEq Ty] (R : Realized C P Ty) (s : StrandId) (fs : List (Frame P))
+def DueHead [DecidableEq Ty] (R : SeqRun C P Ty) (s : StrandId) (fs : List (Frame P))
     (head : Pending) (tail : List Pending) : Prop :=
   match head with
   | .endOfLife _ receiver => receiver = none
@@ -45,7 +45,7 @@ def DueHead [DecidableEq Ty] (R : Realized C P Ty) (s : StrandId) (fs : List (Fr
     ∃ a : ActId, fs = [] ∧ a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]
   | .drop a => fs = [] ∧ a.1 = s ∧ tail = []
 
-def Due [DecidableEq Ty] (R : Realized C P Ty) (s : StrandId) (fs : List (Frame P))
+def Due [DecidableEq Ty] (R : SeqRun C P Ty) (s : StrandId) (fs : List (Frame P))
     (ps : List Pending) : Prop :=
   ∀ i head tail, ps.drop i = head :: tail → DueHead R s fs head tail
 
@@ -142,7 +142,7 @@ private theorem queued_places (rs : Releases) : pendingPlaces (queued rs) = rs.m
   | nil => rfl
   | cons r rs ih => exact congrArg (List.cons r.1) ih
 
-variable [Code C P] {R : Realized C P Ty} {m : Machine P}
+variable [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
 omit [Code C P] in
 theorem edge_lt {fn j k : Nat} {node : Node Ty} (form : programFormed R.tc R.pr R.prog = true)
@@ -219,7 +219,7 @@ private theorem drop_queued (i : Nat) (rs : Releases) :
 cannot run because releases are due. -/
 private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) ∧
       ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x := by
@@ -300,7 +300,7 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
 cannot run because releases are due. -/
 theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) :=
   (scope_both reach run res callers).1
@@ -309,7 +309,7 @@ theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
 leaves scope: no release of an object's state or value. -/
 theorem scope_places {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
     ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x :=
   (scope_both reach run res []).2

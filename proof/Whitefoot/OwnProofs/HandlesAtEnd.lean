@@ -74,13 +74,13 @@ theorem state_handles {s : Store} (unique : Unique s)
 
 end Lists
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- After the entry's return with a handle-free status, each object has as many
 handles as the states hold of it, and each state still there belongs to an
 object with a handle. -/
-theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : StartsWalkTheirType R)
-    (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
+theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : R.StartsWalkTheirType)
+    (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : R.ReturnedCopiesOwnNothing)
     (reach : R.Reached m)
     (count : Count R (fun _ => 0) m) (done : m.ended.isSome = true)
     (status : ∀ v, m.ended = some (.owned v) → v.handles = []) :
@@ -115,7 +115,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
       exact ⟨h1, h2, h3, h4⟩
     · obtain ⟨h1, h2, h3, h4, _⟩ := over y hy (rest y hy root)
       exact ⟨h1, h2, h3, h4⟩
-  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
+  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1.raw).2.1
   have clean : ∀ a ∈ m.store.acts, Clean m.store a := by
     intro a ha
     obtain ⟨y, hy, _, cover⟩ := count.cover a ha
@@ -164,10 +164,10 @@ end HandlesAtEnd
 
 /-- The terminal part of release exactly once holds of every realized program
 whose reached machines agree with the analysis. -/
-theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.TerminalHandles := by
   intro wf row _ frames keeps bare exits starts graph copies _ m premises trace _ done status noHost
-  have reach := Realized.reached_of_premises premises
+  have reach := SeqRun.reached_of_premises premises
   rcases CountSteps.counted keeps bare exits starts reach (hRun m reach) with count | ⟨_, _, host⟩
   · obtain ⟨left, held⟩ := HandlesAtEnd.settled row frames starts graph copies reach count done status
     have balance := trace.2.1
@@ -175,7 +175,7 @@ theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realize
     · have := balance o
       have := left o
       omega
-    · have root := Store.root?_of_mem (wf C P R.code R.env m reach.2.2.1).2.1 mem
+    · have root := Store.root?_of_mem (wf C P R.code R.env m reach.2.2.1.raw).2.1 mem
       have := held o (by rw [root]; rfl)
       have := balance o
       omega
@@ -187,10 +187,10 @@ the run reaches is what `allAgree_of_reached` gives from the step obligations
 of `FramesAgree`. -/
 theorem releasedExactlyOnce_of_obligations
     (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P) :
-    R.premises m → RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
-    programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
+    R.premises m → R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType →
+    programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     HandlesEndedOrKept m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
@@ -198,7 +198,7 @@ theorem releasedExactlyOnce_of_obligations
         d.kind = .access a ∧ a.kind = .consume) ∧
     R.OwnersReleasedAtRows m := by
   intro hm rows bare exits starts graph copies
-  have hp := Realized.reached_of_premises hm
+  have hp := SeqRun.reached_of_premises hm
   have frames : R.ReachableFrames := fun m h => (hRun m h).agree
   have trace := ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1
   have owners := scopeAndReturn R hWF hRow hEdge frames rows exits graph copies
@@ -265,12 +265,12 @@ theorem HandlesEndedOrKept.allEnded {P : Type} {m : Machine P} (h : HandlesEnded
 a handle-free status. -/
 theorem allHandlesEnded_of_sequential
     (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
-    (hm : R.premises m) (rows : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
-    (starts : StartsWalkTheirType R) (graph : programReleasesOwners R.tc R.pr R.prog = true)
-    (copies : ReturnedCopiesOwnNothing R) : AllHandlesEnded m := by
-  have hp := Realized.reached_of_premises hm
+    (hm : R.premises m) (rows : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (exits : R.ExitsWalkTheirType)
+    (starts : R.StartsWalkTheirType) (graph : programReleasesOwners R.tc R.pr R.prog = true)
+    (copies : R.ReturnedCopiesOwnNothing) : AllHandlesEnded m := by
+  have hp := SeqRun.reached_of_premises hm
   have frames : R.ReachableFrames := fun m h => (hRun m h).agree
   exact Terminal.allHandlesEnded hseq hWF hRun rows bare (scopeAndReturn R hWF hRow hEdge frames rows exits graph copies) hm
     (ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1)

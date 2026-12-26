@@ -15,7 +15,7 @@ namespace Kernel.ExitHistory
 
 open Strands
 
-variable {C P Ty : Type} [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty}
   {s : StrandId} {fs : List (Frame P)} {ps qs : List Pending} {p : Pending}
   {m n : Machine P} {st : Strand P} {e : List Effect}
 
@@ -93,7 +93,7 @@ private theorem Due.discarded {a : ActId} {walk : Owned → List ObjId} (id : a.
     Due R s [] [.release (discardedResultPlace a) walk, .drop a] :=
   Due.cons (.inr (.inr ⟨a, rfl, id, rfl, rfl⟩)) (Due.cons ⟨rfl, id, rfl⟩ Due.nil)
 
-private def Queues (R : Realized C P Ty) (xs : List (Strand P)) :=
+private def Queues (R : SeqRun C P Ty) (xs : List (Strand P)) :=
   ∀ x ∈ xs, Due R x.id x.frames x.pending
 
 variable {xs : List (Strand P)}
@@ -267,7 +267,7 @@ private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} 
       cases hfr : st.frames with
       | nil => simp [hfr] at step
       | cons f callers =>
-        have run : RunningFrame R.code R.env m s st f :=
+        have run : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, mode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at step
@@ -321,6 +321,7 @@ theorem due_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (found : m.s
     subst hx
     exact Due.nil
   intro x y src hr _ h step
+  have step := hr.2.2.1.honest step
   have path := hr.2.2.1
   cases src with
   | host =>
@@ -360,7 +361,7 @@ private theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
   exact (tracked fn j b a pt body state).away hg valid away awayKeys hv ht
 
 theorem pendingOfAligned
-    (frames : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (frames : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
       (m : Machine P) (st : Strand P), R.Reached m → m.ended = none → st ∈ m.strands →
       st.pending ≠ [] → ∀ f ∈ st.frames, Aligned R m.store f) :
     PendingHeadOrigin := by

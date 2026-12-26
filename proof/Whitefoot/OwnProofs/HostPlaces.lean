@@ -478,13 +478,13 @@ end Below
 
 /-- What holds of each row that ends in a host call holds of the row of a
 running frame that ends in one. -/
-theorem with_control {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+theorem with_control {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned}
     {waits : Bool} {dest : Place} {writes : List Place} {n : P}
-    {Q : Realized C P Ty → Machine P → Frame P → Strand P → Store → Prop}
+    {Q : SeqRun C P Ty → Machine P → Frame P → Strand P → Store → Prop}
     (use : ∀ d : RowDone C P Ty, d.st.frames = d.f :: callers → d.ctl = .host name args waits dest writes n →
       Q d.R d.m d.f d.st d.store)
-    (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
     Q R m f st store := by
@@ -494,18 +494,18 @@ theorem with_control {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : 
   let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs
       ctl := .host name args waits dest writes n, reached := reach, running, point, body, atNode, ordinary, state
-      out, result := res, agrees, shared := Realized.shares_of_running run.share running point body state
+      out, result := res, agrees, shared := SeqRun.shares_of_running run.share running point body state
       history := run }
   exact use d stack rfl
 
 /-- `with_control`, with what the relation says of the call (`HostCall`). -/
-theorem with_call {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+theorem with_call {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned}
     {waits : Bool} {dest : Place} {writes : List Place} {n : P}
-    {Q : Realized C P Ty → Machine P → Frame P → Strand P → Store → Prop}
+    {Q : SeqRun C P Ty → Machine P → Frame P → Strand P → Store → Prop}
     (use : ∀ d : RowDone C P Ty, d.st.frames = d.f :: callers → HostCall d dest writes →
       Q d.R d.m d.f d.st d.store)
-    (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
     Q R m f st store :=

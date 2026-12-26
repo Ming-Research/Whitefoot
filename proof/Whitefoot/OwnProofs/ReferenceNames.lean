@@ -51,7 +51,7 @@ theorem selects_some {v : Held} {ts : List Place} (h : v.targets = some ts) : �
 variable {C P Ty : Type} [DecidableEq Ty]
 
 /-- `Names` at a frame's point. -/
-def NamesAt (R : Realized C P Ty) (u : Store) (g : Frame P) : Prop :=
+def NamesAt (R : SeqRun C P Ty) (u : Store) (g : Frame P) : Prop :=
   ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → Names u g.act b
 
 /-! ## What a call passes -/
@@ -74,13 +74,13 @@ private theorem passed_ref {c : Ctx Ty} {val : Valuation} {store : Store} {act :
   obtain ⟨p, _, ha, _⟩ := argsMatch_ref hm hk ref
   exact typed_ref ht ha hp
 
-variable [Code C P] {R : Realized C P Ty} {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+variable [Code C P] {R : SeqRun C P Ty} {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
   {u : Store} {es : List RowEvent}
 
 /-- Of the values a realized call binds, only those of reference parameters
 and their entry copies are references. -/
 theorem call_refs {entry resume : P} {args : List (String × Held)} {dests : List Place}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.call entry args dests resume)) :
     ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ (args.map Prod.fst).Nodup ∧
       cb.boundNames.Nodup ∧
@@ -202,7 +202,7 @@ theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.
 
 /-- A row keeps the names of its activation's references, and goes on in the
 same function. -/
-theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (input : NamesAt R m.store f) :
     ∃ fn, ∃ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b ∧ Names u f.act b ∧ Strands.ControlStays R.nodeOf fn node ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
@@ -230,7 +230,7 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+        out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     exact ordinary_names d before
   | true =>
     have single := SelfTransfer.singleton reach.1.2.2.2.1 body hn formed tr
@@ -288,7 +288,7 @@ private theorem lands_of {t : History} {h : List ObjId} {callers : List (Frame P
 /-! ## The frames a step begins -/
 
 theorem call_names {entry n : P} {args : List (String × Held)} {dests : List Place}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.call entry args dests n)) :
     NamesAt R (bindArgs u (f.origin, (m.counts f.origin).acts) args)
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } := by
@@ -322,7 +322,7 @@ theorem call_names {entry n : P} {args : List (String × Held)} {dests : List Pl
   · exact (StateRuns.unbound reach run res ne (StateRuns.fresh_call reach f.origin) hx point).elim
 
 theorem start_names {entry n : P} {args : List (String × Held)} {dest : Option Place}
-    {walk : Option (Owned → List ObjId)} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {walk : Option (Owned → List ObjId)} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.start entry args dest n walk)) :
     NamesAt R (bindArgs u (f.origin ++ [(m.counts f.origin).started], 0) args)
       { point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
@@ -361,7 +361,7 @@ theorem start_names {entry n : P} {args : List (String × Held)} {dest : Option 
 /-! ## The run -/
 
 /-- The names of references as a fact of the induction over a run. -/
-def nameTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
+def nameTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Tracking R K where
   At u _ _ g _ := NamesAt R u g
   Wait _ _ _ _ _ := True
   Closed _ := True

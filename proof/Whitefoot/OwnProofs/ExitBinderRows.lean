@@ -22,7 +22,7 @@ and the stack gives the root no type (`RowRoots.root_same`).
 namespace Kernel
 namespace BinderRows
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
 /-- The row of a running frame at an ordinary node keeps the root of binding
@@ -30,7 +30,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 the node writes the binding whole when `a` is the frame's activation. -/
 theorem ordinary_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {a : ActId} {x : String}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (tr : node.transfers = false)
@@ -63,14 +63,14 @@ theorem ordinary_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+      out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }
   exact RowRoots.root_same d (Root.binding a x) (fun e he y hy => hw c a0 hcb formed e he y hy) hnone
 
 /-- The row of a running frame keeps the root of a binding of another
 activation that the stack gives no type. -/
 theorem ordinary_keeps_other {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat}
     {b : Body Ty} {node : Node Ty} {a : ActId} {x : String}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (tr : node.transfers = false) (ne : a ≠ f.act)
@@ -84,7 +84,7 @@ on entry keeps the root of that statement's binding in the frame's activation,
 where the stack gives the root no type. -/
 theorem ordinary_keeps_open {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat}
     {b : Body Ty} {node : Node Ty} {x : String}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (tr : node.transfers = false)

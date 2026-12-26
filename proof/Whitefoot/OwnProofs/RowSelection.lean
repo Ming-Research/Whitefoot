@@ -145,8 +145,8 @@ theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) 
   cases hqr : q.root with
   | binding a n => exact .inr (.inr (.inl ⟨a, n, hqr, by simpa [outsideAct, hqr] using out⟩))
   | constant c => exact .inl ⟨c, hqr⟩
-  | frozen o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
-  | word o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+  | frozen o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
+  | word o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
   | state o =>
     have unbound : ExitFacts.entryRecords d.m.trace d.f.act d.b o →
         RowKept.Guarded (Foreign d) (rowEntryTargets d.m.store d.b d.f.act d.j) q := fun recorded =>

@@ -1,5 +1,5 @@
 import Whitefoot.FirstCaseRealizes
-import Whitefoot.OwnProofs.CountedRuns
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # The joint count takes no liveness premise
@@ -25,7 +25,7 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) :
     StatementObjectsLive (P := P) R.code R.env ∧
-      ∀ m, Reaches R.code R.env (Machine.start R.code) m → BeginsUnheld R m ∧ R.Reached m ∧ HandlesCountedIn m :=
+      ∀ m, Reaches R.code R.env (Machine.start R.code) m → BeginsUnheld R.run m ∧ R.run.Reached m ∧ HandlesCountedIn m :=
   ⟨statementObjectsLive_of_realizes real holds constants keeps bare exits starts waiting contents, fun m reach =>
     have all := reached_of_realizes real holds constants keeps bare exits starts waiting contents m reach
     ⟨all.2.1, all.1, all.2.2.2⟩⟩
@@ -37,16 +37,17 @@ theorem firstCase_waits : WaitsFormed (fun _ => true) firstCaseBodies := by
 /-- In the first case a strand that begins a statement holds nothing, at every
 machine an execution reaches. -/
 theorem firstCase_beginsUnheld (env : Env) (m : Machine SourcePt)
-    (reach : Reaches firstCaseCode env (Machine.start firstCaseCode) m) : BeginsUnheld (firstCaseRun env) m :=
+    (reach : Reaches firstCaseCode env (Machine.start firstCaseCode) m) : BeginsUnheld (firstCaseRun env).run m :=
   have met := firstCase_premises env m reach
   beginsUnheld_of_waits (K := fun _ => True) ⟨_, firstCase_waits⟩
-    ⟨met.1, met.2.1, reach, firstCase_consts, fun _ _ _ => trivial⟩
+    ⟨Realized.run_realizes.mpr met.1, Realized.run_provesHolds.mpr met.2.1, Realized.run_at.mpr reach, firstCase_consts,
+      fun _ _ _ => trivial⟩
 
 example (env : Env) (keeps : RowsKeepHandles (firstCaseRun env))
     (bare : HostValuesHoldNoHandle (firstCaseRun env)) (exits : ExitsWalkTheirType (firstCaseRun env))
     (starts : StartsWalkTheirType (firstCaseRun env)) (m : Machine SourcePt)
     (reach : Reaches firstCaseCode env (Machine.start firstCaseCode) m) :
-    (firstCaseRun env).Reached m ∧ BeginsUnheld (firstCaseRun env) m ∧ (firstCaseRun env).AgreedRun m ∧
+    (firstCaseRun env).run.Reached m ∧ BeginsUnheld (firstCaseRun env).run m ∧ (firstCaseRun env).run.AgreedRun m ∧
       HandlesCountedIn m :=
   have met := firstCase_premises env (Machine.start firstCaseCode) (.refl _)
   reached_of_realizes (R := firstCaseRun env) met.1 met.2.1 firstCase_consts keeps bare exits starts

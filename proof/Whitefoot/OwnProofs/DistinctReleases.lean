@@ -905,7 +905,7 @@ end ExitPlaces
 open ExitPlaces in
 /-- No pending release of an exit is of the place of an earlier one or of a
 place under it. -/
-theorem releasesOrdered : OnReleaseEdge fun _ rel => rel.Pairwise fun x y => x.1.covers y.1 = false := by
+theorem releasesOrdered : SeqRun.OnReleaseEdge fun _ rel => rel.Pairwise fun x y => x.1.covers y.1 = false := by
   intro C P Ty _ _ R m st f fn j hr he store evs ends rel n hrow
   have real := realizes_of_runs hr
   obtain ⟨c, a, nd, hat⟩ := nodeAt_running hr

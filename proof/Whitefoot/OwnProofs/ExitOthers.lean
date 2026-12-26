@@ -148,9 +148,9 @@ theorem rangesWellFormed_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {s
 
 /-- The node of a row whose control is no jump is an ordinary one, and has an
 input and an output state. -/
-theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+theorem row_node {C : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n) {fn j : Nat} {b : Body Ty}
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
     ∃ node a o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.stateAt fn j = some a ∧
@@ -183,7 +183,7 @@ theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
   exact ⟨node, _, _, hnd, ordinary, Realized.stateAt_of (R := R) hb hi,
-    Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
+    SeqRun.outAt_of (R := R) hb (pass.atNode lt).after⟩
 
 /-- Whether a waiting call can install its result at a place reads the store
 only under the place's root. -/
@@ -202,7 +202,7 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
 /-- A waiting frame keeps ready the places the frame above it saved for its
 return, where the store agrees at every root the strand reads and the states
 those places lie in are held. -/
-theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+theorem pendingHeld_local {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable id holding) m.store m'.store)
     (hids : ∀ g ∈ frames, g.act.1 = id)
     (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ExitFacts.stateHeld holding d.root) :
@@ -249,7 +249,7 @@ open StrandLocal ExitSeparate
 store agrees with `m`'s at every root `t` reads, whose trace adds events apart
 from those roots, and which gives each frame a valuation that carries the one
 it had. No step need lead there: the statement is of a store and a trace. -/
-theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {v : Machine P → Frame P → Valuation} {m m' : Machine P} {t : StrandId} {other : Strand P}
     {holes releasing : List Place} (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
     (hother : m.strand? t = some other) (single : (m'.store.roots.map (·.1)).Nodup)
@@ -262,12 +262,12 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
     (hval : ∀ g ∈ other.frames, ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
       R.stateAt fn j = some a →
       v m' g = v m g ∨ CapturesCarried R.tc (reboundAt b j) a (v m g) (v m' g) m'.store g.act)
-    (old : ({ R with val := v } : Realized C P Ty).StackAgrees m holes releasing other.frames) :
-    ({ R with val := v } : Realized C P Ty).StackAgrees m' holes releasing other.frames := by
+    (old : ({ R with val := v } : SeqRun C P Ty).StackAgrees m holes releasing other.frames) :
+    ({ R with val := v } : SeqRun C P Ty).StackAgrees m' holes releasing other.frames := by
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
   have hids : ∀ g ∈ other.frames, g.act.1 = t :=
     fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (ExitOthers.strand_id hother)
-  have wf0 := reachableWellFormed C P R.code R.env m reach.2.2.1
+  have wf0 := reachableWellFormed C P R.code R.env m reach.2.2.1.raw
   have hwalk : WalkFacts (Readable t other.holding) m.store :=
     walkFacts_readable reach t other.holding hrangeOld
   have hframes : ∀ g ∈ other.frames, ∀ n, Readable t other.holding (.binding g.act n) :=
@@ -287,11 +287,11 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
 were, where the store agrees before and after at every root `t` reads, the
 events the step adds are apart from those roots, and the range references stay
 well formed. -/
-theorem ExitOthers.stackAgrees_kept {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem ExitOthers.stackAgrees_kept {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {m m' : Machine P} {src : StepSource} {t : StrandId} {other other' : Strand P} {holes releasing : List Place}
     (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
     (goes : src ≠ .terminate)
-    (step : stepAt R.code R.env m src = some m') (hother : m.strand? t = some other)
+    (step : R.Goes m src m') (hother : m.strand? t = some other)
     (hother' : m'.strand? t = some other') (hfr : other'.frames = other.frames)
     (hSame : SameOn (Readable t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)
@@ -300,17 +300,17 @@ theorem ExitOthers.stackAgrees_kept {C P Ty : Type} [Code C P] [DecidableEq Ty] 
       (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
       ∀ e ∈ new1, EvApart (Readable t other.holding) e)
     (old : R.StackAgrees m holes releasing other.frames) : R.StackAgrees m' holes releasing other.frames := by
-  have reach' : Reaches R.code R.env (Machine.start R.code) m' :=
+  have reach' : R.At m' :=
     reach.2.2.1.tail step
   exact ExitOthers.stackAgrees_unread (R := R) (v := R.val) states reach hend hother
-    (reachableWellFormed C P R.code R.env m' reach').2.1 hSame hrangeOld hrange hnew
+    (reachableWellFormed C P R.code R.env m' reach'.raw).2.1 hSame hrangeOld hrange hnew
     (val_of_kept (R := R) reach.1 reach.2.2.1 goes step hother hother' hfr) old
 
 /-- `stackAgrees_kept` at a step of a strand. -/
-theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {m m' : Machine P} {s t : StrandId} {other other' : Strand P} {holes releasing : List Place}
     (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
-    (step : stepBy R.code R.env m s = some m') (hother : m.strand? t = some other)
+    (step : R.Goes m (.strand s) m') (hother : m.strand? t = some other)
     (hother' : m'.strand? t = some other') (hfr : other'.frames = other.frames)
     (hSame : SameOn (Readable t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)

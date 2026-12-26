@@ -263,24 +263,24 @@ section Waiting
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 omit [Code C P] in
-theorem waitsHeldAt_store {R : Realized C P Ty} {x y : Machine P} {g above : Frame P}
+theorem waitsHeldAt_store {R : SeqRun C P Ty} {x y : Machine P} {g above : Frame P}
     (hs : y.store = x.store) : R.WaitsHeldAt y g above ↔ R.WaitsHeldAt x g above := by
-  unfold Realized.WaitsHeldAt
+  unfold SeqRun.WaitsHeldAt
   rw [hs] <;> exact Iff.rfl
 
 omit [Code C P] in
 /-- The pending places of a waiting frame read only the store. -/
-theorem pendingHeld_store {R : Realized C P Ty} {x y : Machine P} {g above : Frame P}
+theorem pendingHeld_store {R : SeqRun C P Ty} {x y : Machine P} {g above : Frame P}
     {rest : List (Frame P)} {holes : List Place} (hs : y.store = x.store) :
     R.PendingHeld y g rest holes above ↔ R.PendingHeld x g rest holes above := by
-  unfold Realized.PendingHeld
+  unfold SeqRun.PendingHeld
   rw [hs] <;> exact Iff.rfl
 
 omit [Code C P] in
 /-- The frames that wait agree after an event that ends bindings none of
 their valid references names, at a machine with the same store and the
 valuation of the first. -/
-theorem suspendedAgree_extend {R : Realized C P Ty} {x y : Machine P} {frames : List (Frame P)}
+theorem suspendedAgree_extend {R : SeqRun C P Ty} {x y : Machine P} {frames : List (Frame P)}
     {store : Store} {ends : List Root} (hs : y.store = store) (hxs : x.store = store)
     (hv : ∀ g, R.val y g = R.val x g)
     (ht : y.trace = x.trace ∨ ∃ e : Event, e.kind = .scopeEnd ends ∧ y.trace = x.trace.push e) :
@@ -294,7 +294,7 @@ theorem suspendedAgree_extend {R : Realized C P Ty} {x y : Machine P} {frames : 
   | nil => intro _ holes above h; exact h
   | cons g rest ih =>
     intro hrec holes above h
-    simp only [Realized.SuspendedAgree] at h ⊢
+    simp only [SeqRun.SuspendedAgree] at h ⊢
     refine ⟨?_, (waitsHeldAt_store (hs.trans hxs.symm)).mpr h.2.1,
       (pendingHeld_store (hs.trans hxs.symm)).mpr h.2.2.1,
       ih (fun g' hg' => hrec g' (List.mem_cons_of_mem _ hg')) _ g h.2.2.2⟩
@@ -319,7 +319,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 with one event that ends the bindings appended when there are some; the
 record kept; and its strand's one frame at the successor with the exit's
 releases queued, found by the strand's identity. -/
-theorem scopeExit_after {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem scopeExit_after {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
     {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
@@ -406,7 +406,7 @@ theorem scopeExitStepAgrees_of_obligations
   obtain ⟨extra, pass⟩ := Joins.final_pass real.1 real.2.1 hb
   have hjlt := (List.getElem?_eq_some_iff.mp hn).1
   obtain ⟨o, ho⟩ : ∃ o, R.outAt fn j = some o :=
-    ⟨_, Realized.outAt_of (R := R) hb (pass.atNode hjlt).after⟩
+    ⟨_, SeqRun.outAt_of (R := R) hb (pass.atNode hjlt).after⟩
   have recs : ExitFacts.records store (m.afterRow s store evs).trace f.act o (· ∉ es.map (Root.binding f.act)) ∧
       ∀ g ∈ callers, ExitFacts.atFrame R g fun _ a =>
         ExitFacts.records store (m.afterRow s store evs).trace g.act a
@@ -415,7 +415,7 @@ theorem scopeExitStepAgrees_of_obligations
   have aft : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
       (R.rootTy st.frames store) b f.act [] (rs.map (·.1)) o = true :=
     row C P Ty R m s st f fn j b node a o store evs (.scopeExit es rs n) hfrom.1 run hj hb hn ordinary ha ho
-      before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres
+      before (SeqRun.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres
   obtain ⟨X, hXid, hXmode, hXfr, hXpend, hnew, hstore, hrecord, hext⟩ :=
     ScopeExit.scopeExit_after hfrom hp hm hfr hres hred
   have agreeO : frameAgrees R.tc (R.val m f) store m'.trace (R.rootTy st.frames store) b f.act []

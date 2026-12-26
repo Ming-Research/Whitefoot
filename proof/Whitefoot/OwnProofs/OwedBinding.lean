@@ -57,7 +57,7 @@ theorem root_owned_of_put {s t : Store} {p : Place} (h : s.put p none = some t) 
 
 /-- The release of a part of a binding, which the machine does, finds an owned
 value at the root: it holds no reference. -/
-theorem noRef_of_part {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem noRef_of_part {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.release p walk :: tail)
     (hne : p.path ≠ []) : ConsumeKeeps.NoRef p.root m.store := by
@@ -73,7 +73,7 @@ theorem noRef_of_part {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {s
 /-- The head of the queue is a release of a binding of the running frame where
 its place is under a binding root: the other releases name another root or no
 frame (`PendingHeadOrigin`). -/
-theorem release_head_is_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+theorem release_head_is_binding {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {p : Place} {walk : Owned → List ObjId}
     {tail : List Pending} (hreach : R.Reached m) (hend : m.ended = none)
     (hst : m.strand? s = some st) (hp : st.pending = Pending.release p walk :: tail)
@@ -100,7 +100,7 @@ no reference. The release of a whole binding is defined for a reference too, and
 `ExitFacts.bindingRelease` says nothing of the value the binding holds. A release
 of a part needs no such statement (`OwedBinding.noRef_of_part`). -/
 def WholeBindingReleaseHoldsNoRef : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (p : Place) (walk : Owned → List ObjId)
     (tail : List Pending),
     R.Reached m → m.ended = none → m.strand? s = some st → st.pending = Pending.release p walk :: tail →
@@ -111,7 +111,7 @@ def WholeBindingReleaseHoldsNoRef : Prop :=
 the strand owes after a scope exit, keeps the invariant. -/
 def OwedBindingStepAgrees : Prop :=
   ExitStackOrigins → WholeBindingReleaseHoldsNoRef →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (p : Place) (walk : Owned → List ObjId)
     (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail → st.frames = f :: callers →

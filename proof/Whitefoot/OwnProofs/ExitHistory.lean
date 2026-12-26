@@ -61,12 +61,12 @@ theorem transferOfStack (stack : ExitStackOrigins) : TransferRecords := by
   · exact List.all_eq_true.mpr fun q hq => outside (roots.1 q hq).2
   · exact List.all_eq_true.mpr fun q hq => outside (roots.2 q hq).2
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
 theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
     {es : List RowEvent} {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (frames : st.frames = f :: callers) (mem : g ∈ callers)
     (res : R.result m st f = .ok store es (.scopeExit ends rs n)) :
     atFrame R g fun _ a => records store (m.afterRow s store es).trace g.act a

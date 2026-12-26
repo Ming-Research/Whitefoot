@@ -929,9 +929,9 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : 
 /-- A running row installs only references its store admits. A self
 transfer's node forms none and copies what its argument temporaries held on
 entry. -/
-private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+private theorem rowRefs [Code C P] {R : SeqRun C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
-    {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f) (refs : Refs m.store)
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (run : R.Running m sid st f) (refs : Refs m.store)
     (res : R.result m st f = .ok t evs ctl) : Refs t := by
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 run
   have res' := res
@@ -948,7 +948,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
         node := node, input := st0, output := _, store := t, events := evs, ctl := ctl
         runs := h.bare, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
         state := Realized.stateAt_of hb hi
-        out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+        out := SeqRun.outAt_of (R := R) hb (pass.atNode lt).after
         result := res }) refs
   | true =>
     have formed := nodeFormed_of_programFormed h.1.2.1 hat
@@ -1242,11 +1242,11 @@ theorem find_frame : ∀ {fs : List (Frame P)}, fs.Pairwise (fun f g => g.act.2 
 
 /-- A binding of a stack's frame has a type where its function declares it to
 own a value. -/
-theorem own_declared {R : Realized C P Ty} {fs : List (Frame P)} {u : Store} {fn j : Nat}
+theorem own_declared {R : SeqRun C P Ty} {fs : List (Frame P)} {u : Store} {fn j : Nat}
     (order : fs.Pairwise (fun f g => g.act.2 < f.act.2)) {g : Frame P} (hg : g ∈ fs)
     {x : String} {T : Ty} (typed : R.rootTy fs u (.binding g.act x) = some T) {b : Body Ty}
     (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b) : b.decl? x = some (T, .own) := by
-  simp only [Realized.rootTy, stackRootTy, find_frame order g hg, point, Option.bind_some, body] at typed
+  simp only [SeqRun.rootTy, stackRootTy, find_frame order g hg, point, Option.bind_some, body] at typed
   split at typed
   · rename_i t decl
     cases typed
@@ -2026,7 +2026,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
 /-! ## Execution induction and the two observation points -/
 
 section
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
 /-- A step of one strand keeps the invariant; the other strands keep their
 frames while their origins' counts grow. -/
@@ -2084,7 +2084,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       cases hfr : st.frames with
       | nil => simp [hfr] at hu
       | cons f callers =>
-        have run : RunningFrame R.code R.env m sid st f := ⟨h.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
+        have run : R.Running m sid st f := ⟨h.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at hu
         | ok t evs ctl =>
@@ -2127,8 +2127,9 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
 private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) : Inv m := by
   refine h.invariant Inv (inv_start R.code) ?_
   intro m m' src hr _ inv step
+  have step := hr.2.2.1.honest step
   have hrm := hr.2.2.1
-  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm (FrameStep.inv_start R.code)) step
+  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm.raw (FrameStep.inv_start R.code)) step
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m s = some m' := step
@@ -2244,7 +2245,7 @@ theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWi
 /-- What a row's control passes and saves, after the row. -/
 private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
     {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) : Push f.act ctl := by
+    (run : R.Running m sid st f) (res : R.result m st f = .ok t evs ctl) : Push f.act ctl := by
   have refs := rowRefs h run (reached h).1 res
   obtain ⟨fn, j, _, hz⟩ := realizes_at h.1 run
   have exec := res
@@ -2258,7 +2259,7 @@ private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : 
 reaches. -/
 theorem hostPlaces {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
     {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
-    {n : P} {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+    {n : P} {K : Machine P → Prop} (h : R.ReachedWith K m) (run : R.Running m sid st f)
     (res : R.result m st f = .ok t evs (.host name args waits dest writes n)) :
     ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root := pushed_at h run res
 
@@ -2297,7 +2298,7 @@ theorem awaitsReach {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h 
 /-- The same bound holds before the row's control runs. -/
 theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
     {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
-    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    (run : R.Running m sid st f) (res : R.result m st f = .ok t evs ctl)
     {a : ActId} {x : String} {v : Held} {ts : List Place}
     (hv : t.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) :=
@@ -2344,7 +2345,7 @@ included. This covers every
 entry of the store, also one no lookup reads. -/
 theorem refsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
     {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
-    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    (run : R.Running m sid st f) (res : R.result m st f = .ok t evs ctl)
     {r : Root} {v : Held} {ts : List Place} (hv : (r, v) ∈ t.roots) (ht : v.targets = some ts) :
     ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) := by
   obtain ⟨a, x, eq, lim⟩ := rowRefs h run (reached h).1 res r v hv ts ht
@@ -2373,7 +2374,7 @@ theorem atStrand {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R
 /-- The frames of a running strand are in stack order in the store its row
 leaves. -/
 theorem afterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
-    {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+    {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m) (run : R.Running m sid st f)
     (res : R.result m st f = .ok t evs ctl) : StackOrdered t st.frames :=
   ((reached h).2 st (List.mem_of_find?_eq_some run.2.2.1)).frames.ordered (rowRefs h run (reached h).1 res)
 

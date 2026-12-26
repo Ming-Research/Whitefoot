@@ -27,8 +27,8 @@ namespace Kernel
 
 /-- Each running frame whose row begins an atomic statement belongs to a
 strand that holds no object [SHARE-2]. -/
-def BeginsUnheld {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame R.code R.env m s st f →
+def BeginsUnheld {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P), R.Running m s st f →
     ∀ (u : Store) (es : List RowEvent) (o : ObjId) (hd : Atomic) (n : P),
       R.result m st f = .ok u es (.atomicBegin o hd n) → st.holding = []
 
@@ -36,7 +36,7 @@ namespace WaitingAbove
 
 open ExitFacts ExitHistory StateRuns
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {K : Machine P → Prop}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {K : Machine P → Prop}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {u : Store} {es : List RowEvent} {ctl : Control P}
 
@@ -44,13 +44,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {K : 
 
 /-- A fact of a frame that reads its point and the frames below it alone. Its
 steps are the moves of the frame within its function and the calls it makes. -/
-def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List (Frame P) → Prop)
+def pointTracking (R : SeqRun C P Ty) (K : Machine P → Prop) (F : P → List (Frame P) → Prop)
     (empty : ∀ p, F p [])
     (goes : ∀ {p n : P} {rest : List (Frame P)} {fn j k : Nat}, R.nodeOf p = some (fn, j) →
       R.nodeOf n = some (fn, k) → F p rest → F n rest)
     (calls : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {u : Store} {es : List RowEvent} {entry n : P} {args : List (String × Held)} {dests : List Place},
-      R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+      R.ReachedWith K m → R.Running m s st f → st.frames = f :: callers →
       R.result m st f = .ok u es (.call entry args dests n) → F f.point callers →
       F entry ({ f with point := n } :: callers)) : FrameSteps.Tracking R K where
   At _ _ _ g rest := F g.point rest
@@ -94,7 +94,7 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
   start _ _ _ _ _ _ _ _ := empty _
 
 /-- A tracked fact at a running frame. -/
-theorem at_top (T : FrameSteps.Tracking R K) (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem at_top (T : FrameSteps.Tracking R K) (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) : T.At m.store m.trace st.holding f callers := by
   have ready := FrameSteps.ready T reach run.2.1 (List.mem_of_find?_eq_some run.2.2.1)
   have all := ready.running run.2.2.2.2.1
@@ -133,12 +133,12 @@ private theorem edge_mem {fn : Nat} {node : Node Ty} {nodeOf : P → Option (Nat
   exact ⟨k, hk, next⟩
 
 /-- A frame whose point is a node the analysis reads. -/
-def Stated (R : Realized C P Ty) (g : Frame P) : Prop :=
+def Stated (R : SeqRun C P Ty) (g : Frame P) : Prop :=
   ∃ fn j c a node, R.nodeOf g.point = some (fn, j) ∧ nodeAt? R.tc R.prog R.pr fn j = some (c, a, node)
 
 /-- Every frame below another is at a node the analysis reads: it resumes
 there along an edge of its call's node. -/
-def statedTracking (R : Realized C P Ty) (K : Machine P → Prop) : FrameSteps.Tracking R K :=
+def statedTracking (R : SeqRun C P Ty) (K : Machine P → Prop) : FrameSteps.Tracking R K :=
   pointTracking R K (fun _ rest => ∀ x ∈ rest, Stated R x) (fun _ _ hx => absurd hx List.not_mem_nil)
     (fun _ _ k => k) (by
       intro m s st f callers u es entry n args dests reach run _ res input x hx
@@ -160,13 +160,13 @@ def statedTracking (R : Realized C P Ty) (K : Machine P → Prop) : FrameSteps.T
 
 /-- Where the function at point `p` waits, no frame of `rest` has a statement
 open. -/
-def Above (R : Realized C P Ty) (waits : Nat → Bool) (p : P) (rest : List (Frame P)) : Prop :=
+def Above (R : SeqRun C P Ty) (waits : Nat → Bool) (p : P) (rest : List (Frame P)) : Prop :=
   ∀ fn j, R.nodeOf p = some (fn, j) → waits fn = true → ∀ x ∈ rest, StateRuns.Closed R x
 
 /-- A caller of a function that waits has no statement open where it
 resumes. -/
 private theorem caller_closed {waits : Nat → Bool} (formed : WaitsFormed waits R.prog) (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers) {entry n : P}
+    (run : R.Running m s st f) (stack : st.frames = f :: callers) {entry n : P}
     {args : List (String × Held)} {dests : List Place} (res : R.result m st f = .ok u es (.call entry args dests n))
     {callee i : Nat} (enters : R.nodeOf entry = some (callee, i)) (waiting : waits callee = true) :
     (∃ fn j, R.nodeOf f.point = some (fn, j) ∧ waits fn = true) ∧ StateRuns.Closed R { f with point := n } := by
@@ -365,7 +365,7 @@ private theorem begin_control {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : 
 
 /-- The bindings of a function's statements name no state its frame names,
 in any store that keeps them as the row found them. -/
-private theorem names_apart (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+private theorem names_apart (reach : R.ReachedWith K m) (run : R.Running m s st f)
     {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     {v : Store} (same : ∀ y ∈ b.atomicBinders, v.root? (.binding f.act y) = m.store.root? (.binding f.act y))
     {o : ObjId} (named : StateHeld.Names m.trace f o) : b.stateApart f.act v o = true := by
@@ -385,7 +385,7 @@ end WaitingAbove
 open WaitingAbove
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
 
 /-- A strand that begins an atomic statement holds no object, from which
 functions the program lets wait [SHARE-2, WAIT-1]. -/
@@ -413,7 +413,7 @@ theorem beginsUnheld_of_waits (waiting : ∃ waits, WaitsFormed waits R.prog) (r
 /-- The machine does not stop for a statement begun inside another: its test
 of the holding fails at every begin. -/
 theorem BeginsUnheld.not_nested (unheld : BeginsUnheld R m) (reach : R.ReachedWith K m) {s : StrandId} {st : Strand P} {f : Frame P}
-    (run : RunningFrame R.code R.env m s st f) {u : Store} {es : List RowEvent} {o : ObjId} {hd : Atomic} {n : P}
+    (run : R.Running m s st f) {u : Store} {es : List RowEvent} {o : ObjId} {hd : Atomic} {n : P}
     (res : R.result m st f = .ok u es (.atomicBegin o hd n)) : (!st.reach.holding.isEmpty) = false := by
   have within : st.within = [] :=
     ((reached_strands reach.1 reach.2.2.1).2.2 st (List.mem_of_find?_eq_some run.2.2.1)).within
@@ -425,7 +425,7 @@ theorem BeginsUnheld.not_nested (unheld : BeginsUnheld R m) (reach : R.ReachedWi
 frame of its strand naming state, and a frame passed a state reaches it
 through no statement of its own (`rowOutsideState`) [SHARE-2, WAIT-1]. -/
 theorem outsideState_of_unheld (unheld : BeginsUnheld R m) (reach : R.ReachedWith K m) :
-    OutsideState R.code R.env R.tc R.pr R.prog R.nodeOf m := by
+    R.outsideState m := by
   intro s st f fn j run point
   unfold rowOutsideState
   split

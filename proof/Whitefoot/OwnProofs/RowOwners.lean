@@ -2527,8 +2527,8 @@ theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes releasing :
 
 /-- The analysis's state on entry to an ordinary node, and what the program's
 form says of each of the node's events. -/
-theorem node_facts {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    {input : AState Ty} (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+theorem node_facts {C P : Type} [Code C P] {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {input : AState Ty} (real : R.realizes)
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some input) :
     RInv (ctxAt R.tc (R.pr fn) b j) input ∧
       ∀ e ∈ node.evs, e.isTransfer = false → EvOk (ctxAt R.tc (R.pr fn) b j) R.prog fn e := by
@@ -2606,7 +2606,7 @@ private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
   have eqi := Option.some.inj (Option.some.inj (hrec.before.symm.trans ins))
   have heq : d.output =
       d.node.evs.foldl (fun u e => (evStep (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) u e).1) d.input := by
-    have eqo := Option.some.inj (d.out.symm.trans (Realized.outAt_of d.body hrec.after))
+    have eqo := Option.some.inj (d.out.symm.trans (SeqRun.outAt_of d.body hrec.after))
     rw [eqo]
     simp only [Joins.output, eqi, d.atNode, Option.getD_some]
     exact pass_after _ _ _

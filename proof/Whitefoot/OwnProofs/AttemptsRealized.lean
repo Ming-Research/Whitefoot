@@ -1199,11 +1199,11 @@ open AttemptsRealized
 /-- A row that completes, makes no claim and realizes its node attempts its
 node's accesses at every point it reaches (`RowsAttemptTheirNode`), in an
 execution whose derived facts and constants hold (`Realized.Reached`). -/
-theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {c : Ctx Ty} {a : AState Ty}
     {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (reached : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (point : R.nodeOf f.point = some (fn, j))
+    (run : R.Running m s st f) (point : R.nodeOf f.point = some (fn, j))
     (at_ : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node))
     (ok : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
     (claimless : ∀ x v, RowEvent.access x v ∈ evs → x.claim = false) :
@@ -1318,7 +1318,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
             { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
               runs := reached.bare, running := run, point, body, atNode, ordinary := moves
               state := Realized.stateAt_of body input
-              out := Realized.outAt_of (R := R) body (pass.atNode lt).after
+              out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after
               result := ok }
           exact reference_stored d ⟨row, now, acc, x, added, after, t, path, advance, later⟩ record left at_
         | true =>

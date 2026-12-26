@@ -21,28 +21,28 @@ namespace Pr
 
 open BinderSet ExitFacts
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
 /-! ## Where a frame is -/
 
 /-- The frame is at a node of a body with atomic events whose label names the open
 statement. -/
-def OpenAt (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
+def OpenAt (R : SeqRun C P Ty) (g : Frame P) (x : String) : Prop :=
   ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.hasAtomic = true ∧
     (b.opensOnEntry[j]?).bind id = some (some x)
 
 /-- The frame is at a node whose last event begins the statement that binds `x`. -/
-def BeginAt (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
+def BeginAt (R : SeqRun C P Ty) (g : Frame P) (x : String) : Prop :=
   ∃ fn j b node, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
     ∃ (h : RPlace Ty) (gd : List (RPlace Ty)), node.evs.getLast? = some (Ev.atomicBegin x h gd)
 
 /-- The strand waits at the begin of the statement that binds `x`, with its frame `g`. -/
-def Wt (R : Realized C P Ty) (y : Strand P) (g : Frame P) (x : String) : Prop :=
+def Wt (R : SeqRun C P Ty) (y : Strand P) (g : Frame P) (x : String) : Prop :=
   (∃ o h seen next, y.mode = .atomic o h seen next) ∧ ∃ rest, y.frames = g :: rest ∧ BeginAt R g x
 
 /-- The binding `x` of activation `a` is open in a frame of a strand, or its statement
 is awaited by one. -/
-def Pr (R : Realized C P Ty) (m : Machine P) (a : ActId) (x : String) : Prop :=
+def Pr (R : SeqRun C P Ty) (m : Machine P) (a : ActId) (x : String) : Prop :=
   ∃ y ∈ m.strands, ∃ g ∈ y.frames, g.act = a ∧ (OpenAt R g x ∨ Wt R y g x)
 
 omit [DecidableEq Ty] in

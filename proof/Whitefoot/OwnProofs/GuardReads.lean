@@ -101,7 +101,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
   have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
+  have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1.raw).2.1
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   -- the node the strand waits at begins the statement, and nothing else
@@ -270,7 +270,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
         have alive : y ∈ a.live := ready.2 y own
         exact ⟨(there y alive).1, live_fit fits alive (typed y u ty)⟩
       constant := fun y _ => root_good rfl fun u ty =>
-        ⟨rfl, constantsHeld_fit (constantsHeld_reached reach.2.2.2.1 reach.2.2.1) ty⟩
+        ⟨rfl, constantsHeld_fit (constantsHeld_reached reach.2.2.2.1 reach.2.2.1.raw) ty⟩
       held := fun y through => by
         obtain ⟨v, _, root, _⟩ := holds y (ready.1 y through)
         have full : m.store.holds (Place.binding f.act y) = true := by

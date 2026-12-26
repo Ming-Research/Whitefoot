@@ -133,7 +133,7 @@ theorem surviving_missed (law : LawfulCells c.tc) {a : AState Ty} {x : String} {
 end Survives
 
 section Step
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 omit [Code C P] [DecidableEq Ty] in
@@ -143,7 +143,7 @@ theorem rootTy_top {f' : Frame P} (act : f'.act = f.act) {fn j k : Nat}
     (point : R.nodeOf f.point = some (fn, j)) (next : R.nodeOf f'.point = some (fn, k)) :
     R.rootTy (f' :: callers) = R.rootTy (f :: callers) := by
   funext u r
-  simp only [Realized.rootTy]
+  simp only [SeqRun.rootTy]
   cases r with
   | binding a x =>
     unfold stackRootTy
@@ -176,7 +176,7 @@ theorem moved_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
   intro g mem
   rw [stack] at mem
   rcases List.mem_cons.mp mem with rfl | hg
-  · refine ⟨edge_lands (G := G) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) act body atNode left next edge
+  · refine ⟨edge_lands (G := G) hfrom.1 hfrom.2.2.2.2.2.2.2 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) act body atNode left next edge
     wf (fun a state y hy valid kept => ?_) apart, ?_⟩
     · rw [types]
       exact top y hy valid ⟨a, state, kept⟩
@@ -264,7 +264,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     cases ref
   have typed : R.rootTy st.frames u (.binding f.act x) = some T := by
     rw [hfr]
-    simp [Realized.rootTy, stackRootTy, point, body, decl]
+    simp [SeqRun.rootTy, stackRootTy, point, body, decl]
   have place : typedAt R.tc u (R.rootTy st.frames u) T (Place.binding f.act x) = true := by
     simp [typedAt, Place.binding, typed, typeUnder, Place.covers]
   have plain : ∀ y : Held, some (Held.owned v) = some y → y.targets = none := fun y eq => by

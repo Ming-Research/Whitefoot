@@ -19,7 +19,7 @@ namespace StepShares
 
 open RowShares SharesKept
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
 
 /-! ## A frame that stays at its node -/
@@ -40,7 +40,7 @@ theorem stayed_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: call
   rw [stack] at mem
   rcases List.mem_cons.mp mem with eq | hg
   · rw [eq]
-    exact Keeps.land hfrom.1 wf (SharesKept.carried (g := f) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr stack act
+    exact Keeps.land hfrom.1 wf (SharesKept.carried (g := f) hfrom.1 hfrom.2.2.2.2.2.2.2 hfrom.2.2.1 own hfr stack act
       (.inl ⟨rfl, rfl⟩)) ((top.frame point act).types (congrFun types m'.store))
   · refine waiting_lands hfrom hfr own stack hg hg wf ?_
     exact (keeps g hg).types (congrFun types m'.store)
@@ -188,7 +188,7 @@ theorem begin_roots (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : L
   exact result
 
 /-- The state on entry to a begin holds its statement's binding invalid. -/
-theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem begin_unheld (reach : R.Reached m) (run : R.Running m s st f)
     (hfr : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some a) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
@@ -463,7 +463,7 @@ theorem out_of (reach : R.Reached m) {fn j : Nat} {b : Body Ty} {node : Node Ty}
   have left := (pass.atNode inside).after
   have input := Option.some.inj (Option.some.inj ((pass.atNode inside).before.symm.trans ins))
   simp only [Joins.output, input, atNode, Option.getD_some] at left
-  exact ⟨Realized.outAt_of (R := R) body left, Creation.formed_at reach.1.2.1 body ins atNode⟩
+  exact ⟨SeqRun.outAt_of (R := R) body left, Creation.formed_at reach.1.2.1 body ins atNode⟩
 
 /-- A joined strand has completed, so a strand with a frame is not one of
 those a join goes on from. -/
@@ -636,7 +636,7 @@ theorem binder_type (reach : R.Reached m) (mem : st ∈ m.strands) (hfr : st.fra
   have hnx : StatementBindings.BinderNames R m o (b.decl? x) := ⟨f, b, x, binder hx, saved, rfl⟩
   obtain ⟨t, decl, _⟩ := inv.created o _ hnx
   refine ⟨t, decl, ?_⟩
-  simp only [Realized.rootTy, stackRootTy, hfr, List.findSome?_cons, point, body, Option.bind_some]
+  simp only [SeqRun.rootTy, stackRootTy, hfr, List.findSome?_cons, point, body, Option.bind_some]
   cases hfind : b.atomicBinders.find?
       (fun y => m.store.root? (.binding f.act y) == some (.ref ⟨.state o, []⟩)) with
   | none =>

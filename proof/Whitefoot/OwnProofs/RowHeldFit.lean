@@ -1637,7 +1637,7 @@ started, and no step writes one. -/
 theorem constant_fit_of (d : RowContext C P Ty) {s : Store} (same : ConstantsKept.ConstsSame d.m.store s) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.constant c) = some T) :
     holdsFitExcept d.R.tc s T ⟨.constant c, []⟩ [] = true :=
-  constantsHeld_fit (constantsHeld_same same (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1)) hT
+  constantsHeld_fit (constantsHeld_same same (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1.raw)) hT
 
 /-- A named constant holds a value of its declared type's shape at a row's
 end. -/
@@ -1650,7 +1650,7 @@ theorem constant_fit (d : RowDone C P Ty) {c : String} {T : Ty}
 an own-mode binding of the body, declared with that type. -/
 theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.binding d.f.act x) = some T) : d.b.decl? x = some (T, .own) := by
-  simp only [Realized.rootTy, stackRootTy] at hT
+  simp only [SeqRun.rootTy, stackRootTy] at hT
   cases hf : d.st.frames.find? (·.act == d.f.act) with
   | none => simp [hf] at hT
   | some g =>
@@ -1695,7 +1695,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
     holdsFitExcept d.R.tc d.store u q (endHoles d.toRowContext h.name) = true := by
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesProgram at all
+    unfold SeqRun.realizes at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   by_cases ex : (exemptUnder q (endHoles d.toRowContext h.name)).contains [] = true
   · exact holdsFit_of_exempt ex
@@ -1735,7 +1735,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
     have lt := (List.getElem?_eq_some_iff.mp d.atNode).1
     have ho : ((analyzeBody d.R.tc (d.R.pr d.fn) d.b).pass.outs[d.j]?).bind id = some d.output := by
       have := d.out
-      simpa only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] using this
+      simpa only [SeqRun.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] using this
     have good := pass.outGood lt ho
     have resolved := (good.holders.paths h hm w.loc hloc).known
     have outside : passedRefsOutside d.store d.f.act = true :=
@@ -1912,7 +1912,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
     holdsFitExcept d.R.tc d.store d.R.tc.word q (endHoles d.toRowContext h.name) = true := by
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesProgram at all
+    unfold SeqRun.realizes at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   by_cases ex : (exemptUnder q (endHoles d.toRowContext h.name)).contains [] = true
   · exact holdsFit_of_exempt ex
@@ -1954,7 +1954,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
     have ltj := (List.getElem?_eq_some_iff.mp d.atNode).1
     have ho : ((analyzeBody d.R.tc (d.R.pr d.fn) d.b).pass.outs[d.j]?).bind id = some d.output := by
       have := d.out
-      simpa only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] using this
+      simpa only [SeqRun.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] using this
     have good := pass.outGood ltj ho
     have resolved := (good.holders.paths h hm w.loc hloc).known
     have outside : passedRefsOutside d.store d.f.act = true :=

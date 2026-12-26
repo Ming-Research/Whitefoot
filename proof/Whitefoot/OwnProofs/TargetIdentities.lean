@@ -431,14 +431,14 @@ end TargetIdentities
 theorem targetIdentitiesOwn : TargetIdentitiesOwn := by
   intro C P Ty code dec R fn j a _ _ hs x hx p t suf crossed hl
   cases hb : R.prog[fn]? with
-  | none => simp [Realized.stateAt, Realized.outAt, Realized.analysis, hb] at hs
+  | none => simp [Realized.stateAt, SeqRun.outAt, Realized.analysis, hb] at hs
   | some b =>
     by_cases hi : R.stateAt fn j = some a
     · have h := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb hi)).2
       have own := h x hx (.cover p t suf crossed) hl
       exact ⟨own.1, fun _ => own.2.1⟩
     · have ho := hs.resolve_left hi
-      simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
+      simp only [SeqRun.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
       have h := TargetIdentities.analysis_output ho
       exact ⟨Nat.le_of_lt_succ (h x hx (.cover p t suf crossed) hl), fun e => (hi e).elim⟩
 
@@ -775,7 +775,7 @@ end Joins
 
 /-- An edge keeps the shared targets where the store's ranges are well formed,
 from those of the holders that stay valid across it. -/
-theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {fn j k : Nat} {b : Body Ty} {node : Node Ty} {o a : AState Ty} {val val' : Valuation} {store : Store}
     {rootTy : Root → Option Ty} {act : ActId} {G : TargetMap}
     (hc : accepted R.tc R.pr R.prog = true) (hf : programFormed R.tc R.pr R.prog = true)
@@ -789,7 +789,7 @@ theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty]
     targetsShared R.tc val' store rootTy b act (TargetIdentities.renew k store act G) a = true := by
   obtain ⟨ex, hp⟩ := Joins.final_pass hc hf hb
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
-  simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
+  simp only [SeqRun.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
   have hin := Realized.ins_of_stateAt hb ha
   have tr := Joins.edge_transfer hp hf hb hn he ho hin
   exact tr.shares (hp.outGood hj ho) (TargetIdentities.analysis_input hin).2 hcarry hwf layouts hs

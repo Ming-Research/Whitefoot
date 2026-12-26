@@ -44,13 +44,13 @@ theorem ordered_node (c : Ctx Ty) (k : Nat) (a : AState Ty) (es : List (Ev Ty)) 
       cases e <;> simp only [nodeReleasesFrom] <;> try exact both
       exact ordered_edge c.body a _ (fun x _ h => Or.inl h)
 
-variable [Code C P] {R : Realized C P Ty} {m : Machine P}
+variable [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- A scope exit of a running frame releases only places that are bindings of the
 frame's activation, which no atomic statement binds. -/
 theorem scope_places_own {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
     ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ x ∉ b.atomicBinders := by

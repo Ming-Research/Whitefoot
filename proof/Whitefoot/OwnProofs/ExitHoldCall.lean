@@ -14,7 +14,7 @@ namespace Hold
 
 open ExitFacts BinderSet Pr Strands ControlSame
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- No frame has the activation the next call of an origin begins. -/
 theorem act_ne_called {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
@@ -28,7 +28,7 @@ theorem act_ne_called {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : 
 theorem id_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
     y.id ≠ o ++ [(m.counts o).started] := by
   intro hid
-  have r := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).ids y hy
+  have r := (FrameStep.inv_reaches reach.2.2.1.raw (FrameStep.inv_start R.code)).ids y hy
   rw [hid] at r
   exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
 

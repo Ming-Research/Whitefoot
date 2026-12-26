@@ -1,6 +1,6 @@
 import Fixtures.RowActsInstances
 import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.CountedRuns
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.SafetyProof
 import Whitefoot.SecondCaseBodies
 
@@ -233,7 +233,7 @@ theorem valid_of_static {R : Reader} {w : Witness R} {src : SourceProgram} {env 
     (run : RunningFrame (R.code src) env m s st f) (node : w.nodeOf f.point = some (fn, j))
     {an : Analysis R.BodyTy} (here : (w.realized src env).analysis fn = some an) {r : String}
     (valid : staticValid an j r = true) : refValid m.trace (.binding f.act r) = true :=
-  staticValidityIsRefValid_of_framesAgree framesAgree SiteCode SourcePt R.BodyTy (w.realized src env) m st f fn j
+  staticValidityIsRefValid SiteCode SourcePt R.BodyTy (w.realized src env) m st f fn j
     ⟨premises_of_realizes (R := w.realized src env) (codeRealizes accepts h free) (h.holds free) h.constants
       (h.handles free) (h.quiet free) (h.walks free) (h.starts free) h.waits (h.contents free)
       m run.1 (free m run.1), ⟨s, run⟩, node⟩ an r here valid

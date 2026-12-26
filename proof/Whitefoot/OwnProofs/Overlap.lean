@@ -3576,7 +3576,7 @@ theorem ov_roots_apart (hent : passedRefsOutside st act = true) {p q : RPlace Ty
 
 /-! ### What a run gives -/
 
-theorem ov_premises {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P} {sr : Strand P}
+theorem ov_premises {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {sr : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m sr f fn j) :
     LawfulCells R.tc ∧ ∀ x, R.pr fn j x = true → x.holds R.tc (R.val m f) m.store f.act = true := by
   obtain ⟨⟨hreal, hprov, _⟩, ⟨s, hrun⟩, hnode⟩ := hr
@@ -3628,13 +3628,13 @@ theorem ov_disjoint (hcells : LawfulCells tc)
 end
 
 /-- OWN-7, line 1. -/
-theorem overlapSound : OverlapSound := by
+theorem SeqRun.overlapSound : SeqRun.OverlapSound := by
   intro C P Ty _ _ R m sr f fn j hr hheld
   obtain ⟨hcells, hf⟩ := ov_premises hr
   exact ov_disjoint hcells hf hheld
 
 /-- OWN-7, lines 4 and 11. -/
-theorem sameOrDisjointSound : SameOrDisjointSound := by
+theorem SeqRun.sameOrDisjointSound : SeqRun.SameOrDisjointSound := by
   intro C P Ty _ _ R m sr f fn j _ hheld p q
   simp only [heldWellFormed, Bool.and_eq_true] at hheld
   obtain ⟨_, hwf⟩ := hheld

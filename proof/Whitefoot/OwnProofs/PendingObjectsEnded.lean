@@ -259,7 +259,7 @@ variable [Code C P]
 
 /-- A step of one strand keeps what is queued: it queues the release of an
 object's root only at its end of life. -/
-private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m.strands)
+private theorem Dead.strand [DecidableEq Ty] {R : SeqRun C P Ty} (h : Dead D m.strands)
     (reach : R.Reached m)
     (hD : ∀ y : Machine P, y.objects = n.objects → ∀ o, EndedAt y o → D o)
     (step : stepStrand R.code R.env m s = .next n e) : Dead D n.strands := by
@@ -284,7 +284,7 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
       cases hfr : st.frames with
       | nil => simp [hfr] at step
       | cons f callers =>
-        have run : RunningFrame R.code R.env m s st f :=
+        have run : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, mode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at step
@@ -339,7 +339,7 @@ def PendingObjectsEnded (m : Machine P) : Prop := Dead (EndedAt m) m.strands
 the root of an object in any strand's queue names an object whose life has
 ended. A scope exit queues only releases of bindings, and an end of life ends
 the life of its object before it queues the release of its root. -/
-theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+theorem pendingObjectsEnded [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     (reach : R.Reached m) : PendingObjectsEnded m := by
   refine reach.invariant (fun m => PendingObjectsEnded m) ?_ ?_
   · intro x hx p w k o hm
@@ -347,7 +347,8 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     subst hx
     simp at hm
   intro x y src hr _ h step
-  have path := hr.2.2.1
+  have step := hr.2.2.1.honest step
+  have path := hr.2.2.1.raw
   have ds := OtherStep.deadStays_step path step
   have lifted : Dead (EndedAt y) x.strands := fun t ht => QueueEnded.lift (h t ht) ds
   have hD : ∀ z : Machine P, z.objects = y.objects → ∀ o, EndedAt z o → EndedAt y o := by

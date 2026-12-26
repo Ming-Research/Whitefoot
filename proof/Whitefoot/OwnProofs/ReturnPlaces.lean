@@ -30,7 +30,7 @@ namespace ReturnPlaces
 
 open ExitFacts BinderSet Pr Strands ControlSame Hold OpenStates
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- The place holds nothing whose release does work. -/
 def Quiet (s : Store) (p : Place) : Prop :=
@@ -196,7 +196,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 /-- After a row the places in a state that the frames of its strand write on
 their return are still quiet, and a call's own places are apart from them. -/
 theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.store st.frames)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) :
     Vacant store st.frames ∧
       ∀ entry args dests resume, ctl = .call entry args dests resume → ∀ d ∈ dests,
@@ -230,8 +230,8 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+        out := SeqRun.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+        agrees := agree, shared := SeqRun.shares_of_running run.share running rf.point rf.body state
         history := run }
     have away : ∀ k ∈ st.frames, ∀ q ∈ k.dests, ∀ o, q.root = .state o → (WaitingKept.limits d).apart q := by
       intro k hk q hq o root
@@ -375,7 +375,7 @@ theorem vacant_written {ps : List Place} {t t' : Store} {frames : List (Frame P)
 
 /-- The places a host call names are such places of its strand's stack. -/
 theorem call_clear {name : String} {args : List Owned} {waits : Bool} {d : Place} {ws : List Place} {n : P}
-    (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs (.host name args waits d ws n)) :
     Clear (d :: ws) st.frames :=
   HostPlaces.with_call (Q := fun _ _ _ x _ => Clear (d :: ws) x.frames)
@@ -419,7 +419,7 @@ theorem others_written (reach : R.Reached m) {ps : List Place} {t t' : Store}
 /-- A call to the host keeps the places the frames of each strand return to. -/
 theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Place} {ws : List Place} {n : P}
     (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u evs (.host name args waits d ws n))
     (S : Hold.RowStep R m st f callers u (.host name args waits d ws n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -445,7 +445,7 @@ theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Plac
 
 /-- A row and its control keep the places the frames of each strand return to. -/
 theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m)
-    (running : RunningFrame R.code R.env m s st f)
+    (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl)
     (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
     (vals : HostCalls.supplied env M1 f.origin ctl)
@@ -652,7 +652,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f :=
+        have running : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
@@ -706,6 +706,8 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m :
       rfl
   | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
+    have goes := step
+    have step := here.2.2.1.honest step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → AllVacant x → AllVacant y := by
       intro x y hs ht all z hz
       rw [hs] at hz
@@ -733,7 +735,7 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m :
 the return's write would lose. -/
 theorem return_quiet (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {q : Place} (hq : q ∈ f.dests) {o : ObjId}
     (root : q.root = .state o) : Quiet store q :=
   (row_vacant reach run (returnPlaces reach run st (List.mem_of_find?_eq_some running.2.2.1)) running stack res).1.quiet

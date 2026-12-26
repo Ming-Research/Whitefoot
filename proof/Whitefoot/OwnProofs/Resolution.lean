@@ -1006,7 +1006,7 @@ end FirstEvent
 
 /-- Each place selected at run time belongs to a static location. The
 frame premise supplies the captured selection at the start of the node. -/
-theorem resolveAgreesWithConcretize_of_framesAgree (hf : FramesAgree) : ResolveAgreesWithConcretize := by
+theorem resolveAgreesWithConcretize_of_framesAgree (hf : FramesAgree) : SeqRun.ResolveAgreesWithConcretize := by
   intro C P Ty _ _ R m st f fn j hr b node a hb hn ha e he p hp sel hs q hq
   have ready := firstEventReady C P Ty R m st f fn j hr b node a hb hn ha e he p hp
   have hreal := realizes_of_runs hr

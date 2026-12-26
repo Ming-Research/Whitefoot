@@ -107,7 +107,7 @@ end Records
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The frame has a statement open whose handle is not read-only. -/
-def Writable (R : Realized C P Ty) (g : Frame P) : Prop :=
+def Writable (R : SeqRun C P Ty) (g : Frame P) : Prop :=
   ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ labelAt b j = some (some x) ∧
     b.readsOnly R.tc x = false
 
@@ -437,23 +437,23 @@ end Row
 /-! ## The instance -/
 
 /-- A frame of `rest` has a statement open whose handle is not read-only. -/
-abbrev Above (R : Realized C P Ty) (rest : List (Frame P)) : Prop :=
+abbrev Above (R : SeqRun C P Ty) (rest : List (Frame P)) : Prop :=
   ∃ x ∈ rest, Writable R x
 
 /-- Where the frame can write a state, through its written entries or a saved
 destination, a frame of `rest` has a statement open whose handle is not
 read-only. -/
-def Kept (R : Realized C P Ty) (u : Store) (t : History) (g : Frame P) (rest : List (Frame P)) : Prop :=
+def Kept (R : SeqRun C P Ty) (u : Store) (t : History) (g : Frame P) (rest : List (Frame P)) : Prop :=
   (∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → Records (Above R rest) u t g.act b) ∧
     ∀ q ∈ g.dests, StateIn (Above R rest) q
 
-variable {R : Realized C P Ty} {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+variable {R : SeqRun C P Ty} {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
   {callers : List (Frame P)} {u : Store} {es : List RowEvent}
 
 /-- The frame a call begins has the fact. -/
 private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) {entry n : P}
     {args : List (String × Held)} {dests : List Place} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (run : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u es (.call entry args dests n)) (input : Kept R m.store m.trace f callers)
     (reachN : R.Reached N) (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
     Kept R N.store N.trace
@@ -504,7 +504,7 @@ private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
 
 /-- The fact as one of the induction over a run. It reads the points of the
 frames below and no holding. -/
-def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) :
+def writableTracking (R : SeqRun C P Ty) (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) :
     FrameSteps.Tracking R R.facts where
   At u t _ g rest := Kept R u t g rest
   Wait _ _ _ _ _ := True
@@ -569,7 +569,7 @@ def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R
 /-- Where a running frame saved a destination in a state, a frame below it has
 a statement open whose handle is not read-only. -/
 theorem dest_writable (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers) {q : Place} (hq : q ∈ f.dests)
+    (run : R.Running m s st f) (stack : st.frames = f :: callers) {q : Place} (hq : q ∈ f.dests)
     {o : ObjId} (root : q.root = .state o) : ∃ x ∈ callers, Writable R x := by
   have ready := FrameSteps.ready (writableTracking R readOnly) reach run.2.1
     (List.mem_of_find?_eq_some run.2.2.1)
