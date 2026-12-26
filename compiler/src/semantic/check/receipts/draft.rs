@@ -14,6 +14,8 @@
 //! holds. An answer about another body is in no key: a record lists each it
 //! was formed from, and stands while each is the present one, so an edit of a
 //! callee's body that leaves its answers as they were judges no caller again.
+//! Each key has one record, the last one made: two programs that share a
+//! function's text and differ in such an answer replace each other's.
 //!
 //! A check of one module lowers nothing and reads and writes only the proof
 //! records.

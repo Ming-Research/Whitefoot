@@ -13,6 +13,13 @@
 //! the first time and the same verdict the second time, and the second check
 //! of an accepted entry must run no analysis afresh.
 //!
+//! A record lists the answers about other bodies it was formed from and is in
+//! no key by them, so the last of two programs that share a function's text
+//! and differ in a callee's body leaves the record there is. An entry that
+//! runs an analysis afresh is therefore checked twice more through a cache of
+//! its own, where no other program's record can stand in the place of its
+//! own, and it is the second of those that must run none.
+//!
 //! What it cannot see is a key that changes only with the unit's dense
 //! numbering, since both checks read the same bytes; the compiler's own tests
 //! of the key's spelling cover that.
@@ -50,6 +57,19 @@ fn check(entry: &Entry, directory: &Path, displayed: bool) -> Checked {
         reused: cache.receipt_counts().0,
         missed: cache.receipt_misses(),
     }
+}
+
+/// The second check of `entry`, through the shared cache; where an analysis of
+/// an accepted entry ran afresh, with the counts of the second of two checks
+/// through the cache at `own`, which only they use.
+fn check_again(entry: &Entry, shared: &Path, own: &Path) -> (Checked, bool) {
+    let second = check(entry, shared, true);
+    if second.verdict != Verdict::Accept || second.missed == (0, 0) {
+        return (second, false);
+    }
+    check(entry, own, false);
+    let verdict = second.verdict;
+    (Checked { verdict, ..check(entry, own, true) }, true)
 }
 
 /// What the two checks of `entry` show against its receipts, if anything. A
@@ -98,21 +118,26 @@ fn shared_proof_receipts_reach_every_target_under_the_draft_rules() {
     let before = run_cases(&entries, case_workers(), |entry| check(entry, &first, false));
     copy_receipts(&first, &second);
     entries.reverse();
-    let mut after = run_cases(&entries, case_workers(), |entry| check(entry, &second, true));
+    let mut after = run_cases(&entries, case_workers(), |entry| {
+        check_again(entry, &second, &directory.path().join("own").join(&entry.id))
+    });
     entries.reverse();
     after.reverse();
     let faults = entries
         .iter()
         .zip(before.iter().zip(&after))
-        .filter_map(|(entry, (first, second))| {
+        .filter_map(|(entry, (first, (second, _)))| {
             fault(entry, &map, first, second).map(|said| format!("  {} {said}", entry.id))
         })
         .collect::<Vec<_>>();
     let afresh: u64 = before.iter().map(|first| first.missed.0 + first.missed.1).sum();
-    let reused: u64 = after.iter().map(|second| second.reused).sum();
+    let reused: u64 = after.iter().map(|(second, _)| second.reused).sum();
+    let apart = entries.iter().zip(&after).filter(|(_, (_, apart))| *apart);
     println!(
-        "draft receipts: {} entries, {afresh} analyses afresh, then {reused} from receipts",
-        entries.len()
+        "draft receipts: {} entries, {afresh} analyses afresh, then {reused} from receipts; checked through a cache of \
+         their own: {:?}",
+        entries.len(),
+        apart.map(|(entry, _)| entry.id.as_str()).collect::<Vec<_>>()
     );
     assert!(
         faults.is_empty(),
