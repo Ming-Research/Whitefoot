@@ -497,7 +497,7 @@ private theorem comparedCut {R : Place → Place → Prop} {L : Prop} (cuts : Cu
 
 omit [DecidableEq Ty] in
 theorem encloses_prefix {a : Sel} (h : x.IsPrefix a) : Encloses (some a) x.places x.base? := by
-  refine ⟨fun w hw => ⟨w, h.places_subset hw, ov_covers_refl w⟩, fun b hb => .inr ?_⟩
+  refine ⟨fun w hw => ⟨w, .inl (h.places_subset hw), ov_covers_refl w⟩, fun b hb => .inr ?_⟩
   rw [h.base_eq] at hb
   cases a with
   | one => cases hb
@@ -513,7 +513,24 @@ private theorem walksNoProper {start a b : Sel} (wf : rangesWellFormed now = tru
   obtain ⟨sa, m, hm, da⟩ := ov_suffixDepth wf hs hd ha
   obtain ⟨sb, n, hn, db⟩ := ov_suffixDepth wf hs hd' hb
   have bound := le _ _ _ hm hn
-  exact noProper_under (noProper_depth sa (capture_sibs cap sb) (by rw [capture_depth cap]; omega)) hx
+  have dy := capture_depth cap
+  have deep (w : Place) (hw : w ∈ x.places) : y.pathDepth ≤ w.path.length := by
+    obtain ⟨u, hu, cover⟩ := hx.1 w hw
+    have len := (ov_covers_iff.mp cover).2.length_le
+    have du := ov_cell_depth sa hu
+    omega
+  refine ⟨fun w hw z hz => ?_, fun w hw c hc => ov_no_cover ?_⟩
+  · have dz := ov_place_depth (capture_sibs cap sb) hz
+    have ge : z.path.length ≤ w.path.length := dz ▸ deep w hw
+    simp [machineRel, Nat.not_lt.mpr ge]
+  · have under := deep w hw
+    cases y with
+    | one => cases hc
+    | elems e es =>
+      have eq : some e = some c := hc
+      cases eq
+      simp only [Sel.pathDepth] at under
+      omega
 
 /-- An answer of the row about a path that goes on past `q` keeps what the
 other path selects off the places above what `q` selects. -/
