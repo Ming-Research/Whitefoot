@@ -2179,9 +2179,9 @@ def main : IO UInt32 := do
   for name in CallForms.caseNames do
     match (overlay.toOption.getD []).find? (·.id == name) with
     | none => problems := problems.push s!"calls: {name}: the overlay has no such case"
-    | some case =>
-      let status := case.exit.getD 0
-      let text ← IO.FS.readFile s!"../{case.source}"
+    | some listing =>
+      let status := listing.exit.getD 0
+      let text ← IO.FS.readFile s!"../{listing.source}"
       let found := CallForms.caseProblems name text status
       if found.isEmpty then IO.println s!"runs: {name}, with its supplied and host calls, ends with status {status}"
       problems := problems ++ found.toArray
