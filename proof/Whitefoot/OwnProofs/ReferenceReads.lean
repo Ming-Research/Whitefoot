@@ -28,7 +28,8 @@ theorem reference_not_placed (at_ : acc.place = Place.binding act r) (untyped : 
   simp only [accessHeld, placed] at held
   split at held
   · rename_i sel fresh
-    obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp held
+    obtain ⟨here, _⟩ := Bool.and_eq_true_iff.mp held
+    obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp here
     have mem := List.contains_iff_mem.mp within
     by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
     · obtain ⟨i, last⟩ := last
