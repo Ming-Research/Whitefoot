@@ -47,6 +47,38 @@ fn forming_a_ring_element_reference_keeps_its_order_with_a_turn_of_the_ring() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
 
+/// [REF-1, REF-4] forming a range, a segment, `all` or an element of a segment
+/// below a ring's element reads the place too, so a write inside it keeps its
+/// order. In a `Slots` such a formation reads at most a length, which the
+/// write leaves.
+#[test]
+fn a_run_formed_below_a_ring_element_keeps_its_order_with_a_write_inside_it() {
+    let held = "struct Held {\n  cells: Array<u64, 2>;\n  runs: Box<Segments<u64>>;\n}\n";
+    let formed = [
+        ("range", "cells[0_u64..1_u64]", "cells[0_u64]"),
+        ("segment", "runs.inner[0_u64]", "runs.inner[0_u64][0_u64]"),
+        ("all", "runs.inner.all", "runs.inner[0_u64][0_u64]"),
+        ("cell", "runs.inner[0_u64][0_u64]", "runs.inner[0_u64][0_u64]"),
+    ];
+    let cases = [("Ring", false), ("Slots", true)]
+        .into_iter()
+        .flat_map(|(shape, granted)| formed.map(|(name, place, written)| (format!("{name}_in_{}", shape.to_lowercase()), shape, place, written, granted)))
+        .collect::<Vec<_>>();
+    let source = cases
+        .iter()
+        .map(|(name, shape, place, written, _)| {
+            format!("\nfn {name}(r: &{shape}<Held, 4>) -> result: unit writes(r) contract {{\n  requires 0_u64 < r^.len;\n  requires 0_u64 < r^[0_u64].runs.inner.len;\n  requires 0_u64 < r^[0_u64].runs.inner[0_u64].len;\n}} {{\n  let e = &r^[0_u64].{place};\n  set r^[0_u64].{written} = 2_u64;\n  return unit;\n}}\n")
+        })
+        .collect::<String>();
+    let functions = concrete(&format!("{held}{source}"));
+    let wrong = cases
+        .iter()
+        .filter(|(name, .., granted)| grants(&functions, name, "let e", "set r^") != *granted)
+        .map(|(name, ..)| format!("{name}: {}", report(&functions, name)))
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
 /// [EFF-2, EFF-5] a call of a function that only forms the reference reads
 /// the element through the row the draft makes that function declare.
 #[test]
