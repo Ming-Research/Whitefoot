@@ -261,28 +261,46 @@ theorem moved_form {scope : List (String × String)} {s : Tree} {m : PartMove} (
       cases h
       exact ⟨_, rfl⟩
   rw [shape] at none'
-  cases s with
-  | leaf t => simp [valueForm?, Tree.prod]
-  | node p ks =>
-    by_cases is : p = "let_stmt"
-    · subst is
-      simp only [valueForm?, withRowExprs, Tree.prod, Tree.kids, beq_self_eq_true, ↓reduceIte] at none' ⊢
-      rw [List.find?_eq_none] at none' ⊢
-      intro k hk is
-      refine none' _ (List.mem_map_of_mem hk) ?_
-      have is' : k.prod = "value_if" ∨ k.prod = "value_match" := by simpa using is
-      have call : (k.prod == "call") = false := by rcases is' with e | e <;> rw [e] <;> decide
-      have right : letRights.contains k.prod = true := by rcases is' with e | e <;> rw [e] <;> decide
-      simp only [call, right, Tree.prod, Bool.false_eq_true, ↓reduceIte]
-      exact is
-    · have : (p == "let_stmt") = false := by simpa using is
-      simp [valueForm?, Tree.prod, this]
+  by_cases is : s.prod = "let_stmt"
+  · have before : (withRowExprs s es).kids = s.kids.map fun k =>
+        if k.prod == "call" then ((es.flatMap Tree.kids).find? (·.prod == "call")).getD k
+        else if letRights.contains k.prod then .node k.prod (refill (·.prod == "expr") k.kids es)
+        else if k.prod == "place" then (((es.flatMap Tree.kids).flatMap Tree.kids).find? (·.prod == "place")).getD k
+        else k := by
+      unfold withRowExprs
+      rw [is]
+      rfl
+    have none' : (withRowExprs s es).kids.find? (fun k => k.prod == "value_if" || k.prod == "value_match") = none := by
+      unfold valueForm? at none'
+      rw [show (Tree.node s.prod (withRowExprs s es).kids).prod = "let_stmt" from is] at none'
+      exact none'
+    unfold valueForm?
+    rw [is]
+    show s.kids.find? (fun k => k.prod == "value_if" || k.prod == "value_match") = none
+    rw [before, List.find?_eq_none] at none'
+    rw [List.find?_eq_none]
+    intro k hk form
+    refine none' _ (List.mem_map_of_mem hk) ?_
+    have is' : k.prod = "value_if" ∨ k.prod = "value_match" := by
+      rcases Bool.or_eq_true_iff.1 form with h | h
+      · exact .inl (beq_iff_eq.1 h)
+      · exact .inr (beq_iff_eq.1 h)
+    have call : (k.prod == "call") = false := by rcases is' with e | e <;> rw [e] <;> decide
+    have right : letRights.contains k.prod = true := by rcases is' with e | e <;> rw [e] <;> decide
+    dsimp only
+    rw [call, right]
+    exact form
+  · have off : (s.prod == "let_stmt") = false := beq_eq_false_iff_ne.2 is
+    unfold valueForm?
+    rw [off]
+    rfl
 
 theorem no_blocks {s : Tree} (form : valueForm? s.stmt = none)
     (kind : s.stmt.prod = "let_stmt" ∨ s.stmt.prod = "expr_stmt") : blocksOf s = [] := by
   unfold blocksOf
   dsimp only
   rw [form]
+  show formBlocks s.stmt = []
   unfold formBlocks
   rcases kind with kind | kind <;> rw [kind]
 
@@ -294,6 +312,7 @@ structure StartEdge (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
   call : e.call = none
   read : ∃ rd fuel t launch result site, startCall prm sp src rd fuel t launch result site = some (before, info)
   less : Blockless f.body pt.pos.dropLast (pt.pos.getLast?.getD 0)
+  split : pt.pos = pt.pos.dropLast ++ [pt.pos.getLast?.getD 0]
   phase : pt.phase = 0 ∨ (pt.phase = afterPartMove ∧
     ∀ e' ∈ symEdgesOf prm sp src f { pt with phase := 0 }, e'.dst.pos = pt.pos ∧ e'.dst.phase = afterPartMove)
 
@@ -306,13 +325,17 @@ theorem start_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
     simp only [at'] at he
     cases he
   | some s0 =>
+    have cut : pt.pos = pt.pos.dropLast ++ [pt.pos.getLast?.getD 0] := last_split fun none' => by
+      have odd := stmtAt_length _ _ _ at'
+      rw [none'] at odd
+      cases odd
     -- A statement with these forms has no block.
     have blockless : valueForm? s0.stmt = none → (s0.stmt.prod = "let_stmt" ∨ s0.stmt.prod = "expr_stmt") →
         Blockless f.body pt.pos.dropLast (pt.pos.getLast?.getD 0) := by
       intro form kind
       have odd := stmtAt_length _ _ _ at'
       refine ⟨by rw [List.length_dropLast]; omega, s0, ?_, ?_, no_blocks form kind⟩
-      · rw [← last_split (q := pt.pos) (by intro none'; simp [none'] at odd)]
+      · rw [← cut]
         exact at'
       · rcases kind with kind | kind <;> rw [kind] <;> decide
     unfold symEdgesOf at he
@@ -329,7 +352,7 @@ theorem start_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
       | none =>
         simp only [moves] at he
         obtain ⟨alone, row⟩ := stmtEdges_starts prm sp src s0.stmt _ _ e he before info start
-        refine ⟨?_, row.acts, row.call, row.read, blockless row.form.1 row.form.2, .inl row.first⟩
+        refine ⟨?_, row.acts, row.call, row.read, blockless row.form.1 row.form.2, cut, .inl row.first⟩
         unfold symEdgesOf
         simp only [at', stage, moves]
         exact alone
@@ -357,7 +380,7 @@ theorem start_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
           have shape : e = { e0 with src := pt, acts := e0.acts ++ (m.names pt.pos).map fun (_, r) => .leave r } := by
             rw [← eq]
             simp only [row.call]
-          refine ⟨?_, ⟨leaves ++ (m.names pt.pos).map (·.2), ?_⟩, ?_, row.read, ?_, .inr ⟨second, ?_⟩⟩
+          refine ⟨?_, ⟨leaves ++ (m.names pt.pos).map (·.2), ?_⟩, ?_, row.read, ?_, cut, .inr ⟨second, ?_⟩⟩
           · unfold symEdgesOf
             simp only [at', stage, moves, zero', Bool.false_eq_true, second', ↓reduceIte]
             rw [alone]

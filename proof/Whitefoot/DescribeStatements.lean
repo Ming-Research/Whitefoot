@@ -1859,7 +1859,8 @@ structure StartsPrecede (src : SourceProgram) : Prop where
 end Reader
 
 /-- `Reader.StartsPrecede` of every accepted program, by the shape of the code
-that `srcCode` builds of its blocks. #2063 is to prove it. -/
+that `srcCode` builds of its blocks. `DescribeProof/StartsPrecede.lean` proves
+it. -/
 def StartedCallsPrecede : Prop :=
   AcceptedCodeFormed → ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     StateLaws (R.setting src) → R.StartsPrecede src

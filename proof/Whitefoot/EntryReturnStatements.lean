@@ -14,7 +14,7 @@ proved.
   its function's entry asks (`EntryArrival`).
 - `ReturnsKeepStore` (#1993): what a call that ran a body did to the store
   (`StoreKept`).
-- `ReturnsGiveGuarantees` (#2063): what its callee guarantees, and the way on
+- `ReturnsGiveGuarantees` (#2180): what its callee guarantees, and the way on
   from the return (`GoesOn`); and the same of a started call that is joined.
   It takes that the references a postcondition reads through are valid when
   the callee returns (`ReturnedReferencesValid`, #2030).
@@ -292,7 +292,7 @@ def ReturnedReferencesValid : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed ReturnedReferenceValid
 
-/-! ## What a callee guarantees (#2063) -/
+/-! ## What a callee guarantees (#2180) -/
 
 /-- After a call that ran a body the activation goes on from one of the call's
 continuations, whatever arrival after the call is `BodyKept`. The callee's run
@@ -300,7 +300,7 @@ reached its end (`Reader.EndsAt`), whose state derived the postconditions, and
 what the clauses read there is what the callee's last machine holds
 (`EndReads`). That each read reaches a value (`exitReads`) follows from
 `ReturnedReferencesValid` and from what the obligation names and what its route
-binds (`FormsProof.exitReads_of`, of `ExitNamed` and `RouteFits`). #2063 gives
+binds (`FormsProof.exitReads_of`, of `ExitNamed` and `RouteFits`). #2180 gives
 those two, and each referent its source (`ExitSources`). -/
 def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
