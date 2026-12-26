@@ -432,7 +432,8 @@ theorem stands_alike {tc : TypeCells T} {v w : Valuation} {s u : Store} {a b : A
     (⟨r', us⟩ : RPlace T).Stands tc w u b x := by
   obtain ⟨nd, z, hz, st⟩ := steps_of_stands h
   obtain ⟨hz', ok⟩ := root z hz
-  exact stands_of_steps (shapes_deref shapes nd) hz' (steps_alike shapes vals nd ok st)
+  have alike := from_shapes shapes false
+  exact stands_of_steps (from_deref alike nd) hz' (steps_alike alike vals (fun no => by cases no) nd ok st)
 
 theorem covers_transfer {self : Boundary T K} {o o₀ : OverlapAt T} {v v₀ : Valuation} {s s₀ : Store} {a a₀ : ActId}
     (H : CoversApart self o₀ v₀ s₀ a₀) (cells : o.tc = o₀.tc)
@@ -504,7 +505,8 @@ structure Linked (og : OverlapAt T) (vg : Valuation) (S : Store) (ga : ActId) (t
         l.targetHeld og.tc vg S ga tg = true ∧ l.select og.tc vg S ga tg = some u' ∧ u.IsPrefix u'
   steps : ∀ w c q x ts l', ComparedAs callee args ch w c q → (w, c) ∈ comparedCovers callee → c.root = .refParam x →
     o.resolve c = some (.path ⟨.refParam x, ts⟩) → og.resolve q = some l' →
-    .deref ∉ ts ∧ ∃ l us, og.resolve (ch x) = some l ∧ l' = l.extend us ∧ SameShapes ts us ∧ SamePositions v vg ts us
+    .deref ∉ ts ∧ ∃ l us, og.resolve (ch x) = some l ∧ l' = l.extend us ∧ SameFrom l.endsMany ts us ∧
+      SamePositions v vg ts us
 
 section
 variable {og o : OverlapAt T} {vg v : Valuation} {S s : Store} {ga a : ActId} {tg : Nat × String → Option Sel}
@@ -538,17 +540,22 @@ theorem Linked.effect {args : List CallArg} (L : Linked og vg S ga tg callee arg
   obtain ⟨_, z, hz, st⟩ := steps_of_stands hX
   have same : u = z := Option.some.inj (hu.symm.trans hz)
   subst same
-  have nd' : .deref ∉ us := shapes_deref shapes nd
+  have nd' : .deref ∉ us := from_deref shapes nd
   have cut : .deref ∉ us.take n := fun m => nd' (List.mem_of_mem_take m)
-  have st' := steps_alike (shapes_take shapes n) (positions_take vals n)
+  -- An argument that ends in a range is a range, and so is the parameter's referent.
+  have elems : l.endsMany = true → ∃ b es, u = .elems b es := fun many => by
+    obtain ⟨b, es, rfl⟩ := location_many many sel
+    cases u with
+    | one => cases pre
+    | elems b' es' => exact ⟨b', es', rfl⟩
+  have st' := steps_alike (from_take shapes n) (positions_take vals n) elems
     (fun m => nd (List.mem_of_mem_take m)) roots st
   rw [L.cells] at st'
   obtain ⟨X', sX, pX⟩ := steps_prefix pre cut st'
   obtain ⟨held', sel'⟩ := location_extend held sel cut sX
   refine ⟨extend_known held nd', (ViewsProof.targetHeld_extend l us).trans target, l.extend (us.take n), X',
     cut_extend l us n, fun le => ?_, held', (ViewsProof.targetHeld_extend l _).trans target, sel', pX⟩
-  have len : ts.length = us.length := by
-    simpa using congrArg List.length (show ts.map StepR.shape = us.map StepR.shape from shapes)
+  have len : ts.length = us.length := from_length shapes
   rw [List.take_of_length_le (by rw [← len]; exact le)]
 
 /-- The judgment of the call keeps the covers of the activation it began

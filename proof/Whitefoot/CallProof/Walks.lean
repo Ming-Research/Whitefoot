@@ -8,8 +8,8 @@ import Whitefoot.ViewsProof.Overlap
 
 A resolved place that meets its bounds and shapes selects what its steps
 select one by one from its root (`steps_of_stands`, `stands_of_steps`). Two
-lists of steps of one shape whose positions have the same values select the
-same from one selection in two stores that agree at its roots (`steps_alike`).
+lists of steps of one shape, or from a range alike (`SameFrom`), whose positions have
+the same values select the same from one selection in two stores that agree at its roots (`steps_alike`).
 `Store.recall` keeps what an activation's roots select (`rootSel_recall`).
 -/
 
@@ -406,23 +406,123 @@ theorem steps_roots {ok : Root → Prop} {ts : List (StepR T)} {z x : Sel} (hz :
     exact ih (step_roots hz (fun e => nd (e ▸ List.mem_cons_self)) (formation_sel formed))
       (fun mem => nd (List.mem_cons_of_mem _ mem)) rest
 
-/-- Steps of the same shapes and positions select the same from one selection
-in two stores that agree at its roots. -/
-theorem steps_alike {ts us : List (StepR T)} {z x : Sel} (shapes : SameShapes ts us) (vals : SamePositions v w ts us)
+omit [DecidableEq T] in
+theorem entries_elems {q : Place} {code : Nat} {x : Sel} (h : entriesAt q code = some x) :
+    ∃ b es, x = .elems b es := by
+  unfold entriesAt at h
+  split at h
+  · cases h
+  · rename_i keys _
+    by_cases nd : (keys.map q.entry).Nodup
+    · have e : some (Sel.elems q (keys.map q.entry)) = some x := (if_pos nd).symm.trans h
+      exact ⟨_, _, (Option.some.inj e).symm⟩
+    · have e : none = some x := (if_neg nd).symm.trans h
+      cases e
+
+omit [DecidableEq T] in
+/-- What a step to a range or a set selects. -/
+theorem many_elems {a : StepR T} {z x : Sel} (many : a.many = true) (h : selStep tc val st z a = some x) :
+    ∃ b es, x = .elems b es := by
+  cases z with
+  | elems b es =>
+    cases a with
+    | range t lo hi =>
+      simp only [selStep, Option.some.injEq] at h
+      exact ⟨_, _, h.symm⟩
+    | keys => simp [selStep] at h
+    | segment => simp [selStep] at h
+    | segAll => simp [selStep] at h
+    | page => simp [selStep] at h
+    | part => simp [selStep] at h
+    | _ => cases many
+  | one q =>
+    cases a with
+    | keys i =>
+      simp only [selStep] at h
+      split at h
+      · exact entries_elems h
+      · cases h
+    | segment t i =>
+      simp only [selStep] at h
+      split at h
+      · obtain ⟨⟨a, b⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+        exact ⟨_, _, rfl⟩
+      · cases h
+    | range t lo hi =>
+      simp only [selStep] at h
+      obtain ⟨⟨n, h', c⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨_, _, rfl⟩
+    | segAll t =>
+      simp only [selStep] at h
+      obtain ⟨⟨n, h', c⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨_, _, rfl⟩
+    | page t k =>
+      simp only [selStep] at h
+      obtain ⟨⟨n, h', c⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨_, _, rfl⟩
+    | part t w =>
+      simp only [selStep] at h
+      obtain ⟨⟨n, h', c⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨_, _, rfl⟩
+    | _ => cases many
+
+omit [DecidableEq T] in
+/-- A fold of steps that ends in a step to a range or a set selects one. -/
+theorem fold_many {ts : List (StepR T)} {o : Option Sel} {x : Sel} (many : ts.getLast?.any StepR.many = true)
+    (h : ts.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) o = some x) : ∃ b es, x = .elems b es := by
+  rcases List.eq_nil_or_concat ts with rfl | ⟨as, a, rfl⟩
+  · cases many
+  · rw [List.concat_eq_append] at many h
+    rw [List.getLast?_append, List.getLast?_singleton, Option.some_or, Option.any_some] at many
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil] at h
+    obtain ⟨_, _, last⟩ := Option.bind_eq_some_iff.mp h
+    exact many_elems many last
+
+/-- A location that ends in a step to a range or a set selects one. -/
+theorem location_many {l : Loc T} {targets : Nat × String → Option Sel} {x : Sel} (many : l.endsMany = true)
+    (h : l.select tc val st act targets = some x) : ∃ b es, x = .elems b es := by
+  cases l with
+  | path p => exact fold_many many h
+  | cover a t suffix measured => exact fold_many many h
+
+omit [DecidableEq T] in
+/-- From a range's elements a subscript or a part reads no base type. -/
+theorem slice_alike {a b : StepR T} {q : Place} {es : List Place} (both : a.bothSlice b = true)
+    (vals : a.syms.map v = b.syms.map w) :
+    formationStep tc v st (.elems q es) a = formationStep tc w st (.elems q es) b := by
+  cases a with
+  | index t i =>
+    cases b with
+    | index t' j =>
+      exact (show formationStep tc v st (.elems q es) (.index t i) = formationStep tc v st (.elems q es) (.index t' i)
+        from rfl).trans (formation_alike rfl vals)
+    | _ => cases both
+  | range t lo hi =>
+    cases b with
+    | range t' lo' hi' =>
+      exact (show formationStep tc v st (.elems q es) (.range t lo hi) =
+        formationStep tc v st (.elems q es) (.range t' lo hi) from rfl).trans (formation_alike rfl vals)
+    | _ => cases both
+  | _ => cases b <;> cases both
+
+/-- Steps read alike (`SameFrom`) whose positions have the same values select
+the same from one selection in two stores that agree at its roots. -/
+theorem steps_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} (shapes : SameFrom many ts us)
+    (vals : SamePositions v w ts us) (elems : many = true → ∃ b es, z = .elems b es)
     (nd : .deref ∉ ts) (hz : z.RootsIn fun R => s.root? R = u.root? R) (h : stepsFrom tc v s z ts = some x) :
     stepsFrom tc w u z us = some x := by
-  unfold SameShapes at shapes
   unfold SamePositions at vals
-  induction ts generalizing us z with
+  induction ts generalizing us z many with
   | nil =>
     cases us with
     | nil => exact h
-    | cons => simp at shapes
+    | cons => cases shapes
   | cons a ts ih =>
     cases us with
-    | nil => simp at shapes
+    | nil => cases shapes
     | cons b us =>
-      simp only [List.map_cons, List.cons.injEq] at shapes vals
+      obtain ⟨here, after⟩ := shapes
+      simp only [List.map_cons, List.cons.injEq] at vals
       obtain ⟨y, formed, rest⟩ := from_cons h
       have ne : a ≠ .deref := fun e => nd (e ▸ List.mem_cons_self)
       have same : formationStep tc v u z a = some y := by
@@ -430,14 +530,68 @@ theorem steps_alike {ts us : List (StepR T)} {z x : Sel} (shapes : SameShapes ts
         · exact formed
         · subst hq
           exact hz.1 q List.mem_cons_self
-      refine cons_from ((formation_alike shapes.1 vals.1).symm.trans same)
-        (ih shapes.2 vals.2 (fun mem => nd (List.mem_cons_of_mem _ mem)) ?_ rest)
+      have alike : formationStep tc v u z a = formationStep tc w u z b := by
+        rcases here with shape | ⟨many, both⟩
+        · exact formation_alike shape vals.1
+        · obtain ⟨q, es, rfl⟩ := elems many
+          exact slice_alike both vals.1
+      refine cons_from (alike.symm.trans same)
+        (ih after vals.2 (fun many => many_elems many (formation_sel formed))
+          (fun mem => nd (List.mem_cons_of_mem _ mem)) ?_ rest)
       exact step_roots hz ne (formation_sel formed)
+
+omit [DecidableEq T] in
+/-- Steps of the same shapes are read alike from whatever they start. -/
+theorem from_shapes {ts us : List (StepR T)} (h : SameShapes ts us) (many : Bool) : SameFrom many ts us := by
+  unfold SameShapes at h
+  induction ts generalizing us many with
+  | nil =>
+    cases us with
+    | nil => exact trivial
+    | cons => simp at h
+  | cons a ts ih =>
+    cases us with
+    | nil => simp at h
+    | cons b us =>
+      simp only [List.map_cons, List.cons.injEq] at h
+      exact ⟨.inl h.1, ih h.2 _⟩
 
 omit [DecidableEq T] in
 theorem shapes_take {ts us : List (StepR T)} (h : SameShapes ts us) (k : Nat) : SameShapes (ts.take k) (us.take k) := by
   unfold SameShapes at h ⊢
   rw [List.map_take, List.map_take, h]
+
+omit [DecidableEq T] in
+theorem from_take {many : Bool} {ts us : List (StepR T)} (h : SameFrom many ts us) (k : Nat) :
+    SameFrom many (ts.take k) (us.take k) := by
+  induction k generalizing many ts us with
+  | zero => exact trivial
+  | succ k ih =>
+    cases ts with
+    | nil =>
+      cases us with
+      | nil => exact trivial
+      | cons => cases h
+    | cons a ts =>
+      cases us with
+      | nil => cases h
+      | cons b us =>
+        obtain ⟨here, after⟩ := h
+        exact ⟨here, ih after⟩
+
+omit [DecidableEq T] in
+theorem from_length {many : Bool} {ts us : List (StepR T)} (h : SameFrom many ts us) : ts.length = us.length := by
+  induction ts generalizing many us with
+  | nil =>
+    cases us with
+    | nil => rfl
+    | cons => cases h
+  | cons a ts ih =>
+    cases us with
+    | nil => cases h
+    | cons b us =>
+      obtain ⟨_, after⟩ := h
+      exact congrArg Nat.succ (ih after)
 
 omit [DecidableEq T] in
 theorem positions_take {ts us : List (StepR T)} (h : SamePositions v w ts us) (k : Nat) :
@@ -446,13 +600,25 @@ theorem positions_take {ts us : List (StepR T)} (h : SamePositions v w ts us) (k
   rw [List.map_take, List.map_take, h]
 
 omit [DecidableEq T] in
-theorem shapes_deref {ts us : List (StepR T)} (h : SameShapes ts us) (nd : .deref ∉ ts) : .deref ∉ us := by
-  intro mem
-  have here : StepR.deref ∈ us.map StepR.shape := List.mem_map.mpr ⟨.deref, mem, rfl⟩
-  rw [← show ts.map StepR.shape = us.map StepR.shape from h] at here
-  obtain ⟨a, ha, e⟩ := List.mem_map.mp here
-  cases a <;> simp only [StepR.shape, reduceCtorEq] at e
-  exact nd ha
+theorem from_deref {many : Bool} {ts us : List (StepR T)} (h : SameFrom many ts us) (nd : .deref ∉ ts) :
+    .deref ∉ us := by
+  induction ts generalizing many us with
+  | nil =>
+    cases us with
+    | nil => exact nd
+    | cons => cases h
+  | cons a ts ih =>
+    cases us with
+    | nil => cases h
+    | cons b us =>
+      intro mem
+      obtain ⟨here, after⟩ := h
+      rcases List.mem_cons.mp mem with rfl | mem
+      · rcases here with shape | ⟨_, both⟩
+        · cases a <;> simp only [StepR.shape, reduceCtorEq] at shape
+          exact nd List.mem_cons_self
+        · cases a <;> cases both
+      · exact ih after (fun m => nd (List.mem_cons_of_mem _ m)) mem
 
 /-! ## From a captured prefix -/
 

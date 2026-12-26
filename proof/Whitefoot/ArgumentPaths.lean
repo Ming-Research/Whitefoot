@@ -52,6 +52,31 @@ def StepR.shape : StepR T → StepR T
 /-- The steps have one shape, each as the step at its place. -/
 def SameShapes (ts us : List (StepR T)) : Prop := ts.map StepR.shape = us.map StepR.shape
 
+/-- Whether a step selects a range of elements or a set of entries. -/
+def StepR.many : StepR T → Bool
+  | .keys _ | .segment .. | .range .. | .segAll _ | .page .. | .part .. => true
+  | _ => false
+
+/-- Both steps subscript, or both take a part by its ends. From a range's
+elements neither reads the base type it names (`selStep`). -/
+def StepR.bothSlice : StepR T → StepR T → Bool
+  | .index .., .index .. | .range .., .range .. => true
+  | _, _ => false
+
+/-- The steps have one shape, each as the step at its place, but that a
+subscript or a part taken of a range (`many`) may name another base type: a
+callee that takes a range names the range's own type [TYPE-8, REF-4], where the path of
+its argument goes on from the storage the range was taken of. -/
+def SameFrom : Bool → List (StepR T) → List (StepR T) → Prop
+  | _, [], [] => True
+  | many, a :: ts, b :: us => (a.shape = b.shape ∨ many = true ∧ a.bothSlice b = true) ∧ SameFrom a.many ts us
+  | _, _, _ => False
+
+/-- Whether a location ends in a step that selects a range or a set. -/
+def Loc.endsMany : Loc T → Bool
+  | .path p => p.steps.getLast?.any StepR.many
+  | .cover _ _ suffix _ => suffix.getLast?.any StepR.many
+
 /-- Each position of the first steps under the first valuation has the value of
 the position at its place in the second steps under the second. -/
 def SamePositions (v w : Valuation) (ts us : List (StepR T)) : Prop :=
@@ -203,7 +228,8 @@ function's body its entry reaches.
 - `own`: a cover resolves to a path from its reference parameter, with steps
   of the same shapes at every point of the function.
 - `call`: the path a call compares for a cover of its callee resolves to the
-  argument's location with steps of the shapes the cover has in the callee.
+  argument's location with steps of the shapes the cover has in the callee, the
+  base type of a step from a range apart (`SameFrom`).
 - `selfTail`: a self-tail transfer names its own function. -/
 structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop where
   cells : ∀ fn i gn k, (r.states fn i).tc = (r.states gn k).tc
@@ -223,7 +249,7 @@ structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K)
     f.body = some b → i ∈ reachableVertices b → ComparedAs f.boundary site.args ch w c q →
     c.root = .refParam x → (∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths) →
     (r.states site.callee i).resolve c = some (.path ⟨.refParam x, ts⟩) → (r.states gn k).resolve q = some l →
-    ∃ l' us, (r.states gn k).resolve (ch x) = some l' ∧ l = l'.extend us ∧ SameShapes ts us
+    ∃ l' us, (r.states gn k).resolve (ch x) = some l' ∧ l = l'.extend us ∧ SameFrom l'.endsMany ts us
   selfTail : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
     facts.directSelf = true → site.callee = gn
 
