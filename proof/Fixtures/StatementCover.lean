@@ -50,6 +50,7 @@ def stands (m : Machine SourcePt) (y s : StrandId) (pt : Option SourcePt) (q : S
         match m.store.get? (Place.binding act (entryName r)) with
         | some (.ref p _) => some p
         | _ => none
+    | _ => none
   let paths := q.place.steps.map fun
     | .field i => some [i]
     | .index _ (.at n) => (q.offsets[n]?.bind (offsetValue m y s pt)).map Layout.slotPath
@@ -69,7 +70,7 @@ def otherTouches (c : SiteCode) (forced : List String) (m m' : Machine SourcePt)
     let accumulates := fun (i : Nat) (r : String) =>
       match c.launching? q with
       | some s => (s.cells c.base.params c.base.source).any (·.root == r)
-      | none => ((x.stmt? q.pos).bind (x.accumulates q.pos)).any (·.cell == i)
+      | none => ((x.stmt? q.pos).bind (x.accumulates q.pos)).any fun (a : MemberCtx.Accumulation) => a.cell == i
     if (stepAccesses m m' y).any fun a => x.cells.zipIdx.any fun (r, i) =>
         ((ownerFor m y r).any fun act => (Place.binding act r).overlaps (m.standsFor a.place)) && !accumulates i r
     then [q.pos] else []
@@ -141,8 +142,10 @@ def follow (c : SiteCode) (forced : List String) (env : Env) (pick : Nat → Nat
 
 /-- A program in order, and with its sites taken on two schedules. -/
 def run (c : SiteCode) (forced : List String) : List (String × Found) :=
-  [("in order", ({} : Env), fun _ _ => 0), ("taken, first strand", MemberProbe.taking, fun _ _ => 0),
-    ("taken, last strand", MemberProbe.taking, fun _ k => k - 1)].map fun (what, env, pick) =>
+  let choices : List (String × Env × (Nat → Nat → Nat)) :=
+    [("in order", {}, fun _ _ => 0), ("taken, first strand", MemberProbe.taking, fun _ _ => 0),
+      ("taken, last strand", MemberProbe.taking, fun _ k => k - 1)]
+  choices.map fun (what, env, pick) =>
       (what, follow c forced env.unordered pick fuel [] (Machine.start c))
 
 /-! ## The programs -/
@@ -208,8 +211,8 @@ def problems (what : String) (source : Source) (later : Later) : List String :=
 def readSum : SiteCode :=
   ⟨codeOf (summing [array "a" 4] [add, "    set a[i] = s;"]), [{ fn := "main", first := [2], form := .loop }]⟩
 
-/-- In order, with the sum taken for a cell, the statement that reads it is the
-one that touches it otherwise; the judgment lists no cell. -/
+-- In order, with the sum taken for a cell, the statement that reads it is the
+-- one that touches it otherwise; the judgment lists no cell.
 #eval show IO Unit from do
   let sum := binderName "s" [1]
   let found := follow readSum [sum] ({} : Env).unordered (fun _ _ => 0) fuel [] (Machine.start readSum)
