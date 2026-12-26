@@ -1136,7 +1136,7 @@ fn operation_and_mode_names_resolve_as_header_and_requirement_range_facts() {
                 let ResolutionOutcome::Complete(resolved) = outcome else {
                     panic!("a fact's spelling must resolve: {outcome:?}");
                 };
-                assert_fact_use(resolved, spelling);
+                assert_fact_use(&resolved, spelling);
             });
         }
     }
@@ -1585,7 +1585,7 @@ fn a_named_step_cites_the_range_fact_in_whose_loop_it_stands() {
         let ResolutionOutcome::Complete(resolved) = outcome else {
             panic!("a header's range fact must resolve in its loop: {outcome:?}");
         };
-        assert_fact_use(resolved, "ceiling");
+        assert_fact_use(&resolved, "ceiling");
     });
 }
 
