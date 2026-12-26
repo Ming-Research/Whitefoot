@@ -132,6 +132,7 @@ import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
+import Whitefoot.StateProof.Fits
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Writes.Observations
@@ -963,6 +964,7 @@ import Whitefoot.CallProof.Named
 import Whitefoot.CallProof.Climb
 import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
+import Whitefoot.CallProof.RowComposes
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
@@ -988,6 +990,8 @@ import Whitefoot.ObligationProblem.MeasureProof
 import Whitefoot.ObligationProblem.Interp
 import Whitefoot.ObligationProblem.KeptProof
 import Whitefoot.ObligationProblem.HeaderProof
+import Whitefoot.ObligationProblem.ZoneProof
+import Whitefoot.ObligationProblem.WindowProof
 import Whitefoot.ObligationProblem.ModelProof
 import Whitefoot.ObligationProblem.SameProof
 import Whitefoot.ObligationProblem.FactProof
@@ -1319,6 +1323,7 @@ import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
+import Whitefoot.WrittenPaths
 import Whitefoot.ViewsProof.Order
 import Whitefoot.ViewsProof.Program
 import Whitefoot.ViewsProof.Pairs
@@ -1438,6 +1443,7 @@ import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 

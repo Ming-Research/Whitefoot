@@ -21,6 +21,11 @@ open _root_.Kernel.DescribeProof.Formed ReadyArrivalsProof FormsProof SitePlaces
 
 variable {R : Reader} {src : SourceProgram} {env : Env}
 
+/-- What a test of an optional value asks: that each value there passes it. -/
+private theorem all_of_some {α : Type} {p : α → Bool} : ∀ {o : Option α}, (∀ x, o = some x → p x = true) → o.all p = true
+  | none, _ => rfl
+  | some x, h => h x rfl
+
 /-- The arrival a machine gives places each binding of a state at the
 activation's own. -/
 theorem reading_placed {σ : StateSetting} (st : State σ) {hist : Array Event → σ.History}
@@ -39,7 +44,7 @@ theorem reading_holds {σ : StateSetting} (st : State σ) {o : StrandId} {a : Ar
     (kept : SameOn (AboveOrigin o) a.store t) (ok : Lineage.Roots t)
     (placed : ∀ r p, a.place r = some p → AboveOrigin o p.root) : Reader.holdsAt st t a = true := by
   refine List.all_eq_true.2 fun x _ => (Bool.or_eq_true _ _).mpr (.inr ?_)
-  refine option_all.2 fun p at_ => option_all.2 fun h held => ?_
+  refine all_of_some fun p at_ => all_of_some fun h held => ?_
   have near := placed x.1 p at_
   refine (Bool.and_eq_true _ _).mpr ⟨?_, (Bool.or_eq_true _ _).mpr (.inr (List.all_eq_true.2 fun q mem => ?_))⟩
   · have eq : t.get? p = a.store.get? p := kept.get? p.path near
@@ -107,23 +112,22 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨st, at_⟩ := state
   -- The arrivals on the way have the machine's bindings and contents, and count
   -- the references valid that it does.
-  have locals := stores_local rows ex
-  have placed : Reader.bindingsPlaced st f.readAct (R.reading src made earlier s g) = true :=
-    by rw [← own]; exact reading_placed st
-  have holds : Reader.holdsAt st m.store (R.reading src made earlier s g) = true := by
-    refine reading_holds st stored (locals m List.mem_cons_self) fun _ q found => ?_
-    have near := placed_local (R := R) (src := src) (stores_local rows (execution_tail ex).2) s g found
-    rw [own] at near
-    exact near
-  have same : ∀ q (took : String → Option Nat), NarrowsAt R src st q → R.ValidIn src f.readAct m.view [] q
+  have same : ∀ q (took : String → Option Nat), R.ValidIn src f.readAct m.view [] q
       { R.reading src made earlier s g with took := took } := by
-    intro q took near T state
-    refine ⟨placed_down (near T state) placed, List.all_eq_true.2 fun x _ => beq_iff_eq.2 ?_,
-      holds_down (near T state) holds⟩
+    intro q took T _
+    have placed : Reader.bindingsPlaced T f.readAct (R.reading src made earlier s g) = true := by
+      rw [← own]
+      exact reading_placed T
+    have holds : Reader.holdsAt T m.store (R.reading src made earlier s g) = true := by
+      refine reading_holds T stored (stores_local rows ex m List.mem_cons_self) fun _ q found => ?_
+      have near := placed_local (R := R) (src := src) (stores_local rows (execution_tail ex).2) s g found
+      rw [own] at near
+      exact near
+    refine ⟨placed, List.all_eq_true.2 fun x _ => beq_iff_eq.2 ?_, holds⟩
     show (R.setting src).refValid (R.history src made.trace) (.binding f.readAct x.1) =
       refValid (m.trace.push ⟨[], .scopeEnd [], [], false⟩) (.binding f.readAct x.1)
     rw [(validity made.trace _).1, SiteHistory.valid_nothing rfl, valid]
-  obtain ⟨took, to_, way, follows, joined⟩ := goes_way laws formed wf parts at_ same (resumed.goes st at_) follow
+  obtain ⟨took, to_, way, follows, joined⟩ := goes_way laws formed wf parts same (resumed.goes st at_) ⟨st, at_⟩ follow
   rw [← resumed.point] at way follows
   -- The machine's arrival is the way's last.
   have tookOne : (R.reading src m (made :: earlier) s f).took = took := by
