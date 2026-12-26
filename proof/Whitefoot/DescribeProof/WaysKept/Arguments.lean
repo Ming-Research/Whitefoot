@@ -64,7 +64,7 @@ theorem arguments_led (cover : StepsCover σ tc ownType) (roots : RootsMatch own
   obtain ⟨u, isBase, root, typedRoot, leads⟩ := addressTy_led cover roots address
   obtain ⟨el', is', step⟩ := cover.slots u s' v (tagsAt st ⟨base.toPlace.root, []⟩ (base.toPlace.path ++ [])) k isBase leaf elem
   obtain rfl := cover.one el el' v is is'
-  exact ⟨root, typedRoot, ReferencesSelect.leads_append leads (.cons [Layout.slots, k] [] el el step (.nil _ _))⟩
+  exact ⟨root, typedRoot, ReferencesSelect.leads_append leads (.cons [Layout.slots, k] [] _ _ step (.nil _ _))⟩
 
 end WaysKept
 end DescribeProof
