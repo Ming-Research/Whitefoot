@@ -63,7 +63,6 @@ def lost : List Stated := [loI, loJ]
 #guard derived (bump st) length
 #guard !derived (bump st) loI
 #guard !derived (bump st) loJ
-#guard derived (bump st) (.rel (le (hi (deref "r")) (lit 8)))
 #guard !derived (bump st) (is (lo (deref "r")) 6)
 /-- The same call again. -/
 def twice : St := callContinuation stSetting (bump st) (again (call "bump" "p" "vr" .pair))
@@ -85,7 +84,6 @@ def written : St := st.applyAll [.through "vr" [.field "lo"] (.value "one") "wsw
 #guard derived written length
 #guard !derived written loI
 #guard derived written (.rel (le (lo (at_ "ws" "i")) (lit 6)))
-#guard derived written (is (lo (deref "r")) 1)
 #guard !derived written (is (lo (deref "r")) 6)
 -- and a call after it.
 #guard derived (bump written) loK
@@ -98,7 +96,6 @@ def set_ (x v ver : String) : Act stSetting := .write "ws" [.index x, .field "hi
 /-- `if m < 10 { set ws[d].hi = 1; r = &ws[i]; } else { r = &ws[j]; }`. -/
 def oneArm : St := choice [set_ "vd" "one" "ws1"] []
 #guard kept.all (derived oneArm)
-#guard derived oneArm (is (lo (deref "r")) 6)
 #guard derived (bump oneArm) hiI
 #guard derived (bump oneArm) hiJ
 #guard derived (bump oneArm) loK
@@ -120,8 +117,8 @@ def inArm : St :=
     [callContinuation stSetting (fork.applyAll [.branch "small" true "then"]) (call "bump" "p" "ri" .pair),
      fork.applyAll [.branch "small" false "else"]]
   callContinuation stSetting st (again (call "bump" "p" "rj" .pair))
-#guard kept.all (derived inArm)
-#guard lost.all (!derived inArm ·)
+#guard [hiI, loK].all (derived inArm)
+#guard !derived inArm loJ
 
 /-- A loop that calls `bump(p: r)`, `r` chosen before it: a call in its body. -/
 def loop : St := bump (header stSetting (fun _ _ => false) st { name := "L", writes := [("ws", { path := [.index "*", .field "lo"] })] })
@@ -193,6 +190,85 @@ def two : State pairs :=
 #guard !derived two loJ
 
 end Elements
+
+/-! ## Reads through a reference to one of two roots, after a step
+
+`w` is `{6, 7, _}` and `z` is `{6, 8, _}`. `let r = if m < 10 { &w } else { &z };`,
+each arm with a step before it. Where the first arm ran, `r^` is `w`, and `w` is what
+that arm and the later steps left [STATE-3], so each case of the choice contradicts the
+negation of each obligation that follows [DER-1]. -/
+
+namespace Chosen
+
+def fork : St := (stateAtEntry stSetting (sig [("m", u64, false), ("w", .pair, false), ("z", .pair, false)]
+    [is (lo (n "w")) 6, is (lo (n "z")) 6, is (hi (n "w")) 7, is (hi (n "z")) 8])).applyAll
+  (small ++ [.lit "one" (u 1) u64, .lit "two" (u 2) u64])
+def to (x : String) : List (Act stSetting) := [.form s!"r{x}" x [] (.ref .pair) none, .declare "r" "r" s!"r{x}" s!"r at {x}"]
+def pick (yes no : List (Act stSetting)) : St := (ite fork (yes ++ to "w") (no ++ to "z")).applyAll [.read "vr" "r" []]
+def set_ (x f v ver : String) : Act stSetting := .write x [.field f] (.value v) ver
+def atMost (t : Term) (z : Int) : Stated := .rel (le t (lit z))
+/-- `let c = r^.f;`. -/
+def copy (st : St) (f : String) : St := st.applyAll [.readThrough "vc" "vr" [.field f], .declare "c" "c" "vc" "c0"]
+/-- `r^.lo` and `r^.hi` are at most `l` and `h`, read in the relation and by `let c`. -/
+def reads (st : St) (l h : Int) : Bool := derived st (atMost (lo (deref "r")) l) && derived st (atMost (hi (deref "r")) h)
+def copies (st : St) (l h : Int) : Bool :=
+  derived (copy st "lo") (atMost (n "c") l) && derived (copy st "hi") (atMost (n "c") h)
+/-- Neither bound can be lower. -/
+def tight (st : St) (l h : Int) : Bool :=
+  !derived st (atMost (lo (deref "r")) (l - 1)) && !derived st (atMost (hi (deref "r")) (h - 1)) &&
+    !derived (copy st "lo") (atMost (n "c") (l - 1)) && !derived (copy st "hi") (atMost (n "c") (h - 1))
+
+def plain : St := pick [] []
+#guard reads plain 6 8 && copies plain 6 8 && tight plain 6 8
+/-- `set w.lo = 1;` after the choice, and `set w.hi = 1;` in the first arm. -/
+def direct : St := plain.applyAll [set_ "w" "lo" "one" "w1"]
+#guard reads direct 6 8 && copies direct 6 8 && tight direct 6 8
+def oneArm : St := pick [set_ "w" "hi" "one" "w1"] []
+#guard reads oneArm 6 8 && copies oneArm 6 8 && tight oneArm 6 8
+
+/-- `set r^.secret = 1;`. -/
+def beside : St := plain.applyAll [.through "vr" [.field "secret"] (.value "one") "g1"]
+#guard reads beside 6 8
+#guard copies beside 6 8
+#guard tight beside 6 8
+/-- `set r^.lo = 1;`. -/
+def written : St := plain.applyAll [.through "vr" [.field "lo"] (.value "one") "g1"]
+#guard reads written 1 8
+#guard derived (copy written "hi") (atMost (n "c") 8)
+#guard derived (copy written "lo") (atMost (n "c") 1)
+#guard tight written 1 8
+/-- `bump(p: r);`. -/
+def called : St := callContinuation stSetting plain (call "bump" "p" "vr" .pair)
+#guard derived called (atMost (hi (deref "r")) 8)
+#guard derived (copy called "hi") (atMost (n "c") 8)
+#guard !derived called (atMost (hi (deref "r")) 7)
+#guard !derived called (atMost (lo (deref "r")) 6)
+
+/-- Each arm writes the root it chooses, or the other one. -/
+def ownRoots : St := pick [set_ "w" "hi" "one" "w1"] [set_ "z" "hi" "two" "z1"]
+#guard reads ownRoots 6 2
+#guard copies ownRoots 6 2
+#guard tight ownRoots 6 2
+def otherRoots : St := pick [set_ "z" "hi" "one" "z1"] [set_ "w" "hi" "two" "w1"]
+#guard reads otherRoots 6 8
+#guard copies otherRoots 6 8
+#guard tight otherRoots 6 8
+
+/-- `set r^.lo = 1; if m < 10 { .. }`: in the arm `r` leads to `w`. -/
+def edge : St := written.applyAll [.branch "small" true "later"]
+#guard derived edge (is (lo (n "z")) 6)
+#guard derived edge (is (lo (n "w")) 1)
+#guard derived edge (atMost (hi (deref "r")) 7)
+#guard !derived edge (atMost (hi (deref "r")) 6)
+
+/-- `bump(p: r);` where the arm that forms a target wrote a sibling field of it. -/
+def armCall (x : String) : St := callContinuation stSetting (pick [set_ x "secret" "one" "g1"] []) (call "bump" "p" "vr" .pair)
+#guard derived (armCall "w") (is (hi (n "w")) 7)
+#guard derived (armCall "z") (is (hi (n "z")) 8)
+#guard derived (armCall "w") (is (hi (n "z")) 8) && derived (armCall "z") (is (hi (n "w")) 7)
+#guard !derived (armCall "w") (is (lo (n "w")) 6) && !derived (armCall "z") (is (lo (n "z")) 6)
+
+end Chosen
 
 /-! ## Three targets of two joins
 
@@ -290,13 +366,37 @@ def bound : Stated := .rel (lt (n "i") (len (deref "ops")))
 #guard defined (ops [bound, branch (item "i")]) (bc (item "i"))
 #guard !defined (ops [bound]) (bc (item "i"))
 #guard !defined (ops [bound, .rel (.isV (item "i") false "Jump")]) (bc (item "i"))
-/-- `forall k in 0..ops^.len when ops^[k] is Branch: ops^[k].Branch.c <= z`. -/
-def clause (z : Int) (guards : List Rel := [.isV (item "k") false "Branch"]) : Stated :=
-  all "k" (len (deref "ops")) (le (bc (item "k")) (lit z)) guards
-#guard derived (ops [clause 9]) (clause 9)
-#guard !derived (ops [clause 9]) (clause 8)
-#guard derived (ops []) (all "k" (len (deref "ops")) (ge (bc (item "k")) (lit 0)) [.isV (item "k") false "Branch"])
-#guard !derived (ops [clause 9]) (clause 9 [])
+/-! Clauses over the variants of the elements of `ops`, an array the function
+holds or the referent of a parameter. -/
+def array (viaRef : Bool) (reqs : List Stated) : St :=
+  stateAtEntry stSetting (sig [("ops", if viaRef then .ref (.arr .insn) else .arr .insn, viaRef), ("i", u64, false)] reqs)
+def el (viaRef : Bool) (x : String) : Term := .index (if viaRef then deref "ops" else n "ops") (n x)
+def top (viaRef : Bool) : Term := len (if viaRef then deref "ops" else n "ops")
+/-- `i < ops.len`. -/
+def under (viaRef : Bool) : Stated := .rel (lt (n "i") (top viaRef))
+/-- `forall k in 0..ops.len: ops[k] is Branch`. -/
+def branches (viaRef : Bool) : Stated := all "k" (top viaRef) (.isV (el viaRef "k") false "Branch")
+/-- `forall k in 0..ops.len when ops[k] is Branch: ops[k].Branch.c <= z`. -/
+def clause (viaRef : Bool) (z : Int) (guards : List Rel := [.isV (el viaRef "k") false "Branch"]) : Stated :=
+  all "k" (top viaRef) (le (bc (el viaRef "k")) (lit z)) guards
+def least (viaRef : Bool) : Stated := all "k" (top viaRef) (ge (bc (el viaRef "k")) (lit 0)) [.isV (el viaRef "k") false "Branch"]
+/-- What follows: a clause from itself, its instance at `i`, and the range of a field's type. -/
+def follows (viaRef : Bool) : List (List Stated × Stated) :=
+  [([branches viaRef], branches viaRef),
+   ([under viaRef, branches viaRef], branch (el viaRef "i")),
+   ([under viaRef, branches viaRef], .rel (ge (bc (el viaRef "i")) (lit 0))),
+   ([clause viaRef 9], clause viaRef 9),
+   ([under viaRef, branch (el viaRef "i"), clause viaRef 9], .rel (le (bc (el viaRef "i")) (lit 9))),
+   ([], least viaRef)]
+#guard (follows false).all fun x => derived (array false x.1) x.2
+#guard (follows true)[0]?.any fun x => derived (array true x.1) x.2
+#guard (follows true)[1]?.any fun x => derived (array true x.1) x.2
+#guard (follows true)[2]?.any fun x => derived (array true x.1) x.2
+#guard (follows true)[3]?.any fun x => derived (array true x.1) x.2
+#guard (follows true)[4]?.any fun x => derived (array true x.1) x.2
+#guard (follows true)[5]?.any fun x => derived (array true x.1) x.2
+#guard [false, true].all fun r => !derived (array r [clause r 9]) (clause r 8) && !derived (array r [clause r 9]) (clause r 9 []) &&
+  !derived (array r [under r, branch (el r "i"), clause r 9]) (.rel (le (bc (el r "i")) (lit 8)))
 
 /-- `match v^ { .. }`, whose arm says which variant `v^` holds. -/
 def matched (reqs : List Stated) (arm : Nat) : St := (ops reqs).applyAll
@@ -305,8 +405,15 @@ def notHalt : Stated := .rel (.isV (deref "v") true "Halt")
 #guard derived (matched [notHalt] 1) (branch (deref "v"))
 #guard defined (matched [notHalt] 1) (bc (deref "v"))
 #guard !defined (matched [notHalt] 0) (bc (deref "v"))
-#guard derived (matched [] 1) (branch (deref "v"))
-#guard defined (matched [] 1) (bc (deref "v"))
+/-- The same where only the function's effect row, `reads(v)`, names `v^` [STATE-6]. -/
+def reading : StateSetting := { stSetting with rowPaths := fun _ x => if x == "v" then [{ path := [] }] else [] }
+def armOf (arm : Nat) : State reading := (stateAtEntry reading
+    { fn := "f", params := [("v", T.ref .insn, true)], ctx := {}
+      contract := { params := ["v"], result := "result", requires := [], ensures := [] } }).applyAll
+  [.read "rv" "v" [], .readThrough "vv" "rv" [], .arm "vv" [.variant "Jump", .variant "Branch", .variant "Halt"] arm "arm"]
+#guard derived (armOf 1) (branch (deref "v"))
+#guard defined (armOf 1) (bc (deref "v"))
+#guard !defined (armOf 0) (bc (deref "v"))
 
 end Payloads
 
@@ -355,12 +462,16 @@ def cells (z : Int) : Stated :=
 #guard derived (on (.arr (.arr u64)) [cells 5]) (cells 5)
 #guard !derived (on (.arr (.arr u64)) [cells 5]) (cells 4)
 
-/-- `forall x in 0..4, y in 0..4 when x != y: v^[x] != v^[y]`. -/
-def distinct (guards : List Rel := [.cmp .ne (n "x") (n "y")]) : Stated :=
-  .range { name := "distinct", guards, concl := [.cmp .ne (.index (deref "v") (n "x")) (.index (deref "v") (n "y"))],
+/-- `forall x in 0..4, y in 0..4 when x != y: v[x] != v[y]`, or another
+comparison of the two. -/
+def pairs (v : Term) (op : Cmp := .ne) (guards : List Rel := [.cmp .ne (n "x") (n "y")]) : Stated :=
+  .range { name := "pairs", guards, concl := [.cmp op (.index v (n "x")) (.index v (n "y"))],
            binders := [{ var := "x", lo := lit 0, hi := lit 4 }, { var := "y", lo := lit 0, hi := lit 4 }] }
-#guard derived (on (.arr u64) [four (deref "v"), distinct]) (distinct)
-#guard !derived (on (.arr u64) [four (deref "v"), distinct]) (distinct [])
+#guard derived (owned [four (n "v"), pairs (n "v")]) (pairs (n "v"))
+#guard derived (on (.arr u64) [four (deref "v"), pairs (deref "v")]) (pairs (deref "v"))
+#guard !derived (on (.arr u64) [four (deref "v"), pairs (deref "v")]) (pairs (deref "v") .ne [])
+#guard derived (on (.arr u64) [four (deref "v"), pairs (deref "v") .le]) (pairs (deref "v") .le)
+#guard !derived (on (.arr u64) [four (deref "v"), pairs (deref "v") .le]) (pairs (deref "v") .lt)
 
 /-- `forall k in 0..v^.len: v^[k] <= p^[k]`, with `v^.len <= p^.len`. -/
 def under (op : Cmp := .le) : Stated := all "k" (len (deref "v")) (.cmp op (.index (deref "v") (n "k")) (.index (deref "p") (n "k")))
@@ -446,7 +557,9 @@ end Forwarded
 
 /-! ## A row that names one element of its parameter
 
-`setAt(p: &xs, i: vi)`, whose row is `writes(p[i])`. -/
+`setAt(p: &xs, i: vi)`, whose row is `writes(p[i])`. The place a call changes
+ends before a subscript of the row's own (`Env.rowPlace`), so nothing of `xs` is
+known after it, though every other element and the length are kept [STATE-3]. -/
 
 namespace RowElement
 
@@ -456,8 +569,8 @@ def st : St := callContinuation stSetting ((stateAtEntry stSetting (sig [("xs", 
   { call "setAt" "p" "rx" (.arr u64) with
     values := [("i", "vi")], ctx := { params := [("p", .ref (.arr u64)), ("i", u64)], written := ["p"] }
     contract := { params := ["p", "i"], result := "result", requires := [], ensures := [] } }
-#guard derived st (is (at_ "xs" "j") 5)
-#guard derived st (is (len (n "xs")) 9)
+#guard limit st (is (at_ "xs" "j") 5)
+#guard limit st (is (len (n "xs")) 9)
 #guard !derived st (is (at_ "xs" "i") 5)
 
 end RowElement
