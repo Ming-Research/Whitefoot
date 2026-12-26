@@ -188,20 +188,25 @@ end Wrong
 
 /-- What was computed at one place that reads clauses: whether a clause reads
 through a reference, whether the arrival is one the statement speaks of, each
-conclusion, and what the conclusions come to at the wrong arrivals. -/
+conclusion, what the conclusions come to at the wrong arrivals, and whether an
+invariant reads through a reference whose version there is a join's. -/
 structure Shown where
   text : String
   through : Bool
   covered : Bool
   holds : List Bool
   wrong : List Bool
+  joined : Bool := false
   deriving Repr
 
 def readThrough (ss : List Stated) : Bool := ss.any fun s => s.readUses.any (·.selection.isSome)
 
-/-- The types of the names a state has, where a relation is formed. -/
-def namesTyped {σ : StateSetting} (st : State σ) : PlaceCtx σ.toRelSetting :=
-  { live := st.names.filterMap fun (x, r) => ((st.rootVer r).bind st.tyOf).map (x, ·) }
+/-- Whether a use reads through a reference whose version in the state is a
+join's, made of the versions its arms give it. -/
+def readsJoined {σ : StateSetting} (st : State σ) (us : List ReadUse) : Bool :=
+  us.any fun u => u.selection.isSome && match (((st.names.lookup u.root).bind st.rootVer).bind st.node?).map (·.kind) with
+    | some (.ver (.joined ..)) => true
+    | _ => false
 
 /-- The signature of the entry from which a point is reached by steps. -/
 def entrySigOf {σ : StateSetting} (c : SrcCode σ) : Nat → SPt → Option (EntrySig σ)
@@ -243,10 +248,11 @@ def shownAt (c : SrcCode (tracedOf d)) (derives : State (tracedOf d) → Obligat
     let reads := fun (b : ArrivalAt σ) (w : SValuation) =>
       sourcesB S w b (ss.flatMap Stated.readUses) && frameReads σ (pointFrame σ S w b) (S.readsFor ss)
     return [{ text := s!"{text}, invariant {inv.name}", through := readThrough ss, covered := covers S b w
-              holds := [ss.all fun s => (statedFailure σ.toRelSetting (namesTyped S) .localInvariant s).isNone,
+              holds := [ss.all fun s => (statedFailure σ.toRelSetting (S.placeCtx s) .localInvariant s).isNone,
                 roots b, reads b w]
               wrong := [roots (ended b), roots (emptied b), reads (ended b) w, reads (emptied b) w,
-                reads b { w with place := fun _ => none }] }]
+                reads b { w with place := fun _ => none }]
+              joined := readsJoined S (ss.flatMap Stated.readUses) }]
   | .header e eacts h => do
     let some est := stateAt c derives e | .error s!"{text}: no state where the loop is entered"
     let inputs : List ((SPt × List (Act σ)) × Bool) :=
@@ -268,11 +274,12 @@ def shownAt (c : SrcCode (tracedOf d)) (derives : State (tracedOf d) → Obligat
         frameReads σ (pointFrame σ batch w b) (batch.readsFor ss) && sourcesB batch w b uses
     return [{ text := s!"{text}, the header {if again then "gone round to" else "entered"}"
               through := readThrough ss, covered := covers S b w && covers values b v
-              holds := [ss.all fun s => (statedFailure σ.toRelSetting (namesTyped values) .headerInvariant s).isNone,
+              holds := [ss.all fun s => (statedFailure σ.toRelSetting (values.placeCtx s) .headerInvariant s).isNone,
                 roots b, atHeader b v, atInput b w]
               wrong := [roots (ended b), roots (emptied b), atHeader (ended b) v, atHeader (emptied b) v,
                 atHeader b { v with place := fun _ => none }, atInput (ended b) w, atInput (emptied b) w,
-                atInput b { w with place := fun _ => none }] }]
+                atInput b { w with place := fun _ => none }]
+              joined := readsJoined batch uses }]
   | .continuation r before info _ => do
     let some (act, value) := finish | return []
     let (a1, w, S) ← along r before
@@ -398,5 +405,41 @@ def errors (steps : List (Except String (List Shown))) : List String :=
 #guard errors shownWrong == []
 #guard (all shownWrong).filterMap (fun s => if s.holds.all id then none else some (s.text, s.holds)) ==
   [("main [9] 0, invariant held", [true, false, false])]
+
+/-! ## A joined reference, and one the loop leaves alone
+
+`InvariantsReadThere` takes the one target of a joined reference from
+`ReferencesSelect`, and the version of a reference a loop does not bind again
+from the header's formation (`HeaderInfo.keptBy`). -/
+
+/-- An invariant reads a reference one arm of an `if` has bound again, the arm
+run or not. -/
+def afterArm (taken : Bool) : String := program ""
+  ["  let k = 1_u64;", "  let m = 2_u64;", "  let r = &k;", s!"  if m == {if taken then 2 else 3}_u64 \{",
+    "    set r = &m;", "  }", "  invariant after: r^ <= 9_u64;", "  let e = m;"]
+
+/-- One arm of a loop's body binds `r` again, and neither loop binds `p`. -/
+def aroundLoops : String := program ""
+  ["  let k = 1_u64;", "  let m = 2_u64;", "  let p = &k;", "  let r = &k;", "  for (", "    i in 0_u64..2_u64,",
+    "    invariant still: p^ <= 9_u64,", "    invariant kept: r^ <= 9_u64", "  ) {", "    if i == 0_u64 {",
+    "      set r = &m;", "    }", "    for (", "      j in 0_u64..2_u64,", "      invariant inner: p^ <= 9_u64", "    ) {",
+    "      let t = p^;", "    }", "    invariant body: r^ <= 9_u64;", "    set k = 3_u64;", "  }", "  let e = m;"]
+
+def afterTaken := shownOf DeclaredPlaces.params (afterArm true)
+def afterOther := shownOf DeclaredPlaces.params (afterArm false)
+def shownAround := shownOf DeclaredPlaces.params aroundLoops
+
+#guard errors afterTaken == [] && errors afterOther == [] && errors shownAround == []
+-- The joined version is what is read after either arm, at the end of the body,
+-- and on the way round to the outer header.
+#guard [afterTaken, afterOther].all fun steps =>
+  (all steps).map (fun s => (s.text.endsWith "invariant after", s.joined)) == [(true, true)]
+#guard (all shownAround).any fun s => s.joined && s.text.endsWith "invariant body"
+#guard (all shownAround).any fun s => s.joined && s.text.endsWith "the header gone round to"
+-- `p`, which the inner loop reads, is no join's at its header.
+#guard (all shownAround).any fun s => !s.joined && s.text.endsWith "the header gone round to"
+-- Every conclusion holds at each of these arrivals, and none at a wrong one.
+#guard (all afterTaken ++ all afterOther ++ all shownAround).all fun s => s.through && s.covered && s.holds.all id
+#guard (all afterTaken ++ all afterOther ++ all shownAround).all fun s => s.wrong.all (!·)
 
 end ClauseReadInstances

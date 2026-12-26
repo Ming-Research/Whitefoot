@@ -15,7 +15,8 @@ proved and at which machines it may use the answers of chapter 7's derivation.
   refers to values. It is what chapter 7 judges of these reads
   (`clauseRejections`), carried to the arrival.
 - `InvariantsReadThere` (#2029): so what the invariants read is there, in the states
-  their batches are derived in. It speaks of symbolic states alone.
+  their batches are derived in. It speaks of symbolic states alone, and
+  `DescribeProof/ClauseReads/Invariants.lean` proves it.
 - `ReturnsReadThere` (#2030): what the clauses of a call's return read is there, along
   the callee's run.
 

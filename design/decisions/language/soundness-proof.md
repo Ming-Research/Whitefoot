@@ -875,3 +875,11 @@ In the Lean model `refValid` ends a reference into an atomic statement's state w
 ### decision lean-read-of-a-reference-takes-a-valid-holder
 In the Lean model a symbolic step that reads a reference out of a variable asks that the variable's binding is valid there.
 - rejected: an agent proposed leaving the step as it was and taking the validity from the checker's conclusions in the proof of `ReferencesSelect`; the architect rejected it for the owner, because steps through references would differ and each proof would show it again.
+
+### decision lean-invariant-formation-is-judged-by-acceptance
+The Lean model's acceptance judges that the relation of each loop invariant and invariant statement is formed in the state it is read in.
+- rejected: an agent proposed to take formation as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because the model would accept relations the draft refuses, and nobody would owe the premise.
+
+### decision lean-header-formation-judges-what-an-iteration-keeps
+The Lean model's formation of a loop header judges that each further iteration keeps the version of every reference the loop does not bind again.
+- rejected: an agent proposed to take it as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because the draft makes it true of every accepted program, and a check of the header shows it for each one.
