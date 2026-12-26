@@ -1633,9 +1633,9 @@ impl<'unit> Checker<'_, 'unit> {
         };
         let mut fields = Vec::with_capacity(operands.len());
         for ((value, atom), declared) in operands.into_iter().zip(atoms).zip(&declared_fields) {
-            if self.types.declarations.names_run(value.mode) {
+            if self.types.declarations.is_no_implicit_read(&value) {
                 let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
-                return self.types.reject_run(atom, &value, &expected);
+                return self.types.reject_reference(atom, &value, &expected);
             }
             if value.expression.ty() != declared.ty {
                 return self.types.declarations.issue_node(
@@ -2019,9 +2019,9 @@ impl<'unit> Checker<'_, 'unit> {
                 .first_child_with(written, Production::Atom)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             let value = self.check_atom(context, atom, bindings, loop_depth)?;
-            if self.types.declarations.names_run(value.mode) {
+            if self.types.declarations.is_no_implicit_read(&value) {
                 let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
-                return self.types.reject_run(atom, &value, &expected);
+                return self.types.reject_reference(atom, &value, &expected);
             }
             if value.expression.ty() != declared.ty {
                 return self.types.declarations.issue_node(

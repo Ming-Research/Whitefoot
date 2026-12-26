@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 
+use super::super::repairs::writer_references;
 use super::super::{CheckStop, Checker, LocalBinding};
 use crate::semantic::check::{CheckContext, FunctionContext};
 use crate::semantic::model::CheckedType;
@@ -75,12 +76,9 @@ impl Checker<'_, '_> {
     ) -> Result<String, CheckStop> {
         let name = self.types.declarations.tree.source_spelling(place)?;
         Ok(if self.types.is_copy_type(check_context, ty)? {
-            format!("write `{name}^` in place of `move {name}`")
+            writer_references::consumed_copy_reference(&name)
         } else {
-            let ty = self.types.checked_type_name(ty)?;
-            format!(
-                "`{name}` is a reference and owns nothing to consume; write an owned value of type `{ty}` in place of `move {name}`"
-            )
+            writer_references::consumed_reference(&name, &self.types.checked_type_name(ty)?)
         })
     }
 

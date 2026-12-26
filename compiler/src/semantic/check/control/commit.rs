@@ -584,7 +584,7 @@ impl<'unit> Checker<'_, 'unit> {
         // because its carried type agrees.
         let target_type = mutation.target.ty();
         if value.mode != CheckedMode::Own || target_type != value.expression.ty() {
-            if !self.types.declarations.names_run(value.mode)
+            if !self.types.declarations.is_no_implicit_read(&value)
                 && self.types.reads_implicitly_through_holder(
                     value.reference_value,
                     value.expression.ty(),

@@ -1000,7 +1000,7 @@ impl<'unit> Checker<'_, 'unit> {
         // referent-inspection path so a reference holder reaches that
         // exclusive judgment. Owned operands retain OWN-1's spelling rule.
         let endpoint = self.check_inspected_atom(context, node, bindings, loop_depth)?;
-        if !self.types.declarations.names_run(endpoint.mode)
+        if !self.types.declarations.is_no_implicit_read(&endpoint)
             && self.types.reads_implicitly_through_holder(
                 endpoint.reference_value,
                 endpoint.expression.ty(),

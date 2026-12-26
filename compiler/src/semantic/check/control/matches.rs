@@ -103,7 +103,7 @@ impl<'unit> Checker<'_, 'unit> {
             .declarations
             .scrutinee_spelling(expression_node)?;
         if self.types.declarations.names_run(scrutinee.mode) {
-            return self.types.reject_run(
+            return self.types.reject_reference(
                 expression_node,
                 &scrutinee,
                 "an integer or enum scrutinee, whose values or variants the arms match",
@@ -460,7 +460,7 @@ impl<'unit> Checker<'_, 'unit> {
         // through a holder is the implicit read, and its own `own Bool`
         // judgment forms no rejection. `RequiredReferent::Enum` already
         // admits `Bool`, the prelude enum this condition must be.
-        if !self.types.declarations.names_run(condition.mode)
+        if !self.types.declarations.is_no_implicit_read(&condition)
             && self.types.reads_implicitly_through_holder(
                 condition.reference_value,
                 condition.expression.ty(),

@@ -451,6 +451,7 @@ impl<'unit> Checker<'_, 'unit> {
                 // standing in an `own` position is the implicit read the rule
                 // refuses, and every other disagreement is [TYPE-5]'s.
                 if argument.mode.is_reference()
+                    && !self.types.declarations.is_no_implicit_read(&argument)
                     && parameter.mode == super::super::super::super::model::CheckedMode::Own
                 {
                     return self.types.declarations.issue_node(

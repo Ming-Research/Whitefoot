@@ -3001,9 +3001,9 @@ impl<'unit> TypeContext<'unit> {
         };
         self.satisfies_referent_requirement(content.read(), required)
     }
-    /// [TYPE-5] Rejects a reference to a run written at `node`, where the
-    /// position requires `expected`.
-    pub(super) fn reject_run<Checked>(
+    /// [TYPE-5] Rejects a reference written at `node` that is no implicit
+    /// read, where the position requires `expected`.
+    pub(super) fn reject_reference<Checked>(
         &self,
         node: NodeId,
         value: &TypedExpression,

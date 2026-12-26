@@ -223,10 +223,8 @@ impl<'unit> Checker<'_, 'unit> {
                                 place,
                                 value.expression.ty(),
                             )?
-                        } else if copy {
-                            format!("write `{selected}`")
                         } else {
-                            format!("read the fields the program needs through `{selected}`, each as `{selected}.field`, in place of this statement")
+                            super::super::repairs::writer_references::destructured_referent(&selected, copy)
                         },
                     },
                 );
@@ -530,8 +528,8 @@ impl<'unit> Checker<'_, 'unit> {
         // here is that missing step. A `Box` is not one of these at v0.60:
         // its content is the ordinary field `inner` [TYPE-9], so a `Box`
         // operand is [ERR-3]'s own wrong-operand rejection below, and so is a
-        // reference to a run, which names no one value.
-        if self.types.declarations.names_run(value.mode) {
+        // reference that is no implicit read.
+        if self.types.declarations.is_no_implicit_read(&value) {
             return self.invalid_propagation(propagate, function.result, &value, false);
         }
         if value.mode != CheckedMode::Own {
@@ -658,7 +656,7 @@ impl<'unit> Checker<'_, 'unit> {
         operand_is_result: bool,
     ) -> Result<ResultValue, CheckStop> {
         let enclosing_return_type = self.types.checked_type_name(enclosing_return)?;
-        let operand_type = if operand.mode.is_range() {
+        let operand_type = if self.types.declarations.is_no_implicit_read(operand) {
             self.types
                 .checked_value_name(operand.mode, operand.expression.ty())?
         } else {

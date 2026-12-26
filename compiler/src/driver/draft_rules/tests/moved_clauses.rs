@@ -810,7 +810,32 @@ fn a_reference_operand_is_an_implicit_read() {
         ("another type", probe("", "u32", "let kept = 1_u64 +wrap p;"), Some(("TYPE-5", "p"))),
         ("a run", probe("", "[u64]", "let kept = p +wrap 1_u64;"), Some(("TYPE-5", "p"))),
     ]);
+    // A borrow formed there is no reference binding: the operand's own rule.
+    let borrowed = |statement: &str| unit_fn("probe", "", "", &format!("  let total = 7_u64;\n  let flag = True();\n  {statement}\n"));
+    let field = "nocopy struct Pair {\n  left: u64;\n}\n\nfn take(value: u64) -> r: unit pure {\n  return unit;\n}\n\n";
+    hold(&[
+        ("a borrowed operand", borrowed("let kept = &total +wrap 1_u64;"), Some(("TYPE-5", "&total"))),
+        ("a borrowed Boolean", borrowed("let kept = bnot(&flag);"), Some(("TYPE-5", "&flag"))),
+        ("a borrowed conversion", borrowed("let kept = cvt.wrap::<u64, u8>(&total);"), Some(("TYPE-5", "&total"))),
+        ("a borrowed argument", format!("{field}{}", borrowed("take(value: &total);")), Some(("TYPE-5", "&total"))),
+        ("a borrowed field", format!("{field}{}", borrowed("let kept = Pair(left: &total);")), Some(("TYPE-5", "&total"))),
+        ("a borrowed new value", borrowed("let kept = 1_u64;\n  set kept = &total;"), Some(("TYPE-5", "&total"))),
+        ("a borrowed condition", borrowed("if &flag {\n  }"), Some(("GRAM-6", "&flag"))),
+        ("a borrowed endpoint", borrowed("for (i in 0_u64..&total) {\n  }"), Some(("TYPE-5", "&total"))),
+    ]);
+    // Each repair names the variable as the source writes it.
+    let repaired = |items: &str, ty: &str, statement: &str, repair: &str| {
+        let source = program(&format!("{items}{}", unit_fn("probe", &format!("total: &{ty}"), "", &format!("  {statement}\n"))));
+        let (failure, _) = rejected(&source, RuleSet::Draft);
+        assert!(failure.to_string().contains(repair), "{statement}: {failure}");
+    };
+    repaired("", "u64", "let kept = total +wrap 1_u64;", "write `total^`");
+    repaired("", "Bool", "let kept = bnot(total);", "write `total^`");
+    repaired(PAIR, "Pair", "let Pair(left: kept) = total;", "write `total^`");
+    let through = "read the fields the program needs through `total^`, each as `total^.field`, in place of this statement";
+    repaired(&format!("nocopy {PAIR}"), "Pair", "let Pair(left: kept) = total;", through);
     // Each repair, written out.
+    assert_accepted(&program("fn probe(total: &u64) -> r: unit reads(total) {\n  let kept = total^ +wrap 1_u64;\n  return unit;\n}\n"), RuleSet::Draft);
     let read = |statement: &str| probe(PAIR, "Pair", statement).replace("unit pure", "unit reads(p)");
     let affine = |statement: &str| format!("nocopy {}", read(statement)).replace("reads(p)", "reads(p.left)");
     assert_accepted(&program(&read("let Pair(left: kept) = p^;")), RuleSet::Draft);
