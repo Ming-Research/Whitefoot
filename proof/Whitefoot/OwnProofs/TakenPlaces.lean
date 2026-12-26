@@ -440,7 +440,8 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
       rcases cover_one cover with above | eq
       · rw [chosen_misses I hx hy target.1 reach.1 slot apart hT] at above
         cases above
-      · have none_ := RowEdit.measure_untyped parent
+      · have none_ : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) (q.below [w]) = none :=
+          RowEdit.measure_untyped parent
         rw [← eq, now] at none_
         cases none_
     have below : (q.below [w]).covers T = false := by
