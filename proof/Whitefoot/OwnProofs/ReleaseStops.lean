@@ -647,7 +647,13 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
   obtain rfl : st.id = s := ExitOthers.strand_id found
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
-  have edged : Edged R m := ⟨framesAgree_of_agreeing returnAgrees, inputs, premises.2.2.2.2.1⟩
+  have edged : Edged R m := by
+    refine ⟨framesAgree_of_agreeing returnAgrees, inputs, premises.2.2.2.2.1, ?_⟩
+    intro m' held x f fn j ⟨_, ⟨_, running⟩, point⟩ store evs ctl result
+    exact rowReleases
+      (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
+      (fun m' reach' => (allAgree_of_agreeing returnAgrees R m' reach').agree) graph copies
+      (Realized.reached_of_premises held) running point result
   have count : Count R (fun _ => 0) m := by
     rcases CountSteps.counted keeps quiet exits starts reach run with count | ⟨ended, _⟩
     · exact count
@@ -674,7 +680,7 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
     | drop a =>
       have ready := (count.queue st mem).ready
       rw [due] at ready
-      have idle := activation_idle (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1 ready.2.1
+      have idle := activation_idle (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1 (ready.2.1 edged)
       simp only [pendingStep, idle, Bool.false_eq_true, ↓reduceIte] at step
       cases step
   | nil =>

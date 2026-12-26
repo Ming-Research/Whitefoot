@@ -694,6 +694,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
             refine same h2 rfl (by rw [k0, tail_joined hss]; simp [kids, awaited, hmode]) hcomp rfl rfl rfl ?_
             rw [hfr]
             exact lastFn_head (fst_eq entered rf.point)
+          | overlap | close => exact False.elim rf.edge
     · have h2 := joining_full hend hs hcomp hexh hp hmode hfr hss
       have ready := joining_done hend hs hcomp hexh hp hmode hss
       obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _, _⟩ := hjoin

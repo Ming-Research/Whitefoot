@@ -332,7 +332,7 @@ private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} 
             subst ctl
             rw [Machine.afterRow_counts]
             exact Due.replaced (StackOrder.replaces reach mem hfr rfl)
-              (frame_ids reach hend mem f (by rw [hfr]; exact List.mem_cons_self)) rs (tail_names reach run res callers)
+              ((reached_inv1 reach.1 reach.2.2.1).2 st mem f (by rw [hfr]; exact List.mem_cons_self)).1 rs (tail_names reach run res callers)
     · simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte] at step
       split at step
       · cases step

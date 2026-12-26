@@ -304,7 +304,8 @@ def Clean (s : Store) (a : ActId) : Prop :=
 
 /-- The releases a strand owes at bindings are of its own, and each meets in
 its turn a value its walk visits exactly, where `full` says that it meets one.
-An activation it owes the drop of is its own, and owns nothing by then. -/
+An activation it owes the drop of is its own, and owns nothing by then where
+`full` says so. -/
 def Ready (full : Prop) (i : StrandId) : Store → List Pending → Prop
   | _, [] => True
   | s, .release p w :: rest =>
@@ -313,37 +314,53 @@ def Ready (full : Prop) (i : StrandId) : Store → List Pending → Prop
       ∀ h t, s.get? p = some h → s.put p none = some t → Ready full i t rest) ∧
     ((∀ a x, p.root ≠ .binding a x) → Ready full i s rest)
   | s, .endOfLife _ _ :: rest => Ready full i s rest
-  | s, .drop a :: rest => a.1 = i ∧ Clean s a ∧ Ready full i (s.dropActivation a) rest
+  | s, .drop a :: rest => a.1 = i ∧ (full → Clean s a) ∧ Ready full i (s.dropActivation a) rest
 
-theorem ready_sub {full full' : Prop} (imp : full' → full) {i : StrandId} :
+/-- The steps `ps` release a binding of the activation or drop it. -/
+def Names (ps : List Pending) (a : ActId) : Prop :=
+  Pending.drop a ∈ ps ∨ ∃ p w y, Pending.release p w ∈ ps ∧ p.root = .binding a y
+
+theorem Names.cons {ps : List Pending} {a : ActId} {q : Pending} (h : Names ps a) : Names (q :: ps) a :=
+  h.imp (List.mem_cons_of_mem _) fun ⟨p, w, y, mem, root⟩ => ⟨p, w, y, List.mem_cons_of_mem _ mem, root⟩
+
+/-- Only the bindings of the activations the steps name matter to them. -/
+theorem ready_among {full full' : Prop} (imp : full' → full) {i : StrandId} :
     ∀ {ps : List Pending} {s t : Store}, Ready full i s ps →
-    (∀ a x, a.1 = i → t.root? (.binding a x) = s.root? (.binding a x)) → Ready full' i t ps
+    (∀ a x, a.1 = i → Names ps a → t.root? (.binding a x) = s.root? (.binding a x)) → Ready full' i t ps
   | [], _, _, _, _ => trivial
-  | .endOfLife _ _ :: ps, s, t, h, same => ready_sub imp (ps := ps) (s := s) h same
+  | .endOfLife _ _ :: ps, s, t, h, same =>
+    ready_among imp (ps := ps) (s := s) h fun a x mine named => same a x mine named.cons
   | .drop a :: ps, s, t, h, same => by
     obtain ⟨own, clean, next⟩ := h
-    refine ⟨own, fun x v root => clean x v ((same a x own).symm.trans root), ready_sub imp (ps := ps) next ?_⟩
-    intro b y mine
+    refine ⟨own, fun edge x v root => clean (imp edge) x v ((same a x own (.inl List.mem_cons_self)).symm.trans root),
+      ready_among imp (ps := ps) next ?_⟩
+    intro b y mine named
     by_cases eq : b = a
     · rw [eq, FrameStep.root?_drop_self, FrameStep.root?_drop_self]
     · have ne : ∀ n, Root.binding b y ≠ .binding a n := fun n h => eq (Root.binding.inj h).1
       rw [FrameStep.root?_drop_other _ _ ne, FrameStep.root?_drop_other _ _ ne]
-      exact same b y mine
+      exact same b y mine named.cons
   | .release p w :: ps, s, t, h, same => by
-    refine ⟨fun a x root => ?_, fun away => ready_sub imp (ps := ps) (s := s) (h.2 away) same⟩
+    refine ⟨fun a x root => ?_, fun away => ready_among imp (ps := ps) (s := s) (h.2 away)
+      fun a x mine named => same a x mine named.cons⟩
     obtain ⟨own, there, walk, next⟩ := h.1 a x root
     have back : t.root? p.root = s.root? p.root := by
       rw [root]
-      exact same a x own
+      exact same a x own (.inr ⟨p, w, x, List.mem_cons_self, root⟩)
     have get : t.get? p = s.get? p := FrameStep.get?_of_root back
     refine ⟨own, fun edge => by rw [get]; exact there (imp edge), fun v hv => walk v (get.symm.trans hv), fun v u hv hu => ?_⟩
     obtain ⟨z, rfl, set⟩ := put_root_value hu
-    refine ready_sub imp (ps := ps) (next v _ (get.symm.trans hv) (set s back.symm)) ?_
-    intro b y mine
+    refine ready_among imp (ps := ps) (next v _ (get.symm.trans hv) (set s back.symm)) ?_
+    intro b y mine named
     by_cases eq : Root.binding b y = p.root
     · rw [eq, Store.root?_setRoot_self, Store.root?_setRoot_self]
     · rw [Store.root?_setRoot_other _ _ eq, Store.root?_setRoot_other _ _ eq]
-      exact same b y mine
+      exact same b y mine named.cons
+
+theorem ready_sub {full full' : Prop} (imp : full' → full) {i : StrandId} {ps : List Pending} {s t : Store}
+    (h : Ready full i s ps) (same : ∀ a x, a.1 = i → t.root? (.binding a x) = s.root? (.binding a x)) :
+    Ready full' i t ps :=
+  ready_among imp h fun a x mine _ => same a x mine
 
 theorem ready_ends {full : Prop} {i : StrandId} {s : Store} : ∀ {ps rest : List Pending},
     (∀ p ∈ ps, ∃ o, p = Pending.endOfLife o none) → Ready full i s rest → Ready full i s (ps ++ rest)
@@ -457,13 +474,16 @@ def Returned (R : Realized C P Ty) (m : Machine P) : Prop :=
     ∃ m₀ s st evs r, R.Reached m₀ ∧ RunningFrame R.code R.env m₀ s st f ∧
       R.result m₀ st f = .ok m.store evs (.ret r)
 
-/-- What says that each place a scope exit releases holds a value: the machines
-of a run without a race agree with the analysis, the edges of this run meet
-their inputs, and it has no race so far. -/
-def Edged (R : Realized C P Ty) (m : Machine P) : Prop := FramesAgree ∧ EdgeInputs R ∧ ¬ Race m.trace
+/-- What says that each place a scope exit or a self-tail transfer releases
+holds a value, and that a transfer names every owner its activation still has:
+the machines of a run without a race agree with the analysis, the edges of this
+run meet their inputs, it has no race so far, and its rows leave no owner
+behind. -/
+def Edged (R : Realized C P Ty) (m : Machine P) : Prop :=
+  FramesAgree ∧ EdgeInputs R ∧ ¬ Race m.trace ∧ ∀ m', R.premises m' → R.OwnersReleasedAtRows m'
 
 theorem Edged.back (h : Edged R m₂) (more : m.trace.toList <+: m₂.trace.toList) : Edged R m :=
-  ⟨h.1, h.2.1, fun race => h.2.2 (race_of_prefix race more)⟩
+  ⟨h.1, h.2.1, fun race => h.2.2.1 (race_of_prefix race more), h.2.2.2⟩
 
 /-- What a step of strand `s` keeps of the machine as a whole: the bindings its
 statements hold open, the events before it, the activations of each other

@@ -270,7 +270,7 @@ theorem atomic_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     simp [Control.waitingBinder, hl]
   case create k w v dest n =>
     cases k <;> simp [hl'] at hc
-  all_goals simp [hl', Ev.goesOn, Ev.endsStep, Ev.isTailCall] at hc
+  all_goals simp [hl', Ev.goesOn, Ev.endsStep] at hc
 
 end Records
 

@@ -637,7 +637,7 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
       refine ready_exit (fun pw hpw => ?_) (fun edge => ?_) fun k q w hk v hv => ?_
       · obtain ⟨x, root⟩ := places pw hpw
         exact ⟨f.act, x, root, T.act⟩
-      · obtain ⟨frames, inputs, free⟩ := back.early edge
+      · obtain ⟨frames, inputs, free, _⟩ := back.early edge
         have runs : R.runs m st f fn' j' := ⟨⟨T.reach.1, T.reach.2.1, T.reach.2.2.1, ExitHistory.recording T.reach,
           free, T.reach.2.2.2⟩, ⟨st.id, T.running⟩, J.point⟩
         exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl,
@@ -665,11 +665,12 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
     rw [T.row.hmode] at hi
     cases hi
 
-/-- The arguments a call or a start binds in its new activation `a` hold only
+/-- The arguments a call, a start or a self-tail transfer binds in its new activation `a` hold only
 passed handles, at the types the callee's function gives its bindings. -/
 theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
     (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
-    (is : (∃ dests n, ctl = .call entry args dests n) ∨ ∃ dest n w, ctl = .start entry args dest n w)
+    (is : (∃ dests n, ctl = .call entry args dests n) ∨ (∃ dest n w, ctl = .start entry args dest n w) ∨
+      ∃ rel, ctl = .tail entry args rel)
     (fresh : a ∉ m.store.acts)
     (frames : ∀ y ∈ m₂.strands, ∀ g ∈ y.frames, g.act = a →
       g.point = entry ∨ ∃ y ∈ m.strands, ∃ g ∈ y.frames, g.act = a) :
@@ -679,35 +680,54 @@ theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
   obtain ⟨z, hz, c, hc, act, fn₀, k, point, named⟩ := root
   rcases frames z hz c hc act with here | ⟨y, hy, g, hg, act⟩
   · obtain ⟨g, e, at_, names, last, same⟩ : ∃ g e, R.nodeOf entry = some (g, 0) ∧
-        args.map Prod.fst = ((R.prog[g]?).map Body.boundNames).getD [] ∧ node.evs.getLast? = some e ∧
+        args.map Prod.fst = ((R.prog[g]?).map Body.boundNames).getD [] ∧ e ∈ node.evs ∧
         handlesCarried R.tc R.prog b e ctl = handlesPassed R.tc R.prog g args := by
       obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans J.point))
       obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
       obtain rfl := Option.some.inj (T.row.rf.hn.symm.trans J.atNode)
       have hc := J.control
-      unfold controlMatches at hc
-      generalize nodeReleases _ a node.evs = pair at hc
-      obtain ⟨rels, ends⟩ := pair
-      rcases is with ⟨dests, n, rfl⟩ | ⟨dest, n, w, rfl⟩
+      rcases is with ⟨dests, n, rfl⟩ | ⟨dest, n, w, rfl⟩ | ⟨rel, rfl⟩
+      rotate_right
+      · obtain ⟨some_, entered, names, _⟩ := controlMatches_tail hc
+        obtain ⟨e, mem, tail⟩ := List.any_eq_true.mp some_
+        cases e with
+        | call g given ws d kind =>
+          have here : kind = true := tail
+          subst kind
+          have typed := (callsTyped_at T.reach.1.2.2.2.1 T.row.rf.body (List.mem_of_getElem? T.row.rf.hn) mem).1
+          have own : g = fn := by
+            simp only [evTyped] at typed
+            split at typed
+            · simpa using (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp typed).1).2
+            · cases typed
+          subst g
+          refine ⟨fn, _, entered, ?_, mem, rfl⟩
+          rw [T.row.rf.body]
+          exact names
+        | _ => cases tail
+      all_goals
+        unfold controlMatches at hc
+        generalize nodeReleases _ a node.evs = pair at hc
+        obtain ⟨rels, ends⟩ := pair
       · have hk := (Bool.and_eq_true_iff.mp hc).2
         split at hk
         · rename_i g _ _ _ last
           simp only [Bool.and_eq_true, beq_iff_eq] at hk
-          exact ⟨g, _, hk.1.1.1, hk.1.1.2, last, rfl⟩
+          exact ⟨g, _, hk.1.1.1, hk.1.1.2, Ev.mem_of_getLast? last, rfl⟩
         · rename_i _ g _ _ last
           simp only [Bool.and_eq_true, beq_iff_eq] at hk
-          exact ⟨g, _, hk.1.1.1, hk.1.1.2, last, rfl⟩
+          exact ⟨g, _, hk.1.1.1, hk.1.1.2, Ev.mem_of_getLast? last, rfl⟩
         · contradiction
       · have hk := (Bool.and_eq_true_iff.mp hc).2
         split at hk
         · rename_i g _ _ last
           simp only [Bool.and_eq_true, beq_iff_eq] at hk
-          exact ⟨g, _, hk.1.1.1, hk.1.1.2.1, last, rfl⟩
+          exact ⟨g, _, hk.1.1.1, hk.1.1.2.1, Ev.mem_of_getLast? last, rfl⟩
         · contradiction
     rw [here, at_] at point
     rw [← (Prod.mk.inj (Option.some.inj point)).1] at named
-    exact passed_good T.reach names (fun p hp => T.handed H eq e (Ev.mem_of_getLast? last) p (same ▸ hp)) mem named
+    exact passed_good T.reach names (fun p hp => T.handed H eq e last p (same ▸ hp)) mem named
   · have found := strand?_of_nodup T.nodup hy
     exact absurd (act ▸ StrandOrigins.frameLive T.reach.2.2.1 found hg) fresh
 
@@ -783,6 +803,149 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
     rw [T.row.hmode] at hi
     cases hi
 
+/-- A self-tail transfer hands the handles of its arguments to the activation
+it enters, and owes the releases and the drop of the one it replaces. -/
+theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Owned → List ObjId))}
+    (exits : ExitsWalkTheirType R) (T : Taken R m st f callers u evs (.tail entry args rs) M1 fn j b node hist hist' m₂)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+      (.tail entry args rs) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
+    Count R (fun _ => 0) m₂ hist' := by
+  have strands := tail_strands hss
+  have store := tail_store hss
+  have childless := tail_joined hss
+  rw [T.row.hM1s] at strands
+  have names := argument_names T.reach T.running T.res (args := args) (.inr (.inr ⟨_, _, rfl⟩))
+  have fresh : (f.origin, (M1.counts f.origin).acts) ∉ M1.store.acts := by
+    intro mem
+    rcases T.moves.acts _ mem with mem | mem
+    · have less := (PlaceFrame.reached T.reach.2.2.1).2.2.number _ mem
+      rw [T.row.hM1c] at less
+      exact Nat.lt_irrefl _ less
+    · cases mem
+  have newer : f.act ≠ (f.origin, (M1.counts f.origin).acts) := by
+    intro same
+    refine fresh ?_
+    rw [← same, T.row.hM1, T.kept.acts]
+    exact StrandOrigins.frameLive T.reach.2.2.1 (strand?_of_nodup T.nodup T.row.hmem) T.top
+  have good := T.arguments (args := args) (entry := entry) (a := (f.origin, (M1.counts f.origin).acts))
+    (.inr (.inr ⟨_, rfl⟩)) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun y hy g hg act => by
+      rw [strands] at hy
+      rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy, _⟩
+      · rcases List.mem_cons.mp hg with rfl | hg
+        · exact .inl rfl
+        · exact .inr ⟨st, T.row.hmem, g, by rw [T.row.hfr]; exact List.mem_cons_of_mem _ hg, act⟩
+      · exact .inr ⟨y, hy, g, hg, act⟩)
+  have mv : Moves st.id st.holding [] [(f.origin, (M1.counts f.origin).acts)] []
+      (fun o => (args.flatMap fun x => x.2.handleList).count o) (fun _ => 0) M1 m₂ (says R hist' m₂.strands) := by
+    have bound := Moves.args (s := st.id) (args := args) (T.moves.unique T.unique) (T.moves.active T.count.active) fresh
+      names (T.count.out T.row.hmem T.moves) (says_args (T.moves.active T.count.active) fresh names good)
+    generalize says R hist' m₂.strands = Θ at bound ⊢
+    simp only [applyControl] at hss
+    split at hss
+    · cases hss
+    split at hss
+    · cases hss
+    cases hss
+    exact (((bound.trans (.emit _ _ _)).trans (.setCounts _ _ _)).trans (.setStrand _ _)).weaken
+      (fun _ h => by simpa using h) (fun _ h => h) fun _ => by simp
+  have places := ScopeOwn.exit_places T.reach T.running T.res rfl
+  have owes : st.pending ++ (rs.map fun x =>
+      (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached x.1, x.2)).map
+        (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act] =
+      (rs.map fun (p, w) => Pending.release p w) ++ [.drop f.act] := by
+    rw [T.row.hpend0, List.nil_append, List.map_map]
+    refine congrArg (· ++ [Pending.drop f.act]) (List.map_congr_left fun x _ => ?_)
+    show Pending.release (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached x.1) x.2 = _
+    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred]
+  have left : ∀ p ∈ st.pending ++ (rs.map fun x =>
+      (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached x.1, x.2)).map
+        (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act],
+      p = .drop f.act ∨ ∃ q w x, p = .release q w ∧ q.root = .binding f.act x := by
+    intro p hp
+    rw [owes] at hp
+    rcases List.mem_append.mp hp with hp | hp
+    · obtain ⟨pw, hpw, rfl⟩ := List.mem_map.mp hp
+      obtain ⟨x, root⟩ := places pw hpw
+      exact .inr ⟨pw.1, pw.2, x, rfl, root⟩
+    · exact .inl (List.mem_singleton.mp hp)
+  obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
+  have ready : StrandCount.Ready (Edged R m₂) st.id u ((rs.map fun (p, w) => Pending.release p w) ++ [.drop f.act]) := by
+    have runs : Edged R m₂ → R.runs m st f fn' j' := fun edge =>
+      ⟨⟨T.reach.1, T.reach.2.1, T.reach.2.2.1, ExitHistory.recording T.reach, (back.early edge).2.2.1, T.reach.2.2.2⟩,
+        ⟨st.id, T.running⟩, J.point⟩
+    refine ready_tail T.act (fun pw hpw => ?_) (fun edge => ?_) (fun k q w hk v hv => ?_) fun edge x v root owns => ?_
+    · obtain ⟨x, root⟩ := places pw hpw
+      exact ⟨f.act, x, root, T.act⟩
+    · obtain ⟨frames, inputs, _⟩ := back.early edge
+      exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl,
+        releasesOrdered C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl⟩
+    · exact (exits m st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
+        k q w hk).2 v hv
+    · cases v with
+      | owned v =>
+        exact (edge.2.2.2 m (runs edge).1 st f fn' j' (runs edge) u evs _ T.res).2.2 _ _ _ rfl x v root owns
+      | _ => cases owns
+  have nil : m.strands ++ [] = m.strands := List.append_nil _
+  have strands' := strands
+  rw [← nil] at strands'
+  refine T.count.next (extra := []) T.live (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands'
+    (by rw [nil]; exact T.nodup) rfl (fun _ h => by cases h) (fun q => ?_) (fun _ h no => (no h).elim)
+    ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
+    (fun x hx => ?_) (fun x hx ne => ?_) (fun x _ _ c => ?_) (fun i hi => ?_)
+    (.none (statesOf_none fun p hp => ?_)) back
+    ⟨fun _ h => (nomatch h), fun a i link => .inl (by
+      refine T.linked ?_ ?_ a i link
+      · exact congrArg awaited T.row.hmode
+      · intro g hg
+        rcases List.mem_cons.mp hg with rfl | hg
+        · exact .inr (.inl rfl)
+        · exact .inl hg)⟩ (fun _ _ _ h => .inl h)
+  · rw [strands, hands_plain T.nodup T.row.hmem (by exact rfl)
+      (by rw [T.kids_eq, childless]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
+    simp [Control.carriedHandles]
+  · rw [← owes] at ready
+    refine ready_among id ready fun a x _ named => ?_
+    have same : a = f.act := by
+      rcases named with mem | ⟨p, w, y, mem, root⟩
+      · rcases left _ mem with eq | ⟨_, _, _, eq, _⟩
+        · exact Pending.drop.inj eq
+        · cases eq
+      · rcases left _ mem with eq | ⟨q, w', y', eq, own⟩
+        · cases eq
+        · rw [(Pending.release.inj eq).1, own] at root
+          exact (Root.binding.inj root).1.symm
+    have other := bindArgs_other M1.store (f.origin, (M1.counts f.origin).acts) args (.binding a x)
+      fun y eq => newer (same.symm.trans (Root.binding.inj eq).1)
+    rw [store, other, T.row.hM1]
+  · rcases left p hp with rfl | ⟨q, w, x, rfl, root⟩
+    · trivial
+    · exact .inl ⟨f.act, x, root⟩
+  · rw [List.nil_append] at hx
+    rw [List.mem_singleton.mp hx]
+    exact .inl T.origin
+  · rw [List.nil_append] at hx
+    rw [List.mem_singleton.mp hx] at ne
+    exact (ne T.origin).elim
+  · rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
+    · rw [T.row.hfr] at hg
+      rcases List.mem_cons.mp hg with rfl | hg
+      · exact .inr (.inl (by rw [← act]; exact List.mem_append_right _ List.mem_cons_self))
+      · exact .inl ⟨g, List.mem_cons_of_mem _ hg, act⟩
+    · rw [T.row.hpend0] at c
+      cases c
+    · rw [T.going] at c
+      cases c
+    · rw [List.nil_append] at c
+      exact .inl ⟨_, List.mem_cons_self, (List.mem_singleton.mp c).symm⟩
+  · have hi : i ∈ awaited st.mode := hi
+    rw [T.row.hmode] at hi
+    cases hi
+  · rcases left p hp with rfl | ⟨⟨r, path⟩, w, x, rfl, root⟩
+    · rfl
+    · have root : r = .binding f.act x := root
+      subst root
+      cases path <;> rfl
+
 theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place} {walk : Option (Owned → List ObjId)}
     (T : Taken R m st f callers u evs (.start entry args dest n walk) M1 fn j b node hist hist' m₂)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -790,7 +953,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
     Count R (fun _ => 0) m₂ hist' := by
   have strands := start_full hss
   rw [T.row.hM1s, T.row.hM1c] at strands
-  have names := argument_names T.reach T.running T.res (args := args) (.inr ⟨_, _, _, _, rfl⟩)
+  have names := argument_names T.reach T.running T.res (args := args) (.inr (.inl ⟨_, _, _, _, rfl⟩))
   have apart : ∀ y ∈ m.strands, y.id ≠ f.origin ++ [(m.counts f.origin).started] := fun y hy =>
     id_ne_started T.reach hy f.origin
   have fresh : (f.origin ++ [(m.counts f.origin).started], 0) ∉ M1.store.acts := by

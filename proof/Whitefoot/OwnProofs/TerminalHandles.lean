@@ -1006,7 +1006,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
     apply Safe.install
     · simp only [hp, List.nil_append]
       have h3 := h2.set_counts {c with acts := c.acts + 1} (by unfold Machine.emit; split <;> rfl)
-      simp only [origin] at h3
+      simp only at h3
       exact h3
     · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
   case create k w v d next =>
@@ -1204,7 +1204,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
          show Below 0 (Held.owned w).handleList
          intro o ho
          simp [Held.handleList, Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem hx)] at ho)
-      | simp [Machine.start, Machine.obj?, st, Unreceived, Below]
+      | simp [Machine.start, Machine.obj?, st, Unreceived, Below, Holder]
   · intro x y src here _ inv step
     have pathx := here.2.2.1
     cases src

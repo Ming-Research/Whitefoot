@@ -1060,7 +1060,7 @@ theorem At.no_begin {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty
   cases ctl with
   | atomicBegin o hd n => exact other o hd n rfl
   | create kind w v dest n => cases kind <;> simp at control
-  | _ => simp [Ev.goesOn, Ev.endsStep, Ev.isTailCall] at control
+  | _ => simp [Ev.goesOn, Ev.endsStep] at control
 
 /-- What `after_row` asks of a node that begins a statement holds of a control
 other than a begin. -/

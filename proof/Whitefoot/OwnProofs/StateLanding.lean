@@ -2667,7 +2667,7 @@ theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
     rw [writes]
     simpa using inputName g hg valid
   case create kind _ _ _ _ => cases kind <;> simp [hlast] at control
-  case tail => simp [only, Ev.isTailCall] at control
+  case tail => simp [only] at control
   all_goals simp [hlast, Ev.goesOn, Ev.endsStep] at control
 
 /-- What a statement's end leaves: every holder reached through its binding
@@ -2746,7 +2746,7 @@ theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : L
     simp only [hlast, Bool.and_eq_true] at control
     exact OutKept.frame d kept (fun _ _ _ h => h.elim) n control.2
   case create kind _ _ _ _ => cases kind <;> simp [hlast] at control
-  case tail => simp [only, Ev.isTailCall] at control
+  case tail => simp [only] at control
   all_goals simp [hlast, Ev.goesOn, Ev.endsStep] at control
 
 /-- What the row of any node leaves. -/

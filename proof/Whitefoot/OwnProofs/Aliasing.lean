@@ -53,7 +53,7 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
 
 /-! ## The two ends of the duration -/
 
-private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
+private theorem initial {m₀ : Machine P} {g₀ : Frame P}
     (reach : R.Reached m₀) (hs : m.strand? w.strand = some st) (hf : st.frames.head? = some f)
     (len : st.frames.length = w.depth + 1) (point : R.nodeOf f.point = some (w.fn, 0))
     (act : f.act = w.act)

@@ -667,7 +667,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
         (by rw [childless]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
     · show StrandCount.Ready (Edged R m₂) st.id m₂.store [.release (discardedResultPlace f.act) (releaseWalk R.tc t), .drop f.act]
       refine ⟨fun a x root => ⟨T.act_of (y := "%spawn-result") rfl root, fun _ => by rw [get]; rfl, fun w hw => ?_,
-        fun _ t _ put => ⟨T.act, fun x v root => ?_, trivial⟩⟩, fun away => (away f.act "%spawn-result" rfl).elim⟩
+        fun _ t _ put => ⟨T.act, fun _ x v root => ?_, trivial⟩⟩, fun away => (away f.act "%spawn-result" rfl).elim⟩
       · rw [get] at hw
         obtain rfl := Held.owned.inj (Option.some.inj hw)
         exact exact_
@@ -826,6 +826,7 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
     cases kind with
     | shared => exact create T hss back
     | _ => exact False.elim T.row.rf.edge
+  | tail entry args rel => exact tail exits T hss back
   | start entry args dest n walk => exact start T hss back
   | join n => exact join T hss back
   | joinOne dest n => exact joinOne T hss back

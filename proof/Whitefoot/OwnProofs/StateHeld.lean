@@ -688,7 +688,7 @@ theorem ended_unused {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowWhole C
     · exact no
   · have mem : g ∈ d.st.frames := by rw [frames]; exact List.mem_cons_of_mem _ hg
     rcases frameStateOrigins H C P Ty d.R d.m d.strand d.st d.reached d.running.2.1 d.running.2.2.1 g mem fn j b a
-      point body state o (.inl ⟨h, hh, valid, sel⟩) with ⟨x, label, _⟩ | records
+      point body state o ⟨h, hh, valid, sel⟩ with ⟨x, label, _⟩ | records
     · exact closed g hg fn j b x point body label
     · exact unnamed g mem o (.inl records)
 

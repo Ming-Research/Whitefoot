@@ -142,9 +142,21 @@ theorem own_step (reach : R.Reached m) (found : m.strand? s = some st) (mode : s
           exact .inr ⟨first, List.mem_cons_self, consumes⟩
         · exact .inl (List.mem_append_right _ mem)
     | drop a =>
-      have none_ : st.frames = [] := origin.1
-      rw [frames] at none_
-      cases none_
+      -- the activation a self-tail transfer replaced: the strand runs on in the one it entered
+      obtain ⟨X, e, same, stack, ⟨pend, mode'⟩, after⟩ := OwedRetire.drop_step_shape step found due
+      obtain ⟨new, trace, kinds⟩ := OtherSteps.emit_appends m s (activationEnd m a)
+      refine ⟨X, ?_, mode'.trans mode, stack.trans frames, new, ?_, fun x hx q ts b kind => ?_,
+        fun p walk mem => ?_⟩
+      · rw [after]
+        exact set _ _ _ (by rw [Machine.dropActivation_strands, Machine.emit_strands]) same
+      · rw [after]
+        exact trace
+      · obtain ⟨roots, eq⟩ := activationEnd_scope (kinds x hx)
+        rw [kind] at eq
+        cases eq
+      · rcases List.mem_cons.mp mem with eq | mem
+        · cases eq
+        · exact .inl (by rw [pend]; exact mem)
 
 /-- From the machine `x`, at which the strand runs in an activation, to a later
 one before which it came to no row of it. -/

@@ -347,6 +347,7 @@ variable {p : RPlace Ty} {y : Sel} (target : Reaches I p y) (hT : T ∈ y.places
   (validp : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
 include target hT validp
 
+omit hT in
 /-- Where the place taken is at or above a place `W` selected now, locations of
 the state before the event select both. -/
 theorem both_selected {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ ∃ x, q.root = .constant x)
@@ -375,7 +376,7 @@ theorem prefix_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
     (off : T.covers W = true → Off d gone W.root) : T.covers W = false := by
   refine Bool.eq_false_iff.mpr fun cover => ?_
-  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW off cover
+  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target validp root valid fresh hW off cover
   have no := (chosen_compared I sx sy).2.1 (apart l hl r hr)
   rw [no.1 T hT W hW] at cover
   cases cover
@@ -389,7 +390,7 @@ theorem place_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
     (off : T.covers W = true → Off d gone W.root) : T.covers W = false := by
   refine Bool.eq_false_iff.mpr fun cover => ?_
-  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW off cover
+  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target validp root valid fresh hW off cover
   have no := (chosen_beside I sx sy (apart l hl r hr)).1 T hT W hW
   simp [Place.overlaps, cover] at no
 

@@ -871,6 +871,13 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
       exact set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others
         ⟨return_fit (st := st) reach run from_ running stack res S hss base,
           fun headers set k hk => header headers set k (List.mem_cons_of_mem _ hk)⟩
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    refine set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others ?_
+    exact moved (fun _ h => nomatch h) rfl
+      { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin } rfl
+      fun b' x opened => (not_openIn_zero S.rf.edge.2 S.rf.body b' x opened).elim
   | _ => exact False.elim S.rf.edge
 
 end Controls

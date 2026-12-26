@@ -404,7 +404,7 @@ theorem bare_usable (I : Inside d pre post e) {left right : List (SAccess Ty)} {
   exact ⟨named.syms s hs i hi y found, by simp, by simp⟩
 
 /-- A write of a whole binding goes on. -/
-theorem bound_goes (I : Inside d pre post e) {acc : Access} {value : Option Held} {sa : SAccess Ty}
+theorem bound_goes (_I : Inside d pre post e) {acc : Access} {value : Option Held} {sa : SAccess Ty}
     (T : Tries d acc value sa) (write : sa.kind = .write) {x : String} (locs : sa.locs = [bindingLoc x]) :
     GoesOn d acc :=
   RowPart.binding_defined d.active T.starts T.plain (at_binding T.matched locs)

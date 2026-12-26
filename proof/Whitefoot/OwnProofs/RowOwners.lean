@@ -252,6 +252,14 @@ private theorem taken {s t : Store} {p : Place} {r : Root} (hp : s.put p none = 
     | true => rfl
     | false => exact absurd (empty_remove h hw) (by simp [ht])
 
+/-- A binding that still owns something after the value at a place is taken
+owned it before, and the place is not the binding itself. -/
+theorem owned_before {s t : Store} {p : Place} {r : Root} {v : Held} (put : s.put p none = some t)
+    (root : t.root? r = some v) (owns : v.releaseWork = true) :
+    p ≠ ⟨r, []⟩ ∧ ∃ w, s.root? r = some w ∧ w.releaseWork = true := by
+  obtain ⟨ne, was⟩ := taken put (r := r) (by simp [work, root, owns])
+  exact ⟨ne, Option.any_eq_true.mp was⟩
+
 private theorem tracks {P : Type} {reach : StrandReach} {row next : Row P} {s t : Store}
     {a : Access} {added : List RowEvent} {r : Root} {b : Bool}
     (step : RowAdvance reach row s a added next t)
