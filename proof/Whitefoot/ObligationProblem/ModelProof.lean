@@ -3191,12 +3191,12 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
         rw [hel, Option.any_some, Bool.and_eq_true] at h8
         obtain ⟨h9, h10⟩ := h8
         -- the place lies along the run's path, at a slot, and along the fields
-        have hr := walk_lies rest child el t r hrest hwalk
+        have hr := walk_below rest child el t r hrest hwalk
         have hpath := walk_ty rest child el t r hwalk
         rw [hpath, Option.any_some] at h10
         have hyt := named_ty B.laws h10
         have hafter' := after_append r _ _ _ _ _ hafter
-        have hcty : pathTy σ ty u.path = some cty := (after_lies (.nil cty) u.path ty _ hplain (by
+        have hcty : pathTy σ ty u.path = some cty := (after_below (.nil cty) u.path ty _ hplain (by
           simpa using after_ty hafter)).2
         rw [hcty, Option.bind_some] at h9
         cases hce : σ.element cty with
@@ -3205,7 +3205,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
           rw [hce, Option.any_some] at h9
           have h11 := B.laws.same_ty _ _ h9
           subst h11
-          have h12 := (after_lies (Lies.slot (k := m) hce hr) u.path ty _ hplain hafter').1
+          have h12 := (after_below (PartBelow.slot (k := m) hce hr) u.path ty _ hplain hafter').1
           have hne : qp ++ r ≠ [] := by
             intro he
             have h13 := after_nil _ _ _ _ (he ▸ hafter')
@@ -3218,7 +3218,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
           rw [hold] at hty ⊢
           have hd : u0.path.length + 1 + rest.length = u.path.length + (rest.length + 1) := by omega
           rw [B.mem_content hn hw, B.mem_named ho hty, B.mem_named hyv hyt, hd]
-          exact lies_or B.laws hs h12 hne hout q
+          exact below_or B.laws hs h12 hne hout q
     · cases hput
   · cases hput
 
