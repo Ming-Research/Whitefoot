@@ -180,8 +180,9 @@ theorem arrives_created (writes : WritesTake R src env m prior) (ready : Ready m
     fun r mem q at_ held there refers => refs.bound r mem q at_ held there refers
   obtain ⟨a1, out, along1, stored, places, hist⟩ := taken_object writes ready at_ along edge formed typed
     valid.validWith place put (H := R.history src m'.trace) fun a1 _ _ now =>
-      historyAfter_same (b := { a with history := R.history src (m.emit s (evs.map RowEvent.toEvKind)).trace })
-        rfl rfl (valid_same reads valid refs rfl)
+      historyAfter_same (a := a)
+        (b := { a with history := R.history src (m.emit s (evs.map RowEvent.toEvKind)).trace }) rfl rfl
+        (valid_same reads valid refs rfl)
         (historyAfter_create reads rfl tied unnamed (.handle o) (now.trans (by rw [trace])))
   exact ⟨a1, out, along1, places, hist, stored⟩
 
@@ -207,8 +208,9 @@ theorem arrives_shared (writes : WritesTake R src env m prior) (ready : Ready m 
     fun r mem q at_ held there refers => refs.bound r mem q at_ held there refers
   obtain ⟨a1, out, along1, stored, places, hist⟩ := taken_object writes ready at_ along edge formed typed
     valid.validWith place put (H := R.history src m'.trace) fun a1 _ _ now =>
-      historyAfter_same (b := { a with history := R.history src (m.emit s (evs.map RowEvent.toEvKind)).trace })
-        rfl rfl (valid_same reads valid refs rfl)
+      historyAfter_same (a := a)
+        (b := { a with history := R.history src (m.emit s (evs.map RowEvent.toEvKind)).trace }) rfl rfl
+        (valid_same reads valid refs rfl)
         (historyAfter_share reads rfl tied (.handle o) (now.trans (by rw [trace])))
   exact ⟨a1, out, along1, places, hist, stored⟩
 
@@ -235,7 +237,8 @@ theorem made_placed {done : List (Act σ)} (rootless : DescribeProof.Formed.Root
     (before : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ .state o)
     {name y root ver : String} {ty : σ.Ty}
     (constants : ∀ r ∈ (st.applyAll (done ++ [.own name ty, .declare y root name ver])).roots, ∀ c,
-      r.1 = State.constRootName c → ∀ p, a.place r.1 = some p → p.root ≠ .state o) {act : ActId} {x : String} (place : a.place root = some (Place.binding act x)) :
+      r.1 = State.constRootName c → ∀ p, a.place r.1 = some p → p.root ≠ .state o)
+    {act : ActId} {x : String} (place : a.place root = some (Place.binding act x)) :
     ∀ r ∈ (st.applyAll (done ++ [.own name ty, .declare y root name ver])).roots, ∀ p, a.place r.1 = some p →
       p.root ≠ .state o := by
   intro r there p at_
