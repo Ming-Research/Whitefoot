@@ -61,7 +61,7 @@ omit [DecidableEq Ty] in
 /-- A host call that waits leaves the store of its row. -/
 theorem made_store {m₁ : Machine P} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned}
     {dest : Place} {writes : List Place} {next : P}
-    (made : HostCalls.Made R.code R.env m s st f callers store evs name args dest writes next)
+    (made : HostCalls.Made R m s st f callers store evs name args dest writes next)
     (step : stepBy R.code R.env m s = some m₁) : m₁.store = store := by
   obtain ⟨n, e, hn, rfl⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨_, live, found, pending, mode, _⟩ := made.running
@@ -308,7 +308,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
     (call : ∀ {m m₁ : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {dest : Place} {writes : List Place}
       {next : P}, R.Reached m → R.AgreedRun m → R.AgreedRun m₁ → stepBy R.code R.env m s = some m₁ →
-      HostCalls.Made R.code R.env m s st f callers store evs name args dest writes next →
+      HostCalls.Made R m s st f callers store evs name args dest writes next →
       Q m₁ (HostCalls.waiting st f callers (m.counts f.origin).hostCalls dest writes next none))
     (other : ∀ {m m' : Machine P} {x : Strand P}, R.Reached m → R.AgreedRun m → x ∈ m.strands → x ∈ m'.strands →
       x.atHost → (∀ r, Readable x.id x.holding r → RootKept.Same r m.store m'.store) →
@@ -356,7 +356,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
         have same := step_root here run hn before ne busy read plain
         rw [eq]
         exact same
-      · exact call here run (.step _ run step agree share fits) taken made
+      · exact call here run (.step _ run goes agree share fits) taken made
     | host s =>
       obtain ⟨st, k, dest, writes, next, _, _, mem, id, _, mode, strands⟩ := HostCalls.produced_strands step
       subst id

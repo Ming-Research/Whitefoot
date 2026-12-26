@@ -484,7 +484,7 @@ theorem returnAgrees : ReturnAgrees := by
     · obtain ⟨t, v', result, eq, fit, fi, k, next, bg, nodeg, prev, sid, caller, site, post, events, entry, args,
         pointg, edge, bodyg, atNodeg, called, runs, pointSite, act, res, kept, kind⟩ := h.received hp hm hs hr point body saved
       obtain rfl := (List.cons.inj eq).1
-      have wf' := reachableWellFormed C P R.code R.env m' (reach.2.2.1.tail h.2.2.2.2.2.2.2)
+      have wf' := reachableWellFormed C P R.code R.env m' (reach.2.2.1.tail h.2.2.2.2.2.2.2).raw
       obtain ⟨head, older⟩ := result_agrees (d := d) (m' := m') hs rfl before clean.1 (clean.drop f.act).1 wf'.2.1
         saved result fit fixed put ⟨_, _, trace⟩ (by
           intro fi' next' b' a' point' body' state' entries
