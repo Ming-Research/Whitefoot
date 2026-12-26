@@ -1,0 +1,17 @@
+fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+} {
+  set p^ = 9_u64;
+  return unit;
+}
+
+fn apply<fn act(p: &u64, r: &u64) -> result: unit writes(p)>(x: &u64) -> result: unit writes(x) {
+  act(p: x, r: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = 1_u64;
+  apply::<fn bump>(x: &w);
+  return std::process::exit_status(code: 0_u8);
+}

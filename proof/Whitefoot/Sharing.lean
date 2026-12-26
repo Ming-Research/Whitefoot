@@ -152,16 +152,25 @@ inductive HandleKind where
   | other (what : String)
   deriving DecidableEq, Repr
 
--- spec SHARE-2 5b0fd8b0eb1f6b0d
--- spec SHARE-2 6789a85d3f7e292a
--- spec SHARE-2 1e6eadba342a1a2b
-/-- An atomic statement as the judgment reads it: the handles it names, the
-kind of the one handle, and what its guard and block reach. Every place they
-reach in the object's state is a path from the one binding, which [OWN-7]
-tells apart. `readOnlyWrites` lists the paths formed through the binding
-that a statement on a read-only handle writes, replaces whole, exchanges or
-consumes, through aliases, projections and call substitution [EFF-5];
-`waitingCalls` the waiting calls [WAIT-1] in its guard and block;
+-- spec SHARE-2 5bdd0e800c6a6414
+-- spec SHARE-2 bddc4bde815bdf9b
+-- spec SHARE-2 68d11f1e3039559a
+/-- A handle an atomic statement names, with its binding: its kind; whether
+the settles-once cell of its object's state type holds `yes` [TYPE-12]; the
+paths formed through the binding that a statement writes, replaces whole,
+exchanges or consumes, through aliases, projections and call substitution
+[EFF-5], listed where the handle is read-only; and whether the guard or the
+block names the binding. -/
+structure NamedHandle where
+  kind : HandleKind
+  settles : Bool := false
+  readOnlyWrites : List String := []
+  namesBinding : Bool := true
+
+/-- An atomic statement as the judgment reads it: the handles it names, and
+what its guard and block reach. Every place they reach in a named object's
+state is a path from that handle's one binding, which [OWN-7] tells apart.
+`waitingCalls` lists the waiting calls [WAIT-1] in its guard and block;
 `guardWrites` the paths its guard writes; `guardReaches` the types of the
 paths its guard reaches; `guardCellCalls` the calls in its guard whose
 declared boundary reaches a type whose shared-access cell is one-word cell,
@@ -170,53 +179,58 @@ structure AtomicStmt where
   location : String
   /-- Whether the function whose body holds it is a waiting function. -/
   functionWaits : Bool := true
-  handles : Nat := 1
-  handle : HandleKind
-  readOnlyWrites : List String := []
+  handles : List NamedHandle
   waitingCalls : List String := []
   nested : Bool := false
   guardWrites : List String := []
   guardReaches : List Nat := []
   guardCellCalls : List String := []
-  namesBinding : Bool := true
 
--- spec SHARE-2 5b0fd8b0eb1f6b0d
--- spec SHARE-2 0949f363800acf0b
+-- spec SHARE-2 4244dd3f29279e37
+-- spec SHARE-2 5bdd0e800c6a6414
+-- spec SHARE-2 18ef00b7a68701b6
 -- spec SHARE-2 35deaf7c891043ea
 -- spec SHARE-2 7154f885d295a0a3
--- spec SHARE-2 97b99b010a82d3e1
+-- spec SHARE-2 27cbee86110e1dfd
 -- spec SHARE-2 b61afc6c939bc439
-/-- The judgment of [SHARE-2]: the statement names one handle of a shared
-object; through a read-only handle every path formed through the binding is
-read-only; its guard and block contain no waiting call and no atomic
-statement; its guard writes no path and reaches no path any owned part of
-whose type has a changes-by-itself cell that holds `yes`; no call in its guard
-has a declared boundary that reaches a one-word cell; and its guard and block
-together name the binding. A rejection's payload is the failed
-condition and its repair. -/
+/-- The judgment of [SHARE-2]: the statement names handles of shared objects,
+at most one of them to a state that may change more than once; through a
+read-only handle every path formed through its binding is read-only; its guard
+and block contain no waiting call and no atomic statement; its guard
+writes no path and reaches no path any owned part of whose type has a
+changes-by-itself cell that holds `yes`; no call in its guard has a declared
+boundary that reaches a one-word cell; and its guard and block together name
+each binding. A rejection's payload is the failed condition and its repair. -/
 def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option PermissionRejection :=
   let reject := fun (payload : String) =>
     some ({ rule := "SHARE-2", location := a.location, payload := payload } : PermissionRejection)
   let changing := a.guardReaches.find? fun t => (T.parts t).any fun p => (T.facts p).changesByItself
-  if a.handles != 1 then reject "an atomic statement names one handle; write one statement per object"
-  else match a.handle with
-  | .other what => reject s!"{what} is no handle of a shared object; name a Shared or SharedRead handle"
-  | kind =>
-    if let p :: _ := a.waitingCalls then
-      reject s!"the call {p} is a waiting call inside an atomic statement; make it after the statement"
-    else if a.nested then
-      reject "an atomic statement contains another; make them one after the other"
-    else if let p :: _ := a.guardWrites then
-      reject s!"the guard writes {p}; a guard only reads"
-    else if let some t := changing then
-      reject s!"the guard reaches {(T.facts t).name}, which has a part that changes by itself; read it outside the guard"
-    else if let c :: _ := a.guardCellCalls then
-      reject s!"the guard calls {c}, whose declared boundary reaches a one-word cell; read the cell in the block or before the statement"
-    else if let p :: _ := (if kind == .sharedRead then a.readOnlyWrites else []) then
-      reject s!"{p} is formed through a read-only handle's binding and is written; take a Shared handle"
-    else if !a.namesBinding then
-      reject "neither the guard nor the block names the binding; remove the statement or use its state"
-    else none
+  let noHandle := a.handles.findSome? fun h =>
+    match h.kind with
+    | .other what => some what
+    | _ => none
+  let written := a.handles.findSome? fun h =>
+    if h.kind == .sharedRead then h.readOnlyWrites.head? else none
+  if a.handles.isEmpty then reject "an atomic statement names no handle; name one"
+  else if let some what := noHandle then
+    reject s!"{what} is no handle of a shared object; name a Shared or SharedRead handle"
+  else if (a.handles.filter (!·.settles)).length > 1 then
+    reject "an atomic statement names two objects whose states may change more than once; keep the parts that change together in one object, or write one statement for each"
+  else if let p :: _ := a.waitingCalls then
+    reject s!"the call {p} is a waiting call inside an atomic statement; make it after the statement"
+  else if a.nested then
+    reject "an atomic statement contains another; make them one after the other"
+  else if let p :: _ := a.guardWrites then
+    reject s!"the guard writes {p}; a guard only reads"
+  else if let some t := changing then
+    reject s!"the guard reaches {(T.facts t).name}, which has a part that changes by itself; read it outside the guard"
+  else if let c :: _ := a.guardCellCalls then
+    reject s!"the guard calls {c}, whose declared boundary reaches a one-word cell; read the cell in the block or before the statement"
+  else if let some p := written then
+    reject s!"{p} is formed through a read-only handle's binding and is written; take a Shared handle"
+  else if a.handles.any (!·.namesBinding) then
+    reject "neither the guard nor the block names a binding; remove its handle or use its state"
+  else none
 
 -- spec WAIT-1 19f0573947cc2621
 -- spec WAIT-1 9f07d76a24ec2362
@@ -232,13 +246,13 @@ def atomicInWaitingFunction (a : AtomicStmt) : Option PermissionRejection :=
 def atomicRejection (T : TypeTable) (a : AtomicStmt) : Option PermissionRejection :=
   (atomicInWaitingFunction a).orElse fun _ => atomicStatement T a
 
--- spec SHARE-2 8272667501cb06ac
-/-- The accesses of an atomic statement as a member's: its handle, read, and
-the accesses of its guard and block from which every path that starts at its
-state is removed. -/
-def atomicAccesses {Q : Type} (handle : Q) (fromState : Q → Bool) (inner : List (FootAccess Q)) :
+-- spec SHARE-2 da028124dad8d232
+/-- The accesses of an atomic statement as a member's: its handles, each
+read, and the accesses of its guard and block from which every path that
+starts at a state it names is removed. -/
+def atomicAccesses {Q : Type} (handles : List Q) (fromState : Q → Bool) (inner : List (FootAccess Q)) :
     List (FootAccess Q) :=
-  { use := .read, place := some handle } :: inner.filter fun a =>
+  handles.map (fun h => { use := .read, place := some h }) ++ inner.filter fun a =>
     match a.place with
     | some q => !fromState q
     | none => true

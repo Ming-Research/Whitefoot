@@ -100,6 +100,7 @@ fn reads(relation: &Relation<Read>) -> Vec<&Read> {
             .collect(),
         Relation::Not(inner) => reads(inner),
         Relation::And(parts) | Relation::Or(parts) => parts.iter().flat_map(reads).collect(),
+        Relation::Xor(sides) => sides.iter().flat_map(reads).collect(),
         Relation::True | Relation::False => Vec::new(),
     }
 }
@@ -414,7 +415,7 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
 fn an_entry_former_around_a_place_and_around_its_root_form_one_read() {
     let clause = |written: &str| {
         let items = format!(
-            "fn grown(rows: &Slots<u8, 8>) -> r: unit writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures {written} <= rows^.len;\n}} {{\n  place_back(window: rows, value: 0_u8);\n  return unit;\n}}\n"
+            "fn grown(rows: &Slots<u8, 8>) -> r: unit writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures {written} <= rows^.len;\n}} {{\n  place_back(window: rows, value: 0_u8);\n  return unit;\n}}\n"
         );
         record_in(&items, written).new
     };
@@ -581,7 +582,8 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
     assert_eq!(narrow.operands, wide.operands, "both negate the constant 0");
     assert_ne!(narrow, wide, "inot at u8 and at u64 are two terms");
 
-    // `inot(x)` and `inot` of `x` widened to u64 read the one operand `x`.
+    // `inot` of `x` widened to u64 reads the result of the conversion, a row
+    // like any other [REL-2]: the value a body has there [STATE-3].
     let (records, outcome) = records(&contract(
         "x: u8",
         "  define wide = cvt::<u8, u64>(x);\n  requires inot(wide) == 0_u64;\n  requires inot(x) == 0_u8;\n",
@@ -597,7 +599,11 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
         }
     };
     let (widened, narrow) = (formed("inot(wide) == 0_u64"), formed("inot(x) == 0_u8"));
-    assert_eq!(widened.operands, narrow.operands, "a widening stands for its operand");
+    let [(converted, Num::Small(1))] = widened.operands[0].terms.as_slice() else {
+        panic!("one operand: {widened:?}");
+    };
+    assert_eq!(applied(converted).row.family, "cvt");
+    assert_eq!(applied(converted).operands, narrow.operands, "the conversion is of `x`");
     assert_ne!(widened.row, narrow.row);
 }
 
@@ -866,6 +872,7 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
         Err(FormationFailure::Preceded { rule, .. }) => format!("preceded by {rule}"),
         Err(FormationFailure::Unsupported { limit, .. }) => format!("unsupported {limit:?}"),
+        Err(FormationFailure::Untyped { .. }) => "no row takes the operands".to_owned(),
         Err(FormationFailure::Pending(_)) => "PendingSpawnResult".to_owned(),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
     }
@@ -1104,8 +1111,8 @@ fn a_merged_coefficient_beyond_i128_is_formed() {
 }
 
 /// [OP-16] a Bool formed as a relation, such as a `define` of a comparison,
-/// equals a Bool value where both hold or neither does, and `!=` is the
-/// complement of that.
+/// equals a Bool value where both hold or neither does, which is that not
+/// exactly one does, and `!=` is the complement of that.
 #[test]
 fn a_bool_equality_with_a_relation_is_their_equivalence() {
     let (records, outcome) = records(&contract(
@@ -1122,15 +1129,13 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
     };
     let less = Relation::Atom(Atom::Compare(comparison("x: u64, y: u64", "  requires x < y;\n", "x < y")));
     let equal = formed("lt == flag");
-    let Relation::Or(alternatives) = &equal else {
-        panic!("both or neither: {equal:?}");
+    let Relation::Not(differ) = &equal else {
+        panic!("not exactly one: {equal:?}");
     };
-    let [Relation::And(both), Relation::And(neither)] = alternatives.as_slice() else {
-        panic!("both or neither: {alternatives:?}");
+    let Relation::Xor(sides) = differ.as_ref() else {
+        panic!("not exactly one: {equal:?}");
     };
-    let [left, right] = both.as_slice() else {
-        panic!("both: {both:?}");
-    };
+    let [left, right] = sides.as_ref();
     assert_eq!(*left, less, "the define reads as its comparison");
     let Relation::Atom(Atom::Compare(flag)) = right else {
         panic!("the flag holds where its tag is True's: {right:?}");
@@ -1139,10 +1144,6 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
         panic!("one tag: {flag:?}");
     };
     assert_eq!((tag.root.clone(), tag.steps.as_slice()), (Root::Parameter(2), [Step::Tag].as_slice()));
-    assert_eq!(
-        *neither,
-        [Relation::Not(Box::new(left.clone())), Relation::Not(Box::new(right.clone()))]
-    );
     assert_eq!(formed("lt != flag"), Relation::Not(Box::new(equal)));
 }
 
@@ -1414,6 +1415,8 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::NotAnInteger
             | Refusal::NotARelation
             | Refusal::BareTruth
+            | Refusal::RelationAsValue
+            | Refusal::TooManyNodes
             | Refusal::NoSuchStep
             | Refusal::UnboundRoot | Refusal::PendingSpawnResult => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,

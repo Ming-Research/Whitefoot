@@ -167,7 +167,7 @@ structure Member (Q : Type) where
   calls : List BNode := []
   leaves : Bool := false
 
--- spec PAR-3 6ffb4e78cbb1dabc
+-- spec PAR-3 c400351215b9967f
 /-- A counted loop that carries a separation certificate: its iteration, the
 certificate's written proof steps, empty for a certificate without steps, and
 the certificate's location. -/
@@ -176,8 +176,8 @@ structure CertifiedLoop (Q : Type) where
   steps : List ProofUse
   location : String
 
--- spec PAR-1 afc6dc3b0911514e
--- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 05ed2fa8ed9332c8
+-- spec PAR-1 6e6508ccaafa8a0d
 -- spec PAR-2 002efe7ba637d7e3
 -- spec PAR-3 9df25e941281aaa8
 /-- What the judgments of this chapter take from the parts of the model not
@@ -189,10 +189,10 @@ built yet.
   facts of the state before the first member and, for each of the two
   members, those that member itself establishes up to its access, under the
   conditions of the branches it takes to reach it, and no fact a member
-  before it establishes [PAR-1]. What a call in a member ensures, and an
-  invariant of a loop inside it, are such facts only where the obligations
-  they rest on are derived with no fact of a member before it, so they hold
-  of the member run alone. For a loop, the members are two distinct
+  before it establishes [PAR-1]. What a call in a member ensures, a local
+  invariant in it and an invariant of a loop inside it are such facts only
+  where the obligations they rest on are derived with no fact of a member
+  before it, so they hold of the member run alone. For a loop, the members are two distinct
   values of its binder, and the state is the loop's after its endpoints are
   evaluated, with no fact another iteration establishes [PAR-2] (parts L9
   and L4).
@@ -203,11 +203,14 @@ built yet.
   the member itself establishes up to the obligation's point [PAR-1]; for an
   iteration, the facts of the loop's state after its endpoints are evaluated,
   with the binder within its range, and none another iteration establishes,
-  so no header invariant of the loop derives one [PAR-2] (part L9). `proved`
+  so no header invariant of the loop derives one [PAR-2] (part L9). A local
+  invariant is erased before lowering and is none of them [PAR-1]. `proved`
   when each is proved.
-* `separateWith rels p q`: the same obligation, its problem holding the
-  same facts and the relations of a certificate's steps besides [PRF-1]
-  (part L9).
+* `separateWith rels p q`: the obligation of a separation certificate for
+  the place `p` of the lower of the two iterations and the place `q` of the
+  higher, which its first and second name stand for [PAR-3]: its problem
+  holds the same facts, that order and the relations of the certificate's
+  steps besides [PRF-1] (part L9).
 * `steps l`: the judgment of the steps of loop `l`'s separation
   certificate, at the names live at that loop and in its state after its
   endpoints are evaluated [PAR-2], as every certificate's steps are judged
@@ -216,7 +219,7 @@ built yet.
 * `basis p q`: whether the basis of that obligation decides it [DER-3], with
   the facts of the problem of `separate`, before any step's relation is
   added [PRF-1]: the derivation's theory step alone, with no instance formed,
-  no definition opened, no join probed and no case split (part L9).
+  no definition opened, no join probed and no case tried (part L9).
 * `identity cell row`: whether the row has an accumulation identity at the
   cell's type [OP-17] (part L3).
 * `body f`: what callee `f`'s body does with a reference parameter's
@@ -275,7 +278,7 @@ def Judges.writesHandle (J : Judges Q) (m : Member Q) : Bool :=
   m.accesses.any fun a => a.use.writes && !a.own && !a.defines && J.holdsHandle a.place
 
 -- spec PAR-1 dc35131b6545d3cd
--- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 6e6508ccaafa8a0d
 /-- Whether a member has no permission at all: it contains a waiting step, a call's boundary
 reaches a one-word cell, a row leaves it other than by its normal
 continuation, it writes or consumes an outside place that holds a shared
@@ -363,7 +366,7 @@ def accumulatingPair (acc : Nat → Option AccBy) (a b : Use) : Bool :=
   | _, _ => false
 
 -- spec PAR-1 2c5f21deeda384ab
--- spec PAR-1 afc6dc3b0911514e
+-- spec PAR-1 05ed2fa8ed9332c8
 -- spec PAR-1 a47a8870fe0cc33b
 /-- Whether a pair of accesses of two members leaves them free to overlap:
 read and read never conflict; a pair of which one writes is a pair of
@@ -441,16 +444,17 @@ def dispositionOf (sep : Q → Q → Derived) (it : Member Q) (i j : Nat) : Deri
   | some p, some q => sep p q
   | _, _ => .unproved
 
--- spec PAR-3 6ffb4e78cbb1dabc
+-- spec PAR-3 c400351215b9967f
 -- spec PAR-3 973a480866aaba2c
 -- spec PAR-3 9df25e941281aaa8
 -- spec PAR-3 107e5aab0aa788ee
 -- spec PAR-3 29b1c753c13a94f8
 -- spec PAR-3 9e8c8d381c78351b
 /-- The judgment of a separation certificate: the obligation that, for any
-two distinct values of the binder, each pair of accesses of the two
-iterations of which one writes is disjoint or a pair of accumulating accesses
-of one cell, every call's access being its declared effect row and an
+two values of the binder, a lower and a higher, each pair of accesses, one of
+each iteration, of which one writes is disjoint or a pair of accumulating
+accesses of one cell, every ordered pair of the iteration's accesses being
+judged, every call's access being its declared effect row and an
 accumulation counting only when it lies in the loop body. Its steps are
 judged as every certificate's are, at the loop's own step judgment, by part
 L10's `rejectCertificate`

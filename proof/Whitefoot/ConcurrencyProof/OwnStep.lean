@@ -267,7 +267,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h hs hid _ fr _ adv _ _ => h.set (h.rel.set hs hid fr) hs hid adv
   emit := fun h q still => h.keep ((frameWalk c env s).emit h.rel q still) (Machine.emit_strands _ _ _)
   ended := fun h => h.keep ((frameWalk c env s).ended h.rel) rfl
-  drop := fun h owed => h.keep ((frameWalk c env s).drop h.rel owed) rfl
+  drop := fun h owed left => h.keep ((frameWalk c env s).drop h.rel owed left) rfl
   write := fun h ok own => h.keep ((frameWalk c env s).write h.rel ok own) (lifecycleWrite_strands ok)
   counts := fun h ho ha hs hc => h.keep ((frameWalk c env s).counts h.rel ho ha hs hc) rfl
   call := fun h ho hx => h.keep ((frameWalk c env s).call h.rel ho hx)
@@ -285,18 +285,19 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   inOrder := fun h ho hx => h.keep ((frameWalk c env s).inOrder h.rel ho hx) (inOrderMembers_strands _ _ _ _ _)
   create := fun h ho ok source own first => h.keep ((frameWalk c env s).create h.rel ho ok source own first)
     (by rw [setCounts_strands, create_strands ok])
-  share := fun h ok own => h.keep ((frameWalk c env s).share h.rel ok own) (share_strands ok)
+  share := fun h ok own src => h.keep ((frameWalk c env s).share h.rel ok own src) (share_strands ok)
   close := fun h ok hs hid hp fr adv hm same own reach take =>
     (h.keep (h.rel.close ok) (close_strands ok)).set
       ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm same own reach take)
       hs hid adv
-  begin := fun h ok => h.keep ((frameWalk c env s).begin h.rel ok) (begin_strands ok)
+  begin := fun h ok src => h.keep ((frameWalk c env s).begin h.rel ok src) (begin_strands ok)
   complete := fun h ok hs hid hp fr adv hm same take =>
     (h.keep (FrameStep.Rel.complete h.rel ok) (complete_strands _ ok)).set
       ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm same take) hs hid adv
   reduce := fun h ok own => h.keep ((frameWalk c env s).reduce h.rel ok own) (reduceCells_strands _ ok)
   results := fun h ok own => h.keep ((frameWalk c env s).results h.rel ok own) (joinResults_strands _ ok)
   commit := fun h => h.keep ((frameWalk c env s).commit h.rel) rfl
+  note := fun h => h.keep ((frameWalk c env s).note h.rel) rfl
 
 /-! ## The host's steps -/
 

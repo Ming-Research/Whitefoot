@@ -214,10 +214,11 @@ the context of `wait_until_set`; the started context's step that follows
 begins its atomic statement while the state holds 0. -/
 def waitsAtZeroSchedule : List StrandId := List.replicate 5 []
 
-/-- The second schedule: the root context steps nine times, through its
-atomic statement, which sets the state to 1 and completes; the started
+/-- The second schedule: the root context steps ten times, through its
+atomic statement, which sets the state to 1, releases the 0 it displaced and
+completes; the started
 context's step that follows begins its atomic statement. -/
-def beginsAtOneSchedule : List StrandId := List.replicate 9 []
+def beginsAtOneSchedule : List StrandId := List.replicate 10 []
 
 theorem firstCase_waitsAtZeroSchedule : checkWaitsAtZero waitsAtZeroSchedule = true := by
   decide +kernel

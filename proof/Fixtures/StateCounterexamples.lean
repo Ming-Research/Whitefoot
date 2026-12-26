@@ -727,7 +727,7 @@ As first written, `Models` asked of a frame only that each root it has holds
 its version's content, so a frame with no root was one the state describes
 wherever any frame is, and in it a relation over a name has no value.
 Part L7's `DerivationSound` for `stateDerivation` then refused every derivation that
-derives a relation over a name in a state with an arrival: here the stand-in
+derives a relation over a name in a state with an arrival: here the one
 derivation, at the exit's view of `StateProbe.ExitView`, which derives the
 postcondition `result > x` as the rule asks. `Models` now asks that the
 frame's roots are the names the state reads, so the view does not describe
@@ -774,8 +774,11 @@ no content at the arrival the state covers, and a call through it added its
 callee's postcondition over the referent as a relation over the callee's
 parameter `p`, which the caller's state has no value of. The read of a
 version along no path is now the version's content, a reference included,
-and a clause one of whose reads has no value in the state adds no fact: the
-referent of a reference of two paths is no one value. -/
+and a clause one of whose reads has no value in the state adds no fact. The
+referent of a reference of two paths has a value under each path's condition
+[STATE-3], so the map gives it an observation that holds the content of the
+path taken (`State.hasAlternatives`), and the postcondition is a fact of that
+observation after either input of the join. -/
 
 namespace JoinedReferent
 
@@ -792,7 +795,36 @@ def vB : SValuation := witness aB [("entry x", u 5), ("entry y", u 9)]
 #guard covered before aB vB
 #guard before.has "vr" && (contentIn (evalAll stSetting vB before) "vr").isSome
 #guard (before.targetsOf before.nodes.length "vr").length == 2 && (before.singleTarget "vr").isNone
+#guard before.readsTarget "vr"
 #guard !(after.facts.any fun f => f.stated.names.contains "p")
+#guard after.facts.any (·.id == "call bump postcondition 0")
+
+/-- The join and the call with pairs that keep `Pair`'s order after `bump`. -/
+def ordered : St :=
+  let at' := (stateAtEntry stSetting (sig [("x", u64, false), ("y", u64, false)])).applyAll
+    [.lit "S" (pairV 1 8 0) T.pair, .declare "s" "s" "S" "s0", .lit "T" (pairV 1 8 0) T.pair,
+      .declare "t" "t" "T" "t0", .read "vx" "x" [], .lit "ten" (u 10) u64, .row "lt" "<" ["vx", "ten"] T.bool]
+  (join stSetting "J" at' [at'.applyAll S2.onActs, at'.applyAll S2.offActs]).applyAll [.read "vr" "r" []]
+def orderedAfter : St := callContinuation stSetting ordered bump
+
+/-- The arrival after the call from input `i` of the join, where the callee
+left `lo` in the referent's `lo`. -/
+def arrival (i : Nat) (lo : Int) : ArrivalAt stSetting :=
+  arrive [("x", o (if i == 0 then 5 else 12)), ("y", o 9),
+      ("s", .owned (pairV (if i == 0 then lo else 1) 8 0)), ("t", .owned (pairV (if i == 0 then 1 else lo) 8 0)),
+      ("r", .ref (pl (if i == 0 then "s" else "t")))] [("J", i)]
+
+/-- Its valuation: each pair the call leaves unknown is the referent. -/
+def valuation (i : Nat) (lo : Int) : SValuation :=
+  let a := arrival i lo
+  { witness a [("entry x", u (if i == 0 then 5 else 12)), ("entry y", u 9)] with
+    own := fun x => (orderedAfter.tyOf x).map fun ty => if stSetting.sameTy ty T.pair then .owned (pairV lo 8 0) else o 0 }
+
+#guard bump.formedIn ordered && orderedAfter.WellFormed
+#guard [0, 1].all fun i => covered orderedAfter (arrival i 7) (valuation i 7)
+-- The fact speaks of the path taken: a callee that leaves 4 breaks it on each.
+#guard [0, 1].all fun i => (problems orderedAfter (arrival i 4) (valuation i 4)) ==
+  ["the fact call bump postcondition 0 (a call) is not true"]
 
 end JoinedReferent
 
@@ -806,8 +838,8 @@ one of whose inputs writes `x`, recorded from that fact a bound of `x - n`,
 its greatest value over the two types' ranges. At an arrival that took `K`'s
 other input, `s` holds another variant, so `n` has no content and the bound
 has no truth value. The roots' contents and the arrival's choices fix the
-valuation. The setting is `cx` with the stand-in theory step of
-`IntervalTheory.lean`, which is sound and gives its least bound. The revised
+valuation. The setting is `cx` with the theory step of
+`ObligationProblem/Theory.lean`, which is sound and gives its least bound. The revised
 STATE-4 records a bound only below what the type ranges give the form, so
 the join records none over `n` here and covers the arrival; `UntakenRange`
 shows the bound it records where another input bounds the form below
@@ -816,7 +848,7 @@ that. -/
 namespace UntakenValue
 
 def cxI : StateSetting :=
-  cxWith tRowCmp (IntervalTheory.contra RelProbe.setting) (IntervalTheory.sup RelProbe.setting)
+  cxWith tRowCmp (ObligationProblem.contra RelProbe.setting) (ObligationProblem.sup RelProbe.setting)
 
 abbrev CxI := State cxI
 
@@ -1269,7 +1301,7 @@ value is the constant it is (`State.termOf`, which every fact reads a value
 by). The model puts the input's value in a form by its name, so the theory
 step is given only the range of the literal's type. Two inputs write 7 and 3
 to `x`: the rule's bound of the joined value is 7, the model records the
-greatest value of `u64`, and the stand-in derivation, which reads the bound,
+greatest value of `u64`, and the one derivation, which reads the bound,
 does not derive `x <= 7` after the join. -/
 
 namespace LiteralBound
@@ -1296,7 +1328,7 @@ def boundOf (st : CxI) (x : String) : Option Int :=
 
 #guard joined.rootVer "x" == some "J x" && joined.has "J x value"
 #guard boundOf joined "J x value" == some 7
-#guard IntervalTheory.derives cxI joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 7))) none)
+#guard ObligationProblem.derives (σ := cxI) joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 7))) none)
 
 end LiteralBound
 
@@ -1570,7 +1602,7 @@ namespace InvariantRoots
 
 open UntakenValue (cxI CxI)
 
-def derivesI : CxI → Obligation → Bool := IntervalTheory.derives cxI
+def derivesI : CxI → Obligation → Bool := ObligationProblem.derives (σ := cxI)
 
 def sigX : EntrySig cxI :=
   { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
@@ -2944,10 +2976,10 @@ Part L7's `DerivationSound` asks what a derivation derives in a state to hold
 in every frame the state describes. The entry state of a function reads only
 the parameters its requirements name, so with no requirement it has no fact,
 and it describes the frame with no root, under the valuation that gives no
-version a content. The stand-in derivation reads the names an obligation
+version a content. The one derivation reads the names an obligation
 reads and takes their types' ranges, so it derives `i >= 0` there, and in
 that frame the obligation has no truth value: `DerivationSound` is false of
-the stand-in derivation, and of any derivation that derives a type's range of
+the one derivation, and of any derivation that derives a type's range of
 a name the state has not read. `DerivesSound` asks it only of a described
 frame in which the obligation's reads of roots reach what the frame holds
 (`frameReads`): false of the frame with no root, true of the frame with the
@@ -3213,7 +3245,7 @@ end UnreadPart
 content, with the version's type, and nothing of that content's type. The
 entry state of `f(i: u8)` with no requirement has no fact, so it described
 the frame whose root `i` holds 300, under the valuation that gives `entry i`
-that content. The stand-in derivation derives `i <= 255` there from the
+that content. The one derivation derives `i <= 255` there from the
 range of `i`'s type, and the relation is false in that frame. It holds in
 the frame whose root holds 7. `ModelsUnder` now asks each root of the frame,
 and what the frame's stores hold at each root's place, to be a value of its
@@ -3258,7 +3290,7 @@ store holds there the content of the referent root's version, a version
 with no cases whose content the valuation gives. The entry state of
 `f(x: &u8)` with no requirement has no fact, a reference's type having no
 range, so it described the frame whose root `x` holds a valid reference to
-a place where the stores hold 300. The stand-in derivation reads the
+a place where the stores hold 300. The one derivation reads the
 referent and derives `x^ <= 255` from the range of its type, and the
 relation is false in that frame. It holds in the frame whose stores hold 7
 there. `ModelsUnder` now asks what the frame's stores hold at each root's
@@ -3305,7 +3337,7 @@ root's version at entry, and typed the store at the point alone. The body of
 entry. At an arrival at the exit whose entry store holds 300 at `x`, the
 exit's state, which has not read `x` at entry, covers the arrival under the
 valuation that gives `entry x` that content; the exit's view describes the
-frame of the return, whose parameter holds 300; the stand-in derivation
+frame of the return, whose parameter holds 300; the one derivation
 derives the postcondition in the view from the range of `x`'s type; and the
 postcondition is false in that frame. Every premise of
 `ExitDerivedGivesReturn` held there and its conclusion did not. `CoversUnder`
@@ -3596,7 +3628,7 @@ end CallArgumentRoot
 `State.localInvariant` reads its relation's names by `valuesFor`, which gives
 each read its type's facts with no condition. `s` was consumed, so its root
 holds no value at the arrival, which the state before the invariant covers.
-The stand-in derivation derives `s <= 2^64 - 1` there from the range of the
+The one derivation derives `s <= 2^64 - 1` there from the range of the
 read's type, and after the invariant the read's type facts name a value
 with no content. The read is of the consumption's version, which has no content under
 any valuation, so no valuation covers the arrival. -/
@@ -3770,7 +3802,7 @@ end ConsumedBinder
 
 The body of `f(x: &u64)` consumes `x^`, and the postcondition `x^ <= 2^64 - 1`
 reads it. The exit's state covers the arrival, whose store holds nothing at
-`x^`; the stand-in derivation derives the postcondition in the exit's view
+`x^`; the one derivation derives the postcondition in the exit's view
 from the range of the referent's type; and in the frame of the return the
 read of `x^` reaches no value, so the postcondition has no truth value.
 `ExitDerivedGivesReturn` now takes that each owed obligation's reads of
@@ -3825,7 +3857,7 @@ end ConsumedAtExit
 /-! ## ExitDerivedGivesReturn: right result type, wrong content
 
 The returned value's node has the array type in both instances. The
-postcondition reads its length on both sides of a comparison. The stand-in
+postcondition reads its length on both sides of a comparison. The derivation
 derives both definedness and the comparison, but an integer held in that
 node has no length. There is no root at the exit where the state's store
 typing could exclude that integer. The result entry's own typing does. -/
@@ -3974,8 +4006,10 @@ def inv : LocalInvariant :=
 #guard st.WellFormed && covered st a v
 #guard frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [.rel inv.rel])
 #guard !heldAt stSetting st a ["N"]
-#guard (owedAtInvariant inv).all (derives st)
-#guard (problems (st.localInvariant derives inv "bounded") a v).any (·.endsWith "names a value with no content")
+-- The one derivation refuses a read of a name that a constant has too. Under
+-- one that does not, the invariant's fact names a value with no content.
+#guard !(owedAtInvariant inv).any (derives st)
+#guard (problems (st.localInvariant (fun _ _ => true) inv "bounded") a v).any (·.endsWith "names a value with no content")
 
 def kept : ArrivalAt stSetting := { a with store := a.entry }
 #guard covered entered kept v && heldAt stSetting entered kept ["N"]
@@ -4637,7 +4671,7 @@ def domains (σ : RelSetting) (f : RelFrame σ) (route : Option Route) (k : Int)
 #guard !(owed (some rt)).all fun goal => frameReads cfg bare goal.rootReads
 #guard !decideDefinedFrom rel elem selected [{ var := "i", lo := lit 0, hi := n "missing" }]
 #guard !decideDefinedFrom rel elem selected [{ var := "i", lo := n "missing", hi := lit 0 }]
-#guard !(IntervalTheory.derives cfg {} (.scopedDefined .postcondition 0
+#guard !(ObligationProblem.derives (σ := cfg) {} (.scopedDefined .postcondition 0
   [{ var := "i", lo := lit 0, hi := lit 2 }] elem))
 
 -- The field belongs to the route for both the bound's read and the body.
@@ -5669,7 +5703,7 @@ example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := b
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
     ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_⟩
   · cases r <;> exact List.mem_cons_self
-  all_goals cases r <;> rfl
+  all_goals cases r <;> first | rfl | exact ⟨rfl, rfl⟩
 
 -- Realize the very same physical change as a nested call. Its only
 -- effect is the second reference's whole target.
@@ -5909,11 +5943,6 @@ gives there. -/
 
 namespace ReturnReads
 
-/-- A referent read the map gives no value agrees with nothing. -/
-theorem unmapped_disagrees {σ : StateSetting} {m : ReadMap} {f g : RelFrame σ.toRelSetting} {u : ReadUse}
-    {atEntry : Bool} (hs : u.selection = some atEntry) (hm : u.mapped m = none) : ¬ u.Agrees σ m f g := by
-  simp [ReadUse.Agrees, hs, hm]
-
 /-- A clause with a read the map leaves without a value is not rewritten. -/
 theorem unread_unchecked {σ : StateSetting} {m : ReadMap} {s : Stated} {avoid : List String}
     (h : (s.readUses.all fun u => (u.mapped m).isSome ||
@@ -6063,7 +6092,10 @@ theorem sourced : CallReadSources cx arrHeld arrInfo (val arrA []) arrFrame := b
     cases hr'
     exact ⟨arrArg, T.arr u64, rfl, rfl, sTarget, rfl, rfl⟩
   · obtain rfl := List.mem_singleton.mp hu'
-    exact ⟨rfl, fun _ hsel => nomatch hsel⟩
+    refine ⟨⟨rfl, fun e he _ => ?_⟩, fun _ hsel => nomatch hsel⟩
+    have he' : some (entryOf "out" T.insn (.owned (jump 4))) = some e := he
+    cases he'
+    exact ⟨_, rfl⟩
 
 end UnselectedRoute
 
@@ -8335,10 +8367,10 @@ example (piece : LocalInvariantHolds) (σ : StateSetting) (st : State σ) (here 
     (laws : StateLaws σ) (sound : DerivesSound σ deriveAt) (formed : st.WellFormed = true)
     (apart : st.bindingsApart (Stated.rel inv.rel).names = true)
     (reads : ReadsAvailable σ st here [.rel inv.rel] out)
-    (held : ReadsHeld σ st here (st.readsFor [.rel inv.rel])) (realized : out w)
+    (held : ReadsHeld σ st here (st.readsFor [.rel inv.rel])) (folds : StoresFold here) (realized : out w)
     (covered : CoversUnder σ st here w) :
     ∃ u, CoversUnder σ (st.localInvariant deriveAt inv "local") here u ∧ FromInput st here out u := by
-  obtain ⟨u, hu, kept⟩ := piece σ deriveAt st inv "local" here out laws sound formed apart reads held w realized covered
+  obtain ⟨u, hu, kept⟩ := piece σ deriveAt st inv "local" here out laws sound formed apart reads held folds w realized covered
   exact ⟨u, hu, w, realized, covered, kept⟩
 
 end LocalAfterHeader
@@ -9402,8 +9434,8 @@ def carriedTrue (st : CxI) (k y : Int) : List Bool := st.carried.map fun c =>
 the first arrival: three relations true there are contradictory with `N` as
 8, and `theorySup` bounds `vy` by 1 where it is 5. Both laws now take
 `ConstantsRead` of the frame, which this frame does not meet. The derivation
-of `cxI` fails `DerivesSound` for the same reason, which that statement still
-allows. -/
+of `cxI` finds `positive`, which covers that arrival, contradictory, so
+`DerivesSound` and `ContradictoryHasNoArrival` take `ConstantsInStore` too. -/
 
 def frame0 : RelFrame cxI.toRelSetting :=
   frameOf cxI moved (evalAll cxI (v 0 5) moved) (a 0 5).entry (a 0 5).store (a 0 5).history
@@ -9415,7 +9447,7 @@ def positive : CxI := moved.addFact "positive" [] (.rel (.cmp .ge (n "vy") (lit 
 #guard cxI.theoryContra refuted && refuted.all (evalRel cxI.toRelSetting frame0 · == some true)
 #guard cxI.theorySup (scaled 8) (n "vy") == some 1 && (scaled 8).all (evalRel cxI.toRelSetting frame0 · == some true)
 #guard evalRel cxI.toRelSetting frame0 (.cmp .le (n "vy") (.lit 128 true 1)) == some false
-#guard (probsF positive 0 5).isEmpty && IntervalTheory.derives cxI positive .falsum
+#guard (probsF positive 0 5).isEmpty && ObligationProblem.derives (σ := cxI) positive .falsum
 
 /-- The first arrival's stores hold `N` at 0, and it folds to 8. -/
 theorem stores_apart : ¬ ConstantsInStore cxI.toRelSetting frame0 := by
@@ -9430,7 +9462,7 @@ neither law fails in that frame, and the join still carries the false form.
 So the join's own folding needs the premise on the stores. -/
 
 def unfolded : RelSetting := { RelProbe.setting with constant := fun _ => none }
-def cxP : StateSetting := cxWith tRowCmp (IntervalTheory.contra unfolded) (IntervalTheory.sup unfolded)
+def cxP : StateSetting := cxWith tRowCmp (ObligationProblem.contra unfolded) (ObligationProblem.sup unfolded)
 
 def sigP : EntrySig cxP :=
   { fn := "f", params := ([("x", u64, false), ("y", u64, false)] : List (String × T × Bool)),
@@ -10508,9 +10540,9 @@ def two (w r : RowRegion) : Bool :=
      { name := "i", root := rootOf "i", held := o 1, ty := u64 }]
 
 #guard !two elem.2 elem.2 && !two len.2 len.2
--- A write of the length and a use of the window's last slot: the lookup of the
--- slot reads the length.
-#guard !two len.2 last.2
+-- A write of the length and a use of the window's last slot. The lookup of the
+-- slot reads the length, and a measure overlaps no slot [WIN-2].
+#guard two len.2 last.2
 -- The row of the prelude's `take_back`.
 #guard premises [last, len] && compared [last, len] && compared [last]
 

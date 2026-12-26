@@ -145,9 +145,17 @@ pub(crate) enum Rel {
     Excluded(Arc<[Num]>),
     /// `e` is one of the members, sorted and distinct.
     Included(Arc<[Num]>),
-    /// A domain atom [REL-1] by its identity in the problem, with its
-    /// polarity; its expression is zero.
-    Domain { key: u32, positive: bool },
+    /// A domain atom [REL-1] with its polarity; its expression is zero.
+    Domain { atom: DomainOf, positive: bool },
+}
+
+/// The components of a domain atom: its row, at its types, by the row's
+/// number in the problem, and the row's operands. Two atoms of one row are one
+/// where their operands agree at every solution [DER-1].
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct DomainOf {
+    pub(crate) row: u32,
+    pub(crate) operands: Arc<[Lin]>,
 }
 
 /// One literal of a problem.
@@ -202,34 +210,56 @@ impl Literal {
         }
     }
 
+    /// A value that is one member is an equality, which the solutions take.
     pub(crate) fn included(value: Lin, set: impl IntoIterator<Item = Num>) -> Self {
+        let set = members(set);
+        if let [member] = &set[..] {
+            return Self::equal(&value, &Lin::constant(member.clone()));
+        }
         Self {
             lin: value,
-            rel: Rel::Included(members(set)),
+            rel: Rel::Included(set),
         }
     }
 
-    pub(crate) fn domain(key: u32, positive: bool) -> Self {
+    pub(crate) fn domain(row: u32, operands: impl Into<Arc<[Lin]>>, positive: bool) -> Self {
         Self {
             lin: Lin::default(),
-            rel: Rel::Domain { key, positive },
+            rel: Rel::Domain { atom: DomainOf { row, operands: operands.into() }, positive },
         }
     }
 
+    /// The atoms of the expression, a domain atom's operands not among them.
     pub(crate) fn atoms(&self) -> impl Iterator<Item = AtomId> + '_ {
         self.lin.atoms()
     }
 
-    /// Whether a comparison of constants holds; `None` for any other literal.
-    pub(crate) fn constant_truth(&self) -> Option<bool> {
-        if !self.lin.is_constant() {
-            return None;
-        }
+    /// The one literal that holds wherever this does not: an equality's
+    /// disequality and an exclusion's inclusion among them, which
+    /// [`Self::negation`] gives by cases.
+    pub(crate) fn complement(&self) -> Self {
         match &self.rel {
-            Rel::Le => Some(!self.lin.constant.is_positive()),
-            Rel::Eq => Some(self.lin.constant.is_zero()),
-            Rel::Ne => Some(!self.lin.constant.is_zero()),
-            Rel::Excluded(_) | Rel::Included(_) | Rel::Domain { .. } => None,
+            Rel::Eq => Self {
+                lin: self.lin.clone(),
+                rel: Rel::Ne,
+            },
+            Rel::Excluded(set) => Self {
+                lin: self.lin.clone(),
+                rel: Rel::Included(set.clone()),
+            },
+            Rel::Le => Self {
+                lin: self.lin.scaled(&Num::from(-1_i128)).plus_constant(&Num::ONE),
+                rel: Rel::Le,
+            },
+            Rel::Ne => Self {
+                lin: self.lin.clone(),
+                rel: Rel::Eq,
+            },
+            Rel::Included(set) => Self {
+                lin: self.lin.clone(),
+                rel: Rel::Excluded(set.clone()),
+            },
+            Rel::Domain { atom, positive } => Self::domain(atom.row, atom.operands.clone(), !positive),
         }
     }
 
@@ -240,10 +270,6 @@ impl Literal {
     pub(crate) fn negation(&self) -> Vec<Self> {
         let lin = &self.lin;
         match &self.rel {
-            Rel::Le => vec![Self {
-                lin: lin.scaled(&Num::from(-1_i128)).plus_constant(&Num::ONE),
-                rel: Rel::Le,
-            }],
             Rel::Eq => vec![
                 Self {
                     lin: lin.plus_constant(&Num::ONE),
@@ -254,10 +280,6 @@ impl Literal {
                     rel: Rel::Le,
                 },
             ],
-            Rel::Ne => vec![Self {
-                lin: lin.clone(),
-                rel: Rel::Eq,
-            }],
             Rel::Excluded(set) => set
                 .iter()
                 .map(|member| Self {
@@ -265,11 +287,7 @@ impl Literal {
                     rel: Rel::Eq,
                 })
                 .collect(),
-            Rel::Included(set) => vec![Self {
-                lin: lin.clone(),
-                rel: Rel::Excluded(set.clone()),
-            }],
-            Rel::Domain { key, positive } => vec![Self::domain(*key, !positive)],
+            Rel::Le | Rel::Ne | Rel::Included(_) | Rel::Domain { .. } => vec![self.complement()],
         }
     }
 }

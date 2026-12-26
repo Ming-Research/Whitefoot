@@ -37,8 +37,8 @@ use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
     Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
-    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Version,
-    WrittenComparison, WrittenText, form_atoms, form_with_text, written_comparison,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Untyped,
+    Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -74,14 +74,21 @@ struct DraftStop {
     /// The rules the draft defines before REL-5 that reject some form of the
     /// refusal's reason [`Refusal::earlier_rules`].
     earlier: &'static [&'static str],
+    /// Whether the refusal is one of an operation's operand types, which the
+    /// active formation judges the same way wherever it reaches them.
+    typing: bool,
 }
 
 impl DraftStop {
     /// Whether `active` rejects the refused node, or a node containing it,
     /// under a rule the rule map gives to one of the earlier rules. Then that
     /// rule and REL-5 are established at one node, and [DIAG-4] cites the
-    /// one the draft defines first.
+    /// one the draft defines first. An operand's type stands only where the
+    /// active formation stopped before it.
     fn yields_to<T>(&self, active: &Result<T, CheckStop>) -> bool {
+        if self.typing {
+            return !matches!(active, Err(CheckStop::Unsupported(_)));
+        }
         let Err(CheckStop::Issue(issue)) = active else {
             return false;
         };
@@ -502,6 +509,14 @@ impl Checker<'_, '_> {
         new: &Result<Formed<Read>, FormationFailure>,
     ) -> Option<DraftStop> {
         let (node, reason, pending) = match new {
+            Err(FormationFailure::Untyped { node, operand }) => {
+                return Some(DraftStop {
+                    stop: self.untyped(node, *operand),
+                    node: node.clone(),
+                    earlier: &[],
+                    typing: true,
+                });
+            }
             Err(FormationFailure::Refused { node, reason }) => (node, *reason, None),
             Err(FormationFailure::Pending(read)) => {
                 let SemanticLocation::SourceNode(node, _) = &read.read;
@@ -515,6 +530,7 @@ impl Checker<'_, '_> {
                 stop: CheckStop::Compiler(super::super::SemanticCompilerFailure::InvalidCanonicalTree),
                 node: node.clone(),
                 earlier: &[],
+                typing: false,
             });
         };
         let place = match site {
@@ -542,7 +558,30 @@ impl Checker<'_, '_> {
             stop,
             node: node.clone(),
             earlier: reason.earlier_rules(),
+            typing: false,
         })
+    }
+
+    /// The rejection of the operation or the operand at `node`, whose type
+    /// meets no row, as the active formation words it: `operand` is the type
+    /// the row takes there and the type found.
+    pub(super) fn untyped(&self, node: &crate::NodePath, operand: Option<(CheckedType, CheckedType)>) -> CheckStop {
+        let invalid = CheckStop::Compiler(super::super::SemanticCompilerFailure::InvalidCanonicalTree);
+        let Some(at) = self.types.declarations.tree.node_with_path(node) else {
+            return invalid;
+        };
+        let Some((expected, found)) = operand else {
+            return self.types.declarations.issue_value(SemanticRule::Op1, at, SemanticIssueKind::invalid_operation());
+        };
+        let named = |ty| self.types.checked_value_name(CheckedMode::Own, ty);
+        match (named(expected), named(found)) {
+            (Ok(expected), Ok(found)) => {
+                self.types
+                    .declarations
+                    .issue_value(SemanticRule::Type5, at, SemanticIssueKind::type_mismatch(expected, found))
+            }
+            (Err(stop), _) | (_, Err(stop)) => stop,
+        }
     }
 }
 
@@ -610,6 +649,19 @@ impl Checker<'_, '_> {
         node: NodeId,
     ) -> Result<WrittenComparison<Read>, FormationFailure> {
         written_comparison(
+            node,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+            },
+        )
+    }
+
+    /// Why the new formation gives the expression at `node` no value in
+    /// `site`'s environment, as a clause that names its definition reads it;
+    /// `None` where it gives one.
+    pub(super) fn value_failure_in(&self, site: RelationSite<'_>, node: NodeId) -> Option<FormationFailure> {
+        value_failure(
             node,
             &Environment {
                 types: &*self.types,
@@ -878,6 +930,62 @@ fn selected_row(row: &GoalOperation) -> Option<SelectedRow> {
     Some(SelectedRow { family, types })
 }
 
+/// Whether `operands` are those of `row`, and the types it was selected at
+/// ones it takes [OP-7], as the active checker judges a call or an infix
+/// operation.
+fn typed_row(row: &GoalOperation, operands: &[CheckedType]) -> Result<(), Unanswered> {
+    let (count, admitted) = match row {
+        GoalOperation::Integer {
+            operation,
+            operand_type,
+        } => (operation.operand_count(), operation.accepts_operand_type(*operand_type)),
+        GoalOperation::Float {
+            operation,
+            operand_type,
+        } => (
+            operation.operand_count(),
+            matches!(operand_type, CheckedType::Float(_) | CheckedType::GenericFloat(_)),
+        ),
+        GoalOperation::NumericConversion {
+            mode,
+            source,
+            destination,
+        } => (1, mode.takes(*source, *destination)),
+        GoalOperation::Reinterpret {
+            source,
+            destination,
+        } => (1, source.reinterprets_to(*destination)),
+        _ => return Ok(()),
+    };
+    if operands.len() > count {
+        return Err(Unanswered::Untyped(Untyped::Extra(count)));
+    }
+    if operands.len() < count || !admitted {
+        return Err(Unanswered::Untyped(Untyped::Row));
+    }
+    for (position, found) in operands.iter().copied().enumerate() {
+        let expected = match row {
+            GoalOperation::Integer {
+                operation,
+                operand_type,
+            } => operation.argument_type(*operand_type, position),
+            GoalOperation::Float { operand_type, .. } => Some(*operand_type),
+            GoalOperation::NumericConversion { source, .. } | GoalOperation::Reinterpret { source, .. } => Some(source.ty()),
+            _ => None,
+        };
+        if let Some(expected) = expected
+            && expected != found
+        {
+            return Err(Unanswered::Untyped(Untyped::Operand {
+                position,
+                expected,
+                found,
+            }));
+        }
+    }
+    Ok(())
+}
+
 impl Environment<'_, '_> {
     /// What a selected row denotes in a relation: a domain query's atom, a
     /// conversion that keeps every value, or the application of a row whose
@@ -1014,10 +1122,11 @@ impl Environment<'_, '_> {
         operands: &[CheckedType],
     ) -> Result<GoalOperation, Unanswered> {
         let first = operands.first().copied();
+        let untyped = Unanswered::Untyped(Untyped::Row);
         if let Some(operation) = named_integer_operation(spelling) {
             return Ok(GoalOperation::Integer {
                 operation,
-                operand_type: first.ok_or(Unanswered::Refused(Refusal::NotAValue))?,
+                operand_type: first.ok_or(untyped)?,
             });
         }
         if let Some(operation) = named_float_operation(spelling) {
@@ -1025,7 +1134,7 @@ impl Environment<'_, '_> {
                 operation,
                 operand_type: first
                     .or_else(|| type_args.first().copied())
-                    .ok_or(Unanswered::Refused(Refusal::NotAValue))?,
+                    .ok_or(untyped)?,
             });
         }
         let pair = || match type_args {
@@ -1408,11 +1517,15 @@ impl Env for Environment<'_, '_> {
     }
 
     // The switch to the draft's rules (#480) makes this always false: it
-    // drops the method, writes `is True` in the fixtures that state a bare
+    // drops the method and `limits_nodes`, writes `is True` in the fixtures that state a bare
     // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
-    // refusal's repair (`repairs::relation_not_formed`).
+    // repairs of the three refusals (`repairs::relation_not_formed`).
     fn admits_bare_truth(&self) -> bool {
         self.types.declarations.rule_set() == crate::RuleSet::Active
+    }
+
+    fn limits_nodes(&self) -> bool {
+        self.types.declarations.rule_set() == crate::RuleSet::Draft
     }
 
     /// V's number, where the operand's type has variants and V is one of
@@ -1502,7 +1615,15 @@ impl Env for Environment<'_, '_> {
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
-        self.row_form(&self.named_row(spelling, &type_args, operands)?)
+        let row = self.named_row(spelling, &type_args, operands)?;
+        // Only a conversion's types, and those of a row with no operand, are
+        // written [TYPE-5].
+        let inferred = matches!(row, GoalOperation::Integer { .. } | GoalOperation::Float { .. });
+        if inferred && !type_args.is_empty() && !operands.is_empty() {
+            return Err(Unanswered::Untyped(Untyped::Row));
+        }
+        typed_row(&row, operands)?;
+        self.row_form(&row)
     }
 
     fn infix(&self, operator: NodeId, operands: &[CheckedType]) -> Result<CallForm, Unanswered> {
@@ -1512,9 +1633,11 @@ impl Env for Environment<'_, '_> {
             .infix_operation(operator)
             .map_err(|_| Unanswered::Malformed)?;
         let operand_type = operands.first().copied().ok_or(Unanswered::Malformed)?;
-        self.row_form(&GoalOperation::Integer {
+        let row = GoalOperation::Integer {
             operation,
             operand_type,
-        })
+        };
+        typed_row(&row, operands)?;
+        self.row_form(&row)
     }
 }

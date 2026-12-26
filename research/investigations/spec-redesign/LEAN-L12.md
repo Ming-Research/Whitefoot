@@ -56,8 +56,9 @@ a join; part L1's machine did each of these in a narrower form.
   fixture keeps its outcome. Each event records its origin, and the machine
   records each member's site, place and whether the site was taken
   (`Machine.members`), which the statements read.
-- **Atomic statements.** A statement names one object (SHARE-2 line 1); L1's
-  took a list. Its header (`Atomic`) gives whether its handle is read-only,
+- **Atomic statements.** The machine's statement holds one object; L1's
+  took a list. A statement that names cancellation states beside its object
+  [SHARE-2] is judged by `atomicStatement` and has no row yet. Its header (`Atomic`) gives whether its handle is read-only,
   the one-word cells its guard reads (none in a source's statement [SHARE-2])
   and the guard's test. Each word read is
   a step of its own and a shared effect before the point; the point is a step
@@ -129,7 +130,7 @@ other parts give once they exist:
 | Parameter | What it gives | Part | Premise the statements take |
 | --- | --- | --- | --- |
 | `Member.accesses` | a member's footprint from its construct rows, operand evaluations and substituted call effects | L2, L6 | `AccessCovered` checks ownership on the concrete root. Outside a member's own storage, only a non-private view access can cover a root that belongs to no sibling, even for an unresolved path. A write needs a write. |
-| `Judges.separate`, `Judges.separateWith` | the one derivation's verdict, without or with the relations of a certificate's steps, on two places not overlapping whenever both accesses are made: from the facts of the state before the first member and those each of the two members itself establishes up to its access, its branches' conditions included, and none of a member before it (PAR-1, PAR-2) | L9, deciding L4's relation | `SeparationSound`: a proved obligation holds of the places its places stand for, at two distinct members of a site, which are the places each member reaches when run alone from the launch (`Denotes`). Proved with steps' relations, it is taken only at a certified loop's site (`V o n = .certified l`) and for the relations `judgeProofSteps (J.steps l) b l.steps` gives, which a derivation sound with premises that hold meets (LEAN-L10.md, the L12 hand-off) |
+| `Judges.separate`, `Judges.separateWith` | the one derivation's verdict, without or with the relations of a certificate's steps, on two places not overlapping whenever both accesses are made: from the facts of the state before the first member and those each of the two members itself establishes up to its access, its branches' conditions included, and none of a member before it (PAR-1, PAR-2) | L9, deciding L4's relation | `SeparationSound`: a proved obligation holds of the places its places stand for, at two distinct members of a site, which are the places each member reaches when run alone from the launch (`Denotes`). Proved with steps' relations, it is taken only for a lower and a higher iteration in that order (PAR-3), only at a certified loop's site (`V o n = .certified l`) and for the relations `judgeProofSteps (J.steps l) b l.steps` gives, which a derivation sound with premises that hold meets (LEAN-L10.md, the L12 hand-off) |
 | `Judges.obligations` | the one derivation's verdict on each member's obligations without facts established by earlier members or other iterations (PAR-1, PAR-2) | L9 | `MemberSite.unbarred` derives passage of the check in `Member.barred` for every launched index. `ObligationsSound` below gives the isolated execution consequence. |
 | `Judges.steps` | for each certified loop, the judgment of its certificate's steps at the names live at that loop and its state after its endpoints are evaluated: their formation, PRF-2's lookups, their derivation and fold (L10's `StepJudge.at` that place and state) | L10, at L8's state | none: `Judges.certificate` passes the steps to L10's `rejectCertificate`, which gives PRF-1's and PRF-2's rejections, and the steps' relations to `separateWith` |
 | `Judges.basis` | whether the basis of a separation obligation decides it, the theory step alone (DER-3), with the facts `separate` has and no step's relation | L9 | none: only a certificate's redundancy [PRF-1], which L10's `rejectCertificate` judges, reads it |
@@ -173,7 +174,7 @@ one exists.
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, with `FirstFrameTailsIn` (a tail transfer of a member's first frame only where its view may leave; L2 and L6, PAR-1) and `CopiesUnnamedIn` (`CopyNamesApart`, below, at every step taken) | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
 | `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment, and no strand stuck at any of them) | every execution that takes no more sites than the choice at hand, whatever its orders, with the views of each machine reached; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3). That no strand is stuck is the conclusion of the safety theorem (`safeRunsUnderEnv`), no assumption about the source program | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
-| `HandlesFaithful` (`HandleFacts`: `MembersEndNoOutsideShared`, `FrozenHoldsNoShared`, `owed`) | the same executions; the three simulation statements take it, and pieces 2 and 3 | `MembersEndNoOutsideShared`: PAR-1, once it refuses a member that ends a handle of a shared object it was given. `FrozenHoldsNoShared`: SHARE-1 and TYPE-12. `owed`: `CleanupOwned`, the release walk of each frozen or one-word object's type (STOR-3), whichever strand cleans it up and wherever that stands in its queue. One item under #918 proves the three (`LEAN-L12-PROOF.md`, section 6) | none; the first overlap case has it (`overlapCaseHandlesFaithful`) |
+| `HandlesFaithful` (`HandleFacts`: `MembersEndNoOutsideShared`, `FrozenHoldsNoShared`, `owed`) | the same executions; the three simulation statements take it, and pieces 2 and 3 | `handlesFaithfulFollows` (#1933) proves the three from `HandleViewsFaithful` (`ChoiceFaithful` with views that tell the handles of shared objects, PAR-1), `HandlesNotMade` (EXEC-2, EXEC-7, HOST-3) and `CreationsListHandles` (STOR-3, SHARE-1, TYPE-12). [`S5-PREMISES.md`](S5-PREMISES.md#the-handles-of-an-overlapped-run) names what gives those | the three new premises are open; the first overlap case has it (`overlapCaseHandlesFaithful`) |
 | `¬ Race m.trace` (`TakenFaithful.raceFree`), for pieces 2 and 3 of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
 | a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | the model's step rule: a guard reads a word again after a later claim; a source's guard reads none (SHARE-2) | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
@@ -207,8 +208,10 @@ rest, and `theorems.txt` groups the rows by block.
 `MembersNeverWait` says that no overlapped member comes to a step that waits
 (`Control.waits`), where the choice overlaps only what is permitted, the
 sites passed are faithful and each step named only its frame's places
-(`ConcurrencyProof/MembersNeverWait.lean`). Part L14 takes it to exclude the
-stop `whyMemberHost`.
+(`ConcurrencyProof/MembersNeverWait.lean`). Part L14 does not take it yet: no
+row of a source makes a host call or ends the execution, which alone excludes
+the stop `whyMemberHost` (`siteCode_contextStops`). It is to exclude that stop
+once such rows are written (#1848).
 
 The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in

@@ -29,7 +29,9 @@ use super::super::postcondition::{
 };
 use super::generics::GenericArgument;
 use super::publication;
-use super::requires::{ClauseKind, ClausePlaces, ExpandedClauseDatum, ExpandedClauseExpression};
+use super::requires::{
+    ClauseKind, ClausePlaces, ExpandedClauseDatum, ExpandedClauseExpression, StoppedDefinitions,
+};
 use super::{
     CheckStop, Checker, ControlCounters, ControlScope, FunctionSignature, LocalBinding,
     ParameterSignature,
@@ -909,6 +911,83 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
+    /// [FN-9] forms the contract definition at `definition` in the context
+    /// of the postcondition `record`, and binds it.
+    #[allow(clippy::too_many_arguments)]
+    fn postcondition_definition(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        record: &PostconditionResolutionRecord,
+        definition: NodeId,
+        bindings: &mut HashMap<DeclarationId, LocalBinding>,
+        counters: &mut ControlCounters<'_>,
+        expanded_bindings: &mut HashMap<BindingId, ExpandedClauseExpression>,
+        clause_places: &mut ClausePlaces,
+    ) -> Result<(), CheckStop> {
+        let FunctionContext {
+            check_context,
+            function,
+        } = context;
+        let expression = self
+            .types
+            .declarations
+            .tree
+            .first_child_with(definition, Production::Expr)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        self.types
+            .check_range_referent_places(check_context, expression, bindings)?;
+        self.types
+            .declarations
+            .validate_clause_definition(ClauseKind::Postcondition(record), definition)?;
+        let checked = self.check_statement(
+            FunctionContext {
+                check_context,
+                function,
+            },
+            definition,
+            bindings,
+            counters,
+            ControlScope {
+                loops: &[],
+                give_context: None,
+            },
+        )?;
+        if !checked.can_continue {
+            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+        }
+        let CheckedStatement::Let { binding, value, .. } = &checked.statement else {
+            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+        };
+        self.types.validate_clause_checked_forms(
+            ClauseKind::Postcondition(record),
+            definition,
+            value,
+        )?;
+        self.types.validate_clause_copy_local(
+            check_context,
+            ClauseKind::Postcondition(record),
+            definition,
+            *binding,
+            bindings,
+        )?;
+        let expanded = self.types.build_clause_expression(
+            context,
+            expression,
+            value,
+            bindings,
+            expanded_bindings,
+        )?;
+        if expanded.contains_invalid_selector_use() {
+            return self
+                .types
+                .declarations
+                .invalid_postcondition_relation(expression);
+        }
+        expanded_bindings.insert(*binding, expanded);
+        clause_places.define(*binding, value, &self.types.captured_places);
+        Ok(())
+    }
+
     /// The clause's alpha-expanded expression, with the [ENT-2] clause (b)
     /// places it forms: those of the definitions its expansion reaches, each
     /// offset read through a definition expanded, then its own [FN-8].
@@ -960,9 +1039,14 @@ impl<'unit> Checker<'_, 'unit> {
             active_result_datums: &datums,
             ..*check_context
         };
+        let context = FunctionContext {
+            check_context,
+            function,
+        };
         {
             let mut expanded_bindings = HashMap::<BindingId, ExpandedClauseExpression>::new();
             let mut clause_places = ClausePlaces::default();
+            let mut stopped = StoppedDefinitions::default();
             for (ordinal, parameter) in function.parameters.iter().enumerate() {
                 let local = bindings
                     .get(&parameter.declaration)
@@ -988,71 +1072,26 @@ impl<'unit> Checker<'_, 'unit> {
                 .tree
                 .children_with(contract, Production::ContractDefine)?
             {
-                let expression = self
-                    .types
-                    .declarations
-                    .tree
-                    .first_child_with(definition, Production::Expr)?
-                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-                self.types
-                    .check_range_referent_places(check_context, expression, bindings)?;
-                if !self.types.declarations.validate_clause_computation(
-                    ClauseKind::Postcondition(record),
-                    definition,
-                    expression,
-                )? {
-                    self.types.declarations.validate_clause_definition_datum(
-                        ClauseKind::Postcondition(record),
-                        definition,
-                        expression,
-                    )?;
-                }
-                let checked = self.check_statement(
-                    FunctionContext {
-                        check_context,
-                        function,
-                    },
-                    definition,
-                    bindings,
-                    counters,
-                    ControlScope {
-                        loops: &[],
-                        give_context: None,
-                    },
-                )?;
-                if !checked.can_continue {
-                    return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-                }
-                let CheckedStatement::Let { binding, value, .. } = &checked.statement else {
-                    return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-                };
-                self.types.validate_clause_checked_forms(
-                    ClauseKind::Postcondition(record),
-                    definition,
-                    value,
-                )?;
-                self.types.validate_clause_copy_local(
-                    check_context,
-                    ClauseKind::Postcondition(record),
-                    definition,
-                    *binding,
-                    bindings,
-                )?;
-                let expanded = self.types.build_clause_expression(
-                    check_context,
-                    expression,
-                    value,
-                    bindings,
-                    &expanded_bindings,
-                )?;
-                if expanded.contains_invalid_selector_use() {
-                    return self
+                let formed = match stopped.reached(self.types, check_context, definition)? {
+                    Some(stop) => self
                         .types
                         .declarations
-                        .invalid_postcondition_relation(expression);
-                }
-                expanded_bindings.insert(*binding, expanded);
-                clause_places.define(*binding, value, &self.types.captured_places);
+                        .validate_clause_definition(ClauseKind::Postcondition(record), definition)
+                        .and(Err(CheckStop::Unsupported(stop))),
+                    None => self.postcondition_definition(
+                        FunctionContext {
+                            check_context,
+                            function,
+                        },
+                        record,
+                        definition,
+                        bindings,
+                        counters,
+                        &mut expanded_bindings,
+                        &mut clause_places,
+                    ),
+                };
+                stopped.settle(self.types, definition, formed, true)?;
             }
             let expression = self
                 .types
@@ -1060,6 +1099,9 @@ impl<'unit> Checker<'_, 'unit> {
                 .tree
                 .first_child_with(clause, Production::ClauseExpr)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            if let Some(stop) = stopped.reached(self.types, check_context, expression)? {
+                return Err(CheckStop::Unsupported(stop));
+            }
             self.types
                 .check_range_referent_places(check_context, expression, bindings)?;
             self.types.declarations.validate_clause_condition(
@@ -1090,7 +1132,7 @@ impl<'unit> Checker<'_, 'unit> {
                 );
             }
             let expanded = self.types.build_clause_expression(
-                check_context,
+                context,
                 expression,
                 &condition.expression,
                 bindings,
@@ -1523,8 +1565,11 @@ impl<'unit> Checker<'_, 'unit> {
             || symbolic && matches!(ty, CheckedType::Generic(_) | CheckedType::GenericInt(_))
     }
 
+    /// [FN-9, REL-5] `candidate` is a name no declaration live where it is
+    /// written has, under `rule`.
     fn check_postcondition_candidate(
         candidate: &PostconditionCandidateRecord,
+        rule: SemanticRule,
     ) -> Result<(), CheckStop> {
         if candidate
             .paired_field
@@ -1533,7 +1578,7 @@ impl<'unit> Checker<'_, 'unit> {
             || !candidate.live_conflicts.is_empty()
         {
             return Checker::issue_origin(
-                SemanticRule::Fn9,
+                rule,
                 &candidate.origin,
                 SemanticIssueKind::PostconditionCandidateNotFresh {
                     spelling: candidate.spelling.clone(),
@@ -1543,7 +1588,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         if let Some(local) = &candidate.later_local_collision {
             return Checker::issue_origin(
-                SemanticRule::Fn9,
+                rule,
                 local,
                 SemanticIssueKind::PostconditionLocalShadowsResult {
                     spelling: candidate.spelling.clone(),
@@ -1897,13 +1942,14 @@ impl<'unit> DeclarationInventory<'unit> {
                 .iter()
                 .zip(relations)
                 .filter(|(selector, _)| !selector.is_routed() || route_key(selector) == route)
-                .map(|(selector, _)| self.postcondition_clause_text(selector))
+                .map(|(selector, _)| self.postcondition_clause_text(&selector.block))
                 .collect::<Result<Vec<_>, _>>()?;
             return self.issue_node(
                 SemanticRule::Call6,
                 function.node,
                 SemanticIssueKind::ContradictoryPublishedRelations {
                     relations: rendered,
+                    route: None,
                     mechanical_fix: "state one consistent relation set: a contract whose clauses cannot hold together publishes every fact at every caller",
                 },
             );
@@ -1913,13 +1959,10 @@ impl<'unit> DeclarationInventory<'unit> {
     /// The written text of one `ensures_clause`, for the [CALL-6]
     /// diagnostic. The clause is quoted as the writer wrote it, because the
     /// judgment is over the written set and the fix is to rewrite it.
-    fn postcondition_clause_text(
-        &self,
-        selector: &CheckedPostconditionSelector,
-    ) -> Result<String, CheckStop> {
+    pub(super) fn postcondition_clause_text(&self, block: &crate::NodePath) -> Result<String, CheckStop> {
         let clause = self
             .tree
-            .node_with_path(&selector.block)
+            .node_with_path(block)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         Ok(self.tree.source_spelling(clause)?.trim().to_owned())
     }
@@ -2129,7 +2172,7 @@ impl<'unit> DeclarationInventory<'unit> {
         ordinal: u32,
         required_fields: &[String],
     ) -> Result<(), CheckStop> {
-        let candidate = match record.class {
+        let (candidate, rule) = match record.class {
             PostconditionSelectorClass::Plain => {
                 if !matches!(
                     admission,
@@ -2142,10 +2185,11 @@ impl<'unit> DeclarationInventory<'unit> {
                         SemanticIssueKind::invalid_postcondition_selector(),
                     );
                 }
-                record
+                let name = record
                     .result_binders
                     .get(ordinal as usize)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                (name, self.result_name_rule())
             }
             PostconditionSelectorClass::Variant => {
                 if !matches!(
@@ -2181,10 +2225,29 @@ impl<'unit> DeclarationInventory<'unit> {
                         },
                     );
                 }
-                &field.candidate
+                (&field.candidate, SemanticRule::Fn9)
             }
         };
-        Checker::check_postcondition_candidate(candidate)
+        Checker::check_postcondition_candidate(candidate, rule)
+    }
+
+    /// [TYPE-6] every result a signature declares has a name of its own among
+    /// the signature's parameters, its other results and its contract's
+    /// definitions, whether or not a clause names the result.
+    pub(super) fn check_result_names(&self) -> Result<(), CheckStop> {
+        self.resolved
+            .result_names()
+            .iter()
+            .try_for_each(|name| Checker::check_postcondition_candidate(name, self.result_name_rule()))
+    }
+
+    /// The rule a result's name breaks: the active FN-9 judges it as a
+    /// clause's datum, the draft's TYPE-6 as a name of the signature.
+    fn result_name_rule(&self) -> SemanticRule {
+        match self.rule_set() {
+            crate::RuleSet::Active => SemanticRule::Fn9,
+            crate::RuleSet::Draft => SemanticRule::Type6,
+        }
     }
     fn issue_selector<T>(
         &self,

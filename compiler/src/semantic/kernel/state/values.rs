@@ -278,7 +278,7 @@ pub(crate) enum Node {
     OverCeiling(Unread),
     /// The integer `constant + sum coefficient * value`, exact whatever its
     /// size: an element's slot in the base of a slice [REF-4], the slot a
-    /// storage row's Result value cell names, or a range clause's subscript.
+    /// storage row's Result value cell names, or a relation's subscript.
     /// It is no value of the program, so nothing is owed for it and no type
     /// bounds it. [`super::State::sum`] alone builds one: its terms are
     /// sorted, none is a sum or an integer constant, and a sum that is one
@@ -301,6 +301,9 @@ pub(crate) enum Node {
     /// A subscript of unknown value: only a loop header's comparison of the
     /// paths a loop writes reads it.
     Unspecified,
+    /// The unknown steps of a loop's written place, of which only what they
+    /// end at is known: a value of `ty`, or a run of its elements.
+    UnspecifiedEnd { ty: CheckedType, run: bool },
     /// The binder of a counted loop in its first or second iteration, 1 or
     /// 2: the value a separation certificate's `i` or `j` names [PAR-3]. A
     /// problem over two iterations reads it as the loop's binder in that

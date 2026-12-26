@@ -284,8 +284,10 @@ def obligationsFree (src : Source) (name : String) (args : List (String × Tree)
 
 /-- The view of the statement at a position of a function, when it is a call
 of a function of the source as a whole statement: its accesses, whether it
-contains a waiting step, a waiting call here [WAIT-1], its boundary nodes and whether it leaves other than by its
-normal continuation, with whether the stand-in proves its obligations. -/
+contains a waiting step, a waiting call here [WAIT-1], its boundary nodes and
+whether it leaves other than by its normal continuation, with whether the
+stand-in proves its obligations: it proves none of a statement that moves a
+part out of a binding, of which the site makes no member (`siteMember`). -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Option (Member SitePlace × Bool) :=
   match posInfo f pos with
   | none => none
@@ -299,7 +301,7 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Opti
         | some (g, as) =>
           some ({ accesses := treeAccesses prm src pi.scope ((s.tokens.length + 1) * 128) s,
                   mayWait := g.waits, calls := boundaryNodesOf src g.name, leaves := leavesStatement s },
-                obligationsFree src g.name as)
+                obligationsFree src g.name as && (partMove? pi.scope s).isNone)
         | none => none
       | [] => none
 
@@ -478,7 +480,7 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn)
 statement's normal edge once all members have completed. -/
 def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) : Row SourcePt :=
   match src.fn? s.fn with
-  | none => .outside "no function of the site"
+  | none => .outside "a site in no function of the source"
   | some f =>
     match s.positions.mapM (siteMember prm src s f act) with
     | .error why => .outside why
@@ -500,7 +502,7 @@ def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : Act
       match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
       | some (g, args) =>
         let resume := pi.next.map fun _ => { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase }
-        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none resume
+        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
       | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
@@ -543,10 +545,11 @@ def siteCodeOf (base : SourceCodeK) : SiteCode :=
 def SiteCode.judges (c : SiteCode) : Judges SitePlace :=
   judgesOf (c.sites.flatMap fun s => (s.members c.base.params c.base.source).getD [])
 
-/-- The view of each site of a code, by the origin that reaches it and how
-many sites that origin reached before: the entry's first activation, the
-root context's, reaches the code's sites in their order; any other key has
-the view of a site with no member. -/
+/-- The view of each site of a code whose entry reaches the code's sites in
+their order, each once, and calls no function with a site: the first overlap
+case is one. The key, an origin and how many sites it reached before, names a
+site of no other code, so statements about any source read the view at the
+launch (`viewsAt`, `LaunchViews.lean`). -/
 def SiteCode.views (c : SiteCode) : Views SitePlace := fun o n =>
   if o.isEmpty then
     match c.sites[n]? with

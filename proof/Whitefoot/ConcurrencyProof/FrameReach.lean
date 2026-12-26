@@ -530,6 +530,7 @@ structure Born (m : Machine P) (r : List (Place × Place)) (z : Strand P) : Prop
   live : z.completed = false
   result : z.result = none
   mode : z.mode = .run
+  holding : z.holding = []
   org : ∀ g ∈ z.frames, g.act.1 = g.origin
   redirect : ∀ d ∈ z.redirect, d ∈ r ∨ ∃ n, d.2.root = .binding (z.id, 0) n
 
@@ -560,12 +561,14 @@ inductive Turn (m : Machine P) (x X : Strand P) : List ActId → List ActId → 
       keys X = (b, []) :: A → b.1 = a.1 → ¬ Allocated m b → drops X.pending = [a] →
       X.mode = .run → Turn m x X [b] [] []
   /-- A start, a site whose members are strands, or the beginning of a join:
-  each child stays with the frame or is one the strand joins. -/
+  each child stays with the frame or is one the strand joins, and a child
+  that does both is one the step started, which the frame had not. -/
   | link {a : ActId} {ks ks' : List StrandId} {A : List Key} {B : List (Strand P)} : x.mode = .run →
       x.pending = [] → keys x = (a, ks) :: A → keys X = (a, ks') :: A → X.pending = [] →
       (∀ z ∈ ks, z ∈ ks' ∨ X.mode.joins z = true) →
       (∀ z, z ∈ ks' ∨ X.mode.joins z = true → z ∈ ks ∨ z ∈ B.map (·.id)) →
       (∀ z ∈ B, z.id ∈ ks' ∨ X.mode.joins z.id = true) → (∀ z ∈ B, Born m x.redirect z) →
+      (∀ z, X.mode.joins z = true → z ∈ ks' → z ∈ ks ∧ ¬ Reserved m z) →
       Turn m x X [] [] B
   /-- The end of a join, once every strand it waits for has completed. -/
   | joined {ids : List StrandId} : x.pending = [] → keys X = keys x → X.pending = [] →
@@ -583,7 +586,7 @@ structure Moved (m : Machine P) (L : List (Strand P)) (t : Store) (x X : Strand 
   redirect : X.redirect = x.redirect
   done : X.completed = true → owned X = []
   org : (∀ g ∈ x.frames, g.act.1 = g.origin) → ∀ g ∈ X.frames, g.act.1 = g.origin
-  result : ∀ v, X.result = some v → x.result = some v ∨ v.targets = none
+  result : ∀ v, X.result = some v → x.result = some v ∨ (v.targets = none ∧ X.completed = true)
   has : X ∈ L
   strands : ∀ y ∈ L, y = X ∨ (y ∈ m.strands ∧ y.id ≠ x.id) ∨ y ∈ B
   rest : ∀ y ∈ m.strands, y.id ≠ x.id → y ∈ L
@@ -670,7 +673,7 @@ theorem startMembers_strands (s o : StrandId) (site : Nat) (cells : List Cell) (
         ∀ d ∈ initial, d.2.places = [] := by
       unfold startNext
       rw [Machine.emit_strands, Machine.emit_store]
-      refine ⟨_, _, rfl, rfl, rfl, ⟨notReserved m o, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩, ?_⟩
+      refine ⟨_, _, rfl, rfl, rfl, ⟨notReserved m o, rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩, ?_⟩
       · intro g hg
         cases List.mem_singleton.mp hg
         rfl
@@ -787,7 +790,7 @@ theorem Moved.set (inv : FrameStep.Inv m) (mem : x ∈ m.strands)
     (turn : Turn m x X new gone B) (live : x.completed = false) (id : X.id = x.id)
     (redirect : X.redirect = x.redirect) (done : X.completed = true → owned X = [])
     (org : (∀ g ∈ x.frames, g.act.1 = g.origin) → ∀ g ∈ X.frames, g.act.1 = g.origin)
-    (result : ∀ v, X.result = some v → x.result = some v ∨ v.targets = none)
+    (result : ∀ v, X.result = some v → x.result = some v ∨ (v.targets = none ∧ X.completed = true))
     (acts : ∀ a, a ∈ t.acts ↔
       a ∈ new ∨ a ∈ B.map (fun z => (z.id, 0)) ∨ (a ∈ m.store.acts ∧ a ∉ gone)) :
     Moved m L t x X new gone B := by
@@ -985,7 +988,7 @@ theorem ret (w : Ready m m1 x f fs) {results : List Owned}
         refine Moved.set w.inv w.mem (by rw [w.strands, List.append_nil]) (by simp)
           (.pop w.mode w.pending ks rfl hg w.pending w.mode) w.live rfl rfl
           (fun _ => by simp [owned, keys, w.pending, drops]) (fun _ g hg => by cases hg)
-          (fun v h => .inr (hres v h)) (by intro a; rw [acts]; simp)
+          (fun v h => .inr ⟨hres v h, rfl⟩) (by intro a; rw [acts]; simp)
       have res : ∀ v, (if (!(({ x with steps := x.steps + 1 } : Strand P).resultTo.toList).isEmpty) = true
           then results.head?.map Held.owned else none) = some v → v.targets = none := by
         intro v hv
@@ -1090,7 +1093,7 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
         rw [hs]
         show setL (m1.strands ++ B) _ = _
         rw [w.strands]) (fun z hz => (born' z hz).fresh)
-      (.link w.mode w.pending w.keyed w.keyed w.pending (fun z hz => .inl hz) ?_ ?_ born')
+      (.link w.mode w.pending w.keyed w.keyed w.pending (fun z hz => .inl hz) ?_ ?_ born' ?_)
       w.live rfl rfl (w.going rfl)
       (fun h => h) (fun v h => .inl h) ?_, (fun _ _ _ _ _ h => by cases h), fun _ r v found ne => ?_⟩
     · intro z hz
@@ -1102,6 +1105,10 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
       refine .inr ?_
       rw [hi]
       exact List.contains_iff_mem.mpr (List.mem_map.mpr ⟨z, hz, rfl⟩)
+    · intro z j kid
+      rw [hi] at j
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp (List.contains_iff_mem.mp j)
+      exact ⟨kid, (born' y hy).fresh⟩
     · intro a
       show a ∈ (startMembers m1' _ _ _ _ _ _ _).1.store.acts ↔ _
       rw [acts]
@@ -1128,7 +1135,7 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
         steps := x.steps + 1
         frames := (inOrderMembers m1' f.origin site 0 members).2 ++ { f with point := next } :: fs })
       (by
-        rw [Strands.setStrand_strands, Machine.emit_strands]
+        rw [Strands.setStrand_strands, Machine.noteLaunch_strands, Machine.emit_strands]
         show setL (inOrderMembers m1' _ _ _ _).1.strands _ = _
         rw [OwnStep.inOrderMembers_strands]
         show setL m1.strands _ = _
@@ -1270,7 +1277,7 @@ theorem control (w : Ready m m1 x f fs)
     have born : ∀ z ∈ [S], Born m x.redirect z := by
       intro z hz
       cases List.mem_singleton.mp hz
-      refine ⟨fresh, rfl, rfl, rfl, rfl, rfl, ?_, fun d hd => by cases hd⟩
+      refine ⟨fresh, rfl, rfl, rfl, rfl, rfl, rfl, ?_, fun d hd => by cases hd⟩
       intro g hg
       cases List.mem_singleton.mp hg
       rfl
@@ -1283,7 +1290,7 @@ theorem control (w : Ready m m1 x f fs)
         show setL (m1.strands ++ [S]) _ = _
         rw [w.strands]) (fun z hz => (born z hz).fresh)
       (.link w.mode w.pending w.keyed rfl w.pending (fun z hz => .inl (List.mem_append_left _ hz)) ?_
-        ?_ born) w.live rfl rfl
+        ?_ born ?_) w.live rfl rfl
       (w.going rfl)
       (fun org => w.orgs (g := { f with point := next, children := f.children ++ [S.id] }) w.org org)
       (fun v h => .inl h) ?_, w.runs.2, fun _ r v found ne => ?_⟩
@@ -1300,6 +1307,12 @@ theorem control (w : Ready m m1 x f fs)
     · intro z hz
       cases List.mem_singleton.mp hz
       exact .inl (List.mem_append_right _ List.mem_cons_self)
+    · intro z j _
+      rw [show ({ x with
+        steps := x.steps + 1
+        frames := { f with point := next, children := f.children ++ [S.id] } :: fs } : Strand P).mode =
+          x.mode from rfl, w.mode] at j
+      cases j
     · intro a
       show a ∈ (Machine.emit _ _ _).store.acts ↔ _
       rw [Machine.emit_store]
@@ -1323,7 +1336,7 @@ theorem control (w : Ready m m1 x f fs)
         frames := { f with children := [] } :: fs })
       (by rw [hs, w.strands, List.append_nil]) (by simp)
       (.link (ks' := []) w.mode w.pending w.keyed rfl w.pending
-        (fun z hz => .inr (List.contains_iff_mem.mpr hz)) ?_ (by simp) (by simp)) w.live rfl rfl
+        (fun z hz => .inr (List.contains_iff_mem.mpr hz)) ?_ (by simp) (by simp) (fun _ _ kid => by cases kid)) w.live rfl rfl
       (w.going rfl)
       (fun org => w.orgs (g := { f with children := [] }) w.org org) (fun v h => .inl h)
       (by intro a; show a ∈ m1.store.acts ↔ _; rw [w.acts]; simp), (fun _ _ _ _ _ h => by cases h),
@@ -1345,7 +1358,7 @@ theorem control (w : Ready m m1 x f fs)
           frames := { f with children := f.children.filter (· != i) } :: fs })
         (by rw [Strands.setStrand_strands, w.strands, List.append_nil]) (by simp)
         (.link (ks' := f.children.filter (· != i)) w.mode w.pending w.keyed rfl w.pending ?_ ?_
-          (by simp) (by simp)) w.live rfl rfl
+          (by simp) (by simp) (fun z j kid => ?_)) w.live rfl rfl
         (w.going rfl)
         (fun org => w.orgs (g := { f with children := f.children.filter (· != i) }) w.org org)
         (fun v h => .inl h) (by intro a; show a ∈ m1.store.acts ↔ _; rw [w.acts]; simp), (fun _ _ _ _ _ h => by cases h),
@@ -1359,6 +1372,8 @@ theorem control (w : Ready m m1 x f fs)
         · exact .inl (List.mem_filter.mp mem).1
         · have : z = i := by simpa [Mode.joins] using j
           exact .inl (this ▸ hm)
+      · have e : z = i := by simpa [Mode.joins] using j
+        simp [e] at kid
     · cases h
   | overlap members cells next => exact w.overlap h
   | create kind walk value dest next =>
@@ -1404,7 +1419,8 @@ theorem control (w : Ready m m1 x f fs)
     split at h
     · cases h
       refine w.quiet hs rfl rfl w.live w.runs rfl (goes next) pend (orgs next) ?_
-      show Still m1.store (if ends.isEmpty then m1 else m1.emit x.id [.scopeEnd ends]).store
+      show Still m1.store (if (ends.map (Root.binding f.act)).isEmpty then m1
+        else m1.emit x.id [.scopeEnd (ends.map (Root.binding f.act))]).store
       split
       · exact .refl
       · rw [Machine.emit_store]
@@ -2980,7 +2996,7 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
     · exact ⟨b, i, er⟩
   · intro y hy v h
     rcases moved.strands y hy with rfl | ⟨old, _⟩ | hB
-    · rcases moved.result v h with was | plain
+    · rcases moved.result v h with was | ⟨plain, _⟩
       · exact refs.result x mem v was
       · exact plain
     · exact refs.result y old v h

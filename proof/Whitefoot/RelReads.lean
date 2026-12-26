@@ -107,6 +107,10 @@ theorem rel_readAt_lit (a : Bool) (b : Nat) (s : Bool) (z : Int) :
     readAt σ f a (.lit b s z) = none := by
   first | rfl | simp [readAt]
 
+theorem rel_readAt_flt (a : Bool) (w b : Nat) :
+    readAt σ f a (.flt w b) = none := by
+  first | rfl | simp [readAt]
+
 theorem rel_readAt_measure (a : Bool) (t : Term) (m : String) :
     readAt σ f a (.measure t m) = none := by
   first | rfl | simp [readAt]
@@ -176,6 +180,10 @@ theorem rel_evalVal_entry_index (t i : Term) :
 
 theorem rel_evalVal_entry_lit (b : Nat) (s : Bool) (z : Int) :
     evalVal σ f (.entry (.lit b s z)) = none := by
+  first | rfl | simp [evalVal, readAt]
+
+theorem rel_evalVal_entry_flt (w b : Nat) :
+    evalVal σ f (.entry (.flt w b)) = none := by
   first | rfl | simp [evalVal, readAt]
 
 theorem rel_evalVal_entry_row (r : String) (tys : List String) (args : Terms) :
@@ -509,6 +517,7 @@ a former to its root, and a former leaves the type unchanged. -/
 theorem rel_typeOf_norm {σ : RelSetting} (ty : String → Option σ.Ty) :
     ∀ (t : Term) (e : Bool), typeOf σ ty (t.normAt e) = typeOf σ ty t
   | .lit _ _ _, _ => by simp only [Term.normAt]
+  | .flt _ _, _ => by simp only [Term.normAt]
   | .name x, e => by cases e <;> simp [Term.normAt, typeOf]
   | .entry t, _ => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty t true]
   | .field t _, e => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty t e]
@@ -539,6 +548,7 @@ theorem rel_normRead {σ : RelSetting} (f : RelFrame σ) :
   | .deref t, a => rel_normRead_deref (rel_normRead f t a)
   | .index t i, a => rel_normRead_index (rel_normRead f t a) (rel_evalVal_norm f i)
   | .lit b s z, a => rel_normRead_none (rel_readAt_lit σ f a b s z)
+  | .flt b p, a => rel_normRead_none (rel_readAt_flt σ f a b p)
   | .measure t m, a => rel_normRead_none (rel_readAt_measure σ f a t m)
   | .row r tys args, a => rel_normRead_none (rel_readAt_row σ f a r tys args)
   | .add x y, a => rel_normRead_none (rel_readAt_add σ f a x y)
@@ -549,6 +559,7 @@ theorem rel_normRead {σ : RelSetting} (f : RelFrame σ) :
 theorem rel_evalVal_norm {σ : RelSetting} (f : RelFrame σ) :
     ∀ (t : Term) (v : Val), evalVal σ f t = some v → evalVal σ f (t.normAt false) = some v
   | .lit _ _ _, _, h => h
+  | .flt _ _, _, h => h
   | .name x, v, h => by simpa [Term.normAt] using h
   | .entry t, v, h => rel_evalVal_entry_norm f t v h
   | .field t fl, v, h => by
@@ -687,6 +698,7 @@ form formation gives it. -/
 theorem rel_evalVal_entry_norm {σ : RelSetting} (f : RelFrame σ) :
     ∀ (t : Term) (v : Val), evalVal σ f (.entry t) = some v → evalVal σ f (t.normAt true) = some v
   | .lit b s z, v, h => by rw [rel_evalVal_entry_lit] at h; cases h
+  | .flt b p, v, h => by rw [rel_evalVal_entry_flt] at h; cases h
   | .name _, _, h => h
   | .entry t, v, h => by
     rw [rel_evalVal_entry_entry] at h
@@ -772,5 +784,26 @@ theorem rel_evalVals_norm {σ : RelSetting} (f : RelFrame σ) :
         simp only [evalVals, rel_evalVal_norm f t v ht, rel_evalVals_norm f r vs' hr]
         exact h
 end
+
+/-! ## What a variant atom tests -/
+
+theorem Term.isRow_of_isRead {t : Term} (h : t.isRead = true) : t.isRow = false := by
+  cases t <;> first | rfl | (simp [Term.isRead] at h)
+
+theorem Term.isRow_of_ne {t : Term} (h : ∀ q tys args, t ≠ .row q tys args) : t.isRow = false := by
+  cases t <;> first | rfl | exact absurd rfl (h _ _ _)
+
+/-- Terms of one kind with one type, one value and one read have one operand
+of a variant atom. -/
+theorem variantOperand_congr {σ : RelSetting} {f g : RelFrame σ} {t u : Term} (hk : t.isRow = u.isRow)
+    (ht : typeOf σ f.tyOf t = typeOf σ g.tyOf u) (hv : evalVal σ f t = evalVal σ g u)
+    (hr : readAt σ f false t = readAt σ g false u) : variantOperand σ f t = variantOperand σ g u := by
+  simp only [variantOperand, hk, ht, hv, hr]
+
+/-- Of a term that is no row, the read alone decides the operand. -/
+theorem variantOperand_read {σ : RelSetting} {f g : RelFrame σ} {t u : Term}
+    (hr : readAt σ f false t = readAt σ g false u) (ht : t.isRow = false) (hu : u.isRow = false) :
+    variantOperand σ f t = variantOperand σ g u := by
+  simp only [variantOperand, ht, hu, hr, Bool.false_eq_true, ↓reduceIte]
 
 end Kernel

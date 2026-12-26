@@ -5,9 +5,12 @@ import Whitefoot.OpenOrders
 /-!
 # Two steps built side by side, and the frame of reads at two kinds of step (#1873)
 
-`FrameRepeatsFor` (`ConcurrencyLemmas.lean`) says that a step is taken alike
+`FrameRepeats` (`ConcurrencyLemmas.lean`) says that a step is taken alike
 from every machine that agrees on what it reads. `FrameRows.lean`,
-`FrameObjects.lean` and `FrameSites.lean` each have one class of step.
+`FrameObjects.lean` and `FrameSites.lean` each prove it of one class of step,
+and `FrameRepeated.lean` of every step. The proofs read of the two machines
+only `Framed`, in which no count of handles enters, so they hold of machines
+no execution reaches.
 
 `Pair` holds two steps built side by side: what `Agree` compares, and the
 events each has made so far. A step's own kinds of events come from the same
@@ -31,7 +34,7 @@ variable {C P : Type} {m n m' a b : Machine P} {s y : StrandId}
 
 /-! ## What is proved of a step -/
 
-/-- The conclusion of `FrameRepeatsFor` of one step. -/
+/-- The conclusion of `FrameRepeats` of one step. -/
 def Repeats [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource) : Prop :=
   ∃ n', stepAt c env.unordered n s = some n' ∧ EventsAlike (stepEvents n n') (stepEvents m m') ∧
     n'.strand? s.concerns = m'.strand? s.concerns ∧
@@ -47,14 +50,22 @@ def Repeats [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource)
       (y ∈ n'.members → y ∈ n.members ∨ y ∈ m'.members)) ∧
     ∀ e ∈ stepEvents m m', ∀ t, e.kind = .start t → n'.strand? t = m'.strand? t
 
-/-- `Repeats` is what `FrameRepeatsFor` concludes, word for word. -/
-theorem frameRepeatsFor_iff (cls : StepClass → Prop) :
-    FrameRepeatsFor cls ↔
-      ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource),
-        Reaches c env.unordered (Machine.start c) m → Reaches c env.unordered (Machine.start c) n →
-        cls (sourceClass c m s) → stepAt c env.unordered m s = some m' →
-        ReadsAgree env.unordered m n m' s.concerns → Repeats c env m m' n s :=
-  Iff.rfl
+/-- What the frame of reads asks of each of the two machines: what a step
+keeps of the trace, the store and the counts (`FrameStep.Inv`), that no root
+and no activation is listed twice, and that the number of each object is below
+its origin's count of creations, so that an object a step creates is new. -/
+structure Framed (m : Machine P) : Prop where
+  inv : Inv m
+  roots : (m.store.roots.map (·.1)).Nodup
+  acts : m.store.acts.Nodup
+  numbered : ReleaseTrace.bounded m
+
+/-- Every machine an execution reaches is one. -/
+theorem Framed.reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Framed m where
+  inv := inv_reaches path (inv_start c)
+  roots := roots_nodup path
+  acts := activationIds_nodup path
+  numbered := (Reachability.reached path).bound
 
 /-! ## A step's turn -/
 
@@ -346,6 +357,12 @@ theorem setStrand (h : Pair Z A T o a b ks m n) (x : Strand P) (hx : T x.id)
     (here : (m.strand? x.id).isSome = true) : Pair Z A T o a b ks (m.setStrand x) (n.setStrand x) :=
   h.silent (h.agree.setStrand x here (by rw [← h.agree.strands _ hx]; exact here)) rfl rfl
 
+theorem noteLaunch (h : Pair Z A T o a b ks m n) (x : StrandId) (site : Nat) (pt : P) :
+    Pair Z A T o a b ks (m.noteLaunch x site pt) (n.noteLaunch x site pt) :=
+  h.silent ⟨h.agree.recordL, h.agree.recordR, h.agree.ended, h.agree.counts, h.agree.strands,
+    h.agree.places, fun act ha => ⟨(h.agree.acts act ha).live, (h.agree.acts act ha).roots,
+      (h.agree.acts act ha).ended⟩⟩ rfl rfl
+
 theorem write (h : Pair Z A T o a b ks m n) (hy : T y) {hs : List ObjId} {p : Place} {v : Held} (hp : Z p)
     (ok : lifecycleWrite m y hs p v = .ok m') :
     ∃ n', lifecycleWrite n y hs p v = .ok n' ∧ Pair Z A T o a b (ks ++ written p v) m' n' ∧
@@ -597,14 +614,14 @@ theorem Pair.shared {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → 
 /-- A share is taken alike, with the whole conclusion of the frame of reads. -/
 theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {t : Store} {evs : List RowEvent} {x : ObjId} {dest : Place} {next : P}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.share x dest next))
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
@@ -753,14 +770,14 @@ theorem freshStrand (h : Inv m) (o : StrandId) {j : Nat} (hj : (m.counts o).star
 
 /-- A start is taken alike, with the whole conclusion of the frame of reads. -/
 theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowEvent}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.start entry args dest next walk))
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')

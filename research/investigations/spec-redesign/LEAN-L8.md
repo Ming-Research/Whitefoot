@@ -24,8 +24,9 @@ and 9b share, each piece has a
 file for its proofs, and `proof/Whitefoot/CoverCheck.lean` proves that a
 cover check reporting no problem gives cover. Its fixtures are
 `proof/Fixtures/States.lean`, `SourceStates.lean`, `FirstCaseStates.lean`,
-`SecondCase.lean`, `StateCounterexamples.lean` and `JoinPartBounds.lean`. The fixtures share
-`proof/Whitefoot/IntervalTheory.lean` with the second whole program.
+`SecondCase.lean`, `StateCounterexamples.lean` and `JoinPartBounds.lean`.
+The fixtures and the two whole programs use part L9's derivation
+(`ObligationProblem.derives`).
 `proof/Runs.lean` decides STATE-1 and the premises the statements take during the runs of
 the fragment's cases on part L2's construct-table rows and of the first
 concurrent case's two schedules. This note records how the part meets the
@@ -79,8 +80,8 @@ needs one takes `StateLaws` whole.
 
 | Law | What it says | Owed by |
 | --- | --- | --- |
-| `theory_sound` | a set of relations the theory step finds contradictory is not all true in any frame that reads the named consts as they fold (`ConstantsRead`) | L9 |
-| `theory_sup` | `theorySup` is the theory step's least bound (`TheorySup`) | L9 |
+| `theory_sound` | a set of relations the theory step finds contradictory is not all true in any frame that reads the named consts as they fold (`ConstantsRead`) | L9: `theoryFieldsSound` |
+| `theory_sup` | `theorySup` is the theory step's least bound (`TheorySup`) | L9: `theoryFieldsSound` |
 | `sup_holds` | where `theorySup fs F = some c` and every relation of `fs` is true in a frame that reads the named consts as they fold (`ConstantsRead`), `F <= c` is true there | L9 |
 | `row_facts` | a row's result facts hold of its Result value at operands its Domain admits | L5 |
 | `row_cmp` | a comparison row's Result value is the truth of the comparison it states | L5 |
@@ -98,12 +99,19 @@ needs one takes `StateLaws` whole.
 | `slots_apart` | No slot a row's selector names (`rowSlots`) holds a word a slot, group or measure lookup reads (`slotsApart`). A row may name a slot no subscript selects, as `next` of a window, of which `layout_apart` says nothing. | L3 |
 | `steps_fields`, `steps_payloads` | Every field and every payload field of a type is among the steps to its parts (`partSteps`), so a header's walk over the values below an unknown tail misses none. | L3 |
 | `measure_inside` | A measure is stored in a word inside its value, never as the whole value (`measurePath` is not `[]`), so a call that writes only a measure leaves the value one of its type's range. | L3 |
+| `lookup_reads` | Where `lookupReads` says that a subscript or a measure of a type does not read the word that stores a measure, each word that finds it lies apart from that word. | L3 |
+| `slots_beside` | In a type with elements, the words that find a slot or a measure lie apart from the slot sequence (`slotsPath`). | L3 |
+| `part_slots` | A field, a payload field or an element whose type has elements keeps its slots below a path of its own (`slotsPath` is not `[]`). Only the private projection is its own slot sequence. | L3 |
 | `projection_row_slots` | The elements a row's selector names on the private projection depend only on its length and supplied arguments. | L3 and L6 |
 | `projection_slots` | The private type keeps the element type, has no range or variants and uses logical offsets within the projection. | L3 |
 | `row_facts_stable`, `measure_facts_stable` | Stable operands and results give stable facts. | L5 for rows, L3 for measures |
 | `parts` | a part of a value of a type, along `walkPath`, is a value of the part's type | L3 |
 | `measures` | a measure's facts hold of the value it measures | L3 |
 | `const_bounds` | a named const's bounds hold its folded value | L3 |
+| `parts_distinct` | two steps that name one part of a value are one step, so a write at one offset leaves every other element as it was | L3 |
+| `part_present` | a value of a type holds a value at each part a step reaches | L3 |
+| `slot_inside` | each offset below the measure `len` selects a slot | L3 |
+| `measure_present` | a value of a type has each measure of the type, in the range of the measure's type | L3 |
 | `same_ty`, `same_ty_refl` | a successful `sameTy` establishes equality and comparing a type with itself succeeds | L3 |
 | `const_names` | a named const's name holds none of the characters a transfer puts in each name it makes: a space, `#`, `?`, `^`, `&` | L3 |
 | `int_no_referent` | an integer type has no referent, so formation refuses a referent selection of a range clause's bound variable | L3 |
@@ -121,12 +129,10 @@ so no node may take that name.
 L7's `Derivation` has three fields. L8 fills two of them in
 `stateDerivation σ derives`: `State` is L8's `State σ`, and `models` is
 `Models`, STATE-1's meaning of a state for an L7 frame. `derives` stays a
-parameter, which part L9 gives once the map `toProblem` from an L8 state and
-an L7 obligation to an L9 `Problem` exists, with the normalization from L7's
-relations to L9's literals (`LEAN-L9.md`, "What the other parts hand to this
-one"). Every place where STATE-5, CALL-6 or the local invariant row asks
-whether a state is contradictory or an obligation is derived asks
-`derives`; `contradictoryIn derives st` is `derives st .falsum`. `stateDerivation` is the adapter for `headerRejection`. STATE-4 asks no derivation: it leaves out
+parameter, which part L9 gives as `ObligationProblem.derives`
+([LEAN-L9/1205.md](LEAN-L9/1205.md)). Every place where STATE-5, CALL-6 or
+the local invariant row asks whether a state is contradictory or an
+obligation is derived asks `derives`; `contradictoryIn derives st` is `derives st .falsum`. `stateDerivation` is the adapter for `headerRejection`. STATE-4 asks no derivation: it leaves out
 an input at whose end the basis decides `1 <= 0` [DER-3], which
 `basisContradictory` reads as the setting's theory step on the input's facts
 with no condition, the type ranges among them, and it bounds its forms by
@@ -134,8 +140,11 @@ the theory step's suprema (`theorySup`).
 
 L8 asks for `DerivesSound σ derives`. An obligation that is derived must
 hold in every frame described by the state in which its `rootReads` reach
-values (`frameReads`). The lemma `derivesSound_derivationSound` supplies
-L7's `DerivationSound` for `StateProof.readsDerivation`. Its states pair an
+values (`frameReads`), each reference it reads through points where the state
+records (`FrameSources`), and the stores hold the named constants as the
+setting folds them (`ConstantsInStore`). `StateDerivationSound` proves it of
+`ObligationProblem.derives` for every setting that meets the laws. The lemma
+`derivesSound_derivationSound` supplies L7's `DerivationSound` for `StateProof.readsDerivation`. Its states pair an
 L8 state with a list of reads. It requires the list to contain the
 obligation's reads when deriving it, and every listed read to reach a value
 in every frame described by the pair. Restriction to a sublist gives the
@@ -160,11 +169,13 @@ read premise of `DerivesSound`.
   declarations and the relations give it comes in as `SourceStateParams`
   (`StateSource.lean`). The fragment's runs instantiate it from the
   fragment's readers (`Fixtures/SourceStates.lean`) and the first case from
-  stand-ins read from its tree (`FirstCaseState.lean`). `RowTakesActs`
+  parameters read from its tree (`FirstCaseState.lean`). `RowTakesActs`
   (`DescribeStatements.lean`, open) states that its steps are the
   rows' (the construct table's half of `Describes`);
   [the record of #1881](LEAN-L8/1881.md) compares the two form by form, and
   [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
+  [That of #1913](LEAN-L8/1913.md) says the same of `JoinsAndHeaders`.
+  [That of #1914](LEAN-L8/1914.md) says what other sources' steps keep.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
@@ -172,8 +183,11 @@ read premise of `DerivesSound`.
   every real entry and return. For the executions that reach no parallel
   group, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
   induction on the execution from the open statements of five pieces, which
-  [S5-PREMISES.md](S5-PREMISES.md) lists with their items. The premises at an
-  entry and a return are `EntriesAndReturns` (#1912), whose proof has:
+  [S5-PREMISES.md](S5-PREMISES.md) lists with their items, and
+  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts. The premises at an
+  entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
+  from the open statements of #1992 to #1995
+  ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
     state. The assembly uses `readsDerivation` with the reads of the
@@ -439,6 +453,11 @@ Every statement over a state takes that the state is well formed
 it needs what the setting's parts give.
 
 Their premises on the derivation, statement by statement:
+- `StoresFold a`, that the arrival's stores hold each named constant as
+  folded: `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
+  `ExitDerivedGivesReturn` and `ExitDerivedGivesInvariants`, and a header's
+  edges in `HeaderArrival` and `SymRun`. The exits also take `ExitSources`,
+  and the header's edges `ReadSources` for both batches.
 - `DerivesSound σ derives` (including the read premise above):
   `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `HeaderCoversEveryIteration`, `StepStaysCovered`, `DescribedRunsCovered`
@@ -470,6 +489,29 @@ Their premises on the derivation, statement by statement:
   available in the entry frame. The clauses' obligations are derived in other states, the caller's at the
   call and the callee's at its exits, and the hand-offs above name what
   gives each.
+
+Three assumptions that these statements share are stronger since #1205:
+- `WriteGives` asks that a written value exists. `ActTaken` asks it of a write
+  to a place and of a write through a reference, so `WriteKeepsCovered`,
+  `EdgeActsCovered` and every statement over `SymRun` assume it. A real write
+  meets it: the machine's write row carries the value it stores (`Row.write`
+  in `Step.lean`, whose `execRow` puts `some v`), and an operand that holds no
+  value stops the row at its read, before the write. Only a consumption
+  leaves none, and it is a write kind of its own. The match of a row with its
+  acts gives it for a row's writes (#2033, #2025), and the steps about a call
+  for theirs (#1994, #1995).
+- `ReadUse.available` asks, of a read that selects no referent, that a name
+  whose type has no referent holds an owned value. It reaches the entry's
+  premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
+  `ReadSources` and `CallReadSources`. A content of such a type is an owned
+  value [TYPE-12], so it follows where the frame's contents have their types;
+  #2001 owes it with the rest of `ReadUse.available`.
+- `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
+  questions that name a loop head's identities. `localValuesSound` gives the
+  first from `StateLaws`, well-formed states at the running arrivals and the
+  folded constants. `headAnswersAgree` gives the second from the identities'
+  integers (`identityVal`) and the length of the described range, which
+  #1880 owes.
 
 `ExitDerivedGivesReturn` takes what a real exit gives: the exit's state
 covers the arrival at the exit, the valuation keeps the activation's entry
@@ -1386,11 +1428,13 @@ compares a contract read only with another argument's effects.
 For two row accesses of a single argument, `overlapAtEveryPosition`
 uses the original declarations, before two different positions can
 receive equal argument values. The length words that the lookup of an
-element reads (`ComparedPart.descriptor`) are not compared between two
-entries of one argument, since each entry is evaluated before any of them
-writes [EFF-5]. The places the entries declare are compared, those of a
-measure included, so a row that writes an element and a length inside the
-same element is refused. Widening grants no new symbolic read.
+element reads (`ComparedPart.descriptor`) are not compared, of one argument
+or of two, since each entry is evaluated before any of them writes [EFF-5]
+and a measure overlaps no slot [WIN-2]. The places the entries declare are
+compared, those of a measure included, so a row that writes an element and a
+length inside the same element is refused. `PlaceApart` still compares such a
+word with what a call writes; [1912.md](LEAN-L8/1912.md) gives the limit this
+leaves. Widening grants no new symbolic read.
 
 L4's `underRow` checks resolution and `refArgsApart` compares different
 arguments' row accesses. In `Realizes.lean`, `formedRefs` resolves
@@ -2057,7 +2101,8 @@ on `44c4ffb2e` passed with guards that record each failure.
 
 The first three corrections change a statement or a premise, which no
 `#guard` sees, so their evidence is a proof: `clauses_agree` that the
-statement's conclusion holds of the instance's clause, `not_sourced` and
+statement's conclusion holds of the instance's clause (now in `MixedPaths`),
+`not_sourced` and
 `not_returned` that the premises are false of the instances. The guards of
 the other three assert the corrected result. On `60a0f8bcb`, which has this
 evidence and none of the corrections, the `proof` check failed at each of
@@ -2251,7 +2296,7 @@ no slot.
 | --- | --- | --- |
 | `Left` | A reference parameter had left the state while the state still read its referent, as at a write (item 1684). | `CallInfo.argumentsFormed` asks `State.formalsRooted`. |
 | `Within` | A row writes a window's last element and an element inside it, and the call shortens the inner array. Each entry found its places in the version the entry before it left, so the second found none, and only one order of the entries was covered. | Every entry finds its places in the root's version before the call. `Ver.region` names that version, and `rowPlaces` and `RangeSource.applyRegion` resolve in it. |
-| `Length` | The comparison of a call's arguments refused a row that writes the length and an element or a window part through one argument, the row of `take_back` among them. | Between two row entries of one argument, `ComparedPart.compatible` leaves out the length words that the lookup of an element reads (`descriptor`). The places the entries declare are compared as before: `Within` has a row that writes an element and a length inside the same element, and it is refused. |
+| `Length` | The comparison of a call's arguments refused a row that writes the length and an element or a window part through one argument, the row of `take_back` among them. | Between two row entries of one argument, `ComparedPart.compatible` leaves out the length words that the lookup of an element reads (`descriptor`). The places the entries declare are compared as before: `Within` has a row that writes an element and a length inside the same element, and it is refused. #1912 leaves the words out between two arguments too. |
 | `Vacant` | The version had fewer parts than the store's array, and the row wrote a part the version does not have. | `rowPlaces` asks that the version and the store hold aggregates of one shape above each written place, and that the version has the part (`writesAlike`). |
 | `Shown` | A call that grows a length shows an element no observation read before it, and the version and the store differed there. | `CallReturned` asks that each part observed after the call lies at or below a place written through the root, or was alike in the version and the store before the call (`shownAlike`). |
 | `Revealed` | One call grew a length through one argument and wrote the slot this shows through another. The written place was apart from what the first argument's referent showed before the call, and not from what it showed after it. The slot was alike before the call, so `shownAlike` held. | `CallReturned` asks that each written place is apart from what the other roots read after the call too (`PlaceApart` at the arrival after it). |
@@ -2291,10 +2336,10 @@ the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
 every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
-`EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
-runs a body, and one a row makes in place, of an operation table's row for
-one. Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #2000, #2009, #2010 and #2033) gives only the evaluation of the call's
+`EntriesAndReturns` states it of both kinds of call: one that runs a body
+(#1993 and #1994, open), and one a row makes in place, of an operation table's
+row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
+its parts are #2009, #2010, #2025, #2026 and #2033) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -2332,7 +2377,10 @@ formal, a length or a value with another tag.
   call is made (L4's validity of a reference), so no other argument leads to
   that slot or below it. Another argument can still name the whole window and
   write the slot as `next`. That entry's lookup reads the length the call
-  writes, and `callCompared` refuses the pair.
+  writes. `callCompared` does not refuse the pair for that word, so here the
+  limit `LookupLengthsRead` is needed until #1997: it asks that the other
+  argument's row or contract read the length openly, and `callCompared` then
+  compares the two declared places and refuses the pair.
 - After a new tag, the part lies below a value the row writes through the
   formal, and `callCompared` refuses another argument's write at or below it.
 
@@ -2586,21 +2634,29 @@ Two instances changed with the overlay: the steps of `VacatedSlot` fail
 `UnwrittenKept` already where each is compared with the content just before,
 and the header of `StoredReference` covers its arrival under every valuation.
 
-**For the header version's definition in L9 (item 1939).** `headerVersionReads`
-gives what the version reads, with `ChangedPlace.Names` for which parts its
-changed places name. `changedPlaceCoversRow` gives that those places cover all
-that a call's row selects. The translation of item 1205, read on its branch at
-`36c96f620`, gives a header version no definition: `verTr` returns none.
-Nor does `VerDef` have a form that would serve. `VerDef.write` changes one
-place, and each subscript in it is an affine value (`Step.sub`), which names
-one offset at a time. A changed place such as `w[*]` is an element at any
-offset, and no `Step` says that.
+**The header version's definition in L9 (item 1939).** Both theorems speak of
+paths of parts in the stored content, not of the reads a source program writes. A
+window's subscript finds its slot through words of its descriptor, so a header
+that changes only one of those words keeps every slot, but `w[i]` may then name
+another slot or none. L9 defines the version over source reads, by the shapes of
+the reads that keep their value
+([LEAN-L9/1205.md](LEAN-L9/1205.md)). Its proof walks both contents and takes the
+parts from the overlay itself: `ChangedPlace.Names` gives a part's position alone,
+and two variants' fields may share one.
 
-Both theorems speak of paths of parts in the stored content, not of the reads a
-source program writes. A window's subscript finds its slot through the window's
-`head` and is in range by its `len`. A header that changes only one of those
-words keeps every slot, but `w[i]` may then name another slot or none, so a
-definition over source reads cannot keep `w[i]` from `headerVersionReads` alone.
+The walk needs three laws of L3 that say which words a lookup reads and where they
+lie: `lookup_reads`, `slots_beside` and `part_slots`. The
+section `Windows` of `Fixtures/HeaderFactsTesting.lean` evaluates `lookup_reads`
+and `slots_beside` on ordinary values of a plain window, a ring and a paged window,
+and shows a wrong `lookupReads` failing.
+
+The overlay lengthened the slot sequence of each value a changed measure's place
+names, whether or not the value stores that measure. Below an unknown tail such a
+place names values of every type, so a struct's part at the position of a
+window's slots could be lengthened too. `ChangedPlace.roomsFrom` now lists only
+values that have elements and store the measure. A type may store a measure and
+have no elements, as `KeySet` does [TYPE-12]. The section `NoElements` of the same
+fixture changes one of the two words of such a type and derives the other.
 
 ### What a table row's call and an exchange give (item 1790)
 
@@ -3028,9 +3084,9 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `Describes` for a
-program owes two things. The first is `OthersAndAtomic` (#1914, open), which
+program owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1912, open):
+`EntriesAndReturns` (#1993 and #1994, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -3040,7 +3096,7 @@ also says it of a strand waiting at a guard, and the second is part of
   of what relations read.
 
 The entry of an atomic statement's block adds the invariants of the object's
-type as facts (`ActTaken`). `ObjectStatesKept` (#1914, open) gives them:
+type as facts (`ActTaken`). `ObjectStatesKept` (#2011, open) gives them:
 `Reader.ObjectStatesHold` says that the state of each object no strand holds
 satisfies them, and the induction of `piecesDescribe` carries it from the
 object's creation and from each edge that leaves a block on it, where
@@ -3715,8 +3771,9 @@ are parameters. Machines that compare alike must normalize to the same
 machine, normalization must commute with replacing the trace, and it must
 leave reachable machines unchanged. Under those premises and the check
 that steps are independent of the environment, `FactsClosureCovered`
-proves `CoveredRuns` for every environment with every order open. Running
-out of fuel makes `factsCloses` false and supplies no proof of coverage.
+proves `CoveredRuns` for every environment with every order open. A list of
+keys that lacks one a step reaches, as where the search for its tree runs
+out of fuel, makes `closedFacts` false and supplies no proof of coverage.
 The first case and its guarded division variant instantiate the theorem
 with `Machine.fixUp` and `Machine.sameKeyB`. The first case obtains
 coverage of every arrival from `covered_arrivals`. The variant uses the
@@ -4228,10 +4285,9 @@ A payload step in a changed place names a part only where the value holds the
 step's variant, for a known place and below a tail alike: a write through one
 variant leaves what is read through another variant unchanged. The value holds
 the written variant when the write is made, and a change of the variant is a
-write of the whole enum, a changed place of its own. The draft does not state
-this reading yet. OWN-7 calls the payloads of two variants overlapping, and
-STATE-3 says what a read after a write gives only at or below the written
-place, above it, or disjoint from it.
+write of the whole enum, a changed place of its own. STATE-3 states this
+reading, and OWN-7 still has the payloads of two variants overlap, for
+validity and for permission.
 
 `Arrive.passes` gives the header an edge passes, the state that enters its
 loop and the state the edge brings there, each a point with its acts.
@@ -4398,7 +4454,7 @@ of them. Order and formation checks covered 929 points in 17 ms.
 
 The merged monitor, main's generic one with this item's read and premise
 checks, decides the counts below over the same cases (run 49634741363 on
-`196cf3b19`), and `fragmentMonitorTotals` records them. They group the
+`196cf3b19`), and `fragmentMonitorTotals` recorded them. They group the
 comparisons by the transfer that made each version.
 
 | Transfer | Contents compared |
@@ -4448,12 +4504,13 @@ main's commit 7d2b357c2, without item 510's changes (commit 70d0f9334, run
 is the revision's; which of its sentences removes that fact was not
 measured.
 
-`Runs.lean` records the monitor's totals over the fragment's cases (cases,
-arrivals, repeats, contents and facts by kind) as `fragmentMonitorTotals`,
-read off the monitor before it was made generic (run 49612885503, then run
-49614389568 passing with them), and requires them after it (run
-49614395299); it also requires that the arrivals the monitor decides equal
-the arrivals the machine reports in the same run. It then runs the monitor
+`Runs.lean` requires the monitor's numbers for each of the fragment's cases
+(arrivals, repeats, contents and facts by kind) to be those
+`proof/monitor-totals.txt` records. The first record, summed over the cases,
+was read off the monitor before it was made generic (run 49612885503, then
+run 49614389568 passing with it) and was required after it (run
+49614395299). `Runs.lean` also requires that the arrivals the monitor decides
+equal the arrivals the machine reports in the same run. It then runs the monitor
 over the first case's two schedules and over wrong codes of its states, and
 compares it with the independent walk of `FirstCaseStates.lean`.
 The `missingBinder` control removes only the `index` entry in `Arrive.owns`
@@ -4476,19 +4533,38 @@ header counts this note gave before the merge, 505 and 234 from the
 branch's monitor, were already 498 and 232 in main's list, so that
 difference is main's monitor's and not this item's.
 
+Item 1205 replaced the interval theory these runs used with part L9's
+derivation and theory step, and three totals changed. Run 51489070518
+compared the facts of every state with main's, and with the branch under the
+interval theory's derivation alone and its theory step alone. Two cases
+account for the whole change.
+
+- `inv1-pos-ordinary-break-free-inner-return` evaluates 4 more facts of a
+  value's type and 2 more of a loop header. The new derivation proves the
+  header's `x == 0`, which the interval theory did not, so the invariant and
+  the facts of the value it reads enter. The change is absent with the
+  interval theory's derivation.
+- `inv1-pos-guarded-variable-step` evaluates 1 fact of a join, the bound
+  `cursor <= limit` over the arms that left the loop. It goes with the theory
+  step, which bounds a difference of two values where the interval theory
+  gave only what their ranges give.
+
+The cases, the arrivals and the contents did not change.
+
 Why each zero is zero:
 - **Write through a reference, a reference's formation.** The fragment has
   no references.
 - **A selection's arm.** The fragment has no `match`.
 - **A read of a constant.** The fragment has no named consts.
 - **A read of a measure.** No case of the fragment reads a measure.
-- **A join.** The revised join records no bound that these runs read, as
-  above.
+- **A join**, zero until item 1205: the revised join recorded no bound that
+  these runs read, as above.
 - **A local invariant.** Of the six run and accept cases with an invariant
   statement, five hold it in a function or at a statement no run reaches.
   The sixth, `op2-pos-runtime-division-aliases`, states
   `product <= saved_count` over a quotient and a product, which the
-  stand-in derivation does not derive, so no fact enters.
+  one derivation does not derive: the setting states the result facts of `+`
+  and `-` alone (`exactRowFacts`), none of `/` or `*`. So no fact enters.
 
 Of these, the probes of `States.lean` exercise a reference's formation, a
 write through a reference (S2 and the call whose effect row writes a path)
@@ -4551,36 +4627,11 @@ loop's body declares, which is no root of the entering state, so
 body sets in the scope at each set; it now lists only the roots in scope at
 the header [STATE-5] (commit f20d581d0).
 
-### The stand-in derivation
+### What the checks leave open
 
-`proof/Whitefoot/IntervalTheory.lean` stands in for DER-1 in the state and
-source fixtures and in the second whole program until L9's derivation runs
-through `toProblem`. Its theory step gives each atom the
-interval its one-atom bounds give and finds a set contradictory when an
-interval is empty or a bound of several atoms has a least value above zero
-over that box. Its derivation derives a goal when the state's facts with no
-condition, its literal values' equalities with their constants, its
-constructions' fields' with what they were given and the premises are
-contradictory with the negation of each of the goal's conjuncts. It derives
-no `defined` obligation but four: of a measure of a name whose type has it,
-of an element of an array whose type fixes its length, within its bound, and,
-for a reference parameter that still holds what it was passed, of its referent
-and of a measure the referent's type has, such as `v^.len`. It finds less than DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#which-frame-the-proof-needs)
-checks its derived bounds in the named frames of the actual arrivals.
-Item 510's `ModelsUnder` requires each readable name with a content in the
-frame. The second case leaves soundness on arbitrary states and frames
-to the general derivation proof.
-
-The stand-in leaves the following checks open.
 - that the bound a join records is the one the specification names: the
   runs check that each recorded bound holds, not that it is the supremum
-  DER-1's theory step gives;
-- that a fact enters where only DER-1's stronger steps derive it, such as
-  the local invariant above: a header's or local invariant's fact and a
-  contradictory route are checked only where the stand-in derives them, and
-  an input a join leaves out only where the stand-in's theory step finds
-  its facts contradictory;
-- conditional facts, which the stand-in does not read.
+  DER-1's theory step gives.
 
 ### Time
 
@@ -4648,7 +4699,7 @@ blank nor only comment, doc comments included in the comments.
 | Lean lines per counted line | 27.9 (31.4 per line that states behavior) |
 | Lean lines per rule | 215 |
 | statements of part L8 | 13, one proved, 122 lines in `StateStatements.lean` |
-| fixture and tool lines beside the library (`States.lean`, `SourceStates.lean`, `IntervalTheory.lean`, and what `Runs.lean` gained over main's) | 1,065 |
+| fixture and tool lines beside the library (`States.lean`, `SourceStates.lean`, the interval theory since removed, and what `Runs.lean` gained over main's) | 1,065 |
 
 Chapter 11's state is denser per counted line than chapter 10 (17.3)
 because its lines state transfers over a representation the model defines

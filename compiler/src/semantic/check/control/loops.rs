@@ -229,7 +229,8 @@ impl<'unit> Checker<'_, 'unit> {
         for local in bindings.values_mut() {
             if superseded.contains(&crate::semantic::places::CapturedTerm::Binding(
                 local.binding,
-            )) {
+            )) || local.mode.is_reference()
+            {
                 local.call_value = false;
             }
         }
@@ -996,10 +997,21 @@ impl<'unit> Checker<'_, 'unit> {
                 ),
             );
         }
-        if !self
-            .types
-            .counted_endpoint_is_term_or_constant(node, &endpoint.expression)?
+        // [GRAM-13] the draft's endpoint is any `u64` atom; ENT-2's terms are
+        // the active rules' alone.
+        if self.types.declarations.rule_set() == crate::RuleSet::Active
+            && !self
+                .types
+                .counted_endpoint_is_term_or_constant(node, &endpoint.expression)?
         {
+            // ENT-2 admits the endpoint, and the flow has no term for its
+            // offset.
+            if endpoint.expression.reads_an_admitted_place(&self.types.nominals) {
+                return self
+                    .types
+                    .declarations
+                    .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
+            }
             return self.types.declarations.issue_node(
                 SemanticRule::Ent2,
                 node,

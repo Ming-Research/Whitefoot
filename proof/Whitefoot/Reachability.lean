@@ -808,7 +808,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     emit := fun h quiet still =>
       ⟨w.emit h.1 quiet still, h.2.emit _ _ (EvKind.endsLife_of_touches quiet)⟩
     ended := fun h => ⟨w.ended h.1, h.2⟩
-    drop := fun h owed => ⟨w.drop h.1 owed, h.2.store (h.2.1.drop _)⟩
+    drop := fun h owed left => ⟨w.drop h.1 owed left, h.2.store (h.2.1.drop _)⟩
     write := fun h ok own => ⟨w.write h.1 ok own, h.2.write ok⟩
     counts := fun h ho ha hs hc => ⟨w.counts h.1 ho ha hs hc, h.2.counts _ _ hc⟩
     call := by
@@ -830,7 +830,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     launch := fun h ho hx => ⟨w.launch h.1 ho hx, Safe.launch ho hx _ _ _ _ _ _ _ h.1 h.2⟩
     inOrder := fun h ho hx => ⟨w.inOrder h.1 ho hx, Safe.inOrder ho hx _ _ _ _ h.1 h.2⟩
     create := fun h ho ok src own first => ⟨w.create h.1 ho ok src own first, h.2.create ok⟩
-    share := fun h ok own => ⟨w.share h.1 ok own, h.2.share ok⟩
+    share := fun h ok own src => ⟨w.share h.1 ok own src, h.2.share ok⟩
     close := by
       intro a m n y hs p d pend x st h ok hsx hid hp fr adv mode same own reach take
       refine ⟨w.close h.1 ok hsx hid hp fr adv mode same own reach take, ?_⟩
@@ -839,7 +839,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       have le := total_set (m := n) (h.2.close ok).ids st i
       rw [hp, OwnStep.close_strands ok] at le
       exact le
-    begin := fun h ok => ⟨w.begin h.1 ok, h.2.beginAtomic ok⟩
+    begin := fun h ok src => ⟨w.begin h.1 ok src, h.2.beginAtomic ok⟩
     complete := by
       intro a m n y os pend x st h ok hsx hid hp fr adv mode same take
       refine ⟨w.complete h.1 ok hsx hid hp fr adv mode same take, ?_⟩
@@ -850,7 +850,8 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact le
     reduce := fun h ok own => ⟨w.reduce h.1 ok own, h.2.reduceAll ok⟩
     results := fun h ok own => ⟨w.results h.1 ok own, h.2.results ok⟩
-    commit := fun h => ⟨w.commit h.1, h.2⟩ }
+    commit := fun h => ⟨w.commit h.1, h.2⟩
+    note := fun h => ⟨w.note h.1, h.2⟩ }
 
 /-- The host marks the source of events but preserves their kinds. -/
 theorem Safe.mark (h : Safe m) (pre : a.trace.toList <+: m.trace.toList) :

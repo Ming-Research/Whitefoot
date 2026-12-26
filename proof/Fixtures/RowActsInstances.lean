@@ -240,6 +240,36 @@ def tests : List Tested := carried.filterMap tested
 -- so the store has the same contents in another order.
 #guard tests.any fun t => t.value && !t.sameList
 
+/-- What `OthersKeep.guarded` says at one machine of the object the started
+context waits for: none where the context does not wait or another strand holds
+the object; else the integer its state is there, and whether the state, with
+`content` read in its place, is a value of the type the statement's act names
+and satisfies the clauses `carried` over it. -/
+def guarded (content : Owned → Owned) (carried : List (String × Stated)) (k : FactsCarry) : Option (Int × Bool) := do
+  let strand ← k.prev.strand? [0]
+  let .atomic o _ _ _ := strand.mode | none
+  guard (k.prev.strands.all fun y => y.id == [0] || !y.holding.contains o)
+  let .step _ acts := SymCode.into firstCaseSym (SPt.of (sp "wait_until_set" [0, 0, 0])) | none
+  let ty ← acts.findSome? fun | .atomic _ _ ty _ => some ty | _ => none
+  let some (.owned w) := k.prev.store.get? { root := .state o, path := [] } | none
+  let z ← intOf w
+  let w := content w
+  return (z, typedHeld firstCaseStateSetting (.owned w) ty && carried.all fun (x, clause) =>
+    decideStated firstCaseStateSetting.toRelSetting
+      { entry := k.prev.store, now := k.prev.store, history := (),
+        roots := [{ name := x, root := .state o, held := .owned w, ty }] } clause)
+
+def guardedAt (content : Owned → Owned) (carried : List (String × Stated)) : List (Int × Bool) :=
+  (Guard.carried.filterMap (guarded content carried)).eraseDups
+
+-- The state is a `u64` at each machine where the context waits, before `main`
+-- writes it and after.
+#guard guardedAt id [] == [(0, true), (1, true)]
+-- A content that is no `u64` is refused.
+#guard guardedAt (fun _ => Owned.bool true) [] == [(0, false), (1, false)]
+-- Were the type to carry that the state is zero, `main`'s write would break it.
+#guard guardedAt id [("w", .rel (.cmp .eq (.name "w") (.lit 64 false 0)))] == [(0, true), (1, false)]
+
 end Guard
 
 /-! ## A statement that consumes first -/

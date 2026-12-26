@@ -239,7 +239,7 @@ theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} {view : Body Ty �
 
 /-- A root the callers name is no binding of the running activation and the
 state of no statement it holds a binding of. -/
-theorem foot_outside (d : RowContext C P Ty) (stack : d.st.frames = d.f :: callers) {r : Root}
+theorem foot_outside (d : RowDone C P Ty) (stack : d.st.frames = d.f :: callers) {r : Root}
     (foot : Foot d.R callers r) : RowEdits.Outside d r where
   own y root := by
     rw [root] at foot
@@ -255,14 +255,14 @@ theorem foot_outside (d : RowContext C P Ty) (stack : d.st.frames = d.f :: calle
 
 /-- A place under one that entries of the running row select is under one
 those entries of the running frame select. -/
-theorem entry_writes {d : RowContext C P Ty} {view : Body Ty → Body Ty}
+theorem entry_writes {d : RowDone C P Ty} {view : Body Ty → Body Ty}
     (entry : RowEdits.EntryIn d (view d.b).row p) : ∃ w, Writes d.R d.m view d.f w ∧ w.covers p = true := by
   obtain ⟨e, mem, writes, q, selected, cover⟩ := entry
   exact ⟨q, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place mem writes selected⟩, cover⟩
 
 /-! ## What a frame that waits names -/
 
-private theorem stack_at {T : FrameSteps.Tracking R} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
+private theorem stack_at {K : Machine P → Prop} {T : FrameSteps.Tracking R K} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
     ∀ {fs : List (Frame P)}, FrameSteps.Stack T u t h i fs → (g :: rest) <:+ fs → T.At u t h g rest
   | [], _, suf => by simp at suf
   | y :: fs, k, suf => by

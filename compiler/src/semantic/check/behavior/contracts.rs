@@ -77,7 +77,24 @@ impl<'unit> Checker<'_, 'unit> {
         signature: &FunctionSignature,
     ) -> Result<(), CheckStop> {
         self.types.declarations.check_entry_formers(signature)?;
+        // A contract an earlier member's formation stopped in is not this one's.
+        self.types.take_member_contract(signature);
         let contracts = self.behavior_contracts(check_context, signature)?;
+        let requirements = contracts
+            .requires
+            .iter()
+            .map(|requirement| CheckedRequirement {
+                template: requirement.template.clone(),
+                clause: requirement.clause.clone(),
+                subject: requirement.subject,
+            })
+            .collect();
+        let written = contracts
+            .ensures
+            .iter()
+            .map(|ensures| (ensures.selector.clone(), ensures.relation.clone()))
+            .collect();
+        self.types.keep_member_contract(signature, requirements, written);
         self.types
             .judge_formal_requirement_places(signature, &contracts.requires)
     }
@@ -405,9 +422,11 @@ impl<'unit> Checker<'_, 'unit> {
                 relation,
             });
         }
-        self.types
-            .declarations
-            .check_published_relation_consistency(signature, &selectors, &relations)?;
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            self.types
+                .declarations
+                .check_published_relation_consistency(signature, &selectors, &relations)?;
+        }
         let mut contracts = InterfaceContracts { requires, ensures };
         self.append_type_invariant_contracts(signature, &mut contracts)?;
         Ok(contracts)
@@ -611,6 +630,7 @@ fn contract_effect_place(
                 CheckedEffectStep::Range { start, end } => PlaceStep::Range(CapturedRange {
                     start: contract_index(ordinal(*start)?),
                     end: contract_index(ordinal(*end)?),
+                    all: false,
                 }),
                 CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
                 CheckedEffectStep::Measure(measure) => PlaceStep::Measure(*measure),
@@ -793,6 +813,16 @@ fn normalize_substituted_constants(expression: &mut ExpandedClauseExpression) {
 }
 
 impl<'unit> DeclarationInventory<'unit> {
+    /// `signature`'s declaration with no parameter, clause or body.
+    pub(in crate::semantic::check) fn declared(&self, signature: &FunctionSignature) -> CheckedFunction {
+        let module = self
+            .resolved
+            .declaration(signature.declaration)
+            .and_then(crate::DeclarationRecord::module)
+            .unwrap_or(crate::ModuleId::BUNDLE_ROOT);
+        CheckedFunction::declared(signature.id, signature.declaration, module, &signature.name, signature.result)
+    }
+
     /// The body-less function one contract query or formation judgment
     /// runs in: its parameters are alpha-renamed contract datums, and its
     /// requirements are the hypothetical premise set, each with the clause
@@ -835,45 +865,13 @@ impl<'unit> DeclarationInventory<'unit> {
         }
         Ok(CheckedFunction {
             formal_hypothesis: true,
-            summary_source: None,
-            prelude_element: None,
-            id: signature.id,
-            declaration: signature.declaration,
-            module: self
-                .resolved
-                .declaration(signature.declaration)
-                .and_then(crate::DeclarationRecord::module)
-                .unwrap_or(crate::ModuleId::BUNDLE_ROOT),
-            name: signature.name.clone(),
             symbol: signature.symbol.clone(),
-            function_actuals: Vec::new(),
-            region_parameters: Vec::new(),
             parameters,
             result_mode: signature.result_mode,
-            result: signature.result,
-            result_nodes: Vec::new(),
-            declared_state_writes: Vec::new(),
-            declared_state_reads: Vec::new(),
             requirements,
             held_parameters: signature.checked_held_parameters()?,
-            held_calls: Vec::new(),
             requirement_places,
-            routed_requirements: Vec::new(),
-            postconditions: Vec::new(),
-            moved_clauses: Vec::new(),
-            range_facts: Default::default(),
-            body: None,
-            reference_origins: Vec::new(),
-            entry_reference_statements: Vec::new(),
-            reference_key_sets: Vec::new(),
-            body_disposition: Default::default(),
-            allocates: false,
-            call_separations: Vec::new(),
-            separations: Vec::new(),
-            permission_separation_queries: Vec::new(),
-            waiting: crate::semantic::model::CheckedWaiting::default(),
-            obligations: Vec::new(),
-            entailment: FunctionEntailment::default(),
+            ..self.declared(signature)
         })
     }
 }

@@ -146,9 +146,9 @@ def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owne
 order. Stage each as an owner and let pending releases run before return. -/
 def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next : P) :
     Row P :=
-  let work := vs.zipIdx.map fun (v, i) => (Place.binding a s!"%cleared{i}", v)
-  let ctl := Control.scopeExit (work.map (·.1.root)) (work.map fun x => (x.1, walk)) next
-  work.foldr (fun x rest => Row.write x.1 (.owned x.2) rest) (.finish ctl)
+  let work := vs.zipIdx.map fun (v, i) => (s!"%cleared{i}", v)
+  let ctl := Control.scopeExit (work.map (·.1)) (work.map fun x => (Place.binding a x.1, walk)) next
+  work.foldr (fun x rest => Row.write (Place.binding a x.1) (.owned x.2) rest) (.finish ctl)
 
 def window (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
     (args : List Held) (next : P) : Row P :=
@@ -164,14 +164,15 @@ def window (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
       let index := if row.op == .insertAt then vs[1]?.bind u64Of? else none
       writeWindows row.op index 0 ws out.windows last
 
-/-- Check emptiness before consuming the owning binding. The release
+/-- Check emptiness before consuming the owning binding `x`. The release
 of an empty boxed window includes the box itself. -/
-def freeEmpty (tc : TypeCells Ty) (t : Ty) (q : Place) (next : P) : Row P :=
+def freeEmpty (tc : TypeCells Ty) (t : Ty) (a : ActId) (x : String) (next : P) : Row P :=
+  let q := Place.binding a x
   .read q fun h =>
     match h with
     | .owned v =>
       if (winFreeEmpty.eval Layouts.machine [t] [v]).isSome then
-        .finish (.scopeExit [q.root] [(q, releaseWalk tc t)] next)
+        .finish (.scopeExit [x] [(q, releaseWalk tc t)] next)
       else .outside "free_empty requires an empty window"
     | _ => .outside "free_empty requires an owner"
 

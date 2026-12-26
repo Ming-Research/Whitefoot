@@ -1272,7 +1272,7 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   emit := fun h quiet _ => ⟨h.1.emit _ _, h.2.emit _ quiet⟩
   ended := fun h => ⟨(frameWalk c env s).ended h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
-  drop := fun h d => ⟨h.1.drop _, h.2.drop d⟩
+  drop := fun h d _ => ⟨h.1.drop _, h.2.drop d⟩
   write := fun h ok _ => ⟨h.1.write ok, h.2.write ok⟩
   counts := fun h ho ha hs hc =>
     ⟨h.1.setCounts ho _ (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm), h.2.setCounts hc⟩
@@ -1286,15 +1286,17 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   inOrder := fun h ho hx => ⟨FrameStep.Rel.inOrder ho hx _ _ _ _ h.1, Told.inOrder ho hx _ _ _ _ h.1 h.2⟩
   create := fun h ho ok from_ own first => ⟨(frameWalk c env s).create h.1 ho ok from_ own first,
     (h.2.create ok).setCounts (by rw [StepWalk.create_counts ok]; exact Nat.le_succ _)⟩
-  share := fun h ok _ => ⟨h.1.share ok, h.2.share ok⟩
+  share := fun h ok _ _ => ⟨h.1.share ok, h.2.share ok⟩
   close := fun h ok hs hid hp fr av hm hr own reach take =>
     ⟨(frameWalk c env s).close h.1 ok hs hid hp fr av hm hr own reach take, (h.2.close ok).set _⟩
-  begin := fun h ok => ⟨h.1.begin ok, h.2.begin ok⟩
+  begin := fun h ok _ => ⟨h.1.begin ok, h.2.begin ok⟩
   complete := fun h ok hs hid hp fr av hm hr take =>
     ⟨(frameWalk c env s).complete h.1 ok hs hid hp fr av hm hr take, (h.2.complete ok).set _⟩
   reduce := fun h ok _ => ⟨FrameStep.Rel.reduceAll h.1 ok, Told.reduceAll h.2 ok⟩
   results := fun h ok _ => ⟨FrameStep.Rel.results h.1 ok, Told.results h.2 ok⟩
   commit := fun h => ⟨(frameWalk c env s).commit h.1,
+    h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
+  note := fun h => ⟨(frameWalk c env s).note h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
 
 theorem toldHost (s : StrandId) : HostWalk s fun (a m : Machine P) => FrameStep.Rel s a m ∧ Told s a m where

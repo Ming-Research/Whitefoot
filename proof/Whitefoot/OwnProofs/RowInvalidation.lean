@@ -43,7 +43,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Every record of the row belongs to one of its accesses. -/
 theorem record_access (d : RowRun C P Ty) {ev : RowEvent} (mem : ev ∈ d.events) :
     ∃ y : RowAccess d, ev ∈ y.added := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun _ es => ∀ ev ∈ es, ∃ y : RowAccess d, ev ∈ y.added) (by simp) ?_ ev mem
   intro row s prior a added next t path step rest ih ev hm
@@ -132,7 +132,8 @@ theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
       (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
   intro z hz o
-  exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) memberIn
+  have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
+  exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_state d.reached).1 begins memberIn
     valid (((begin_write d only x read).2 _).symm.trans root) (by rw [places]; exact hz) o
 
 /-! ## The accesses of an event that binds references -/

@@ -119,7 +119,10 @@ def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :
 
 -- spec PAR-1 740f48ce4e640be2
 /-- The one derivation is sound: an obligation it proves holds of the places
-its places stand for, at any two distinct members of a site. Those are the
+its places stand for, at any two distinct members of a site; one it proves
+with the relations of a certificate's steps holds where the first place is
+the lower iteration's, since the certificate's first name stands for that
+iteration [PAR-3]. Those are the
 places each of the two reaches when run alone from the launch (`Denotes`), so
 the facts a member itself establishes on the way to its access, and the
 conditions of its branches, hold of them [PAR-1]. Where one member executed
@@ -139,7 +142,7 @@ derivation sound with premises that hold meets it. -/
 def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
   ∀ o n k k' p q x y, k ≠ k' → den o n k p x → den o n k' q y →
     (J.separate p q = .proved ∨
-      ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
+      k < k' ∧ ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
         J.separateWith rels p q = .proved) →
     x.overlaps y = false
 
@@ -325,21 +328,18 @@ def wordCallsIn {P Q : Type} (J : Judges Q) (V : Views Q) (m : Machine P) : Bool
     | .access a => !a.shared || visible a.place.root
     | _ => true
 
-/-- What part L2 gives of each site besides the effect cover (`CoveredIn`),
-from the construct table that gives the site's view, at every site that the
-execution reaching `m` passes, whatever the choice there, at origin `o` after
-`n` sites of `o`. The view fits the launch and the code lists exactly the cells its
-view accumulates (`SiteView.acc`), cell `i` of the list being the place that
-each of the view's uses of cell `i` stands for, with an operation's family
-where the view accumulates the cell by an operation and a mark's where by a
-mark [PAR-4, WAIT-2]. A waiting step requires a view that contains one [PAR-1,
-WAIT-1], and each external word read or claim requires a call boundary
-reaching a one-word cell. These are facts of the code's rows. A site
-inside a later member of a taken site whose earlier member never returns is
-reached only when taken (`sitesGap`). -/
-def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+/-- What part L2 gives of each launch, from the construct table that gives the
+site's view, at every site that the execution reaching `m` passes, whatever
+the choice there, at origin `o` after `n` sites of `o`. The view fits the
+launch and the code lists exactly the cells its view accumulates
+(`SiteView.acc`), cell `i` of the list being the place that each of the view's
+uses of cell `i` stands for, with an operation's family where the view
+accumulates the cell by an operation and a mark's where by a mark [PAR-4,
+WAIT-2]. A site inside a later member of a taken site whose earlier member
+never returns is reached only when taken (`sitesGap`). -/
+def LaunchesFitIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (env : Env) (m : Machine P) : Prop :=
-  (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
       (accs : List RowEvent) (members : List (P × List (String × Held))) (cells : List Cell) (next : P),
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
@@ -354,7 +354,14 @@ def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views 
        | _, _ => False) ∧
       ∀ (k : Nat) (u : FootAccess Q), u ∈ ((V f.origin (m₀.counts f.origin).sites).member k).accesses →
         u.use.cell? = some i →
-        ∃ q, u.place = some q ∧ ∀ x, den f.origin (m₀.counts f.origin).sites k q x → x = cl.cell) ∧
+        ∃ q, u.place = some q ∧ ∀ x, den f.origin (m₀.counts f.origin).sites k q x → x = cl.cell
+
+/-- What the rows and the calls below a member give of its waits, at every
+machine that the execution reaching `m` passes. A waiting step requires a view
+that contains one [PAR-1, WAIT-1], and each external word read or claim requires a
+call boundary reaching a one-word cell. -/
+def WaitsInViewIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (env : Env)
+    (m : Machine P) : Prop :=
   (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
       (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
@@ -362,6 +369,12 @@ def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views 
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
     (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true) ∧
   ∀ n, PassesThrough c env m n → wordCallsIn J V n = true
+
+/-- What chapter 12's statements take of the sites besides the effect cover
+(`CoveredIn`). These are facts of the code's rows. -/
+def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (env : Env) (m : Machine P) : Prop :=
+  LaunchesFitIn c J V den env m ∧ WaitsInViewIn c J V env m
 
 /-- An unbarred member's read or claim, including one made by a nested
 member, can only be of a cell private to that enclosing member. -/
@@ -404,7 +417,7 @@ def Control.places {P : Type} : Control P → List Place
   | .create _ _ _ dest _ => [dest]
   | .share _ dest _ => [dest]
   | .close handle dest _ => [handle, dest]
-  | .scopeExit ends rel _ => ends.map (fun r => ({ root := r, path := [] } : Place)) ++ rel.map (·.1)
+  | .scopeExit _ rel _ => rel.map (·.1)
   | .atomicBegin _ _ _ => []
   | .atomicEnd _ => []
   | .host _ _ _ dest writes _ => dest :: writes
@@ -804,6 +817,15 @@ def CopyNamesApart {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     execRow st.reach (Code.rowAt c f.point f.act).checkCopyNames m.store [] = .ok store evs ctl
 
+/-- The row strand `y` of `m` is to execute, if it succeeds, ends no atomic
+statement. A strand that holds no statement ends none in its record or its trace
+when it runs one's end, so only its control says that it did. -/
+def EndsNoStatement {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId) : Prop :=
+  ∀ st f fs store evs ctl, m.strand? y = some st → st.mode = .run → st.pending = [] →
+    st.frames = f :: fs →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+    ∀ next, ctl ≠ .atomicEnd next
+
 /-- No step the execution reaching `m` took names a member's copy of a cell:
 source names come from the construct table [GRAM-13] and the copies' names
 are reserved to the machine, which alone turns a cell into a copy [WAIT-2].
@@ -888,7 +910,12 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     (∀ a ∈ RowEvent.accesses evs, a.shared = true → m.privateWord y a.place.root = true) ∧
     ∀ next, ctl ≠ .atomicEnd next
 
--- spec PAR-1 7c89a09ef20c9fc2
+theorem SoloRow.endsNoStatement {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {y : StrandId}
+    (h : SoloRow c env m y) : EndsNoStatement c m y :=
+  fun st f fs store evs ctl look mode idle frames row =>
+    (h st f fs store evs ctl look mode idle frames row).2.2.2
+
+-- spec PAR-1 6e6508ccaafa8a0d
 -- spec PAR-1 740f48ce4e640be2
 -- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the
@@ -1118,9 +1145,15 @@ def Cell.copyAccess (cl : Cell) (r : StrandReach) (y : StrandId) (i : Nat)
 
 /-- Dataflow of one child [PAR-4] as a relation on its isolated executions.
 Vary the initial copies together. Old values can flow through private
-temporaries, never into control, effects or other storage. At return
-each copy has the same contribution in both runs, including no mark.
-Neither run performs a join. -/
+temporaries, never into control, effects or other storage, nor into the walk
+of an object the child creates: in order the starter creates it from the
+cell's value, and the two objects would release in different orders
+(`walkByCell`, `Fixtures/SerialRows.lean`). From any copies
+no row of the child ends an atomic statement: `SoloRow` says it of the run
+from the launch alone, and a member that ran its starter's end would leave
+the record and trace of one that went on (`endsStarters`,
+`Fixtures/SerialShared.lean`). At return each copy has the same contribution
+in both runs, including no mark. Neither run performs a join. -/
 def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
     (T : Place → Owned → Prop) : Prop :=
   ∀ y k, (y, k) ∈ b.start.members → (y, k) ∉ b.before.members →
@@ -1129,10 +1162,10 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
     b.CopyStarts T y b.start.store ∧
     ∀ s t, b.CopyStarts T y s → b.CopyStarts T y t →
     ∀ u, StepsAlone c env.solo y (fun _ => True) { b.start with store := s } u →
-      CopyNamesApart c u y ∧
+      (CopyNamesApart c u y ∧ EndsNoStatement c u y) ∧
       ∃ v, StepsAlone c env.solo y (fun _ => True) { b.start with store := t } v ∧
         v.strand? y = u.strand? y ∧ v.trace = u.trace ∧ v.origins = u.origins ∧
-        v.objects = u.objects ∧ v.store.acts = u.store.acts ∧
+        (v.objects = u.objects ∧ v.walks = u.walks) ∧ v.store.acts = u.store.acts ∧
         (∀ p : Place, (∀ a n, p.root = .binding a n → ¬ y <+: a.1) →
           v.store.get? p = u.store.get? p) ∧
         (∀ e ∈ u.trace.toList.drop b.start.trace.size, ∀ a, e.kind = .access a →
@@ -1603,8 +1636,14 @@ def StartedStrandIsolated : Prop :=
       x ≠ [] → IsContext m x → e ∈ m.trace.toList → e.kind = .access a →
       a.place.root = .binding (y, n) name → (x <+: e.strand ↔ x <+: y)
 
--- spec SHARE-3 277f656123a3f1c4
--- spec SHARE-3 c8584a74286c051b
+/-! `AtomicExclusive`, `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` and
+`ReadOnlyNeverWrites` speak of the machine's atomic statement, which holds one
+object. A statement that also names states that settle once [SHARE-2] has no
+row, so a program that runs one meets a reason of `StopOwner.unmodeled` and
+none of the four covers it. -/
+
+-- spec SHARE-3 e21f139e01feccd2
+-- spec SHARE-3 58ab9b2c85edb0e3
 /-- [SHARE-3]: no two strands hold one object at once, so a statement's guard
 and block execute with exclusive access to its object's state; and two
 strands that have not completed reach that state only within one statement:
@@ -1622,7 +1661,7 @@ def AtomicExclusive : Prop :=
 def stepEvents {P : Type} (m m' : Machine P) : List Event :=
   m'.trace.toList.drop m.trace.size
 
--- spec SHARE-3 277f656123a3f1c4
+-- spec SHARE-3 e21f139e01feccd2
 /-- [SHARE-3]: a statement takes effect at a step at which its guard is true,
 on its object's state then and on the value each of its reads of a one-word
 cell observed, every read made before; a source's guard reads no such cell
@@ -1635,7 +1674,7 @@ def GuardHoldsAtEffect : Prop :=
       m.strand? s = some st ∧ st.mode = .atomic o h seen next ∧ seen.length = h.words.length ∧
       evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
 
--- spec SHARE-3 59f67006ee97ef9e
+-- spec SHARE-3 5a52cd7654cdbef6
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
@@ -1663,7 +1702,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146
--- spec SHARE-2 0949f363800acf0b
+-- spec SHARE-2 18ef00b7a68701b6
 /-- [SHARE-1, SHARE-2]: a strand executing a statement on a read-only handle,
 or a member of a site in such a statement's block, makes no step that writes,
 replaces, exchanges or consumes its object's state while the object lives: a

@@ -16,10 +16,9 @@ state may know more than it did at the start, such as what another join gave.
 `callRejections` checks the requirements of these calls (`SrcCode.owedCalls`),
 and after them the type invariants each callee's parameters carry [REL-3].
 Before using it for source acceptance, check the flow into each reachable
-point, that each join tells its inputs apart (`sharedInputs`), and match
-source calls against the same list. An incomplete projection gives no source
-verdict, and neither does one with a step that is not formed
-(`unformedSteps`).
+point, and match source calls against the same list. An incomplete
+projection gives no source verdict, and neither does one with a step that is
+not formed (`unformedSteps`).
 -/
 
 namespace Kernel
@@ -29,11 +28,10 @@ variable {σ : StateSetting}
 /-- Points where the symbolic projection stops short [STATE-1, STATE-4].
 Start with every function entry and follow the destinations of the
 reachable edges recorded by `buildFn`. Each needs a state. A test needs an
-edge for each outcome, both of a conditional and every arm of a `match`, even
-when two of them go to the same point. A conditional and a `match` test their
-value at `testPhase`. A propagation, from the point that has its operand's
-value, needs the edge of a success, and that of a failure where the return
-the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
+edge for each outcome, both of a conditional and every arm of a `match`. A
+conditional and a `match` test their value at `testPhase`. A propagation, from
+the point that has its operand's value, needs the edge of a success, and that
+of a failure where the return the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
 it goes on too, or where its expression enters a function or makes an object
 first, one expression of a result list at a time (`listStage?`), as does the
 join of the calls its activation started (phase 9). Where
@@ -57,7 +55,8 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
         -- The second row of a statement that moves a part is its phase-0 row.
         let own := if p.phase == afterPartMove then 0 else p.phase
         let ends := p.phase == 0 && (partMove? scope stmt).isSome
-        let goesOn := (leavesVia prm f { p with phase := own }).isSome
+        let goesOn := (leavesVia prm f stmt { p with phase := own }
+          (takenAt prm src f.body stmt p.pos own)).isSome
         -- The edges a point needs, and the ends of its activation.
         let outcomes : Option (List Nat × List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
           | _, 4 => some ([], [0])
@@ -79,13 +78,6 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
             !(exits.all fun k => c.exits.any fun x =>
               x.arrive.src == p && x.arrive.choice == some k && c.table.any (·.1 == x.point))
         | none => edges.isEmpty
-
-/-- The join points that two edges from one point reach [STATE-4], as the
-arms of a `match` do where both do nothing. A join's input is known by the
-point it comes from (`arrivalStep`), which does not tell such edges apart, so
-the symbolic code says of no arrival there which input it took. -/
-def sharedInputs (c : SrcCode σ) : List SourcePt :=
-  (c.joins.map (·.1)).filter fun p => !decide (c.preds p).Nodup
 
 /-- Every continuation of a symbolic code, in the code's order: its point, the
 acts that evaluate the call's arguments and what the call is given. -/

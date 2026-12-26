@@ -10,7 +10,7 @@ For each list `stateRejections` joins, a program whose one missing fact
 refuses exactly that obligation, and the same program with the fact, which
 nothing refuses. A program's lists are compared all seven at once, so a
 refusal that another judgment gives fails the check too. The derivation is
-the stand-in of `Whitefoot/IntervalTheory.lean`.
+the one derivation (`ObligationProblem.derives`).
 
 The fragment's readers read no `type_invariant`, so a program's setting is
 given the invariants of its types beside its text. An object's state is an
@@ -112,8 +112,7 @@ def pairOnly : String := "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n"
 
 /-- A part, up to `hi`, of a run whose reference is bound again, which the
 code forms from the reference's value alone (`Act.slice`): the second run has
-two elements. The stand-in combines no bound of a name with the fact that a
-length is its endpoints' difference, so the endpoint is a literal. -/
+two elements. -/
 def resliced (hi : Nat) : String :=
   fnProgram "part_of(v: &Array<u64, 4>) -> r: u64 reads(v)" []
     ["let part = &v^[0_u64..1_u64];", "set part = &v^[1_u64..3_u64];", s!"let sub = &part^[0_u64..{hi}_u64];",

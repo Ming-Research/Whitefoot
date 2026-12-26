@@ -235,7 +235,8 @@ theorem valid_of_static {R : Reader} {w : Witness R} {src : SourceProgram} {env 
     (valid : staticValid an j r = true) : refValid m.trace (.binding f.act r) = true :=
   staticValidityIsRefValid_of_framesAgree framesAgree SiteCode SourcePt R.BodyTy (w.realized src env) m st f fn j
     ⟨premises_of_realizes (R := w.realized src env) (codeRealizes accepts h free) (h.holds free) h.constants
-      (h.handles free) (h.walks free) (h.starts free) m run.1 (free m run.1), ⟨s, run⟩, node⟩ an r here valid
+      (h.handles free) (h.walks free) (h.starts free) h.waits (h.contents free)
+      m run.1 (free m run.1), ⟨s, run⟩, node⟩ an r here valid
 
 /-! ## The roots an edge reads, against chapter 7's state at its node -/
 
@@ -254,8 +255,7 @@ def secondCaseReads : Nat × List (Nat × Nat × String) :=
     (List.range b.nodes.length).flatMap fun j =>
       ((secondCaseSym.transfers secondCaseDerives).filter fun t => some t.1 == secondCasePointOf (fn, j)).flatMap
         fun (_, st, acts) => ((st.map (heldReads · acts)).getD []).map fun r =>
-          let x := SecondCaseBody.localName r
-          (fn, j, r, staticValid an j x || ((an.pass.ins[j]?).join.any fun a => a.live.contains x))
+          (fn, j, r, staticValid an j r || ((an.pass.ins[j]?).join.any fun a => a.live.contains r))
   (all.length, all.filterMap fun (fn, j, r, ok) => if ok then none else some (fn, j, r))
 
 #guard secondCaseReads == (18, [])

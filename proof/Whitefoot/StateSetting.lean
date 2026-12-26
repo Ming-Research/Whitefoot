@@ -513,6 +513,11 @@ inductive LayoutQuery where
   | rowSlots (sel : SRowSelection)
   | measure (name : String)
 
+/-- The query of a subscript at an offset, or of a measure. -/
+def LayoutQuery.lookup (z : Int) : Option String → LayoutQuery
+  | none => .slot z
+  | some m => .measure m
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
@@ -542,6 +547,10 @@ structure StateSetting extends RelSetting where
   /-- A row's result facts at its operands, relations over the operands and
   the result [OP-17] (L5). -/
   rowFacts : String → List Term → Term → List Rel
+  /-- Whether the two operands of a row may stand in either order for its
+  results to be one value [STATE-3]: the exact multiplication row's may, and
+  no other's. -/
+  commutes : String → Bool := fun _ => false
   /-- A row's Result value at machine operand values, where its Domain
   admits them [OP-17] (L5). -/
   apply : String → List Owned → Option Owned
@@ -569,6 +578,11 @@ structure StateSetting extends RelSetting where
   of a circular buffer. The measured word itself is included by
   layoutPaths, including the length word for an ordinary index. -/
   layoutSupport : Ty → Owned → LayoutQuery → List Path := fun _ _ _ => []
+  /-- Whether finding the slot of a subscript (`none`) or the value of a
+  measure (its name) may read the word that stores a measure, in any value of
+  a type [TYPE-12] (L3). A change of a word it does not read keeps what it
+  finds. A setting that says nothing says that every word may be read. -/
+  lookupReads : Ty → Option String → String → Bool := fun _ _ _ => true
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)
@@ -609,6 +623,18 @@ structure StateSetting extends RelSetting where
   /-- How many of the integers and measures of a joined value's type a join
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
+
+-- spec STATE-3 488362a04e61e213
+/-- Whether the results of row `r` at two lists of operands are one value:
+the operands are one in order, or in the other order where the row's two
+operands may stand in either [STATE-3]. `same` says which two operands are
+one. -/
+def StateSetting.sameOperands (σ : StateSetting) (same : String → String → Bool) (r : String)
+    (xs ys : List String) : Bool :=
+  (xs.length == ys.length && (xs.zip ys).all fun (x, y) => same x y) ||
+    (σ.commutes r && match xs, ys with
+      | [a, b], [c, d] => same a d && same b c
+      | _, _ => false)
 
 /-- The measures a type has, in the order of its Measures cell [TYPE-12]. -/
 def StateSetting.partMeasures (σ : StateSetting) (ty : σ.Ty) : List String :=

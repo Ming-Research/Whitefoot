@@ -69,7 +69,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
   {y : StrandId} {k : MemberKey} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- The machine invariants of part #1119 along every prefix of the run. -/
-private theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none) :
+theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none) :
     Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
   intro u v t turn mode pending run

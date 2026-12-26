@@ -13,7 +13,8 @@ by the frame of reads (`FrameRepeatsRecounted`). The two outcomes differ only
 in the ends of life owed of the objects both steps use (`AlikeOwing`).
 
 No execution reaches the machine with the other counts, so `FrameRepeats` does
-not apply to it. The premise here is `FrameRepeatsRecounted` in its place.
+not apply to it. The premise here is `FrameRepeatsRecounted` in its place,
+which `frameRepeatsRecounted` proves (`FrameRepeated.lean`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -205,7 +206,7 @@ variable [Code C P] {c : C} {env : Env} {a b : StepSource} {p p' u u' n : Machin
 /-- Two steps beside each other of which one only adds or ends a handle of
 each object both use: the one is taken where the other was, and leaves alike
 what it changes but for the ends of life owed of those objects. -/
-theorem carry (frame : FrameRepeatsRecounted) (premises : CleanupPremises c env)
+theorem carry (frame : FrameRepeatsRecounted) (premises : HandlePremises c env)
     (h : Beside c env.unordered a b p p' u u' n) (use : UsedApart (stepEvents u u') (stepEvents p p'))
     {O : ObjId → Bool} (hO : ∀ o, Both (stepEvents u u') (stepEvents p p') o → O o = true)
     (turns : ∀ i, i < ((stepEvents u u').filter Event.host).length →

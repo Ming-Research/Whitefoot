@@ -30,16 +30,16 @@ use crate::semantic::kernel::relation::{
     Step as ReadStep, Subscript, Sum, Version, Written, compare,
 };
 use crate::semantic::kernel::state::facts::{
-    ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
+    ClauseName, ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
 };
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{
-    Below, Evaluated, Point, ReadBase, State, StateFailure, Types,
+    Below, Evaluated, Point, ReadBase, State, StateFailure, SumOf, Types,
 };
 #[cfg(test)]
 use crate::semantic::kernel::tallies::{self, Tally};
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMeasure, FunctionId, IntegerType, MeasureCell, NominalId,
+    BindingId, CheckedFunction, CheckedMeasure, FunctionId, MeasureCell, NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::postcondition::PayloadRoute;
@@ -143,6 +143,38 @@ impl ContractTable {
             ClauseKind::LocalInvariant => self.locals.entry(function).or_default(),
         };
         keep(contracts, contract);
+    }
+
+    /// The contract of the declaration `from`, taken out of the table into
+    /// one of its own as `to`'s, for a declaration whose id is no function's
+    /// of the unit. `None` where it has no postcondition.
+    pub(crate) fn take_declaration(&mut self, from: FunctionId, to: FunctionId) -> Option<Self> {
+        let requires = self.requires.remove(&from).unwrap_or_default();
+        let ensures = self.ensures.remove(&from)?;
+        Some(Self {
+            requires: HashMap::from([(to, requires)]),
+            ensures: HashMap::from([(to, ensures)]),
+            ..Self::default()
+        })
+    }
+
+    /// The clauses of this table beside the invariants the types of `unit`
+    /// declare.
+    pub(crate) fn beside_invariants_of(self, unit: &Self) -> Self {
+        Self {
+            invariants: unit.invariants.clone(),
+            declaring: unit.declaring.clone(),
+            invariant_names: unit.invariant_names.clone(),
+            ..self
+        }
+    }
+
+    /// The name and the declaring struct of the type invariant whose relation
+    /// is formed at `node`.
+    pub(crate) fn declared_name(&self, node: &NodePath) -> Option<&TypeInvariantName> {
+        self.invariant_names
+            .iter()
+            .find(|named| node.components().starts_with(named.node.components()))
     }
 
     /// Notes that the active formation stops at the requirement or
@@ -536,7 +568,7 @@ impl Binder<'_> {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
                             let ty = super::operations::operand_type(&application.row, position);
-                            let Some(value) = self.linear(state, operand, ty, evaluated)? else {
+                            let Some(value) = self.linear(state, operand, SumOf::Operand(ty), evaluated)? else {
                                 return Ok(None);
                             };
                             operands.push(value);
@@ -568,6 +600,34 @@ impl Binder<'_> {
         }
     }
 
+    /// The point `read` is read at: a call's exit and result reads after it.
+    fn read_at(&self, read: &Read) -> Point {
+        match self {
+            Self::Call { after, .. } if read.version == Version::Exit || matches!(read.root, Root::Result(_)) => *after,
+            _ => self.at(),
+        }
+    }
+
+    /// [STATE-2] adds what a measure's cell states at each measure among
+    /// `reads`, read under the binder. A read of the payload a route names is
+    /// one only where the result holds it, and adds nothing.
+    pub(crate) fn state_measures(&self, state: &mut State<'_>, mut reads: Vec<Read>) -> Result<(), StateFailure> {
+        if let Some((routed, _)) = self.results().and_then(|results| results.route) {
+            reads.retain(|read| {
+                let mut below = Vec::new();
+                read_reads(read, &mut below);
+                below.iter().all(|read| read.root != Root::Result(routed))
+            });
+        }
+        let mut evaluated = Evaluated::new();
+        super::measures::relation_reads(
+            state,
+            &reads,
+            |read| self.read_at(read),
+            |state, read| self.resolve_in(state, read, &mut evaluated),
+        )
+    }
+
     /// The value of each subscript of `read`, in order.
     fn subscripts(
         &self,
@@ -583,7 +643,7 @@ impl Binder<'_> {
                     Some(value) => *value,
                     None => {
                         let value =
-                            self.linear(state, offset, Some(IntegerType::U64), evaluated)?;
+                            self.linear(state, offset, SumOf::Subscript, evaluated)?;
                         evaluated.insert(key, value);
                         value
                     }
@@ -597,12 +657,13 @@ impl Binder<'_> {
         Ok(Some(subscripts))
     }
 
-    /// The value of an affine sum of reads, where the sum is of type `ty`.
-    pub(super) fn linear(
+    /// What an affine sum of reads is under the binder, as
+    /// [`State::sum_of`] gives one.
+    fn linear(
         &self,
         state: &mut State<'_>,
         linear: &Linear<Read>,
-        ty: Option<IntegerType>,
+        of: SumOf,
         evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
@@ -614,7 +675,7 @@ impl Binder<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        state.typed_sum(&terms, &linear.constant, ty)
+        state.sum_of(&terms, &linear.constant, of)
     }
 
     /// The relation over the values its reads name under the binder.
@@ -623,6 +684,7 @@ impl Binder<'_> {
         state: &mut State<'_>,
         relation: &Relation<Read>,
     ) -> Result<Result<Relation<ValueId>, Unsupported>, StateFailure> {
+        self.state_measures(state, relation_measures(relation))?;
         let mut keys = Vec::new();
         relation_keys(relation, &mut keys);
         let mut values: HashMap<Read, ValueId> = HashMap::new();
@@ -734,6 +796,7 @@ pub(crate) fn unrecorded_requirement(
             return Ok(());
         }
         Ok(FormedRelation::Forall(clause)) => {
+            Binder::Body { at, results: None }.state_measures(state, clause_measures(clause))?;
             if clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()) {
                 let formed = Formed {
                     kind: RecordKind::RangeEndpoints,
@@ -755,7 +818,7 @@ pub(crate) fn unrecorded_requirement(
                 walk.draft(state, derivation, at, DraftKind::RangeEndpoints, formed)?;
             }
             Fact::Clause {
-                lexical: Some(contract.node.clone()),
+                name: ClauseName::Lexical(contract.node.clone()),
                 clause: clause.clone(),
                 at,
                 roots: Vec::new(),
@@ -1100,6 +1163,7 @@ fn subscript_values(
     state: &mut State<'_>,
     subscript: &Subscript,
 ) -> Result<Result<(Sum<ValueId>, ValueId), Read>, StateFailure> {
+    binder.state_measures(state, linear_measures(&subscript.offset))?;
     let measured = length_read(subscript);
     let Some(length) = binder.resolve(state, &measured)? else {
         return Ok(Err(measured));
@@ -1366,7 +1430,7 @@ pub(crate) fn deliver(
             }
             Ok(FormedRelation::Forall(clause)) => match clause_roots(state, &binder, clause)? {
                 Ok(roots) => Fact::Clause {
-                    lexical: None,
+                    name: ClauseName::Unnamed,
                     clause: clause.clone(),
                     at: after,
                     roots,
@@ -1414,27 +1478,9 @@ pub(crate) fn clause_roots(
     binder: &Binder<'_>,
     clause: &RangeClause<Read>,
 ) -> Result<Result<ClauseRoots, Unsupported>, StateFailure> {
-    let mut reads = Vec::new();
-    for (start, end) in &clause.binders {
-        linear_reads(start, &mut reads);
-        linear_reads(end, &mut reads);
-    }
-    for read in clause.path_reads.iter()
-        .chain(clause.endpoints.iter().flat_map(|endpoint| &endpoint.reads))
-        .chain(&clause.guard_reads)
-        .chain(clause.conclusion_reads.iter().flatten())
-    {
-        read_reads(read, &mut reads);
-    }
-    for relation in clause.guards.iter().chain(&clause.conclusions) {
-        let mut keys = Vec::new();
-        relation_keys(relation, &mut keys);
-        for key in &keys {
-            read_reads(key, &mut reads);
-        }
-    }
+    binder.state_measures(state, clause_measures(clause))?;
     let mut roots: ClauseRoots = Vec::new();
-    for read in reads {
+    for read in clause_reads(clause) {
         let named = matches!(
             (&read.root, binder),
             (Root::Parameter(_), Binder::Call { .. }) | (Root::Result(_), _)
@@ -1467,6 +1513,69 @@ pub(crate) fn clause_roots(
         }
     }
     Ok(Ok(roots))
+}
+
+/// Each read `clause` makes, those of its subscripts and operands among them.
+fn clause_reads(clause: &RangeClause<Read>) -> Vec<Read> {
+    let mut reads = Vec::new();
+    for (start, end) in &clause.binders {
+        linear_reads(start, &mut reads);
+        linear_reads(end, &mut reads);
+    }
+    for read in clause.path_reads.iter()
+        .chain(clause.endpoints.iter().flat_map(|endpoint| &endpoint.reads))
+        .chain(&clause.guard_reads)
+        .chain(clause.conclusion_reads.iter().flatten())
+    {
+        read_reads(read, &mut reads);
+    }
+    for relation in clause.guards.iter().chain(&clause.conclusions) {
+        let mut keys = Vec::new();
+        relation_keys(relation, &mut keys);
+        for key in &keys {
+            read_reads(key, &mut reads);
+        }
+    }
+    reads
+}
+
+/// The measures `clause` reads outside its ranges' variables.
+pub(crate) fn clause_measures(clause: &RangeClause<Read>) -> Vec<Read> {
+    measures(clause_reads(clause))
+}
+
+/// The measures `relation` reads.
+pub(crate) fn relation_measures(relation: &Relation<Read>) -> Vec<Read> {
+    let (mut keys, mut reads, mut walked) = (Vec::new(), Vec::new(), HashSet::new());
+    relation_keys(relation, &mut keys);
+    for key in &keys {
+        read_reads_in(key, &mut reads, &mut walked);
+    }
+    measures(reads)
+}
+
+/// The measures `linear` reads.
+pub(crate) fn linear_measures(linear: &Linear<Read>) -> Vec<Read> {
+    let mut reads = Vec::new();
+    linear_reads(linear, &mut reads);
+    measures(reads)
+}
+
+/// Those of `reads` that read a measure and are one read, defined wherever
+/// the relation is: one below a range's variable or a certificate's iteration
+/// is many, and one below a payload is one only where its variant is held.
+fn measures(mut reads: Vec<Read>) -> Vec<Read> {
+    reads.retain(|read| {
+        matches!(read.steps.last(), Some(ReadStep::Measure(_))) && {
+            let mut below = Vec::new();
+            read_reads(read, &mut below);
+            below.iter().all(|read| {
+                !matches!(read.root, Root::Bound(_) | Root::Iteration(_))
+                    && !read.steps.iter().any(|step| matches!(step, ReadStep::Payload { .. }))
+            })
+        }
+    });
+    reads
 }
 
 /// Each read `linear` names, the reads of its subscripts and operands after
@@ -1572,7 +1681,7 @@ fn may_hold_in(
 
 /// Whether a fact at `point` selects a variant of `value` other than `tag`.
 fn selects_another(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<bool, StateFailure> {
-    Ok(state.facts(point)?.iter().any(|fact| {
+    Ok(state.facts_at(point)?.iter().any(|fact| {
         matches!(fact, Fact::Selection { value: held, selected: Selected::Tag(other) } if *held == value && *other != tag)
     }))
 }

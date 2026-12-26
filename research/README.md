@@ -84,6 +84,12 @@ the work-branch and merge boundary.
 - [Range type invariants](investigations/range-type-invariants/DESIGN.md):
   a struct's range fact over its own stores, kept by its module's writers and
   assumed by every function that receives the struct.
+- [Bounded trials](investigations/bounded-case-trials/README.md): what DER-1's
+  case split costs, how many nested levels of trials existing programs need,
+  and where the new checker's slow cases spend their time.
+- [Checks that grew too fast](investigations/checking-growth/README.md): which
+  of eleven reported places, and one more, still multiply with each branch,
+  level or loop, what multiplied there, and which are left to the switch.
 - [Carried invariants](investigations/carried-invariants/README.md):
   how much work a boundary creates through distinct owned paths to the
   same declaration, and which limits preserve the required combinations.

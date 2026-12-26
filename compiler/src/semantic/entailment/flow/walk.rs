@@ -1091,6 +1091,15 @@ impl Analyzer<'_, '_> {
                 }
                 let source_ordinal = u32::try_from(self.output.source_proofs.len())
                     .expect("local invariant count exceeds the u32 identity space");
+                if proof.reads_a_computed_place() {
+                    // Only the draft's checker has a value for such a
+                    // measure: the target is not derived here and is no fact.
+                    self.output.source_proof_derivations.push(Vec::new());
+                    self.output
+                        .source_proofs
+                        .push(SourceProofOutcome::without_a_value(proof, source_ordinal, certificate_written));
+                    return true;
+                }
                 let target_result = self.reasoning().checked_affine_relation_inequality(
                     &proof.target,
                     &mut state.affine,
@@ -1780,8 +1789,11 @@ impl Analyzer<'_, '_> {
                     );
                 }
                 // [TYPE-11, ENT-2] the rebinding the checker found under the
-                // draft's rules, whose one target is the statement's.
-                let rebound = targets.iter().find_map(|target| {
+                // draft's rules, of the target whose state carries the
+                // invariants. A state that settles once carries none, so
+                // rebinding its binding leaves nothing unproved.
+                let mut carrying = targets.iter().filter(|target| !target.invariants.is_empty());
+                let rebound = carrying.find_map(|target| {
                     target.rebound.as_ref().map(|rebinding| ReboundBinding {
                         name: self.input.binding_name(target.binding),
                         rebinding: rebinding.clone(),

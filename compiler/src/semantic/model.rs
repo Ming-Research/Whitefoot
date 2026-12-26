@@ -12,7 +12,7 @@ pub(crate) use atomic::{
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
     CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep,
-    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
+    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
     CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
@@ -313,6 +313,17 @@ pub(crate) struct CheckedSourceProof {
     pub(crate) uses: Vec<CheckedProofUse>,
 }
 
+impl CheckedSourceProof {
+    /// Whether its target or a relation one of its steps writes reads a
+    /// measure the flow has no value for.
+    pub(crate) fn reads_a_computed_place(&self) -> bool {
+        self.target.reads_a_computed_place()
+            || self.uses.iter().any(|step| {
+                matches!(&step.source, CheckedProofUseSource::Relation(relation) if relation.reads_a_computed_place())
+            })
+    }
+}
+
 /// The checked source production that owns a value initializer. These forms
 /// share GIVE-1 typing and lowering and ENT-5 relation delivery.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -491,6 +502,21 @@ pub(crate) enum CheckedConversionMode {
     Defined,
     Wrap,
     Nearest,
+}
+
+impl CheckedConversionMode {
+    /// [OP-6] the endpoint domains: wrapping admits integer endpoints only,
+    /// and rounding admits any numeric source with a float destination.
+    pub(crate) const fn takes(self, source: CheckedNumericType, destination: CheckedNumericType) -> bool {
+        const fn integer(endpoint: CheckedNumericType) -> bool {
+            matches!(endpoint, CheckedNumericType::Integer(_) | CheckedNumericType::GenericInteger(_))
+        }
+        match self {
+            Self::Wrap => integer(source) && integer(destination),
+            Self::Nearest => !integer(destination),
+            Self::Exact | Self::Checked | Self::Defined => true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -1548,6 +1574,13 @@ impl CheckedIntegerOperation {
         )
     }
 
+    pub(crate) const fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            Self::Equal | Self::NotEqual | Self::Less | Self::LessEqual | Self::Greater | Self::GreaterEqual
+        )
+    }
+
     pub(crate) const fn operand_count(self) -> usize {
         match self {
             Self::AbsoluteWrap
@@ -2069,10 +2102,19 @@ impl CheckedRangeElementPlace {
     /// final step selects a readonly field of one fragment type. The range's
     /// own subscript selects the element every later step starts from.
     pub(crate) fn readonly_field_term(&self, nominals: &[CheckedNominal]) -> bool {
-        if !selects_readonly_fragment_field(nominals, self.root.element_type, &self.path) {
-            return false;
-        }
-        self.has_term_offsets()
+        self.selects_readonly_field(nominals) && self.has_term_offsets()
+    }
+
+    /// Whether this element place's final step selects a readonly field of
+    /// one fragment type.
+    pub(crate) fn selects_readonly_field(&self, nominals: &[CheckedNominal]) -> bool {
+        selects_readonly_fragment_field(nominals, self.root.element_type, &self.path)
+    }
+
+    /// [ENT-2] clause (b): whether every offset is one that clause admits
+    /// [`offset_is_admitted`], a term or not.
+    pub(crate) fn has_admitted_offsets(&self) -> bool {
+        offset_is_admitted(self.captured, &self.offset) && subscripts_are_admitted(&self.path)
     }
 
     pub(crate) const fn element(&self) -> Option<CheckedElement> {
@@ -2223,6 +2265,12 @@ impl CheckedContainerRoot {
     /// Only the steps after the last subscript decide the final field; the
     /// offsets of every subscript decide whether its identity is represented.
     pub(crate) fn readonly_field_term(&self, nominals: &[CheckedNominal]) -> bool {
+        self.selects_readonly_field(nominals) && self.has_term_offsets()
+    }
+
+    /// Whether the final step below this place's last subscript selects a
+    /// readonly field of one fragment type.
+    pub(crate) fn selects_readonly_field(&self, nominals: &[CheckedNominal]) -> bool {
         let Some((last, CheckedPlaceStep::Subscript(index))) = self
             .path
             .iter()
@@ -2232,7 +2280,12 @@ impl CheckedContainerRoot {
             return false;
         };
         selects_readonly_fragment_field(nominals, index.element_type, &self.path[last + 1..])
-            && self.has_term_offsets()
+    }
+
+    /// [ENT-2] clause (b): whether every offset is one that clause admits
+    /// [`offset_is_admitted`], a term or not.
+    pub(crate) fn has_admitted_offsets(&self) -> bool {
+        subscripts_are_admitted(&self.path)
     }
 }
 
@@ -2265,6 +2318,32 @@ fn all_offsets_are_terms(captures: impl IntoIterator<Item = super::places::Captu
     captures
         .into_iter()
         .all(|captured| captured.term != super::places::CapturedTerm::Opaque)
+}
+
+/// [ENT-2] clause (b): whether every subscript of a checked storage path has
+/// an offset that clause admits.
+fn subscripts_are_admitted(path: &[CheckedPlaceStep]) -> bool {
+    path.iter().all(|step| match step {
+        CheckedPlaceStep::Subscript(index) => offset_is_admitted(index.captured, &index.offset),
+        CheckedPlaceStep::Field(_)
+        | CheckedPlaceStep::Payload { .. }
+        | CheckedPlaceStep::BoxReferent(_)
+        | CheckedPlaceStep::Measure(_) => true,
+    })
+}
+
+/// [ENT-2] whether clause (b) admits a subscript whose offset is `offset`,
+/// captured as `captured`: a tracked place or a constant, which has a term,
+/// or a measure of a place with no subscript, which the flow captures none
+/// for.
+fn offset_is_admitted(captured: super::places::CapturedValue, offset: &CheckedExpression) -> bool {
+    captured.term != super::places::CapturedTerm::Opaque
+        || match offset {
+            CheckedExpression::RangeMeasure { root, .. } => root.formation.is_none(),
+            CheckedExpression::BufferMeasure { root, .. } => subscript_offsets(&root.path).next().is_none(),
+            CheckedExpression::ContainerMeasure { root, .. } => root.offsets().next().is_none(),
+            _ => false,
+        }
 }
 
 /// Whether `steps`, read from a value of type `start`, end by selecting a
@@ -2703,6 +2782,20 @@ impl CheckedExpression {
             Self::ContainerMeasure { root, .. } => root.has_term_offsets(),
             Self::RangeElementMeasure { place, .. } => place.has_term_offsets(),
             _ => true,
+        }
+    }
+
+    /// [ENT-2] clause (b): whether this is a measure or a readonly field that
+    /// clause admits, whose place may still have an offset the flow has no
+    /// term for.
+    pub(crate) fn reads_an_admitted_place(&self, nominals: &[CheckedNominal]) -> bool {
+        match self {
+            Self::BufferMeasure { root, .. } => subscripts_are_admitted(&root.path),
+            Self::ContainerMeasure { root, .. } => root.has_admitted_offsets(),
+            Self::RangeElementMeasure { place, .. } => place.has_admitted_offsets(),
+            Self::ReadStorage { root, .. } => root.selects_readonly_field(nominals) && root.has_admitted_offsets(),
+            Self::RangeIndex { place, .. } => place.selects_readonly_field(nominals) && place.has_admitted_offsets(),
+            _ => false,
         }
     }
 
@@ -3213,15 +3306,15 @@ pub(crate) struct CheckedHeldCall {
     pub(crate) atomic: Option<NodePath>,
 }
 
-/// A clause of a function's contract the active formation stops at as a form
-/// it does not implement and the draft's formation forms, under the draft's
-/// rules. The active checker judges it nowhere, so only the new checker's
+/// A clause of a function's contract, or a local invariant of its body, the
+/// active formation stops at as a form it does not implement and the draft's
+/// formation forms, under the draft's rules. The active checker judges it nowhere, so only the new checker's
 /// answers may accept a program that depends on it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct MovedClause {
     pub(crate) place: super::RelationPlace,
-    /// The node its contract is kept under: a requirement's expression, or a
-    /// postcondition's block.
+    /// The node its contract is kept under: a requirement's expression, a
+    /// postcondition's block, or a local invariant.
     pub(crate) node: NodePath,
     pub(crate) relation: super::kernel::relation::Relation<super::kernel::relation::Read>,
     /// Each subscript the relation's reads form.
@@ -3288,9 +3381,14 @@ pub(crate) struct CheckedFunction {
     /// constructs this metadata; the shared entailment flow proves every
     /// clause at every selected exit.
     pub(crate) postconditions: Vec<super::postcondition::CheckedPostcondition>,
-    /// The clauses among neither list, `requires` before `ensures`, each in
-    /// source order; none under the active rules.
+    /// The clauses among neither list, `requires` before `ensures`, and then
+    /// the body's local invariants whose record only the new checker answers,
+    /// each in source order; none under the active rules.
     pub(crate) moved_clauses: Vec<MovedClause>,
+    /// The active formation's stop at the first contract definition it does
+    /// not form and the draft's formation does, which a function that keeps
+    /// the active verdict reports; none under the active rules.
+    pub(crate) stopped_definition: Option<super::SemanticUnsupported>,
     /// [RANGE-1] every range clause of the function: its range `requires`,
     /// each loop's range invariants, each counted loop's cross-iteration
     /// certificate, and the certificates the range judgment found to hold.
@@ -3337,6 +3435,58 @@ pub(crate) struct CheckedFunction {
     /// diagnostics read it; lowering deliberately does not.
     #[allow(dead_code)]
     pub(crate) entailment: super::entailment::FunctionEntailment,
+}
+
+impl CheckedFunction {
+    /// A declaration's identity and result, with no parameter, clause or
+    /// body.
+    pub(crate) fn declared(
+        id: FunctionId,
+        declaration: DeclarationId,
+        module: crate::ModuleId,
+        name: &str,
+        result: CheckedType,
+    ) -> Self {
+        Self {
+            formal_hypothesis: false,
+            summary_source: None,
+            prelude_element: None,
+            id,
+            declaration,
+            module,
+            name: name.to_owned(),
+            symbol: String::new(),
+            function_actuals: Vec::new(),
+            region_parameters: Vec::new(),
+            parameters: Vec::new(),
+            result_mode: CheckedMode::Own,
+            result,
+            result_nodes: Vec::new(),
+            declared_state_writes: Vec::new(),
+            declared_state_reads: Vec::new(),
+            requirements: Vec::new(),
+            held_parameters: Vec::new(),
+            held_calls: Vec::new(),
+            requirement_places: Vec::new(),
+            routed_requirements: Vec::new(),
+            postconditions: Vec::new(),
+            moved_clauses: Vec::new(),
+            stopped_definition: None,
+            range_facts: super::range_facts::CheckedRangeFacts::default(),
+            body: None,
+            reference_origins: Vec::new(),
+            entry_reference_statements: Vec::new(),
+            reference_key_sets: Vec::new(),
+            body_disposition: CheckedBodyDisposition::default(),
+            allocates: false,
+            call_separations: Vec::new(),
+            separations: Vec::new(),
+            permission_separation_queries: Vec::new(),
+            waiting: CheckedWaiting::default(),
+            obligations: Vec::new(),
+            entailment: super::entailment::FunctionEntailment::default(),
+        }
+    }
 }
 
 /// [WAIT-1, WAIT-3] the waiting facts of one function body, in source order.

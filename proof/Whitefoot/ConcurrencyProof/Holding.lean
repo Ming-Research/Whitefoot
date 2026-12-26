@@ -394,7 +394,7 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   emit := fun h _ still => h.wrote (Machine.emit_strands _ _ _)
     (Wrote.emit _ _ _ (stillWritesTo still))
   ended := fun h => h.keep rfl Log.refl
-  drop := fun h _ => h.keep rfl Log.refl
+  drop := fun h _ _ => h.keep rfl Log.refl
   write := by
     intro a m n y hs p v h ok own
     obtain ⟨x, hsx, rfl⟩ := own
@@ -435,7 +435,7 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [first]
     exact Nat.le_refl _
   share := by
-    intro a m n y hs i p h ok own
+    intro a m n y hs i p h ok own _
     obtain ⟨x, hsx, rfl⟩ := own
     exact h.keep (OwnStep.share_strands ok) (shareLog (W := Source s a) ok (.held hsx (shareAdmitted ok))).1
   close := by
@@ -445,7 +445,7 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     refine (h.keep (OwnStep.close_strands ok) l).set fun _ o r hq => ?_
     rw [writes_reach reach]
     exact admits o r (by rw [← hp]; exact hq)
-  begin := fun h ok => h.keep (OwnStep.begin_strands ok) (beginLog ok)
+  begin := fun h ok _ => h.keep (OwnStep.begin_strands ok) (beginLog ok)
   complete := by
     intro a m n y os pend x st h ok hsx hid hp fr adv mode same take
     obtain ⟨l, none⟩ := completeLog (W := Source s a) ok
@@ -463,6 +463,7 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     exact h.keep (OwnStep.joinResults_strands _ ok)
       (resultsLog ok fun p admitted => .held hsx (.of_admitted admitted))
   commit := fun h => h.keep rfl Log.refl
+  note := fun h => h.keep rfl Log.refl
 
 theorem writesHost (s : StrandId) : HostWalk s (Writes (P := P) s) where
   mark := by

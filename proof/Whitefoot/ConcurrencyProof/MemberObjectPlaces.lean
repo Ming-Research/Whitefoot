@@ -176,11 +176,11 @@ def StepLaw [Code C P] (c : C) :=
 
 /-! ## Operations on the store and trace -/
 
-private theorem Target.binding (h : Target o r) (act : ActId) (name : String) :
+theorem Target.binding (h : Target o r) (act : ActId) (name : String) :
     r ≠ .binding act name := by
   rcases h with rfl | rfl <;> simp
 
-private theorem Target.identity {k : ObjKind} {x : ObjId} (h : Target o r)
+theorem Target.identity {k : ObjKind} {x : ObjId} (h : Target o r)
     (eq : r = k.root x) : o = x := by
   subst r
   cases k <;> simp [Target, ObjKind.root] at h <;> exact h.symm
@@ -191,7 +191,7 @@ private theorem Target.ofObject {i : ObjId} (h : Target o r)
   · exact h.identity (k := .frozen) eq
   · exact h.identity (k := .word) eq
 
-private theorem Target.other {a : Access} {hs : List ObjId} (h : Target o r)
+theorem Target.other {a : Access} {hs : List ObjId} (h : Target o r)
     (ok : a.admitted hs = true) (write : a.kind ≠ .read) (plain : a.claim = false) :
     r ≠ a.place.root := by
   rintro rfl
@@ -248,7 +248,7 @@ private theorem putOther {p : Place} {w : Option Held} {a b : Store}
       obtain ⟨_, _, rfl⟩ := rel_map_some put
       exact Store.root?_setRoot_other _ _ ne
 
-private theorem dropRoot (h : RootTarget o r) (a : Store) (act : ActId) :
+theorem dropRoot (h : RootTarget o r) (a : Store) (act : ActId) :
     (a.dropActivation act).root? r = a.root? r := by
   unfold Store.dropActivation Store.root?
   simp only
@@ -264,7 +264,7 @@ private theorem dropRoots (h : RootTarget o r) (a : Store) (acts : List ActId) :
   | nil => rfl
   | cons act rest ih => exact (ih _).trans (dropRoot h a act)
 
-private theorem bindRoot (h : RootTarget o r) (a : Store) (act : ActId) (args : List (String × Held)) :
+theorem bindRoot (h : RootTarget o r) (a : Store) (act : ActId) (args : List (String × Held)) :
     (bindArgs a act args).root? r = a.root? r := by
   suffices ∀ b : Store,
       (args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) b).root? r =
@@ -411,6 +411,10 @@ structure Quiet (o : ObjId) (r : Root) (m n : Machine P) : Prop where
   threads : ∀ t ∈ n.strands, t ∈ m.strands ∨ Thread r (life n o) t
 
 private theorem Quiet.refl (m : Machine P) : Quiet o r m m :=
+  ⟨rfl, rfl, rfl, rfl, .refl _, fun _ h => h, fun _ h => .inl h⟩
+
+private theorem Quiet.noteLaunch (x : StrandId) (site : Nat) (pt : P) :
+    Quiet o r m (m.noteLaunch x site pt) :=
   ⟨rfl, rfl, rfl, rfl, .refl _, fun _ h => h, fun _ h => .inl h⟩
 
 private theorem Quiet.trans (a : Quiet o r m n) (b : Quiet o r n v) : Quiet o r m v := by
@@ -1557,10 +1561,11 @@ private theorem launches {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
   have count : Quiet o r m u := (Quiet.refl m).counts _ _ rfl
   simp only [applyControl] at move
   split at move <;> cases move
-  · exact (count.trans (starts target t.id f.origin c.sites cells t.reach away 0 entries)).set _
+  · exact ((count.trans (starts target t.id f.origin c.sites cells t.reach away 0 entries)).trans
+      (.noteLaunch _ _ _)).set _
       ⟨good.1, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩
   · obtain ⟨q, frames⟩ := inOrder (m := u) target f.origin c.sites 0 entries head
-    refine Quiet.set ((count.trans q).trans (Quiet.emit t.id ?_)) _ ⟨?_, good.2.1, good.2.2⟩
+    refine Quiet.set (((count.trans q).trans (Quiet.emit t.id ?_)).trans (.noteLaunch _ _ _)) _ ⟨?_, good.2.1, good.2.2⟩
     · intro k hk
       obtain ⟨⟨g, _, args⟩, _, mem⟩ := List.mem_flatMap.mp hk
       exact noBindings g.act args k mem

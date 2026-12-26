@@ -1,34 +1,43 @@
 import Whitefoot.DerivationProof.Affine
+import Whitefoot.DerivationProof.Names
 import Whitefoot.DerivationStatements
 
 /-!
 # The proofs of DER-1 step 4 and of the basis
 
-The proof of `DerDecisionSound`, that the decision closes no branch a
-valuation makes true where the theory step is sound, and of
-`DerBasisWithinDerivation`, from `DerContradictionMonotone`, that what the
-basis decides the derivation proves.
+The proof of `DerDecisionSound`, that the decision refutes no completed
+problem a valuation makes true where the theory step is sound, and of
+`DerBasisWithinDerivation`, from `DerContradictionMonotone`,
+`DerTheorySetMonotone` and `DerSolveExact`, that what the basis decides the
+derivation proves.
 `research/investigations/spec-redesign/LEAN-L9.md`, "The pieces of the
 proofs", names the statements this file may take as premises.
 
 The decision keeps one invariant: a valuation that makes the completed
-problem true makes some branch true (`Decide.Sat`), its literals, a case of
-each join choice not yet down to one, and each fact or instance not yet
-asserted. Settling keeps it: probing drops only cases the theory step finds
-contradictory with the literals, so never the true one, and asserting adds a
-conclusion only where the premises are entailed, so true. Splitting keeps it:
-the cases of each open item cover every valuation, an exclusion's gaps by the
-first member of its set above the value, sorted or not (`Decide.gaps_cover`).
-A branch made true is never closed, so the decision closes no problem a
-valuation makes true.
+problem true makes every literal of the set true. One of the cases a source
+leaves holds (`left_sound`): a premise or its negation, the conclusion of an
+instance whose premises hold, a case of a definition, of a join's choice or
+of an item, none of which the theory step or a trial at a lower level refutes.
+So a source that leaves one case adds what holds, none leaves no case, and no
+level refutes the set (`refutes_sound`). The cases of each item cover every
+valuation, an exclusion's gaps by the first member of its set above the
+value, sorted or not (`gaps_cover`).
 
-The basis's literals and reads are the completed problem's root literals and
-the first of its reads (`Decide.elaborate_grows`), and settling only adds
-literals (`Decide.settle_ext`), so a set the basis finds contradictory stays
-so at the root once settled, and the decision closes it at its first test.
+The basis's literals are, with the combinations left out, the completed
+problem's, and its reads the first of that problem's (`complete_grows`). A
+set the decision settles without refuting is settled (`Settled`). Where the
+basis finds each way the obligation's negation holds contradictory, the one
+literal that negation is, or the definition of the truth value it is, would
+leave no case at such a set, so there is none (`refuted_of_basis`). A literal
+the basis finds contradictory by its members is so by the theory step at that
+set (`dead_sides`): every case of its definition but one is refuted, each by a
+trial at the level below, so the set holds the case left, that its truth value
+holds the other variant.
 -/
 
 namespace Kernel.Der.Decide
+
+open NamesProof
 
 /-! ## Lists -/
 
@@ -51,52 +60,6 @@ theorem any_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ 
     l.any p = false :=
   List.any_eq_false.2 (fun x hx => by rw [h x hx]; exact Bool.false_ne_true)
 
-/-- The element `takeAt` takes and the elements it leaves are the list's. -/
-theorem takeAt_mem {α : Type} (l : List α) :
-    ∀ (i : Nat) (x : α) (r : List α) (h : r.length < l.length),
-      takeAt l i = some (x, ⟨r, h⟩) → x ∈ l ∧ ∀ y ∈ r, y ∈ l := by
-  induction l with
-  | nil => intro i x r h ht; simp [takeAt] at ht
-  | cons a rest ih =>
-    intro i x r h ht
-    cases i with
-    | zero =>
-      simp only [takeAt, Option.some.injEq, Prod.mk.injEq, Subtype.mk.injEq] at ht
-      obtain ⟨rfl, rfl⟩ := ht
-      exact ⟨List.mem_cons_self, fun y hy => List.mem_cons_of_mem _ hy⟩
-    | succ i =>
-      rcases hr : takeAt rest i with _ | ⟨x', r', h'⟩
-      · simp [takeAt, hr] at ht
-      · simp only [takeAt, hr, Option.some.injEq, Prod.mk.injEq, Subtype.mk.injEq] at ht
-        obtain ⟨rfl, rfl⟩ := ht
-        obtain ⟨h1, h2⟩ := ih i x' r' h' hr
-        refine ⟨List.mem_cons_of_mem _ h1, fun y hy => ?_⟩
-        rcases List.mem_cons.1 hy with rfl | hy
-        · exact List.mem_cons_self
-        · exact List.mem_cons_of_mem _ (h2 y hy)
-
-/-- The element `takeNthWhere` takes satisfies its predicate. -/
-theorem takeNthWhere_spec {α : Type} (p : α → Bool) (l : List α) :
-    ∀ (k : Nat) (x : α) (r : List α) (h : r.length < l.length),
-      takeNthWhere p k l = some (x, ⟨r, h⟩) → p x = true := by
-  induction l with
-  | nil => intro k x r h ht; simp [takeNthWhere] at ht
-  | cons a rest ih =>
-    intro k x r h ht
-    by_cases hc : (p a && k == 0) = true
-    · rw [takeNthWhere, ite_eq_left hc] at ht
-      simp only [Option.some.injEq, Prod.mk.injEq] at ht
-      obtain ⟨rfl, -⟩ := ht
-      exact (Bool.and_eq_true_iff.1 hc).1
-    · rw [takeNthWhere, ite_eq_right hc] at ht
-      rcases hr : takeNthWhere p (if p a then k - 1 else k) rest with _ | ⟨x', r', h'⟩
-      · rw [hr] at ht
-        simp at ht
-      · rw [hr] at ht
-        simp only [Option.some.injEq, Prod.mk.injEq] at ht
-        obtain ⟨rfl, -⟩ := ht
-        exact ih _ x' r' h' hr
-
 /-- What `below` gives is its first argument. -/
 theorem below_val {α : Type} {f : α → Nat} {a b : α} {x : {x : α // f x < f b}}
     (h : below f a b = some x) : x.1 = a := by
@@ -108,62 +71,290 @@ theorem below_val {α : Type} {f : α → Nat} {a b : α} {x : {x : α // f x < 
   · rw [dite_eq_right hf] at h
     cases h
 
+theorem firstOf_some {α β : Type} {f : α → β} {p : β → Bool} {b : β} :
+    ∀ {l : List α}, firstOf f p l = some b → ∃ a ∈ l, f a = b ∧ p b = true
+  | [], h => by simp [firstOf] at h
+  | x :: l, h => by
+    unfold firstOf at h
+    split at h
+    · rename_i hp
+      cases h
+      exact ⟨x, List.mem_cons_self, rfl, hp⟩
+    · obtain ⟨a, ha, h1⟩ := firstOf_some h
+      exact ⟨a, List.mem_cons_of_mem _ ha, h1⟩
+
+theorem firstOf_none {α β : Type} {f : α → β} {p : β → Bool} :
+    ∀ {l : List α}, firstOf f p l = none → ∀ a ∈ l, p (f a) = false
+  | [], _, _, ha => absurd ha List.not_mem_nil
+  | x :: l, h, a, ha => by
+    unfold firstOf at h
+    split at h
+    · cases h
+    · rename_i hp
+      rcases List.mem_cons.1 ha with rfl | ha
+      · exact Bool.eq_false_iff.2 hp
+      · exact firstOf_none h a ha
+
+theorem mem_rotate {α : Type} (k : Nat) (l : List α) (a : α) : a ∈ rotate k l ↔ a ∈ l := by
+  unfold rotate
+  rw [List.mem_append, or_comm, ← List.mem_append, List.take_append_drop]
+
+theorem sub_append {α : Type} {a b c : List α} (h : ∀ x ∈ a, x ∈ c) (h' : ∀ x ∈ b, x ∈ c) :
+    ∀ x ∈ a ++ b, x ∈ c :=
+  fun x hx => (List.mem_append.1 hx).elim (h x) (h' x)
+
+/-- A stricter predicate that leaves out one element of the list keeps fewer. -/
+theorem filter_lt {α : Type} {p q : α → Bool} (hpq : ∀ x, q x = true → p x = true) :
+    ∀ {l : List α} {x : α}, x ∈ l → p x = true → q x = false → (l.filter q).length < (l.filter p).length
+  | y :: l, x, hx, hp, hq => by
+    have hle : ∀ l : List α, (l.filter q).length ≤ (l.filter p).length := by
+      intro l
+      induction l with
+      | nil => exact Nat.le_refl _
+      | cons z l ih =>
+        by_cases h1 : q z = true
+        · rw [List.filter_cons_of_pos h1, List.filter_cons_of_pos (hpq z h1), List.length_cons,
+            List.length_cons]
+          omega
+        · rw [List.filter_cons_of_neg h1]
+          by_cases h2 : p z = true
+          · rw [List.filter_cons_of_pos h2, List.length_cons]
+            omega
+          · rw [List.filter_cons_of_neg h2]
+            exact ih
+    rcases List.mem_cons.1 hx with rfl | hx
+    · rw [List.filter_cons_of_neg (by rw [hq]; exact Bool.false_ne_true), List.filter_cons_of_pos hp,
+        List.length_cons]
+      have := hle l
+      omega
+    · have ih := filter_lt hpq hx hp hq
+      by_cases h1 : q y = true
+      · rw [List.filter_cons_of_pos h1, List.filter_cons_of_pos (hpq y h1), List.length_cons,
+          List.length_cons]
+        omega
+      · rw [List.filter_cons_of_neg h1]
+        by_cases h2 : p y = true
+        · rw [List.filter_cons_of_pos h2, List.length_cons]
+          omega
+        · rw [List.filter_cons_of_neg h2]
+          exact ih
+
+/-! ## One step of settling -/
+
+theorem close_eq (c : Ctx) (t : Bool) (lower : List Lit → Bool) (ls : List Lit) :
+    c.close t lower ls =
+      if c.clash ls = true then none
+      else
+        match c.next t lower ls with
+        | none => some ls
+        | some [] => none
+        | some (w :: _) =>
+          if _h : c.room (ls ++ w) < c.room ls then c.close t lower (ls ++ w) else some ls := by
+  rw [Ctx.close]
+  rcases c.clash ls with _ | _
+  · rcases c.next t lower ls with _ | ⟨_ | ⟨w, rest⟩⟩ <;> rfl
+  · rfl
+
+/-- What settling a set does: it refutes the set, by the theory step or a
+source that leaves no case, stops where no source changes it, or goes on with
+the one case a source leaves. -/
+theorem close_step (c : Ctx) (t : Bool) (lower : List Lit → Bool) (ls : List Lit) :
+    (c.clash ls = true ∧ c.close t lower ls = none) ∨
+      (c.clash ls = false ∧
+        ((c.next t lower ls = none ∧ c.close t lower ls = some ls) ∨
+          (c.next t lower ls = some [] ∧ c.close t lower ls = none) ∨
+          (∃ w rest, c.next t lower ls = some (w :: rest) ∧ c.room (ls ++ w) < c.room ls ∧
+            c.close t lower ls = c.close t lower (ls ++ w)) ∨
+          (∃ w rest, c.next t lower ls = some (w :: rest) ∧ ¬ c.room (ls ++ w) < c.room ls ∧
+            c.close t lower ls = some ls))) := by
+  have e := close_eq c t lower ls
+  by_cases h : c.clash ls = true
+  · rw [ite_eq_left h] at e
+    exact Or.inl ⟨h, e⟩
+  · rw [ite_eq_right h] at e
+    refine Or.inr ⟨Bool.eq_false_iff.2 h, ?_⟩
+    rcases hn : c.next t lower ls with _ | ⟨_ | ⟨w, rest⟩⟩
+    · rw [hn] at e
+      exact Or.inl ⟨rfl, e⟩
+    · rw [hn] at e
+      exact Or.inr (Or.inl ⟨rfl, e⟩)
+    · rw [hn] at e
+      dsimp only at e
+      by_cases hr : c.room (ls ++ w) < c.room ls
+      · rw [dite_eq_left hr] at e
+        exact Or.inr (Or.inr (Or.inl ⟨w, rest, rfl, hr, e⟩))
+      · rw [dite_eq_right hr] at e
+        exact Or.inr (Or.inr (Or.inr ⟨w, rest, rfl, hr, e⟩))
+
+theorem next_some {c : Ctx} {t : Bool} {lower : List Lit → Bool} {ls : List Lit}
+    {left : List (List Lit)} (h : c.next t lower ls = some left) :
+    ∃ src ∈ c.sources t ls, c.left lower ls src = left ∧ c.changes ls left = true := by
+  obtain ⟨src, hs, h1, h2⟩ := firstOf_some h
+  exact ⟨src, (mem_rotate _ _ _).1 hs, h1, h2⟩
+
+theorem next_none {c : Ctx} {t : Bool} {lower : List Lit → Bool} {ls : List Lit}
+    (h : c.next t lower ls = none) :
+    ∀ src ∈ c.sources t ls, c.changes ls (c.left lower ls src) = false :=
+  fun src hs => firstOf_none h src ((mem_rotate _ _ _).2 hs)
+
+/-- A source's cases change a set where it leaves one, whose literals are of
+the universe and one of which the set does not hold, or none. -/
+theorem changes_true {c : Ctx} {ls : List Lit} {left : List (List Lit)}
+    (h : c.changes ls left = true) :
+    left = [] ∨ ∃ w, left = [w] ∧ (∀ l ∈ w, l ∈ c.gains) ∧ ∃ l ∈ w, l ∉ ls := by
+  rcases left with _ | ⟨w, _ | ⟨v, rest⟩⟩
+  · exact Or.inl rfl
+  · refine Or.inr ⟨w, rfl, ?_⟩
+    have h' : (w.all (fun l => c.gains.contains l) && !w.all (fun l => ls.contains l)) = true := h
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h'
+    refine ⟨fun l hl => List.contains_iff_mem.1 (List.all_eq_true.1 h1 l hl), ?_⟩
+    apply Classical.byContradiction
+    intro hno
+    have h3 : w.all (fun l => ls.contains l) = true := List.all_eq_true.2 (fun l hl => by
+      refine List.contains_iff_mem.2 (Classical.byContradiction fun hl' => hno ⟨l, hl, hl'⟩))
+    rw [h3] at h2
+    cases h2
+  · exact absurd (show false = true from h) (by decide)
+
+theorem room_lt {c : Ctx} {ls w : List Lit} (hu : ∀ l ∈ w, l ∈ c.gains) (hw : ∃ l ∈ w, l ∉ ls) :
+    c.room (ls ++ w) < c.room ls := by
+  obtain ⟨l, hl, hn⟩ := hw
+  unfold Ctx.room
+  refine filter_lt (p := fun l => !ls.contains l) (q := fun l => !(ls ++ w).contains l) ?_ (hu l hl) ?_ ?_
+  · intro x hx
+    have h1 : (ls ++ w).contains x = false := by simpa using hx
+    have h2 : ls.contains x = false := by
+      refine Bool.eq_false_iff.2 (fun h3 => ?_)
+      rw [List.contains_iff_mem.2 (List.mem_append_left w (List.contains_iff_mem.1 h3))] at h1
+      cases h1
+    show (!ls.contains x) = true
+    rw [h2]
+    rfl
+  · have h2 : ls.contains l = false :=
+      Bool.eq_false_iff.2 (fun h3 => hn (List.contains_iff_mem.1 h3))
+    show (!ls.contains l) = true
+    rw [h2]
+    rfl
+  · show (!(ls ++ w).contains l) = false
+    rw [List.contains_iff_mem.2 (List.mem_append_right ls hl)]
+    rfl
+
+/-- Nothing adds a literal to the set, and the theory step does not find it
+contradictory. -/
+structure Settled (c : Ctx) (t : Bool) (lower : List Lit → Bool) (ls : List Lit) : Prop where
+  clash : c.clash ls = false
+  still : ∀ src ∈ c.sources t ls, c.changes ls (c.left lower ls src) = false
+
+/-- Settling that does not refute a set ends in a settled one that holds its
+literals. -/
+theorem close_settled {c : Ctx} {t : Bool} {lower : List Lit → Bool} :
+    ∀ (n : Nat) (ls : List Lit), c.room ls < n → ∀ N, c.close t lower ls = some N →
+      (∀ l ∈ ls, l ∈ N) ∧ Settled c t lower N
+  | 0, _, hn, _, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, ls, hn, N, h => by
+    rcases close_step c t lower ls with ⟨_, e⟩ | ⟨hc, ⟨hx, e⟩ | ⟨_, e⟩ | ⟨w, rest, _, hr, e⟩ | ⟨w, rest, hx, hr, _⟩⟩
+    · rw [e] at h
+      cases h
+    · rw [e] at h
+      cases h
+      exact ⟨fun _ hl => hl, hc, next_none hx⟩
+    · rw [e] at h
+      cases h
+    · rw [e] at h
+      obtain ⟨h1, h2⟩ := close_settled n (ls ++ w) (by omega) N h
+      exact ⟨fun l hl => h1 l (List.mem_append_left _ hl), h2⟩
+    · obtain ⟨_, _, _, hch⟩ := next_some hx
+      rcases changes_true hch with h1 | ⟨v, h1, h2, h3⟩
+      · cases h1
+      · cases h1
+        exact absurd (room_lt h2 h3) hr
+
+/-- A source leaves a settled set two cases or more, or one the set holds. -/
+theorem Settled.keeps {c : Ctx} {t : Bool} {lower : List Lit → Bool} {ls : List Lit}
+    (h : Settled c t lower ls) {src : Source} (hs : src ∈ c.sources t ls) :
+    c.left lower ls src ≠ [] ∧
+      ∀ w, c.left lower ls src = [w] → (∀ l ∈ w, l ∈ c.gains) → ∀ l ∈ w, l ∈ ls := by
+  have h1 := h.still src hs
+  constructor
+  · intro h2
+    rw [h2] at h1
+    exact absurd (show true = false from h1) (by decide)
+  · intro w h2 hu l hl
+    apply Classical.byContradiction
+    intro hn
+    rw [h2] at h1
+    have h3 : (w.all (fun l => c.gains.contains l) && !w.all (fun l => ls.contains l)) = false := h1
+    rw [List.all_eq_true.2 (fun l hl => List.contains_iff_mem.2 (hu l hl)), Bool.true_and,
+      Bool.not_eq_false'] at h3
+    exact hn (List.contains_iff_mem.1 (List.all_eq_true.1 h3 l hl))
+
+/-- A set the theory step finds contradictory is refuted at every level. -/
+theorem close_of_clash {c : Ctx} {t : Bool} {lower : List Lit → Bool} {ls : List Lit}
+    (h : c.clash ls = true) : c.close t lower ls = none := by
+  rw [close_eq, ite_eq_left h]
+
+theorem refutes_of_clash {c : Ctx} {ls : List Lit} (h : c.clash ls = true) :
+    ∀ n, c.refutes n ls = true
+  | 0 => by
+    show (c.close false (fun _ => false) ls).isNone = true
+    rw [close_of_clash h]
+    rfl
+  | n + 1 => by
+    show (c.close true (c.refutes n) ls).isNone = true
+    rw [close_of_clash h]
+    rfl
+
 /-! ## The invariant of the decision -/
 
 /-- `I` makes what the decision reads of the completed problem true: its
-reads are the contents of their versions, and its bounds and definitions
-hold. -/
+reads are the contents of their versions, its bounds hold, its facts and
+instances hold where their conditions and premises do, and some case of each definition and
+join choice holds. -/
 structure CtxSat (c : Ctx) (I : Interp) : Prop where
   reads : ReadsCoherent I c.reads
   bounds : ∀ l ∈ c.bounds, l.holds I
-  defs : ∀ d ∈ c.defs, ∃ cs ∈ d.cases, ∀ l ∈ cs, l.holds I
+  facts : ∀ i ∈ c.facts, Imp I i
+  insts : ∀ i ∈ c.insts, Imp I i
+  defs : ∀ d ∈ c.defs, Has I d
+  choices : ∀ ch ∈ c.choices, Has I ch.cases
 
-/-- `I` makes a branch true: its literals, a case of each of its join
-choices, and each fact and instance not yet asserted where its premises
-hold. -/
-structure Sat (I : Interp) (b : Branch) : Prop where
-  lits : ∀ l ∈ b.lits, l.holds I
-  choices : ∀ ch ∈ b.choices, ∃ cs ∈ ch.cases, ∀ l ∈ cs, l.holds I
-  pending : ∀ i ∈ b.pending, (∀ q ∈ i.prem, q.holds I) → i.concl.holds I
-
-theorem sat_addLits {I : Interp} {b : Branch} (hb : Sat I b) {cs : List Lit}
-    (hcs : ∀ l ∈ cs, l.holds I) : Sat I { b with lits := b.lits ++ cs } :=
-  ⟨fun l hl => (List.mem_append.1 hl).elim (hb.lits l) (hcs l), hb.choices, hb.pending⟩
-
-theorem sat_addChoice {I : Interp} {b : Branch} (hb : Sat I b) {ch : Choice}
-    (hch : ∃ cs ∈ ch.cases, ∀ l ∈ cs, l.holds I) :
-    Sat I { b with choices := b.choices ++ [ch] } := by
-  refine ⟨hb.lits, ?_, hb.pending⟩
-  intro ch' hch'
-  rcases List.mem_append.1 hch' with h | h
-  · exact hb.choices ch' h
-  · rw [List.mem_singleton] at h
-    subst h
-    exact hch
-
-theorem sat_addPending {I : Interp} {b : Branch} (hb : Sat I b) {i : Impl}
-    (hi : (∀ q ∈ i.prem, q.holds I) → i.concl.holds I) :
-    Sat I { b with pending := b.pending ++ [i] } := by
-  refine ⟨hb.lits, hb.choices, ?_⟩
-  intro j hj hprem
-  rcases List.mem_append.1 hj with h | h
-  · exact hb.pending j h hprem
-  · rw [List.mem_singleton] at h
-    subst h
-    exact hi hprem
-
-/-! ## The theory step on a branch made true -/
+theorem all_append {I : Interp} {ls w : List Lit} (h : ∀ l ∈ ls, l.holds I) (h' : ∀ l ∈ w, l.holds I) :
+    ∀ l ∈ ls ++ w, l.holds I :=
+  fun l hl => (List.mem_append.1 hl).elim (h l) (h' l)
 
 /-- Where the theory step is sound, it finds no set of true literals
 contradictory with the bounds. -/
-theorem contra_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
-    {ls : List Lit} (hls : ∀ l ∈ ls, l.holds I) : c.contra ls = false := by
-  cases h : c.contra ls with
+theorem clash_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
+    {ls : List Lit} (hls : ∀ l ∈ ls, l.holds I) : c.clash ls = false := by
+  cases h : c.clash ls with
   | false => rfl
-  | true =>
-    exfalso
-    exact hT c.strat.theory c.reads (c.bounds ++ ls) I h hc.reads
-      (fun l hl => (List.mem_append.1 hl).elim (hc.bounds l) (hls l))
+  | true => exact (hT c.strat.theory c.reads (c.bounds ++ ls) I h hc.reads (all_append hc.bounds hls)).elim
+
+theorem contra_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
+    {ls w : List Lit} (hls : ∀ l ∈ ls, l.holds I) (hw : ∀ l ∈ w, l.holds I) : c.contra ls w = false := by
+  unfold Ctx.contra
+  rw [clash_false hT hc (all_append hls hw), Bool.or_false]
+  apply any_false_of
+  intro l hl
+  refine Bool.eq_false_iff.2 (fun h => ?_)
+  exact (Lit.holds_neg I l).1 (hls _ (List.contains_iff_mem.1 h)) (hw l hl)
+
+/-- Some case of a premise that does not hold holds. -/
+theorem failing_cover {I : Interp} {l : Lit} (h : ¬ l.holds I) : Has I (failing l) := by
+  cases l with
+  | eq e => exact sides_cover (l := .ne e) h
+  | excl e s =>
+    have h' : e.eval I.val ∈ s := Classical.not_not.1 h
+    refine ⟨_, List.mem_map.2 ⟨_, h', rfl⟩, fun m hm => ?_⟩
+    rw [List.mem_singleton] at hm
+    subst hm
+    show (e - Affine.ofConst (e.eval I.val)).eval I.val = 0
+    rw [Affine.sub_def, Affine.eval_sub, Affine.eval_ofConst]
+    omega
+  | _ =>
+    refine ⟨_, List.mem_singleton.2 rfl, fun m hm => ?_⟩
+    rw [List.mem_singleton.1 hm]
+    exact (Lit.holds_neg I _).2 h
 
 /-- What true literals entail holds. -/
 theorem entails_holds (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
@@ -171,132 +362,12 @@ theorem entails_holds (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat 
     l.holds I := by
   apply Classical.byContradiction
   intro hn
-  obtain ⟨w, hw, hall⟩ := (Lit.holds_iff_ways I l.neg).1 ((Lit.holds_neg I l).2 hn)
-  have he' : (Lit.ways l.neg).all (fun w => c.contra (ls ++ w)) = true := he
-  have hcw : c.contra (ls ++ w) = true := List.all_eq_true.1 he' w hw
-  rw [contra_false hT hc (ls := ls ++ w)
-    (fun m hm => (List.mem_append.1 hm).elim (hls m) (hall m))] at hcw
-  exact Bool.false_ne_true hcw
+  obtain ⟨w, hw, hh⟩ := failing_cover hn
+  have h1 := List.all_eq_true.1 he w hw
+  rw [contra_false hT hc hls hh] at h1
+  cases h1
 
-/-- The theory step finds a set contradictory whose equalities solving
-finds no solution for. -/
-theorem contra_of_solve_none {c : Ctx} {ls : List Lit}
-    (h : solve c.strat.theory c.reads (c.bounds ++ ls) = none) : c.contra ls = true := by
-  simp [Ctx.contra, theory, h]
-
-/-- A branch made true is not closed. -/
-theorem closed_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
-    {b : Branch} (hb : Sat I b) : c.closed b = false := by
-  unfold Ctx.closed
-  rw [contra_false hT hc hb.lits, Bool.false_or]
-  apply any_false_of
-  intro ch hch
-  show ch.cases.isEmpty = false
-  obtain ⟨cs, hcs, _⟩ := hb.choices ch hch
-  cases h : ch.cases with
-  | nil => rw [h] at hcs; cases hcs
-  | cons x xs => rfl
-
-/-! ## Settling keeps the invariant -/
-
-theorem probeOne_sat (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
-    (near : Atom → Bool) {b : Branch} (hb : Sat I b) {ch : Choice}
-    (hch : ∃ cs ∈ ch.cases, ∀ l ∈ cs, l.holds I) : Sat I (c.probeOne near b ch) := by
-  obtain ⟨cs0, hcs0, hall0⟩ := hch
-  have hcf : c.contra (b.lits ++ cs0) = false :=
-    contra_false hT hc (fun l hl => (List.mem_append.1 hl).elim (hb.lits l) (hall0 l))
-  have hmem : cs0 ∈ ch.cases.filter (fun cs => !c.contra (b.lits ++ cs)) :=
-    List.mem_filter.2 ⟨hcs0, by
-      show (!c.contra (b.lits ++ cs0)) = true
-      rw [hcf, Bool.not_false]⟩
-  simp only [Ctx.probeOne]
-  split
-  · generalize hleft : List.filter (fun cs => !c.contra (b.lits ++ cs)) ch.cases = left
-    rw [hleft] at hmem
-    rcases left with _ | ⟨x, _ | ⟨y, zs⟩⟩
-    · cases hmem
-    · rw [List.mem_singleton] at hmem
-      subst hmem
-      exact sat_addLits hb hall0
-    · show Sat I { b with choices := b.choices ++ [{ ch with cases := x :: y :: zs }] }
-      exact sat_addChoice hb ⟨cs0, hmem, hall0⟩
-  · exact sat_addChoice hb ⟨cs0, hcs0, hall0⟩
-
-theorem probeEach_sat (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
-    (near : Atom → Bool) :
-    ∀ (n : Nat) (b : Branch) (todo : List Choice), todo.length < n → Sat I b →
-      (∀ ch ∈ todo, ∃ cs ∈ ch.cases, ∀ l ∈ cs, l.holds I) → Sat I (c.probeEach near b todo)
-  | 0, _, _, hn, _, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, b, todo, hn, hb, ht => by
-    unfold Ctx.probeEach
-    rcases htk : takeAt todo (c.strat.probe todo % todo.length) with _ | ⟨ch, rest, hlt⟩
-    · exact hb
-    · obtain ⟨hmem, hrest⟩ := takeAt_mem todo _ ch rest hlt htk
-      exact probeEach_sat hT hc near n (c.probeOne near b ch) rest (by omega)
-        (probeOne_sat hT hc near hb (ht ch hmem)) (fun ch' h => ht ch' (hrest ch' h))
-
-theorem probePass_sat (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
-    {b : Branch} (hb : Sat I b) : Sat I (c.probePass b) := by
-  unfold Ctx.probePass
-  exact probeEach_sat hT hc _ (b.choices.length + 1) { b with choices := [] } b.choices (by omega)
-    ⟨hb.lits, fun _ h => (List.not_mem_nil h).elim, hb.pending⟩ hb.choices
-
-/-- One step of asserting: a fact or instance whose premises the literals
-entail adds its conclusion, and any other waits. -/
-def assertStep (c : Ctx) (b : Branch) (i : Impl) : Branch :=
-  if i.prem.all (c.entails b.lits) then { b with lits := b.lits ++ [i.concl] }
-  else { b with pending := b.pending ++ [i] }
-
-theorem assertPass_eq (c : Ctx) (b : Branch) :
-    c.assertPass b = b.pending.foldl (assertStep c) { b with pending := [] } := rfl
-
-theorem assertStep_sat (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
-    {b : Branch} (hb : Sat I b) {i : Impl} (hi : (∀ q ∈ i.prem, q.holds I) → i.concl.holds I) :
-    Sat I (assertStep c b i) := by
-  unfold assertStep
-  split
-  · rename_i h
-    apply sat_addLits hb
-    intro l hl
-    rw [List.mem_singleton] at hl
-    subst hl
-    exact hi (fun q hq => entails_holds hT hc hb.lits (List.all_eq_true.1 h q hq))
-  · exact sat_addPending hb hi
-
-theorem assertFold_sat (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) :
-    ∀ (is : List Impl) (b : Branch), Sat I b →
-      (∀ i ∈ is, (∀ q ∈ i.prem, q.holds I) → i.concl.holds I) →
-      Sat I (is.foldl (assertStep c) b)
-  | [], _, hb, _ => hb
-  | i :: is, _, hb, his =>
-    assertFold_sat hT hc is _ (assertStep_sat hT hc hb (his i List.mem_cons_self))
-      (fun j hj => his j (List.mem_cons_of_mem i hj))
-
-theorem assertPass_sat (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
-    {b : Branch} (hb : Sat I b) : Sat I (c.assertPass b) := by
-  rw [assertPass_eq]
-  exact assertFold_sat hT hc b.pending _
-    ⟨hb.lits, hb.choices, fun _ h => (List.not_mem_nil h).elim⟩ hb.pending
-
-theorem settle_sat_lt (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) :
-    ∀ (n : Nat) (b : Branch), b.measure < n → Sat I b → Sat I (c.settle b)
-  | 0, _, hn, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, b, hn, hb => by
-    have hb' : Sat I (c.assertPass (c.probePass b)) :=
-      assertPass_sat hT hc (probePass_sat hT hc hb)
-    unfold Ctx.settle
-    try dsimp only
-    rcases hbel : below Branch.measure (c.assertPass (c.probePass b)) b with _ | ⟨b'', hlt⟩
-    · exact hb'
-    · have he : b'' = c.assertPass (c.probePass b) := below_val hbel
-      subst he
-      exact settle_sat_lt hT hc n _ (by omega) hb'
-
-theorem settle_sat (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
-    {b : Branch} (hb : Sat I b) : Sat I (c.settle b) :=
-  settle_sat_lt hT hc (b.measure + 1) b (by omega) hb
-
-/-! ## The cases of an open item cover every valuation -/
+/-! ## The cases of an item cover every valuation -/
 
 /-- The last member of `x :: t`. -/
 def lastOf (x : Int) : List Int → Int
@@ -395,102 +466,198 @@ theorem gaps_cover (I : Interp) (e : Affine) (s : List Int) (hv : e.eval I.val �
             Affine.eval_sub, Affine.eval_ofConst]
           omega
 
-/-- Some case of an item open in a branch made true holds: a combination's
-ways, an exclusion's gaps, a disequality as `<` and as `>`, a definition's
-cases, and two reads at equal subscripts or apart at one position. -/
-theorem itemCases_cover {c : Ctx} {I : Interp} (hc : CtxSat c I) {b : Branch} (hb : Sat I b)
-    (sol : Sol) : ∀ (it : Item), c.isOpen b sol it = true →
-      ∃ cs ∈ c.itemCases sol it, ∀ l ∈ cs, l.holds I
-  | .comb l, hopen => by
-    have h : b.lits.contains l = true := hopen
-    show ∃ cs ∈ Lit.ways l, ∀ m ∈ cs, m.holds I
-    exact (Lit.holds_iff_ways I l).1 (hb.lits l (List.contains_iff_mem.1 h))
-  | .excl e s, hopen => by
-    have h : (b.lits.contains (Lit.excl e s) && !(sol.apply e).isConst) = true := hopen
-    have hm : Lit.excl e s ∈ b.lits := List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 h).1
-    show ∃ cs ∈ gaps e s, ∀ l ∈ cs, l.holds I
-    exact gaps_cover I e s (hb.lits _ hm)
-  | .ne e, hopen => by
-    have h : (b.lits.contains (Lit.ne e) && !(sol.apply e).isConst) = true := hopen
-    have hm : Lit.ne e ∈ b.lits := List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 h).1
-    have hne : e.eval I.val ≠ 0 := hb.lits _ hm
-    show ∃ cs ∈ [[Lit.le (e + 1)], [Lit.le (1 - e)]], ∀ l ∈ cs, l.holds I
-    by_cases hneg : e.eval I.val < 0
-    · refine ⟨[Lit.le (e + 1)], List.mem_cons_self, ?_⟩
-      intro l hl
-      rw [List.mem_singleton] at hl
-      subst hl
-      show (e + 1).eval I.val ≤ 0
-      simp only [Affine.add_def, Affine.one_def, Affine.eval_add, Affine.eval_ofConst]
-      omega
-    · refine ⟨[Lit.le (1 - e)], List.mem_cons_of_mem _ List.mem_cons_self, ?_⟩
-      intro l hl
-      rw [List.mem_singleton] at hl
-      subst hl
-      show (1 - e).eval I.val ≤ 0
-      simp only [Affine.sub_def, Affine.one_def, Affine.eval_sub, Affine.eval_ofConst]
-      omega
-  | .defn a, hopen => by
-    simp only [Ctx.itemCases]
-    cases hf : List.find? (fun d => d.atom == a) c.defs with
-    | none => simp only [Ctx.isOpen, hf] at hopen <;> exact absurd hopen (by decide)
-    | some d => exact hc.defs d (List.mem_of_find?_eq_some hf)
-  | .pair r r', _ => by
-    show ∃ cs ∈ List.map Lit.eq (pairDiffs sol r r') ::
-      List.map (fun d => [Lit.ne d]) (pairDiffs sol r r'), ∀ l ∈ cs, l.holds I
-    generalize pairDiffs sol r r' = ds
-    by_cases hall : ∀ d ∈ ds, d.eval I.val = 0
-    · refine ⟨ds.map Lit.eq, List.mem_cons_self, ?_⟩
-      intro l hl
-      obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hl
-      exact hall d hd
-    · have hex : ∃ d ∈ ds, d.eval I.val ≠ 0 := by
-        apply Classical.byContradiction
-        intro hno
-        apply hall
-        intro d hd
-        apply Classical.byContradiction
-        intro hd0
-        exact hno ⟨d, hd, hd0⟩
-      obtain ⟨d, hd, hd0⟩ := hex
-      refine ⟨[Lit.ne d], List.mem_cons_of_mem _ (List.mem_map.2 ⟨d, hd, rfl⟩), ?_⟩
-      intro l hl
-      rw [List.mem_singleton] at hl
-      subst hl
-      exact hd0
+theorem implCases_cover {I : Interp} {i : Impl} (h : (∀ q ∈ i.prem, q.holds I) → i.concl.holds I) :
+    Has I (implCases i) := by
+  unfold implCases
+  by_cases hp : ∀ q ∈ i.prem, q.holds I
+  · refine ⟨_, List.mem_cons_self, all_append hp (fun l hl => ?_)⟩
+    rw [List.mem_singleton.1 hl]
+    exact h hp
+  · have hex : ∃ q ∈ i.prem, ¬ q.holds I := by
+      apply Classical.byContradiction
+      intro hno
+      exact hp (fun q hq => Classical.byContradiction fun h1 => hno ⟨q, hq, h1⟩)
+    obtain ⟨q, hq, h1⟩ := hex
+    obtain ⟨w, hw, hh⟩ := failing_cover h1
+    exact ⟨w, List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨q, hq, hw⟩), hh⟩
 
-/-! ## The decision closes no branch made true -/
+theorem pairCases_cover (I : Interp) (pr : Read × Read) : Has I (pairCases pr) := by
+  unfold pairCases
+  generalize subDiffs pr.1 pr.2 = ds
+  by_cases hall : ∀ d ∈ ds, d.eval I.val = 0
+  · refine ⟨ds.map Lit.eq, List.mem_cons_self, ?_⟩
+    intro l hl
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hl
+    exact hall d hd
+  · have hex : ∃ d ∈ ds, d.eval I.val ≠ 0 := by
+      apply Classical.byContradiction
+      intro hno
+      exact hall (fun d hd => Classical.byContradiction fun hd0 => hno ⟨d, hd, hd0⟩)
+    obtain ⟨d, hd, hd0⟩ := hex
+    refine ⟨[Lit.ne d], List.mem_cons_of_mem _ (List.mem_map.2 ⟨d, hd, rfl⟩), ?_⟩
+    intro l hl
+    rw [List.mem_singleton.1 hl]
+    exact hd0
 
-theorem decideBranch_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) :
-    ∀ (n : Nat) (items : List Item) (b0 : Branch), items.length < n → Sat I b0 →
-      c.decideBranch items b0 = false
-  | 0, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, items, b0, hn, hb0 => by
-    have hs0 : Sat I (c.settle b0) := settle_sat hT hc hb0
-    have hnc : ¬ (c.closed (c.settle b0) = true) := by
-      rw [closed_false hT hc hs0]
-      exact Bool.false_ne_true
-    unfold Ctx.decideBranch
-    try dsimp only
-    rw [ite_eq_right hnc]
-    generalize hbdef : c.settle b0 = b
-    rw [hbdef] at hs0
-    rcases hsol : solve c.strat.theory c.reads (c.bounds ++ b.lits) with _ | sol
-    · exfalso
-      have h1 := contra_of_solve_none hsol
-      rw [contra_false hT hc hs0.lits] at h1
-      exact Bool.false_ne_true h1
-    · try dsimp only
-      split
-      · rfl
-      · rcases htk : takeNthWhere (c.isOpen b sol)
-            (c.strat.split (List.filter (c.isOpen b sol) items) %
-              (List.filter (c.isOpen b sol) items).length) items with _ | ⟨it, rest, hrest⟩
-        · rfl
-        · have hopen := takeNthWhere_spec (c.isOpen b sol) items _ it rest hrest htk
-          obtain ⟨cs, hcs, hcsh⟩ := itemCases_cover hc hs0 sol it hopen
-          show (c.itemCases sol it).all (fun cs => c.decideBranch rest { b with lits := b.lits ++ cs }) = false
-          exact all_false_of hcs (decideBranch_false hT hc n rest _ (by omega) (sat_addLits hs0 hcsh))
+theorem litCases_cover {I : Interp} {l : Lit} (h : l.holds I) {cs : List (List Lit)}
+    (hc : litCases l = some cs) : Has I cs := by
+  cases l with
+  | excl e s =>
+    rw [← Option.some.inj (show some (gaps e s) = some cs from hc)]
+    exact gaps_cover I e s h
+  | inSet e s =>
+    rw [← Option.some.inj (show some (failing (.excl e s)) = some cs from hc)]
+    exact failing_cover (l := .excl e s) (fun h1 => h1 h)
+  | ne e =>
+    rw [← Option.some.inj (show some (sides (.ne e)) = some cs from hc)]
+    exact sides_cover h
+  | _ => simp [litCases] at hc
+
+/-! ## The decision refutes no set made true -/
+
+/-- What makes a source leave a case that holds. -/
+def SrcTrue (I : Interp) : Source → Prop
+  | .prem _ => True
+  | .fact i => Imp I i
+  | .concl l => l.holds I
+  | .cases cs => Has I cs
+  | .trial cs => Has I cs
+
+/-- An instance that takes part holds where its premises do. -/
+theorem live_imp (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
+    (hls : ∀ l ∈ ls, l.holds I) {i : Impl} (hi : i ∈ c.live ls) (h : ∀ q ∈ i.prem, q.holds I) :
+    i.concl.holds I := by
+  unfold Ctx.live at hi
+  obtain ⟨h1, h2⟩ := List.mem_filter.1 hi
+  exact hc.insts i h1
+    (all_append (fun q hq => entails_holds hT hc hls (List.all_eq_true.1 h2 q hq)) h)
+
+theorem items_cover (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
+    (hls : ∀ l ∈ ls, l.holds I) : ∀ cs ∈ c.items ls, Has I cs := by
+  intro cs h
+  unfold Ctx.items at h
+  rcases List.mem_append.1 h with h | h
+  · rcases List.mem_append.1 h with h | h
+    · rcases List.mem_append.1 h with h | h
+      · obtain ⟨i, hi, rfl⟩ := List.mem_map.1 h
+        exact implCases_cover (live_imp hT hc hls hi)
+      · exact hc.defs cs h
+    · obtain ⟨pr, _, rfl⟩ := List.mem_map.1 h
+      exact pairCases_cover I pr
+  · obtain ⟨l, hl, hcs⟩ := List.mem_filterMap.1 h
+    exact litCases_cover (hls l hl) hcs
+
+theorem sources_true (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) {ls : List Lit}
+    (hls : ∀ l ∈ ls, l.holds I) (t : Bool) : ∀ src ∈ c.sources t ls, SrcTrue I src := by
+  intro src h
+  unfold Ctx.sources at h
+  rcases List.mem_append.1 h with h | h
+  · rcases List.mem_append.1 h with h | h
+    · rcases List.mem_append.1 h with h | h
+      · rcases List.mem_append.1 h with h | h
+        · rcases List.mem_append.1 h with h | h
+          · obtain ⟨i, _, h1⟩ := List.mem_flatMap.1 h
+            obtain ⟨q, _, rfl⟩ := List.mem_map.1 h1
+            trivial
+          · obtain ⟨i, hi, rfl⟩ := List.mem_map.1 h
+            obtain ⟨h1, h2⟩ := List.mem_filter.1 hi
+            exact live_imp hT hc hls h1
+              (fun q hq => hls q (List.contains_iff_mem.1 (List.all_eq_true.1 h2 q hq)))
+        · obtain ⟨i, hi, rfl⟩ := List.mem_map.1 h
+          exact hc.facts i hi
+      · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 h
+        exact hc.defs d hd
+    · obtain ⟨ch, hch, rfl⟩ := List.mem_map.1 h
+      exact hc.choices ch (List.mem_filter.1 hch).1
+  · cases t with
+    | false => exact absurd h List.not_mem_nil
+    | true =>
+      obtain ⟨cs, hcs, rfl⟩ := List.mem_map.1 h
+      exact items_cover hT hc hls cs hcs
+
+/-- A source leaves a case that holds. -/
+theorem left_sound (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I)
+    {lower : List Lit → Bool} (hlow : ∀ m, (∀ l ∈ m, Lit.holds I l) → lower m = false)
+    {ls : List Lit} (hls : ∀ l ∈ ls, l.holds I) : ∀ src, SrcTrue I src → Has I (c.left lower ls src) := by
+  have hone : ∀ {l : Lit}, l.holds I → ∀ m ∈ [l], m.holds I := fun h m hm => by
+    rw [List.mem_singleton.1 hm]
+    exact h
+  intro src hs
+  cases src with
+  | prem q =>
+    show Has I ((if c.contra ls [q] = true then [] else [[q]]) ++
+      (if c.entails ls q = true then [] else [[q.neg]]))
+    by_cases hq : q.holds I
+    · have h1 := contra_false hT hc hls (hone hq)
+      rw [ite_eq_right (by rw [h1]; exact Bool.false_ne_true)]
+      exact ⟨[q], List.mem_append_left _ (List.mem_singleton.2 rfl), hone hq⟩
+    · rw [ite_eq_right (e := [[q.neg]]) (fun h => hq (entails_holds hT hc hls h))]
+      exact ⟨[q.neg], List.mem_append_right _ (List.mem_singleton.2 rfl),
+        hone ((Lit.holds_neg I q).2 hq)⟩
+  | fact i =>
+    show Has I ([i.concl] :: (if (i.cond ++ i.prem).all (c.entails ls) = true then [] else [[]]))
+    by_cases hp : (i.cond ++ i.prem).all (c.entails ls) = true
+    · exact ⟨_, List.mem_cons_self,
+        hone (hs (fun q hq => entails_holds hT hc hls (List.all_eq_true.1 hp q hq)))⟩
+    · rw [ite_eq_right hp]
+      exact ⟨[], List.mem_cons_of_mem _ (List.mem_singleton.2 rfl), fun _ h => absurd h List.not_mem_nil⟩
+  | concl l => exact ⟨[l], List.mem_singleton.2 rfl, hone hs⟩
+  | cases cs =>
+    obtain ⟨w, hw, hh⟩ := hs
+    refine ⟨w, List.mem_filter.2 ⟨hw, ?_⟩, hh⟩
+    show (!c.contra ls w) = true
+    rw [contra_false hT hc hls hh]
+    rfl
+  | trial cs =>
+    obtain ⟨w, hw, hh⟩ := hs
+    refine ⟨w, List.mem_filter.2 ⟨hw, ?_⟩, hh⟩
+    show (!lower (ls ++ w)) = true
+    rw [hlow _ (all_append hls hh)]
+    rfl
+
+theorem close_sound (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) (t : Bool)
+    {lower : List Lit → Bool} (hlow : ∀ m, (∀ l ∈ m, Lit.holds I l) → lower m = false) :
+    ∀ (n : Nat) (ls : List Lit), c.room ls < n → (∀ l ∈ ls, l.holds I) → c.close t lower ls ≠ none
+  | 0, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, ls, hn, hls => by
+    have hstep : ∀ left, c.next t lower ls = some left → Has I left := by
+      intro left h
+      obtain ⟨src, hs, h1, _⟩ := next_some h
+      rw [← h1]
+      exact left_sound hT hc hlow hls src (sources_true hT hc hls t src hs)
+    rcases close_step c t lower ls with ⟨h1, _⟩ | ⟨_, ⟨_, e⟩ | ⟨hx, _⟩ | ⟨w, rest, hx, hr, e⟩ | ⟨w, rest, _, _, e⟩⟩
+    · rw [clash_false hT hc hls] at h1
+      cases h1
+    · rw [e]
+      exact fun h => by cases h
+    · obtain ⟨w, hw, _⟩ := hstep _ hx
+      exact absurd hw List.not_mem_nil
+    · rw [e]
+      obtain ⟨v, hv, hvh⟩ := hstep _ hx
+      obtain ⟨_, _, _, hch⟩ := next_some hx
+      rcases changes_true hch with h1 | ⟨x, h1, _, _⟩
+      · cases h1
+      · cases h1
+        rw [List.mem_singleton] at hv
+        subst hv
+        exact close_sound hT hc t hlow n _ (by omega) (all_append hls hvh)
+    · rw [e]
+      exact fun h => by cases h
+
+/-- No level refutes a set of literals made true. -/
+theorem refutes_sound (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I) :
+    ∀ (n : Nat) (ls : List Lit), (∀ l ∈ ls, l.holds I) → c.refutes n ls = false := by
+  have hnone : ∀ {o : Option (List Lit)}, o ≠ none → o.isNone = false := by
+    intro o h
+    cases o with
+    | none => exact absurd rfl h
+    | some _ => rfl
+  intro n
+  induction n with
+  | zero =>
+    exact fun ls h => hnone (close_sound hT hc false (fun _ _ => rfl) (c.room ls + 1) ls (by omega) h)
+  | succ n ih =>
+    exact fun ls h => hnone (close_sound hT hc true ih (c.room ls + 1) ls (by omega) h)
 
 /-! ## Steps 1 and 2 keep the basis's literals and reads -/
 
@@ -578,6 +745,11 @@ theorem openRead_grows (p : Problem) (r : Read) {base st : St} (h : Grows base s
         | some v' =>
           try dsimp only
           exact grows_of_eq (register_grows ha v' r.path) rfl rfl rfl
+    | kept old changed =>
+      try dsimp only
+      split
+      · exact h
+      · exact grows_of_eq (register_grows h old r.path) rfl rfl rfl
 
 theorem openPass_grows (p : Problem) {base st : St} (h : Grows base st) :
     Grows base (openPass p st) := by
@@ -682,8 +854,8 @@ theorem belowRound_grows_eq {froms : List (Nat × Impl)} {st : St} {reads : List
 
 /-- Steps 1 and 2 keep the problem's literals and bounds as `St.init` gives
 them and only add reads after its own. -/
-theorem elaborate_grows (p : Problem) (u : Use) : Grows (St.init p u).1 (elaborate p u).st := by
-  unfold elaborate
+theorem complete_grows (p : Problem) (u : Use) : Grows (St.init p u).1 (complete p u).1 := by
+  unfold complete
   rcases hinit : St.init p u with ⟨st0, schemas⟩
   try dsimp only
   have g1 : Grows st0 (openAll p st0) := openAll_grows' p (grows_refl st0)
@@ -711,106 +883,412 @@ theorem elaborate_grows (p : Problem) (u : Use) : Grows (St.init p u).1 (elabora
   simp only [h4, h4b]
   exact openAll_grows' p g4b
 
-/-! ## Settling only adds literals -/
-
-/-- `b`'s literals extend `base`'s. -/
-abbrev Ext (base b : Branch) : Prop := ∃ xs, b.lits = base.lits ++ xs
-
-theorem ext_same {base b b' : Branch} (h : Ext base b) (he : b'.lits = b.lits) : Ext base b' := by
-  obtain ⟨xs, hx⟩ := h
-  exact ⟨xs, he.trans hx⟩
-
-theorem ext_add {base b : Branch} (h : Ext base b) (cs : List Lit) :
-    Ext base { b with lits := b.lits ++ cs } := by
-  obtain ⟨xs, hx⟩ := h
-  refine ⟨xs ++ cs, ?_⟩
-  show b.lits ++ cs = base.lits ++ (xs ++ cs)
-  rw [hx, List.append_assoc]
-
-theorem probeOne_ext (c : Ctx) (near : Atom → Bool) {base b : Branch} (h : Ext base b)
-    (ch : Choice) : Ext base (c.probeOne near b ch) := by
-  simp only [Ctx.probeOne]
-  split
-  · split
-    · exact ext_add h _
-    · exact ext_same h rfl
-  · exact ext_same h rfl
-
-theorem probeEach_ext (c : Ctx) (near : Atom → Bool) {base : Branch} :
-    ∀ (n : Nat) (b : Branch) (todo : List Choice), todo.length < n → Ext base b →
-      Ext base (c.probeEach near b todo)
-  | 0, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, b, todo, hn, h => by
-    unfold Ctx.probeEach
-    rcases htk : takeAt todo (c.strat.probe todo % todo.length) with _ | ⟨ch, rest, hlt⟩
-    · exact h
-    · exact probeEach_ext c near n _ rest (by omega) (probeOne_ext c near h ch)
-
-theorem probePass_ext (c : Ctx) {base b : Branch} (h : Ext base b) : Ext base (c.probePass b) := by
-  unfold Ctx.probePass
-  exact probeEach_ext c _ (b.choices.length + 1) { b with choices := [] } b.choices (by omega)
-    (ext_same h rfl)
-
-theorem assertStep_ext (c : Ctx) {base b : Branch} (h : Ext base b) (i : Impl) :
-    Ext base (assertStep c b i) := by
-  unfold assertStep
-  split
-  · exact ext_add h _
-  · exact ext_same h rfl
-
-theorem assertFold_ext (c : Ctx) {base : Branch} :
-    ∀ (is : List Impl) (b : Branch), Ext base b → Ext base (is.foldl (assertStep c) b)
-  | [], _, h => h
-  | i :: is, _, h => assertFold_ext c is _ (assertStep_ext c h i)
-
-theorem assertPass_ext (c : Ctx) {base b : Branch} (h : Ext base b) :
-    Ext base (c.assertPass b) := by
-  rw [assertPass_eq]
-  exact assertFold_ext c b.pending _ (ext_same h rfl)
-
-theorem settle_ext_lt (c : Ctx) {base : Branch} :
-    ∀ (n : Nat) (b : Branch), b.measure < n → Ext base b → Ext base (c.settle b)
-  | 0, _, hn, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, b, hn, h => by
-    have h' : Ext base (c.assertPass (c.probePass b)) := assertPass_ext c (probePass_ext c h)
-    unfold Ctx.settle
-    try dsimp only
-    rcases hbel : below Branch.measure (c.assertPass (c.probePass b)) b with _ | ⟨b'', hlt⟩
-    · exact h'
-    · have he : b'' = c.assertPass (c.probePass b) := below_val hbel
-      subst he
-      exact settle_ext_lt c n _ (by omega) h'
-
-theorem settle_ext (c : Ctx) (b : Branch) : Ext b (c.settle b) :=
-  settle_ext_lt c (b.measure + 1) b (by omega) ⟨[], (List.append_nil _).symm⟩
-
 /-! ## The basis within the derivation -/
 
-theorem decideBranch_true_of_closed {c : Ctx} {items : List Item} {b0 : Branch}
-    (h : c.closed (c.settle b0) = true) : c.decideBranch items b0 = true := by
-  unfold Ctx.decideBranch
-  try dsimp only
-  rw [ite_eq_left h]
+/-- Equalities no valuation makes true together are contradictory. -/
+theorem theory_of_eqs (hS : DerSolveExact) {ch : TheoryChoice} {reads : List Read} {ls : List Lit}
+    {e d : Affine} (he : Lit.eq e ∈ ls) (hd : Lit.eq d ∈ ls)
+    (h : ∀ v : Atom → Int, e.eval v = 0 → d.eval v = 0 → False) : theory ch reads ls = true := by
+  cases hs : solve ch reads ls with
+  | none => simp [theory, hs]
+  | some sol =>
+    have h1 := (hS.2.1 ch reads ls sol hs).1 (fun _ => 0)
+    exact (h _ (h1 e he) (h1 d hd)).elim
 
-/-- Where contradiction is monotone, a problem the basis decides is closed
-at the root of the derivation's decision. -/
-theorem allClosed_of_basis (hM : DerContradictionMonotone) (s : Strategy) (p : Problem)
-    (hb : basis s.theory p = true) : (elaborate p .negated).allClosed s = true := by
-  obtain ⟨⟨rs, hrs⟩, hlits, hbounds⟩ := elaborate_grows p .negated
-  obtain ⟨xs, hxs⟩ := settle_ext ((elaborate p .negated).ctx s) (elaborate p .negated).root
-  have hb' : theory s.theory (St.init p .negated).1.reads
-      ((St.init p .negated).1.bounds ++ (St.init p .negated).1.lits) = true := hb
-  have hm := hM s.theory _ rs _ xs hb'
-  rw [List.append_assoc, ← hrs, ← hbounds, ← hlits] at hm
-  show ((elaborate p .negated).ctx s).decideBranch (itemUniverse (elaborate p .negated).st)
-    (elaborate p .negated).root = true
-  apply decideBranch_true_of_closed
-  have hc : ((elaborate p .negated).ctx s).contra
-      (((elaborate p .negated).ctx s).settle (elaborate p .negated).root).lits = true := by
-    rw [hxs]
-    exact hm
-  unfold Ctx.closed
-  rw [hc, Bool.true_or]
+/-- What the theory step finds of some literals it finds of more. -/
+theorem clash_mono (hSet : DerTheorySetMonotone) {c : Ctx} {ls ls' : List Lit}
+    (h : ∀ l ∈ ls, l ∈ ls') (hc : c.clash ls = true) : c.clash ls' = true := by
+  unfold Ctx.clash at hc ⊢
+  refine hSet _ _ _ _ _ ?_ hc
+  intro l hl
+  rcases List.mem_append.1 hl with h1 | h1
+  · exact List.mem_append_left _ h1
+  · exact List.mem_append_right _ (h l h1)
+
+/-- A settled set holds no literal each side of which is contradictory with
+it. -/
+theorem settled_no_dead (hSet : DerTheorySetMonotone) {c : Ctx} {lower : List Lit → Bool}
+    {N : List Lit} (hN : Settled c true lower N)
+    (hlow : ∀ ls, c.clash ls = true → lower ls = true) {l : Lit} (hl : l ∈ N)
+    (h : ∀ w ∈ sides l, c.clash (N ++ w) = true) : False := by
+  cases l with
+  | ne e =>
+    have hsrc : Source.trial (sides (.ne e)) ∈ c.sources true N := by
+      unfold Ctx.sources
+      refine List.mem_append_right _ ?_
+      show _ ∈ (c.items N).map Source.trial
+      refine List.mem_map.2 ⟨_, ?_, rfl⟩
+      unfold Ctx.items
+      exact List.mem_append_right _ (List.mem_filterMap.2 ⟨_, hl, rfl⟩)
+    refine (hN.keeps hsrc).1 (List.filter_eq_nil_iff.2 (fun w hw => ?_))
+    rw [hlow _ (h w hw)]
+    exact Bool.false_ne_true
+  | _ =>
+    have h1 := h _ (List.mem_singleton.2 rfl)
+    have h2 : c.clash N = true := by
+      refine clash_mono hSet (sub_append (fun _ h => h) (fun m hm => ?_)) h1
+      rw [List.mem_singleton.1 hm]
+      exact hl
+    rw [hN.clash] at h2
+    cases h2
+
+/-- A case one of whose literals has only contradictory sides is refuted by a
+trial. -/
+theorem refutes_of_dead (hSet : DerTheorySetMonotone) {c : Ctx} {N w : List Lit} {l : Lit}
+    (hl : l ∈ w) (h : ∀ v ∈ sides l, c.clash (N ++ v) = true) (n : Nat) :
+    c.refutes (n + 1) (N ++ w) = true := by
+  show (c.close true (c.refutes n) (N ++ w)).isNone = true
+  cases hcl : c.close true (c.refutes n) (N ++ w) with
+  | none => rfl
+  | some M =>
+    exfalso
+    obtain ⟨hsub, hM⟩ := close_settled _ _ (Nat.lt_succ_self _) M hcl
+    refine settled_no_dead hSet hM (fun ls h1 => refutes_of_clash h1 n)
+      (hsub l (List.mem_append_right _ hl)) (fun v hv => ?_)
+    refine clash_mono hSet ?_ (h v hv)
+    intro x hx
+    rcases List.mem_append.1 hx with h1 | h1
+    · exact List.mem_append_left _ (hsub x (List.mem_append_left _ h1))
+    · exact List.mem_append_right _ h1
+
+/-- That a truth value holds one variant is contradictory with that it holds
+the other. -/
+theorem truth_clash (hS : DerSolveExact) {c : Ctx} {N : List Lit} {t : Atom} (b : Bool)
+    (h : truthLit t (!b) ∈ N) : ∀ w ∈ sides (truthLit t b), c.clash (N ++ w) = true := by
+  intro w hw
+  have hw' : w = [truthLit t b] := by
+    cases b <;> exact List.mem_singleton.1 hw
+  subst hw'
+  unfold Ctx.clash
+  cases b
+  · refine theory_of_eqs hS (e := Affine.var t - Affine.ofConst 0)
+      (d := Affine.var t - Affine.ofConst 1)
+      (List.mem_append_right _ (List.mem_append_left _ h))
+      (List.mem_append_right _ (List.mem_append_right _ (List.mem_singleton.2 rfl))) ?_
+    intro v h1 h2
+    rw [Elaborate.eval_var_sub_const] at h1 h2
+    omega
+  · refine theory_of_eqs hS (e := Affine.var t - Affine.ofConst 1)
+      (d := Affine.var t - Affine.ofConst 0)
+      (List.mem_append_right _ (List.mem_append_left _ h))
+      (List.mem_append_right _ (List.mem_append_right _ (List.mem_singleton.2 rfl))) ?_
+    intro v h1 h2
+    rw [Elaborate.eval_var_sub_const] at h1 h2
+    omega
+
+/-- Where one element of a list is `e`'s and no other is `p`'s, `p` keeps none
+or that one. -/
+theorem filter_one {α : Type} {p e : α → Bool} {q : α} : ∀ {l : List α}, l.filter e = [q] →
+    (∀ x ∈ l, e x = false → p x = false) → l.filter p = [] ∨ l.filter p = [q]
+  | [], h, _ => by simp at h
+  | x :: l, h, hp => by
+    cases he : e x with
+    | false =>
+      have h1 : (x :: l).filter e = l.filter e :=
+        List.filter_cons_of_neg (by rw [he]; exact Bool.false_ne_true)
+      have h2 : (x :: l).filter p = l.filter p :=
+        List.filter_cons_of_neg (by rw [hp x List.mem_cons_self he]; exact Bool.false_ne_true)
+      rw [h1] at h
+      rw [h2]
+      exact filter_one h (fun y hy => hp y (List.mem_cons_of_mem _ hy))
+    | true =>
+      have h0 : (x :: l).filter e = x :: l.filter e := List.filter_cons_of_pos he
+      rw [h0] at h
+      obtain ⟨h1, h2⟩ := List.cons.inj h
+      have h3 : l.filter p = [] := by
+        refine List.filter_eq_nil_iff.2 (fun y hy => ?_)
+        have h4 : e y = false := Bool.eq_false_iff.2 (List.filter_eq_nil_iff.1 h2 y hy)
+        rw [hp y (List.mem_cons_of_mem _ hy) h4]
+        exact Bool.false_ne_true
+      cases hx : p x with
+      | false =>
+        have h5 : (x :: l).filter p = l.filter p :=
+          List.filter_cons_of_neg (by rw [hx]; exact Bool.false_ne_true)
+        exact Or.inl (h5.trans h3)
+      | true =>
+        have h5 : (x :: l).filter p = x :: l.filter p := List.filter_cons_of_pos hx
+        exact Or.inr (by rw [h5, h3, h1])
+
+/-- A definition's cases are tried at every set of literals. -/
+theorem trial_of_def {c : Ctx} {N : List Lit} {cs : List (List Lit)} (h : cs ∈ c.defs) :
+    Source.trial cs ∈ c.sources true N := by
+  unfold Ctx.sources
+  refine List.mem_append_right _ ?_
+  show _ ∈ (c.items N).map Source.trial
+  refine List.mem_map.2 ⟨_, ?_, rfl⟩
+  unfold Ctx.items
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ h))
+
+/-- Each side of a literal the basis finds contradictory by its members is
+contradictory with a set settled where trials are made. -/
+theorem dead_sides (hS : DerSolveExact) (hSet : DerTheorySetMonotone) {c : Ctx} {N : List Lit}
+    (hN : Settled c true (c.refutes 1) N) {defs : List Def} (hdefs : ∀ d ∈ defs, d.cases ∈ c.defs)
+    (hgains : ∀ d ∈ defs, ∀ w ∈ d.cases, ∀ l ∈ w, l ∈ c.gains) {ask : List Lit → Bool}
+    (hask : ∀ w, ask w = true → c.clash (N ++ w) = true) :
+    ∀ (k : Nat) (m : Lit), dead ask defs k m = true → ∀ w ∈ sides m, c.clash (N ++ w) = true
+  | 0, m, h, w, hw => by
+    unfold dead at h
+    exact hask w (List.all_eq_true.1 h w hw)
+  | k + 1, m, h, w, hw => by
+    unfold dead at h
+    rcases Bool.or_eq_true_iff.1 h with h | h
+    · exact hask w (List.all_eq_true.1 h w hw)
+    obtain ⟨d, hd, h⟩ := List.any_eq_true.1 h
+    obtain ⟨b, _, h⟩ := List.any_eq_true.1 h
+    obtain ⟨h, hall⟩ := Bool.and_eq_true_iff.1 h
+    obtain ⟨hm, hq⟩ := Bool.and_eq_true_iff.1 h
+    have hm' : m = truthLit d.atom b := beq_iff_eq.1 hm
+    have hq' := beq_iff_eq.1 hq
+    subst hm'
+    have hin : truthLit d.atom (!b) ∈ N := by
+      have hother : ∀ v ∈ d.cases, (v == [truthLit d.atom (!b)]) = false →
+          (!c.refutes 1 (N ++ v)) = false := by
+        intro v hv hne
+        have h1 : c.refutes 1 (N ++ v) = true := by
+          rcases Bool.or_eq_true_iff.1 (List.all_eq_true.1 hall v hv) with h2 | h2
+          · rcases Bool.or_eq_true_iff.1 h2 with h3 | h3
+            · rw [hne] at h3
+              cases h3
+            · exact refutes_of_clash (hask v h3) 1
+          · obtain ⟨l, hl, h3⟩ := List.any_eq_true.1 h2
+            exact refutes_of_dead hSet hl
+              (dead_sides hS hSet hN hdefs hgains hask k l h3) 0
+        rw [h1]
+        rfl
+      have hkeep := hN.keeps (trial_of_def (hdefs d hd))
+      have hmem : [truthLit d.atom (!b)] ∈ d.cases := by
+        have h1 : [truthLit d.atom (!b)] ∈
+            d.cases.filter (fun w => w == [truthLit d.atom (!b)]) := by
+          rw [hq']
+          exact List.mem_singleton.2 rfl
+        exact (List.mem_filter.1 h1).1
+      rcases filter_one hq' hother with h1 | h1
+      · exact absurd h1 hkeep.1
+      · exact hkeep.2 _ h1 (hgains d hd _ hmem) _ (List.mem_singleton.2 rfl)
+    exact truth_clash hS b hin w hw
+
+/-- Where contradiction is monotone, a problem the basis decides is refuted by
+the derivation's decision. -/
+theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
+    (hSet : DerTheorySetMonotone) (s : Strategy) (p : Problem) (hb : basis s.theory p = true) :
+    (elaborate p .negated).refuted s = true := by
+  obtain ⟨⟨rs, hrs⟩, hlits, hbounds⟩ := complete_grows p .negated
+  obtain ⟨T, hTe⟩ : ∃ T, truthTags p.ranges = T := ⟨_, rfl⟩
+  have hst : (elaborate p .negated).st = (complete p .negated).1.name T := by
+    rw [← hTe]
+    rfl
+  generalize hce : (elaborate p .negated).ctx s = c
+  have hcr : c.reads = (St.init p .negated).1.reads ++ rs := by
+    rw [← hce]
+    show (elaborate p .negated).st.reads = _
+    rw [hst]
+    exact hrs
+  have hcb : c.bounds = (St.init p .negated).1.bounds := by
+    rw [← hce]
+    show (elaborate p .negated).st.bounds = _
+    rw [hst]
+    exact hbounds
+  have hcs : c.strat = s := by
+    rw [← hce]
+    rfl
+  have hcd : c.defs = (elaborate p .negated).st.defs.map (·.cases) := by
+    rw [← hce]
+    rfl
+  show ((elaborate p .negated).ctx s).refutes trialLevels (elaborate p .negated).st.lits = true
+  rw [hce]
+  cases hcl : c.close true (c.refutes 1) (elaborate p .negated).st.lits with
+  | none =>
+    show (c.close true (c.refutes 1) (elaborate p .negated).st.lits).isNone = true
+    rw [hcl]
+    rfl
+  | some N =>
+    exfalso
+    obtain ⟨hsub, hN⟩ := close_settled _ _ (Nat.lt_succ_self _) N hcl
+    -- the named problem's literals and definitions
+    have h0 : AnyDef ⟨(complete p .negated).1.next, [], [], []⟩ :=
+      fun _ _ h => absurd h List.not_mem_nil
+    have hmem : ∀ m ∈ (Names.conj T (St.init p .negated).1.lits
+        ⟨(complete p .negated).1.next, [], [], []⟩).1, m ∈ N := by
+      intro m hm
+      rw [← hlits] at hm
+      refine hsub m ?_
+      rw [hst]
+      exact List.mem_append_left _ hm
+    have hdef : ∀ d ∈ (Names.conj T (St.init p .negated).1.lits
+        ⟨(complete p .negated).1.next, [], [], []⟩).2.defs, d.cases ∈ c.defs := by
+      intro d hd
+      rw [← hlits] at hd
+      rw [hcd, hst]
+      refine List.mem_map.2 ⟨d, List.mem_append_right _ ?_, rfl⟩
+      exact (choices_keeps T _ _).2 d ((defns_keeps T _ _).2 d
+        ((impls_keeps T _ _).2 d ((impls_keeps T _ _).2 d hd)))
+    have hgain : ∀ d ∈ (Names.conj T (St.init p .negated).1.lits
+        ⟨(complete p .negated).1.next, [], [], []⟩).2.defs, ∀ w ∈ d.cases, ∀ l ∈ w, l ∈ c.gains := by
+      intro d hd w hw l hl
+      rw [← hlits] at hd
+      have hd' : d ∈ (elaborate p .negated).st.defs := by
+        rw [hst]
+        exact List.mem_append_right _ ((choices_keeps T _ _).2 d ((defns_keeps T _ _).2 d
+          ((impls_keeps T _ _).2 d ((impls_keeps T _ _).2 d hd))))
+      rw [← hce]
+      show l ∈ (elaborate p .negated).gains _
+      unfold Elab.gains Elab.source
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_right _ (List.mem_flatMap.2 ⟨d, hd', List.mem_flatten.2 ⟨w, hw, hl⟩⟩))))
+    -- what the theory step finds of settled literals and a way, it finds of
+    -- all settled literals with that way
+    have hcon : ∀ ls w, (∀ l ∈ ls, l ∈ N) →
+        theory s.theory (St.init p .negated).1.reads
+          ((St.init p .negated).1.bounds ++ (ls ++ w)) = true →
+        c.clash (N ++ w) = true := by
+      intro ls w hls hb'
+      have h2 := hM s.theory _ rs _ [] hb'
+      unfold Ctx.clash
+      rw [hcs, hcr, hcb]
+      refine hSet _ _ _ _ _ ?_ h2
+      intro l hl
+      rw [List.append_nil] at hl
+      rcases List.mem_append.1 hl with h3 | h3
+      · exact List.mem_append_left _ h3
+      · refine List.mem_append_right _ ?_
+        rcases List.mem_append.1 h3 with h4 | h4
+        · exact List.mem_append_left _ (hls l h4)
+        · exact List.mem_append_right _ h4
+    have hin : ∀ w, c.clash (N ++ w) = true → (∀ l ∈ w, l ∈ N) → False := by
+      intro w h1 h2
+      unfold Ctx.clash at h1
+      have h3 : c.clash N = true := by
+        unfold Ctx.clash
+        refine hSet _ _ _ _ _ ?_ h1
+        intro l hl
+        rcases List.mem_append.1 hl with h4 | h4
+        · exact List.mem_append_left _ h4
+        · exact List.mem_append_right _ (sub_append (fun _ h => h) h2 l h4)
+      rw [hN.clash] at h3
+      cases h3
+    have hno : ∀ l ∈ N, (∀ w ∈ sides l, c.clash (N ++ w) = true) → False :=
+      fun l hl h => settled_no_dead hSet hN (fun ls h1 => refutes_of_clash h1 1) hl h
+    cases hg : p.goal with
+    | clause sc =>
+      unfold basis at hb
+      rw [hg, hTe] at hb
+      exact hin [] (hcon _ [] hmem (by rw [List.append_nil]; exact hb))
+        (fun _ h => absurd h List.not_mem_nil)
+    | rel g =>
+      unfold basis at hb
+      rw [hg, hTe] at hb
+      dsimp only at hb
+      have hinit : (St.init p .negated).1.lits = (St.init p .absent).1.lits ++ [g.neg] := by
+        unfold St.init
+        rw [hg]
+        simp [goalLits]
+      rw [hinit, conj_snoc] at hmem hdef hgain
+      have hd1 := (conj_keeps T (St.init p .absent).1.lits _).1 h0
+      generalize Names.conj T (St.init p .absent).1.lits
+        ⟨(complete p .negated).1.next, [], [], []⟩ = a at hb hmem hdef hgain hd1
+      have hknown : ∀ m ∈ a.1, m ∈ N := fun m hm => hmem m (List.mem_append_left _ hm)
+      have hm1 : ∀ m ∈ (Names.absorb T false (Names.row T g.neg true a.2)).1, m ∈ N :=
+        fun m hm => hmem m (List.mem_append_right _ hm)
+      have hd2 : AnyDef (Names.row T g.neg true a.2).2 := (row_keeps T g.neg true a.2).1 hd1
+      have hask : ∀ w, theory s.theory (St.init p .negated).1.reads
+          ((St.init p .negated).1.bounds ++ (a.1 ++ w)) = true → c.clash (N ++ w) = true :=
+        fun w hw => hcon a.1 w hknown hw
+      dsimp only at hdef hgain
+      clear hmem
+      generalize Names.row T g.neg true a.2 = r at hb hm1 hdef hgain hd2
+      have hkeep := (absorb_keeps T false r).2
+      have hdead : ∀ k m, dead (fun w => theory s.theory (St.init p .negated).1.reads
+          ((St.init p .negated).1.bounds ++ (a.1 ++ w))) r.2.defs k m = true →
+          ∀ w ∈ sides m, c.clash (N ++ w) = true :=
+        dead_sides hS hSet hN (fun d hd => hdef d (hkeep d hd)) (fun d hd => hgain d (hkeep d hd)) hask
+      obtain ⟨⟨k, ms⟩, n2⟩ := r
+      cases k with
+      | false =>
+        have hms : ∀ m ∈ ms, m ∈ N := by
+          intro m hm
+          refine hm1 m ?_
+          unfold Names.absorb
+          simp only [ite_true]
+          exact hm
+        rcases Bool.or_eq_true_iff.1 hb with hb | hb
+        · -- each way the basis tries is contradictory with the settled literals
+          have hways : ∀ w ∈ rowWays (false, ms), c.clash (N ++ w) = true :=
+            fun w hw => hask w (List.all_eq_true.1 hb w hw)
+          cases hone : oneOf ms with
+          | some x =>
+            have hr : rowWays (false, ms) = sides x := by simp only [rowWays, hone]
+            rw [hr] at hways
+            exact hno x (hms x (oneOf_some hone).1) hways
+          | none =>
+            have hr : rowWays (false, ms) = [ms] := by simp only [rowWays, hone]
+            rw [hr] at hways
+            exact hin ms (hways ms (List.mem_singleton.2 rfl)) hms
+        · unfold byMembers at hb
+          simp only [Bool.false_eq_true, ite_false] at hb
+          rcases Bool.or_eq_true_iff.1 hb with hb | hb
+          · obtain ⟨m, hm, hb⟩ := List.any_eq_true.1 hb
+            exact hno m (hms m hm) (hdead _ m hb)
+          · -- a fact holds the disjunction the row denies, so its definition
+            -- leaves no case
+            unfold statedIn at hb
+            obtain ⟨d, hd, hb⟩ := List.any_eq_true.1 hb
+            obtain ⟨hb, hall⟩ := Bool.and_eq_true_iff.1 hb
+            have ht := hknown _ (List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hb).1)
+            refine (hN.keeps (trial_of_def (hdef d (hkeep d hd)))).1
+              (List.filter_eq_nil_iff.2 (fun w hw => ?_))
+            have hcw : c.clash (N ++ w) = true := by
+              rcases Bool.or_eq_true_iff.1 (List.all_eq_true.1 hall w hw) with h1 | h1
+              · rw [beq_iff_eq.1 h1]
+                exact truth_clash hS false ht _ (List.mem_singleton.2 rfl)
+              · refine clash_mono hSet ?_ (hask _ (Bool.and_eq_true_iff.1 h1).2)
+                exact sub_append (fun _ h => List.mem_append_left _ h)
+                  (sub_append (fun m hm => List.mem_append_left _ (hms m hm))
+                    (fun _ h => List.mem_append_right _ h))
+            rw [refutes_of_clash hcw 1]
+            exact Bool.false_ne_true
+      | true =>
+        have hside : ∀ m ∈ ms, ∀ w ∈ sides m, c.clash (N ++ w) = true := by
+          rcases Bool.or_eq_true_iff.1 hb with hb | hb
+          · have hways : ∀ w ∈ ms.flatMap sides, c.clash (N ++ w) = true :=
+              fun w hw => hask w (List.all_eq_true.1 hb w hw)
+            exact fun m hm w hw => hways w (List.mem_flatMap.2 ⟨m, hm, hw⟩)
+          · unfold byMembers at hb
+            simp only [ite_true] at hb
+            exact fun m hm => hdead _ m (List.all_eq_true.1 hb m hm)
+        unfold Names.absorb at hm1 hdef
+        simp only [Bool.true_eq_false, ite_false] at hm1 hdef
+        unfold Names.single at hm1 hdef
+        cases hone : oneOf ms with
+        | some x =>
+          rw [hone] at hm1
+          exact hno x (hm1 x (List.mem_singleton.2 rfl)) (hside x (oneOf_some hone).1)
+        | none =>
+          rw [hone] at hm1 hdef
+          simp only [ite_true] at hm1 hdef
+          obtain ⟨ns, hns, hd⟩ := any_opened T hd2 ms
+          have hsrc := hdef _ hd
+          have ht := hm1 _ (List.mem_singleton.2 rfl)
+          generalize (n2.any T ms).1 = t at hsrc ht
+          have hs : Source.cases ([truthLit t false] :: ns.flatMap sides) ∈ c.sources true N := by
+            unfold Ctx.sources
+            exact List.mem_append_left _ (List.mem_append_left _
+              (List.mem_append_right _ (List.mem_map.2 ⟨_, hsrc, rfl⟩)))
+          refine (hN.keeps hs).1 (List.filter_eq_nil_iff.2 (fun w hw => ?_))
+          have hcw : c.clash (N ++ w) = true := by
+            rcases List.mem_cons.1 hw with rfl | hw
+            · unfold Ctx.clash
+              refine theory_of_eqs hS (e := Affine.var t - Affine.ofConst 0)
+                (d := Affine.var t - Affine.ofConst 1)
+                (List.mem_append_right _ (List.mem_append_left _ ht))
+                (List.mem_append_right _ (List.mem_append_right _ (List.mem_singleton.2 rfl))) ?_
+              intro v h1 h2
+              rw [Elaborate.eval_var_sub_const] at h1 h2
+              omega
+            · obtain ⟨m, hm, hw⟩ := List.mem_flatMap.1 hw
+              exact hside m (hns m hm) w hw
+          unfold Ctx.contra
+          rw [hcw, Bool.or_true]
+          exact Bool.false_ne_true
 
 end Kernel.Der.Decide
 
@@ -818,27 +1296,30 @@ namespace Kernel
 
 open Der
 
-/-- DER-1 step 4: where the theory step is sound, the decision closes no
+/-- DER-1 step 4: where the theory step is sound, the decision refutes no
 completed problem a valuation makes true. -/
 theorem derDecisionSound : DerDecisionSound := by
-  intro hT s e I hst hall
+  intro hT s e I hst href
   obtain ⟨hreads, hlits, himpl, hdefs, hchoices⟩ := hst
   have hc : Der.Decide.CtxSat (e.ctx s) I :=
-    ⟨hreads, fun l hl => hlits l (List.mem_append.2 (Or.inr hl)), hdefs⟩
-  have hroot : Der.Decide.Sat I e.root :=
-    ⟨fun l hl => hlits l (List.mem_append.2 (Or.inl hl)), hchoices, himpl⟩
-  have hf := Der.Decide.decideBranch_false hT hc ((itemUniverse e.st).length + 1)
-    (itemUniverse e.st) e.root (by omega) hroot
-  have ht : (e.ctx s).decideBranch (itemUniverse e.st) e.root = true := hall
+    ⟨hreads, fun l hl => hlits l (List.mem_append.2 (Or.inr hl)),
+      fun i hi => himpl i (List.mem_append.2 (Or.inl hi)),
+      fun i hi => himpl i (List.mem_append.2 (Or.inr hi)),
+      fun d hd => by
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hd
+        exact hdefs x hx, hchoices⟩
+  have hf := Der.Decide.refutes_sound hT hc trialLevels e.st.lits
+    (fun l hl => hlits l (List.mem_append.2 (Or.inl hl)))
+  have ht : (e.ctx s).refutes trialLevels e.st.lits = true := href
   rw [hf] at ht
-  exact Bool.false_ne_true ht
+  cases ht
 
 /-- DER-3, where contradiction is monotone: what the basis decides, the
 derivation proves, unless the problem is over a ceiling. -/
-theorem derBasisWithinDerivation_of_monotone :
-    DerContradictionMonotone → DerBasisWithinDerivation := by
-  intro hM s p _ hb hceil
-  have hall := Der.Decide.allClosed_of_basis hM s p hb
+theorem derBasisWithinDerivation_of (hS : DerSolveExact) (hM : DerContradictionMonotone)
+    (hSet : DerTheorySetMonotone) : DerBasisWithinDerivation := by
+  intro s p _ hb hceil
+  have hall := Der.Decide.refuted_of_basis hS hM hSet s p hb
   simp only [derive, hceil, hall, ite_true]
 
 end Kernel

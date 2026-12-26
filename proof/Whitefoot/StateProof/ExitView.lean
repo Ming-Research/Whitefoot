@@ -11,7 +11,8 @@ file shows that a state covering the arrival at the exit gives a view that
 describes the frame of the return (`exitView_modelsUnder`) under the
 valuation that gives the view's own roots no place (`viewValuation`), and
 that the view on a route describes the frame of the return with the route's
-field binders bound to the payload's fields (`onRoute_models`).
+field binders bound to the payload's fields (`onRoute_models`). Both
+valuations keep what the exit's state gives (`KeepsExit`).
 
 The view adds a node, roots and names to the covering state and keeps its
 facts. Its nodes are named apart from the state's, its roots apart from the
@@ -1667,8 +1668,29 @@ theorem route_distinct {τ : RelSetting} {ctx : PlaceCtx τ} {rt : Route} (h : r
   exact ⟨(nodup_of_eraseDups _ _ (Nat.le_refl _)).2 (key.1.trans (List.length_map ..).symm),
     (nodup_of_eraseDups _ _ (Nat.le_refl _)).2 key.2⟩
 
+/-- A valuation of a state a view grows from another keeps the join choices,
+the places of the other's roots and the contents of its nodes. -/
+def KeepsExit (st T : State σ) (v w : SValuation) : Prop :=
+  w.took = v.took ∧ (∀ x, (st.rootVer x).isSome = true → w.place x = v.place x) ∧
+    ∀ n ∈ st.nodes, contentIn (evalAll σ w T) n.name = contentIn (evalAll σ v st) n.name
+
+theorem view_keepsExit {st V T : State σ} {x W variant : String} {ty : σ.Ty} {P : Prop} {done : List FieldBind}
+    {N : List (SNode σ)} (hw : st.WellFormed = true) (hT : ViewInv st V x W variant ty P done T N) (v : SValuation) :
+    KeepsExit st T v (viewValuation st T v) := by
+  obtain ⟨hnr, hro, _⟩ := wf_parts hw
+  refine ⟨rfl, fun y hy => view_place fun ⟨_, h2⟩ => ?_, view_contents v hT.nodes hnr hro hT.nr hT.ro ?_⟩
+  · rw [Option.isNone_iff_eq_none.1 h2] at hy
+    cases hy
+  · intro R h1 h2
+    obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 h1
+    rcases hT.roots (R, ver) (mem_of_lookup _ hv) with hm | ⟨_, hn⟩
+    · have h3 : (st.rootVer R).isSome = true := lookup_isSome_of_mem hm
+      rw [Option.isNone_iff_eq_none.1 h2] at h3
+      cases h3
+    · exact hn
+
 /-- The view of an exit on a route the returned value holds describes the
-frame of the route's fields. -/
+frame of the route's fields, under a valuation that keeps the exit's. -/
 theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {r : String}
     {a : ArrivalAt σ} {v : SValuation} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} {rt : Route} {g : RelFrame σ.toRelSetting} {site : String}
@@ -1681,7 +1703,8 @@ theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       (.isV (.name sig.contract.result) false rt.variant) = some true)
     (hg : payloadFrame σ (returnFrame σ params result a.entry a.store a.history) sig.contract.result rt = some g)
     (hsite : ExitName site) :
-    Models σ ((exitView sig st r).onRoute r rt.variant rt.binds site) g := by
+    ∃ w, KeepsExit st ((exitView sig st r).onRoute r rt.variant rt.binds site) v w ∧
+      ModelsUnder σ ((exitView sig st r).onRoute r rt.variant rt.binds site) g w := by
   obtain ⟨V0, R0, hs⟩ := exitView_shape sig st r hret.2.2.2.2.2.1 hnd
   generalize exitView sig st r = V at hs ⊢
   obtain ⟨e, fields, he, _, rfl, hall, hfields⟩ := payloadFrame_spec hg
@@ -1737,7 +1760,7 @@ theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
         (fun b' _ => ⟨(fun h => by cases h), (fun h => by cases h)⟩) hpf
       exact ⟨_, done, N, hN, fun b' => (hmem b').trans ⟨fun h => h.elim id (fun h => by cases h), Or.inl⟩⟩
   obtain ⟨W, done, N, hN, hdone⟩ := hfin
-  exact ⟨_, view_modelsUnder hl hw hrv hcov hkept hret hs hN (fun _ => hisv)
+  exact ⟨_, view_keepsExit hw hN v, view_modelsUnder hl hw hrv hcov hkept hret hs hN (fun _ => hisv)
     (fun b hb => hall b ((hdone b).1 hb))
     (fun fe hfe => by
       obtain ⟨b, hb, h2⟩ := hfields fe hfe

@@ -57,6 +57,10 @@ structure Machine (P : Type) where
   /-- Bindings whose current lifetime has ended in an activation still in
   the store. A whole-root write begins a new lifetime at a reused root. -/
   endedBindings : List Root := []
+  /-- The point each overlap site reached so far was launched at, by the
+  origin that reached it and how many sites that origin reached before. No
+  step reads it. -/
+  launches : List ((StrandId × Nat) × P) := []
 
 namespace Machine
 
@@ -82,9 +86,22 @@ def walk? (m : Machine P) (o : ObjId) : Option (Owned → List ObjId) :=
 def setObj (m : Machine P) (o : ObjId) (ob : Obj) : Machine P :=
   { m with objects := m.objects.map fun (i, x) => if i == o then (i, ob) else (i, x) }
 
+/-- The machine with a site's launch recorded. -/
+def noteLaunch (m : Machine P) (o : StrandId) (site : Nat) (pt : P) : Machine P :=
+  { m with launches := ((o, site), pt) :: m.launches }
+
 /-- What an origin has used so far. -/
 def counts (m : Machine P) (o : StrandId) : Counts :=
   ((m.origins.find? (·.1 == o)).map (·.2)).getD {}
+
+theorem noteLaunch_counts (m : Machine P) (o : StrandId) (site : Nat) (pt : P) (y : StrandId) :
+    (m.noteLaunch o site pt).counts y = m.counts y := rfl
+
+theorem noteLaunch_strands (m : Machine P) (o : StrandId) (site : Nat) (pt : P) :
+    (m.noteLaunch o site pt).strands = m.strands := rfl
+
+theorem noteLaunch_store (m : Machine P) (o : StrandId) (site : Nat) (pt : P) :
+    (m.noteLaunch o site pt).store = m.store := rfl
 
 /-- The machine with an origin's counts replaced. -/
 def setCounts (m : Machine P) (o : StrandId) (c : Counts) : Machine P :=
@@ -196,7 +213,7 @@ def share (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (des
     else .error "a share of an object every handle of which has ended"
   | none => .error "a share of no object"
 
--- spec EXEC-2 bcf213e81883a221
+-- spec EXEC-2 9c61a5e7d432507d
 /-- The end of one handle of `o`: by its consumption, by a close (`receiver`,
 the place the close's result goes to), by its release, or by the completion
 of an atomic statement, which counted as one handle from the step that began
@@ -302,7 +319,7 @@ def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : P
   | _, false, _, _ => .error "a close whose place does not admit the state's write"
   | _, _, _, _ => .error "a close of a place that holds no handle"
 
--- spec SHARE-2 1e6eadba342a1a2b
+-- spec SHARE-2 68d11f1e3039559a
 /-- An atomic statement begins, having read its one handle: from this step
 it counts as one handle of the object that handle names, until it completes
 [EXEC-2]; it takes effect at a later step [SHARE-3]. It read a handle of the

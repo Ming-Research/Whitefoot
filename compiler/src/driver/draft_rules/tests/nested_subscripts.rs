@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::requirement_subscripts::{decided, decided_of, field};
-use super::{APART, MAIN, judge, span};
+use super::{KEPT, MAIN, judge, span};
 use crate::semantic::ProofReceipts;
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::kernel::permission::recording::Recording;
@@ -46,14 +46,14 @@ fn caller(callee: &str, width: &str) -> String {
     )
 }
 
-/// `probe`, whose last statement returns 0, with a loop before it that leaves
-/// it to the active verdict.
-fn undecided(probe: &str) -> String {
+/// `probe`, whose last statement returns 0, with an equality before it that
+/// leaves it to the active verdict.
+pub(super) fn undecided(probe: &str) -> String {
     probe
         .replacen("probe(", "probe(out: &[u64], ", 1)
         .replacen(" pure ", " writes(out) ", 1)
-        .replacen("reads(b) {", "reads(b), writes(out) {", 1)
-        .replacen("\n  return 0_u64;\n}\n", &format!("\n{APART}  return 0_u64;\n}}\n"), 1)
+        .replacen("reads(b) ", "reads(b), writes(out) ", 1)
+        .replacen("\n  return 0_u64;\n}\n", &format!("\n{KEPT}  return 0_u64;\n}}\n"), 1)
 }
 
 /// Checks that `source` stops as an unsupported capability, and gives what
@@ -200,7 +200,7 @@ fn a_binding_of_a_nested_clause_stops() {
 fn a_nested_read_beside_a_written_argument_stops_unless_its_root_differs() {
     let source = |run: &str, effects: &str| {
         format!(
-            "fn mark({PLACES}, row: &Slots<u8, 8>) -> r: u64 writes(row.next), writes(row.len) contract {{\n{BOUNDS}{AT_MOST}  requires row^.len < row^.cap;\n}} {{\n  place_back(window: row, value: 0_u8);\n  return 0_u64;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], spare: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 {effects} contract {{\n  requires 5_u64 < rows^.len;\n  requires 5_u64 < spare^.len;\n  requires 0_u64 < b^.len;\n}} {{\n  let at = b^[0_u64].len;\n  if at < rows^.len {{\n    if at != 5_u64 {{\n      if rows^[at].len <= 3_u64 {{\n        if {run}^[5_u64].len < 8_u64 {{\n          return mark(a: rows, b: b, i: 0_u64, row: &{run}^[5_u64]);\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n{MAIN}"
+            "fn mark({PLACES}, row: &Slots<u8, 8>) -> r: u64 writes(row.len), writes(row.next) contract {{\n{BOUNDS}{AT_MOST}  requires row^.len < row^.cap;\n}} {{\n  place_back(window: row, value: 0_u8);\n  return 0_u64;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], spare: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 {effects} contract {{\n  requires 5_u64 < rows^.len;\n  requires 5_u64 < spare^.len;\n  requires 0_u64 < b^.len;\n}} {{\n  let at = b^[0_u64].len;\n  if at < rows^.len {{\n    if at != 5_u64 {{\n      if rows^[at].len <= 3_u64 {{\n        if {run}^[5_u64].len < 8_u64 {{\n          return mark(a: rows, b: b, i: 0_u64, row: &{run}^[5_u64]);\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n{MAIN}"
         )
     };
     unsupported(&source("rows", "reads(b), writes(rows)"));
@@ -211,12 +211,10 @@ fn a_nested_read_beside_a_written_argument_stops_unless_its_root_differs() {
 
 /// [INV-1, PRF-1, ENT-2, MSR-1] a measure below a computed subscript in a
 /// local invariant's target, in a relation a step writes, and in the loop
-/// invariant a step names. The active rules admit an offset that is a measure
-/// without a subscript, for which the flow has no value, so it stops, and
-/// reject one read below a subscript. The draft's rules admit both [REL-2],
-/// and both stop: a local invariant and its certificate are keyed by the
-/// record the active formation makes. Alone, a loop invariant of either form
-/// is the new checker's to prove.
+/// invariant a step names, under the active rules, which admit an offset that
+/// is a measure without a subscript, for which the flow has no value, so it
+/// stops, and reject one read below a subscript. Alone, a loop invariant of
+/// either form is the new checker's to prove under the draft's [REL-2].
 #[test]
 fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
     let source = |bound: &str, statements: &str| {
@@ -238,7 +236,6 @@ fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
             (named, "INV-1"),
         ] {
             let source = source(bound, &statements);
-            unsupported(&source);
             let failure = judge(&source, RuleSet::Active).expect_err(&source);
             if admitted {
                 assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
