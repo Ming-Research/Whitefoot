@@ -728,7 +728,7 @@ private def cursorWrites : EffRow := [ent .writes "part" [.field "at"], ent .wri
 /-- `helper(part: &capped, limit, other)`, which writes `other.value` and
 names its second parameter as the type of `part` names a constant. -/
 def besideConstant (mode : PassMode) : Boundary FTy Clause :=
-  bnd [refP "part" .capped, { name := "limit", mode, type := .record }, refP "other" .mark]
+  bnd [refP "part" .capped, { name := "limit", mode, type := .record }, refP "other"]
     [ent .writes "other" [.field "value"]]
 
 -- The constant is the declaring type's, so a call replaces it by no argument.
