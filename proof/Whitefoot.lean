@@ -1389,6 +1389,7 @@ import Whitefoot.DescribeProof.SourceForms
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.Others

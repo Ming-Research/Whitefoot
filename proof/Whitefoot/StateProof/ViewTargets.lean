@@ -1,5 +1,6 @@
 import Whitefoot.StateProof.OperandViews
 import Whitefoot.StateProof.ReadKey
+import Whitefoot.StateProof.ExitView
 
 /-!
 # The targets of a reference a view binds (part L8)
@@ -14,7 +15,7 @@ of the reference, the view selects it of the bound name
 
 namespace Kernel
 
-open StateProof StateProof.Growing
+open StateProof StateProof.Growing ExitProof
 
 variable {σ : StateSetting}
 

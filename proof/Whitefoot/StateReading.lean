@@ -230,7 +230,8 @@ named constants hold at the start of an execution.
 - `counts`: each value of `u64` is a value of the type a length is read at
   [MSR-1].
 - `integers`: an integer's value is of its own type alone, so that a clause
-  given a literal for a name reads what the literal's node holds [TYPE-1]. -/
+  given a literal for a name reads what the literal's node holds [TYPE-1].
+- `unmeasured`: an integer's type has no measure [TYPE-12]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
@@ -283,6 +284,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
   integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
     ty = σ.int bits signed
+  unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned), σ.measure (σ.int bits signed) m w = none
 
 end Types
 

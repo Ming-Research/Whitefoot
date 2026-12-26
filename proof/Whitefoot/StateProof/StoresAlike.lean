@@ -277,7 +277,7 @@ theorem names_agree {f : RelFrame σ} (h : Agree f s1 s2) (y : String) : NameSim
     | none => rfl
     | some c1 c2 ty e same => simp only [value_agree same]
   read := name_agree h false y
-  isRead := rfl
+  operand := rfl
   ent := fun _ => ⟨name_agree h true y, by
     show ((readAt σ (within f s1) true (.name y)).bind curVal).map Val.ofOwned =
       ((readAt σ (within f s2) true (.name y)).bind curVal).map Val.ofOwned

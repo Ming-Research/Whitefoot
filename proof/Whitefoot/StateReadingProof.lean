@@ -148,7 +148,9 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     (constants : ∀ x, σ.constant x = none)
     (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true)
     (integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
-      ty = σ.int bits signed) :
+      ty = σ.int bits signed)
+    (unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned),
+      σ.measure (σ.int bits signed) m w = none) :
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
@@ -229,6 +231,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     exact absurd h (by simp)
   counts := counts
   integers := integers
+  unmeasured := unmeasured
 
 end Facts
 
@@ -286,6 +289,11 @@ theorem secondCaseTyped_integer {bits : Nat} {signed : Bool} {z : Int} {t : MT}
   split at h
   · exact absurd h (by simp [Owned.arraySlots])
   · exact mtTyped_integer h
+
+theorem secondCase_unmeasured {bits : Nat} {signed : Bool} {m : String} {w : Owned} :
+    secondCaseRelSetting.measure (.owned (.int bits signed)) m w = none := by
+  show (if (m == "len") = true then (lengthOf? (.owned (.int bits signed)) w).map Int.ofNat else none) = none
+  split <;> rfl
 
 theorem ownedTy_some {t : MT} {u : Ty} (h : t.ownedTy? = some u) : t = .owned u := by
   cases t with
@@ -497,7 +505,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
-    (fun _ _ _ _ => mtTyped_integer)
+    (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
@@ -615,7 +623,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
-    (fun _ _ _ _ => secondCaseTyped_integer)
+    (fun _ _ _ _ => secondCaseTyped_integer) (fun _ _ _ _ => secondCase_unmeasured)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, secondCaseQueries, ?_⟩
