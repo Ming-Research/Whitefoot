@@ -35,13 +35,15 @@ open Der (Affine Lit VerDef WVal Schema BVar TruthDef Goal Problem)
 
 /-- A version of a problem: a node's value or content, what the frame binds a
 value's name to, a construction with its first `k` fields left out, from
-which the construction is written field by field, and what the alternative `i` of
-a read through a reference gives. -/
+which the construction is written field by field, what the alternative `i` of
+a read through a reference gives, and what a conditional version holds, as the
+case of its condition. -/
 inductive VerKey where
   | node (x : String)
   | raw (x : String)
   | part (x : String) (k : Nat)
   | alt (x : String) (i : Nat)
+  | taken (x : String)
   deriving DecidableEq, Repr
 
 /-- An atom: a read of a version, a term read as the integer it is, whether a
@@ -1068,31 +1070,96 @@ def rowSteps (row : RowRegion) : SPath :=
   | .whole => row.path ++ row.suffix
   | _ => row.path
 
-/-- The fields of a root, of type `ty`, above the place a plain reference with
-one target refers to, those of the path `more` below that included where the
-reference's own path has no other step. -/
-def Env.heldFields (E : Env σ) (src : RangeSource) (ty : σ.Ty) (more : SPath) : Option (List String) :=
-  match E.st.node? (E.holder src.ref) with
-  | some ⟨_, .val (.ref [⟨_, root, ver, path, .plain, none, _⟩]), _⟩ =>
-    if src.projection.isNone && root == src.root && (E.st.tyOf ver).any (σ.sameTy ty) then
-      if path.all isField then
+/-- Whether the path `path` of a root still leads to the part it led to after a
+change at or below the place `place` of the same root: the change is beside the
+path, or below the last part the path takes by the content the part has. The
+part a field selects is the same in every content. -/
+def leadsPast : SPath → SPath → Bool
+  | [], _ => true
+  | s :: path, [] => (s :: path).all isField
+  | .field f :: path, .field g :: place => if f == g then leadsPast path place else true
+  | .payload u f :: path, .payload v g :: place =>
+    if u == v then (if f == g then leadsPast path place else true) else false
+  | .index _ :: path, .index _ :: place => leadsPast path place
+  | _ :: _, _ :: _ => false
+
+/-- The one target a reference has where the condition `c` holds. A reference
+bound again in a loop has two that no condition tells apart, and gets none
+(#2074). -/
+def Env.targetAt (E : Env σ) (c : Cond) : Nat → String → Option RefTarget
+  | 0, _ => none
+  | n + 1, x =>
+    match E.st.node? (E.holder x) with
+    | some ⟨_, .ver (.joined j ins), _⟩ =>
+      (c.find? (·.join == j)).bind fun t => (ins[t.input]?).bind fun y => E.targetAt c n y
+    | some ⟨_, .val (.ref ts), _⟩ =>
+      match ts.filter fun t => !t.cond.any fun a => c.any fun b => a.join == b.join && a.input != b.input with
+      | [t] => if t.capture == .plain && t.projection.isNone then some t else none
+      | _ => none
+    | _ => none
+
+/-- The target of a plain reference to a place of a root of type `ty`, and the
+path from the root that all of the place `more` below it lies at or below: the
+target's, followed by the fields `more` starts with. -/
+def Env.rowPlace (E : Env σ) (c : Cond) (src : RangeSource) (ty : σ.Ty) (more : SPath) : Option (RefTarget × SPath) :=
+  (E.targetAt c E.st.nodes.length src.ref).bind fun t =>
+    if src.projection.isNone && t.root == src.root && (E.st.tyOf t.ver).any (σ.sameTy ty) then
+      some (t, t.path ++
         if ((E.st.tyOf src.ref).bind σ.referent).any fun r =>
-            (fieldsAt σ ty (fieldSteps path)).any fun e => σ.sameTy r e.2 then
-          some (fieldSteps path ++ fieldSteps more)
-        else none
-      else some (fieldSteps path)
+            (pathTy σ ty t.path).any (σ.sameTy r) && (fieldsAt σ r (fieldSteps more)).isSome then
+          (fieldSteps more).map .field
+        else [])
     else none
+
+/-- The version a version a call leaves is made from, and the place the call
+changes, under the condition `c`: what an effect row writes, or what an
+operation table row leaves in a window. -/
+def Env.rowAt (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × RefTarget × SPath) :=
+  match n.kind with
+  | .ver (.region old _ src row) => (E.rowPlace c src n.ty (rowSteps row)).map (old, ·)
+  | .ver (.stored old _ _ t) => (E.rowPlace t.target.cond t.src n.ty []).map (old, ·)
   | _ => none
 
-/-- The version a call's version has the content of apart from a place of
-fields, and the fields: what an effect row writes, and what an operation table
-row leaves in a window, lies at or below them. -/
-def Env.keptFields (E : Env σ) (n : SNode σ) : Option (String × List String) :=
-  (match n.kind with
-    | .ver (.region old _ src row) => (E.heldFields src n.ty (rowSteps row)).map (old, ·)
-    | .ver (.stored old _ _ t) => (E.heldFields t.src n.ty []).map (old, ·)
-    | _ => none).filter fun k =>
-      (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && (fieldsAt σ n.ty k.2).isSome
+/-- Whether a call leaves the path `path` leading where it led, given the
+versions `m` in which it does. -/
+def Env.rowKeepsLead (E : Env σ) (ty : σ.Ty) (path : SPath) (m : List String) (c : Cond) (n : SNode σ) : Bool :=
+  σ.sameTy n.ty ty && (E.rowAt c n).any fun k => m.contains k.1 && leadsPast path k.2.2
+
+/-- Whether the path `path` leads in a version where it led in the older
+versions `m`. -/
+def Env.keepsLead (E : Env σ) (ty : σ.Ty) (path : SPath) (m : List String) (n : SNode σ) : Bool :=
+  match n.kind with
+  | .ver (.write old place _) => σ.sameTy n.ty ty && m.contains old && leadsPast path place
+  | .ver (.cond c _ chosen other) => σ.sameTy n.ty ty && m.contains other &&
+      (m.contains chosen || (E.st.node? chosen).any (E.rowKeepsLead ty path m c))
+  | .ver (.joined _ ins) => σ.sameTy n.ty ty && ins.all fun y => m.contains y
+  | .ver (.header entering pats false) => σ.sameTy n.ty ty && m.contains entering &&
+      ((σ.element ty).isNone || !(σ.slotsPath ty).isEmpty) &&
+      pats.all fun c => c.word.isNone && c.above.isNone && leadsPast path c.path
+  | _ => E.rowKeepsLead ty path m [] n
+
+/-- The versions of a root in which a path leads where it leads in the version
+`base`, in one pass from the oldest. A place a subscript selects is found by the
+content of its container, so a reference's path says nothing of a version in
+which that may be another. -/
+def Env.leads (E : Env σ) (ty : σ.Ty) (path : SPath) (base : String) : List String :=
+  E.st.nodes.foldr (fun n m => if n.name == base || E.keepsLead ty path m n then n.name :: m else m) []
+
+/-- The version a version a call leaves has the content of but at and below a
+place, and the place: the one the call changes where the reference's path leads
+there in that version, and the fields the path starts with elsewhere. -/
+def Env.keptPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPath) :=
+  ((E.rowAt c n).map fun k =>
+    (k.1, if k.2.1.path.all isField || (E.leads n.ty k.2.1.path k.2.1.ver).contains k.1 then k.2.2
+      else (fieldSteps k.2.1.path).map .field)).filter fun k =>
+    (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty
+
+/-- The place a call through a reference of several targets changes in the
+version `other`, where it selects the target whose new version is `chosen`. -/
+def Env.chosenPath (E : Env σ) (c : Cond) (chosen other : String) : Option SPath :=
+  (E.st.node? chosen).bind fun m =>
+    if (E.keptPath [] m).isSome then none
+    else (E.keptPath c m).bind fun k => if k.1 == other then some k.2 else none
 
 /-- What the alternatives of a read through a reference give, each as a version
 that is the read of its own. -/
@@ -1102,6 +1169,43 @@ def altsTr (E : Env σ) (x : String) (reads : List RefRead) : Tr σ (List (Nat �
     let v ← E.ver (.node r.version)
     let p ← pathTr E r.path
     return (w, .write w [] (.read v p))
+
+/-- The shape of a symbolic path. A step no path of the problem makes has a
+number no label has. -/
+def shapeOf (L : Labels) (p : SPath) : Der.Shape :=
+  p.map fun s => match s with
+    | .index _ => none
+    | s => some (((Label.ofStep s).bind (labelAt L)).getD L.length)
+
+/-- What of a value reads the word that stores the measure `m`: an element,
+and a measure or whether there is one, each where the type's lookup may read
+the word, and in a value of a type not known, each. -/
+def wordReaders (σ : StateSetting) (L : Labels) (ty : Option σ.Ty) (m : String) : Der.Shape :=
+  let reads := fun k => ty.all fun t => σ.lookupReads t k m
+  (if reads none then [none] else []) ++ L.zipIdx.filterMap fun (l, n) => match l with
+    | .measure m' | .measured m' => if reads (some m') then some (some n) else none
+    | _ => none
+
+/-- The paths a changed place of a root of type `ty` changes the integers of:
+those at and below the place, and for a measure's word those that read it.
+What type a value below an unknown tail has is not known. -/
+def changedShapes (σ : StateSetting) (L : Labels) (ty : σ.Ty) (c : ChangedPlace) : List Der.ChangedShape :=
+  let ends : List Der.Shape := match c.word with
+    | none => [[]]
+    | some m => (wordReaders σ L (if c.above.isNone then pathTy σ ty c.path else none) m).map ([·])
+  ends.map fun e => { above := c.above.map (shapeOf L), path := shapeOf L c.path ++ e }
+
+/-- The version a loop header's version keeps the content of, and the places
+where it does not [STATE-5]. A version of a changed root keeps nothing, and a
+captured range's slots are not those its type's lookups find. -/
+def Env.headerKept (E : Env σ) (n : SNode σ) : Option (String × List Der.ChangedShape) :=
+  match n.kind with
+  | .ver (.header entering pats false) =>
+    if !pats.any (·.whole) && (E.st.tyOf entering).any (σ.sameTy n.ty) &&
+        ((σ.element n.ty).isNone || !(σ.slotsPath n.ty).isEmpty) then
+      some (entering, pats.flatMap (changedShapes σ E.labels n.ty))
+    else none
+  | _ => none
 
 /-- What a node's definition says of its content, where that has a form of a
 version's definition of the problem. -/
@@ -1128,23 +1232,36 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let a ← E.key (.join j)
       return [(self, .joined a ((← ins.mapM fun y => E.ver (.node y)).map some))]
     else .error .none
-  | .ver (.cond _ _ chosen other) =>
+  | .ver (.cond c _ chosen other) =>
     if !(E.selectCases n.name).isEmpty &&
         [chosen, other].all fun y => (E.st.tyOf y).any (σ.sameTy n.ty) then do
       let a ← E.key (.select n.name)
-      let new ← E.ver (.node chosen)
       let o ← E.ver (.node other)
-      return [(self, .joined a (some new :: List.replicate ((E.selectCases n.name).length - 1) (some o)))]
+      match E.chosenPath c chosen other with
+      | some place => do
+        let new ← E.ver (.taken n.name)
+        let p ← pathTr E place
+        return [(self, .joined a (some new :: List.replicate ((E.selectCases n.name).length - 1) (some o))),
+          (new, .write o p .own)]
+      | none => do
+        let new ← E.ver (.node chosen)
+        return [(self, .joined a (some new :: List.replicate ((E.selectCases n.name).length - 1) (some o)))]
     else .error .none
   | .val (.refRead reads _) =>
     if (E.selectCases n.name).isEmpty then return [] else do
       let a ← E.key (.select n.name)
       let ds ← altsTr E n.name reads
       return (self, .joined a (ds.map (some ·.1))) :: ds
-  | _ =>
-    match E.keptFields n with
+  | .ver (.header ..) =>
+    match E.headerKept n with
     | some k => do
-      let p ← pathTr E (k.2.map .field)
+      let o ← E.ver (.node k.1)
+      return [(self, .kept o k.2)]
+    | none => return []
+  | _ =>
+    match E.keptPath [] n with
+    | some k => do
+      let p ← pathTr E k.2
       let o ← E.ver (.node k.1)
       return [(self, .write o p .own)]
     | none => return []
@@ -1403,7 +1520,7 @@ def settleEach {α β : Type} (tr : Env σ → α → Tr σ β) (xs : List α) (
 first. -/
 def Env.reached (E : Env σ) : List (SNode σ) :=
   let seeds := E.vers.filterMap fun k => match k with
-    | .node x | .part x _ | .alt x _ => some x
+    | .node x | .part x _ | .alt x _ | .taken x => some x
     | .raw x => match E.st.node? x with
       | some ⟨_, .val (.guarded (_ :: _) (some y)), _⟩ => match E.st.node? y with
         | some ⟨_, .val (.extent _), _⟩ => some x

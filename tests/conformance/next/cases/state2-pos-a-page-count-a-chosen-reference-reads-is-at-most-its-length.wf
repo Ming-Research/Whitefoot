@@ -1,0 +1,22 @@
+fn probe(a: &Paged<u64>, b: &Paged<u64>, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads(a), reads(b) {
+  let r = a;
+  if f1 {
+    set r = b;
+  }
+  let s = a;
+  if f2 {
+    set s = b;
+  }
+  let w = r;
+  if f3 {
+    set w = s;
+  }
+  let k = w^.pages.len;
+  let n = w^.len;
+  invariant last: k <= n;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

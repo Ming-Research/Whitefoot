@@ -462,7 +462,7 @@ theorem shares_iff {l l' : List Event} {o : ObjId} : shares l l' o = true ↔ Bo
 /-- Two steps of one machine whose labels let them be exchanged are taken in
 either order, to machines alike but for the ends of life owed of the objects
 both use. -/
-theorem square (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand) (premises : CleanupPremises c env)
+theorem square (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand) (premises : HandlePremises c env)
     {la lb : List ObjId} (reach : Reaches c env.unordered (Machine.start c) m)
     (ha : stepAt c env.unordered m a = some x) (hb : stepAt c env.unordered m b = some w)
     (liveA : a ≠ .terminate) (liveB : b ≠ .terminate)
@@ -489,7 +489,7 @@ theorem square (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand
     besideA.births (fun o ob look => either_order A B useA o ob look) besideA.spares besideB.spares⟩
 
 /-- An object both of two steps use has a handle after either of them. -/
-theorem counted_after (premises : CleanupPremises c env) {E : Option (Strand P) → Option (Strand P) → Prop}
+theorem counted_after (premises : HandlePremises c env) {E : Option (Strand P) → Option (Strand P) → Prop}
     (A : Side E c env a m x w y) (liveA : a ≠ .terminate) {l : List Event} (use : UsedApart (stepEvents m x) l)
     {o : ObjId} (both : Both (stepEvents m x) l o) : 0 < w.outstanding o := by
   obtain ⟨e, he, v, k⟩ := use_alike A.events.symm both.1
@@ -505,7 +505,7 @@ theorem last_beside {E E' : Option (Strand P) → Option (Strand P) → Prop} {y
   refine last_same B.events fun o ⟨e, he, k⟩ => ?_
   by_cases both : Both (stepEvents m x) (stepEvents m w) o
   · rw [any_false (pos o both), any_false fun ob look _ => ?_]
-    have := counted_after premises A liveA use both
+    have := counted_after premises.handles A liveA use both
     rwa [outstanding_some look] at this
   · rw [same o]
     refine any_same (IndependentReads.recordKept A.reachN A.stepN fun e' he' v k' => both ?_).1
@@ -529,7 +529,7 @@ theorem taken_before (frame : FrameRepeatsRecounted) (premises : CleanupPremises
     (may : (drainedLabelOf m x a).MayPass (drainedLabelOf x y b)) :
     ∃ w, Side (AlikeOwing fun _ => true) c env b x y m w := by
   obtain ⟨beside, use⟩ := beside_of (n := m) reach ha (.inr ⟨rfl, rfl⟩) hb liveB may
-  refine carry frame premises beside use (fun _ _ => rfl) fun i hi => ?_
+  refine carry frame premises.handles beside use (fun _ _ => rfl) fun i hi => ?_
   have later := IndependentReads.hostOpen (reach.tail ha) hb liveB hi
   rw [later]
   exact IndependentReads.terminates_mono (by rw [hostDone_step reach ha]; omega) later
@@ -548,7 +548,7 @@ theorem exchange (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStra
       ⟨stepLabelOf m w b, lastSharedEnds x y⟩ := DrainedLabel.MayExchange.congr
     (x := drainedLabelOf m x a) (y := drainedLabelOf x y b) (.refl _) ⟨S.label.symm, rfl⟩ may
   have hosts := hosts_alike S.events
-  obtain ⟨use, y₂, y', A, B, al⟩ := square frame stay premises reach ha S.stepN liveA liveB may' fun i hi => by
+  obtain ⟨use, y₂, y', A, B, al⟩ := square frame stay premises.handles reach ha S.stepN liveA liveB may' fun i hi => by
     by_cases first : i < ((stepEvents m x).filter Event.host).length
     · exact IndependentReads.hostOpen reach ha liveA first
     · have := IndependentReads.hostOpen reachX hb liveB
@@ -559,7 +559,7 @@ theorem exchange (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStra
   have pos : ∀ o, Both (stepEvents m x) (stepEvents m w) o → ∀ ob, y.obj? o = some ob → ob.kind = .shared →
       0 < ob.handles := by
     intro o both ob look shared
-    have hereX := counted_after premises B liveB use.symm both.symm
+    have hereX := counted_after premises.handles B liveB use.symm both.symm
     have after := HandleRoom.count_after reachX hb hereX fun ends => by
       rw [outstanding_some look]
       obtain ⟨⟨e, he, v, k⟩, _⟩ := both
@@ -604,15 +604,15 @@ theorem after (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand)
   have reachX := reach.tail ha
   by_cases ends : ∃ o, 0 < stepEnds m w o
   · obtain ⟨_, ends⟩ := ends
-    obtain ⟨use, y, y', A, B, al⟩ := square frame stay premises reach ha hb liveA liveB
+    obtain ⟨use, y, y', A, B, al⟩ := square frame stay premises.handles reach ha hb liveA liveB
       (DrainedLabel.mayExchange_iff.mpr ⟨may, HandleRoom.ends_calm reach hb liveB ends⟩) turn
     refine ⟨y, B.stepN, ⟨B.label, last_beside premises A B liveA al.objects use ?_⟩, B.ended⟩
     intro o both ob look shared
     have mine := use.lives both
     have theirs := use.symm.lives both.symm
     have theirs' : HandleRoom.Lives x y o := lives_alike B.events theirs
-    have hereX := counted_after premises B liveB use.symm both.symm
-    have hereW := counted_after premises A liveA use both
+    have hereX := counted_after premises.handles B liveB use.symm both.symm
+    have hereW := counted_after premises.handles A liveA use both
     have endsB := ends_alike B.events o
     suffices after : 0 < y.outstanding o by rwa [outstanding_some look] at after
     refine HandleRoom.count_after reachX B.stepN hereX fun eb => ?_
@@ -635,7 +635,7 @@ theorem after (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand)
       have countX := outstanding_some lookX
       omega
   · obtain ⟨beside, use⟩ := beside_of (n := x) reach ha (.inl ⟨rfl, rfl⟩) hb liveB may
-    obtain ⟨y, S⟩ := carry frame premises beside use (O := fun _ => true) (fun _ _ => rfl) fun i hi => by
+    obtain ⟨y, S⟩ := carry frame premises.handles beside use (O := fun _ => true) (fun _ _ => rfl) fun i hi => by
       rw [turn i (by omega), hostDone_step reach ha, Nat.add_assoc,
         turn (((stepEvents m x).filter Event.host).length + i) (by omega)]
     exact ⟨y, S.stepN, ⟨S.label, last_same S.events fun o h => absurd ⟨o, ends_pos.mpr h⟩ ends⟩, S.ended⟩

@@ -99,6 +99,9 @@ needs one takes `StateLaws` whole.
 | `slots_apart` | No slot a row's selector names (`rowSlots`) holds a word a slot, group or measure lookup reads (`slotsApart`). A row may name a slot no subscript selects, as `next` of a window, of which `layout_apart` says nothing. | L3 |
 | `steps_fields`, `steps_payloads` | Every field and every payload field of a type is among the steps to its parts (`partSteps`), so a header's walk over the values below an unknown tail misses none. | L3 |
 | `measure_inside` | A measure is stored in a word inside its value, never as the whole value (`measurePath` is not `[]`), so a call that writes only a measure leaves the value one of its type's range. | L3 |
+| `lookup_reads` | Where `lookupReads` says that a subscript or a measure of a type does not read the word that stores a measure, each word that finds it lies apart from that word. | L3 |
+| `slots_beside` | In a type with elements, the words that find a slot or a measure lie apart from the slot sequence (`slotsPath`). | L3 |
+| `part_slots` | A field, a payload field or an element whose type has elements keeps its slots below a path of its own (`slotsPath` is not `[]`). Only the private projection is its own slot sequence. | L3 |
 | `projection_row_slots` | The elements a row's selector names on the private projection depend only on its length and supplied arguments. | L3 and L6 |
 | `projection_slots` | The private type keeps the element type, has no range or variants and uses logical offsets within the projection. | L3 |
 | `row_facts_stable`, `measure_facts_stable` | Stable operands and results give stable facts. | L5 for rows, L3 for measures |
@@ -196,7 +199,7 @@ read premise of `DerivesSound`.
     (`callRejections`) and the second at each end (`exitRejections`);
   - the reads of an entry's clauses, available in the entry frame
     (`ReadUse.available`, in `EntryArrival`): `ClauseReadsAvailable` states
-    it (open; #2001, with `ReferencesSelect` of #1999). It includes that a
+    it (open; #2001, with `ReferencesSelect` of #2009). It includes that a
     passed range has no more elements than its length's type counts ("The reads of the entry's clauses");
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
@@ -2335,7 +2338,7 @@ row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
 (#1993 and #1994, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #1998, #1999, #2025 and #2026) gives only the evaluation of the call's
+its parts are #1998, #2009, #2010, #2025 and #2026) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -2630,21 +2633,29 @@ Two instances changed with the overlay: the steps of `VacatedSlot` fail
 `UnwrittenKept` already where each is compared with the content just before,
 and the header of `StoredReference` covers its arrival under every valuation.
 
-**For the header version's definition in L9 (item 1939).** `headerVersionReads`
-gives what the version reads, with `ChangedPlace.Names` for which parts its
-changed places name. `changedPlaceCoversRow` gives that those places cover all
-that a call's row selects. The translation of item 1205, read on its branch at
-`36c96f620`, gives a header version no definition: `verTr` returns none.
-Nor does `VerDef` have a form that would serve. `VerDef.write` changes one
-place, and each subscript in it is an affine value (`Step.sub`), which names
-one offset at a time. A changed place such as `w[*]` is an element at any
-offset, and no `Step` says that.
+**The header version's definition in L9 (item 1939).** Both theorems speak of
+paths of parts in the stored content, not of the reads a source program writes. A
+window's subscript finds its slot through words of its descriptor, so a header
+that changes only one of those words keeps every slot, but `w[i]` may then name
+another slot or none. L9 defines the version over source reads, by the shapes of
+the reads that keep their value
+([LEAN-L9/1205.md](LEAN-L9/1205.md)). Its proof walks both contents and takes the
+parts from the overlay itself: `ChangedPlace.Names` gives a part's position alone,
+and two variants' fields may share one.
 
-Both theorems speak of paths of parts in the stored content, not of the reads a
-source program writes. A window's subscript finds its slot through the window's
-`head` and is in range by its `len`. A header that changes only one of those
-words keeps every slot, but `w[i]` may then name another slot or none, so a
-definition over source reads cannot keep `w[i]` from `headerVersionReads` alone.
+The walk needs three laws of L3 that say which words a lookup reads and where they
+lie: `lookup_reads`, `slots_beside` and `part_slots`. The
+section `Windows` of `Fixtures/HeaderFactsTesting.lean` evaluates `lookup_reads`
+and `slots_beside` on ordinary values of a plain window, a ring and a paged window,
+and shows a wrong `lookupReads` failing.
+
+The overlay lengthened the slot sequence of each value a changed measure's place
+names, whether or not the value stores that measure. Below an unknown tail such a
+place names values of every type, so a struct's part at the position of a
+window's slots could be lengthened too. `ChangedPlace.roomsFrom` now lists only
+values that have elements and store the measure. A type may store a measure and
+have no elements, as `KeySet` does [TYPE-12]. The section `NoElements` of the same
+fixture changes one of the two words of such a type and derives the other.
 
 ### What a table row's call and an exchange give (item 1790)
 
@@ -3148,7 +3159,8 @@ new version holding what the store holds there, the store unchanged under
 every other root, the invariants holding) with the branch's
 `ConstantsKept`, `NewNodesTaken` and `StoreTyped`. Its decidable
 `AtomicPlacement` requires the new root's place and `StoreRootApart`.
-`.leave` changes nothing.
+`.leave` changes only which references the history counts as valid: it ends
+those into the root's binding (`historyLeft`, [1999.md](LEAN-L8/1999.md)).
 
 `StoreRootApart` asks that no root of the state reads under the object's
 store root: none is placed there, and no formal's capture selects a place
@@ -4272,10 +4284,9 @@ A payload step in a changed place names a part only where the value holds the
 step's variant, for a known place and below a tail alike: a write through one
 variant leaves what is read through another variant unchanged. The value holds
 the written variant when the write is made, and a change of the variant is a
-write of the whole enum, a changed place of its own. The draft does not state
-this reading yet. OWN-7 calls the payloads of two variants overlapping, and
-STATE-3 says what a read after a write gives only at or below the written
-place, above it, or disjoint from it.
+write of the whole enum, a changed place of its own. STATE-3 states this
+reading, and OWN-7 still has the payloads of two variants overlap, for
+validity and for permission.
 
 `Arrive.passes` gives the header an edge passes, the state that enters its
 loop and the state the edge brings there, each a point with its acts.
@@ -4619,10 +4630,7 @@ the header [STATE-5] (commit f20d581d0).
 
 - that the bound a join records is the one the specification names: the
   runs check that each recorded bound holds, not that it is the supremum
-  DER-1's theory step gives;
-- a loop's header version has no definition in a problem, so what a loop
-  leaves unchanged below a written root is not derived after the head
-  (#1939).
+  DER-1's theory step gives.
 
 ### Time
 

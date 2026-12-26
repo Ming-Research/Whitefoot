@@ -62,10 +62,12 @@ def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g
       | some y => g y
       | none => fun _ => 0
     | .ver (.cond c choice chosen other) => if v.holds c && choiceHolds M choice then g chosen else g other
-    | _ =>
-      match E.keptFields n with
-      | some k => fun q => if Der.isPrefix (stepsOf E.labels g (k.2.map .field)) q then 0 else g k.1 q
+    | .ver (.header ..) =>
+      match E.headerKept n with
+      | some k => fun q => if k.2.any (·.covers (q.map PathVal.shape)) then 0 else g k.1 q
       | none => fun _ => 0
+    | .ver (.region old ..) | .ver (.stored old ..) => g old
+    | _ => fun _ => 0
 
 /-- What a node holds, over what the nodes it names hold. -/
 def nodeMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g : String → Mem) (n : SNode σ) : Mem :=
@@ -123,24 +125,18 @@ theorem copyOf_reads {E : Env σ} {n : SNode σ} {c : String × SPath} (h : E.co
       exact ⟨by simp [SNode.reads], fun y hy => by simp [SPath.subscripts] at hy⟩
     · cases h1
 
-theorem fields_subscripts : ∀ fs : List String, SPath.subscripts (fs.map .field) = []
-  | [] => rfl
-  | _ :: fs => fields_subscripts fs
-
-/-- The version a call's version keeps the content of is one it reads. -/
-theorem keptFields_reads {E : Env σ} {n : SNode σ} {k : String × List String} (h : E.keptFields n = some k) :
+/-- The version a header's keeps the content of is one it reads. -/
+theorem headerKept_reads {E : Env σ} {n : SNode σ} {k : String × List Der.ChangedShape} (h : E.headerKept n = some k) :
     k.1 ∈ n.reads := by
-  unfold Env.keptFields at h
-  obtain ⟨h1, _⟩ := Option.filter_eq_some_iff.1 h
-  cases n with
-  | mk name kind ty =>
-    dsimp only at h1
-    split at h1
-    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h1
-      exact List.mem_cons_self
-    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h1
-      exact List.mem_cons_self
-    · cases h1
+  obtain ⟨name, kind, ty⟩ := n
+  unfold Env.headerKept at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h
+      simp [SNode.reads]
+    · cases h
+  · cases h
 
 theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option Held)} {g g' : String → Mem}
     {n : SNode σ} (h : ∀ y ∈ n.reads, g y = g' y) : fallback E v M g n = fallback E v M g' n := by
@@ -175,11 +171,11 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
       · next c choice chosen other =>
         rw [h chosen List.mem_cons_self, h other (List.mem_cons_of_mem _ List.mem_cons_self)]
       · split
-        · next k hk =>
-          rw [h k.1 (keptFields_reads hk), stepsOf_congr (g := g) (g' := g') fun x hx => by
-            rw [fields_subscripts] at hx
-            cases hx]
+        · next k hk => rw [h k.1 (headerKept_reads hk)]
         · rfl
+      · exact h _ List.mem_cons_self
+      · exact h _ List.mem_cons_self
+      · rfl
 
 theorem nodeMem_congr {E : Env σ} {v : SValuation} {M : List (String × Option Held)} {g g' : String → Mem}
     {n : SNode σ} (h : ∀ y ∈ n.reads, g y = g' y) : nodeMem E v M g n = nodeMem E v M g' n := by
@@ -273,6 +269,7 @@ def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : Ve
     | none => fun _ => 0
   | .part x k => partMem E (E.mem v M) x k
   | .alt x i => altMem E (E.mem v M) x i
+  | .taken x => E.mem v M x
 
 def Env.versMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (k : Nat) : Mem :=
   match E.vers[k]? with

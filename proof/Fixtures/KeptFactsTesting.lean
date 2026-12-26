@@ -1,4 +1,4 @@
-import Fixtures.DerivedObligationsTesting
+import Fixtures.HeaderFactsTesting
 
 /-!
 # What a write, a call and a reference leave known (#2071)
@@ -67,6 +67,27 @@ def called : St := callContinuation stSetting (st.applyAll [.read "vr" "r" []]) 
 #guard !derived called (.rel (eq (lo (n "w")) (lit 6)))
 #guard !derived called (.rel (eq (lo (n "z")) (lit 6)))
 
+/-- `let r = if m < 10 { &w.lo } else { &w.hi }; setSecond(q: r);`: two places
+of one root, of which the call changes the one selected. -/
+def within : St := callContinuation stSetting
+  ((ite ((stateAtEntry stSetting (sig [("m", u64, false)])).applyAll (pairActs ++ [.declare "w" "w" "v" "w0"] ++ small))
+    [.form "ra" "w" [.field "lo"] (.ref u64) none, .declare "r" "r" "ra" "r1"]
+    [.form "rb" "w" [.field "hi"] (.ref u64) none, .declare "r" "r" "rb" "r2"]).applyAll [.read "vr" "r" []])
+  (call "setSecond" "q" "vr" u64)
+#guard derived within (.rel (eq (.field (n "w") "secret") (lit 0)))
+#guard !derived within (.rel (eq (lo (n "w")) (lit 6)))
+#guard !derived within (.rel (eq (hi (n "w")) (lit 7)))
+
+/-- One target of `r` is the referent of a parameter, of which nothing says
+that it holds the variant. -/
+def variants (reqs : List Stated) : St := ite ((stateAtEntry stSetting
+    (sig [("a", .ref .insn, false), ("b", .ref .insn, false), ("m", u64, false)] reqs)).applyAll small)
+  [.read "ra" "a" [], .declare "r" "r" "ra" "r1"] [.read "rb" "b" [], .declare "r" "r" "rb" "r2"]
+def branches (x : String) : Stated := .rel (.isV (deref x) false "Branch")
+#guard derived (variants [branches "a", branches "b"]) (branches "r")
+#guard !derived (variants [branches "a"]) (branches "r")
+#guard !defined (variants [branches "a"]) (.payload (deref "r") "Branch" "c")
+
 end TwoTargets
 
 /-! ## A reference to an element -/
@@ -110,14 +131,11 @@ def afterFork : St := callContinuation stSetting forked (call "bump" "p" "re" .p
 #guard !derived afterFork (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
 
 /-- `let r = &ws[i]; loop invariant ws[j].lo == 6, ws[i].lo == 6 { bump(p: r); }`:
-a header version lies between. The second invariant is not kept by the body. The
-bounds are invariants too, since a header version's length is one of its own
-here (#1939). -/
+a header version lies between. The second invariant is not kept by the body. -/
 def head : St := header stSetting ObligationProblem.derives before
   { name := "L", writes := [("ws", { path := [.index "*", .field "lo"] })],
     invariants := [.rel "other" (eq (lo (at_ "ws" "j")) (lit 6)), .rel "own" (eq (lo (at_ "ws" "i")) (lit 6)),
-      .rel "field" (eq (hi (at_ "ws" "i")) (lit 7)), .rel "i" (lt (n "i") (len (n "ws"))),
-      .rel "j" (lt (n "j") (len (n "ws")))] }
+      .rel "field" (eq (hi (at_ "ws" "i")) (lit 7))] }
 #guard derived head (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
 def inLoop : St := callContinuation stSetting head (call "bump" "p" "re" .pair)
 #guard derived inLoop (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
@@ -128,6 +146,49 @@ def inLoop : St := callContinuation stSetting head (call "bump" "p" "re" .pair)
 def replaced : St := callContinuation stSetting
   (before.applyAll [.own "other" (.arr .pair), .write "ws" [] (.value "other") "ws1"]) (call "bump" "p" "re" .pair)
 #guard replaced.WellFormed && !derived replaced (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+
+/-- `if m < 10 { set ws = other; }` between the two. -/
+def replacedOnce : St := callContinuation stSetting
+  (ite ((stateAtEntry stSetting (sig [("ws", .arr .pair, false), ("i", u64, false), ("j", u64, false), ("m", u64, false)] known)).applyAll
+      ([.read "vi" "i" [], .form "re" "ws" [.index "vi"] (.ref .pair) none] ++ small))
+    [.own "other" (.arr .pair), .write "ws" [] (.value "other") "ws1"] []) (call "bump" "p" "re" .pair)
+#guard replacedOnce.WellFormed && !derived replacedOnce (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+
+/-- A loop between the two, whose body changes the place `c` of `ws`. The call
+runs on the state at its header. -/
+def afterLoop (c : ChangedPlace) : St :=
+  callContinuation stSetting (HeaderFactsTesting.headed before [("ws", c)]) (call "bump" "p" "re" .pair)
+#guard derived (afterLoop { path := [.index "*", .field "hi"] }) (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+#guard !derived (afterLoop { path := [.index "*", .field "hi"] }) (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
+#guard (afterLoop { path := [] }).WellFormed && !derived (afterLoop { path := [] }) (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+
+/-- A window of numbers whose length or start changes between the two, by the
+window's kind. Finding an element of a ring reads the start. -/
+def inWindow (k : HeaderFactsTesting.Windows.Kind) (between : List ChangedPlace) :
+    State (HeaderFactsTesting.Windows.setting k (HeaderFactsTesting.Windows.readsOf k)) :=
+  let σ := HeaderFactsTesting.Windows.setting k (HeaderFactsTesting.Windows.readsOf k)
+  let st := (stateAtEntry σ
+    { fn := "f", params := [("w", T.arr u64, false), ("i", u64, false), ("j", u64, false)], ctx := {}
+      contract := { params := ["w", "i", "j"], result := "result", ensures := [],
+                    requires := [.rel (lt (n "i") (len (n "w"))), .rel (lt (n "j") (len (n "w"))),
+                      .rel (.cmp .ne (n "i") (n "j")), .rel (eq (at_ "w" "j") (lit 5)), .rel (eq (len (n "w")) (lit 2))] } }).applyAll
+    [.read "vi" "i" [], .form "re" "w" [.index "vi"] (.ref u64) none]
+  let st := if between.isEmpty then st
+    else header σ (fun _ _ => false) st { name := "L", writes := between.map fun c => ("w", c) }
+  callContinuation σ st
+    { callee := "setSecond", values := [], refs := [("q", "re")], ctx := { params := [("q", .ref u64)], written := ["q"] },
+      contract := { params := ["q"], result := "result", requires := [], ensures := [] },
+      result := "got", resultTy := u64, site := "call" }
+def element : Stated := .rel (eq (at_ "w" "j") (lit 5))
+def length : Stated := .rel (eq (len (n "w")) (lit 2))
+#guard [HeaderFactsTesting.Windows.Kind.plain, .ring, .paged].all fun k => derived (inWindow k []) element
+#guard (inWindow .ring [{ path := [], word := some "head" }]).WellFormed &&
+  !derived (inWindow .ring [{ path := [], word := some "head" }]) element
+-- The capacity of a plain window is read by no lookup, but the reference is not
+-- followed past a change of any measure of the container (#2074).
+#guard limit (inWindow .plain [{ path := [], word := some "cap" }]) element
+#guard limit (inWindow .plain [{ path := [], word := some "cap" }]) length
+#guard !derived (inWindow .plain [{ path := [], word := some "len" }]) length
 
 end Element
 
@@ -169,6 +230,34 @@ def nonneg (i : Term) (guards : List Rel := []) (top : Int := 4) : Stated :=
 #guard !derived (on (.arr u64) [four]) (nonneg (.add (n "k") (lit 1)))
 #guard derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 4)] 9)
 #guard !derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 5)] 9)
+
+/-- `forall k in 0..4, h in 0..k`, the later binder's end naming the first. -/
+def below2 (z : Int) : Stated :=
+  .range { name := "all", binders := [{ var := "k", lo := lit 0, hi := lit 4 }, { var := "h", lo := lit 0, hi := n "k" }],
+           guards := [], concl := [le (.index (deref "v") (n "h")) (lit z)] }
+#guard derived (on (.arr u64) [four, upto 3]) (below2 3)
+#guard !derived (on (.arr u64) [four, upto 3]) (below2 2)
+
+-- A binder with the reference's name takes it.
+#guard !derived (on (.arr u64) [four, upto 3]) (all "v" (lit 4) (le (.index (deref "v") (n "v")) (lit 3)))
+
+-- A read in a guard is defined by the binders alone.
+#guard derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)])
+#guard !derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
+
+/-- `forall k in 0..4: p^[v^[k]] >= 0`, each `v^[k]` below 8 and `z` elements in `p^`. -/
+def nested (z : Int) : St := stateAtEntry stSetting (sig [("v", .ref (.arr u64), true), ("p", .ref (.arr u64), true)]
+  [four, .rel (ge (len (deref "p")) (lit z)), all "k" (lit 4) (lt (.index (deref "v") (n "k")) (lit 8))])
+def through : Stated := all "k" (lit 4) (ge (.index (deref "p") (.index (deref "v") (n "k"))) (lit 0))
+#guard derived (nested 8) through
+#guard !derived (nested 7) through
+
+/-- `entry(q^[k])` after `set q^[i] = 1;`. -/
+def entryUpto (z : Int) : Stated :=
+  .range { name := "all", binders := [{ var := "k", lo := lit 0, hi := .entry (len (deref "q")) }], guards := [],
+           concl := [le (.entry (.index (deref "q") (n "k"))) (lit z)] }
+#guard derived DerivedObligationsTesting.References.st (entryUpto 5)
+#guard !derived DerivedObligationsTesting.References.st (entryUpto 4)
 
 end Parameter
 
