@@ -54,7 +54,8 @@ theorem filterMap_filter_none {α β : Type} {g : α → Option β} {keep : α �
     cases here : keep x with
     | true => rw [List.filter_cons_of_pos here, List.filterMap_cons, List.filterMap_cons, rest]
     | false =>
-      rw [List.filter_cons_of_neg (by rw [here]; decide), List.filterMap_cons_none (none_ x List.mem_cons_self here), rest]
+      rw [List.filter_cons_of_neg (by rw [here]; decide), List.filterMap_cons_none (none_ x List.mem_cons_self here),
+        rest]
 
 /-- The name at the index a name is found at. -/
 theorem named_at {g : String} : ∀ {l : List String} {i : Nat}, l.findIdx? (· == g) = some i → l[i]? = some g
