@@ -1400,6 +1400,11 @@ import Whitefoot.DescribeProof.HeldReferences.Kept
 import Whitefoot.DescribeProof.HeldReferences.Targets
 import Whitefoot.DescribeProof.HeldReferences.Known
 import Whitefoot.DescribeProof.HeldReferences.Alive
+import Whitefoot.DescribeProof.HeldReferences.Apart
+import Whitefoot.DescribeProof.HeldReferences.Next
+import Whitefoot.DescribeProof.HeldReferences.Put
+import Whitefoot.DescribeProof.HeldReferences.Access
+import Whitefoot.DescribeProof.HeldReferences.Written
 import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks

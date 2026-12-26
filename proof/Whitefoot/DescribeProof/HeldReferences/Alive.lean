@@ -301,7 +301,12 @@ through, and each valid reference it holds is settled among them.
 - `passed`: what a parameter was passed is among them while its binding is valid and holds
   that still. It may be a word where the row writes nothing through it.
 - `held`: the reference a valid binding holds, where each path gives it a known place.
-- `clean`: no referent root's version is itself such a reference [REF-1]. -/
+- `refers`: the version of a binding of a reference type holds a reference, valid or not.
+- `clean`: no referent root's version is itself such a reference [REF-1].
+- `plain`: a root's version is no write of a value to a whole older one, which only a write
+  through a reference makes, for another version to choose [STATE-3].
+- `own`: a parameter's binding is no referent root.
+- `apart`: no parameter was passed a reference into a binding of a reference type. -/
 structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :
     Prop where
   aligned : Aligned σ a.store A
@@ -314,7 +319,15 @@ structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriva
     ∀ x ∈ h.typedPlaces ty, Placed σ a.store A x ∧ (Wordlike σ a.store A x.1 → d.writes = [])
   held : ∀ r ver p, (r, ver) ∈ st.roots → a.place r = some p → σ.refValid a.history p.root = true →
     Tracked σ st v a.store A ver
-  clean : ∀ r ver, (r, ver) ∈ st.roots → (st.formal? r).isSome = true → st.placesKnown ver = false
+  refers : ∀ r ver t, (r, ver) ∈ st.roots → st.tyOf ver = some t → (σ.referent t).isSome = true →
+    st.placesKnown ver = true → ∀ w, contentIn (evalAll σ v st) ver ≠ some (.owned w)
+  clean : ∀ r ver t, (r, ver) ∈ st.roots → (st.formal? r).isSome = true → st.tyOf ver = some t →
+    (σ.referent t).isSome = true → st.placesKnown ver = false
+  plain : ∀ r ver n old y, (r, ver) ∈ st.roots → st.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))
+  own : ∀ r d, st.formal? r = some d → st.formal? d.parameter = none
+  apart : ∀ r ver t r' ver' p p', (r, ver) ∈ st.roots → st.formal? r = none → st.tyOf ver = some t →
+    (σ.referent t).isSome = true → (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p →
+    a.place r' = some p' → p.root ≠ p'.root
 
 /-- What a path selects from what a reference holds is a place steps lead to from one it
 selects. -/

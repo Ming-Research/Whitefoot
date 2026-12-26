@@ -63,7 +63,8 @@ theorem known_same {t s : State σ} (hnode : ∀ y, t.has y = true → s.node? y
     · exact reach _ List.mem_cons_self
     · exact reach _ List.mem_cons_self
     · exact reach _ (List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))
-    · rw [all_alike fun y hy => reach y hy]
+    · congr 1
+      exact all_alike fun y hy => reach y hy
     · rfl
 
 theorem known_canon (st : State σ) (n : Nat) {y : String} (h : st.canon (st.canon y) = st.canon y) :

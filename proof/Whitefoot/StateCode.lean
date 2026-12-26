@@ -522,10 +522,12 @@ def Act.mayEnd {σ : StateSetting} : Act σ → Bool
   | _ => false
 
 /-- Whether a write puts no reference anywhere but in a binding, whole: no field, element
-or referent of a parameter holds one [REF-1]. -/
+or referent of a parameter holds one [REF-1]. Nor does the reference refer into the
+binding it is put in, whose type is a reference type and so no referent [REF-1]. -/
 def State.bindsWhole {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .write root place (.value x) _ =>
-    ((st.tyOf (st.canon x)).bind σ.referent).isNone || place.isEmpty && (st.formal? root).isNone
+    ((st.tyOf (st.canon x)).bind σ.referent).isNone || place.isEmpty && (st.formal? root).isNone &&
+      (st.targetsOf st.nodes.length x).all (·.root != root)
   | .through _ _ (.value x) _ => ((st.tyOf (st.canon x)).bind σ.referent).isNone
   | _ => true
 
@@ -571,6 +573,22 @@ identify the binding. -/
 def heldReferenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (ref : String) : Bool :=
   validReferenceSource st a (evalAll σ v st) ref false
+
+/-- A valid reference that bindings hold is one a valid binding's place holds. -/
+theorem heldReferenceValid_source {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref : String}
+    (valid : heldReferenceValid st a v ref = true) (held : st.holdersOf ref ≠ []) :
+    ∃ r ∈ st.holdersOf ref, ∃ p, a.place r.1 = some p ∧ σ.refValid a.history p.root = true ∧
+      sameHeld (a.store.get? p) (contentIn (evalAll σ v st) (st.canon ref)) = true := by
+  unfold heldReferenceValid validReferenceSource at valid
+  have some_ : (st.holdersOf ref).isEmpty = false := by
+    cases e : st.holdersOf ref with
+    | nil => exact absurd e held
+    | cons _ _ => rfl
+  simp only [some_, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at valid
+  obtain ⟨r, mem, found⟩ := List.any_eq_true.1 valid
+  obtain ⟨p, at_, both⟩ := (Option.any_eq_true _ _).1 found
+  rw [Bool.and_eq_true, Bool.and_eq_true] at both
+  exact ⟨r, mem, p, at_, both.1.1, both.2⟩
 
 /-- Whether an act formed the value `x` as a reference and no version of the
 state, a past one included, has held it. A read of a variable names the value the
