@@ -170,7 +170,7 @@ theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos
 /-- A root that stands for no referent is the activation's binding of its
 name. -/
 theorem reading_place {root : String} (own : referentBinding root = none) :
-    (R.reading src m prior s f).place root = some (Place.binding f.act root) := by
+    (R.reading src m prior s f).place root = some (Place.binding f.readAct root) := by
   show placesAt _ _ _ _ root = _
   unfold placesAt
   rw [own]
@@ -182,7 +182,7 @@ theorem declares {done : List (Act (R.setting src))} (along : Along R src m prio
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h) :
     ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      WrittenAt (st0.applyAll done) w a (Place.binding f.act root) (some h) (.declare x root v ver) := by
+      WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) := by
   intro w holds covers
   obtain ⟨_, _, _, place⟩ := acts_back along.taken ⟨w, holds, covers⟩
   exact ⟨(place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).symm⟩
