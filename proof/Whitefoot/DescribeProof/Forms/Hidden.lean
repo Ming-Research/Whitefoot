@@ -76,11 +76,8 @@ section Reserved
 
 variable {act : ActId} {x : String}
 
-theorem open_root {q : Place} (hidden : ¬ OpenName x) (open_ : q.Open) : q.root ≠ .binding act x := by
-  intro same
-  unfold Place.Open at open_
-  rw [same] at open_
-  exact hidden open_
+theorem open_root {q : Place} (hidden : ¬ OpenName x) (open_ : q.Open) : q.root ≠ .binding act x :=
+  fun same => hidden (open_.named _ _ same)
 
 /-- No reference of a plain machine's trace selects a place of a reserved name's
 binding. -/
@@ -132,7 +129,7 @@ theorem spare_of (h : DescribePremises w permits src env) (plain : m.Plain) : Sp
   cases there with
   | read _ go =>
     cases go (.owned .unit) (owned_plain _) with
-    | write _ _ target _ => exact open_root displaced_reserved (target ⟨_, rfl⟩)
+    | write _ _ target _ => exact open_root displaced_reserved (target ⟨⟨_, rfl⟩⟩)
 
 end Machines
 

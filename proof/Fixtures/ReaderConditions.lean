@@ -112,7 +112,7 @@ def namesPlain (f : SourceFn) : Bool :=
 
 theorem fnNames_of {f : SourceFn} (h : namesPlain f = true) : FnNames f := by
   have plain : ∀ x ∈ f.params ++ (f.body.flatMap Tree.tokens).map (·.text), OpenName x := by
-    intro x hx w mem p
+    refine fun x hx => openName_of fun w mem p => ?_
     have free : (!w.toList.isPrefixOf x.toList) = true := List.all_eq_true.mp (List.all_eq_true.mp h x hx) w mem
     rw [List.isPrefixOf_iff_prefix.mpr p] at free
     cases free
@@ -144,7 +144,7 @@ def copyNamed : Source :=
   { overlapCaseSource with fns := [{ name := "f", params := [copyPrefix], results := [], body := [] }] }
 
 theorem copy_names : ¬ ReaderNames overlapCaseParams copyNamed := fun h =>
-  (h.source _ (List.mem_singleton.mpr rfl)).params copyPrefix (List.mem_singleton.mpr rfl) copyPrefix
+  ((h.source _ (List.mem_singleton.mpr rfl)).params copyPrefix (List.mem_singleton.mpr rfl)).apart copyPrefix
     List.mem_cons_self (List.prefix_refl _)
 
 /-- A source with a function whose parameter has the name of the temporary an

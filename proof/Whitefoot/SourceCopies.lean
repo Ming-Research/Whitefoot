@@ -34,9 +34,6 @@ namespace SourceCopies
 
 open SourceNames
 
-set_option profiler true
-set_option profiler.threshold 1000
-
 variable {P : Type}
 
 /-! ## Controls -/
@@ -985,7 +982,7 @@ local macro "value_plain" : tactic => `(tactic|
   lightly first
     | assumption
     | exact owned_plain _
-    | exact ref_plain True.intro)
+    | exact ref_plain state_open)
 
 /-- Close that a statement's row keeps a displaced value only before a write at a
 place that is no temporary. -/

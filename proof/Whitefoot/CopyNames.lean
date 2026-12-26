@@ -64,27 +64,30 @@ of a call, the values a return gives, and the slots of a result list. -/
 def temporaryStarts : List String := ["$old", "#result", "#ret", "#list"]
 
 /-- A name that starts neither as the machine's copies do nor as a temporary
-that no reference is formed of. -/
-def OpenName (x : String) : Prop := ∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList
+that no reference is formed of. It is a structure, so that comparing two such
+claims compares the names and never the lists of their characters. -/
+structure OpenName (x : String) : Prop where
+  apart : ∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList
 
-theorem openName_of {x : String} (h : ∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList) : OpenName x := h
+theorem openName_of {x : String} (h : ∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList) : OpenName x := ⟨h⟩
 
-theorem OpenName.plain {x : String} (h : OpenName x) : PlainName x := plainName_of (h copyPrefix List.mem_cons_self)
+theorem OpenName.plain {x : String} (h : OpenName x) : PlainName x :=
+  plainName_of (h.apart copyPrefix List.mem_cons_self)
 
 /-- A name that differs from each reserved start within its own first bytes
 stays open however it goes on. -/
 theorem openName_append {w : String} (h : OpenName w)
     (k : ∀ r ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: r.toList) (s : String) : OpenName (w ++ s) := by
-  intro r mem p
+  refine ⟨fun r mem p => ?_⟩
   rw [String.toList_append] at p
   rcases List.prefix_or_prefix_of_prefix p (List.prefix_append w.toList s.toList) with a | a
-  · exact h r mem a
+  · exact h.apart r mem a
   · exact k r mem a
 
 /-- The binding an open name stands for at a position has an open name. -/
 theorem binder_open {x : String} (h : OpenName x) (pos : SPos) : OpenName (binderName x pos) := by
   have no : ∀ w ∈ copyPrefix :: temporaryStarts, '@' ∉ w.toList := by decide +kernel
-  exact fun w mem => binder_start (no w mem) (h w mem) pos
+  exact ⟨fun w mem => binder_start (no w mem) (h.apart w mem) pos⟩
 
 /-! ## Places and values -/
 
@@ -101,23 +104,22 @@ theorem binding_plain {act : ActId} {x : String} (h : PlainName x) :
   rfl
 
 /-- A place whose root is no binding of a copy or of a temporary. -/
-def Place.Open (p : Place) : Prop :=
-  match p.root with
-  | .binding _ x => OpenName x
-  | _ => True
+structure Place.Open (p : Place) : Prop where
+  named : ∀ act x, p.root = .binding act x → OpenName x
 
-theorem Place.open_of_root {p q : Place} (e : q.root = p.root) (h : p.Open) : q.Open := by
-  unfold Place.Open at h ⊢
-  rw [e]
-  exact h
+theorem Place.open_of_root {p q : Place} (e : q.root = p.root) (h : p.Open) : q.Open :=
+  ⟨fun act x is => h.named act x (e.symm.trans is)⟩
 
 theorem Place.Open.outside {p : Place} (h : p.Open) : p.outsideCopies = true := by
   obtain ⟨root, path⟩ := p
   cases root with
-  | binding a x => exact Place.plain_of_root (p := Place.binding a x) rfl (binding_plain (OpenName.plain h))
+  | binding a x => exact Place.plain_of_root (p := Place.binding a x) rfl (binding_plain (h.named a x rfl).plain)
   | _ => rfl
 
-theorem binding_open {act : ActId} {x : String} (h : OpenName x) : (Place.binding act x).Open := h
+theorem binding_open {act : ActId} {x : String} (h : OpenName x) : (Place.binding act x).Open :=
+  ⟨fun _ _ is => by cases is; exact h⟩
+
+theorem state_open {o : ObjId} {path : Path} : (⟨.state o, path⟩ : Place).Open := ⟨fun _ _ is => by cases is⟩
 
 /-- A held value that selects no place of a copy or of a temporary. -/
 def Held.Plain (h : Held) : Prop := ∀ p ∈ h.places, p.Open
@@ -268,13 +270,13 @@ theorem binder_starts (x : String) (pos : SPos) : x.toList <+: (binderName x pos
 
 /-- The temporary of a displaced value has no open name. -/
 theorem displaced_reserved : ¬ OpenName displacedName := fun h =>
-  h "$old" (by decide +kernel) (by decide +kernel)
+  h.apart "$old" (by decide +kernel) (by decide +kernel)
 
 /-- Neither has a binding the construct table makes for itself at a position,
 where its name starts as a temporary's does. -/
 theorem hidden_reserved {w x : String} (mem : w ∈ temporaryStarts) (start : w.toList <+: ("#" ++ x).toList)
     (pos : SPos) : ¬ OpenName (hiddenName x pos) := by
-  exact fun h => h w (List.mem_cons_of_mem _ mem) (start.trans (binder_starts _ pos))
+  exact fun h => h.apart w (List.mem_cons_of_mem _ mem) (start.trans (binder_starts _ pos))
 
 variable {P : Type}
 
@@ -285,7 +287,8 @@ def Control.takesInput : Control P → Bool
 
 /-- Whether a place is the temporary in which an assignment's row keeps the value
 it displaces. -/
-def Place.Displaced (p : Place) : Prop := ∃ act, p = .binding act displacedName
+structure Place.Displaced (p : Place) : Prop where
+  at_ : ∃ act, p = .binding act displacedName
 
 /-- Whether what a row does first, where that is a write, is one at a place that
 is no copy and no temporary. -/
@@ -311,13 +314,13 @@ inductive RowPlain : Row P → Prop where
       RowPlain (.finish c)
 
 theorem Place.Open.kept {p : Place} (h : p.Open) : ¬ p.Displaced := by
-  rintro ⟨act, rfl⟩
-  exact displaced_reserved h
+  rintro ⟨⟨act, rfl⟩⟩
+  exact displaced_reserved (h.named act _ rfl)
 
 /-- A name that starts otherwise is not the temporary's. -/
 theorem kept_of_start {w x : String} {act : ActId} (start : w.toList <+: x.toList)
     (no : ¬ w.toList <+: displacedName.toList) : ¬ (Place.binding act x).Displaced := by
-  rintro ⟨_, eq⟩
+  rintro ⟨⟨_, eq⟩⟩
   cases eq
   exact no start
 
