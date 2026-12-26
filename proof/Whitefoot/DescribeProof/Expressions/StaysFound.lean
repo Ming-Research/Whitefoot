@@ -7,8 +7,9 @@ import Whitefoot.DescribeProof.Forms.Names
 A row finds a place, evaluates more operands and then uses the place. The acts of
 those evaluations give no root a new version and name nothing again (`steady`), so
 the state after them has each name, version and target the one before had, with the
-same contents (`Later`), and a path that led to a place leads there still
-(`placeUnder_later`, `throughPlace_later`).
+same contents (`Later`). So a path that led to a place leads there still
+(`placeUnder_later`, `throughPlace_later`), and a reference that was valid, or
+resolved, still does (`valid_later`, `resolves_later`).
 -/
 
 namespace Kernel
@@ -279,8 +280,8 @@ theorem known_subscripts {st : State σ} {v : SValuation} {path : SPath}
     (∀ y ∈ path.subscripts, Known st y) ∧ ∀ y ∈ SPath.subscripts (path.canonical st.canon), st.has y = true := by
   rw [subscripts_canonical] at indexed ⊢
   refine ⟨fun y inside => (known_index (indexed _ (List.mem_map_of_mem inside))).1, fun y inside => ?_⟩
-  obtain ⟨z, inside, rfl⟩ := List.mem_map.1 inside
-  exact (known_index (indexed _ (List.mem_map_of_mem inside))).2
+  obtain ⟨z, written, rfl⟩ := List.mem_map.1 inside
+  exact (known_index (indexed _ (List.mem_map_of_mem written))).2
 
 theorem intIn_index (memo : List (String × Option Held)) (y : String) : intIn memo y = contentIndex memo y := by
   unfold intIn contentIndex contentValue
@@ -489,6 +490,105 @@ theorem is_later (h : Later S T v w) {q : PlaceAt} {a : ArrivalAt σ} {p : Place
     rw [← name]
     exact has_of_mem mem
   exact ⟨t, by rw [filter_later h (known_of_content content) has_]; exact one, throughPlace_later h ok place⟩
+
+/-! ## A reference in the later state -/
+
+theorem targets_canon {st : State σ} (n : Nat) {x : String} (h : st.canon (st.canon x) = st.canon x) :
+    st.targetsOf n (st.canon x) = st.targetsOf n x := by
+  cases n with
+  | zero => rfl
+  | succ n =>
+    unfold State.targetsOf State.targetsVia
+    rw [h]
+
+/-- The same roots hold the reference. -/
+theorem holders_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
+    T.holdersOf ref = S.holdersOf ref := by
+  unfold State.holdersOf
+  dsimp only
+  rw [h.quiet.roots, h.names ref known, h.node has_]
+  refine List.filter_congr fun r inside => ?_
+  obtain ⟨root, ver⟩ := r
+  dsimp only
+  rw [h.node (has_of_isVer (wf_rootVer h.before _ inside))]
+
+/-- A binding that holds the reference still does. -/
+theorem held_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
+    (a : ArrivalAt σ) : heldReferenceValid T a w ref = heldReferenceValid S a v ref := by
+  unfold heldReferenceValid validReferenceSource
+  dsimp only
+  rw [h.names ref known, h.content has_, holders_later h known has_]
+
+/-- No binding holds a temporary later, since the acts give no root a version. -/
+theorem temporary_later (h : Later S T v w) {x : String} (has_ : S.has x = true)
+    (temporary : S.temporaryReference x = true) : T.temporaryReference x = true := by
+  unfold State.temporaryReference at temporary ⊢
+  rw [Bool.and_eq_true] at temporary ⊢
+  refine ⟨by rw [h.node has_]; exact temporary.1, List.all_eq_true.2 fun n inside => ?_⟩
+  cases kind : n.kind with
+  | val _ => rfl
+  | ver k =>
+    have one := List.all_eq_true.1 temporary.2 n (h.quiet.versions n inside k kind)
+    rw [kind] at one
+    exact one
+
+/-- A valid reference is valid later. -/
+theorem valid_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
+    {a : ArrivalAt σ} (valid : referenceValid S a v ref = true) : referenceValid T a w ref = true := by
+  unfold referenceValid at valid ⊢
+  rw [held_later h known has_, h.names ref known, h.content has_]
+  rcases Bool.or_eq_true_iff.1 valid with one | one
+  · rw [one]
+    rfl
+  · rw [Bool.and_eq_true, Bool.and_eq_true] at one
+    rw [temporary_later h has_ one.1.1, one.1.2, one.2]
+    exact Bool.or_true _
+
+/-- A reference resolves later in the store it resolves in. -/
+theorem source_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
+    {s : Store} {held : Held} {ty : σ.Ty} (selected : SelectedSource σ S v s ref held ty) :
+    SelectedSource σ T w s ref held ty := by
+  have before : ∀ n, S.targetsOf n (S.canon ref) = S.targetsOf n ref := fun n =>
+    targets_canon n (canon_of_has h.before has_)
+  have after : ∀ n, T.targetsOf n (S.canon ref) = T.targetsOf n ref := fun n => by
+    rw [← h.names ref known]
+    exact targets_canon n (by rw [h.names ref known]; exact h.self has_)
+  have moved : SelectedSource σ T w s (S.canon ref) held ty := by
+    refine ClauseReads.selected_move h.before h.before h.after (fun _ inside => inside) h.quiet.adds.nodes rfl
+      h.quiet.known h.inputs h.took h.place has_ (fun t _ k ty' at_ type => ⟨k, ?_, ?_⟩) (u := v) ?_
+    · rw [h.quiet.rootVer]
+      exact at_
+    · rw [h.type (h.version at_)]
+      exact type
+    · unfold SelectedSource at selected ⊢
+      rw [before]
+      exact selected
+  unfold SelectedSource at moved ⊢
+  rw [after] at moved
+  exact moved
+
+theorem inputs_later (h : Later S T v w) {c : Cond} (kept : InputsKept S c) : InputsKept T c := by
+  unfold InputsKept at kept ⊢
+  rw [h.quiet.adds.joins]
+  exact kept
+
+/-- A read through the reference finds its target later. -/
+theorem kept_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
+    (kept : TargetKept σ S v ref) : TargetKept σ T w ref := by
+  intro t one
+  rw [filter_later h known has_] at one
+  exact inputs_later h (kept t one)
+
+/-- What a reference no binding holds asks of the store (`TemporaryResolves`) it asks
+later. -/
+theorem resolves_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
+    {s : Store} (resolves : TemporaryResolves σ S v s ref) : TemporaryResolves σ T w s ref := by
+  intro unheld held t ty content type refers
+  rw [holders_later h known has_] at unheld
+  rw [h.names ref known, h.content has_] at content
+  rw [h.names ref known, h.type has_] at type
+  obtain ⟨selected, kept⟩ := resolves unheld held t ty content type refers
+  exact ⟨source_later h known has_ selected, kept_later h known has_ kept⟩
 
 end Later
 
