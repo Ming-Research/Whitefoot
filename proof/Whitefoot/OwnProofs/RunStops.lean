@@ -92,6 +92,7 @@ def OwnershipStepsProgress : Prop :=
     R.ExitsWalkTheirType → R.StartsWalkTheirType → R.EdgeInputs →
     programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing →
     (∃ waits, WaitsFormed waits R.prog) → R.StateContentsFit →
+    R.RowsKeepHandleTypes → literalsWithoutHandles R.prog = true →
     ∀ (m : Machine P) (s : StrandId) (why : String), R.At m →
       stepStrand R.code R.env m s = .stop (.stuck why) → stuckOwner why ≠ some .ownership
 

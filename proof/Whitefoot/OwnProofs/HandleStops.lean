@@ -82,7 +82,7 @@ theorem share_names {o : ObjId} {dest : Place} {n : P} {a : AState Ty}
 /-- The control of a completed row is not stuck for a reason of the group of
 handles. -/
 theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
-    (T : CountControls.Taken R m st f callers store evs ctl M1 fn j b node)
+    (T : CountControls.Taken R m st f callers store evs ctl M1 fn j b node none none m)
     (step : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl accs eff =
       .stop (.stuck why)) {site : StopSite} (hsite : controlSite ctl = some site) :
     siteGroup site why ≠ .handles := by
@@ -191,7 +191,10 @@ theorem SeqRun.handleStopsExcluded : SeqRun.HandleStopsExcluded := by
           simp only [ran] at hsite
           have running : R.Running m st.id st f :=
             ⟨reach.2.2.1, live, found, due, mode, callers, frames⟩
-          obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken keeps starts reach run count running frames ran
+          have same : StatementBindings.Back R m m :=
+            ⟨fun y hy c hc => .inl (.self hy hc), none, fun _ _ h => .inl h⟩
+          obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count
+            (fun _ h => by cases h) same running frames ran
           have reach_ : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
           unfold rowStep at step
           rw [reach_] at step

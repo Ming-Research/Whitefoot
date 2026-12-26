@@ -175,14 +175,8 @@ def outsideState (R : SeqRun C P Ty) (m : Machine P) : Prop :=
     rowOutsideState (nodeAt? R.tc R.prog R.pr fn j) (nodeAt? R.tc R.prog R.pr) R.nodeOf m.store f.act st.frames
       (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true
 
-/-- `Kernel.ContentsFit` at a machine of the run. -/
-structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop where
-  /-- A begin names an object some creation made, at each type a creation on a
-  path to `m` made it with (`beginAtType`). Key membership is required even
-  before recovering a creation from realization. -/
-  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture R.code m st = some (f, after, o) →
-    m.walks.any (·.1 == o) = true ∧
-      ∀ t, R.CreatedAs m o t → beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true
+/-- `Kernel.StatesFit` at a machine of the run. -/
+structure StatesFit (R : SeqRun C P Ty) (m : Machine P) : Prop where
   /-- A guard about to be tested reads a whole state of its statement's type
   (`guardStateFit`). -/
   guardFit : m.ended = none → ∀ st ∈ m.strands, guardStateFit R.tc R.prog R.nodeOf m st = true
@@ -192,6 +186,15 @@ structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop where
     R.nodeOf f.point = some (fn, j) →
     rowStateFit (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
       (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true
+
+/-- `Kernel.ContentsFit` at a machine of the run. -/
+structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop extends R.StatesFit m where
+  /-- A begin names an object some creation made, at each type a creation on a
+  path to `m` made it with (`beginAtType`). Key membership is required even
+  before recovering a creation from realization. -/
+  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture R.code m st = some (f, after, o) →
+    m.walks.any (·.1 == o) = true ∧
+      ∀ t, R.CreatedAs m o t → beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true
 
 /-- `Kernel.MachineFacts` at a machine of the run. -/
 structure MachineFacts (R : SeqRun C P Ty) (m : Machine P) : Prop where
@@ -261,6 +264,16 @@ def RowsKeepHandles (R : SeqRun C P Ty) : Prop :=
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
         b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
 
+/-- `Kernel.RowsKeepHandleTypes` at the machines of the run. -/
+def RowsKeepHandleTypes (R : SeqRun C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+    (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
+    R.Running m s st f → R.nodeOf f.point = some (fn, j) →
+    nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    R.result m st f = .ok store evs ctl →
+    handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
+      0 0 a node.evs = true
+
 /-- `Kernel.HostValuesHoldNoHandle` at the machines of the run. -/
 def HostValuesHoldNoHandle (R : SeqRun C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
@@ -308,7 +321,7 @@ def HeadersReadOnly (R : SeqRun C P Ty) : Prop :=
 /-- `Kernel.StateContentsFit` at the machines of the run. -/
 def StateContentsFit (R : SeqRun C P Ty) : Prop :=
   ∀ m : Machine P, R.At m →
-    R.ContentsFit m
+    R.StatesFit m
 
 /-- `Realized.OwnersReleasedAtRows` at a machine of the run. -/
 def OwnersReleasedAtRows (R : SeqRun C P Ty) (m : Machine P) : Prop :=

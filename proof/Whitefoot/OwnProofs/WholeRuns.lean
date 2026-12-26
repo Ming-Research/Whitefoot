@@ -96,15 +96,20 @@ theorem run_createdAs {o : ObjId} {t : Ty} :
   rw [running_eq, passes_eq]
   exact Iff.rfl
 
+theorem run_statesFit :
+    R.run.StatesFit m ↔ Kernel.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m :=
+  ⟨fun h => ⟨h.guardFit, fun s st f fn j run => h.openFit s st f fn j (run_running.mpr run)⟩,
+    fun h => ⟨h.guardFit, fun s st f fn j run => h.openFit s st f fn j (run_running.mp run)⟩⟩
+
 theorem run_contentsFit :
     R.run.ContentsFit m ↔ Kernel.ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf m := by
   constructor
   · intro h
-    refine ⟨fun live st mem f after o begins => ?_, h.guardFit, fun s st f fn j run => h.openFit s st f fn j (run_running.mpr run)⟩
+    refine ⟨run_statesFit.mp h.toStatesFit, fun live st mem f after o begins => ?_⟩
     have here := h.beginType live st mem f after o begins
     exact ⟨here.1, fun t made => here.2 t (run_createdAs.mpr made)⟩
   · intro h
-    refine ⟨fun live st mem f after o begins => ?_, h.guardFit, fun s st f fn j run => h.openFit s st f fn j (run_running.mp run)⟩
+    refine ⟨run_statesFit.mpr h.toStatesFit, fun live st mem f after o begins => ?_⟩
     have here := h.beginType live st mem f after o begins
     exact ⟨here.1, fun t made => here.2 t (run_createdAs.mp made)⟩
 
@@ -138,6 +143,11 @@ theorem run_edgeInputs : R.run.EdgeInputs ↔ Kernel.EdgeInputs R := by
 
 theorem run_rowsKeepHandles : R.run.RowsKeepHandles ↔ Kernel.RowsKeepHandles R := by
   unfold SeqRun.RowsKeepHandles
+  rw [running_eq]
+  exact Iff.rfl
+
+theorem run_rowsKeepHandleTypes : R.run.RowsKeepHandleTypes ↔ Kernel.RowsKeepHandleTypes R := by
+  unfold SeqRun.RowsKeepHandleTypes
   rw [running_eq]
   exact Iff.rfl
 
@@ -175,8 +185,8 @@ theorem run_headers : R.run.HeadersMatchTheirStatements ↔ Kernel.HeadersMatchT
   exact Iff.rfl
 
 theorem run_stateContents : R.run.StateContentsFit ↔ Kernel.StateContentsFit R :=
-  ⟨fun h m reach => run_contentsFit.mp (h m (run_at.mpr reach)),
-    fun h m reach => run_contentsFit.mpr (h m (run_at.mp reach))⟩
+  ⟨fun h m reach => run_statesFit.mp (h m (run_at.mpr reach)),
+    fun h m reach => run_statesFit.mpr (h m (run_at.mp reach))⟩
 
 theorem run_ownersReleased : R.run.OwnersReleasedAtRows m ↔ R.OwnersReleasedAtRows m := by
   refine forall_congr' fun st => forall_congr' fun f => forall_congr' fun fn => forall_congr' fun j => ?_
@@ -261,11 +271,12 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) :
     R.run.Reached m ∧ BeginsUnheld R.run m ∧ R.run.AgreedRun m ∧ HandlesCountedIn m :=
   SeqRun.reached_of_realizes (R := R.run) (run_realizes.mpr real) (run_provesHolds.mpr holds) constants
     (run_rowsKeepHandles.mpr keeps) (run_hostValues.mpr bare) (run_exits.mpr exits) (run_starts.mpr starts) waiting
-    (run_stateContents.mpr contents) m (run_at.mpr reach)
+    (run_stateContents.mpr contents) (run_rowsKeepHandleTypes.mpr rows) plain m (run_at.mpr reach)
 
 /-- The objects atomic statements hold or have begun on live at every machine
 of such a run. -/
@@ -274,10 +285,11 @@ theorem statementObjectsLive_of_realizes (real : RealizesProgram R.code R.env R.
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R) :
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
     StatementObjectsLive (P := P) R.code R.env :=
   fun m reach =>
-    (reached_of_realizes real holds constants keeps bare exits starts waiting contents m reach).1.statementsLive
+    (reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach).1.statementsLive
 
 /-- The premises of the statements about runs, at a machine of such a run
 whose trace has no race. -/
@@ -287,11 +299,13 @@ theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pr
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+    (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) (clean : ¬ Race m.trace) :
     R.premises m :=
   run_premises.mp (SeqRun.premises_of_realizes (R := R.run) (run_realizes.mpr real) (run_provesHolds.mpr holds)
     constants (run_rowsKeepHandles.mpr keeps) (run_hostValues.mpr bare) (run_exits.mpr exits)
-    (run_starts.mpr starts) waiting (run_stateContents.mpr contents) m (run_at.mpr reach) clean)
+    (run_starts.mpr starts) waiting (run_stateContents.mpr contents) (run_rowsKeepHandleTypes.mpr rows) plain m
+    (run_at.mpr reach) clean)
 
 end
 
@@ -324,11 +338,11 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded :=
 /-- No strand of a realized run is stuck for a reason of chapter 7's. -/
 theorem ownershipStepsProgress : OwnershipStepsProgress :=
   fun C P Ty _ _ R real holds consts free attempt headers transfers named states results keep quiet walks starts
-      edges owners copies waiting contents m s why path =>
+      edges owners copies waiting contents rows plain m s why path =>
     SeqRun.ownershipStepsProgress C P Ty R.run (run_realizes.mpr real) (run_provesHolds.mpr holds) consts
       (fun m reach => free m (run_at.mp reach)) (run_attempts.mpr attempt) (run_headers.mpr headers) transfers named
       states results (run_rowsKeepHandles.mpr keep) (run_hostValues.mpr quiet) (run_exits.mpr walks)
       (run_starts.mpr starts) (run_edgeInputs.mpr edges) owners (run_copies.mpr copies) waiting
-      (run_stateContents.mpr contents) m s why (run_at.mpr path)
+      (run_stateContents.mpr contents) (run_rowsKeepHandleTypes.mpr rows) plain m s why (run_at.mpr path)
 
 end Kernel
