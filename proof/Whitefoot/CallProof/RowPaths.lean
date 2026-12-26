@@ -29,7 +29,7 @@ theorem reach_root {x : Sel} {ok : Root → Prop} (h : x.RootsIn ok) {z : Place}
   cases x with
   | one p => exact h.1 z hz
   | elems b es =>
-    unfold Sel.reach at hz
+    simp only [Sel.reach] at hz
     split at hz
     · rcases List.mem_append.mp hz with hz | hz
       · exact h.1 z hz
@@ -78,6 +78,7 @@ theorem select_same (h : ∀ R, s.root? R = S.root? R) (act : ActId) (targets : 
     rw [root_same h, fold_same h]
   | cover a t suffix measured => exact fold_same h _ suffix
 
+omit [DecidableEq T] in
 theorem fold_roots {ok : Root → Prop} {ss : List (StepR T)} {z y : Sel} (hz : z.RootsIn ok) (nd : .deref ∉ ss)
     (h : ss.foldl (ovStep tc val s) (some z) = some y) : y.RootsIn ok := by
   induction ss generalizing z with
@@ -194,7 +195,7 @@ end
 section
 variable {T K P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {prog : Prog T K} {r : Realization T P}
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem extend_cut {l : Loc T} {us vs : List (StepR T)} (h : (l.extend vs).CutOf (l.extend us)) : vs <+: us := by
   cases l with
   | path p => exact (List.prefix_append_right_inj _).mp h.2
@@ -271,11 +272,11 @@ theorem prefix_anchor : ∀ {es ss : List RStep}, es <+: ss → es.any RStep.isB
   | [], _, _, _ => Nat.zero_le _
   | e :: es, [], h, _ => absurd (List.prefix_nil.mp h) (List.cons_ne_nil _ _)
   | e :: es, s :: ss, h, no => by
-    obtain ⟨rfl, h⟩ := List.cons_prefix_cons.mp h
+    obtain ⟨rfl, h'⟩ := List.cons_prefix_cons.mp h
     rw [List.any_cons, Bool.or_eq_false_iff] at no
     unfold anchorSteps
     rw [List.takeWhile_cons, ite_eq_left (by rw [no.1]; rfl)]
-    exact Nat.succ_le_succ (prefix_anchor h no.2)
+    exact Nat.succ_le_succ (prefix_anchor h' no.2)
 
 /-- A path that a node contributes at a reference parameter goes on from an entry
 of its function's row, a written one from a `writes` entry. -/

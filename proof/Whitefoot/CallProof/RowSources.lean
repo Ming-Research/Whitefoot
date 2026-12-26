@@ -142,14 +142,17 @@ theorem create_event (reach : Reaches c env (Machine.start c) m) {s : StrandId} 
     exact Option.map_eq_none_iff.mp same
   obtain ⟨⟨w, first, more⟩, _⟩ := StepUses.creation rec' absent made
   obtain ⟨es₁, tr₁, kinds⟩ := lists.trans first
-  obtain ⟨es₂, tr₂, _⟩ := (more.counts _ _).set _
+  obtain ⟨es₂, tr₂, _⟩ := more
   have mem : EvKind.create (f.origin, (m.counts f.origin).creations) ∈ es₁.map (·.kind) := by
     rw [kinds, counts]
     simp
   obtain ⟨e, he, is⟩ := List.mem_map.mp mem
   refine ⟨e, ?_, is⟩
   rw [tr₁, List.append_assoc] at tr₂
-  rw [eq, StepCounts.stepEvents_append (n := commit _ _) tr₂]
+  have whole : n.trace.toList = m.trace.toList ++ (es₁ ++ es₂) := by
+    rw [eq]
+    exact tr₂
+  rw [StepCounts.stepEvents_append whole]
   exact List.mem_append_left _ he
 
 omit [Code C P] in
