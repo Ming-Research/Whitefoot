@@ -211,7 +211,12 @@ store without it. `completing` has as
 much of those after the edge's last act of another kind and before the
 completion of an atomic statement, the leaving of a root placed at an object's
 state, which `EdgeTaken` has among the acts before. `early` says whether a root
-leaves on the edge before its last act of another kind. -/
+leaves on the edge before its last act of another kind. `apart` says whether
+each root that leaves by the acts `EdgeTaken` has before, the completed
+statement's state among them, is none in scope before a statement of the
+function (`rootsBefore`), and whether that holds of every root the edge leaves.
+`remain` has, for each binding the row ended that the state after the edge's
+acts still has, whether the state at the next point has it. -/
 structure Step where
   text : String
   seen : List Seen
@@ -222,6 +227,8 @@ structure Step where
   missed : List Bool
   completing : List (Bool × Bool)
   early : Bool
+  apart : Bool × Bool
+  remain : List Bool
   earlier : Option Earlier
 
 /-- Whether two arrivals have the same places and hold the same at each root of
@@ -350,11 +357,11 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
           let owedPlaces : List Place := (RowEvent.accesses owed).map (·.place)
           let placed := owedPlaces == consumed.map fun (root, _) => Place.binding f.act root
           .ok (some { placed, partWay })
-        let left : List (Bool × Bool) × (Bool × Bool × List Bool) × List (Bool × Bool) × Bool ←
+        let left : List (Bool × Bool) × (Bool × Bool × List Bool) × List (Bool × Bool) × Bool × (Bool × Bool) × List Bool ←
             match (src.fn? f.point.fn).bind fun fn =>
             (symEdgesOf prm (tracedParams tree) src fn f.point).find? fun (e : SymEdge σ) =>
               e.dst == f'.point && e.call.isNone && e.exit.isNone with
-          | none => .ok ([], (true, true, []), [], false)
+          | none => .ok ([], (true, true, []), [], false, (true, true), [])
           | some e => do
             let some st := stateAt sym derives (SPt.of f.point) | .error "no state before the edge"
             let isLeave := fun (act : Act σ) => match act with
@@ -386,12 +393,22 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
                 Except.ok ((valid ends, valid []),
                   Reader.holdsAt there stood b, Reader.referencesAt there stood b, missed)
               | none => .error "an act of the edge is not taken"
+            let remain := ends.filterMap fun x =>
+              ((st.applyAll e.acts).roots.find? fun r => x == .binding f.act r.1).map fun r =>
+                (stateAt sym derives (SPt.of f'.point)).any fun next => (next.rootVer r.1).isSome
             let ends := arrivals.drop completions
+            let scopes := ((src.fn? f.point.fn).toList.flatMap fun fn =>
+              (positionsIn 20 fn.body []).flatMap (rootsBefore fn)).eraseDups
+            let outside := fun (acts : List (Act σ)) => acts.all fun
+              | .leave root => !scopes.contains root
+              | _ => true
             .ok (ends.map (·.1), (ends.head?.map (·.2)).getD (false, false, []), (arrivals.take completions).map (·.1),
-              (e.acts.take made).any isLeave)
+              (e.acts.take made).any isLeave,
+              (outside (e.acts.take (made + completions)), outside e.acts), remain)
         return ({ text := head, seen, releases, leaving := left.1, made := left.2.1.1, back := left.2.1.2.1,
                   missed := left.2.1.2.2, completing := left.2.2.1,
-                  early := left.2.2.2, earlier } : Step) : Except String Step).mapError
+                  early := left.2.2.2.1, apart := left.2.2.2.2.1,
+                  remain := left.2.2.2.2.2, earlier } : Step) : Except String Step).mapError
           fun e => s!"{head}: {e}"
 
 /-- The arrivals of a run for which a comparison fails, and the steps that
@@ -530,6 +547,23 @@ def earlyOf (steps : List (Except String Step)) : List String :=
 -- before other acts: the outcome's, before the construction and the releases.
 -- What follows the first root that leaves is there not roots that leave alone.
 #guard allSteps.flatMap earlyOf == ["go [6] 0 to [6] 4"]
+-- That root is in scope before no statement, so an invariant statement on the
+-- way delays the leaving of those at the edge's end alone; these mostly are.
+#guard allSteps.all fun steps => steps.all fun
+  | .ok s => s.apart.1
+  | .error _ => true
+#guard allSteps.any fun steps => steps.any fun
+  | .ok s => !s.apart.2
+  | .error _ => false
+
+-- What a row ended and its edge has not left is in the state at the next point.
+-- A return's row ends such bindings, and a failed propagation's.
+#guard allSteps.all fun steps => steps.all fun
+  | .ok s => s.remain.all id
+  | .error _ => true
+#guard (allSteps.flatMap fun steps => steps.filterMap fun
+  | .ok s => if s.remain.isEmpty then none else some s.text
+  | .error _ => none).eraseDups == ["go [5] 0 to [5] 4", "go [6] 0 to [6] 4", "go [7] 0 to [7] 4"]
 
 /-! ## Traces that leave out a part of it -/
 

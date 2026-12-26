@@ -804,4 +804,6 @@ theorem SiteCode.entry_caller (c : SiteCode) : (Code.entry c : SourcePt).caller 
   · exact entryWith_caller _
   · rfl
 
+theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) := .inl c.entry_caller
+
 end Kernel

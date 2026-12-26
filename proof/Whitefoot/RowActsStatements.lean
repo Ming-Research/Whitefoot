@@ -489,7 +489,15 @@ root that holds its outcome before it constructs what it returns and consumes
 the owners the return releases. The leaving of a root placed at an object's
 state is among `made` too: it is the completion of an atomic statement, which
 is in the trace `t` and ends the references into the state [SHARE-2], so the
-arrival before it need not agree with `t`.
+arrival before it need not agree with `t`. That root is the state's
+(`referentName`), not the statement's binding, which `rootsBefore` has before
+each statement of the block. The binding stands at a place of its own and leaves
+in `gone`, on the edge from the completed statement.
+
+A binding of `ends` that the state after all the acts still has, as after the
+row of a return, is one the state at the next point has too. That state can have
+fewer roots, since a join keeps those its inputs share, and a binding it had lost
+would count as ended there and at no arrival before.
 
 `a` has each root where that reading has it, but for the state of an atomic
 statement the edge enters, which is the state of the object the strand holds.
@@ -519,6 +527,8 @@ def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     Reader.referencesAt (st0.applyAll made) t.store a = true ∧
     (∀ gone' : List (Act (R.setting src)), gone'.Perm gone →
       ∃ b, LeavesIn g.readAct t.trace ends (st0.applyAll made) gone' a b) ∧
+    (∀ next, R.stateAt src (SPt.of g.point) = some next → ∀ r ∈ (st0.applyAll e.acts).roots,
+      Root.binding g.readAct r.1 ∈ ends → (next.rootVer r.1).isSome = true) ∧
     (∀ r, e.opens.any (·.1 == r) = false → a.place r = (R.reading src m prior s f).place r) ∧
     (∀ r ∈ e.opens, ∃ o ∈ st1.holding, a.place r.1 = some { root := .state o, path := [] }) ∧
     ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
