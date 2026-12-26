@@ -116,7 +116,7 @@ theorem valuesFor_typed (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : Li
     (ev : String → Option String) (us : Option (List ReadUse)) : NamesTyped st (st.valuesFor xs ev us) := by
   rw [valuesFor_eq]
   refine foldl_inv (NamesTyped st) _ (fun r x _ hr => nameStep_typed hl w ev hr x) _ ?_
-  exact ⟨MapInv.start w rfl, fun _ _ h => by cases h, fun _ _ h => by cases h⟩
+  exact ⟨MapInv.start w rfl, fun _ _ h => nomatch h, fun _ _ h => nomatch h⟩
 
 /-! ## The header's state -/
 

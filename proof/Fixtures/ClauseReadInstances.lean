@@ -413,13 +413,14 @@ def errors (steps : List (Except String (List Shown))) : List String :=
 `ReferencesSelect`, and the version of a reference a loop does not bind again
 from the header's formation (`HeaderInfo.keptBy`). -/
 
-/-- An invariant reads a reference one arm of an `if` has bound again, the arm
-run or not. The state does not know what `four` returns, so it leaves neither
-arm out of the join. -/
+/-- A loop's invariant reads a reference one arm of an `if` before it has bound
+again, the arm run or not. The state does not know what `four` returns, so it
+leaves neither arm out of the join. -/
 def afterArm (taken : Bool) : String := program "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n"
   ["  let k = 1_u64;", "  let m = 2_u64;", "  let r = &k;", "  let c = four();",
-    s!"  if c == {if taken then 4 else 3}_u64 \{",
-    "    set r = &m;", "  }", "  invariant after: r^ <= 9_u64;", "  let e = m;"]
+    s!"  if c == {if taken then 4 else 3}_u64 \{", "    set r = &m;", "  }", "  for (", "    i in 0_u64..2_u64,",
+    "    invariant kept: r^ <= 9_u64", "  ) {", "    if i == 0_u64 {", "      let t = 1_u64;", "    }", "  }",
+    "  let e = m;"]
 
 /-- One arm of a loop's body binds `r` again, and neither loop binds `p`. -/
 def aroundLoops : String := program ""
@@ -437,10 +438,12 @@ def shownAround := shownOf DeclaredPlaces.params aroundLoops
 def readings (steps : List (Except String (List Shown))) : List Shown := (all steps).filter (·.through)
 
 #guard errors afterTaken == [] && errors afterOther == [] && errors shownAround == []
--- The joined version is what is read after either arm, at the end of the body,
--- and on the way round to the outer header.
+-- The joined version is what is read at the loop after either arm, entered and
+-- gone round to, and in the other program at the end of the body and on the way
+-- round to the outer header.
 #guard [afterTaken, afterOther].all fun steps =>
-  (readings steps).map (fun s => (s.text.endsWith "invariant after", s.joined)) == [(true, true)]
+  (readings steps).map (fun s => (s.text.endsWith "the header entered", s.joined)) ==
+    [(true, true), (false, true), (false, true)]
 #guard (all shownAround).any fun s => s.joined && s.text.endsWith "invariant body"
 #guard (all shownAround).any fun s => s.joined && s.text.endsWith "the header gone round to"
 -- `p`, which the inner loop reads, is no join's at its header.
