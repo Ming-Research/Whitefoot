@@ -152,11 +152,21 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
 
 /-! ## The version a reference variable holds now -/
 
+/-- What a reference variable's current version is at an arrival. -/
+structure Bound where
+  root : String
+  /-- Whether `referenceValid` counts the version itself as held. -/
+  counted : Bool
+  /-- Whether every path to the point gives it a known place (`placesKnown`). -/
+  known : Bool
+  /-- Whether it selects one target, which resolves to the place it holds. -/
+  selects : Bool
+  deriving BEq, Repr
+
 /-- The reference variables whose binding is valid and whose current version
-reads a target. With each: whether `referenceValid` counts the version itself
-as held, and whether the version selects one target, the place it holds. -/
+reads a target. -/
 def bound {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) :
-    List (String × Bool × Bool) :=
+    List Bound :=
   let memo := evalAll σ v st
   st.roots.filterMap fun (root, ver) => do
     let ty ← (st.tyOf ver).bind σ.referent
@@ -167,26 +177,25 @@ def bound {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt
     let selects := match (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
       | [t] => targetAt σ st v a.store t h ty
       | _ => false
-    return (root, referenceValid st a v ver, selects)
+    return { root, counted := referenceValid st a v ver, known := st.placesKnown ver, selects }
 
 /-- `bound` at each point where the run's `main` executes a row next. -/
-def boundAlong (prm : RowParams) (text : String) : Except String (List (String × String × Bool × Bool)) := do
+def boundAlong (prm : RowParams) (text : String) : Except String (List Bound) := do
   let r ← followRun prm text
   let found ← r.carries.mapM fun (k : FactsCarry) => do
     let some f := atPoint k.prev | return []
     let st ← r.stateOf f
-    return (bound st (r.read k f) (r.value k f)).map fun x => (s!"{f.point.fn} {f.point.pos} {f.point.phase}", x)
+    return bound st (r.read k f) (r.value k f)
   return found.flatten
 
 /-! ## The end of another passage's call -/
 
 /-- At each arrival after a call that ran a body, for each such arrival at the
 same point: whether the history is the arrival's own, and how many references
-the statement speaks of have no target there, with the history of the other
-arrival put in place of its own. The numbers are of the values a valid binding
-holds and of the current versions (`bound`). `CallEnded` admits the end of any call the activation made
-at the point, so also these histories. -/
-def acrossCalls (prm : RowParams) (text : String) : Except String (List (Bool × Nat × Nat)) := do
+a valid binding holds have no selected target there, with the history of the
+other arrival put in place of its own. `CallEnded` admits the end of any call the
+activation made at the point, so also these histories. -/
+def acrossCalls (prm : RowParams) (text : String) : Except String (List (Bool × Nat)) := do
   let r ← followRun prm text
   let after := r.carries.zipIdx.filterMap fun ((k, i) : FactsCarry × Nat) => do
     let f ← atPoint k.prev
@@ -198,9 +207,7 @@ def acrossCalls (prm : RowParams) (text : String) : Except String (List (Bool ×
   let found ← after.mapM fun (i, call, k, g) => do
     let st ← r.stateOf g
     return (after.filter fun (_, call', _, _) => call' == call).map fun (j, _, k', g') =>
-      let a := { r.read k g with history := (r.read k' g').history }
-      let v := r.value k g
-      (i == j, (unselected st st a v).length, ((bound st a v).filter fun x => !x.2.2).length)
+      (i == j, (unselected st st { r.read k g with history := (r.read k' g').history } (r.value k g)).length)
   return found.flatten
 
 /-- A block whose last statement puts a reference to a binding of the block
@@ -279,16 +286,31 @@ def atomicParams : RowParams := LeavingAtomic.withVariants [("main", binderName 
 #eval expect "parted" (·.isEmpty) (failures DeclaredPlaces.params parted)
 #eval expect "propagated" (·.isEmpty) (failures (releasing ["b", "c"]) propagated)
 
-/-! ## Probe: joined versions, and the end of another passage's call -/
+/-! ## The version a reference variable holds now
 
-def showing {α : Type} [Repr α] (what : String) (found : Except String α) : IO Unit :=
+No binding holds the version itself, so `referenceValid` never counts it and the
+statement says nothing of a variable that two arms bind differently. Its version
+selects its target where every path gives it a known place. In `reboundLater` it
+does not: the state after the conditional has only the target of the arm that
+binds `r` again, while in the first passage `r` is valid and refers to `k`. -/
+
+def expectRun {α : Type} [Repr α] (what : String) (ok : α → Bool) (found : Except String α) : IO Unit :=
   match found with
   | .error e => throw (IO.userError s!"{what}: {e}")
-  | .ok x => throw (IO.userError s!"{what}: {repr x}")
+  | .ok x => if ok x then pure () else throw (IO.userError s!"{what}: {repr x}")
 
-#eval showing "bound rebound" (boundAlong DeclaredPlaces.params rebound)
-#eval showing "bound reboundLater" (boundAlong DeclaredPlaces.params reboundLater)
-#eval showing "across movedLater" (acrossCalls DeclaredPlaces.params movedLater)
-#eval showing "across reboundLater" (acrossCalls DeclaredPlaces.params reboundLater)
+#eval expectRun "bound rebound" (fun bs => !bs.isEmpty && bs.all fun b => !b.counted && b.known && b.selects)
+  (boundAlong DeclaredPlaces.params rebound)
+#eval expectRun "bound reboundLater"
+  (fun bs => (bs.any fun b => !b.selects) && bs.all fun b => !b.counted && b.known == b.selects)
+  (boundAlong DeclaredPlaces.params reboundLater)
+
+/-! ## The end of another passage's call
+
+With the end of the first passage's call the second passage counts `r` as valid,
+which refers into a value that has moved away. With its own it does not. -/
+
+#eval expectRun "across movedLater" (· == [(true, 0), (false, 0), (false, 1), (true, 0)])
+  (acrossCalls DeclaredPlaces.params movedLater)
 
 end SelectedReferences
