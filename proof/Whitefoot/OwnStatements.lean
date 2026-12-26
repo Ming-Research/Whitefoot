@@ -508,8 +508,8 @@ def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : L
 the origin of: those of the value an operation gives, which its last access
 leaves or the creation's control carries; those of the arguments of a call, an
 update and a start, a self-tail call's as its last accesses leave them in their
-temporaries; those of each returned value, at the type of its result; and the
-object of a further handle or of a begun statement, at the state type of the handle it is written
+temporaries; those of a returned value; and the object of a further
+handle or of a begun statement, at the state type of the handle it is written
 to read. -/
 def handlesHandedOn {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
@@ -525,7 +525,7 @@ def handlesHandedOn {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram 
       match (paramTys prog f)[i]?, leftAt before accs (n + (evAccesses kw c st k e).length - args.length + i) with
       | some t, some h => h.typedHandles c.tc t
       | _, _ => []
-  | .ret _ _, .ret vs => (c.body.results.zip vs).flatMap fun (t, v) => typedHandles c.tc t v
+  | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
     (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
   | _, _ => []
