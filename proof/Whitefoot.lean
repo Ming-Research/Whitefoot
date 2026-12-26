@@ -1367,6 +1367,7 @@ import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 
