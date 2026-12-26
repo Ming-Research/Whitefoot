@@ -259,8 +259,10 @@ pub(crate) fn expand(
     let regions = Regions::of(function)?;
     let statements = statements(checked);
     let awaited = contexts::contexts(function, checked, &regions, &statements)?;
-    let guards = guards::guards(function, &regions, &statements, overlap, permissions)?;
+    // What a split loop writes is read from its instructions, before any step
+    // replaces one.
     let (candidates, declined) = chunks::candidates(function, overlap, permissions, storages.slots())?;
+    let guards = guards::guards(function, &regions, &statements, overlap, permissions)?;
     let split = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
     let mut placement = Placement::default();
     let atomic::Atomics {

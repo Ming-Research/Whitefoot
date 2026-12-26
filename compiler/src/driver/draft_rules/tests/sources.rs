@@ -509,10 +509,10 @@ fn a_rejected_separation_certificate_is_reported_where_its_loop_begins() {
     let early = "  let early = n + 1_u64;\n";
     let inner = "    let inner = n + 2_u64;\n";
     for (name, text, rule, cited) in [
-        ("the certificate alone", source("", "", "5_u64"), "RANGE-5", "apart(i, j)"),
+        ("the certificate alone", source("", "", "5_u64"), "PAR-3", "apart(i, j)"),
         ("a goal before the loop", source(early, "", "5_u64"), "OP-17", "n + 1_u64"),
-        ("a goal of the body", source("", inner, "5_u64"), "RANGE-5", "apart(i, j)"),
-        ("a postcondition", source("", "", "n"), "RANGE-5", "apart(i, j)"),
+        ("a goal of the body", source("", inner, "5_u64"), "PAR-3", "apart(i, j)"),
+        ("a postcondition", source("", "", "n"), "PAR-3", "apart(i, j)"),
     ] {
         let ((failure, at), decisions) = decisions(|| rejected(&text, RuleSet::Draft));
         assert_eq!(failure.rule_id(), Some(rule), "{name}: {failure}");
