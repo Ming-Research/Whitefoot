@@ -784,7 +784,7 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) 
       ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stop _
     · exact c.install (c.setCounts he _ _) ⟨_, rfl, hk⟩ rfl
-  | endExecution fn args status =>
+  | endExecution fn args status _ =>
     simp only [applyControl, c.counts h]
     split
     · exact .stop _

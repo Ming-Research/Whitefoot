@@ -184,7 +184,7 @@ def Control.Settled (G : P → Prop) : Control P → Prop
   | .atomicEnd n => G n
   | .host _ _ _ _ _ _ => False
   | .input _ _ => False
-  | .endExecution _ _ _ => False
+  | .endExecution _ _ _ _ => False
 
 /-! ## Evaluating operands -/
 

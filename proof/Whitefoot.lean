@@ -645,6 +645,7 @@ import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
+import Whitefoot.StatementHeaders
 import Whitefoot.HandlePremises
 import Whitefoot.HandlePremiseForms
 import Whitefoot.SourceHandles
@@ -746,7 +747,6 @@ import Whitefoot.OwnProofs.OwedNoStore
 import Whitefoot.OwnProofs.OwedRelease
 import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.OwedRetire
-import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.StaticAccesses
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallAccess
@@ -760,6 +760,7 @@ import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.CallReturn
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
+import Whitefoot.OwnProofs.StackWrites
 import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowTailSelections
 import Whitefoot.OwnProofs.RowEntriesApart
@@ -837,9 +838,18 @@ import Whitefoot.OwnProofs.OtherStrands
 import Whitefoot.OwnProofs.RowStepsAgree
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
+import Whitefoot.OwnProofs.HostCalls
+import Whitefoot.OwnProofs.HostPlaces
+import Whitefoot.OwnProofs.HostWrites
 import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.OwnProofs.WaitingValid
+import Whitefoot.OwnProofs.HostSites
+import Whitefoot.OwnProofs.HostNow
+import Whitefoot.OwnProofs.HostWaits
+import Whitefoot.OwnProofs.HostSteps
+import Whitefoot.OwnProofs.OtherRoots
+import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
@@ -1219,6 +1229,9 @@ import Whitefoot.OwnProofs.UpdateEvents
 import Whitefoot.OwnProofs.LaterAccesses
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
+import Whitefoot.OwnProofs.ReadOnlyStrands
+import Whitefoot.OwnProofs.HostLands
+import Whitefoot.OwnProofs.HostStops
 import Whitefoot.OwnProofs.RowStops
 import Whitefoot.OwnProofs.HandleStops
 import Whitefoot.OwnProofs.ReleaseStops

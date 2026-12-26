@@ -208,7 +208,7 @@ def heldMark (h : Held) : Control P := .endExecution "" [] h
 def placeMark (p : Place) : Control P := .endExecution "" [] (.ref p)
 
 theorem heldMark_names (a b : Held) (h : heldMark (P := P) a = heldMark b) : a = b := by
-  simp only [heldMark, Control.endExecution.injEq, true_and] at h
+  simp only [heldMark, Control.endExecution.injEq, true_and, and_true] at h
   exact h
 
 theorem placeMark_names (a b : Place) (h : placeMark (P := P) a = placeMark b) : a = b := by

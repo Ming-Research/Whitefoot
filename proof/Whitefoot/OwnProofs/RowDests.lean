@@ -224,13 +224,15 @@ theorem dest_origin (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDe
     rw [only] at last
     simp at last
 
-/-- The control of a step whose node ends with an update calls. -/
+/-- The control of a step whose node ends with an update calls, or calls the
+host. -/
 theorem update_call {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) (pending : ctl.pendingDest = [q])
     {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (last : evs.getLast? = some (.update p f args ws)) :
-    ∃ entry actual resume, ctl = .call entry actual [q] resume := by
+    (∃ entry actual resume, ctl = .call entry actual [q] resume) ∨
+      ∃ name actual waits writes next, ctl = .host name actual waits q writes next := by
   unfold controlMatches at hc
   generalize nodeReleases c st0 evs = pair at hc
   obtain ⟨rels, ends⟩ := pair
@@ -238,9 +240,41 @@ theorem update_call {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
   case call entry actual dests resume =>
     have eq : dests = [q] := pending
     rw [eq]
-    exact ⟨entry, actual, resume, rfl⟩
+    exact .inl ⟨entry, actual, resume, rfl⟩
+  case host name actual waits dest writes next =>
+    have eq : dest = q := List.singleton_inj.mp pending
+    rw [eq]
+    exact .inr ⟨name, actual, waits, writes, next, rfl⟩
   case create kind walk value dest n => cases kind <;> simp [last] at hc
   all_goals first | (simp [last] at hc; done) | (simp [Control.pendingDest] at pending; done)
+
+/-- An update of either control saves the place its target selects in the
+store the row leaves, and passes what that place held. -/
+theorem update_passed {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store} {act : ActId}
+    {ctl : Control P} (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
+    (hm : callArgsMatch c prog val store act st0 evs rows ctl = true) (pending : ctl.pendingDest = [q])
+    {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
+    (last : evs.getLast? = some (.update p f args ws)) :
+    resolvePlace c.tc c.body val store act p = some (.one q) ∧
+      ∃ v, updateMatches c val store act st0 (stateBeforeLast c st0 evs) evs rows p [q] v = true := by
+  rcases update_call hc pending last with ⟨entry, actual, resume, rfl⟩ | ⟨name, actual, waits, writes, next, rfl⟩
+  · obtain ⟨_, dest, eq, selected⟩ := callArgsMatch_update last hm
+    obtain rfl : q = dest := (List.cons.inj eq).1
+    exact ⟨selected, callArgsMatch_value last hm⟩
+  · simp only [callArgsMatch, last, Bool.and_eq_true] at hm
+    have front := hm.1
+    split at front
+    · have old := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp front).1).2
+      refine ⟨?_, _, old⟩
+      unfold updateMatches at old
+      split at old
+      · rename_i dest selected
+        have eq : [q] = [dest] := beq_iff_eq.mp (Bool.and_eq_true_iff.mp old).1
+        rw [List.singleton_inj.mp eq]
+        exact selected
+      · cases old
+    · cases front
 
 /-- A place the row's control writes later, above a kept place, is a binding
 of the activation or held a value when the row started. -/
@@ -252,12 +286,8 @@ private theorem dest_held (respects : Respects d k) (hq : q ∈ d.ctl.pendingDes
   rcases RowOwners.pending_shape acts.2 hq with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, last, pending, _⟩
   · exact .inl ⟨y, eq⟩
   right
-  obtain ⟨entry, actual, resume, call⟩ := update_call acts.2 pending last
-  have matched := (stepLeaves_parts d.stepChecks.2).callArgsMatch
-  rw [call] at matched
-  obtain ⟨_, dest, eq, selected⟩ := callArgsMatch_update last matched
-  obtain rfl : q = dest := (List.cons.inj eq).1
-  obtain ⟨old, matched⟩ := callArgsMatch_value last matched
+  obtain ⟨selected, old, matched⟩ :=
+    update_passed acts.2 (stepLeaves_parts d.stepChecks.2).callArgsMatch pending last
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists d.node.evs.dropLast (List.dropLast_prefix _)
   obtain ⟨_, _, _, _, _, taken⟩ := CallAccess.target (r := d.toRowRun) (StructuralRow.split_last last) cut pending
     selected matched
