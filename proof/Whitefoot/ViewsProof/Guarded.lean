@@ -102,6 +102,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
   have stack := agreed.agree.2 live s st hs
   rw [hf] at stack
   obtain ⟨⟨k, j, b, a, point, body, state, _⟩, _⟩ := stack
+  have point : R.nodeOf f.point = some (k, j) := point
+  have body : R.prog[k]? = some b := body
   obtain ⟨k', j', b', node, point', body', atNode, _, x, p, guard, last⟩ := wait
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
@@ -110,8 +112,6 @@ theorem guardReadsCovered : GuardReadsCovered := by
   obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
   have only := StepShares.single_of formed last rfl
   have input := Realized.ins_of_stateAt body state
-  have point : R.nodeOf f.point = some (k, j) := point
-  have body : R.prog[k]? = some b := body
   have input : (analyzeBody R.tc (R.pr k) b).pass.ins[j]? = some (some a) := input
   have named := runs.1 f.point k j point
   rw [site] at named

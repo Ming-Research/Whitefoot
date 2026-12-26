@@ -1929,7 +1929,7 @@ the statement names, of a program that starts strands and shares objects as of
 any other. Every handle ends where no object leads back to itself through the
 states left, and in every sequential program (`OwnProgram.sequential`). -/
 
-example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
     (hm : R.premises m) (hr : R.RowsKeepHandles)
@@ -1938,7 +1938,7 @@ example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAg
     HandlesEndedOrKept m :=
   (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc).2.1
 
-example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
     (hm : R.premises m) (hr : R.RowsKeepHandles)
@@ -1947,7 +1947,7 @@ example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAg
     (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o) : AllHandlesEnded m :=
   (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc).2.1.allEnded acyclic
 
-example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
     (hm : R.premises m) (hr : R.RowsKeepHandles)

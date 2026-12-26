@@ -157,7 +157,7 @@ private theorem Queues.pending (h : Queues R m.strands)
 
 private theorem Queues.returned (h : Queues R m.strands) {env : Env} {f : Frame P}
     {callers : List (Frame P)} {r : List Owned} {accs : List Access} {eff : List Effect}
-    (empty : st.pending = [])
+    (empty : st.pending = []) (own : R.order.home st.id = st.id)
     (hc : applyControl env m st f callers (.ret r) accs eff = .next n e) :
     Queues R n.strands := by
   cases callers <;> simp only [applyControl] at hc
@@ -172,7 +172,7 @@ private theorem Queues.returned (h : Queues R m.strands) {env : Env} {f : Frame 
          cases hc
          rw [setStrand_strands, same]
          apply h.set
-         exact Due.discarded (by assumption))
+         exact Due.discarded ((congrArg R.order.home (by assumption)).trans own))
       | (rename_i hw; have same := writePairs_strands hw
          cases hc
          simp only [setStrand_strands, same, Machine.dropActivation, Machine.dropActivations,
@@ -182,7 +182,7 @@ private theorem Queues.returned (h : Queues R m.strands) {env : Env} {f : Frame 
 
 private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P}
     {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff : List Effect}
-    (empty : st.pending = []) (red : st.redirect = [])
+    (empty : st.pending = []) (red : st.redirect = []) (own : R.order.home st.id = st.id)
     (ok : (ctl.realizable || ctl.concurrent) = true)
     (exit : ∀ ends rs next, ctl = .scopeExit ends rs next →
       Due R st.id ({ f with point := next } :: callers) (queued rs))
@@ -205,7 +205,7 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
       exact exit ends rel next rfl
     · cases hc
   case call => rw [call_strands hc]; apply h.empty; exact empty
-  case ret => exact h.returned empty hc
+  case ret => exact h.returned empty own hc
   case create => rw [ctlCreate_strands hc]; apply h.empty; exact empty
   case start =>
     simp only [applyControl] at hc
@@ -281,7 +281,7 @@ private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} 
             rw [Machine.afterRow_strands]
             exact h
           refine post.control (st := { st with steps := st.steps + 1, frames := f :: callers })
-            hp shape.redirect (controlMatches_realizable acts.2) ?_ step
+            hp shape.redirect (reach.2.2.1.home mem) (controlMatches_realizable acts.2) ?_ step
           intro ends rs next eq
           subst ctl
           exact scope_due reach run res callers
