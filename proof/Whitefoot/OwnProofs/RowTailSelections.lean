@@ -28,7 +28,7 @@ reference the variable holds (`prefix_newest`, `written_lookup`).
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace RowTail
 
 section Selections
@@ -552,7 +552,7 @@ theorem prepared_at {c : Ctx Ty} {val : Valuation} {act : ActId} {args : List (A
 
 /-- The static accesses of a call's argument: its operand's, or its
 reference's resolution. -/
-def argAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
+def argAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
   | .own l => leafAccesses kw c st l
   | .ref p => resolveAccesses kw c st p
 
@@ -1056,11 +1056,10 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
       | use q sp =>
         cases sp with
         | bare =>
-          simp only [argAccesses, leafAccesses, List.mem_append, List.mem_singleton] at hin
+          simp only [argAccesses, leafAccesses, List.mem_append] at hin
           rcases hin with hin | hin
           · exact .inl (kind.trans (RowEditEvents.allRead_resolveAccesses _ _ _ _ hin))
-          · rw [hin] at kind
-            exact .inl kind
+          · exact .inl (kind.trans (valueRead_read hin))
         | move =>
           simp only [argAccesses, leafAccesses, List.mem_append, List.mem_singleton] at hin
           rcases hin with hin | hsa

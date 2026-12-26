@@ -14,7 +14,7 @@ and the roots used to resolve their locations fixed.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace RowBinding
 
 variable {Ty : Type} [DecidableEq Ty]

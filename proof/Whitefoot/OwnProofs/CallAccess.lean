@@ -12,7 +12,7 @@ a proper part. Every other consumption comes from a written move.
 
 namespace Kernel.CallAccess
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 variable {C P Ty : Type}
 
@@ -24,16 +24,16 @@ def callActuals : Ev Ty → List (Arg Ty)
 
 /-- A snapshot index counts the actual reads and moves of the preceding
 arguments, including the reads needed to resolve a reference. -/
-def earlierAccesses (kw : KeyWidths) (c : Ctx Ty) (s : AState Ty) (xs : List (Arg Ty)) (i : Nat) :=
+def earlierAccesses (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) (xs : List (Arg Ty)) (i : Nat) :=
   (xs.take i).flatMap fun
     | .own l => leafAccesses kw c s l
     | .ref q => resolveAccesses kw c s q
 
-def argumentStart (kw : KeyWidths) (c : Ctx Ty) (s : CaptureState Ty) : Ev Ty → Nat
+def argumentStart (kw : ReadWidths) (c : Ctx Ty) (s : CaptureState Ty) : Ev Ty → Nat
   | .update p .. => s.accesses + (resolveAccesses kw c s.input p).length + 1
   | _ => s.accesses
 
-private def operands (kw : KeyWidths) (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) :=
+private def operands (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) :=
   args.flatMap fun
     | .own l => leafAccesses kw c s l
     | .ref p => resolveAccesses kw c s p
@@ -42,7 +42,7 @@ def targetAccess (c : Ctx Ty) (s : AState Ty) (p : RPlace Ty) : SAccess Ty :=
   let take := targetConsumed c p
   ⟨if take then .consume else .read, resolve s p, take, some p, none⟩
 
-private def leading (kw : KeyWidths) (c : Ctx Ty) (s : AState Ty) : Ev Ty → List (SAccess Ty)
+private def leading (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) : Ev Ty → List (SAccess Ty)
   | .update p .. => resolveAccesses kw c s p ++ [targetAccess c s p]
   | _ => []
 
@@ -63,9 +63,9 @@ private theorem operand_kind (c : Ctx Ty) (s : AState Ty) {args : List (Arg Ty)}
     | lit => cases atArg
     | use p mode =>
       cases mode <;> simp only [leafAccesses, List.mem_append, List.mem_singleton] at atArg
-      · rcases atArg with rd | rfl
+      · rcases atArg with rd | rd
         · exact .inl (RowBinding.resolution_reads c s p rd)
-        · exact .inl rfl
+        · exact .inl (valueRead_read rd)
       · rcases atArg with rd | eq
         · exact .inl (RowBinding.resolution_reads c s p rd)
         · exact .inr ⟨p, ha, eq⟩

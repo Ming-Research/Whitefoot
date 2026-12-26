@@ -100,7 +100,7 @@ def writeEntryAt : Nat → List (SAccess Ty) → List (Written Ty) → Option (W
 
 /-- What the static access at index `m` of the events from index `k` on
 leaves at its place, `n` accesses having been made before them. -/
-def nodeWriteAt (kw : KeyWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+def nodeWriteAt (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     Nat → Nat → AState Ty → List (Ev Ty) → Nat → Option (Written Ty)
   | _, _, _, [], _ => none
   | k, n, st, e :: es, m =>
@@ -145,7 +145,7 @@ def rowSourcesTo (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (entry : 
 `accs` made so far, for a row that may end early: an event's accesses are
 counted from index `n`, and a selection's operand is taken by its first ones.
 A selection whose operand is still to be read is not judged. -/
-def variantsHeldTo (kw : KeyWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+def variantsHeldTo (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     Nat → Nat → AState Ty → List (Ev Ty) → Bool
   | _, _, _, [] => true
   | k, n, st, e :: es =>
@@ -239,7 +239,7 @@ def readOnlyStatement (c : Ctx Ty) (node : Node Ty) : Bool :=
 
 /-- The reads the guard of a node's atomic statement makes at the point, in
 order (`Ev.guardAccesses`). -/
-def guardReads (kw : KeyWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
+def guardReads (kw : ReadWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
   match node.evs with
   | [e] => e.guardAccesses kw c st0
   | _ => []
