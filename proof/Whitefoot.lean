@@ -676,6 +676,7 @@ import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowLastBinding
+import Whitefoot.OwnProofs.TypedHandles
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.ExitExclusive

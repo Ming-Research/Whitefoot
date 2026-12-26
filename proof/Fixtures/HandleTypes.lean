@@ -7,10 +7,13 @@ Every program creates a `Shared<u64>` and a `Shared<u8>` and passes both
 through one step: a call, a start, a return or an operation. The patched code
 exchanges the two handles there. The step hands on the same handles, each of
 the shape its place asks for, so it realizes its node and meets
-`RowsKeepHandles`; the first check it fails is the begin that follows, whose
-object was created at another type than the handle's. What each argument,
-returned value and operation result is made from, and that no literal is a
-handle, are therefore premises on the rows, beside those two.
+`RowsKeepHandles`; the realization finds nothing before the begin that
+follows, whose object was created at another type than the handle's. What each
+argument, returned value and operation result is made from is therefore a
+premise of its own on the rows (`RowsKeepHandleTypes`), which each patched
+program breaks at the patched step; and that no literal is a handle is one on
+the program (`literalsWithoutHandles`), since a row that writes a literal
+handle writes what its node says.
 -/
 
 namespace OwnCounter.HandleTypes
@@ -197,39 +200,59 @@ def throughShare (bad : Bool) : Lowered :=
         | c => c)] }
   else l
 
-/-- Whether the program meets the premises on it, and what the run finds
-against the realization and the row premises, each finding once: a run checks
-a strand again after every step of another. -/
-private def report (l : Lowered) : Bool × Option Int × List String × List String :=
+/-- An operation takes a handle of each type and gives one handle, of the
+first type. The patched code gives the handle of the second. -/
+def throughOneResult (bad : Bool) : Lowered :=
+  { prog := [
+      { locals := [("h", "Shared", .own), ("g", "Shared<u8>", .own), ("k", "Shared", .own), ("w", "u64", .ref)]
+        nodes := creations ++ [
+          nd [.init "k" (.op "Shared" [mv (B "h"), bare (B "g")])] [3],
+          nd [.atomicBegin "w" (B "k") []] [4],
+          nd [.atomicEnd "w"] [5],
+          nd [.scopeExit [["w"]]] [6],
+          nd [.scopeExit [["h", "g", "k"]]] [7],
+          nd [retStatus 0] []] }]
+    patch := [((0, 2), patchRow (fun _ _ => .owned (.handle ([], if bad then 1 else 0))) id)] }
+
+/-- Whether the program meets the premises on it, what the run finds against
+the realization, against the row premises on counts and walks, and against
+`RowsKeepHandleTypes`, and whether its literals hold no handle; each finding
+once: a run checks a strand again after every step of another. -/
+private def report (l : Lowered) : Bool × Option Int × List String × List String × List String × Bool :=
   let r := checkRun l
   (premisesHold l, r.exit, (r.of "realizes").eraseDups,
-    r.of "RowsKeepHandles" ++ r.of "ExitsWalkTheirType" ++ r.of "StartsWalkTheirType")
+    (r.of "RowsKeepHandles" ++ r.of "ExitsWalkTheirType" ++ r.of "StartsWalkTheirType").eraseDups,
+    (r.of "RowsKeepHandleTypes").eraseDups, literalsWithoutHandles l.prog)
 
 #eval expectEq "handles passed on in their order"
-  ([throughCall, throughStart, throughReturn, throughOperation, throughAggregate].map fun l => report (l false))
-  (List.replicate 5 (true, some 0, [], []))
+  ([throughCall, throughUpdate, throughStart, throughReturn, throughOperation, throughAggregate, throughBegin,
+    throughShare].map fun l => report (l false))
+  (List.replicate 8 (true, some 0, [], [], [], true))
 
-#eval expectEq "exchanged handles are found where a statement begins"
-  ([throughCall, throughStart, throughReturn, throughOperation].map fun l => report (l true))
-  [(true, some 0, ["function 1 node 0: creation type"], []),
-   (true, some 0, ["function 1 node 0: creation type"], []),
-   (true, some 0, ["function 0 node 4: creation type"], []),
-   (true, some 0, ["function 0 node 4: creation type"], [])]
-
-#eval expectEq "a literal handle is found where a statement begins"
-  (report throughLiteral) (true, some 0, ["function 0 node 2: creation type"], [])
-
-#eval expectEq "an update's later arguments, kept and exchanged"
-  ([false, true].map fun bad => report (throughUpdate bad))
-  [(true, some 0, [], []), (true, some 0, ["function 1 node 0: creation type"], [])]
+#eval expectEq "exchanged handles are found at the step that exchanges them, and by the realization where one begins"
+  ([throughCall, throughUpdate, throughStart, throughReturn, throughOperation].map fun l => report (l true))
+  [(true, some 0, ["function 1 node 0: creation type"], [], ["function 0 node 2"], true),
+   (true, some 0, ["function 1 node 0: creation type"], [], ["function 0 node 3"], true),
+   (true, some 0, ["function 1 node 0: creation type"], [], ["function 0 node 2"], true),
+   (true, some 0, ["function 0 node 4: creation type"], [], ["function 1 node 0"], true),
+   (true, some 0, ["function 0 node 4: creation type"], [], ["function 0 node 2"], true)]
 
 #eval expectEq "a statement on another object than the handle read names"
-  ([false, true].map fun bad => report (throughBegin bad))
-  [(true, some 0, [], []), (true, some 0, ["function 0 node 6: creation type"], [])]
+  (report (throughBegin true))
+  (true, some 0, ["function 0 node 6: creation type"], [], ["function 0 node 6"], true)
 
 #eval expectEq "a further handle to another object than the handle read names"
-  ([false, true].map fun bad => report (throughShare bad))
-  [(true, some 0, [], []), (true, some 0, ["function 0 node 7: creation type"], [])]
+  (report (throughShare true))
+  (true, some 0, ["function 0 node 7: creation type"], [], ["function 0 node 6"], true)
+
+-- Each result is one handle where the operands were two, or a copy of one, so
+-- the counts miss too, and only this premise tells the two results apart.
+#eval expectEq "an operation's one handle, of its result's type or of the other operand's"
+  ([false, true].map fun bad => (checkRun (throughOneResult bad)).of "RowsKeepHandleTypes")
+  [[], ["function 0 node 2"]]
+
+#eval expectEq "a literal handle breaks the condition on the program and no premise on the rows"
+  (report throughLiteral) (true, some 0, ["function 0 node 2: creation type"], [], [], false)
 
 #eval expectEq "an aggregate's exchanged parts are found at its write"
   ((report (throughAggregate true)).2.2.1.head?) (some "function 0 node 2: what it writes")
