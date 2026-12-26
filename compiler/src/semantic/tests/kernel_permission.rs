@@ -32,7 +32,7 @@ use crate::semantic::kernel::permission::{
 use crate::semantic::kernel::state::loops::Iterations;
 use crate::semantic::kernel::state::recording::Recording as States;
 
-use super::with_semantics_under;
+use super::{with_semantics, with_semantics_under};
 
 mod accumulated;
 mod alone;
