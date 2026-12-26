@@ -282,6 +282,7 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
@@ -290,6 +291,8 @@ import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.StartedArguments
+import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
