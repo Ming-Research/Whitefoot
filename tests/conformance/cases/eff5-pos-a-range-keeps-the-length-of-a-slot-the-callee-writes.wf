@@ -1,0 +1,31 @@
+const names: Array<u8, 4> =[97_u8, 98_u8, 99_u8, 100_u8];
+
+fn fill(part: &[u8], row: &Slots<u8, 4>) -> result: u8 writes(row) contract {
+  requires part^.len == 2_u64;
+  requires row^.len == 2_u64;
+} {
+  clear(window: row);
+  place_back(window: row, value: 7_u8);
+  return part^[1_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "The range ends at the length of the slot the callee then writes; it keeps the two elements it was formed over.";
+  let v = slots_new::<Slots<u8, 4>, 2>();
+  let first = slots_new::<u8, 4>();
+  place_back(window: &first, value: 1_u8);
+  place_back(window: &first, value: 2_u8);
+  place_back(window: &v, value: move first);
+  if v[0_u64].len == 2_u64 {
+  } else {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let got = fill(part: &names[0_u64..v[0_u64].len], row: &v[0_u64]);
+  if got != 98_u8 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if v[0_u64].len == 1_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 3_u8);
+}

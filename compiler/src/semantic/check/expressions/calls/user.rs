@@ -1035,24 +1035,25 @@ impl<'unit> Checker<'_, 'unit> {
         entries: &[SubstitutedEntry],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
-        let Some(target) = self
-            .body
-            .atomic_update_target(self.types.declarations.tree.path(node)?)
-        else {
+        let call = self.types.declarations.tree.path(node)?;
+        let Some(target) = self.body.atomic_update_target(call) else {
             return Ok(());
         };
         // "where the first argument of the call is the target place itself":
-        // the target enters `f` by value, so its actual names exactly one
-        // place and that place is the target.
-        let Some(first) = actual_paths.first().and_then(Places::single) else {
-            return Ok(());
+        // it took the target out, or it copies the places the target may be,
+        // several where a joined reference names the target. One place is
+        // compared as it is spelled: both are resolved before any effect of
+        // the call, so equal offset terms denote one value.
+        let copies = |first: &Places| {
+            *first == target.members
+                || first
+                    .single()
+                    .is_some_and(|first| first.term_identity() == target.identity.clone().term_identity())
         };
-        // Both are resolved before any effect of the call, so equal offset
-        // terms denote one value.
-        if first.term_identity() != target.clone().term_identity() {
+        if !self.body.takes_update_target(call) && !actual_paths.first().is_some_and(copies) {
             return Ok(());
         }
-        let updated = self.types.places.one(&target);
+        let updated = &target.members;
         let reaches = |meeting: Meeting| meeting.may_be_prefix(true);
         for entry in entries {
             // The target argument's own by-value contribution is the update's
@@ -1063,21 +1064,21 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             let reached = entry.place.pairs(
-                &updated,
+                updated,
                 &Comparison::prefix(Known::OneState),
                 Side::Left,
                 reaches,
                 true,
                 Listing::Rejection,
             );
-            let Some((reached, _)) = reached.first() else {
+            let Some((reached, target)) = reached.first() else {
                 continue;
             };
             return self.types.declarations.issue_node(
                 SemanticRule::Op12,
                 node,
                 SemanticIssueKind::AtomicUpdateReachesTargetPrefix {
-                    target: self.types.render_resolved_place(&target, bindings)?,
+                    target: self.types.render_resolved_place(&target.path.place, bindings)?,
                     effect: self.types.render_resolved_place(&reached.path.place, bindings)?,
                     mechanical_fix: "declare a row that reaches no prefix of the updated place: reading anything and writing storage disjoint from it is admitted, and an update whose callee must reach the place is written as ordinary statements instead",
                 },

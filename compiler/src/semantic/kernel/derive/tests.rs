@@ -13,6 +13,7 @@ use super::super::state::StateFailure;
 use super::instances::{
     ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral,
 };
+use super::held::Held;
 use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
@@ -286,6 +287,43 @@ fn a_domain_atom_contradicts_its_other_polarity() {
         ..Problem::default()
     };
     assert!(!contradictory(&other_row));
+}
+
+/// [DER-1] step 3: an exclusion and the negation of an exclusion with the
+/// same set are contradictory together where their expressions agree at every
+/// solution, by an equality too, whichever comes first; for another set or
+/// another value they are not. The theory step finds it asked of the whole
+/// set and of literals added one by one, with no case tried.
+#[test]
+fn an_exclusion_contradicts_its_negation() {
+    let (v, w) = (0, 1);
+    let outside = Literal::excluded(x(v), [n(1), n(4)]);
+    let within = |value, set: [i128; 2]| Literal::included(value, set.map(n));
+    let one_more = Literal::equal(&x(w), &lin(&[(v, 1)], 0));
+    let cases = [
+        (vec![outside.clone(), within(x(v), [1, 4])], true),
+        (vec![outside.clone(), one_more.clone(), within(x(w), [1, 4])], true),
+        (vec![outside.clone(), within(x(w), [1, 4]), one_more], true),
+        (vec![outside.clone(), within(x(v), [1, 5])], false),
+        (vec![outside, within(x(w), [1, 4])], false),
+    ];
+    let atoms = plain(2);
+    let theory = Theory { atoms: &atoms };
+    for (literals, expected) in cases {
+        for literals in [literals.clone(), literals.into_iter().rev().collect()] {
+            let units = literals.iter().cloned().map(Unit::given).collect::<Vec<_>>();
+            let whole = theory.contradiction(&units, &mut TheoryWork::default()).is_some();
+            assert_eq!(whole, expected, "{literals:?}");
+            let bounded = theory.bounds(&units, &x(v), &mut TheoryWork::default());
+            assert_eq!(bounded.is_none(), expected, "{literals:?}");
+            let mut held = Held::new(&atoms);
+            let mut added = false;
+            for unit in &units {
+                added = added || held.add([(&unit.literal, &unit.tags)], false, None, &mut TheoryWork::default()).is_some();
+            }
+            assert_eq!(added, expected, "one by one: {literals:?}");
+        }
+    }
 }
 
 /// [DER-1] step 3: each inequality is tightened as it is written and

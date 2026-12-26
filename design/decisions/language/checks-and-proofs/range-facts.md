@@ -154,6 +154,10 @@ Each conclusion of a range clause holds where its own reads and the reads of the
 - replaced: one shared definedness condition for each clause instance was on main; the owner changed it, because a clause listing each branch variant's target bound was accepted and claimed nothing, since no element holds every variant.
 - rejected: an agent proposed asking writers to split such a clause into one clause per variant; the owner rejected it, because it multiplies instances and leaves the vacuous form silently accepted.
 
+### decision range-reads-need-valid-references
+In the draft, each read of a range clause names a live variable through valid references; only a subscript out of range or another variant's payload makes a conclusion state nothing.
+- rejected: an agent proposed that a guard's or conclusion's read through an ended reference state nothing; the overseer rejected it for the owner, because a wrong condition would pass silently, ordinary invariants refuse the same read, and REF-2 would need an exception.
+
 ### decision impossible-conclusion-error
 A conclusion whose instance needs two variants of one element, or a variant its guard excludes, is a hard error, elements being compared only as identically written projections.
 - rejected: an agent proposed accepting the vacuous conclusion silently; the owner rejected it, because it hides a writer's mistake such as `code[j].Jump.t < code[j].Branch.t`.

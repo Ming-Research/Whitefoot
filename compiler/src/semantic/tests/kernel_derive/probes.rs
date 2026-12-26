@@ -1711,3 +1711,56 @@ fn a_condition_of_shared_truth_rows_grows_at_most_five_fold_when_it_doubles() {
 fn a_condition_over_an_enum_s_equality_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("enum-equality", enum_equality);
 }
+
+/// `k` joins that each may set a struct's two fields to the length and the
+/// capacity of a window the arm reads: the length's bound gives each join the
+/// order of the two fields [STATE-2, STATE-4].
+fn measured_pair(k: usize) -> (String, usize) {
+    let parameters = (0..k).map(|i| format!("a{i}: &Slots<u64>")).collect::<Vec<_>>().join(", ");
+    let effects = (0..k).map(|i| format!("reads(a{i}.cap), reads(a{i}.len)")).collect::<Vec<_>>().join(", ");
+    let mut probe = Probe::new(&parameters, &[]);
+    probe.line(1, "let s0 = Both(n: 0_u64, most: 0_u64);");
+    for i in 1..=k {
+        let last = i - 1;
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("let m{i} = a{last}^.len;"));
+        probe.line(2, &format!("let k{i} = a{last}^.cap;"));
+        probe.line(2, &format!("give Both(n: m{i}, most: k{i});"));
+        probe.line(1, "} else {");
+        probe.line(2, &format!("give s{last};"));
+        probe.line(1, "}");
+        probe.goal(1, &format!("s{i}.n <= s{i}.most"));
+    }
+    let (text, goals) = probe.finish();
+    let pure = format!("fn probe({parameters}) -> result: unit pure");
+    assert!(text.contains(&pure));
+    let text = text.replacen(&pure, &format!("fn probe({parameters}) -> result: unit {effects}"), 1);
+    (format!("struct Both {{\n  n: u64;\n  most: u64;\n}}\n\n{text}"), goals)
+}
+
+#[test]
+fn fields_set_to_a_length_and_its_capacity_grow_the_work_at_most_five_fold_when_the_joins_double() {
+    grows_at_most_five_fold_over("measured-pair", measured_pair, PART_LENGTHS);
+}
+
+/// `k` joins that each may choose another window, with an invariant in the
+/// arm that reads its length: no statement reads a length, so each bound is
+/// one a relation's read states [STATE-2].
+fn lengths_relations_read(k: usize) -> (String, usize) {
+    let parameters = (0..=k).map(|i| format!("a{i}: &Slots<u64>")).collect::<Vec<_>>().join(", ");
+    let mut probe = Probe::new(&parameters, &[]);
+    probe.line(1, "let w = a0;");
+    for i in 1..=k {
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("set w = a{i};"));
+        probe.line(2, &format!("invariant seen{i}: 0_u64 <= w^.len;"));
+        probe.line(1, "}");
+        probe.goal(1, "w^.len <= w^.cap");
+    }
+    probe.finish()
+}
+
+#[test]
+fn lengths_only_relations_read_grow_the_work_at_most_five_fold_when_the_joins_double() {
+    grows_at_most_five_fold_over("lengths-relations-read", lengths_relations_read, PART_LENGTHS);
+}

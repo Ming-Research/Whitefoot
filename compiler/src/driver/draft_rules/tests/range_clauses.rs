@@ -435,7 +435,8 @@ fn probe(v: &[u64], given: Bool, more: Bool) -> result: unit pure contract {{
 
 /// [STATE-2, MSR-1] A relation reads a measure as a program does, and the
 /// read states that the measure is at most the one its cell names: in a local
-/// invariant, a loop's, a requirement, the end of a range and a subscript.
+/// invariant, a loop's, a requirement, the end of a range, a subscript and a
+/// payload.
 /// Each window here is one of two that earlier joins chose, so only the bound
 /// stated at the relation's own read refutes a choice. Each accepted program
 /// stands beside one that asks for one less, or of another window.
@@ -487,6 +488,14 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
             "  within(w: w, t: t);\n",
         )
     };
+    let payload = |most: &str| {
+        chosen(
+            "enum Held {\n  One(window: Ring<u64, 8>);\n  Nothing();\n}\n\n",
+            "Held",
+            ") -> result: unit reads(a), reads(b)",
+            &format!("  match w^ {{\n    One(window: x) => {{\n      invariant last: x^.head <= {most};\n    }}\n    Nothing() => {{\n    }}\n  }}\n"),
+        )
+    };
     assert_verdicts(&[
         ("a head", local("Ring<u64, 8>", "w^.head <= 8_u64"), true),
         ("a head, one less", local("Ring<u64, 8>", "w^.head <= 7_u64"), false),
@@ -500,6 +509,8 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
         ("the end of a range, one less", range("7_u64"), false),
         ("a subscript", subscript("9", ""), true),
         ("a subscript, one less", subscript("8", "  requires w^.len < 8_u64;\n"), false),
+        ("a payload's head", payload("8_u64"), true),
+        ("a payload's head, one less", payload("7_u64"), false),
     ]);
 }
 

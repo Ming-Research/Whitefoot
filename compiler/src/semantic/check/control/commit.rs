@@ -1080,7 +1080,7 @@ impl BodyChecker {
     pub(in crate::semantic::check) fn atomic_update_target(
         &self,
         call: &crate::NodePath,
-    ) -> Option<ResolvedPlace> {
+    ) -> Option<&ResolvedPlaceSet> {
         let targets = &self.commit_read_outs;
         let [target] = &targets[..] else {
             return None;
@@ -1088,7 +1088,7 @@ impl BodyChecker {
         if !target.atomic_call || target.call.as_ref() != Some(call) {
             return None;
         }
-        Some(target.place.identity.clone())
+        Some(&target.place)
     }
 }
 

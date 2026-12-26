@@ -19,10 +19,9 @@ fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], 
     Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
 }
 
-/// [STATE-2] a measure is at most the one beside it that bounds it. As where
-/// the derivation gives the bound itself (`Former::measured`), it connects the
-/// two and gives a join no state form, so a chain of reads and joins carries
-/// nothing for each earlier read.
+/// [STATE-2] a measure is at most the one beside it that bounds it. It
+/// connects the two and gives a join every form but a state form [STATE-4],
+/// so a chain of reads and joins carries nothing for each earlier read.
 fn at_most(measure: ValueId, bound: ValueId) -> Fact {
     Fact::Measured {
         relation: relation(&sum(&[(measure, 1)], 0), Written::LessEqual, &sum(&[(bound, 1)], 0)),
@@ -44,11 +43,9 @@ pub(crate) fn read(
     let mut facts = constant_facts(state, value);
     if let Some((IrStep::Measure(measure), prefix)) = ir_place.steps.split_last() {
         facts.extend(measure_facts(state, point, place, prefix.len(), *measure, value)?);
-        // [STATE-2] a value that is no read of its own takes its cell's bound
-        // where it is read; the derivation gives it of every other. A
+        // [STATE-2] the measure's cell states its bound where it is read; a
         // relation's reads take it by [`relation_reads`].
-        if state.bound_beside(value)?.is_none()
-            && let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
+        if let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
             && let Some(greater) = measure.bounded_by(measured)
             && let Some(bound) = state.place_measure(point, place, prefix.len(), greater)?
         {
@@ -65,10 +62,10 @@ pub(crate) fn read(
 
 /// [STATE-2] what its cell states of each measure among `reads`, those a
 /// relation makes, each from the point `at` gives it: what [`read`] gives of
-/// a program's read, where the derivation gives nothing of the value. `value`
-/// gives what a read names. `routed` is the result a route restricts, by its
-/// ordinal, with its value and the variant the route names: a read of it is
-/// one only where the value holds the variant, and states its bound there.
+/// a program's read. `value` gives what a read names. `routed` is the result a
+/// route restricts, by its ordinal, with its value and the variant the route
+/// names: a read of it is one only where the value holds the variant, and
+/// states its bound there.
 pub(crate) fn relation_reads(
     state: &mut State<'_>,
     reads: &[Read],
@@ -85,9 +82,6 @@ pub(crate) fn relation_reads(
         let Some(measured) = value(state, read)? else {
             continue;
         };
-        if state.bound_beside(measured)?.is_some() {
-            continue;
-        }
         let mut other = Read {
             steps: prefix.to_vec(),
             ..read.clone()
