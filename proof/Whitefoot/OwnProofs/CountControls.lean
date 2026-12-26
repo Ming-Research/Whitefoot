@@ -464,7 +464,8 @@ theorem atomicBegin {o : ObjId} {hd : Atomic} {n : P}
   · rw [T.unmarked]
     have alone := begins_alone T.reach.1 T.running T.res
     by_cases same : o = q
-    · simp [mark, Mode.begun, alone, free, Control.carriedHandles, same]
+    · subst same
+      simp [mark, Mode.begun, alone, free, Control.carriedHandles]
     · simp [mark, Mode.begun, alone, free, Control.carriedHandles, same, Ne.symm same]
   · rw [T.row.hfr] at hg
     exact ⟨g, hg, rfl⟩

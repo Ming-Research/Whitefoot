@@ -541,7 +541,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     · split at h
       · rename_i m2 hr
         cases h
-        exact begins_ok hm hr
+        exact begins_ok (m' := m2) hm hr
       · cases h
   case atomicEnd n =>
     simp only [applyControl] at h
