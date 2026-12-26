@@ -354,6 +354,7 @@ impl State<'_> {
             // read, in a certificate's step and a subscript as in a relation.
             Root::ConstGeneric(declaration, ty) => return self.const_generic(*declaration, *ty).map(Some),
             Root::DerivedConst(id, ty) => return self.derived_const(*id, *ty).map(Some),
+            Root::Float { ty, bits } => return self.float_constant(*ty, *bits),
             Root::Const(declaration) => {
                 let version = self.declared_constant(*declaration)?;
                 return self.read_from(ReadBase::Value(version), &read.steps, subscripts);

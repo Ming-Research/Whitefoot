@@ -139,7 +139,11 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
       let edge := s!"{at_} to {g.point.pos} {g.point.phase}"
       let passed ← (List.range (e.acts.length + 1)).mapM fun n =>
         match takeActsWith recorded (r.value k' g) st (e.acts.take n) (r.read k f) (r.value k f) with
-        | none => Except.error s!"{edge}: act {n} of {e.acts.length} is not taken"
+        | none =>
+          let act := match (e.acts.take n).getLast? with
+            | some (.read _ root _) => s!"the read of {root}"
+            | _ => "an act of another kind"
+          Except.error s!"{edge}: {act} is not taken, act {n} of {e.acts.length}"
         | some (b, w) => .ok (n, st.applyAll (e.acts.take n), b, w)
       let steps := passed.zip e.acts
       return passed.flatMap fun (n, now, b, w) =>
@@ -284,11 +288,12 @@ def expect (what : String) (ok : List Failure → Bool) (found : Except String (
 least. -/
 def endedOnly (fs : List Failure) : Bool := !fs.isEmpty && fs.all fun f => !f.live
 
-/-- Fails the build unless the run of a program comes to an edge one of whose
-acts is not taken. -/
-def expectStuck (what : String) (found : Except String (List Failure)) : IO Unit :=
+/-- Fails the build unless the first act that a program's run does not take is
+the read of `root` on the edge `edge`. -/
+def expectStuckRead (what edge root : String) (found : Except String (List Failure)) : IO Unit :=
   match found with
-  | .error e => if e.endsWith "is not taken" then pure () else throw (IO.userError s!"{what}: {e}")
+  | .error e =>
+    if e.startsWith s!"{edge}: the read of {root} is not taken" then pure () else throw (IO.userError s!"{what}: {e}")
   | .ok fs => throw (IO.userError s!"{what}: every act is taken, {fs.map Failure.text}")
 
 def atomicParams : RowParams := LeavingAtomic.withVariants [("main", binderName "cell" [2])]
@@ -328,7 +333,8 @@ would be valid in its own binding, and the state has no target it selects. -/
 -- The copy is live and selects no target, but its place is not known.
 #eval expect "copiedUnknown" (fun fs => fs.any (·.live) && fs.all fun f => !(f.live && f.known))
   (failures DeclaredPlaces.params copiedUnknown)
-#eval expectStuck "copiedEnded" (failures DeclaredPlaces.params copiedEnded)
+-- The edge of `let q = p;` stops at the read of `p`, after the block that ended it.
+#eval expectStuckRead "copiedEnded" "main [3] 0 to [4] 0" "p@[1]" (failures DeclaredPlaces.params copiedEnded)
 
 /-! ## The version a reference variable holds now
 
