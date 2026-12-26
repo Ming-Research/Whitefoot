@@ -30,7 +30,6 @@ def bounded : RelClause :=
 
 /-- What chapter 9 reads of the program's types: none carries an invariant. -/
 local instance : TypeSys MT where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none
@@ -180,7 +179,6 @@ def requirement (s : Stated) : RelClause := { requirement := true, stated := s, 
 or, where `carries` is false, none is known. -/
 @[instance_reducible]
 def types (carries : Bool) : TypeSys Whitefoot.Ty where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none

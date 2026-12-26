@@ -169,7 +169,7 @@ private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q
           simp [Layout.len, Parts.get?] at hp
       have shape := h.2
       simp only [dense, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
-      obtain ⟨hw, hs⟩ := shape
+      obtain ⟨hw, hs, _⟩ := shape
       unfold windowShapedExcept at hw
       split at hw
       · rename_i eq
