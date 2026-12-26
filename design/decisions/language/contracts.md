@@ -37,6 +37,6 @@ Supplied behavior carries no assumed equality, comparison or hashing laws.
 - rejected: an agent proposed using an unchecked law as a safety premise; the owner rejected it, because hostile behavior must still keep ownership and proved bounds even when the container holds unexpected contents.
 
 ### decision member-references-through-effect-paths
-A formal member relates references to its caller through substituted effect paths and optional `held` requirements, with no heap region, loan lifetime or store brand.
+A formal member relates references to its caller through substituted effect paths and, under the active rules, optional `held` requirements, with no heap region, loan lifetime or store brand.
 - rejected: an agent proposed attaching runtime region identities or storage brands to reference types; the owner rejected it, because references stay local path names in one heap, and a coherent observation needs only a finite caller-statement origin and protected paths.
 - replaced: An effect row as the whole contract of a member was on main; the owner changed it, because reads describe accessed paths but cannot require that two arguments come from one caller-held statement and stay unchanged through it.

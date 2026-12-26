@@ -6,44 +6,16 @@ use crate::semantic::DraftKept;
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilerLimits, RuleSet, SourceInput, form_module_graph};
 
-/// Two local invariants whose certificates name a multiple in a form the
-/// draft's grammar drops, each with the certificate the draft needs in its
-/// place: none. The switch to the draft (#480) writes them so in `lib/std`,
-/// where the active rules still need the steps, and removes this table.
-const DROPPED_STEPS: [(&str, &str); 2] = [
-    (
-        "invariant children: 2_u64 * at + 2_u64 <= count {
-      use (2_u64 * parents <= count);
-      use 2 times (at < parents);
-    }",
-        "invariant children: 2_u64 * at + 2_u64 <= count;",
-    ),
-    (
-        "invariant pair: values^.storage.inner.len >= retained + offset + 2_u64 {
-      use length_lo;
-      use (2_u64 * half <= removed);
-      use 2 times (offset < half);
-    }",
-        "invariant pair: values^.storage.inner.len >= retained + offset + 2_u64;",
-    ),
-];
-
+/// `std::snapshot` is left out, since the draft's library has no such module
+/// [PRE-2].
 #[test]
 fn the_new_checker_decides_every_library_function() {
     let limits = CompilerLimits::default();
-    let mut found = [0; DROPPED_STEPS.len()];
-    let records = crate::library::draft_records()
-        .map(|(path, text)| {
-            let text = DROPPED_STEPS.iter().zip(&mut found).fold(text.to_owned(), |text, ((steps, bare), found)| {
-                *found += text.matches(steps).count();
-                text.replace(steps, bare)
-            });
-            (path, text)
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(found, [1; DROPPED_STEPS.len()], "each certificate is written once");
-    let graph = form_module_graph(SourceInput::new("modules.wfg", crate::library::GRAPH.as_bytes()), limits)
+    let rows = crate::library::GRAPH.replace("pkg::snapshot: [pkg::time];\n", "");
+    assert_ne!(rows, crate::library::GRAPH, "the active library's graph has the snapshot module");
+    let graph = form_module_graph(SourceInput::new("modules.wfg", rows.as_bytes()), limits)
         .expect("the library's graph forms");
+    let records = crate::library::draft_records().collect::<Vec<_>>();
     let records = records.iter().map(|(path, text)| (*path, text.as_bytes())).collect::<Vec<_>>();
     let inputs = module_inputs(&graph, &records);
     let (verdict, made) = decisions(|| crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft));
@@ -60,8 +32,8 @@ fn the_new_checker_decides_every_library_function() {
     if let Err(failure) = verdict {
         panic!("{failure}");
     }
-    // One that calls a function parameter, one that passes it on, and the two
-    // whose certificates are gone.
+    // One that calls a function parameter, one that passes it on, and two that
+    // prove one local invariant from another.
     for name in ["hash_map_find", "grow_vector_drain", "priority_queue_sift_sink_indexed", "grow_vector_truncate"] {
         assert!(
             made.iter().any(|(function, decision)| function.contains(name) && *decision == Decision::Decided { accepted: true }),

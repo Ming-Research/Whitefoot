@@ -349,7 +349,18 @@ fn caller() -> result: u64 pure {
             let Fact::Clause { clause, roots, .. } = &**fact else { return None };
             Some((&**guard, clause, roots))
         }).expect("the range clause is guarded by Some");
-        let [(crate::semantic::kernel::relation::Root::Result(1), _, _)] = roots.as_slice() else {
+        let [
+            (
+                crate::semantic::kernel::relation::Root::Routed {
+                    ordinal: 1,
+                    field: 0,
+                    ..
+                },
+                _,
+                _,
+            ),
+        ] = roots.as_slice()
+        else {
             panic!("the payload of result 1: {roots:?}");
         };
         let mut reads = Vec::new();

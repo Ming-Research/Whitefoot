@@ -23,10 +23,12 @@ mod effect_order;
 mod expansion;
 mod function_parameters;
 mod given_and_ranged;
+mod grammars;
 mod join_part_places;
 mod join_parts;
 mod joined_references;
 mod library;
+mod library_programs;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
@@ -46,6 +48,7 @@ mod products;
 mod range_clauses;
 mod range_disequalities;
 mod refusals;
+mod relation_shape_corners;
 mod relation_subscripts;
 mod requirement_subscripts;
 mod result_names;
@@ -1041,8 +1044,14 @@ fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
         let (failure, cited) = rejected(&source, RuleSet::Draft);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains("\n  condition: 1\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  condition: 1\n  reason: BareTruth\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{contract}{text}");
     }
     for contract in [
@@ -1070,7 +1079,10 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
         assert_eq!(failure.rule_id(), Some("REL-5"), "{items}{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains("\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{text}");
     }
 }
@@ -1404,13 +1416,30 @@ fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
 #[test]
 fn the_draft_cites_the_specific_pending_read() {
     for (case, read, join) in [
-        ("neg-different-pending-starts", "later", "let extra = later;"),
-        ("neg-proof-only-loop-header", "pending", "let seen = pending;"),
-        ("neg-pending-target-before-step", "pending", "let seen = pending;"),
-        ("neg-one-pending-range-header", "earlier", "join:"),
+        (
+            "cases/wait3-neg-different-pending-starts",
+            "later",
+            "let extra = later;",
+        ),
+        (
+            "cases/wait3-neg-proof-only-loop-header",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "next/cases/wait3-neg-pending-target-before-step-comparison-step",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "cases/wait3-neg-one-pending-range-header",
+            "earlier",
+            "join:",
+        ),
     ] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/conformance/cases").join(format!("wait3-{case}.wf"));
+            .join("../tests/conformance")
+            .join(format!("{case}.wf"));
         let source = std::fs::read_to_string(path).unwrap();
         let (failure, at) = rejected(&source, RuleSet::Draft);
         let text = failure.to_string();
