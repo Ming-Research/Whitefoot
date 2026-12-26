@@ -7,7 +7,7 @@ use super::refusals::module_judge;
 use super::{MAIN, judge};
 use crate::semantic::contract_questions::asked;
 use crate::semantic::kernel::relation::recording::Recording;
-use crate::{CompilationFailure, CompilationFailureKind, RuleSet};
+use crate::{CompilationFailure, RuleSet};
 
 /// What the draft's judgment of one declaration gives.
 #[derive(Clone, Copy, Debug)]
@@ -15,10 +15,8 @@ enum Expected {
     Accepted,
     /// Rejected under CALL-6 at the declaration.
     Contradictory,
-    /// Stopped as an unsupported capability.
-    Stops,
 }
-use Expected::{Accepted, Contradictory, Stops};
+use Expected::{Accepted, Contradictory};
 
 const SPAN: &str = "struct Span {\n  start: u64;\n  end: u64;\n  invariant ordered(span): span.start <= span.end;\n}\n\n";
 
@@ -31,7 +29,6 @@ fn met(expected: Expected, source: &str, verdict: &Result<(), CompilationFailure
                 && failure.source_coordinate().is_some()
                 && source[super::span(failure)].contains("fn apply(")
         }
-        (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
         _ => false,
     }
 }
@@ -62,9 +59,8 @@ fn function(head: &str, result: &str, row: &str, clauses: &[&str], body: &str) -
 const LEAST: &str = "requires 5_u64 <= x;";
 const MOST: &str = "ensures r <= 3_u64;";
 const ABOVE: &str = "ensures x <= r;";
-/// An equality of more parts than one relation lists, which the new
-/// formation does not form.
-const UNFORMED: &str = "requires left == right;";
+/// An equality of two arrays too long to list, one atom of its contract.
+const WHOLE: &str = "requires left == right;";
 const PAIR: &str = "left: Array<u8, 5000>, right: Array<u8, 5000>, x: u64";
 
 #[test]
@@ -193,28 +189,30 @@ fn a_written_reference_is_read_after_the_call() {
     ]);
 }
 
-/// A requirement the new formation does not form may be what no call meets,
-/// so the rest being contradictory is neither a rejection nor an acceptance.
-/// It stops nothing else.
+/// [REL-1, CALL-6] an equality of two long arrays is one requirement beside
+/// the others: it neither hides their contradiction nor makes one.
 #[test]
-fn an_unformed_requirement_beside_a_contradiction_stops() {
-    let all = [UNFORMED, LEAST, MOST, ABOVE];
-    let alone = [UNFORMED, LEAST, "requires x <= 3_u64;", MOST, "ensures 5_u64 <= r;"];
+fn a_long_array_s_equality_hides_no_contradiction() {
+    let all = [WHOLE, LEAST, MOST, ABOVE];
+    let alone = [WHOLE, LEAST, "requires x <= 3_u64;", MOST, "ensures 5_u64 <= r;"];
+    let kept = [WHOLE, LEAST, ABOVE];
     assert_verdicts(&[
-        ("a contradiction", member(PAIR, "r: u64", "pure", &all), Stops),
-        ("a contradiction of a function", function(PAIR, "r: u64", "pure", &all, "return x;"), Stops),
-        ("no contradiction", member(PAIR, "r: u64", "pure", &[UNFORMED, LEAST, ABOVE]), Accepted),
-        ("no contradiction of a function", function(PAIR, "r: u64", "pure", &[UNFORMED, LEAST, ABOVE], "return x;"), Accepted),
-        ("the formed ones contradictory", member(PAIR, "r: u64", "pure", &alone), Accepted),
+        ("a contradiction", member(PAIR, "r: u64", "pure", &all), Contradictory),
+        ("a contradiction of a function", function(PAIR, "r: u64", "pure", &all, "return x;"), Contradictory),
+        ("no contradiction", member(PAIR, "r: u64", "pure", &kept), Accepted),
+        ("no contradiction of a function", function(PAIR, "r: u64", "pure", &kept, "return x;"), Accepted),
+        ("requirements no call meets", member(PAIR, "r: u64", "pure", &alone), Accepted),
+        ("the equality and its negation", member(PAIR, "r: u64", "pure", &[WHOLE, "ensures left != right;"]), Contradictory),
     ]);
 }
 
-/// Fewer postconditions promise less, so the others' contradiction stands.
+/// A postcondition guarded by such an equality leaves the others'
+/// contradiction standing.
 #[test]
-fn an_unformed_postcondition_beside_a_contradiction_rejects() {
+fn a_postcondition_guarded_by_a_long_array_s_equality_hides_no_contradiction() {
     let head = "rows: &[Array<u32, 5000>], marks: &[u64], row: Array<u32, 5000>, x: u64";
-    let unformed = "ensures forall wrong(k in 0_u64..marks^.len) when rows^[k] == row: marks^[k] == 0_u64;";
-    let clauses = ["requires rows^.len == marks^.len;", LEAST, unformed, MOST, ABOVE];
+    let guarded = "ensures forall wrong(k in 0_u64..marks^.len) when rows^[k] == row: marks^[k] == 0_u64;";
+    let clauses = ["requires rows^.len == marks^.len;", LEAST, guarded, MOST, ABOVE];
     assert_verdicts(&[("a function", function(head, "r: u64", "pure", &clauses, "return x;"), Contradictory)]);
 }
 
@@ -233,7 +231,7 @@ fn the_active_rules_judge_the_postconditions_alone() {
 /// too, and changes no verdict of theirs.
 #[test]
 fn a_recording_changes_no_active_verdict_of_a_member() {
-    for clauses in [&[LEAST, MOST, ABOVE][..], &[UNFORMED, LEAST, MOST, ABOVE]] {
+    for clauses in [&[LEAST, MOST, ABOVE][..], &[WHOLE, LEAST, MOST, ABOVE]] {
         let recording = Recording::start();
         let verdict = judge(&member(PAIR, "r: u64", "pure", clauses), RuleSet::Active);
         assert!(!recording.finish().is_empty(), "the recording saw no relation");
