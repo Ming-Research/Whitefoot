@@ -200,6 +200,7 @@ import Whitefoot.StateProof.Alike
 import Whitefoot.StateProof.Follows
 import Whitefoot.StateProof.PlacesAgree
 import Whitefoot.StateProof.PlacesSeen
+import Whitefoot.StateProof.UnderRow
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements

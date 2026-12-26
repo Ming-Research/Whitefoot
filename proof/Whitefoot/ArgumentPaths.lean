@@ -251,13 +251,14 @@ def RPlace.StandsBelow [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st 
 (`rowApart`) says of a range whose upper end the window's length may have
 passed, of which `RowApartOn` says nothing: what the range holds below the
 present length is apart from what the other place selects, and clears the
-storage of every part of the other's path that meets its bounds. The other may
-be such a range too. -/
+storage of every part of the other's path that meets its bounds, also where the
+whole path does not. The other may be such a range too. -/
 def RowRangesApartOn [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) (val : Valuation)
     (now : Store) (act : ActId) : Prop :=
-  ∀ (p q : RPlace T) (x y : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
-    p.StandsBelow o.tc val now act x → (q.Stands o.tc val now act y ∨ q.StandsBelow o.tc val now act y) →
-    x.Apart y ∧ ∀ k z, (q.take k).Stands o.tc val now act z → x.clears z
+  ∀ (p q : RPlace T) (x : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
+    p.StandsBelow o.tc val now act x →
+    (∀ y, (q.Stands o.tc val now act y ∨ q.StandsBelow o.tc val now act y) → x.Apart y) ∧
+      ∀ k z, (q.take k).Stands o.tc val now act z → x.clears z
 
 /-! ## The premises -/
 

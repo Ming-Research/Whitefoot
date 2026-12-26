@@ -93,14 +93,15 @@ def held (x : Case) (select : Store → ActId → RPlace T → Option Sel) : Lis
         | some (.path p) => some p
         | _ => none
       covers.flatMap fun p => covers.filterMap fun q =>
-        match select m.store fr.act p, (stands m.store fr.act q).or (standsBelow m.store fr.act q) with
-        | some s, some y =>
+        match select m.store fr.act p with
+        | some s =>
           if (standsBelow m.store fr.act p).isSome && (rowApart f.boundary o p q || rowApart f.boundary o q p) then
-            some ((stands m.store fr.act p).isSome, apart s y &&
-              (List.range (q.steps.length + 1)).all fun k => (stands m.store fr.act (q.take k)).all fun z =>
-                !s.holds z.storage)
+            some ((stands m.store fr.act p).isSome,
+              ((stands m.store fr.act q).or (standsBelow m.store fr.act q)).all (apart s) &&
+                (List.range (q.steps.length + 1)).all fun k => (stands m.store fr.act (q.take k)).all fun z =>
+                  !s.holds z.storage)
           else none
-        | _, _ => none
+        | none => none
     | none => []).eraseDups
 
 /-- The range without the present length: every offset up to its upper end. -/
