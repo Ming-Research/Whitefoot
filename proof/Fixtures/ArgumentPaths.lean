@@ -599,16 +599,20 @@ theorem selects {n : Nat} (h : n = 4 ∨ n = 6) :
     rcases parameters mem root with rfl | rfl
   · cases hu.symm.trans element_passed
     exact ⟨⟨[chosen "v"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (slot 3),
-      exact_of (by decide +kernel), by decide +kernel, by decide +kernel, one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+      exact_of (p := chosen "v") (by decide +kernel), by decide +kernel, by decide +kernel,
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
   · cases hu.symm.trans window_passed
     exact ⟨⟨[chosen "w"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (v caller "a"),
-      exact_of (by decide +kernel), by decide +kernel, by decide +kernel, one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+      exact_of (p := chosen "w") (by decide +kernel), by decide +kernel, by decide +kernel,
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
   · cases hu.symm.trans element_passed
     exact ⟨⟨[chosen "v"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (slot 3),
-      exact_of (by decide +kernel), by decide +kernel, by decide +kernel, one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+      exact_of (p := chosen "v") (by decide +kernel), by decide +kernel, by decide +kernel,
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
   · cases hu.symm.trans window_passed
     exact ⟨⟨[chosen "w"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (v caller "a"),
-      exact_of (by decide +kernel), by decide +kernel, by decide +kernel, one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+      exact_of (p := chosen "w") (by decide +kernel), by decide +kernel, by decide +kernel,
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
 
 theorem positions : ∀ e ∈ twiceFn.boundary.row,
     (e.steps.map placed).map (fun s => s.syms.map fun _ => (3 : Nat)) =
@@ -659,8 +663,9 @@ theorem made : call.Made twiceFn.boundary (usual.states "f" 0) (fun _ => 3) (sto
       refine ⟨fun m => ?_, _, (e.steps.map (substStep twiceFn.boundary callsDirect.args)).map placed,
         exact_of no.1, ?_, CallProof.from_shapes (subst_shapes _ _ _) _, positions e mem⟩
       · cases (List.contains_iff_mem.mpr m).symm.trans nd
-      · rw [at_]
-        simp [Loc.extend, RPlace.extend]
+      · have passed : call.passed e.root = chosen e.root := rfl
+        rw [at_]
+        simp [passed, Loc.extend, RPlace.extend]
     | read k _ _ mem _ _ _ => cases (show k ∈ ([] : List Clause) from mem)
 
 /-- So what `f`'s row names is apart once it has appended twice. -/
