@@ -58,17 +58,17 @@ def table (cells : Sparse) : Owned := .agg false 0 (.full (.keyed cells) (.full 
 def holding (x : Int) (rest : Sparse := .nil false) : Sparse := .cell 3 (.full (.int 64 false x) .nil) rest
 
 /-- Whether the versions follow the store, where the version of `p`'s referent has
-the cells `version` and the store the cells `now`. -/
-def entryFollows (fn : String) (version now : Sparse) : Bool :=
+the cells `version`, that of `q`'s the value `x` and the store the cells `now`. -/
+def entryFollows (fn : String) (x : Int) (version now : Sparse) : Bool :=
   let a := arrival (table now) [0, 3, 0]
-  versionsFollow cx (entry fn) (val a [("entry p^", table version), ("entry q^", .int 64 false 1)]) a
+  versionsFollow cx (entry fn) (val a [("entry p^", table version), ("entry q^", .int 64 false x)]) a
 
-#guard entryFollows "setSecond" (holding 1) (holding 5)
-#guard entryFollows "f" (holding 1) (holding 1)
-#guard !entryFollows "f" (holding 1) (holding 5)
-#guard !entryFollows "setSecond" (holding 1) (holding 1 (.cell 0 (.full (.int 64 false 9) .nil) (.nil false)))
+#guard entryFollows "setSecond" 5 (holding 1) (holding 5)
+#guard entryFollows "f" 1 (holding 1) (holding 1)
+#guard !entryFollows "f" 5 (holding 1) (holding 5)
+#guard !entryFollows "setSecond" 1 (holding 1) (holding 1 (.cell 0 (.full (.int 64 false 9) .nil) (.nil false)))
 -- An entry whose value was taken out is not one the map lacks.
-#guard !entryFollows "setSecond" (holding 1) (holding 1 (.cell 0 .nil (.nil false)))
+#guard !entryFollows "setSecond" 1 (holding 1) (holding 1 (.cell 0 .nil (.nil false)))
 -- As wholes the two maps differ.
 #guard Owned.keyed (holding 1) != .keyed (holding 5)
 
