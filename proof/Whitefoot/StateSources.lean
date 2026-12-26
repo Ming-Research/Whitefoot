@@ -776,8 +776,24 @@ def hasAlternatives (st : State σ) (ref : String) : Bool :=
 def readsTarget (st : State σ) (ref : String) : Bool :=
   (st.singleTarget ref).isSome || st.hasAlternatives ref
 
-/-- A read through alternatives uses the same private input as an
-independent observation. The two stores supply separate inputs. -/
+/-- The read of each alternative from its root's version, where every
+alternative is one place of the referent's type that the version shows. -/
+def alternativeReads (st : State σ) (ts : List RefTarget) (version : String → Option String) (ty : σ.Ty) :
+    Option (List RefRead) :=
+  if ts.all fun t => t.capture == .plain && (st.projectionOf t.root).isNone && st.versionRead t.root t.path &&
+      (version t.root).any fun ver => (st.placeTy ver t).any (σ.sameTy ty) then
+    some (ts.map fun t => ⟨t, (version t.root).getD "", t.path, "", none⟩)
+  else none
+
+/-- What a read through alternatives holds: what the selected one gives, or an
+observation of the store where one of them is not known. -/
+def alternativeVal (st : State σ) (ts : List RefTarget) (version : String → Option String) (ty : σ.Ty) : SVal :=
+  match st.alternativeReads ts version ty with
+  | some reads => .refRead reads { root := "" }
+  | none => .guarded ts none
+
+/-- A read through alternatives that are not all known uses the same private
+input as an independent observation. The two stores supply separate inputs. -/
 def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
     (entryVers : String → Option String) : State σ × ReadMap :=
   if !st.hasAlternatives ref then (st, m) else
@@ -794,11 +810,12 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
           !ts.all (fun t => (version t.root).any st.isVer) then acc
       else
         let name := s.unused ("observation " ++ ref)
-        let m := { m with inputs := ⟨name, x, atEntry⟩ :: m.inputs }
+        let m := { m with
+          inputs := if (st.alternativeReads ts version ty).isSome then m.inputs else ⟨name, x, atEntry⟩ :: m.inputs }
         let m := if atEntry then
             { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
           else { m with deref := fun y => if y == x then some name else m.deref y }
-        (s.addNode name (.val (.guarded ts none)) ty, m)) (st, m)
+        (s.addNode name (.val (st.alternativeVal ts version ty)) ty, m)) (st, m)
     if !isRange || ((m.deref x).isNone && (m.entryDeref x).isNone) then (s, m)
     else
       let (s, z) := s.lengthNode ref

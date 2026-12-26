@@ -181,11 +181,8 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
       · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hp
         exact B.copied_holds hJ hf (ok_of_toOption ho) hc l hl
     · obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 h
-      rcases List.mem_append.1 h with h | h
-      · obtain ⟨fs, ho, h⟩ := orNone_mem h
-        exact B.ex_facts hJ (reached_mem hn) ho g h hc
-      · obtain ⟨fs, ho, h⟩ := orNone_mem h
-        exact B.case_facts hJ (reached_mem hn) ho g h hc
+      obtain ⟨fs, ho, h⟩ := orNone_mem h
+      exact B.ex_facts hJ (reached_mem hn) ho g h hc
   · obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
     rcases List.mem_append.1 (List.mem_filter.1 hl).1 with hl | hl
     · rcases List.mem_append.1 hl with hl | hl

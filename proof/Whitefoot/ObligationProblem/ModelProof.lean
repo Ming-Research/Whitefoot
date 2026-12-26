@@ -1398,6 +1398,133 @@ theorem Base.cond_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
       split <;> rfl
     exact congrFun (B.same_mem hn hv h2 hyt) q
 
+/-! ### A read through a reference -/
+
+/-- What a read through a reference that has a value holds is what the
+alternative taken gives. -/
+theorem Base.read_taken (B : Base E v entry now hist) {name : String} {reads : List RefRead}
+    {selection : RefSelection} {ty : σ.Ty} (hn : (⟨name, .val (.refRead reads selection), ty⟩ : SNode σ) ∈ E.st.nodes)
+    (h : E.wholeReads ⟨name, .val (.refRead reads selection), ty⟩ reads = true) :
+    ∃ r w, reads.filter (RefRead.selected (selection.origin v.took) v (evalAll σ v E.st)) = [r] ∧
+      E.reaches r.version r.path ty = true ∧ contentValue (evalAll σ v E.st) name = some w ∧
+      readContent σ (evalAll σ v E.st) E.st.tyOf r.version r.path = some (.owned w) := by
+  unfold Env.wholeReads at h
+  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.and_eq_true] at h
+  obtain ⟨hc, hall⟩ := h
+  have hval : ∃ w, contentValue (evalAll σ v E.st) name = some w := by
+    rcases hc with hc | ⟨hc, hd⟩
+    · obtain ⟨w, hw, _⟩ := B.typed name (by simpa using hc) _ (node?_of_mem B.names hn) ⟨_, rfl⟩
+      exact ⟨w, hw⟩
+    · obtain ⟨h0, hh0⟩ := Option.isSome_iff_exists.1
+        (B.valued_content (c := []) rfl hn (sv := .refRead reads selection) rfl hc)
+      have hh1 : frameHeld σ (evalAll σ v E.st) ⟨name, .val (.refRead reads selection), ty⟩ = some h0 := by
+        unfold frameHeld
+        rw [hh0]
+      obtain ⟨w, rfl⟩ := owned_of_default hd (B.held_inRange hn (sv := .refRead reads selection) rfl hh1)
+      exact ⟨w, Growing.contentValue_of hh0⟩
+  obtain ⟨w, hw⟩ := hval
+  have h1 := Growing.val_content B.wf hn (sv := .refRead reads selection) rfl (Growing.contentValue_some hw)
+  simp only [nodeContent] at h1
+  split at h1
+  · next r hf =>
+    have hr : r ∈ reads.filter (RefRead.selected (selection.origin v.took) v (evalAll σ v E.st)) := by
+      rw [hf]
+      exact List.mem_singleton.2 rfl
+    have hs := List.all_eq_true.1 hall r (List.mem_filter.1 hr).1
+    rw [Bool.and_eq_true] at hs
+    unfold RefRead.content at h1
+    rw [Option.isNone_iff_eq_none.1 hs.1] at h1
+    exact ⟨r, w, hf, hs.2, hw, h1⟩
+  · cases h1
+
+/-- The one element a filter keeps is the first one. -/
+theorem findIdx_of_filter {α : Type} {p : α → Bool} {x : α} : ∀ {l : List α}, l.filter p = [x] → l[l.findIdx p]? = some x
+  | [], h => by cases h
+  | y :: l, h => by
+    rw [List.findIdx_cons]
+    cases hy : p y with
+    | true =>
+      rw [List.filter_cons_of_pos hy] at h
+      cases h
+      rfl
+    | false =>
+      rw [List.filter_cons_of_neg (by rw [hy]; exact Bool.false_ne_true)] at h
+      exact findIdx_of_filter h
+
+theorem alt_mem {x : String} {reads : List RefRead} {selection : RefSelection} {ty : σ.Ty} {i : Nat} {r : RefRead}
+    (B : Base E v entry now hist) (hn : (⟨x, .val (.refRead reads selection), ty⟩ : SNode σ) ∈ E.st.nodes)
+    (hr : reads[i]? = some r) {p : List PathVal}
+    (hp : concrete E.labels (fun y => E.mem v (evalAll σ v E.st) y []) r.path = some p) (q : List PathVal) :
+    verMem E v (evalAll σ v E.st) (.alt x i) q = E.mem v (evalAll σ v E.st) r.version (p ++ q) := by
+  have hnode : E.st.node? x = some ⟨x, .val (.refRead reads selection), ty⟩ := node?_of_mem B.names hn
+  show altMem E (E.mem v (evalAll σ v E.st)) x i q = _
+  unfold altMem
+  rw [hnode]
+  dsimp only
+  rw [hr]
+  dsimp only
+  rw [stepsOf_concrete hp]
+
+/-- What the entries of `altsTr` are. -/
+theorem altsTr_at {x : String} {reads : List RefRead} {ds : List (Nat × Der.VerDef)} (h : altsTr E x reads = .ok ds)
+    {i : Nat} {d : Nat × Der.VerDef} (hd : ds[i]? = some d) :
+    ∃ r ver p, reads[i]? = some r ∧ E.ver (.alt x i) = .ok d.1 ∧ E.ver (.node r.version) = .ok ver ∧
+      pathTr E r.path = .ok p ∧ d.2 = .write d.1 [] (.read ver p) := by
+  unfold altsTr at h
+  obtain ⟨⟨r, k⟩, h1, h2⟩ := (tr_mapM_at h).2 hd
+  rw [List.getElem?_zipIdx] at h1
+  obtain ⟨r', hr, he⟩ := Option.map_eq_some_iff.1 h1
+  cases he
+  dsimp only at h2
+  obtain ⟨w, hw, h2⟩ := bind_ok h2
+  obtain ⟨ver, hver, h2⟩ := bind_ok h2
+  obtain ⟨p, hp, h2⟩ := bind_ok h2
+  cases pure_ok h2
+  exact ⟨r, ver, p, hr, by simpa using hw, hver, hp, rfl⟩
+
+/-- A read through a reference has the content of the alternative taken. -/
+theorem Base.refRead_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {name : String} {reads : List RefRead} {selection : RefSelection}
+    {ty : σ.Ty} (hn : (⟨name, .val (.refRead reads selection), ty⟩ : SNode σ) ∈ E.st.nodes)
+    (hc : (E.selectCases name).isEmpty = false) {self a : Nat} {ds : List (Nat × Der.VerDef)}
+    (hself : E.ver (.node name) = .ok self) (ha : E.key (.select name) = .ok a) (hds : altsTr E name reads = .ok ds)
+    {js : List Der.Join} (hjs : ∀ jn ∈ js, jn.id = jn.sel) :
+    ∀ d ∈ (self, Der.VerDef.joined a (ds.map (some ·.1))) :: ds, Der.VerDef.holds J d.1 js d.2 := by
+  have hnode : E.st.node? name = some ⟨name, .val (.refRead reads selection), ty⟩ := node?_of_mem B.names hn
+  have hwhole : E.wholeReads ⟨name, .val (.refRead reads selection), ty⟩ reads = true := by
+    cases hb : E.wholeReads ⟨name, .val (.refRead reads selection), ty⟩ reads with
+    | true => rfl
+    | false =>
+      simp only [Env.selectCases, hnode, hb, Bool.false_and, Bool.false_eq_true, ↓reduceIte, List.isEmpty_nil] at hc
+      cases hc
+  intro d hd
+  rcases List.mem_cons.1 hd with rfl | hd
+  · show Der.VerDef.holds J self js (.joined a (ds.map (some ·.1)))
+    intro jn hjn hid i v' hsel hv' q
+    rw [← hjs jn hjn, hid, B.key_val hJ ha] at hsel
+    have hsel' : E.selectVal v (evalAll σ v E.st) name = i := Int.ofNat.inj hsel
+    simp only [Env.selectVal, hnode] at hsel'
+    rw [List.getElem?_map] at hv'
+    obtain ⟨d', hd', he⟩ := Option.map_eq_some_iff.1 hv'
+    cases he
+    obtain ⟨r, ver, p, hr, hver, _, hp, _⟩ := altsTr_at hds hd'
+    obtain ⟨r', w, hf, hty, hw, hcon⟩ := B.read_taken hn hwhole
+    have h1 := findIdx_of_filter hf
+    rw [hsel', hr] at h1
+    cases h1
+    obtain ⟨t, ht, hpt⟩ := reaches_ok B.laws hty
+    have hpv := B.pathTr_val hJ hp
+    rw [ver_mem hJ hself, ver_mem hJ hver, alt_mem B hn hr hpv q, B.read_mem ht hpt hcon hpv q]
+    exact B.mem_content hn hw q
+  · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hd
+    obtain ⟨r, ver, p, hr, hver, hv, hp, he⟩ := altsTr_at hds hi
+    rw [he]
+    refine write_holds (fun q h1 _ => Bool.noConfusion (show true = false from h1)) (fun ver' path rest he => ?_)
+      (fun a he => by cases he)
+    cases he
+    rw [ver_mem hJ hver, ver_mem hJ hv]
+    exact alt_mem B hn hr (B.pathTr_val hJ hp) rest
+
 /-! ### The versions a call leaves -/
 
 /-- What a plain reference with one target refers to: the place its path takes
@@ -1679,6 +1806,16 @@ theorem Base.vers_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
         cases List.mem_singleton.1 hd
         exact B.cond_hold hJ hn ht.2 hself ha hnew ho hjs
       · cases h
+    · next reads selection =>
+      split at h
+      · cases pure_ok h
+        intro d hd
+        cases hd
+      · next hc =>
+        obtain ⟨a, ha, h⟩ := bind_ok h
+        obtain ⟨ds', hds, h⟩ := bind_ok h
+        cases pure_ok h
+        exact B.refRead_hold hJ hn (Bool.eq_false_iff.2 hc) hself ha hds hjs
     · split at h
       · next k hk =>
         obtain ⟨p, hp, h⟩ := bind_ok h
@@ -1738,8 +1875,8 @@ theorem Base.case_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
   have h2 := List.all_eq_true.1 hc t ht
   exact (B.took_holds hJ h1).2 (beq_iff_eq.1 h2)
 
-theorem holds_iff {c : Cond} (hc : (c.all fun t => decide (t.input < E.arity t.join)) = true) :
-    v.holds c = E.caseHolds v c := by
+theorem holds_iff {c : Cond} (hc : E.names c = true) : v.holds c = E.caseHolds v c := by
+  unfold Env.names at hc
   unfold SValuation.holds Env.caseHolds
   rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
   constructor
@@ -1752,19 +1889,49 @@ theorem getD_of {α : Type} {l : List α} {i : Nat} {x d : α} (h : l[i]? = some
   rw [List.getD_eq_getElem?_getD, h]
   rfl
 
-/-- The way a conditional version was made is one of its cases, and holds. -/
-theorem select_case {M : List (String × Option Held)} {x : String} (h : E.selectCases x ≠ []) :
-    ∃ c, (E.selectCases x)[E.selectVal v M x]? = some c ∧ E.caseHolds v c = true := by
+/-- The way a conditional version was made, and the alternative a read through a
+reference took, is one of its cases, and holds. -/
+theorem Base.select_case (B : Base E v entry now hist) {x : String} (h : E.selectCases x ≠ []) :
+    ∃ c, (E.selectCases x)[E.selectVal v (evalAll σ v E.st) x]? = some c ∧ E.caseHolds v c = true := by
+  generalize hM : evalAll σ v E.st = M
   cases hn : E.st.node? x with
   | none => exact absurd (by simp only [Env.selectCases, hn]) h
   | some n =>
     obtain ⟨name, kind, ty⟩ := n
     cases kind with
-    | val sv => exact absurd (by simp only [Env.selectCases, hn]) h
+    | val sv =>
+      cases sv with
+      | refRead reads selection =>
+        obtain ⟨hmem, he⟩ := node?_mem hn
+        dsimp only at he
+        subst he
+        cases hb : E.wholeReads ⟨name, .val (.refRead reads selection), ty⟩ reads &&
+            reads.all fun r => E.names r.target.cond with
+        | false => exact absurd (by simp only [Env.selectCases, hn, hb, Bool.false_eq_true, ↓reduceIte]) h
+        | true =>
+          have hs : E.selectCases name = reads.map (·.target.cond) := by
+            simp only [Env.selectCases, hn, hb, ↓reduceIte]
+          have hv : E.selectVal v M name = reads.findIdx (RefRead.selected (selection.origin v.took) v M) := by
+            simp only [Env.selectVal, hn]
+          rw [Bool.and_eq_true] at hb
+          obtain ⟨r, w, hf, _⟩ := B.read_taken hmem hb.1
+          rw [hM] at hf
+          have hr : r ∈ reads.filter (RefRead.selected (selection.origin v.took) v M) := by
+            rw [hf]
+            exact List.mem_singleton.2 rfl
+          obtain ⟨hr, hsel⟩ := List.mem_filter.1 hr
+          unfold RefRead.selected RefTarget.selected at hsel
+          rw [Bool.and_eq_true, Bool.and_eq_true] at hsel
+          refine ⟨r.target.cond, ?_, ?_⟩
+          · rw [hs, hv, List.getElem?_map, findIdx_of_filter hf]
+            rfl
+          · rw [← holds_iff (List.all_eq_true.1 hb.2 r hr)]
+            exact hsel.2.1
+      | _ => exact absurd (by simp only [Env.selectCases, hn]) h
     | ver w =>
       cases w with
       | cond c choice chosen other =>
-        by_cases hc : (c.all fun t => decide (t.input < E.arity t.join)) = true
+        by_cases hc : E.names c = true
         · have hs : E.selectCases x = c :: ((c.flatMap fun t => (List.range (E.arity t.join + 1)).filterMap fun i =>
               if i == t.input then none else some [⟨t.join, i⟩]) ++ (if choice.isSome then [[]] else [])) := by
             simp only [Env.selectCases, hn, hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
@@ -1900,7 +2067,7 @@ theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
         intro he
         rw [he] at hlen
         exact hne (by rw [List.length_eq_zero_iff.1 hlen]; rfl)
-      obtain ⟨c, h2, h3⟩ := select_case (E := E) (v := v) (M := evalAll σ v E.st) hne'
+      obtain ⟨c, h2, h3⟩ := B.select_case hne'
       have hlt := (List.getElem?_eq_some_iff.1 h2).1
       rw [← hlen] at hlt
       obtain ⟨c', h4, h5⟩ := (tr_mapM_at hcs).2 (List.getElem?_eq_getElem hlt)

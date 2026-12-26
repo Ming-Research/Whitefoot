@@ -235,9 +235,11 @@ def Env.joinVal (E : Env σ) (v : SValuation) (j : String) : Nat :=
 /-- Whether a condition holds of the cases taken. -/
 def Env.caseHolds (E : Env σ) (v : SValuation) (c : Cond) : Bool := c.all fun t => E.joinVal v t.join == t.input
 
-/-- The way a conditional version was made. -/
+/-- The way a conditional version was made, and the alternative a read through a
+reference took. -/
 def Env.selectVal (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (x : String) : Nat :=
   match E.st.node? x with
+  | some ⟨_, .val (.refRead reads selection), _⟩ => reads.findIdx (RefRead.selected (selection.origin v.took) v M)
   | some ⟨_, .ver (.cond c choice _ _), _⟩ =>
     if v.holds c && choiceHolds M choice then 0
     else (E.selectCases x).tail.findIdx (E.caseHolds v) + 1
@@ -254,6 +256,15 @@ def partMem (E : Env σ) (g : String → Mem) (x : String) (k : Nat) : Mem := fu
     if (fields.take k).any fun f => decide (labelStep E.labels f.1 = some a) then 0 else g x q
   | _, _ => g x q
 
+/-- What the alternative `i` of a read through a reference gives. -/
+def altMem (E : Env σ) (g : String → Mem) (x : String) (i : Nat) : Mem :=
+  match E.st.node? x with
+  | some ⟨_, .val (.refRead reads _), _⟩ =>
+    match reads[i]? with
+    | some r => fun q => g r.version (stepsOf E.labels g r.path ++ q)
+    | none => fun _ => 0
+  | _ => fun _ => 0
+
 def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : VerKey → Mem
   | .node x => E.mem v M x
   | .raw x =>
@@ -261,6 +272,7 @@ def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : Ve
     | some n => fun q => leafHeld σ E.labels (frameHeld σ M n) n.ty q
     | none => fun _ => 0
   | .part x k => partMem E (E.mem v M) x k
+  | .alt x i => altMem E (E.mem v M) x i
 
 def Env.versMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (k : Nat) : Mem :=
   match E.vers[k]? with
