@@ -5,8 +5,8 @@ import Whitefoot.Walk
 
 Each line judges the obligations of one member of a program read from its
 source, in the state [PAR-1] and [PAR-2] give it (`SoloMember.code`). The
-controls lack one fact each, and the last ones find that fact only in an
-earlier member. -/
+controls lack one fact each, and two find it only where [PAR-1] and [PAR-2]
+let no member read it: in an earlier member, or in the loop's own header. -/
 
 namespace SiteStates
 
@@ -37,19 +37,40 @@ def asked : Source :=
     "    return unit;", "  }", "  loop {", "  }", "}", "fn write(k: u64) -> result: unit pure {",
     "  let a = array_filled::<u64, 3>(value: 0_u64);", "  ask(k: k);", "  set a[k] = 1_u64;", "  return unit;", "}"]
 
+/-- A loop over any count that writes its binder's element of an array of three.
+Its iterations stop at the third, so that an iteration begins with `i <= 2`
+only because the ones before it completed, which is what a header's invariant
+says. -/
+def stopping (header body : List String) : Source :=
+  programOf (["fn fill(a: &Array<u64, 3>, count: u64) -> result: unit writes(a) {"] ++ header ++ body ++
+    ["    if i == 2_u64 {", "      return unit;", "    }", "  }", "  return unit;", "}"])
+
+def ownInvariant : Source :=
+  stopping ["  for (", "    i in 0_u64..count,", "    invariant below: i <= 2_u64", "  ) {"] ["    set a^[i] = 1_u64;"]
+
+/-- The same loop with the bound in its body. -/
+def boundInBody : Source :=
+  stopping ["  for (i in 0_u64..count) {"] ["    if i < 3_u64 {", "      set a^[i] = 1_u64;", "    }"]
+
 #eval show IO Unit from do
   let proved : List (String × List String) := [
     ("a computed offset", owed (computed 3) "main" (.iteration [1])),
     ("fill", owed secondCaseSource "fill" (.iteration [0])),
     ("total", owed secondCaseSource "total" (.iteration [1])),
     ("a run that starts at the statement", owed asked "write" (.statement [2] [2])),
+    ("a bound in the body", owed boundInBody "fill" (.iteration [0])),
     ("a loop as a member of a run", owed (computed 3) "main" (.statement [1] [1])),
     ("an iteration inside a member", owed (computed 3) "main" (.iteration [1]) [.statement [1] [1]])]
   let refused : List (String × List String) := [
     ("a computed offset past the end", owed (computed 2) "main" (.iteration [1])),
     ("fill without its requirement", owed secondCaseUnboundSource "fill" (.iteration [0])),
     ("a bound an earlier member establishes", owed asked "write" (.statement [1] [2]))]
-  let problems := (proved.filter fun x => !x.2.isEmpty).map (fun x => s!"{x.1}: {x.2}") ++
+  -- What only the loop's own header gives is the subscript's bound: nothing else
+  -- of the iteration is left unproved.
+  let own := owed ownInvariant "fill" (.iteration [0])
+  let named := !own.isEmpty && own.all fun x => x.startsWith "an obligation at [0, 0, 0],"
+  let problems := (if named then [] else [s!"a bound only the loop's own invariant gives: {own}"]) ++
+    (proved.filter fun x => !x.2.isEmpty).map (fun x => s!"{x.1}: {x.2}") ++
     (refused.filter fun x => x.2.isEmpty).map fun x => s!"{x.1}: proved"
   IO.println s!"refused: {refused}"
   unless problems.isEmpty do throw <| IO.userError (" | ".intercalate problems)

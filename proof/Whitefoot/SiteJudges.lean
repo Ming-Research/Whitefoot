@@ -473,7 +473,10 @@ def judgesOf (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bo
 not form what [PAR-3] judges: a loop whose view or state it does not form, an
 access of it that this file resolves to no place, an obligation of the iteration
 it does not prove, since the facts it would add are then missing too, or an
-invariant of the function, whose facts it does not read. -/
+invariant anywhere in the function, whose facts it does not read (#2138). A
+program with a certificate that has no verdict is neither accepted nor rejected
+under [PAR-3]: the reader's list of certified loops must not leave it out
+(`research/investigations/spec-redesign/S5-PREMISES/2108.md`, #2081). -/
 inductive CertificateVerdict where
   | unread
   | holds

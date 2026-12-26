@@ -800,7 +800,7 @@ In the Lean machine and symbolic code, a test's edge into a block that runs no s
 - rejected: an agent proposed finding the edge again from the store before the row; the architect rejected it for the owner, because a scope's releases come between leaving a point and arriving at the next, so records would change at steps that do not arrive.
 
 ### decision lean-members-in-order-are-read-in-the-activation-that-reached-their-site
-Part L8 reads an overlap member run in order as an arrival, at its statement, of the activation that reached the site; the second member goes on from the state the first left.
+Part L8 reads a call launched outside any overlap member as an arrival, at its statement, of the activation that reached the site; run in order, the next such call goes on from the state it left.
 - rejected: an agent proposed keeping the meaning of an arrival and giving each member a symbolic code and state of its own; the architect rejected it for the owner, because one statement would have two states to prove equal and keep equal.
 - rejected: an agent proposed proving a step-by-step correspondence with the program without sites and carrying its conclusions over; the architect rejected it for the owner, because numbering and inputs differ, every chapter's premises would be converted, and it is the most work.
 
@@ -890,7 +890,7 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 - rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
 
 ### decision joins-and-guards-are-defined-by-acceptance
-The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments of the source, and of the reader's overlap sites that they are formed and no join stands between two members.
+The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments, and of the reader's sites that they are formed, no join parts two members and no member starts a context.
 - rejected: an agent proposed that the reader also give, as conditions of its own, that a start calls a function of the source and a guard only reads; the architect rejected it for the owner, because acceptance already judges both.
 
 ### decision lean-warnings-fail-the-proof-check

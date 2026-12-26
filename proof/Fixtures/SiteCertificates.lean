@@ -18,14 +18,14 @@ namespace SiteCertificates
 open Kernel
 
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
-its certificate. The lines `after` follow it. -/
-def fill (steps body : List String) (before after : List String := []) : Source :=
+its certificate. The lines `first` stand before the loop. -/
+def fill (steps body : List String) (before after first : List String := []) : Source :=
   readSource (.node "program" (judgedItems (linesBytes (before ++ [
     "fn fill(a: &Array<u64, 64>, words: u64, count: u64) -> result: unit writes(a) contract {",
     "  requires 1_u64 <= words;",
     "  requires words <= 65536_u64;",
     "  requires count <= 4294967296_u64;",
-    "} {",
+    "} {"] ++ first ++ [
     "  for (",
     "    i in 0_u64..count,",
     "    apart(p, q) {"] ++ steps.map ("      " ++ ·) ++ [
@@ -61,6 +61,8 @@ def expected : List (String × Source × List (String × Bool)) := [
       "    let seen = a^[e];", "  }", "  set a^[o] = i;", "}"], [("PAR-3", false)]),
   ("an iteration that returns",
     fill [] (guarded "i" ++ ["if i == 9_u64 {", "  return unit;", "}"]), [("holds", false)]),
+  ("the binder's element after an invariant of the function, a limit of the model (#2138)",
+    fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("none", false)]),
   ("an element no fact bounds", fill [] ["set a^[i] = i;"], [("none", false)])]
 
 /-- The code of the loop that needs its step, with its derived sites. -/

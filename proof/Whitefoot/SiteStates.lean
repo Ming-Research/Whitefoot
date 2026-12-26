@@ -23,7 +23,9 @@ together.
 
 No invariant is read here (`siteStateParams`): a fact that rests on one, an
 inner loop's included, is not used, and a member that states one owes an
-obligation this file does not form, which counts as not proved.
+obligation this file does not form, which counts as not proved. That is a limit
+of this reading and not [PAR-1]'s: there an invariant of a member is a fact of
+the member where it is proved again, and a local one is no obligation (#2138).
 
 What types and declarations give is the second whole program's reading
 (`SecondCaseState.lean`), over any source, with the effect rows the source's
@@ -194,7 +196,7 @@ def code (m : SoloMember) (fn : String) (c : SrcCode σ) : SrcCode σ :=
 def holds (m : SoloMember) (fn : String) (p : SPt) : Bool := p.fn == fn && m.region.isPrefixOf p.pos
 
 /-- Whether a statement of the member states an invariant or a certificate,
-whose own obligations [REL-6, PAR-3] this file does not form. -/
+whose own obligations [REL-6, PAR-3] this file does not form (#2138). -/
 def statesProof (m : SoloMember) (f : SourceFn) : Bool :=
   (fnPositions f).any fun p => m.region.isPrefixOf p &&
     (stmtAt f.body p).any fun s =>

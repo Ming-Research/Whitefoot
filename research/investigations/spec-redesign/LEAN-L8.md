@@ -3158,13 +3158,15 @@ acceptance derived them (`typeInvariantRejections`).
 
 **Members.** The machine gives each member of an overlap site an activation of
 its own, run in order or overlapped. The language has no such layer: a member
-is a statement of the activation that reached the site. So a member's entry is
-read as that activation's arrival at the statement, and its return as the point
+is a statement of the activation that reached the site. So the entry of a member
+that is a call launched outside any other member is read as that activation's
+arrival at the statement, and its return as the point
 after the statement's call, which the symbolic code has already
 (`PointReading`, `SPt.of`); the record of its arrivals is that activation's
-(`recordKey`). The second member goes on from what the first left. A member's
+(`recordKey`). The next such member goes on from what this one left. Its
 entry runs the statement's own row (`SiteCode.member_row`). The steps that only
-a site makes are `SiteStepsTaken` (#2024, open).
+a site makes are `SiteStepsTaken` (#2024, open). Any other member runs its own
+rows in its own activation, and how this part reads it is #2117's.
 
 Members run in order add one fact to what other sources leave alone: whose
 activations a strand's frames read. A strand runs its own origin and that of

@@ -191,8 +191,10 @@ def selectSteps (p : SPos) : ResolvedPlace → List Tree → Option ResolvedPlac
 
 /-- The place a `place` node at a position names. Through a reference it is
 below the target of a parameter no assignment rebinds, or below the place such
-a reference declared in the member was formed from. `fuel` bounds the chain of
-references. -/
+a reference declared in the member was formed from. Through any other outer
+reference variable, as in `let r = &a;` before a loop that writes `r^[i]`, it
+names none, though [PAR-1] reads the place it leads to (#2138). `fuel` bounds the
+chain of references. -/
 def readPlace : Nat → SPos → Tree → Option ResolvedPlace
   | 0, _, _ => none
   | fuel + 1, p, t =>
@@ -383,9 +385,10 @@ assignment's own access is of its target, and a binding statement's of what it
 declares (`declares`). A call takes the row its callee's class selects and,
 when it calls a function of the source, that function's effect row at its
 actuals [EFF-5] and the reads of the key sets its reference arguments depend on
-(`dependencyReads`). Any other node takes its own row's accesses, which have no
-place (`unplaced`), and its children's; a node whose row gives no footprint
-gives a write with no place. `fuel` bounds the depth. -/
+(`dependencyReads`). A call of a function with no source body gives a write with
+no place, though its declared row names what it writes (#2138). Any other node
+takes its own row's accesses, which have no place (`unplaced`), and its
+children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth. -/
 def treeAccesses (p : SPos) : Nat → Tree → List (FootAccess SitePlace)
   | 0, _ => [unresolvedWrite]
   | _ + 1, .leaf _ => []

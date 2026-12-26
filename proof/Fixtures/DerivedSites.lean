@@ -4,7 +4,9 @@ import Whitefoot.SourceSites
 
 Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
-in pairs that differ in one line, on which the permission rests. -/
+in pairs that differ in one line, on which the permission rests. A line marked
+#2138 is a limit of the model, not the draft's answer: [PAR-1] permits the
+site, and the model does not derive it yet. -/
 
 namespace DerivedSites
 
@@ -45,6 +47,19 @@ def held (header : List String) (x : String) : Source :=
   mainOf ([array "a" 3, array "c" 3] ++ times 3 (["    let j = 0_u64;"] ++ header ++
     [s!"      let v = c[{x}];", "      set j = q;", "    }", "    set a[i] = j;"]))
 
+/-- An inner loop over `q` whose invariant nothing in the program needs. -/
+def noted : List String :=
+  ["    for (", "      q in 0_u64..3_u64,", "      invariant below: j <= q", "    ) {"]
+
+/-- `r` leads to `a`, and each iteration writes its own element of `x`. -/
+def through (x : String) : Source :=
+  mainOf ([array "a" 3, "  let r = &a;"] ++ times 3 [s!"    set {x}[i] = i;"])
+
+/-- `main` takes a number from `callee` beside another binding statement. -/
+def taking (callee : String) : Source :=
+  programOf ["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {",
+    s!"  let x = {callee}();", "  let y = 0_u64;", "  return y;", "}"]
+
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
@@ -59,8 +74,9 @@ def expected : List (String × Source × List Listed) := [
     mainOf (array "a" 3 :: times 3 ["    let k = i - i;", "    set a[k] = i;"]), []),
   ("a bound only an earlier member establishes", bounded [], []),
   ("the same bound before the run", bounded ["  if 3_u64 <= k {", "    return unit;", "  }"], [([1], 2, .run)]),
-  ("a bound only an inner header's invariant gives",
-    held ["    for (", "      q in 0_u64..3_u64,", "      invariant below: j <= q", "    ) {"] "j", [([0], 2, .run)]),
+  ("a member whose obligation needs its inner loop's invariant (#2138)", held noted "j", [([0], 2, .run)]),
+  ("a member whose inner loop states an invariant nothing needs (#2138)", held noted "q",
+    [([0], 2, .run), ([2, 0, 1, 0, 0], 2, .run)]),
   ("a bound the inner binder's range gives", held ["    for (q in 0_u64..3_u64) {"] "q",
     [([0], 2, .run), ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)]),
   ("an offset no fact bounds", mainOf (array "a" 3 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]), []),
@@ -87,8 +103,21 @@ def expected : List (String × Source × List Listed) := [
     mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    set r = &y;"]), [lets]),
   ("one that leaves the reference as it is", mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    let z = i;"]),
     [lets, ([3], 1, .loop)]),
+  ("an element through an outer reference that is no parameter (#2138)", through "r^", []),
+  ("the same element by its own name", through "a", [([2], 1, .loop)]),
+  ("a call of a function with no source body (#2138)", taking "host_one", []),
+  ("a call of a function with one", taking "one", [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
     [([0], 3, .run)])]
+
+/-- Of a call of a function with no source body the view has a write with no
+place, which is what keeps it out of a site (#2138). -/
+def writesUnplaced (src : Source) : Bool :=
+  ((src.fn? "main").bind fun f => memberOf secondCaseParams src f [] (.statement [0] [0])).any fun m =>
+    m.1.accesses.any fun a => a.use == .write && a.place.isNone
+
+#guard writesUnplaced (taking "host_one")
+#guard !writesUnplaced (taking "one")
 
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, sites) =>
