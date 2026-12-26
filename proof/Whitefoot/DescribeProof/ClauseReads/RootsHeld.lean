@@ -31,7 +31,7 @@ variable {σ : StateSetting}
 /-- A root that a name stands for is no referent the state observes. -/
 theorem formal_named {st : State σ} {y x : String} (named : st.names.lookup y = some x) : st.formal? x = none := by
   unfold State.formal?
-  rw [if_pos]
+  rw [ite_eq_left]
   rw [Bool.or_eq_true]
   exact .inr (List.any_eq_true.mpr ⟨(y, x), StateProof.mem_of_lookup _ named, by simp⟩)
 
@@ -52,8 +52,8 @@ theorem named_known {st : State σ} {xs : List String} (known : st.namedPlacesKn
       ((σ.referent ty).isSome = true → st.placesKnown ver = true) := by
   have one := List.all_eq_true.mp known y mem
   rw [named, Option.all_some] at one
-  obtain ⟨ver, root, one⟩ := Option.any_eq_true.mp one
-  obtain ⟨ty, typed, one⟩ := Option.any_eq_true.mp one
+  simp only [Option.any_eq_true] at one
+  obtain ⟨ver, root, ty, typed, one⟩ := one
   refine ⟨ver, ty, root, typed, fun ref => ?_⟩
   rw [Bool.or_eq_true] at one
   refine one.resolve_left fun none_ => ?_
@@ -88,8 +88,8 @@ theorem shown_of_stands {st : State σ} {a : ArrivalAt σ} {t : MomentView} {end
     {act : ActId} {x ver : String} {m : BindMode}
     (stands : Stands t.store (t.trace.push ⟨[], .scopeEnd (endedIn st act ends), [], false⟩) b act x)
     (declared : (b.decl? x).map (·.2) = some m) (own : referentBinding x = none) (root : st.rootVer x = some ver)
-    (plain : st.formal? x = none) (placed : bindingsPlaced st act a = true)
-    (valid : validAt st act t.trace ends a = true) (held : holdsAt st t.store a = true)
+    (plain : st.formal? x = none) (placed : Reader.bindingsPlaced st act a = true)
+    (valid : Reader.validAt st act t.trace ends a = true) (held : Reader.holdsAt st t.store a = true)
     (counted : ∀ h, t.store.root? (.binding act x) = some h → h.counted) : Shown a act x (m == .ref) := by
   have mem := StateProof.mem_of_lookup _ root
   have place : a.place x = some (Place.binding act x) := by

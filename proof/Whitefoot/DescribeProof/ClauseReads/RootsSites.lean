@@ -557,7 +557,7 @@ def _root_.Kernel.Reader.ListedAt (R : Reader) (src : SourceProgram) (f : Source
 /-- What the bodies list of a site's reads: before the events of the node the
 code goes on to from there, or after those of the node an edge comes from,
 where the site is on that edge's walk. At a loop's header they list what the
-loop counts by too (`HeaderInfo.counts`). -/
+loop reads beside its relations (`HeaderRead`). -/
 theorem site_listed {Ty : Type} {nodeOf : SourcePt → Option (Nat × Nat)} {prog : OwnProgram Ty}
     (listed : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns nodeOf prog)
     (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) :
@@ -568,8 +568,9 @@ theorem site_listed {Ty : Type} {nodeOf : SourcePt → Option (Nat × Nat)} {pro
         (SiteAt (R.params src) (R.stateParams src) (R.source src) f settled r counter d →
           r.Listed (R.stateAt src) counter (R.ListedAt src f settled nodeOf prog r d)) ∧
         ∀ {h : HeaderInfo}, HeaderAt (R.params src) (R.stateParams src) (R.source src) f settled r h d →
-          ∀ st, R.stateAt src r.input.1 = some st → ∀ x, h.counts (st.applyAll r.input.2) x →
-            R.ListedAt src f settled nodeOf prog r d { root := .binding x } ((st.applyAll r.input.2).modeOf x) := by
+          ∀ st, R.stateAt src r.input.1 = some st → ∀ x through,
+            HeaderRead h (st.applyAll r.input.2) x through →
+            R.ListedAt src f settled nodeOf prog r d (headerPlace x through) ((st.applyAll r.input.2).modeOf x) := by
   obtain ⟨settled, table, arrivals, nexts, entries⟩ : ∃ settled,
       (partOf R src f).table = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
       (partOf R src f).arrivals = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).arrivals ∧
@@ -595,10 +596,10 @@ theorem site_listed {Ty : Type} {nodeOf : SourcePt → Option (Nat × Nat)} {pro
     exact List.mem_flatMap.2 ⟨f, hf, by rw [arrivals]; exact mem⟩
   refine ⟨fun at' => ?_, ?_⟩
   rotate_left
-  · rintro h ⟨e, he, rfl, on, i, entering, reads⟩ st state x counts
+  · rintro h ⟨e, he, rfl, on, i, entering, reads⟩ st state x through read
     obtain ⟨join, as, mem, own⟩ := found e he
     obtain ⟨at', last, passes⟩ := reads join
-    refine ((listed.1 _ mem _ own).2.2 h entering r.input passes st state x counts).imp_right fun after => ?_
+    refine ((listed.1 _ mem _ own).2.2 h entering r.input passes st state x through read).imp_right fun after => ?_
     exact ⟨e, he, rfl, on, i, join, at', last ▸ after⟩
   cases at' with
   | entry mem =>

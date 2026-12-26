@@ -108,15 +108,24 @@ def ReadSite.Listed (state : SPt → Option (State σ)) (r : ReadSite σ) (count
     ∀ x, (st.applyAll r.input.2).names.lookup u.root = some x → counter ≠ some x →
       listed (u.placeOf x) ((st.applyAll r.input.2).modeOf x)
 
-/-- Whether a loop reads the root `x` at its header beside its invariants, `st`
-being the state of an edge that comes there: the endpoints of a counted loop,
-and the root its counter takes the next value from, where the state has it. -/
-def HeaderInfo.counts (h : HeaderInfo) (st : State σ) (x : String) : Prop :=
-  (∃ y ∈ h.endpoints, st.names.lookup y = some x) ∨ ∃ b, h.counted = some b ∧ x = b.next ∧ (st.rootVer x).isSome = true
+/-- What a loop reads at its header beside its invariants, `st` being the state
+of an edge that comes there: the binding `x`, or where `through` is true what
+the reference in it selects.
+
+- `endpoint`: an endpoint of a counted loop.
+- `counter`: the root its counter takes the next value from, where the state has
+  it. -/
+inductive HeaderRead (h : HeaderInfo) (st : State σ) : String → Bool → Prop
+  | endpoint (y x : String) : y ∈ h.endpoints → st.names.lookup y = some x → HeaderRead h st x false
+  | counter (b : Counted) : h.counted = some b → (st.rootVer b.next).isSome = true → HeaderRead h st b.next false
+
+/-- The place of a read a loop makes at its header. -/
+def headerPlace {Ty : Type} (x : String) (through : Bool) : RPlace Ty :=
+  { root := .binding x, steps := if through then [.deref] else [] }
 
 /-- The bodies list what the invariants of the symbolic code read, what
-the steps of their certificates read, and what a counted loop reads at its
-header (`HeaderInfo.counts`), at the same position. `nodeOf` gives a machine
+the steps of their certificates read, and what a loop reads at its header
+beside them (`HeaderRead`), at the same position. `nodeOf` gives a machine
 point its node.
 
 - A relation an edge passes is listed at the node the edge goes to, judged
@@ -136,9 +145,9 @@ def InvariantReadsListed (c : SrcCode σ) (state : SPt → Option (State σ)) (f
       ReadBefore prog (nodeOf e.1.2) p mode ∨ ReadAfter prog (nodeOf e.1.1) (a.goneBy i) p mode) ∧
     (∀ r ∈ a.afterHeader, r.Listed state a.counter (ReadBefore prog (nodeOf e.1.2))) ∧
     ∀ h entering last, a.passes = some (h, entering, last) → ∀ st, state last.1 = some st →
-      ∀ x, h.counts (st.applyAll last.2) x →
-        ReadBefore prog (nodeOf e.1.2) { root := .binding x } ((st.applyAll last.2).modeOf x) ∨
-          ReadAfter prog (nodeOf e.1.1) (a.goneBy (a.reads.length - 1)) { root := .binding x }
+      ∀ x through, HeaderRead h (st.applyAll last.2) x through →
+        ReadBefore prog (nodeOf e.1.2) (headerPlace x through) ((st.applyAll last.2).modeOf x) ∨
+          ReadAfter prog (nodeOf e.1.1) (a.goneBy (a.reads.length - 1)) (headerPlace x through)
             ((st.applyAll last.2).modeOf x)) ∧
   ∀ f ∈ fns, ∀ e ∈ c.entryReads, e.1 = f.name → ∀ r ∈ e.2,
     r.Listed state none (ReadBefore prog (nodeOf (entryWith f).1))
