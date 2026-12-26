@@ -56,7 +56,7 @@ theorem select_roots {l : Loc T} {x : Sel} (held : l.heldAt tc val st act target
   have under : ∀ (ok : Root → Prop), v.RootsIn ok → ∀ q, Under (some v) q → ok q.root := by
     rintro ok r q ⟨p, hp, cov⟩
     rw [covers_same cov]
-    exact r.1 p hp
+    exact cell_root r hp
   refine ⟨v, hv, fun ok r => ⟨fun q hq => under ok r q (enc.1 q hq), fun b hb => ?_⟩⟩
   rcases enc.2 b hb with low | ⟨es, eq⟩
   · exact under ok r b low
@@ -70,11 +70,12 @@ theorem reaches_root {o : OverlapAt T} {a : CodePath} {w : Place}
     ∃ v, rootSel st act a.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → ok w.root := by
   obtain ⟨l, u, held, target, sel, how⟩ := h
   obtain ⟨v, hv, roots⟩ := select_roots held target sel
-  rcases how with ⟨res, q, hq, cov⟩ | ⟨t, p, _, res, rfl⟩
+  rcases how with ⟨res, there⟩ | ⟨t, p, _, res, rfl⟩
   · rw [rooted l res] at hv
     refine ⟨v, hv, fun ok r => ?_⟩
+    obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
     rw [covers_same cov]
-    exact (roots ok r).1 q hq
+    exact cell_root (roots ok r) hq
   · have same : (l.extend [.part t p]).known.root = l.known.root := by
       cases l <;> rfl
     rw [← same, rooted _ res] at hv

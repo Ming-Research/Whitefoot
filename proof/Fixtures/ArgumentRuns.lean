@@ -642,7 +642,7 @@ def pageGrows : Case where
   prog := [main [node [1], (callTo 1 [.ref [own "a" [.page "k"]], .ref [own "a"]], [2], [])],
     pairFn 1 "Paged<u64>" appendRow "Range<u64>"]
   code := [[initial (window 3 8),
-      fun a => call 1 [("x", .range (v a "a") ([0, 1, 2].map (slot (v a "a")))), ("w", .ref (v a "a"))] (0, 2),
+      fun a => call 1 [("x", .range (v a "a").run ([0, 1, 2].map (slot (v a "a")))), ("w", .ref (v a "a"))] (0, 2),
       exit], appending 1]
   roots := [[(.binding "a", "Paged<u64>")], [(.refParam "x", "Range<u64>"), (.refParam "w", "Paged<u64>")]]
 
@@ -749,8 +749,9 @@ def setting (word k : Nat) : List (ActId → Row Pt) :=
 /-- The callee writes `w.len` alone and lowers it below the element. -/
 def onlyLen : Case := pairOn slots4 [writesLen] (setting Layout.len 2)
 
-/-- The callee writes a ring's `head` alone. -/
-def onlyHead : Case := pairOn ring4 [ent .writes "w" [.measure "head"]] (setting Layout.head 2)
+/-- The callee's code writes a ring's `head` alone, while its body exhibits
+`written`. -/
+def onlyHead (written : EffRow) : Case := pairOn ring4 written (setting Layout.head 2)
 
 /-- `f(x: &u64) reads(x)`. -/
 def readsOne : Fn T Clause :=
@@ -820,7 +821,10 @@ was passed. -/
 def memberTakes : Case := besideMember takeRow fun w => takeFrom w (goTo (1, 5))
 
 #eval expectEq "a length lowered with no element named" onlyLen.refusals [["StorageChangesNamedAt"]]
-#eval expectEq "a head moved by its own word" onlyHead.refusals [["StorageChangesNamedAt"]]
+#eval expectEq "a head moved with an append shown" (onlyHead appendRow).refusals [["StorageChangesNamedAt"]]
+/- A row that states the write of `head` is no row of a program either [EFF-1]. -/
+#eval expectEq "a head moved by its own word" (onlyHead [ent .writes "w" [.measure "head"]]).refusals
+  [["Accepted", "StorageChangesNamedAt"]]
 #eval expectEq "a reference passed to a started call" startedWithReference.refusals [["StartArgsAreValues"]]
 #eval expectEq "a length lowered in a state" (lowersInState appendRow).refusals [["StorageChangesNamedAt"]]
 #eval expectEq "a length lowered in a state that no path of the body writes" (lowersInState []).refusals
@@ -871,7 +875,7 @@ the range `a[4..4]` has no element. -/
 over it. -/
 def outsideSlots (w : Place) (x : Sel) : Bool :=
   x.places.all (fun p => !(w.below [Layout.slots]).covers p) &&
-    x.base?.all fun b => b.toPlace != w && !(w.below [Layout.slots]).covers b
+    x.base?.all fun (b : RunBase) => b.toPlace != w && !(w.below [Layout.slots]).covers b
 
 /-- An activation whose `w` is the window `a` and whose `x` is `held`. -/
 def activation (held : Held) : Store :=
@@ -889,7 +893,7 @@ def clauses (held : Held) : Option (Bool × Bool × Bool) := do
   let last ← sel "w" [.part "Slots<u64>" .last]
   let len ← sel "w" [.measure Layout.len]
   let misses := fun (p q : Sel) => p.places.all fun a =>
-    q.places.all (fun b => !a.overlaps b) && q.base?.all fun b => !a.covers b
+    q.places.all (fun b => !a.overlaps b) && q.base?.all fun (b : RunBase) => !a.covers b
   let clears := fun (p q : Sel) => !p.holds q.storage
   return ([last, len].all fun p => misses p x && misses x p,
     clears x w && [last, len].all fun p => clears p x, outsideSlots w.storage x)
