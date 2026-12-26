@@ -1484,7 +1484,7 @@ theorem unrecorded (reach : R.ReachedWith K m) : ∀ a, ¬ FrameStep.Allocated m
     · obtain rfl := Option.some.inj step
       rcases step_quiet (n := z) hr hs a with quiet | ⟨begun, _⟩ | ⟨w, hw, g, hg, eq⟩
       · exact (quiet name).trans before
-      · exact (absent begun.1).elim
+      · exact (absent begun).elim
       · refine (older ?_).elim
         rw [eq]
         refine ⟨StackOrder.counted hr hw hg, ?_⟩
