@@ -118,7 +118,7 @@ member is one of the activation whose statements it runs. -/
 
 /-- A member as its statements read themselves: they name the activation that
 reached the site, whose every binding is its own. -/
-def MemberAt.whole (w : MemberAt) : MemberAt := { w with outer := [], given := [] }
+def MemberAt.whole (w : MemberAt) : MemberAt := { w with outer := [], given := [], seen := [] }
 
 /-- A point of a member as the source's statements have it. -/
 def SourcePt.asStatement (names : Root → Root) (pt : SourcePt) : SourcePt :=

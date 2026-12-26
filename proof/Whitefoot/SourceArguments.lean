@@ -158,8 +158,8 @@ its member names, and the references `refs` that the launching point holds. -/
 structure Entered (c : SiteCode) (s : SourceSite) (f : SourceFn) (inside : Option MemberAt) (act : ActId)
     (refs : List (String × Held)) (p : SPos) (e : SourcePt × List (String × Held)) : Prop where
   member : (inside = none ∧ e.1 = s.entry act p ∧ MemberAgrees c s act p) ∨
-    ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember s.fn inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p } ∧
-      MemberRuns c (runMember s.fn inside act p pi (refs.map (·.1)))
+    ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember f s.fn inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p } ∧
+      MemberRuns c (runMember f s.fn inside act p pi (refs.map (·.1)))
   inputs : ∀ b ∈ e.2, b ∈ refs ∨
     ∃ n, b = ("%arg." ++ n, Held.ref (Place.binding ((inside.map fun w => w.owner act n).getD act) n))
 

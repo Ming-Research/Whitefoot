@@ -279,13 +279,31 @@ def memberBindings (caller : ActId) (pi : PosInfo) : List (String × Held) :=
 def callStatement (prm : RowParams) (src : Source) (s : Tree) : Bool :=
   s.prod == "expr_stmt" && (s.kids.head?.bind fun c => callOf prm src (.node "expr" [c])).isSome
 
+/-- The bindings a function declares outside a member's region, in scope at the
+member or not. -/
+def boundOutside (f : SourceFn) (region : SPos) : List String :=
+  (fnPositions f).flatMap fun p =>
+    match stmtAt f.body p with
+    | none => []
+    | some s =>
+      (if region.isPrefixOf p then [] else (bindsAfter s).map (binderName · p)) ++
+        (List.range (blocksOf s).length).flatMap fun k =>
+          if region.isPrefixOf (p ++ [k]) then [] else (bindsIn s k).map (binderName · (p ++ [k]))
+
+/-- The names of a function a member at a region reads where it was launched:
+those in scope there, the function's other bindings outside the region, and
+what each reference parameter was passed on entry. -/
+def namesOutside (f : SourceFn) (region : SPos) (scope : List String) : List String :=
+  scope ++ boundOutside f region ++ f.refParams.map entryName
+
 /-- The member the statement at `p` is, launched by activation `act` from
 inside `inside`. The bindings declared outside it are those in scope at the
 statement, with what it declares itself: a statement after the site names
 them. `refs` are the reference variables it is given the values of. -/
-def runMember (fn : String) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
+def runMember (f : SourceFn) (fn : String) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
-  ⟨fn, p, reaching inside act, outerNames inside act pi.here, refs⟩
+  ⟨fn, p, reaching inside act, outerNames inside act pi.here, refs,
+    seenNames inside act (namesOutside f p pi.here)⟩
 
 /-- The entry a site makes of one of its statements. A call launched outside
 any member evaluates its operands in the launching activation
@@ -306,14 +324,16 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) 
       if !s.leadsOn f p then .error "a member that the next does not directly follow"
       else if inside.isNone && callStatement prm src pi.stmt then .ok (s.entry act p, memberBindings act pi ++ refs)
       else
-        let w := runMember s.fn inside act p pi (refs.map (·.1))
+        let w := runMember f s.fn inside act p pi (refs.map (·.1))
         .ok (w.next { fn := s.fn, pos := p }, w.inputs ++ refs)
 
 /-- The member an iteration of the counted loop at `q` is. Its binder is its
 own; the bindings outside it are the others in scope at the loop's header. -/
-def loopMember (fn : String) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo)
+def loopMember (f : SourceFn) (fn : String) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
-  ⟨fn, q ++ [0], reaching inside act, outerNames inside act (pi.header.filter (· != loopBinder pi.stmt q)), refs⟩
+  let scope := pi.header.filter (· != loopBinder pi.stmt q)
+  ⟨fn, q ++ [0], reaching inside act, outerNames inside act scope, refs,
+    seenNames inside act (namesOutside f (q ++ [0]) scope)⟩
 
 /-- Whether a site's members can be launched at a point: the point holds what
 they are given, or a run's members name no reference variable declared outside
@@ -354,7 +374,7 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
     | _ =>
       match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
       | some pi, some (first, _), some (.launch (some (lower, upper)) _ _) =>
-        let w := loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))
+        let w := loopMember f s.fn pt.inside act s.first pi (pt.refs.map (·.1))
         .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
             (w.next { fn := s.fn, pos := first.1, phase := first.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs))) []

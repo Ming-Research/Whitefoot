@@ -33,12 +33,11 @@ def owner (n : String) : ActId := (w.outer.lookup n).getD own
 
 /-- The activation whose binding a name stands for in the member's rows and
 in what is read of it: its own for a reference variable the launch gave it the
-value of; the one a binding declared outside belongs to, and for what a
-reference parameter among those was passed on entry (`entryName`) the same;
-its own for every other. -/
-def home (n : String) : ActId :=
-  if w.given.contains n then own
-  else ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD own
+value of; for any other name of a binding declared outside, in scope at the
+member or not, and for what a reference parameter was passed on entry
+(`entryName`), the one it was read in where the member was launched; its own
+for every other. -/
+def home (n : String) : ActId := if w.given.contains n then own else (w.seen.lookup n).getD own
 
 /-- The place a row of the member names. -/
 def place (p : Place) : Place :=
@@ -148,6 +147,11 @@ def reaching (inside : Option MemberAt) (act : ActId) : ActId := (inside.map (·
 member it stands in or outside any (`MemberAt.home`). -/
 def homeIn (inside : Option MemberAt) (act : ActId) (n : String) : ActId :=
   (inside.map fun w => w.home act n).getD act
+
+/-- The activation each of the names stands for in the running activation `act`,
+in the member it runs in or outside any. -/
+def seenNames (inside : Option MemberAt) (act : ActId) (names : List String) : List (String × ActId) :=
+  names.map fun n => (n, homeIn inside act n)
 
 /-- A point of the member a launch stands in, or of no member. -/
 def backTo (inside : Option MemberAt) (q : SourcePt) : SourcePt :=

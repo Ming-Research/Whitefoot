@@ -66,7 +66,7 @@ def SourceSite.Launches (prm : RowParams) (src : Source) (s : SourceSite) (pt : 
     | .run => s.positions.mapM (siteMember prm src s f pt.inside act pt.refs) = .ok ms
     | _ => ∃ pi, posInfo f s.first = some pi ∧ ∀ e ∈ ms, ∃ v : Int,
         e.2 = (loopBinder pi.stmt s.first, Held.owned (.int 64 false v)) ::
-          ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)
+          ((loopMember f s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)
 
 /-- The row of a site stops for a reason of its own, goes on to the point that
 holds what the members are given, or launches the site's members, with no
@@ -98,9 +98,9 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
         · obtain ⟨lower, upper, refs, inside, role⟩ := launch
           right
           refine ⟨(List.range (upper - lower).toNat).map fun (k : Nat) =>
-            ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).next { fn := s.fn, pos := first.1.1, phase := first.1.2 },
+            ((loopMember f s.fn pt.inside act s.first pi (pt.refs.map (·.1))).next { fn := s.fn, pos := first.1.1, phase := first.1.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) ::
-                ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)),
+                ((loopMember f s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)),
             backTo pt.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }, ⟨f, fn, ?_⟩, ?_⟩
           · cases kind : s.form with
             | run => exact absurd kind form

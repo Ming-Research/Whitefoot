@@ -214,14 +214,18 @@ abbrev SPos := List Nat
 function, the statement it is or the loop body it is one iteration of, the
 activation whose statement that is, which reached the outermost site the
 member stands in, the activation each binding declared outside it belongs to,
-and those of them that are reference variables whose value the launch gave the
-member, which it reads in its own activation. -/
+those of them that are reference variables whose value the launch gave the
+member, which it reads in its own activation, and the activation each binding
+the function declares outside the member is read in where it is launched. The
+last are the bindings out of scope there too: a reference may still name one
+after its scope has ended [REF-2]. -/
 structure MemberAt where
   fn : String
   region : SPos
   base : ActId
   outer : List (String × ActId)
   given : List String
+  seen : List (String × ActId)
   deriving DecidableEq, Repr, Inhabited
 
 /-- For messages: the places a held reference names, or that it is a value. -/
