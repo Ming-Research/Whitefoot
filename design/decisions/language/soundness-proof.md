@@ -440,6 +440,10 @@ The Lean model's isolated run of a member (`Env.solo`) does not stop at the host
 `MemberSite.Contributions`, a premise of L12's comparisons with the in-order result, says that a member run alone from any lawful copies ends no atomic statement.
 - rejected: an agent proposed making the end of an atomic statement undefined in the Lean machine for a strand that holds none; the architect rejected it for the owner, because the interpreter and many merged proofs would change and the machine be checked against the specification again.
 
+### decision member-runs-create-objects-with-one-walk
+`MemberSite.Contributions`, a premise of L12's comparisons with the in-order result, says that a member run alone from any two lawful copies creates each object with the same release order.
+- rejected: an agent proposed asking only that the orders agree on the value the object holds; the architect rejected it for the owner, because the relation the seven parts share would change, their merged proofs be checked again, and that agreement might need a premise of its own.
+
 ### decision a-guard-waits-while-its-whole-cells-are-unwritten
 The Lean statement that a waiting guard changes only by writes assumes that the step writes no part of a one-word cell the guard has read.
 - replaced: assuming only that the step's writes overlap no place the guard read was on main; the architect changed it for the owner, because the draft's text is right, a real one-word cell has one word, and the counterexample arises only in the model.
@@ -765,6 +769,11 @@ Each arrival of the Lean model's symbolic code lists its edge's values: a call's
 - replaced: the run fixture reading a loop header's values of its own from the header itself was on main; the architect changed it for the owner, because the symbolic code then gives them in one place, which the fixtures and part 4's proof read alike.
 - rejected: an agent proposed leaving arrivals unchanged, the fixtures and part 4 each finding from the state the binding each such value is in; the architect rejected it for the owner, because the inference would be written twice and could disagree, and part 4 would compute it in the kernel too.
 - rejected: an agent proposed listing a formed run by the root that holds it, as other values are; the architect rejected it for the owner, because the run would be read back from its binding and compared with itself, so a wrong capture would pass.
+
+### decision lean-empty-blocks-have-a-point
+In the Lean machine and symbolic code, a test's edge into a block that runs no statement ends at a point of its own, so that a join's inputs come from distinct points.
+- rejected: an agent proposed that the machine or the arrival record carry the number of the edge taken; the architect rejected it for the owner, because the machine's control and the comparison of machines would change, and many proved theorems with them.
+- rejected: an agent proposed finding the edge again from the store before the row; the architect rejected it for the owner, because a scope's releases come between leaving a point and arriving at the next, so records would change at steps that do not arrive.
 
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
