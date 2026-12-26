@@ -28,7 +28,7 @@ cut of a path the body exhibits reaches in the store of the statement's point. `
 says nothing of these reads, which no row makes. The setting is
 `GuardReadsDefined`'s. -/
 def GuardReadsCovered : Prop :=
-  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
+  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn : String)
     (i : Nat) (g : Fn T K) (v : BodyView T) (q : Place),
@@ -97,7 +97,7 @@ end ViewsProof
 open ViewsProof in
 /-- EFF-2 and SHARE-2: the reads of a waiting guard are covered. -/
 theorem guardReadsCovered : GuardReadsCovered := by
-  intro C P T K _ _ _ R prog r vm m s st f callers o h seen next fn i g v q va runs reach headers live hs hp hm words
+  intro C P T K _ _ _ _ R prog r vm m s st f callers o h seen next fn i g v q va runs reach headers live hs hp hm words
     others hf site hg hv attempts passed
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have agreed := allAgree_of_agreeing returnAgrees R.run m reach

@@ -1208,7 +1208,7 @@ theorem perform_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Act
   | form name root path ty extent =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     refine formRef_wf hl w (fresh_name hf.1.1) hf.1.2 fun e he => ?_
-    have h := hf.2
+    have h := hf.2.1
     subst he
     exact termReads_ok h
   | formRange name len root path ty sel e =>

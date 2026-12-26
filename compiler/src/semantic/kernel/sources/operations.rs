@@ -267,16 +267,16 @@ pub(crate) fn domain_atom(
 /// atom over the atom's operands [OP-17], beside a positive fact with the
 /// same components.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum DomainCell {
+pub(crate) enum DomainCell<K> {
     /// The cell's relation over the operands.
-    Relation(Relation<ValueId>),
+    Relation(Relation<K>),
     /// `m <= a * b <= M`, neither operand constant: derived where the four
     /// products of the endpoints of their intervals [OP-18] lie in the
     /// range, or, where one is a constant expression over const generics,
     /// where the relation over their product is.
     Products {
-        a: ValueId,
-        b: ValueId,
+        a: K,
+        b: K,
         range: (i128, i128),
     },
     /// A cell this table states no relation for, such as a float operand's.
@@ -285,7 +285,7 @@ pub(crate) enum DomainCell {
 
 /// The Domain cell of the row `atom`'s predicate queries [OP-17], over the
 /// atom's operands.
-pub(crate) fn domain_cell(atom: &DomainAtom<ValueId>) -> DomainCell {
+pub(crate) fn domain_cell<K: Ord + Clone>(atom: &DomainAtom<K>) -> DomainCell<K> {
     let operands = atom.operands.iter().map(Linear::sum).collect::<Vec<_>>();
     match (atom.row.family, atom.row.types.as_slice()) {
         ("cvt.defined", [source, destination]) => conversion_cell(*source, *destination, &operands),
@@ -301,21 +301,21 @@ pub(crate) fn domain_cell(atom: &DomainAtom<ValueId>) -> DomainCell {
 /// Whether the row's Domain cell holds exactly where the row is defined at
 /// constant operands, so that it may stand in the atom's place: a conversion
 /// to a float, or one of a type parameter's, has a cell that only suffices.
-pub(crate) fn cell_decides(atom: &DomainAtom<ValueId>) -> bool {
+pub(crate) fn cell_decides<K>(atom: &DomainAtom<K>) -> bool {
     atom.row.family != "cvt.defined" || matches!(atom.row.types.as_slice(), [CheckedType::Integer(_), CheckedType::Integer(_)])
 }
 
 /// `low <= sum <= high`.
-pub(crate) fn within_range(sum: &Sum<ValueId>, (low, high): (i128, i128)) -> Relation<ValueId> {
+pub(crate) fn within_range<K: Ord + Clone>(sum: &Sum<K>, (low, high): (i128, i128)) -> Relation<K> {
     Relation::And(vec![
         relation(&number(low), Written::LessEqual, sum),
         relation(sum, Written::LessEqual, &number(high)),
     ])
 }
 
-fn integer_cell(family: Family, ty: IntegerType, atom: &DomainAtom<ValueId>, operands: &[Sum<ValueId>]) -> DomainCell {
+fn integer_cell<K: Ord + Clone>(family: Family, ty: IntegerType, atom: &DomainAtom<K>, operands: &[Sum<K>]) -> DomainCell<K> {
     let range = integer_range(ty);
-    let compared = |left: &Sum<ValueId>, written: Written, right: i128| relation(left, written, &number(right));
+    let compared = |left: &Sum<K>, written: Written, right: i128| relation(left, written, &number(right));
     match (family, operands) {
         (Family::Add, [a, b]) => {
             let mut total = a.clone();
@@ -332,7 +332,7 @@ fn integer_cell(family: Family, ty: IntegerType, atom: &DomainAtom<ValueId>, ope
             (_, Some(c)) => DomainCell::Relation(within_range(&a.scaled(c), range)),
             _ => match (atom.operands[0].terms.as_slice(), atom.operands[1].terms.as_slice()) {
                 ([(a, Num::Small(1))], [(b, Num::Small(1))]) if atom.operands.iter().all(|operand| operand.constant.is_zero()) => {
-                    DomainCell::Products { a: *a, b: *b, range }
+                    DomainCell::Products { a: a.clone(), b: b.clone(), range }
                 }
                 _ => DomainCell::None,
             },
@@ -359,7 +359,7 @@ fn integer_cell(family: Family, ty: IntegerType, atom: &DomainAtom<ValueId>, ope
     }
 }
 
-fn conversion_cell(source: CheckedType, destination: CheckedType, operands: &[Sum<ValueId>]) -> DomainCell {
+fn conversion_cell<K: Ord + Clone>(source: CheckedType, destination: CheckedType, operands: &[Sum<K>]) -> DomainCell<K> {
     let ([a], Some(source), Some(destination)) =
         (operands, CheckedNumericType::from_type(source), CheckedNumericType::from_type(destination))
     else {
@@ -576,7 +576,7 @@ fn term(value: ValueId) -> Sum<ValueId> {
     Sum::term(value)
 }
 
-fn number(value: i128) -> Sum<ValueId> {
+fn number<K: Ord + Clone>(value: i128) -> Sum<K> {
     Sum::constant(Num::from(value))
 }
 
@@ -590,7 +590,7 @@ pub(crate) fn sum(terms: &[(ValueId, i128)], constant: i128) -> Sum<ValueId> {
 }
 
 /// `left written right`.
-pub(crate) fn relation(left: &Sum<ValueId>, written: Written, right: &Sum<ValueId>) -> Relation<ValueId> {
+pub(crate) fn relation<K: Ord + Clone>(left: &Sum<K>, written: Written, right: &Sum<K>) -> Relation<K> {
     compare(left, written, right)
 }
 
@@ -607,7 +607,7 @@ fn ordered(left: ValueId, right: ValueId) -> Relation<ValueId> {
 }
 
 /// The conjunction of `parts`.
-pub(crate) fn conjunction(mut parts: Vec<Relation<ValueId>>) -> Relation<ValueId> {
+pub(crate) fn conjunction<K>(mut parts: Vec<Relation<K>>) -> Relation<K> {
     if parts.len() == 1 {
         parts.pop().unwrap_or(Relation::True)
     } else {
@@ -1004,10 +1004,10 @@ fn defined_at(family: Family, ty: IntegerType, values: &[i128]) -> Option<bool> 
     })
 }
 
-/// The value of the positive domain atom of `atom`'s row at the constant
+/// The value of the positive domain atom of `row` at the constant
 /// operands `values` [OP-17].
-pub(crate) fn constant_domain_value(atom: &DomainAtom<ValueId>, values: &[CheckedValue]) -> Option<bool> {
-    match (atom.row.family, atom.row.types.as_slice(), values) {
+pub(crate) fn constant_domain_value(row: &SelectedRow, values: &[CheckedValue]) -> Option<bool> {
+    match (row.family, row.types.as_slice(), values) {
         ("cvt.defined", [source, destination], [value]) => {
             let (source, destination) = (CheckedNumericType::from_type(*source)?, CheckedNumericType::from_type(*destination)?);
             if source.converts_totally_to(destination) {
@@ -1033,8 +1033,17 @@ pub(crate) fn constant_domain_value(atom: &DomainAtom<ValueId>, values: &[Checke
     }
 }
 
+/// The operand at `position` of `row` that is the integer `total`; `None`
+/// where that operand is of no integer type or `total` is no value of it.
+pub(crate) fn constant_operand(row: &SelectedRow, position: usize, total: &Num) -> Option<CheckedValue> {
+    let ty = operand_type(row, position)?;
+    let (least, greatest) = integer_range(ty);
+    let total = total.small().filter(|total| (least..=greatest).contains(total))?;
+    Some(integer_checked(ty, total))
+}
+
 /// `value` as a constant of `ty`.
-pub(crate) fn integer_checked(ty: IntegerType, value: i128) -> CheckedValue {
+fn integer_checked(ty: IntegerType, value: i128) -> CheckedValue {
     CheckedValue::Integer { ty, bits: bits_of(ty, value) }
 }
 

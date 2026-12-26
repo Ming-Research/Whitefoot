@@ -528,7 +528,7 @@ Three assumptions that these statements share are stronger since #1205:
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
   acts gives it for a row's writes (#2153, #2154, #2025), and the steps about a call
-  for theirs (#2063, #1995).
+  for theirs (#2180, #1995).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
@@ -2377,9 +2377,9 @@ every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
-(#1993 and #2063, open), and one a row makes in place, of an operation table's
+(#1993 and #2180, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #2010, #2025, #2026, #2096, #2153 and #2154) gives only the evaluation of the call's
+its parts are #2010, #2025, #2026, #2161, #2153 and #2154) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -3128,7 +3128,7 @@ none yet.
 **What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
 of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1993 and #2063, open):
+`EntriesAndReturns` (#1993 and #2180, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -3225,6 +3225,9 @@ the plain statement, so the field asks what it asks of a program with no site.
 | `JoinsTake.took` | as the statement | the first member's: no join is asked, since the activation stood at its statement already and that join's edge is on record. A later one's last point is a member's return, whose edge leads to this member's statement, so the join is asked of that statement (`joinPoint`, `member_record`) | no join is asked: the last point is the member's entry, a point of the same statement (`joinPoint`), or the release, which one edge alone goes to |
 | `JoinsTake.apart` | names no machine | the same | the same |
 | `SelectsReferences` | as the statement | the same: it speaks of a run that stands in the activation that reached the site | the same |
+| `TypesReferents` | as the statement | the same: it speaks of the runs `SelectsReferences` speaks of | the same |
+| `KeepsWays.enters` | as the statement: it speaks of the first arrival of an activation (`Reader.BeginsAt`) | the same: the activation that reached the site has begun before, so the member's entry adds no such arrival to it | the same |
+| `KeepsWays.returns` | as the statement: it speaks of each call that ended by then (`Reader.CallEnded`) | the same, of the calls of the members before it too | holds of the member's call too: the point before it is the member's entry, and the point after it the call's continuation |
 | `SiteStepsTake.launches` | says nothing: it speaks of the machine after | the first member's: the reading is the one before, the hidden slots hold what they did, and no call is started | says nothing |
 | `SiteStepsTake.returns` | says nothing, but where another site ended just before | a later member's: reached from the point after the call before it | says nothing: the last point is an entry |
 
@@ -4555,8 +4558,9 @@ and fails where they differ.
 It also decides, at every point of each case's symbolic code, the premises
 `StepStaysCovered` takes: the code's order (`SymCode.orderedOn` over the
 code's points), the formation of each point's transfer in the states before
-it (`SymCode.formedAt` checks acts on the next-header edges and
-`Into.formedIn` checks each act in the state the acts before it leave,
+it (`SymCode.formedAt` checks acts on the next-header edges,
+`SymCode.temporariesKept` checks that no edge binds or divides a reference its acts
+could have ended, and `Into.formedIn` checks each act in the state the acts before it leave,
 `joinFormed` at each join, `HeaderInfo.formedIn` at each header and
 `CallInfo.formedIn` at each continuation), and `State.WellFormed` of each
 point's state. `firstCaseProblems` checks those premises once on the

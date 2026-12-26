@@ -1640,6 +1640,13 @@ def State.formalsRooted {σ : StateSetting} (st : State σ) : Bool :=
   st.roots.all fun (r, _) => (st.formal? r).all fun d => (d.parameter :: d.params).all fun x =>
     (st.rootVer x).isSome && (st.formal? x).isNone && st.has (entryVerName x)
 
+/-- Whether the parameter that a referent root `x^` belongs to has its version at
+entry still. A path names the root only where the body assigns `x` no other
+reference (`referentPlaceAt`): after such an assignment the binding's validity
+would be the other reference's, and say nothing of the root. -/
+def State.passedKept {σ : StateSetting} (st : State σ) (root : String) : Bool :=
+  (st.formal? root).all fun d => st.rootVer d.parameter == some (entryVerName d.parameter)
+
 /-- Whether an act is formed in a state: each name it makes is new to the
 state and of no form a transfer gives what it makes by; each name it reads
 (an operand, a written value, a condition, a scrutinee, a reference, a
@@ -1650,7 +1657,9 @@ state; each operand of a truth row has the truth type; the names a counted
 binder's edge reads are no named constant's [TYPE-6]; a binding's root
 is no root of the state; a write's state, and that of a run of a referent's
 storage, still has the parameters its referents' observations read
-(`State.formalsRooted`); and a run of a range formal's root itself is a part of
+(`State.formalsRooted`); a write below a referent root, and a reference formed
+there, are where the parameter still has what it was passed
+(`State.passedKept`); and a run of a range formal's root itself is a part of
 the run its reference names. No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
@@ -1678,18 +1687,18 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .own name _ => st.fresh name
   | .form name root path ty extent =>
     st.fresh name && st.referencePath root path ty &&
-      (extent.map st.termReadsValues).getD true
+      ((extent.map st.termReadsValues).getD true && st.passedKept root)
   | .formRange name len root path ty sel e =>
     st.fresh name && st.fresh len &&
       name != len && st.referenceRange root path ty &&
       sel.operands.all st.readsVal && st.termReadsValues (st.canonTerm e) &&
-      match sel with
+      (st.passedKept root && match sel with
       | .plain | .formal _ | .saved _ | .element .. => false
       | .interval mode _ _ (some parent) =>
         let ts := st.targetsOf st.nodes.length parent
         !ts.isEmpty && ts.all fun t =>
           t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
-      | _ => (st.formal? root).isNone || st.formalsRooted && ((st.projectionOf root).isNone || !path.isEmpty)
+      | _ => (st.formal? root).isNone || st.formalsRooted && ((st.projectionOf root).isNone || !path.isEmpty))
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && st.placesKnown ref &&
@@ -1706,7 +1715,8 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       (match place, w with
        | [], .value x => (st.versionType root []).any fun ty => (st.tyOf (st.canon x)).any (σ.sameTy ty)
        | _, _ => true) &&
-      ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false)) &&
+      (((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false)) &&
+        st.passedKept root) &&
       st.formalsRooted
   | .through ref place w ver =>
     let targets := st.targetsOf st.nodes.length ref

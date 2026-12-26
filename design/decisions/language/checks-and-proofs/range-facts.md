@@ -3,7 +3,7 @@
 Bounded facts over many elements of storage, how they are written, carried across calls, joins and writes, and how the range judgment proves them.
 
 ### decision range-fact-two-binders
-A range fact binds one or two variables and states guarded affine relations over constants, bound variables, live integers, measures, element reads and integer values below an element.
+A range fact binds one or two variables; the active rules admit guarded affine relations over integers, measures and element reads in it, the draft any relation a contract may state.
 - rejected: an agent proposed arbitrary nesting or alternation of quantifiers; the owner rejected it, because the facts the level cascade and scatter producers need are pointwise or pairwise, and every further binder multiplies the instances a derivation forms.
 - rejected: an agent proposed three or more bound variables, such as distinctness within each segment; the owner rejected it, because a left inverse over two variables states the same distinctness at a fraction of the instances.
 

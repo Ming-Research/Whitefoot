@@ -104,8 +104,10 @@ pub(crate) fn record(
         stated: None,
     };
     // [INV-1, PRF-1] a local invariant with a written `use` block is a
-    // certificate.
-    let (outcome, payload) = if entry.rule == SemanticRule::Prf1 {
+    // certificate. Its record is not PRF-1's where every step names a fact
+    // only the draft's checker forms.
+    let written = entry.rule == SemanticRule::Prf1 || walk.context.contracts.certificate(function.id, &entry.site).is_some();
+    let (outcome, payload) = if written {
         match certified(walk, state, derivation, point, record, (&entry.site, contract), &formed)? {
             Some(answered) => {
                 for (slot, record) in walk.sources.answers.iter_mut().zip(&function.obligations) {
