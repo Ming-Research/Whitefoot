@@ -166,12 +166,13 @@ theorem selected_move {S A B : State σ} (wS : S.WellFormed = true) (wA : A.Well
         rw [kA] at hm
         have hvl := (wf_known wS _ hm).2
         rw [hd] at hc
-        have hdc : d.capture = c := by
-          cases hmo : d.mode with
-          | none =>
-            rw [hmo] at hc
-            exact absurd hc (by simp [guard, failure])
-          | some _ => simpa [hmo, guard] using hc
+        have guarded : ∀ (b : Bool) (x : String),
+            (guard (b = true) >>= fun _ => pure x : Option String) = some c → x = c := by
+          intro b x h
+          cases b with
+          | false => exact Option.noConfusion (show (none : Option String) = some c from h)
+          | true => exact Option.some.inj h
+        have hdc : d.capture = c := guarded d.mode.isSome d.capture hc
         rw [← hdc]
         exact has_of_isVal hvl
     · have hy' := okt.operands y (List.mem_append_left _ (List.mem_append_left _ hy))
