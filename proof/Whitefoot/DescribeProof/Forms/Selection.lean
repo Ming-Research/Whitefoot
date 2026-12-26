@@ -50,13 +50,15 @@ theorem says_holds {f : RelFrame σ.toRelSetting} {x : String} {e : RootEntry σ
     subst is
     simp only [evalRel, variantOperand, holdsVariant, Term.isRow, readAt, none_, found, variants, held, Cursor.value?,
       Owned.tag?, index, Bool.false_eq_true, ↓reduceIte, Option.bind_some, Option.map_some]
-    cases tag == i <;> simp_all [bne]
+    rcases Decidable.em (tag = i) with same | other
+    · simp [beq_iff_eq.2 same, bne]
+    · simp [beq_eq_false_iff_ne.2 other, bne]
   | literal t =>
     obtain ⟨bits, signed, a, b, rfl, value, is⟩ := says
     cases rel
     cases v <;> cases value
     have left : evalVal σ.toRelSetting f (.name x) = some (.int a) := by
-      rw [evalVal_name bound found, held]
+      rw [StateProof.Bounds.evalVal_name bound found, held]
       rfl
     have right : evalVal σ.toRelSetting f (.lit bits signed b) = some (.int b) := by simp [evalVal]
     subst is
@@ -93,9 +95,8 @@ theorem arm_facts {st : State σ} {s site : String} {pats : List ArmPattern} {k 
           ∃ r, fact.stated = .rel r ∧ patternRel (.name (st.canon s)) false e.1 = some r) →
         fact ∈ (l.foldl step t).facts →
         fact ∈ t.facts ∨ ∃ e ∈ l, ∃ r, fact.stated = .rel r ∧ patternRel (.name (st.canon s)) false e.1 = some r by
-      rcases all _ _ _ (fun t e mem => ?_) mem with old | ⟨e, there, r, eq, rel⟩
-      · exact .inl old
-      · exact .inr ⟨r, eq, .inr ⟨rfl, e.1, List.fst_mem_of_mem_zipIdx there, rel⟩⟩
+      refine (all _ _ _ (fun t e mem => ?_) mem).elim .inl fun ⟨e, there, r, eq, rel⟩ =>
+        .inr ⟨r, eq, .inr ⟨rfl, e.1, List.fst_mem_of_mem_zipIdx there, rel⟩⟩
       · obtain ⟨q, i⟩ := e
         cases q with
         | variant name => exact (added mem).imp id fun eq => ⟨_, eq, rfl⟩
@@ -247,13 +248,14 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                 | none => rw [value] at eq; cases eq
                 | some x =>
                   rw [value] at eq
-                  dsimp only [intOf] at eq
-                  split at eq
-                  · next same =>
+                  dsimp only at eq
+                  by_cases same : (intOf (.int bits signed z) == some x) = true
+                  · rw [ite_eq_left same] at eq
                     cases eq
                     exact ⟨a, _, at_, patAt, pattern, ⟨bits, signed, x, z, rfl, value,
                       decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, fun no => nomatch no⟩
-                  · cases eq
+                  · rw [ite_eq_right same] at eq
+                    cases eq
               · cases known
             · rw [ite_eq_right lower] at eq known
               split at known
@@ -264,13 +266,14 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                 | none => rw [value] at eq; cases eq
                 | some x =>
                   rw [value] at eq
-                  dsimp only [intOf] at eq
-                  split at eq
-                  · next same =>
+                  dsimp only at eq
+                  by_cases same : (intOf (.int bits signed z) == some x) = true
+                  · rw [ite_eq_left same] at eq
                     cases eq
                     exact ⟨a, _, at_, patAt, pattern, ⟨bits, signed, x, z, rfl, value,
                       decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, fun no => nomatch no⟩
-                  · cases eq
+                  · rw [ite_eq_right same] at eq
+                    cases eq
               · cases known
   · next none_ =>
     split at sel
@@ -280,7 +283,7 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
       have there := List.mem_of_getElem? at_
       have word := List.find?_some found
       dsimp only at word
-      obtain ⟨p, patAt, pattern⟩ := (mapM_at made i).1 a at_
+      obtain ⟨p, patAt, pattern⟩ := (mapM_at made k).1 a at_
       have is : p = .other := by
         unfold patternOf at pattern
         cases kids : a.kids with
@@ -346,11 +349,11 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                     cases known
                     obtain ⟨x, value⟩ := Option.isSome_iff_exists.1 (fits.integer b there _ pattern)
                     rw [constant, value] at away
-                    dsimp only [intOf] at away
-                    split at away
-                    · cases away
-                    · next other =>
-                      exact ⟨bits, signed, x, z, rfl, value, decide_eq_false fun same => other (by
+                    dsimp only at away
+                    by_cases other : (intOf (.int bits signed z) == some x) = true
+                    · rw [ite_eq_left other] at away
+                      cases away
+                    · exact ⟨bits, signed, x, z, rfl, value, decide_eq_false fun same => other (by
                         rw [same]
                         exact beq_self_eq_true _)⟩
                   · cases known
@@ -360,11 +363,11 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                     cases known
                     obtain ⟨x, value⟩ := Option.isSome_iff_exists.1 (fits.integer b there _ pattern)
                     rw [literal, value] at away
-                    dsimp only [intOf] at away
-                    split at away
-                    · cases away
-                    · next other =>
-                      exact ⟨bits, signed, x, z, rfl, value, decide_eq_false fun same => other (by
+                    dsimp only at away
+                    by_cases other : (intOf (.int bits signed z) == some x) = true
+                    · rw [ite_eq_left other] at away
+                      cases away
+                    · exact ⟨bits, signed, x, z, rfl, value, decide_eq_false fun same => other (by
                         rw [same]
                         exact beq_self_eq_true _)⟩
                   · cases known

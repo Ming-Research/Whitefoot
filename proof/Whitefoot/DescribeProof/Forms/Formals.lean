@@ -98,10 +98,11 @@ theorem perform_known (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
     exact mem
   cases act with
   | constant name k => exact mem_same (constant_known st name k) mem
-  | write root place wk ver => exact mem_same (write_known st root (place.canonical st.canon) (st.canonWrite wk) ver) mem
+  | write root place wk ver =>
+    exact mem_same (write_known st root (place.canonical st.canon) (st.canonWrite wk) ver) mem
   | through ref place wk ver =>
-    exact mem_same (through_known st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite wk)
-      ver _) mem
+    exact mem_same (through_known st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)
+      (st.canonWrite wk) ver none) mem
   | declare x root v ver =>
     have same : (st.declare x root v ver).known = st.known := by
       unfold State.declare
@@ -136,7 +137,8 @@ theorem ReferentsKnown.acts (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {
   | act :: acts, st, w, formed, h => by
     have formed : (act.formedIn st && (st.perform act).actsFormed acts) = true := formed
     obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1 formed
-    exact ReferentsKnown.acts laws (acts := acts) (DescribeProof.RootTypes.perform_wf laws w one) rest (h.fewer (perform_known laws w one))
+    exact ReferentsKnown.acts laws (acts := acts) (DescribeProof.RootTypes.perform_wf laws w one) rest
+      (h.fewer (perform_known laws w one))
 
 /-- Each state of a formed code knows paths of referents alone. -/
 theorem states_referents (laws : StateLaws σ) {c : SrcCode σ} {derives : State σ → Obligation → Bool}
