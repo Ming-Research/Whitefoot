@@ -70,6 +70,26 @@ structure Case where
   unlisted : List Nat := []
   /-- The pairs of paths the judges separate on no ground. -/
   believed : List (CodePath × CodePath) := []
+  /-- The name of a constant, whose value is 3. -/
+  const : Option String := none
+
+/-- The code of a case: its rows, and its constant if it names one. -/
+structure CaseCode where
+  rows : Rows
+  const : Option String
+
+instance : Code CaseCode Pt where
+  entry c := Code.entry c.rows
+  rowAt c := Code.rowAt c.rows
+  consts c := (c.const.map fun k => (k, u 3)).toList
+  consts_static := by
+    rintro ⟨_, _ | k⟩
+    · rfl
+    · first | rfl | simp [Owned.releaseWork, Owned.handles, Owned.allocations, u]
+  consts_names := by
+    rintro ⟨_, _ | k⟩
+    · exact List.nodup_nil
+    · exact List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩
 
 /-! ## The realization of a case -/
 
@@ -95,12 +115,14 @@ def values : Valuation
 /-- What a host's call gives: a window of two elements. -/
 def outcome : Held := .owned (storage 2 8 0 ((List.range 8).map fun k => if k < 2 then some (u k) else none))
 
-/-- Every overlapped run is taken; a case with none has no choice to make. -/
-def env : Env := { overlap := fun _ _ => true, inputs := { hostOutcome := fun _ _ => outcome } }
+/-- Every overlapped run is taken; a case with none has no choice to make. A
+host writes 5 through each reference it is passed. -/
+def env : Env :=
+  { overlap := fun _ _ => true, inputs := { hostOutcome := fun _ _ => outcome, hostWrites := fun _ _ => [.owned (u 5)] } }
 
 namespace Case
 
-def rows (x : Case) : Rows := Rows.ofFns x.code
+def rows (x : Case) : CaseCode := ⟨Rows.ofFns x.code, x.const⟩
 
 def number (x : Case) (fn : String) : Nat :=
   ((List.range x.prog.length).find? fun k => fnName k == fn).getD x.prog.length
@@ -192,7 +214,7 @@ structure Taken where
   after : Machine Pt
 
 /-- Every execution from `m`, each as its steps, up to a number of steps. -/
-def runsFrom (c : Rows) : Nat → Machine Pt → List (List Taken)
+def runsFrom (c : CaseCode) : Nat → Machine Pt → List (List Taken)
   | 0, _ => [[]]
   | n + 1, m =>
     let next := m.strands.flatMap fun st => [StepSource.strand st.id, .host st.id].filterMap fun src =>
@@ -321,12 +343,12 @@ def Case.lost (x : Case) (lent : Bool := true) (later : Sel → Sel → Bool := 
 /-! ## The premises -/
 
 /-- The control the row of a running frame ends with. -/
-def controlOf (c : Rows) (m : Machine Pt) (st : Strand Pt) (fr : Frame Pt) : Option (Control Pt) :=
+def controlOf (c : CaseCode) (m : Machine Pt) (st : Strand Pt) (fr : Frame Pt) : Option (Control Pt) :=
   match execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] with
   | .ok _ _ ctl => some ctl
   | .stuck _ => none
 
-def Taken.control? (c : Rows) (t : Taken) : Option (Control Pt) :=
+def Taken.control? (c : CaseCode) (t : Taken) : Option (Control Pt) :=
   t.frame?.bind fun (st, fr) => controlOf c t.before st fr
 
 /-- `Store.KeepsStorage`, of the first segments of a type the cases name. -/
@@ -416,7 +438,7 @@ def Case.changesNamed (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) 
 
 /-- Whether each place the rows, controls and passed values of a step name is
 one its frame may name, the places of `RowsStayLocalIn`. -/
-def Taken.staysLocal (c : Rows) (t : Taken) : Bool :=
+def Taken.staysLocal (c : CaseCode) (t : Taken) : Bool :=
   t.frame?.all fun (st, fr) =>
     match execRow st.reach (Code.rowAt c fr.point fr.act) t.before.store [] with
     | .ok _ evs ctl =>
@@ -504,12 +526,13 @@ def kindless : Control Pt → Bool
   | .call .. | .start .. | .host .. | .endExecution .. | .ret .. | .tail .. => false
   | _ => true
 
-/-- The control is one the kind of its node ends with (`NodeRealized`). A host
-function of the cases has no row, so the host writes only the outcome. -/
+/-- The control is one the kind of its node ends with (`NodeRealized`). The host
+writes through as many places as its row does. -/
 def Case.kindRealized (x : Case) (f : Fn T Clause) (node : NodeView T) (ctl : Control Pt) : Bool :=
   match node, ctl with
   | .call site _, .host fn _ waits _ writes _ => (x.prog.fn? site.callee).any fun g =>
-      g.host && fn == g.name && waits == g.boundary.waits && g.boundary.row.isEmpty && writes.isEmpty
+      g.host && fn == g.name && waits == g.boundary.waits &&
+        writes.length == (g.boundary.row.filter fun e => e.cat == .writes).length
   | .call site _, .call e _ dests _ => (x.prog.fn? site.callee).any fun g =>
       !g.host && !site.starts && x.real.entry site.callee == some e && dests.length == g.boundary.results.length
   | .call site _, .start e _ dest _ walk => (x.prog.fn? site.callee).any fun g =>

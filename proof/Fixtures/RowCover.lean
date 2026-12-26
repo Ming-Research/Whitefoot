@@ -1,0 +1,587 @@
+import Whitefoot.RowCover
+import Fixtures.ArgumentRuns
+
+/-!
+# What an activation reaches of what it was passed, over programs [EFF-2, EFF-5]
+
+`Fixtures.ArgumentRuns` gives programs with code that runs them and lists every
+execution. Here each access of each execution is put to `RowCoveredFromStart`
+and `NodesCoverAccesses`, or to `OtherAccesses`, and each premise of the first
+two is evaluated beside them. A program whose code keeps to its rows meets the
+three and the premises, with accesses that they speak of (`Case.counts`). One
+whose code does not fails a statement and names the premise that refuses it.
+
+`CrossingSlotsTouched` compares the store of every access with every earlier one
+its activation had a frame in. It is evaluated of the first of those, in which
+the activation began, and of the one in which it ran the node.
+-/
+
+namespace ArgumentRuns
+
+open Kernel
+open Probe (Pt v statusOwned)
+open Probe.Calls (Clause ent)
+open OwnFixture (T cells u storage strct natOf expectEq expectNone)
+open ViewsFixture (refP valP bnd fnName own par rd wr litArg callTo tailTo)
+
+/-! ## The accesses of an execution -/
+
+/-- An access an execution makes (`MadeAt`). -/
+structure Made where
+  turn : Nat
+  index : Nat
+  strand : StrandId
+  actor : ActId
+  access : Access
+
+/-- An execution with what the checks read of it. -/
+structure Run where
+  steps : List Taken
+  machines : List (Machine Pt)
+  begun : List Beginning
+  made : List Made
+
+def Run.of (h : List Taken) : Run where
+  steps := h
+  machines := machines h
+  begun := beginnings h
+  made := h.zipIdx.flatMap fun (t, k) =>
+    (stepAccesses t.before t.after).zipIdx.filterMap fun ((s, a), n) =>
+      ((t.before.strand? s).bind Strand.actor).map fun x => ⟨k, n, s, x, a⟩
+
+/-- The activations begun from `A` in the execution. -/
+def Run.under (h : Run) (A : ActId) : List ActId := begunFrom h.begun h.steps.length A
+
+def precedes (x y : Made) : Bool := decide (x.turn < y.turn) || x.turn == y.turn && decide (x.index < y.index)
+
+/-- `Touched`. -/
+def Run.touched (h : Run) (e t n : Nat) (q : Place) : Bool :=
+  h.made.any fun x => decide (e ≤ x.turn) && (decide (x.turn < t) || x.turn == t && decide (x.index < n)) &&
+    x.access.writes && x.access.place.covers q
+
+/-- The running frames of each turn at a node of the program, with the turn. -/
+def Run.atNodes (h : Run) (x : Case) :
+    List (Nat × Machine Pt × Strand Pt × Frame Pt × String × Nat × Fn T Clause × BodyView T) :=
+  h.machines.zipIdx.flatMap fun (m, q) => (running m).filterMap fun (st, fr) =>
+    (x.nodeAt fr.point).map fun (fn, i, f, b) => (q, m, st, fr, fn, i, f, b)
+
+/-- The stores before the accesses of each step (`StoreAt`). -/
+def Run.stores (h : Run) (x : Case) : List (Nat × Nat × Store) :=
+  h.steps.zipIdx.flatMap fun (t, k) => (k, 0, t.before.store) ::
+    match t.frame? with
+    | some (st, fr) => (List.range (stepAccesses t.before t.after).length).filterMap fun n =>
+        if n == 0 then none else (rowStoreBefore x.rows t.before st fr n).map fun S => (k, n, S)
+    | none => []
+
+/-! ## The places an activation was passed -/
+
+/-- `OpensState` in some store of a frame's row, over the machines up to a turn
+(`OpenedUnder`): the objects that activations begun from `A` opened. -/
+def Run.opened (h : Run) (x : Case) (A : ActId) (t : Nat) : List ObjId :=
+  let under := h.under A
+  (h.machines.take (t + 1)).flatMap fun m => m.strands.flatMap fun y => y.frames.flatMap fun f =>
+    if !under.contains f.act then [] else
+      match x.site f.point with
+      | none => []
+      | some (fn, i) =>
+        let stores := m.store :: (List.range 8).filterMap (rowStoreBefore x.rows m y f)
+        stores.flatMap fun S => (x.states fn i).opened.filterMap fun a => match S.root? (.binding f.act a) with
+          | some (.ref ⟨.state o, []⟩ _) => some o
+          | _ => none
+
+/-- `CreatedUnder`. -/
+def Run.created (h : Run) (A : ActId) (t : Nat) : List ObjId :=
+  (h.steps.take (t + 1)).flatMap fun s => (stepEvents s.before s.after).filterMap fun e => match e.kind with
+    | .create o => if (((s.before.strand? e.strand).bind Strand.actor).any (h.under A).contains) then some o else none
+    | _ => none
+
+def copyRoot : Root → Bool
+  | .binding _ n => (List.range 4).any fun i => n == copyName i
+  | _ => false
+
+/-- `PassedTo`. -/
+def Run.passed (h : Run) (x : Case) (A : ActId) (t : Nat) (q : Place) : Bool :=
+  !copyRoot q.root && match q.root with
+  | .binding d _ => !(h.under A).contains d
+  | .state o => !(h.opened x A t).contains o && !(h.created A t).contains o
+  | _ => false
+
+def objectWhole (q : Place) : Bool :=
+  q.path.isEmpty && match q.root with
+  | .state _ | .frozen _ | .word _ => true
+  | _ => false
+
+/-- `OwnRelease`. -/
+def ownRelease (m : Machine Pt) (s : StrandId) (a : Access) : Bool :=
+  a.kind == .consume && objectWhole a.place && (m.strand? s).any fun st => !st.pending.isEmpty
+
+/-- `UnnamedAccess`. -/
+def unnamed (m : Machine Pt) (s : StrandId) (a : Access) : Bool :=
+  ownRelease m s a || (m.strand? s).any fun st => match st.pending, st.mode with
+    | [], .joining _ cs _ => cs.any fun c => a.place == st.reached c.cell
+    | _, _ => false
+
+def Run.unnamed (h : Run) (y : Made) : Bool :=
+  (h.machines[y.turn]?).any fun m => ArgumentRuns.unnamed m y.strand y.access
+
+def Case.supplies (x : Case) (h : Run) (A : ActId) : Bool :=
+  h.machines.any fun m => m.strands.any fun y => y.frames.any fun f => f.act == A && (x.real.supplied f.point).isSome
+
+/-- The accesses `RowCoveredFromStart` and `NodesCoverAccesses` speak of: those
+an activation of a function with a body, or one begun from it, makes at a place
+the activation was passed. -/
+def Case.passedAccesses (x : Case) (h : Run) : List (Beginning × Made) :=
+  h.begun.flatMap fun b => if x.supplies h b.act then [] else
+    (h.made.filter fun y => (h.under b.act).contains y.actor && !h.unnamed y &&
+      h.passed x b.act y.turn y.access.place).map (b, ·)
+
+/-! ## The statements -/
+
+/-- `OverlapAt.CoversDuring`. -/
+def coversDuring (o : OverlapAt T) (S : Store) (act : ActId) (write : Bool) (a : CodePath) (d : Place) : Bool :=
+  (List.range (a.steps.length + 1)).all fun n => (o.reached write (a.upTo n)).any fun l =>
+    (l.duringCall.select o.tc values S act (fun _ => none)).any fun s => (s.accessed write).any (·.covers d)
+
+/-- `ResultOf`. -/
+def resultOf (b : Beginning) (d : Place) : Bool :=
+  b.after.strands.any fun y => y.frames.any fun f => f.act == b.act && f.dests.any fun q => d == y.reached q
+
+/-- `RowCovers`. -/
+def Case.rowCovers (x : Case) (h : Run) (t : Nat) (A : ActId) (S : Store) (write : Bool) (d : Place) : Bool :=
+  (h.atNodes x).any fun (q, _, _, fr, fn, i, f, _) => decide (q ≤ t) && fr.act == A &&
+    f.boundary.row.any fun e => (!write || e.cat == .writes) &&
+      coversDuring (x.states fn i) S A write ⟨.refParam e.root, e.steps⟩ d
+
+/-- `RowCoveredFromStart` of one access. -/
+def Case.covered (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
+  y.access.writes && resultOf b y.access.place ||
+    x.rowCovers h y.turn b.act b.after.store y.access.writes y.access.place
+
+/-- `NodesCoverAccesses` of one access. -/
+def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
+  let d := y.access.place
+  let write := y.access.writes
+  let runs := (h.machines[y.turn]?).any fun m => (running m).any (·.1.id == y.strand)
+  y.access.writes && resultOf b d || (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) =>
+    fr.act == b.act && decide (q ≤ y.turn) &&
+      (q == y.turn || (y.actor == b.act && !runs) ||
+        h.begun.any fun b' => b'.index == q + 1 && b'.frame.act == b.act && (h.under b'.act).contains y.actor) &&
+      (nodeContributes x.prog body i).any fun a => (match a.path.root with
+          | .refParam _ => true
+          | _ => false) && (!write || a.write) &&
+        (m :: (h.machines[y.turn]?).toList.filter fun m' => y.actor == b.act && (m'.strand? y.strand).any fun st =>
+            match st.mode with
+            | .atomic .. => true
+            | _ => false).any fun n =>
+          coversDuring (x.states fn i) n.store b.act write (a.path.upTo (anchorSteps a.path.steps).length) d
+
+/-- The class of `OtherPlace` an access is in, by name. -/
+def Case.otherClass (x : Case) (h : Run) (A : ActId) (y : Made) : Option String :=
+  let q := y.access.place
+  let created := fun (o : ObjId) => (h.created A y.turn).contains o
+  if (h.machines[y.turn]?).any fun m => ownRelease m y.strand y.access then some "released" else
+  if copyRoot q.root then some "copy" else
+  match q.root with
+  | .binding d _ => if (h.under A).contains d then some "own" else none
+  | .state o => if (h.opened x A y.turn).contains o then some "opened" else if created o then some "created" else none
+  | .constant _ => if y.access.writes then none else some "constant"
+  | .frozen o => if created o then some "created" else if y.access.writes then none else some "frozen"
+  | .word o => if created o then some "created" else some "word"
+
+/-- The accesses `OtherAccesses` speaks of, of every activation, each with its
+class. -/
+def Case.others (x : Case) (h : Run) : List (Option String) :=
+  (h.machines.flatMap actsOf).eraseDups.flatMap fun A =>
+    (h.made.filter fun y => (h.under A).contains y.actor && !h.passed x A y.turn y.access.place).map (x.otherClass h A)
+
+/-! ## The premises -/
+
+def paramRoot : SRoot → Bool
+  | .refParam _ => true
+  | _ => false
+
+/-- `NodeReaches`. -/
+def Case.nodeReaches (x : Case) (m : Machine Pt) (fr : Frame Pt) (S : Store) (fn : String) (i : Nat) (b : BodyView T)
+    (write : Bool) (d : Place) : Bool :=
+  (nodeContributes x.prog b i).any fun a => paramRoot a.path.root && (!write || a.write) &&
+    (List.range ((anchorSteps a.path.steps).length + 1)).all fun n =>
+      (x.real.reachedAt m S fr fn i write (a.path.upTo n)).any (·.covers d)
+
+/-- `PassedIn`. -/
+def passedIn (binders : List String) (S : Store) (act : ActId) (q : Place) : Bool :=
+  match q.root with
+  | .binding a _ => a != act
+  | .state o => !binders.any fun x => match S.root? (.binding act x) with
+      | some (.ref ⟨.state o', []⟩ _) => o == o'
+      | _ => false
+  | _ => false
+
+/-- `RowReachedByNodeAt` at each turn. -/
+def Case.rowsReached (x : Case) (h : Run) : Bool :=
+  (h.atNodes x).all fun (_, m, st, fr, fn, i, _, b) =>
+    match execRow st.reach (Code.rowAt x.rows fr.point fr.act) m.store [] with
+    | .ok _ evs _ => (RowEvent.accesses evs).zipIdx.all fun (a, n) => match rowStoreBefore x.rows m st fr n with
+        | some now => !passedIn (x.states fn i).opened now fr.act a.place || copyRoot a.place.root ||
+            x.nodeReaches m fr now fn i b a.writes a.place
+        | none => false
+    | .stuck _ => true
+
+/-- `GuardReadsReachedAt` at each turn. -/
+def Case.guardsReached (x : Case) (h : Run) : Bool :=
+  h.steps.zipIdx.all fun (t, k) => match t.src with
+    | .strand s => (t.before.strand? s).all fun st => match st.pending, st.mode, st.frames with
+      | [], .atomic o header seen _, fr :: _ =>
+        match evalTest [o] (header.test (seen.map (·.1))) t.before.store [] with
+        | .ok (true, reads) => reads.all fun a =>
+            !(x.site fr.point).all (fun (fn, i) => passedIn (x.states fn i).opened t.before.store fr.act a.place) ||
+              (h.atNodes x).any fun (q, m, st₀, g, fn, i, _, b) => decide (q ≤ k) && st₀.id == s && g.act == fr.act &&
+                g.point == fr.point && x.nodeReaches m fr t.before.store fn i b false a.place
+        | _ => true
+      | _, _, _ => true
+    | _ => true
+
+/-- `SuppliedKeepsRow`. -/
+def Case.suppliedKeeps (x : Case) (h : Run) : Bool :=
+  h.begun.all fun b => !x.supplies h b.act || (x.nodeAt b.frame.point).all fun (gn, k, _, gb) =>
+    h.made.all fun y => y.actor != b.act || !h.passed x b.act y.turn y.access.place || h.unnamed y ||
+      (y.access.writes && resultOf b y.access.place) || (nodeContributes x.prog gb k).any fun a =>
+        (!y.access.writes || a.write) && coversDuring (x.states gn k) (b.before.store.recall b.after.store b.frame.act)
+          b.frame.act y.access.writes a.path y.access.place
+
+/-- `ControlsNameOwnAt` at each turn. -/
+def Case.controlsOwn (x : Case) (h : Run) : Bool :=
+  (h.atNodes x).all fun (_, m, st, fr, fn, i, _, _) => (controlOf x.rows m st fr).all fun ctl =>
+    ctl.ownPlaces.all fun q => copyRoot (st.reached q).root ||
+      !passedIn (x.states fn i).opened m.store fr.act (st.reached q)
+
+/-- The paths a frame names at a node (`NamedPath`), resolved. -/
+def Case.named (x : Case) (fn : String) (i : Nat) (f : Fn T Clause) (b : BodyView T) : List (RPlace T) :=
+  (f.boundary.row.map (fun e => (⟨.refParam e.root, e.steps⟩ : CodePath)) ++
+    ((nodeContributes x.prog b i).map (·.path)).filter fun a => paramRoot a.root).filterMap fun a =>
+      match (x.states fn i).resolve a with
+      | some (.path p) => some p
+      | _ => none
+
+/-- `PartsEndPaths`. -/
+def Case.partsEnd (x : Case) : Bool :=
+  x.prog.all fun f => f.body.all fun b => (List.range b.nodes.length).all fun i =>
+    (x.named f.name i f b).all fun p => p.steps.dropLast.all fun
+      | .part .. => false
+      | _ => true
+
+/-- `StorageAlike`. -/
+def alike (E S : Store) (touched : Place → Bool) (q : Place) (step : StepR T) : Bool :=
+  (match step.baseTy?, descriptor S q with
+    | some t, some (len, head, cap) => match descriptor E q with
+      | some (len', head', cap') => head == head' && cap == cap' && (offsets (min len len') (max len len')).all fun o =>
+          touched (q.below (Layout.slotPath ((cells.subscript t).slot head cap o)))
+      | none => false
+    | _, _ => true) &&
+  match S.get? q, E.get? q with
+    | some (.owned (.agg ..)), some (.owned (.agg ..)) => true
+    | some (.owned (.agg ..)), _ => false
+    | _, _ => true
+
+/-- `CrossingSlotsTouched`. -/
+def Case.crossings (x : Case) (h : Run) : Bool :=
+  let stores := h.stores x
+  (h.atNodes x).all fun (q, m, _, fr, fn, i, f, b) =>
+    let first := ((h.begun.find? (·.act == fr.act)).map (·.index)).getD 0
+    let paths := (x.named fn i f b).eraseDups
+    stores.all fun (t, n, S) => decide (t < q) || paths.all fun p =>
+      let R := rootStore m.store S fr.act ⟨p.root, []⟩
+      (List.range p.steps.length).all fun k => match p.steps[k]?, concretize cells values R fr.act (p.take k) with
+        | some step, some (.one w) => [first, q].all fun e => h.touched e t n w ||
+            (h.machines[e]?).any fun E => alike E.store S (h.touched e t n) w step
+        | _, _ => true
+
+/-- `RowUntouchedFromOutside`. -/
+def Case.untouched (x : Case) (h : Run) : Bool :=
+  h.begun.all fun b =>
+    let under := h.under b.act
+    (h.made.filter fun y => under.contains y.actor && h.passed x b.act y.turn y.access.place && !h.unnamed y).all
+      fun y => h.made.all fun z => !(decide (b.index ≤ z.turn) && precedes z y && z.access.writes &&
+        z.access.place.covers y.access.place) || under.contains z.actor && !h.unnamed z
+
+/-- What an execution does not meet of the statements, and of the premises. -/
+def Case.fails (x : Case) (steps : List Taken) : List String :=
+  let h := Run.of steps
+  let passed := x.passedAccesses h
+  let checks : List (String × Bool) := [
+    ("RowCoveredFromStart", passed.all fun (b, y) => x.covered h b y),
+    ("NodesCoverAccesses", passed.all fun (b, y) => x.nodeCovers h b y),
+    ("OtherAccesses", (x.others h).all (·.isSome)),
+    ("RowReachedByNodeAt", x.rowsReached h),
+    ("GuardReadsReachedAt", x.guardsReached h),
+    ("SuppliedKeepsRow", x.suppliedKeeps h),
+    ("ControlsNameOwnAt", x.controlsOwn h),
+    ("PartsEndPaths", x.partsEnd),
+    ("CrossingSlotsTouched", x.crossings h),
+    ("RowUntouchedFromOutside", x.untouched h)]
+  (checks.filter fun c => !c.2).map (·.1)
+
+/-- Every way the executions of a case fail, the premises `ArgumentRuns` lists
+included. -/
+def Case.unmet (x : Case) : List (List String) :=
+  (x.runs.map fun h => x.fails h ++ x.refused h).eraseDups
+
+/-- The accesses at passed places of an execution, the reads and the writes. -/
+def Case.counts (x : Case) : Nat × Nat :=
+  let h := Run.of ((x.runs.head?).getD [])
+  let ys := x.passedAccesses h
+  ((ys.filter fun y => !y.2.access.writes).length, (ys.filter fun y => y.2.access.writes).length)
+
+/-! ## Programs that keep to their rows -/
+
+/-- `main` calls `f(&a)` on `a : ty`, which holds `held`. -/
+def oneArg (ty : T) (held : Owned) (row : EffRow) (nodes : List ViewsFixture.View) (callee : List (ActId → Row Pt)) :
+    Case where
+  prog := [main [node [1], (callTo 1 [.ref [own "a"]], [2], [])],
+    { name := fnName 1, boundary := bnd [refP "w" ty] row, body := bodyOf nodes }]
+  code := [[initial held, fun act => call 1 [("w", .ref (v act "a"))] (0, 2), exit], callee]
+  roots := [[(.binding "a", ty)], [(.refParam "w", ty)]]
+
+def writesAll : Entry := ent .writes "w" []
+def readsAt (i : String) : Entry := ent .reads "w" [.index i]
+def elem (i : String) : CodePath := par "w" [.index i]
+
+/-- Read the element in slot `k` of the window `w` names, then go on. -/
+def readSlot (k : Nat) (next : Pt) : ActId → Row Pt := into "w" fun w => .read (slot w k) fun _ => goTo next
+
+/-- `f(w)` takes the last element, then reads the first. -/
+def takesThenReads : Case :=
+  oneArg "Slots<u64>" (window 4 8) (readsAt "zero" :: takeRow)
+    [node [1] (takes (par "w")), node [2] [rd (elem "zero")], finished]
+    [into "w" fun w => takeFrom w (goTo (1, 1)), readSlot 0 (1, 2), leave]
+
+/-- `f(w)` appends, then reads the element it appended, whose position is the
+length `f` began with, by the row's `w[j]`. The read's slot is the entry's in
+the store `f` began in too, though no element is there. -/
+def appendsThenReads (a : Shown) : Case :=
+  oneArg a.ty a.held (readsAt "j" :: appendRow)
+    [node [1] (appends (par "w")), node [2] [rd (elem "j")], finished]
+    [into "w" fun w => appendTo w (goTo (1, 1)), into "w" fun w => .read (w.below [Layout.head]) fun h =>
+      .read (w.below [Layout.cap]) fun c => .read (slot w ((natOf h + 4) % natOf c)) fun _ => goTo (1, 2), leave]
+
+/-- `f(w)` appends in a loop until `w` holds seven elements. -/
+def appendsInLoop : Case :=
+  oneArg "Slots<u64>" (window 4 8) (ent .reads "w" [.measure "len"] :: appendRow)
+    [node [1] (appends (par "w")), node [0, 2] [rd (lenPath (par "w"))], finished]
+    [into "w" fun w => appendTo w (goTo (1, 1)),
+      into "w" fun w => .read (lenOfWindow w) fun h => goTo (1, if natOf h < 7 then 0 else 2), leave]
+
+/-- `f(w)` takes the last element and places one in its slot. -/
+def takesThenAppends : Case :=
+  oneArg "Slots<u64>" (window 4 8) [writesLast, writesLen, writesNext]
+    [node [1] (takes (par "w")), node [2] (appends (par "w")), finished]
+    [into "w" fun w => takeFrom w (goTo (1, 1)), into "w" fun w => appendTo w (goTo (1, 2)), leave]
+
+/-- `f(w)` stores another variant in `w`, then reads its payload. -/
+def replacesVariant : Case :=
+  oneArg "E" (.agg false 0 (.full (u 1) (.full (u 2) .nil))) [writesAll, ent .reads "w" [.payload "1" "0"]]
+    [node [1] [wr (par "w")], node [2] [rd (par "w" [.payload "1" "0"])], finished]
+    [into "w" fun w => .write w (.owned (.agg false 1 (.full (u 3) (.full (u 4) .nil)))) (goTo (1, 1)),
+      into "w" fun w => .read (w.below [0]) fun _ => goTo (1, 2), leave]
+
+/-- `f(w)` makes the call `w^ = g()`. -/
+def resultInto : Case :=
+  let x := oneArg "Slots<u64>" (window 4 8) [writesAll] [(callTo 2 [] 1, [1], [wr (par "w")]), finished]
+    [into "w" fun w => call 2 [] (1, 1) [w], leave]
+  { x with
+    prog := x.prog ++ [{ name := fnName 2, boundary := bnd [] [] ["Slots<u64>"],
+      body := bodyOf [(.ret [(.owned, "Slots<u64>")], [], [])] }]
+    code := x.code ++ [[fun _ => .finish (.ret [window 2 8])]] }
+
+/-- `f(w)` passes `w` to a host function that waits and writes through it. -/
+def hostWritesInto : Case :=
+  let x := oneArg "u64" (u 1) [writesAll] [(callTo 2 [.ref [par "w"]] 1, [1], []), finished]
+    [fun act => into "w" (fun w => .finish (.host (fnName 2) [] true (v act "r") [w] (1, 1))) act, leave]
+  ({ x with prog := x.prog ++ [{ name := fnName 2, host := true, body := none,
+      boundary := bnd [refP "w" "u64"] [writesAll] ["Slots<u64>"] }] } : Case).waiting [0, 1, 2]
+
+/-- `f(w, h)` opens `h` where the guard finds `w^` below 5. -/
+def guardReads (row : EffRow) (shown : List PathAccess) : Case := ({
+    prog := [main [node [1], node [2],
+        (callTo 1 [.ref [own "a"], .byValue false none [] "zero"], [3], []), node [4]],
+      { name := fnName 1, boundary := bnd [refP "w" "u64", valP "h" "Shared"] row,
+        body := bodyOf [node [1] shown, node [2], node [3], finished] }]
+    code := [[initial (u 1),
+        fun act => .finish (.create .shared Owned.handles (strct [window 1 8]) (v act "h") (0, 2)),
+        fun act => .consume (v act "h") fun h => call 1 [("w", .ref (v act "a")), ("h", h)] (0, 3),
+        fun _ => goTo (0, 4), exit],
+      [fun act => .read (v act "h") fun h => .read (v act "w") fun w =>
+          match h, w with
+          | .owned (.handle o), .ref p _ =>
+            .write (v act "s") (.ref ⟨.state o, []⟩)
+              (.finish (.atomicBegin o { test := fun _ => .read p fun k => .result (natOf k < 5) } (1, 1)))
+          | _, _ => .outside "not a handle",
+        fun _ => .finish (.atomicEnd (1, 2)),
+        fun act => .finish (.scopeExit ["s", "h"] [(v act "h", Owned.handles)] (1, 3)), leave]]
+    roots := [[(.binding "a", "u64"), (.binding "h", "Shared")], [(.refParam "w", "u64"), (.state "s", "Shelf")]]
+    opened := [(1, "s")] } : Case).waiting [0, 1]
+
+def guarded : Case := guardReads [ent .reads "w" []] [rd (par "w")]
+
+/-- `f(w)` reads a constant and `w^`. -/
+def readsConstant : Case :=
+  { oneArg "u64" (u 1) [ent .reads "w" []] [node [1] [rd (par "w")], finished]
+      [into "w" fun w => .read w fun _ => .read ⟨.constant "k", []⟩ fun _ => goTo (1, 1), leave] with
+    const := some "k" }
+
+/-- The programs that meet every premise, those of `ArgumentRuns` whose paths
+stay among them. -/
+def covering : List (String × Case) :=
+  kept ++ [("a removal, then a read", takesThenReads),
+    ("an append, then a read of the element", appendsThenReads slots4),
+    ("the same on a ring", appendsThenReads ring4), ("an append in a loop", appendsInLoop),
+    ("a removal, then an append", takesThenAppends), ("a payload of a new variant", replacesVariant),
+    ("a result returned into the parameter", resultInto), ("a host that writes through the parameter", hostWritesInto),
+    ("a guard that reads the parameter", guarded), ("a constant", readsConstant)]
+
+/- Where a row names a position, `CoverPositionsKeptAt` is listed: its check
+(`Case.coversPlain`) asks for no position. `values` gives each position one
+value throughout, so the premise holds of these. -/
+#eval expectNone "accesses under the rows" (covering.flatMap fun x => x.2.unmet.flatMap fun f =>
+  (f.filter (· != "CoverPositionsKeptAt")).map fun f => s!"{x.1}: {f}")
+
+/- Every program reaches what it was passed. -/
+#eval expectEq "programs with no access at a passed place"
+  ((covering.filter fun x => x.2.counts.1 + x.2.counts.2 == 0).map (·.1)) []
+#eval expectEq "programs with no write at a passed place"
+  ((covering.filter fun x => x.2.counts.2 == 0).map (·.1)) ["a guard that reads the parameter", "a constant"]
+
+/-! ### The places no caller passed -/
+
+/-- `main` freezes a value and creates a one-word cell, reads the value, calls
+`f`, which reads the value and claims the word, and releases both handles. -/
+def objects : Case where
+  prog := [main [node [1], node [2], node [3], (callTo 1 [], [4], []), node [5]],
+    { name := fnName 1, boundary := bnd [] [], body := bodyOf [node [1], node [2], finished] }]
+  code := [[fun act => .finish (.create .frozen Owned.handles (u 3) (v act "k") (0, 1)),
+      fun act => .finish (.create .word Owned.handles (u 0) (v act "c") (0, 2)),
+      fun act => .read (v act "k") fun
+        | .owned (.handle o) => .read ⟨.frozen o, []⟩ fun _ => goTo (0, 3)
+        | _ => .outside "not a handle",
+      fun act => call 1 [("k", .ref (v act "k")), ("c", .ref (v act "c"))] (0, 4),
+      fun act => .finish (.scopeExit ["k", "c"] [(v act "k", Owned.handles), (v act "c", Owned.handles)] (0, 5)), exit],
+    [fun act => into "k" (fun p => .read p fun
+        | .owned (.handle o) => .read ⟨.frozen o, []⟩ fun _ => goTo (1, 1)
+        | _ => .outside "not a handle") act,
+      fun act => into "c" (fun p => .read p fun
+        | .owned (.handle o) => .claim ⟨.word o, []⟩ (fun h => some (.owned (u (natOf h + 1)))) fun _ => goTo (1, 2)
+        | _ => .outside "not a handle") act, leave]]
+  roots := [[], []]
+
+/-- Two members add to one cell, each to its copy. -/
+def accumulates : Case where
+  prog := [main [node [1], node [4], finished, finished, node [5]]]
+  code := [[fun act => .write (v act "n") (.owned (u 0)) (goTo (0, 1)),
+      fun act => .finish (.overlap [((0, 2), []), ((0, 3), [])]
+        [⟨v act "n", .op (u 0) fun a b => u (natOf (.owned a) + natOf (.owned b))⟩] (0, 4)),
+      add, add, fun _ => goTo (0, 5), exit]]
+  roots := [[(.binding "n", "u64")]]
+where
+  add : ActId → Row Pt := fun _ => .read (v ([], 0) "n") fun h => .write (v ([], 0) "n") (.owned (u (natOf h + 1)))
+    (.finish (.ret []))
+
+/- Each class of `OtherPlace` has an access, and each access has a class. -/
+#eval expectNone "classes with no access" (
+  let found := ((covering.map (·.2) ++ [objects, accumulates]).flatMap fun x => x.others (Run.of ((x.runs.head?).getD []))).eraseDups
+  (if found.contains none then ["an access with no class"] else []) ++
+    (["own", "copy", "opened", "created", "constant", "frozen", "word", "released"].filter
+      fun c => !found.contains (some c)))
+#eval expectEq "the programs of the two last classes reach their end"
+  ([objects, accumulates].map fun x => x.runs.all fun h => ((machines h).getLast?).any (·.ended.isSome)) [true, true]
+
+/-! ## Programs that do not -/
+
+/-- What refuses the executions that fail one of the statements, every way once. -/
+def Case.reasons (x : Case) : List (List String) :=
+  (x.unmet.filter fun f => f.contains "RowCoveredFromStart").map fun f =>
+    f.filter (· != "CoverPositionsKeptAt")
+
+/-- `f(w)`, whose row is `row` and whose first node shows `shown`, and whose code
+appends and then reads the first element. -/
+def appendsAndReads (row : EffRow) (shown : List PathAccess) : Case :=
+  oneArg "Slots<u64>" (window 4 8) row [node [1] (appends (par "w")), node [2] shown, finished]
+    [into "w" fun w => appendTo w (goTo (1, 1)), readSlot 0 (1, 2), leave]
+
+/-- A row that leaves out a read of the body, and a body that leaves it out too. -/
+def omitsRead : Case := appendsAndReads appendRow [rd (elem "zero")]
+def hidesRead : Case := appendsAndReads appendRow []
+
+/-- `f(w)` writes the first element, its row `row` and its node showing `shown`. -/
+def writesFirst (row : EffRow) (shown : PathAccess) : Case :=
+  oneArg "Slots<u64>" (window 4 8) row [node [1] [shown], finished]
+    [into "w" fun w => .write (slot w 0) (.owned (u 9)) (goTo (1, 1)), leave]
+
+/-- A row that states a write as a read, and a body that does so too. -/
+def omitsWrite : Case := writesFirst [readsAt "zero"] (wr (elem "zero"))
+def hidesWrite : Case := writesFirst [readsAt "zero"] (rd (elem "zero"))
+
+/-- A row that leaves out what the guard reads, and a body that does so too. -/
+def omitsGuard : Case := guardReads [] [rd (par "w")]
+def hidesGuard : Case := guardReads [] []
+
+/-- `f(w)` moves the head of a ring, then reads the element at position 3. -/
+def movesHead : Case :=
+  oneArg "Ring<u64>" (window 4 8 6) (readsAt "i" :: appendRow)
+    [node [1] (appends (par "w")), node [2] [rd (elem "i")], finished]
+    [into "w" fun w => .write (w.below [Layout.head]) (.owned (u 7)) (goTo (1, 1)), readSlot 2 (1, 2), leave]
+
+/-- `f(w)` sets the length to `k`, then writes slot `n`, its `last` or `next`. -/
+def setsLength (k n : Nat) (part : WinPart) : Case :=
+  oneArg "Slots<u64>" (window 4 8) [writesLen, ent .writes "w" [.part part]]
+    [node [1] [wr (lenPath (par "w"))], node [2] [wr (partPath (par "w") part)], finished]
+    [into "w" fun w => .write (lenOfWindow w) (.owned (u k)) (goTo (1, 1)),
+      into "w" fun w => .write (slot w n) (.owned (u 9)) (goTo (1, 2)), leave]
+
+/-- The length raised over slots with no element, and lowered with the slot
+left as it is. -/
+def raisesLength : Case := setsLength 8 7 .last
+def lowersLength : Case := setsLength 2 2 .next
+
+/-- A write of a constant stops the execution. -/
+def writesConstant : Case :=
+  { oneArg "u64" (u 1) [ent .reads "w" []] [node [1] [rd (par "w")], finished]
+      [fun _ => .write ⟨.constant "k", []⟩ (.owned (u 1)) (goTo (1, 1)), leave] with
+    const := some "k" }
+
+/-- `h(w)` runs two members on the window `w`: one calls `f(w)`, which appends,
+the other `g(w)`, which takes the last element. No judgment permits the run. -/
+def crossedMembers : Case where
+  prog := [main [node [1], (callTo 1 [.ref [own "a"]], [2], [])],
+    { name := fnName 1, boundary := bnd [refP "w" "Slots<u64>"] [writesLast, writesLen, writesNext],
+      body := bodyOf [node [1, 2, 3], (callTo 2 [.ref [par "w"]], [3], []), (callTo 3 [.ref [par "w"]], [3], []),
+        finished] },
+    { name := fnName 2, boundary := bnd [refP "w" "Slots<u64>"] appendRow,
+      body := bodyOf [node [1] (appends (par "w")), finished] },
+    { name := fnName 3, boundary := bnd [refP "w" "Slots<u64>"] takeRow,
+      body := bodyOf [node [1] (takes (par "w")), finished] }]
+  code := [[initial (window 4 8), fun a => call 1 [("w", .ref (v a "a"))] (0, 2), exit],
+    [into "w" fun w => .finish (.overlap [((1, 1), bound [("w", .ref w)]), ((1, 2), bound [("w", .ref w)])] [] (1, 3)),
+      into "w" fun w => call 2 [("w", .ref w)] (1, 4), into "w" fun w => call 3 [("w", .ref w)] (1, 4), leave, leave],
+    appending 2, [into "w" fun w => takeFrom w (goTo (3, 1)), leave]]
+  roots := [(SRoot.binding "a", "Slots<u64>")] :: List.replicate 3 [(.refParam "w", "Slots<u64>")]
+  inRun := [(1, 1), (1, 2)]
+  ends := [(1, 4)]
+  launches := [((1, 0), [1, 2])]
+
+#eval expectEq "a read the row leaves out" omitsRead.reasons [["RowCoveredFromStart", "Accepted"]]
+#eval expectEq "a read the body leaves out" hidesRead.reasons
+  [["RowCoveredFromStart", "NodesCoverAccesses", "RowReachedByNodeAt"]]
+#eval expectEq "a write the row leaves out" omitsWrite.reasons [["RowCoveredFromStart", "Accepted"]]
+#eval expectEq "a write the body leaves out" hidesWrite.reasons
+  [["RowCoveredFromStart", "NodesCoverAccesses", "RowReachedByNodeAt"]]
+#eval expectEq "a guard's read the row leaves out" omitsGuard.reasons [["RowCoveredFromStart", "Accepted"]]
+#eval expectEq "a guard's read the body leaves out" hidesGuard.reasons
+  [["RowCoveredFromStart", "NodesCoverAccesses", "GuardReadsReachedAt"]]
+#eval expectEq "a head moved beside an element" (movesHead.reasons.map (·.contains "CrossingSlotsTouched")) [true]
+#eval expectEq "a length raised over empty slots" raisesLength.reasons [["RowCoveredFromStart", "CrossingSlotsTouched"]]
+#eval expectEq "a length lowered over an element" lowersLength.reasons [["RowCoveredFromStart", "CrossingSlotsTouched"]]
+#eval expectEq "a constant written" (writesConstant.unmet.all (·.contains "ends")) true
+#eval expectEq "a write of another member's callee"
+  (crossedMembers.reasons.isEmpty,
+    crossedMembers.reasons.all fun f => f.contains "RowUntouchedFromOutside" && f.contains "PermittedChoice") (false, true)
+
+end ArgumentRuns

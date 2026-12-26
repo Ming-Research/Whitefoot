@@ -374,6 +374,7 @@ import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.SiblingArguments
+import Fixtures.RowCover
 import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
