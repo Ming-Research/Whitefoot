@@ -29,10 +29,11 @@ def option : Ty := Ty.prelude "Option" [Ty.u64]
 /-- The parameters `b: u64`, `a: Slots<u64>` and `o: Option<u64>`, at a
 statement of a body. -/
 def cx : TCtx where
-  sc := { pr := Fixtures.fixtureParams, l3 := Fixtures.l3Fixture, p := default, m := default, f := default,
-    d := { kind := .func, name := "f" },
-    locals := ["b", "a", "o"].map fun x =>
-      { name := x, cls := .value, sort := .param, scope := .header, region := .body, point := none, site := default } }
+  sc :=
+    { pr := Fixtures.fixtureParams, l3 := Fixtures.l3Fixture, p := default, m := default, f := default
+      d := { kind := .func, name := "f" }
+      locals := ["b", "a", "o"].map fun x =>
+        { name := x, cls := .value, sort := .param, scope := .header, region := .body, point := none, site := default } }
   inv := Inventory.of []
   bounds := []
   locals := [(("b", none, .header), ⟨.owned Ty.u64⟩), (("a", none, .header), ⟨.owned slots⟩),
@@ -128,8 +129,7 @@ theorem ranged_base_refused : ¬ FormationsRead tc [one slots ranged] := fun h =
 
 /-! ## `match &o { Some(value: r) => .. }` -/
 
-theorem field_read : ∃ d, fieldOf cx.inv option "value" (some "Some") = some (Ty.u64, false, d) :=
-  ⟨.prelude "Option", rfl⟩
+theorem field_read : fieldOf cx.inv option "value" (some "Some") = some (Ty.u64, false, .prelude "Option") := rfl
 
 theorem selected_read : FormationsRead tc [one Ty.u64 selected] := by
   refine read_one ⟨cx, some 0, .atom (.borrow borrowO), option, ?_, by decide +kernel, ?_⟩
@@ -137,9 +137,8 @@ theorem selected_read : FormationsRead tc [one Ty.u64 selected] := by
     rw [formedO]
     rfl
   · intro x i mem
-    obtain ⟨d, found⟩ := field_read
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
-    exact ⟨"Some", "value", _, Ty.u64, found, by decide +kernel, by decide +kernel, by
+    exact ⟨"Some", "value", _, Ty.u64, field_read, by decide +kernel, by decide +kernel, by
       have mode : fieldMode cx.inv option "value" (some "Some") Ty.u64 = .owned Ty.u64 := rfl
       rw [mode]
       exact ⟨by decide +kernel, rfl⟩⟩
