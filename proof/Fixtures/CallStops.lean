@@ -93,22 +93,22 @@ def lateNoArm (p : Place) : Held → Row Pt := fun _ => .read p fun _ => .outsid
 #guard stopsFor whyNoArm (run (matched lateNoArm))
 #guard exitOf (run (matched fun _ _ => .finish (.goto (0, 2)))) == some 0
 
-/-- A match with an else arm whose row goes on in it. -/
+/-- A match with an else arm whose row goes on in it, where the realization's
+evaluation reads the scrutinee. -/
 example (prog : Prog FTy Clause) (r : Realization FTy Pt) (f : Fn FTy Clause) (b : BodyView FTy)
     (i : Nat) (act : ActId) (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink)
-    (hn : b.node i = .matchOn .u8 [] true) :
+    (hn : b.node i = .matchOn .u8 [] true)
+    (ho : r.operand (0, 1) act = fun k => .read (v act "x") fun h => k (none, h)) :
     NodeRealized (matched fun _ _ => .finish (.goto (0, 2))) prog r f b (0, 1) act i := by
-  have hx : ∃ (ev : (Held → Row Pt) → Row Pt) (sel : Held → Row Pt),
-      Code.rowAt (matched fun _ _ => .finish (.goto (0, 2))) (0, 1) act = ev sel ∧ Evaluates (fun _ => True) ev ∧
-      ∀ h, RowEnds ownedByNoKind (NoArmFor r .u8 [] true h) (sel h) :=
-    ⟨fun k => .read (v act "x") k, fun _ => .finish (.goto (0, 2)), rfl,
-      fun _ => ReachesWith.read _ _ fun h => ReachesWith.here h trivial, fun _ => RowEnds.finish _ trivial⟩
+  have hx : MatchRow (matched fun _ _ => .finish (.goto (0, 2))) r (0, 1) act .u8 [] true
+      (fun k => .read (v act "x") fun h => k (none, h)) fun _ => .finish (.goto (0, 2)) :=
+    ⟨rfl, fun _ => ReachesWith.read _ _ fun h => ReachesWith.here (none, h) trivial, fun _ => RowEnds.finish _ trivial⟩
   unfold NodeRealized
-  simp only [ite_eq_right hi, ite_eq_right hr, hn]
-  exact hx
+  simp only [ite_eq_right hi, ite_eq_right hr, hn, ho]
+  exact ⟨_, hx⟩
 
-/-- The late selection realizes no match with an else arm, however its row is
-taken apart into an evaluation and a selection: every value is one some arm
+/-- The late selection realizes no match with an else arm, whatever evaluation
+the realization names: every value is one some arm
 selects, so no way of the row may stop for `whyNoArm`. -/
 example (prog : Prog FTy Clause) (r : Realization FTy Pt) (f : Fn FTy Clause) (b : BodyView FTy)
     (i : Nat) (act : ActId) (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink)
@@ -117,7 +117,7 @@ example (prog : Prog FTy Clause) (r : Realization FTy Pt) (f : Fn FTy Clause) (b
   intro h
   unfold NodeRealized at h
   simp only [ite_eq_right hi, ite_eq_right hr, hn] at h
-  obtain ⟨ev, sel, row, evaluates, ends⟩ := h
+  obtain ⟨sel, row, evaluates, ends⟩ := h
   have all : RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (Code.rowAt (matched lateNoArm) (0, 1) act) := by
     rw [row]
     refine CallProof.reaches_ends (evaluates sel) (fun _ h => h) fun x _ => ?_

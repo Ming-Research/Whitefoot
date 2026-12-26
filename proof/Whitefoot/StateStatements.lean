@@ -200,18 +200,18 @@ inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInf
       HeaderArrival σ entering h nexts st a v
 
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
-arbitrary iteration of a loop. Where its invariants' formation, base batch
-and every next-header batch are derived by a sound derivation, the header's
+arbitrary iteration of a loop. Where its invariants' base batch and every
+next-header batch are derived by a sound derivation, the header's
 state covers the arrival at the header in every iteration. The invariant
 reads use the output constraint of this edge, including the choices
 already made at enclosing headers. -/
 def HeaderCoversEveryIteration : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
-    (formed : Option Failure) (nexts : List (State σ)) (a : ArrivalAt σ),
+    (nexts : List (State σ)) (a : ArrivalAt σ),
     DerivesSound σ derives → StateLaws σ →
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
-    headerRejection derives h formed entering nexts = none →
+    headerRejection derives h entering nexts = none →
     ∀ input v (out : SValuation → Prop), out v → HeaderArrival σ entering h nexts input a v →
       ReadsAvailable σ (headerValues σ derives entering h) a h.stated
         (FromHeader entering input h a out) →
@@ -360,11 +360,12 @@ def ExitDerivedGivesInvariants : Prop :=
     InvariantsAtReturn σ info (returnFrame σ params result a.entry a.store a.history)
 
 /-- A symbolic code's obligations at its loop headers are derived: the
-judgment of each header's invariants rejects nothing. -/
+judgment of each header's batches rejects nothing. That the invariants are
+formed is `formationRejections`' to judge. -/
 def HeadersAccepted {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop :=
   ∀ q e eacts h est, SymCode.into c q = .header e eacts h → stateAt c derives e = some est →
-    headerRejection derives h (SymCode.formed c q) (est.applyAll eacts)
+    headerRejection derives h (est.applyAll eacts)
       ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts)) = none
 
 /-- The skeleton's statement that a step stays covered by the symbolic state:
@@ -1038,11 +1039,11 @@ under which the header's state, with the invariants, covers it. Proved in
 `StateProof/Header/Invariants.lean`. -/
 def HeaderInvariantsCovered : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
-    (formed : Option Failure) (nexts : List (State σ)) (input : State σ) (a : ArrivalAt σ) (v w : SValuation)
+    (nexts : List (State σ)) (input : State σ) (a : ArrivalAt σ) (v w : SValuation)
     (out : SValuation → Prop),
     DerivesSound σ derives → ArrivesAtHeader σ entering h nexts input a v →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
-    headerRejection derives h formed entering nexts = none →
+    headerRejection derives h entering nexts = none →
     ReadsAvailable σ (headerValues σ derives entering h) a h.stated (FromHeader entering input h a out) →
     FromHeader entering input h a out w →
     CoversUnder σ (headerValues σ derives entering h) a w →
