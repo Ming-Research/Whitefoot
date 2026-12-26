@@ -1292,12 +1292,13 @@ def Env.runsOf (E : Env σ) : Nat → String → Option (List RunAt)
     match E.st.node? (E.holder x) with
     | some ⟨_, .ver (.joined _ ins), _⟩ => (ins.mapM fun y => E.runsOf n y).map List.flatten
     | some ⟨_, .val (.ref ts), _⟩ => (ts.mapM fun (t : RefTarget) =>
-        match t.capture, t.projection with
+        (match t.capture, t.projection with
         | .interval _ l h none, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, lo := { names := [l] }, hi := { names := [h] } }]
         | .interval _ l h (some r), none =>
-          (E.runsOf n r).map fun us => us.map fun u => { u with lo := u.lo.plus l, hi := u.lo.plus h }
-        | _, _ => none).map List.flatten
+          (E.runsOf n r).map fun (us : List RunAt) =>
+            us.map fun (u : RunAt) => { u with lo := u.lo.plus l, hi := u.lo.plus h }
+        | _, _ => none : Option (List RunAt))).map List.flatten
     | _ => none
 
 /-- The steps of a path, `tail` those of the value it leads to. The element a
