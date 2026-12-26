@@ -160,7 +160,7 @@ def Followed.edges (r : Followed) : Except String (List (Passed (tracedOf r.d)))
                 let run := (tracedOf r.d).rangeCells.bind fun tc =>
                   runPartOf tc b.store ((now.tyOf (now.canon ref)).bind (tracedOf r.d).referent) mode (contentIn memo)
                     (now.canon ref) (now.canon lo) (now.canon hi)
-                let new := ((now.perform act).nodes.map (·.name)).filter fun x => !now.has x
+                let new := ((now.perform act).nodes.map fun (n : SNode (tracedOf r.d)) => n.name).filter fun (x : String) => !now.has x
                 s!"the slice {name} of {ref}, {now.canon ref}: nodes {newNodesB now u act}, valid {referenceValid now b u ref}, " ++
                 s!"content {isRun (contentIn memo (now.canon ref))}, run {isRun run}, own {isRun (u.own name)}, same {sameHeld (u.own name) run}, " ++
                 s!"later {isRun ((r.value k' g).own name)}, has {now.has name}, " ++
