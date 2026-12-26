@@ -277,8 +277,8 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     obtain ⟨backed, x, hx, clear, r, hr, eq⟩ :=
       ih (whole_tail whole) (fits.2 trivial _ sel) next (vs.2 _ sel) hm hc above
         fun x hx => typed x (List.mem_append_right _ (List.mem_cons_of_mem _ hx))
-    refine ⟨fun x hx => ?_, x, List.mem_append_right _ (List.mem_cons_of_mem _ hx), clear, _ ++ r,
-      by rw [hr, List.append_assoc], ?_⟩
+    refine ⟨fun x hx => ?_, x, List.mem_append_right _ (List.mem_cons_of_mem _ hx), clear,
+      Layout.slotPath ((tc.subscript b).slot d c (val s)) ++ r, by rw [hr, List.append_assoc], ?_⟩
     · rcases List.mem_append.1 hx with hx | hx
       · exact slot_backed base t a _ x hx
       · rcases List.mem_cons.1 hx with hx | hx
@@ -473,12 +473,14 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         show (es[i]?.map fun p => (⟨p.root, p.path ++ []⟩ : Place)).isSome = true
         rw [List.getElem?_eq_getElem inside]
         rfl
-      · obtain ⟨i, inside, hi⟩ := List.getElem_of_mem he
+      · obtain ⟨i, hi⟩ := List.getElem?_of_mem he
+        have hi : es[i]? = some e := hi
+        have inside : i < es.length := (List.getElem?_eq_some_iff.1 hi).1
         refine ⟨{ path := [] ++ [i], value := (projectRange st es).at? [i],
                   typed := ((projectRange st es).at? [i]).all fun x => typedHeld σ (.owned x) u },
           List.mem_map.2 ⟨i, List.mem_range.2 (by rw [projectRange_count]; exact inside), rfl⟩, rfl, ?_⟩
         show (es[i]?.map fun p => (⟨p.root, p.path ++ []⟩ : Place)) = some e
-        rw [List.getElem?_eq_getElem inside, hi]
+        rw [hi]
         simp only [Option.map_some, List.append_nil]
   | measure m o => exact absurd List.mem_cons_self (whole.2.2.1 m)
   | @index u c s z' o ts hu _ rest =>
@@ -512,7 +514,7 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         obtain ⟨r, hr⟩ := observe_prefix idx o _ _ _ x hx
         rw [placed hr.symm hes]
         rfl
-    · rw [placed hr hes, eq]
+    · rw [placed (r := r) hr hes, eq]
   | @interval u lo hi c l h o hu hl hh =>
     have none_ := whole_one whole
     subst none_
