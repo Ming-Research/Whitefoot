@@ -132,6 +132,7 @@ import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
+import Whitefoot.StateProof.Fits
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Writes.Observations
@@ -962,6 +963,7 @@ import Whitefoot.CallProof.Named
 import Whitefoot.CallProof.Climb
 import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
+import Whitefoot.CallProof.RowComposes
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
@@ -987,6 +989,8 @@ import Whitefoot.ObligationProblem.MeasureProof
 import Whitefoot.ObligationProblem.Interp
 import Whitefoot.ObligationProblem.KeptProof
 import Whitefoot.ObligationProblem.HeaderProof
+import Whitefoot.ObligationProblem.ZoneProof
+import Whitefoot.ObligationProblem.WindowProof
 import Whitefoot.ObligationProblem.ModelProof
 import Whitefoot.ObligationProblem.SameProof
 import Whitefoot.ObligationProblem.FactProof
@@ -1318,6 +1322,7 @@ import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
+import Whitefoot.WrittenPaths
 import Whitefoot.ViewsProof.Order
 import Whitefoot.ViewsProof.Program
 import Whitefoot.ViewsProof.Pairs
@@ -1381,11 +1386,27 @@ import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.SiteFrames
+import Whitefoot.DescribeProof.FirstReads
+import Whitefoot.DescribeProof.SiteEdges
+import Whitefoot.DescribeProof.SiteWays
+import Whitefoot.DescribeProof.SitePlaces
+import Whitefoot.DescribeProof.SiteLaunch
+import Whitefoot.DescribeProof.SiteHistory
+import Whitefoot.DescribeProof.SiteBegins
+import Whitefoot.DescribeProof.SiteReturn
+import Whitefoot.DescribeProof.SiteResume
+import Whitefoot.DescribeProof.SiteTargets
+import Whitefoot.DescribeProof.SiteOnward
+import Whitefoot.DescribeProof.SiteReturns
+import Whitefoot.DescribeProof.AlikeContents
+import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later
 import Whitefoot.DescribeProof.Formed.Edges
+import Whitefoot.DescribeProof.Formed.Released
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
@@ -1409,6 +1430,7 @@ import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 
