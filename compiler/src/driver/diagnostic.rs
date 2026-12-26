@@ -1264,6 +1264,7 @@ impl Report for SemanticIssue {
             location: _,
             kind,
             request,
+            further: _,
         } = self;
         let name = kind.report(fields);
         fields.field("requested_at", &request.map(|at| Related { at, node: at }));

@@ -1,7 +1,6 @@
 //! Executes repair pairs and checks the harness's contradictory-state boundary.
 
 use std::collections::BTreeSet;
-use std::io::Write as _;
 use std::sync::OnceLock;
 
 use super::super::{
