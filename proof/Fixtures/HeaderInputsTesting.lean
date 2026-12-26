@@ -19,20 +19,23 @@ namespace HeaderInputs
 
 /-- The loop writes the referent of `p` alone. -/
 def h : HeaderInfo := { name := "L", writes := [("p^", { path := [] })] }
-def entering : Cx :=
-  (stateAtEntry cx (sigOf [("p", T.ref u64, true), ("q", T.ref u64, true)])).applyAll [.lit "k" (u 1) u64]
+def entry : Cx := stateAtEntry cx (sigOf [("p", T.ref u64, true), ("q", T.ref u64, true)])
+def entering : Cx := entry.applyAll [.lit "k" (u 1) u64]
+def body : List (Act cx) := [.lit "two" (u 2) u64, .write "p^" [] (.value "two") "w1"]
 /-- A turn of the loop that writes the referent of `p`. -/
-def kept : Cx :=
-  (header cx never entering h).applyAll [.lit "two" (u 2) u64, .write "p^" [] (.value "two") "w1"]
+def kept : Cx := (header cx never entering h).applyAll body
 /-- The turn writes the referent of `q` too, which the write list leaves out. -/
 def rewritten : Cx := kept.applyAll [.write "q^" [] (.value "two") "w2"]
-/-- The input has lost a value of the entering state. -/
-def lost : Cx := { kept with nodes := kept.nodes.filter (·.name != "k") }
+/-- The input has not the value `k` of the entering state. -/
+def lost : Cx := (header cx never entry h).applyAll body
 
 def formed (next : Cx) : Bool :=
   Into.formedIn never (fun _ => some entering) [next] (.header 0 [] h : Into cx Nat)
 
-#guard entering.WellFormed && kept.WellFormed && rewritten.WellFormed && lost.WellFormed
+#guard entering.WellFormed
+#guard kept.WellFormed
+#guard rewritten.WellFormed
+#guard lost.WellFormed
 #guard (entering.formal? "p^").isSome && (entering.formal? "q^").isSome
 #guard kept.rootVer "p^" != entering.rootVer "p^" && rewritten.rootVer "q^" != entering.rootVer "q^"
 #guard entering.has "k" && kept.has "k" && !lost.has "k"

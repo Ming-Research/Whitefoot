@@ -349,7 +349,7 @@ theorem plain_row (texts : ReaderTexts c.base.params c.base.source) {pt : Source
     obtain ⟨finish, _, _, _, points, _⟩ := sourceSiteArguments c pt s act r before after [] events ms [] next site plain
       phase run
     obtain ⟨g, last, target, fn, final, follows, eq⟩ := siteRow_next (row.symm.trans finish)
-    exact ⟨ms, next, s, g, last, target, rfl, site, List.mem_of_find?_eq_some site, points, fn, final, follows, eq⟩
+    exact ⟨ms, next, s, g, last, target, rfl, rfl, List.mem_of_find?_eq_some site, points, fn, final, follows, eq⟩
 
 /-- A member's row makes its statement's call or returns. -/
 theorem member_row (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} {caller : ActId}
