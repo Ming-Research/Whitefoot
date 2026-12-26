@@ -96,7 +96,7 @@ inv1-pos-break-free-inner-continue-outer: arrivals 10000001; repeated 9999993; c
 
 inv1-pos-grouping-node-count: arrivals 1
 
-inv1-pos-guarded-variable-step: arrivals 48; contents by entry 46; contents by binding 88; contents by header 44; contents by call 1; facts from a value's type 782; facts from an application of an operation table row 15; facts from a branch's condition 57; facts from a loop header 44
+inv1-pos-guarded-variable-step: arrivals 48; contents by entry 46; contents by binding 88; contents by header 44; contents by call 1; facts from a value's type 782; facts from an application of an operation table row 15; facts from a branch's condition 57; facts from a join 1; facts from a loop header 44
 
 inv1-pos-l0-equality: arrivals 1
 
@@ -108,7 +108,7 @@ inv1-pos-l0-two-term: arrivals 1
 
 inv1-pos-labeled-loop-simultaneous-headers: arrivals 25; contents by binding 19; contents by write 4; contents by header 40; facts from a value's type 314; facts from an application of an operation table row 4; facts from a branch's condition 13; facts from a loop header 44
 
-inv1-pos-ordinary-break-free-inner-return: arrivals 4; contents by binding 3; facts from a value's type 6
+inv1-pos-ordinary-break-free-inner-return: arrivals 4; contents by binding 3; facts from a value's type 10; facts from a loop header 2
 
 inv1-pos-sequential-guarded-steps: arrivals 1
 

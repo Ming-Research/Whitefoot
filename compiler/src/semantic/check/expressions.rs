@@ -1057,7 +1057,7 @@ impl<'unit> Checker<'_, 'unit> {
                 // and the same statement reinitializes the target. It is not
                 // [OWN-1]'s root-killing consume and derives no residual
                 // cleanup of the root's unselected content.
-                self.check_commit_places_live(
+                self.check_commit_read(
                     &self
                         .types
                         .places

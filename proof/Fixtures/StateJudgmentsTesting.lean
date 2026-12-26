@@ -13,9 +13,6 @@ after a join and in an atomic block; a subscript of a run, whose length is not
 the array's; a run taken of a run, and of a reference that names one of several; ends reached by a propagated failure, on
 one branch, or out of an atomic block; a routed postcondition; and the
 invariant of a returned value and of a written referent.
-
-An accepted program is given only where the stand-in derivation of
-`Whitefoot/IntervalTheory.lean` finds what the draft's one derivation does.
 -/
 
 namespace StateJudgmentsTesting
