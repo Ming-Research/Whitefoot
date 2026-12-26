@@ -2033,6 +2033,9 @@ fn relation_terms<'r>(relation: &'r Relation<Read>, terms: &mut Vec<&'r Read>) {
         Relation::Atom(Atom::Domain(domain)) => {
             terms.extend(domain.operands.iter().flat_map(|operand| &operand.terms).map(|(read, _)| read));
         }
+        Relation::Atom(Atom::Whole(whole)) => {
+            terms.extend(whole.operands().iter().flat_map(|operand| &operand.terms).map(|(read, _)| read));
+        }
         Relation::Not(inner) => relation_terms(inner, terms),
         Relation::And(parts) | Relation::Or(parts) => {
             for part in parts {

@@ -40,7 +40,7 @@ use super::super::super::state::{Point, StateFailure};
 #[cfg(test)]
 use super::super::super::tallies::{self, Tally};
 use super::super::instances::{
-    Clause, Conclusion, Key, PathBelow, Reads, SelectionKey, Template, TemplateLiteral,
+    Clause, Conclusion, Key, PathBelow, Reads, SelectionKey, Template, TemplateLiteral, Whole,
 };
 use super::super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::search::Problem;
@@ -326,7 +326,7 @@ impl Former<'_, '_> {
             CompareOp::Eq => Rel::Eq,
             CompareOp::Ne => Rel::Ne,
         };
-        Ok(Some(vec![TemplateLiteral { lin, rel, unlisted: false }]))
+        Ok(Some(vec![TemplateLiteral { lin, rel, whole: None }]))
     }
 
     /// Restore reads absent from the normalized comparison. A tag,
@@ -370,7 +370,7 @@ impl Former<'_, '_> {
             Relation::True | Relation::False => Some(vec![TemplateLiteral {
                 lin: Template::constant(Num::ONE),
                 rel: Rel::Le,
-                unlisted: false,
+                whole: None,
             }]),
             Relation::Not(inner) => self.clause_literals(at, roots, inner, !positive)?,
             Relation::And(parts) | Relation::Or(parts) if matches!(relation, Relation::And(_)) == positive => {
@@ -402,7 +402,7 @@ impl Former<'_, '_> {
                     (CompareOp::Eq, true) | (CompareOp::Ne, false) => (lin, Rel::Eq),
                     (CompareOp::Ne, true) | (CompareOp::Eq, false) => (lin, Rel::Ne),
                 };
-                Some(vec![TemplateLiteral { lin, rel, unlisted: atom.unlisted() }])
+                Some(vec![TemplateLiteral { lin, rel, whole: None }])
             }
             Relation::And(_) | Relation::Or(_) => {
                 let mut members = Vec::new();
@@ -423,6 +423,17 @@ impl Former<'_, '_> {
                     ways.push(all_of(literals));
                 }
                 Some(vec![TemplateLiteral::any(ways, positive)])
+            }
+            Relation::Atom(Atom::Whole(atom)) => {
+                let [left, right] = atom.operands();
+                let (Some(lin), Some(other)) = (self.linear(at, roots, left)?, self.linear(at, roots, right)?) else {
+                    return Ok(None);
+                };
+                Some(vec![TemplateLiteral {
+                    lin,
+                    rel: if atom.equal() == positive { Rel::Eq } else { Rel::Ne },
+                    whole: Some(Whole { other, unlisted: atom.unlisted() }),
+                }])
             }
             Relation::Atom(Atom::Domain(_)) => None,
         })
@@ -500,7 +511,7 @@ impl Former<'_, '_> {
                 };
                 let mut lin = Template::constant(Num::ZERO);
                 add_scaled(&mut lin, &subscript, &Num::from(-1));
-                TemplateLiteral { lin, rel: Rel::Le, unlisted: false }
+                TemplateLiteral { lin, rel: Rel::Le, whole: None }
             }
             (ReadStep::Index(offset), ReadCondition::BelowLength) => {
                 let Some(length) = self.length(at, roots, prefix())? else {
@@ -512,14 +523,14 @@ impl Former<'_, '_> {
                 let mut lin = Template::clone(&subscript);
                 add_scaled(&mut lin, &length, &Num::from(-1));
                 lin.constant = lin.constant.plus(&Num::ONE);
-                TemplateLiteral { lin, rel: Rel::Le, unlisted: false }
+                TemplateLiteral { lin, rel: Rel::Le, whole: None }
             }
             (ReadStep::Payload { variant, .. }, ReadCondition::HasVariant) => {
                 let mut tagged = prefix();
                 tagged.steps.push(ReadStep::Tag);
                 let Some(mut lin) = self.read(at, roots, &tagged)? else { return Ok(None) };
                 lin.constant = lin.constant.minus(&Num::from(i128::from(*variant)));
-                TemplateLiteral { lin, rel: Rel::Eq, unlisted: false }
+                TemplateLiteral { lin, rel: Rel::Eq, whole: None }
             }
             _ => return Err(StateFailure("a definedness condition does not match its selection".to_owned())),
         };
@@ -1112,7 +1123,7 @@ fn literal_template(literal: &Literal) -> TemplateLiteral {
     TemplateLiteral {
         lin: lin_template(&literal.lin),
         rel: literal.rel.clone(),
-        unlisted: false,
+        whole: None,
     }
 }
 
@@ -1175,6 +1186,11 @@ fn relation_reads(relation: &Relation<Read>, reads: &mut Vec<Read>) {
         }
         Relation::Atom(Atom::Domain(atom)) => {
             for operand in &atom.operands {
+                linear_reads(operand, reads);
+            }
+        }
+        Relation::Atom(Atom::Whole(atom)) => {
+            for operand in atom.operands() {
                 linear_reads(operand, reads);
             }
         }

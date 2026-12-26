@@ -16,7 +16,7 @@ A refuted goal's repair changes what reaches the construct; an unproved goal's r
 - replaced: Treating the `len` of a range formed at the call as a value only its occurrence identifies was on main; the owner changed it, because [REF-4] gives that length the difference of its endpoints, so the repair named a missing name where a bound on that difference was missing.
 
 ### decision over-ceiling-goal-moves-its-computation-out
-A goal over a ceiling is repaired by moving the computation before it into a function that ensures only what the goal reads; a goal that is such an equality, by stating only the parts relied on.
+A goal over a ceiling is repaired by moving the computation before it into a function that ensures only what the goal reads; one that is itself too long an equality, by stating only the parts used.
 - rejected: an agent proposed printing the rule, the place and the ceiling exceeded with no repair; the owner rejected it, because the writer would learn only that a limit was passed, a rejection that leads to no accepted form.
 
 ### decision out-of-order-requirement-is-moved

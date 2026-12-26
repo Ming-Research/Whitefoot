@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::Walk;
 use super::super::derive::Outcome;
-use super::super::derive::instances::Ceiling;
+use super::super::derive::instances::{ATOMS, Ceiling};
 use super::derivation::Judged;
 use super::obligations::{Formed, RecordKind};
 use super::range_text::{self, symbols};
@@ -38,7 +38,7 @@ use crate::semantic::kernel::relation::{
     Version,
 };
 use crate::semantic::kernel::state::constants::ConstantStep;
-use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected};
+use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::type_parts::PARTS;
 use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
 use crate::semantic::kernel::state::{
@@ -251,7 +251,9 @@ pub(crate) fn payload(
                 alternatives
             }
         },
-        Disposition::OverCeiling(_) if equates_parts(&formed.goal.claim) => vec![words::state_only_the_parts(&obligation)],
+        Disposition::OverCeiling(Ceiling::Atoms) if equates_too_many_parts(state, &formed.goal.claim) => {
+            vec![words::state_only_the_parts(&obligation)]
+        }
         Disposition::OverCeiling(_) => vec![words::move_computation_out(&construct, &obligation)],
     };
     Ok(Some(Payload {
@@ -267,22 +269,32 @@ pub(crate) fn payload(
     }))
 }
 
-/// Whether `claim` is the equality of two values of more than one part, or
-/// concludes one.
-fn equates_parts(claim: &Claim) -> bool {
-    fn equates<K>(relation: &Relation<K>) -> bool {
+/// Whether `claim` is, or concludes, the equality of two values whose parts
+/// alone are more than a problem's atoms, so that it is over that ceiling
+/// whatever reaches it.
+fn equates_too_many_parts(state: &State<'_>, claim: &Claim) -> bool {
+    fn equates(relation: &Relation<ValueId>) -> bool {
         match relation {
             Relation::Atom(Atom::Compare(atom)) => atom.op() == CompareOp::Eq,
+            Relation::Atom(Atom::Whole(atom)) => atom.equal(),
             // A payload part's, where both values hold its variant.
             Relation::Or(ways) => ways.last().is_some_and(equates),
             _ => false,
         }
     }
     match claim {
-        Claim::Relation(Relation::And(parts)) => parts.iter().all(equates),
-        Claim::Relation(relation) => relation.names_unlisted(),
+        Claim::Relation(relation) if relation.names_unlisted() => true,
+        Claim::Relation(relation @ Relation::And(parts)) if parts.iter().all(equates) => {
+            let mut compared = Vec::new();
+            relation_keys(relation, &mut compared);
+            // A literal is folded into the comparison and is no atom.
+            compared.retain(|value| state.constant_value(*value).is_none());
+            compared.sort_unstable();
+            compared.dedup();
+            compared.len() > ATOMS
+        }
         Claim::Clause { clause, .. } => clause.conclusions.iter().any(Relation::names_unlisted),
-        Claim::Defined(_) | Claim::Instance(_) | Claim::Separation(_) => false,
+        Claim::Relation(_) | Claim::Defined(_) | Claim::Instance(_) | Claim::Separation(_) => false,
     }
 }
 
@@ -1444,7 +1456,7 @@ fn tests_truth(
             let (value, _) = holder(walk, state, point, tag)?;
             Ok(value.and_then(|value| state.type_of(value)) == Some(CheckedType::Bool))
         }
-        Relation::True | Relation::False | Relation::Atom(Atom::Domain(_)) => Ok(false),
+        Relation::True | Relation::False | Relation::Atom(Atom::Domain(_) | Atom::Whole(_)) => Ok(false),
     }
 }
 
@@ -1610,6 +1622,11 @@ fn written(
             format!("{left} {op} {right}")
         }
         Relation::Atom(Atom::Domain(atom)) => spell_domain(walk, state, point, atom)?,
+        Relation::Atom(Atom::Whole(atom)) => {
+            let [left, right] = atom.operands();
+            let (left, right) = (spell_linear(walk, state, point, left, None)?, spell_linear(walk, state, point, right, None)?);
+            format!("{left} {} {right}", if atom.equal() { "==" } else { "!=" })
+        }
     }))
 }
 

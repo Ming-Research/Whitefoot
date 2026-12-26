@@ -98,6 +98,11 @@ fn reads(relation: &Relation<Read>) -> Vec<&Read> {
             .iter()
             .flat_map(|operand| operand.terms.iter().map(|(read, _)| read))
             .collect(),
+        Relation::Atom(Atom::Whole(atom)) => atom
+            .operands()
+            .iter()
+            .flat_map(|operand| operand.terms.iter().map(|(read, _)| read))
+            .collect(),
         Relation::Not(inner) => reads(inner),
         Relation::And(parts) | Relation::Or(parts) => parts.iter().flat_map(reads).collect(),
         Relation::Xor(sides) => sides.iter().flat_map(reads).collect(),

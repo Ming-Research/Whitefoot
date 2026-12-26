@@ -108,7 +108,7 @@ impl Template {
                 Key::Atom(_) | Key::Bound(_) => &[],
                 Key::Any(members) => {
                     for member in members {
-                        member.lin.reads(out, walked);
+                        member.reads(out, walked);
                     }
                     &[]
                 }
@@ -127,11 +127,20 @@ impl Template {
     }
 }
 
-/// A comparison of a clause: `lin <= 0`, `lin == 0` or `lin != 0`.
+/// A comparison of a clause: `lin <= 0`, `lin == 0` or `lin != 0`; or, with
+/// a `whole`, that the value `lin` and that other one are equal, `rel` being
+/// `Eq`, or are not, it being `Ne`.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct TemplateLiteral {
     pub(crate) lin: Template,
     pub(crate) rel: Rel,
+    pub(crate) whole: Option<Whole>,
+}
+
+/// The other side of two values a clause compares whole [REL-1].
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Whole {
+    pub(crate) other: Template,
     /// Whether each instance of it puts the problem over the atoms' ceiling
     /// ([`Problem::unlisted`]).
     pub(crate) unlisted: bool,
@@ -142,7 +151,15 @@ impl TemplateLiteral {
     pub(crate) fn any(members: Vec<Self>, holds: bool) -> Self {
         let mut lin = Template::key(Key::Any(members));
         lin.constant = Num::from(-i128::from(truth_tag(holds)));
-        Self { lin, rel: Rel::Eq, unlisted: false }
+        Self { lin, rel: Rel::Eq, whole: None }
+    }
+
+    /// The reads of either side, as [`Template::reads`] gives them.
+    fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Shared<Template>])>, walked: &mut HashSet<usize>) {
+        self.lin.reads(out, walked);
+        if let Some(whole) = &self.whole {
+            whole.other.reads(out, walked);
+        }
     }
 }
 
@@ -192,7 +209,7 @@ impl Clause {
             read.reads(&mut reads, walked);
         }
         for literal in self.literals() {
-            literal.lin.reads(&mut reads, walked);
+            literal.reads(&mut reads, walked);
         }
         let mut selectors: BTreeMap<u32, Vec<(u32, usize)>> = BTreeMap::new();
         for (base, subscripts) in reads {
@@ -328,9 +345,14 @@ pub(crate) trait Reads {
         values: &[Lin],
         formed: &mut HashMap<usize, Lin>,
     ) -> Result<Literal, StateFailure> {
-        self.problem().unlisted |= template.unlisted;
+        let lin = self.instance_lin(&template.lin, values, formed)?;
+        if let Some(whole) = &template.whole {
+            self.problem().unlisted |= whole.unlisted;
+            let other = self.instance_lin(&whole.other, values, formed)?;
+            return Ok(Literal::whole(lin, other, template.rel == Rel::Eq));
+        }
         Ok(Literal {
-            lin: self.instance_lin(&template.lin, values, formed)?,
+            lin,
             rel: template.rel.clone(),
         })
     }

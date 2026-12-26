@@ -5,7 +5,8 @@
 //! subscript, listed as an unsupported stop; no judgment of places and no
 //! goal with no record outside
 //! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
-//! values the state interned, comparing only integers.
+//! values the state interned, comparing integers and the whole values that
+//! an equality does not list the parts of.
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,6 +15,7 @@ use super::separations;
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
 use crate::NodePath;
 use crate::semantic::kernel::invariant::boundary;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
 use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
@@ -342,13 +344,28 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
                 // type the instance gives it, and one of any other type
                 // parameter is taken as an integer [REL-3].
                 if let Some(ty) = state.type_of(*value)
-                    && !matches!(
-                        ty,
-                        CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_) | CheckedType::Array { .. }
-                    )
-                    && !atom.unlisted()
+                    && !matches!(ty, CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_))
                 {
                     defects.push(format!("a comparison reads a value of type {ty:?}"));
+                }
+            }
+        }
+        Relation::Atom(Atom::Whole(atom)) => {
+            for operand in atom.operands() {
+                let value = match operand.terms.as_slice() {
+                    [(value, coefficient)] if *coefficient == Num::ONE && operand.constant.is_zero() => *value,
+                    _ => {
+                        defects.push(format!("a whole equality compares {operand:?}, which is no one value"));
+                        continue;
+                    }
+                };
+                // Only an array is compared whole, but where the parts are
+                // past the ceiling [REL-1, DER-2].
+                if let Some(ty) = state.type_of(value)
+                    && !atom.unlisted()
+                    && !matches!(ty, CheckedType::Array { .. })
+                {
+                    defects.push(format!("a whole equality compares a value of type {ty:?}"));
                 }
             }
         }

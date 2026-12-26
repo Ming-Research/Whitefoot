@@ -55,17 +55,17 @@ impl<'p> Reference<'p> {
         let mut reached = BTreeSet::new();
         for given in &problem.given {
             if given.reaches || matches!(given.literal.rel, Rel::Ne | Rel::Excluded(_) | Rel::Included(_)) {
-                reached.extend(given.literal.atoms());
+                reached.extend(given.literal.names());
             }
         }
         let live = problem.rules.iter().map(|rule| rule.condition.is_empty()).collect::<Vec<_>>();
         for (rule, live) in problem.rules.iter().zip(&live) {
             if *live {
-                reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::atoms));
+                reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::names));
             }
         }
         for choice in problem.choices.iter().filter(|choice| choice.join.is_none()) {
-            reached.extend(choice.alternatives.iter().flatten().flat_map(Literal::atoms));
+            reached.extend(choice.alternatives.iter().flatten().flat_map(Literal::names));
         }
         let solved = Theory { atoms: &problem.atoms }.solve(&Self::units(&given));
         let over = |lin: &Lin| solved.substituted(lin).0;
@@ -124,7 +124,7 @@ impl<'p> Reference<'p> {
     fn add(set: &mut Set, literals: &[Literal]) -> bool {
         let mut new = false;
         for literal in literals {
-            set.reached.extend(literal.atoms());
+            set.reached.extend(literal.names());
             if !set.literals.contains(literal) {
                 set.literals.push(literal.clone());
                 new = true;
@@ -146,7 +146,7 @@ impl<'p> Reference<'p> {
                         continue;
                     }
                     set.live[index] = true;
-                    set.reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::atoms));
+                    set.reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::names));
                     changed = true;
                 }
                 for premise in &rule.guards {

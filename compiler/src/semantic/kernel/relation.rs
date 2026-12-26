@@ -150,11 +150,41 @@ pub(crate) enum Relation<K> {
     Xor(Box<[Relation<K>; 2]>),
 }
 
-/// The two kinds of atom [REL-1].
+/// The three kinds of atom [REL-1].
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Atom<K> {
     Compare(CompareAtom<K>),
     Domain(DomainAtom<K>),
+    Whole(WholeAtom<K>),
+}
+
+/// The equality of two values compared whole, or its negation: of two arrays
+/// that are one part of a value equality, a domain atom whose components are
+/// the two values in either order [REL-1], or of two values whose equality has
+/// more parts than a problem holds atoms [DER-2]. It holds where the two are
+/// one value, and nothing else follows from it. Its fields are private, so
+/// only [`whole`] and [`unlisted`] build one.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct WholeAtom<K> {
+    /// Each one value, the lesser first.
+    operands: [Linear<K>; 2],
+    equal: bool,
+    unlisted: bool,
+}
+
+impl<K> WholeAtom<K> {
+    pub(crate) const fn operands(&self) -> &[Linear<K>; 2] {
+        &self.operands
+    }
+    /// Whether it is the equality, and not its negation.
+    pub(crate) const fn equal(&self) -> bool {
+        self.equal
+    }
+    /// Whether every problem the atom enters is over the atoms' ceiling
+    /// [DER-2].
+    pub(crate) const fn unlisted(&self) -> bool {
+        self.unlisted
+    }
 }
 
 /// The domain predicate of one operation-table row over its operands, kept
@@ -204,15 +234,12 @@ pub(crate) struct Application {
 /// merged, sorted by key and nonzero, their coefficients divided by their
 /// greatest common divisor, and an equality or disequality oriented so its
 /// first coefficient is positive. Its fields are private, so only
-/// [`compare`] and [`unlisted`] build one.
+/// [`compare`] builds one.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct CompareAtom<K> {
     terms: Vec<(K, Num)>,
     constant: Num,
     op: CompareOp,
-    /// Whether it stands for a value equality of more parts than a problem
-    /// holds atoms ([`unlisted`]).
-    unlisted: bool,
 }
 
 impl<K> CompareAtom<K> {
@@ -224,11 +251,6 @@ impl<K> CompareAtom<K> {
     }
     pub(crate) const fn op(&self) -> CompareOp {
         self.op
-    }
-    /// Whether every problem the atom enters is over the atoms' ceiling
-    /// [DER-2].
-    pub(crate) const fn unlisted(&self) -> bool {
-        self.unlisted
     }
 }
 
@@ -413,16 +435,30 @@ impl<K: Ord + Clone> Bound<K> {
 /// equality or disequality so its first coefficient is positive.
 pub(crate) fn compare<K: Ord + Clone>(left: &Sum<K>, written: Written, right: &Sum<K>) -> Relation<K> {
     let Bound { sum, op } = bound(left, written, right);
-    canonical(sum, op, false)
+    canonical(sum, op)
+}
+
+/// `left == right` of two arrays compared whole [REL-1].
+pub(crate) fn whole<K: Ord>(left: Linear<K>, right: Linear<K>) -> Relation<K> {
+    whole_atom([left, right], true, false)
 }
 
 /// `left == right` of two values whose equality has more parts than a problem
-/// holds atoms [REL-1, DER-2]: the equality of the two read whole, which
-/// takes the place of its parts and puts every problem it enters over the
-/// atoms' ceiling.
-pub(crate) fn unlisted<K: Ord + Clone>(left: &Sum<K>, right: &Sum<K>) -> Relation<K> {
-    let Bound { sum, op } = bound(left, Written::Equal, right);
-    canonical(sum, op, true)
+/// holds atoms [REL-1, DER-2]: it takes the place of its parts and puts every
+/// problem it enters over the atoms' ceiling, of one value twice as of two.
+pub(crate) fn unlisted<K: Ord>(left: Linear<K>, right: Linear<K>) -> Relation<K> {
+    whole_atom([left, right], true, true)
+}
+
+/// The atom of two values compared whole, its operands in one order, or the
+/// constant it is where they are one value and its parts are not past the
+/// ceiling.
+fn whole_atom<K: Ord>(mut operands: [Linear<K>; 2], equal: bool, unlisted: bool) -> Relation<K> {
+    if operands[0] == operands[1] && !unlisted {
+        return if equal { Relation::True } else { Relation::False };
+    }
+    operands.sort_unstable();
+    Relation::Atom(Atom::Whole(WholeAtom { operands, equal, unlisted }))
 }
 
 /// `left written right` as [DER-1] writes it: `a < b` as `a - b + 1 <= 0`,
@@ -462,7 +498,7 @@ pub(crate) fn bound<K: Ord + Clone>(left: &Sum<K>, written: Written, right: &Sum
     Bound { sum, op }
 }
 
-fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp, unlisted: bool) -> Relation<K> {
+fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Relation<K> {
     if sum.terms.is_empty() {
         let holds = match op {
             CompareOp::Eq => sum.constant.is_zero(),
@@ -499,7 +535,7 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp, unlisted: bool) -> Rela
         }
         constant = constant.neg();
     }
-    Relation::Atom(Atom::Compare(CompareAtom { terms, constant, op, unlisted }))
+    Relation::Atom(Atom::Compare(CompareAtom { terms, constant, op }))
 }
 
 fn mapped_reads<K, L>(reads: &[K], map: &mut impl FnMut(&K) -> Linear<L>) -> Vec<L> {
@@ -548,7 +584,8 @@ impl<K: Ord + Clone> Formed<K> {
 
 impl<K: Ord + Clone> Relation<K> {
     /// The relation over other keys, each key standing for an affine value
-    /// over them: every comparison is formed again through [`compare`].
+    /// over them: every comparison is formed again as [`compare`] forms it,
+    /// and every equality of two whole values as [`whole`] or [`unlisted`].
     pub(crate) fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Relation<L> {
         match self {
             Self::True => Relation::True,
@@ -562,13 +599,17 @@ impl<K: Ord + Clone> Relation<K> {
                 for (key, coefficient) in &atom.terms {
                     sum.add_scaled(&map(key).sum(), coefficient);
                 }
-                canonical(sum, atom.op, atom.unlisted)
+                canonical(sum, atom.op)
             }
             Self::Atom(Atom::Domain(atom)) => Relation::Atom(Atom::Domain(DomainAtom {
                 row: atom.row.clone(),
                 operands: atom.operands.iter().map(|operand| operand.map_keys(map)).collect(),
                 positive: atom.positive,
             })),
+            Self::Atom(Atom::Whole(atom)) => {
+                let [left, right] = &atom.operands;
+                whole_atom([left.map_keys(map), right.map_keys(map)], atom.equal, atom.unlisted)
+            }
         }
     }
 }
@@ -585,8 +626,8 @@ impl<K> Relation<K> {
     /// ([`unlisted`]).
     pub(crate) fn names_unlisted(&self) -> bool {
         match self {
-            Self::True | Self::False | Self::Atom(Atom::Domain(_)) => false,
-            Self::Atom(Atom::Compare(atom)) => atom.unlisted,
+            Self::True | Self::False | Self::Atom(Atom::Compare(_) | Atom::Domain(_)) => false,
+            Self::Atom(Atom::Whole(atom)) => atom.unlisted,
             Self::Not(inner) => inner.names_unlisted(),
             Self::And(parts) | Self::Or(parts) => parts.iter().any(Self::names_unlisted),
             Self::Xor(sides) => sides.iter().any(Self::names_unlisted),
@@ -603,6 +644,10 @@ impl<K: Clone> Relation<K> {
             Self::False => Self::True,
             Self::Atom(Atom::Compare(atom)) if atom.op == CompareOp::Eq => Self::Atom(Atom::Compare(CompareAtom {
                 op: CompareOp::Ne,
+                ..atom.clone()
+            })),
+            Self::Atom(Atom::Whole(atom)) => Self::Atom(Atom::Whole(WholeAtom {
+                equal: !atom.equal,
                 ..atom.clone()
             })),
             _ => Self::Not(Box::new(self.clone())),

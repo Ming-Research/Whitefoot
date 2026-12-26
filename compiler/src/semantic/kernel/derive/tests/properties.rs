@@ -105,6 +105,9 @@ impl Renaming {
             lin: self.lin(&literal.lin),
             rel: match &literal.rel {
                 Rel::Domain { atom, positive } => {
+                    if let Some((left, right)) = atom.compared() {
+                        return Literal::whole(self.lin(left), self.lin(right), *positive);
+                    }
                     let operands = atom.operands.iter().map(|operand| self.lin(operand)).collect::<Vec<_>>();
                     Literal::domain(atom.row, operands, *positive).rel
                 }

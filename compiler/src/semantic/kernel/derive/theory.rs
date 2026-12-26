@@ -268,14 +268,28 @@ impl Solved {
     }
 
     /// What it rests on that `left` and `right` are one domain atom, of one
-    /// row and with operands that agree at every solution; `None` where they
-    /// are two.
+    /// row and with operands that agree at every solution, a whole equality's
+    /// in either order; `None` where they are two.
     pub(super) fn one(&self, left: &DomainOf, right: &DomainOf) -> Option<Tags> {
         if left.row != right.row || left.operands.len() != right.operands.len() {
             return None;
         }
+        self.agree(left.operands.iter().zip(right.operands.iter())).or_else(|| {
+            let ((first, second), (one, other)) = left.compared().zip(right.compared())?;
+            self.agree([(first, other), (second, one)])
+        })
+    }
+
+    /// What it rests on that `atom` holds of itself: a whole equality of two
+    /// values that are one at every solution [REL-1].
+    pub(super) fn holds_alone(&self, atom: &DomainOf) -> Option<Tags> {
+        self.agree([atom.compared()?])
+    }
+
+    /// What it rests on that the two of each pair agree at every solution.
+    fn agree<'l>(&self, pairs: impl IntoIterator<Item = (&'l Lin, &'l Lin)>) -> Option<Tags> {
         let mut why = Tags::default();
-        for (left, right) in left.operands.iter().zip(right.operands.iter()) {
+        for (left, right) in pairs {
             if left != right {
                 let (difference, used) = self.substituted(&left.minus(right));
                 if !(difference.is_constant() && difference.constant.is_zero()) {
@@ -364,6 +378,10 @@ impl Theory<'_> {
                     }
                 }
                 Rel::Domain { atom, positive } => {
+                    if !positive && let Some(used) = solved.holds_alone(atom) {
+                        why.union(&used);
+                        return Some(why);
+                    }
                     for (other, held, other_why) in &domains {
                         if held != positive && let Some(used) = solved.one(atom, other) {
                             why.union(other_why);
@@ -415,7 +433,9 @@ impl Theory<'_> {
                     }
                 }
                 Rel::Domain { atom, positive } => {
-                    if domains.iter().any(|(other, held)| held != positive && solved.one(atom, other).is_some()) {
+                    if !positive && solved.holds_alone(atom).is_some()
+                        || domains.iter().any(|(other, held)| held != positive && solved.one(atom, other).is_some())
+                    {
                         return None;
                     }
                     domains.push((atom, *positive));

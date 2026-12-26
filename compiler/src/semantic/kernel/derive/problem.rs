@@ -677,7 +677,7 @@ impl<'s, 'f> Former<'s, 'f> {
         let selector = AtomKey::Selector(condition.join);
         self.atom_at(self.copy, selector)?;
         let copy = self.copy_of(self.copy, selector);
-        let named = conclusions.iter().flat_map(Literal::atoms);
+        let named = conclusions.iter().flat_map(Literal::names);
         self.join_names.entry((copy, condition.join)).or_default().extend(named);
         let alone = condition.alternatives.iter().filter(|(_, further)| further.is_none());
         for (arms, _) in alone {
@@ -790,7 +790,7 @@ impl<'s, 'f> Former<'s, 'f> {
         let mut named = BTreeMap::<usize, BTreeSet<AtomId>>::new();
         for rule in &self.problem.rules {
             if let Some(under) = rule.under {
-                let atoms = rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::atoms);
+                let atoms = rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::names);
                 named.entry(under).or_default().extend(atoms);
             }
         }

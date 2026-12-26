@@ -1,7 +1,7 @@
 //! The repairs of an equality of more parts than a problem holds atoms [REL-1,
 //! DER-2] under the draft's rules [`crate::RuleSet::Draft`]: of an obligation
-//! beside it, and of one that is itself such an equality, wherever a contract
-//! states it (decision `over-ceiling-goal-moves-its-computation-out`).
+//! beside it, another equality among them, and of one that is itself such an
+//! equality, wherever a contract states it (decision `over-ceiling-goal-moves-its-computation-out`).
 
 use super::RepairPair;
 
@@ -63,6 +63,70 @@ fn probe(a: Wide, b: Wide, i: u64) -> r: u64 pure contract {
     return next;
   }
   return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#),
+        ],
+    },
+    // An equality of few parts the comparison only stands beside: it is over
+    // no ceiling itself, so the comparison moves as it does for any other goal.
+    RepairPair {
+        name: "draft-equality-beside-another.wf",
+        rejected: wide!(r#"struct Pair {
+  x: u64;
+  y: u64;
+}
+
+fn need_pair(p: Pair, q: Pair) -> r: unit pure contract {
+  requires p == q;
+} {
+  return unit;
+}
+
+fn probe(a: Wide, b: Wide, p: Pair, q: Pair) -> r: unit pure {
+  if a == b {
+    if p == q {
+      need_pair(p: p, q: q);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#),
+        rule: "REL-6",
+        sentences: &[
+            "\n  disposition: OverAtoms\n",
+            "\n  mechanical_fix: move the computation whose values reach `need_pair(p: p, q: q)` into a function of its own whose `ensures` gives only what `p == q` reads of its result, and call that function in its place, so that fewer facts reach the goal\n",
+        ],
+        repaired: &[
+            wide!(r#"struct Pair {
+  x: u64;
+  y: u64;
+}
+
+fn need_pair(p: Pair, q: Pair) -> r: unit pure contract {
+  requires p == q;
+} {
+  return unit;
+}
+
+fn same(a: Wide, b: Wide) -> r: Bool pure {
+  return a == b;
+}
+
+fn probe(a: Wide, b: Wide, p: Pair, q: Pair) -> r: unit pure {
+  if same(a: a, b: b) {
+    if p == q {
+      need_pair(p: p, q: q);
+    }
+  }
+  return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

@@ -84,9 +84,13 @@ impl<'a> Held<'a> {
 
     /// Whether the solutions fix `literal`, a domain atom counting as fixed
     /// where one that is it over the solutions, or that one's opposite, is in
-    /// the set: whether it holds, with the trials that rests on.
+    /// the set, or where it holds of itself: whether it holds, with the trials
+    /// that rests on.
     pub(crate) fn fixes(&self, literal: &Literal) -> Option<(bool, Tags)> {
         if let Rel::Domain { atom, positive } = &literal.rel {
+            if let Some(why) = self.solved.holds_alone(atom) {
+                return Some((*positive, why));
+            }
             return self.domains.iter().find_map(|((other, held), tags)| {
                 let mut why = self.solved.one(atom, other)?;
                 why.union(tags);
@@ -190,21 +194,29 @@ impl<'a> Held<'a> {
     }
 
     /// Whether each two domain atoms of the set of one row and of opposite
-    /// polarity differ in an operand at the point. Where they do, no literal
-    /// that is true there makes the two one [DER-1].
+    /// polarity differ in an operand at the point, a whole equality's in
+    /// either order, and so do the two values of each negated whole equality.
+    /// Where they do, no literal that is true there makes the two one, or that
+    /// equality hold of itself [DER-1].
     pub(super) fn tells_domains_apart(&self, point: &Point) -> bool {
-        self.opposed().all(|((left, _), (right, _))| {
-            left.operands
-                .iter()
-                .zip(right.operands.iter())
-                .any(|(left, right)| point.value(left) != point.value(right))
-        })
+        let differ = |(left, right): (&Lin, &Lin)| point.value(left) != point.value(right);
+        self.denied().all(|(atom, _)| atom.compared().is_none_or(differ))
+            && self.opposed().all(|((left, _), (right, _))| {
+                let exchanged = left.compared().zip(right.compared());
+                left.operands.iter().zip(right.operands.iter()).any(differ)
+                    && exchanged.is_none_or(|((first, second), (one, other))| differ((first, other)) || differ((second, one)))
+            })
+    }
+
+    /// Each negated domain atom of the set, and the trials it rests on.
+    fn denied(&self) -> impl Iterator<Item = (&DomainOf, &Tags)> {
+        self.domains.iter().filter(|((_, positive), _)| !positive).map(|((atom, _), tags)| (atom, tags))
     }
 
     /// Each negated domain atom of the set with each one of its row that is
     /// not, and the trials each rests on.
     fn opposed(&self) -> impl Iterator<Item = ((&DomainOf, &Tags), (&DomainOf, &Tags))> {
-        self.domains.iter().filter(|((_, positive), _)| !positive).flat_map(move |((denied, _), denied_tags)| {
+        self.denied().flat_map(move |(denied, denied_tags)| {
             self.domains
                 .iter()
                 .filter(move |((held, positive), _)| *positive && held.row == denied.row)
@@ -291,11 +303,18 @@ impl<'a> Held<'a> {
         }
         // Two atoms written alike were compared as they came in.
         if (rewritten || self.domains.len() > first_domain) && !self.solved.solution.is_empty() {
-            let clash = self.opposed().find_map(|((denied, denied_tags), (held, tags))| {
-                let mut why = self.solved.one(denied, held)?;
+            let alone = self.denied().find_map(|(denied, denied_tags)| {
+                let mut why = self.solved.holds_alone(denied)?;
                 why.union(denied_tags);
-                why.union(tags);
                 Some(why)
+            });
+            let clash = alone.or_else(|| {
+                self.opposed().find_map(|((denied, denied_tags), (held, tags))| {
+                    let mut why = self.solved.one(denied, held)?;
+                    why.union(denied_tags);
+                    why.union(tags);
+                    Some(why)
+                })
             });
             if clash.is_some() {
                 return clash;

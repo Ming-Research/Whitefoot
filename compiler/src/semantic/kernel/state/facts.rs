@@ -242,6 +242,11 @@ pub(crate) fn relation_keys<K: Clone>(relation: &Relation<K>, keys: &mut Vec<K>)
                 keys.extend(operand.terms.iter().map(|(key, _)| key.clone()));
             }
         }
+        Relation::Atom(Atom::Whole(atom)) => {
+            for operand in atom.operands() {
+                keys.extend(operand.terms.iter().map(|(key, _)| key.clone()));
+            }
+        }
     }
 }
 

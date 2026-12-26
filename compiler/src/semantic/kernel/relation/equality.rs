@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::super::super::model::CheckedType;
 use super::super::number::Num;
-use super::{Atom, CompareAtom, CompareOp, Linear, Read, Relation, Shared, Step, Sum, Written, compare, unlisted};
+use super::{Atom, CompareAtom, CompareOp, Linear, Read, Relation, Shared, Step, Sum, Written, compare, unlisted, whole};
 
 /// The most parts one value equality lists: an equality of more has more
 /// atoms than a problem holds [DER-2].
@@ -62,7 +62,7 @@ pub(crate) struct NoEquality;
 /// type: each integer part, each pair of tags, and each payload part, which
 /// relates the two sides where both hold its variant [REL-1]. An array of more
 /// than [`MAX_ARRAY_PARTS`] parts, or of a number this instance does not fix,
-/// is one part, its two values read whole. An equality of more parts than
+/// is one part, the [`whole`] equality of its two values. An equality of more parts than
 /// [`MAX_PARTS`] is one [`unlisted`] part.
 pub(crate) fn equality_parts(
     left: &Read,
@@ -77,7 +77,7 @@ pub(crate) fn equality_parts(
     };
     if expansion.count(ty)?.listed > MAX_PARTS {
         return Ok(vec![Part {
-            relation: unlisted(&Sum::term(left.clone()), &Sum::term(right.clone())),
+            relation: unlisted(Linear::term(left.clone()), Linear::term(right.clone())),
             guards: Vec::new(),
         }]);
     }
@@ -181,7 +181,10 @@ impl Expansion<'_> {
                     self.expand(&below(left, &step), &below(right, &step), element, guards)?;
                 }
             }
-            Parts::Array(..) => self.equal(left.clone(), right.clone(), guards),
+            Parts::Array(..) => self.parts.push(Part {
+                relation: whole(Linear::term(left.clone()), Linear::term(right.clone())),
+                guards: guards.to_vec(),
+            }),
             Parts::Enum(variants) => {
                 let tag = below(left, &Step::Tag);
                 self.equal(tag.clone(), below(right, &Step::Tag), guards);

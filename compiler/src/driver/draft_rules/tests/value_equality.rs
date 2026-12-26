@@ -136,6 +136,66 @@ fn an_equality_of_whole_arrays_is_of_the_values_compared() {
     assert_programs(programs);
 }
 
+/// The name `same` is called by at `length`.
+fn named(length: (&str, &str)) -> &'static str {
+    if length.0.is_empty() { "same" } else { "same::<n>" }
+}
+
+/// [REL-1, REL-6] no equality of two arrays compared whole follows from two
+/// others, and one of two listed arrays does, element by element.
+#[test]
+fn an_equality_of_whole_arrays_does_not_follow_from_two_others() {
+    let mut programs = Vec::new();
+    for (length, chained) in [(SHORT, true), (("", "4097"), false), (("<const n: u64>", "n"), false)] {
+        let (generic, size) = length;
+        let call = if generic.is_empty() { "same(a: a, b: c)" } else { "same::<n>(a: a, b: c)" };
+        let of = |second: &str| {
+            format!(
+                "{}fn probe{generic}(a: Array<u8, {size}>, b: Array<u8, {size}>, c: Array<u8, {size}>) -> r: unit pure {{\n  if a == b {{\n    if {second} {{\n      {call};\n    }}\n  }}\n  return unit;\n}}\n",
+                same(length)
+            )
+        };
+        programs.push((format!("{length:?} through b"), of("b == c"), if chained { Accepted } else { Rejected("REL-6", call) }));
+        programs.push((format!("{length:?} tested"), of("a == c"), Accepted));
+    }
+    assert_programs(programs);
+}
+
+/// [REL-1, STATE-4, DER-1] a joined array is the one its input passes, so what
+/// is known of each input's gives the equality of the joined one, whichever
+/// side each stands on, and one that is its own value again needs nothing.
+#[test]
+fn an_equality_of_a_joined_array_rests_on_each_input_s() {
+    let mut programs = Vec::new();
+    for length in [("", "4097"), ("<const n: u64>", "n")] {
+        let (generic, size) = length;
+        let array = format!("Array<u8, {size}>");
+        for order in ["x, a, b", "a, b, x", "a, x, b"] {
+            let parameters = order.split(", ").map(|name| format!("{name}: {array}")).collect::<Vec<_>>().join(", ");
+            let of = |second: &str, left: &str, right: &str| {
+                format!(
+                    "{}fn probe{generic}({parameters}, c: Bool, i: u64) -> r: unit pure {{\n  let m = a;\n  if c {{\n    set m = b;\n  }}\n  if a == x {{\n    if {second} {{\n      {}(a: {left}, b: {right});\n    }}\n  }}\n  return unit;\n}}\n",
+                    same(length),
+                    named(length)
+                )
+            };
+            programs.push((format!("{length:?} {order}: both"), of("x == b", "m", "x"), Accepted));
+            programs.push((format!("{length:?} {order}: both, exchanged"), of("b == x", "x", "m"), Accepted));
+            programs.push((format!("{length:?} {order}: one"), of("i <= 5_u64", "m", "x"), Rejected("REL-6", "")));
+        }
+        let again = |test: &str| {
+            format!(
+                "{}fn probe{generic}(a: {array}, b: {array}, i: u64) -> r: unit pure {{\n  let m = a;\n  if {test} {{\n    set m = b;\n  }}\n  {}(a: m, b: a);\n  return unit;\n}}\n",
+                same(length),
+                named(length)
+            )
+        };
+        programs.push((format!("{length:?} its own value or an equal one"), again("b == a"), Accepted));
+        programs.push((format!("{length:?} its own value or another"), again("i <= 5_u64"), Rejected("REL-6", "")));
+    }
+    assert_programs(programs);
+}
+
 /// [REL-1] a struct's equality gives, and is given by, its fields' equalities,
 /// whatever stands beside a field.
 #[test]
@@ -236,6 +296,23 @@ fn a_requirement_past_the_ceiling_is_stated_by_its_parts() {
             need("<T: copy>", "T", "a == b") + &guarded("a == b", "need::<Wide>(a: a, b: b);"),
             Rejected("REL-6", "need::<Wide>(a: a, b: b)"),
         ),
+    ]);
+}
+
+/// [DER-2, REL-6] it is over the ceiling whichever values its parts hold, so
+/// of one value twice too, as a requirement and as a range's conclusion.
+#[test]
+fn an_equality_past_the_ceiling_is_over_it_of_one_value_twice() {
+    let twice = "fn probe(a: Wide) -> r: unit pure {\n  need(a: a, b: a);\n  return unit;\n}\n";
+    let run = |relation: &str| {
+        let range = format!("forall alike(k in 0_u64..2_u64): {relation}");
+        need("", "Array<Wide, 2>", &range) + &twice.replace("a: Wide", "a: Array<Wide, 2>")
+    };
+    assert_wide(vec![
+        ("required", need("", "Wide", "a == b") + twice, Rejected("REL-6", "need(a: a, b: a)")),
+        ("a part required", need("", "Wide", PART) + twice, Accepted),
+        ("concluded by a range", run("a[k] == b[k]"), Rejected("REL-6", "need(a: a, b: a)")),
+        ("a part concluded by a range", run("a[k].last == b[k].last"), Accepted),
     ]);
 }
 
