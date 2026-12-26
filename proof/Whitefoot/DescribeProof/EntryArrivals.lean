@@ -49,11 +49,6 @@ theorem captured_referred {σ : StateSetting} {s t : Store} {act : ActId} {x : S
     simp only [referredPlace, root]
     rw [beq_iff_eq.1 captured.1.1.2]
 
-/-- Two stores with one root hold one content at each place below it. -/
-theorem get?_of_root {s t : Store} {q : Place} (same : s.root? q.root = t.root? q.root) : s.get? q = t.get? q := by
-  unfold Store.get?
-  rw [same]
-
 /-- Binding the arguments leaves what the row's store holds. -/
 theorem Bound.kept {m : Machine SourcePt} {store : Store} {act : ActId} {args : List (String × Held)}
     (h : Bound m store act args) {q : Place} {w : Held} (there : store.get? q = some w) :
@@ -66,7 +61,7 @@ theorem Bound.kept {m : Machine SourcePt} {store : Store} {act : ActId} {args : 
     rw [gone] at there
     split at there <;> simp_all
   · rw [h.stored]
-    exact (get?_of_root (bindArgs_other store act args q.root (fun x eq => own ⟨x, eq⟩))).symm
+    exact (FrameStep.get?_of_root (bindArgs_other store act args q.root (fun x eq => own ⟨x, eq⟩))).symm
 
 section Source
 
