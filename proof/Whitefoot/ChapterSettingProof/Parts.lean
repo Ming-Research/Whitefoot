@@ -102,9 +102,10 @@ variable {I : ChapterInput}
 the hosts' and its own declarations; no enum declares a variant twice, and no
 struct or variant a field [TYPE-6]; and a constant's name holds none of the
 characters the names of a state's symbols have. A row leaves in its windows what
-its record's effect row does not write (`RowKeeps`): the setting takes `rowOp`,
-`rowStored`, `rowRefs` and the written entries as inputs, so this is owed where
-they are filled. -/
+its record's effect row does not write (`RowKeeps`), and changes in them what
+its record lists (`RowChanges`): the setting takes `rowOp`, `rowStored`,
+`rowRefs` and the written entries as inputs, so this is owed where they are
+filled. -/
 structure Lawful (I : ChapterInput) : Prop where
   program : L3.ProgramInventory I.inv
   variantNames : ∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup
@@ -112,6 +113,7 @@ structure Lawful (I : ChapterInput) : Prop where
     (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup
   constNames : ∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
   rowKeeps : RowKeeps I.chapterSetting
+  rowChanges : RowChanges I.chapterSetting
 
 /-! ## Which types have which parts -/
 
@@ -230,7 +232,7 @@ theorem referent_no_value (ty u : MT) (w : Owned) (h : I.chapterSetting.referent
   | owned _ => cases h
   | _ => rfl
 
-theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) : I.chapterSetting.referent u = none := by
+theorem referent_single (ty u : MT) (h : I.chapterSetting.referent ty = some u) : I.chapterSetting.referent u = none := by
   cases ty with
   | owned _ => cases h
   | unread _ => cases h
@@ -259,6 +261,12 @@ theorem int_no_field (b : Nat) (s : Bool) (f : String) :
 
 theorem int_no_payload (b : Nat) (s : Bool) (v f : String) :
     I.chapterSetting.payloadField (I.chapterSetting.int b s) v f = none := rfl
+
+theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.range ty = none ∧ I.chapterSetting.variants ty = none := by
+  cases ty with
+  | ref r => exact ⟨rfl, rfl⟩
+  | _ => cases h
 
 theorem range_ordered (ty : MT) (lo hi : Int) (h : I.chapterSetting.range ty = some (lo, hi)) : lo ≤ hi := by
   have h' : MT.range ty = some (lo, hi) := h

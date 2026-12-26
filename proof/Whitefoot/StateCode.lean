@@ -199,17 +199,6 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   guard (p = q)
   return p
 
-/-- How a value is stored at its own node: an aggregate's storage kind, tag
-and number of parts, and none for a value that has no parts. -/
-def Owned.shape : Owned → Option (Bool × Nat × Nat)
-  | .agg h t ps => some (h, t, ps.length)
-  | _ => none
-
-/-- The shape of the part of a content at a path, where the content has a
-value there. -/
-def shapeAt (w : Option Owned) (q : Path) : Option (Option (Bool × Nat × Nat)) :=
-  (w.bind fun x => x.at? q).map Owned.shape
-
 /-- What the store holds of a root in the coordinates of its versions: the
 elements of a range formal's capture in order, or the content of the root's
 place. -/
@@ -218,16 +207,6 @@ def RangeSource.stored (src : RangeSource) (base : Option Place) (parent : Optio
   match src.projection with
   | some _ => parent.bind (captureContents s)
   | none => base.bind (ownedAt s)
-
-/-- Whether a write of the part at `q` meets alike a root's version and what
-the store holds of the root: every value above the part is an aggregate, of
-one shape in both, and the version has the part, which may hold no value. A
-version agrees with the store only at what the state observes of the root, so
-without this the version could lack a part the store has. -/
-def writesAlike (w s : Owned) (q : Path) : Bool :=
-  ((List.range q.length).all fun i =>
-    shapeAt (some w) (q.take i) == shapeAt (some s) (q.take i) && (shapeAt (some w) (q.take i)).join.isSome) &&
-      (q.isEmpty || (w.setAt q none).isSome)
 
 /-- Resolve a substituted EFF-1 entry at the call. A selector must give the
 same places in the physical capture and in the version the effect overlays,
@@ -305,7 +284,9 @@ L4 resolves the address and supplies containment under the substituted
 row. Each frozen position uses the arguments of this activation. A step of
 the function's own writes no measure, which no place it writes names, so a
 declared write of one is no authority for it (`step`). A call's row can
-write one. -/
+write one. A window part the function declares covers, of its own writes, the
+slot the part is there, and of a call's the slots the part's successive removals
+or appends reach (`RowRegion.reached`), as the call's own row is read. -/
 def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (root : String) (p : Place) (step : Bool := false) : Bool :=
   match st.formal? root with
@@ -315,8 +296,8 @@ def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     | some h, some ty =>
       let eval := frozenIndex st a.entry (a.inputs d) d
       d.writes.any fun row => !(step && row.measured) &&
-        (row.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any fun ps =>
-          ps.any fun q => q.covers p
+        ((if step then row else row.reached).places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any
+          fun ps => ps.any fun q => q.covers p
     | _, _ => false
 
 /-- A new binding occupies its own storage even when an old formal is
@@ -1287,17 +1268,23 @@ def callCompared (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
 
 /-- A write below an aggregate leaves its shape alone. The frame
 on disjoint places alone would allow a tag change with every field
-unchanged. L4 supplies this for each proper prefix of a write. -/
-def ancestorsKept (s t : Store) (q : Place) : Bool :=
-  (List.range q.path.length).all fun i =>
-    let p : Place := ⟨q.root, q.path.take i⟩
-    match s.get? p, t.get? p with
+unchanged. L4 supplies this for each proper prefix of the written place `w`
+that no other place written through its root covers. A value under a written
+place takes the shape the write leaves: a call can write a part of an element
+and take the element. `written` holds the places of the whole call, each with
+the root it is written through. -/
+def ancestorsKept (written : List (String × Place)) (s t : Store) (w : String × Place) : Bool :=
+  (List.range w.2.path.length).all fun i =>
+    let p : Place := ⟨w.2.root, w.2.path.take i⟩
+    (written.any fun x => x.1 == w.1 && x.2.covers p) || match s.get? p, t.get? p with
     | some (.owned (.agg h tag ps)), some (.owned (.agg k tag' qs)) =>
       h == k && tag == tag' && ps.length == qs.length
     | _, _ => false
 
 /-- The places a call's row writes, each with the root written, resolved in
-the store before the call. -/
+the store before the call. A window part of a called function's row gives every
+slot the function can reach under it (`CallInfo.actualWrite`), so they are the
+places the call can have written, not only the ones it did. -/
 def callPlaces (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (s : Store) :
     List (String × Place) :=
   (callWrites σ info st.canon).flatMap fun w =>
@@ -1409,9 +1396,10 @@ def windowAlike (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (writt
 versions what it gives at the store's. A version agrees with the store only
 where the state observes the root, so a row, which carries elements from one
 place to another and to its result, could bring into view a part on which the
-two differ. It is asked only where the row gives a value at the version's
-operands: elsewhere the version keeps the value of its own, which is the
-store's (`CallInputs`). The result is compared whole, since the continuation
+two differ. A row that changes less than its record writes gives each window at
+the version's operands (`TableCall.lacks`). Another row is compared only where
+it gives a value there: elsewhere the version keeps the value of its own, which
+is the store's (`CallInputs`). The result is compared whole, since the continuation
 gives its whole content, and a window where it is observed after the call
 (`windowAlike`). The comparison is of the row's operands and what it gives,
 and never of a root after the call. -/
@@ -1420,7 +1408,7 @@ def rowAgrees (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SVal
   (σ.rowOp info.callee).all fun op =>
     let call := tableCall st info op
     let memo := evalAll σ v st
-    (call.gives σ v memo st.tyOf).all fun (ws', r') =>
+    (call.windows.all fun (k, t) => !call.lacks σ v memo st.tyOf k t) && (call.gives σ v memo st.tyOf).all fun (ws', r') =>
       (storeGives σ op a.store params).any fun (ws, r) =>
         decide (r' = r) && call.windows.all fun (k, t) => (t.place v memo).all fun (p, _) => (ws'[k]?).all fun w' =>
           decide ((windowPlaces params)[k]? = some p) &&
@@ -1448,7 +1436,8 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
     (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
     rowPlaces σ st v a.store w.1 t w.2 = some qs ∧
     ∀ q ∈ qs, attributedWrite st a t.root q = true ∧ PlaceApart st a t.root q (atCall := true) ∧
-      PlaceApart st a' t.root q (atCall := true) ∧ ancestorsKept a.store a'.store q = true) ∧
+      PlaceApart st a' t.root q (atCall := true) ∧
+      ancestorsKept (callPlaces σ st info v a.store) a.store a'.store (t.root, q) = true) ∧
   shownAlike σ st v a a' (callPlaces σ st info v a.store) = true ∧
   lookupsKept st a a' (callPlaces σ st info v a.store) = true ∧
   CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history) ∧
@@ -1892,6 +1881,16 @@ def RowKeeps (σ : StateSetting) : Prop :=
   ∀ (z n n' : Int), (σ.element ty).isSome = true → σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' →
     0 ≤ z → z < n → z < n' → (σ.slot ty a z).isSome = true ∧ (σ.slot ty b z).isSome = true
 
+/-- An operation table row changes, of each window it is passed, the places its
+record lists as changed (`rowChanges`) and nothing else [STATE-3, OP-17]: the
+window after the row is the one before with those places taken from it. The row
+reads the words of a window as numbers and stores them in their own type, so a
+row that answers where a word is no value of its type changes more. -/
+def RowChanges (σ : StateSetting) : Prop :=
+  ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat) (ty : σ.Ty),
+  σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
+  os[i]? = some (ty, a) → ws[k]? = some b → headerOverlay σ false a b ty (σ.changesOf fn x) = b
+
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
 recorded supremum holds where the relations it was computed from hold, each
@@ -2053,7 +2052,7 @@ structure StateLaws (σ : StateSetting) : Prop where
   reference or a run (L3). -/
   referent_no_value : ∀ (ty u : σ.Ty) (w : Owned), σ.referent ty = some u → σ.typed w ty = false
   /-- What a reference refers to is no reference: its referent has a value (L3). -/
-  referent_plain : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
+  referent_single : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
   /-- An integer type, a range clause's bound variable's among them, has no
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
@@ -2064,6 +2063,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   int_no_field : ∀ (b : Nat) (s : Bool) (f : String), σ.field (σ.int b s) f = none
   /-- Nor variants, so no arm binds a payload of it (L3). -/
   int_no_payload : ∀ (b : Nat) (s : Bool) (v f : String), σ.payloadField (σ.int b s) v f = none
+  /-- A type with a referent is a reference's, which has neither a least and a
+  greatest value nor variants, so a reference is a value of it as it stands
+  [TYPE-12, REF-1] (L3). -/
+  referent_plain : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.range ty = none ∧ σ.variants ty = none
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true
@@ -2133,6 +2136,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.slot ty a z = some k → k ∈ ks →
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
   row_keeps : RowKeeps σ
+  row_changes : RowChanges σ
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →

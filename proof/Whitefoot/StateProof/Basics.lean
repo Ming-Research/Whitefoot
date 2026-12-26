@@ -459,6 +459,40 @@ theorem tablePuts_congr {v v' : SValuation} {memo memo' : List (String × Option
   unfold TableCall.puts
   rw [tableGives_congr c hm ht hc hp, tablePlace_congr t hmt hct hpt]
 
+theorem tableLacks_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (c : TableCall) (k : Nat) (t : TableTarget)
+    (hm : ∀ x ∈ c.reads, contentIn memo x = contentIn memo' x) (ht : ∀ x ∈ c.reads, tyOf x = tyOf' x)
+    (hc : ∀ t ∈ c.targets, v.holds t.target.cond = v'.holds t.target.cond)
+    (hp : ∀ t ∈ c.targets, v.place t.src.root = v'.place t.src.root)
+    (hmt : ∀ x ∈ t.reads, contentIn memo x = contentIn memo' x)
+    (hct : v.holds t.target.cond = v'.holds t.target.cond) (hpt : v.place t.src.root = v'.place t.src.root) :
+    c.lacks σ v memo tyOf k t = c.lacks σ v' memo' tyOf' k t := by
+  have hs : t.target.selected v memo = t.target.selected v' memo' := by
+    unfold RefTarget.selected
+    rw [hct, choiceHolds_congr t.target.choice fun x hx => hmt x (by simp [TableTarget.reads, hx])]
+  unfold TableCall.lacks
+  rw [tableGives_congr c hm ht hc hp, tablePlace_congr t hmt hct hpt, hs]
+
+/-- Where a row's version has an owned value it is the window's, or the older
+version's. -/
+theorem stored_taken {v : SValuation} {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
+    {name old : String} {call : TableCall} {k : Nat} {t : TableTarget} {ty : σ.Ty} {w : Owned}
+    (h : nodeContent σ v memo tyOf ⟨name, .ver (.stored old call k t), ty⟩ = some (.owned w)) :
+    (match (contentValue memo old).bind (call.puts σ v memo tyOf k t) with
+      | some w => some (Held.owned w)
+      | none => contentIn memo old) = some (.owned w) := by
+  simp only [nodeContent] at h
+  cases hp : (contentValue memo old).bind (call.puts σ v memo tyOf k t) with
+  | some w1 =>
+    rw [hp] at h
+    exact h
+  | none =>
+    rw [hp] at h
+    dsimp only at h
+    split at h
+    · cases h
+    · exact h
+
 theorem afterPath_congr {idx idx' : String → Option Int} : ∀ (path : SPath) (ty : σ.Ty) (q : Path),
     (∀ x ∈ path.subscripts, idx x = idx' x) → afterPath σ idx ty path q = afterPath σ idx' ty path q
   | [], _, _, _ => rfl
@@ -528,7 +562,7 @@ place, the contents of the names the target reads and its version's type. -/
 theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
     {tyOf tyOf' : String → Option σ.Ty} (t : RefTarget) (hp : v.place t.root = v'.place t.root)
     (hm : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIn memo y = contentIn memo' y)
-    (ht : tyOf t.ver = tyOf' t.ver) (h : Held) : t.fits σ v memo tyOf h = t.fits σ v' memo' tyOf' h := by
+    (ht : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), tyOf y = tyOf' y) (h : Held) : t.fits σ v memo tyOf h = t.fits σ v' memo' tyOf' h := by
   have hi : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIndex memo y = contentIndex memo' y :=
     fun y hy => by
       unfold contentIndex contentValue
@@ -536,6 +570,15 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
   have hpr := parent_congr (memo := memo) (memo' := memo') t.projection fun x hx =>
     hm x (List.mem_cons_of_mem _ (List.mem_append_right _
       (List.mem_append_left _ (List.mem_append_right _ hx))))
+  have hver : contentValue memo t.ver = contentValue memo' t.ver := by
+    unfold contentValue
+    rw [hm t.ver List.mem_cons_self]
+  have hchoice : t.choice.bind tyOf = t.choice.bind tyOf' := by
+    cases hc : t.choice with
+    | none => rfl
+    | some c =>
+      exact ht c (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_right _
+        (by simp [choiceReads, hc]))))
   have hpast : t.past σ (contentIndex memo) = t.past σ (contentIndex memo') := by
     funext base parent ty p
     exact past_congr t (fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))) base parent ty p
@@ -555,7 +598,7 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
     List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hy)))
   unfold RefTarget.fits
   dsimp only
-  rw [hp, hpr, ht, hs, hl, hin]
+  rw [hp, hpr, ht t.ver List.mem_cons_self, hs, hl, hin, hver, hchoice]
   cases hcap : t.capture with
   | interval mode l u parent =>
     rw [hcap] at hop
@@ -583,7 +626,7 @@ theorem given_congr {v v' : SValuation} {memo memo' : List (String × Option Hel
     (hm : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIn memo y = contentIn memo' y)
     (ht : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), tyOf y = tyOf' y) :
     t.given σ v memo tyOf name = t.given σ v' memo' tyOf' name := by
-  have hf := fits_congr (σ := σ) t hp hm (ht t.ver List.mem_cons_self)
+  have hf := fits_congr (σ := σ) t hp hm ht
   have hv : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentValue memo y = contentValue memo' y :=
     fun y hy => by
       unfold contentValue
@@ -858,7 +901,10 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       have h := tablePuts_congr (v := v) (v' := v) call k t (fun x hx => hm x (Or.inr (Or.inl hx)))
         (fun x hx => ht x (Or.inr (Or.inl hx))) (fun _ _ => rfl) (fun _ _ => rfl)
         (fun x hx => hm x (Or.inr (Or.inr hx))) rfl rfl
-      simp only [nodeContent, h1, h2, h]
+      have hl := tableLacks_congr (v := v) (v' := v) call k t (fun x hx => hm x (Or.inr (Or.inl hx)))
+        (fun x hx => ht x (Or.inr (Or.inl hx))) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun x hx => hm x (Or.inr (Or.inr hx))) rfl rfl
+      simp only [nodeContent, h1, h2, h, hl]
     | cond c choice chosen other =>
       have hr : (⟨nm, .ver (.cond c choice chosen other), ty⟩ : SNode σ).reads =
           chosen :: other :: choiceReads choice := rfl
@@ -3192,7 +3238,11 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
         (tyOf' := tyOf) call i t (fun _ _ => rfl) (fun _ _ => rfl)
         (fun t ht => holds_retook v j k t.target.cond (by simpa using List.any_eq_false.1 hn2 t ht)) (fun _ _ => rfl)
         (fun _ _ => rfl) (holds_retook v j k t.target.cond hn1) rfl
-      simp only [nodeContent, h]
+      have hl := tableLacks_congr (σ := σ) (v := retookV v j k) (v' := v) (memo := memo) (memo' := memo) (tyOf := tyOf)
+        (tyOf' := tyOf) call i t (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => holds_retook v j k t.target.cond (by simpa using List.any_eq_false.1 hn2 t ht)) (fun _ _ => rfl)
+        (fun _ _ => rfl) (holds_retook v j k t.target.cond hn1) rfl
+      simp only [nodeContent, h, hl]
     | _ => rfl
 
 /-- A node that does not name a join has one content under two valuations

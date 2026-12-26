@@ -87,6 +87,8 @@ import Fixtures.KeptFactsTesting
 import Fixtures.KeptFactsCornersTesting
 import Fixtures.RangeFactsTesting
 import Fixtures.GrownFactsTesting
+import Fixtures.SuccessiveRowsTesting
+import Fixtures.ReachedSlotsTesting
 import Fixtures.HeaderFactsTesting
 import Fixtures.WindowLaws
 import Fixtures.SourcedReads
@@ -285,6 +287,9 @@ import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ChangedParts
 import Fixtures.CallValues
+import Fixtures.HeaderPartsGrown
+import Fixtures.HeaderPartsSaved
+import Fixtures.HeaderPartsPlaced
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting

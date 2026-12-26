@@ -1337,7 +1337,7 @@ def HeaderInfo.target {σ : StateSetting} (h : HeaderInfo) (bases : State σ) (r
     root := l.root
     ver := (bases.rootVer l.root).getD ""
     path := h.indexPath r l.root l.path
-    capture := if l.plain then .plain else .saved l.mode
+    capture := if l.plain then .plain else .saved l
     projection := bases.projectionOf l.root
     choice := some (h.choiceName r l.root) }
 
