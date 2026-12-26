@@ -236,9 +236,10 @@ theorem exit_names {st : Strand P} {f : Frame P} {store : Store} {s : StrandId}
       (analyzeBody R.tc (R.pr fn) b).pass.outs[j]? = some (some o) ∧
       controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) input node.evs store f.act ctl =
         true ∧
-      ∀ i p w qs, rs.drop i = (p, w) :: qs → ∃ x, Eligible b o x ∧ p.root = .binding f.act x ∧
+      (∀ i p w qs, rs.drop i = (p, w) :: qs → ∃ x, Eligible b o x ∧ p.root = .binding f.act x ∧
         (∀ y, x ≠ entryName y) ∧ (p.path ≠ [] → ∃ q ∈ qs.map Prod.fst, q.root = p.root) ∧
-        ∀ t, b.decl? x ≠ some (t, .ref) := by
+        ∀ t, b.decl? x ≠ some (t, .ref)) ∧
+      R.stateAt fn j = some input ∧ o = after (ctxAt R.tc (R.pr fn) b j) input node.evs := by
   obtain ⟨fn, j, here, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
   rw [res] at hz
@@ -266,7 +267,8 @@ theorem exit_names {st : Strand P} {f : Frame P} {store : Store} {s : StrandId}
   have matched := controlMatches_releases acts.2 releases
   obtain ⟨_, _, _, _, _, _, _, _, namesOK, _⟩ := reach.1
   have written := ExitPlaces.sourceNames namesOK (List.mem_of_getElem? hb)
-  refine ⟨fn, j, b, node, input, after ctx input node.evs, here, hb, hn, output, acts.2, fun i p w qs rest => ?_⟩
+  refine ⟨fn, j, b, node, input, after ctx input node.evs, here, hb, hn, output, acts.2,
+    fun i p w qs rest => ?_, Realized.stateAt_of (R := R) hb hi, rfl⟩
   obtain ⟨x, eligible, root, whole⟩ :=
     groups.concrete matched i p (by rw [rest]; exact List.mem_cons_self)
   refine ⟨x, eligible, root, Eligible.apart written eligible, fun proper => ?_, fun t decl => ?_⟩
@@ -284,7 +286,7 @@ theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) := by
-  obtain ⟨fn, j, b, node, input, o, _, hb, hn, output, control, each⟩ := exit_names reach run res rfl
+  obtain ⟨fn, j, b, node, input, o, _, hb, hn, output, control, each, _⟩ := exit_names reach run res rfl
   unfold controlMatches at control
   generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) input node.evs = pair at control
   obtain ⟨rels, names⟩ := pair
@@ -314,5 +316,32 @@ theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
         obtain rfl := Option.some.inj (body.symm.trans hb)
         exact disjoint reach hb hn output edge state eligible
+
+/-- A binding whose release a scope exit queues, where the body declares it, is
+an own-mode one that the analysis holds dead after the node's events. -/
+theorem scope_dead {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store events (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {a : AState Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some a) :
+    ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ ((b.decl? x).isSome = true →
+      b.isOwn x = true ∧
+        x ∉ (node.evs.foldl (fun s e => (evStep (ctxAt R.tc (R.pr fn) b j) s e).1) a).live) := by
+  obtain ⟨fn', j', b', node', input, o, here, hb, hn, _, _, each, there, left⟩ := exit_names reach run res rfl
+  obtain ⟨efn, ej⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans point))
+  subst efn
+  subst ej
+  obtain rfl := Option.some.inj (hb.symm.trans body)
+  obtain rfl := Option.some.inj (hn.symm.trans atNode)
+  obtain rfl := Option.some.inj (there.symm.trans state)
+  subst left
+  obtain ⟨_, _, _, _, _, _, _, _, namesOK, _⟩ := reach.1
+  have written := ExitPlaces.sourceNames namesOK (List.mem_of_getElem? hb)
+  intro pw mem
+  obtain ⟨i, lt, eq⟩ := List.getElem_of_mem mem
+  obtain ⟨x, eligible, root, _⟩ :=
+    each i pw.1 pw.2 (rs.drop (i + 1)) (by rw [List.drop_eq_getElem_cons lt, eq])
+  exact ⟨x, root, eligible.declared written⟩
 
 end Kernel.ExitHistory

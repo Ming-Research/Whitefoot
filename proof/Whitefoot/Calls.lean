@@ -129,7 +129,7 @@ for what the call passes, since every other name is the declaring type's. -/
 def typePositionAtCall (entry : Bool) (callee : Boundary T K) (chosen : List (String × CodePath)) (t : Term) : Term :=
   match chosen with
   | [] => t
-  | (x, p) :: _ => t.atReferent x (p.asTerm entry) (if entry then none else callee.capturedLength x)
+  | (x, p) :: _ => Term.atReferent x (p.asTerm entry) (if entry then none else callee.capturedLength x) t
 
 /-- What the invariants the types of a boundary's reference parameters carry
 read [INV-2]: as requirements, those of every reference parameter; as

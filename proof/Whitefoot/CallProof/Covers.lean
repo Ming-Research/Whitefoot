@@ -180,9 +180,10 @@ theorem compared_disjoint [DecidableEq T] {st : OverlapAt T} {site : CallSite} {
     · exact .inl (feet_compared ha hb ne.symm)
     · rw [wa, wb] at write
       cases write
+  have clear : (eff5Check st callee site).isNone = true := by rw [ok]; rfl
   rcases pair with h | h
-  · exact .inl (ViewsProof.compared_apart (by rw [ok]; rfl) h write)
-  · exact .inr (ViewsProof.compared_apart (by rw [ok]; rfl) h (by rw [Bool.or_comm]; exact write))
+  · exact .inl (ViewsProof.compared_apart clear h write)
+  · exact .inr (ViewsProof.compared_apart clear h (by rw [Bool.or_comm]; exact write))
 
 end
 

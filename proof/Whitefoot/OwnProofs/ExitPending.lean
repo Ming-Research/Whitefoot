@@ -281,7 +281,7 @@ private theorem tail_names {K : Machine P → Prop} (reach : R.ReachedWith K m) 
       (p.path ≠ [] → ∃ q ∈ qs.map Prod.fst, q.root = p.root) ∧
       ∀ g rest, ({ point := entry, act, dests, origin } : Frame P) :: callers = g :: rest →
         ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ ∀ t, b.decl? x ≠ some (t, .ref) := by
-  obtain ⟨fn, _, b, _, _, _, _, hb, _, _, control, each⟩ := exit_names reach run res rfl
+  obtain ⟨fn, _, b, _, _, _, _, hb, _, _, control, each, _⟩ := exit_names reach run res rfl
   intro i p w qs rest
   obtain ⟨x, _, root, entry', part, own⟩ := each i p w qs rest
   refine ⟨x, root, entry', part, fun g below eq => ?_⟩

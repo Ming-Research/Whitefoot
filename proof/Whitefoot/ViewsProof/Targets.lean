@@ -31,11 +31,11 @@ theorem kept_noSummary {σ : Term → Term} : ∀ {steps : List FootStep}, steps
   | [], _ => rfl
   | .plain s :: rest, h => by
     simp only [List.any_cons, Bool.or_eq_false_iff] at h
-    simp only [keepOrWiden, List.any_cons, Bool.or_eq_false_iff]
+    simp only [List.map_cons, FootStep.rename, keepOrWiden, List.any_cons, Bool.or_eq_false_iff]
     exact ⟨h.1, kept_noSummary h.2⟩
   | .position s f :: rest, h => by
     simp only [List.any_cons, Bool.or_eq_false_iff] at h
-    simp only [keepOrWiden]
+    simp only [List.map_cons, FootStep.rename, keepOrWiden]
     split
     · simp only [List.any_cons, Bool.or_eq_false_iff]
       refine ⟨?_, kept_noSummary h.2⟩

@@ -134,6 +134,12 @@ def twiceBody : BodyView FTy :=
 def twiceFn : Fn FTy Clause :=
   { name := "f", boundary := bnd [refP "v", refP "w"] (ent .reads "v" [] :: appends "w"), body := some twiceBody }
 
+/-- `f` has no clause, and no type of the fixture carries an invariant. -/
+theorem no_contract_read (rd : ContractRead) : rd ∉ twiceFn.boundary.contractReads := by
+  have none_ : twiceFn.boundary.contractReads = [] := List.isEmpty_iff.mp (by decide +kernel)
+  rw [none_]
+  exact List.not_mem_nil
+
 def site (window : CodePath) : CallSite :=
   { callee := "f", args := [.ref [{ window with steps := window.steps ++ [.index "i"] }], .ref [window]] }
 
@@ -865,7 +871,7 @@ theorem made : call.Made twiceFn.boundary (usual.states "f" 0) (fun _ => 3) (sto
       · have passed : call.passed e.root = chosen e.root := rfl
         rw [at_]
         simp [passed, Loc.extend, RPlace.extend]
-    | read k _ _ mem _ _ _ => cases (show k ∈ ([] : List Clause) from mem)
+    | read rd _ mem _ _ => exact absurd mem (no_contract_read rd)
 
 /-- So what `f`'s row names is apart once it has appended twice. -/
 example (lawful : LawfulCells callCells) :
