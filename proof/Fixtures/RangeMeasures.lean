@@ -47,17 +47,17 @@ def rangeMain (lo hi : Nat) (steps : List (List (Ev T))) (others : List (Body T)
 
 /-- `fn(run) { let n = run^.len; return n; }` with the effect row `row`. -/
 def size (row : List RowEntry := [rowReads "run" [.measure Layout.len]]) : Body T :=
-  { params := [("run", "Range<u8>", .ref)], row, locals := [("n", "u64", .own)], result := some "u64",
-    nodes := [nd [store count] [1], nd [.ret (some (.leaf (bare (B "n")))) none] []] }
+  { params := [("run", "Range<u8>", .ref)], row, locals := [("n", "u64", .own)], results := ["u64"],
+    nodes := [nd [store count] [1], nd [.ret [.leaf (bare (B "n"))] none] []] }
 
 /-- `fn(run) { return run^.len; }` -/
 def sizeReturned : Body T :=
-  { size with locals := [], nodes := [nd [.ret (some (.leaf (bare count))) none] []] }
+  { size with locals := [], nodes := [nd [.ret [.leaf (bare count)] none] []] }
 
 /-- `fn(run) { let n = same(run^.len); return n; }`, where function 2 is `same`. -/
 def sizePassed : Body T :=
-  { size with nodes := [nd [.call 2 [.own (bare count)] [] (some "n") false] [1],
-      nd [.ret (some (.leaf (bare (B "n")))) none] []] }
+  { size with nodes := [nd [.call 2 [.own (bare count)] [] ["n"] false] [1],
+      nd [.ret [.leaf (bare (B "n"))] none] []] }
 
 /-- `run = &bytes[1..3]` or an empty one, and the statements that lead to `n`,
 the functions they call and the number `n` then holds. -/

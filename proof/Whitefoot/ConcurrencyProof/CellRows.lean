@@ -12,7 +12,8 @@ and each cell is left as the operation makes it of its own old value and `d`
 (`accRow_alike`). The temporary then differs too, until its release.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-over part L2's rows, for part L12.
+over part L2's rows for #2186, which proves of a derived site what
+`CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
 
 namespace Kernel

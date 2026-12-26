@@ -16,6 +16,7 @@ import Fixtures.Orders
 import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
+import Fixtures.CallInvariantsTesting
 import Fixtures.RowLengthsTesting
 import Fixtures.DispatchValues
 import Fixtures.ExactFit
@@ -74,6 +75,7 @@ import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
+import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
@@ -373,6 +375,8 @@ import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.FormedElements
 import Fixtures.ViewsCases
+import Fixtures.SeveralResults
+import Fixtures.SeveralResultsTesting
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
 import Fixtures.JoinsDefined

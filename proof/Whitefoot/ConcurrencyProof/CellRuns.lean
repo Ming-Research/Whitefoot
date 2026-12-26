@@ -14,7 +14,8 @@ machines its own run reaches; and that the others take the steps the base takes
 is what the comparison proves.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-over part L1's machine, for part L12.
+over part L1's machine for #2186, which proves of a derived site what
+`CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
 
 namespace Kernel

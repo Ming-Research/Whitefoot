@@ -27,7 +27,9 @@ def verdictOf (src : Source) : Option CertificateVerdict :=
 /-- What a call gives with a postcondition, and what it writes with a row. -/
 def helpers : List String :=
   ["fn same(k: u64) -> result: u64 pure contract {", "  ensures result == k;", "} {", "  return k;", "}",
-    "fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"]
+    "fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
+    "fn only(k: u64) -> result: unit pure contract {", "  ensures k == 1_u64;", "} {", "  if k == 1_u64 {",
+    "    return unit;", "  }", "  loop {", "  }", "}"]
 
 /-- Certificates that hold, by their steps, their loops' bodies and what
 stands before the loop. -/
@@ -48,9 +50,22 @@ def allowed : List (String × List String × List String × List String) := [
     ["if i < 32_u64 {", "  let k = i + 32_u64;", "  let seen = a^[k];", "  set a^[i] = seen;", "}"], []),
   ("the binder's value by a call", [], "let k = same(k: i);" :: guarded "k", []),
   ("an element a call writes", [], ["if i < 64_u64 {", "  put(s: &a^[i], v: i);", "}"], []),
+  ("one element after every other iteration went on", [],
+    ["if i != 1_u64 {", "  continue;", "}", "set a^[0_u64] = i;"], []),
+  ("one element after a call that returns in one iteration only", [], ["only(k: i);", "set a^[0_u64] = i;"], []),
+  ("the element after the binder's by a wrapping sum that does not wrap [OP-17]", [],
+    "let k = i +wrap 1_u64;" :: guarded "k", []),
+  ("a remainder's element below every write [OP-17]", [],
+    ["if i < 32_u64 {", "  let k = i % 4_u64;", "  let seen = a^[k];", "  let m = i + 4_u64;", "  set a^[m] = seen;", "}"], []),
   ("a whole row written by an inner loop", SiteCertificates.row,
     ["let o = words * i;", "if o < 64_u64 {", "  for (j in 0_u64..words) {", "    let at = o + j;"] ++
       (guarded "at").map ("    " ++ ·) ++ ["  }", "}"], [])]
+
+/-- Certificates of loops that run at most once: no two values of the binder
+lie in the range, so [PAR-3] asks nothing of a pair. -/
+def single : List (String × List String × List String) := [
+  ("an element written by the one iteration", ["set a^[0_u64] = i;"], []),
+  ("a binding written by the one iteration", ["set s = i;"], ["  let s = 0_u64;"])]
 
 /-- Loops of which two iterations may touch one element, one writing it. -/
 def overlapping : List (String × List String) := [
@@ -74,6 +89,11 @@ def plain (body : List String) : Source :=
 def certificates : List String :=
   (allowed.filterMap fun (what, steps, body, first) =>
     match verdictOf (fill steps body helpers (first := first)) with
+    | none => some s!"{what}: no certificate read"
+    | some (.rejected r) => some s!"{what}: rejected, {reprStr r}"
+    | _ => none) ++
+  (single.filterMap fun (what, body, first) =>
+    match verdictOf (fill [] body helpers (first := first) (clause := ["  requires count <= 1_u64;"])) with
     | none => some s!"{what}: no certificate read"
     | some (.rejected r) => some s!"{what}: rejected, {reprStr r}"
     | _ => none) ++

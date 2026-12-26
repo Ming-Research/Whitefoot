@@ -13,7 +13,8 @@ nothing (`SetPoint.marks`). A statement no statement follows has no such row: it
 reaches no control (`Dead`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-over part L2's rows, for part L12.
+over part L2's rows for #2186, which proves of a derived site what
+`CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
 
 namespace Kernel

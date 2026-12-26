@@ -302,8 +302,8 @@ that finds the element is under no place the call lists. -/
 def writtenBack : Lowered :=
   let x := ReadCover.onRing (rowWrites "r") [] [.update (ReadCover.element 0) 2 [] []]
   let same : Body T := {
-    params := [("old", "u64", .own)], result := some "u64",
-    nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }
+    params := [("old", "u64", .own)], results := ["u64"],
+    nodes := [nd [.ret [.leaf (bare (B "old"))] none] []] }
   { x with prog := x.prog ++ [same] }
 
 #eval expectEq "an element of a ring written back by a call" (shown writtenBack [writes (at_ "w" [.index ring 0])])
@@ -394,7 +394,7 @@ def emptyRange : Lowered :=
       locals := [("w", "Slots<u64>", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (storage 3 4 0 [some (u 3), some (u 4), some (u 5), none])))] [1],
-        nd [.call 1 [.ref (B "w")] [] none false] [2],
+        nd [.call 1 [.ref (B "w")] [] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
       { params := [("r", "Slots<u64>", .ref)], locals := [("e", "Range<u64>", .ref)], row := [rowReads "r"],
@@ -413,7 +413,7 @@ def variantReplaced : Lowered :=
       locals := [("e", "E", .own)],
       nodes := [
         nd [.init "e" (.leaf (lit (.agg false 0 (Parts.ofList [some (u 1), some (u 2)]))))] [1],
-        nd [.call 1 [.ref (B "e")] [B "e"] none false] [2],
+        nd [.call 1 [.ref (B "e")] [B "e"] [] false] [2],
         nd [.scopeExit [["e"]]] [3],
         nd [retStatus 0] []] },
       { params := [("r", "E", .ref)], row := [rowWrites "r"],
@@ -435,7 +435,7 @@ def entryInserted : Lowered :=
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0))),
           .init "bytes" (.leaf (lit (OwnFixture.full [.int 8 false 7, .int 8 false 97, .int 8 false 255])))] [1],
-        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] none false] [2],
+        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] [] false] [2],
         nd [.scopeExit [["table", "bytes"]]] [3],
         nd [retStatus 0] []] },
     { params := [("m", "Map<u8>", .ref), ("k", "Range<u8>", .ref)], row := [rowWrites "m", rowReads "k"],

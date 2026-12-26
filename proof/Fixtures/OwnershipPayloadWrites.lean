@@ -27,7 +27,7 @@ def heldOtherArm (row : List RowEntry) (ws : List (RPlace T)) (writes : Bool) : 
       nodes := [
         nd [.init "e" (.leaf (lit eitherWindow))] [1],
         nd [.formRef "r" (at_ "e" [.payload 0 0, .index "Slots<u8>" 0])] [2],
-        nd [.call 1 [.ref (B "e")] ws none false] [3],
+        nd [.call 1 [.ref (B "e")] ws [] false] [3],
         nd [.read (via "r")] [4],
         nd [.scopeExit [["e", "r"]]] [5],
         nd [retStatus 0] []] },
@@ -85,14 +85,14 @@ def nested (value : Owned) (variant : Nat) (ty : T) (held : List (StepR T)) : Lo
       nodes := [
         nd [.init "e" (.leaf (lit value))] [1],
         nd [.formRef "r" (at_ "e" held)] [2],
-        nd [.call 1 [.ref (B "e")] [at_ "e" [.payload 1 0]] none false] [3],
+        nd [.call 1 [.ref (B "e")] [at_ "e" [.payload 1 0]] [] false] [3],
         nd [.read (via "r")] [4],
         nd [.scopeExit [["e", "r"]]] [5],
         nd [retStatus 0] []] },
     { params := [("p", "Either", .ref)], row := [rowReads "p", rowWrites "p" [.payload 1 0]],
       nodes := [
         nd [.test (via "p") 1] [1, 2],
-        nd [.call 2 [.ref (via "p" [.payload 1 0])] [via "p" [.payload 1 0]] none false] [2],
+        nd [.call 2 [.ref (via "p" [.payload 1 0])] [via "p" [.payload 1 0]] [] false] [2],
         nd [retUnit] []] },
     { params := [("q", "u64", .ref)], row := [rowWrites "q"],
       nodes := [
@@ -125,7 +125,7 @@ def besideHeld : Lowered :=
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)]), .init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [1],
         nd [.formRef "r" (at_ "y" [.field 0])] [2],
-        nd [.call 1 [.ref (B "x")] [B "x"] none false] [3],
+        nd [.call 1 [.ref (B "x")] [B "x"] [] false] [3],
         nd [.read (via "r")] [4],
         nd [.scopeExit [["x", "y", "r"]]] [5],
         nd [retStatus 0] []] },
@@ -170,12 +170,12 @@ def primitiveField : Lowered :=
       { locals := [("x", "u64", .own)],
         nodes := [
           nd [.init "x" (.leaf (lit (u 1)))] [1],
-          nd [.call 1 [.ref (B "x")] [B "x"] none false] [2],
+          nd [.call 1 [.ref (B "x")] [B "x"] [] false] [2],
           nd [.scopeExit [["x"]]] [3],
           nd [retStatus 0] []] },
       { params := [("p", "u64", .ref)], row := [rowWrites "p"],
         nodes := [
-          nd [.call 2 [.ref (via "p")] [via "p" [.field 0]] none false] [1],
+          nd [.call 2 [.ref (via "p")] [via "p" [.field 0]] [] false] [1],
           nd [retUnit] []] },
       { params := [("q", "u64", .ref)], row := [rowWrites "q" [.field 0]],
         nodes := [nd [retUnit] []] }] }
@@ -240,14 +240,14 @@ def openedBelow : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v" [.field 0])] [via "v" [.field 0]] none false] [3],
+        nd [.call 1 [.ref (via "v" [.field 0])] [via "v" [.field 0]] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
         nd [retStatus 0] []] },
     { params := [("p", "Inner", .ref)], row := [rowWrites "p"],
       nodes := [
-        nd [.call 2 [.ref (via "p" [.field 0])] [via "p" [.field 0]] none false] [1],
+        nd [.call 2 [.ref (via "p" [.field 0])] [via "p" [.field 0]] [] false] [1],
         nd [retUnit] []] },
     { params := [("q", "u64", .ref)], row := [rowWrites "q"],
       nodes := [
@@ -298,10 +298,10 @@ def openedUpdate : Lowered :=
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
         nd [retStatus 0] []] },
-    { params := [("old", "Inner", .own), ("q", "u64", .ref)], row := [rowWrites "q"], result := some "Inner",
+    { params := [("old", "Inner", .own), ("q", "u64", .ref)], row := [rowWrites "q"], results := ["Inner"],
       nodes := [
         nd [.assign (via "q") (.leaf (lit (u 9))), .scopeExit []] [1],
-        nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+        nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 /-- While the update's callee runs, with its entry target moved to `part` of
 the state where one is given: whether its row's write and the place its
