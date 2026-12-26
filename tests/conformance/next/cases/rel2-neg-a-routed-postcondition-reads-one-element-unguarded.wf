@@ -3,7 +3,7 @@ fn find(table: &Array<u64, 8>) -> result: Result<u64, unit> reads(table) contrac
 } {
   let first = table^[0_u64];
   if first < 100_u64 {
-    return Result<u64, unit>::Ok(value: 0_u64);
+    return Ok<u64, unit>(value: 0_u64);
   }
-  return Result<u64, unit>::Err(error: unit);
+  return Err<u64, unit>(error: unit);
 }

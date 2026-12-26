@@ -65,7 +65,8 @@ use values::{Node, Path, Step, ValueId};
 use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId, FunctionId, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId,
+    FloatType, FunctionId, IntegerType,
 };
 use crate::DeclarationId;
 use crate::ir::{
@@ -711,6 +712,25 @@ impl<'f> State<'f> {
         let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
         let bits = (value as u64) & mask;
         let constant = self.interned_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        self.values.note_type(constant, checked)?;
+        Ok(Some(constant))
+    }
+
+    /// The float constant of type `ty` whose bits are `bits`, the value the
+    /// program's own constant of that type and those bits is.
+    pub(crate) fn float_constant(
+        &mut self,
+        ty: FloatType,
+        bits: u64,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let checked = CheckedType::Float(ty);
+        let Some(ir) = self.ir_type(checked) else {
+            return Ok(None);
+        };
+        let constant = self.interned_row(
+            &IrOperation::Constant(IrConstant::Float { ty: ir, bits }),
+            Vec::new(),
+        );
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
     }

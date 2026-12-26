@@ -793,12 +793,13 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
       simp only [SiteCode.rowAt, site, called]
       exact siteRow_ends formed hs act
 
-theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) := by
-  left
+theorem SiteCode.entry_caller (c : SiteCode) : (Code.entry c : SourcePt).caller = none := by
   show c.base.source.entryPt.caller = none
   unfold Source.entryPt
   split
   · exact entryWith_caller _
   · rfl
+
+theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) := .inl c.entry_caller
 
 end Kernel

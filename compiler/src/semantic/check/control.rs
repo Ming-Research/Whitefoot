@@ -684,21 +684,16 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let contract_definition =
             self.types.declarations.tree.production(node)? == Production::ContractDefine;
-        let expression_owner = if contract_definition {
-            node
+        let tree = &self.types.declarations.tree;
+        let expression_node = if contract_definition {
+            tree.definition(node)?
         } else {
-            self.types
-                .declarations
-                .tree
-                .first_child_with(node, Production::OrdinaryLetRhs)?
+            tree.first_child_with(node, Production::OrdinaryLetRhs)?
+                .map(|right| tree.first_child_with(right, Production::Expr))
+                .transpose()?
+                .flatten()
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?
         };
-        let expression_node = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(expression_owner, Production::Expr)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         // An `ordinary_let_rhs` is always self-typed [TYPE-5], so it is
         // checked with no expectation and the binder takes what it produces.
         let value = self.check_expression(context, expression_node, bindings, scope.loops.len())?;
