@@ -2,6 +2,8 @@ import Fixtures.FormedElements
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
 import Whitefoot.ViewsProof.Formed
+import Whitefoot.ViewsProof.Guarded
+import Whitefoot.ViewsProof.Realized
 
 /-!
 # What a row's path covers of a step's accesses (#2065)
