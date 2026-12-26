@@ -3,7 +3,7 @@
 //! two statements of a run may be handed out together for the storage one
 //! releases and the other borrows.
 
-use super::{Apart, FunctionRecord, MAIN, UNIQUE_APART, concrete, concrete_of, function, judged, kind, only_loop, report};
+use super::{Apart, BOUNDED_APART, FunctionRecord, MAIN, concrete, concrete_of, function, judged, kind, only_loop, report};
 use crate::lowering::tests::overlap_storage::{DISPLACED_OWNERS, IGNORED_OWNING_RANGE, OWNING_RANGE_VISIT, SWAPPED_SIBLINGS};
 
 /// Whether two iterations may share each cell the loop number `at` of `name`
@@ -44,18 +44,19 @@ fn a_cell_is_shared_where_two_iterations_may_meet_in_it() {
 /// shared, though the certificate says nothing against it.
 #[test]
 fn a_certified_loop_shares_the_cells_its_certificate_does_not_separate() {
-    let source = UNIQUE_APART
-        .replace("a: &[u64], out: &[u64]", "a: &[u64], h: &[u64], out: &[u64], sums: &[u64], hist: &[u64]")
-        .replace("reads(a), writes(out)", "reads(a), reads(h), writes(out), writes(sums), writes(hist)")
-        .replace("  requires forall bounded", "  requires h^.len == a^.len;\n  requires forall bounded")
+    let source = BOUNDED_APART
+        .replace("mirror: &[u64], pos", "mirror: &[u64], h: &[u64], pos")
+        .replace("out: &[u64])", "out: &[u64], sums: &[u64], hist: &[u64])")
+        .replace("reads(mirror), writes(out)", "reads(mirror), reads(h), writes(out), writes(sums), writes(hist)")
+        .replace("  requires pos^.len", "  requires h^.len == mirror^.len;\n  requires pos^.len")
         .replace(
-            "    set out^[a^[k]] = k;\n",
-            "    set out^[a^[k]] = k;\n    let e = a^[k];\n    if e < sums^.len {\n      set sums^[e] = sums^[e] +wrap k;\n    }\n    let x = h^[k];\n    if x < hist^.len {\n      set hist^[x] = hist^[x] +wrap 1_u64;\n    }\n",
+            "      set out^[e] = k;\n    }\n",
+            "      set out^[e] = k;\n      if e < sums^.len {\n        set sums^[e] = sums^[e] +wrap k;\n      }\n    }\n    let x = h^[k];\n    if x < hist^.len {\n      set hist^[x] = hist^[x] +wrap 1_u64;\n    }\n",
         );
     // The active checker's own verdict on it is no concern here.
     let functions = judged(&format!("{source}{MAIN}")).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
-    assert_eq!(only_loop(&functions, "distinct_slots").apart, Some(Apart::Holds));
-    assert_eq!(shared(&functions, "distinct_slots", 0), [false, true], "{}", report(&functions, "distinct_slots"));
+    assert_eq!(only_loop(&functions, "scatter_bounded").apart, Some(Apart::Holds), "{}", report(&functions, "scatter_bounded"));
+    assert_eq!(shared(&functions, "scatter_bounded", 0), [false, true], "{}", report(&functions, "scatter_bounded"));
 }
 
 /// [PAR-1] an answer rests on nothing that an iteration before establishes in
