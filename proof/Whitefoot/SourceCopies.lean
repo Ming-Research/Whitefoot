@@ -931,8 +931,7 @@ local macro "place_plain" : tactic => `(tactic|
     | with_reducible exact binding_plain displaced_plain
     | exact binding_plain (binder_plain (OpenName.plain (by name_plain)) _)
     | exact binding_plain (hidden _ _)
-    | assumption
-    | exact Place.Open.outside (by assumption))
+    | assumption)
 
 /-- Close that the parameters of an instance a statement calls have plain
 names. -/
@@ -988,9 +987,8 @@ local macro "target_open" : tactic => `(tactic|
     | with_reducible exact fun is => absurd is (Place.Open.kept (by assumption))
     | with_reducible exact fun is => absurd is hidden_kept
     | with_reducible exact target_of (by assumption)
-    | exact fun is => absurd is (binding_open (binder_open (by name_plain) _)).kept
-    | exact fun is => absurd is hidden_kept
-    | exact target_of (by assumption))
+    | with_reducible exact target_of (binding_open (binder_open (by name_plain) _))
+    | with_reducible exact fun is => absurd is (binding_open (binder_open (by name_plain) _)).kept)
 
 set_option maxHeartbeats 16000000 in
 private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : SourcePt} {pi : PosInfo}
