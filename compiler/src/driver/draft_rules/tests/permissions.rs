@@ -3,9 +3,9 @@
 
 use super::super::FrontEnd;
 use super::super::with_checked_program_using;
-use super::MAIN;
+use super::{MAIN, judge};
 use crate::semantic::kernel::permission::recording::{FunctionRecord, Recording};
-use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::permission::report::texts;
 use crate::semantic::kernel::permission::{Apart, LoopPermission, Verdict};
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::tallies::{Counting, Tally};
@@ -22,7 +22,7 @@ fn judged(items: &str, name: &str) -> FunctionRecord {
         None,
         CompilerLimits::default(),
         FrontEnd::under(RuleSet::Draft),
-        crate::VerdictScope::BUNDLE,
+        crate::VerdictScope::Bundle,
         |_, _| Ok(()),
     );
     recording
@@ -35,7 +35,7 @@ fn judged(items: &str, name: &str) -> FunctionRecord {
 
 fn report(record: &FunctionRecord) -> String {
     match &record.permissions {
-        Ok(permissions) => lines(permissions, |node| record.spell(node)).join("\n"),
+        Ok(permissions) => texts(permissions, |node| record.spell(node)).join("\n"),
         Err(failure) => failure.0.clone(),
     }
 }
@@ -321,5 +321,123 @@ fn a_width_the_loop_changes_gives_no_product_for_a_multiplied_step() {
         let counted = certified(&record);
         assert_eq!(counted.apart == Some(Apart::Holds), holds, "{source}\n{}", report(&record));
         assert_eq!(matches!(counted.verdict, Verdict::Granted), holds, "{source}\n{}", report(&record));
+    }
+}
+
+const NONE: &str = "const zero: Array<u64, 1> =[0_u64];\n\n";
+
+/// [PAR-1, PAR-2] a header invariant only the draft's rules form is a fact the
+/// iterations before establish, as any other: the inner loop's `y <= done`,
+/// and with it the domain of `k - y`, is derived in order by the outer loop's
+/// `done == k`, and by one iteration alone only where it names `k` itself.
+#[test]
+fn an_iteration_does_not_rest_on_its_loops_invariant_of_a_new_form() {
+    for (counted, behind, granted) in [
+        ("done == k", "y <= done", false),
+        ("done == k + zero[0_u64]", "y <= done", false),
+        ("done == k + zero[0_u64]", "y <= k", true),
+    ] {
+        let source = format!(
+            "{NONE}fn probe(count: u64, out: &[u64]) -> r: u64 writes(out) contract {{\n  requires count <= out^.len;\n}} {{\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: {counted}\n  ) {{\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: {behind}\n    ) {{\n      let gap = k - y;\n      set out^[k] = gap;\n      set y = k;\n    }}\n    set done = done +wrap 1_u64;\n  }}\n  return done;\n}}\n"
+        );
+        assert!(judge(&format!("{source}{MAIN}"), RuleSet::Draft).is_ok(), "accepted in order: {source}");
+        let record = judged(&source, "probe");
+        let shown = report(&record);
+        let permissions = record.permissions.as_ref().unwrap_or_else(|_| panic!("{shown}"));
+        let outer = permissions.loops.iter().find(|counted| record.spell(&counted.node).contains("counted:"));
+        let outer = outer.unwrap_or_else(|| panic!("the outer loop is judged: {shown}"));
+        assert_eq!(matches!(outer.verdict, Verdict::Granted), granted, "{counted}, {behind}: {shown}");
+    }
+}
+
+/// [PAR-1] what a call owes by a range clause, or by a clause only the
+/// draft's rules form, is an obligation of its statement: two calls that
+/// share no written place do not overlap where the first one's postcondition
+/// proves it, and do where a requirement of the function does.
+#[test]
+fn a_call_does_not_rest_on_the_call_before_for_a_requirement_with_no_shared_record() {
+    let table = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
+    for clause in ["forall low(j in 0_u64..1_u64): rows^[j] <= 7_u64", "rows^[0_u64] <= table[3_u64]"] {
+        for (given, granted) in [(String::new(), false), (format!(" contract {{\n  requires {clause};\n}}"), true)] {
+            let source = format!(
+                "{table}fn seen(rows: &Array<u64, 1>) -> r: u64 reads(rows) contract {{\n  ensures {clause};\n}} {{\n  loop @spin {{\n    if rows^[0_u64] <= 7_u64 {{\n      return rows^[0_u64];\n    }}\n  }}\n}}\n\nfn need(rows: &Array<u64, 1>) -> r: u64 reads(rows) contract {{\n  requires {clause};\n}} {{\n  return rows^[0_u64];\n}}\n\nfn probe(rows: &Array<u64, 1>) -> r: u64 reads(rows){given} {{\n  let one = seen(rows: rows);\n  let two = need(rows: rows);\n  return two;\n}}\n"
+            );
+            if granted {
+                assert!(judge(&format!("{source}{MAIN}"), RuleSet::Draft).is_ok(), "accepted: {source}");
+            }
+            let record = judged(&source, "probe");
+            assert_eq!(overlaps(&record, "let one", "let two"), granted, "{clause}: {}", report(&record));
+        }
+    }
+}
+
+/// A function whose two loops each update a cell of an array of its own, the
+/// one through `both` and the other through `pass`. `both` adds to its first
+/// referent itself and passes only its second on to `pass`, which passes its
+/// own on as the first of `both`. The loops and the two functions stand in
+/// either order.
+pub(super) fn mutual_callees(both_loop_first: bool, both_first: bool) -> String {
+    let both = "fn both(one: &u64, other: &u64, by: u64) -> result: unit writes(one), writes(other) {
+  set one^ = one^ +wrap by;
+  if 1_u64 < by {
+    let less = by / 2_u64;
+    pass(cell: other, by: less);
+  }
+  return unit;
+}
+
+";
+    let pass = "fn pass(cell: &u64, by: u64) -> result: unit writes(cell) {
+  let own = 0_u64;
+  both(one: cell, other: &own, by: by);
+  return unit;
+}
+
+";
+    let through = |binder: &str, read: &str, call: &str| {
+        format!("  for ({binder} in 0_u64..8_u64) {{\n    let {read} = a^[{binder}];\n    if {read} < 8_u64 {{\n{call}    }}\n  }}\n")
+    };
+    let by_both = through("k", "x", "      let spare = 0_u64;\n      both(one: &hist[x], other: &spare, by: k);\n");
+    let by_pass = through("m", "y", "      pass(cell: &hist[y], by: m);\n");
+    let ordered = |first: bool, one: &str, other: &str| if first { format!("{one}{other}") } else { format!("{other}{one}") };
+    format!(
+        "{}fn count(a: &Array<u64, 8>) -> result: u64 reads(a) {{\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n{}  return hist[0_u64];\n}}\n",
+        ordered(both_first, both, pass),
+        ordered(both_loop_first, &by_both, &by_pass),
+    )
+}
+
+/// [PAR-4] only the chain of calls that carry the cell has to be acyclic:
+/// `pass` hands its cell to `both`, which adds to it itself and hands it to
+/// no one. Whether a loop through either may overlap is a property of the
+/// program, so it is the same whichever loop is judged first.
+#[test]
+fn a_cycle_that_carries_another_cell_leaves_an_accumulation_in_either_order() {
+    let mut wrong = Vec::new();
+    for (both_loop_first, both_first) in [(true, true), (true, false), (false, true), (false, false)] {
+        let record = judged(&mutual_callees(both_loop_first, both_first), "count");
+        let shown = report(&record);
+        let permissions = record.permissions.as_ref().unwrap_or_else(|_| panic!("{shown}"));
+        assert_eq!(permissions.loops.len(), 2, "{shown}");
+        if !permissions.loops.iter().all(|counted| matches!(counted.verdict, Verdict::Granted)) {
+            wrong.push(format!("== the loop of `both` first: {both_loop_first}, `both` declared first: {both_first}\n{shown}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [PAR-4] a chain of calls that carries the cell back to where it started is
+/// no accumulation, whichever of its functions is asked about first: here
+/// `both` hands the cell it adds to on to `pass`, which hands it to `both`.
+#[test]
+fn a_cycle_that_carries_the_cell_leaves_no_accumulation_in_either_order() {
+    for (both_loop_first, both_first) in [(true, true), (true, false), (false, true), (false, false)] {
+        let source = mutual_callees(both_loop_first, both_first)
+            .replace("pass(cell: other, by: less);", "pass(cell: one, by: less);\n    set other^ = less;");
+        let record = judged(&source, "count");
+        let shown = report(&record);
+        let permissions = record.permissions.as_ref().unwrap_or_else(|_| panic!("{shown}"));
+        assert_eq!(permissions.loops.len(), 2, "{shown}");
+        assert!(!permissions.loops.iter().any(|counted| matches!(counted.verdict, Verdict::Granted)), "{shown}");
     }
 }

@@ -83,16 +83,13 @@ private theorem empty_keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : O
   intro ps hp
   subst hp
   have back := Sparse.unpack_pack hu
-  cases ps with
-  | nil => simp [EmptyParts, Parts.handles, Parts.allocations]
-  | vacant r =>
-    subst back
-    change (Owned.agg false 1 (.vacant r)).releaseWork = false at hw
-    exact (empty_agg.mp hw).2
-  | full x r =>
-    subst back
-    change (Owned.agg false 1 (.full x r)).releaseWork = false at hw
-    exact (empty_agg.mp hw).2
+  by_cases empty : ps = .nil
+  · subst empty
+    simp [EmptyParts, Parts.handles, Parts.allocations]
+  rw [Sparse.unpack_present empty] at back
+  subst back
+  change (Sparse.present s.numbers ps).releaseWork = false at hw
+  simpa [Owned.releaseWork, Sparse.present_handles, Sparse.present_allocations, EmptyParts] using hw
 
 /-- Removing one part of an aggregate or one entry of a map. -/
 private theorem remove_one {v w : Owned} {i : Nat} (hs : v.setAt [i] none = some w) :
@@ -2125,7 +2122,7 @@ private theorem releases_mem {tc : TypeCells Ty} {val : Valuation} {st : Store} 
 
 /-- A step's control owes the node's releases only at a scope exit. -/
 private theorem rels_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
     (hne : ∀ es rs n, ctl ≠ .scopeExit es rs n) : (nodeReleases c st0 evs).1 = [] := by
@@ -2143,7 +2140,7 @@ private theorem rels_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram
 
 /-- A release the node owes is one the step's control leaves to the strand. -/
 private theorem released_of_owed {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {l : Loc Ty} {t : Ty}
     (hl : (l, t) ∈ (nodeReleases c st0 evs).1) :
@@ -2165,7 +2162,7 @@ private theorem released_of_owed {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnP
 a creation's, a further handle's or a join's result goes to, or the one
 place the target of an update selects. -/
 theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place}
     (hq : q ∈ ctl.pendingDest) :
@@ -2250,7 +2247,7 @@ theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
 /-- An atomic statement's begin, a node's last event, leaves its binding a
 reference to the object's state [SHARE-2]. -/
 theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {x : String} {h : RPlace Ty}
     {g : List (RPlace Ty)} (hl : evs.getLast? = some (.atomicBegin x h g)) :
@@ -2339,7 +2336,7 @@ private theorem last_of_mem {α : Type} {e : α} {l : List α} (he : e ∈ l) :
 a reference variable it binds (`boundRefsHeld`), or the binding of an atomic
 statement it begins, its last event (`controlMatches`). -/
 private theorem refs_quiet {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st : Store} {act : ActId}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st : Store} {act : ActId}
     {before : Nat → Option Store} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {ctl : Control P}
     (hbr : boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 evs) = true)
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)

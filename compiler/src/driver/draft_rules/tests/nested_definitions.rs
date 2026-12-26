@@ -1,14 +1,11 @@
 //! [REL-1, REL-4, REL-6] contract definitions whose value is read below a
 //! nested subscript, which the active formation stops at. A clause that names
 //! one reads the place as written there, so both subscripts are owed defined
-//! where the clause is, and a function the active checker would have to speak
-//! for stops at the definition.
+//! where the clause is.
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
-use super::nested_subscripts::undecided;
 use super::{MAIN, judge, span};
-use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
 const HEAD: &str = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64, v: &[u8]";
@@ -72,25 +69,6 @@ fn a_call_owes_a_requirement_that_names_a_nested_definition() {
         ("a tested length", source("3_u64"), Accepted),
         ("a longer one", source("4_u64"), Rejected("REL-6", "")),
     ]);
-}
-
-/// The stop is the definition's where one clause or none names it, and every
-/// clause that names it is one the active checker did not judge.
-#[test]
-fn a_function_kept_on_the_active_verdict_stops_at_a_nested_definition() {
-    for clause in ["", "  requires width <= 3_u64;\n", "  ensures r <= width;\n", ENDS] {
-        let source = undecided(&declared("probe", &format!("{WIDTH}{INNER}{OUTER}{clause}"))) + MAIN;
-        let (verdict, made) = decisions(|| judge(&source, RuleSet::Draft));
-        let failure = verdict.expect_err(&source);
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
-        assert!(
-            made.iter().any(|(name, decision)| name.starts_with("probe") && matches!(decision, Decision::Kept { .. })),
-            "{source}{made:?}"
-        );
-    }
-    let source = undecided(&declared("probe", &format!("{INNER}{OUTER}"))) + MAIN;
-    let verdict = judge(&source, RuleSet::Draft);
-    assert!(verdict.is_ok(), "{source}{verdict:?}");
 }
 
 /// [REL-1, OP-7, OP-17] a definition over a nested definition is judged as one over

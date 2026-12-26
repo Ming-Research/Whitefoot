@@ -1,4 +1,4 @@
-import Whitefoot.Store
+import Whitefoot.Start
 
 /-!
 # Rows and what one step of a row does (EXEC-5)
@@ -25,12 +25,68 @@ inductive Family where
   | op (identity : Owned) (combine : Owned → Owned → Owned)
   | mark (constant : Owned)
 
-/-- One cell the members of an overlap site accumulate, and its family. The
-members' rows access the cell itself; when the site's permission is taken,
-the machine gives each member a copy of its own (`copyPlace`) [WAIT-2]. -/
+/-- What the members of an overlap site accumulate, and its family: one cell,
+or, with `elements`, each of the elements below `cell` that it takes, every
+one a cell of its own [PAR-4]. The row that launches the site gives them, so
+an element is known by its path and not by the members' values. The members'
+rows access the cells themselves; when the site's permission is taken, the
+machine gives each member one copy of its own (`copyPlace`) [WAIT-2]. -/
 structure Cell where
   cell : Place
   family : Family
+  elements : Option Elements := none
+
+/-- The places a cell stands for. -/
+def Cell.places (c : Cell) : CellPlaces := { toPlace := c.cell, elements := c.elements }
+
+/-- One place cell number `index` of a site stands for: the place, its family,
+and the path below a member's copy at which the copy holds its value. -/
+structure CellPart where
+  index : Nat
+  sub : Path
+  cell : Place
+  family : Family
+
+/-- The one part of cell number `i` that is one place. -/
+def Cell.part (c : Cell) (i : Nat) : CellPart := { index := i, sub := [], cell := c.cell, family := c.family }
+
+/-- The parts of a cell numbered `i`. A cell that is one place has one. -/
+def CellPart.Of (x : CellPart) (i : Nat) (c : Cell) : Prop :=
+  x.index = i ∧ x.family = c.family ∧ c.places.Part x.cell x.sub
+
+/-- The parts of the cells a site lists. -/
+def CellPart.In (x : CellPart) (cells : List Cell) : Prop :=
+  ∃ c, cells[x.index]? = some c ∧ x.Of x.index c
+
+@[simp] theorem CellPart.in_nil (x : CellPart) : x.In [] ↔ False :=
+  ⟨fun ⟨_, h, _⟩ => by simp at h, False.elim⟩
+
+theorem CellPart.In.mem {x : CellPart} {cells : List Cell} (h : x.In cells) :
+    ∃ c ∈ cells, x.family = c.family ∧ c.places.Part x.cell x.sub := by
+  obtain ⟨c, at_, _, fam, part⟩ := h
+  exact ⟨c, List.mem_of_getElem? at_, fam, part⟩
+
+theorem CellPart.In.bound {x : CellPart} {cells : List Cell} (h : x.In cells) : x.index < cells.length := by
+  obtain ⟨c, at_, _⟩ := h
+  exact (List.getElem?_eq_some_iff.mp at_).1
+
+/-- The path into the copy of a cell tells the part. -/
+theorem CellPart.In.same {x x' : CellPart} {cells : List Cell} (h : x.In cells) (h' : x'.In cells)
+    (index : x.index = x'.index) {l l' : Path} (pre : x.sub ++ l <+: x'.sub ++ l') : x = x' := by
+  obtain ⟨c, at_, _, fam, part⟩ := h
+  obtain ⟨c', at', _, fam', part'⟩ := h'
+  rw [index, at'] at at_
+  obtain rfl := Option.some.inj at_
+  obtain ⟨cell, sub⟩ := part.same part' pre
+  cases x
+  cases x'
+  simp_all
+
+/-- A cell that is one place is a part of itself. -/
+theorem Cell.part_in {c : Cell} {cells : List Cell} {i : Nat} (h : cells[i]? = some c) (one : c.elements = none) :
+    (c.part i).In cells := by
+  refine ⟨c, h, rfl, rfl, ?_⟩
+  simp [Cell.part, Cell.places, CellPlaces.Part, one]
 
 /-- A host function's identity: its qualified name in its host module
 [HOST-3]. -/
@@ -173,13 +229,19 @@ and no type whose Placement cell excludes a const item, a handle's type among
 them, is a const's type [CONST-2], so a constant's value does no work when
 released: it holds no handle and owns no allocation (`consts_static`). No two
 visible consts share a spelling [TYPE-6], so each name is given once
-(`consts_names`). A code with no constant gives none. -/
+(`consts_names`). A code with no constant gives none.
+
+A code also carries what its entry receives, which the start binds
+[PROG-3], and that a caller established it (`entryStart_formed`). A code
+that gives nothing has an entry that receives nothing. -/
 class Code (C : Type) (P : outParam Type) where
   entry : C → P
   rowAt : C → P → ActId → Row P
   consts : C → List (String × Owned) := fun _ => []
   consts_static : ∀ c, (consts c).all (fun x => !x.2.releaseWork) = true := by intro _; rfl
   consts_names : ∀ c, ((consts c).map (·.1)).Nodup := by intro _; exact List.nodup_nil
+  entryStart : C → EntryStart := fun _ => {}
+  entryStart_formed : ∀ c, (entryStart c).Formed := by intro _; exact EntryStart.formed_empty
 
 -- spec EXEC-5 c0d4d0b2f34d338c
 /-- Whether an access is defined in a store: its place exists, holds a value
@@ -220,12 +282,12 @@ inductive RowResult (P : Type) where
 
 /-- What a strand's step reaches besides its own bindings: the object its
 executing atomic statement holds, whether that statement's handle is
-read-only, and, for an overlapped member, each cell it accumulates with the
-copy that stands for it [WAIT-2]. -/
+read-only, and, for an overlapped member, the places of each cell it
+accumulates with the copy that stands for them [WAIT-2]. -/
 structure StrandReach where
   holding : List ObjId := []
   readOnly : Bool := false
-  redirect : List (Place × Place) := []
+  redirect : List (CellPlaces × Place) := []
 
 -- spec SHARE-2 18ef00b7a68701b6
 /-- The objects a write, consumption or claim is admitted under: a statement

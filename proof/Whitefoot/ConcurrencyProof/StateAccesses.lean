@@ -56,6 +56,14 @@ theorem step_pre (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
     m.trace.toList <+: n.trace.toList :=
   prefix_of_reaches reach (.step _ _ _ _ step (.refl _))
 
+/-- The start makes no event of a statement and ends no life. -/
+theorem event_late (reach : Reaches c env (Machine.start c) n) (hi : n.trace[i]? = some e)
+    (kind : e.kind = .atomicEffect o ∨ e.kind = .atomicEnd o ∨ ∃ r, e.kind = .endOfLife o r) :
+    (Machine.start c : Machine P).trace.size ≤ i :=
+  of_step reach hi fun _ mem eq => by
+    obtain ⟨_, _, _, ⟨_, _, _, made | made⟩ | ⟨_, _, _, _, _, made⟩⟩ := Machine.start_event mem <;>
+      rcases kind with h | h | ⟨_, h⟩ <;> cases made.symm.trans (eq.trans h)
+
 /-- The record a step sets is the one its strand has after it. -/
 theorem set_look {u : Machine P} {X : Strand P} (strands : u.strands = m.strands) (look : m.strand? s = some x)
     (id : x.id = X.id) : (u.setStrand X).strand? s = some X := by
@@ -398,20 +406,22 @@ theorem statements (reach : Reaches c env (Machine.start c) m) : ∀ o, Statemen
   intro o
   constructor
   · intro y hy held
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases held
-  · intro t z ht
-    simp [Machine.start] at ht
+  · intro t z ht kind
+    exact absurd (inside ht) (Nat.not_lt.mpr (event_late (env := env) (.refl _) ht (.inl kind)))
 
 /-! ## The life of an object -/
 
-/-- Each event of a longer trace is of a step whose premises hold. -/
-theorem turn_at (T : Turn c env J V den m n src) (hi : n.trace[i]? = some e) :
+/-- Each event of a longer trace that is not the start's is of a step whose
+premises hold. -/
+theorem turn_at (T : Turn c env J V den m n src) (first : (Machine.start c : Machine P).trace.size ≤ i)
+    (hi : n.trace[i]? = some e) :
     ∃ m₀ m₁ s, StepOn c env n m₀ m₁ s ∧ Turn c env J V den m₀ m₁ s ∧ m₀.trace.size ≤ i ∧
       m₁.trace[i]? = some e ∧ m₀.trace.size ≤ m.trace.size := by
   by_cases less : i < m.trace.size
-  · obtain ⟨m₀, m₁, s, on, low, here⟩ := locate T.reach i e ((getElem?_of_prefix T.pre less).symm.trans hi)
+  · obtain ⟨m₀, m₁, s, on, low, here⟩ := locate T.reach i e first ((getElem?_of_prefix T.pre less).symm.trans hi)
     exact ⟨m₀, m₁, s, ⟨on.before, on.step, on.after.tail T.step⟩, T.earlier on, low, here, by omega⟩
   · exact ⟨m, n, src, ⟨T.reach, T.step, .refl _⟩, T, Nat.le_of_not_lt less, hi, Nat.le_refl _⟩
 
@@ -501,7 +511,7 @@ theorem owed_ended (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun m : Machine P => ∀ t ∈ m.strands, ∀ o r, Pending.endOfLife o r ∈ t.pending →
     ∃ e ∈ m.trace.toList, e.kind = .handleEnd o) ?_ ?_ reach
   · intro t ht o r mem
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     subst ht
     cases mem
   · intro a b src before ih step t ht o r mem
@@ -580,7 +590,7 @@ theorem begin_in (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
 theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o where
   begun := by
     intro t z ht kind
-    obtain ⟨m₀, m₁, s', on, T₀, low, here, size⟩ := turn_at T ht
+    obtain ⟨m₀, m₁, s', on, T₀, low, here, size⟩ := turn_at T (event_late T.next ht (.inl kind)) ht
     obtain ⟨s, x, h, seen, next, rfl, look, mode, _⟩ := effect_at on.before on.step low here kind
     obtain ⟨_, m₂, m₃, y, f, callers, store, evs, on', look', ran, _⟩ :=
       beganAt on.before s x o h seen next look mode
@@ -593,7 +603,7 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
         (own_use on.step low here (by rw [kind]; rfl)).1.symm
   ended := by
     intro t j z w lt ht hj kind later
-    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T hj
+    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T (event_late T.next hj (Or.imp_right Or.inr later)) hj
     have pre₀ := prefix_of_reaches on.before (.step _ _ _ _ on.step on.after)
     have pre₁ := StepOn.pre on
     have ht₁ := at_made on ht (Nat.lt_trans lt (inside here))
@@ -624,7 +634,7 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
         simp [held] at none
   closes := by
     intro d y hd kind
-    obtain ⟨m₀, m₁, s', on, _, low, here, _⟩ := turn_at T hd
+    obtain ⟨m₀, m₁, s', on, _, low, here, _⟩ := turn_at T (event_late T.next hd (.inr (.inl kind))) hd
     obtain ⟨_, _, _, _, _, completes⟩ := end_at on.before on.step low here kind
     obtain ⟨_, w, hw, rest⟩ := completes.last d y o low here kind
     exact ⟨w, at_longer (StepOn.pre on) hw, rest⟩
@@ -634,17 +644,22 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
     have not : w.kind ≠ .create o := fun again => by
       have := create_once T.next hi hc again made
       omega
-    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T hc
+    rcases Nat.lt_or_ge c' (Machine.start c : Machine P).trace.size with brought | later
+    · exact start_creates_first less (at_start T.next (Nat.lt_trans less brought) hi) (at_start T.next brought hc)
+        named made
+    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T later hc
     have fresh := (create_new on.before on.step low here made).1
     by_cases old : i < m₀.trace.size
     · have hi₀ := at_earlier on hi old
-      obtain ⟨m₂, m₃, s₂, on', low', here'⟩ := locate on.before i w hi₀
+      rcases Nat.lt_or_ge i (Machine.start c : Machine P).trace.size with brought | later
+      · exact stays (.refl _) on.before (start_names (start_mem on.before brought hi₀) named) fresh
+      obtain ⟨m₂, m₃, s₂, on', low', here'⟩ := locate on.before i w later hi₀
       exact stays on'.before (.step _ _ _ _ on'.step on'.after)
         (named_there (T₀.earlier on') low' here' named not) fresh
     · exact named_there T₀ (Nat.le_of_not_lt old) (at_made on hi (Nat.lt_trans less (inside here))) named not fresh
   last := by
     intro k x r hk life
-    obtain ⟨m₀, m₁, s', on, _, low, here, size⟩ := turn_at T hk
+    obtain ⟨m₀, m₁, s', on, _, low, here, size⟩ := turn_at T (life_late T.next hk life) hk
     obtain ⟨s, y, r', rest, _, _, look, owes, _⟩ := life_new on.before on.step low here life
     obtain ⟨e, he, ends⟩ := owed_ended on.before y (List.mem_of_find?_eq_some look) o r'
       (by rw [owes]; exact List.mem_cons_self)
@@ -657,7 +672,7 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
   dead := by
     intro t k z x r ht hk kind life
     refine Nat.lt_of_not_le fun le => ?_
-    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T ht
+    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T (event_late T.next ht (.inl kind)) ht
     obtain ⟨s, y, h, seen, next, rfl, look, mode, _⟩ := effect_at on.before on.step low here kind
     by_cases old : k < m₀.trace.size
     · obtain ⟨ob, found, live⟩ := HeldLive.All.passed T₀.before.counted ⟨on.before, .refl _⟩ y
@@ -821,7 +836,8 @@ theorem accesses (on : StepOn c env n m₀ m₁ src) (low : m₀.trace.size ≤ 
 /-- Every access to an object's state is classified. -/
 theorem classified (reach : Reaches c env (Machine.start c) n) (hi : n.trace[i]? = some e)
     (kind : e.kind = .access a) (root : a.place.root = .state o) : Classified n o i e := by
-  obtain ⟨m₀, m₁, s, on, low, here⟩ := locate reach i e hi
+  obtain ⟨m₀, m₁, s, on, low, here⟩ :=
+    locate reach i e (of_step reach hi fun _ mem eq => Machine.start_event_access mem a (eq.trans kind)) hi
   have pre := StepOn.pre on
   rcases accesses on low here kind root with
     ⟨t, z, all⟩ | ⟨q, d, next, _, hd, made, same⟩ | ⟨q, d, r, less, hd, life, same⟩
