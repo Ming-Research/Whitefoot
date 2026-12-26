@@ -187,7 +187,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
   -- The type both views give the parameter's referent.
   obtain ⟨sig', entered', _, _, params', _⟩ := h.reads.declared f hf decl declared
   obtain rfl := Option.some.inj (entered.symm.trans entered')
-  obtain ⟨rootTy, _, _, equations, decls⟩ := h.bindings f hf entry fa 0 cb point enter body
+  obtain ⟨rootTy, _, _, equations, decls⟩ := h.bindings f hf entry fa 0 cb point enter callee
   have rooted : rootTy u.root = some ty := by
     have mem := param
     rw [ctx, params'] at mem

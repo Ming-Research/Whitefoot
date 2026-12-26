@@ -515,14 +515,13 @@ private theorem binders_subst_used (other : List.lookup x m = none) (c : RangeCl
       rw [subst_subst]
       exact through_map self b.hi h
     · have free' : x ∉ b.var :: V := fun mem => (List.mem_cons.1 mem).elim (fun eq => apart eq.symm) free
-      have later := binders_subst_used other c bs _ _ _ _ (scope ++ [_])
-        (fun b0 hb0 => hsub b0 (List.mem_cons_of_mem _ hb0)) h h' free'
-      rcases later with used | ⟨none_, here⟩
-      · exact .inl used.right
-      · refine .inr ⟨fun b0 hb0 => ?_, here⟩
-        rcases List.mem_cons.1 hb0 with rfl | hb0
-        · exact apart
-        · exact none_ b0 hb0
+      refine (binders_subst_used other c bs _ _ _ _ _ (fun b0 hb0 => hsub b0 (List.mem_cons_of_mem _ hb0)) h h'
+        free').elim (fun used => .inl (UsedThrough.right used)) ?_
+      rintro ⟨none_, here⟩
+      refine .inr ⟨fun b0 hb0 => ?_, here⟩
+      rcases List.mem_cons.1 hb0 with rfl | hb0
+      · exact apart
+      · exact none_ b0 hb0
 
 /-- **A clause that reads through a name makes a use through it after a
 capture-avoiding substitution of other names.** -/

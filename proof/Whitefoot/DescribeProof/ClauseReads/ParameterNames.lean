@@ -1,5 +1,6 @@
-import Whitefoot.Safety
-import Whitefoot.StateReading
+import Whitefoot.DescribeStatements
+import Whitefoot.SyntaxProof.Compose
+import Whitefoot.SyntaxProof.RenderInverseTree
 import Whitefoot.TypeProof.BoundaryNames
 
 /-!
