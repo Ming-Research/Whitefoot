@@ -298,7 +298,7 @@ theorem holds_put {st : State σ} {a a' : ArrivalAt σ} {u : SValuation} {r o : 
               intro he
               rw [he, List.append_nil] at ht
               exact h4 (ht ▸ List.prefix_refl _)
-            have h6 : m'.at? q = some w := by
+            have h6 : m'.at? q = some w' := by
               have h := r1 []
               rw [List.append_nil, Writes.at_nil] at h
               exact h
