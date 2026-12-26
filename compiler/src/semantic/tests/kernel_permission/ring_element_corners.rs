@@ -67,7 +67,7 @@ fn a_formation_reads_each_place_it_may_name_wherever_it_is_written() {
         )
     };
     let chosen = |turned: &str| {
-        format!("  let p = r;\n  if flag {{\n    set p = other;\n  }}\n  if 0_u64 < p^.len {{\n    let e = &p^[0_u64];\n    place_front(window: {turned}, value: 1_u64);\n  }}\n")
+        format!("  let p = r;\n  if flag {{\n    set p = other;\n  }}\n  let e = &p^[0_u64];\n  place_front(window: {turned}, value: 1_u64);\n")
     };
     let front = |window: &str| format!("  place_front(window: {window}, value: 1_u64);\n");
     let branch = "  if flag {\n    let e = &r^[0_u64];\n  }\n";

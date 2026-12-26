@@ -5,7 +5,7 @@
 //! place it may name, attributed after resolution to the nearest place a row
 //! can name, and nothing where that place is local.
 
-use super::{MAIN, assert_accepted, judge, rejected};
+use super::{MAIN, assert_accepted, judge};
 use crate::RuleSet;
 
 struct Case {
@@ -136,7 +136,7 @@ fn a_row_states_the_read_of_every_ring_element_a_formation_may_name() {
 #[test]
 fn a_formation_in_a_local_ring_or_under_a_write_asks_for_no_entry() {
     let local = "fn probe() -> result: unit pure {\n  let ring = ring_new::<u64, 4>();\n  place_front(window: &ring, value: 1_u64);\n  let e = &ring[0_u64];\n  let boxed = box_ring_new::<u64>(capacity: 4_u64);\n  place_front(window: &boxed.inner, value: 1_u64);\n  let f = &boxed.inner[0_u64];\n  return unit;\n}\n";
-    let swapped = "fn probe(a: &Ring<u64, 4>, i: u64, j: u64) -> result: unit writes(a[i]), writes(a[j]) contract {\n  requires i < a^.len;\n  requires j < a^.len;\n  requires i < j;\n} {\n  swap(first: &a^[i], second: &a^[j]);\n  return unit;\n}\n";
+    let swapped = "fn probe(a: &Ring<Box<u64>, 4>, i: u64, j: u64) -> result: unit writes(a[i]), writes(a[j]) contract {\n  requires i < a^.len;\n  requires j < a^.len;\n  requires i < j;\n} {\n  swap(first: &a^[i], second: &a^[j]);\n  return unit;\n}\n";
     for source in [local, swapped] {
         for rules in [RuleSet::Active, RuleSet::Draft] {
             assert_accepted(&format!("{source}{MAIN}"), rules);
@@ -144,9 +144,10 @@ fn a_formation_in_a_local_ring_or_under_a_write_asks_for_no_entry() {
     }
 }
 
-/// [PAR-3, REF-1] the read a formation makes is of the element the iteration
-/// writes, so a certificate that separates the elements covers it too; with no
-/// step it separates nothing.
+/// [PAR-3, PRF-1, REF-1] the read a formation makes is of the element its
+/// iteration writes, so a certificate over distinct elements holds, by its step
+/// or by the one derivation alone. The step is not redundant: the writes
+/// accumulate, but the reads must be separated.
 #[test]
 fn a_certificate_over_distinct_ring_elements_covers_their_formations() {
     let scatter = |steps: &str| {
@@ -154,6 +155,7 @@ fn a_certificate_over_distinct_ring_elements_covers_their_formations() {
             "fn scatter(hist: &Ring<u64, 4>, keys: &[u64]) -> result: unit reads(keys), writes(hist) contract {{\n  requires forall distinct(p in 0_u64..keys^.len, q in 0_u64..keys^.len) when keys^[p] == keys^[q]: p == q;\n}} {{\n  let count = keys^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n{steps}    }}\n  ) {{\n    let at = keys^[k];\n    if at < hist^.len {{\n      let cell = &hist^[at];\n      set cell^ = cell^ +wrap 1_u64;\n    }}\n  }}\n  return unit;\n}}\n{MAIN}"
         )
     };
-    assert_accepted(&scatter("      use distinct(i, j);\n"), RuleSet::Draft);
-    assert_eq!(rejected(&scatter(""), RuleSet::Draft).0.rule_id(), Some("PAR-3"));
+    for steps in ["      use distinct(i, j);\n", ""] {
+        assert_accepted(&scatter(steps), RuleSet::Draft);
+    }
 }
