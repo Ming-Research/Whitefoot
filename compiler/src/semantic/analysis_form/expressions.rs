@@ -1,12 +1,14 @@
 //! Expressions: each checked expression becomes the instructions that
 //! evaluate it, its subscripts and operands first, in source order.
 
+use std::collections::HashMap;
+
 use super::super::model::{
-    CheckedArrayRoot, CheckedBufferRoot, CheckedContainerRoot, CheckedExpression, CheckedMode,
+    CheckedArrayRoot, CheckedBufferRoot, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedMode,
     CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeRoot, CheckedRangeSource,
     CheckedSegmentSelect, CheckedSegmentSource, CheckedType, CheckedValue,
 };
-use super::super::places::{NamingForm, Places, named_place};
+use super::super::places::{NamingForm, PlaceStep, Places, named_place, substituted_steps};
 use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::Builder;
 use super::roots::Parts;
@@ -64,7 +66,8 @@ impl Builder<'_> {
                 };
                 self.owe_at_carrier(expression)?;
                 let result = if *consume_root {
-                    self.take(parts, ty, node, false, Vec::new(), Vec::new())?
+                    let emptied = self.reached(CheckedPlaceRoot::Binding(*binding), []);
+                    self.take(parts, ty, node, false, Vec::new(), Vec::new(), emptied)?
                 } else {
                     self.read(parts, ty, node, false)?
                 };
@@ -211,7 +214,11 @@ impl Builder<'_> {
                 let mut parts = self.binding_parts(*binding, None)?;
                 parts.steps.extend(self.steps(path, node)?);
                 self.owe_at_carrier(expression)?;
-                self.take(parts, ty, node, true, Vec::new(), cleanup.clone())
+                let emptied = self.reached(
+                    CheckedPlaceRoot::Binding(*binding),
+                    path.iter().map(CheckedPlaceStep::place_step),
+                );
+                self.take(parts, ty, node, true, Vec::new(), cleanup.clone(), emptied)
             }
             CheckedExpression::BufferMeasure { measure, root } => {
                 let parts = self.buffer_parts(root, node)?.with(IrStep::Measure(*measure));
@@ -360,7 +367,11 @@ impl Builder<'_> {
                 parts.steps.extend(fields.iter().map(|field| IrStep::Field(*field)));
                 self.owe_at_carrier(expression)?;
                 if *consume_root {
-                    self.take(parts, ty, node, false, residual_drops.clone(), Vec::new())
+                    let emptied = self.reached(
+                        CheckedPlaceRoot::Binding(*binding),
+                        fields.iter().copied().map(PlaceStep::Field),
+                    );
+                    self.take(parts, ty, node, false, residual_drops.clone(), Vec::new(), emptied)
                 } else {
                     self.read(parts, ty, node, false)
                 }
@@ -564,6 +575,7 @@ impl Builder<'_> {
         Ok(result)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn take(
         &mut self,
         parts: Parts,
@@ -572,6 +584,7 @@ impl Builder<'_> {
         in_place: bool,
         residual_drops: Vec<super::super::model::CheckedProjectedDrop>,
         cleanup: Vec<super::super::model::CheckedOwnedTakeCleanup>,
+        written_places: Places,
     ) -> Built<IrValueId> {
         let place = self.place(parts)?;
         let result = self.value(ty)?;
@@ -583,6 +596,7 @@ impl Builder<'_> {
                 in_place,
                 residual_drops,
                 cleanup,
+                written_places,
             },
         );
         Ok(result)
@@ -809,6 +823,29 @@ impl Builder<'_> {
         }
     }
 
+    /// The places a call writes through the reference actual `argument`: each
+    /// path the callee's row writes, below every place the actual may name
+    /// [EFF-5]. The call's row names a position by a parameter, whose value
+    /// here stays unknown.
+    fn written_through(&self, argument: &CheckedExpression, rows: &[&[CheckedEffectStep]]) -> Places {
+        if rows.is_empty() {
+            return Places::default();
+        }
+        let actual = match (named_place(argument), argument) {
+            (Some(named), _) => self.reached(named.root, named.steps.into_iter().chain(named.suffix)),
+            (
+                None,
+                CheckedExpression::UserCall {
+                    result_borrow: Some(borrow),
+                    ..
+                },
+            ) => self.reached(borrow.root, borrow.path.iter().copied()),
+            (None, _) => Places::default(),
+        };
+        let unknown = HashMap::new();
+        Places::join(rows.iter().map(|steps| actual.below(substituted_steps(steps, &unknown))))
+    }
+
     fn place_reach(
         &mut self,
         root: CheckedPlaceRoot,
@@ -874,19 +911,21 @@ impl Builder<'_> {
                 .copied()
                 .ok_or(self.failure)?;
             let reference = if mode.is_reference() {
-                let written = match formal_effects.as_deref() {
+                let rows = match formal_effects.as_deref() {
                     Some(effects) => {
                         let declaration = callee
                             .parameter_declarations
                             .get(position)
                             .ok_or(self.failure)?;
-                        effects.writes.iter().any(|write| write.root == *declaration)
+                        let writes = effects.writes.iter().filter(|write| write.root == *declaration);
+                        writes.map(|write| write.steps.as_slice()).collect::<Vec<_>>()
                     }
-                    None => callee
-                        .parameter_writes
-                        .get(position)
-                        .is_some_and(|writes| !writes.is_empty()),
+                    None => {
+                        let writes = callee.parameter_writes.get(position).into_iter().flatten();
+                        writes.map(Vec::as_slice).collect()
+                    }
                 };
+                let written = !rows.is_empty();
                 let roots = self.reference_roots(argument, written)?;
                 if written {
                     for root in &roots {
@@ -895,7 +934,12 @@ impl Builder<'_> {
                         }
                     }
                 }
-                Some(IrReference { roots, written })
+                let written_places = self.written_through(argument, &rows);
+                Some(IrReference {
+                    roots,
+                    written,
+                    written_places,
+                })
             } else {
                 None
             };

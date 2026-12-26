@@ -124,6 +124,7 @@ fn calling_itself(function: &CheckedFunction, declaration: &NodePath) -> Checked
             drops: Vec::new(),
         }]),
         reference_origins,
+        place_sets: sets,
         ..CheckedFunction::declared(function.id, function.declaration, function.module, &function.name, function.result)
     }
 }

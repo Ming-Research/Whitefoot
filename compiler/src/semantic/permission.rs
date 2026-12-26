@@ -138,7 +138,7 @@ use super::model::{
 use super::places::{
     CaptureId, CapturedRange, CapturedValue, Listing, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
     ResolvedPlace, SeparationOracle, UnprovedSeparations, named_place, places_overlap,
-    range_separation_candidate,
+    range_separation_candidate, substituted_steps,
 };
 use crate::NodePath;
 
@@ -2016,8 +2016,11 @@ impl<'check> Program<'check> {
                     footprint.unresolved = Some(node.clone());
                     continue;
                 };
+                // This analysis does not hold the call's argument values, so
+                // each position a row names by a parameter stays unknown and
+                // no family separates it [checker-facts].
                 for mut place in roots {
-                    place.path.extend(substituted_steps(path));
+                    place.path.extend(substituted_steps(&path.steps, &HashMap::new()));
                     let access = Access {
                         place,
                         argument: node.clone(),
@@ -2095,37 +2098,6 @@ fn statement_value(statement: &CheckedStatement) -> Option<&CheckedExpression> {
         CheckedStatement::Match { scrutinee, .. } => Some(scrutinee),
         _ => None,
     }
-}
-
-/// The resolved steps of one declared [EFF-1] path below its substituted root.
-///
-/// An index or range position of a signature names a value parameter of the
-/// same callable, and [EFF-5] replaces it with the value that parameter's own
-/// argument supplies. This analysis does not hold the call's argument values,
-/// so such a position becomes an unknown captured value, which no admitted
-/// family separates [checker-facts]. That is conservative in the direction
-/// permission must fail in: an unknown index overlaps every index.
-fn substituted_steps(path: &CheckedStatePath) -> Vec<PlaceStep> {
-    path.steps
-        .iter()
-        .map(|step| match step {
-            super::model::CheckedEffectStep::Field(field) => PlaceStep::Field(*field),
-            super::model::CheckedEffectStep::Deref => PlaceStep::Deref,
-            super::model::CheckedEffectStep::Payload { variant, field } => PlaceStep::Payload {
-                variant: *variant,
-                field: *field,
-            },
-            super::model::CheckedEffectStep::Index(_) => PlaceStep::Index(CapturedValue::unknown()),
-            super::model::CheckedEffectStep::Page(_) => PlaceStep::Page(CapturedValue::unknown()),
-            super::model::CheckedEffectStep::Range { .. } => PlaceStep::Range(CapturedRange {
-                start: CapturedValue::unknown(),
-                end: CapturedValue::unknown(),
-                all: false,
-            }),
-            super::model::CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
-            super::model::CheckedEffectStep::Measure(measure) => PlaceStep::Measure(*measure),
-        })
-        .collect()
 }
 
 /// A write or consumption of a place whose type is or holds a shared handle

@@ -91,7 +91,7 @@ use super::super::model::{
 use super::super::permission::{PermissionSeparationProof, PermissionSeparationQuery};
 use super::super::places::{
     BindingSummary, CaptureId, CapturedRange, CapturedTerm, CapturedValue, NamingForm, PlaceMap,
-    PlaceStep, ResolvedPlace, SeparationOracle, WindowPart, named_place,
+    PlaceStep, ResolvedPlace, SeparationOracle, WindowPart, named_place, substituted_steps,
 };
 use super::super::postcondition::{
     CheckedPostcondition, NormalizedRelation, ParameterDenotation, PostconditionPlaceRoot,
@@ -2620,6 +2620,7 @@ mod indexed_goal_kill_tests {
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
+            place_sets: std::sync::Arc::default(),
             entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
@@ -2882,6 +2883,7 @@ mod range_argument_kill_tests {
                 .iter()
                 .map(|places| sets.all(places))
                 .collect(),
+            place_sets: std::sync::Arc::default(),
             entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: Default::default(),

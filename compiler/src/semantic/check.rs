@@ -2536,6 +2536,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
+            place_sets: std::sync::Arc::clone(&self.types.places),
             entry_reference_statements: std::mem::take(&mut self.body.entry_reference_statements)
                 .into_iter()
                 .collect(),

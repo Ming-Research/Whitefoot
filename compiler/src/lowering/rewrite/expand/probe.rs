@@ -378,6 +378,7 @@ fn probe(
             displaces_live_value: false,
             releases_displaced_storage: false,
             atomic_read_out: false,
+            written_places: CheckedPlaces::default(),
         }),
     ];
     step.origins = vec![origin; 2];
