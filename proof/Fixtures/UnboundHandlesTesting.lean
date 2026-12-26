@@ -41,8 +41,9 @@ private def isEndOfLife (o : ObjId) : Event → Bool
 
 /-- What fails of the release of the handle the statement at `[at_]` of `main`
 makes: its hidden slot leaves scope and one handle ends between the statement's
-phase 15 and the next statement, whose object lives on there where `lives` says so and has ended its
-life elsewhere, and no object is left at the end of the run. -/
+phase 15 and the next statement; the handle's object lives on there where
+`lives` says so and has ended its life elsewhere; and no object is left at the
+end of the run. -/
 private def releaseProblems (at_ : Nat) (lives : Bool) (ms : List (Machine SourcePt)) : List String :=
   let left := (ms.getLast?.map (·.objects.filter (·.2.live))).getD []
   problem left.isEmpty s!"{left.length} objects live at the end of the run" ++
