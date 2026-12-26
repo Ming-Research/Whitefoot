@@ -9,9 +9,9 @@ A statement whose value a call returned, or that made an object, goes on at its
 phase 1, where its row first takes the value out of the hidden binding that
 holds it: by a read or, of a type without copy, by a consumption [OWN-16]. No
 act of its edge names that binding, so from there on the row's store is the
-arrival's but for the slot (`Emptied`, `Past`). No root of the state is a slot
-and no reference selects a place of one, so the acts are taken as though the
-value had stayed.
+arrival's but for the slot (`Past`). No root of the state is a slot and no
+reference selects a place of one, so the acts are taken as though the value had
+stayed.
 -/
 
 namespace Kernel
@@ -19,14 +19,6 @@ namespace Kernel
 namespace FormsProof
 
 open StrandLocal DescribeProof.Formed
-
-/-- The store `s` holds what `t` does but at the root `x`, where it holds the
-same or nothing. -/
-structure Emptied (x : Root) (t s : Store) : Prop where
-  same : SameOn (fun r => r ≠ x) t s
-  slot : s.root? x = none ∨ s.root? x = t.root? x
-
-theorem Emptied.refl (x : Root) (t : Store) : Emptied x t t := ⟨.refl _, .inr rfl⟩
 
 section Take
 
@@ -42,15 +34,6 @@ structure SlotFree (strand : Strand SourcePt) (x : String) : Prop where
   trace : Unreferred m.trace (.binding f.readAct x)
   records : ∀ next t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t acc →
     RefsApart (.binding f.readAct x) acc
-
-variable (R src m s f st0) in
-/-- The strand's row came to stand before `row` in the store `s0`, which lacks
-at most the slot `x` of what the arrival after its acts holds. -/
-structure Past (strand : Strand SourcePt) (x : String) (row : Row SourcePt) (acc : List RowEvent)
-    (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (s0 : Store) : Prop where
-  path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row s0 acc
-  valid : ValidAs m s f.readAct acc (st0.applyAll done) a
-  emptied : Emptied (.binding f.readAct x) a.store s0
 
 /-- The taking of a value out of its slot. -/
 theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k : Held → Row SourcePt} {Site : Prop}
@@ -101,24 +84,11 @@ theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k :
             emptied := by
               rw [is]
               exact ⟨⟨fun r ne => Store.root?_setRoot_other _ _ ne, fun _ _ _ => Iff.rfl⟩,
-                .inl (Store.root?_setRoot_self _ _ _)⟩ }
+                .inl (Store.root?_setRoot_self _ _ _), rfl⟩ }
           refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;>
             simp only [execRow, same, hd, hg, hp, Bool.false_eq_true, ↓reduceIte] at eq
           · exact rest.1 t' events c eq
           · exact rest.2 why eq
-
-/-- What a row past its slot leaves for the end of its edge. -/
-theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x row acc done a s0)
-    (unnamed : ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ x) :
-    RowLeaves m s f.readAct acc s0 (st0.applyAll done) a [] [x] [] where
-  valid := by
-    rw [List.append_nil]
-    exact past.valid
-  beside := ⟨fun r ne => past.emptied.same.root r (ne _ (List.mem_singleton.2 rfl)),
-    fun c n ne => past.emptied.same.act c n (ne _ (List.mem_singleton.2 rfl))⟩
-  apart := fun y mem => .inr (by
-    rw [List.mem_singleton.1 mem]
-    exact unnamed)
 
 /-- No root leaves scope where a test's row goes on, the bindings `established`
 of its own among them or not. -/

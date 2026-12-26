@@ -1407,6 +1407,7 @@ import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Holes
 import Whitefoot.DescribeProof.Forms.Eaten
 import Whitefoot.DescribeProof.Forms.Moving
+import Whitefoot.DescribeProof.Forms.Emptied
 import Whitefoot.DescribeProof.Forms.EndedOwners
 import Whitefoot.DescribeProof.Forms.Holding
 import Whitefoot.DescribeProof.Forms.PartMoves
@@ -1426,6 +1427,7 @@ import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
+import Whitefoot.DescribeProof.Forms.SetAfter
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.Forms.Closing

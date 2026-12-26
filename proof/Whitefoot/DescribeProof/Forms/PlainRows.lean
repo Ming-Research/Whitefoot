@@ -195,14 +195,7 @@ theorem onward_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd f
   obtain ⟨name, pos, phase, caller⟩ := pt
   rcases plain_phase group with late | eight | ⟨one, kind⟩ | ⟨none_, _⟩
   · refine leaving_takes row late (fun x mem y there => ?_) begun
-    have is : x = hiddenName "result" pos := by
-      unfold takenNames at mem
-      split at mem
-      · split at mem
-        · exact List.mem_singleton.1 mem
-        · cases mem
-      · cases mem
-    rw [is]
+    rw [taken_slot mem]
     exact (unnamed y there).2 pos
   · obtain rfl : phase = 8 := eight
     by_cases kind : pi.stmt.prod = "atomic_stmt"
