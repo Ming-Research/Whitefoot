@@ -1084,7 +1084,7 @@ proof already read:
   Until #1918 `resultsLandDead` asked for a primitive type, which [OP-12]
   does not.
 
-`fitsF` keeps its definition; its docstring now states the convention.
+`fitsF` kept its definition; its docstring states the convention.
 
 Routes weighed. Each was not taken for the reason given:
 
@@ -2147,7 +2147,9 @@ no place one side selects covers the base of a range the other selects
 (item 922's question `apart-base`, option 1; "Block D's part 5" below). `RowApartSound`
 (proved, `rowApartSound`) concludes that stronger meaning. Part L6 answers `.apart` at a node of a function
 by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
-case is true by `RowApartSound`. That statement's premise
+case is true by `RowApartSound` where no parallel group's permission was taken.
+Where members overlap, that statement speaks of the parameters the row names
+([S5-PREMISES/2095.md](S5-PREMISES/2095.md)). Its premise
 `EntryCallMade` asks that the start be an ordinary call whose arguments EFF-5
 accepts, and `ArgumentsStillSelectAt` that its paths, as those of any other
 call, still select what was passed. The
@@ -9218,8 +9220,9 @@ alongside the five guards above.
   is accepted. Changing the word type to `Pair` still passed typing,
   though the integer 1 fails `fitsTy` for that type. This is a test of
   the abstract interface, not a source program. `windowShapedExcept`
-  represents the three descriptor words as integers, `fitsF` checks an
-  integer by `tc.primitive`, and `LawfulCells` gives no primitive-word
+  represents the three descriptor words as integers, `fitsF` checked an
+  integer by `tc.primitive` alone then ([LEAN-L4/1879.md](LEAN-L4/1879.md)
+  says what it asks now), and `LawfulCells` gave no primitive-word
   law (#1637 has since added one, `LawfulCells.word_primitive`). Call typing
   requires that fact where a measure is passed by reference.
 
