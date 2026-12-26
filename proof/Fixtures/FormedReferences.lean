@@ -115,7 +115,7 @@ def copied : Source :=
 /-- The part `q` of the run that `r` led to. -/
 def cut : Source :=
   six ["  let k = 1_u64;", "  let r = &a[k..5_u64];", "  let q = &r^[k..3_u64];", "  set k = 2_u64;",
-    "  set r = &a[3_u64..6_u64];", "  set q^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"]
+    "  set r = &a[3_u64..6_u64];", "  set q^[0_u64] = 1_u64;", "  set a[5_u64] = 2_u64;"]
 
 /-- `r` leads to `b`, one of two arrays. -/
 def branched : Source :=

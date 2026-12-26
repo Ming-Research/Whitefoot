@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.ConcurrencyProof.StandingFrames Whitefoot.ConcurrencyProof.FlowRows Whitefoot.ReferenceLedgerProof Fixtures.Probe2149 Fixtures.Flow2149 Fixtures.Ledger2149
+        Whitefoot.ReferenceLedgerProof Fixtures.FormedReferences Fixtures.DerivedSites Fixtures.SiteCertificates Fixtures.MemberProbe
     steps:
       - uses: actions/checkout@v7
         with:

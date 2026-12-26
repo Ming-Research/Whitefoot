@@ -33,7 +33,7 @@ private theorem mapM_ok {A B E : Type} {f : A → Except E B} :
   | [], ys, h => by
     simp only [List.mapM_nil] at h
     cases h
-    exact ⟨fun _ mem => by cases mem, fun _ mem => by cases mem⟩
+    exact ⟨fun _ mem => (by cases mem), fun _ mem => (by cases mem)⟩
   | x :: l, ys, h => by
     simp only [List.mapM_cons] at h
     cases first : f x with
@@ -107,7 +107,8 @@ private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {ou
         rw [here] at one
         simp only [Option.any_some, Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_false'] at one
         simp only [Option.all_some, Bool.and_eq_true]
-        exact ⟨by simpa [bne] using one.1, one.2⟩
+        have ne : (q == p) = false := one.1
+        exact ⟨by simp only [bne, ne, Bool.not_false], one.2⟩
 
 /-- The sites derived for a source are such. -/
 theorem sitesKeepReferences (base : SourceCodeK) :
@@ -205,8 +206,7 @@ theorem passed_other (h : w.names.contains r = false) (all : List BoundTarget) (
     split
     · rename_i yes
       have := (List.mem_filter.mp (List.mem_of_elem_eq_true yes)).1
-      rw [List.elem_eq_true_of_mem this] at h
-      cases h
+      simp [this] at h
     · rfl
 
 /-- What each variable refers to after a node's step is listed at every node
@@ -340,8 +340,9 @@ theorem step_quiet {names : List String} (at' : stmtAt c.f.body p = some t) (kee
 theorem step_after {names : List String} (all : List BoundTarget) (x : BoundTarget) :
     (c.stepAt names (p, 4)).passed r all x = x := by
   have none_ : (c.stepAt names (p, 4)).header = none := by
-    show (c.headerAt (p, 4)).map _ = none
     have : c.headerAt (p, 4) = none := by simp [FnReads.headerAt]
+    unfold FnReads.stepAt
+    dsimp only
     rw [this]
     rfl
   unfold FlowStep.passed
@@ -578,6 +579,7 @@ theorem of_flows (at_ : HoldsAt prm src f0 L f.act ((FnReads.of prm src f0).node
 
 /-! ### A run -/
 
+omit M in
 /-- The strand past the statements of a run it launches: what the variables
 refer to, `x`, is listed where each of its statements begins and where its edge
 is taken after the run. -/
@@ -594,7 +596,7 @@ theorem along {s : SourceSite} (keeps : ∀ p ∈ s.positions, (FnReads.of prm s
       n' ∈ (FnReads.of prm src f0).flowEdges (p, 4) → ∀ r, x r ∈ (flow prm src f0).at_ n' r := by
   have C := RefFlow.of_closes closed
   have reads := RefFlow.of_reads (FnReads.of prm src f0)
-  obtain ⟨b, i0, split⟩ : ∃ b i, s.first = b ++ [i] := ⟨_, _, (List.dropLast_append_getLast placed).symm⟩
+  obtain ⟨b, i0, split⟩ : ∃ b i, s.first = b ++ [i] := ⟨_, _, (List.dropLast_concat_getLast placed).symm⟩
   have node0 : (FnReads.of prm src f0).node f.point.pos f.point.phase = (b ++ [i0], 0) := by
     rw [zero, FlowRows.node_plain (by omega), ← first, split]
     rfl
@@ -616,23 +618,23 @@ theorem along {s : SourceSite} (keeps : ∀ p ∈ s.positions, (FnReads.of prm s
     rw [← same r]
     exact this
   have start : ∀ {k}, k < s.count → b ++ [i0 + k] ∈ s.positions := fun lt => pos.mpr ⟨_, lt, rfl⟩
+  -- From a listed beginning on.
+  have on : ∀ {k : Nat} {y : String → BoundTarget}, k < s.count →
+      (∀ r, y r ∈ (flow prm src f0).at_ (b ++ [i0 + k], 0) r) →
+      (∀ r, ((FnReads.of prm src f0).stepAt (flow prm src f0).names (b ++ [i0 + k], 0)).passed r
+        ((flow prm src f0).at_ (b ++ [i0 + k], 0) r) (y r) = x r) →
+      ∀ n', n' ∈ (FnReads.of prm src f0).flowEdges (b ++ [i0 + k], 0) ∨
+        n' ∈ (FnReads.of prm src f0).flowEdges (b ++ [i0 + k], 4) → ∀ r, x r ∈ (flow prm src f0).at_ n' r := by
+    intro k y lt here same n' edge
+    have step0 := quiet (start lt) here same
+    obtain ⟨keep, t, at', _⟩ := keeps _ (start lt)
+    rcases edge with edge | edge
+    · exact step0 n' edge
+    · exact quiet (start lt) (step0 _ (FlowRows.to_kept (c := FnReads.of prm src f0) at' keep).2)
+        (fun r => step_after _ _) n' edge
   have every : ∀ k, k < s.count → ∀ n', n' ∈ (FnReads.of prm src f0).flowEdges (b ++ [i0 + k], 0) ∨
       n' ∈ (FnReads.of prm src f0).flowEdges (b ++ [i0 + k], 4) → ∀ r, x r ∈ (flow prm src f0).at_ n' r := by
     intro k
-    -- From a listed beginning on.
-    have on : ∀ {y : String → BoundTarget}, k < s.count →
-        (∀ r, y r ∈ (flow prm src f0).at_ (b ++ [i0 + k], 0) r) →
-        (∀ r, ((FnReads.of prm src f0).stepAt (flow prm src f0).names (b ++ [i0 + k], 0)).passed r
-          ((flow prm src f0).at_ (b ++ [i0 + k], 0) r) (y r) = x r) →
-        ∀ n', n' ∈ (FnReads.of prm src f0).flowEdges (b ++ [i0 + k], 0) ∨
-          n' ∈ (FnReads.of prm src f0).flowEdges (b ++ [i0 + k], 4) → ∀ r, x r ∈ (flow prm src f0).at_ n' r := by
-      intro y lt here same n' edge
-      have step0 := quiet (start lt) here same
-      obtain ⟨keep, t, at', _⟩ := keeps _ (start lt)
-      rcases edge with edge | edge
-      · exact step0 n' edge
-      · exact quiet (start lt) (step0 _ (FlowRows.to_kept (c := FnReads.of prm src f0) at' keep).2)
-          (fun r => step_after _ _) n' edge
     induction k with
     | zero => exact fun lt => on lt (at_ closed) fun r => (hx r).symm
     | succ k ih =>
@@ -662,6 +664,7 @@ theorem along {s : SourceSite} (keeps : ∀ p ∈ s.positions, (FnReads.of prm s
   obtain ⟨k, lt, rfl⟩ := pos.mp hp
   exact every k lt
 
+omit M in
 /-- An entry a run makes of one of its statements is that of a call evaluated
 in the launching activation, or the statement in a member of its own. -/
 private theorem entry_shape {s : SourceSite} {inside : Option MemberAt} {act : ActId} {refs : List (String × Held)}
@@ -722,21 +725,26 @@ theorem of_siteRow {s : SourceSite} (keeps : s.KeepsReferences prm src) (fn : s.
     rw [form] at keeps role
     obtain ⟨some_, placed, keeps⟩ := keeps
     have zero : f.point.phase = 0 := by
-      split at role
-      · rename_i eq _
-        cases eq
-      all_goals first
-        | exact role
-        | exact role.elim
-        | contradiction
+      cases caller : f.point.caller with
+      | none =>
+        rw [caller] at role
+        exact role
+      | some r =>
+        rw [caller] at role
+        cases r with
+        | call _ => exact (show False from role).elim
+        | member _ => exact role
+        | launch range _ _ =>
+          cases range with
+          | none => exact role
+          | some _ => exact (show False from role).elim
     have node0 : (FnReads.of prm src f0).node f.point.pos f.point.phase = (f.point.pos, 0) := by
       rw [zero, FlowRows.node_plain (by omega)]
       rfl
     have here : f.point.pos ∈ s.positions := by
       refine List.mem_map.mpr ⟨0, List.mem_range.mpr some_, ?_⟩
-      rw [← first]
-      conv => rhs; rw [← List.dropLast_append_getLast placed]
-      rw [List.getLast?_eq_getLast placed]
+      obtain ⟨b, i, eq⟩ : ∃ b i, s.first = b ++ [i] := ⟨_, _, (List.dropLast_concat_getLast placed).symm⟩
+      rw [← first, eq, List.dropLast_concat, List.getLast?_concat]
       rfl
     obtain ⟨keep0, t0, at0, _⟩ := keeps _ here
     dsimp only
@@ -754,7 +762,7 @@ theorem of_siteRow {s : SourceSite} (keeps : s.KeepsReferences prm src) (fn : s.
                 ((FnReads.of prm src f0).node f.point.pos f.point.phase)).passed r
                   ((flow prm src f0).at_ ((FnReads.of prm src f0).node f.point.pos f.point.phase) r)
                   (L.now (FnReads.of prm src f0) f.act r).target ∈ (flow prm src f0).at_ n' r := fun closed =>
-          M.along keeps leads first placed zero closed holds fun _ => rfl
+          along keeps leads first placed zero closed holds fun _ => rfl
         split
         · exact .outside _
         · rename_i last target ends
@@ -821,7 +829,7 @@ theorem of_siteRow {s : SourceSite} (keeps : s.KeepsReferences prm src) (fn : s.
         have row : t.stmt ∈ rowStmts f0 f.point.pos t.stmt := List.mem_cons_self
         have inward : (FnReads.of prm src f0).node a.1 a.2 ∈ (FnReads.of prm src f0).flowEdges (f.point.pos, 3) := by
           refine FlowRows.to_onward (c := FnReads.of prm src f0) (a := (a, passed)) at' row (.inl rfl) ?_
-          rw [← first] at enters ⊢
+          rw [← first]
           rw [← enters]
           exact FlowRows.first_onward (c := FnReads.of prm src f0) tests
         have outward : (FnReads.of prm src f0).node f.point.pos (leavePhase 1) ∈
@@ -1032,12 +1040,18 @@ theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences pr
       refine M.of_siteRow (sites s mem) at_.1.1 at_.1.2 ?_ before
       have role := at_.2
       cases form : s.form <;> cases caller : f.point.caller with
-      | none => simpa [form, caller] using role
+      | none => first
+        | (simp [form, caller] at role; done)
+        | (simp [form, caller] at role ⊢; exact role)
       | some r =>
         cases r with
         | call _ => simp [form, caller] at role
         | member _ => first | (simp [form, caller] at role; exact role.1) | (simp [form, caller] at role)
-        | launch range _ _ => cases range <;> simpa [form, caller] using role
+        | launch range _ _ =>
+          cases range <;> first
+            | (simp [form, caller] at role; done)
+            | (simp [form, caller]; done)
+            | (simp [form, caller] at role ⊢; exact role)
     · rw [params, source]
       exact M.of_callRow
     · have fn : v.fn = f.point.fn := before.1.1 v (by unfold SourcePt.inside; rw [role])
@@ -1107,7 +1121,7 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
     (texts : ReaderTexts c.base.params c.base.source) {env : Env} {m : Machine SourcePt} {L : Ledger}
     (h : Followed c env m L) :
     Reaches c env (Machine.start c) m ∧
-      (m.ended = none → StandingFrames.On (Listed c.base.params c.base.source L) m) := by
+      (m.ended = none → StandingFrames.On (FollowedRefs.Listed c.base.params c.base.source L) m) := by
   induction h with
   | start =>
     refine ⟨.refl _, fun _ => ?_⟩
@@ -1117,7 +1131,7 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
     subst hy
     refine StandingFrames.at_run rfl fun g hg => ?_
     rw [List.mem_singleton.mp hg]
-    show Listed _ _ _ _ c.base.source.entryPt
+    show FollowedRefs.Listed _ _ _ _ c.base.source.entryPt
     unfold Source.entryPt
     cases main : c.base.source.fn? "main" with
     | none =>
@@ -1204,7 +1218,6 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
             rw [ite_eq_left alive, ite_eq_left rfl, Option.getD_some, RefFlow.binds_target]
             unfold RefFlow.nodeAt
             rw [reads]
-            rfl
           · unfold Ledger.step
             rw [frame]
             dsimp only
