@@ -278,7 +278,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
       List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
     have ready := FirstEvent.access ok
     simp only [Bool.and_eq_true, List.all_eq_true] at checked
-    obtain ⟨⟨named, captured⟩, _⟩ := checked
+    obtain ⟨⟨⟨named, captured⟩, _⟩, _⟩ := checked
     have valid : ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
         FirstEvent.Valid (a.bindRef x [.path ⟨.state x, []⟩]).holders y := by
       rintro y (through | key)

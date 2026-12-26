@@ -336,7 +336,7 @@ theorem does_ahead_declare (row : AtReads R src env m prior s f st0 strand fn st
         (RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root } (Place.binding f.readAct root) h) next
         (s0.setRoot (.binding f.readAct root) (some h)) := .write (by rw [same]) hd (put s0)
     obtain ⟨b, out, more, store, placed, left⟩ := row.writes.takes s f strand row.ready row.at_ _ (st0.applyAll done) a
-      held acc (along.inRow ahead.valid edge) (Place.binding f.readAct root) (some h) _ written
+      held acc (along.inRow ahead.valid edge) trivial (Place.binding f.readAct root) (some h) _ written
       (fun _ => .inl ⟨_, _, _, _, _, _, ahead.path, move, by simp, rfl⟩) (put a.store)
     obtain ⟨after, listed⟩ := edge
     have formed := row.formed _ after listed

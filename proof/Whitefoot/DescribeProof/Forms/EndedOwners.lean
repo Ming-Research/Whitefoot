@@ -72,7 +72,7 @@ theorem Lagging.release (row : AtReads R src env m prior s f st0 strand fn stmt 
     | some _ => rfl
   have put : a.store.put (Place.binding f.readAct c) none = some (a.store.setRoot (.binding f.readAct c) none) := rfl
   obtain ⟨b, out, more, store, placed, left⟩ := row.writes.takes s f strand row.ready row.at_ _ (st0.applyAll done) a
-    held acc (along.inRow lag.valid edge) (Place.binding f.readAct c) none _
+    held acc (along.inRow lag.valid edge) trivial (Place.binding f.readAct c) none _
     (fun v _ covers => ⟨whole_place covers plain known at_, rfl⟩) (fun _ => .inr releases) put
   have gone : b.store.root? (.binding f.readAct c) = none := by rw [store, Store.root?_setRoot_self]
   have off : ∀ (q : Place) held, b.store.get? q = some held → held.targets.isNone = false →
