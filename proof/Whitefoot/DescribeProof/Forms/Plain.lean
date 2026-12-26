@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
@@ -32,7 +33,7 @@ structure ReadAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
   next : pi.next = followingWith fn.body pt.pos
   reads : (pi.stmt, rd, fuel, pt.pos, written) ∈ rowReads prm sp src fn pt
   kind : pi.stmt.prod = s0.stmt.prod
-  group : stmtGroup prm sp src pi.stmt pt.phase = .plain
+  group : stmtGroup prm sp src pi.stmt pt.phase = pointGroup prm sp src pt
   whole : pt.phase = 0 → pi.stmt = s0.stmt ∧ written = id
 
 /-- What the acts of a point read, as `symEdgesOf` gives it. -/
@@ -41,23 +42,54 @@ def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : 
   { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := referentPlaceAt fn pt.pos,
     litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src }
 
+theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
+    ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧
+      pi.fuel = s0.stmt.tokens.length * 4 + 8 ∧ pi.next = followingWith fn.body pt.pos := by
+  cases known : posInfo fn pt.pos with
+  | none =>
+    unfold posInfo at known
+    rw [stands] at known
+    cases known
+  | some pi =>
+    unfold posInfo at known
+    rw [stands] at known
+    have known := Option.some.inj known
+    subst known
+    exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A point whose row is its own statement's: no stage of a returned list, and
+no part moved. -/
+theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src s0.stmt pt.phase = none)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none) :
+    ∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
+  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
+  refine ⟨pi, {
+    row := fun act => ?_
+    edges := ?_
+    scope := scope
+    fuels := fuels
+    next := next
+    reads := ?_
+    kind := by rw [stmt]
+    group := ?_
+    whole := fun _ => ⟨stmt, rfl⟩ }⟩
+  · unfold sourceRowOf sourceRowWith
+    simp only [caller, fn_, info, stmt, scope, listed, moved]
+  · unfold symEdgesOf
+    simp only [stands, listed, moved, stmt]
+    rfl
+  · unfold rowReads
+    rw [stands, stmt]
+    exact List.mem_append_left _ List.mem_cons_self
+  · unfold pointGroup
+    simp only [fn_, Option.bind_some, info, stmt, scope, listed, moved]
+
 theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
     (group : pointGroup prm sp src pt = .plain) :
     ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
-  have info : ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧
-      pi.fuel = s0.stmt.tokens.length * 4 + 8 ∧ pi.next = followingWith fn.body pt.pos := by
-    cases known : posInfo fn pt.pos with
-    | none =>
-      unfold posInfo at known
-      rw [stands] at known
-      cases known
-    | some pi =>
-      unfold posInfo at known
-      rw [stands] at known
-      have known := Option.some.inj known
-      subst known
-      exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
-  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := info
+  have same := group
+  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   unfold pointGroup at group
   simp only [fn_, Option.bind_some, info, stmt, scope] at group
   cases listed : listStage? prm src s0.stmt pt.phase with
@@ -71,25 +103,8 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
     simp only [listed] at group
     cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
     | none =>
-      simp only [moved] at group
-      refine ⟨pi, actReads prm sp src fn pt, s0.stmt.tokens.length * 4 + 8, id, {
-        row := fun act => ?_
-        edges := ?_
-        scope := scope
-        fuels := fuels
-        next := next
-        reads := ?_
-        kind := by rw [stmt]
-        group := by rw [stmt]; exact group
-        whole := fun _ => ⟨stmt, rfl⟩ }⟩
-      · unfold sourceRowOf sourceRowWith
-        simp only [caller, fn_, info, stmt, scope, listed, moved]
-      · unfold symEdgesOf
-        simp only [stands, listed, moved, stmt]
-        rfl
-      · unfold rowReads
-        rw [stands, stmt]
-        exact List.mem_append_left _ List.mem_cons_self
+      obtain ⟨pi, read⟩ := statement_row (sp := sp) caller fn_ stands listed moved
+      exact ⟨pi, _, _, _, read⟩
     | some m =>
       simp only [moved] at group
       by_cases first : pt.phase = 0
@@ -115,10 +130,11 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
             next := next
             reads := ?_
             kind := Formed.partMove_prod moved
-            group := group
+            group := group.trans same.symm
             whole := fun e => absurd e first }⟩
           · unfold sourceRowOf sourceRowWith
             simp only [caller, fn_, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
+            rfl
           · unfold symEdgesOf
             simp only [stands, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
             rfl
@@ -128,6 +144,64 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
             unfold heldMoves
             rw [stands]
             simp [listed, moved]
+
+section Begins
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
+  {st0 : State (R.setting src)} {inputs : SValuation → Prop} {pi : PosInfo} {rd : ActReads (R.setting src)}
+  {fuel : Nat} {written : Tree → Tree}
+
+/-- A strand that stands at a statement's row stands as a form is read by. -/
+theorem Here.atPoint (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env)
+    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ [])
+    (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
+    AtPoint R src m s f st0 strand fn f.point pi rd fuel := by
+  obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads arms
+  rw [read.edges] at some_ listed
+  exact {
+    ready := h.ready
+    at_ := h.at_
+    fn_ := h.fn_
+    plain := h.reach_plain
+    named := h.named
+    pos := rfl
+    released := fun pt gone => premises.reads.places.leaving pt f.readAct gone
+    bindings := fun q ph => leaving_own (params_own premises.reads h.mem) _ _ q ph
+    scope := read.scope
+    fuels := read.fuels
+    next := read.next
+    laws := premises.laws
+    wellFormed := h.wellFormed
+    formed := fun acts after mem => by
+      have all := h.formed _ mem
+      rw [actsFormed_append, Bool.and_eq_true] at all
+      exact all.1
+    listed, some_ }
+
+/-- No act is taken yet, and the row that comes to be executed is the
+statement's. -/
+theorem Here.begun (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (validity : ReadsTrace (R.setting src) (R.history src))
+    (row : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
+    (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
+    Begun R src m prior s f st0 inputs strand fn f.point pi [] (R.reading src m prior s f) inputs := by
+  refine ⟨h.along, ?_⟩
+  have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand) validity
+  rw [row, read.row f.act, ← h.own] at stood
+  exact stood
+
+/-- What a form of the plain group is read by. -/
+theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
+    (writes : WritesTake R src env m prior)
+    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ [])
+    (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
+    AtRow R src env m prior s f st0 strand fn f.point pi rd fuel written :=
+  { h.atPoint premises arms read with expressions, writes, reads := read.reads }
+
+end Begins
 
 /-- The phases of the plain group. -/
 theorem plain_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s phase = .plain) :
