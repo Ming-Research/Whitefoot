@@ -174,6 +174,13 @@ def HeaderLoc.plain (l : HeaderLoc) : Bool :=
     | .place _ => true
     | .run _ => false
 
+/-- A storage path's steps in a shape, each subscript standing for any
+value. -/
+def SPath.shape (p : SPath) : List ShapeStep :=
+  p.map fun
+    | .index _ => .place (.index "*")
+    | s => .place s
+
 /-- The storage steps of a shape. -/
 def shapeStorage (steps : List ShapeStep) : SPath :=
   steps.filterMap fun
