@@ -1322,6 +1322,7 @@ import Whitefoot.ConcurrencyProof.SourceTails
 import Whitefoot.ConcurrencyProof.JoinsOwed
 import Whitefoot.ConcurrencyProof.OwedPoints
 import Whitefoot.ConcurrencyProof.OwedRows
+import Whitefoot.ConcurrencyProof.AtomicInside
 import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
@@ -1427,7 +1428,14 @@ import Whitefoot.DescribeProof.Forms.Narrowing
 import Whitefoot.DescribeProof.Forms.Carrying
 import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.Opening
+import Whitefoot.DescribeProof.Others.Open
+import Whitefoot.DescribeProof.Others.Nesting
+import Whitefoot.DescribeProof.Others.Stages
 import Whitefoot.DescribeProof.Forms.Began
+import Whitefoot.DescribeProof.Forms.Came
+import Whitefoot.DescribeProof.Others.LastBegan
+import Whitefoot.DescribeProof.Forms.Inside
+import Whitefoot.DescribeProof.Others.Holds
 import Whitefoot.DescribeProof.Arrivals
 import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.ArrivalReads
