@@ -19,8 +19,9 @@ An accepted program has one observable behavior fixed by the language; no build 
 - rejected: an agent proposed dropping the separate licence to merge equal pure calls once a general sentence stands; the owner rejected it, because the condition for which calls may merge would be lost and each compiler writer would derive it anew.
 
 ### decision proved-facts-may-reach-the-backend
-Every fact the checker has discharged may be given to the backend as attributes, flags, metadata or assumptions; a supplied fact adds no runtime branch and changes no verdict [DIAG-2].
+A discharged fact may reach the backend in any form, in an overlapped member only as the overlap judgment derives the member's obligations; it adds no runtime branch and changes no verdict [DIAG-2].
 - replaced: A supply confined to disjointness and independence facts as attributes and metadata, never an assumption, was on main; the owner changed it, because correctness comes first and performance is pursued on top of it, and a proved fact is correct to state in any form the backend reads.
+- replaced: supplying every discharged fact, in overlapped members too, was on main; the architect changed it for the owner, because a fact that rests on an earlier statement or on a loop's invariants may be false when the member arrives.
 
 ### decision the-specification-has-no-ground-ledger
 The specification stands on its own, and the design tree, not an index or ledger in the specification, holds the reasons for its rules.

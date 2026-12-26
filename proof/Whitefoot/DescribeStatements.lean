@@ -7,7 +7,7 @@ import Whitefoot.SourceRootTypes
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
 
-SAFE-2 rests on `Describes`: each strand that executes a row next is reached
+SAFE-2 rests on `ArrivalsDescribedIn`: each strand that executes a row next is reached
 by a symbolic run at its point. For the executions in which no overlap site's
 permission is taken, `DescribeProof/Compose.lean` proves it from the statements
 of this file, by induction on the execution. They are six pieces, each with an
@@ -1715,6 +1715,6 @@ def PiecesDescribe : Prop :=
     StartedCallsPrecede → SiteStepsTaken →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
     DescribePremises w permits src env →
-      SymCode.Ordered (R.symbolic src) ∧ DescribedKind (R := R) src env NoneTaken
+      SymCode.Ordered (R.symbolic src) ∧ DescribedInOrder (R := R) src env
 
 end Kernel
