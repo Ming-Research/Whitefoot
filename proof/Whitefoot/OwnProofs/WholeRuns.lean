@@ -30,7 +30,7 @@ variable {C P Ty : Type} [Code C P]
 
 /-- The execution as a run whose steps are the machine's. -/
 def run (R : Realized C P Ty) : SeqRun C P Ty :=
-  { R with order := .machine, Goes := fun m src m' => stepAt R.code R.env m src = some m' }
+  { R with order := .machine, idle := fun _ => false, Goes := fun m src m' => stepAt R.code R.env m src = some m' }
 
 theorem run_passes {R : Realized C P Ty} {a b : Machine P} : R.run.Passes a b ↔ Reaches R.code R.env a b := by
   constructor
@@ -61,7 +61,7 @@ theorem run_passesAbove {R : Realized C P Ty} {s : StrandId} {d : Nat} {a b : Ma
 
 theorem run_at {R : Realized C P Ty} {m : Machine P} :
     R.run.At m ↔ Reaches R.code R.env (Machine.start R.code) m :=
-  ⟨fun h => run_passes.mp h.2, fun h => ⟨⟨⟨fun _ _ _ lt => lt⟩, fun _ path =>
+  ⟨fun h => run_passes.mp h.2, fun h => ⟨⟨⟨⟨fun _ _ _ lt => lt⟩, ⟨fun _ _ no => (by cases no), fun _ no => (by cases no), rfl⟩⟩, fun _ path =>
     ⟨run_passes.mp path, fun _ _ => rfl, fun _ _ goes => goes⟩⟩, run_passes.mpr h⟩⟩
 
 private theorem at_eq (R : Realized C P Ty) : R.run.At = Reaches R.code R.env (Machine.start R.code) :=
@@ -72,7 +72,7 @@ private theorem passes_eq (R : Realized C P Ty) : R.run.Passes = Reaches R.code 
 
 theorem run_running {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} :
     R.run.Running m s st f ↔ RunningFrame R.code R.env m s st f :=
-  and_congr run_at Iff.rfl
+  and_congr ((and_iff_left rfl).trans run_at) Iff.rfl
 
 private theorem running_eq (R : Realized C P Ty) : R.run.Running = RunningFrame R.code R.env :=
   funext fun _ => funext fun _ => funext fun _ => funext fun _ => propext run_running

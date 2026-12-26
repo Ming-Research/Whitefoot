@@ -758,11 +758,11 @@ theorem step (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (exit
       cases frames : st.frames with
       | nil => simp [frames] at hss
       | cons f callers =>
-        have running : R.Running m st.id st f :=
-          ⟨reach.2.2.1, live, found, due, mode, callers, frames⟩
         cases ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [frames, ran] at hss
         | ok store evs ctl =>
+          have running : R.Running m st.id st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran⟩, live, found, due, mode, callers, frames⟩
           have res : R.result m st f = .ok store evs ctl := ran
           simp only [frames, ran] at hss
           obtain ⟨fn, j, b, node, T⟩ := row_taken keeps starts reach run count listed names running frames res

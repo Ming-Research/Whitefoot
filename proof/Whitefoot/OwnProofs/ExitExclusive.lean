@@ -221,13 +221,13 @@ theorem step_framesOwn {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : S
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have hrun : R.Running m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
-        obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
-        have hFf : ∀ g ∈ f :: callers, OwnFrame ord st.id g := by rw [← hfr]; exact hF
-        have hf := hFf f List.mem_cons_self
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
+          have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
+          obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
+          have hFf : ∀ g ∈ f :: callers, OwnFrame ord st.id g := by rw [← hfr]; exact hF
+          have hf := hFf f List.mem_cons_self
           rw [hex] at hrz
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)

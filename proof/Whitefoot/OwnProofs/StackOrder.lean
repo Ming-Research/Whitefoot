@@ -2123,10 +2123,10 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       cases hfr : st.frames with
       | nil => simp [hfr] at hu
       | cons f callers =>
-        have run : R.Running m sid st f := ⟨h.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at hu
         | ok t evs ctl =>
+          have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res⟩, hend, hs, hp, hmode, callers, hfr⟩
           have post : Refs R.order t := rowRefs h run inv.1 res
           obtain ⟨fn, j, _, hrz⟩ := realizes_at h.1 run
           rw [res] at hrz
@@ -2321,7 +2321,7 @@ theorem waitingPlaces {m : Machine P} {st : Strand P} {K : Machine P → Prop} (
   have same : (Mode.host (m₀.counts f.origin).hostCalls d ws n out : Mode P) = .host k dest writes next produced :=
     mode
   cases same
-  exact ⟨_, _, rfl, hostPlaces (st := x) (f := f) (h.earlier made.running.1 (.step _ _ _ (.strand _) step path)) made.running made.row⟩
+  exact ⟨_, _, rfl, hostPlaces (st := x) (f := f) (h.earlier made.running.1.1 (.step _ _ _ (.strand _) step path)) made.running made.row⟩
 
 /-- The place a strand waits for the host's outcome at is one its first
 frame's activation reaches. -/

@@ -1093,7 +1093,7 @@ theorem live_of (hfrom : R.StepFrom m s st m') : m.ended = none := by
 
 theorem running_of (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) : R.Running m s st f :=
-  ⟨hfrom.1.2.2.1, live_of hfrom, hfrom.2.2.1, hp, hm, callers, hfr⟩
+  ⟨⟨hfrom.1.2.2.1, hfrom.1.2.2.1.busy hfrom.2.2.2.1 hfrom.2.2.1 hp hm hfr⟩, live_of hfrom, hfrom.2.2.1, hp, hm, callers, hfr⟩
 
 /-- The node a realized row runs, its states and what the step's checks say of
 it. -/

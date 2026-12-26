@@ -1313,17 +1313,17 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have hrun : R.Running m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
-        obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
-        have hjn := joins_at hreal hrun
-        have atf : AtNodes R.nodeOf (f :: callers) := by rw [← hfr]; exact hshape.frames
-        have kf : ∀ i ∈ f.children, ChildOf R.tc R.prog R.nodeOf m.strands f i :=
-          hshape.children f (by rw [hfr]; exact List.mem_cons_self)
-        have kc : ∀ g ∈ callers, ∀ i ∈ g.children, ChildOf R.tc R.prog R.nodeOf m.strands g i :=
-          fun g hg => hshape.children g (by rw [hfr]; exact List.mem_cons_of_mem _ hg)
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
+          have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
+          obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
+          have hjn := joins_at hreal hrun
+          have atf : AtNodes R.nodeOf (f :: callers) := by rw [← hfr]; exact hshape.frames
+          have kf : ∀ i ∈ f.children, ChildOf R.tc R.prog R.nodeOf m.strands f i :=
+            hshape.children f (by rw [hfr]; exact List.mem_cons_self)
+          have kc : ∀ g ∈ callers, ∀ i ∈ g.children, ChildOf R.tc R.prog R.nodeOf m.strands g i :=
+            fun g hg => hshape.children g (by rw [hfr]; exact List.mem_cons_of_mem _ hg)
           rw [hex] at hrz hjn
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)

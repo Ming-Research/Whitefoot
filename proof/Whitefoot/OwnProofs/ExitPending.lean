@@ -267,11 +267,11 @@ private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} 
       cases hfr : st.frames with
       | nil => simp [hfr] at step
       | cons f callers =>
-        have run : R.Running m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, mode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at step
         | ok store es ctl =>
+          have run : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
           obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
           rw [res] at hz

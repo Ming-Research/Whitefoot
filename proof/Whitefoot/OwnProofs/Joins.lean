@@ -208,7 +208,7 @@ theorem startAgrees : StartAgrees := by
   let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
   let st : Strand P := { id := [], frames := [f] }
   have hrun : R.Running (Machine.start R.code) [] st f :=
-    ⟨⟨sound, .refl _⟩, rfl, rfl, rfl, rfl, [], rfl⟩
+    ⟨⟨⟨sound, .refl _⟩, sound.1.2.entry⟩, rfl, rfl, rfl, rfl, [], rfl⟩
   obtain ⟨fn, j, hpoint, hs⟩ := realizes_at hr hrun
   change R.nodeOf (Code.entry R.code) = _ at hpoint
   rw [he] at hpoint

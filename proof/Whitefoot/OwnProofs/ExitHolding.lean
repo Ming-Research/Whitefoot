@@ -35,7 +35,7 @@ theorem start_body {K : Machine P → Prop} (h : R.ReachedWith K m) : ∃ b, R.p
   have hrun : R.Running (Machine.start R.code : Machine P) []
       { id := [], frames := [{ point := Code.entry R.code, act := ([], 0), origin := [] }] }
       { point := Code.entry R.code, act := ([], 0), origin := [] } :=
-    ⟨h.2.2.1.start, rfl, by first | rfl | simp [Machine.strand?, Machine.start], rfl, rfl,
+    ⟨⟨h.2.2.1.start, h.2.2.1.idles.entry⟩, rfl, by first | rfl | simp [Machine.strand?, Machine.start], rfl, rfl,
       [], rfl⟩
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 hrun
   have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
@@ -158,11 +158,11 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have hrun : R.Running m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
+          have hrun : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)

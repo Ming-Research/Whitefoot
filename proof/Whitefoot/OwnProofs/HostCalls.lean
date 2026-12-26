@@ -124,10 +124,10 @@ theorem step_waits {R : SeqRun C P Ty}
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have hrun : R.Running m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
+          have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
           have ok : (ctl.realizable || ctl.concurrent) = true := by
             obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
             rw [hex] at hrz

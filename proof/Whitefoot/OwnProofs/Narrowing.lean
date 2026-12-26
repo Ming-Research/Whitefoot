@@ -895,10 +895,10 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
       cases hfr : st.frames with
       | nil => simp [hfr] at hu
       | cons f callers =>
-        have run : R.Running m sid st f := ⟨h.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at hu
         | ok t evs ctl =>
+          have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res⟩, hend, hs, hp, hmode, callers, hfr⟩
           have post := old.row .whole hb h run (loc.top hs hfr) res
           obtain ⟨fn, j, point, hrz⟩ := realizes_at h.1 run
           rw [res] at hrz

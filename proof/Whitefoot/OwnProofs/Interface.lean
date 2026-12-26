@@ -3592,7 +3592,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
       · obtain ⟨hmode, f, callers, store, evs, ctl, hfr, hres⟩ := hrow
         have hrun : R.Running m₁ s st f := by
           unfold SeqRun.Running
-          exact ⟨hr, hend, hs, hpend, hmode, callers, hfr⟩
+          exact ⟨⟨hr, hr.busy hstep hs hpend hmode hfr⟩, hend, hs, hpend, hmode, callers, hfr⟩
         obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
         have hres' := hres
         unfold Realized.result at hres'

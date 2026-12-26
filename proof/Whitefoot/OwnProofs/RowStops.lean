@@ -108,14 +108,21 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
         | nil => exact .inl rfl
         | cons f callers => exact .inr ⟨f, callers, rfl⟩
       · simp [hm, hf] at hsite
-      · have run : R.Running m s st f := ⟨reach.2.2.1, live, hs, hp, hm, callers, hf⟩
+      · simp only [hm, hf] at hsite
+        simp only [hm, rowStep, hf] at step
+        have busy : R.idle f.point = false := by
+          cases idle : R.idle f.point with
+          | false => rfl
+          | true =>
+            simp only [reach.2.2.1.idles.row f.point f.act idle, execRow] at step
+            cases step
+            exact absurd owned (by decide +kernel)
+        have run : R.Running m s st f := ⟨⟨reach.2.2.1, busy⟩, live, hs, hp, hm, callers, hf⟩
         obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reach run
         have goes : ∀ row u acc, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
             row.StartsDefined st.reach u := fun row u acc path =>
           part_goes boundaries later transfer
             (RowPart.ofPrefix reach attempt run point body atNode state path) headers transfers named states
-        simp only [hm, hf] at hsite
-        simp only [hm, rowStep, hf] at step
         cases hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck w =>
           have same : w = why := by

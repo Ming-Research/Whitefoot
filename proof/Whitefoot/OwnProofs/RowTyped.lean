@@ -421,7 +421,7 @@ theorem begin_typed (rows : R.RowsKeepHandleTypes) (reach : R.ReachedWith (fun _
         exact ⟨_, _, _, _, owed, mode, frames, ran⟩
       · cases cap
     · cases cap
-  have running : R.Running m st.id st f := ⟨reach.2.2.1, live, found, owed, mode, callers, frames⟩
+  have running : R.Running m st.id st f := ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran⟩, live, found, owed, mode, callers, frames⟩
   have res : R.result m st f = .ok after evs (.atomicBegin o hd n) := ran
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
   rw [ran] at hz

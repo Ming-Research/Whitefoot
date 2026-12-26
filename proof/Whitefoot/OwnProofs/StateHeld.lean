@@ -616,7 +616,7 @@ theorem waiting_held (H : AtomicStackHolds) (reach : R.Reached m) (mem : st ∈ 
   have same : (Mode.host (m₀.counts f.origin).hostCalls d ws n out : Mode P) = .host k dest writes next produced :=
     mode
   cases same
-  exact host_held (st := x) (f := f) H (reach.earlier made.running.1 (.step _ _ _ (.strand _) step path)) made.running
+  exact host_held (st := x) (f := f) H (reach.earlier made.running.1.1 (.step _ _ _ (.strand _) step path)) made.running
     made.frames made.row
 
 /-- The place a strand waits for the host's outcome at is in no state but one

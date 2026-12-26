@@ -139,18 +139,11 @@ private theorem SeqRun.StepFrom.entryNode {fn : Nat} {b : Body Ty}
     0 < b.nodes.length := by
   obtain ⟨_, x, hs, hp, hm, hf⟩ := hi
   have hr := h.1.2.2.1.tail h.2.2.2.2.2.2.2
-  have run : R.Running m' s x f := ⟨hr, hend, hs, hp, hm, fs, hf⟩
-  obtain ⟨i, j, he, hstep⟩ := realizes_at h.1.1 run
+  obtain ⟨i, j, b', he, hb', inside⟩ := node_at h.1.1 hr hend hs hp hm hf
   have eq := Option.some.inj (he.symm.trans hn)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-  unfold stepRealizes stepRealizesAt at hstep
-  split at hstep
-  · cases hstep
-  · rename_i c a node hat
-    obtain ⟨b', hb', _, hnode, _⟩ := nodeAt?_some hat
-    have eq := Option.some.inj (hb'.symm.trans hb)
-    subst b'
-    exact (List.getElem?_eq_some_iff.mp hnode).1
+  obtain rfl := Option.some.inj (hb'.symm.trans hb)
+  exact inside
 
 /-- An activation that waits before and after the step keeps its entire
 valuation. -/

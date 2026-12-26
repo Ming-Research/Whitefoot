@@ -474,6 +474,24 @@ theorem realizes_at {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} 
   obtain ⟨fn, j, hn, hz, _⟩ := hsteps m s st f hrun
   exact ⟨fn, j, hn, hz⟩
 
+/-- A strand that owes nothing and runs has its top frame at a node of the
+program, whether a row runs there or not. -/
+theorem node_at {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
+    {st : Strand P} {f : Frame P} {rest : List (Frame P)}
+    (hreal : R.realizes) (here : R.At m) (live : m.ended = none) (found : m.strand? s = some st)
+    (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest) :
+    ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ j < b.nodes.length := by
+  cases idle : R.idle f.point with
+  | true => exact here.idles.node f.point idle
+  | false =>
+    obtain ⟨fn, j, point, step⟩ := realizes_at hreal ⟨⟨here, idle⟩, live, found, pending, mode, rest, frames⟩
+    unfold stepRealizes stepRealizesAt at step
+    split at step
+    · cases step
+    · rename_i c a node hat
+      obtain ⟨b, body, _, atNode, _⟩ := nodeAt?_some hat
+      exact ⟨fn, j, b, point, body, (List.getElem?_eq_some_iff.mp atNode).1⟩
+
 /-- A step of a running frame that joins every strand the frame started joins
 none a binding statement started (`joinsTakeUnboundStarts`). -/
 theorem joins_at {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}

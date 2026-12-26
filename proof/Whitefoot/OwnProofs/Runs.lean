@@ -46,9 +46,13 @@ theorem ActOrder.Lawful.mono {ord : ActOrder} (law : ord.Lawful) (s : StrandId) 
   · exact Nat.le_refl _
 
 /-- What a proof about a run is given: what `Realized` gives, the order of the
-run's activations, and the steps of the run. -/
+run's activations, the points at which it executes no row, and the steps of the
+run. -/
 structure SeqRun (C P Ty : Type) extends Realized C P Ty where
   order : ActOrder
+  /-- Whether a frame at a point waits for the run to move it on: it is at the
+  node whose statement follows, whose row runs at another point. -/
+  idle : P → Bool
   /-- The run goes from a machine to the next by a step of a source. -/
   Goes : Machine P → StepSource → Machine P → Prop
 
@@ -87,11 +91,23 @@ def PassesAbove (R : SeqRun C P Ty) (s : StrandId) (d : Nat) : Machine P → Mac
 
 variable [Code C P]
 
+/-- The reason the row of a point at which a run executes none is not defined. -/
+def whyIdle : String := "a point at which a run executes no row"
+
+/-- What holds of the points at which a run executes no row: no row is defined
+there, for a reason that is none of the machine's, each is at a node of the
+program, and the program is not entered at one. -/
+structure Idles (R : SeqRun C P Ty) : Prop where
+  row : ∀ (pt : P) (act : ActId), R.idle pt = true → Code.rowAt R.code pt act = .outside whyIdle
+  node : ∀ pt : P, R.idle pt = true →
+    ∃ fn j b, R.nodeOf pt = some (fn, j) ∧ R.prog[fn]? = some b ∧ j < b.nodes.length
+  entry : R.idle (Code.entry R.code) = false
+
 /-- What the run's machines and steps are to the machine's own: every machine
 it reaches is one an execution reaches, each strand there runs the activations
 of its own origin, and every step the run takes from there is the machine's. -/
 def Sound (R : SeqRun C P Ty) : Prop :=
-  R.order.Lawful ∧ ∀ m : Machine P, R.Passes (Machine.start R.code) m →
+  (R.order.Lawful ∧ R.Idles) ∧ ∀ m : Machine P, R.Passes (Machine.start R.code) m →
     Reaches R.code R.env (Machine.start R.code) m ∧ (∀ x ∈ m.strands, R.order.home x.id = x.id) ∧
       ∀ src m', R.Goes m src m' → stepAt R.code R.env m src = some m'
 
@@ -113,7 +129,40 @@ theorem At.start {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.At (Machin
 theorem At.raw {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : Reaches R.code R.env (Machine.start R.code) m :=
   (h.1.2 m h.2).1
 
-theorem At.lawful {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.order.Lawful := h.1.1
+theorem At.lawful {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.order.Lawful := h.1.1.1
+
+theorem At.idles {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.Idles := h.1.1.2
+
+/-- A point whose row is defined is one at which the run executes rows. -/
+theorem At.busy_row {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) {pt : P} {act : ActId} {reach : StrandReach}
+    {s u : Store} {acc evs : List RowEvent} {ctl : Control P}
+    (res : execRow reach (Code.rowAt R.code pt act) s acc = .ok u evs ctl) : R.idle pt = false := by
+  cases idle : R.idle pt with
+  | false => rfl
+  | true =>
+    rw [h.idles.row pt act idle] at res
+    cases res
+
+/-- A strand that owes nothing and steps from a point executes the row there. -/
+theorem At.busy {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId} {st : Strand P} {f : Frame P}
+    {rest : List (Frame P)} (step : stepBy R.code R.env m s = some m') (found : m.strand? s = some st)
+    (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest) :
+    R.idle f.point = false := by
+  cases idle : R.idle f.point with
+  | false => rfl
+  | true =>
+    have row := h.idles.row f.point f.act idle
+    obtain ⟨_, _, next⟩ := stepBy_next step
+    unfold stepStrand at next
+    split at next
+    · cases next
+    · rw [found] at next
+      dsimp only at next
+      split at next
+      · cases next
+      · split at next
+        · cases next
+        · simp [pending, mode, rowStep, frames, row, execRow] at next
 
 /-- A strand of a machine of the run runs the activations of its own origin. -/
 theorem At.home {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) {x : Strand P} (mem : x ∈ m.strands) :
@@ -147,9 +196,9 @@ theorem At.last {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) :
   refine h.invariant (fun m => m = Machine.start R.code ∨ ∃ u src, R.At u ∧ R.Goes u src m) (.inl rfl) ?_
   exact fun u _ src here _ goes => .inr ⟨u, src, here, goes⟩
 
-/-- `RunningFrame` at a machine of the run. -/
+/-- `RunningFrame` at a machine of the run, for a frame that runs a row. -/
 def Running (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) : Prop :=
-  R.At m ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ ∃ rest, st.frames = f :: rest
+  (R.At m ∧ R.idle f.point = false) ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ ∃ rest, st.frames = f :: rest
 
 variable [DecidableEq Ty]
 

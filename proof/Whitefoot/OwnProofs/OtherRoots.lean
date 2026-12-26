@@ -201,17 +201,17 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : R.Running m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
-        have top : f ∈ st.frames := by
-          rw [hfr]
-          exact List.mem_cons_self
-        have ids := ExitHistory.frame_ids reach hend mem f top
-        have fid : R.order.home f.act.1 = s := ids.trans id
-        have origin : R.order.home f.origin = s := (((reached_inv1 reach.1 reach.2.2.1).2 st mem f top).2).trans id
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
+          have running : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
+          have top : f ∈ st.frames := by
+            rw [hfr]
+            exact List.mem_cons_self
+          have ids := ExitHistory.frame_ids reach hend mem f top
+          have fid : R.order.home f.act.1 = s := ids.trans id
+          have origin : R.order.home f.origin = s := (((reached_inv1 reach.1 reach.2.2.1).2 st mem f top).2).trans id
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect),

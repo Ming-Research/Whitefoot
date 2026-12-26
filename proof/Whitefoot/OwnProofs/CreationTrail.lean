@@ -99,7 +99,7 @@ theorem of_created {o : ObjId} {t : Ty} (h : R.CreatedAs m o t) :
     ∃ H, Trail R m H ∧ (o, t) ∈ H := by
   obtain ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_,
     last, key, step, tail⟩ := h
-  obtain ⟨H, trail⟩ := of_reaches run.1
+  obtain ⟨H, trail⟩ := of_reaches run.1.1
   have made : Creates R before s o t :=
     ⟨st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, key⟩
   obtain ⟨H', trail', sub⟩ := along tail (.made trail made step)
@@ -134,7 +134,7 @@ omit [DecidableEq Ty] in
 theorem creates_fresh {o : ObjId} {t : Ty} (h : Creates R m s o t) :
     m.obj? o = none ∧ ∀ w, (o, w) ∉ m.walks := by
   obtain ⟨_, f, _, _, _, _, _, _, _, _, _, _, _, _, _, run, _, _, _, _, _, key⟩ := h
-  have bound := run.1.wellFormed.2.2.2.2.1
+  have bound := run.1.1.wellFormed.2.2.2.2.1
   have none_ : ∀ ob, (o, ob) ∉ m.objects := fun ob mem => by
     have less := bound o ob mem
     rw [key] at less
@@ -148,7 +148,7 @@ theorem creates_fresh {o : ObjId} {t : Ty} (h : Creates R m s o t) :
       rw [eq] at hx
       exact none_ ob hx
     simp [Machine.obj?, absent]
-  · have keyed := run.1.keyed
+  · have keyed := run.1.1.keyed
     have mem : o ∈ m.objects.map Prod.fst := by
       rw [keyed]
       exact List.mem_map.mpr ⟨_, mem, rfl⟩

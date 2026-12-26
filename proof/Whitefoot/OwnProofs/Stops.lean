@@ -236,7 +236,7 @@ theorem row_control (reach : R.Reached m) (live : m.ended = none) (hs : m.strand
     (hf : st.frames = f :: callers) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl) :
     (ctl.realizable || ctl.concurrent) = true := by
-  have run : R.Running m s st f := ⟨reach.2.2.1, live, hs, hp, hm, callers, hf⟩
+  have run : R.Running m s st f := ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hr⟩, live, hs, hp, hm, callers, hf⟩
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   rw [hr] at hz
   exact stepRealizes_controls hz

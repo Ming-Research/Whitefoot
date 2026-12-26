@@ -982,12 +982,12 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     cases frames : st.frames with
     | nil => simp [frames] at step
     | cons f callers =>
-      have run : R.Running m s st f :=
-        ⟨reach.2.2.1, live, found, pending, mode, callers, frames⟩
-      have sid : st.id = s := ExitOthers.strand_id found
       cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
       | stuck why => simp [frames, res] at step
       | ok store evs ctl =>
+        have run : R.Running m s st f :=
+          ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res⟩, live, found, pending, mode, callers, frames⟩
+        have sid : st.id = s := ExitOthers.strand_id found
         simp only [frames, res] at step
         obtain ⟨un, kind⟩ := unread hfrom run frames res ne hother fun entry args dest n walk starts => by
           subst starts

@@ -81,7 +81,7 @@ private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
           t.root? (.binding w.act (tempName "arg" i)) :=
         bind_fold_other args (t.beginActivation w.act) missing
       rw [store, eq] at root
-      have inv := run.1.inv
+      have inv := run.1.1.inv
       obtain ⟨bound, acts, _⟩ := FrameStep.execRow_frame _ _ _ _ _ _ row inv.bound
       have mem := bound w.act (tempName "arg" i) (by rw [root]; rfl)
       rw [acts] at mem
@@ -134,12 +134,12 @@ theorem SeqRun.callAliasing : SeqRun.CallAliasing := by
     store evs ctl res a ha hw ho
   have reach := SeqRun.reached_of_premises hr.1
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, names, bound, fresh, stacks, selected⟩ :=
-    entry_places_selected reach.1 run₀ point₀ row hb' hn' last called (run₀.1.honest step)
+    entry_places_selected reach.1 run₀ point₀ row hb' hn' last called (run₀.1.1.honest step)
   let w : Call := ⟨s, st₀.frames.length, f₁.act, callee⟩
   let chosen := fun p => ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path
-  have started : R.At m₁ := run₀.1.tail step
+  have started : R.At m₁ := run₀.1.1.tail step
   have after : R.Reached m₁ := reach.earlier started (reaches_of_above path)
-  have before : R.Reached m₀ := after.before run₀.1 step
+  have before : R.Reached m₀ := after.before run₀.1.1 step
   have start : Live w R chosen b m₁ := by
     refine initial before run₀ row hs hf size point hb names bound rfl fresh stacks ?_ ?_
     · intro rest shape g hg same
