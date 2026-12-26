@@ -274,6 +274,7 @@ abbrev callerFrames (d : RowDone C P Ty) (g : Frame P) (fs : List (Frame P)) (b 
   a := a
   v := d.R.val d.m
   objects := []
+  types := d.R.StateNamed d.m
 
 section Level
 variable (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret results)
@@ -332,8 +333,8 @@ theorem ended_level
              { ranges := RootKept.dropActivation_ranges d.f.act (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
                nd := dropNd, facts := fun h b a here => ?_, names := fun h b a here => ?_, shares := ?_
                keeps := fun h hh => keeps h (List.mem_cons_of_mem _ hh), roots := fun above h rest suf p hp => ?_
-               opened := fun _ _ _ _ _ ho => absurd ho List.not_mem_nil }
-           top := head, low := older, fits := fun _ _ _ _ _ _ _ ho => absurd ho List.not_mem_nil }
+               opened := fun _ _ _ _ ho => absurd ho List.not_mem_nil }
+           top := head, low := older, fits := fun _ _ _ _ _ _ ho => absurd ho List.not_mem_nil }
   · obtain ⟨_, _, _, _, _, h', share, _⟩ := caller_at stack before point body state here
     exact k.facts h' share
   · obtain ⟨_, _, _, _, _, h', _⟩ := caller_at stack before point body state here

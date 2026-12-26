@@ -38,7 +38,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
-    form i moved fields apart values
+    form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts owns, Good (Passes q) (Clean prm sp src f) st acts →
       AllGood (Clean prm sp src f) st (edge k q acts none owns) := fun _ _ _ _ h => made_good h
   have hQuiet : ∀ (k : Nat) q acts owns, Rootless acts → AllGood (Clean prm sp src f) st (edge k q acts none owns) :=
@@ -419,22 +419,17 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     · exact good_nil
   -- An atomic statement's start.
   · have is := kind_plain dispatched (by decide) (by decide)
-    dsimp only
     split
-    · next b bs handles binds gs entry bound read made guard_ _ =>
-      try rw [← bound] at made
+    · next b bs handles binds gs entry _ read made guard_ _ =>
       obtain ⟨plain, all⟩ := binds_wanted (C := Clean prm sp src f)
         (((atomicTargets s).map (·.2)).zip (atomicBindings s pt.pos)).zipIdx made
       refine hEdge _ _ _ _ (good_mid (reads_rootless _ read) plain ?_ fun _ hc => all (fun y hy => ?_) _ hc)
-      · cases read : atomicGuard? s with
-        | some _ =>
-          simp +zetaDelta only [read] at guard_
-          obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
+      · simp only [guard] at guard_
+        split at guard_
+        · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
           cases e
           exact rootless_append (expr_rootless made) (rootless_one rfl)
-        | none =>
-          simp +zetaDelta only [read] at guard_
-          cases guard_
+        · cases guard_
           exact rootless_nil
       · obtain ⟨member, at_⟩ := bound_target (mem_index (x := y.1) (k := y.2) hy)
         obtain ⟨hty, sty, rty, e1, e2, e3, b, e4⟩ := X.types.atomic is _ _ member

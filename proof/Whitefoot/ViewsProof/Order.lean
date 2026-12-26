@@ -271,6 +271,7 @@ variable {K : Type} [TypeSys T] [ContractReads K]
 private theorem swapPairs (a b c d : Bool) : ((a && b) || (c && d)) = ((d && c) || (b && a)) := by
   cases a <;> cases b <;> cases c <;> cases d <;> rfl
 
+omit [TypeSys T] in
 /-- States the opened statements' types separate are separated in either order. -/
 private theorem statesApart_comm (o : OverlapAt T) (p q : RPlace T) : statesApart o p q = statesApart o q p := by
   unfold statesApart

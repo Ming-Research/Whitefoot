@@ -282,27 +282,29 @@ def alike : Lowered :=
 #guard statesApartAt cancelled 3 == some true
 #guard statesApartAt alike 3 == some false
 
-/-- A whole write of a window state beside a reference into the other state. -/
+/-- A whole write of a window state while a reference names a field of the
+other state. -/
 def writesWhole (facts : List ((Nat × Nat) × Query T)) : Lowered :=
-  { guarded {
-      locals := [("h", "Shared<Slots<u64>>", .own), ("k", "Shared<bool>", .own), ("v", "Slots<u64>", .ref),
-        ("c", "bool", .ref), ("r", "bool", .ref), ("y", "bool", .own)]
+  { prog := [{
+      locals := [("h", "Shared<Slots<u64>>", .own), ("k", "Shared<Outer>", .own), ("v", "Slots<u64>", .ref),
+        ("c", "Outer", .ref), ("r", "u64", .ref), ("y", "u64", .own)]
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.share "k" (.leaf (lit (bool true))) "bool"] [2],
-        nd [.atomicBegin "v" (B "h") head] [3],
-        nd [.formRef "r" (via "c")] [4],
+        nd [.share "k" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [2],
+        nd [.atomicBegin "v" (B "h") { beside := [("c", B "k")] }] [3],
+        nd [.formRef "r" (via "c" [.field 1])] [4],
         nd [.assign (via "v") (.leaf (lit (full [u 3, u 4]))), .scopeExit []] [5],
         nd [.init "y" (.leaf (bare (via "r")))] [6],
         nd [.atomicEnd "v"] [7],
         nd [.scopeExit [["v", "c"]]] [8],
         nd [.scopeExit [["h", "k", "r", "y"]]] [9],
-        nd [retStatus 0] []] } with
+        nd [retStatus 0] []] }]
     nodeFacts := facts }
 
 /-- The answers that the two states are apart, asked in either order. -/
 def apartStates : List ((Nat × Nat) × Query T) :=
-  [((0, 4), .apart ⟨.state "v", []⟩ ⟨.state "c", []⟩), ((0, 4), .apart ⟨.state "c", []⟩ ⟨.state "v", []⟩)]
+  [[], [.field 1]].flatMap fun ss =>
+    [((0, 4), .apart ⟨.state "v", []⟩ ⟨.state "c", ss⟩), ((0, 4), .apart ⟨.state "c", ss⟩ ⟨.state "v", []⟩)]
 
 #eval expectNone "a whole write of the target keeps a reference into the state beside"
   (walksClean "whole write" (writesWhole apartStates) ++
