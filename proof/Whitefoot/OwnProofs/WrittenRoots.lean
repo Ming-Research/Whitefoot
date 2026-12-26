@@ -191,9 +191,7 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
       · exact .nil
   | ret s r =>
     simp only [evAccesses]
-    cases s with
-    | none => exact .nil
-    | some s => exact rooted_leaves good fun p hp => places p (List.mem_append_left _ hp)
+    exact rooted_leaves good fun p hp => places p (List.mem_append_left _ (Src.mem_places.mpr hp))
   | pop b x =>
     have locs := placed (p := b) (by simp [Ev.places]) good
     simp only [evAccesses]
@@ -219,7 +217,7 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
   | atomicBegin x p guard =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) (.cons (fun _ => binder x) .nil))
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact .nil
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact .nil
 
 end Roots
 

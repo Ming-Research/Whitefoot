@@ -269,7 +269,7 @@ before it. -/
 def jumpsToTransfer : Lowered :=
   { prog := [
       { nodes := [
-          nd [.call 1 [.own (lit (bool true))] [] none false] [1],
+          nd [.call 1 [.own (lit (bool true))] [] [] false] [1],
           nd [retStatus 0] []] },
       { params := [("more", "bool", .own)],
         nodes := [

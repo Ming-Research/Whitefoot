@@ -193,18 +193,18 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
       (fun p m mem => source_place mem) eq count T with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go I T rest (by simp)
-  | ret s r =>
-    cases s with
-    | none => exact absurd whole (by simp [accs, evAccesses])
-    | some s =>
-      have ok : (useLeaves d.context (d.after pre) s.leaves).2 = [] := by
-        cases r with
-        | none => exact clean
-        | some r => simp [evStep] at clean
-      rcases leaves_split I s.leaves (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) ok
-        (fun p m mem => List.mem_append_left _ (source_place mem)) eq count T with go | ⟨l, _, rest⟩
-      · exact go
-      · exact writes_go I T rest (by simp)
+  | ret ss r =>
+    have ok : (useLeaves d.context (d.after pre) (ss.flatMap Src.leaves)).2 = [] := by
+      cases r with
+      | none => exact clean
+      | some r => simp [evStep] at clean
+    rcases leaves_split I (ss.flatMap Src.leaves) (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) ok
+      (fun p m mem => by
+        obtain ⟨s, hs, inside⟩ := List.mem_flatMap.mp mem
+        exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨s, hs, source_place inside⟩)) eq count T with
+      go | ⟨l, _, rest⟩
+    · exact go
+    · exact writes_go I T rest (by simp)
   | select l v bs cov =>
     simp only [evStep, List.append_eq_nil_iff] at clean
     rcases leaves_split I [l] (fun _ k => bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none, none⟩) ++
@@ -309,15 +309,19 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           obtain rfl := Option.some.inj eq
           exact (Bool.and_eq_true_iff.mp typed).1
         · cases typed
-      refine form ⟨no_deref shape, n.root, fun s hs i hi' => ?_,
-        fun i hi => n.keyed i ((List.mem_append.mp hi).resolve_right (by simp))⟩ (FirstEvent.formation ok)
-        (RowPrefixReferencesProof.formation_checks ok).1 whole (whole_one r)
-      rcases List.mem_append.mp hs with hs | hs
-      · exact n.syms s hs i hi'
-      · rw [List.mem_singleton.mp hs] at hi'
-        exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
+      refine form ⟨no_deref shape, n.root, ?_, ?_⟩ (FirstEvent.formation ok) (RowPrefixReferencesProof.formation_checks ok).1 whole
+        (whole_one r)
+      · intro s hs i hi'
+        rcases List.mem_append.mp hs with hs | hs
+        · exact n.syms s hs i hi'
+        · rw [List.mem_singleton.mp hs] at hi'
+          exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
+      · intro i hi'
+        rcases List.mem_append.mp hi' with hi' | hi'
+        · exact n.keyed i hi'
+        · cases List.mem_singleton.mp hi'
   | transfer f n => exact absurd rfl (List.any_eq_false.mp I.ordinary _ I.mem)
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
 
 end EventCut
 end Kernel

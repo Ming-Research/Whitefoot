@@ -457,6 +457,53 @@ theorem valid_after_write {st : AState Ty} {h : Holder Ty} {l : Loc Ty}
     have hno := (Bool.or_eq_false_iff.mp kept).1
     simpa [invalidates, staticRel, mayProperPrefixAt, reachedApart_binding] using List.any_eq_false.mp hno l hl
 
+omit [DecidableEq Ty] in
+theorem bind_live_self (st : AState Ty) (x : String) : x ∈ (st.bind x).live := by
+  simp only [AState.bind]
+  split
+  · rename_i yes
+    simpa using yes
+  · simp
+
+omit [DecidableEq Ty] in
+theorem bind_live_keeps {st : AState Ty} {y : String} (h : y ∈ st.live) (x : String) : y ∈ (st.bind x).live := by
+  simp only [AState.bind]
+  split
+  · exact h
+  · exact List.mem_append_left _ h
+
+/-- A write ends no binding, and a holder valid after it was so before it. -/
+theorem write_earlier (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : (writeEffect c st p).live = st.live ∧
+    ∀ z ∈ (writeEffect c st p).holders, z.invalid = none → z ∈ st.holders := by
+  unfold writeEffect
+  split
+  · exact ⟨rfl, fun _ mem _ => mem⟩
+  refine Joins.fold_inv (fun s : AState Ty => s.live = st.live ∧ ∀ z ∈ s.holders, z.invalid = none → z ∈ st.holders)
+    ⟨rfl, fun _ mem _ => mem⟩ (fun s kept w _ => ⟨kept.1, fun z mem valid => ?_⟩)
+  obtain ⟨g, hg, eq⟩ := List.mem_map.mp mem
+  split at eq
+  · subst eq
+    cases valid
+  · subst eq
+    exact kept.2 _ hg valid
+
+/-- Binding a call's results in order leaves each name live, and each holder
+still valid was so after the write of that name. -/
+theorem results_bound (c : Ctx Ty) {names : List String} (mem : name ∈ names) (st : AState Ty) : ∃ u,
+    name ∈ (names.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st).live ∧
+      ∀ z ∈ (names.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st).holders, z.invalid = none →
+        z ∈ (writeEffect c u (wholeOf name)).holders := by
+  obtain ⟨pre, post, rfl⟩ := List.append_of_mem mem
+  rw [List.foldl_append, List.foldl_cons]
+  refine ⟨pre.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st, ?_⟩
+  generalize pre.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st = u
+  refine Joins.fold_inv (fun s : AState Ty => name ∈ s.live ∧
+    ∀ z ∈ s.holders, z.invalid = none → z ∈ (writeEffect c u (wholeOf name)).holders)
+    ⟨bind_live_self _ _, fun _ mem _ => mem⟩ (fun s kept x _ => ⟨bind_live_keeps ?_ x, fun z mem valid => ?_⟩)
+  · rw [(write_earlier c s (wholeOf x)).1]
+    exact kept.1
+  · exact kept.2 z ((write_earlier c s (wholeOf x)).2 z mem valid) valid
+
 /-- The whole binding that receives a control's owned result. -/
 structure Receiver (rootTy : Root → Option Ty) (b : Body Ty)
     (out : AState Ty) (act : ActId) (name : String) (ty : Ty) : Prop where
@@ -991,6 +1038,43 @@ theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts ba
     ts = [Place.binding act name] ∧ base = none := by
   simpa [locHolds, locSelects, Sel.matchesCapture, wholeOf, concretize, rootSel, Loc.boundedAt,
     Loc.known, boundedIn, shapedAlong] using sel
+
+/-- A write of a whole binding leaves selecting the binding, of the references
+the analysis holds valid, only those to the whole of it, where none of them
+selects inside it. -/
+theorem wholeTargets_of_clear {allow : SRoot → Prop} (hg : Joins.Good allow out) (off : ∀ r, allow r → r ≠ .state name)
+    (clear : ∀ z ∈ out.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
+      x.selectsInside (Place.binding act name) = false) :
+    WholeTargets tc val u act out name := by
+  intro z hz hv l hl
+  obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
+  refine ⟨nd, by rw [Joins.known_root]; exact off _ root, ?_⟩
+  intro same x ts hx ht hit
+  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
+  have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
+    (rootSel u act l.known.root) nd encl
+  rw [same] at start
+  have roots : RootsAt (· = Root.binding act name) (rootSel u act (.binding name)) :=
+    RootsAt.one (p := Place.binding act name) rfl
+  have avoid := clear z hz hv x hx
+  cases x with
+  | owned => cases ht
+  | range q es =>
+    have hr : q.root = Root.binding act name := roots q (start.2 q rfl)
+    obtain ⟨⟨r, path⟩, _⟩ := q
+    change r = _ at hr
+    subst hr
+    simp [Held.selectsInside, Place.covers, Place.binding] at avoid
+  | ref q =>
+    have eq : [q] = ts := Option.some.inj ht
+    subst ts
+    have hr : q.root = Root.binding act name := roots q.run (.inl (start.1 q List.mem_cons_self))
+    obtain ⟨r, path⟩ := q
+    change r = _ at hr
+    subst hr
+    have hp : path = [] := by simpa [Held.selectsInside, Place.covers, Place.binding] using avoid
+    subst hp
+    exact ⟨rfl, rfl⟩
 
 omit [DecidableEq Ty] in
 /-- Where the one location of a valid holder rooted at the binding is the

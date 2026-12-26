@@ -31,9 +31,9 @@ theorem static_known (values : List String) :
       exact Nat.succ_le_succ ih
     · exact Nat.zero_le _
 
-variable [DecidableEq T] [ContractReads K]
+variable [DecidableEq T] [TypeSys T] [ContractReads K]
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem fold_first {ok : AState T → Ev T → Bool} {next : AState T → Ev T → AState T} :
     ∀ (evs : List (Ev T)) (start : Bool) (st : AState T),
     (evs.foldl (fun (acc : Bool × AState T) e => (acc.1 && ok acc.2 e, next acc.2 e)) (start, st)).1 = true →
@@ -124,6 +124,7 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
 
 variable {C P : Type} [Code C P]
 
+omit [TypeSys T] in
 /-- An access that is one a node contributes is one also where a storage's `len`
 reaches its `cap` whatever the storage. -/
 theorem sameAccess_total {o : OverlapAt T} {contributed : List PathAccess} {write total : Bool} {l : Loc T}
@@ -143,7 +144,7 @@ theorem sameAccess_total {o : OverlapAt T} {contributed : List PathAccess} {writ
   | constant c => rfl
   | binding x => rfl
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- What chapter 9's view gives of an event of a node: each location it is
 judged at is contributed, and each contributed path of a reference parameter
 resolves step by step. -/
@@ -243,7 +244,7 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
 
 /-! ## The row -/
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- The path a body exhibits of a contributed one is one of its cuts. -/
 theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {n : Nat} (bound : n < v.nodes.length)
     {y : PathAccess} (hy : y ∈ nodeContributes prog v n) {x : String} (root : y.path.root = .refParam x) :
@@ -276,7 +277,7 @@ theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizatio
 program makes at a place its activation was passed lies, in the store it is made in,
 under a place an entry of the function's declared row reaches, a write under
 one of a `writes` entry. -/
-theorem rowDeclared_of_views [TypeSys T] {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
+theorem rowDeclared_of_views {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (accepts : Accepted prog r.states)
     {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K}

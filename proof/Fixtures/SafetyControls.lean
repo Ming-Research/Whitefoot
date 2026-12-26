@@ -41,6 +41,7 @@ local instance : TypeSys String where
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 local instance : ContractReads Unit := ⟨fun _ => []⟩
 

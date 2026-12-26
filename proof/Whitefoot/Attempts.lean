@@ -1,4 +1,4 @@
-import Whitefoot.OwnStatements
+import Whitefoot.StatementHeaders
 import Whitefoot.StuckOwners
 
 /-!
@@ -231,12 +231,6 @@ def Test.attemptsAll (holding : List ObjId) (check : Test → List Access → Bo
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- Whether a node's atomic statement names a read-only handle [SHARE-1]. -/
-def readOnlyStatement (c : Ctx Ty) (node : Node Ty) : Bool :=
-  match node.evs with
-  | [.atomicBegin _ h _] => (c.body.placeTy c.tc h).any c.tc.readOnly
-  | _ => false
-
 /-- The reads the guard of a node's atomic statement makes at the point, in
 order (`Ev.guardAccesses`). -/
 def guardReads (kw : ReadWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
@@ -284,6 +278,11 @@ def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
     R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll [o]
       (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
+
+theorem HeadersMatchTheirStatements.readOnly {R : Realized C P Ty} (h : HeadersMatchTheirStatements R) :
+    HeadersReadOnly R :=
+  fun m s st f callers o hd seen next fn j c a node path live found due mode words free frames point at' =>
+    (h m s st f callers o hd seen next fn j c a node path live found due mode words free frames point at').1
 
 end
 
@@ -346,13 +345,6 @@ def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
     (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
     readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
 
-/-- Whether a body's atomic statement with the binding `x` names a read-only
-handle. -/
-def Body.readsOnly (tc : TypeCells Ty) (b : Body Ty) (x : String) : Bool :=
-  b.nodes.any fun node => node.evs.any fun
-    | .atomicBegin y h _ => y == x && (b.placeTy tc h).any tc.readOnly
-    | _ => false
-
 /-- Whether no reached event writes or consumes a part of the state of a
 statement on a read-only handle: by an access of its own, by a callee's
 `writes` entry substituted at the call, or by the result an update's callee
@@ -373,19 +365,20 @@ def readOnlyStatesKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
      | .update p .. => (resolve st p).all kept
      | _ => true)
 
-/-- Whether each call whose result no binding receives is of a function that
-declares none or one of a primitive type, whose values own nothing; and
+/-- Whether each call whose results no binding receives is of a function whose
+results, if any, are each of a primitive type, whose values own nothing; and
 whether a function that declares no result returns none. An expression
 statement releases its call's results [STOR-3], so the construct table has to
 give a result of another type a binding and its release. The `expr_stmt` row
 of `Rows.lean` gives the call no destination whatever its result's type, so
 this is false of a program that drops such a result there. A return gives
 what the signature declares [FN-1], from which a caller or a start knows what
-it receives. `callsTyped` compares a result only where a binding receives it. -/
+it receives. `callsTyped` compares the results only where bindings receive
+them. -/
 def resultsReceived (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun
-    | .call f _ _ none false => ((prog[f]?).bind Body.result).all tc.primitive
-    | .ret (some _) _ => b.result.isSome
+    | .call f _ _ [] false => (prog[f]?).all fun cb => cb.results.all tc.primitive
+    | .ret ss _ => ss.isEmpty || !b.results.isEmpty
     | _ => true
 
 end

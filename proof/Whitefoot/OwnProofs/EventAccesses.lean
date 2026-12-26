@@ -512,15 +512,15 @@ theorem operand_keys {z : FirstEvent.Acc Ty} {x : Arg Ty} (clean : (FirstEvent.a
     exact formation_keys none_
 
 /-- The same of each argument of an accepted call, in the state before them. -/
-theorem args_keys {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dest : Option String}
-    (h : (callStep c a args ws dest).2 = []) :
+theorem args_keys {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dests : List String}
+    (h : (callStep c a args ws dests).2 = []) :
     ∀ x ∈ args, ∀ p, FirstEvent.argPlace x = some p → ∀ y, KeyRef c p y → FirstEvent.Valid a.holders y := by
   refine (operands (fun a x => ∀ p, FirstEvent.argPlace x = some p → ∀ y, KeyRef c p y → FirstEvent.Valid a.holders y)
     (fun r all p hp y ref => r.valid y (all p hp y ref)) (FirstEvent.argStep c) (fun z x =>
       ⟨(FirstEvent.argument c z x).1, fun h => ⟨((FirstEvent.argument c z x).2 h).1, fun p hp => operand_keys h hp⟩⟩)
     args (a, []) ?_).2
   unfold callStep at h
-  cases dest <;> exact (List.append_eq_nil_iff.mp h).1
+  exact (List.append_eq_nil_iff.mp h).1
 
 end Operand
 

@@ -432,9 +432,8 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
     simp only [evAccesses, Ev.operands]
     exact taken_leaves c a _
   | ret s r =>
-    cases s with
-    | none => exact .nil
-    | some s => exact taken_leaves c a s.leaves
+    simp only [evAccesses, Ev.operands]
+    exact taken_leaves c a _
   | select l v bs cov =>
     simp only [evAccesses, Ev.operands]
     refine .append (.append (taken_leaf c a (List.mem_singleton_self l)) (writes _ _ (fun _ => rfl) _)) ?_
@@ -490,7 +489,7 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
   | test p v | branch p | handle x p | formRef r p =>
     simp only [evAccesses]
     exact .append (taken_resolve c a _ a p) (.cons (taken_other (by simp)) .nil)
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact .nil
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact .nil
 
 omit [DecidableEq Ty] in
 /-- A place an operand of an event names is a place of the event. -/
@@ -508,10 +507,7 @@ private theorem operand_place {e : Ev Ty} {p : RPlace Ty} {mode : Spell} (h : Le
   | update q f xs ws => exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, args h, rfl⟩)
   | call f xs ws dest tail => exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, args h, rfl⟩)
   | start f xs dest => exact List.mem_filterMap.mpr ⟨_, h, rfl⟩
-  | ret s r =>
-    cases s with
-    | none => simp [Ev.operands] at h
-    | some s => exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
+  | ret s r => exact List.mem_append_left _ (Src.mem_places.mpr (List.mem_filterMap.mpr ⟨_, h, rfl⟩))
   | select l v bs cov | destructure l bs cov =>
     rw [← List.mem_singleton.mp h]
     exact List.mem_singleton_self p

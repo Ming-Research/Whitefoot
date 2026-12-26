@@ -268,7 +268,7 @@ def stateDuringUpdate : Lowered :=
       nd [.joinOne "pending"] [12],
       nd [.scopeExit [["x1", "x2", "slots", "r", "holder", "k", "pending"]]] [13],
       nd [retStatus 0] []] },
-    { params := [("h", t, .own)], locals := [("w", s, .ref)], result := some "unit",
+    { params := [("h", t, .own)], locals := [("w", s, .ref)], results := ["unit"],
       nodes := [
         nd [.atomicBegin "w" (B "h") []] [1],
         nd [.read (via "w")] [2],
@@ -276,8 +276,8 @@ def stateDuringUpdate : Lowered :=
         nd [.scopeExit [["w"]]] [4],
         nd [.scopeExit [["h"]]] [5],
         nd [retUnit] []] },
-    { params := [("old", s, .own)], result := some s,
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    { params := [("old", s, .own)], results := [s],
+      nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 /-- Stop the parent just before or just after the identity returns.
 Check the child's actual begin row, the wait before the effect, and
@@ -323,7 +323,7 @@ private def handleAtCall (asWindow : Bool) : Lowered :=
     { locals := [("h", "Shared", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (u 7))) "u64"] [1],
-        nd [.call 1 [.own (mv (B "h"))] [] none false] [2],
+        nd [.call 1 [.own (mv (B "h"))] [] [] false] [2],
         nd [.scopeExit [["h"]]] [3],
         nd [retStatus 0] []] },
     { params := [("h", handle, .own)], locals := [("w", ty, .ref)],
@@ -443,8 +443,8 @@ private def fieldUpdate : Lowered :=
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
         nd [retStatus 0] []] },
-    { params := [("old", "Inner", .own)], result := some "Inner"
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    { params := [("old", "Inner", .own)], results := ["Inner"]
+      nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 /-- Start from the lowered update and handback. Supply the store after
 each row directly, varying just the two fields and keeping the control,
@@ -486,7 +486,7 @@ def stateOverSlot : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v"), .ref slot] [slot] none false] [3],
+        nd [.call 1 [.ref (via "v"), .ref slot] [slot] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -570,7 +570,7 @@ private def deadBinder : Lowered :=
       nodes := [
         nd [.init "k" (.leaf (lit (boxed (u 3)))), .init "go" (.leaf (lit (bool false))),
             .share "h" (.leaf (lit (strct [full [boxed (u 1)], full [boxed (u 2)]]))) "Shelves"] [1],
-        nd [.call 1 [.ref (B "h"), .ref (B "k"), .ref (B "go")] [B "k"] none false] [2],
+        nd [.call 1 [.ref (B "h"), .ref (B "k"), .ref (B "go")] [B "k"] [] false] [2],
         nd [.scopeExit [["h", "k", "go"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Shared<Shelves>", .ref), ("q", "Box<u64>", .ref), ("go", "bool", .ref)],
@@ -587,8 +587,8 @@ private def deadBinder : Lowered :=
         nd [.atomicEnd "v"] [8],
         nd [.scopeExit [["v"]]] [9],
         nd [retUnit] []] },
-    { params := [("old", "Box<u64>", .own)], result := some "Box<u64>",
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    { params := [("old", "Box<u64>", .own)], results := ["Box<u64>"],
+      nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 #eval expectEq "statement binding invalid, program and run"
   (let r := checkRun deadBinder

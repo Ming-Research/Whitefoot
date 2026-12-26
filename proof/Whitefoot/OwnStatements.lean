@@ -420,13 +420,31 @@ def stateHandles (s : Store) : List ObjId :=
     | _ => []
 
 /-- The handles of objects the values a step's control carries out of its
-row are or hold: a call's and a starting call's arguments, a return's values
-and a creation's value. -/
+row are or hold: a call's and a starting call's arguments, a return's values,
+a creation's value, and the arguments of a host call and of a host call that
+ends the execution. -/
 def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .call _ args _ _ => args.flatMap fun a => a.2.handleList
   | .start _ args _ _ _ => args.flatMap fun a => a.2.handleList
   | .ret rs => rs.flatMap Owned.handles
   | .create _ _ v _ _ => v.handles
+  | .host _ args _ _ _ _ => args.flatMap Owned.handles
+  | .endExecution _ args _ _ => args.flatMap Owned.handles
+  | _ => []
+
+/-- The handles of objects in the values a step's control passes to the host
+or takes from it, at origin `o` whose counts are `cs` and over the store the
+row leaves: an input's value; a host call's owned arguments, its outcome, the
+values it writes and those the places it writes held; and the arguments and
+the status of an end by a host call. -/
+def Control.hostHandles {P : Type} (env : Env) (o : StrandId) (cs : Counts) (store : Store) :
+    Control P → List ObjId
+  | .input _ _ => (env.inputs.inputValue o cs.inputs).handleList
+  | .host _ args _ _ writes _ =>
+    args.flatMap Owned.handles ++ (env.inputs.hostOutcome o cs.hostCalls).handleList ++
+      (env.inputs.hostWrites o cs.hostCalls).flatMap Held.handleList ++
+      writes.flatMap fun q => ((store.get? q).map Held.handleList).getD []
+  | .endExecution _ args status _ => args.flatMap Owned.handles ++ status.handleList
   | _ => []
 
 /-! ## The types of the objects handles name -/
@@ -490,8 +508,8 @@ def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : L
 the origin of: those of the value an operation gives, which its last access
 leaves or the creation's control carries; those of the arguments of a call, an
 update and a start, a self-tail call's as its last accesses leave them in their
-temporaries; those of a returned value; and the object of a further
-handle or of a begun statement, at the state type of the handle it is written
+temporaries; those of each returned value, at the type of its result; and the
+object of a further handle or of a begun statement, at the state type of the handle it is written
 to read. -/
 def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
@@ -507,7 +525,7 @@ def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram
       match (paramTys prog f)[i]?, leftAt before accs (n + (evAccesses kw c st k e).length - args.length + i) with
       | some t, some h => h.typedHandles c.tc t
       | _, _ => []
-  | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
+  | .ret _ _, .ret vs => (c.body.results.zip vs).flatMap fun (t, v) => typedHandles c.tc t v
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
     (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
   | _, _ => []
@@ -555,6 +573,19 @@ def RowsKeepHandles (R : Realized C P Ty) : Prop :=
       R.stateAt fn j = some a →
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
         b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
+
+/-- No value that passes between the program and the host holds a handle of an
+object (`Control.hostHandles`): the count of handles knows of the store, the
+objects and the strands, and of nothing the host keeps or makes. It is a
+premise of the statements that count handles alone. What the host promises
+(`HostMeets`) does not give it, since a value of a handle's type is a handle
+(`fitsTy`), and it is false of the host functions that take a handle, the
+seven cancellation functions of `std::time` [PRE-2], so those
+statements say nothing yet of a run that calls one (#1896). -/
+def HostValuesHoldNoHandle (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (ctl : Control P), RunningFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →
+    ctl.hostHandles R.env f.origin (m.counts f.origin) store = []
 
 /-- Every row step of a running frame hands on only handles its events' own
 accesses found, each at the type it was found at (`handleTypesKeptFrom`): in
@@ -682,6 +713,15 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
     | _ => true) &&
   tailCallsTransfer prog && scopesNameDeclared prog
 
+/-- The host ended the execution: by a termination of its own [HOST-2], or by
+a host call that ends it, whose call the strand that makes it records just
+before the end (`Control.endExecution`) [EXEC-5]. The entry's return ends its
+activation before the execution, and records no host call there. -/
+def EndsByHost (t : History) : Prop :=
+  (∃ e ∈ t.toList, ∃ status, e.kind = .hostTermination status) ∨
+    ∃ (i : Nat) (d e : Event) (name : String) (args : List Owned) (k : Nat), t[i]? = some d ∧ t[i + 1]? = some e ∧
+      d.strand = e.strand ∧ d.kind = .hostCall name args k ∧ e.kind = .ended
+
 /-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
 status: the handles a trace gives are those it ends and those the states of
 shared objects still hold, each as often as they hold it, and an object whose
@@ -689,11 +729,11 @@ state is still there to hold one has itself a handle that has not ended.
 
 A state may hold a handle of its own object, or of an object whose state
 leads back to it [SHARE-1]. Such an object's life never ends [EXEC-2], and
-the execution returns with these handles, and no others, left. Host
-termination leaves the outstanding handles in place. -/
+the execution returns with these handles, and no others, left. An end by the
+host (`EndsByHost`) leaves the outstanding handles in place. -/
 def HandlesEndedOrKept {P : Type} (m : Machine P) : Prop :=
   m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
-    (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
+    ¬ EndsByHost m.trace →
     (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o) ∧
     ∀ o v, (Root.state o, v) ∈ m.store.roots → v.handleList ≠ [] →
       handlesEnded m.trace o < handlesGiven m.trace o
@@ -717,10 +757,10 @@ allocation an owned value holds is ended or freed once.
   context's return, its status holding no handle, every handle has been ended
   exactly once but those the states of shared objects hold, whose objects
   have a handle left (`HandlesEndedOrKept`): a cycle of handles through states
-  is the one way a handle is left. An execution the host terminates ends
-  with its handles as they are [HOST-2], so the clause speaks only of a trace
-  with no `hostTermination` event; `Report.releasedOnce` (`Fixtures/Lowering.lean`)
-  reads the clause with the same condition.
+  is the one way a handle is left. An execution the host terminates or a host
+  call ends ends with its handles as they are [HOST-2, EXEC-5], so the clause
+  speaks of neither (`EndsByHost`); `Report.releasedOnce`
+  (`Fixtures/Lowering.lean`) reads the clause with the same condition.
 - Every free of allocations is a release's: it comes just after, and by the
   strand of, a consumption of the place whose value owned them. A consumption
   leaves that place holding no value, so no allocation is freed twice.
@@ -732,7 +772,8 @@ Allocations have no identity in the machine, so that an allocation is freed
 once is read from the values that own it. Realization does not say which
 values a step writes, where a walk is applied after the row, or that a return
 leaves no owner behind, so the statement takes five premises part L2's
-construct table owes: its rows keep the handles the store holds
+construct table owes, and a sixth on the values that pass to and from the
+host, which hold no handle (`HostValuesHoldNoHandle`). The five: its rows keep the handles the store holds
 (`RowsKeepHandles`), its scope exits and its starts carry their types' walks,
 the first of which end exactly the handles of the values they meet
 (`ExitsWalkTheirType`, `StartsWalkTheirType`), its
@@ -745,7 +786,7 @@ consumed (`targetConsumed`) or holds a copy that owns nothing (`pendingFit`).
 `R.premises` and realization carry these. -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
-    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+    R.premises m → RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
     programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     HandlesEndedOrKept m ∧

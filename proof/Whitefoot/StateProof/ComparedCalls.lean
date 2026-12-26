@@ -154,15 +154,15 @@ theorem feet_compared {es fs ks : List CallEffect} {f e : CallEffect} (hf : f �
 variable {T K P : Type}
 
 /-- A contract read writes nothing. -/
-theorem footprint_reads [ContractReads K] {callee : Boundary T K} {args : List CallArg} {e : CallEffect}
+theorem footprint_reads [TypeSys T] [ContractReads K] {callee : Boundary T K} {args : List CallArg} {e : CallEffect}
     (h : e ∈ footprint callee args) : e.access.write = false := by
-  unfold footprint at h
-  obtain ⟨k, _, h⟩ := List.mem_flatMap.mp h
+  unfold footprint readEffects at h
   obtain ⟨rd, _, h⟩ := List.mem_flatMap.mp h
   split at h
   · cases h
   · split at h
-    · obtain ⟨p, _, rfl⟩ := List.mem_map.mp h
+    · obtain ⟨p, _, h⟩ := List.mem_flatMap.mp h
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
       rfl
     · cases h
 
@@ -170,7 +170,7 @@ theorem footprint_reads [ContractReads K] {callee : Boundary T K} {args : List C
 
 section Compared
 
-variable [DecidableEq T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+variable [DecidableEq T] [TypeSys T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
   (i : Nat) (site : CallSite) (callee : Boundary T K)
 
 /-- Whether effect `e` of the call chooses the place `x` the states compare: it

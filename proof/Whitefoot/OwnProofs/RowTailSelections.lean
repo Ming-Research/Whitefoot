@@ -557,7 +557,7 @@ def argAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → Lis
   | .ref p => resolveAccesses kw c st p
 
 theorem call_accesses (c : Ctx Ty) (st : AState Ty) (k fn : Nat) (args : List (Arg Ty))
-    (writes : List (RPlace Ty)) (dest : Option String) :
+    (writes : List (RPlace Ty)) (dest : List String) :
     evAccesses kw c st k (.call fn args writes dest true) = args.flatMap (argAccesses kw c st) ++
       (List.range args.length).map
         (fun j => (⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩ : SAccess Ty)) :=
@@ -915,7 +915,7 @@ theorem place_not_state (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) 
   intro hz
   have form := d.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
-  have shape := List.all_eq_true.mp form.2.2 d.b (List.mem_of_getElem? d.body)
+  have shape := List.all_eq_true.mp form.2.2.1 d.b (List.mem_of_getElem? d.body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   have node := List.all_eq_true.mp shape.1.1.2 d.whole (List.mem_of_getElem? d.atWhole)
   have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (d.mem_whole he))).1
@@ -924,18 +924,18 @@ theorem place_not_state (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) 
   simp at one
 
 omit [Code C P] [DecidableEq Ty] in
-theorem ref_place {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String}
+theorem ref_place {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : List String}
     {tl : Bool} {p : RPlace Ty} (mem : Arg.ref p ∈ args) : p ∈ (Ev.call fn args writes dest tl).places :=
   List.mem_append_right writes (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
 
 omit [Code C P] [DecidableEq Ty] in
-theorem moved_place {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String}
+theorem moved_place {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : List String}
     {tl : Bool} {p : RPlace Ty} {sp : Spell} (mem : Arg.own (.use p sp) ∈ args) :
     p ∈ (Ev.call fn args writes dest tl).places :=
   List.mem_append_right writes (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
 
 theorem call_typed (d : RowContext C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
-    {dest : Option String} (he : Ev.call fn args writes dest true ∈ d.node.evs) :
+    {dest : List String} (he : Ev.call fn args writes dest true ∈ d.node.evs) :
     fn = d.fn ∧ argsTyped d.R.tc d.b d.b args 0 = true := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
   simp only [evTyped] at typed
@@ -967,7 +967,7 @@ theorem ref_arg {tc : TypeCells Ty} {b cb : Body Ty} {args : List (Arg Ty)}
     | own l => rw [ha] at one; simp at one
 
 theorem args_clean (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) :
     (RowEditEvents.argsFrom d.context args (pre.foldl (fun s e => (evStep d.context s e).1) d.input) []).2
       = [] := by
@@ -977,14 +977,14 @@ theorem args_clean (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} 
   have rs : (callStep d.context st args writes dest).2 =
       (RowEditEvents.argsFrom d.context args st []).2 ++
         (countedRejection d.context d.context.counted
-          ((writes.flatMap (resolve (RowEditEvents.argsFrom d.context args st []).1)).map Loc.root)).toList := by
-    cases dest <;> rfl
+          ((writes.flatMap (resolve (RowEditEvents.argsFrom d.context args st []).1)).map Loc.root)).toList :=
+    rfl
   rw [rs] at clean
   exact (List.append_eq_nil_iff.mp clean).1
 
 /-- A moved operand of a self-call is a place of an own-mode binding. -/
 theorem moved_owner (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) {p : RPlace Ty}
     (mem : Arg.own (.use p .move) ∈ args) : ∃ y, ownRoot d.context p = some y := by
   have clean := args_clean d hsplit
@@ -1001,7 +1001,7 @@ theorem moved_owner (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
 
 /-- The holder of a self-call's reference argument is valid at the event's input. -/
 theorem holder_valid (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) {p : RPlace Ty}
     (mem : Arg.ref p ∈ args) :
     (holderOf d.context p).all (fun r =>
@@ -1021,7 +1021,7 @@ theorem holder_valid (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat
 /-- One access of a self-call's event reads, consumes an own-mode binding of
 the activation or writes an argument temporary. -/
 theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) (x : RowAccess d.toRowRun)
     (lo : (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length)
     (hi : (RowEvent.accesses x.prior).length < (d.captures pre).accesses +
@@ -1081,7 +1081,7 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
     exact .inr ⟨tempName "arg" j, .inr ⟨j, rfl⟩, congrArg Place.root (bindingLoc_place locs.1)⟩
 
 theorem tail_total (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (hpost : ∀ x ∈ post, x.isScopeExit = true) :
     (RowEvent.accesses d.events).length = (d.captures pre).accesses +
@@ -1104,7 +1104,7 @@ theorem tail_stop (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) :
 /-- The stores from the event's input to the row's end agree but at the
 activation's `Written` bindings. -/
 theorem agree_chain (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (total : (RowEvent.accesses d.events).length = (d.captures pre).accesses +
       (evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length)
@@ -1136,7 +1136,7 @@ theorem agree_chain (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
       exact fun e => hR y written e.symm
 
 theorem agree_between (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (total : (RowEvent.accesses d.events).length = (d.captures pre).accesses +
       (evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length)
@@ -1147,7 +1147,7 @@ theorem agree_between (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Na
   exact agree_chain d hsplit total lo h1 n s2 hi h2
 
 theorem pending_of_step (d : RowDone C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (hpost : ∀ x ∈ post, x.isScopeExit = true) : d.ctl.pendingDest = [] := by
   have acts := d.stepChecks.1

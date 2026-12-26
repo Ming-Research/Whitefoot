@@ -58,8 +58,8 @@ def WalkReport.text (r : WalkReport) : String :=
 
 /-- A started function: it returns its parameter. -/
 def echo : Body T :=
-  { params := [("n", "u64", .own)], result := some "u64",
-    nodes := [nd [.ret (some (.leaf (bare (B "n")))) none] []] }
+  { params := [("n", "u64", .own)], results := ["u64"],
+    nodes := [nd [.ret [.leaf (bare (B "n"))] none] []] }
 
 /-! ## Accepted -/
 
@@ -95,17 +95,17 @@ def f3 : Lowered := { prog := [
       nd [retStatus 0] []] },
   { params := [("n", "u64", .own)],
     locals := [("i", "u64", .own), ("more", "bool", .own), ("again", "bool", .own), ("got", "u64", .own)],
-    result := some "u64",
+    results := ["u64"],
     nodes := [
       nd [.init "i" (.leaf (lit (u 0)))] [1],
       nd [.init "more" (.leaf (lit (bool true)))] [2],
       nd [.init "again" (.leaf (lit (bool true)))] [3],
       nd [.branch (B "more")] [4, 6] none (some "i"),
-      nd [.call 2 [.own (lit (u 1))] [] (some "got") false] [5],
+      nd [.call 2 [.own (lit (u 1))] [] ["got"] false] [5],
       nd [.assign (B "more") (.leaf (bare (B "again"))), .assign (B "again") (.leaf (lit (bool false))),
         .scopeExit [["got"]]] [] (some 3),
       nd [.scopeExit [["i", "more", "again"]]] [7],
-      nd [.ret (some (.leaf (bare (B "n")))) none] []] },
+      nd [.ret [.leaf (bare (B "n"))] none] []] },
   echo] }
 
 /-- F4: the scope of `x` closes before its join, which binds it again. -/
@@ -125,17 +125,17 @@ start unjoined, and joins `x` after it. -/
 def f5 : Lowered := { prog := [
   { locals := [("r", "u64", .own)],
     nodes := [
-      nd [.call 1 [.own (lit (bool true))] [] (some "r") false] [1],
+      nd [.call 1 [.own (lit (bool true))] [] ["r"] false] [1],
       nd [.scopeExit [["r"]]] [2],
       nd [retStatus 0] []] },
-  { params := [("more", "bool", .own)], locals := [("x", "u64", .own)], result := some "u64",
+  { params := [("more", "bool", .own)], locals := [("x", "u64", .own)], results := ["u64"],
     nodes := [
       nd [.branch (B "more")] [1, 4],
       nd [.start 2 [lit (u 3)] (some "x")] [2],
-      nd [.call 1 [.own (lit (bool false))] [] none true, .scopeExit [["more"]]] [3],
+      nd [.call 1 [.own (lit (bool false))] [] [] true, .scopeExit [["more"]]] [3],
       nd [.transfer 1 1] [],
       nd [.joinOne "x"] [5],
-      nd [.ret (some (.leaf (bare (B "x")))) none] []] },
+      nd [.ret [.leaf (bare (B "x"))] none] []] },
   echo] }
 
 /-- F6: `x` is live and `r` references it when the join binds it again: the
@@ -158,11 +158,11 @@ def f7 : Lowered := { prog := [
       nd [.start 1 [lit (u 0), lit (bool true)] none] [1],
       nd [.join] [2],
       nd [retStatus 0] []] },
-  { params := [("i", "u64", .own), ("more", "bool", .own)], result := some "u64",
+  { params := [("i", "u64", .own), ("more", "bool", .own)], results := ["u64"],
     nodes := [
       nd [.branch (B "more")] [1, 2] none (some "i"),
       nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 0),
-      nd [.ret (some (.leaf (bare (B "i")))) none] []] }] }
+      nd [.ret [.leaf (bare (B "i"))] none] []] }] }
 
 /-- The accepted programs. -/
 def acceptedStrands : List (String × Lowered) := [("F1", f1), ("F2", f2), ("F3", f3), ("F4", f4), ("F5", f5),
@@ -216,8 +216,8 @@ def r2ref : Lowered := { prog := [
       nd [.join] [3],
       nd [.scopeExit [["a"]]] [4],
       nd [retStatus 0] []] },
-  { params := [("r", "u64", .ref)], result := some "u64",
-    nodes := [nd [.ret (some (.leaf (bare (via "r")))) none] []] }] }
+  { params := [("r", "u64", .ref)], results := ["u64"],
+    nodes := [nd [.ret [.leaf (bare (via "r"))] none] []] }] }
 
 /-- R3: `x` is used before its join. -/
 def r3 : Lowered := { prog := [
@@ -232,7 +232,7 @@ def r3 : Lowered := { prog := [
 
 /-- A started function whose result has release work. -/
 def makeBox : Body T :=
-  { result := some "Box<u64>", nodes := [nd [.ret (some (.leaf (lit (boxed (u 1))))) none] []] }
+  { results := ["Box<u64>"], nodes := [nd [.ret [.leaf (lit (boxed (u 1)))] none] []] }
 
 /-- R4: `let x = spawn make_box()` joined only by a join of every strand. -/
 def r4 : Lowered := { prog := [
@@ -322,7 +322,7 @@ def realProg (dest : String) : OwnProgram T := [
       nd [.start 1 [mv (B "handle")] (some dest)] [1],
       nd [.joinOne pendingName] [2],
       nd [retStatus 0] []] },
-  { params := [("cell", "Shared", .own)], result := some "unit", nodes := [nd [retUnit] []] }]
+  { params := [("cell", "Shared", .own)], results := ["unit"], nodes := [nd [retUnit] []] }]
 
 /-- The points of the first case's code the transcription's nodes stand for,
 by hand: the callee's entry, the start's next point and the join's. -/

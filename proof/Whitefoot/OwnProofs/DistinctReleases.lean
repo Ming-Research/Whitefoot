@@ -435,18 +435,18 @@ def argParts (c : Ctx Ty) : Arg Ty → List (Release Ty)
   | .ref _ => []
 
 theorem call (names : SourceNames c.body) (ha : Good a)
-    (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
+    (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : List String)
     (hw : (ownOperands args).all (protectedMove ws) = true)
     (ok : (callStep c a args writes dest).2 = []) :
     ∃ s, Uses d ws a s (args.flatMap (argParts c)) ∧
-      Adds s (callStep c a args writes dest).1 dest.toList := by
+      Adds s (callStep c a args writes dest).1 dest := by
   let f := fun (acc : AState Ty × List OwnRejection) (arg : Arg Ty) =>
     match arg with
     | .own l => ((useLeaf c acc.1 l).1, acc.2 ++ (useLeaf c acc.1 l).2)
     | .ref p => (acc.1, acc.2 ++ (formationRejection c acc.1 p).toList)
   let s := (args.foldl f (a, [])).1
   have clean : (args.foldl f (a, [])).2 = [] := by
-    cases dest <;> exact (List.append_eq_nil_iff.mp ok).1
+    exact (List.append_eq_nil_iff.mp ok).1
   refine ⟨s, (foldUses args (argParts c) f ?_ ha [] clean).2, ?_⟩
   · intro arg harg st es hg
     cases arg with
@@ -470,14 +470,15 @@ theorem call (names : SourceNames c.body) (ha : Good a)
       rintro u h ⟨x, t, k⟩ _
       exact (window_live c u x t _).trans h
     intro x hx
-    cases dest with
-    | none => exact .inl (hout ▸ (show x ∈ out.live from hx))
-    | some y =>
-      change x ∈ ((writeEffect c out (wholeOf y)).bind y).live at hx
-      rcases bound_live hx with hm | rfl
-      · rw [writes_live, hout] at hm
-        exact .inl hm
-      · exact .inr (by simp)
+    change x ∈ (dest.foldl (fun s y => (writeEffect c s (wholeOf y)).bind y) out).live at hx
+    revert x
+    apply Joins.fold_inv (fun u : AState Ty => ∀ x ∈ u.live, x ∈ s.live ∨ x ∈ dest)
+      (fun x hm => .inl (hout ▸ hm))
+    intro u hu y hy x hx
+    rcases bound_live hx with hm | rfl
+    · rw [writes_live] at hm
+      exact hu x hm
+    · exact .inr hy
 
 
 /-! ## Temporaries and whole owners -/
@@ -676,22 +677,22 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
     exact use.finish (binders (bs := bs) c _) (covered l cov _ hc)
   | call _ args writes dest _ =>
     obtain ⟨s, h, adds⟩ := call (d := d) names ha args writes dest hw ok
-    cases dest <;> exact h.only adds
+    exact h.only adds
   | ret src r =>
-    let ls := (src.map Src.leaves).getD []
+    let ls := src.flatMap Src.leaves
     have clean : (useLeaves c a ls).2 = [] := by
       cases r
       · exact ok
       · exact (List.append_eq_nil_iff.mp ok).1
-    have all : ls.all (protectedMove ([] ++ later)) = true := by cases src <;> exact hw
+    have all : ls.all (protectedMove ([] ++ later)) = true := hw
     cases r <;> exact (leaves names ha ls all clean).only (Adds.same _ _)
   | update p f args writes =>
     cases he : accessRejection c a p
     case some r => simp [evStep, he] at ok
-    cases he' : accessRejection c (callStep c a args writes none).1 p
+    cases he' : accessRejection c (callStep c a args writes []).1 p
     case some r => simp [evStep, he, he'] at ok
     simp only [evStep, he, he'] at ok ⊢
-    obtain ⟨s, h, adds⟩ := call (d := d) names ha args writes none hw ok
+    obtain ⟨s, h, adds⟩ := call (d := d) names ha args writes [] hw ok
     apply h.only
     intro x hx
     rw [writes_live] at hx
@@ -703,7 +704,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
     simp only [evStep]
     split <;> first | exact Adds.same _ _ | exact Adds.of_live (by simp only [writes_live])
   | start _ args _ => exact (leaves names ha args hw ok).only (Adds.same _ _)
-  | joinOne x => exact .empty (Adds.bind c a x)
+  | joinOne x | input x _ => exact .empty (Adds.bind c a x)
   | handle x _ => exact .empty (Adds.bind c a x)
   | atomicBegin | atomicEnd => exact .empty (Adds.of_live rfl)
   | read | test | branch | storeRef | transfer | join => exact .empty (Adds.same _ _)

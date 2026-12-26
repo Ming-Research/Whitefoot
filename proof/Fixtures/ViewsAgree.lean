@@ -32,6 +32,7 @@ instance fixtureTypes : TypeSys T where
     | .part _ | .index _ => cells.elem t
     | .range _ _ | .page _ => some t
     | .below _ _ => none
+  invariantReads _ _ _ := []
 
 /-- The names positions take, value parameters, loop binders and the literals
 at calls, each with the symbol it stands for. -/
@@ -225,7 +226,7 @@ def twoArrays : Both where
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
         nd [.init "b" (.leaf (lit (full [u 3, u 4])))] [2],
-        nd [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] none false] [3],
+        nd [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] [] false] [3],
         nd [.scopeExit [["a", "b"]]] [4],
         nd [retStatus 0] []] }, elementBody],
            facts := [(1, .ltLen (.at 100) (via "v")), (1, .ltLen (.at 101) (via "w"))] }

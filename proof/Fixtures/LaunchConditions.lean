@@ -289,6 +289,16 @@ def aNext : Q := ⟨.refParam "a", [.part 0 .next]⟩
 def b : Q := ⟨.refParam "b", []⟩
 def bAt : Q := ⟨.refParam "b", [.index 0 0]⟩
 
+/-- What the row's answer reads of the parameters' types: they carry no
+invariant [EFF-5]. -/
+local instance : TypeSys Nat where
+  values _ _ := True
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads _ _ _ := []
+
 /-- `f(a, b, i)` with the row `writes(a.next), reads(b[i])`. -/
 def twoParams : Boundary Nat Calls.Clause where
   params := [{ name := "a", mode := .ref, type := 0 }, { name := "b", mode := .ref, type := 0 },

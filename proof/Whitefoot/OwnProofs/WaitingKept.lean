@@ -645,14 +645,15 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
       cases no
     · exact off (by rw [← (ov_covers_iff.mp (ov_covers_trans hit over)).1]; exact named)
 
-/-- A key set an argument of the frame was passed with is kept [PRE-1]: it is
-apart from what the frame may write, and so from what the running row does. -/
-theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
-    (foot : Foot d.R (g :: rest) y.root) : (limits d).kept (y.below [Layout.slots]) := by
+/-- A key set an argument of the frame was passed with is apart from what the
+frame may write [PRE-1], and so from each place under one the frame above it
+writes. -/
+theorem entry_key_apart {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
+    (foot : Foot d.R (g :: rest) y.root) (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) :
+    q.covers y = false := by
   obtain ⟨away, clear⟩ := passed y entry
-  refine ⟨h.outside foot, .inl fun p covered _ x cover lt hit => ?_⟩
-  have top := ov_covers_trans hit (above_slots cover lt)
-  rcases h.apart p covered with ⟨w, hw, over⟩ | off
+  refine Bool.eq_false_iff.mpr fun top => ?_
+  rcases place with ⟨w, hw, over⟩ | off
   · have wy := ov_covers_trans over top
     have wroot : y.root = w.root := (ov_covers_iff.mp wy).1
     have cov := (h.waits.allows w hw).1
@@ -685,6 +686,14 @@ theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passe
       rw [ov_covers_trans hc wy] at no
       cases no
   · exact off (by rw [← (ov_covers_iff.mp top).1]; exact foot)
+
+/-- So the row that runs keeps it. -/
+theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
+    (foot : Foot d.R (g :: rest) y.root) : (limits d).kept (y.below [Layout.slots]) := by
+  refine ⟨h.outside foot, .inl fun p covered _ x cover lt hit => ?_⟩
+  have no := h.entry_key_apart entry passed foot (h.apart p covered)
+  rw [ov_covers_trans hit (above_slots cover lt)] at no
+  cases no
 
 /-- Each key set a valid reference of the frame depends on is kept [PRE-1]. One
 its own arguments were passed with is apart from what the frame may write; one
@@ -1060,8 +1069,8 @@ theorem pending {holes : List Place}
     (old : d.R.PendingHeld d.m g rest (holes ++ above.dests) above) :
     (d.R.valuedAt d.m).PendingHeld (d.m.afterRow d.strand d.store d.events) g rest
       (d.ctl.pendingDest ++ holes ++ above.dests) above := by
-  obtain ⟨inner, ready⟩ := old
-  constructor
+  obtain ⟨inner, ready, distinct⟩ := old
+  refine ⟨?_, ?_, distinct⟩
   · refine ⟨fn, r, b, a, h.waits.point, h.waits.body, h.waits.state, fun z mem valid v root => ?_⟩
     rw [Machine.afterRow_store] at root
     obtain ⟨fn', r', b', a', point, body, state, all⟩ := inner
@@ -1081,11 +1090,11 @@ theorem pending {holes : List Place}
       rw [h.selects_no_dest mem valid known later]
       rfl
     · exact List.all_eq_true.mp (all z mem valid v root) q hole
-  · intro q hq
-    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready q hq
+  · intro i q hq
+    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready i q hq
     refine ⟨fa, ja, ba, t, point, body, result, ?_⟩
     rw [Machine.afterRow_store]
-    exact h.position hq position
+    exact h.position (List.mem_of_getElem? hq) position
 
 end Here
 

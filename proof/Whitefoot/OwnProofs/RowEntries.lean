@@ -98,7 +98,7 @@ theorem rowApartFrom_protected {w edit z : Place} {v : Held} {path : RowPath}
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
-    {dest : Option String} {s : Store} {prior : List RowEvent}
+    {dest : List String} {s : Store} {prior : List RowEvent}
 
 /-- The address type and shape refer to the same final store. The fit
 checks every temporary with no hole for a pending destination. -/

@@ -45,7 +45,7 @@ private def begins : Body T :=
 private def passesOn (f : Nat) : Body T :=
   { params := [("cell", "Shared", .own)],
     nodes := [
-      nd [.call f [.own (mv (B "cell"))] [] none false] [1],
+      nd [.call f [.own (mv (B "cell"))] [] [] false] [1],
       nd [.scopeExit [["cell"]]] [2],
       nd [retUnit] []] }
 
@@ -55,7 +55,7 @@ private def callsInside : Body T :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.own (mv (B "h"))] [] none false] [3],
+      nd [.call 1 [.own (mv (B "h"))] [] [] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"], ["h"]]] [5],
       nd [retStatus 0] []] }
@@ -68,7 +68,7 @@ private def callsAfter : Body T :=
       nd [.atomicBegin "v" (B "h") []] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
-      nd [.call 1 [.own (mv (B "h"))] [] none false] [5],
+      nd [.call 1 [.own (mv (B "h"))] [] [] false] [5],
       nd [.scopeExit [["h"]]] [6],
       nd [retStatus 0] []] }
 
@@ -77,7 +77,7 @@ private def callsAlone : Body T :=
   { locals := [("h", "Shared", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.call 1 [.own (mv (B "h"))] [] none false] [2],
+      nd [.call 1 [.own (mv (B "h"))] [] [] false] [2],
       nd [.scopeExit [["h"]]] [3],
       nd [retStatus 0] []] }
 

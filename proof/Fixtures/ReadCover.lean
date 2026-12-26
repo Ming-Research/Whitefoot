@@ -32,7 +32,7 @@ def onRing (row : RowEntry) (locals : List (String × T × BindMode)) (evs : Lis
       locals := [("w", "Ring<u64>", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (storage 3 4 1 [none, some (u 3), some (u 4), some (u 5)])))] [1],
-        nd [.call 1 [.ref (B "w")] (if row.cat == .writes then [B "w"] else []) none false] [2],
+        nd [.call 1 [.ref (B "w")] (if row.cat == .writes then [B "w"] else []) [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
       { params := [("r", "Ring<u64>", .ref)], locals, row := [row],
@@ -107,7 +107,7 @@ def ringElement : Both where
       locals := [("w", "Ring<u64>", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (storage 3 4 1 [none, some (u 3), some (u 4), some (u 5)])))] [1],
-        nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [] none false] [2],
+        nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
       { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own)], locals := [("x", "u64", .own)],
@@ -131,7 +131,7 @@ in (`Realization.reachedAt`). A loop's summary names the target its reference
 variable holds, which no node of these programs changes between the loop's head
 and the step. -/
 def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false) : Option (Nat × Nat × Nat) := do
-  let m := (checkFrom x.tc x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
+  let m := (checkFrom x.tc {} x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
   let (st, f) ← rootFrame m
   guard (f.point == (1, j))
   let .ok _ evs _ := execRow st.reach (x.low.rowAt f.point f.act) m.store [] | none
@@ -226,7 +226,7 @@ def allOfRun (formed : List PathAccess) : Both where
       locals := [("run", "Box<Segments<u64>>", .own)],
       nodes := [
         nd [.init "run" (.leaf (lit (boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0]))))] [1],
-        nd [.call 1 [.ref (at_ "run" [.field 0])] [] none false] [2],
+        nd [.call 1 [.ref (at_ "run" [.field 0])] [] [] false] [2],
         nd [.scopeExit [["run"]]] [3],
         nd [retStatus 0] []] },
       { params := [("s", "Segments<u64>", .ref)], locals := [("a", "Range<u64>", .ref)],
@@ -274,7 +274,7 @@ def capacity (named : String × Nat) : Both where
 /-- `f(r: &Ring<u64>, i: u64) reads(r.len)`, which passes `r` to a function that
 `reads(q.cap)`. -/
 def capacityPassed : Both :=
-  ringFn [rowReads "r" [.measure Layout.len]] [ent .reads "r" [.measure "len"]] (.call 2 [.ref (via "r")] [] none false)
+  ringFn [rowReads "r" [.measure Layout.len]] [ent .reads "r" [.measure "len"]] (.call 2 [.ref (via "r")] [] [] false)
     (callTo 2 [.ref [par "r"]]) [] [nd [.scopeExit [["i"]]] [2], nd [retUnit] []] [step 2, done]
     [({ params := [("q", "Ring<u64>", .ref)], locals := [("x", "u64", .own)], row := [rowReads "q" [.measure Layout.cap]],
         nodes := [
@@ -307,7 +307,7 @@ def cursorAt (read : StepR T) (seen : RStep) : Both where
       nodes := [
         nd [.init "w" (.leaf (lit (strct [storage 2 2 0 [some (u 1), some (u 2)],
           storage 2 2 1 [some (u 3), some (u 4)]])))] [1],
-        nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [] none false] [2],
+        nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
       { params := [("t", "RingPair", .ref), ("i", "u64", .own)], row := [rowReads "t"], syms := [(.at 100, "i")],
@@ -355,7 +355,7 @@ def cursorAll (formed : List PathAccess) : Both where
       nodes := [
         nd [.init "w" (.leaf (lit (strct [boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0]),
           boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0])])))] [1],
-        nd [.call 1 [.ref (B "w")] [] none false] [2],
+        nd [.call 1 [.ref (B "w")] [] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
       { params := [("t", "Runs", .ref)], row := [rowReads "t"],
@@ -398,7 +398,7 @@ def stateWritten (seen : List PathAccess) : Both where
       nodes := [
         nd [.share "c" (.leaf (lit (u 0))) "u64"] [1],
         nd [.atomicBegin "v" (B "c") []] [2],
-        nd [.call 1 [.ref (via "v")] [via "v"] none false] [3],
+        nd [.call 1 [.ref (via "v")] [via "v"] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["c"]]] [6],
@@ -427,7 +427,7 @@ def ownState : Both where
       locals := [("c", "Shared", .own)],
       nodes := [
         nd [.share "c" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.call 1 [.own (mv (B "c"))] [] none false] [2],
+        nd [.call 1 [.own (mv (B "c"))] [] [] false] [2],
         nd [.scopeExit [["c"]]] [3],
         nd [retStatus 0] []] },
       { params := [("cell", "Shared", .own)], locals := [("v", "u64", .ref)],
@@ -465,7 +465,7 @@ def guardedElement (seen : List PathAccess) : Both where
       nodes := [
         nd [.share "c" (.leaf (lit (u 0))) "u64"] [1],
         nd [.init "w" (.leaf (lit (storage 3 4 1 [none, some (u 3), some (u 4), some (u 5)])))] [2],
-        nd [.call 1 [.own (mv (B "c")), .ref (B "w"), .own (lit (u 0))] [] none false] [3],
+        nd [.call 1 [.own (mv (B "c")), .ref (B "w"), .own (lit (u 0))] [] [] false] [3],
         nd [.scopeExit [["c", "w"]]] [4],
         nd [retStatus 0] []] },
       { params := [("cell", "Shared", .own), ("r", "Ring<u64>", .ref), ("i", "u64", .own)],

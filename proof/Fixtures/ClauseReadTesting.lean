@@ -461,7 +461,7 @@ def restored : Lowered := {
       locals := [("b", "Box<u64>", .own)],
       nodes := [
         nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
-        nd [.call 1 [.own (mv (B "b"))] [] none false] [2],
+        nd [.call 1 [.own (mv (B "b"))] [] [] false] [2],
         nd [.assign (B "b") (.leaf (lit (boxed (u 2))))] [3],
         nd [.scopeExit [["b"]]] [4],
         nd [retStatus 0] []] },
@@ -480,7 +480,7 @@ def oneArm : Lowered := {
       nodes := [
         nd [.init "b" (.leaf (lit (boxed (u 1)))), .init "c" (.leaf (lit (bool true)))] [1],
         nd [.branch (B "c")] [2, 4],
-        nd [.call 1 [.own (mv (B "b"))] [] none false] [3],
+        nd [.call 1 [.own (mv (B "b"))] [] [] false] [3],
         nd [.assign (B "b") (.leaf (lit (boxed (u 2))))] [5],
         nd [] [5],
         nd [.scopeExit [["b", "c"]]] [6],
@@ -495,7 +495,7 @@ def carried : Lowered := {
       nodes := [
         nd [.init "b" (.leaf (lit (boxed (u 1)))), .init "c" (.leaf (lit (bool false)))] [1],
         nd [.branch (B "c")] [2, 4],
-        nd [.call 1 [.own (mv (B "b"))] [] none false] [3],
+        nd [.call 1 [.own (mv (B "b"))] [] [] false] [3],
         nd [.assign (B "b") (.leaf (lit (boxed (u 2))))] [] (some 1),
         nd [.scopeExit [["b", "c"]]] [5],
         nd [retStatus 0] []] },
@@ -530,7 +530,7 @@ def second : Lowered := {
   prog := [{ nodes := [nd [retStatus 0] []] },
     { params := [("b", "Box<u64>", .own)],
       nodes := [
-        nd [.call 2 [.own (mv (B "b"))] [] none false] [1],
+        nd [.call 2 [.own (mv (B "b"))] [] [] false] [1],
         { evs := [retUnit], reads := [{ place := B "b" }] }] },
     releaseFn "Box<u64>"] }
 

@@ -817,7 +817,7 @@ theorem args_keep (c : Ctx Ty) : ∀ (args : List (Arg Ty)) (a : AState Ty) (rs 
     · exact .inl h
     · exact .inr ⟨p, by simp only [ownOperands, List.filterMap_cons] at hp ⊢; exact hp, ho⟩
 
-theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String}
+theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : List String}
     (H : Here d pre (.call fn args writes dest true) post s prior) (next : InnerBoundary d (pre ++ [.call fn args writes dest true])) {u : Store}
     {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.call fn args writes dest true]) u prior') :
     BoundaryShaped d (pre ++ [.call fn args writes dest true]) u := by
@@ -831,22 +831,20 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
   obtain ⟨u1, M1, at1⟩ := H.args_step args H.mid (left := []) (rs := []) (fun l hl p m eq => by
       subst eq
       exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, hl, rfl⟩)) inside (by simpa using H.start) clean
-  have noDest : dest = none := by
+  have noDest : dest = [] := by
     have h := H.typed
     simp only [evTyped] at h
-    cases dest with
-    | none => rfl
-    | some x =>
-      split at h
-      · simp at h
-      · cases h
+    split at h
+    · have h := (Bool.and_eq_true_iff.mp h).2
+      simpa using h
+    · cases h
   subst noDest
   have held := H.held
   have skip : RowOwners.NoWrites (args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input)) :=
     RowOwners.noWrites_args _ _ args
   rw [inside, RowWrites.held_skip skip] at held
   have len : (evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
-      (d.captures pre).accesses (.call fn args writes none true)).length =
+      (d.captures pre).accesses (.call fn args writes [] true)).length =
       ((List.range args.length).map (tempName "arg")).length := by
     rw [RowWrites.evWrites_length, inside, List.filter_append, RowWrites.filter_none skip, List.append_nil,
       List.nil_append, List.filter_eq_self.mpr]
@@ -855,7 +853,7 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
       obtain ⟨n, _, rfl⟩ := List.mem_map.mp ha
       rfl
   generalize evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
-    (d.captures pre).accesses (.call fn args writes none true) = W at held len
+    (d.captures pre).accesses (.call fn args writes [] true) = W at held len
   obtain ⟨u2, at2, roots, _, _⟩ := H.binds _ (right := []) (ws := W) (rest := []) inside (by simpa using held) len
     (by simpa using at1)
   obtain rfl := finish cut' (inside.trans (by simp)) at2

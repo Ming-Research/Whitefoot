@@ -53,37 +53,6 @@ theorem PassesArgs.direct {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} 
   | own => simp [actual, param] at one
   | ref => cases steps <;> simp [actual, param, argumentReferentTyped] at one
 
-omit [DecidableEq Ty] in
-/-- An argument for a parameter the callee's row writes crosses no measure
-[TYPE-2]. -/
-theorem PassesArgs.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
-    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
-    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
-    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true) :
-    (resolve a p).any Loc.throughMeasure = false := by
-  have idx : i < args.length := (List.getElem?_eq_some_iff.mp actual).1
-  cases through : (resolve a p).any Loc.throughMeasure with
-  | false => rfl
-  | true =>
-    exfalso
-    rcases h with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩
-    · simp only [Nat.add_zero] at param
-      simp only [writesMeasure, List.any_eq_false, List.mem_range] at clean
-      have here := clean i idx
-      simp [actual, body, param, written, through] at here
-    · simp only [writesMeasure, Bool.or_eq_false_iff] at clean
-      have here := List.any_eq_false.mp clean.2 i (List.mem_range.mpr idx)
-      simp [actual, body, param, written, through] at here
-
-omit [DecidableEq Ty] in
-/-- `noMeasure` at one location of the argument. -/
-theorem PassesArgs.noMeasure_at {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
-    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode} {l : Loc Ty}
-    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
-    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true)
-    (mem : l ∈ resolve a p) : l.throughMeasure = false :=
-  Bool.eq_false_iff.mpr (List.any_eq_false.mp (h.noMeasure clean actual param written) l mem)
-
 /-- A location at a reference parameter that a row covers for a write is at a
 parameter the row writes. -/
 theorem writesParam_of_under {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty} {l : Loc Ty} {y : String}
@@ -223,7 +192,7 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
 /-- What a self-call passes for a parameter is what the parameter may receive
 in the store the row leaves. -/
 theorem RowDone.tailArgumentPlaced (d : RowDone C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
-    {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String} {s : Store}
+    {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : List String} {s : Store}
     {prior : List RowEvent} (split : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (cut : d.boundary pre s prior) {i : Nat} {x : String} {t : Ty} (param : d.b.params[i]? = some (x, t, .ref)) :
     ∃ v sel, d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧ v.sel? = some sel ∧

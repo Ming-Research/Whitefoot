@@ -249,13 +249,13 @@ theorem argument (c : Ctx Ty) (z : Acc Ty) (x : Arg Ty) :
     cases he
     exact formation (by simpa using hp)
 
-theorem call_arguments {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
+theorem call_arguments {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String}
     (h : (callStep c a args ws d).2 = []) :
     ∀ p ∈ args.filterMap argPlace, Ready c a p := by
   have ha := operands c argPlace (argStep c) (argument c) args (a, [])
   apply (fun h => (ha.2 h).2)
   unfold callStep at h
-  cases d <;> exact (List.append_eq_nil_iff.mp h).1
+  exact (List.append_eq_nil_iff.mp h).1
 
 /-- A recorded write comes from one of the reference operands. Both
 ordinary calls and updates use this substitution, at different offsets. -/
@@ -297,7 +297,7 @@ theorem writes_at {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev 
     exact ⟨i, hi⟩
   · simp [hk] at hq
 
-theorem call_ready {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
+theorem call_ready {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String}
     (h : (callStep c a args ws d).2 = []) {cb : Body Ty} {off : Nat}
     (hw : ∀ p ∈ ws, ∃ i, (i, .writes, p) ∈ substRow cb args off)
     (hp : p ∈ ws ++ args.filterMap (fun | .ref q => some q | .own (.use q _) => some q | _ => none)) :
@@ -372,7 +372,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
         rw [Ev.places, List.cons_append] at hp
         rcases List.mem_cons.mp hp with rfl | hm
         · exact (access hq).place
-        · apply call_ready (d := none) _ hw' hm
+        · apply call_ready (d := []) _ hw' hm
           split at h
           · simp at h
           · exact h
@@ -436,9 +436,11 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     cases r with
     | some => simp [evStep] at h
     | none =>
-      cases s with
-      | none => simp [Ev.places] at hp
-      | some src => exact source (src := src) h (by simpa [Ev.places] using hp)
+      have mem : p ∈ s.flatMap Src.places := by simpa [Ev.places] using hp
+      obtain ⟨l, hl, he⟩ := List.mem_filterMap.mp (Src.mem_places.mp mem)
+      apply Ready.place
+      apply (leaves c a (s.flatMap Src.leaves)).2 h p
+      exact List.mem_filterMap.mpr ⟨l, hl, by cases l <;> exact he⟩
   | pop q x =>
     obtain rfl := List.mem_singleton.mp hp
     simp only [evStep, popStep] at h
@@ -457,7 +459,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     obtain rfl := List.mem_singleton.mp hp
     simp only [evStep, List.append_eq_nil_iff] at h
     exact (access (by simpa using h.1)).place
-  | storeRef | scopeExit | transfer | join | joinOne | atomicEnd => simp [Ev.places] at hp
+  | storeRef | scopeExit | transfer | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
 
 end FirstEvent
 
@@ -551,15 +553,13 @@ theorem Declared.window (h : Declared b a) (c : Ctx Ty) (p : RPlace Ty) (t : Ty)
   exact fun _ hs _ _ => hs.restrict ((Restricts.refl _).invalidate _ _ _)
 
 theorem Declared.call (h : Declared b a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
-    (d : Option String) : Declared b (callStep c a args ws d).1 := by
+    (d : List String) : Declared b (callStep c a args ws d).1 := by
   have hs := h.restrict (operands c argPlace (argStep c) (argument c) args (a, [])).1
   have hw : Declared b (ws.foldl (writeEffect c) (args.foldl (argStep c) (a, [])).1) :=
     Joins.fold_inv (Declared b) hs (fun _ h _ _ => h.write _ _)
   unfold callStep
-  cases d <;> simp only
-  · exact Joins.fold_inv (Declared b) hw (fun _ h _ _ => h.window _ _ _ _)
-  · apply Declared.write (p := wholeOf _) (c := c)
-    exact Joins.fold_inv (Declared b) hw (fun _ h _ _ => h.window _ _ _ _)
+  exact Joins.fold_inv (Declared b) (Joins.fold_inv (Declared b) hw (fun _ h _ _ => h.window _ _ _ _))
+    (fun _ h _ _ => h.write _ _)
 
 theorem Declared.pop (h : Declared b a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     Declared b (popStep c a p x).1 := by
@@ -594,7 +594,7 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
         exact (Declared.write (a := (useLeaves c a src.leaves).1.bind x) hs c p)
       · exact hs.write c p
   | update p f args ws =>
-    have hs := h.call c args ws none
+    have hs := h.call c args ws []
     simp only [evStep]
     split
     · exact h
@@ -604,7 +604,7 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
     split <;> first | exact h | exact (h.write c p).write c q
   | read | test | storeRef | branch | transfer | join => exact h
   | start _ args _ => exact h.restrict (leaves c a args).1
-  | joinOne x => exact h.write c (wholeOf x)
+  | joinOne x | input x _ => exact h.write c (wholeOf x)
   | handle x _ => exact h.write c (wholeOf x)
   | atomicBegin x q gd =>
     simp only [evStep]
@@ -655,7 +655,7 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
     apply Joins.fold_inv (Declared c.body) (h.restrict (leaf c (a, []) l).1)
     exact fun _ hs _ _ => hs.write _ _
   | call => exact h.call _ _ _ _
-  | ret src r => cases r <;> exact h.restrict (leaves c a ((src.map Src.leaves).getD [])).1
+  | ret src r => cases r <;> exact h.restrict (leaves c a (src.flatMap Src.leaves)).1
   | pop => exact h.pop _ _ _
   | scopeExit scopes =>
     have hs := h.restrict ((Restricts.refl a).invalidate c (.scopeEnd scopes.flatten) "its root left scope")

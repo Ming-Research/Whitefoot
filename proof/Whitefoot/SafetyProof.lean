@@ -23,10 +23,11 @@ records (#762). Three things stand between them.
 
 1. That the construct table's rows meet `RealizesProgram` is proved of one
    program (`firstCase_realizes`) and not of every program (#1225). The
-   relation itself admits no overlapped run, self-tail transfer, host call,
-   host input or end of the execution (#1888), and no closing of a shared
+   relation itself admits no overlapped run (#1890), no self-tail transfer
+   (#1889), no start of a host function (#1896), and no closing of a shared
    handle and no creation of a frozen object or a one-word cell (#1899). The
-   witness takes only a program within the limit of `ViewPremises` (#1891).
+   witness takes only a program within the limit of `ViewPremises` (#2018,
+   #2047).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
    item that owes each. One of them stands at every call of a
    function whose definition the build supplies: the rows enter the definition
@@ -218,7 +219,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     owned SiteCode SourcePt R.BodyTy (w.realized src env) (codeRealizes accepts h.ownership free)
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
-      (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
+      (h.ownership.handles free) (h.ownership.quiet free)
+      (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
       (h.ownership.types free) h.ownership.literals
   have ctx : StopsExcluded (R.code src) env .contexts :=
