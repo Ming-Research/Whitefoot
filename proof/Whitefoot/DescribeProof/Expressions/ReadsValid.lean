@@ -160,7 +160,7 @@ theorem ReadsBinding.handles (R : ReadsBinding d acc x h) (I : Inside d pre post
     Handles I left sa (HoldsValid d x h) where
   writes := by
     rintro ⟨write, _⟩
-    exact absurd ((RowOwners.match_loc T.matched).1.trans write) R.kind
+    exact absurd ((matched_kind T.matched).1.trans write) R.kind
   operands := by
     intro xs rest right' made clean places inside
     obtain ⟨l, y, r, left', p, hx, before, reads, hp, at_⟩ := attempted_operand inside
@@ -174,6 +174,11 @@ theorem ReadsBinding.handles (R : ReadsBinding d acc x h) (I : Inside d pre post
   takes := by
     rintro p kind mark _ U rfl
     exact .inl (U.reads_owned R (by rw [eq]; simp) T (by simp))
+  words := by
+    rintro kind handle claim rfl _
+    have word := (matched_word T.matched rfl).2.1
+    rw [Access.off_binding (act := d.f.act) (x := x) (congrArg Place.root R.at_)] at word
+    cases word
 
 /-- Each reference that the target of an assignment goes through is valid in the
 trace after the operands. -/
@@ -284,7 +289,7 @@ theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
       (by rw [← after]; exact assign_keys accepted) parts
       (fun sb hsb => List.mem_append_left _ hsb)).1
   have mem : sa ∈ accs d pre (.assign p s) := by rw [eq]; simp
-  have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc T.matched).1.trans write)
+  have kind : sa.kind ≠ .write := fun write => R.kind ((matched_kind T.matched).1.trans write)
   rcases split_append _ _ rest with ⟨r, inside⟩ | ⟨l', rfl, last⟩
   · have res : sa ∈ resolveAccesses d.widths d.context (d.after pre) p := by rw [inside]; simp
     have reads : ∀ t ∈ l, t.kind = .read := fun t ht => resolveAccesses_read (inside ▸ List.mem_append_left _ ht)
@@ -344,7 +349,7 @@ theorem swap_reads {p q : RPlace Ty} (I : Inside d pre post (.swap p q))
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
   obtain ⟨⟨readyp, partsp, namedp, _⟩, ⟨readyq, partsq, namedq, _⟩, _⟩ := exchange_ready I
   have H := R.handles I owned eq count T
-  have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc T.matched).1.trans write)
+  have kind : sa.kind ≠ .write := fun write => R.kind ((matched_kind T.matched).1.trans write)
   have whole : resolveAccesses d.widths d.context (d.after pre) p ++
       (resolveAccesses d.widths d.context (d.after pre) q ++
       [itsAccess d pre .read p, itsAccess d pre .read q, itsAccess d pre .write p, itsAccess d pre .write q]) =
@@ -380,7 +385,7 @@ theorem pop_reads {b : RPlace Ty} {y : String} (I : Inside d pre post (.pop b y)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
   obtain ⟨ready, parts, named, t, ty, _⟩ := pop_ready I
-  have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc T.matched).1.trans write)
+  have kind : sa.kind ≠ .write := fun write => R.kind ((matched_kind T.matched).1.trans write)
   have whole := eq
   rw [pop_shape ty] at whole
   rcases resolve_split I ready parts named (l₀ := []) rfl (by simp) whole eq count (R.handles I owned eq count T) with
@@ -436,20 +441,20 @@ theorem read_valid (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (starts : d.row.attempt d.st.reach = .access acc value) (R : ReadsBinding d acc x h)
     (temporary : acc.kind = .read ∨ ∀ i, x ≠ tempName "arg" i) : HoldsValid d x h := by
-  obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-  have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+  obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
+  have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   cases ordinary : d.node.transfers with
   | true =>
     -- a transfer takes arguments and writes parameters
     exfalso
-    have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc matched).1.trans write)
+    have kind : sa.kind ≠ .write := fun write => R.kind ((matched_kind matched).1.trans write)
     have mem := List.mem_of_getElem? index
     rw [RowPart.transfer_accesses d ordinary] at mem
     obtain ⟨i, _, mem⟩ := List.mem_flatMap.mp mem
     unfold AttemptsRealized.passAccesses at mem
     rcases List.mem_cons.mp mem with rfl | mem
     · rcases temporary with read | ne
-      · exact absurd ((RowOwners.match_loc matched).1.symm.trans read) (by simp)
+      · exact absurd ((matched_kind matched).1.symm.trans read) (by simp)
       · have eq := (at_binding matched rfl).symm.trans R.at_
         exact ne i (by simpa [Place.binding] using eq.symm)
     · split at mem <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at mem

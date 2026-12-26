@@ -247,7 +247,7 @@ theorem facts_at {d : RowPart C P Ty} {runs : String → Option Bool} {pre post 
     wellFormed := formed
     apart := apart
     newest := fun x sel ks held => RowBinding.prefix_newest d.path
-      (fun a v mem claim => by rw [← events] at mem; rw [h.claimless mem] at claim; cases claim) d.f.act x held
+      (CutRow.claims_owned (d := d)) d.f.act x held
     refs := refs }
 
 /-! ## The accesses of one event -/
@@ -297,12 +297,12 @@ theorem moves_from (d : RowPart C P Ty) (runs : String → Option Bool) {pre pos
       rw [List.append_assoc, List.singleton_append] at parts
       obtain ⟨row₀, s₀, acc₀, path₀, at_, moves⟩ := ih left (sa :: right) parts count
       obtain ⟨value, starts, _⟩ := move.attempted
-      obtain ⟨plain, sa', index, matched, held, _⟩ := (d.cut path).next starts
+      obtain ⟨sa', marked, index, matched, held, _⟩ := (d.cut path).next starts
       have index : (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc₁).length]? =
         some sa' := index
       rw [count, event_index split parts] at index
       cases index
-      exact ⟨row₀, s₀, acc₀, path₀, at_, moves.step ⟨plain, matched, held⟩ move⟩
+      exact ⟨row₀, s₀, acc₀, path₀, at_, moves.step ⟨marked, matched, held⟩ move⟩
 
 /-! ## A transfer's reads -/
 
@@ -332,7 +332,7 @@ theorem argument_kept (d : RowPart C P Ty) (moves : d.node.transfers = true) {ro
     rw [count_step acc move] at le
     refine (RowTail.advance_root move _ fun _ root => ?_).trans (ih i n (by omega) take)
     obtain ⟨value, starts, _⟩ := move.attempted
-    obtain ⟨_, sa, index, matched, _⟩ := (d.cut path).next starts
+    obtain ⟨sa, _, index, matched, _⟩ := (d.cut path).next starts
     have here : ((List.range d.b.params.length).flatMap (passAccesses d.context))[
         (RowEvent.accesses acc).length]? = some sa := by
       rw [← d.transfer_accesses moves]
@@ -478,15 +478,11 @@ theorem read_typed (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : P
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
         RefsKinded d.R.tc d.b runs u d.f.act)
     {a : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access a value) :
-    a.claim = false ∧ ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
+    ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
       a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined d.store holding = true →
         d.store.get? a.place = some h → Kind.admitsAt d.R.tc (accessKind d.context runs sa) h) := by
-  obtain ⟨plain, sa, index, matched, held, _⟩ := d.next starts
-  have kind : a.kind = sa.kind := by
-    have parts := matched
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at parts
-    exact parts.1.1.1
-  refine ⟨plain, sa, index, kind, fun reads holding h defined got => ?_⟩
+  obtain ⟨sa, marked, index, matched, held, _⟩ := d.next starts
+  refine ⟨sa, index, (matched_kind matched).1, fun reads holding h defined got => ?_⟩
   cases ordinary : d.node.transfers with
   | true => exact transfer_typed d ordinary (refs _ _ _ d.path) index matched reads got
   | false =>
@@ -494,7 +490,7 @@ theorem read_typed (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : P
       event_stands d boundaries transfers named refs ordinary index
     exact (core P Ty (site d runs) (entered d runs transfers named)).1 (answered d runs) ordinary pre post e left right
       sa d.st.reach _ d.row _ d.store _ _ d.events a holding h split facts inside reads moves
-      ⟨plain, matched, held⟩ defined got
+      ⟨marked, matched, held⟩ defined got
 
 omit [DecidableEq Ty] in
 /-- The kinds of the accesses from one on. -/
@@ -522,7 +518,6 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
   have each : ∀ {row : Row P} {s : Store} {acc : List RowEvent},
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
       ∀ {a : Access} {value : Option Held}, row.attempt d.st.reach = .access a value →
-      a.claim = false ∧
         ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
         a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined s holding = true →
           s.get? a.place = some h → Kind.admitsAt d.R.tc (accessKind d.context runs sa) h) :=
@@ -531,7 +526,7 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
   induction row with
   | read p k ih =>
     intro s acc path
-    obtain ⟨_, sa, index, kind, typed⟩ := each path rfl
+    obtain ⟨sa, index, kind, typed⟩ := each path rfl
     have reads : sa.kind ≠ .write := fun w => by rw [w] at kind; cases kind
     rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
@@ -542,7 +537,7 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
     exact ⟨typed reads _ h defined got, rest⟩
   | consume p k mark ih =>
     intro s acc path
-    obtain ⟨_, sa, index, kind, typed⟩ := each path rfl
+    obtain ⟨sa, index, kind, typed⟩ := each path rfl
     have reads : sa.kind ≠ .write := fun w => by rw [w] at kind; cases kind
     rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
@@ -553,7 +548,7 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
     exact ⟨typed reads _ h defined got, rest⟩
   | write p v next ih =>
     intro s acc path
-    obtain ⟨_, sa, index, kind, _⟩ := each path rfl
+    obtain ⟨sa, index, kind, _⟩ := each path rfl
     have writes : sa.kind = .write := kind.symm
     rw [tape_step index, ite_eq_left writes, List.nil_append]
     unfold RowAnswers
@@ -563,8 +558,9 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
     rw [count_step acc move] at rest
     exact rest
   | claim p u k _ =>
-    intro s acc path
-    cases (each path rfl).1
+    intro _ _ _
+    unfold RowAnswers
+    trivial
   | outside why =>
     intro _ _ _
     unfold RowAnswers
@@ -665,12 +661,11 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
     obtain ⟨sa, index, ok⟩ := any_witness ok
     obtain ⟨matched, held⟩ := Bool.and_eq_true_iff.mp ok
     refine ⟨sa, index, fun w => ?_, fun v defined got => ?_⟩
-    · simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-      have kind := matched.1.1.1
+    · have kind := (matched_kind matched).1
       rw [w] at kind
       cases kind
     · exact (core P Ty d entered).2 y p guard t o sa q v only saved decl stateTy fit
         (refs m s x f fs fn j b reach live look none_ frames point body).1 (List.mem_of_getElem? index)
-        ⟨rfl, matched, held⟩ defined got
+        ⟨fun claim => by simp at claim, matched, held⟩ defined got
 
 end Kernel
