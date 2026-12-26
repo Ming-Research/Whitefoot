@@ -92,8 +92,8 @@ impl State<'_> {
             .all(|arm| matches!(self.places.last(arm), Some((_, Step::Measure(_)))))
     }
 
-    /// The accesses of the instruction at `point`, each subscript its value
-    /// class; none for an instruction outside the analysis phase.
+    /// The accesses of the instruction at `point`, each subscript the
+    /// value it captures; none for an instruction outside the analysis phase.
     pub(crate) fn accesses(&mut self, point: Point) -> Result<Vec<Access>, StateFailure> {
         self.accesses_with(point, Subscripts::Classes)
     }
@@ -106,7 +106,7 @@ impl State<'_> {
         Ok(accesses)
     }
 
-    /// [`Self::noted_accesses`], each subscript its value class.
+    /// [`Self::noted_accesses`], each subscript the value it captures.
     #[cfg(test)]
     pub(crate) fn every_access(&mut self, point: Point) -> Result<Vec<Access>, StateFailure> {
         self.noted_accesses(point, Subscripts::Classes)
