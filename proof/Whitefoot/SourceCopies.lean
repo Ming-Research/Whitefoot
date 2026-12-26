@@ -34,6 +34,9 @@ namespace SourceCopies
 
 open SourceNames
 
+set_option profiler true
+set_option profiler.threshold 1000
+
 variable {P : Type}
 
 /-! ## Controls -/
@@ -781,6 +784,10 @@ private theorem packedWrites {dests : List Place} (h : ∀ p ∈ dests, p.Open) 
 private theorem target_of {p q : Place} {v : Held} {n : Row P} (h : q.Open) :
     p.Displaced → (Row.write q v n).TargetOpen := fun _ => h
 
+/-- A write that keeps no displaced value, whatever comes after it. -/
+private theorem apart_of {p : Place} {n : Row P} (h : ¬ p.Displaced) : p.Displaced → n.TargetOpen :=
+  fun is => absurd is h
+
 /-- No scrutinee is matched through a reference. -/
 private theorem nowhere : ∀ q, (none : Option Place) = some q → q.Open := fun _ e => by cases e
 
@@ -984,11 +991,11 @@ local macro "value_plain" : tactic => `(tactic|
 place that is no temporary. -/
 local macro "target_open" : tactic => `(tactic|
   first
-    | with_reducible exact fun is => absurd is (Place.Open.kept (by assumption))
-    | with_reducible exact fun is => absurd is hidden_kept
+    | with_reducible exact apart_of (Place.Open.kept (by assumption))
+    | with_reducible exact apart_of hidden_kept
     | with_reducible exact target_of (by assumption)
-    | with_reducible exact target_of (binding_open (binder_open (by name_plain) _))
-    | with_reducible exact fun is => absurd is (binding_open (binder_open (by name_plain) _)).kept)
+    | exact apart_of (Place.Open.kept (binding_open (binder_open (by name_plain) _)))
+    | exact target_of (binding_open (binder_open (by name_plain) _)))
 
 set_option maxHeartbeats 16000000 in
 private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : SourcePt} {pi : PosInfo}
