@@ -51,8 +51,8 @@ impl Checker<'_, '_> {
         if let Some(atom) = atom {
             if let Some(tail) = tail {
                 if !suffixes.is_empty() {
-                    return self.invalid_range(
-                        SemanticRule::Range1,
+                    return self.unformed_range(
+                        1,
                         suffixes[0],
                         "a range term projects from an arithmetic expression",
                         "project from a value or an element selection",
@@ -66,8 +66,8 @@ impl Checker<'_, '_> {
                         | CheckedIntegerOperation::SubtractExact
                         | CheckedIntegerOperation::MultiplyExact
                 ) {
-                    return self.invalid_range(
-                        SemanticRule::Range1,
+                    return self.unformed_range(
+                        1,
                         operator,
                         "a range term uses an operation other than exact addition, subtraction or constant multiplication",
                         "write range terms with `+`, `-`, and multiplication by an integer literal or named const",
@@ -110,8 +110,8 @@ impl Checker<'_, '_> {
                 return self.range_place_with_suffixes(context, place, suffixes, bindings, names);
             }
         }
-        self.invalid_range(
-            SemanticRule::Range1,
+        self.unformed_range(
+            1,
             expression,
             "a contract definition expands to an expression that is not a range term",
             "define a range term from literals, consts, integer values, measures and element reads using `+`, `-` and constant multiplication",
@@ -128,8 +128,8 @@ impl Checker<'_, '_> {
             (CheckedRangeTerm::Constant(constant), _) => (*constant, right),
             (_, CheckedRangeTerm::Constant(constant)) => (*constant, left),
             _ => {
-                return self.invalid_range(
-                    SemanticRule::Range1,
+                return self.unformed_range(
+                    1,
                     node,
                     "a range term multiplies two terms neither of which is a constant",
                     "multiply one term by an integer literal or a named integer const",

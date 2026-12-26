@@ -305,7 +305,7 @@ theorem touch_root {k : Bool} {o : OverlapAt T} {val : Valuation} {st : Store} {
     rw [← extend_root c us, rooted _ res] at hz
     exact ⟨z, hz, fun ok r => meets.root (roots ok r)⟩
 
-variable [ContractReads K]
+variable [TypeSys T] [ContractReads K]
 
 /-- An entry of function `self`'s row is at a path that steps through the
 storage at `w`: a beginning of it selects storage that whatever holds `w`

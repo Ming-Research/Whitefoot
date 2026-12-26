@@ -82,7 +82,7 @@ def endNamesOther : Lowered := { prog := [
       nd [.init "z" (.leaf (lit (u 5)))] [2],
       nd [.formRef "w" (B "z")] [3],
       nd [.atomicBegin "v" (B "h") []] [4],
-      nd [.call 1 [.own (mv (B "h"))] [] none false] [5],
+      nd [.call 1 [.own (mv (B "h"))] [] [] false] [5],
       nd [.atomicEnd "w"] [6],
       nd [.scopeExit [["w"]]] [7],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [8],
@@ -103,7 +103,7 @@ def returnLeavesOpen : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.handle "g" (B "h")] [2],
-      nd [.call 1 [.own (mv (B "g"))] [] none false] [3],
+      nd [.call 1 [.own (mv (B "g"))] [] [] false] [3],
       nd [.atomicBegin "w" (B "h") []] [4],
       nd [.atomicEnd "w"] [5],
       nd [.scopeExit [["w"]]] [6],
@@ -175,7 +175,7 @@ def calleeWritesState : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.ref (via "v")] [via "v"] none false] [3],
+      nd [.call 1 [.ref (via "v")] [via "v"] [] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h"]]] [6],
@@ -193,7 +193,7 @@ def statementThroughRefParam : Lowered := { prog := [
   { locals := [("h", "Shared", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.call 1 [.ref (B "h")] [] none false] [2],
+      nd [.call 1 [.ref (B "h")] [] [] false] [2],
       nd [.scopeExit [["h"]]] [3],
       nd [retStatus 0] []] },
   { params := [("p", "Shared", .ref)], locals := [("v", "u64", .ref)], row := [rowReads "p"],
@@ -241,8 +241,8 @@ def leavesBlock (straight : Bool := false) : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "yes" (.leaf (lit (bool true))), .init "no" (.leaf (lit (bool false)))] [2],
-      nd [.call 1 [.ref (B "h"), .own (bare (B "yes"))] [] none false] [3],
-      nd [.call 1 [.ref (B "h"), .own (bare (B "no"))] [] none false] [4],
+      nd [.call 1 [.ref (B "h"), .own (bare (B "yes"))] [] [] false] [3],
+      nd [.call 1 [.ref (B "h"), .own (bare (B "no"))] [] [] false] [4],
       nd [.scopeExit [["h", "yes", "no"]]] [5],
       nd [retStatus 0] []] },
   { params := [("p", "Shared", .ref), ("early", "bool", .own)],
@@ -307,15 +307,15 @@ def updateWhileWaiting : Lowered := { prog := [
       nd [.join] [8],
       nd [.scopeExit [["h", "g"]]] [9],
       nd [retStatus 0] []] },
-  { params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref)], result := some "unit",
+  { params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref)], results := ["unit"],
     nodes := [
       nd [.atomicBegin "v" (B "h") []] [1],
       nd [.atomicEnd "v"] [2],
       nd [.scopeExit [["v"]]] [3],
       nd [.scopeExit [["h"]]] [4],
       nd [retUnit] []] },
-  { params := [("old", "Outer", .own)], result := some "Outer",
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+  { params := [("old", "Outer", .own)], results := ["Outer"],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 #eval expectNone "an update of the whole state while a strand waits"
   (walksClean "update while waiting" updateWhileWaiting ++

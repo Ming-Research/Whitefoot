@@ -48,7 +48,7 @@ def L6Fail.stage : L6Fail T → Modules.Stage := fun _ => .semantic
 state is `st`: WAIT-1, then EFF-5, through the callee's boundary alone. EFF-5
 asks OWN-7 with the node's answer to whether two places are apart, `self`'s
 row's (`OverlapAt.withRow`). -/
-def callCheck [DecidableEq T] [ContractReads K] (prog : Prog T K) (self : Boundary T K) (st : OverlapAt T)
+def callCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (self : Boundary T K) (st : OverlapAt T)
     (i : Nat) (site : CallSite) : Option (L6Fail T) :=
   match boundaryOf prog site.callee with
   | none => some (.unresolved i site.callee)

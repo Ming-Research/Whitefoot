@@ -14,7 +14,8 @@ At each step that reaches one of them, the conclusion of the part of
 and the trace there:
 
 - `EntryReads`: at the called function's first arrival;
-- `ReturnReads`: at its return, in the machine in which the call ended;
+- `ReturnReads`: at its return, with the store and the history of the machine in
+  which the call ended;
 - `InvariantRoots` and `InvariantReads`: at each invariant statement passed, at
   the loop's header as it is entered and as it is gone round to.
 

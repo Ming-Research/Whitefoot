@@ -135,57 +135,40 @@ of CONST-1 in chapter 6. The construct table's
 ## Sources that use the retired step forms
 
 Chapter 11 retires a decimal multiplicity (`use 2 times (...)`), a bare name
-premise (`use length_lo;`) and a multiplied name (`use n times name(...)`). A
-step in the new forms is needed only where the basis [DER-3] does not decide
-the target without it, since a certificate with steps is redundant otherwise
-[PRF-1]. The new steps below are read from the draft; the switch confirms each
-by running it. This command finds the sources, outside the conformance cases,
-the archived and the frozen records:
+premise (`use length_lo;`) and a multiplied name (`use n times name(...)`).
+Item 2146 changed every source that only happened to write one to a form both
+rule sets accept: the compute programs, the language tour, nine conformance
+cases and two compiler tests. A multiple the active rules do not derive in one
+step is written there as local invariants, each at most double the one before
+it. The compiler keeps the sources below until the switch, because
+the retired step is what they ask about. This command finds them, outside the
+conformance cases, the archived and the frozen records:
 
 ```sh
 git grep -nP '\buse ([0-9]+ times|[a-z_][a-z0-9_]*;|[a-z_0-9]+ times [a-z_][a-z0-9_]*)' -- \
   lib tests/programs docs compiler spec/next
 ```
 
-| Place | Today | At the switch |
+| Place | Writes | Why it stays, and what becomes of it at the switch |
 | --- | --- | --- |
-| `lib/std/collections/vector/grow-vector.wf` 132 to 136, `pair` | `use length_lo;`, `use (2_u64 * half <= removed);`, `use 2 times (offset < half);` | no steps: the header's bound, the binder's range and the `/` row's `2 * half <= removed` [OP-17] are linear facts of the state |
-| `lib/std/collections/priority_queue/priority-queue.wf` 143 to 146, `children` | `use (2_u64 * parents <= count);`, `use 2 times (at < parents);` | no steps, for the same reason |
-| `tests/programs/compute/bfs.wf` 39 to 41 and 120 to 122, `row_end` | `use 4 times (vertex + 1_u64 <= count);` | no steps: `end` and `covered` are linear in `vertex` and `count` |
-| `tests/programs/compute/radix_scatter.wf` 105 to 108, `low_room` | `use 256 times (first + 1_u64 <= blocks);` and a comparison | no steps: linear in the requirement and `first < blocks` |
-| the same, 109 to 112, `high_room` | the same | no steps |
-| the same, 174 to 176, `block_start` | `use 256 times (block <= full_blocks);` | no steps |
-| the same, 196 to 199, `low_capacity` | `use low_bound;`, `use 256 times (block <= blocks);` | no steps |
-| the same, 200 to 203, `high_capacity` | `use high_bound;`, `use 256 times (block <= blocks);` | no steps |
-| the same, 214 to 216, `chunks_fit_capacity` | `use 256 times (chunks.inner.len <= blocks);` | no steps |
-| `docs/guide/language-tour.md` 748 to 752 and the sentence at 757 | `use 2 times base_p;`, `use 3 times base_q;`, `use 4 times base_r;` | an example whose target the basis does not decide, since this one is linear in the requirements; the sentence then explains a comparison step |
-| `compiler/src/driver/draft_rules/tests/contract_subscript_corners.rs` 420 | `use 2 times (0_u64 <= {read});` | `use (0_u64 <= {read});` |
-| `compiler/src/driver/draft_rules/tests/contract_subscript_corners.rs` 421 | `use low;` | `use (0_u64 <= {read});` |
-| `compiler/src/driver/draft_rules/tests/nested_subscripts.rs` 228 | `use low;` | the row goes: the comparison step it would become is the row above it |
-| `compiler/src/driver/draft_rules/tests/relation_subscripts.rs` 119 | `use 2 times (p < k);` | stays: it asks that the draft judges the retired step |
-| `compiler/src/driver/pinned_repairs/kind_coverage.rs` 1899 | `use 3 times pair_bound;` | no steps, since the basis decides the target [DER-3]; the rejection it repairs, a factor of one, goes with the decimal |
-| `compiler/src/driver/pinned_repairs/selector_scope.rs` 70 | `use 3 times first;` | goes with the rejection it shows, a header invariant named after its loop, which PRF-2 now gives of a range invariant |
-| `compiler/src/driver/pinned_repairs/selector_scope.rs` 97 | `use 3 times (a <= b);` | no steps, since the basis decides the target [DER-3] |
-| `compiler/src/driver/tests.rs` 1801 | `use missing;` | `use missing(value);`, reject PRF-2 |
+| `compiler/src/driver/draft_rules/tests/contract_subscript_corners.rs` 455, 462 | `use 2 times (0_u64 <= {read});`, `use low;` | the draft's refusal of both forms [GRAM-4] is the point; at the switch the two rows go |
+| `compiler/src/driver/draft_rules/tests/nested_invariants.rs` 100 | `use low;` | the same refusal is the point |
+| `compiler/src/driver/draft_rules/tests/nested_subscripts.rs` 232 | `use low;` | the active rules' judgment of a named premise; the row goes, since the comparison step it would become is the row above it |
+| `compiler/src/driver/draft_rules/tests/relation_subscripts.rs` 116 | `use 2 times (p < k);` | it asks that the draft refuses the retired step |
+| `compiler/src/driver/pinned_repairs/kind_coverage.rs` 1909 | `use 3 times pair_bound;` | the repair of the active rejection of a factor of one, which goes with the decimal |
+| `compiler/src/driver/pinned_repairs/selector_scope.rs` 70, 97 | `use 3 times first;`, `use 3 times (a <= b);` | the active rejection of a header invariant named after its loop, and its repair, which keeps the multiplier; PRF-2 now gives that rejection of a range invariant |
+| `compiler/src/driver/tests.rs` 1829 | `use missing;` | a name that resolves to nothing; at the switch `use missing(value);`, reject PRF-2 |
 | `compiler/src/resolution/tests.rs` 1136 | `use 3 times {spelling};` | goes: no step names a scalar invariant |
-| `compiler/src/resolution/tests.rs` 1577 | `use ceiling;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
-| `compiler/src/resolution/tests.rs` 1581 | `use repeated;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
-| `compiler/src/resolution/tests.rs` 1644 | `use same;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
-| `compiler/src/resolution/tests.rs` 1737 | `use ceiling;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
-| `compiler/src/resolution/tests.rs` 1750 | `use stable;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
-| `compiler/src/semantic/kernel/certificate/recording.rs` 79 | `use 2 times (..);` | the comment goes with the variant it describes |
-| `compiler/src/semantic/tests/kernel_certificate.rs` 930 | `use 2 times (p < k);` | stays while the recording keeps the variant, then goes with it |
-| `compiler/src/semantic/tests/kernel_derive/redundancy.rs` 438 | `use 2 times (value <= limit);` | `use (value <= limit);` |
-| `compiler/src/semantic/tests/kernel_permission.rs` 2216 | `use 3 times (first + second <= first_limit + second_limit);` | `use (first + second <= first_limit + second_limit);` |
-| `compiler/src/semantic/tests/loop_permission.rs` 1003 | `use 4 times (limit <= spare);` | `use (limit <= spare);` |
-| `compiler/src/semantic/tests/permission/spawns.rs` 222 | `use 0 times (pending^.len >= 0_u64);` | `use (pending^.len >= 0_u64);` |
+| `compiler/src/resolution/tests.rs` 1577, 1581, 1644, 1737, 1750 | `use ceiling;`, `use repeated;`, `use same;`, `use stable;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
+| `compiler/src/semantic/kernel/certificate/recording.rs` 81 | `use 2 times (..);` | the comment goes with the variant it describes |
+| `compiler/src/semantic/tests/kernel_certificate.rs` 990 | `use 2 times (p < k);` | stays while the recording keeps the variant, then goes with it |
+| `compiler/src/semantic/tests/kernel_derive/redundancy.rs` 479 | `use 2 times (value <= limit);` | it asks that a certificate with a retired step is not posed; goes with the variant |
+| `compiler/src/semantic/tests/kernel_permission.rs` 2261 | `use 3 times (first + second <= first_limit + second_limit);` | it needs a certificate the walk does not judge, which the retired step is; goes with the variant |
+| `compiler/src/semantic/tests/permission/spawns.rs` 238 | `use 0 times (` | the zero multiplier is the point; goes with the decimal |
 | `compiler/src/semantic/tests/range_ordinary.rs` 217 | `use 2 times valid(i);` | goes with the active checker; GRAM-4 refuses a multiplied name |
-| `compiler/src/syntax/parser/finalize/tests/canonical.rs` 641 | `use 2 times (left <= right);`, `use earlier;` | `use (left <= right);` and `use earlier(left);` |
-| `compiler/src/syntax/parser/finalize/tests/canonical.rs` 643 | `use 2 times ( left <= right );`, `use earlier;` | the same steps, laid out loosely |
-| `compiler/src/syntax/parser/tests.rs` 715 | `use limit;` | `use prefix(first);` |
-| `compiler/src/syntax/parser/tests.rs` 722 | `use 2 times (0_i32 <= 0_i32);` | `use two times (0_i32 <= 0_i32);` |
-| `compiler/src/syntax/parser/tests.rs` 891 | `use 2 times (left <= right);`, `use prior_order;` | `use (left <= right);` and `use prior_order(left);` |
-| `compiler/src/semantic/tests/source_proofs.rs` 153, 938, 939, 940, 1201, 1211, 1250, 1319, 1498, 1509, 1568, 1569, 1613, 1656, 1668, 1702 | decimal multiplicities and bare names | they go with the active checker's proof walk, whose tests these are |
+| `compiler/src/semantic/tests/source_proofs.rs` 153, 938 to 940, 1201, 1211, 1250, 1319, 1498, 1509, 1568, 1569, 1613, 1656, 1668, 1702 | decimal multiplicities and bare names | they go with the active checker's proof walk, whose tests these are |
+| `compiler/src/syntax/parser/finalize/tests/canonical.rs` 641, 643 | `use 2 times (left <= right);`, `use earlier;` | the active grammar's layout of these forms; at the switch `use (left <= right);` and `use earlier(left);` |
+| `compiler/src/syntax/parser/tests.rs` 715, 722, 891 | `use limit;`, `use 2 times (0_i32 <= 0_i32);`, `use 2 times (left <= right);`, `use prior_order;` | the active grammar's productions; at the switch `use prefix(first);`, `use two times (0_i32 <= 0_i32);`, `use (left <= right);` and `use prior_order(left);` |
 
 Left as they are: `docs/articles/proofs-by-hand.md` 256, whose article names
 the compiler revision its programs were checked with, and the prose matches in
@@ -193,11 +176,39 @@ the compiler revision its programs were checked with, and the prose matches in
 `compiler/src/semantic/check/acceptance.rs`. `histogram.wf`, `prefix.wf` and
 `stencil.wf` multiply by a named value, a form that stays.
 
-The same pattern finds 38 conformance case sources, `gram4-neg-*` among them, which
-reject at GRAM-4 already. Each of the others has a line in
-`tests/conformance/next/`, and `T3-TARGETS.md` (section 9) says what each asks
-and what replaces it. The new cases in `tests/conformance/next/cases/` write
-none.
+The same pattern finds 29 conformance case sources, listed here with why they
+stay:
+
+- `gram4-neg-multiplied-use-relation-bare` and `gram4-neg-typed-multiplicity`
+  reject at GRAM-4 already, and `prf1-neg-explicit-factor-one` and
+  `prf1-neg-literal-factor-zero` test the spelling of a decimal factor.
+- `inv1-neg-expired-operation-proof-name`, `inv1-neg-forward-proof-name`,
+  `inv1-neg-header-name-after-loop`, `inv1-neg-operation-is-not-a-proof-name`,
+  `inv1-neg-proof-names-redundant-after-l0-header` and
+  `inv1-pos-scaled-operation-and-mode-proof-names` ask what a step's bare name
+  finds.
+- `op5-neg-redundant-explicit-use-published` and
+  `op5-pos-redundant-comparison-not-l0` need a certificate the active rules do
+  not find redundant, which their weighted names give.
+- The other `prf1-*` cases ask about the active certificate itself: named and
+  weighted steps, a repeated step, or a redundant one. They are
+  `prf1-neg-certificate-redundant-after-l0-exhaustion`,
+  `prf1-neg-certificate-redundant-after-l0-header`,
+  `prf1-neg-certified-image-after-replacement`,
+  `prf1-neg-duplicate-named-and-relation`, `prf1-neg-duplicate-scaled-use`,
+  `prf1-neg-duplicate-use`, `prf1-neg-mismatched-coefficient-vector`,
+  `prf1-neg-redundant-mixed-bound`, `prf1-pos-active-scaled-header-reference`,
+  `prf1-pos-binder-multiplicity`, `prf1-pos-chained-weighted-certificates`,
+  `prf1-pos-explicit-factor`, `prf1-pos-mixed-named-and-relation`,
+  `prf1-pos-multiplied-relation-use`,
+  `prf1-pos-scaled-certificate-after-exhaustion`,
+  `prf1-pos-three-weighted-premises` and `prf1-pos-write-after-certificate`.
+
+Each of them but the two `gram4-neg-*` has a line in
+`tests/conformance/next/`, and `T3-TARGETS.md` (section 9) says what it asks
+and what replaces it. In `tests/conformance/next/cases/` only
+`gram4-neg-a-multiplied-name` and `gram4-neg-a-step-of-a-bare-name` write one,
+to reject it.
 
 ## For C12
 
