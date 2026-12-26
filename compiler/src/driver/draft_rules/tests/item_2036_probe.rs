@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! A probe of item 2036's points 2, 5, 6 and 7: it fails always, with each
 //! program's verdict under both rule sets. Removed once the points are fixed.
 
@@ -120,29 +121,86 @@ fn probe(a: &Held, b: &Held, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads
     )
 }
 
+const MAKE: &str = "fn make(n: u64) -> result: Ring<u64, 8> pure {
+  let made = ring_new::<u64, 8>();
+  return move made;
+}
+
+fn perhaps(n: u64) -> result: Option<Ring<u64, 8>> pure {
+  let made = make(n: n);
+  return Some<Ring<u64, 8>>(value: move made);
+}
+
+";
+
+/// A result whose payload is one of four windows, by cases.
 fn routed(most: &str) -> String {
     format!(
-        "fn probe(a: Slots<u64, 8>, b: Slots<u64, 8>, c: Slots<u64, 8>, d: Slots<u64, 8>, f1: Bool, f2: Bool, f3: Bool) -> result: Option<Slots<u64, 8>> pure contract {{
-  ensures when Some(value: got): got.len <= {most};
+        "{MAKE}fn probe(f1: Bool, f2: Bool, f3: Bool) -> result: Option<Ring<u64, 8>> pure contract {{
+  ensures when Some(value: got): got.head <= {most};
 }} {{
-  let r = if f1 {{
-    give move a;
-  }} else {{
-    give move b;
-  }}
-  let s = if f2 {{
-    give move c;
-  }} else {{
-    give move d;
-  }}
   let w = if f3 {{
+    let r = if f1 {{
+      let a = make(n: 1_u64);
+      give move a;
+    }} else {{
+      let b = make(n: 2_u64);
+      give move b;
+    }}
     give move r;
   }} else {{
+    let s = if f2 {{
+      let c = make(n: 3_u64);
+      give move c;
+    }} else {{
+      let d = make(n: 4_u64);
+      give move d;
+    }}
     give move s;
   }}
-  return Some<Slots<u64, 8>>(value: move w);
+  return Some<Ring<u64, 8>>(value: move w);
 }}
 "
+    )
+}
+
+/// As [`routed`], with the whole result by cases.
+fn routed_whole(most: &str) -> String {
+    format!(
+        "{MAKE}fn probe(f1: Bool, f2: Bool, f3: Bool) -> result: Option<Ring<u64, 8>> pure contract {{
+  ensures when Some(value: got): got.head <= {most};
+}} {{
+  let w = if f3 {{
+    let r = if f1 {{
+      let a = perhaps(n: 1_u64);
+      give move a;
+    }} else {{
+      let b = perhaps(n: 2_u64);
+      give move b;
+    }}
+    give move r;
+  }} else {{
+    let s = if f2 {{
+      let c = perhaps(n: 3_u64);
+      give move c;
+    }} else {{
+      let d = perhaps(n: 4_u64);
+      give move d;
+    }}
+    give move s;
+  }}
+  return move w;
+}}
+"
+    )
+}
+
+/// A range conclusion that reads the window through the payload of a place
+/// three joins chose.
+fn ranged(most: &str) -> String {
+    payload("0_u64 <= 0_u64").replace(
+        "  match w^ {",
+        &format!("  invariant forall held(k in 0_u64..1_u64) when w^ is One: w^.One.window.head <= {most};\n  match w^ {{"),
     )
 }
 
@@ -160,37 +218,16 @@ const REPORTED: &str = "fn probe(i: u64) -> result: unit pure contract {
 #[test]
 fn item_2036_verdicts() {
     let programs = [
-        ("2 the reported program", REPORTED.to_owned()),
-        ("2 a value outside the range", REPORTED.replace("count: 2_u64", "count: 4_u64")),
-        ("5 literal slot", slot("&v^[0_u64]", "v^[0_u64]", "r^.inner[0_u64]")),
-        ("5 slot i", slot("&v^[i]", "v^[i]", "r^.inner[0_u64]")),
-        ("5 slot j, target i", slot("&v^[j]", "v^[i]", "r^.inner[0_u64]")),
-        ("5 inside slot i", slot("&v^[i].inner", "v^[i]", "r^[0_u64]")),
-        ("5 inside slot j, target i", slot("&v^[j].inner", "v^[i]", "r^[0_u64]")),
-        ("5 joined target", joined("&y", "r^.inner[0_u64]")),
-        ("5 joined target, x after", joined("&x", "inside^.inner[0_u64]")),
-        ("5 joined target, inside x", joined("&x.inner", "inside^[0_u64]")),
-        ("6 the measure's bound alone", carried("", "n <= most")),
-        ("6 the bound stated too", carried("  invariant known: l <= c;\n", "n <= most")),
-        ("6 one less", carried("", "n < most")),
-        ("7 payload binder head", payload("x^.head <= 8_u64")),
-        ("7 payload binder head, one less", payload("x^.head <= 7_u64")),
-        ("7 payload path head", payload("w^.One.window.head <= 8_u64")),
-        ("7 payload path head, one less", payload("w^.One.window.head <= 7_u64")),
         ("7 routed payload", routed("8_u64")),
         ("7 routed payload, one less", routed("7_u64")),
-        (
-            "1 a guard through an ended reference",
-            include_str!("../../../../../tests/conformance/cases/ref2-neg-range-guard-after-clear.wf").to_owned(),
-        ),
-        (
-            "1 a conclusion through an ended reference",
-            include_str!("../../../../../tests/conformance/cases/ref2-neg-range-conclusion-after-clear.wf").to_owned(),
-        ),
+        ("7 routed whole", routed_whole("8_u64")),
+        ("7 routed whole, one less", routed_whole("7_u64")),
+        ("7 ranged payload path", ranged("8_u64")),
+        ("7 ranged payload path, one less", ranged("7_u64")),
     ];
     let mut table = String::new();
     for (name, items) in programs {
-        let source = if items.contains("fn main()") { items } else { format!("{items}{MAIN}") };
+        let source = format!("{items}{MAIN}");
         for rules in [RuleSet::Active, RuleSet::Draft] {
             let (verdict, made) = decisions(|| judge(&source, rules));
             let text = verdict.err().map_or_else(
