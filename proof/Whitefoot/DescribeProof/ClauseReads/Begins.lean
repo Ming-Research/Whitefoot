@@ -193,7 +193,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
       rw [shape, List.length_append, List.length_cons]
       omega
     cases src with
-    | host t => exact (Strands.StrandsShape.no_production (Strands.reached_strands reach.1 reach.2.2.1) step).elim
+    | host t => exact (Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step).elim
     | terminate =>
       have e := terminate_ended step
       rw [live] at e
