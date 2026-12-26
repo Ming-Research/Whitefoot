@@ -1,7 +1,8 @@
-import Fixtures.OverlapStates
-import Fixtures.SafetyControls
-import Whitefoot.SecondCaseState
-import Whitefoot.StateTypesProof
+import Fixtures.OverlapFacts.Early
+import Fixtures.OverlapFacts.InOrder
+import Fixtures.OverlapFacts.Recorded
+import Fixtures.OverlapFacts.Site
+import Whitefoot.ConcurrencyProof.Serial
 
 /-!
 # What SAFE-2 asks of two calls that ensure what they write
@@ -17,80 +18,17 @@ postcondition that `left` holds 3.
   this program (`every_execution_false`).
 - SAFE-2 asks nothing of that execution (`asks_nothing_of_overlapped`): it
   asks of exactly the executions that overlap no members (`factsHoldAt_iff`).
-- It still asks of the execution in order (`asks_in_order`), where the second
-  member arrives with `left` 3. Each arrival of that execution is covered by
-  the state its own run gives, and a state that keeps `left` as it was before
-  the first call is refused there (`OverlapStatesProbe.controlsOf`).
+- It still asks of every execution in order (`asks_in_order`).
+  `OverlapFacts/InOrder.lean` runs one: the second member arrives with `left`
+  3, each arrival is covered, and a state that keeps `left` as it was before
+  the first call is refused.
 -/
 
 namespace Kernel.OverlapFacts
 
-/-! ## The program and its states -/
+open ReadyArrivalsProof
 
-/-- The first overlap case with a postcondition on `store`. -/
-def storedLines : List String :=
-  overlapCaseLines.flatMap fun l =>
-    if l == "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {" then
-      ["fn store(slot: &u64, value: u64) -> result: unit writes(slot) contract {", "  ensures slot^ == value;", "} {"]
-    else [l]
-
-/-- The items of its derivation tree, as a literal. -/
-def storedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes storedLines))
-
-/-- The program as the judgments and the rows read it. -/
-def storedSource : Source := readSource (.node "program" (CTree.toTreeList storedItems))
-
-def storedBase : SourceCodeK := { source := storedSource, params := overlapCaseParams }
-
-/-- Its code with the site of its two calls. -/
-def storedCode : SiteCode := ⟨storedBase, overlapCaseSites⟩
-
-/-- The site is the one the judgment derives. -/
-theorem sites_derived : sitesOf overlapCaseParams storedSource = overlapCaseSites := by decide +kernel
-
-/-- The second whole program's setting, with the row of `store`. -/
-def setting : StateSetting :=
-  { secondCaseStateSetting with
-    rowPaths := fun _ _ => []
-    rowWrites := fun fn => if fn == "store" then [("slot", secondCaseWhole)] else [] }
-
-instance : DecidableEq setting.Ty := inferInstanceAs (DecidableEq secondCaseStateSetting.Ty)
-
-/-- What the symbolic code reads of the program, as the second whole
-program's reads it. -/
-def stateParams : SourceStateParams setting where
-  entry f := ((secondCaseStateParams storedSource).entry f).map fun s =>
-    { fn := s.fn, params := s.params, contract := s.contract, ctx := s.ctx, ranges := s.ranges }
-  declared n := (secondCaseDeclared storedSource n).map fun d =>
-    { params := d.params, contract := d.contract, resultTy := d.resultTy, ctx := d.ctx }
-  litTy := firstCaseLitTy
-  exprTy := secondCaseExprTy storedSource
-  refOf := firstCaseRefOf
-  stateOf := fun _ => none
-  headerInvariants _ _ := []
-  localInvariant _ _ := none
-  rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
-
-def sym : SrcCode setting := srcCode overlapCaseParams stateParams storedSource
-
-def derives : State setting → Obligation → Bool := ObligationProblem.derives
-
-/-- The program's arrivals in an execution, as SAFE-2 reads them. -/
-def arrivals (ms : List (Machine SourcePt)) : List (SourcePt × ArrivalAt setting) :=
-  arrivalsOf setting (fun _ => ()) sym.joinOf sym.preds sym.opens referentBinding (fromStart ms)
-
-/-- Whether the recorded state of an arrival's point covers it. -/
-def Covered (x : SourcePt × ArrivalAt setting) : Prop :=
-  ∃ st, stateAt sym derives (SPt.of x.1) = some st ∧ Covers setting st x.2
-
-/-- The execution that overlaps the two calls, up to their launch, newest
-machine first. -/
-def overlapped : List (Machine SourcePt) :=
-  OverlapStatesProbe.machines storedCode overlapTaken 40 [Machine.start storedCode]
-
-/-- The execution in order. -/
-def ordered : List (Machine SourcePt) :=
-  OverlapStatesProbe.machines storedCode {} 200 [Machine.start storedCode]
+/-! ## The executions -/
 
 theorem machines_execution {c : SiteCode} {env : Env} :
     ∀ (n : Nat) (ms : List (Machine SourcePt)), Execution c env ms →
@@ -110,32 +48,27 @@ theorem machines_execution {c : SiteCode} {env : Env} :
 
 theorem overlapped_execution : Execution storedCode overlapTaken overlapped := machines_execution _ _ rfl
 
-theorem ordered_execution : Execution storedCode {} ordered := machines_execution _ _ rfl
-
 theorem noneTaken_iff {ms : List (Machine SourcePt)} :
     OverlapStatesProbe.noneTaken ms = true ↔ ∀ m ∈ ms, NoneTaken m := by
   simp [OverlapStatesProbe.noneTaken, NoneTaken, List.all_eq_true]
 
-theorem overlapped_takes : ¬ ∀ m ∈ overlapped, NoneTaken m := fun h =>
-  absurd (noneTaken_iff.mpr h) (by decide +kernel)
+theorem overlapped_takes : ¬ ∀ m ∈ overlapped, NoneTaken m := fun h => by
+  have none := noneTaken_iff.mpr h
+  rw [overlapped_noneTaken] at none
+  cases none
 
-theorem ordered_takes_none : ∀ m ∈ ordered, NoneTaken m := noneTaken_iff.mp (by decide +kernel)
+/-- An execution in order takes no permission. -/
+theorem untaken {env : Env} {ms : List (Machine SourcePt)} (ex : Execution storedCode env.inOrder ms) :
+    ∀ m ∈ ms, NoneTaken m := by
+  intro m hm
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (List.mem_reverse.mpr hm)
+  exact Levels.untaken (execution_reaches ex i m hi)
 
 /-! ## A recorded equation the store does not meet -/
 
 section Refute
 
 variable {σ : StateSetting}
-
-/-- The integer of the first node named `x`, where that is an integer literal. -/
-def literalOf : List (SNode σ) → String → Option Int
-  | [], _ => none
-  | n :: ns, x =>
-    if x == n.name then
-      match n.kind with
-      | .val (.lit (.int _ _ k)) => some k
-      | _ => none
-    else literalOf ns x
 
 theorem evalNode_literal {v : SValuation} {memo : List (String × Option Held)} {T : String → Option σ.Ty}
     {n : SNode σ} {b : Nat} {s : Bool} {k : Int} (hk : n.kind = .val (.lit (.int b s k))) {w : Owned}
@@ -172,21 +105,6 @@ theorem literalOf_content {v : SValuation} {T : String → Option σ.Ty} :
       exact literalOf_content ns h hx
 
 end Refute
-
-/-- Whether a state records, under no condition, that a value read whole from
-an ordinary root's version equals a literal, where the arrival's store holds
-another integer at the root's place. -/
-def refutes (st : State setting) (a : ArrivalAt setting) : Bool :=
-  st.roots.any fun r => (st.formal? r.1).isNone &&
-    match (a.place r.1).bind a.store.get? with
-    | some (.owned (.int _ _ z)) =>
-      st.facts.any fun f => f.plain &&
-        match f.stated with
-        | .rel (.cmp .eq (.name x) (.name y)) =>
-          (st.isVal x && st.readPlain x) && (st.isVal y && st.readPlain y) &&
-            (readsWhole st.nodes x r.2 && (literalOf st.nodes y).any (· != z))
-        | _ => false
-    | _ => false
 
 theorem evalVal_name {f : RelFrame setting.toRelSetting} (hb : f.bound = []) {x : String} {w : Val}
     (h : evalVal setting.toRelSetting f (.name x) = some w) :
@@ -229,15 +147,17 @@ theorem equal_names {f : RelFrame setting.toRelSetting} (hb : f.bound = []) {x y
         rw [ea, same]
       | other t => simp [evalRel, ha, hc] at h
 
-/-- No valuation makes a state cover an arrival it refutes. -/
-theorem not_covers {st : State setting} {a : ArrivalAt setting} (h : refutes st a = true) : ¬ Covers setting st a := by
-  intro hc
-  obtain ⟨⟨r, ver⟩, hr, h⟩ := List.any_eq_true.mp h
+/-- Where a state records that a root equals a literal and covers an arrival,
+an integer the store holds at the root's place is that literal. -/
+theorem recorded_value {st : State setting} {a : ArrivalAt setting} {r : String} {k : Int}
+    (h : records st r k = true) (hc : Covers setting st a) {b : Nat} {s : Bool} {z : Int}
+    (hz : (a.place r).bind a.store.get? = some (.owned (.int b s z))) : z = k := by
+  unfold records at h
   obtain ⟨ordinary, h⟩ := Bool.and_eq_true_iff.mp h
   have ordinary : st.formal? r = none := Option.isNone_iff_eq_none.mp ordinary
   split at h
   case h_2 => cases h
-  rename_i b s z hz
+  rename_i ver hr
   obtain ⟨f, hf, h⟩ := List.any_eq_true.mp h
   obtain ⟨hp, h⟩ := Bool.and_eq_true_iff.mp h
   split at h
@@ -247,12 +167,12 @@ theorem not_covers {st : State setting} {a : ArrivalAt setting} (h : refutes st 
   obtain ⟨hx, hy⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨hvx, hrx⟩ := Bool.and_eq_true_iff.mp hx
   obtain ⟨hvy, hry⟩ := Bool.and_eq_true_iff.mp hy
-  obtain ⟨whole, other⟩ := Bool.and_eq_true_iff.mp last
+  obtain ⟨whole, lit⟩ := Bool.and_eq_true_iff.mp last
+  have lit : literalOf st.nodes y = some k := eq_of_beq lit
   obtain ⟨v, _, _, _, hroots, hfacts⟩ := hc
-  obtain ⟨p, hpl, agree⟩ := hroots (r, ver) hr
+  obtain ⟨p, hpl, agree⟩ := hroots (r, ver) (mem_of_rootLookup hr)
   simp only [RootAgreement, ordinary] at agree
   have hpl : a.place r = some p := hpl
-  have hz : (a.place r).bind a.store.get? = some (.owned (.int b s z)) := hz
   rw [hpl] at hz
   have stored : contentIn (contentsOf setting v st.tyOf st.nodes) ver = some (.owned (.int b s z)) :=
     agree.1.symm.trans hz
@@ -266,45 +186,39 @@ theorem not_covers {st : State setting} {a : ArrivalAt setting} (h : refutes st 
   have hver := readsWhole_content (v := v) (T := st.tyOf) st.nodes whole hcx
   rw [stored] at hver
   cases hver
-  cases lit : literalOf st.nodes y with
-  | none =>
-    rw [lit] at other
-    cases other
-  | some k =>
-    rw [lit] at other
-    have other : (k != z) = true := other
-    obtain ⟨b', s', ho'⟩ := literalOf_content (v := v) (T := st.tyOf) st.nodes lit hcy
-    subst ho'
-    have equal : Val.int z = Val.int k := same k rfl
-    cases equal
-    simp at other
+  obtain ⟨b', s', ho'⟩ := literalOf_content (v := v) (T := st.tyOf) st.nodes lit hcy
+  subst ho'
+  have equal : Val.int z = Val.int k := same k rfl
+  cases equal
+  rfl
+
+theorem leftHolds_spec {z : Int} {a : ArrivalAt setting} (h : leftHolds z a = true) :
+    ∃ b s, (a.place (binderName "left" [0])).bind a.store.get? = some (.owned (.int b s z)) := by
+  unfold leftHolds at h
+  split at h
+  · rename_i b s x hx
+    have same : x = z := eq_of_beq h
+    subst same
+    exact ⟨b, s, hx⟩
+  · cases h
 
 /-! ## The second member's entry -/
-
-/-- The entry of the second call, as a member of the site. -/
-def atSecond (p : SourcePt) : Bool := p.fn == "main" && p.pos == [3] && p.phase == 0 && p.caller.isSome
-
-/-- Whether `left` holds an integer at an arrival. -/
-def leftHolds (z : Int) (a : ArrivalAt setting) : Bool :=
-  match (a.place (binderName "left" [0])).bind a.store.get? with
-  | some (.owned (.int _ _ x)) => x == z
-  | _ => false
-
-theorem second_arrives_early :
-    ((arrivals overlapped).any fun x => (atSecond x.1 && leftHolds 0 x.2) &&
-      (stateAt sym derives (SPt.of x.1)).any (refutes · x.2)) = true := by decide +kernel
 
 /-- The overlapped execution arrives at the second call while `left` is still
 0, and no valuation makes the state there cover that arrival. -/
 theorem overlapped_not_covered :
     ∃ x ∈ arrivals overlapped, atSecond x.1 = true ∧ leftHolds 0 x.2 = true ∧ ¬ Covered x := by
   obtain ⟨x, hx, h⟩ := List.any_eq_true.mp second_arrives_early
-  obtain ⟨h, refuted⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨second, left⟩ := Bool.and_eq_true_iff.mp h
   refine ⟨x, hx, second, left, ?_⟩
   intro ⟨st, hst, hc⟩
-  rw [hst] at refuted
-  exact not_covers refuted hc
+  have point : SPt.of x.1 = secondPoint := of_decide_eq_true (Bool.and_eq_true_iff.mp second).1
+  rw [point] at hst
+  have recorded := second_records
+  rw [hst] at recorded
+  obtain ⟨b, s, hz⟩ := leftHolds_spec left
+  have wrong : (0 : Int) = 3 := recorded_value (Option.some.inj recorded) hc hz
+  cases wrong
 
 /-- So the recorded facts do not hold at every arrival of every execution. -/
 theorem every_execution_false : ¬ ∀ ms, Execution storedCode overlapTaken ms → ∀ x ∈ arrivals ms, Covered x := by
@@ -341,29 +255,11 @@ theorem asks_nothing_of_overlapped (p : SourceProgram)
   (factsHoldAt_iff p overlapTaken).mpr fun ms ex takes =>
     h ms ex fun e => overlapped_takes (e ▸ takes)
 
-theorem second_arrives_in_order :
-    ((arrivals ordered).any fun x => atSecond x.1 && leftHolds 3 x.2) = true := by decide +kernel
-
-/-- SAFE-2 asks of the execution in order: the second call's arrival, where
-`left` holds 3, is covered. -/
-theorem asks_in_order (p : SourceProgram) (h : reader.FactsHoldAt p {} {}) :
-    ∃ x ∈ arrivals ordered, atSecond x.1 = true ∧ leftHolds 3 x.2 = true ∧ Covered x := by
-  obtain ⟨x, hx, at_⟩ := List.any_eq_true.mp second_arrives_in_order
-  obtain ⟨second, left⟩ := Bool.and_eq_true_iff.mp at_
-  exact ⟨x, hx, second, left, (factsHoldAt_iff p {}).mp h ordered ordered_execution ordered_takes_none x hx⟩
-
-/-! ## The execution in order is covered -/
-
-/-- The program, its code and its states, for the checks of a run in order. -/
-def subject : OverlapStatesProbe.Subject setting :=
-  { code := storedCode
-    F := { src := storedSource, sym, derives, hist := fun _ => (), referent := referentBinding }
-    states := statesOf sym derives }
-
-#eval show IO Unit from do
-  let bad := OverlapStatesProbe.checkOf "the calls that ensure what they write" subject
-      (OverlapStatesProbe.member "main" [2] ++ OverlapStatesProbe.member "main" [3]) ++
-    OverlapStatesProbe.controlsOf subject
-  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+/-- Of an environment that overlaps nothing SAFE-2 asks every execution. -/
+theorem asks_in_order (p : SourceProgram) (env : Env) :
+    reader.FactsHoldAt p env.inOrder {} ↔
+      ∀ ms, Execution storedCode env.inOrder ms → ∀ x ∈ arrivals ms, Covered x :=
+  (factsHoldAt_iff p env.inOrder).trans
+    ⟨fun h ms ex => h ms ex (untaken ex), fun h ms ex _ => h ms ex⟩
 
 end Kernel.OverlapFacts
