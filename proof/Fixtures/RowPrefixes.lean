@@ -266,7 +266,7 @@ def moved : Option Store := (holding 5).put { place "x" with path := [0] } none
 
 /-- A row that consumed first has a store that meets the condition. -/
 theorem moved_keeps {s : Store} (h : moved = some s) : KeepsComplete s (holding 5) :=
-  DescribeProof.KeepsComplete.of_consume h
+  KeepsComplete.of_consume h
 
 #guard moved.isSome
 -- What is left of `x` is not complete, and is not what `x` was; its other part is.

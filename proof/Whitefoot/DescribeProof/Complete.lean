@@ -212,7 +212,7 @@ theorem consumed_parts {v v' : Owned} {i : Nat} {rest : Path} (h : v.setAt (i ::
 
 /-- Every complete value that is there after a consumption was there before
 it. -/
-theorem KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t) : KeepsComplete t s := by
+theorem _root_.Kernel.KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t) : KeepsComplete t s := by
   constructor
   · intro q x got whole
     rcases at_consumed h got with apart | ⟨i, rest, v, v', _, rfl, set⟩
@@ -230,7 +230,7 @@ theorem KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = s
 
 /-- A row and an act that consume the same part keep what the arrival has of
 the row's store. -/
-theorem KeepsComplete.consume {s t s' t' : Store} {p : Place} (keeps : KeepsComplete s t)
+theorem _root_.Kernel.KeepsComplete.consume {s t s' t' : Store} {p : Place} (keeps : KeepsComplete s t)
     (one : s.put p none = some s') (two : t.put p none = some t') : KeepsComplete s' t' := by
   constructor
   · intro q x got whole
