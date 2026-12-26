@@ -16,7 +16,7 @@ jobs:
         run: |
           for id in $IDS; do
             job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.name == "proof-start") | .id') || { echo "$id: jobs not listed"; continue; }
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > log || { echo "$id: log not read"; continue; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > log || { echo "$id: log not read"; continue; }
             said=$(grep -hE '^[0-9T:.-]+Z (One machine builds|There is room)' log | sed 's/^[^ ]* //' | paste -sd' ' -)
             echo "$id | ${said:-no line}"
             grep -hE 's of work|work are left|estimate|Starting from|No kept|modules' log | grep -vE 'echo|grep|COST|\$' | sed 's/^[^ ]* /    /' | head -6
