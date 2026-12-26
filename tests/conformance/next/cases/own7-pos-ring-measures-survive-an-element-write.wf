@@ -10,9 +10,11 @@ fn replace(r: &Ring<u64>, i: u64) -> result: u64 reads(r.cap), reads(r.head), wr
   requires r^.cap < 2_u64;
 } {
   set r^[i] = 5_u64;
-  let head = below_two(x: r^.head);
-  let cap = below_two(x: r^.cap);
-  return head +wrap cap;
+  let head = r^.head;
+  let cap = r^.cap;
+  let first = below_two(x: head);
+  let second = below_two(x: cap);
+  return first +wrap second;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

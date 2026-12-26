@@ -183,6 +183,10 @@ fn main() -> status: std::process::ExitStatus pure {
   items: Slots<u64, 4>;
 }
 
+fn held(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
 interface Stage {
   fn visit(w: &Slots<Held, 2>) -> result: unit writes(w.last.items.last);
 }
@@ -202,6 +206,10 @@ fn main() -> status: std::process::ExitStatus pure {
   items: Slots<u64, 4>;
 }
 
+fn held(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
 interface Stage {
   fn visit(w: &Slots<Held, 2>) -> result: unit reads(w.last.items.len), reads(w.len), writes(w.last.items.last);
 }
@@ -212,6 +220,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
             br#"struct Held {
   items: Slots<u64, 4>;
+}
+
+fn held(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
 }
 
 interface Stage {
@@ -226,6 +238,10 @@ fn main() -> status: std::process::ExitStatus pure {
   items: Slots<u64, 4>;
 }
 
+fn held(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
 interface Stage {
   fn visit(w: &Slots<Held, 2>) -> result: unit reads(w.len), writes(w.last.items.last), writes(w.last.items.len);
 }
@@ -236,6 +252,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
             br#"struct Held {
   items: Slots<u64, 4>;
+}
+
+fn held(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
 }
 
 interface Stage {
