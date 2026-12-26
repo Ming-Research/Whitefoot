@@ -719,39 +719,62 @@ def MadeAt (src : SourceProgram) (env : Env) (ms : List (Machine SourcePt)) (o :
     (fromStart ms)[j]? = some n ∧ (fromStart ms)[j + 1]? = some n' ∧ n.obj? o = none ∧ (n'.obj? o).isSome = true ∧
       stepBy (R.code src) env n s = some n' ∧ Ready n s f ∧ f.point = p
 
-/-- The state of object `o`, where no strand of the machine holds it,
-satisfies each invariant the type `ty` carries [INV-2, SHARE-2]. A strand that
-holds an object may leave its state without them until the atomic statement
-ends, which owes them. -/
+/-- Where no strand of the machine holds the shared object `o`, its state is
+an owned value while the object is live, and a value there is one of the type
+`ty` and satisfies each invariant that type carries [INV-2, SHARE-2]. A strand
+that holds an object may leave its state without them until the atomic
+statement ends, which owes them. -/
 def StateMeets (src : SourceProgram) (m : Machine SourcePt) (o : ObjId) (ty : (R.setting src).Ty) : Prop :=
-  ∀ w : Owned, (∀ y ∈ m.strands, o ∉ y.holding) →
-    m.store.get? { root := .state o, path := [] } = some (.owned w) →
-    InvariantsMet (R.setting src) (R.history src m.trace) m.store (.state o) w ty
+  (∀ y ∈ m.strands, o ∉ y.holding) →
+    (∀ ob, m.obj? o = some ob → ob.kind = .shared → ob.live = true →
+      ∃ w, m.store.get? { root := .state o, path := [] } = some (.owned w)) ∧
+    ∀ w : Owned, m.store.get? { root := .state o, path := [] } = some (.owned w) →
+      typedHeld (R.setting src) (.owned w) ty = true ∧
+        InvariantsMet (R.setting src) (R.history src m.trace) m.store (.state o) w ty
 
-/-- Each shared object no strand holds has a state that satisfies the
-invariants its type carries (`StateMeets`).
+/-- Strand `s` of a machine waits in frame `f` at the guard of an atomic
+statement on object `o`, having finished what its row owed [SHARE-3]. -/
+def WaitsOn (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (o : ObjId) : Prop :=
+  ∃ st callers header seen next, m.strand? s = some st ∧ st.pending = [] ∧
+    st.mode = .atomic o header seen next ∧ st.frames = f :: callers
+
+/-- At each machine of `ms` where a strand waits at an atomic statement on an
+object of the start, the state's type there is one that chapter 7's type for
+the object, `objectTy`, is given for. -/
+def WaitedAs (src : SourceProgram) (ms : List (Machine SourcePt)) (objectTy : Nat → R.BodyTy) : Prop :=
+  ∀ m ∈ ms, ∀ s f i, WaitsOn m s f ([], i) →
+    ∀ st0 acts root ver ty site, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      Act.atomic root ver ty site ∈ acts → R.ownType src ty = some (objectTy i)
+
+/-- Each shared object no strand holds has a state of its type that satisfies
+the invariants the type carries (`StateMeets`), at every type of the setting
+that the reader's map gives the one type of chapter 7.
 
 - `made`: of an object the execution made, the type is that of the value it
   was made with, in the state of the row that made it.
 - `brought`: of an object the execution started with, it is the type a typing
   of the start gives it, under which each state met its invariants at the
-  start. The trusted base gives one (`StartFormed.typed`). The typing is
-  chapter 7's, so this speaks of the type a symbolic state gives the object
-  only where the reader's map between the two is right
-  (`DescribePremises.types`, `.bindings`). -/
+  start. Two typings of the start can differ on an object, and an atomic
+  statement leaves a state of its own handle's type, so the typing is one each
+  statement that waited so far agrees with (`WaitedAs`). It is asked of the
+  types whose invariants are formed, as an atomic statement's is
+  (`State.atomicInvariant?`).
+
+Neither names a premise or a machine after `ms`, so an induction on the
+execution can carry them. -/
 structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart)
     (ms : List (Machine SourcePt)) : Prop where
   made : ∀ m ∈ ms.head?, ∀ (o : ObjId) (p : SourcePt) (acts : List (Act (R.setting src))) (x : String)
     (st : State (R.setting src)) (ty : (R.setting src).Ty),
     R.MadeAt src env ms o p → (SPt.of p, acts, x) ∈ (R.symbolic src).objects →
     R.stateAt src (SPt.of p) = some st → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty →
-    R.StateMeets src m o ty
-  brought : ∀ m ∈ ms.head?, ∀ (callerTy : String → R.BodyTy) (objectTy : Nat → R.BodyTy),
-    StartTyped (R.cells src) (R.bodies src)[0]? start callerTy objectTy →
+    ∀ (own : R.BodyTy) (u : (R.setting src).Ty), R.ownType src ty = some own → R.ownType src u = some own →
+      R.StateMeets src m o u
+  brought : ∀ m ∈ ms.head?, ∀ (objectTy : Nat → R.BodyTy), R.WaitedAs src ms objectTy →
     StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
       (R.startOf src start).store start objectTy →
     ∀ (i : Nat) (x : StartObject) (ty : (R.setting src).Ty), start.objects[i]? = some x → x.kind = .shared →
-      R.ownType src ty = some (objectTy i) → R.StateMeets src m ([], i) ty
+      R.ownType src ty = some (objectTy i) → carriedUnformed (R.setting src) ty = [] → R.StateMeets src m ([], i) ty
 
 /-! #### What a started call was given -/
 
@@ -1100,7 +1123,12 @@ permission.
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
-its handles reach the atomic statements through the bindings of both. -/
+its handles reach the atomic statements through the bindings of both.
+`started` says that the state of each such object is a value of the type the
+witness gives it: the trusted base says so under some typing of the start
+(`StartFormed.typed`), and the handle a statement begins on is typed by the
+witness's (`CreatedAs`). `created` says that the value a row makes an object
+with has the type of the event that makes it in chapter 7's body. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
@@ -1109,6 +1137,17 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  started : ∃ objectTy : Nat → R.BodyTy,
+    (∀ i x, start.objects[i]? = some x → w.nodeOf.object i = some (objectTy i)) ∧
+      StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
+        (R.startOf src start).store start objectTy
+  created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
+    (ty : (R.setting src).Ty) (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (y : String)
+    (from_ : Src R.BodyTy) (own : R.BodyTy),
+    (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
+      (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty →
+      w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b → b.nodes[n]? = some node →
+      node.evs.getLast? = some (.share y from_ own) → R.ownType src ty = some own
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
@@ -1162,12 +1201,7 @@ def AcceptedCodeFormed : Prop :=
   statement, since the machine at which its row began.
 - `apart`: no root of a state reads under the state of an object that a
   strand executing or waiting there does not hold, so an atomic statement's
-  state gets a root of its own (`AtomicPlacement`).
-- `guarded`: where a strand waits at an atomic statement whose object no other
-  strand holds, the object's state is a value of the type the statement's act
-  gives it, and satisfies the invariants that type carries. The act adds both
-  to the state at the block's entry, and `ObjectStatesHold` speaks of the type
-  the object was made with, or has in a typing of the start. -/
+  state gets a root of its own (`AtomicPlacement`). -/
 structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   others : ∀ m0 before, prior = m0 :: before → ∀ s f, Ready m s f → m.strand? s = m0.strand? s →
@@ -1192,29 +1226,41 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
   apart : ∀ s f st callers o, m.strand? s = some st → st.frames = f :: callers → o ∉ st.holding →
     ∀ state, R.stateAt src (SPt.of f.point) = some state →
       storeRootApart state (R.reading src m prior s f) (.state o) = true
-  guarded : ∀ s f st callers o header seen next, m.strand? s = some st → st.pending = [] →
-    st.mode = .atomic o header seen next → st.frames = f :: callers →
-    (∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) →
-    ∀ st0 acts root ver ty site, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      Act.atomic root ver ty site ∈ acts →
-      ∃ w, m.store.get? { root := .state o, path := [] } = some (.owned w) ∧
-        typedHeld (R.setting src) (.owned w) ty = true ∧
-        ∀ k ∈ (R.setting src).carries ty,
-          Holds (R.setting src).toRelSetting
-            { entry := m.store, now := m.store, history := R.history src m.trace,
-              roots := [{ name := ((R.setting src).carriedClause k).1, root := .state o, held := .owned w, ty }] }
-            ((R.setting src).carriedClause k).2
 
 /-- Of every ready strand of an execution in which no overlap site's permission
 is taken, one that ran a site's members in order among them. A member reads the
 bindings of the activation that reached the site, which are not of its frame's
 own activation; a proof takes `SiteFramesStand` for whose they are.
 
-The state at the point where a strand waits covers its arrival
-(`StepStaysCovered`), which gives `guarded` the handle the statement's row
-read. A row's acts are no premise: `RowTakesActs` takes this statement. -/
+A row's acts are no premise: `RowTakesActs` takes this statement. -/
 def OthersAndAtomic : Prop := StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src env _ m prior =>
   OthersKeep R src env m prior
+
+/-- Where a strand waits at an atomic statement whose object no other
+strand holds, the object's state is a value of the type the statement's act
+gives it, and satisfies the invariants that type carries. The act adds both
+to the state at the block's entry, and `ObjectStatesHold` speaks of the type
+the object was made with, or has in a typing of the start. -/
+def GuardedStates (R : Reader) (src : SourceProgram) (m : Machine SourcePt) : Prop :=
+  ∀ s f st callers o header seen next, m.strand? s = some st → st.pending = [] →
+  st.mode = .atomic o header seen next → st.frames = f :: callers →
+  (∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) →
+  ∀ st0 acts root ver ty site, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+    Act.atomic root ver ty site ∈ acts →
+    ∃ w, m.store.get? { root := .state o, path := [] } = some (.owned w) ∧
+      typedHeld (R.setting src) (.owned w) ty = true ∧
+      ∀ k ∈ (R.setting src).carries ty,
+        Holds (R.setting src).toRelSetting
+          { entry := m.store, now := m.store, history := R.history src m.trace,
+            roots := [{ name := ((R.setting src).carriedClause k).1, root := .state o, held := .owned w, ty }] }
+          ((R.setting src).carriedClause k).2
+
+/-- #2011. The state of an object no strand holds is of the object's type since
+the last statement on it ended, by what acceptance derived there, or since the
+object was made or brought. No row's acts are a premise: a statement that takes
+them for the rows of atomic statements uses this one. -/
+def GuardedStatesTyped : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → EveryDescribed fun R src _ _ m _ => GuardedStates R src m
 
 /-- The origins whose activations a strand runs where its members run in order:
 its own, and each member begun in order by one of them. A machine lists its
@@ -1568,8 +1614,8 @@ def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed TypesReferents
 
-/-- The states of the objects no strand holds satisfy their invariants still:
-each object is made with a value that does, and each atomic statement leaves
+/-- The states of the objects no strand holds are of their types and satisfy
+their invariants still: each object is made with a value that does, and each atomic statement leaves
 one that does, since acceptance derived both (#2011). An object an execution
 starts with has one there: the trusted base says so of the type chapter 7
 gives the object, and the two views' types match

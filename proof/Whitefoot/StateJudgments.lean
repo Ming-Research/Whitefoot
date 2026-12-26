@@ -346,9 +346,18 @@ def entryRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool
 
 /-! ## Type invariants -/
 
-/-- The first type invariant a value of type `ty` carries that is not derived
-of the value `v` in a state [INV-2, REL-3]. -/
+/-- The first type invariant a value of type `ty` carries whose relation is not
+formed over its binder and the named constants it reads [REL-5]. -/
+def carriedUnformed (σ : StateSetting) (ty : σ.Ty) : List SiteFault :=
+  ((σ.carries ty).findSome? fun k =>
+    let (binder, clause) := σ.carriedClause k
+    statedFailure σ.toRelSetting { consts := clause.names, binder := some (binder, ty) } .typeInvariant clause).toList.map
+      SiteFault.unformed
+
+/-- The first type invariant a value of type `ty` carries that is not formed,
+and the first that is not derived of the value `v` in a state [INV-2, REL-3]. -/
 def judgeCarried (derives : State σ → Obligation → Bool) (st : State σ) (ty : σ.Ty) (v : String) : List SiteFault :=
+  carriedUnformed σ ty ++
   let (view, t) := st.bindOperand "the value" "the value's version" v
   firstRefused derives (fun _ => view) <| (σ.carries ty).zipIdx.map fun (k, i) =>
     let (binder, clause) := σ.carriedClause k

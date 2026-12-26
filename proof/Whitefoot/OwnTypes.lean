@@ -32,6 +32,7 @@ def InvariantsMet (σ : StateSetting) (history : σ.History) (store : Store) (ro
 
 - `invariants`: types it gives one type have the same invariants, so a value
   that satisfies those of one satisfies those of the other.
+- `typed`: types it gives one type have the same values.
 - `states`: it gives the state of a handle's object the type the cells give
   it, and gives it one [SHARE-1].
 - `fields`, `payloads`, `elements`: it gives each part of a type the type the
@@ -42,6 +43,8 @@ structure TypesMatch (sp : SourceStateParams σ) (tc : TypeCells Ty) (ownType : 
   invariants : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → ownType u = some s →
     ∀ (history : σ.History) (store : Store) (root : Root) (w : Owned),
       InvariantsMet σ history store root w t → InvariantsMet σ history store root w u
+  typed : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → ownType u = some s →
+    ∀ w : Owned, typedHeld σ (.owned w) t = true → typedHeld σ (.owned w) u = true
   states : ∀ (t u : σ.Ty) (h : Ty), ownType t = some h → sp.stateOf t = some u →
     ∃ s, ownType u = some s ∧ tc.state h = some s
   fields : ∀ (t u : σ.Ty) (s : Ty) (name : String) (i : Nat), ownType t = some s → σ.field t name = some (i, u) →
