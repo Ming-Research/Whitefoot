@@ -27,7 +27,7 @@ structure JoinsEnter (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   took : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ start, R.StartsFrom src prior s f start →
     ∀ a0 from0 last to_, R.Traced src s f.readAct (m :: prior) start a0 from0 →
     a0.took = R.tookBefore src prior s f.readAct →
-    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ →
+    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ → R.Run src (SPt.of f.point) last to_ →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) →
     (R.reading src m prior s f).took = last.took
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →

@@ -1714,7 +1714,10 @@ def EntriesAndReturns : Prop :=
 
 - `took`: the machine's record keeps the edge each join took, which the last
   arrival of the step's way gives, where the way starts at the activation's
-  last point from what was recorded there.
+  last point from what was recorded there and its last arrival is a run's. A
+  transfer whose run admits no valuation leaves the next arrival's record free
+  (`ActsTaken`); at a run's arrival one is admitted (`StepStaysCovered`), and
+  so at each arrival of the way before it.
 - `enters`: on entering a loop its binder holds the lower endpoint, and the
   summaries of the references the loop rebinds describe what each holds.
 - `goesOn`: a further iteration comes from an arrival at the header before it,
@@ -1725,7 +1728,7 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   took : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ start, R.StartsFrom src prior s f start →
     ∀ a0 from0 last to_, R.Traced src s f.readAct (m :: prior) start a0 from0 →
     a0.took = R.tookBefore src prior s f.readAct →
-    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ →
+    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ → R.Run src (SPt.of f.point) last to_ →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) →
     (R.reading src m prior s f).took = last.took
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
