@@ -92,7 +92,8 @@ def AtomsTo (n : Nat) : Prop :=
 /-- What the same fuel gives of places.
 
 - `places`: a place whose steps the reading types is the storage its acts name,
-  where the store has one there and the acts `later` still use it.
+  where the store has one there and the acts `later` still use it, and is found
+  with the key sets of the reference it is reached through (`PlaceAt.Keys`).
 - `runs`: a run of elements that a typed expression borrows, or that a place
   goes on from (`runWithin?`), is what the name given it stands for.
 - `reads`: an atom that is a place reads it, or the measure it ends in. -/
@@ -102,8 +103,10 @@ structure PlacesTo (n : Nat) : Prop where
     ∀ later st b held acc k, K.Edge (acts ++ later) st b held → NamesPlaced rd.names f.readAct st b held →
     K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc st b →
     Evaluated K (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) k acts
-      (fun st c v place => c.store.placeExists place = true → at_.InUse st later → at_.Is st c v place) Eq at_.paths
-      acc st b held
+      (fun st c v place =>
+        (c.store.placeExists place.place = true → at_.InUse st later → at_.Is st c v place.place) ∧
+          at_.Keys st v place.keys)
+      Eq at_.paths acc st b held
   runs : ∀ fuel ≤ n, ∀ e run, borrowedRun e = some run → (q, written e) ∈ typedExprs fn →
     ∀ fuel' name acts made, runActs rd name fuel' run e = some (acts, made) →
     ∀ later st b held acc k, K.Edge (acts ++ later) st b held → NamesPlaced rd.names f.readAct st b held →
@@ -144,7 +147,7 @@ theorem placesTo_zero : PlacesTo K fn rd q written 0 := by
     fun fuel le e run _ _ fuel' name acts made _ later st b held acc k _ _ _ => ?_,
     fun fuel le p _ _ fuel' name acts x _ later st b held acc k _ _ _ => ?_⟩
   · obtain rfl := Nat.le_zero.mp le
-    have walk : (withPlace (R.params src) (R.source src) f.readAct rd.names 0 p : (Place → Row Q) → Row Q) =
+    have walk : (withPlace (R.params src) (R.source src) f.readAct rd.names 0 p : (KeyedPlace → Row Q) → Row Q) =
         fun _ => .outside "a place nested deeper than its tokens" := by
       funext k
       rw [withPlace]
