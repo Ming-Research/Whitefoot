@@ -424,7 +424,7 @@ theorem made_plain (g : Good c env J V den m) (runs : m.ended = none)
     | refl => exact runs
     | step _ b _ _ next rest => exact ((g.back (start.tail next) rest).turn start next).running
   have here := word_back start on.after g.faithful.stayLocal r (of_decide_eq_true held)
-  obtain ⟨_, _, _, same, ⟨hs, adm⟩, _⟩ := sole_holder on.before on.step
+  obtain ⟨_, _, _, same, ⟨hs, adm⟩, _⟩ := sole_holder (h := .place p) on.before on.step
     (t.faithful.counted m₁ ⟨start, .refl _⟩) open' low there made (decide_eq_true here)
   cases same
   exact (ChildEvents.admitted_write_not_object rfl rfl adm).2 r
