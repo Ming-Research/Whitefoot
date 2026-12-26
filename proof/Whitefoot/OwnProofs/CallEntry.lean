@@ -839,7 +839,7 @@ structure ArgumentWalk (c : Ctx Ty) (val : Valuation) (store : Store)
   concrete : ∃ sel, v.sel? = some sel ∧ concretize c.tc val store act p = some sel
 
 omit [DecidableEq Ty] in
-private theorem ArgumentWalk.of_checked {p : RPlace Ty} {v : Held} {x : Sel} {rt : Root → Option Ty}
+theorem ArgumentWalk.of_checked {p : RPlace Ty} {v : Held} {x : Sel} {rt : Root → Option Ty}
     (checked : CallReplay.Checked c.tc val store rt act p x) (held : v.sel? = some x) :
     ArgumentWalk c val store act p v :=
   ⟨checked.bounds, checked.variants, x, held, checked.concrete⟩
@@ -2710,7 +2710,7 @@ private theorem CheckedCall.formation (h : CheckedCall c val st store act sa b a
           | false => rfl
           | true => simp [accessRejection, placeRejection, hn] at ha
 
-private inductive ArgumentOrigin (b : Body Ty) (a : AState Ty) : RPlace Ty → Prop where
+inductive ArgumentOrigin (b : Body Ty) (a : AState Ty) : RPlace Ty → Prop where
   | own (x : String) (t : Ty) (xs : List (StepR Ty)) (hd : b.decl? x = some (t, .own))
       (hl : x ∈ a.live) (hn : .deref ∉ xs) : ArgumentOrigin b a ⟨.binding x, xs⟩
   | holder (g : Holder Ty) (t : Ty) (xs : List (StepR Ty)) (hd : b.decl? g.name = some (t, .ref))
@@ -2965,8 +2965,8 @@ theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b args writte
   have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hx))
   exact he ▸ hr
 
-/-- The store at a call need only supply the origins used by its actuals.
-A reference starts with the value of the holder at the call, including
+/-- The store at a call need only supply the origins used by the actuals in
+`written`. A reference starts with the value of the holder at the call, including
 when an earlier event in this node rebound it. -/
 structure ArgumentRoots (c : Ctx Ty) (store : Store) (rt : Root → Option Ty)
     (act : ActId) (sa : AState Ty) (written : List (Arg Ty)) : Prop where
@@ -3003,10 +3003,10 @@ theorem noMeasure_of_resolved {p : RPlace Ty} {l : Loc Ty}
 
 theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
     (h : CheckedCall c val st store act sa b args written off)
-    (hl : LawfulCells c.tc) (roots : ArgumentRoots c before rt act sa written)
+    (hl : LawfulCells c.tc) {some_ : List (Arg Ty)} (roots : ArgumentRoots c before rt act sa some_)
     (constants : constantsHeld c.tc [c.body] before = true)
-    {i : Nat} {p : RPlace Ty} {t : Ty} {v : Held}
-    (hi : written[i]? = some (.ref p)) (ht : TypedArgument c t p)
+    {i j : Nat} {p : RPlace Ty} {t : Ty} {v : Held}
+    (hi : written[i]? = some (.ref p)) (hj : some_[j]? = some (.ref p)) (ht : TypedArgument c t p)
     (arg : SelectedArgument c val store act sa p v)
     (replayed : ArgumentWalk c val before act p v) (lengths : LengthsPlaced c val before rt act p) :
     ReferenceAt c.tc before rt t v := by
@@ -3018,7 +3018,7 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one (Place.binding act x) = sel := Option.some.inj hp.selection
       subst w sel
-      exact Or.inl (roots.own i x u xs hi hd live hn)
+      exact Or.inl (roots.own j x u xs hj hd live hn)
     · intro n s _ hs he
       subst s
       exact hn (List.mem_of_getElem? hs)
@@ -3043,7 +3043,7 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
       have eq : u = w := by
         simpa [Body.placeTy, RPlace.take, hd, stepsTy, stepTy] using hp.type
       subst w
-      obtain ⟨z, start, hz, hs, ready⟩ := roots.holder i g u xs hi hd hg hv hn
+      obtain ⟨z, start, hz, hs, ready⟩ := roots.holder j g u xs hj hd hg hv hn
       have es : start = sel := by
         cases z with
         | owned _ => cases hs

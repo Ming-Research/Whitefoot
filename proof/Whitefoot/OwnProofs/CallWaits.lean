@@ -1223,7 +1223,7 @@ private theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
 
 /-- A binding present at an event boundary still has its activation.
 The prefix can contain claims as well as reads, writes and moves. -/
-private theorem RowPrefix.boundAt {reach : StrandReach} {start next : Row P} {s u : Store}
+theorem RowPrefix.boundAt {reach : StrandReach} {start next : Row P} {s u : Store}
     (path : RowPrefix reach start s next u prior) (roots : FrameStep.Bound s) :
     FrameStep.Bound u := by
   induction path with
@@ -1286,7 +1286,7 @@ inductive FirstOperand (d : RowDone C P Ty) (before : Store) : Ev Ty → Prop wh
 
 /-- Named constants keep their initial contents up to the actual
 boundary, even if the node has already written other roots. -/
-private theorem RowDone.constantsBefore (cut : d.boundary d.node.evs.dropLast before prior)
+theorem RowDone.constantsBefore {pre : List (Ev Ty)} (cut : d.boundary pre before prior)
     {b : Body Ty} (member : b ∈ d.R.prog) : constantsHeld d.R.tc [b] before = true := by
   have hc := constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1
   have body := List.all_eq_true.mp hc b member
@@ -1303,8 +1303,8 @@ private theorem RowDone.constantsBefore (cut : d.boundary d.node.evs.dropLast be
 /-- A held reference can have come from another function. In that
 case the declaration used by the physical route can be in any body
 of the program. -/
-private theorem RowDone.constantTarget {q : Place} {u : Ty}
-    (cut : d.boundary d.node.evs.dropLast before prior) (law : LawfulCells d.R.tc)
+theorem RowDone.constantTarget {pre : List (Ev Ty)} {q : Place} {u : Ty}
+    (cut : d.boundary pre before prior) (law : LawfulCells d.R.tc)
     (constant : q.root.isConstant = true)
     (addr : RowEdit.addressTy d.R.tc before (d.R.rootTy d.st.frames before) q = some u)
     (ready : SlotsReady d.R.tc before (d.R.rootTy d.st.frames before) q) :
@@ -1863,7 +1863,7 @@ private theorem CheckedCall.argumentEdits {G : TargetMap} {l : Loc Ty} {x : Sel}
 
 /-- The boundary types the selection from the root declarations. A
 fitting value supplies the read needed for the frame's type judgment. -/
-private theorem TargetAt.of_fit {tc : TypeCells Ty} {rt : Root → Option Ty}
+theorem TargetAt.of_fit {tc : TypeCells Ty} {rt : Root → Option Ty}
     {q : Place} {t : Ty} (bound : FrameStep.Bound before)
     (addr : RowEdit.addressTy tc before rt q = some t)
     (fit : holdsFitExcept tc before t q [] = true) : TargetAt tc before rt t q := by
@@ -1874,7 +1874,7 @@ private theorem TargetAt.of_fit {tc : TypeCells Ty} {rt : Root → Option Ty}
   | binding act name => exact List.contains_iff_mem.mpr (bound act name hr)
   | _ => rfl
 
-private theorem SelectionAt.of_fit {tc : TypeCells Ty} {rt : Root → Option Ty}
+theorem SelectionAt.of_fit {tc : TypeCells Ty} {rt : Root → Option Ty}
     {x : Sel} {t : Ty} (bound : FrameStep.Bound before)
     (typed : RowEdit.selectionTyped tc before rt t x = true)
     (fit : ∀ q ∈ x.places, ∀ u, RowEdit.addressTy tc before rt q = some u →
@@ -1889,7 +1889,7 @@ private theorem SelectionAt.of_fit {tc : TypeCells Ty} {rt : Root → Option Ty}
       fun q hq => TargetAt.of_fit bound (elems q hq) (fit q hq _ (elems q hq))⟩
 
 /-- A word position whose value fits is what an argument may be placed at. -/
-private theorem PlacedAt.of_word {tc : TypeCells Ty} {rt : Root → Option Ty} {q : Place}
+theorem PlacedAt.of_word {tc : TypeCells Ty} {rt : Root → Option Ty} {q : Place}
     (word : RowEdit.wordPos tc before rt q = true) (there : before.placeExists q = true)
     (fit : holdsFitExcept tc before tc.word q [] = true) : PlacedAt tc before rt tc.word (.one q) := by
   obtain ⟨w, get⟩ := FirstEvent.owned_fit fit
@@ -1902,14 +1902,12 @@ private theorem PlacedAt.of_word {tc : TypeCells Ty} {rt : Root → Option Ty} {
     (fun c root => const ⟨c, root⟩)⟩
 
 /-- What tells the length of selected entries places it for an argument. -/
-private theorem LengthsPlaced.of_held {pre : List (Ev Ty)} {p : RPlace Ty} (cut : d.boundary pre before prior)
+theorem LengthsPlaced.of_held {p : RPlace Ty} (bound : FrameStep.Bound before)
     (h : CallReplay.LengthsHeld d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before) d.f.act p) :
     LengthsPlaced d.context (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before) d.f.act p := by
   intro n i b es step pick
   have len := h n i b es step pick
   obtain ⟨_, m, _, _, _, _, value⟩ := lengthPlace_iff.mp len
-  obtain ⟨_, path, _⟩ := cut.2.2
-  have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   have prim : d.context.tc.primitive d.context.tc.word = true := law.word_primitive
   refine PlacedAt.of_word (lengthPlace_word len) (rel_placeExists_of_get ?_ value).1
@@ -1921,7 +1919,7 @@ private theorem LengthsPlaced.of_held {pre : List (Ev Ty)} {p : RPlace Ty} (cut 
 
 omit [DecidableEq Ty] in
 /-- The parents of a place that exists hold values. -/
-private theorem slotsReady_parent {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {z : Place} {ws : Path}
+theorem slotsReady_parent {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {z : Place} {ws : Path}
     (below : ws ≠ []) (there : s.placeExists (z.below ws) = true) : SlotsReady tc s rt z := by
   intro x cover
   obtain ⟨root, tail, path⟩ := ov_covers_iff.mp cover
@@ -2470,9 +2468,11 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
   rw [kept]
   intro i name p t v actual param typed arg
   obtain ⟨formed, path, lengths⟩ := h.argumentBefore (d := d) last callee body cut actual param typed arg
+  obtain ⟨_, before_, _⟩ := cut.2.2
+  have bound := before_.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
   have ref := h.reference facts.cells roots
-    (RowDone.constantsBefore (d := d) cut (List.mem_of_getElem? d.body)) actual typed arg path
-    (LengthsPlaced.of_held (d := d) cut lengths)
+    (RowDone.constantsBefore (d := d) cut (List.mem_of_getElem? d.body)) actual actual typed arg path
+    (LengthsPlaced.of_held (d := d) bound lengths)
   obtain ⟨nd, valid⟩ := (h.origin actual typed arg).ready good
   obtain ⟨x, hx, _⟩ := arg.walk.concrete
   obtain ⟨l, hl, right⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hx)
@@ -3071,7 +3071,7 @@ theorem rowSharingInduction : RowSharingInduction :=
     ⟨RowShares.rowBoundaryWitnesses, RowShares.rowKeepsSharing, RowShares.rowCoversApart, rowCallApart⟩
 
 /-- Whether a place lies outside an activation depends on its root alone. -/
-private theorem outsideAct_of_root {act : ActId} {p q : Place} (h : p.root = q.root) :
+theorem outsideAct_of_root {act : ActId} {p q : Place} (h : p.root = q.root) :
     outsideAct act p = outsideAct act q := by
   unfold outsideAct
   rw [h]
@@ -3257,9 +3257,9 @@ theorem RowDone.entryTarget (d : RowDone C P Ty)
   exact ⟨t, (placed_root same.symm).trans typed,
     (holdsFitExcept_same (StateProof.get?_of_same_root _ same.symm)).trans (noDest.symm.trans fit)⟩
 
-/-- What the holders a call passes give at the boundary before its event
-(`PassedReady`), from their selection and occupancy there
-(`RowBoundarySelected`). A place in the activation exists and is filled.
+/-- What a valid holder gives at an event boundary, from its selection and
+occupancy there (`RowBoundarySelected`), as a call that passes it asks
+(`PassedReady`). A place in the activation exists and is filled.
 A place under a reached entry target fits as that target does there
 (`entries`), and so does one under the state of the open statement. A place
 under none fits but at these targets and
@@ -3269,25 +3269,28 @@ slots by `RowBoundarySelected`'s inner clause, and a saved result outside
 the activation lies under a reached entry target (`dests`). A named
 constant needs only its read. A descriptor word fits as the storage it is a
 word of does, or as the entry target it is; no place lies under it. -/
-theorem RowDone.passedReady (d : RowDone C P Ty)
-    (selected : RowBoundarySelected) {e : Ev Ty} {G : TargetMap}
-    {before : Store} {prior : List RowEvent} (cut : d.boundary d.node.evs.dropLast before prior)
-    (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
-    {entry resume : P} {args : List (String × Held)} {saved : List Place}
-    (ctl : d.ctl = .call entry args saved resume)
+theorem RowDone.holderReady (d : RowDone C P Ty)
+    (selected : RowBoundarySelected) {pre : List (Ev Ty)}
+    {before : Store} {prior : List RowEvent} (cut : d.boundary pre before prior)
+    (law : LawfulCells d.R.tc) (ranges : rangesWellFormed before = true)
+    (waits : d.ctl.waitingBinder d.node = none)
     (entries : ∀ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act E = true →
       ∃ t, placeTyped d.R.tc before (d.R.rootTy d.st.frames before) t E = true ∧
         holdsFitExcept d.R.tc before t E [] = true)
     (dests : ∀ H ∈ d.ctl.pendingDest, outsideAct d.f.act H = true →
       (∃ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, E.covers H = true) ∧
       ∃ t w, pendingPosition d.R.tc before (d.R.rootTy d.st.frames before) t H = true ∧
-        before.get? H = some (.owned w) ∧ fitsTy d.R.tc t w = true) :
-    PassedReady d.toRowContext e before G := by
-  unfold PassedReady
-  intro g _ _ mem valid _ _ _ x lookup _ q target
-  have mem' : g ∈ (d.captures d.node.evs.dropLast).input.holders := by
-    rw [(d.toRowRun.capturePositions _).2.2.1]
-    exact mem
+        before.get? H = some (.owned w) ∧ fitsTy d.R.tc t w = true)
+    {g : Holder Ty} (mem' : g ∈ (d.captures pre).input.holders) (valid : g.invalid = none) {x : Sel}
+    (lookup : (before.root? (.binding d.f.act g.name)).bind Held.sel? = some x) : ∀ q ∈ x.places,
+      (∀ u, RowEdit.addressTy d.R.tc before (d.R.rootTy d.st.frames before) q = some u →
+        if outsideAct d.f.act q && !q.root.isConstant then holdsFitExcept d.R.tc before u q [] = true
+        else before.placeExists q = true ∧ (before.holds q = true ∨
+          slotFilled d.R.tc before (d.R.rootTy d.st.frames before) q = true)) ∧
+      (RowEdit.wordPos d.R.tc before (d.R.rootTy d.st.frames before) q = true →
+        before.placeExists q = true ∧ (outsideAct d.f.act q = true → q.root.isConstant = false →
+          holdsFitExcept d.R.tc before d.R.tc.word q [] = true)) := by
+  intro q target
   obtain ⟨w, sel, occ, nested, _⟩ := (selected C P Ty d _ _ _ cut).2 g mem' valid
   rw [sel.root, Option.bind_some] at lookup
   have places : w.targets = x.places := by
@@ -3308,7 +3311,6 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
     rw [places]
     exact target
   have present := List.all_eq_true.mp sel.existsAt q qw
-  have law := facts.cells
   obtain ⟨_, path, _⟩ := cut.2.2
   have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
   -- a selected place in an older activation fits but at the selection's holes
@@ -3331,7 +3333,7 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
         simp only [hw, Held.targets, Option.some.injEq] at hp
         rw [hw] at root
         rw [← hp] at qw ⊢
-        obtain ⟨slots, _⟩ := ov_root_range facts.ranges root
+        obtain ⟨slots, _⟩ := ov_root_range ranges root
         have rootOf (p : Place) (hp : p ∈ es) : p.root = b.root := by
           obtain ⟨k, rfl⟩ := slots p hp
           rfl
@@ -3347,7 +3349,6 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
     exact selFits_member (Bool.and_eq_true_iff.mp fits).1 placed target
   have holeOf (H : Place) (hH : H ∈ selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl g.name) :
       H ∈ d.ctl.pendingDest ∨ H ∈ rowEntryTargets d.m.store d.b d.f.act d.j := by
-    have waits : d.ctl.waitingBinder d.node = none := by simp [ctl, Control.waitingBinder]
     simp only [selectionHoles, waits, referentHoles, rowHoles, List.mem_append] at hH
     simp only [rowEntryTargets, rowHoles, List.nil_append, List.mem_append]
     rcases hH with (hd | he) | ho
@@ -3479,6 +3480,27 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
         · rw [wordTyped_ty isWord] at fitE
           exact fitE
     · exact RowHeldFit.word_fit_any law [] fitq (exempt_free (apartAll hout cov))
+
+/-- What the holders a call passes give at the boundary before its event
+(`PassedReady`). -/
+theorem RowDone.passedReady (d : RowDone C P Ty)
+    (selected : RowBoundarySelected) {e : Ev Ty} {G : TargetMap}
+    {before : Store} {prior : List RowEvent} (cut : d.boundary d.node.evs.dropLast before prior)
+    (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
+    {entry resume : P} {args : List (String × Held)} {saved : List Place}
+    (ctl : d.ctl = .call entry args saved resume)
+    (entries : ∀ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act E = true →
+      ∃ t, placeTyped d.R.tc before (d.R.rootTy d.st.frames before) t E = true ∧
+        holdsFitExcept d.R.tc before t E [] = true)
+    (dests : ∀ H ∈ d.ctl.pendingDest, outsideAct d.f.act H = true →
+      (∃ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, E.covers H = true) ∧
+      ∃ t w, pendingPosition d.R.tc before (d.R.rootTy d.st.frames before) t H = true ∧
+        before.get? H = some (.owned w) ∧ fitsTy d.R.tc t w = true) :
+    PassedReady d.toRowContext e before G := by
+  unfold PassedReady
+  intro g _ _ mem valid _ _ _ x lookup _
+  exact d.holderReady selected cut facts.cells facts.ranges (by simp [ctl, Control.waitingBinder]) entries dests
+    (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact mem) valid lookup
 
 /-- A place a `writes` entry selects below its parameter's entry target
 covers a reached entry target only where the target also covers it: two
