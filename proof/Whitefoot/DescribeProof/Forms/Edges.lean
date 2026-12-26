@@ -491,7 +491,8 @@ acts, and that the trees of the statement `pi.stmt` are typed as those `written`
 gives, which the source wrote. -/
 structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (entryStart : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src))
-    (strand : Strand SourcePt) (fn : SourceFn) (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src)) (fuel : Nat) (written : Tree → Tree) : Prop
+    (strand : Strand SourcePt) (fn : SourceFn) (pt : SourcePt) (pi : PosInfo)
+    (rd : ActReads (R.setting src)) (fuel : Nat) (written : Tree → Tree) : Prop
     extends AtPoint R src m s f st0 strand fn pt pi rd fuel where
   expressions : ExpressionsTake R src env entryStart m prior
   writes : WritesTake R src env entryStart m prior
