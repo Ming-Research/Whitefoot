@@ -128,7 +128,7 @@ theorem readKey_free (st : State σ) (ver : String) (p : SPath) : st.aliases.loo
   split
   · exact unused_free _ _ _
   · next none_ =>
-    simpa using none_
+    exact Option.not_isSome_iff_eq_none.1 none_
 
 theorem keepsNames_readVer (st : State σ) {name : String} (free : st.aliases.lookup name = none) (ver : String)
     (path : SPath) : KeepsNames st (st.readVer name ver path) := by
@@ -183,15 +183,25 @@ theorem legKey_free (st : State σ) (activation : Bool) (ver name : String) (p :
 theorem keepsNames_mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget) (target : σ.Ty)
     (atEntry activation : Bool) (ver name : String) :
     KeepsNames st (st.mapLeg m x ref t target atEntry activation ver name).1 := by
+  have free := legKey_free st activation ver name t.path
   unfold State.mapLeg
   dsimp only
-  repeat' split
-  all_goals first
-    | exact .refl st
-    | exact keepsNames_addNode _ _ _ _
-    | exact keepsNames_readVer st (readKey_free _ _ _) _ _
-    | exact keepsNames_readVer st (unused_free _ _ _) _ _
-    | exact keepsNames_readVer st (legKey_free _ _ _ _ _) _ _
+  generalize (if activation = true then st.readKey ver t.path else st.unused name) = key at free ⊢
+  split
+  · exact .refl st
+  · split
+    · exact .refl st
+    · split
+      · exact keepsNames_addNode _ _ _ _
+      · split
+        · exact keepsNames_addNode _ _ _ _
+        · split
+          · exact keepsNames_addNode _ _ _ _
+          · split
+            · exact keepsNames_addNode _ _ _ _
+            · split
+              · exact keepsNames_addNode _ _ _ _
+              · exact keepsNames_readVer st free _ _
 
 theorem keepsNames_entryLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget) (target : σ.Ty)
     (entry : Option (String × String)) (activation : Bool) :
@@ -231,9 +241,9 @@ theorem keepsNames_mapSelections (st : State σ) (m : ReadMap) (x ref : String) 
 
 theorem keepsNames_alternativeStep (st : State σ) (ts : List RefTarget) (x ref : String) (ty : σ.Ty)
     (entryVers : String → Option String) (acc : State σ × ReadMap) (atEntry : Bool) :
-    KeepsNames acc.1 (Extend.alternativeStep st ts x ref ty entryVers acc atEntry).1 := by
+    KeepsNames acc.1 (StateProof.alternativeStep st ts x ref ty entryVers acc atEntry).1 := by
   obtain ⟨s, m⟩ := acc
-  unfold Extend.alternativeStep
+  unfold StateProof.alternativeStep
   dsimp only
   split
   · exact .refl s
@@ -391,7 +401,6 @@ theorem keepsNames_headerBases (st : State σ) (h : HeaderInfo) : KeepsNames st 
   dsimp only
   refine KeepsNames.trans (keepsNames_foldl (fun s r => ?_) h.overlayRoots st)
     (keepsNames_foldl (fun s key => keepsNames_addNode _ _ _ _) h.indices _)
-  dsimp only
   split
   · split
     · exact (keepsNames_addNode _ _ _ _).trans (keepsNames_setRoot _ _ _)
@@ -419,12 +428,14 @@ theorem keepsNames_headerValues (derives : State σ → Obligation → Bool) (st
     have read := keepsNames_valuesFor (headerSummaries st h) [b.lower, b.upper] (fun _ => none) (some [])
     split
     · split
-      · refine read.trans (KeepsNames.trans (keepsNames_addValue _ b.value .own _) (KeepsNames.trans
-          (keepsNames_addNode _ b.ver (.ver (.value b.value)) _) (KeepsNames.trans (keepsNames_setRoot _ b.root b.ver)
-            (KeepsNames.trans (keepsNames_names _ _) ?_))))
+      · next ty _ =>
+        have valued := read.trans (keepsNames_addValue _ b.value .own ty)
+        have placed := (valued.trans (keepsNames_addNode _ b.ver (.ver (.value b.value)) ty)).trans
+          (keepsNames_setRoot _ b.root b.ver)
+        have named := placed.trans (keepsNames_names _ ((b.name, b.root) :: List.filter (·.1 != b.name) _))
         split
-        · exact (keepsNames_addFact _ _ _ _ _ _).trans (keepsNames_addFact _ _ _ _ _ _)
-        · exact keepsNames_addFact _ _ _ _ _ _
+        · exact (named.trans (keepsNames_addFact _ _ _ _ _ _)).trans (keepsNames_addFact _ _ _ _ _ _)
+        · exact named.trans (keepsNames_addFact _ _ _ _ _ _)
       · exact read
     · exact read
   · exact .refl _
@@ -508,7 +519,7 @@ theorem lookup_agreed {y z : String} : ∀ (l : List (String × String)), (y, z)
     by_cases same : y = k
     · subst same
       simp only [beq_self_eq_true]
-      rw [agree (y, u) List.mem_cons_self rfl]
+      exact congrArg some (agree (y, u) List.mem_cons_self rfl)
     · have ne : (y == k) = false := beq_eq_false_iff_ne.2 same
       rw [ne]
       refine lookup_agreed l ?_ fun p mem' => agree p (List.mem_cons_of_mem _ mem')
