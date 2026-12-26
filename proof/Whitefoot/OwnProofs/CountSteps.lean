@@ -385,7 +385,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
     have no := List.find?_eq_none.mp done i hi
     simpa [at_] using no
   have step := hss
-  simp only [stepStrand, live, found, open_, more, idle, mode, done, reduceCells, Bool.false_eq_true,
+  simp only [stepStrand, live, found, open_, more, idle, mode, done, reduceCells_nil, Bool.false_eq_true,
     ↓reduceIte] at step
   split at step
   · rename_i M joined

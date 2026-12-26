@@ -278,7 +278,6 @@ impl State<'_> {
 
     /// The places the first `keep` steps of `place` name at `at`; `None` where
     /// one is not known.
-    #[cfg_attr(not(test), expect(dead_code, reason = "only the overlap permissions ask for it, which the compiler's tests judge"))]
     pub(crate) fn above_side(&mut self, place: IrPlaceId, at: Point, keep: usize) -> Result<Option<Side>, StateFailure> {
         let Some(naming) = self.place_naming(place, at, keep)? else {
             return Ok(None);

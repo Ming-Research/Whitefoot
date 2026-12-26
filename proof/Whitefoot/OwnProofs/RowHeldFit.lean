@@ -1012,7 +1012,7 @@ theorem restore_core (law : LawfulCells tc)
               simp only [Bool.false_or]
               have entry : s0.get j = some (.agg false 1 qs) := by
                 unfold Sparse.get
-                rw [hj]
+                rw [hj, Sparse.fits_numbers s0 0 hb.2]
                 cases qs with
                 | nil => exact absurd rfl hne
                 | full a b => rfl

@@ -53,17 +53,17 @@ theorem storageOf (frk : FrozenRootKept)
     (older : ∀ i (e : Event) (a : Access) (o : ObjId), b.start.trace.size ≤ i →
       v.trace[i]? = some e → e.kind = .access a → v.objectReleaseAt i = false → a.writes = true →
       (a.place.root = .frozen o ∨ a.place.root = .word o) → z <+: o.1) :
-    (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        out.store.get? (b.starter.reached cl.cell) = v.store.get? (copyPlace (z, 0) i)) ∧
+    (∀ x : CellPart, b.Uses c env x →
+        out.store.get? (b.starter.reached x.cell) = v.store.get? (x.copy (z, 0))) ∧
       ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
         (∀ name, p.root ≠ .binding (z, 0) name) →
-        (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+        (∀ x : CellPart, b.Uses c env x → p.overlaps (b.starter.reached x.cell) = false) →
         (¬ InFootprint b.start v p → PlaceAgrees q.store out.store p) ∧
         (∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
           e.kind = .access a → v.objectReleaseAt i = false → a.writes = true →
           a.place.covers p = true → PlaceAgrees v.store out.store p) := by
-  refine ⟨fun i cl hi => ?_, ?_⟩
-  · have proj := (final.storage.copies i cl hi).2 []
+  refine ⟨fun x hx => ?_, ?_⟩
+  · have proj := (final.storage.copies x hx).2 []
     simp only [List.append_nil] at proj
     exact proj
   intro t found p need away apart

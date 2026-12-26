@@ -32,14 +32,10 @@ theorem owned_path {o : ObjId} : ∀ v : Owned, o ∈ v.handles → ∃ path, v.
     obtain ⟨i, w, part, path, found⟩ := parts_path ps h
     exact ⟨i :: path, by simp only [Owned.at?, part]; exact found⟩
   | .keyed s, h => by
-    obtain ⟨i, ps, stored, j, w, part, path, found⟩ := sparse_path s h
+    obtain ⟨i, ps, stored, has, j, w, part, path, found⟩ := sparse_path s h
     have here : s.get i = some (.agg false 1 ps) := by
       unfold Sparse.get
-      rw [stored]
-      cases ps with
-      | nil => cases part
-      | vacant _ => rfl
-      | full _ _ => rfl
+      rw [stored, Sparse.unpack_present (fun eq => by rw [eq] at part; cases part), Sparse.present_of_handle has]
     exact ⟨i :: j :: path, by simp only [Owned.at?, here, part]; exact found⟩
   | .int _ _ _, h => by simp [Owned.handles] at h
   | .float _ _, h => by simp [Owned.handles] at h
@@ -58,11 +54,11 @@ theorem parts_path {o : ObjId} : ∀ ps : Parts, o ∈ ps.handles →
       exact ⟨i + 1, w, part, rest⟩
 
 theorem sparse_path {o : ObjId} : ∀ s : Sparse, o ∈ s.handles →
-    ∃ i ps, s.find? i = some ps ∧ ∃ j w, ps.get? j = some (some w) ∧ ∃ path, w.at? path = some (.handle o)
+    ∃ i ps, s.find? i = some ps ∧ o ∈ ps.handles ∧ ∃ j w, ps.get? j = some (some w) ∧ ∃ path, w.at? path = some (.handle o)
   | .nil _, h => by simp [Sparse.handles] at h
   | .cell k ps tail, h => by
     rcases List.mem_append.mp h with h | h
-    · exact ⟨k, ps, by simp [Sparse.find?], parts_path ps h⟩
+    · exact ⟨k, ps, by simp [Sparse.find?], h, parts_path ps h⟩
     · obtain ⟨i, qs, stored, rest⟩ := sparse_path tail h
       refine ⟨i + (k + 1), qs, ?_, rest⟩
       simp only [Sparse.find?]

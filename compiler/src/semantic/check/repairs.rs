@@ -166,6 +166,26 @@ pub(in crate::semantic) fn fresh_repair_name(stem: &str, taken: impl Fn(&str) ->
         .expect("an unbounded candidate sequence has a free name")
 }
 
+/// Whether a declaration of `role`, wherever it stands, keeps its spelling
+/// from a name suggested inside a function [TYPE-6].
+pub(in crate::semantic) const fn keeps_its_name(role: crate::DeclarationRole) -> bool {
+    use crate::DeclarationRole as Role;
+    matches!(
+        role,
+        Role::Function
+            | Role::Struct
+            | Role::Enum
+            | Role::Variant
+            | Role::Interface
+            | Role::NamedConst
+            | Role::GenericType
+            | Role::ConstGeneric
+            | Role::Invariant
+            | Role::RangeFact
+            | Role::Alias
+    )
+}
+
 /// The executable builder's signature route does not reject checked source.
 pub(crate) const fn executable_runner_repair() -> &'static str {
     "select a function taking no parameters or one std::process::Inputs and returning std::process::ExitStatus or unit"
@@ -1507,7 +1527,7 @@ pub(super) fn bounds_after_kill(
 
 /// [DIAG-1] an optional header transport which the ordinary join withheld.
 pub(super) fn lost_header_relation(
-    note: &crate::semantic::entailment::LostHeaderRelationNote,
+    note: &crate::semantic::explanations::LostHeaderRelationNote,
     line: u64,
     calls: &[KillingCall],
     clauses: &[Option<String>],
@@ -1734,10 +1754,10 @@ pub(super) fn loop_invariant_formation(name: &str) -> String {
 /// it: the length of a run the binder itself selects has no name there.
 pub(super) fn counted_element_invariant(
     name: &str,
-    element: &crate::semantic::entailment::CountedElementRelation,
+    element: &crate::semantic::explanations::CountedElementRelation,
     extent: Option<&str>,
 ) -> String {
-    let crate::semantic::entailment::CountedElementRelation {
+    let crate::semantic::explanations::CountedElementRelation {
         binder_name,
         lower,
         variable,

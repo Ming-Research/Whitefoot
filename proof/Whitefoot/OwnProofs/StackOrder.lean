@@ -1952,7 +1952,7 @@ theorem joining_filled [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : S
       cases h
       simp only [setStrand_store, Machine.dropActivations, Machine.emit_store]
       refine Filled.drops ?_
-      simp only [reduceCells] at h₃
+      simp only [reduceCells_nil] at h₃
       cases h₃
       exact Filled.joined ids (by simpa only [Machine.emit_strands] using results)
         (by rw [Machine.emit_store]; exact .refl) h₄
