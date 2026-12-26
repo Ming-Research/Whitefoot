@@ -1,0 +1,34 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+const later: Array<u8, 2> =[7_u8, 8_u8];
+
+fn renew(old: Box<Array<u8, 2>>, seen: &Box<Array<u8, 2>>) -> result: Box<Array<u8, 2>> pure {
+  return box_new::<Array<u8, 2>>(value: later);
+}
+
+fn turn(c: Bool) -> result: u8 pure {
+  let x = box_new::<Array<u8, 2>>(value: names);
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let y = box_new::<Array<u8, 2>>(value: names);
+  let ry = &y;
+  let inside = &w.inner;
+  let r = &x;
+  if c {
+    set r = &w;
+  }
+  set r^ = renew(old: move r^, seen: ry);
+  let got = inside^[0_u64];
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = turn(c: True());
+  if one != 7_u8 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let two = turn(c: False());
+  if two != 7_u8 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
