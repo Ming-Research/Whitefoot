@@ -1,6 +1,7 @@
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceRowsProof
 import Whitefoot.ContextParts
+import Whitefoot.ConcurrencyProof.FirstFrames
 
 /-!
 # The launches of a source's code
@@ -8,18 +9,20 @@ import Whitefoot.ContextParts
 What the rows of a source's code with sites (`SiteCode`) give the statements
 about its launches. Only the row of a site launches one, and it reads no
 store (`siteCode_sitesAnyStore`), so a site has the view of its place at every
-machine from the one a frame stands at it. No row makes a self-tail transfer,
-so no member's first frame does (`siteCode_noTail`). Where a reader's sites
-are of call statements and its views have their members, each launch fits its
-view (`siteCode_launchesFit`).
+machine from the one a frame stands at it. A member's first frame stands at
+the member's entry, whose row makes its call, or at the point the call comes
+back to, whose row returns (`SiteCode.MemberPoint`), so it makes no self-tail
+transfer (`firstFramesMakeNoTail`): the transfers of the program are made in
+the activations its calls begin [FN-10]. Where a reader's sites are of call
+statements and its views have their members, each launch fits its view
+(`siteCode_launchesFit`).
 -/
 
 namespace Kernel
 
-/-- A control that launches no site and makes no self-tail transfer. -/
+/-- A control that launches no site. -/
 def Control.Straight {P : Type} : Control P → Prop
   | .overlap _ _ _ => False
-  | .tail _ _ _ => False
   | _ => True
 
 theorem sourceRowWith_straight {P : Type} (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
@@ -39,7 +42,7 @@ private theorem memberCallRow_straight (prm : RowParams) (src : Source) (pt : So
     | split
 
 /-- A row of a source's code is a site's launch, at the site's first point, or
-one that neither launches a site nor makes a self-tail transfer. -/
+one that launches none. -/
 theorem SiteCode.rowAt_straight (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.Straight (Code.rowAt c pt act) ∨
       ∃ s, c.siteAt pt = some s ∧ pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧
@@ -109,33 +112,114 @@ theorem siteCode_sitesAnyStore (c : SiteCode) : SitesAnyStore (P := SourcePt) c 
   rw [row]
   exact ⟨t, [], rfl⟩
 
-private theorem noTail_of_finishes {P : Type} {row : Row P} (h : RowFinishes Control.Straight row) : row.NoTail := by
-  induction h with
-  | read p k _ ih => exact ih
-  | consume p k _ ih => exact ih
-  | write p v next _ ih => exact ih
-  | claim p u k _ ih => exact ih
-  | outside why => exact True.intro
-  | finish ctl straight =>
-    show ctl.isTail = false
-    cases ctl <;> first | rfl | exact straight.elim
+/-! ## A member's first frame -/
 
-/-- No row of a source's code ends with a self-tail transfer: the construct
-table's `return musttail` row is not written yet (#1848). -/
-theorem siteCode_noTail (c : SiteCode) (pt : SourcePt) (act : ActId) : (Code.rowAt c pt act : Row SourcePt).NoTail := by
-  rcases c.rowAt_straight pt act with straight | ⟨s, _, _, _, row⟩
-  · exact noTail_of_finishes straight
-  · rw [row]
-    rcases siteRow_launches c.base.params c.base.source s act with ⟨why, stop⟩ | ⟨_, _, _, _, _, launch⟩
-    · rw [stop]
-      exact True.intro
-    · rw [launch]
-      exact rfl
+/-- A point of a member's own: its entry, or the point its call comes back
+to. -/
+def SiteCode.MemberPoint (c : SiteCode) (pt : SourcePt) : Prop :=
+  ∃ s, c.siteAt pt = some s ∧ (pt.caller ≠ none ∨ pt.phase = memberReturnPhase)
+
+private theorem mapM_ok_from {A B E : Type} {f : A → Except E B} :
+    ∀ {l : List A} {ys : List B}, l.mapM f = .ok ys → ∀ y ∈ ys, ∃ x ∈ l, f x = .ok y
+  | [], ys, h => by
+    simp only [List.mapM_nil] at h
+    cases h
+    exact fun _ mem => by cases mem
+  | x :: l, ys, h => by
+    simp only [List.mapM_cons] at h
+    cases first : f x with
+    | error e =>
+      rw [first] at h
+      cases h
+    | ok y =>
+      cases more : l.mapM f with
+      | error e =>
+        rw [first, more] at h
+        cases h
+      | ok zs =>
+        rw [first, more] at h
+        cases h
+        intro z hz
+        rcases List.mem_cons.mp hz with rfl | hz
+        · exact ⟨x, List.mem_cons_self, first⟩
+        · obtain ⟨w, hw, eq⟩ := mapM_ok_from more z hz
+          exact ⟨w, List.mem_cons_of_mem _ hw, eq⟩
+
+private theorem siteMember_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {caller : ActId}
+    {p : SPos} {e : SourcePt × List (String × Held)} (h : siteMember prm src s f caller p = .ok e) :
+    e.1 = s.entry caller p := by
+  unfold siteMember at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; rfl)
+
+/-- Every member begins at a point of its own, and the row there makes the
+member's call, which comes back to one, or returns. -/
+theorem siteCode_rowsKeepFirst (c : SiteCode) : RowsKeepFirst c c.MemberPoint := by
+  constructor
+  · intro pt act
+    rcases c.rowAt_straight pt act with straight | ⟨s, site, _, _, row⟩
+    · exact straight.mono fun ctl no => by cases ctl <;> first | exact True.intro | exact no.elim
+    · rw [row]
+      rcases siteRow_launches c.base.params c.base.source s act with
+        ⟨why, stop⟩ | ⟨f, ms, next, _, entries, launch⟩
+      · rw [stop]
+        exact .outside _
+      · rw [launch]
+        refine .finish _ fun e he => ?_
+        obtain ⟨p, hp, made⟩ := mapM_ok_from entries e he
+        rw [siteMember_entry made]
+        have found : (c.siteAt (s.entry act p)).isSome = true := by
+          unfold SiteCode.siteAt
+          rw [List.find?_isSome]
+          exact ⟨s, List.mem_of_find?_eq_some site, by simp [SourceSite.entry, hp]⟩
+        obtain ⟨t, there⟩ := Option.isSome_iff_exists.mp found
+        exact ⟨t, there, .inl (by simp [SourceSite.entry])⟩
+  · rintro pt act ⟨s, site, own⟩
+    show RowFinishes _ (c.rowAt pt act)
+    have at_ := List.find?_some site
+    cases called : pt.caller with
+    | none =>
+      have phase : pt.phase = memberReturnPhase := own.resolve_left fun no => no called
+      simp only [SiteCode.rowAt, site, called, phase, beq_self_eq_true, ↓reduceIte]
+      exact .finish _ True.intro
+    | some caller =>
+      simp only [SiteCode.rowAt, site, called]
+      simp only [called, Option.isSome_some, ↓reduceIte, Bool.and_eq_true, beq_iff_eq,
+        List.contains_iff_mem] at at_
+      have back : c.MemberPoint { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase } := by
+        have found : (c.siteAt { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase }).isSome = true := by
+          unfold SiteCode.siteAt
+          rw [List.find?_isSome]
+          exact ⟨s, List.mem_of_find?_eq_some site, by simp [at_.1, at_.2.2]⟩
+        obtain ⟨t, there⟩ := Option.isSome_iff_exists.mp found
+        exact ⟨t, there, .inr rfl⟩
+      unfold memberCallRow
+      split
+      · exact .outside _
+      · split
+        · split
+          · unfold callRow
+            apply RowFinishes.of_withArgs
+            intro args
+            split
+            · rename_i resumed
+              obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
+              exact .finish _ back
+            · exact .outside _
+          · exact .outside _
+        · exact .outside _
 
 /-- A member's first frame makes no self-tail transfer, whatever the views. -/
 theorem firstFramesMakeNoTail {Q : Type} (c : SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
-    FirstFramesMakeNoTail c env views :=
-  fun _ _ _ _ _ _ => FirstFrameTailsIn.of_noTail fun pt act => siteCode_noTail c pt act
+    FirstFramesMakeNoTail c env views := by
+  intro _ _ _ _ _ _ m₀ st f callers s' accs ctl y k passed there _ _ frames row tail member act
+  have own : c.MemberPoint f.point :=
+    (firstFrames (siteCode_rowsKeepFirst c) passed.1 st there).frames f (by rw [frames]; exact List.mem_cons_self)
+      ⟨by rw [act], k, by rw [act]; exact member⟩
+  have stays := own_execRow_finishes st.reach ((siteCode_rowsKeepFirst c).stays f.point f.act own) row
+  cases ctl <;> first | exact (stays : False).elim | (cases tail; done)
 
 private theorem mapM_ok_length {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = .ok ys → ys.length = l.length

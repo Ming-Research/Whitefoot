@@ -167,6 +167,11 @@ end StorePlain
 
 variable {P : Type}
 
+/-- A host's input to a context, which no row of a source's code takes. -/
+def Control.takesInput : Control P → Bool
+  | .input _ _ => true
+  | _ => false
+
 /-- A row that names no copy and ends in no control that takes an input,
 whatever plain values its reads give. -/
 inductive RowPlain : Row P → Prop where
@@ -180,7 +185,7 @@ inductive RowPlain : Row P → Prop where
       (∀ old new : Held, old.Plain → u old = some new → new.Plain) →
       (∀ h : Held, h.Plain → RowPlain (k h)) → RowPlain (.claim p u k)
   | outside (why : String) : RowPlain (.outside why)
-  | finish {c : Control P} : c.outsideCopies = true → c.readsInputs = false → RowPlain (.finish c)
+  | finish {c : Control P} : c.outsideCopies = true → c.takesInput = false → RowPlain (.finish c)
 
 /-- A plain row that is defined from a plain store is defined alike with its
 operands checked against the copies' names, leaves a plain store, and ends in
@@ -189,7 +194,7 @@ theorem RowPlain.checked {r : StrandReach} {row : Row P} (plain : RowPlain row) 
     ∀ (s : Store) (acc : List RowEvent) (s' : Store) (evs : List RowEvent) (ctl : Control P), StorePlain s →
       execRow r row s acc = .ok s' evs ctl →
         execRow r row.checkCopyNames s acc = .ok s' evs ctl ∧ StorePlain s' ∧ ctl.outsideCopies = true ∧
-          ctl.readsInputs = false := by
+          ctl.takesInput = false := by
   induction plain with
   | read out _ ih =>
     intro s acc s' evs ctl hs

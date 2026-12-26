@@ -26,15 +26,6 @@ that they describe one program (`ViewsAgree`, `ViewsAgree.lean`). What L6 reads 
 
 namespace Kernel
 
-/-- How a parameter receives its argument, or an expression gives a value
-[FN-1]: an owned value, a reference, or a reference of either range-reference
-kind [TYPE-8], which part L3 defines. -/
-inductive PassMode where
-  | owned
-  | ref
-  | rangeRef
-  deriving DecidableEq, Repr
-
 -- spec EFF-1 f55888f8083f517a
 /-- One step of a path as its root's type reads it: a field selection, an
 enum payload step, a measure, a window part [WIN-2], a page selection
