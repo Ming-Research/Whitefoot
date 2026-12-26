@@ -51,9 +51,14 @@ def held (header : List String) (x : String) : Source :=
 def noted : List String :=
   ["    for (", "      q in 0_u64..3_u64,", "      invariant below: j <= q", "    ) {"]
 
-/-- `r` leads to `a`, and each iteration writes its own element of `x`. -/
+/-- `r` leads to `a`, and each iteration writes the element `x`. -/
 def through (x : String) : Source :=
-  mainOf ([array "a" 3, "  let r = &a;"] ++ times 3 [s!"    set {x}[i] = i;"])
+  mainOf ([array "a" 3, "  let r = &a;"] ++ times 3 [s!"    set {x} = i;"])
+
+/-- `r` leads to the element of `a` at `k`, which is 1 where `r` is formed; the
+lines `after` follow. -/
+def elementAt (after : List String) : Source :=
+  mainOf ([array "a" 3, "  let k = 1_u64;", "  let r = &a[k];"] ++ after)
 
 /-- `copy` has the lines `body` over two reference parameters. -/
 def copy (row : String) (body : List String) : Source :=
@@ -114,8 +119,25 @@ def expected : List (String × Source × List Listed) := [
     mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    set r = &y;"]), [lets]),
   ("one that leaves the reference as it is", mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    let z = i;"]),
     [lets, ([3], 1, .loop)]),
-  ("an element through an outer reference that is no parameter (#2138)", through "r^", []),
-  ("the same element by its own name", through "a", [([2], 1, .loop)]),
+  ("an element through an outer reference that is no parameter", through "r^[i]", [([2], 1, .loop)]),
+  ("the same element by its own name", through "a[i]", [([2], 1, .loop)]),
+  ("one element through the reference", through "r^[0_u64]", []),
+  ("an element through a copy of the reference",
+    mainOf ([array "a" 3, "  let r = &a;", "  let q = r;"] ++ times 3 ["    set q^[i] = i;"]), [([3], 1, .loop)]),
+  ("the same through a copy the iteration makes",
+    mainOf ([array "a" 3, "  let r = &a;"] ++ times 3 ["    let q = r;", "    set q^[i] = i;"]), [([2], 1, .loop)]),
+  ("one element through the reference beside another by its name",
+    mainOf [array "a" 3, "  let r = &a;", "  set r^[1_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"], [([2], 2, .run)]),
+  ("the same element through both",
+    mainOf [array "a" 3, "  let r = &a;", "  set r^[1_u64] = 1_u64;", "  set a[1_u64] = 2_u64;"], []),
+  ("a reference to one element beside another element",
+    elementAt ["  set r^ = 1_u64;", "  set a[2_u64] = 2_u64;"], [lets, ([3], 2, .run)]),
+  ("the same element by its name",
+    elementAt ["  set r^ = 1_u64;", "  set a[1_u64] = 2_u64;"], [lets]),
+  ("the element the reference was formed for, the offset's binding assigned since",
+    elementAt ["  set k = 2_u64;", "  set r^ = 1_u64;", "  set a[2_u64] = 2_u64;"], [lets, ([3], 3, .run)]),
+  ("a reference that some statement rebinds, a limit of the model (#2138)",
+    mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[i] = i;"]), [lets]),
   ("a call of a function with no source body (#2138)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),

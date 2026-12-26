@@ -43,7 +43,10 @@ def fill (steps body : List String) (before after first clause : List String := 
     "}"] ++ after))))
 
 def row : List String := ["use words times (p + 1_u64 <= q);"]
-def guarded (x : String) : List String := ["if " ++ x ++ " < 64_u64 {", "  set a^[" ++ x ++ "] = i;", "}"]
+def guarded (x : String) (r : String := "a") : List String :=
+  ["if " ++ x ++ " < 64_u64 {", "  set " ++ r ++ "^[" ++ x ++ "] = i;", "}"]
+/-- `r` leads to an array that is no parameter's. -/
+def outer : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c;"]
 
 /-- What is listed of a verdict, and whether the loop is a site. -/
 def outcome (src : Source) : List (String × Bool) :=
@@ -73,6 +76,9 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("none", true)]),
   ("an element of one parameter from one of another",
     fill [] ["if i < 64_u64 {", "  let x = b^[i];", "  set a^[i] = x;", "}"] (second := true), [("holds", true)]),
+  ("the binder's element through an outer reference",
+    fill [] (guarded "i" "r") (first := outer), [("holds", true)]),
+  ("one element through the reference", fill [] ["set r^[0_u64] = i;"] (first := outer), [("PAR-3", false)]),
   ("one constant written to one element, which may accumulate (#2115)", fill [] ["set a^[0_u64] = 7_u64;"],
     [("none", false)]),
   ("a sum of a binding declared outside, which may accumulate (#2115)",
