@@ -1572,7 +1572,7 @@ def headerPartPrograms : List (String × List String) :=
       "      set g^.choice = Taken(amount: i, spare: i);", "    }", "  }"]),
    ("a payload", ["  for (i in 0_u64..3_u64) {", "    match g^.choice {", "      Missing() => {", "      }",
       "      Taken(amount: a, ..) => {", "        set g^.choice.Taken.amount = i;", "      }", "    }", "  }"]),
-   ("a part and then the whole", ["  let other = g^.pair;", "  for (i in 0_u64..3_u64) {", "    set g^.pair.left = i;",
+   ("a part and then the whole", ["  let other = q^;", "  for (i in 0_u64..3_u64) {", "    set g^.pair.left = i;",
       "    set g^.pair = other;", "  }"])]
 
 /-- Every version follows the store in each program, and in each not every one
