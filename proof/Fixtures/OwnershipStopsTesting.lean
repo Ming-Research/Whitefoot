@@ -44,8 +44,10 @@ def missed (L : Lowered) : List String :=
      ("readOnlyStatesKept", readOnlyStatesKept cells L.pr L.prog),
      ("resultsReceived", resultsReceived cells L.prog),
      ("programReleasesOwners", programReleasesOwners cells L.pr L.prog),
-     ("releaseInputsFormed", releaseInputsFormed L.prog)]
+     ("releaseInputsFormed", releaseInputsFormed L.prog),
+     ("literalsWithoutHandles", literalsWithoutHandles L.prog)]
   let ofRun := ["realizes", "CapturesKept", "ApartGround", "JoinsTakeUnboundStarts", "RowsKeepHandles",
+    "RowsKeepHandleTypes",
     "ExitsWalkTheirType", "StartsWalkTheirType", "ReturnedCopiesOwnNothing"]
   let report := checkRun L
   (premises.filterMap fun (n, ok) => if ok then none else some n) ++ premisesMissed L ++
@@ -380,12 +382,13 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
 /-! ## What the statement of the handles takes of the rows
 
 `HandleStopsExcluded` takes three facts of the construct table's rows. Each
-code here fails one of them, meets every other premise and is stuck at a
+code here fails one of them, meets every other premise of it and is stuck at a
 release for a reason of the group of handles, so the statement is false
 without that fact. Beside each is the same program without the fault. -/
 
 /-- `y` receives a handle of the object `h` names: a further one, or a literal
-that repeats `h`'s, which no step gave (`RowsKeepHandles`). -/
+that repeats `h`'s, which no step gave (`RowsKeepHandles`) and which no
+program holds (`literalsWithoutHandles`). -/
 def repeatsHandle (literal : Bool) : Lowered :=
   { prog := [
       { result := some "Status",
@@ -395,6 +398,22 @@ def repeatsHandle (literal : Bool) : Lowered :=
           nd [if literal then .init "y" (.leaf (lit (.handle ([], 0)))) else .handle "y" (B "h")] [2],
           nd [.scopeExit [["h", "y"]]] [3],
           nd [retStatus 0] []] }] }
+
+/-- An operation takes the handle `h` and gives two in one value: the one it
+took, twice, or the one it took and the further handle `g`
+(`RowsKeepHandles`). Each is a handle its operand held at the same type. -/
+def resultRepeats (twice : Bool) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("h", "Shared", .own), ("g", "Shared", .own), ("p", "RingSlots", .own)],
+        nodes := [
+          nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+          nd [.handle "g" (B "h")] [2],
+          nd [.init "p" (.op "RingSlots" (mv (B "h") :: if twice then [] else [mv (B "g")]))] [3],
+          nd [.scopeExit [["h", "g", "p"]]] [4],
+          nd [retStatus 0] []] }]
+    patch := [((0, 2), patchRow (fun _ _ => .owned (.agg false 0
+      (.full (.handle ([], 0)) (.full (.handle ([], 0)) .nil)))) id)] }
 
 /-- A context whose result, a handle, no binding receives. Its start carries
 the walk of the result's type, or one that ends a handle of an object that was
@@ -419,9 +438,11 @@ def walksEmptied (asHeld : Bool) : Lowered :=
     patch := if asHeld then L.patch else [] }
 
 #eval expectEq "a handle ended that is not there: the stop, its group and the premise that refuses it"
-  ([repeatsHandle true, walksEmptied true, startsForHandle true].map fun L =>
+  ([repeatsHandle true, resultRepeats true, walksEmptied true, startsForHandle true].map fun L =>
     ((OwnStops.stop L).map fun (why, site) => (why, reprStr site, reprStr (siteGroup site why)), missed L))
   [(some ("the end of a handle of an object that has none", reprStr StopSite.release, reprStr StopGroup.handles),
+     ["literalsWithoutHandles", "RowsKeepHandles"]),
+   (some ("the end of a handle of an object that has none", reprStr StopSite.release, reprStr StopGroup.handles),
      ["RowsKeepHandles"]),
    (some ("the end of a handle of an object that has none", reprStr StopSite.release, reprStr StopGroup.handles),
      ["ExitsWalkTheirType"]),
@@ -429,9 +450,9 @@ def walksEmptied (asHeld : Bool) : Lowered :=
      ["StartsWalkTheirType"])]
 
 #eval expectEq "the same programs without the fault"
-  ([repeatsHandle false, walksEmptied false, startsForHandle false].map fun L =>
+  ([repeatsHandle false, resultRepeats false, walksEmptied false, startsForHandle false].map fun L =>
     ((OwnStops.stop L).map (·.1), missed L))
-  (List.replicate 3 (none, []))
+  (List.replicate 4 (none, []))
 
 /-! ## Rows that depart from their node -/
 

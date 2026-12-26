@@ -636,10 +636,10 @@ open Stops in
 `rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
-    starts edges owners copies waiting contents
+    starts edges owners copies waiting contents types literals
     m s why path step owned
-  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts waiting contents m path
-    (free m path)
+  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts waiting contents types
+    literals m path (free m path)
   obtain ⟨site, hsite⟩ := site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩

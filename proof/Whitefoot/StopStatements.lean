@@ -290,13 +290,13 @@ def UnadmittedStopsExcluded : Prop :=
     (why : String), R.premises m → ¬ StopsAt R.code R.env m s why .unadmitted
 
 /-- At every machine an execution of the code reaches, the states of the
-shared objects fit the types they were created with where a statement is about
-to read them or hands them back (`ContentsFit`) [SHARE-2, SHARE-3]. A premise
-of every theorem about whole runs until it is proved: #1952 owes `beginType`,
-#1953 `guardFit` and `openFit`. -/
+shared objects fit their statements' types where a guard is about to read them
+or a row hands them back (`StatesFit`) [SHARE-2, SHARE-3]. A premise of every
+theorem about whole runs until it is proved (#1953). That a begin names its
+object at the type it was created with is proved (`reached_of_realizes`). -/
 def StateContentsFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
   ∀ m : Machine P, Reaches R.code R.env (Machine.start R.code) m →
-    ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf m
+    StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m
 
 /-- Chapter 7 excludes its own stuck steps: in a race-free execution of code
 that realizes an accepted program, given what the other parts owe, no strand
@@ -314,6 +314,7 @@ def OwnershipStepsProgress : Prop :=
     resultsReceived R.tc R.prog = true → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
     EdgeInputs R → programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
+    RowsKeepHandleTypes R → literalsWithoutHandles R.prog = true →
     StopsExcluded R.code R.env .ownership
 
 end Kernel

@@ -588,9 +588,9 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hall st mem)).1
   refine ⟨statementObjectsLive_of_walk hw hfree hlive env m reach,
     fun s st f fn j run point => (rows s st f fn j run point).1,
-    ⟨fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt⟩,
-      fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
-      fun s st f fn j run point => (rows s st f fn j run point).2⟩⟩
+    ⟨fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
+      fun s st f fn j run point => (rows s st f fn j run point).2⟩,
+    fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt⟩⟩
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture
   exact capture
