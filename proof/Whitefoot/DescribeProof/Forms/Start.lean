@@ -43,15 +43,17 @@ theorem arrivals_live {sig : EntrySig σ} (entry : sp.entry f = some sig) {a}
   subst same
   exact ⟨e, he', rfl⟩
 
+/-- What it records of its ends, edge by edge. -/
+theorem fn_exits {sig : EntrySig σ} (entry : sp.entry f = some sig) : (buildFn prm sp src f settled).exits =
+    ((exitEdges prm sp src f).filterMap SymEdge.exitPoints).map (·.2) := by
+  unfold buildFn
+  rw [entry]
+  rfl
+
 /-- What it records of its ends is of the edges that end its activation. -/
 theorem exits_ending {sig : EntrySig σ} (entry : sp.entry f = some sig) {x}
     (hx : x ∈ (buildFn prm sp src f settled).exits) : ∃ e ∈ exitEdges prm sp src f, x.arrive.src = e.src := by
-  have eq : (buildFn prm sp src f settled).exits =
-      ((exitEdges prm sp src f).filterMap SymEdge.exitPoints).map (·.2) := by
-    unfold buildFn
-    rw [entry]
-    rfl
-  rw [eq] at hx
+  rw [fn_exits entry] at hx
   obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
   obtain ⟨e, he, made⟩ := List.mem_filterMap.1 hy
   refine ⟨e, he, ?_⟩

@@ -971,6 +971,7 @@ import Whitefoot.HeaderIdentities
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.HeaderAnswers
 import Whitefoot.StateProof.Measures
+import Whitefoot.StateProof.MeasuresBack
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Written
 import Whitefoot.Modules.Graph
@@ -1346,6 +1347,7 @@ import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Returning.Points
 import Whitefoot.DescribeProof.Forms.Returning.Quiet
 import Whitefoot.DescribeProof.Forms.Returning.Releasing
+import Whitefoot.DescribeProof.Forms.Returning.Ends
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
