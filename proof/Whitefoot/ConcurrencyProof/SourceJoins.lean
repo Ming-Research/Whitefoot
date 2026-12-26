@@ -229,7 +229,7 @@ theorem lift {ctl : Control SourcePt} (plain : pt.caller = none) (h : Onward src
       exact whole
   | overlap ms _ n => exact ⟨fun e he => clear (h.2.1 e he).1 (h.1.1 e he), same h.2.2.1 h.1.2⟩
   | close _ _ _ | input _ _ => exact h.1.elim
-  | endExecution _ _ _ => exact trivial
+  | endExecution _ _ _ _ => exact trivial
 
 /-! ## The points outside any member -/
 
@@ -462,7 +462,7 @@ theorem control_onward {w : MemberAt} (hw : c.hasMember w = true) (role : pt.cal
   | joinOne _ n => exact absurd h.1 still
   | overlap _ _ _ => exact straight.elim
   | close _ _ _ | input _ _ => exact h.elim
-  | endExecution _ _ _ => exact ⟨trivial, trivial⟩
+  | endExecution _ _ _ _ => exact ⟨trivial, trivial⟩
 
 theorem member_onward (accepts : sourceRejections c.base.params c.base.source ty = []) (formed : SitesFormed c)
     (follow : SitesFollow c) (texts : ReaderTexts c.base.params c.base.source) {w : MemberAt}

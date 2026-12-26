@@ -29,7 +29,7 @@ def Control.StaysFirst (G : P → Prop) : Control P → Prop
   | .goto n | .call _ _ _ n | .start _ _ _ n _ | .join n | .joinOne _ n | .overlap _ _ n | .create _ _ _ _ n
   | .share _ _ n | .close _ _ n | .scopeExit _ _ n | .atomicBegin _ _ n | .atomicEnd n | .host _ _ _ _ _ n
   | .input _ n => G n
-  | .ret _ | .endExecution _ _ _ => True
+  | .ret _ | .endExecution .. => True
   | .tail _ _ _ => False
 
 /-- The point a waiting strand goes on at satisfies `G`. -/
@@ -322,10 +322,8 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · split at h
       · cases h
       · cases h
-        refine set (keep hm ?_) ⟨hst.frames, fun g rest eq first => ?_⟩
+        refine set (keep hm ?_) ⟨moved _ rfl hk, fun g rest eq first => ?_⟩
         · exact (Machine.emit_strands _ _ _).trans rfl
-        have eq : st.frames = g :: rest := eq
-        rw [frames] at eq
         cases eq
         exact hk first
     · split at h
@@ -345,7 +343,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       exact set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (lifecycleWrite_strands (by assumption))))
         ⟨moved _ rfl hk, runs run⟩
     · cases h
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

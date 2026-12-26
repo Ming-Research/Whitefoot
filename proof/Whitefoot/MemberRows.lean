@@ -100,7 +100,7 @@ def control : Control SourcePt → Control SourcePt
   | .host fn as waits dest writes q =>
     .host fn as waits (w.place own dest) (writes.map (w.place own)) (w.next q)
   | .input dest q => .input (w.place own dest) (w.next q)
-  | .endExecution fn as status => .endExecution fn as (w.held own status)
+  | .endExecution fn as status dest => .endExecution fn as (w.held own status) (dest.map (w.place own))
 
 /-- Why a member's own frame makes no self-tail transfer: it would leave the
 member, as a return would, and the judgment refuses such a member. -/

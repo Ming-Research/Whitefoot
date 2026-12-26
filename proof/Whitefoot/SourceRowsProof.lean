@@ -281,7 +281,7 @@ theorem of_tailRow {mk : SourcePt → List Passed → P} {info : PosLookup} {pt 
 
 theorem of_enterTarget {mk : SourcePt → List Passed → P} {t : CallTarget} {hs : List Held} {dest : Place}
     {resume : Option P} (call : ∀ e args dests r, Q (.call e args dests r))
-    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
+    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st d, Q (.endExecution fn vs st d)) :
     RowFinishes Q (enterTarget mk t hs dest resume) := by
   unfold enterTarget
   refine of_withPassed fun args => ?_
@@ -289,13 +289,13 @@ theorem of_enterTarget {mk : SourcePt → List Passed → P} {t : CallTarget} {h
     | exact .outside _
     | exact .finish _ (call _ _ _ _)
     | exact .finish _ (host _ _ _ _ _ _)
-    | exact .finish _ (ends _ _ _)
+    | exact .finish _ (ends _ _ _ _)
     | dsimp only
     | split
 
 theorem of_targetUpdateRow {mk : SourcePt → List Passed → P} {u : TargetUpdate} {resume : Option P}
     (call : ∀ e args dests r, Q (.call e args dests r))
-    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
+    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st d, Q (.endExecution fn vs st d)) :
     RowFinishes Q (targetUpdateRow mk prm src act scope fuel u resume) := by
   unfold targetUpdateRow takeUpdated
   refine of_withPlace fun q => ?_
@@ -305,7 +305,7 @@ theorem of_targetUpdateRow {mk : SourcePt → List Passed → P} {u : TargetUpda
 
 theorem of_targetRow {mk : SourcePt → List Passed → P} {t : CallTarget} {as : List Tree} {dest : Place}
     {resume : Option P} (call : ∀ e args dests r, Q (.call e args dests r))
-    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
+    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st d, Q (.endExecution fn vs st d)) :
     RowFinishes Q (targetRow mk prm src act scope fuel t as dest resume) :=
   of_withAtoms fun _ => of_enterTarget call host ends
 
@@ -596,9 +596,9 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
          | exact Or.inr (Or.inr (Or.inl ⟨_, _, _, by assumption, (List.of_mem_zip own).2⟩))
        · exact Or.inl gone)
     | exact RowFinishes.of_targetRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
-        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
+        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
     | exact RowFinishes.of_targetUpdateRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
-        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
+        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
     | exact startsTarget (by assumption)
     | (apply RowFinishes.of_propagateCont <;> intro)
     | (apply RowFinishes.of_takeHeld; intro)
@@ -652,7 +652,7 @@ private theorem listRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     | (refine .finish _ ⟨?_, True.intro⟩
        apply creation_source <;> assumption)
     | exact RowFinishes.of_targetRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
-        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
+        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
     | apply RowFinishes.write
     | (apply RowFinishes.read; intro)
     | (apply RowFinishes.of_withArgs; intro)

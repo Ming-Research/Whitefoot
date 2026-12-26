@@ -109,7 +109,7 @@ private theorem places_moved (c : Control SourcePt) :
     ∀ p ∈ (w.control own c).places, ∃ q ∈ c.places, p = w.place own q := by
   intro p hp
   cases c with
-  | goto _ | ret _ | join _ | atomicBegin _ _ _ | atomicEnd _ | endExecution _ _ _ => cases hp
+  | goto _ | ret _ | join _ | atomicBegin _ _ _ | atomicEnd _ | endExecution _ _ _ _ => cases hp
   | call _ _ dests _ =>
     obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
     exact ⟨q, hq, rfl⟩

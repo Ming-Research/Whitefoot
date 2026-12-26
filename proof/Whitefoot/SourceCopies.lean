@@ -158,8 +158,8 @@ private theorem finishHost {fn : HostFn} {vs : List Owned} {waits : Bool} {dest 
   · exact hd
   · exact hw p hp
 
-private theorem finishEnd {fn : HostFn} {vs : List Owned} {status : Held} :
-    RowPlain (P := P) (.finish (.endExecution fn vs status)) := .finish rfl rfl
+private theorem finishEnd {fn : HostFn} {vs : List Owned} {status : Held} {dest : Option Place} :
+    RowPlain (P := P) (.finish (.endExecution fn vs status dest)) := .finish rfl rfl
 
 private theorem finishing {c : Control P} (h : RowPlain (.finish c)) : RowPlain (.finish c) := h
 

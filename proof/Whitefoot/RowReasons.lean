@@ -217,7 +217,7 @@ def Control.Settled (G : P → Prop) : Control P → Prop
   | .atomicEnd n => G n
   | .host _ _ _ _ _ n => G n
   | .input _ _ => False
-  | .endExecution _ _ _ => True
+  | .endExecution _ _ _ _ => True
 
 /-! ## Evaluating operands -/
 
@@ -1023,7 +1023,7 @@ private theorem control_placed {w : MemberAt} (hw : c.hasMember w = true) (own :
     rfl
   | host _ _ _ _ _ _ => exact next_placed hw h
   | tail _ _ _ => exact Bare.placed h
-  | endExecution _ _ _ => exact True.intro
+  | endExecution _ _ _ _ => exact True.intro
   | close _ _ _ | input _ _ => exact h.elim
 
 theorem isLoop_site {fn : String} {q : SPos} (h : c.isLoop fn q = true) (phase : Nat) (range : Int × Int)
@@ -1237,7 +1237,7 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
     | call _ _ _ _ | start _ _ _ _ _ => exact ⟨h.1.placed, h.2.placed⟩
     | overlap _ _ _ => exact ⟨fun e he => (h.1 e he).placed, h.2.1, h.2.2.placed⟩
     | atomicBegin _ _ _ => exact ⟨h.1, h.2.placed⟩
-    | ret _ | endExecution _ _ _ => exact True.intro
+    | ret _ | endExecution _ _ _ _ => exact True.intro
     | close _ _ _ | input _ _ => exact h.elim
     | _ => exact Bare.placed h
   cases site : c.siteAt pt with
