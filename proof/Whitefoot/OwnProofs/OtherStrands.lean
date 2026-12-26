@@ -417,6 +417,42 @@ theorem completed (h : Quiet Z a m) {os : List ObjId} {ps : List Pending}
         exact ih ((h.completes own (states o List.mem_cons_self)).handleEnded ended)
           (fun x hx => states x (List.mem_cons_of_mem _ hx)) rest
 
+/-- The end of a statement adds the completion of each object it held, and
+nothing else about a root `Z` names. -/
+theorem completed_events {os : List ObjId} {m : Machine P} {ps : List Pending} (record : m.record = true)
+    (states : ∀ o ∈ os, ¬ Z (.state o)) (ok : completeStatement m y os = .ok (n, ps)) :
+    ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart Z e := by
+  induction os generalizing m ps with
+  | nil =>
+    simp only [completeStatement] at ok
+    cases ok
+    exact ⟨[], by simp, fun _ h => by cases h⟩
+  | cons o os ih =>
+    simp only [completeStatement] at ok
+    split at ok
+    · cases ok
+    · rename_i u us ended
+      split at ok
+      · cases ok
+      · rename_i w ws rest
+        cases ok
+        obtain ⟨first, begun, kinds⟩ := ExitSeparate.emit_new m y [.atomicEnd o] record
+        have quiet := (Quiet.refl (Z := Z) ((Machine.emit_record m y [.atomicEnd o]).trans record)).handleEnded ended
+        obtain ⟨second, grown, apart⟩ := quiet.events
+        obtain ⟨third, last, others⟩ :=
+          ih quiet.record (fun x hx => states x (List.mem_cons_of_mem _ hx)) rest
+        refine ⟨first ++ (second ++ third), by rw [last, grown, begun]; simp [Array.append_assoc], fun e he => ?_⟩
+        rcases List.mem_append.mp he with he | he
+        · have kind := List.mem_singleton.mp (kinds e he)
+          refine ⟨fun q ts b eq => ?_, fun a eq => ?_, fun rs eq => ?_, fun x eq => ?_⟩
+          · rw [kind] at eq; cases eq
+          · rw [kind] at eq; cases eq
+          · rw [kind] at eq; cases eq
+          · rw [kind] at eq
+            cases eq
+            exact states o List.mem_cons_self
+        · exact (List.mem_append.mp he).elim (fun he => (apart e he).1) (others e)
+
 private theorem drops_store (acts : List ActId) (s : Store) (own : ∀ b ∈ acts, ∀ x, ¬ Z (.binding b x)) :
     (∀ b x, Z (.binding b x) → (b ∈ (acts.foldl Store.dropActivation s).acts ↔ b ∈ s.acts)) ∧
       (rangesWellFormed s = true → rangesWellFormed (acts.foldl Store.dropActivation s) = true) := by
@@ -549,7 +585,8 @@ theorem returned_writes (h : Quiet Z a m) {r : List Owned} {g : Frame P} {rest :
 
 theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || ctl.concurrent) = true)
     (straight : st.redirect = []) (un : Unread Z m f callers ctl)
-    (mine : ∀ b x, b.1 = st.id → ¬ Z (.binding b x)) (held : ∀ o ∈ st.holding, ¬ Z (.state o))
+    (completes : ∀ next, ctl = .atomicEnd next →
+      (∀ b x, b.1 = st.id → ¬ Z (.binding b x)) ∧ ∀ o ∈ st.holding, ¬ Z (.state o))
     (ok : applyControl env m st f callers ctl accs eff = .next n e) : Quiet Z a n := by
   cases ctl
   case goto =>
@@ -621,7 +658,7 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
     split at ok
     · rename_i ends
       cases ok
-      exact (h.completed mine held ends).installed _
+      exact (h.completed (completes _ rfl).1 (completes _ rfl).2 ends).installed _
     · cases ok
   all_goals simp [Control.realizable, Control.concurrent] at kind
 
@@ -995,8 +1032,8 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
         simp only [frames, res] at step
         exact Quiet.control (st := { st with frames := f :: callers, steps := st.steps + 1 })
           (row_quiet hfrom run frames res ne hother) kind shape.redirect un
-          (fun b x same => OwedRetire.own_unread (same.trans sid) ne)
-          ((atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother) step
+          (fun _ _ => ⟨fun b x same => OwedRetire.own_unread (same.trans sid) ne,
+            (atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother⟩) step
   · exact joining_quiet reach found mode frames pending joins ne hother busy step
   · simp only [stepStrand, live, found, going, supplied, pending, mode, Bool.false_eq_true, ↓reduceIte] at step
     exact (Quiet.refl (ExitHistory.recording reach)).guarded step

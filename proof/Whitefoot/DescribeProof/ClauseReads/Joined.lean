@@ -126,7 +126,7 @@ theorem symEdges_join (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
   · exact none_nil
   · rename_i s0 _
     dsimp only
-    have listed : listStage? prm src s0.stmt pt.phase = none := by simp [listStage?, phase]
+    have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, phase]
     split
     · rename_i found
       rw [listed] at found

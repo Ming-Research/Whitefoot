@@ -89,7 +89,7 @@ theorem plainPoints {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : Starte
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine SourcePt} (reach : Reaches c env (Machine.start c) m) :
     ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.caller = none := fun st mem f frame =>
-  (SourceStops.settled_of_run (G := SourcePt.Plain) c.code.entry_caller
+  (SourceStops.settled_of_run (c := c) (G := SourcePt.Plain) c.code.entry_caller
     (PlainPoints.rows_plain accepts formed follow texts real) reach st mem).1 f frame
 
 end Kernel
