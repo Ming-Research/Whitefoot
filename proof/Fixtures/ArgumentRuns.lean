@@ -319,7 +319,7 @@ def Case.windowsAt (x : Case) (ms : List (Machine Pt)) (p : Nat) (m : Machine Pt
     | some (fn, i, f, b) =>
       let paths := (b.pathsAt i ++ (nodeContributes x.prog b i).map (·.path) ++
         (comparedCovers f.boundary).map (·.2)).eraseDups
-      (paths ++ paths.map fun (a : CodePath) => { a with steps := a.steps ++ [.part .last] }).flatMap fun a =>
+      (paths ++ paths.map fun (a : CodePath) => { a with steps := a.steps ++ [RStep.part .last] }).flatMap fun a =>
         match (x.states fn i).resolve a with
         | some l => (List.range l.known.steps.length).filterMap fun k =>
             ((l.known.steps[k]?).bind StepR.windowBase).bind fun t =>
