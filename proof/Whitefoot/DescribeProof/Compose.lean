@@ -382,7 +382,7 @@ open DescribeProof in
 /-- The pieces give what part L8 owes of the executions that take no parallel
 group's permission. -/
 theorem piecesDescribe : PiecesDescribe := by
-  intro covered formed typed rows objects reads defined enters joins others started sites R w permits src env h
+  intro covered formed typed rows objects reads defined enters joins others started parts sites R w permits src env h
   have formed_ := formed R src h.accepts h.reads
   have known := codeKnown covered formed started h
   have pieces : RaceFreeRuns (R.code src) env → ∀ m prior, DescribedSoFar (R := R) src env m prior →
@@ -394,7 +394,7 @@ theorem piecesDescribe : PiecesDescribe := by
       enters := enters covered formed typed others rows reads R w permits src env h free m prior so
       joins := joins covered formed typed others rows R w permits src env h free m prior so
       since := fun _ _ ready arrives _ _ moment _ valid => moment_from h free so.execution ready arrives moment valid
-      sites := sites formed R w permits src env h free m prior so }
+      sites := sites formed parts R w permits src env h free m prior so }
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
     exact arrivals_described ex (all_described known (pieces free) prior m ex none_)

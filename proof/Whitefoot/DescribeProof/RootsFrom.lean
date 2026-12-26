@@ -310,7 +310,7 @@ theorem act_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tru
   | form name root path ty extent =>
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     refine from_quiet (formRef_wf laws w (fresh_name formed.1.1) formed.1.2 fun e he => ?_).1
-    have h := formed.2
+    have h := formed.2.1
     subst he
     exact termReads_ok h
   | formRange name len root path ty sel e =>

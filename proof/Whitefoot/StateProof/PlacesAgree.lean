@@ -29,12 +29,6 @@ variable {σ : StateSetting} {T : Type}
 
 /-! ## What has to agree -/
 
-/-- The number a part of a value holds, as `wordAt` reads it in the store. -/
-def wordIn (a : Owned) (i : Nat) : Option Nat :=
-  match a.at? [i] with
-  | some (.int _ _ n) => some n.toNat
-  | _ => none
-
 /-- The state's type `t`, with the elements `u`, has the slots of chapter 9's
 type `b`: they lie in the part `Layout.slots`, each offset below the length of a
 value of the type is at the slot `b`'s cell gives, and a slot that holds

@@ -23,7 +23,7 @@ namespace StateProof
 namespace FollowsProof
 
 open AlikeProof Growing Extend Writes
-open FormsProof (capturesOf rootFollows versionsFollow_eq)
+open FormsProof (versionsFollow_eq)
 open Iterations (FormalParts formalParts_of)
 
 variable {σ : StateSetting}

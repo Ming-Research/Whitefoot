@@ -52,6 +52,12 @@ def RowRegion.rowTokens (r : RowRegion) : Option (List String) :=
 
 /-! ### A region as chapter 9 writes it -/
 
+/-- The number a part of a value holds, as `wordAt` reads it in the store. -/
+def wordIn (a : Owned) (i : Nat) : Option Nat :=
+  match a.at? [i] with
+  | some (.int _ _ n) => some n.toNat
+  | _ => none
+
 /-- The word that writes a window part [WIN-2]. -/
 def partWord : WinPart → String
   | .next => "next"
