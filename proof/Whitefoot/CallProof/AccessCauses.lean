@@ -37,6 +37,9 @@ theorem Among.one {S : Access → Prop} {a : Access} (h : S a) : Among S (.acces
 theorem Among.mono {S S' : Access → Prop} {k : EvKind} (h : Among S k) (sub : ∀ a, S a → S' a) : Among S' k :=
   fun a e => sub a (h a e)
 
+/-- One event, which is no access. -/
+local macro "silent" : term => `(fun k hk => by rw [List.mem_singleton.mp hk]; exact fun _ e => nomatch e)
+
 /-- An access a control makes in its own step, run by record `st` in frame `f`
 at machine `m`. -/
 inductive ByControl (m : Machine P) (st : Strand P) (f : Frame P) (ctl : Control P) : Access → Prop
@@ -132,8 +135,6 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
   have still : ∀ k, Still k → Among (ByControl m st f ctl) k := fun _ => .still
   have binds : ∀ act args, ∀ k ∈ bindEvents act args, Among (ByControl m st f ctl) k :=
     fun act args k hk => still k (bindEvents_still act args k hk)
-  have quiet : ∀ {k' : EvKind}, Still k' → ∀ k ∈ [k'], Among (ByControl m st f ctl) k :=
-    fun q k hk => still k (ReplaySides.still_one hk q)
   cases ctl with
   | goto next =>
     simp only [applyControl] at step
@@ -214,7 +215,7 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
     apply Adds.set
     split
     · exact h
-    · exact h.emit (quiet ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
+    · exact h.emit silent
   | atomicBegin k hd next =>
     simp only [applyControl] at step
     split at step
@@ -227,7 +228,7 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
         all_goals first
           | contradiction
           | (cases began
-             exact Adds.set (Adds.emit (h.obj _ _) (quiet ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)) _)
+             exact Adds.set (Adds.emit (h.obj _ _) silent) _)
       · cases step
   | atomicEnd next =>
     simp only [applyControl] at step
@@ -251,7 +252,7 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
         split at ok <;> try contradiction
         rename_i rest
         cases ok
-        exact ih (end_handle (h.emit (quiet ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)) first) rest
+        exact ih (end_handle (h.emit silent) first) rest
     exact (each h done).set _
   | host fn args waits dest targets next =>
     simp only [applyControl] at step
@@ -259,13 +260,13 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
     all_goals first
       | contradiction
       | (cases step
-         exact Adds.set (Adds.emit (Adds.counts h _ _) (quiet ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)) _)
+         exact Adds.set (Adds.emit (Adds.counts h _ _) silent) _)
       | (cases step
          exact Adds.set (Adds.write (Adds.writes
-           (Adds.emit (Adds.counts h _ _) (quiet ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩))
-           ‹_› still (by exact zip_writes fun q mem adm =>
-             .named q (.inl (by simp only [Control.callWrites]; exact List.mem_cons_of_mem _ mem)) adm))
-           ‹_› still (by exact named_write (.inl (by simp only [Control.callWrites]; exact List.mem_cons_self)))) _)
+           (Adds.emit (Adds.counts h _ _) silent)
+           ‹_› still (by
+             exact zip_writes fun q mem adm => .named q (.inl (List.mem_cons_of_mem _ mem)) adm))
+           ‹_› still (by exact named_write (.inl List.mem_cons_self))) _)
   | input dest next =>
     simp only [applyControl] at step
     split at step <;> try contradiction
@@ -382,21 +383,24 @@ theorem result_accesses {r : StrandReach} {S : Access → Prop} {ids₀ : List S
   | i :: is, n, u, sub, same, h, ok => by
     have later : ∀ i ∈ is, i ∈ ids₀ := fun i mem => sub i (List.mem_cons_of_mem _ mem)
     rw [joinResults] at ok
-    repeat' split at ok
-    all_goals first
-      | (cases ok; done)
-      | exact result_accesses own later same h ok
-      | (rename_i y look _ _ d v to _ _ hw
-         have put := own i (sub i List.mem_cons_self) y d ((same i).symm.trans look) to
-         exact result_accesses own later (fun i => (strand?_write hw i).trans (same i))
-           (h.write hw (fun _ => .still) fun _ => .one put) ok)
+    split at ok
+    · rename_i y look
+      split at ok
+      · rename_i d v to _
+        split at ok
+        · rename_i hw
+          exact result_accesses own later (fun i => (strand?_write hw i).trans (same i))
+            (h.write hw (fun _ => .still) fun _ =>
+              .one (own i (sub i List.mem_cons_self) y d ((same i).symm.trans look) to)) ok
+        · cases ok
+      · cases ok
+      · exact result_accesses own later same h ok
+    · exact result_accesses own later same h ok
 
 theorem pending_accesses {p : Pending} {rest : List Pending} (owes : x.pending = p :: rest)
     (raw : pendingStep m st p = .next n es) : Adds (Among (Late m x)) m n := by
   have h := Adds.refl (R := Among (Late m x)) m
   have still : ∀ k, Still k → Among (Late m x) k := fun _ => .still
-  have quiet : ∀ {k' : EvKind}, Still k' → ∀ k ∈ [k'], Among (Late m x) k :=
-    fun q k hk => still k (ReplaySides.still_one hk q)
   cases p with
   | release p walk =>
     simp only [pendingStep] at raw
@@ -433,7 +437,7 @@ theorem pending_accesses {p : Pending} {rest : List Pending} (owes : x.pending =
     all_goals first
       | (cases done; exact changed)
       | exact many changed done
-      | exact many (changed.emit (quiet ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)) done
+      | exact many (changed.emit silent) done
   | endOfLife o r =>
     simp only [pendingStep] at raw
     split at raw <;> try contradiction
@@ -445,7 +449,7 @@ theorem pending_accesses {p : Pending} {rest : List Pending} (owes : x.pending =
     rename_i ob found
     split at done <;> try contradiction
     have event := (h.obj o { ob with live := false }).emit (s := st.id) (ks := [.endOfLife o r.isSome])
-      (quiet ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
+      silent
     cases r with
     | none =>
       simp only at done
@@ -615,11 +619,11 @@ theorem row_cause {es : List Effect} (recs : m.record = true) (owes : x.pending 
     exact .row ran at_
   · rw [List.getElem?_append_right (by omega)] at at_
     obtain ⟨e, he, is⟩ := List.mem_filterMap.mp (List.mem_of_getElem? at_)
-    have kind : e.kind = .access a := by
+    have what : e.kind = .access a := by
       cases h : e.kind <;> rw [h] at is <;> simp only [access?, Option.some.injEq, reduceCtorEq] at is
       rw [is]
     refine .control ran ?_
-    cases each e he a kind with
+    cases each e he a what with
     | named q mem adm => exact .named q mem adm
     | closed q mem adm => exact .closed q mem adm
     | returned q mem vs ret adm => exact .returned q mem vs ret adm

@@ -372,6 +372,7 @@ where
 
 /-! ## A location and the words its positions read -/
 
+omit [DecidableEq T] in
 theorem alike_measure {q : Place} {a : StepR T} {m : Nat} (h : StorageAlike tc E S Tch q a) :
     StorageAlike tc E S Tch q (.measure m) :=
   ⟨fun _ e => (by cases e), h.parts, fun _ _ _ e => (by cases e)⟩
