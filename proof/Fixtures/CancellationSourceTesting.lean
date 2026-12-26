@@ -120,8 +120,6 @@ private def objects (text : String) (handles : List (String × String)) : Nat ×
 private def keeping : List (String × String) := handles.filter (·.1 != "close_cancel_watch")
 #eval expectNone "a close that ends no handle"
   (problem (objects program keeping != (1, 0)) "the object ended")
-#eval IO.println s!"a close that ends no handle: {objects program keeping}, {stops program picks keeping}, {
-  checkEnd program picks 7 keeping}"
 -- A firing that writes `False` never enables the guard.
 #eval expectNone "a firing that changes nothing"
   (problem (!(checkEnd (program "False()") picks 7 handles).isEmpty) "the program ends")
