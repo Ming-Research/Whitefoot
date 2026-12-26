@@ -74,25 +74,26 @@ fn a_holding_certificate_admits_its_write_to_the_counted_judgment() {
     });
 }
 
+/// The certificate asks for what the permission derives without it, so the same
+/// loop is granted with none; where nothing says that two iterations name two
+/// slots, the certificate is rejected and the loop keeps its order.
 #[test]
-fn the_same_write_without_a_certificate_stays_sequential() {
+fn the_same_write_without_a_certificate_is_granted_where_the_inverse_is_known() {
+    let granted = |source: &[u8]| {
+        with_semantics(source, |outcome| {
+            let SemanticOutcome::Complete(program) = outcome else {
+                panic!("the uncertified scatter must check: {outcome:?}");
+            };
+            let table = program.data.permission.named("scatter").expect("scatter's permissions");
+            table.loops[0].verdict.is_granted()
+        })
+    };
     let source = scatter(PLAIN, "");
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the uncertified scatter must check: {outcome:?}");
-        };
-        let table = program
-            .data
-            .permission
-            .named("scatter")
-            .expect("scatter's permissions");
-        // Condition 2: a write of storage another iteration may write.
-        assert!(
-            matches!(table.loops[0].verdict, Verdict::NotGranted(_)),
-            "a write at a stored index needs a certificate: {:?}",
-            table.loops[0]
-        );
-    });
+    assert!(granted(&source));
+    let inverse = "  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n";
+    let unknown = String::from_utf8(source).expect("scatter source is UTF-8").replace(inverse, "");
+    assert!(!unknown.contains("inv("));
+    assert!(!granted(unknown.as_bytes()));
 }
 
 #[test]
@@ -469,20 +470,14 @@ fn fill_verdict(source: &[u8]) -> Verdict {
     })
 }
 
+/// A read in an arm the entry state excludes is made in no iteration, so it
+/// meets no write [PAR-1].
 #[test]
-fn a_read_the_certificate_skipped_keeps_the_loop_sequential() {
-    // The read of out^[0_u64] sits in an arm the entry state excludes, so
-    // the certificate's walk never records it while the permission survey
-    // sees it: PAR-2 admits only reads the certificate placed. The arm is
-    // the payload arm of a `match` on a value constructed as `None`; an `if`
-    // on a Bool the state fixes is a decided condition [OP-5].
+fn a_read_in_an_arm_no_iteration_takes_meets_nothing() {
     let dead = "    let off = None<u64>();\n    match off {\n      Some(value: on) => {\n        let x = out^[0_u64];\n        let y = x +wrap 1_u64;\n      }\n      None() => {\n      }\n    }\n";
-    let verdict = fill_verdict(&certified_fill("", dead));
-    assert!(matches!(verdict, Verdict::NotGranted(_)), "{verdict:?}");
-    assert_eq!(
-        fill_verdict(&certified_fill("", "")),
-        Verdict::Granted
-    );
+    for extra in [dead, ""] {
+        assert_eq!(fill_verdict(&certified_fill("", extra)), Verdict::Granted);
+    }
 }
 
 #[test]
@@ -1740,8 +1735,8 @@ fn paged_page_count_remains_its_own_range_atom() {
 }
 
 #[test]
-fn a_certificate_admits_a_scatter_through_paged_runs() {
-    for (header, certified) in [(APART, true), (PLAIN, false)] {
+fn a_scatter_through_paged_runs_is_granted_with_and_without_a_certificate() {
+    for header in [APART, PLAIN] {
         let source = run_scatter(header);
         with_semantics(&source, |outcome| {
             let SemanticOutcome::Complete(program) = outcome else {
@@ -1753,18 +1748,7 @@ fn a_certificate_admits_a_scatter_through_paged_runs() {
                 .named("scatter")
                 .expect("scatter's permissions");
             assert_eq!(table.loops.len(), 1);
-            if certified {
-                assert_eq!(table.loops[0].verdict, Verdict::Granted);
-            } else {
-                assert!(
-                    matches!(
-                        &table.loops[0].verdict,
-                        Verdict::NotGranted(_) | Verdict::Rests(_)
-                    ),
-                    "{:?}",
-                    table.loops[0]
-                );
-            }
+            assert_eq!(table.loops[0].verdict, Verdict::Granted);
         });
     }
 }

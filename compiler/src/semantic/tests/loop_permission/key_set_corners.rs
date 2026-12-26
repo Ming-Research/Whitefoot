@@ -88,8 +88,7 @@ fn sets_apart(m: &ConcurrentHashMap<u8>, keys: &KeySet, sets: &Slots<KeySet, 4>,
 }
 "#;
 
-/// The active checker does not relate `last` to the iterations' own elements,
-/// so it denies `outer_alias`, which the new one grants.
+/// `last`, which `outer_alias` selects by, is no element an iteration writes.
 #[test]
 fn a_loop_reads_the_key_set_another_iteration_may_write() {
     let source = format!(
@@ -99,7 +98,7 @@ fn a_loop_reads_the_key_set_another_iteration_may_write() {
     let expected = [
         ("next_set", false),
         ("last_set", false),
-        ("outer_alias", false),
+        ("outer_alias", true),
         ("read_only", true),
         ("sets_apart", true),
     ];

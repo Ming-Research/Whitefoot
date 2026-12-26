@@ -309,7 +309,7 @@ impl State<'_> {
     /// Whether the subscript `offset` is a key of a shared map or its key
     /// set: every other subscript is a `u64` offset [OP-4]. A key's value
     /// has the type of the bytes it names.
-    pub(super) fn is_key(&self, offset: IrValueId) -> bool {
+    pub(crate) fn is_key(&self, offset: IrValueId) -> bool {
         self.value_type(offset) != Some(CheckedType::Integer(IntegerType::U64))
     }
 

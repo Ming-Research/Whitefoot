@@ -108,7 +108,8 @@ fn an_accumulator_with_two_updates_nothing_else_reads_is_permitted() {
 }
 ";
     let judged = permitted(source, "main");
-    assert_eq!(judged.combines, vec!["+sat"; 2]);
+    // One for each write that accumulates: two of `first`, one of `second`.
+    assert_eq!(judged.combines, vec!["+sat"; 3]);
 }
 
 /// The accumulator passes through a pure call on its way to the other one.

@@ -254,7 +254,7 @@ recorded_struct!(KeptAnswer { summary, asked });
 recorded_struct!(Summary { by, reads_measure });
 recorded_struct!(Permissions { pairs, loops, runs, storage, unplaced });
 recorded_struct!(PairPermission { first, second, verdict });
-recorded_struct!(LoopPermission { node, verdict, cells, shared, outlives, apart });
+recorded_struct!(LoopPermission { node, verdict, cells, shared, outlives, entered, apart });
 recorded_struct!(Overlapping { first, second, disposition });
 recorded_struct!(AccessSite { node, kind });
 recorded_struct!(Cell { node, accumulation });
@@ -594,6 +594,7 @@ mod tests {
                     ],
                     shared: vec![SharedWrite { node: at(item, &[9]), argument: Some(2) }],
                     outlives: true,
+                    entered: vec![at(item, &[9])],
                     apart: Some(Apart::Holds),
                 }],
                 runs: vec![vec![at(item, &[1]), at(item, &[2])]],

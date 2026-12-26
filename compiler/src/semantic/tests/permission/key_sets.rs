@@ -2,7 +2,8 @@
 //! statement tests of the parent module leave out, each beside a write: the
 //! key set held in a field or a box or named under a subscript, consumed or
 //! replaced whole, named by a reference rebound since, selected by an index changed since, or itself an
-//! entry another key set selects; an atomic statement's target, also rebound
+//! entry another key set selects; a selection in the state an atomic statement
+//! names, rebound
 //! in a loop; and the entries used in a guarded call,
 //! written, or reached through a payload or a range.
 //!
@@ -349,36 +350,14 @@ pub(in super::super) const ROWS: [Row; 30] = [
   fill(keys: keys);
   return count;
 }"),
-    row("two_targets_own", "total", TOTAL_FILL, false, "fn two_targets_own(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
-  let keys = key_set_new(capacity: 2_u64);
-  let other = key_set_new(capacity: 2_u64);
-  let sum = 0_u64;
-  atomic a = &store[keys], b = &second[other] {
-    let there = total(entries: b);
-    let count = total(entries: a);
-    fill(keys: &keys);
-    set sum = there +wrap count;
-  }
-  return sum;
-}"),
-    row("two_targets_other", "total", TOTAL_FILL, true, "fn two_targets_other(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
-  let keys = key_set_new(capacity: 2_u64);
-  let other = key_set_new(capacity: 2_u64);
-  let sum = 0_u64;
-  atomic a = &store[keys], b = &second[other] {
-    let there = total(entries: b);
-    let count = total(entries: a);
-    fill(keys: &other);
-    set sum = there +wrap count;
-  }
-  return sum;
-}"),
-    row("target_rebound_in_a_loop", "total", TOTAL_FILL, false, "fn target_rebound_in_a_loop(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+    row("target_rebound_in_a_loop", "total", TOTAL_FILL, false, "fn target_rebound_in_a_loop(store: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
   let keys = key_set_new(capacity: 2_u64);
   let other = key_set_new(capacity: 2_u64);
   let third = key_set_new(capacity: 2_u64);
   let sum = 0_u64;
-  atomic a = &store[keys], b = &second[other] {
+  atomic m = &store {
+    let a = &m^[keys];
+    let b = &m^[other];
     let chosen = b;
     for (i in 0_u64..2_u64) {
       set chosen = a;
@@ -389,12 +368,14 @@ pub(in super::super) const ROWS: [Row; 30] = [
   }
   return sum;
 }"),
-    row("target_rebound_in_a_loop_other", "total", TOTAL_FILL, true, "fn target_rebound_in_a_loop_other(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+    row("target_rebound_in_a_loop_other", "total", TOTAL_FILL, true, "fn target_rebound_in_a_loop_other(store: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
   let keys = key_set_new(capacity: 2_u64);
   let other = key_set_new(capacity: 2_u64);
   let third = key_set_new(capacity: 2_u64);
   let sum = 0_u64;
-  atomic a = &store[keys], b = &second[other] {
+  atomic m = &store {
+    let a = &m^[keys];
+    let b = &m^[other];
     let chosen = b;
     for (i in 0_u64..2_u64) {
       set chosen = a;

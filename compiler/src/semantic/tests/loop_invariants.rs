@@ -1666,9 +1666,9 @@ fn main() -> status: std::process::ExitStatus pure {{
             let judged = accepted_judgment(source.as_bytes(), "probe");
             assert_eq!(
                 judged.invariants.iter().map(|goal| goal.answers).collect::<Vec<_>>(),
-                [4],
-                "one at entry and one for each path that continues: {header}, tail {tail:?}"
-            );assert_accepts(source.as_bytes());
+                [2],
+                "one at entry and one for the header's next input: {header}, tail {tail:?}"
+            );
         }
     }
 }

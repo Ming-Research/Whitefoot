@@ -176,6 +176,7 @@ impl Permissions {
                     statement: counted.node.clone(),
                     shared: counted.shared.clone(),
                     outlives: counted.outlives,
+                    entered: counted.entered.clone(),
                 })
                 .collect(),
         }
@@ -204,6 +205,10 @@ pub(crate) struct LoopPermission {
     pub(crate) shared: Vec<SharedWrite>,
     /// Whether an iteration writes storage it does not create.
     pub(crate) outlives: bool,
+    /// The references an iteration forms, to be written through, to entries of
+    /// a map that another iteration may access too; also where nothing shows
+    /// that none does.
+    pub(crate) entered: Vec<NodePath>,
     /// The loop's separation certificate's verdict, where it carries one
     /// [PAR-3].
     pub(crate) apart: Option<Apart>,

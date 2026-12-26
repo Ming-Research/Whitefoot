@@ -2,7 +2,7 @@
 //! read of a result still pending reports [WAIT-2, WAIT-3].
 
 use super::super::{assert_rule_at, assert_rule_kind, with_semantics};
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::{RelationRefusal, SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 /// [WAIT-3] where the one bound spawn of `main` is joined: how many
 /// statements after it, or `None` for its block's end. The fixture binds
@@ -201,7 +201,7 @@ fn pending_read_diagnostics_point_to_their_own_branch_end() {
                 panic!("expected a premature read: {outcome:?}");
             };
             assert_eq!(issue.rule(), SemanticRule::Rel5);
-            let SemanticIssueKind::PendingSpawnResult { binding, join, .. } = issue.kind() else {
+            let SemanticIssueKind::RelationNotFormed { binding: Some(binding), join: Some(join), .. } = issue.kind() else {
                 panic!("expected a pending binding: {issue:?}");
             };
             assert_eq!(binding, "pending");
@@ -229,24 +229,17 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 #[test]
 fn a_pending_referent_in_a_step_cannot_preempt_target_formation() {
-    assert_rule_at(PENDING_REFERENT.as_bytes(), SemanticRule::Inv1, "pending");
+    assert_rule_at(PENDING_REFERENT.as_bytes(), SemanticRule::Rel5, "pending");
 }
 
 #[test]
-fn a_pending_referent_in_a_step_is_checked_after_its_multiplier() {
+fn a_pending_referent_in_a_step_forms_no_relation() {
     let available = PENDING_REFERENT.replace("ready: pending", "ready: 1_u8");
-    let multiplied = available.replace("use (", "use 0 times (");
-    assert_rule_kind(multiplied.as_bytes(), SemanticRule::Prf1, |kind| {
+    assert_rule_kind(available.as_bytes(), SemanticRule::Rel5, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::InvalidSourceProof {
-                reason: "a use multiplier is zero",
-                ..
-            }
+            SemanticIssueKind::RelationNotFormed { reason: RelationRefusal::PendingSpawnResult, .. }
         )
-    });
-    assert_rule_kind(available.as_bytes(), SemanticRule::Prf1, |kind| {
-        matches!(kind, SemanticIssueKind::PendingSpawnResult { .. })
     });
 }
 

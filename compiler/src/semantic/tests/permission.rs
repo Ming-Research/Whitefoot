@@ -294,8 +294,10 @@ pub(super) fn signatures_of(
 }
 
 
+/// [PAR-1] both calls are made only where the branch that makes the first is
+/// taken, so its condition separates them, and the other condition does not.
 #[test]
-fn conditional_call_separation_uses_the_state_before_the_condition() {
+fn a_conditional_call_is_separated_by_its_own_condition() {
     let source = br#"fn fill(v: &[u64]) -> result: unit writes(v) {
   let n = v^.len;
   if n > 0_u64 {
@@ -324,19 +326,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let table = permission_of(source);
+    assert!(pair_of(&table, "both", "a conditional call", "fill").verdict.is_granted());
+    let other = String::from_utf8(source.to_vec()).unwrap().replace("if m <= k {", "if k <= m {");
+    let table = permission_of(other.as_bytes());
     let pair = pair_of(&table, "both", "a conditional call", "fill");
     assert!(left_overlapping(pair), "{:?}", pair.verdict);
-    // The same ranges are separable when their common endpoint is already
-    // known before dispatch. Retained evidence must name that exact pair.
-    let separated = String::from_utf8(source.to_vec())
-        .unwrap()
-        .replace("&t^[k..n]", "&t^[m..n]");
-    let table = permission_of(separated.as_bytes());
-    assert!(
-        pair_of(&table, "both", "a conditional call", "fill")
-            .verdict
-            .is_granted()
-    );
 }
 
 #[test]
@@ -456,18 +450,6 @@ fn function_table<'table>(
         .unwrap_or_else(|| panic!("no permission table for {name}"))
 }
 
-/// The only analyzed pair of one function, for a fixture whose block really
-/// does hold exactly one.
-fn only_pair<'table>(table: &'table PermissionTable, name: &str) -> &'table JudgedPair {
-    let permissions = function_table(table, name);
-    assert_eq!(
-        permissions.pairs.len(),
-        1,
-        "{name} must have exactly one analyzed pair: {:?}",
-        permissions.pairs
-    );
-    &permissions.pairs[0]
-}
 
 /// Every analyzed pair of one function whose two members carry the given
 /// ledger names. A call member is named by its callee; every other member is
@@ -636,7 +618,7 @@ fn two_opens_through_one_factory_never_overlap() {
     let table = permission_of(include_bytes!(
         "../../../../tests/conformance/cases/accept-sysfile-two-permits-shared-directory.wf"
     ));
-    let pair = only_pair(&table, "open_two");
+    let pair = pair_of(&table, "open_two", "open_directory_source", "open_directory_source");
     assert_eq!(pair.first.callee_name, "open_directory_source");
     assert_eq!(pair.second.callee_name, "open_directory_source");
     assert_eq!(pair.verdict, Verdict::Excluded(Exclusion::MayWait));
@@ -694,14 +676,15 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// Rebinding two incoming holders cannot make their entry-storage anchors
-/// unresolved. A third destination remains independent, while either member
-/// of the exchanged origin set still prevents parallel writes.
+/// unresolved. The first holder names the second's storage from then on: a
+/// write through it again is the same write, and one through a third holder, or
+/// through what the first named before, is another.
 #[test]
 fn rebound_parameter_summaries_distinguish_independent_and_overlapping_writes() {
     for (destination, effects, independent) in [
         ("other", "writes(second), writes(other)", true),
         ("first", "writes(second)", false),
-        ("saved", "writes(first), writes(second)", false),
+        ("saved", "writes(first), writes(second)", true),
     ] {
         let source = format!(
             "fn write_first(value: &u64) -> result: unit writes(value) {{
@@ -1339,13 +1322,8 @@ fn a_pure_builtin_between_two_calls_keeps_one_run() {
 "#;
     let table = permission_of(&tree(source));
     let pairs = &function_table(&table, "fold").pairs;
-    assert_eq!(
-        pairs.len(),
-        3,
-        "the arm's three reported adjacencies, in source order: {pairs:?}"
-    );
-    assert_eq!(pairs[0].verdict, Verdict::Granted);
-    assert_eq!(pairs[1].verdict, Verdict::Granted);
+    assert_eq!(pairs[0].verdict, Verdict::Granted, "{pairs:?}");
+    assert_eq!(pairs[1].verdict, Verdict::Granted, "{pairs:?}");
     let run = run_of(&table, "fold", &["fold", "a let statement", "fold"]);
     assert_eq!(
         run.sites.len(),
@@ -1588,15 +1566,10 @@ fn a_proved_subscript_between_two_calls_creates_no_exit() {
     );
 }
 
-/// A `match` statement carries its own control flow and its own arm drops,
-/// and the checked model gives it no statement node of its own, so it is
-/// never a member of an adjacency and it ends the run it interrupts.
-///
-/// v0.59 reported this as an interposed-form refusal of a wider window. v0.60
-/// has no window, and the honest report is that the two calls the `match`
-/// separates are not adjacent and never share a run.
+/// A `match` statement is a member with the accesses of its arms, so the two
+/// calls it stands between form one run with it.
 #[test]
-fn a_match_statement_is_no_member_of_any_adjacency() {
+fn a_match_statement_between_two_calls_is_a_member_of_their_run() {
     let source = br#"enum Choice {
   Low(w: u64);
   High(w: u64);
@@ -1625,24 +1598,12 @@ fn main() -> status: std::process::ExitStatus pure {
         pairs_of(&table, "main", "peek", "peek").is_empty(),
         "the two calls the match separates are not adjacent"
     );
-    assert!(
-        !function_table(&table, "main").runs.iter().any(|run| {
-            run.sites
-                .iter()
-                .filter(|site| site.callee_name == "peek")
-                .count()
-                > 1
-        }),
-        "an unclassified statement ends the run before it"
-    );
+    run_of(&table, "main", &["peek", "a match statement", "peek"]);
 }
 
-/// A form the judgment does not account for is refused **with a report**. A
-/// counted `for` carries a node of its own, so the adjacency exists and the
-/// refusal names the form rather than passing over it silently. Fail-closed
-/// and silent are different defects, and only the second is fixed by denying.
+/// A counted `for` is a member as a call is, its body's accesses its own.
 #[test]
-fn a_counted_loop_beside_a_call_is_an_unclassified_form() {
+fn a_counted_loop_beside_a_call_is_a_member() {
     let source = br#"fn main() -> status: std::process::ExitStatus pure {
   let cell = Cell(value: 1_u64);
   let a = peek(slot: &cell);
@@ -1655,10 +1616,10 @@ fn a_counted_loop_beside_a_call_is_an_unclassified_form() {
 "#;
     let table = permission_of(&cells(text(source)));
     let pair = pair_of(&table, "main", "peek", "a for loop");
-    assert!(left_overlapping(pair), "{:?}", pair.verdict);
+    assert_eq!(pair.verdict, Verdict::Granted);
 
     let mirrored = pair_of(&table, "main", "a for loop", "peek");
-    assert!(left_overlapping(mirrored), "{:?}", mirrored.verdict);
+    assert_eq!(mirrored.verdict, Verdict::Granted);
 }
 
 // ----------------------------------------------------------------------
@@ -2144,7 +2105,8 @@ fn stamped(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), w
             .map(|pair| pair.verdict.is_granted())
             .collect::<Vec<_>>()
     };
-    assert_eq!(eligible("entries"), [false, true]);
+    // `same` and its length, then the set the second selection does not use.
+    assert_eq!(eligible("entries"), [false, false, true]);
     assert_eq!(eligible("stamped"), [false]);
 }
 
@@ -2420,7 +2382,9 @@ fn guarded(values: &Array<u8, 4>, cut: u64, start: u64) -> result: u64 writes(va
 "
     );
     let table = permission_of(source.as_bytes());
-    let pairs = pairs_of(&table, "guarded", "stamp_range", "stamp_range");
+    let mut pairs = pairs_of(&table, "guarded", "stamp_range", "stamp_range");
+    // The arm's pair is the deeper.
+    pairs.sort_by_key(|pair| std::cmp::Reverse(pair.first.statement.components.len()));
     let [inside, after_join] = pairs.as_slice() else {
         panic!("guarded must contain the arm pair and the post-join pair: {pairs:?}");
     };
@@ -2948,7 +2912,8 @@ fn rebound(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: 
 fn atomic_target(store: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
   let keys = key_set_new(capacity: 2_u64);
   let count = 0_u64;
-  atomic entries = &store[keys] {
+  atomic m = &store {
+    let entries = &m^[keys];
     set count = total(entries: entries);
     fill(keys: &keys);
   }

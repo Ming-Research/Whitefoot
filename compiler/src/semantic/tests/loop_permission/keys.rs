@@ -106,14 +106,13 @@ fn unwritten(m: &ConcurrentHashMap<u8>, names: &[u8], out: &[u64]) -> result: un
 }
 "#;
 
-/// Whether each loop of [`KEYED_LOOPS`] has permission under both checkers.
-/// The new one grants `own_set` too; the active one follows no element of the
-/// loop through a reference variable the body binds.
-pub(in super::super) const KEYED_LOOP_VERDICTS: [(&str, bool); 5] = [
+/// Whether each loop of [`KEYED_LOOPS`] has permission.
+pub(in super::super) const KEYED_LOOP_VERDICTS: [(&str, bool); 6] = [
     ("fixed_bytes", false),
     ("fixed_variable", false),
     ("fixed_set", false),
     ("own_bytes", true),
+    ("own_set", true),
     ("unwritten", true),
 ];
 
@@ -125,5 +124,4 @@ fn a_loop_reads_the_keys_that_select_its_entries() {
         (name, granted)
     });
     assert_eq!(verdicts, KEYED_LOOP_VERDICTS);
-    assert!(!only_loop(&table, "own_set").verdict.is_granted());
 }

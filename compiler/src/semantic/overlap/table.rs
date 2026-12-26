@@ -43,6 +43,8 @@ pub(crate) struct JudgedLoop {
     pub(crate) combines: Vec<&'static str>,
     pub(crate) actualization: Option<LoopActualization>,
     pub(crate) indexed: Vec<IndexedReduction>,
+    /// As lowering is told them (`overlap::LoopOverlap::entered`).
+    pub(crate) entered: Vec<NodePath>,
 }
 
 impl PermissionTable {
@@ -59,10 +61,10 @@ impl PermissionTable {
                 let site = |node: &NodePath| {
                     sites.get(node).cloned().unwrap_or_else(|| panic!("{} has the statement {node:?}", function.name))
                 };
-                let split = |statement: &NodePath| {
-                    let found = overlap.function(id)?.loops.iter().find(|found| found.statement == *statement)?;
-                    Some(&found.split)
+                let found = |statement: &NodePath| {
+                    overlap.function(id)?.loops.iter().find(|found| found.statement == *statement)
                 };
+                let split = |statement: &NodePath| found(statement).map(|found| &found.split);
                 FunctionPermissions {
                     function: function.name.clone(),
                     pairs: permissions
@@ -93,6 +95,7 @@ impl PermissionTable {
                                 .collect(),
                             actualization: split(&judged.node).and_then(super::Split::actualization),
                             indexed: split(&judged.node).map_or_else(Vec::new, |split| split.indexed().to_vec()),
+                            entered: found(&judged.node).map_or_else(Vec::new, |found| found.entered.clone()),
                             statement: judged.node,
                             verdict: judged.verdict,
                         })

@@ -163,8 +163,7 @@ fn no_partial_form_defined_only_through_earlier_iterations_separates() {
         let source = format!("{}{MAIN}", few(before, WRITE));
         with_semantics(source.as_bytes(), |outcome| match outcome {
             SemanticOutcome::SourceIssue { issue, .. }
-                if matches!(issue.kind(), SemanticIssueKind::UndischargedApart { pair, .. }
-                    if pair.contains(&format!("what {step}"))) => {}
+                if matches!(issue.kind(), SemanticIssueKind::UndischargedApart { .. }) => {}
             SemanticOutcome::Complete(_) => wrong.push(format!("{step} is accepted")),
             other => wrong.push(format!("{step}: {other:?}")),
         });

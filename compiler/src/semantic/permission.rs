@@ -452,6 +452,7 @@ impl FunctionPermissions {
                     statement: judged.statement.clone(),
                     shared: judged.shared.clone(),
                     outlives: judged.outlives,
+                    entered: Vec::new(),
                 })
                 .collect(),
         }

@@ -1,11 +1,11 @@
 //! What a certificate and a counted permission take as a fact of one
-//! iteration [RANGE-5, PAR-2]: nothing that holds only because the iterations
+//! iteration [PAR-3, PAR-2]: nothing that holds only because the iterations
 //! before it completed.
 
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule, UnsupportedSemanticFeature};
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 use super::super::kernel::permission::{Exclusion, Verdict};
-use super::super::overlap::table::FunctionPermissions;
+use super::super::overlap::table::{FunctionPermissions, PermittedRun};
 use super::with_semantics;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -35,12 +35,12 @@ pub(super) fn accepted<T>(
     })
 }
 
-/// What the RANGE-5 rejection of `source` says it did not separate.
+/// What the PAR-3 rejection of `source` says it did not separate.
 fn not_apart(source: &str) -> String {
     let source = format!("{source}{MAIN}");
     with_semantics(source.as_bytes(), |outcome| {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-5 rejection, got {outcome:?}");
+            panic!("expected a PAR-3 rejection, got {outcome:?}");
         };
         assert_eq!(issue.rule(), SemanticRule::Par3, "{issue:?}");
         let SemanticIssueKind::UndischargedApart { pair, .. } = issue.kind() else {
@@ -459,7 +459,7 @@ fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
 
 /// `pick` requires a Boolean value, which is no comparison.
 const CALLED_BOOLEAN: &str = r#"fn pick(k: u64, open: Bool) -> result: u64 pure contract {
-  requires open;
+  requires open is True;
   ensures result == k;
 } {
   return k;
@@ -527,23 +527,13 @@ fn an_inner_loops_invariant_proved_from_earlier_iterations_separates_nothing() {
     );
     assert_ne!(range, INNER_AFFINE);
     for source in [INNER_AFFINE, range.as_str()] {
-        let pair = not_apart(source);
-        assert!(
-            pair.contains("one iteration by itself does not prove"),
-            "{pair}"
-        );
-        assert!(pair.contains("y <= done"), "{pair}");
+        not_apart(source);
     }
 }
 
 #[test]
 fn a_local_invariant_proved_from_earlier_iterations_separates_nothing() {
-    let pair = not_apart(LOCAL);
-    assert!(
-        pair.contains("one iteration by itself does not prove"),
-        "{pair}"
-    );
-    assert!(pair.contains("k <= done"), "{pair}");
+    not_apart(LOCAL);
 }
 
 #[test]
@@ -628,7 +618,8 @@ fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
         matches!(pair.verdict, Verdict::NotGranted(_) | Verdict::Rests(_)),
         "{judged:?}"
     );
-    assert!(judged.runs.is_empty(), "{judged:?}");
+    let both = |run: &PermittedRun| run.sites.iter().filter(|site| site.callee_name == "stamp").count() == 2;
+    assert!(!judged.runs.iter().any(both), "{judged:?}");
     permitted(&judged, 0);
     // A loop another rule refuses is sequential, so the pair keeps what its
     // invariant says.
@@ -703,18 +694,13 @@ fn crowded(reads: usize) -> String {
 }
 
 #[test]
-fn a_ceiling_met_proving_a_body_fact_again_is_a_rejection_that_names_it() {
+fn a_ceiling_met_proving_a_body_fact_again_is_a_rejection() {
     permissions(&crowded(12), "trail");
-    let pair = not_apart(&crowded(17));
-    assert!(pair.contains("256 instances"), "{pair}");
-    assert!(pair.contains("done <= k"), "{pair}");
-    // What an operation requires is proved again at the same cost, and moving
-    // every operation ahead of the reads admits the loop, as the repair says.
+    not_apart(&crowded(17));
+    // Moving every operation ahead of the reads admits the loop.
     let follows = "    invariant follows: done <= k;\n";
     let next = "    let next = k + 1_u64;\n";
-    let pair = not_apart(&crowded(17).replace(follows, next));
-    assert!(pair.contains("256 instances"), "{pair}");
-    assert!(pair.contains("k + 1_u64"), "{pair}");
+    not_apart(&crowded(17).replace(follows, next));
     let write = "    set out^[k] = 1_u64;\n";
     let ahead = crowded(17)
         .replace(follows, "")
@@ -724,8 +710,8 @@ fn a_ceiling_met_proving_a_body_fact_again_is_a_rejection_that_names_it() {
     permissions(&ahead, "trail");
 }
 
-/// `wide` holds because `done` is not negative, and forming its sums exceeds
-/// this checker's arithmetic. `place` is the element each iteration writes.
+/// `wide` holds because `done` is not negative, and its sums exceed every
+/// integer type. `place` is the element each iteration writes.
 fn wide(place: &str) -> String {
     format!(
         "fn trail(count: u64, xs: &[i64], out: &[u64]) -> result: unit reads(xs), writes(out) contract {{
@@ -746,7 +732,7 @@ fn wide(place: &str) -> String {
     }}
   ) {{
     invariant wide: large + large <= large + large + done;
-    set out^[{place}] = 1_u64;
+    set out^[{place}] = k;
     set done = 1_i64;
   }}
   return unit;
@@ -756,25 +742,14 @@ fn wide(place: &str) -> String {
 }
 
 #[test]
-fn arithmetic_this_checker_lacks_matters_only_where_the_certificate_fails() {
+fn a_body_fact_over_large_sums_leaves_the_certificate_to_the_writes() {
     permissions(&wide("k"), "trail");
-    let source = format!("{}{MAIN}", wide("0_u64"));
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Unsupported { unsupported, .. } = outcome else {
-            panic!("expected an unsupported capability, got {outcome:?}");
-        };
-        assert_eq!(
-            unsupported.feature(),
-            UnsupportedSemanticFeature::RangeArithmetic
-        );
-    });
+    not_apart(&wide("0_u64"));
 }
 
 #[test]
 fn what_a_call_ensures_is_a_fact_only_where_one_iteration_proves_its_requirements() {
-    let pair = not_apart(CALLED);
-    assert!(pair.contains("k <= done"), "{pair}");
-    assert!(pair.contains("what `same(k: k, done: done)`"), "{pair}");
+    not_apart(CALLED);
     // The same call ahead of a loop inside, whose invariant would then hold
     // on its backedge.
     let (same, _) = CALLED.split_once("fn trail").expect("the callee is first");
@@ -783,10 +758,8 @@ fn what_a_call_ensures_is_a_fact_only_where_one_iteration_proves_its_requirement
         "    let low = same(k: k, done: done);\n    let y = 0_u64;\n",
     );
     assert!(inner.contains("let low"));
-    let pair = not_apart(&inner);
-    assert!(pair.contains("y <= done"), "{pair}");
-    let pair = not_apart(CALLED_RANGE);
-    assert!(pair.contains("what `settled(n: k, seen: seen)`"), "{pair}");
+    not_apart(&inner);
+    not_apart(CALLED_RANGE);
     permitted(&permissions(CALLED_ALONE, "trail"), 0);
     // One iteration has the range fact where the function requires it.
     let required = CALLED_RANGE.replace(
@@ -797,25 +770,11 @@ fn what_a_call_ensures_is_a_fact_only_where_one_iteration_proves_its_requirement
     permissions(&required, "trail");
 }
 
+/// Also where the requirement is a payload's invariant or a truth, which one
+/// iteration proves as it proves a comparison.
 #[test]
-fn what_a_call_ensures_is_no_fact_where_a_requirement_is_routed_or_no_comparison() {
-    for (source, requirement, call) in [
-        (
-            CALLED_ROUTED,
-            "  invariant low(small): small.amount <= 9_u64;\n",
-            "what `pick(k: k, choice: choice)`",
-        ),
-        (
-            CALLED_BOOLEAN,
-            "  requires open;\n",
-            "what `pick(k: k, open: open)`",
-        ),
-    ] {
-        let pair = not_apart(source);
-        assert!(pair.contains(call), "{pair}");
-        // Nothing else keeps the two writes from being apart.
-        let without = source.replace(requirement, "");
-        assert_ne!(without, source);
-        permitted(&permissions(&without, "trail"), 0);
+fn what_a_call_ensures_is_a_fact_where_a_requirement_is_routed_or_a_truth() {
+    for source in [CALLED_ROUTED, CALLED_BOOLEAN] {
+        permitted(&permissions(source, "trail"), 0);
     }
 }

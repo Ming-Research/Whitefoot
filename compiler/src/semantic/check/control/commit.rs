@@ -503,7 +503,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(());
         }
         self.types.declarations.issue_node(
-            SemanticRule::Own1,
+            self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
             node,
             SemanticIssueKind::UseAfterMove {
                 mechanical_fix: "return the target's type on every normal result without a routed failure, or move the old value in an ordinary statement before `set`",

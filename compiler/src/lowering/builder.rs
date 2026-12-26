@@ -28,7 +28,7 @@ use crate::semantic::{
 use super::*;
 use split::{Synthesis, SynthesisCell};
 pub(super) use split::{
-    accumulator_decline_detail, chunk_symbol, frame_decline_detail, frame_estimate, identity,
+    accumulator_decline_detail, chunk_symbol, entered_map_decline_detail, frame_decline_detail, frame_estimate, identity,
     keep_captures, operation, payload_family_decline_detail, split_detail, split_line, splitter,
     undescribed_split_decline_detail, used_captures,
 };

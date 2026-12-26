@@ -1,9 +1,8 @@
 //! [PAR-2, REF-4] a loop that forms `&s[i]` reads the length of segment i,
 //! which is part of the element iteration i writes.
 
-use super::super::super::kernel::permission::Verdict;
 use super::super::segment_references::FUNCTIONS;
-use super::{left_overlapping, only_loop, permission_of, permitted};
+use super::{only_loop, permission_of, permitted};
 
 #[test]
 fn a_loop_forming_and_filling_its_own_segment_keeps_its_permission() {
@@ -17,29 +16,27 @@ fn a_loop_forming_and_filling_its_own_segment_keeps_its_permission() {
 /// elements at the loop's own index are apart and so are two disjoint ranges
 /// of it. Nothing tells it from a segment or from another formation, and a
 /// range that starts elsewhere in each round shares elements with the next.
-/// An indexed accumulator is a cell of an `Array` or `Slots`, so a histogram
-/// over the run is refused too.
+/// A histogram over the run accumulates each cell [PAR-4]; the split has no
+/// private copy of such a run, so it lowers in order.
 #[test]
 fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
     let table = permission_of(include_bytes!("all_of_segments.wf"));
-    for name in ["own", "own_formed_inside"] {
-        let judged = only_loop(&table, name);
-        assert_eq!(judged.verdict, Verdict::Granted, "{name}");
-    }
-    for name in [
-        "beside_segment",
-        "two_formations",
-        "neighbour",
-        "fixed",
-        "overlapping_ranges",
-        "overlapping_range_beside_index",
-        "rows_fixed",
-        "rows_chosen",
-        "index_chosen",
-        "histogram",
-    ] {
-        assert!(left_overlapping(only_loop(&table, name)));
-    }
+    let expected = [
+        ("own", true),
+        ("own_formed_inside", true),
+        ("beside_segment", false),
+        ("two_formations", false),
+        ("neighbour", false),
+        ("fixed", false),
+        ("overlapping_ranges", false),
+        ("overlapping_range_beside_index", false),
+        ("rows_fixed", false),
+        ("rows_chosen", false),
+        ("index_chosen", false),
+        ("histogram", true),
+    ];
+    assert_eq!(expected.map(|(name, _)| (name, only_loop(&table, name).verdict.is_granted())), expected);
+    assert_eq!(only_loop(&table, "histogram").actualization, None);
     for (name, apart) in [
         ("pair_apart", true),
         ("pair_meeting", false),
