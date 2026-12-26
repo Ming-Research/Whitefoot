@@ -47,7 +47,8 @@ pub(crate) fn read(
         // [STATE-2] a value that is no read of its own takes its cell's bound
         // where it is read; the derivation gives it of every other. A
         // relation's reads take it by [`relation_reads`].
-        if let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
+        if state.bound_beside(value)?.is_none()
+            && let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
             && let Some(greater) = measure.bounded_by(measured)
             && let Some(bound) = state.place_measure(point, place, prefix.len(), greater)?
         {
@@ -84,6 +85,9 @@ pub(crate) fn relation_reads(
         let Some(measured) = value(state, read)? else {
             continue;
         };
+        if state.bound_beside(measured)?.is_some() {
+            continue;
+        }
         let mut other = Read {
             steps: prefix.to_vec(),
             ..read.clone()

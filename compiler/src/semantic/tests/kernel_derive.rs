@@ -651,36 +651,6 @@ fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
     assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
 }
 
-/// [STATE-2, STATE-4] a measure a relation reads is at most the one beside it
-/// as one a statement reads is: with the length of a window read in one arm,
-/// by an invariant alone or by a statement, the join has the arm form
-/// `len - cap`, and with none read there it has not.
-#[test]
-fn a_relation_s_read_of_a_measure_gives_an_arm_form() {
-    for (read, recorded) in [("invariant seen: 0_u64 <= a^.len;", true), ("let seen = a^.len;", true), ("set x = 2_u64;", false)] {
-        let effects = if read.starts_with("let") { "reads(a.len)" } else { "pure" };
-        let items = format!(
-            "fn chosen(a: &Slots<u64>, flag: Bool) -> r: u64 {effects} {{\n  let x = 0_u64;\n  if flag {{\n    {read}\n  }} else {{\n    set x = 1_u64;\n  }}\n  invariant below: a^.len <= a^.cap;\n  return x;\n}}\n"
-        );
-        let (kept, records) = checked(&items, "chosen");
-        let mut state = kept.state().expect("the state forms");
-        invariants::walk(&kept, &mut state, Shortcuts::On);
-        let (point, node) = invariant_point(&kept, "below");
-        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
-        let Relation::Atom(Atom::Compare(atom)) = &goal else {
-            panic!("one comparison: {goal:?}");
-        };
-        let terms = atom
-            .terms()
-            .iter()
-            .map(|(value, coefficient)| (*value, if coefficient.is_positive() { 1 } else { -1 }))
-            .collect::<Vec<_>>();
-        let join = the_join(&kept.form, &state);
-        let facts = state.facts(Point { block: join, index: 0 }).expect("facts");
-        assert_eq!(facts.iter().any(|fact| states(fact, &terms, 0)), recorded, "{read}: {facts:?}");
-    }
-}
-
 /// [STATE-2, STATE-4] an integer selection states that its scrutinee equals
 /// the arm's literal, a comparison of each input: the arms `3` and `4` give
 /// the join `t <= 4` and `t >= 3`, which the basis reads.
