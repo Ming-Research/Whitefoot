@@ -421,6 +421,12 @@ def isRead : Term → Bool
   | .measure t _ => isRead t
   | _ => false
 
+/-- Whether a term is what a call passes for a parameter: a read, or an
+integer literal, which reads nothing. -/
+def isOperand : Term → Bool
+  | .lit .. => true
+  | t => isRead t
+
 /-- Whether a term is an operation table row applied to values. -/
 def isRow : Term → Bool
   | .row .. => true

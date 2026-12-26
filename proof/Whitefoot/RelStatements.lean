@@ -142,7 +142,7 @@ def FormalBindingRefines : Prop :=
             ∀ r ∈ (e.atResult formal.result).1.owedSelections, definedFrom σ r.term f r.binders
 
 /-- How a callee's entry frame takes its parameters from a call: each
-argument is a read of the caller, a parameter passed by value holds the
+argument is a read of the caller or an integer literal, a parameter passed by value holds the
 value the argument gives, a reference parameter the place or ordered range the caller's
 reference names, with the same validity; the callee's stores are the
 caller's at the call, it has no other root, neither frame has a bound
@@ -153,7 +153,7 @@ def ArgsBind (σ : RelSetting) (caller callee : RelFrame σ) (params : List Stri
     callee.entry = caller.now ∧
     (∀ x, (callee.lookup x).isSome = true → x ∈ params) ∧
     (∀ x, (σ.constant x).isSome = true → callee.lookup x = none ∧ caller.lookup x = none) ∧
-    ∀ x u, (x, u) ∈ params.zip args → u.isRead = true ∧
+    ∀ x u, (x, u) ∈ params.zip args → u.isOperand = true ∧
       ∃ e, callee.lookup x = some e ∧ typeOf σ caller.tyOf u = some e.ty ∧
         ((∃ v, e.held = .owned v ∧ evalVal σ caller u = some (Val.ofOwned v)) ∨
           ∃ hd y r, u = .name y ∧ caller.lookup y = some r ∧ r.held = hd ∧ e.held = hd ∧

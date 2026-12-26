@@ -48,6 +48,7 @@ structure OperandView (st V : State σ) (bs : List (String × String)) : Prop wh
     (⟨ver, .ver (.value b.2), ty⟩ : SNode σ) ∈ V.nodes ∧ V.tyOf b.2 = some ty
   apart : (bs.map (·.1)).Nodup
   new : ∀ b ∈ bs, b.1 ∉ st.names.map (·.1)
+  made : ∀ b ∈ bs, MadeName b.1
 
 /-- A larger view: what `V` with `bs` has, and bindings of the values `xs`. -/
 structure ViewGrows (V V' : State σ) (bs bs' : List (String × String)) (xs : List String) : Prop where
