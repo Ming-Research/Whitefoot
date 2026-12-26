@@ -57,13 +57,10 @@ theorem applyRow_found (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed
       exact ⟨m, ys, by rw [alias_nodes]; exact mem, called.symm, kind, (laws.same_ty _ _ type).symm, same,
         fun k memk => Or.inl (by rw [alias_nodes] at memk; exact memk), fun k memk => by rw [alias_nodes]; exact memk⟩
     · cases p
-  · have rels := foldl_relsAdded (src := .row) (g := fun (st : State σ) (p : Rel × Nat) =>
-      st.addFact s!"{name}:row{p.2}" [] (.rel p.1) .row) (fun s r i => ⟨_, rfl⟩)
-      (σ.rowFacts r ((args.map st.canon).map (st.addValue name (.row r (args.map st.canon)) ty).termOf)
-        (.name name)).zipIdx (st.addValue name (.row r (args.map st.canon)) ty)
-    have rels : RelsAdded (st.addValue name (.row r (args.map st.canon)) ty) _ .row T := by
+  · have rels : ∃ l, RelsAdded (st.addValue name (.row r (args.map st.canon)) ty) l .row T := by
       rw [is]
-      exact rels
+      exact ⟨_, foldl_relsAdded (src := .row) (fun s r i => ⟨_, rfl⟩) _ _⟩
+    obtain ⟨_, rels⟩ := rels
     have nodes := rels.nodes
     rw [addValue_new_nodes st name _ ty new] at nodes
     refine ⟨⟨name, .val (.row r (args.map st.canon)), ty⟩, args.map st.canon, ?_, ?_, rfl, rfl, ?_, ?_, ?_⟩
@@ -114,9 +111,9 @@ theorem row_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
   have operands : (args.map st.canon).mapM (contentValue (evalAll σ v (st.applyRow name r args ty))) = some ws := by
     refine mapM_contents (by rw [List.length_map]; exact len) fun y u mem => ?_
     rw [List.zip_map_left] at mem
-    obtain ⟨⟨x, u'⟩, mem, is⟩ := List.mem_map.1 mem
+    obtain ⟨⟨x, u'⟩, there, is⟩ := List.mem_map.1 mem
     cases is
-    have old := holds x u' mem
+    have old := holds x u' there
     obtain ⟨k, memk, called⟩ := node_of_content old
     have same := content_sub v wf wf' found.kept k memk
     rw [called] at same
@@ -174,10 +171,8 @@ theorem count_applies {src : Source} {prm : RowParams} {sp : SourceStateParams �
       if IntTy.u64.mem (i + 1) then some (.int 64 false (i + 1)) else none := by
     rw [Op.apply_single rows_add]
     unfold ScalarRow.eval
-    show (match int2? [IntTy.u64.val i, IntTy.u64.val 1] with
-      | some d => if rowAdd.domain .add d then some (rowAdd.value .add d) else none
-      | none => none) = _
-    rw [int2?_val low (by decide)]
+    rw [show rowAdd.decode .add [] [.int 64 false i, .int 64 false 1] = some ((.u64, i, 1) : IntTy × Int × Int) from
+      int2?_val low (by decide)]
     rfl
   rw [reading.operation, count_parts, reading.table "+" [] _ .add spell_add]
   unfold tableOperation

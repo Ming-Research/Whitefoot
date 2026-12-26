@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Holes
+import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.StateProof.Extend.Acts
 
 /-!
@@ -237,17 +238,6 @@ theorem unplaced_eating {acts : List (Act σ)} (h : Eating acts) (r : String) : 
   have eaten := h act mem
   revert eaten
   cases act <;> simp [eats, placed]
-
-theorem declare_roots {st : State σ} {y root x ver : String} {r : String × String}
-    (mem : r ∈ (st.declare y root x ver).roots) : r.1 = root ∨ r ∈ st.roots := by
-  unfold State.declare at mem
-  dsimp only at mem
-  split at mem
-  · rcases Iterations.setRoot_mem mem with rfl | ⟨mem, _⟩
-    · exact .inl rfl
-    · rw [addNode_roots] at mem
-      exact .inr mem
-  · exact .inr mem
 
 theorem declare_keeps {st : State σ} {y root x ver : String} {r : String × String} (mem : r ∈ st.roots) :
     ∃ r' ∈ (st.declare y root x ver).roots, r'.1 = r.1 := by

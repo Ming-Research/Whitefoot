@@ -16,7 +16,7 @@ jobs:
         Whitefoot.DescribeProof.Forms.PartsTaken Whitefoot.DescribeProof.Forms.PartMoves Whitefoot.DescribeProof.Forms.Holding
         Whitefoot.DescribeProof.Forms.EndedOwners Whitefoot.DescribeProof.Forms.Moving
         Whitefoot.DescribeProof.Forms.Simple Whitefoot.DescribeProof.Forms.Writing
-        Whitefoot.DescribeProof.Forms.Counted Whitefoot.DescribeProof.Forms.PlainRows
+        Whitefoot.DescribeProof.Forms.Counted Whitefoot.DescribeProof.Forms.CounterStep Whitefoot.DescribeProof.Forms.PlainRows
         Whitefoot.DescribeProof.Forms.PlainTrees Whitefoot.DescribeProof.Expressions.OperationRow
         Fixtures.ClauseReadInstances Fixtures.FunctionEnds
     steps:

@@ -404,7 +404,7 @@ theorem does_ahead_declare (row : AtReads R src env m prior s f st0 strand fn st
           intro r mem q at' held' got refers
           rw [placed] at at'
           rw [State.applyAll_append] at mem
-          rcases declare_roots (show r ∈ ((st0.applyAll done).declare y root x ver).roots from mem) with new | old
+          rcases declare_roots (st0.applyAll done) y root x ver r mem with new | old
           · rw [new, at_] at at'
             cases at'
             rw [new]
@@ -441,7 +441,7 @@ theorem does_ahead_declare (row : AtReads R src env m prior s f st0 strand fn st
               simp only [RowEvent.ofWrite, Place.binding, targets, List.map_cons, List.map_nil, RowEvent.toEvKind,
                 Creation.append_cons, Creation.append_nil]
               exact refValid_push_bind _ _ rfl
-          rcases declare_roots (show r ∈ ((st0.applyAll done).declare y root x ver).roots from mem) with new | old
+          rcases declare_roots (st0.applyAll done) y root x ver r mem with new | old
           · exact .inl (here new)
           · have ne := off r old q at'
             rw [kept q ne] at got
