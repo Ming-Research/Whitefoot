@@ -915,7 +915,7 @@ theorem place_not_state (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) 
   intro hz
   have form := d.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
-  have shape := List.all_eq_true.mp form.2.2 d.b (List.mem_of_getElem? d.body)
+  have shape := List.all_eq_true.mp form.2.2.1 d.b (List.mem_of_getElem? d.body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   have node := List.all_eq_true.mp shape.1.1.2 d.whole (List.mem_of_getElem? d.atWhole)
   have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (d.mem_whole he))).1

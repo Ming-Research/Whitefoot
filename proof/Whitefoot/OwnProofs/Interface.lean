@@ -1,3 +1,5 @@
+import Whitefoot.StatementHeaders
+import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.RowPrefix
 import Whitefoot.OwnProofs.Strands
 
@@ -48,23 +50,6 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- What a row step selects from a selection: a part of one place. A row
-step projects nothing from elements: nothing writes the length of a view
-[TYPE-2], so no entry's written place is one (`Loc.stored`). -/
-def rowSel (o : Option Sel) (s : RowStep) : Option Sel :=
-  match o with
-  | some (.one q) => some (.one (q.below [s.part]))
-  | _ => none
-
-/-- What a row path's steps select from a selection. -/
-def rowSels (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowSel o
-
-/-- The storage selected by an effect path [EFF-1]. The empty path
-keeps all the elements of a range in order. Its captured length is
-not stored inside any element. -/
-def heldRowPlaces (path : RowPath) (held : Option Held) : List Place :=
-  ((rowSels path.steps (held.bind Held.sel?)).map Sel.places).getD []
-
 theorem rowSels_none (steps : List RowStep) : rowSels steps none = none := by
   induction steps with
   | nil => rfl
@@ -113,6 +98,69 @@ theorem heldRowPlaces_target {path : RowPath} {v : Held} {q : Place}
     cases h : path.steps with
     | nil => exact ⟨q, by simpa [h, Held.targets] using hq, by simp [RowPath.below, h, Place.below]⟩
     | cons => simp [h] at hq
+
+namespace HostCalls
+
+omit [DecidableEq Ty] in
+/-- A place the host writes is one a `writes` entry of the host function's row
+selects of the value its parameter is passed, and takes a value of the entry's
+type, or of its element's type for a range [EFF-1, HOST-2]. -/
+theorem write_target {tc : TypeCells Ty} {cb : Body Ty} {hs : List Held} {y : Place × Option Ty}
+    (h : y ∈ hostWriteTargets tc cb hs) : ∃ e ∈ cb.row, e.cat = .writes ∧ ∃ i v,
+      cb.params.findIdx? (·.1 == e.path.param) = some i ∧ hs[i]? = some v ∧ y.1 ∈ heldRowPlaces e.path (some v) ∧
+      y.2 = (match v with
+        | .range .. => (cb.placeTy tc e.path.place).bind tc.rangeElem?
+        | _ => cb.placeTy tc e.path.place) := by
+  obtain ⟨e, he, h⟩ := List.mem_flatMap.mp h
+  by_cases cat : e.cat = .writes
+  · simp only [cat, beq_self_eq_true, ↓reduceIte] at h
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp h
+    refine ⟨e, he, cat, ?_⟩
+    cases index : cb.params.findIdx? (·.1 == e.path.param) with
+    | none => simp [index, heldRowPlaces, rowSels_none] at hq
+    | some i =>
+      cases held : hs[i]? with
+      | none => simp [index, held, heldRowPlaces, rowSels_none] at hq
+      | some v =>
+        refine ⟨i, v, rfl, held, by simpa [index, held] using hq, ?_⟩
+        simp only [Option.bind_some, held]
+        cases v <;> rfl
+  · simp [cat] at h
+
+end HostCalls
+
+namespace RowComparison
+
+omit [DecidableEq Ty] in
+/-- A row suffix never starts a new dereference. It extends the path
+or the relative suffix of each location of the actual. -/
+theorem resolve_row_subst (sa : AState Ty) (p : RPlace Ty) (d : RowPath) :
+    resolve sa (d.subst p) =
+      (resolve sa p).map (·.extend (d.steps.map RowStep.toStepR)) := by
+  obtain ⟨r, xs⟩ := p
+  cases r with
+  | binding x =>
+    cases xs with
+    | nil =>
+      cases hd : d.steps with
+      | nil => simp [RowPath.subst, RPlace.extend, hd, resolve, Loc.extend]
+      | cons a rest =>
+        cases a <;> simp [RowPath.subst, RPlace.extend, hd, resolve, Loc.extend, RowStep.toStepR]
+    | cons a rest =>
+      cases a with
+      | deref =>
+        simp only [RowPath.subst, RPlace.extend, List.cons_append, resolve]
+        cases sa.holders.find? (·.name == x) with
+        | none => rfl
+        | some g =>
+          rw [List.map_map]
+          apply congrArg (fun f : Loc Ty → Loc Ty => g.targets.map f)
+          funext l
+          cases l <;> simp [Function.comp_apply, Loc.extend, RPlace.extend, List.append_assoc]
+      | _ => rfl
+  | _ => rfl
+
+end RowComparison
 
 /-- A concrete write must miss the other entry's selection. Even if a
 projection has no place, the reached parameter still needs typed targets.
@@ -297,20 +345,18 @@ def ownersLive (store : Store) (b : Body Ty) (act : ActId) (holes releasing : Li
 
 /-- The new binder at a begin waits for this object. No other control
 defers a content check past the row. -/
-def Control.waitingBinder {P : Type} (ctl : Control P) (node : Node Ty) : Option (String × Place) :=
+def Control.waitingBinder {P : Type} (ctl : Control P) (node : Node Ty) : List (String × Place) :=
   match ctl with
-  | .atomicBegin o .. =>
+  | .atomicBegin o hd _ =>
     match node.evs with
-    | [.atomicBegin x ..] => some (x, ⟨.state o, []⟩)
-    | _ => none
-  | _ => none
+    | [.atomicBegin x _ g] => (x, ⟨.state o, []⟩) :: (g.beside.zip hd.beside).map fun ((y, _), i) => (y, ⟨.state i, []⟩)
+    | _ => []
+  | _ => []
 
-/-- Only the new binder can defer the fit of the captured object. This
+/-- Only the new binders can defer the fit of the captured objects. This
 list is used for referent contents alone, never ownership or effects. -/
-abbrev referentHoles (waiting : Option (String × Place)) (name : String) (holes : List Place) : List Place :=
-  match waiting with
-  | none => holes
-  | some (x, q) => if x == name then q :: holes else holes
+abbrev referentHoles (waiting : List (String × Place)) (name : String) (holes : List Place) : List Place :=
+  (waiting.filterMap fun (x, q) => if x == name then some q else none) ++ holes
 
 /-- Whether the frame of activation `act` agrees with the analysis's state
 `a` at a node of body `b`, in a store and a trace, but at the places `holes`
@@ -334,7 +380,7 @@ Only a begin's row result supplies `waiting`. A waiting machine checks
 ordinary agreement with the state on entry to the node. -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty)
-    (waiting : Option (String × Place) := none) :
+    (waiting : List (String × Place) := []) :
     Bool :=
   fitsIn tc store b act holes a &&
   ownersLive store b act holes releasing a &&
@@ -851,12 +897,13 @@ def rowHoles (entry : Store) (b : Body Ty) (act : ActId) (dests : List Place) : 
 
 /-- The places whose contents can change partway through a row. Only
 strict descendants of these entry targets need the extra occupancy
-argument. A waiting begin has no open state on entry. -/
+argument. Every state of the open statement is one, a state it only reads
+included. A waiting begin has no open state on entry. -/
 def rowEntryTargets (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) : List Place :=
-  rowHoles entry b act [] ++ (b.openState j entry act).toList
+  rowHoles entry b act [] ++ b.openState j entry act
 
 /-- The places a row's occupancy is asked of (`slotFilled`): those in its
-activation, and those strictly under a reached entry target or the state of
+activation, and those strictly under a reached entry target or a state of
 the statement open on entry. The shape of what a reference selects elsewhere
 outside the activation says it is there. -/
 def OccupancyAsked (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) (q : Place) : Prop :=
@@ -867,7 +914,7 @@ its state. The row's end checks that state via `openStateFit`. -/
 def selectionHoles {P : Type} (entry : Store) (b : Body Ty) (act : ActId) (j : Nat)
     (node : Node Ty) (ctl : Control P) (name : String) : List Place :=
   rowHoles entry b act ctl.pendingDest ++
-    referentHoles (ctl.waitingBinder node) name (b.openState j entry act).toList
+    referentHoles (ctl.waitingBinder node) name (b.openState j entry act)
 
 /-- Whether the reference variable `h` of activation `act` of body `b` has the
 selection `w` in store `s` and trace `trace`: its binding holds `w.held`,
@@ -928,6 +975,35 @@ def pendingPlaces (ps : List Pending) : List Place :=
     | .release q _ => some q
     | .endOfLife .. => none
     | .drop _ => none
+
+/-- The place the outcome of the host call a strand waits on goes to when it
+resumes: until then the frame that made the call, already at the point it goes
+on at, does not hold the value its state gives that place [HOST-2, WAIT-2]. -/
+def Strand.awaited {P : Type} (st : Strand P) : List Place :=
+  match st.mode with
+  | .host _ dest _ _ _ => [dest]
+  | _ => []
+
+theorem Strand.awaited_run {P : Type} {st : Strand P} (h : st.mode = .run) : st.awaited = [] := by
+  unfold Strand.awaited
+  rw [h]
+
+theorem Strand.awaited_mode {P : Type} {x y : Strand P} (h : x.mode = y.mode) : x.awaited = y.awaited := by
+  unfold Strand.awaited
+  rw [h]
+
+/-- A strand that owes a step waits for no outcome of the host. -/
+theorem Strand.awaited_owing {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
+    {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
+    (reach : Reaches c env (Machine.start c) m) {st : Strand P} (mem : st ∈ m.strands)
+    (owes : st.pending ≠ []) : st.awaited = [] := by
+  unfold Strand.awaited
+  split
+  · rename_i mode
+    exact absurd (HostCalls.idle hreal reach mem ⟨_, _, _, _, _, mode⟩) owes
+  · rfl
 
 /-- Whether reference `x` selects a place strictly inside place `d`, or a
 range whose base lies under it: what a write of a new value at `d` would leave
@@ -1003,20 +1079,22 @@ def SuspendedAgree (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P
       R.PendingHeld m g rest (holes ++ above.dests) above ∧
       SuspendedAgree R m frames (holes ++ above.dests) g rest
 
-/-- A strand's frames agree: the running one, but at the places `releasing`
-whose releases the strand owes, and those waiting on calls. -/
-def StackAgrees (R : Realized C P Ty) (m : Machine P) (releasing : List Place) (frames : List (Frame P)) :
-    Prop :=
+/-- A strand's frames agree: its first one, but at the places `holes` a step
+of the strand writes before the frame's node runs (`Strand.awaited`) and at the
+places `releasing` whose releases the strand owes, and those waiting on calls. -/
+def StackAgrees (R : Realized C P Ty) (m : Machine P) (holes releasing : List Place)
+    (frames : List (Frame P)) : Prop :=
   match frames with
   | [] => True
-  | f :: rest => R.FrameAgreesAt m frames f [] releasing ∧ R.SuspendedAgree m frames [] f rest
+  | f :: rest => R.FrameAgreesAt m frames f holes releasing ∧ R.SuspendedAgree m frames holes f rest
 
 /-- The invariant of a machine of a realized run: it keeps its trace, and
-while the execution has not ended every strand's frames agree, the running
-frame but at the places of the releases the strand owes. -/
+while the execution has not ended every strand's frames agree, the first
+frame but at the place a host call's outcome goes to while the strand waits for
+it, and at the places of the releases the strand owes. -/
 def AllAgree (R : Realized C P Ty) (m : Machine P) : Prop :=
   m.record = true ∧
-    (m.ended = none → ∀ s st, m.strand? s = some st → R.StackAgrees m (pendingPlaces st.pending) st.frames)
+    (m.ended = none → ∀ s st, m.strand? s = some st → R.StackAgrees m st.awaited (pendingPlaces st.pending) st.frames)
 
 /-- What every machine of a realized run has, with `K` for what is known
 beside it: the code realizes the program, the state's facts hold where proved,
@@ -1119,22 +1197,66 @@ def AllShare (R : Realized C P Ty) (m : Machine P) : Prop :=
   m.ended = none → ∀ s st, m.strand? s = some st → ∀ f ∈ st.frames,
     R.SharesAt m st.frames f ∧ R.PreparedAt m.store st.frames f
 
+/-- Frame `g`, of body `b`, is inside the statement that binds `x`. -/
+def OpenIn (R : Realized C P Ty) (g : Frame P) (b : Body Ty) (x : String) : Prop :=
+  ∃ fn j, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.hasAtomic = true ∧
+    (b.opensOnEntry[j]?).bind id = some (some x)
+
+/-- A statement binding of a frame of `m` holds a reference to the whole state
+of `o` and is declared a reference to type `t`. -/
+def StateNamed (R : Realized C P Ty) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
+  ∃ y ∈ m.strands, ∃ g ∈ y.frames, ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+    x ∈ b.atomicBinders ∧ m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) ∧ b.decl? x = some (t, .ref)
+
+/-- In store `s` the state of each object of `objects` has its type under
+`types`, where a frame of `frames` is inside a statement, but at the places
+`holes` and those the frames above that one write on their return. -/
+def StackStatesFit (R : Realized C P Ty) (types : ObjId → Ty → Prop) (s : Store) (frames : List (Frame P))
+    (objects : List ObjId) (holes : List Place) : Prop :=
+  ∀ younger g older, frames = younger ++ g :: older → (∃ b x, OpenIn R g b x) → ∀ o ∈ objects,
+    ∃ t, types o t ∧ holdsFitExcept R.tc s t ⟨.state o, []⟩ (holes ++ younger.flatMap (·.dests)) = true
+
+/-- A strand that is read-only is inside statements on read-only handles only,
+where the header each guard takes effect with is its statement's. -/
+def HeaderFit (R : Realized C P Ty) (frames : List (Frame P)) (readOnly : Bool) : Prop :=
+  HeadersReadOnly R → readOnly = true →
+    ∀ g ∈ frames, ∀ b x, OpenIn R g b x → b.readsOnly R.tc x = true
+
+/-- The state of every object a strand holds has the type of the statement
+bindings that name it (`StateNamed`), but at the places the frames called from
+inside the statement write on their return and the place the outcome of a host call the strand waits on goes to, and the
+strand is read-only only as its statement's handle is. -/
+def OpenFit (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ y ∈ m.strands, StackStatesFit R (R.StateNamed m) m.store y.frames y.holding y.awaited ∧ HeaderFit R y.frames y.readOnly
+
 /-- Both invariants hold of `m` and of every machine a run from the start
-passed on its way to `m`. A fact of the run whose proof needs agreement at
-an earlier machine is proved by induction on it (`OpenStateShapedOnEntry`).
+passed on its way to `m`, and the states its strands hold have their
+statements' types there (`OpenFit`). A fact of the run whose proof needs
+agreement at an earlier machine is proved by induction on it. The fit of the
+states is part of the run itself: that a host call's writes keep it rests on
+what a call's arguments select, which is proved from the fit at the call.
 The step obligations only pass it on: a frame that waits keeps what its
 return needs in `AllAgree` itself (`PendingHeld`). -/
 inductive AgreedRun (R : Realized C P Ty) : Machine P → Prop
   | start : R.AllAgree (Machine.start R.code) → R.AllShare (Machine.start R.code) →
       AgreedRun R (Machine.start R.code)
   | step {m m' : Machine P} (src : StepSource) : AgreedRun R m → stepAt R.code R.env m src = some m' →
-      R.AllAgree m' → R.AllShare m' → AgreedRun R m'
+      R.AllAgree m' → R.AllShare m' → R.OpenFit m' → AgreedRun R m'
 
 theorem AgreedRun.agree {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.AllAgree m := by
   cases h <;> assumption
 
 theorem AgreedRun.share {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.AllShare m := by
   cases h <;> assumption
+
+theorem AgreedRun.fits {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.OpenFit m := by
+  cases h with
+  | start _ _ =>
+    intro y hy
+    simp only [Machine.start, List.mem_singleton] at hy
+    subst hy
+    exact ⟨fun _ _ _ _ _ _ ho => (by cases ho), fun _ set => (by cases set)⟩
+  | step => assumption
 
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
 invariants hold, as at every machine before it (`AgreedRun`), to `m'`, on the
@@ -1258,7 +1380,7 @@ theorem frameAgrees_of_capturesKept {R : Realized C P Ty}
     (h : frameAgrees R.tc (R.val m g) m'.store trace rootTy b g'.act holes releasing a = true) :
     frameAgrees R.tc (R.val m' g') m'.store trace rootTy b g'.act holes releasing a = true :=
   frameAgrees_of_carried
-    ((capturesKept_of_realizes hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr
+    ((capturesKept_step hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr
       fn j b a hn hb (Realized.ins_of_stateAt hb ha)).1 h
 
 namespace Realized
@@ -1463,7 +1585,7 @@ structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   result : execRow st.reach start m.store [] = .ok store events ctl
   compared : rowCompared (ctxAt R.tc (R.pr fn) b j) R.prog R.nodeOf st.frames (R.val m f) m.store f.act
     (start.storeBefore st.reach f.point m.store) input node.evs events ctl = true
-  records : atomicBindingRecorded f.act node.evs events = true ∧
+  records : atomicBindingRecorded f.act node.evs store events = true ∧
     matchRefRecords R.tc (R.val m f) m.store f.act
       (fun r ts support =>
         transferBindMatches (ctxAt R.tc (R.pr fn) b j) (R.val m f) m.store store f.act input node.evs
@@ -2076,6 +2198,12 @@ def CoveringSelection (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : 
   concretize c.tc val (formationStore entry now act r.root) act r = some outer ∧
   (∀ q ∈ x.places, outer.holds q = true) ∧ (∀ b ∈ x.base?, outer.base? = some b ∨ outer.holds b = true)
 
+/-- The roots are states two bindings of the body's atomic statements open,
+declared with different types: an object keeps the type it was created with
+[SHARE-1], so the bindings name different objects. -/
+def StatesBeside (b : Body Ty) (p q : SRoot) : Prop :=
+  ∃ x y, p = .state x ∧ q = .state y ∧ x ∈ b.atomicBinders ∧ y ∈ b.atomicBinders ∧ b.decl? x ≠ b.decl? y
+
 /-- One of two roots is a reference parameter's referent and the other the
 state an atomic statement of the body opens. -/
 def ParameterBesideState (p q : SRoot) : Prop :=
@@ -2092,11 +2220,20 @@ def RootsBeside (entry now : Store) (act : ActId) (p q : SRoot) : Prop :=
 
 /-- No reference parameter of the body was passed a place in a state that a
 statement binding of the activation names in the store `now` [WAIT-1]. -/
-def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
+def ParametersOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
   ∀ name t binder o ks v z, (name, t, .ref) ∈ b.params → binder ∈ b.atomicBinders →
     now.root? (.binding act binder) = some (.ref ⟨.state o, []⟩ ks) →
     entry.root? (.binding act (entryName name)) = some v →
     (z ∈ v.targets.getD [] ∨ v.basePlace = some z) → z.root ≠ .state o
+
+/-- What the statement bindings of the activation name in the store `now`: no
+state a reference parameter was passed a place in (`ParametersOpened`), and one
+object only by bindings declared alike [SHARE-1]. -/
+def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
+  ParametersOpened b entry now act ∧
+    ∀ x ∈ b.atomicBinders, ∀ y ∈ b.atomicBinders, ∀ o kx ky,
+      now.root? (.binding act x) = some (.ref ⟨.state o, []⟩ kx) →
+      now.root? (.binding act y) = some (.ref ⟨.state o, []⟩ ky) → b.decl? x = b.decl? y
 
 /-- Part 5c4c supplies the two entries for the actual question, in the
 order asked by `judge`, including `separatedBefore`'s cuts. A reference
@@ -2109,13 +2246,7 @@ def RowComparisons (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : Act
       ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
         CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
         (Query.apart r s).holds c.tc val entry act = true) ∨
-      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root))
-
-def Sel.missesBase (x y : Sel) : Prop :=
-  ∀ w ∈ x.places, ∀ b ∈ y.base?, w.covers b = false
-
-def Sel.beside (x y : Sel) : Prop :=
-  (∀ w ∈ x.places, ∀ z ∈ y.places, w.overlaps z = false) ∧ x.missesBase y ∧ y.missesBase x
+      ((ParameterBesideState p.root q.root ∨ StatesBeside c.body p.root q.root) ∧ RootsBeside entry now act p.root q.root))
 
 /-- One comparison handles two paths, either mixed order and two
 covers. Only the arithmetic questions use the entry valuation alone.
@@ -2125,7 +2256,7 @@ case where y has an empty list of places. -/
 def CompareAt (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId) : Prop :=
   (∀ p q x y, c.proves (.apart p q) = true →
     AtComparedCut c.tc val entry now act p x → AtComparedCut c.tc val entry now act q y →
-    x.beside y) ∧
+    x.Apart y) ∧
   (∀ G l r x y, Loc.selectsUnder c.tc val now act G l x → Loc.selectsUnder c.tc val now act G r y →
     (mayProperPrefixAt c l r = false →
       (∀ w ∈ x.places, ∀ z ∈ y.places, machineRel.properPrefix w z = false) ∧ x.missesBase y) ∧
@@ -2837,15 +2968,15 @@ def RowBoundarySelected : Prop :=
             q.covers t = true → t ≠ q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true) ∧
           selectorRootsLive s w.held = true
 
-/-- At a row's end, the declared type the stack gives the object whose state
-the statement open on entry holds (`rootTy`) is that statement binding's
-declared type [SHARE-2]. Each begin checks every statement binding on the
+/-- At a row's end, the declared type the stack gives an object whose state
+the statement open on entry holds (`rootTy`) is the declared type of each of
+the statement's bindings that names it [SHARE-2]. Each begin checks every statement binding on the
 stack that names the object against its creation (`beginAtType`); this
 carries that agreement to the end of a row the statement stays open
 across. `RowHeldFit` reads it to type the places under the open state. -/
 def OpenStateRootTyped : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : String) (t : Ty) (q : Place),
-    d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
+    x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
     d.R.rootTy d.st.frames d.store q.root = some t
 
 /-- Part 6c3: in the input, output and every event prefix of a node
@@ -3119,7 +3250,7 @@ def OtherStrandsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s t : StrandId)
     (st other : Strand P),
     R.StepFrom m s st m' → m'.ended = none → t ≠ s → m.strand? t = some other →
-    m'.strand? t = some other ∧ R.StackAgrees m' (pendingPlaces other.pending) other.frames
+    m'.strand? t = some other ∧ R.StackAgrees m' other.awaited (pendingPlaces other.pending) other.frames
 
 /-- A realized row step that starts a strand keeps the invariant: the
 starting frame goes on at its node's successor, its arguments moved or copied
@@ -3184,28 +3315,73 @@ its binding and ends the joined strands' first activations [WAIT-3]; a step
 of a strand whose atomic statement has begun and not taken effect, which reads
 a guard's word, takes effect, holding the object, and goes on at the
 statement's block, or starts its guard's reads again [SHARE-3]; and a step of
-a strand with no frame or whose row is not defined, which gives no machine. A
-realized run reaches no host statement and no overlap site: `controlMatches`
-admits no control that does (`reached_strands`, `OwnProofs/Strands.lean`). -/
+a strand with no frame or whose row is not defined, which gives no machine. The
+resume of a strand that waited on the host is `HostResumeAgrees`'s. A
+realized run reaches no overlap site: `controlMatches` admits no control that
+does (`reached_strands`, `OwnProofs/Strands.lean`). -/
 def OtherStepsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
     R.StepFrom m s st m' → st.pending = [] →
     ¬ (st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
         R.result m st f = .ok store evs ctl) →
-    R.AllAgree m'
+    ¬ st.atHost → R.AllAgree m'
 
-/-- Block F, part 1: a step of the host keeps the invariant. The host
-produces the outcome of a strand's waiting host call, or terminates the
-execution [HOST-2]. A realized run makes no host call, so the host produces
-nothing in it, and once the host has terminated the execution the invariant
-asks only that the machine keep its trace. Part L6 (#494), which adds the
-host's steps, proves it (`hostStepsAgree`, `OwnProofs/Calls.lean`). -/
+/-- A realized row step that takes an input keeps the invariant: the input's
+value, of the shape of its binding's type, goes to the event's binding [EXEC-7]. -/
+def InputStepAgrees : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (d : Place) (n : P),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.input d n) → R.AllAgree m'
+
+/-- A realized row step whose host call ends the execution keeps the
+invariant, which then asks only that the machine keep its trace [HOST-2]. -/
+def EndExecutionStepAgrees : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (name : String) (args : List Owned) (status : Held) (d : Option Place),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.endExecution name args status d) → R.AllAgree m'
+
+/-- A realized row step that calls a host function keeps the invariant. One
+that waits leaves the frame at the point the call goes on at, but for the
+place its outcome goes to (`Strand.awaited`); one that does not writes what
+the host gives and its outcome in the same step [HOST-2, WAIT-2]. -/
+def HostCallStepAgrees : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (name : String) (args : List Owned) (waits : Bool) (d : Place) (writes : List Place) (n : P),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.host name args waits d writes n) → R.AllAgree m'
+
+/-- The step in which a strand takes the outcome of its host call keeps the
+invariant: the outcome fills the one place the strand's first frame did not
+hold what its state gives it [HOST-2, WAIT-2]. -/
+def HostResumeAgrees : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P),
+    R.StepFrom m s st m' → st.pending = [] → st.atHost → R.AllAgree m'
+
+/-- A step of the host keeps the invariant. The host produces the outcome of
+a strand's waiting host call, which writes what the host gives through the
+call's arguments, or terminates the execution [HOST-2], after which the
+invariant asks only that the machine keep its trace. Both invariants hold of
+every machine so far (`Realized.AgreedRun`), the one the call was made at
+included. -/
 def HostStepsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → R.AllAgree m → (∀ s, src ≠ .strand s) → stepAt R.code R.env m src = some m' →
+    R.Reached m → R.AgreedRun m → (∀ s, src ≠ .strand s) → stepAt R.code R.env m src = some m' →
     R.AllAgree m'
+
+/-- Every step keeps the fit of the states strands hold with their
+statements' types (`Realized.OpenFit`). -/
+def StepsKeepStates : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
+    (src : StepSource),
+    R.Reached m → R.Reached m' → R.AgreedRun m → stepAt R.code R.env m src = some m' → R.OpenFit m'
 
 /-! ## The obligations of the second invariant, one per kind of step
 
@@ -3285,7 +3461,7 @@ def OtherStepsShare : Prop :=
     R.StepFrom m s st m' → st.pending = [] →
     ¬ (st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
         R.result m st f = .ok store evs ctl) →
-    R.AllShare m'
+    ¬ st.atHost → R.AllShare m'
 
 /-- Part 5c5: a realized row step that starts a strand keeps the second
 invariant: the starting frame at its node's successor, and the started
@@ -3307,14 +3483,47 @@ def JoinStepShares : Prop :=
     R.result m st f = .ok store evs ctl → ((∃ n, ctl = .join n) ∨ ∃ d n, ctl = .joinOne d n) →
     R.AllShare m'
 
-/-- Part L6 (#494): a step of the host keeps the second invariant. The host
-produces nothing in a realized run, and once it has terminated the execution
-the invariant asks nothing of the machine (`hostStepsShare`,
-`OwnProofs/Calls.lean`). -/
+/-- A realized row step that takes an input keeps the second invariant. -/
+def InputStepShares : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (d : Place) (n : P),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.input d n) → R.AllShare m'
+
+/-- A realized row step whose host call ends the execution keeps the second
+invariant, which asks nothing of an execution that has ended. -/
+def EndExecutionStepShares : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (name : String) (args : List Owned) (status : Held) (d : Option Place),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.endExecution name args status d) → R.AllShare m'
+
+/-- A realized row step that calls a host function keeps the second
+invariant. -/
+def HostCallStepShares : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (name : String) (args : List Owned) (waits : Bool) (d : Place) (writes : List Place) (n : P),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.host name args waits d writes n) → R.AllShare m'
+
+/-- The step in which a strand takes the outcome of its host call keeps the
+second invariant. -/
+def HostResumeShares : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P),
+    R.StepFrom m s st m' → st.pending = [] → st.atHost → R.AllShare m'
+
+/-- A step of the host keeps the second invariant: what the host writes
+through a call's arguments leaves every frame's references as they were, and
+once the host has terminated the execution the invariant asks nothing of the
+machine. -/
 def HostStepsShare : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → R.AllShare m → (∀ s, src ≠ .strand s) → stepAt R.code R.env m src = some m' →
+    R.Reached m → R.AgreedRun m → (∀ s, src ≠ .strand s) → stepAt R.code R.env m src = some m' →
     R.AllShare m'
 
 /-- A realized row step that gives a further handle keeps the second
@@ -3351,19 +3560,24 @@ machine before it (`Realized.AgreedRun`), by induction on the run from its
 start: each step is of one kind, and that kind's two
 obligations keep them, each strand step's given both at the step's machine
 (`Realized.StepFrom`), with the run so far. A step of the host is `HostStepsAgree`'s and
-`HostStepsShare`'s. A row step's control is one a realized step ends with,
-or one that starts or joins a strand, shares a handle, or begins or completes
-an atomic statement (`stepRealizes_controls`). -/
+`HostStepsShare`'s, and the resume of a strand that waited on the host
+`HostResumeAgrees`'s and `HostResumeShares`'s. A row step's control is one a
+realized step ends with, or one that starts or joins a strand, shares a
+handle, or begins or completes an atomic statement (`stepRealizes_controls`). -/
 theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
     (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
     (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hShareStep : ShareStepAgrees)
     (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees) (hHost : HostStepsAgree)
+    (hInput : InputStepAgrees) (hEnd : EndExecutionStepAgrees) (hCallHost : HostCallStepAgrees)
+    (hResume : HostResumeAgrees)
     (sStart : StartShares) (sOwed : OwedStepShares) (sGoto : GotoStepShares)
     (sExit : ScopeExitStepShares) (sCreate : CreateStepShares) (sCall : CallEntryShares)
     (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
     (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sBeginStep : AtomicBeginStepShares)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
+    (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
+    (sResume : HostResumeShares) (hStates : StepsKeepStates)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m := by
   have hreal := hp.1
@@ -3371,14 +3585,15 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
   intro m₁ m₂ src hreached hafter history hstep
   have hr := hreached.2.2.1
   have hq : R.AllAgree m₁ ∧ R.AllShare m₁ := ⟨history.agree, history.share⟩
-  suffices both : R.AllAgree m₂ ∧ R.AllShare m₂ from .step src history hstep both.1 both.2
+  suffices both : R.AllAgree m₂ ∧ R.AllShare m₂ from
+    .step src history hstep both.1 both.2 (hStates C P Ty R m₁ m₂ src hreached hafter history hstep)
   cases src with
   | host s =>
-    exact ⟨hHost C P Ty R m₁ m₂ (.host s) hreached hq.1 (by intro _ h; cases h) hstep,
-      sHost C P Ty R m₁ m₂ (.host s) hreached hq.2 (by intro _ h; cases h) hstep⟩
+    exact ⟨hHost C P Ty R m₁ m₂ (.host s) hreached history (by intro _ h; cases h) hstep,
+      sHost C P Ty R m₁ m₂ (.host s) hreached history (by intro _ h; cases h) hstep⟩
   | terminate =>
-    exact ⟨hHost C P Ty R m₁ m₂ .terminate hreached hq.1 (by intro _ h; cases h) hstep,
-      sHost C P Ty R m₁ m₂ .terminate hreached hq.2 (by intro _ h; cases h) hstep⟩
+    exact ⟨hHost C P Ty R m₁ m₂ .terminate hreached history (by intro _ h; cases h) hstep,
+      sHost C P Ty R m₁ m₂ .terminate hreached history (by intro _ h; cases h) hstep⟩
   | strand s =>
     have hstep : stepBy R.code R.env m₁ s = some m₂ := hstep
     obtain ⟨_, _, hn⟩ := stepBy_next hstep
@@ -3437,8 +3652,20 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
         | atomicEnd n =>
           exact ⟨hEndStep C P Ty R m₁ m₂ s st f callers store evs n hfrom hpend hmode hfr hres,
             sEndStep C P Ty R m₁ m₂ s st f callers store evs n hfrom hpend hmode hfr hres⟩
+        | input d n =>
+          exact ⟨hInput C P Ty R m₁ m₂ s st f callers store evs d n hfrom hpend hmode hfr hres,
+            sInput C P Ty R m₁ m₂ s st f callers store evs d n hfrom hpend hmode hfr hres⟩
+        | endExecution name args status d =>
+          exact ⟨hEnd C P Ty R m₁ m₂ s st f callers store evs name args status d hfrom hpend hmode hfr hres,
+            sEnd C P Ty R m₁ m₂ s st f callers store evs name args status d hfrom hpend hmode hfr hres⟩
+        | host name args waits d writes n =>
+          exact ⟨hCallHost C P Ty R m₁ m₂ s st f callers store evs name args waits d writes n hfrom hpend hmode hfr hres,
+            sCallHost C P Ty R m₁ m₂ s st f callers store evs name args waits d writes n hfrom hpend hmode hfr hres⟩
         | _ => simp [Control.realizable, Control.concurrent] at hk
-      · exact ⟨hOther C P Ty R m₁ m₂ s st hfrom hpend hrow, sOther C P Ty R m₁ m₂ s st hfrom hpend hrow⟩
+      · by_cases host : st.atHost
+        · exact ⟨hResume C P Ty R m₁ m₂ s st hfrom hpend host, sResume C P Ty R m₁ m₂ s st hfrom hpend host⟩
+        · exact ⟨hOther C P Ty R m₁ m₂ s st hfrom hpend hrow host,
+            sOther C P Ty R m₁ m₂ s st hfrom hpend hrow host⟩
     · exact ⟨hOwed C P Ty R m₁ m₂ s st hfrom hpend, sOwed C P Ty R m₁ m₂ s st hfrom hpend⟩
 
 /-- The reachable-machine result also gives the statement over runs,
@@ -3448,14 +3675,19 @@ theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgree
     (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
     (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hShareStep : ShareStepAgrees)
     (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees) (hHost : HostStepsAgree)
+    (hInput : InputStepAgrees) (hEnd : EndExecutionStepAgrees) (hCallHost : HostCallStepAgrees)
+    (hResume : HostResumeAgrees)
     (sStart : StartShares) (sOwed : OwedStepShares) (sGoto : GotoStepShares)
     (sExit : ScopeExitStepShares) (sCreate : CreateStepShares) (sCall : CallEntryShares)
     (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
     (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sBeginStep : AtomicBeginStepShares)
-    (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare) : FramesAgree := by
+    (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
+    (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
+    (sResume : HostResumeShares) (hStates : StepsKeepStates) : FramesAgree := by
   intro C P Ty _ _ R m hp
   exact (allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hRet hOther hStartStep hJoinStep
-    hShareStep hBeginStep hEndStep hHost sStart sOwed sGoto sExit sCreate sCall sRet sOther sStartStep
-    sJoinStep sShareStep sBeginStep sEndStep sHost R m (Realized.reached_of_premises hp)).agree
+    hShareStep hBeginStep hEndStep hHost hInput hEnd hCallHost hResume sStart sOwed sGoto sExit sCreate sCall sRet sOther sStartStep
+    sJoinStep sShareStep sBeginStep sEndStep sHost sInput sEnd sCallHost
+    sResume hStates R m (Realized.reached_of_premises hp)).agree
 
 end Kernel

@@ -466,14 +466,7 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
   · intro x t q binder decl state_
     have old := opened x t q binder decl state_
     rw [holes] at old
-    obtain ⟨o, rfl⟩ : ∃ o, q = ⟨.state o, []⟩ := by
-      unfold Body.openState at state_
-      rw [binder, Option.bind_some] at state_
-      unfold boundState at state_
-      split at state_
-      · cases state_
-        exact ⟨_, rfl⟩
-      · cases state_
+    obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq state_
     rw [← old]
     exact (holdsFitExcept_congr same (fun j eq => by cases eq)).symm
   · intro g mem valid
@@ -662,7 +655,7 @@ theorem entry_at {l : Place}
 include h in
 /-- The state of the statement open on entry has at the cut the type its fit
 there is of. -/
-theorem open_at {l : Place} (mem : l ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
+theorem open_at {l : Place} (mem : l ∈ d.b.openState d.j d.m.store d.f.act) :
     ∃ t o, l = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames d.store l.root = some t ∧
       holdsFitExcept d.R.tc d.store t l [] = true := by
   have lasting := outside_lasting (RowHeldFit.entry_outside h.row (List.mem_append_right _ mem))

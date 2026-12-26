@@ -15,9 +15,9 @@ every point's state by those rules, in an order the code gives, each state
 from states already computed. Which symbolic code a program's code has is
 the construct table's (parts L2 and L5). `SymRun` is a run of one
 activation over the symbolic code, and `Execution` lists the machines an
-execution passes through. `Describes` (`ReadyArrivals.lean`) states that a
-symbolic code is faithful to the machine, which SAFE-2's assembly
-concludes. `StateLaws` is what part L8 takes from the parts that define the
+execution passes through. `ArrivalsDescribedIn` (`ReadyArrivals.lean`) states
+that a symbolic code is faithful to the machine in one execution, which
+SAFE-2's assembly concludes of those that overlap no members. `StateLaws` is what part L8 takes from the parts that define the
 setting.
 -/
 
@@ -1029,7 +1029,7 @@ def SelectedSource (σ : StateSetting) (st : State σ) (v : SValuation) (s : Sto
 activation-entry leg, when requested, uses its entry version. The
 target is found from the *input* binding, before allocating reads.
 A read at a position a named constant gives also needs the two stores to
-agree on the constants: `State.positionsKept` takes the constant's value at
+agree on the constants: `State.observes` takes the constant's value at
 entry for its value at the point. No step of an execution changes a constant
 (`reaches_keeps_constants`), so every reachable arrival has that agreement. -/
 def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
@@ -1058,7 +1058,7 @@ def FrameSources (σ : StateSetting) (st : State σ) (v : SValuation) (f : RelFr
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
         SelectedSource σ st v (if atEntry then f.entry else f.now) ver e.held ty
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- What part L8 asks of the one derivation (part L9): what it derives in a
 state holds in each frame the state describes in which the obligation's
 reads of roots reach what the frame holds (`frameReads`), each reference it
@@ -1723,7 +1723,8 @@ a measure lies in a word inside its value, the parts of a value lie apart from o
 from the words that give its layout, each step names a part of its own, a
 value of a type holds a value at each part its steps name and has each
 measure of its type, a type with elements has neither fields nor payload
-fields, a lookup reads only the words the setting says it may, the words of a
+fields, two values of an equality type that hold the same variants and
+integers are equal, a lookup reads only the words the setting says it may, the words of a
 layout lie beside the slots, and a named const's bounds hold its folded value
 (L3);
 `sameTy` is
@@ -1870,14 +1871,27 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
-  /-- In a value of a type with elements each offset below the measure `len`
-  selects a slot [TYPE-12] (L3). -/
+  /-- In a value of a type whose subscript selects one element, each offset
+  below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
+  segments counts segments, each of which may be empty. -/
   slot_inside : ∀ (ty el : σ.Ty) (a : Owned) (z n : Int), σ.typed a ty = true → σ.element ty = some el →
+    σ.selectsElement ty = true →
     σ.measure ty "len" a = some n → 0 ≤ z → z < n → (σ.slot ty a z).isSome = true
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
     ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+  /-- Two values of an equality type are equal [OP-16] where, along the steps
+  into fields and payload fields, they hold the same variants and the same
+  integers, and those steps reach all they hold, no part having elements (L3).
+  An equality type has no float among its parts, and a float is not told from
+  another by what the steps compare. -/
+  equal_values : ∀ (ty : σ.Ty) (a b : Owned), σ.isEquality ty = true → σ.typed a ty = true → σ.typed b ty = true →
+    (∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.element u = none) →
+    (∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
+      walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
+      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
+    eqValue a b = true
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
@@ -1906,7 +1920,10 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
 
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, a
-loop's header with its next-header inputs' states, and a call. -/
+loop's header with its next-header inputs' states, and a call. A further
+iteration reads the endpoints a counted loop took as it was entered, and what
+the invariants read, the counter apart, so the names that read them stand for
+the same roots there. -/
 def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) (nexts : List (State σ)) :
     Into σ P → Bool
@@ -1919,16 +1936,20 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups
+    let reads := h.stated.flatMap Stated.readNames
     ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
       (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
-      (headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown names)).getD true
+      ((headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown reads) &&
+        nexts.all fun s => s.namedPlacesKnown h.endpoints &&
+          (h.endpoints ++ reads.filter fun y => ((h.counted.map (·.name)) != some y)).all fun y =>
+            s.names.lookup y == (st.applyAll acts).names.lookup y)).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&
         (callContinuation σ (st.applyAll before) info).actsFormed after).getD true
   | .invariant p acts inv _ => ((lookup p).map fun st =>
     st.actsFormed acts && (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names &&
-      (st.applyAll acts).namedPlacesKnown (Stated.rel inv.rel).names).getD true
+      (st.applyAll acts).namedPlacesKnown (Stated.rel inv.rel).readNames).getD true
 
 /-- A back edge contributes its own acts before the input to a header.
 It is checked with the completed table, outside the forward order. -/

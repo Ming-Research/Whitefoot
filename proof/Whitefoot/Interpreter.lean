@@ -389,7 +389,8 @@ a row's is (`Strand.writes`), so a member reaches the same places under
 either choice and a read-only statement's block writes its state through no
 step.
 
-A host call that waits becomes outstanding and the strand waits legally
+A host call that waits becomes outstanding, its frame moves to the point it
+resumes at, as a call moves its caller's, and the strand waits legally
 until the host produces its outcome (`produceStep`); one that does not wait
 completes in its own step, its outcome produced at once, and may be in a
 member. A host call that ends the execution (`endExecution`) does not
@@ -567,7 +568,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .atomicBegin target header next =>
     if !st.reach.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
     else
-      match beginStatement m s target with
+      match beginStatements m s (header.held target) with
       | .ok m => .next (m.setStrand { st with mode := .atomic target header [] next }) eff
       | .error e => .stop (.stuck e)
   | .atomicEnd next =>
@@ -585,7 +586,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       if st.member then .stop (.stuck whyMemberHost)
       else
         .next ((m.emit s [.hostCall fn args k]).setStrand
-          { st with mode := .host k dest writes next none }) (eff ++ [.host])
+          { st with frames := here next, mode := .host k dest writes next none }) (eff ++ [.host])
     else
       -- A host call that does not wait completes in its own step: the host
       -- produces its outcome and the context resumes with it at once.
@@ -604,7 +605,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       .next ((m.setCounts o { c with inputs := c.inputs + 1 }).setStrand
         { st with frames := here next }) eff
     | .error e => .stop (.stuck e)
-  | .endExecution fn args status =>
+  | .endExecution fn args status _ =>
     if st.member then .stop (.stuck whyMemberHost)
     else
       let c := m.counts o
@@ -659,18 +660,21 @@ def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
 -- spec SHARE-3 8a040f393bd3b2a1
 -- spec SHARE-3 00281fad6c0fb3d0
 -- spec SHARE-3 5a52cd7654cdbef6
-/-- A step of a begun atomic statement on object `o` with header `h`, whose
-guard has read the one-word cells' values `seen` so far. Each word the guard
+/-- A step of a begun atomic statement whose target is object `o`, with header
+`h`, whose guard has read the one-word cells' values `seen` so far. The
+statement holds every object it names, `h.held o`: it waits while another
+strand holds any of them, its guard's test reads the states of all, and only
+the target's state may be written (`StrandReach.writeHolding`). Each word the guard
 reads is a read of its own, a shared effect, before the statement's point;
-the point is a step at which no other statement holds the object and the
-guard's test, on the object's state then and on the values read, is true:
-the statement takes effect there, a shared effect, and holds the object until
+the point is a step at which no other statement holds an object of these and the
+guard's test, on their states then and on the values read, is true: the
+statement takes effect there, one shared effect, and holds the objects until
 it completes. Between a word's read and the point another strand may claim
 the word; a test that is false then reads the words again, and one that is
 false with every word's claims unchanged waits, the strand stopping until a
 step of another strand changes the state its test reads or claims a word. A
 source's header names no word [SHARE-2], so its statement goes to the point at
-once and its false guard waits for a change of the object's state alone. -/
+once and its false guard waits for a change of its objects' states alone. -/
 def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
     (seen : List (Held × Nat)) (next : P) : StrandStep P :=
   let s := st.id
@@ -684,13 +688,13 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
         { st with mode := .atomic o h (seen ++ [(v, n)]) next }) [.shared]
     | _, _, _ => .stop (.stuck "a guard's word read of a place that is no live one-word cell's word")
   | none =>
-    if m.strands.any (fun x => x.id != s && x.holding.contains o) then .stop (.waits (.atomic o))
+    if (h.held o).any (fun i => m.strands.any fun x => x.id != s && x.holding.contains i) then .stop (.waits (.atomic o))
     else
-      match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+      match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
       | .error e => .stop (.stuck e)
       | .ok (true, reads) =>
-        .next ((m.emit s (.atomicEffect o :: reads.map EvKind.access)).setStrand
-          (Strand.goto { st with mode := .run, holding := [o], readOnly := h.readOnly } next)) [.shared]
+        .next ((m.emit s (h.effects o ++ reads.map EvKind.access)).setStrand
+          (Strand.goto { st with mode := .run, holding := h.held o, readOnly := h.readOnly } next)) [.shared]
       | .ok (false, _) =>
         let claimed := (h.words.zip seen).any fun (p, (_, n)) =>
           match p.root with
@@ -1136,7 +1140,7 @@ not defined. A header with no guard has the test that is true. -/
 def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
   match h.words.mapM m.store.get? with
   | some vs =>
-    match evalTest [o] (h.test vs) m.store [] with
+    match evalTest (h.held o) (h.test vs) m.store [] with
     | .ok (b, _) => b
     | .error _ => false
   | none => false

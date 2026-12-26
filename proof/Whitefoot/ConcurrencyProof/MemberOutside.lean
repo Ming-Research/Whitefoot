@@ -241,7 +241,7 @@ theorem noState (he : e ∈ stepEvents u n) (kind : e.kind = .access a) (root : 
         (List.mem_of_find?_eq_some look) active i holds
       rw [foundId look] at under
       exact O.noHolder (strand?_of_nodup (strandIds_nodup O.base) hh) (.inl own) (under.pre (logged O.base))
-    | test look mode _ => exact O.noHolder look (begun_holds mode) (Lineage.self _)
+    | test look mode named _ => exact O.noHolder look (begun_holds mode named) (Lineage.self _)
     | owed _ own => exact O.owed i own.2 own.1
 
 /-- An event of the member before the step, seen from the machine after it. -/
@@ -614,16 +614,16 @@ theorem uses (shared : OfShared n o) (he : e ∈ stepEvents u n) {f : Bool}
     have eq := named rfl
     have sel := (rows _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.2.1
     exact selects all (eq ▸ sel)
-  | begin ran all =>
+  | begin ran selected all =>
     have eq := named rfl
-    have sel := (rows _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.2.1.1
+    have sel := ((rows _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.2.1 _ selected).1
     exact selects all (eq ▸ sel)
   | create absent =>
     have eq := named rfl
     exact fresh (eq ▸ absent)
-  | effect mode =>
+  | effect mode selected =>
     have eq := named rfl
-    exact statement (.inr (by rw [mode, eq]; simp [Mode.begun]))
+    exact statement (.inr (by rw [mode, ← eq]; exact List.contains_iff_mem.mpr selected))
   | complete held =>
     have eq := named rfl
     exact statement (.inl (eq ▸ held))
@@ -650,7 +650,7 @@ theorem standsHere (reach : Reaches c env (Machine.start c) u) (step : stepAt c 
   | held look holds =>
     obtain ⟨_, _, mv⟩ := moves reach step live
     exact .inr (.held look (mv.adds.active _ _ rfl look) holds)
-  | test look mode _ alone => exact .inr (.test look mode fun w hw ne _ => alone w hw ne)
+  | test look mode named _ alone => exact .inr (.test look mode named fun w hw ne _ => alone w hw ne)
   | over owes shared =>
     have zero : OtherStep.Zero u i := by
       obtain ⟨s, x, _, look, over⟩ := owes

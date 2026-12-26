@@ -133,6 +133,10 @@ theorem Only.begun {y : StrandId} {o : ObjId} (h : Only K m.store) (ok : beginSt
   rw [StackOrder.begin_store ok]
   exact h
 
+theorem Only.begins {y : StrandId} {os : List ObjId} (h : Only K m.store) (ok : beginStatements m y os = .ok n) :
+    Only K n.store :=
+  beginStatements_keeps (R := fun u => Only K u.store) (fun _ kept one => kept.begun one) h ok
+
 theorem write_obj {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : ObjId) : n.obj? o = m.obj? o := by
   simp only [lifecycleWrite] at ok
@@ -783,7 +787,7 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
     · split at ok
       · rename_i begun
         cases ok
-        have next := h.begun begun
+        have next := h.begins begun
         exact next
       · cases ok
   | atomicEnd next =>
@@ -833,7 +837,7 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
       have next := h.write write (Fine.none_ sup.delivers)
       exact next
     · cases ok
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · cases ok
@@ -975,15 +979,18 @@ theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈
       · cases ok
         refine h.set (X := { x with
             steps := x.steps + 1
+            frames := { f with point := next } :: callers
             mode := .host (M.counts f.origin).hostCalls dest writes next none })
           store mem ?_ strands (.of rfl rfl rfl fun i w => .inl ?_)
         · (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl
         rcases w with j | named
         · cases j
-        · exact .inr named
+        · refine .inr ?_
+          rw [frames]
+          exact children_moved named
   | input dest next =>
     exact plain (ReplaySteps.input_strands ok) (.row frames mode rfl rfl rfl fun _ => children_moved)
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · cases ok

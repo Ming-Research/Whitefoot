@@ -99,7 +99,7 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
       execRow v.reach (Code.rowAt c f.point f.act) o.varied.store [] = .ok alone evs' ctl' ∧
       execRow v.reach (Code.rowAt c f.point f.act).checkCopyNames o.varied.store [] = .ok alone evs' ctl' ∧
       ctl'.serialKind = ctl.serialKind ∧
-      ((∀ i, ctl' ≠ .atomicEnd i) → (∀ a b i, ctl' ≠ .close a b i) ∧ (∀ fn args s, ctl' ≠ .endExecution fn args s) ∧
+      ((∀ i, ctl' ≠ .atomicEnd i) → (∀ a b i, ctl' ≠ .close a b i) ∧ (∀ fn args s d, ctl' ≠ .endExecution fn args s d) ∧
         SerialEffects.ofRow evs' ++ SerialEffects.added ctl' =
           SerialEffects.ofRow evs ++ SerialEffects.added ctl ∧
         ∀ i, SerialEffects.claimed (RowEvent.accesses evs') i = SerialEffects.claimed (RowEvent.accesses evs) i) ∧

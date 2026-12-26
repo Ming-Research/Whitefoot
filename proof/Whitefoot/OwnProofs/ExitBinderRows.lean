@@ -103,9 +103,8 @@ theorem ordinary_keeps_open {u : Store} {es : List RowEvent} {ctl : Control P} {
   rw [hcb] at own
   have hyx : x = y := (Root.binding.inj h).2
   rw [← hyx] at hy
-  obtain ⟨h1, g1, heq⟩ := Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
-    (own e he) (List.mem_of_getElem? hn) he hx hy
-  exact (quiet e he).1 x h1 g1 heq
+  exact Ev.not_begun (quiet e he).1 x (Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
+    (own e he) (List.mem_of_getElem? hn) he hx hy)
 
 end BinderRows
 end Kernel

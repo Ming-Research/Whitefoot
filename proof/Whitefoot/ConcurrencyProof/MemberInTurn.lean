@@ -42,8 +42,8 @@ theorem counts_only {k : EvKind} (h : k = .share o ∨ k = .atomicBegin o ∨ k 
     k.countsHandles = true ∧ k.boundsLife = false := by
   rcases h with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
 
-theorem statement_only {k : EvKind} (h : k = .atomicEffect o ∨ k = .atomicEnd o) : k.boundsLife = false := by
-  rcases h with rfl | rfl <;> rfl
+theorem statement_only {k : EvKind} (h : (∃ point, k = .atomicEffect o point) ∨ k = .atomicEnd o) : k.boundsLife = false := by
+  rcases h with ⟨_, rfl⟩ | rfl <;> rfl
 
 /-- A shared object whose last handle a step ended has none after it. -/
 theorem last_zero (mem : o ∈ lastSharedEnds m m₁) : OtherStep.Zero m₁ o := by
@@ -163,19 +163,19 @@ theorem useOld {e : Event} (he : e ∈ stepEvents n m₂) {b : Bool} (use : e.ki
     have sel := rows.2.2.2.1
     rw [← eq]
     exact T.selects_old U sel (reads all) (HandleOrder.links_of rows.2.2.1)
-  | begin ran all =>
+  | begin ran selected all =>
     have eq := named rfl
     have rows := U.facts.faithful.stayLocal.1 n x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row
-    have sel := rows.2.2.2.1.1
+    have sel := (rows.2.2.2.1 _ selected).1
     rw [← eq]
     exact T.selects_old U sel (reads all) (HandleOrder.links_of rows.2.2.1)
   | create fresh =>
     have eq := named rfl
     rw [eq] at fresh
     exact absurd fresh there
-  | effect mode =>
+  | effect mode selected =>
     have eq := named rfl
-    exact statement (.inr (by rw [mode, eq]; simp [Mode.begun]))
+    exact statement (.inr (by rw [mode, ← eq]; exact List.contains_iff_mem.mpr selected))
   | complete held =>
     have eq := named rfl
     rw [eq] at held

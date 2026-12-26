@@ -191,11 +191,10 @@ theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.
   · obtain ⟨i, _, _, eq, _⟩ :=
       RowPrefixReferencesProof.tail_record d.toRowRun (StackOrder.passedOutsideAt d.reached d.f.act) tr
     exact .inr (.inr ⟨i, (Root.binding.inj eq).2⟩)
-  · obtain ⟨y, p, guards, last, eq⟩ := atomicBindMatches_root atomic
+  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root atomic
     rw [(Root.binding.inj eq).2]
     have binder : y ∈ d.b.atomicBinders :=
-      List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode,
-        List.mem_filterMap.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩⟩
+      Body.mem_atomicBinders.mpr ⟨d.node, List.mem_of_getElem? d.atNode, e, Ev.mem_of_getLast? last, begun⟩
     exact .inl (RowEditEvents.atomic_ref d.toRowRun binder)
   · rw [(Root.binding.inj eq).2]
     exact .inl (RowBinding.binding_declared (d := d.toRowRun) (e := e) (by simp [split]) (List.mem_of_getElem? binder))
@@ -280,6 +279,9 @@ private theorem lands_of {t : History} {h : List ObjId} {callers : List (Frame P
     obtain ⟨⟨k, hk, _⟩, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, trivial⟩
   case atomicEnd n => exact go n stays
+  case input n => exact go n stays
+  case host n => exact go n stays
+  case endExecution => exact True.intro
   all_goals exact stays.elim
 
 /-! ## The frames a step begins -/
@@ -375,7 +377,7 @@ def nameTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
   landing reach run _ res _ input := by
     obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input
     exact lands_of body names stays
-  call reach run _ res _ _ hN _ := by
+  call reach run _ res _ _ hN _ _ := by
     rw [hN]
     exact call_names reach run res
   start reach run _ res _ _ hN _ := by

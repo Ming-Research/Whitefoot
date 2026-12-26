@@ -522,7 +522,7 @@ private theorem rowStorage {t : Strand P} {f : Frame P} {env : Env} {evs : List 
     · simpa [Access.admitted, root] using read
     · unfold StrandReach.writeHolding at write
       split at write <;> simp [Access.admitted, root] at write
-      exact write
+      exact List.mem_of_mem_take write
   | frozen w =>
     simp only [HandleSource, root] at source
     exact ⟨f, frame, selected source.1⟩
@@ -748,8 +748,9 @@ private theorem shared (h : Keeps m n) {hs : List ObjId} {x : ObjId} {p : Place}
   split at ok <;> try contradiction
   exact ((h.obj _ _).emit _ _).write ok
 
-private theorem beginAtomic (h : Keeps m n) {x : ObjId}
-    (ok : beginStatement n s x = .ok u) : Keeps m u := by
+private theorem beginAtomic (h : Keeps m n) {xs : List ObjId}
+    (ok : beginStatements n s xs = .ok u) : Keeps m u := by
+  refine beginStatements_keeps (R := fun v => Keeps m v) (fun _ h ok => ?_) h ok
   unfold beginStatement at ok
   repeat' split at ok
   all_goals first | contradiction | (cases ok; exact (h.obj _ _).emit _ _)
@@ -1150,7 +1151,7 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
   cases ctl with
   | ret => exact returned ok ht.1 rest step
   | overlap => exact overlap ok ht head rest step
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at step
     split at step
     · contradiction
@@ -1240,7 +1241,7 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
     all_goals first
       | contradiction
       | (cases step
-         refine Keeps.control (Keeps.set ((h.count _ _ ?_).emit _ _) _ ht)
+         refine Keeps.control (Keeps.set ((h.count _ _ ?_).emit _ _) _ (here next))
          exact Nat.le_refl _)
       | (cases step
          refine Keeps.control
@@ -1279,7 +1280,7 @@ private theorem atomic {i : ObjId} {header : Atomic} {seen : List (Held × Nat)}
     split at step <;> try contradiction
     · cases step
       exact (h.emit _ _).set _ (Thread.goto (t := {t with
-        mode := .run, holding := [i], readOnly := header.readOnly}) ht next)
+        mode := .run, holding := header.held i, readOnly := header.readOnly}) ht next)
     · split at step <;> try contradiction
       cases step
       exact h.set _ ht

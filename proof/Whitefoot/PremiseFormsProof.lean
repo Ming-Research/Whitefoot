@@ -433,17 +433,17 @@ theorem rowSources_of_rowSourcesB {env env' : Env} {m : Machine P} {st : Strand 
         simp only [List.contains_iff_mem] at hsel
         exact hout o hsel
       | atomicBegin o _ _ =>
-        simp only [Bool.and_eq_true, List.contains_iff_mem] at hsel
-        exact And.intro (hout o hsel.1) hsel.2
+        simp only [List.all_eq_true, Bool.and_eq_true, List.contains_iff_mem] at hsel
+        exact fun i mem => And.intro (hout i (hsel i mem).1) (hsel i mem).2
       | _ => trivial
 
 theorem Strand.reach_redirect (st : Strand P) : st.reach.redirect = st.redirect := by
   unfold Strand.reach
   split <;> rfl
 
-theorem Strand.reach_holding_one (st : Strand P) (o : ObjId) :
-    ({ st with holding := [o] } : Strand P).reach.holding = [o] := by
-  simp [Strand.reach]
+theorem Strand.reach_holding_held (st : Strand P) (h : Atomic) (o : ObjId) :
+    ({ st with holding := h.held o } : Strand P).reach.holding = h.held o := by
+  simp [Strand.reach, Atomic.held]
 
 /-- What `rowsStayLocalAt` says of a strand that runs a row and takes its
 step under the form's environment: the row's sources (`rowSourcesB`). -/
@@ -505,8 +505,8 @@ theorem rowsStayLocalAt_test {c : C} {e : Env} {m : Machine P} (h : rowsStayLoca
     {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (hmode : st.mode = .atomic o hd seen next) (hf : st.frames = f :: callers)
     (hlen : seen.length = hd.words.length) {b : Bool} {reads : List Access}
-    (htest : evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .ok (b, reads)) :
-    ((stepBy c e m st.id).isSome = true → HandleSources m { st with holding := [o] } f reads) ∧
+    (htest : evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .ok (b, reads)) :
+    ((stepBy c e m st.id).isSome = true → HandleSources m { st with holding := hd.held o } f reads) ∧
       ∀ r ∈ reads, LocalTo [m.store] f.act st.reach.redirect r.place := by
   have hx := List.all_eq_true.mp h st hst
   have hb : (seen.length == hd.words.length) = true := by simp [hlen]
@@ -521,13 +521,13 @@ theorem rowsStayLocalAt_test {c : C} {e : Env} {m : Machine P} (h : rowsStayLoca
   | some _ =>
     rw [hs] at hhand
     simp only [Option.isNone, Bool.false_or] at hhand
-    cases hr : readHandles? m [o] reads [] with
+    cases hr : readHandles? m (hd.held o) reads [] with
     | none => simp [hr] at hhand
     | some out =>
-      have hredir : ({ st with holding := [o] } : Strand P).reach.redirect = st.reach.redirect := by
+      have hredir : ({ st with holding := hd.held o } : Strand P).reach.redirect = st.reach.redirect := by
         simp only [Strand.reach_redirect]
-      obtain ⟨hsrc, _⟩ := readHandles_sound (m := m) (st := { st with holding := [o] }) (f := f) reads [] [] out
-        (fun a ha => by rw [hredir]; exact hloc' a ha) (by rw [Strand.reach_holding_one]; exact hr)
+      obtain ⟨hsrc, _⟩ := readHandles_sound (m := m) (st := { st with holding := hd.held o }) (f := f) reads [] [] out
+        (fun a ha => by rw [hredir]; exact hloc' a ha) (by rw [Strand.reach_holding_held]; exact hr)
         (fun o ho => by cases ho)
       simp only [List.nil_append] at hsrc
       exact And.intro hsrc (fun p hp => by cases hp)

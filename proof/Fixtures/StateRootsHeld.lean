@@ -108,7 +108,7 @@ def passState (viaHolder : Bool) : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.formRef "r" (via "v")] [3],
       nd [.call 1 [.ref (via (if viaHolder then "r" else "v"))] [] none false] [4],
       nd [.atomicEnd "v"] [5],
@@ -141,7 +141,7 @@ def selfPass : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("total", "u64", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.call 1 [.own (lit (bool true)), .ref (via "v")] [] (some "total") false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
@@ -170,7 +170,7 @@ def emptyRange : Lowered :=
         ("view", "Range<u64>", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.formRange "view" (via "v") 0 0] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -201,7 +201,7 @@ def extraTarget : Lowered := { prog := [{
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
     nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (B "x")] [5],
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [3],
-    nd [.atomicBegin "v" (B "h") []] [4],
+    nd [.atomicBegin "v" (B "h") {}] [4],
     nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (via "v")] [5],
     nd [.scopeExit [["r", "x", "h"]]] [6],
     nd [retStatus 0] []] }] }
@@ -380,11 +380,11 @@ def twoStatements : Lowered := { prog := [{
     ("q", "u64", .ref)],
   nodes := [
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-    nd [.atomicBegin "v" (B "h") []] [2],
+    nd [.atomicBegin "v" (B "h") {}] [2],
     nd [.formRef "r" (via "v")] [3],
     nd [.atomicEnd "v"] [4],
     nd [.scopeExit [["v"]]] [5],
-    nd [.atomicBegin "w" (B "h") []] [6],
+    nd [.atomicBegin "w" (B "h") {}] [6],
     nd [.formRef "q" (via "w")] [7],
     nd [.atomicEnd "w"] [8],
     nd [.scopeExit [["w"]]] [9],
@@ -461,7 +461,7 @@ def joinInCallee (one : Bool) : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.call 1 [.ref (via "v")] [] none false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
@@ -524,7 +524,7 @@ def updateState : Lowered := { prog := [
   { locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.update (via "v" [.field 0]) 1 [] []] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],

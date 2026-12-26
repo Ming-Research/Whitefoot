@@ -164,23 +164,23 @@ theorem extend {r : Root} {o : ObjId} : ∀ (new : List Event) {t : History} {i 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st y : Strand P} {o : ObjId} {g : Frame P} {x : String}
 
-/-- Strand `y` waits, its running frame `g` at the begin of the statement that
-binds `x`, for the guard to take effect on the object `o`. -/
+/-- Strand `y` waits, its running frame `g` at the begin of a statement that
+binds `x`, for the guard to take effect on its objects, of which `o` is one. -/
 def Waits (R : Realized C P Ty) (y : Strand P) (o : ObjId) (g : Frame P) (x : String) : Prop :=
-  (∃ hd seen next, y.mode = .atomic o hd seen next) ∧ (∃ rest, y.frames = g :: rest) ∧ Pr.BeginAt R g x
+  (∃ t hd seen next, y.mode = .atomic t hd seen next ∧ o ∈ hd.held t) ∧ (∃ rest, y.frames = g :: rest) ∧ Pr.BeginAt R g x
 
 /-- Every waiting statement's binding holds a valid reference. -/
 def Valid (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, ∀ o g x, Waits R y o g x → refValid m.trace (.binding g.act x) = true
 
 /-- That reference is the one the trace last recorded there, to the state of
-the statement's object. -/
+one of the statement's objects. -/
 theorem bound (reach : R.Reached m) (mem : y ∈ m.strands) (waits : Waits R y o g x) :
-    ∃ i, lastBind m.trace (.binding g.act x) = some (i, [⟨.state o, []⟩], ⟨none, []⟩) := by
-  obtain ⟨⟨hd, seen, next, mode⟩, ⟨rest, frames⟩, begins⟩ := waits
-  have held := (Hold.hold_inv reach).wr y mem o hd seen next g rest mode frames x begins
-  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reach _ _ [⟨.state o, []⟩] held rfl
-  exact ⟨i, last⟩
+    ∃ k, Waits R y k g x ∧ ∃ i, lastBind m.trace (.binding g.act x) = some (i, [⟨.state k, []⟩], ⟨none, []⟩) := by
+  obtain ⟨⟨t, hd, seen, next, mode, _⟩, ⟨rest, frames⟩, begins⟩ := waits
+  obtain ⟨k, hk, held⟩ := ((Hold.hold_inv reach).wr y mem t hd seen next g rest mode frames).2.1 x begins
+  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reach _ _ [⟨.state k, []⟩] held rfl
+  exact ⟨k, ⟨⟨t, hd, seen, next, mode, hk⟩, ⟨rest, frames⟩, begins⟩, i, last⟩
 
 /-! ## A step keeps every waiting binding -/
 
@@ -189,7 +189,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
     (pending : st.pending = p :: tail) (mem : y ∈ m.strands) (waits : Waits R y o g x) :
     ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, Keeps (.binding g.act x) o e := by
   obtain ⟨reach, agree, found, step, _⟩ := id h
-  obtain ⟨⟨hd, seen, next, mode⟩, ⟨rest, frames⟩, begins⟩ := waits
+  obtain ⟨⟨t, hd, seen, next, mode, held⟩, ⟨rest, frames⟩, begins⟩ := waits
   obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit step
   have live := (stepStrand_next_shape taken).1
   have shape := (reached_inv1 reach.1 reach.2.2.1).1
@@ -229,11 +229,9 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
           (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans
             (ExitOthers.strand_id found)
         obtain rfl := self (by rw [← act]; exact fid)
-        obtain ⟨fn, j, b, node, point, body, atNode, place, guard, last⟩ := begins
-        have binder : x ∈ b.atomicBinders := by
-          unfold Body.atomicBinders
-          exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? atNode,
-            List.mem_filterMap.mpr ⟨.atomicBegin x place guard, Ev.mem_of_getLast? last, rfl⟩⟩
+        obtain ⟨fn, j, b, node, point, body, atNode, e, last, begun⟩ := begins
+        have binder : x ∈ b.atomicBinders :=
+          Body.mem_atomicBinders.mpr ⟨node, List.mem_of_getElem? atNode, e, Ev.mem_of_getLast? last, begun⟩
         exact (Hold.hold_inv reach).pn _ mem g rest frames q walk (by rw [pending]; exact List.mem_cons_self) x
           same fn j b point body binder
       · exact finished a _ ours none
@@ -245,7 +243,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
           obtain ⟨ob, there, dead⟩ := ExitHistory.pendingObjectsEnded reach st acts
             (⟨ObjKind.root .shared o', []⟩ : Place) walk .shared o' (by rw [pending]; exact List.mem_cons_self) rfl
           obtain ⟨ob', there', alive⟩ := reach.statementsLive y mem o'
-            (.inr (by rw [mode]; simp [Mode.begun]))
+            (.inr (by rw [mode]; exact List.contains_iff_mem.mpr held))
           rw [there] at there'
           obtain rfl := Option.some.inj there'
           rw [dead] at alive
@@ -284,7 +282,7 @@ theorem step_keeps (h : R.StepFrom m s st m') (mem : y ∈ m.strands) (waits : W
   | cons p tail => exact owed_keeps h pending mem waits
   | nil =>
     obtain ⟨reach, _, found, step, _⟩ := id h
-    obtain ⟨⟨hd, seen, next, mode⟩, ⟨rest, frames⟩, _⟩ := waits
+    obtain ⟨⟨t, hd, seen, next, mode, _⟩, ⟨rest, frames⟩, _⟩ := waits
     obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
     obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
     obtain rfl := Option.some.inj (found.symm.trans found')
@@ -311,8 +309,8 @@ theorem step_keeps (h : R.StepFrom m s st m') (mem : y ∈ m.strands) (waits : W
 the step ran the row of the statement's begin. -/
 theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : Waits R y o g x) :
     (∃ z ∈ m.strands, Waits R z o g x) ∨
-      ∃ callers store evs hd n, st.pending = [] ∧ st.mode = .run ∧ st.frames = g :: callers ∧
-        R.result m st g = .ok store evs (.atomicBegin o hd n) := by
+      ∃ callers store evs t hd n, st.pending = [] ∧ st.mode = .run ∧ st.frames = g :: callers ∧
+        R.result m st g = .ok store evs (.atomicBegin t hd n) := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
@@ -321,14 +319,14 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
   have there : y ∈ n.strands := by
     rw [eq] at mem
     exact mem
-  obtain ⟨⟨hd, seen, next, mode⟩, ⟨rest, frames⟩, begins⟩ := id waits
+  obtain ⟨⟨t, hd, seen, next, mode, held⟩, ⟨rest, frames⟩, begins⟩ := id waits
   -- a step that keeps the strand's mode and frames, and one that leaves it in another mode
   have stayed : ∀ {m₃ : Machine P} {X : Strand P}, n = m₃.setStrand X → m₃.strands = m.strands →
       X.mode = st.mode → X.frames = st.frames → ∃ z ∈ m.strands, Waits R z o g x := by
     intro m₃ X moved kept sameMode sameFrames
     rw [moved, setStrand_strands, kept] at there
     rcases mem_setL there with ⟨rfl, _⟩ | ⟨old, _⟩
-    · exact ⟨st, acts, ⟨hd, seen, next, sameMode.symm.trans mode⟩, ⟨rest, sameFrames.symm.trans frames⟩, begins⟩
+    · exact ⟨st, acts, ⟨t, hd, seen, next, sameMode.symm.trans mode, held⟩, ⟨rest, sameFrames.symm.trans frames⟩, begins⟩
     · exact ⟨y, old, waits⟩
   have running : ∀ {X : Strand P}, n.strands = setL m.strands X →
       (∀ o hd seen next, X.mode ≠ .atomic o hd seen next) → ∃ z ∈ m.strands, Waits R z o g x := by
@@ -367,7 +365,7 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
     rcases shape.mode with run | ⟨f, below, ids, nx, stack, join, _⟩ |
-        ⟨f, below, o', hd', seen', nx, stack, atomic, _, _⟩
+        ⟨f, below, o', hd', seen', nx, stack, atomic, _, _⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
     · obtain ⟨f, callers, store, evs, ctl, stack, res⟩ := row_of_stepFrom h pending run
       have calm : ∀ o hd seen next, st.mode ≠ .atomic o hd seen next := by
         intro _ _ _ _ same
@@ -444,8 +442,24 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
           change f :: callers = g :: rest at frames
           cases mode
           cases frames
-          exact .inr ⟨_, _, _, _, _, rfl, run, stack, res⟩
+          exact .inr ⟨_, _, _, _, _, _, rfl, run, stack, res⟩
         · exact .inl ⟨y, old, waits⟩
+      case input =>
+        have strands := ctlInput_strands control
+        rw [rows, same] at strands
+        exact .inl (running strands calm)
+      case host =>
+        obtain ⟨_, strands, waited⟩ := ctlHost_strands control
+        rw [rows, same] at strands
+        refine .inl (running strands fun _ _ _ _ e => ?_)
+        rcases waited with ⟨_, now⟩ | ⟨_, now⟩
+        · exact calm _ _ _ _ (now.symm.trans e)
+        · cases now.symm.trans e
+      case endExecution =>
+        have strands := ctlEnd_strands control
+        rw [rows, same] at strands
+        rw [strands] at there
+        exact .inl ⟨y, there, waits⟩
       all_goals simp [Control.realizable, Control.concurrent] at kind
     · obtain ⟨X, strands, _, _, _, _, _, _, _, now, _⟩ :=
         joining_strands live found going supplied pending join stack taken
@@ -459,27 +473,31 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
         rcases mem_setL there with ⟨rfl, _⟩ | ⟨old, _⟩
         · rw [now] at mode
           cases mode
-          exact .inl ⟨st, acts, ⟨_, _, _, atomic⟩, ⟨rest, still.symm.trans frames⟩, begins⟩
+          exact .inl ⟨st, acts, ⟨_, _, _, _, atomic, held⟩, ⟨rest, still.symm.trans frames⟩, begins⟩
         · exact .inl ⟨y, old, waits⟩
       · refine .inl (running strands fun _ _ _ _ e => ?_)
         rw [now] at e
         cases e
+    · have strands := resumed_strands live found going supplied pending stack host taken
+      refine .inl (running strands fun _ _ _ _ e => ?_)
+      change Mode.run = _ at e
+      cases e
 
 /-! ## The begin -/
 
-/-- The row of a begin leaves its statement's binding valid. -/
-private theorem row_valid (d : RowDone C P Ty) {place : RPlace Ty} {guard : List (RPlace Ty)}
-    (last : d.node.evs.getLast? = some (.atomicBegin x place guard)) :
+/-- The row of a begin leaves each of its statement's bindings valid. -/
+private theorem row_valid (d : RowDone C P Ty) {t : String} {place : RPlace Ty} {guard : AtomicHead Ty}
+    (last : d.node.evs.getLast? = some (.atomicBegin t place guard)) {q : RPlace Ty} (hx : (x, q) ∈ guard.named t place) :
     refValid (RowControl.rowMachine d).trace (.binding d.f.act x) = true := by
   have only := StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) rfl
   have after := RowControl.after_row d rowEventsAgreeShared
-  have output : d.output = d.input.bindRef x [.path ⟨.state x, []⟩] := by
+  have output : d.output = d.input.bindStates (guard.named t place) := by
     rw [d.output_after, only]
     rfl
   rw [output] at after
   have named : ({ name := x, targets := [.path ⟨.state x, []⟩] } : Holder Ty) ∈
-      (d.input.bindRef x [.path ⟨.state x, []⟩]).holders := by
-    simp [AState.bindRef]
+      (d.input.bindStates (guard.named t place)).holders := by
+    exact AState.mem_bindStates.mpr (.inr ⟨(x, q), hx, rfl⟩)
   unfold frameAgrees at after
   simp only [Bool.and_eq_true] at after
   have held := List.all_eq_true.mp after.2 _ named
@@ -492,12 +510,13 @@ private theorem row_valid (d : RowDone C P Ty) {place : RPlace Ty} {guard : List
   · cases held
 
 private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)} {store : Store}
-    {evs : List RowEvent} {hd : Atomic} {n : P} (pending : st.pending = []) (mode : st.mode = .run)
-    (frames : st.frames = g :: callers) (res : R.result m st g = .ok store evs (.atomicBegin o hd n))
+    {evs : List RowEvent} {t : ObjId} {hd : Atomic} {n : P} (pending : st.pending = []) (mode : st.mode = .run)
+    (frames : st.frames = g :: callers) (res : R.result m st g = .ok store evs (.atomicBegin t hd n))
     (begins : Pr.BeginAt R g x) : refValid m'.trace (.binding g.act x) = true := by
   have running := SharesKept.running_of h pending mode frames
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of h.1 running res
-  obtain ⟨fn', j', b', node', point, body, atNode, place, guard, last⟩ := begins
+  obtain ⟨fn', j', b', node', point, body, atNode, _, last, begun⟩ := begins
+  obtain ⟨_, place, guard, _, rfl, named⟩ := Ev.begin_of_begun begun
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at'.point.symm.trans point))
   obtain rfl := Option.some.inj (at'.body.symm.trans body)
   obtain rfl := Option.some.inj (at'.atNode.symm.trans atNode)
@@ -505,16 +524,16 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
     rw [last] at same
     cases same
   have valid : refValid (m.afterRow s store evs).trace (.binding g.act x) = true :=
-    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2.1 running frames res at' ordinary) last
+    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2.1 running frames res at' ordinary) last named
   obtain ⟨_, _, control, eq⟩ := rowStep_of_stepFrom h pending mode frames res
   simp only [applyControl] at control
   split at control
   · cases control
   split at control
-  · rename_i mc begun
+  · rename_i mc began
     cases control
     obtain ⟨new, grows, inert⟩ :=
-      (RowControl.begin_extends begun).trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
+      (RowControl.begins_extends began).trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
     rw [eq]
     show refValid mc.trace _ = true
@@ -526,12 +545,32 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
 
 private theorem step_valid (h : R.StepFrom m s st m') (old : Valid R m) : Valid R m' := by
   intro y mem o g x waits
-  rcases waits_from h mem waits with ⟨z, before, waited⟩ | ⟨_, _, _, _, _, pending, mode, frames, res⟩
-  · obtain ⟨new, grows, keeps⟩ := step_keeps h before waited
-    obtain ⟨_, last⟩ := bound h.1 before waited
+  rcases waits_from h mem waits with ⟨z, before, waited⟩ | ⟨_, _, _, _, _, _, pending, mode, frames, res⟩
+  · obtain ⟨_, waited, _, last⟩ := bound h.1 before waited
+    obtain ⟨new, grows, keeps⟩ := step_keeps h before waited
     rw [grows]
-    exact extend new last (old z before o g x waited) keeps
+    exact extend new last (old z before _ g x waited) keeps
   · exact begun_valid h pending mode frames res waits.2.2
+
+/-- The strand that waits for the host's outcome waits at no atomic statement,
+and the host writes nothing another strand's binding rests on. -/
+private theorem production_valid (reach : R.Reached m) (record : m.record = true)
+    (step : stepAt R.code R.env m (.host s) = some m') (old : Valid R m) : Valid R m' := by
+  obtain ⟨st, k, dest, writes, next, live, _, _, named, _, _, strands⟩ := HostCalls.produced_strands step
+  intro y mem o g x waits
+  rw [strands] at mem
+  rcases HostCalls.mem_setL mem with rfl | ⟨before, ne⟩
+  · obtain ⟨⟨_, _, _, _, mode, _⟩, _⟩ := waits
+    cases mode
+  · obtain ⟨_, waits, _, last⟩ := bound reach before waits
+    have here : m.strand? y.id = some y := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 before
+    obtain ⟨_, ⟨_, frames⟩, _⟩ := id waits
+    have own : g.act.1 = y.id :=
+      ExitHistory.frame_ids reach live before g (by rw [frames]; exact List.mem_cons_self)
+    obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach record step
+      (fun same => ne (same.trans named.symm)) here).events
+    rw [grows]
+    exact extend new last (old y before _ g x waits) fun e he => keeps_of_quiet (apart e he) own
 
 private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R m := by
   induction run with
@@ -539,9 +578,9 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
     intro y mem o g x waits
     simp only [Machine.start, List.mem_singleton] at mem
     subst mem
-    obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
+    obtain ⟨⟨_, _, _, _, mode, _⟩, _⟩ := waits
     cases mode
-  | @step m m' src run step _ _ old =>
+  | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) step
     cases src with
     | strand s =>
@@ -549,14 +588,14 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
       obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
       exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.2.2.2.2⟩ (old here)
-    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+    | host s => exact production_valid here run.agree.1 step (old here)
     | terminate =>
       obtain ⟨status, _, _, strands, _, _, _, grows⟩ := stepAt_terminate step
       intro y mem o g x waits
       rw [strands] at mem
-      obtain ⟨_, last⟩ := bound here mem waits
+      obtain ⟨_, waits, _, last⟩ := bound here mem waits
       have more := extend [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }] last
-        (old here y mem o g x waits) fun e he => by
+        (old here y mem _ g x waits) fun e he => by
           rw [List.mem_singleton.mp he]
           exact ⟨⟨nofun, nofun, nofun, nofun⟩, nofun, nofun, nofun⟩
       rw [grows run.agree.1]
@@ -564,12 +603,12 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
       simp
 
 /-- In an agreed run, a strand that waits for an atomic statement to take
-effect holds a valid reference in the statement's binding. -/
+effect holds a valid reference in each of the statement's bindings. -/
 theorem _root_.Kernel.atomicBindingValid (reach : R.Reached m) (run : R.AgreedRun m) (mem : y ∈ m.strands)
     {hd : Atomic} {seen : List (Held × Nat)} {next : P} {rest : List (Frame P)}
     (mode : y.mode = .atomic o hd seen next) (frames : y.frames = g :: rest) (begins : Pr.BeginAt R g x) :
     refValid m.trace (.binding g.act x) = true :=
-  run_valid reach run y mem o g x ⟨⟨hd, seen, next, mode⟩, ⟨rest, frames⟩, begins⟩
+  run_valid reach run y mem o g x ⟨⟨o, hd, seen, next, mode, hd.target_mem_held o⟩, ⟨rest, frames⟩, begins⟩
 
 end WaitingValid
 end Kernel

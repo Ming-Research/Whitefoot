@@ -214,8 +214,9 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
             rw [body] at hb
             obtain rfl := Option.some.inj hb
             exact name ▸ hx
-          · intro y eq e he p q begins
-            exact quiet k hk (Root.binding.inj eq).1 y p q (begins ▸ he)
+          · intro y eq e he begun
+            obtain ⟨z, p, q, _, begins, _⟩ := Ev.begin_of_begun begun
+            exact quiet k hk (Root.binding.inj eq).1 z p q (begins ▸ he)
         have eq : u.root? (.binding k.act x) = m.store.root? (.binding k.act x) := same
         simp only [eq]
   | _ => rfl
@@ -281,7 +282,7 @@ theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.fram
       obtain ⟨x, found, decl⟩ := Option.bind_eq_some_iff.mp named
       have held := List.find?_some found
       refine ⟨k, b, x, ⟨st, mem, sub k hk, fn, j, hp, hb, List.mem_of_find?_eq_some found⟩,
-        beq_iff_eq.mp held, ?_⟩
+        ⟨[], beq_iff_eq.mp held⟩, ?_⟩
       split at decl
       · rename_i eq
         cases decl
@@ -645,14 +646,15 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
       cases no
     · exact off (by rw [← (ov_covers_iff.mp (ov_covers_trans hit over)).1]; exact named)
 
-/-- A key set an argument of the frame was passed with is kept [PRE-1]: it is
-apart from what the frame may write, and so from what the running row does. -/
-theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
-    (foot : Foot d.R (g :: rest) y.root) : (limits d).kept (y.below [Layout.slots]) := by
+/-- A key set an argument of the frame was passed with is apart from what the
+frame may write [PRE-1], and so from each place under one the frame above it
+writes. -/
+theorem entry_key_apart {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
+    (foot : Foot d.R (g :: rest) y.root) (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) :
+    q.covers y = false := by
   obtain ⟨away, clear⟩ := passed y entry
-  refine ⟨h.outside foot, .inl fun p covered _ x cover lt hit => ?_⟩
-  have top := ov_covers_trans hit (above_slots cover lt)
-  rcases h.apart p covered with ⟨w, hw, over⟩ | off
+  refine Bool.eq_false_iff.mpr fun top => ?_
+  rcases place with ⟨w, hw, over⟩ | off
   · have wy := ov_covers_trans over top
     have wroot : y.root = w.root := (ov_covers_iff.mp wy).1
     have cov := (h.waits.allows w hw).1
@@ -685,6 +687,14 @@ theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passe
       rw [ov_covers_trans hc wy] at no
       cases no
   · exact off (by rw [← (ov_covers_iff.mp top).1]; exact foot)
+
+/-- So the row that runs keeps it. -/
+theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
+    (foot : Foot d.R (g :: rest) y.root) : (limits d).kept (y.below [Layout.slots]) := by
+  refine ⟨h.outside foot, .inl fun p covered _ x cover lt hit => ?_⟩
+  have no := h.entry_key_apart entry passed foot (h.apart p covered)
+  rw [ov_covers_trans hit (above_slots cover lt)] at no
+  cases no
 
 /-- Each key set a valid reference of the frame depends on is kept [PRE-1]. One
 its own arguments were passed with is apart from what the frame may write; one

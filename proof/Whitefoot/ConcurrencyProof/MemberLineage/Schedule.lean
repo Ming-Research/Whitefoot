@@ -98,15 +98,16 @@ theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c 
         have queue := d.ok.pending
         rw [origin, frames] at queue
         have go : Edit m st (Strand.goto
-            { st with steps := st.steps + 1, mode := .run, holding := [o], readOnly := h.readOnly }
+            { st with steps := st.steps + 1, mode := .run, holding := h.held o, readOnly := h.readOnly }
             next) := by
           unfold Strand.goto
           simp only [frames]
           exact Edit.hold d.ok frames _ _ _ (by simp [ctx]) queue
-        refine d.quiet (.emit m st.id (.atomicEffect o :: reads.map EvKind.access) ?_) go run
+        refine d.quiet (.emit m st.id (h.effects o ++ reads.map EvKind.access) ?_) go run
         intro k hk
-        rcases List.mem_cons.mp hk with rfl | tail
-        · trivial
+        rcases List.mem_append.mp hk with taken | tail
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of taken
+          trivial
         · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp tail
           left
           have safe := d.ok.safe

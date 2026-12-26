@@ -22,7 +22,7 @@ A walk of one code under the empty environment with every order open, whose
 test at each machine includes `envFree`, the record of the trace and
 `realizedAt`, together with the grounds of the oracle's positive
 separation answers at those machines, gives the step clause of `RealizesProgram` under every
-environment (`stepClause_of_walk`): `reaches_unordered` opens the orders of an
+environment (`realizes_of_tested`): `reaches_unordered` opens the orders of an
 execution, under which every machine it reaches is one the walk reaches or
 the host's termination of one (`reaches_empty`); a frame runs only where the
 execution has not ended, so at a machine the walk reaches (`walk_live_node`),
@@ -32,7 +32,10 @@ includes `statementObjectsLiveB` gives `StatementObjectsLive`
 strands and the objects (`terminate_shape`, `terminate_objects`). With
 the program's decidable premises, the creations' walks, lawful cells and
 `noReboundHolders` (`capturesKept_const`), it gives `RealizesProgram`
-(`realizes_of_walk`). A walk that also carries the creations of its path and
+(`realizes_of_walk`). A program that calls the host or takes an input reads
+its environment, so its walk is under one environment, takes the host's steps
+too, and gives `RealizesProgram` under that one (`realizes_of_walk_under`).
+A walk that also carries the creations of its path and
 checks at each end that every begin on it was at the type its object was
 created with there (`Created`, `begin_typed_of_walk`) gives `MachineFacts`
 at every machine an execution reaches (`machineFacts_of_walk`); with a test
@@ -87,9 +90,10 @@ def frameRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat 
   | none => false
 
 /-- Whether the row of running frame `f` begins a statement only where no
-frame of the strand names state (`rowOutsideState`) and leaves the state its
-statement has open whole (`rowStateFit`), with the states on entry read from
-`ins`: the facts of `MachineFacts` a row shows. -/
+frame of the strand names state (`rowOutsideState`), leaves the state its
+statement has open whole (`rowStateFit`) and names each object at one type
+(`rowNamesAlike`), with the states on entry read from `ins`: the facts of
+`MachineFacts` a row shows. -/
 def frameFactsB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
     (nodeOf : P → Option (Nat × Nat)) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) (st : Strand P) (f : Frame P) : Bool :=
@@ -98,11 +102,13 @@ def frameFactsB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat →
     rowOutsideState (nodeAtIns tc prog pr ins fn j) (nodeAtIns tc prog pr ins) nodeOf m.store f.act st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) &&
       rowStateFit (nodeAtIns tc prog pr ins fn j) m.store f.act
+        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) &&
+      rowNamesAlike (nodeAtIns tc prog pr ins fn j) m.store f.act
         (execRow st.reach (Code.rowAt c f.point f.act) m.store [])
   | none => true
 
 /-- What a walk checks of the state at a strand: the contents when a guard
-can be evaluated, and that the object of a begin has a record. It needs no
+can be evaluated, and that each object of a begin has a record. It needs no
 contents to begin waiting. The types a begin names are judged against the
 creations on the walked path (`beginsTyped`). -/
 def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
@@ -110,7 +116,7 @@ def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P
   guardStateFit tc prog nodeOf m st &&
     match beginCapture c m st with
     | none => true
-    | some (_, _, o) => m.walks.any (·.1 == o)
+    | some (_, _, os) => os.all fun o => m.walks.any (·.1 == o)
 
 /-- Realization at running frames, and what a machine passed owes of the
 shared states there and at all guard attempts (`MachineFacts`). -/
@@ -161,14 +167,14 @@ structure Created (Ty : Type) where
   made : List (ObjId × Ty) := []
   ok : Bool := true
 
-/-- Whether each begin a strand's next step makes is on an object `made`
-holds and at every type `made` gives it (`beginAtType`). -/
+/-- Whether each begin a strand's next step makes is on objects `made` holds,
+each at every type `made` gives it (`beginAtType`). -/
 def beginsTyped (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (made : List (ObjId × Ty)) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     match beginCapture c m st with
     | none => true
-    | some (f, after, o) =>
+    | some (f, after, os) => os.all fun o =>
       made.any (·.1 == o) && made.all fun x => x.1 != o || beginAtType tc prog nodeOf st.frames f after o x.2
 
 /-- The carried value at the next machine of a path. -/
@@ -245,12 +251,14 @@ theorem frameFactsB_spec {ins : Nat → Body Ty → List (Option (AState Ty))}
     rowOutsideState (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) nodeOf m.store f.act st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       rowStateFit (nodeAt? tc prog pr fn j) m.store f.act
+        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+      rowNamesAlike (nodeAt? tc prog pr fn j) m.store f.act
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   have hnodes : nodeAtIns tc prog pr ins = nodeAt? tc prog pr :=
     funext fun fn => funext (nodeAtIns_eq hins fn)
   unfold frameFactsB at h
   rw [point, hnodes] at h
-  exact Bool.and_eq_true_iff.mp h
+  simpa only [Bool.and_eq_true, and_assoc] using h
 
 /-- What `realizedAt` checked of the strand of a running frame. -/
 theorem realizedAt_strand {ins : Nat → Body Ty → List (Option (AState Ty))} {env : Env} {m : Machine P}
@@ -345,6 +353,22 @@ theorem walk_live_node {node : Machine P → Bool} {carry : α → Machine P →
     rw [hend] at he
     cases he
 
+omit [DecidableEq Ty] in
+/-- A walk whose test at each machine includes `envFree` meets no step the
+environment gives a value, so `HostValuesFit` holds under every
+environment. -/
+theorem hostValuesFit_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
+    {leaf : α → Machine P → Bool} {n : Nat} {a : α}
+    (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
+    (hfree : ∀ x, node x = true → envFree c x = true) (env : Env) (val : Machine P → Frame P → Valuation) :
+    HostValuesFit c env tc pr prog nodeOf val := by
+  intro m s st f store evs ctl fn j b node' run live res _ _ _
+  have quiet := readsEnv_free (hfree m (walk_live_node hw hfree (reaches_unordered run.1) run.2.1)) s
+  obtain ⟨_, hend, hst, hpend, hmode, rest, hframes⟩ := run
+  have no : ctl.readsEnv = false := by
+    simpa [readsEnv, hend, hst, live, hmode, hpend, rowReadsEnv, hframes, res] using quiet
+  cases ctl <;> first | rfl | simp [Control.readsEnv] at no
+
 /-- A general oracle need not enumerate its answers. For each machine
 passing the walk's test, supply the covering comparisons of the positive
 answers at its running frames. An empty oracle has none to supply. -/
@@ -353,27 +377,6 @@ def answersGroundedAt (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : N
   ∀ env s st f, RunningFrame c env m s st f → ∀ fn j, nodeOf f.point = some (fn, j) →
     ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
       apartGround tc (pr fn j) b v m.store f.act p q = true
-
-/-- The walk and the grounds for its separation answers together give
-the step clause of `RealizesProgram` under every environment. -/
-theorem stepClause_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
-    {leaf : α → Machine P → Bool} {n : Nat} {a : α} {ins : Nat → Body Ty → List (Option (AState Ty))}
-    (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
-    (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
-    (hnode : ∀ x, node x = true →
-      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
-    (hground : ∀ x, node x = true → answersGroundedAt c tc prog pr nodeOf v x)
-    (env : Env) {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (hrun : RunningFrame c env m s st f) :
-    ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
-        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
-      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
-      ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-        apartGround tc (pr fn j) b v m.store f.act p q = true := by
-  have hx := walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered hrun.1) hrun.2.1
-  obtain ⟨fn, j, hp, hstep, hjoin⟩ := realizedAt_running hins (hnode m hx).2.2 hrun
-  exact ⟨fn, j, hp, hstep, hjoin, hground m hx env s st f hrun fn j hp⟩
 
 /-- What `noReboundHolders` gives at one node: a reference variable the
 analysis holds valid on entry to it is not one its loop may rebind. -/
@@ -407,7 +410,7 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
         fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
     · intro g hg hinv hr
       exact absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv)
-  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   exact ⟨fun _ _ fn j b a _ hb ha => key fn j b a hb ha _ _ _,
     fun _ _ _ _ _ _ fn j b a _ hb ha => key fn j b a hb ha _ _ _,
     fun _ _ _ _ _ _ _ _ => rfl⟩
@@ -482,7 +485,7 @@ theorem begin_typed_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     (hfree : ∀ x, node x = true → envFree c x = true)
     (hok : ∀ a x, leaf a x = true → a.ok = true) {env : Env} {m : Machine P} (live : m.ended = none)
     {o : ObjId} {t : Ty} (created : CreatedAs c env prog nodeOf m o t) {st : Strand P} (mem : st ∈ m.strands)
-    {f : Frame P} {after : Store} (beginAt : beginCapture c m st = some (f, after, o)) :
+    {f : Frame P} {after : Store} {os : List ObjId} (beginAt : beginCapture c m st = some (f, after, os)) (ho : o ∈ os) :
     beginAtType tc prog nodeOf st.frames f after o t = true := by
   obtain ⟨before, next, s, z, g, store, es, k, w, value, d, p, fn, j, b, nd, x, src, run, row, point, body,
     atNode, share, rfl, stepped, onward⟩ := created
@@ -528,14 +531,79 @@ theorem begin_typed_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     ((Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) p₅ _).2.1 ok)
   have here := List.all_eq_true.mp typed st mem
   rw [beginAt] at here
-  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp here).2 _ kept
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp here _ ho)).2 _ kept
   simpa using one
 
-/-- A code realizes its program under every environment where its program
+/-- Whether the values environment `env` gives the row of `st`'s running frame
+are of their declared types' shapes (`controlValuesFit`). -/
+def strandValuesFit (c : C) (env : Env) (tc : TypeCells Ty) (prog : OwnProgram Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (m : Machine P)
+    (st : Strand P) : Bool :=
+  match st.pending, st.mode, st.frames with
+  | [], .run, f :: _ =>
+    match nodeOf f.point, execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+    | some (fn, j), .ok store _ ctl =>
+      match prog[fn]? with
+      | some b =>
+        match b.nodes[j]? with
+        | some node =>
+          controlValuesFit env { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } v prog node store
+            m f ctl
+        | none => true
+      | none => true
+    | _, _ => true
+  | _, _, _ => true
+
+omit [DecidableEq Ty] in
+/-- `strandValuesFit` at every strand of each machine an execution reaches
+before its end gives `HostValuesFit` under that environment. -/
+theorem hostValuesFit_of_tested {env : Env}
+    (tested : ∀ m : Machine P, Reaches c env (Machine.start c) m → m.ended = none →
+      (m.strands.all (strandValuesFit c env tc prog pr nodeOf v m)) = true) :
+    HostValuesFit c env tc pr prog nodeOf (fun _ _ => v) := by
+  intro m s st f store evs ctl fn j b node run _ res hp hb hn
+  obtain ⟨reach, hend, hst, hpend, hmode, rest, hframes⟩ := run
+  have found : m.strands.find? (·.id == s) = some st := hst
+  have fits := List.all_eq_true.mp (tested m reach hend) st (List.mem_of_find?_eq_some found)
+  unfold strandValuesFit at fits
+  rw [hpend, hmode, hframes] at fits
+  dsimp only at fits
+  rw [hp, res] at fits
+  dsimp only at fits
+  rw [hb] at fits
+  dsimp only at fits
+  rw [hn] at fits
+  exact fits
+
+/-- A code realizes its program under an environment where its program
 meets the decidable premises, its entry is node 0 of function 0, its
 creations carry their types' walks, its cells are lawful, no valid reference
-variable is one a loop may rebind, and a walk of every interleaving checks the
-running frames with grounded separation answers. -/
+variable is one a loop may rebind, every machine an execution reaches before
+its end passes `realizedAt` with grounded separation answers, and the values
+the environment gives fit. -/
+theorem realizes_of_tested {env : Env}
+    (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
+    (hcreate : CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
+    (hcap : noReboundHolders tc pr prog = true) {ins : Nat → Body Ty → List (Option (AState Ty))}
+    (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
+    (tested : ∀ m : Machine P, Reaches c env (Machine.start c) m → m.ended = none →
+      realizedAt c tc prog pr nodeOf v ins m = true)
+    (hground : ∀ m : Machine P, Reaches c env (Machine.start c) m → m.ended = none →
+      answersGroundedAt c tc prog pr nodeOf v m)
+    (hvalues : HostValuesFit c env tc pr prog nodeOf (fun _ _ => v)) :
+    RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
+  unfold staticPremises at hstatic
+  simp only [Bool.and_eq_true] at hstatic
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, h10, ?_, ⟨hcreate, hvalues⟩,
+    capturesKept_const hcap, hcells⟩
+  intro m s st f hrun
+  obtain ⟨fn, j, hp, hstep, hjoin⟩ := realizedAt_running hins (tested m hrun.1 hrun.2.1) hrun
+  exact ⟨fn, j, hp, hstep, hjoin, hground m hrun.1 hrun.2.1 env s st f hrun fn j hp⟩
+
+/-- A code realizes its program under every environment where a walk of every
+interleaving, none of whose steps reads the environment, tests what
+`realizes_of_tested` asks of each machine. -/
 theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
@@ -546,13 +614,31 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
     (hnode : ∀ x, node x = true →
       envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
     (hground : ∀ x, node x = true → answersGroundedAt c tc prog pr nodeOf v x)
-    (env : Env) : RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
-  unfold staticPremises at hstatic
-  simp only [Bool.and_eq_true] at hstatic
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, h10,
-    fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode hground env hrun,
-    hcreate env, capturesKept_const hcap, hcells⟩
+    (env : Env) : RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) :=
+  have at_ : ∀ m : Machine P, Reaches c env (Machine.start c) m → m.ended = none → node m = true :=
+    fun _ reach live => walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered reach) live
+  realizes_of_tested hstatic hentry (hcreate env) hcells hcap hins
+    (fun m reach live => (hnode m (at_ m reach live)).2.2) (fun m reach live => hground m (at_ m reach live))
+    (hostValuesFit_of_walk hw (fun x h => (hnode x h).1) env _)
+
+/-- The same of one environment, whose steps the walk takes itself, the
+host's production of an outcome among them: the steps may read the
+environment, and the walk tests that what they read fits
+(`strandValuesFit`). -/
+theorem realizes_of_walk_under {env : Env} {node : Machine P → Bool} {carry : α → Machine P → α}
+    {leaf : α → Machine P → Bool} {n : Nat} {a : α}
+    (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
+    (hcreate : CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
+    (hcap : noReboundHolders tc pr prog = true) {ins : Nat → Body Ty → List (Option (AState Ty))}
+    (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
+    (hw : walk c env node carry leaf n a (Machine.start c) = true)
+    (hnode : ∀ x, node x = true → realizedAt c tc prog pr nodeOf v ins x = true ∧
+      (x.strands.all (strandValuesFit c env tc prog pr nodeOf v x)) = true)
+    (hground : ∀ x, node x = true → answersGroundedAt c tc prog pr nodeOf v x) :
+    RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) :=
+  realizes_of_tested hstatic hentry hcreate hcells hcap hins
+    (fun m reach _ => (hnode m (walk_reaches hw reach)).1) (fun m reach _ => hground m (walk_reaches hw reach))
+    (hostValuesFit_of_tested fun m reach _ => (hnode m (walk_reaches hw reach)).2)
 
 /-- A walk of every interleaving that carries the creations of its path gives
 the facts of `MachineFacts` at every machine an execution reaches, where it
@@ -575,6 +661,8 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
       rowOutsideState (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) nodeOf m.store f.act st.frames
           (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
         rowStateFit (nodeAt? tc prog pr fn j) m.store f.act
+          (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+        rowNamesAlike (nodeAt? tc prog pr fn j) m.store f.act
           (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
     intro s st f fn j run point
     have here := walk_live_node hw hfree (reaches_unordered reach) run.2.1
@@ -588,12 +676,14 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hall st mem)).1
   refine ⟨statementObjectsLive_of_walk hw hfree hlive env m reach,
     fun s st f fn j run point => (rows s st f fn j run point).1,
-    ⟨fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
-      fun s st f fn j run point => (rows s st f fn j run point).2⟩,
-    fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt⟩⟩
+    ⟨⟨fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
+      fun s st f fn j run point => (rows s st f fn j run point).2.1⟩,
+      fun live st mem f after os beginAt o ho =>
+        ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt ho⟩⟩,
+    fun s st f fn j run point => (rows s st f fn j run point).2.2⟩
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture
-  exact capture
+  exact List.all_eq_true.mp capture o ho
 
 /-- With a test at each end of the walk that the trace has no race by
 `racesE`, one at each machine that the objects atomic statements hold or have

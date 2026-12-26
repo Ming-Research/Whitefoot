@@ -32,6 +32,11 @@ structure SourceTyping where
   reachesCell : List String → Bool
   resultDrops : String → Bool
 
+/-- What the rows read of a state an atomic statement's handle names, whether
+it settles once, is what the judgment of SHARE-2 reads of it [TYPE-12]. -/
+def SourceTyping.SettlesAsRows (ty : SourceTyping) (prm : RowParams) (src : Source) : Prop :=
+  ∀ pt k once, prm.settles src pt k = some once → ty.settles pt.fn pt.pos k = once
+
 /-- Every statement position of a function's body. -/
 def SourceFn.positions (f : SourceFn) : List SPos := bodyPositions f.body
 

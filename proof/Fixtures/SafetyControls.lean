@@ -113,7 +113,7 @@ def reader (c : SourceCodeK)
   setting _ := firstCaseStateSetting
   stateParams _ := sp
   derives _ := firstCaseDerives
-  history _ := fun _ => ()
+  history _ := ValidityDigest.ofTrace
   BodyTy := String
   bodyTyEq := inferInstance
   cells _ := secondCaseCells
@@ -178,7 +178,7 @@ theorem firstCase_meets (env : Env) :
   refine ⟨?_, ?_, ?_⟩
   · intro m reach s why stuck
     exact (safe m (reaches_nil reach)).1 s why ((stepStrand_nil m s).symm.trans stuck)
-  · intro ms ex x hx
+  · intro ms ex _ x hx
     exact firstCaseArrivalsCovered env ms (execution_unordered ms ((executionFrom_start ms).mp ex)) x hx
   · intro m reach
     exact (safe m (reaches_nil reach)).2
@@ -191,7 +191,7 @@ def entryTakesNothing (c : SourceCodeK)
     (sp : SourceStateParams firstCaseStateSetting := stateParamsOf c.params c.source) : Bool :=
   match (reader c sp).entrySig program with
   | some sig => sig.params.isEmpty && sig.contract.requires.isEmpty &&
-      (let a := arrivalRead firstCaseStateSetting (fun _ => ()) referentBinding none []
+      (let a := arrivalRead firstCaseStateSetting ValidityDigest.ofTrace referentBinding none []
         ((reader c sp).entryFrame program) ((reader c sp).startOf program {})
        comparedApart firstCaseStateSetting sig a.entry (entryFrame firstCaseStateSetting sig a).roots)
   | none => false
@@ -472,7 +472,7 @@ host is permitted. -/
 theorem wrongOutcome_not_hostMeets (permits : HostPermits)
     (arguments : Nat → ActId → Store → List (RootEntry firstCaseStateSetting.toRelSetting))
     (inputTy : Nat → Option MT) :
-    ¬ HostMeets permits firstCaseStateSetting (fun _ => ()) readDeclaration arguments inputTy OneCall.mk
+    ¬ HostMeets permits firstCaseStateSetting ValidityDigest.ofTrace readDeclaration arguments inputTy OneCall.mk
       (answering (.owned .unit)) (Machine.start OneCall.mk) := by
   intro h
   have met := (h.outcomes (Machine.start OneCall.mk) [] _ _ _ _ "read" [] true _ [] 1 _ _ _

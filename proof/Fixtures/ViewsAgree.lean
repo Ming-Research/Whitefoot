@@ -111,7 +111,9 @@ def Both.states (x : Both) (name : String) (i : Nat) : OverlapAt T :=
         | .apart _ _ => false
         | q => x.answers k i q
       resolve := resolveIn x.tc ((x.low.prog[k]?).getD {}) ((x.crossed[k]?).getD []),
-      opened := ((x.low.prog[k]?).getD {}).atomicBinders }
+      opened :=
+        let b := (x.low.prog[k]?).getD {}
+        b.atomicBinders.filterMap fun y => (b.decl? y).map fun (t, _) => (y, t) }
   | none => { tc := x.tc, pr := fun _ => false, resolve := fun _ => none, opened := [] }
 
 /-- The answers at a node of chapter 7's, chapter 9's own (`ViewsAgree`). -/

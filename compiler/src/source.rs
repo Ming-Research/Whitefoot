@@ -855,7 +855,7 @@ impl SourceBundle {
         inputs: &[SourceInput<'_>],
         limits: SourceLimits,
     ) -> Result<Self, SourceBundleError> {
-        Self::from_inputs(inputs, limits, inputs.len()).map(Self::from)
+        Self::with_limits_under(inputs, limits, crate::RuleSet::Active)
     }
 
     /// [`Self::with_limits`] formed under `rule_set`.

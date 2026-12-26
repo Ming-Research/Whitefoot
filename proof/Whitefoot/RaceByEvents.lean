@@ -33,7 +33,7 @@ def directE (a b : Event) : Bool :=
      | _ => false) ||
     (a.shared && b.shared) ||
     (match a.kind, b.kind with
-     | .atomicEnd o, .atomicEffect o' => o == o'
+     | .atomicEnd o, .atomicEffect o' _ => o == o'
      | .handleEnd o, .endOfLife o' _ => o == o'
      | _, _ => false)
 

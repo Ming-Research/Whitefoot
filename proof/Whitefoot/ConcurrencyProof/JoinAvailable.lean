@@ -883,7 +883,7 @@ private theorem targetKind (targets : b.Targets V den T) {cl : Cell} (hc : cl �
       simp [Access.admitted, root, show a.kind = .write from rfl, show a.claim = false from rfl] at admit
   · intro o root
     simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at admit
-    exact admit.2
+    exact List.mem_of_mem_take admit.2
 
 theorem targetStorage {w u : Machine P} {t : Strand P} {cl : Cell}
     (targets : b.Targets V den T) (hc : cl ∈ b.cells)

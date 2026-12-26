@@ -289,7 +289,7 @@ def eventsInOrder (t : List Event) : List (Event → Bool) → Bool
 effect. -/
 def isAtomicEffectOf (s : StrandId) (e : Event) : Bool :=
   e.strand == s && (match e.kind with
-    | .atomicEffect _ => true
+    | .atomicEffect _ _ => true
     | _ => false)
 
 /-- The events of an execution of the first case in their order: the start
@@ -464,7 +464,7 @@ def guardValue {P : Type} (m : Machine P) (s : StrandId) : Option Bool :=
   | some st =>
     match st.mode with
     | .atomic o h seen _ =>
-      match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+      match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
       | .ok (b, _) => some b
       | .error _ => none
     | _ => none

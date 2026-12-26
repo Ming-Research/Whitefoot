@@ -116,7 +116,7 @@ theorem stands_there {s t : StrandId} {O : Prop} (good : MemberStands.Good c env
   cases h with
   | fresh _ no => exact no.elim
   | held look active holds => exact counted_there (good.reached look active holds)
-  | test look mode => exact counted_there (good.holds look (begun_holds mode))
+  | test look mode named => exact counted_there (good.holds look (begun_holds mode named))
   | owed zero => exact zero_there zero
 
 /-- An access of a step, in the trace after it. -/

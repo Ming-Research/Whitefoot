@@ -251,10 +251,6 @@ theorem atomicTargets {s : Tree} (h : s.Clean) : ∀ p ∈ Kernel.atomicTargets 
     · cases e
   · cases e
 
-theorem target {s t : Tree} {x : String} {r : List (String × Tree)} (h : s.Clean)
-    (e : Kernel.atomicTargets s = (x, t) :: r) : PlainName x :=
-  atomicTargets h (x, t) (by rw [e]; exact List.mem_cons_self)
-
 theorem bindsIn {s : Tree} (h : s.Clean) (k : Nat) : NamesPlain (Kernel.bindsIn s k) := by
   intro x hx
   unfold Kernel.bindsIn at hx

@@ -613,7 +613,7 @@ named when the row started. -/
 theorem binder_before (S : CutRow.Standing d pre) {y : String} (binder : y ∈ d.b.atomicBinders) {q : Place}
     {ks : List Place} (bound : d.store.root? (.binding d.f.act y) = some (.ref q ks)) :
     d.m.store.root? (.binding d.f.act y) = some (.ref q ks) := by
-  refine WriteSource.binder_start S.row.toRowRun binder (fun p guard mem => ?_) S.row.finalBoundary ?_
+  refine WriteSource.binder_start S.row.toRowRun binder (fun _ p guard mem => ?_) S.row.finalBoundary ?_
   · have goes := S.goes mem
     simp [Ev.endsStep] at goes
   · exact (S.kept.stores.root _ (CutRow.Standing.named_lasting d
@@ -715,7 +715,7 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
       have binder := placed.2 y kroot
       have start : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) :=
         binder_before S binder ((binders y (binder_ref d binder)).symm.trans bound)
-      by_cases opened : (⟨.state o, []⟩ : Place) ∈ (d.b.openState d.j d.m.store d.f.act).toList
+      by_cases opened : (⟨.state o, []⟩ : Place) ∈ d.b.openState d.j d.m.store d.f.act
       · have no := off _ (List.mem_append_right _ opened)
         rw [ov_covers_iff.mpr ⟨qr, List.nil_prefix⟩] at no
         cases no

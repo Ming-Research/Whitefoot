@@ -19,7 +19,7 @@ variable {C P : Type}
 /-- The functions that a row at this point and activation may install. -/
 def FixedControl (hdr : P → ActId → Atomic) (W : Owned → List ObjId)
     (pt : P) (act : ActId) : Control P → Prop
-  | .atomicBegin _ h _ => h = hdr pt act
+  | .atomicBegin _ h _ => h = { hdr pt act with beside := h.beside }
   | .create _ w _ _ _ => w = W
   | .start _ _ _ _ walk => ∀ w, walk = some w → w = W
   | .scopeExit _ rel _ | .tail _ _ rel => ∀ e ∈ rel, e.2 = W
@@ -119,7 +119,7 @@ variable {hdr : P → ActId → Atomic} {W : Owned → List ObjId}
   {a m n : Machine P} {s : StrandId} {ps : List Pending}
 
 private def Header (hdr : P → ActId → Atomic) (fs : List (Frame P)) : Mode P → Prop
-  | .atomic _ h _ _ => ∃ f rest, fs = f :: rest ∧ h = hdr f.point f.act
+  | .atomic _ h _ _ => ∃ f rest, fs = f :: rest ∧ h = { hdr f.point f.act with beside := h.beside }
   | _ => True
 
 private def Queue (W : Owned → List ObjId) (ps : List Pending) : Prop :=
@@ -148,8 +148,8 @@ private theorem Fixed.equal (h : Fixed hdr W m) : m.fixUp hdr W = m := by
       cases e : x.mode <;> rw [e] at good
       case atomic =>
         obtain ⟨f, rest, hf, hh⟩ := good
-        rw [hf, hh]
-        rfl
+        rw [hf]
+        exact congrArg (fun h => Mode.atomic _ h _ _) hh.symm
       all_goals cases x.frames <;> rfl
     have hp : x.pending.map (pending W) = x.pending := by
       apply map_fixed

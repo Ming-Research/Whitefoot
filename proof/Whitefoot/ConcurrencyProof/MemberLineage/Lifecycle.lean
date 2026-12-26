@@ -128,6 +128,11 @@ theorem Quiet.beginAtomic (run : beginStatement m s obj = .ok n) :
     · cases run
   · cases run
 
+theorem Quiet.beginAll {objs : List ObjId} (run : beginStatements m s objs = .ok n) :
+    Quiet N o [] m n :=
+  beginStatements_keeps (R := fun u => Quiet N o [] m u) (fun _ kept one => kept.trans (.beginAtomic one))
+    (.refl m) run
+
 theorem Quiet.handle {dest : Option Place} (safe : ∀ p, dest = some p → Local o p)
     (run : endHandle m s obj dest = .ok (n, ps)) :
     Quiet N o [] m n ∧ Queue o stack ps := by

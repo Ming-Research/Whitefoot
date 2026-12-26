@@ -485,9 +485,9 @@ theorem source (pre : y <+: x.id) (kind : KindIs u o .shared) {b b' : Obj} (look
     frames row
   have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
     have picked := sources.2.2.2.1
-    rcases adds with ⟨d, next, rfl⟩ | ⟨hd, next, rfl⟩
+    rcases adds with ⟨d, next, rfl⟩ | ⟨t, hd, next, rfl, named⟩
     · exact picked
-    · exact picked.1
+    · exact (picked o named).1
   cases selects with
   | @selected p held _ read local_ get has at_ =>
     cases held with
@@ -704,7 +704,7 @@ theorem stepper (g : Premised c env J V den T u) (running : u.ended = none)
       obtain rfl : x = x' := Option.some.inj (look.symm.trans look')
       have below : y <+: x.id := under state ⟨_, hc⟩ look pre
       obtain ⟨isMember, s, lookY, liveY, _⟩ := climbed state tk (Lineage.lookupSelf look) active below
-      rcases how with ⟨rfl, _⟩ | ⟨fn, args, code, rfl⟩
+      rcases how with ⟨rfl, _⟩ | ⟨fn, args, code, dest, rfl⟩
       · obtain ⟨b, _, starts, _⟩ := state.launch s (Lineage.lookupSelf lookY) liveY k (by
           rw [Lineage.foundId lookY]
           exact tk)

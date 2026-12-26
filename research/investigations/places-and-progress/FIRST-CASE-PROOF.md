@@ -1069,3 +1069,34 @@ literal tree, in the `after` rows of
 [timings.tsv](../../experiments/lean-slow-modules/timings.tsv). Those rows
 were taken with `lake lean` on an earlier commit, so the difference need not
 be the derivation's alone.
+
+## Measurement 9: keys that tell which references are valid (#1880)
+
+The first case's setting took every reference for valid. It now reads a digest
+of the trace, `ValidityDigest`, which answers as the whole trace does
+(`firstCase_readsTrace`). A key of the closure holds the digest beside the
+machine, the arrival records and the witnesses, and an edge steps it by its own
+events. The number of keys does not change: 153 with the digest and without
+it, which a `#guard` of
+[ValidityDigest.lean](../../../proof/Fixtures/ValidityDigest.lean) checks. The
+criterion is unchanged: at most 4 GiB (4,194,304 KiB) for each closure process.
+
+Every process is within the limit
+([run 51888578285](https://github.com/Ming-Research/Whitefoot/actions/runs/51888578285)).
+Each figure is the peak of one `lake build` of the module with its imports
+built, as in measurements 7 and 8. The first case ran on a Xeon 6973P-C and the
+division on an EPYC 9V45.
+
+| Part | First case (KiB) | Guarded division (KiB) |
+| --- | --- | --- |
+| 0 | 3,623,504 | 3,655,416 |
+| 1 | 3,655,280 | 3,682,160 |
+| 2 | 3,579,812 | 3,608,376 |
+| 3 | 3,620,696 | 3,649,376 |
+| 4 | 3,534,768 | 3,563,400 |
+| 5 | 3,633,008 | 3,667,812 |
+| Joining the parts | 1,936,812 | 1,936,852 |
+
+A part took 9.3 to 11.1 s. The largest leaves 512,144 KiB below the limit.
+Each part is 36,064 to 50,752 KiB above its figure in measurement 8. Main also
+changed between the two, so the difference need not be the digest's alone.

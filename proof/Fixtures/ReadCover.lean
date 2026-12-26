@@ -131,7 +131,7 @@ in (`Realization.reachedAt`). A loop's summary names the target its reference
 variable holds, which no node of these programs changes between the loop's head
 and the step. -/
 def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false) : Option (Nat × Nat × Nat) := do
-  let m := (checkFrom x.tc x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
+  let m := (checkFrom x.tc {} x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
   let (st, f) ← rootFrame m
   guard (f.point == (1, j))
   let .ok _ evs _ := execRow st.reach (x.low.rowAt f.point f.act) m.store [] | none
@@ -146,7 +146,7 @@ def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false)
   let accs := RowEvent.accesses evs
   let passed : Store → Place → Bool := fun now q => match q.root with
     | .binding act _ => act != f.act
-    | .state s => !o.opened.any fun x => (now.root? (.binding f.act x)).bind Held.targets == some [⟨.state s, []⟩]
+    | .state s => !o.openedNames.any fun x => (now.root? (.binding f.act x)).bind Held.targets == some [⟨.state s, []⟩]
     | _ => false
   let reads : List (Nat × Place) := (List.range accs.length).filterMap fun n =>
     (accs[n]?).bind fun a => (rowStoreBefore x.low m st f n).bind fun now =>
@@ -397,7 +397,7 @@ def stateWritten (seen : List PathAccess) : Both where
       locals := [("c", "Shared", .own), ("v", "u64", .ref)],
       nodes := [
         nd [.share "c" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "v" (B "c") []] [2],
+        nd [.atomicBegin "v" (B "c") {}] [2],
         nd [.call 1 [.ref (via "v")] [via "v"] none false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -432,7 +432,7 @@ def ownState : Both where
         nd [retStatus 0] []] },
       { params := [("cell", "Shared", .own)], locals := [("v", "u64", .ref)],
         nodes := [
-          nd [.atomicBegin "v" (B "cell") []] [1],
+          nd [.atomicBegin "v" (B "cell") {}] [1],
           nd [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [2],
           nd [.atomicEnd "v"] [3],
           nd [.scopeExit [["v"]]] [4],
@@ -471,7 +471,7 @@ def guardedElement (seen : List PathAccess) : Both where
       { params := [("cell", "Shared", .own), ("r", "Ring<u64>", .ref), ("i", "u64", .own)],
         locals := [("v", "u64", .ref)], row := [rowReads "r"], syms := [(.at 100, "i")],
         nodes := [
-          nd [.atomicBegin "v" (B "cell") [via "v", via "r" [.index "Ring<u64>" (.at 100)]]] [1],
+          nd [.atomicBegin "v" (B "cell") { guard := [via "v", via "r" [.index "Ring<u64>" (.at 100)]] }] [1],
           nd [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [2],
           nd [.atomicEnd "v"] [3],
           nd [.scopeExit [["v"]]] [4],

@@ -603,6 +603,24 @@ def beforeStateRelease : Option (Machine Pt) := afterSteps readOnlyRelease {} (L
     | none => false) == some true
 #guard (machinesOf readOnlyRelease {}).any fun m => !handlesCountedAt m
 
+/-- The machine at which `s1`'s first statement executes on `first`, before
+its block's write. -/
+def beforeTargetWrite : Option (Machine Pt) := afterSteps s1 {} (List.replicate 5 [])
+
+-- The strand holds the object through a handle that is not read-only, and its
+-- next step writes the state of the object, which lives on. The statement
+-- holds of the target only where the handle is read-only: without that
+-- condition it is false here.
+#guard beforeTargetWrite.map (fun m =>
+    (m.strand? []).map fun st => (st.reach.holding, st.reach.readOnly)) == some (some ([([], 0)], false))
+#guard beforeTargetWrite.map (fun m =>
+    match stepBy s1 {} m [] with
+    | some m' =>
+      (m'.obj? ([], 0)).map (·.live) == some true &&
+        (stepEvents m m').any fun e =>
+          e.kind == .access { kind := .write, place := ⟨.state ([], 0), []⟩ }
+    | none => false) == some true
+
 /-! ## Two sites with a member that does not complete (`NonCompletingIteration`) -/
 
 /-- The root and a context it starts each reach a site whose first member's

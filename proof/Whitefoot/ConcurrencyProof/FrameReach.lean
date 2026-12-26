@@ -182,6 +182,9 @@ theorem ofBegin {o : ObjId} (ok : beginStatement m y o = .ok n) : Still m.store 
     · cases ok
   · cases ok
 
+theorem ofBegins {os : List ObjId} (ok : beginStatements m y os = .ok n) : Still m.store n.store :=
+  beginStatements_keeps (R := fun u => Still m.store u.store) (fun _ kept one => kept.trans (ofBegin one)) .refl ok
+
 theorem ofEnd {o : ObjId} {r : Option Place} (ok : endHandle m y o r = .ok (n, ps)) :
     Still m.store n.store := by
   simp only [endHandle] at ok
@@ -1434,8 +1437,8 @@ theorem control (w : Ready m m1 x f fs)
       · rename_i b hb
         cases h
         exact w.quiet (X := { x with steps := x.steps + 1, mode := .atomic target header [] next })
-          (by rw [Strands.setStrand_strands, OwnStep.begin_strands hb]) rfl rfl w.live ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl rfl dropsNil
-          (fun org => org) (show Still m1.store b.store from Quiet.ofBegin hb)
+          (by rw [Strands.setStrand_strands, OwnStep.begins_strands hb]) rfl rfl w.live ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl rfl dropsNil
+          (fun org => org) (show Still m1.store b.store from Quiet.ofBegins hb)
       · cases h
   | atomicEnd next =>
     simp only [applyControl] at h
@@ -1462,9 +1465,10 @@ theorem control (w : Ready m m1 x f fs)
       · cases h
         refine w.quiet (X := { x with
             steps := x.steps + 1
+            frames := { f with point := next } :: fs
             mode := .host (m1.counts f.origin).hostCalls dest writes next none })
           (by rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) rfl rfl w.live
-          ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl rfl dropsNil (fun org => org) ?_
+          ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl (goes next) dropsNil (orgs next) ?_
         show Still m1.store (Machine.emit _ _ _).store
         rw [Machine.emit_store]
         exact .refl
@@ -1504,7 +1508,7 @@ theorem control (w : Ready m m1 x f fs)
       refine w.settle hs rfl rfl w.live w.runs rfl (goes next) dropsNil (orgs next) q.acts fun value => ?_
       exact q.value (by simpa [Control.receivesValue] using value)
     · cases h
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h
@@ -1746,9 +1750,9 @@ theorem atomic_steps (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (hend : m.e
       · cases h
       · cases h
         have fields := goto_fields ({ x with
-          steps := x.steps + 1, mode := .run, holding := [o], readOnly := header.readOnly } : Strand P) next
+          steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := header.readOnly } : Strand P) next
         exact Steps.keep inv mem live (X := ({ x with
-            steps := x.steps + 1, mode := .run, holding := [o], readOnly := header.readOnly } : Strand P).goto next)
+            steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := header.readOnly } : Strand P).goto next)
           (by (simp only [Strands.setStrand_strands, Machine.emit_strands, hp, live]) <;> rfl) (StepWalk.goto_id _ _) fields.1
           (fields.2.1.trans live) fields.2.2.1 (keys_goto _ _) (by rw [StepWalk.goto_pending])
           (by rw [fields.2.2.2, hm]; exact fun _ => rfl) (fun org => org_goto next org)

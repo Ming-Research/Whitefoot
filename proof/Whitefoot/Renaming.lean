@@ -162,7 +162,8 @@ def Test.rename (r : Renaming) : Test → Test
 
 def Atomic.rename (r : Renaming) (a : Atomic) : Atomic :=
   { readOnly := a.readOnly, words := a.words.map (Place.rename r),
-    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r }
+    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r,
+    beside := a.beside.map r.obj }
 
 def Family.rename (r : Renaming) : Family → Family
   | .op identity combine =>
@@ -203,7 +204,8 @@ def Control.rename (r : Renaming) : Control P → Control P
   | .host fn args waits dest writes next =>
     .host fn (args.map (Owned.rename r)) waits (dest.rename r) (writes.map (Place.rename r)) next
   | .input dest next => .input (dest.rename r) next
-  | .endExecution fn args status => .endExecution fn (args.map (Owned.rename r)) (status.rename r)
+  | .endExecution fn args status dest =>
+    .endExecution fn (args.map (Owned.rename r)) (status.rename r) (dest.map (Place.rename r))
 
 /-- A row, renamed: it makes the accesses the row makes, at the renamed
 places, and goes on from each value as the row does from the value under its

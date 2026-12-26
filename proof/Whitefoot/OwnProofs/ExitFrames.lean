@@ -25,14 +25,14 @@ def Frames (R : Realized C P Ty) (u : Store) (s : StrandId) (fs : List (Frame P)
   ∀ g ∈ fs, g.act.1 = s ∧ g.origin = s ∧ RootAligned R u g
 
 /-- A strand whose row has run is tracked at the point where it goes on:
-its frames while it runs, and the resumed frames while it waits at a join or
+its frames while it runs or waits on the host, and the resumed frames while it waits at a join or
 an atomic statement, without queued work. -/
 def Ready (R : Realized C P Ty) (u : Store) (st : Strand P) : Prop :=
   match st.mode with
   | .run => Frames R u st.id st.frames
   | .joining _ _ p | .atomic _ _ _ p =>
     st.pending = [] ∧ Frames R u st.id (FrameSteps.resume p st.frames)
-  | .host .. => False
+  | .host .. => st.pending = [] ∧ Frames R u st.id st.frames
 
 /-- What a row leaves, read as the induction over a run reads it. -/
 private theorem lands {t : History} {h : List ObjId} {callers : List (Frame P)} {ctl : Control P}
@@ -60,7 +60,7 @@ def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
     obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
     cases ht
   landing reach run _ res _ input := lands (row_landing reach run res input).1
-  call reach run _ res input _ hN _ := by
+  call reach run _ res input _ hN _ _ := by
     rw [hN]
     obtain ⟨land, passed⟩ := row_landing reach run res input
     exact Entry.aligned land.2 reach passed
@@ -94,7 +94,9 @@ private theorem ready_of {K : Machine P → Prop} {t : History}
   | atomic o hd seen p =>
     simp only [mode] at k ⊢
     exact ⟨k.1, frames_of k.2.1⟩
-  | host => simp only [mode] at k
+  | host k' dest writes p produced =>
+    simp only [mode] at k ⊢
+    exact ⟨k.1, frames_of k.2⟩
 
 private theorem ready_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     FrameSteps.Ready (rootTracking (K := K) R) m.store m.trace st :=

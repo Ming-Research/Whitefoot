@@ -211,7 +211,7 @@ activation started, and the end of the execution, a waiting host call
 [WAIT-1, WAIT-2, WAIT-3, SHARE-2, HOST-2]. -/
 def Control.waits {P : Type} : Control P → Bool
   | .host _ _ waits _ _ _ => waits
-  | .endExecution _ _ _ => true
+  | .endExecution _ _ _ _ => true
   | .atomicBegin _ _ _ => true
   | .close _ _ _ => true
   | .start _ _ _ _ _ => true
@@ -422,7 +422,7 @@ def Control.places {P : Type} : Control P → List Place
   | .atomicEnd _ => []
   | .host _ _ _ dest writes _ => dest :: writes
   | .input dest _ => [dest]
-  | .endExecution _ _ _ => []
+  | .endExecution _ _ _ _ => []
 
 /-- The values a control passes on: the arguments of a call, a tail
 transfer, a start and a site's members, and a return's results. A host call's
@@ -540,7 +540,7 @@ object [EXEC-2]. An atomic statement reads a handle to the shared state
 before it holds the state [SHARE-2]. -/
 def Control.handleSelected {P : Type} (m : Machine P) (selected : ObjId → Prop) : Control P → Prop
   | .share o _ _ => selected o
-  | .atomicBegin o _ _ => selected o ∧ m.liveRoot o (.state o) = true
+  | .atomicBegin o h _ => ∀ i ∈ h.held o, selected i ∧ m.liveRoot i (.state i) = true
   | _ => True
 
 /-- A member's entry can forward a reference read from the binding
@@ -612,8 +612,8 @@ def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
       (seen : List (Held × Nat)) (next : P) (b : Bool) (reads : List Access),
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .atomic o h seen next →
     st.frames = f :: callers → seen.length = h.words.length →
-    evalTest [o] (h.test (seen.map (·.1))) m₀.store [] = .ok (b, reads) →
-    (StepTaken c env m m₀ st.id → HandleSources m₀ { st with holding := [o] } f reads) ∧
+    evalTest (h.held o) (h.test (seen.map (·.1))) m₀.store [] = .ok (b, reads) →
+    (StepTaken c env m m₀ st.id → HandleSources m₀ { st with holding := h.held o } f reads) ∧
     ∀ r ∈ reads, LocalTo [m₀.store] f.act st.reach.redirect r.place)
 
 /-- Whether a strand's mode is a join of strand `s`. -/
@@ -1700,10 +1700,8 @@ def StartedStrandIsolated : Prop :=
       a.place.root = .binding (y, n) name → (x <+: e.strand ↔ x <+: y)
 
 /-! `AtomicExclusive`, `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` and
-`ReadOnlyNeverWrites` speak of the machine's atomic statement, which holds one
-object. A statement that also names states that settle once [SHARE-2] has no
-row, so a program that runs one meets a reason of `StopOwner.unmodeled` and
-none of the four covers it. -/
+`ReadOnlyNeverWrites` speak of every object the machine's atomic statement
+holds: its target and the objects it names beside the target [SHARE-2]. -/
 
 -- spec SHARE-3 e21f139e01feccd2
 -- spec SHARE-3 58ab9b2c85edb0e3
@@ -1730,12 +1728,12 @@ on its object's state then and on the value each of its reads of a one-word
 cell observed, every read made before; a source's guard reads no such cell
 [SHARE-2], so its test depends on the state alone. -/
 def GuardHoldsAtEffect : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (o : ObjId),
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (o : ObjId) (point : Bool),
     Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
-    ({ strand := s, kind := .atomicEffect o, origin := m.originOf s } : Event) ∈ stepEvents m m' →
-    ∃ (st : Strand P) (h : Atomic) (seen : List (Held × Nat)) (next : P) (reads : List Access),
-      m.strand? s = some st ∧ st.mode = .atomic o h seen next ∧ seen.length = h.words.length ∧
-      evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
+    ({ strand := s, kind := .atomicEffect o point, origin := m.originOf s } : Event) ∈ stepEvents m m' →
+    ∃ (st : Strand P) (target : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (reads : List Access),
+      m.strand? s = some st ∧ st.mode = .atomic target h seen next ∧ o ∈ h.held target ∧
+      seen.length = h.words.length ∧ evalTest (h.held target) (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
 
 -- spec SHARE-3 5a52cd7654cdbef6
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
@@ -1757,7 +1755,7 @@ def GuardChangesOnlyByWrites : Prop :=
     m.strand? s = some st → st.mode = .atomic o h seen next → seen.length = h.words.length →
     (∀ (i : Nat) (p : Place) (w : ObjId) (v : Held) (n : Nat), h.words[i]? = some p → p.root = .word w →
       seen[i]? = some (v, n) → ∃ ob, m.obj? w = some ob ∧ ob.claims = n) →
-    evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (false, reads) →
+    evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] = .ok (false, reads) →
     stepStrand c env m s = .stop (.waits (.atomic o)) →
     stepAt c env m t = some m' → m'.ended = none →
     (∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a → a.writes = true →
@@ -1774,8 +1772,8 @@ and a release its end of life owes consumes the state (`readOnlyRelease`). -/
 def ReadOnlyNeverWrites : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (st : Strand P)
     (o : ObjId),
-    Reaches c env (Machine.start c) m → m.strand? s = some st → st.reach.readOnly = true →
-    st.reach.holding = [o] → stepBy c env m s = some m' →
+    Reaches c env (Machine.start c) m → m.strand? s = some st → o ∈ st.reach.holding →
+    (st.reach.readOnly = true ∨ st.reach.holding.head? ≠ some o) → stepBy c env m s = some m' →
     (∃ ob, m'.obj? o = some ob ∧ ob.live = true) →
     ∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a → a.writes = true → a.place.root ≠ .state o
 

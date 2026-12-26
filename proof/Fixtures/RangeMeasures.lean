@@ -175,7 +175,7 @@ private def guarded (test : Test) : Lowered :=
         nd [.init "bytes" (.leaf (lit (full [byte 7, byte 97, byte 255, byte 0])))] [1],
         nd [.formRange "run" (B "bytes") 1 3] [2],
         nd [.share "h" (.leaf (lit (u 1))) "u64"] [3],
-        nd [.atomicBegin "v" (B "h") [count]] [4],
+        nd [.atomicBegin "v" (B "h") { guard := [count] }] [4],
         nd [.atomicEnd "v"] [5],
         nd [.scopeExit [["v"]]] [6],
         nd [.scopeExit [["bytes", "run", "h"]]] [7],

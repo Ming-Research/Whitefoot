@@ -214,7 +214,7 @@ private theorem target_origin (d : RowDone C P Ty) {row : List RowEntry} {q : Pl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans root)
     obtain ⟨ks, bound⟩ := bound
     refine .statement y binder o proot ⟨ks, WriteSource.binder_start d.toRowRun binder ?_ d.finalBoundary bound⟩
-    intro z g begins
+    intro _ z g begins
     have only := d.toRowRun.atomic_only begins
     rw [only] at last
     simp at last
@@ -269,12 +269,8 @@ private theorem dest_held (respects : Respects d k) (hq : q ∈ d.ctl.pendingDes
   rcases RowOwners.pending_shape acts.2 hq with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, last, pending, _⟩
   · exact .inl ⟨y, eq⟩
   right
-  obtain ⟨entry, actual, resume, call⟩ := update_call acts.2 pending last
-  have matched := (stepLeaves_parts d.stepChecks.2).callArgsMatch
-  rw [call] at matched
-  obtain ⟨_, dest, eq, selected⟩ := callArgsMatch_update last matched
-  obtain rfl : q = dest := (List.cons.inj eq).1
-  obtain ⟨old, matched⟩ := callArgsMatch_value last matched
+  obtain ⟨selected, old, matched⟩ :=
+    update_passed acts.2 (stepLeaves_parts d.stepChecks.2).callArgsMatch pending last
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists d.node.evs.dropLast (List.dropLast_prefix _)
   obtain ⟨_, _, _, _, _, taken⟩ := CallAccess.target (r := d.toRowRun) (StructuralRow.split_last last) cut pending
     selected matched

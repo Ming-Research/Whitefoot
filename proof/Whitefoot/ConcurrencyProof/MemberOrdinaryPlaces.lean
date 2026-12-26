@@ -458,7 +458,7 @@ theorem pendingFromBirth {m start n : Machine P} {y : StrandId} {k : MemberKey} 
     intro o root
     rw [← same]
     simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at admit
-    exact admit.2
+    exact List.mem_of_mem_take admit.2
   have localAt := pt.selected _ starter _ frame _ loc
   rw [paused.id] at localAt
   obtain ⟨_, s₀, init, first, _⟩ := hist.birth

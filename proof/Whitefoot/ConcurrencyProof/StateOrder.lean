@@ -3,8 +3,8 @@ import Whitefoot.ConcurrencyProof.HandlePlaces
 /-!
 # The order of the atomic statements on one object (#1932)
 
-An atomic statement on object `o` runs from its `atomicEffect o` to its
-`atomicEnd o`. An event is in the statement (`InStatement`) where it lies
+An atomic statement on object `o` runs from the event of its effect on `o` (`atomicEffect`)
+to its `atomicEnd o`. An event is in the statement (`InStatement`) where it lies
 between the two and its strand is the one that holds `o`, or is below it with
 no started context between. The definition reads the trace and the machine's
 contexts only, so a use of any object can be in a statement on `o`.
@@ -46,7 +46,7 @@ theorem before_direct {u : Array Event} (hi : u[i]? = some a) (hj : u[j]? = some
 effect at event `t`. -/
 structure InStatement (n : Machine P) (o : ObjId) (t i : Nat) (z e : Event) : Prop where
   effect : n.trace[t]? = some z
-  takes : z.kind = .atomicEffect o
+  takes : ∃ point, z.kind = .atomicEffect o point
   after : t ≤ i
   here : n.trace[i]? = some e
   /-- The statement has not ended before `i`. -/
@@ -60,12 +60,12 @@ structure InStatement (n : Machine P) (o : ObjId) (t i : Nat) (z e : Event) : Pr
 statements on `o` and of the life of `o`. -/
 structure History (m n : Machine P) (o : ObjId) : Prop where
   /-- A statement began in an earlier step than it takes effect. -/
-  begun : ∀ (t : Nat) (z : Event), n.trace[t]? = some z → z.kind = .atomicEffect o →
+  begun : ∀ (t : Nat) (z : Event), n.trace[t]? = some z → (∃ point, z.kind = .atomicEffect o point) →
     ∃ (b : Nat) (y : Event), b < t ∧ b < m.trace.size ∧ n.trace[b]? = some y ∧
       y.kind = .atomicBegin o ∧ y.strand = z.strand
   /-- A statement ends before another takes effect, and before `o` ends. -/
   ended : ∀ (t j : Nat) (z w : Event), t < j → n.trace[t]? = some z → n.trace[j]? = some w →
-    z.kind = .atomicEffect o → (w.kind = .atomicEffect o ∨ ∃ r, w.kind = .endOfLife o r) →
+    (∃ point, z.kind = .atomicEffect o point) → ((∃ point, w.kind = .atomicEffect o point) ∨ ∃ r, w.kind = .endOfLife o r) →
     ∃ (d : Nat) (y : Event), t < d ∧ d < j ∧ n.trace[d]? = some y ∧ y.kind = .atomicEnd o ∧
       y.strand = z.strand
   /-- The end of a statement ends the handle it counts as. -/
@@ -83,7 +83,7 @@ structure History (m n : Machine P) (o : ObjId) : Prop where
     x.kind = .endOfLife o r → y.kind = .endOfLife o r' → k = l
   /-- No statement on `o` takes effect after its life. -/
   dead : ∀ (t k : Nat) (z x : Event) (r : Bool), n.trace[t]? = some z → n.trace[k]? = some x →
-    z.kind = .atomicEffect o → x.kind = .endOfLife o r → t < k
+    (∃ point, z.kind = .atomicEffect o point) → x.kind = .endOfLife o r → t < k
 
 /-- The order of the uses of strands at `n`, as `StrandsOrdered` gives it, and
 that of two strands one of which is under the other no two uses execute for
@@ -158,7 +158,7 @@ theorem from_effect (strands : StrandsAt n)
     t = i ∨ HappensBefore n.trace t i := by
   rcases Nat.eq_or_lt_of_le hi.after with eq | lt
   · exact .inl eq
-  · have use : z.kind.isUse = true := by rw [hi.takes]; rfl
+  · have use : z.kind.isUse = true := by obtain ⟨_, taken⟩ := hi.takes; rw [taken]; rfl
     exact .inr ((within strands hi.start hi lt use ui).resolve_right
       (strands.nested t i z e hi.effect hi.here use ui hi.below).1)
 
@@ -191,8 +191,9 @@ theorem between (strands : StrandsAt n) (history : History m n o)
   rcases Nat.lt_or_gt_of_ne ne with less | less
   · obtain ⟨d, y, ht, hd, hy, kind, same⟩ :=
       history.ended t t' z z' less hi.effect hj.effect hi.takes (.inl hj.takes)
-    have next : HappensBefore n.trace d t' :=
-      before_direct hy hj.effect hd (by simp [directE, kind, hj.takes])
+    have next : HappensBefore n.trace d t' := by
+      obtain ⟨_, taken⟩ := hj.takes
+      exact before_direct hy hj.effect hd (by simp [directE, kind, taken])
     have toEffect : HappensBefore n.trace i t' := by
       rcases to_end strands hi ui ht hy kind same with rfl | before
       · exact next
@@ -353,11 +354,11 @@ theorem statement_then (strands : StrandsAt n) (history : History m n o)
     HappensBefore n.trace i j := by
   cases later with
   | @creation c x eq hx made _ =>
-    have le := history.first _ _ _ _ false hx made hi.effect (by rw [hi.takes]; rfl)
+    have le := history.first _ _ _ _ false hx made hi.effect (by obtain ⟨_, taken⟩ := hi.takes; rw [taken]; rfl)
     have after := hi.after
     obtain rfl : t = c := by omega
     cases Option.some.inj (hi.effect.symm.trans hx)
-    have := hi.takes
+    obtain ⟨_, this⟩ := hi.takes
     rw [made] at this
     cases this
   | @statement t' z' inside =>

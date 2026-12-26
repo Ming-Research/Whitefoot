@@ -130,7 +130,7 @@ def claimAfterPoint : Env :=
 -- statement, so the two race (EXEC-4).
 #guard exitOf (run claimInsideStatement claimAfterPoint) == some 0
 #guard before (traceOf (run claimInsideStatement claimAfterPoint))
-  (fun e => e.strand == [] && e.kind == EvKind.atomicEffect firstObject) (claimBy [0])
+  (fun e => e.strand == [] && e.kind == EvKind.atomicEffect firstObject true) (claimBy [0])
 #guard before (traceOf (run claimInsideStatement claimAfterPoint))
   (claimBy [0]) (fun e => e.strand == [] && e.kind == EvKind.atomicEnd firstObject)
 #guard races (traceOf (run claimInsideStatement claimAfterPoint))

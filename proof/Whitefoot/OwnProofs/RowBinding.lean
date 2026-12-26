@@ -1337,7 +1337,7 @@ theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : name ∉ d.b.atomicBinders := by
   have form := d.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
-  have shape := List.all_eq_true.mp form.2.2 d.b (List.mem_of_getElem? d.body)
+  have shape := List.all_eq_true.mp form.2.2.1 d.b (List.mem_of_getElem? d.body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   have node := List.all_eq_true.mp shape.1.1.2 d.whole (List.mem_of_getElem? d.atWhole)
   have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (d.mem_whole ev))).2
@@ -1352,9 +1352,9 @@ private theorem event_state_root {d : RowRun C P Ty} {e : Ev Ty} {node : Node Ty
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body hn he).1
   cases e <;> try exact True.intro
   case atomicBegin x p guard =>
-    intro name eq
+    intro y named name eq
     cases eq
-    exact List.mem_flatMap.mpr ⟨node, hn, List.mem_filterMap.mpr ⟨_, he, rfl⟩⟩
+    exact Body.mem_atomicBinders.mpr ⟨node, hn, _, he, named⟩
   case selectRef p v bs =>
     have check := (Bool.and_eq_true_iff.mp typed).2
     split at check

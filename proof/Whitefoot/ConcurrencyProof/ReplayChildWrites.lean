@@ -42,7 +42,7 @@ theorem writeHolding_sub {r : StrandReach} {o : ObjId} (h : o ∈ r.writeHolding
   unfold StrandReach.writeHolding at h
   split at h
   · cases h
-  · exact h
+  · exact List.mem_of_mem_take h
 
 theorem defined_admitted {a : Access} {s : Store} {hs : List ObjId} (h : a.defined s hs = true) :
     a.admitted hs = true := by

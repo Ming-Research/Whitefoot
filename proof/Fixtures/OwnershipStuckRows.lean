@@ -286,7 +286,7 @@ def guardReading (x : String) : Lowered :=
       locals := [("h", "Shared", .own), ("v", "u64", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-        nd [.atomicBegin "v" (B "h") [via "v"]] [2],
+        nd [.atomicBegin "v" (B "h") { guard := [via "v"] }] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"], ["h"]]] [4],
         nd [retStatus 0] []] }],
@@ -309,7 +309,7 @@ def guardSubscript (live : Bool) : Lowered :=
       nodes := [
         nd [.init (if live then "i" else "w") (.leaf (lit (u 1)))] [1],
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [2],
-        nd [.atomicBegin "v" (B "h") [via "v" [.index "Slots<u64>" 1]]] [3],
+        nd [.atomicBegin "v" (B "h") { guard := [via "v" [.index "Slots<u64>" 1]] }] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h", "i", "w"]]] [6],

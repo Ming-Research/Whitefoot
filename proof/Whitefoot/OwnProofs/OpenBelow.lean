@@ -54,7 +54,9 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
     have same : u.root? (.binding f.act y) = m.store.root? (.binding f.act y) :=
       BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped
         (fun z eq => (Root.binding.inj eq).2 ▸ hy)
-        (fun z _ e he h g => (rf.plain plain).1 e he z h g)
+        (fun z _ e he begun => by
+          obtain ⟨x, p, g, _, eq, _⟩ := Ev.begin_of_begun begun
+          exact (rf.plain plain).1 e he x p g eq)
     exact input fn j b rf.point rf.body y hy ⟨r, held, ts, same ▸ get, ht, sel⟩
   have edge := rf.edge
   cases ctl
@@ -70,6 +72,7 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
     cases kind
     · exact old edge.1
     all_goals exact edge.elim
+  case endExecution => exact old edge
   all_goals first
     | exact old edge.1
     | exact edge.elim
@@ -116,8 +119,11 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
     case share => exact to edge.2
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
+    case input => exact to edge.2
+    case host => exact to edge.2
+    case endExecution => exact True.intro
     all_goals exact edge.elim
-  call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
+  call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ _ := by
     rw [hN]
     rintro fn j b pt hb y hy ⟨r, point⟩
     exfalso
@@ -214,7 +220,7 @@ theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : 
 private theorem query_of_selections {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {s : Store} {act : ActId} {p q : RPlace Ty}
     (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y →
-      RowComparison.ApartAt x y) :
+      x.Apart y) :
     (Query.apart p q).holds tc val s act = true := by
   cases hp : concretize tc val s act p with
   | none => simp [Query.holds, hp]
@@ -232,7 +238,7 @@ theorem parameterStateApart : ParameterStateApart := by
     unfold Body.isRefParam
     exact List.any_eq_true.mpr ⟨_, param, by simp⟩
   have isBinder : d.b.atomicBinders.contains binder = true := by simpa using bound
-  have opened : StatesOpened d.b d.m.store d.m.store d.f.act := by
+  have opened : ParametersOpened d.b d.m.store d.m.store d.f.act := by
     intro name t binder o ks v z param hb here saved target root
     have apart := OpenBelow.entry_apart d.runs d.running d.point d.body saved (.inl target) root
     unfold Body.stateApart at apart
@@ -246,7 +252,7 @@ theorem parameterStateApart : ParameterStateApart := by
     | refParam n => simp only [formationStore, rootSel, Store.root?_setRoot_self]
     | _ => rfl
   have apart : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
-      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → ApartAt x y := by
+      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → x.Apart y := by
     intro x y hx hy
     obtain ⟨u, hu, ux⟩ := under_root np hx
     obtain ⟨v, hv, vy⟩ := under_root nq hy

@@ -42,6 +42,11 @@ theorem begin_strands {m n : Machine P} {y : StrandId} {o : ObjId} (ok : beginSt
     | (cases ok; done)
     | (cases ok; rw [Machine.emit_strands] <;> rfl)
 
+theorem begins_strands {m n : Machine P} {y : StrandId} {os : List ObjId}
+    (ok : beginStatements m y os = .ok n) : n.strands = m.strands :=
+  beginStatements_keeps (R := fun u => u.strands = m.strands)
+    (fun _ kept one => (begin_strands one).trans kept) rfl ok
+
 theorem close_strands {m n : Machine P} {y : StrandId} {hs : List ObjId} {h d : Place} {ps : List Pending}
     (ok : Kernel.close m y hs h d = .ok (n, ps)) : n.strands = m.strands := by
   simp only [Kernel.close] at ok
