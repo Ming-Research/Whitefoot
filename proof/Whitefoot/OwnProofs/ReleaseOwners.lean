@@ -1066,11 +1066,11 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
       (fun x hx => hs x (by simp [Ev.names, hx]))
     simp [evAccesses, h]
   | select l v bs cov =>
-    have h := targets_binders (bs := bs)
+    have h := targets_binders (Ty := Ty) (bs := bs)
       (fun x hx => hs x (by simp [Ev.names, hx]))
     simp [evAccesses, h]
   | destructure l bs cov =>
-    have h := targets_binders (bs := bs)
+    have h := targets_binders (Ty := Ty) (bs := bs)
       (fun x hx => hs x (by simp [Ev.names, hx]))
     simp [evAccesses, h]
   | call g args ws d tail => exact targets_args c a args

@@ -30,7 +30,7 @@ theorem transferred (look : m.strand? s = some st) (frames : st.frames = f :: ca
           [Pending.drop f.act] } := by
   obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf (store := m.store) (evs := []) (ctl := .tail e args rel)
     step look owes mode frames (by rw [row]; rfl)
-  have strands := ReplaySteps.tail_strands control
+  have strands := Strands.tail_strands control
   rw [ReplaySteps.rowMachine_strands] at strands
   refine ⟨(f.origin, ((ReplaySteps.rowMachine m st.id m.store []).counts f.origin).acts), ?_, ?_⟩
   · rw [done]

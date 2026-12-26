@@ -153,7 +153,7 @@ theorem holderStart {g : Holder Ty} {t : Ty} {xs : List (StepR Ty)} (decl : d.b.
     (formed : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] ⟨.binding g.name, .deref :: xs⟩ =
       some z) :
     ∃ v x, d.store.root? (.binding d.f.act g.name) = some v ∧ v.sel? = some x ∧
-      CallReplay.stepsFrom d.R.tc (d.R.val d.m d.f) d.store x xs = some z ∧
+      stepsFrom d.R.tc (d.R.val d.m d.f) d.store x xs = some z ∧
       under (anchor z).root x := by
   have hr : d.context.body.isRef g.name = true := isRef_of_decl decl
   simp only [resolveFormation, resolvePlaceWith, hr, ↓reduceIte, List.lookup] at formed
@@ -200,12 +200,12 @@ theorem OuterStart.checkedAt (start : OuterStart d sa p) {pre : List (Ev Ty)} {s
     y = z ∧ CallReplay.Checked d.R.tc (d.R.val d.m d.f) now rt d.f.act p z := by
   have root := (late _ fun y _ => away y).symm
   have path {xs : List (StepR Ty)} {x : Sel} (nd : .deref ∉ xs)
-      (steps : CallReplay.stepsFrom d.R.tc (d.R.val d.m d.f) d.store x xs = some z)
+      (steps : stepsFrom d.R.tc (d.R.val d.m d.f) d.store x xs = some z)
       (checked : xs.foldl (fun (o : Option Sel) a => o.bind fun w =>
         RowEdit.freshStep d.R.tc (d.R.val d.m d.f) now rt w a) (some x) = some y) :
       y = z ∧ CallReplay.Walk d.R.tc (d.R.val d.m d.f) now rt x xs z := by
     have walk := CallReplay.Walk.of_fresh checked
-    have here : CallReplay.stepsFrom d.R.tc (d.R.val d.m d.f) now x xs = some z :=
+    have here : stepsFrom d.R.tc (d.R.val d.m d.f) now x xs = some z :=
       fold_congr xs x z nd steps root
     obtain rfl := Option.some.inj (walk.steps.symm.trans here)
     exact ⟨rfl, walk⟩
@@ -439,15 +439,14 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
         | elems b es => rwa [selectionPlaced_elems] at placed
         | one q =>
           rcases selectionPlaced_one.mp placed with addr | ⟨_, word⟩
-          · simp [RowEdit.selectionTyped, addr]
+          · exact beq_iff_eq.mpr addr
           exfalso
           have strict := d.argument_strict events (.inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩) actual hk
             written cut (RowOperands.holder_valid d.toRowContext events (List.mem_of_getElem? actual)) limit atNow
             fresh (outer.formedAt early formed away) fun word => by
-              rw [typesNow, wordPos_root (first _ fun n _ => away n)]
-              exact word
-          rw [strict] at word
-          cases word
+              rw [typesNow]
+              exact (wordPos_root (show s.root? q.root = u.root? q.root from first _ fun n _ => away n)).trans word
+          cases strict.symm.trans word
     have same := late _ fun n _ => away n
     unfold argPlaced at atNow' ⊢
     rw [← typesEnd, ← RowOperands.typed_congr same, ← RowOperands.placed_congr same]

@@ -1,7 +1,7 @@
 import Whitefoot.CallStatements
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.OwnProofs.TransferArguments
+import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.SafetyMachine
 
 /-! # The step that ends an execution (HOST-2, EXEC-8)
@@ -44,7 +44,7 @@ theorem keepsActs (step : stepAt c env m src = some n) (running : m.ended = none
       ReplaySteps.rowNextOf (show stepBy c env m s = some n from step) look pending mode frames exec
     have row : (ReplaySteps.rowMachine m st.id store evs).store.acts = m.store.acts := by
       rw [ReplaySteps.rowMachine_store]
-      exact TransferArguments.row_acts exec
+      exact RowFormedStep.row_acts exec
     rw [eq]
     show m₂.store.acts = m.store.acts
     refine Eq.trans ?_ row

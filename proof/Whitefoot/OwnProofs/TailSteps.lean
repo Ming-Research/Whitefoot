@@ -177,10 +177,22 @@ theorem rows_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
     simp only [show (RowCat.writes != .writes) = false from rfl, Bool.false_or] at hw
     have hp := List.all_eq_true.mp hw (j, k, q) hj
     simp only [beq_eq_false_iff_ne.mpr hne, Bool.false_or] at hp
-    simpa [overlapsLoc] using List.all_eq_true.mp (List.all_eq_true.mp hp l hl) r hr
+    have apart := List.all_eq_true.mp (List.all_eq_true.mp hp l hl) r hr
+    simp [overlapsLoc] at apart
+    exact apart
   exact call.rowsApart bind (fun e he => rowParameter params (List.mem_of_getElem? d.body) he) comp
     (RowEdit.prefix_good (d := d.toRowRun) hp) (d.sharedAt shared.1 cut) facts roots d.grounded
     (StatesApart.at_boundary d.toRowContext cut) (formed_before ctl events exits bind call cut)
+
+private theorem held_places {path : RowPath} {v : Held} {q : Place} (h : q ∈ heldRowPlaces path (some v)) :
+    q ∈ ovPlaces (rowSels path.steps v.sel?) := by
+  unfold heldRowPlaces at h
+  rw [Option.bind_some] at h
+  cases found : rowSels path.steps v.sel? with
+  | none => simp [found] at h
+  | some x =>
+    rw [found] at h
+    exact h
 
 /-- What an entry of the row selects in the new activation lies under what an
 entry selects in the replaced one. -/
@@ -197,7 +209,7 @@ private theorem entry_under (ctl : d.ctl = .tail entry bindings rel) (bind : Ent
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (first.symm.trans first'))
   obtain ⟨v, p, _, i, t, mem, _, _, actual, param, written, cover⟩ := all r hr writes
   rw [bind.lookup mem] at hq
-  refine ⟨cover d.b.row (CallScope.tail_under d.toRowWhole first written) q hq, fun parts => ?_⟩
+  refine ⟨cover d.b.row (CallScope.tail_under d.toRowWhole first written) q (held_places hq), fun parts => ?_⟩
   obtain ⟨w, hw, i', p', eq, actual', typed, arg, _⟩ := call.atParam bind (k := i) param
   obtain rfl : i = i' := eq
   obtain rfl : p = p' := Arg.ref.inj (Option.some.inj (actual.symm.trans actual'))
@@ -208,7 +220,8 @@ private theorem entry_under (ctl : d.ctl = .tail entry bindings rel) (bind : Ent
   subst same
   have row : RowActual d.context (d.R.val d.m d.f) d.m.store d.store d.f.act (d.captures pre).input d.b eargs 0 r i p
       w := ⟨⟨t, param, typed⟩, actual, arg⟩
-  exact cover _ (CallScope.tail_under_structural d.toRowWhole first written (row.structural bind.distinct hq parts)) q hq
+  exact cover _ (CallScope.tail_under_structural d.toRowWhole first written (row.structural bind.distinct hq parts)) q
+    (held_places hq)
 
 /-- The new activation may write only under what the replaced one may, and at
 structural paths only under what it may there. -/
@@ -433,7 +446,12 @@ theorem entry_agrees (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frame
   have low : ∀ w ∈ callers, w.act.2 < (fresh d).2 := fun w hw => lower h stack w (List.mem_cons_of_mem _ hw)
   have res := d.ran
   rw [ctl] at res
-  have bases : BasesOutside d.b (fresh d) bindings := tailBasesOutside d.reached d.running res d.b
+  have bases : BasesOutside d.b (fresh d) bindings := by
+    have before := tailBasesOutside d.reached d.running res d.b
+    rw [Machine.afterRow_counts] at before
+    show BasesOutside d.b (d.f.origin, ((d.m.afterRow d.strand d.store d.events).counts d.f.origin).acts) bindings
+    rw [Machine.afterRow_counts]
+    exact before
   have values : ArgumentValues d.R.tc d.store (d.R.rootTy callers d.store) d.b bindings :=
     argument_types (d.tailValues rowBoundarySelected ctl).1 fun n v mem ts targets q hq =>
       passed_type stack ctl mem targets (.inl ⟨q, hq, rfl⟩)
@@ -557,7 +575,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
   have types : ∀ r, (∀ x, r ≠ .binding (fresh row) x) → R.rootTy X.frames m'.store r = R.rootTy callers store r := by
     intro r out
     rw [stack, stored]
-    exact entered_types (d := row) rfl rfl enter bind low out
+    exact entered_types (d := row) (g := next row entry) rfl rfl enter bind low out
   have top := StateRuns.top_frame reach run
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) f
@@ -584,7 +602,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
         obtain ⟨ts, targets⟩ := sel_targets sel
         have selects := sel_selects targets sel
         have far := outside _ one ts targets
-        have away : ∀ x, selRoot z ≠ .binding (fresh row) x :=
+        have away : ∀ x, RowShares.selRoot z ≠ .binding (fresh row) x :=
           of_points (Z := fun r => ∀ x, r ≠ .binding (fresh row) x)
             ⟨fun q hq => outside_root (List.all_eq_true.mp far.1 q hq),
               fun q hq => outside_root (List.all_eq_true.mp far.2 q hq)⟩ (.inl selects)
