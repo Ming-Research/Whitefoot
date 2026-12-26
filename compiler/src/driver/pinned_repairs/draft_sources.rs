@@ -183,7 +183,7 @@ fn main() -> status: std::process::ExitStatus pure {
   items: Slots<u64, 4>;
 }
 
-fn held(h: &Held) -> result: u64 reads(h.items.len) {
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
   return h^.items.len;
 }
 
@@ -206,7 +206,7 @@ fn main() -> status: std::process::ExitStatus pure {
   items: Slots<u64, 4>;
 }
 
-fn held(h: &Held) -> result: u64 reads(h.items.len) {
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
   return h^.items.len;
 }
 
@@ -222,7 +222,7 @@ fn main() -> status: std::process::ExitStatus pure {
   items: Slots<u64, 4>;
 }
 
-fn held(h: &Held) -> result: u64 reads(h.items.len) {
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
   return h^.items.len;
 }
 
@@ -238,7 +238,7 @@ fn main() -> status: std::process::ExitStatus pure {
   items: Slots<u64, 4>;
 }
 
-fn held(h: &Held) -> result: u64 reads(h.items.len) {
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
   return h^.items.len;
 }
 
@@ -254,7 +254,7 @@ fn main() -> status: std::process::ExitStatus pure {
   items: Slots<u64, 4>;
 }
 
-fn held(h: &Held) -> result: u64 reads(h.items.len) {
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
   return h^.items.len;
 }
 
