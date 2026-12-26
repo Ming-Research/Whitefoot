@@ -227,6 +227,12 @@ theorem same_ty_refl (a : MT) : I.chapterSetting.sameTy a a = true := (MT.same_i
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
 
+theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.range ty = none ∧ I.chapterSetting.variants ty = none := by
+  cases ty with
+  | ref r => exact ⟨rfl, rfl⟩
+  | _ => cases h
+
 theorem range_ordered (ty : MT) (lo hi : Int) (h : I.chapterSetting.range ty = some (lo, hi)) : lo ≤ hi := by
   have h' : MT.range ty = some (lo, hi) := h
   cases ty with

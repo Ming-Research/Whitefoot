@@ -168,6 +168,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   projection_row_slots := projectionRowSlots I L
   projection_slots := ChapterInput.projection_slots
   int_no_referent := ChapterInput.int_no_referent
+  referent_plain := ChapterInput.referent_plain
   element_len := ChapterInput.element_len
   slot_outside := ChapterInput.slot_outside
   parts_distinct := ChapterInput.parts_distinct

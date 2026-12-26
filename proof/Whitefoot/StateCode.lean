@@ -1945,6 +1945,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- An integer type, a range clause's bound variable's among them, has no
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
+  /-- A type with a referent is a reference's, which has neither a least and a
+  greatest value nor variants, so a reference is a value of it as it stands
+  [TYPE-12, REF-1] (L3). -/
+  referent_plain : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.range ty = none ∧ σ.variants ty = none
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true
