@@ -97,7 +97,7 @@ end MatchArms
 
 open MatchArms in
 theorem matchSelectsExactlyOne : MatchSelectsExactlyOne := by
-  intro T P _ r t arms hasElse v exact_ kinds covered typed
+  intro T P _ _ tc r t arms hasElse v exact_ kinds covered typed
   obtain ⟨ints_, variants_, _⟩ := exact_ t v typed
   unfold err2Check at covered
   dsimp only at covered
