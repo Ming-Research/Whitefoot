@@ -62,7 +62,7 @@ theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourceP
     (ex : Execution (R.code src) env (m :: m0 :: before)) {arr : StepArrival SourcePt}
     (mem : arr ∈ stepArrivals m0 m) {r : ArrivalRecord SourcePt}
     (record : recordOf R src (m0 :: before) arr.strand arr.frame.readAct = some r)
-    (closed : (R.symbolic src).opens (PointReading.statement r.last) = [])
+    (plain : r.last.caller = none) (closed : (R.symbolic src).opens (PointReading.statement r.last) = [])
     (apart : (R.symbolic src).joinOf arr.frame.point = none) :
     ∃ r', recordOf R src (m :: m0 :: before) arr.strand arr.frame.readAct = some r' ∧ r'.entry = r.entry ∧
       r'.took = r.took ∧ r'.opened = r.opened := by
@@ -76,7 +76,11 @@ theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourceP
   unfold recordOf
   rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) mem, step_get_self, old]
   refine ⟨_, rfl, rfl, ?_, ?_⟩
-  · simp only [apart]
+  · have here : joinPoint r.last arr.frame.point = arr.frame.point := by
+      unfold joinPoint
+      rw [(SourcePt.reading_plain plain).2.1]
+      simp
+    simp only [here, apart]
   · simp only [closed, openedAfter, List.foldl_nil]
 
 /-- An arrival by a step is one of the step's. -/
@@ -189,6 +193,7 @@ theorem launches (reads : R.Reads src) (texts : ReaderTexts (R.code src).base.pa
   obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
   have last := newest_last earlier ready0 record
   obtain ⟨r', record', entry, took, opened⟩ := arrival_record ex mem (r := r) (by rw [← same]; exact record)
+    (by rw [last]; exact at_.plain)
     (by rw [last, (SourcePt.reading_plain at_.plain).2.1]; exact closed) (SiteEdges.joinOf_member reads member)
   obtain ⟨entry, place, took⟩ := reading_kept record record' same entry took opened
   refine ⟨m0, before, f0, rfl, ready0, same, spt, fun inputs _ => ?_⟩

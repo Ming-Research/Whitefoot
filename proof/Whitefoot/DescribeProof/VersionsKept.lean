@@ -714,14 +714,6 @@ theorem invariant_quiet (laws : StateLaws σ) (derives : State σ → Obligation
     exact ⟨h.quiet.trans h2.1.quiet, h2.2.wellFormed⟩
   · exact ⟨Extend.Quiet.refl st, hw⟩
 
-/-- What an edge between two points does by the code: its acts and the point it
-comes from, in the rule of the point it leads to. -/
-def EdgeActs (c : SrcCode σ) (p q : SPt) (acts : List (Act σ)) : Prop :=
-  SymCode.into c q = .step p acts ∨ (∃ (j : String) (f : SPt) (ins : List (SPt × List (Act σ))) (i : Nat),
-      SymCode.into c q = .join j f ins ∧ ins[i]? = some (p, acts)) ∨
-    (∃ h, SymCode.into c q = .header p acts h) ∨ (p, acts) ∈ SymCode.nextInputs c q ∨
-      ∃ inv site, SymCode.into c q = .invariant p acts inv site
-
 variable {c : SrcCode σ} {derives : State σ → Obligation → Bool}
 
 /-- The transfer into a point that has a state is formed over the states its
@@ -748,67 +740,50 @@ def PartsFollow (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p
       CoversUnder σ T a w →
       rootFollows σ T a (evalAll σ w T) (capturesOf T (evalAll σ w T)) r ver = true
 
-/-- What a transfer from `p` to `q` makes of the arrival `a'` and the valuations
-`out` that the acts of its edge leave in the state `st` there: `SymStep`, after
-its acts. -/
-inductive Over (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p q : SPt) (st : State σ)
-    (acts : List (Act σ)) (a' : ArrivalAt σ) (out : SValuation → Prop) : ArrivalAt σ → (SValuation → Prop) → Prop
-  | step : SymCode.into c q = .step p acts → Over c derives p q st acts a' out a' out
+/-- What the transfer from `p` into a point makes of the arrival `a'` and the
+valuations `out` that the acts `acts` of its edge leave, from the state `st` at
+`p`: `SymStep` without those acts taken. -/
+inductive Arriving (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SPt) (acts : List (Act σ))
+    (st : State σ) (a' : ArrivalAt σ) (out : SValuation → Prop) (q : SPt) : ArrivalAt σ → (SValuation → Prop) → Prop
+  | step : SymCode.into c q = .step p acts → Arriving c derives p acts st a' out q a' out
   | join (j : String) (fork : SPt) (inputs : List (SPt × List (Act σ))) (i : Nat) :
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) →
-      Over c derives p q st acts a' out { a' with took := fun x => if x == j then some i else a'.took x }
+      Arriving c derives p acts st a' out q { a' with took := fun x => if x == j then some i else a'.took x }
         (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
   | headerEnter (h : HeaderInfo) : SymCode.into c q = .header p acts h →
-      Over c derives p q st acts a' out a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
+      Arriving c derives p acts st a' out q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
   | headerNext (e : SPt) (eacts : List (Act σ)) (h : HeaderInfo) (est : State σ) :
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q → stateAt c derives e = some est →
-      Over c derives p q st acts a' out a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
+      Arriving c derives p acts st a' out q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
   | invariant (inv : LocalInvariant) (site : String) : SymCode.into c q = .invariant p acts inv site →
-      Over c derives p q st acts a' out a' (FromInput (st.applyAll acts) a' out)
+      Arriving c derives p acts st a' out q a' (FromInput (st.applyAll acts) a' out)
 
-/-- A transfer takes the acts of its edge and goes on from there. -/
-theorem over_of_step {p q : SPt} {a b : ArrivalAt σ} {prior after : SValuation → Prop}
-    (step : SymStep c derives p a prior q b after) :
-    ∃ st acts a' out, stateAt c derives p = some st ∧ EdgeActs c p q acts ∧ ActsTaken σ st acts a a' prior out ∧
-      Over c derives p q st acts a' out b after := by
-  cases step with
-  | step _ _ acts st _ _ _ _ into at_ taken => exact ⟨st, acts, _, _, at_, .inl into, taken, .step into⟩
-  | join _ j fork inputs i _ acts st _ a' _ out into input at_ taken =>
-    exact ⟨st, acts, a', out, at_, .inr (.inl ⟨j, fork, inputs, i, into, input⟩), taken, .join j fork inputs i into input⟩
-  | headerEnter _ _ acts info st _ _ _ out into at_ taken =>
-    exact ⟨st, acts, _, out, at_, .inr (.inr (.inl ⟨info, into⟩)), taken, .headerEnter info into⟩
-  | headerNext _ _ e acts eacts info st est _ _ _ out into next entering at_ taken =>
-    exact ⟨st, acts, _, out, at_, .inr (.inr (.inr (.inl next))), taken, .headerNext e eacts info est into next entering⟩
-  | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
-    exact ⟨st, acts, _, out, at_, .inr (.inr (.inr (.inr ⟨inv, site, into⟩))), taken, .invariant inv site into⟩
-
-/-- Acts taken along an edge and what its transfer makes of them are a step. -/
-theorem Over.symStep {p q : SPt} {st : State σ} {acts : List (Act σ)} {a a' b : ArrivalAt σ}
-    {prior out after : SValuation → Prop} (over : Over c derives p q st acts a' out b after)
-    (at_ : stateAt c derives p = some st) (taken : ActsTaken σ st acts a a' prior out) :
+theorem Arriving.transfer {p q : SPt} {acts : List (Act σ)} {st : State σ} {a a' b : ArrivalAt σ}
+    {prior out after : SValuation → Prop} (at_ : stateAt c derives p = some st)
+    (taken : ActsTaken σ st acts a a' prior out) (goes : Arriving c derives p acts st a' out q b after) :
     SymStep c derives p a prior q b after := by
-  cases over with
-  | step into => exact .step p q acts st a a' prior out into at_ taken
-  | join j fork inputs i into input => exact .join q j fork inputs i p acts st a a' prior out into input at_ taken
-  | headerEnter info into => exact .headerEnter q p acts info st a a' prior out into at_ taken
-  | headerNext e eacts info est into next entering =>
-    exact .headerNext q p e acts eacts info st est a a' prior out into next entering at_ taken
-  | invariant inv site into => exact .invariant q p acts inv site st a a' prior out into at_ taken
+  cases goes with
+  | step into => exact .step _ _ _ _ _ _ _ _ into at_ taken
+  | join j fork inputs i into input => exact .join _ j fork inputs i _ _ _ _ _ _ _ into input at_ taken
+  | headerEnter h into => exact .headerEnter _ _ _ h _ _ _ _ _ into at_ taken
+  | headerNext e eacts h est into next entering =>
+    exact .headerNext _ _ e _ eacts h _ est _ _ _ _ into next entering at_ taken
+  | invariant inv site into => exact .invariant _ _ _ inv site _ _ _ _ _ into at_ taken
 
-/-- The versions follow the store after a transfer, where they do after the
-acts of its edge, as `versions_step` says. -/
-theorem versions_over (laws : StateLaws σ) (formed : CodeFormed σ c derives)
+/-- Where the versions follow the store after the acts of the edge a transfer
+takes, they follow it at the point it leads to. -/
+theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) {p q : SPt} (parts : PartsFollow c derives p q)
-    {st : State σ} {acts : List (Act σ)} {a' b : ArrivalAt σ} {out after : SValuation → Prop}
-    (at_ : stateAt c derives p = some st) (over : Over c derives p q st acts a' out b after)
-    (follows : ∀ v, out v → CoversUnder σ (st.applyAll acts) a' v → versionsFollow σ (st.applyAll acts) v a' = true) :
+    {acts : List (Act σ)} {st : State σ} {a' b : ArrivalAt σ} {out after : SValuation → Prop}
+    (at_ : stateAt c derives p = some st) (goes : Arriving c derives p acts st a' out q b after)
+    (acted : ∀ v, out v → CoversUnder σ (st.applyAll acts) a' v → versionsFollow σ (st.applyAll acts) v a' = true) :
     VersionsFollowStore c derives q b after := by
   intro T state w from_ cover
   obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made formed.1 state)
   obtain ⟨back, _⟩ := formed_into formed state
   obtain ⟨nexts, among, formedIn⟩ := formed_nexts formed state
   subst eq
-  cases over with
+  cases goes with
   | step into =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
@@ -818,7 +793,7 @@ theorem versions_over (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     have more := StateProof.measuresCover laws two
     have kept := readMeasures_kept (st.applyAll acts)
     exact follows_same two more.1 more.2.1.1.1 kept.roots kept.known (fun _ _ => rfl)
-      (follows w from_ (covers_down laws two cover)) cover
+      (acted w from_ (covers_down laws two cover)) cover
   | join j fork inputs i into input =>
     rw [into] at made formedIn
     simp only [transferRule] at made
@@ -855,7 +830,7 @@ theorem versions_over (laws : StateLaws σ) (formed : CodeFormed σ c derives)
       obtain ⟨u, hu, covers, rfl⟩ := from_
       refine follows_join laws joined.1 (List.all_eq_true.1 joined.2) wfs place (a := a')
         (b := { a' with took := fun x => if x == j then some i else a'.took x }) rfl (by simp)
-        (Identities.keeps_atJoin unnamed u a' i) (follows u hu covers) cover
+        (Identities.keeps_atJoin unnamed u a' i) (acted u hu covers) cover
   | headerEnter info into =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
@@ -863,7 +838,7 @@ theorem versions_over (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     subst made
     obtain ⟨u, hu, covers, kept, _, own⟩ := from_
     have two := (Grows.acts laws (wf _ _ at_) formedIn.1.1.1).two
-    have follows := follows u hu covers
+    have follows := acted u hu covers
     have rooted : (st.applyAll acts).knownRooted = true := ((Bool.and_eq_true _ _).mp formedIn.2.2).1
     exact follows_header laws derives two formedIn.1.1.2
       ⟨two, rfl, fun rv hrv => ⟨rv.2, hrv, rfl⟩, fun _ _ _ _ => rfl⟩ rooted (fun _ h => h) (fun _ _ h _ _ => h) covers
@@ -878,7 +853,7 @@ theorem versions_over (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     obtain ⟨u, hu, covers, kept, _, own⟩ := from_
     have two := (Grows.acts laws (wf _ _ at_) (back _ _ next st at_)).two
     have enters := (Grows.acts laws (wf _ _ entering) formedIn.1.1.1).two
-    have follows := follows u hu covers
+    have follows := acted u hu covers
     have member := among p acts st next at_
     obtain ⟨rooted, keeps⟩ := (Bool.and_eq_true _ _).mp formedIn.2.2
     obtain ⟨unwritten, nodes⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.1 keeps _ member)
@@ -887,7 +862,7 @@ theorem versions_over (laws : StateLaws σ) (formed : CodeFormed σ c derives)
       ⟨two, headed.known _ member, headed.roots _ member, fun k hk x hx => (headed.params k hk x hx).2.2 _ member⟩
       rooted (fun n mem => ?_) (fun r ver mem formal apart => ?_) covers follows kept own cover
       fun r d ver formal written inPart mem value =>
-        follow r d ver formal written inPart mem _ u w covers follows kept value cover
+        follow r d ver formal written inPart mem b u w covers follows kept value cover
     · rw [← Bounds.nodes_same_eq laws _ _ nodes] at mem
       exact List.mem_of_mem_drop mem
     · have one := List.all_eq_true.1 unwritten (r, ver) mem
@@ -911,18 +886,7 @@ theorem versions_over (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     have measured := readMeasures_kept ((st.applyAll acts).localInvariant derives inv site)
     exact follows_same two more.1 (fun n mem => more.2.1.1.1 n (quiet.adds.nodes n mem))
       (measured.roots.trans quiet.roots) (measured.known.trans quiet.known) kept
-      (follows u hu covers) cover
-
-/-- Where the versions follow the store after the acts of the edge a transfer
-takes, they follow it at the point it leads to. -/
-theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
-    (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) {p q : SPt} (parts : PartsFollow c derives p q)
-    {a b : ArrivalAt σ} {prior after : SValuation → Prop} (step : SymStep c derives p a prior q b after)
-    (acted : ∀ st acts a' out, stateAt c derives p = some st → EdgeActs c p q acts →
-      ActsTaken σ st acts a a' prior out → ∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
-        versionsFollow σ (st.applyAll acts) v a' = true) : VersionsFollowStore c derives q b after := by
-  obtain ⟨st, acts, a', out, at_, edge, taken, over⟩ := over_of_step step
-  exact versions_over laws formed wf parts at_ over (acted st acts a' out at_ edge taken)
+      (acted u hu covers) cover
 
 end FormsProof
 

@@ -294,7 +294,7 @@ theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s :
       exact congrArg Prod.fst (Option.some.inj eq)
     rw [at_] at he gfn
     obtain rfl : f = g := keyed_same reads.functionKeys hf hg (named.trans gfn)
-    have listed : listStage? (R.params src) (R.source src) s0.stmt pt.phase = none := by
+    have listed : listStage? (R.params src) (R.source src) f.name s0.stmt pt.phase = none := by
       simp [listStage?, member.kind]
     simp only [symEdgesOf, member.at_, listed, member.whole] at he
     exact some_ (by simp [opens_closed (stmtEdges_closed phase member.kind e he)])

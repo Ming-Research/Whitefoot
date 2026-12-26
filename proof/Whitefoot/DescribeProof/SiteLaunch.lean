@@ -85,7 +85,13 @@ private theorem low_control {ctl : Control SourcePt}
     cases h
     exact low_set id (.inr ⟨_, _, rfl, settled.1⟩)
   | ret results => exact low_returned h id fr strands hs
-  | tail entry args rel => exact settled.elim
+  | tail entry args rel =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h
+         exact low_set id (.inl (top _)))
   | start entry args dest next walk =>
     simp only [applyControl] at h
     cases h
@@ -133,9 +139,26 @@ private theorem low_control {ctl : Control SourcePt}
     · cases h
       exact low_set id (.inl (top _))
     · cases h
-  | host => exact settled.elim
+  | host fn args waits dest writes next =>
+    simp only [applyControl] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h
+        exact low_set id (.inl all)
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+          exact low_set id (.inl (top _))
+        · cases h
   | input => exact settled.elim
-  | endExecution => exact settled.elim
+  | endExecution fn args status =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      exact low_same ((OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans strands)) hs
 
 end Controls
 
@@ -259,7 +282,7 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
           cases caller : f.point.caller with
           | some act =>
             left
-            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain⟩
+            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain, _⟩
             · exact low_returned h id fr strands hs
             · simp only [applyControl] at h
               cases h
@@ -300,8 +323,6 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
                   exact SameOn.refl _
                 · refine Exists.imp (fun new made => ⟨made.1.trans ?_, fun e he q ts b kind => ?_⟩)
                     (OtherSteps.emit_appends _ _ _)
-                  · rw [inOrder_trace]
-                    exact congrArg (· ++ new.toArray) (quiet rfl)
                   · have among := made.2 e he
                     rw [kind] at among
                     obtain ⟨⟨g, _, args⟩, pair, bound⟩ := List.mem_flatMap.mp among
@@ -310,6 +331,8 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
                     obtain ⟨us, _, eq⟩ := Option.map_eq_some_iff.mp made'
                     cases eq
                     exact ⟨d, 0, y, by rw [← act]⟩
+                  · rw [inOrder_trace]
+                    exact congrArg (· ++ new.toArray) (quiet rfl)
                 · refine ⟨((M.setCounts f.origin { M.counts f.origin with
                       sites := (M.counts f.origin).sites + 1 }).counts f.origin).started, fun y hy => ?_⟩
                   have found : ∀ {b : Machine SourcePt} {z : Strand SourcePt}, (b.setStrand z).strand? s = some y →
@@ -333,11 +356,16 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
             refine low_goto ?_ ?_ _ <;> first | exact id | rfl
           · cases h
         · cases h
-    · rename_i eq
-      have mode := stands.mode
-      have eq : x.mode = .host _ _ _ _ _ := eq
-      rw [eq] at mode
-      exact mode.elim
+    · rename_i k dest writes next made eq
+      left
+      cases made with
+      | none => cases h
+      | some v =>
+        try dsimp only at h
+        split at h
+        · cases h
+          refine low_goto ?_ ?_ _ <;> first | exact id | rfl
+        · cases h
     · left
       simp only [atomicStep] at h
       repeat' split at h
@@ -429,6 +457,20 @@ theorem launched_at (texts : ReaderTexts c.base.params c.base.source) (reach : R
                 · cases enter
             · cases made
       · cases made
+  -- It is the strand the step concerns, for a step keeps the others' records.
+  have mine : src.concerns = arr.strand := by
+    by_cases here : src.concerns = arr.strand
+    · exact here
+    · exfalso
+      have kept : n.strand? arr.strand = a.strand? arr.strand := by
+        by_cases same : n.strand? arr.strand = a.strand? arr.strand
+        · exact same
+        · have := ((frameRecords SiteCode SourcePt c env a n src reach step).1 arr.strand (Ne.symm here) same).1
+          rw [hx] at this
+          cases this
+      rw [found, hx] at kept
+      cases kept
+      omega
   cases src with
   | terminate =>
     have := terminate_ended step
@@ -436,46 +478,31 @@ theorem launched_at (texts : ReaderTexts c.base.params c.base.source) (reach : R
     cases this
   | host t =>
     exfalso
-    simp only [stepAt] at step
-    split at step
-    · unfold produceStep at step
-      split at step
-      · cases step
-      · rename_i z hz
-        have mode := (was.stands z (List.mem_of_find?_eq_some hz)).mode
-        split at step
-        · rename_i eq
-          rw [eq] at mode
-          exact mode.elim
-        · cases step
-    · cases step
+    obtain rfl : t = arr.strand := mine
+    obtain ⟨z, k, dest, writes, next, v, hz, _, u, strands, same⟩ := produced_record (host_produces step)
+    have after := (strand?_same same arr.strand).trans
+      (strand?_setStrand_self u (st := { z with mode := .host k dest writes next (some v) }) (foundId hz)
+        ((strand?_same strands arr.strand).trans hz))
+    have now_ : y.frames = z.frames := congrArg Strand.frames (Option.some.inj (found.symm.trans after))
+    have then_ : x.frames = z.frames := congrArg Strand.frames (Option.some.inj (hx.symm.trans hz))
+    rw [now_, then_] at more
+    exact Nat.lt_irrefl _ more
   | strand t =>
-    by_cases here : t = arr.strand
-    · subst here
-      have by_ : stepBy c env a arr.strand = some n := step
-      obtain ⟨n', e, next⟩ := stepBy_next by_
-      simp only [stepBy, next] at by_
-      split at by_
-      · cases by_
-        rcases launch_own texts next none_ was hx with low | ⟨f0, callers, site, fn, ms, next', launch⟩
-        · rcases low y found with no | ⟨g, rest', eq, plain⟩
-          · omega
-          · rw [frames] at eq
-            rw [(List.cons.inj eq).1, plain] at called
-            cases called
-        · exact ⟨x, f0, callers, site, fn, ms, next', launch.running, launch.frames, launch.ready, launch.plain,
-            launch.home, launch.at_, launch.row, launch.points, launch.fn_, launch.store, launch.trace, launch.after⟩
-      · cases by_
-    · exfalso
-      have kept : n.strand? arr.strand = a.strand? arr.strand := by
-        by_cases same : n.strand? arr.strand = a.strand? arr.strand
-        · exact same
-        · have := ((frameRecords SiteCode SourcePt c env a n (.strand t) reach step).1 arr.strand (Ne.symm here) same).1
-          rw [hx] at this
-          cases this
-      rw [found, hx] at kept
-      cases kept
-      omega
+    obtain rfl : t = arr.strand := mine
+    have by_ : stepBy c env a arr.strand = some n := step
+    obtain ⟨n', e, next⟩ := stepBy_next by_
+    simp only [stepBy, next] at by_
+    split at by_
+    · cases by_
+      rcases launch_own texts next none_ was hx with low | ⟨f0, callers, site, fn, ms, next', launch⟩
+      · rcases low y found with no | ⟨g, rest', eq, plain⟩
+        · omega
+        · rw [frames] at eq
+          rw [(List.cons.inj eq).1, plain] at called
+          cases called
+      · exact ⟨x, f0, callers, site, fn, ms, next', launch.running, launch.frames, launch.ready, launch.plain,
+          launch.home, launch.at_, launch.row, launch.points, launch.fn_, launch.store, launch.trace, launch.after⟩
+    · cases by_
 
 end MemberStacks
 end DescribeProof

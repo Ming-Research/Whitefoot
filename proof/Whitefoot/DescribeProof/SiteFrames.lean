@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.StrandOrigins
+import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.SourceLaunches
 import Whitefoot.SourceArguments
 
@@ -185,16 +186,30 @@ inductive Below (c : SiteCode) (act : ActId) (pt : SourcePt) (f : Frame SourcePt
                   phase := (stmtContinuation posInfo g pt.pos target).1.2 } →
       Below c act pt f
 
-/-- Below each member's frame of a stack stands what `Below` says. -/
+/-- The frame `g` of a member of a site the activation `act` reached: its
+origin is one below that activation's, and where it returns past its
+statement's call, and not where the statement releases its results, it called a
+function whose results no statement releases. -/
+structure MemberFrame (c : SiteCode) (act : ActId) (g : Frame SourcePt) : Prop where
+  under : ∃ k, g.act.1 = act.1 ++ [k]
+  undiscarded : g.point.phase = memberReturnPhase →
+    ∃ h, c.MemberCallee g.point h ∧ c.base.params.discarded { fn := g.point.fn, pos := g.point.pos } h = none
+
+/-- Below each member's frame of a stack stands what `Below` says, and the
+frame is a member's (`MemberFrame`). -/
 def Stack (c : SiteCode) : List (Frame SourcePt) → Prop
   | [] => True
-  | g :: below => (∀ act, g.point.caller = some act → ∃ f rest, below = f :: rest ∧ Below c act g.point f) ∧
-      Stack c below
+  | g :: below => ((∀ act, g.point.caller = some act → ∃ f rest, below = f :: rest ∧ Below c act g.point f) ∧
+      ∀ act, g.point.caller = some act → MemberFrame c act g) ∧ Stack c below
 
 variable {c : SiteCode}
 
 theorem parts {g : Frame SourcePt} {below : List (Frame SourcePt)} (h : Stack c (g :: below)) :
-    (∀ act, g.point.caller = some act → ∃ f rest, below = f :: rest ∧ Below c act g.point f) ∧ Stack c below := h
+    (∀ act, g.point.caller = some act → ∃ f rest, below = f :: rest ∧ Below c act g.point f) ∧ Stack c below :=
+  ⟨h.1.1, h.2⟩
+
+theorem member_frame {g : Frame SourcePt} {below : List (Frame SourcePt)} (h : Stack c (g :: below)) {act : ActId}
+    (called : g.point.caller = some act) : MemberFrame c act g := h.1.2 act called
 
 /-- The activation a member's frame is read in is of a frame below it. -/
 private theorem Stack.caller : ∀ {below : List (Frame SourcePt)} {g : Frame SourcePt} {act : ActId},
@@ -225,7 +240,9 @@ private theorem Stack.stand : ∀ {fs : List (Frame SourcePt)}, Stack c fs → K
 
 private theorem Stack.plain {g : Frame SourcePt} {below : List (Frame SourcePt)} (none_ : g.point.caller = none)
     (stack : Stack c below) : Stack c (g :: below) :=
-  ⟨fun act called => (by rw [none_] at called; cases called), stack⟩
+  ⟨⟨fun act called => (by rw [none_] at called; cases called),
+    fun act called => (by rw [none_] at called; cases called)⟩,
+    stack⟩
 
 private theorem Stack.suffix {fs gs : List (Frame SourcePt)} (h : fs <:+ gs) (stack : Stack c gs) : Stack c fs := by
   obtain ⟨pre, rfl⟩ := h
@@ -241,7 +258,7 @@ private theorem Stack.launch {s : SourceSite} (hs : s ∈ c.sites) {act : ActId}
     (follows : followingWith g.body last = some target) (same : x.act = act)
     (point : x.point = { fn := s.fn, pos := (stmtContinuation posInfo g last target).1.1,
                          phase := (stmtContinuation posInfo g last target).1.2 })
-    (stack : Stack c (x :: callers)) (o : StrandId) :
+    (stack : Stack c (x :: callers)) {o : StrandId} (home : act.1 = o) :
     ∀ (ps before : List SPos) (es : List (SourcePt × List (String × Held))) (d : Nat),
       s.positions = before ++ ps → es.map Prod.fst = ps.map (s.entry act) →
       Stack c (ReplayEffects.orderedFrames o d es ++ x :: callers)
@@ -254,8 +271,17 @@ private theorem Stack.launch {s : SourceSite} (hs : s ∈ c.sites) {act : ActId}
     have points : e = s.entry act p ∧ es.map Prod.fst = ps.map (s.entry act) := by
       rw [List.map_cons, List.map_cons] at points
       exact List.cons.inj points
-    refine ⟨?_, Stack.launch hs fn final follows same point stack o ps (before ++ [p]) es (d + 1)
+    refine ⟨⟨?_, fun a called => ⟨⟨d, ?_⟩, fun returns => ?_⟩⟩,
+      Stack.launch hs fn final follows same point stack home ps (before ++ [p]) es (d + 1)
       (by rw [split_, List.append_assoc]; rfl) points.2⟩
+    rotate_left
+    · have entry : e.caller = some a := called
+      rw [points.1] at entry
+      have entry : act = a := Option.some.inj entry
+      rw [← entry, home]
+    · have returns : e.phase = memberReturnPhase := returns
+      rw [points.1] at returns
+      cases returns
     intro a called
     have entry : e.caller = some a := called
     rw [points.1] at entry
@@ -357,7 +383,7 @@ theorem member_row (texts : ReaderTexts c.base.params c.base.source) {pt : Sourc
     {events : List RowEvent} {ctl : Control SourcePt}
     (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
     ctl = .ret [] ∨ ∃ entry args g, ctl = .call entry args [] (memberReturn c.base.params g pt.fn pt.pos caller) ∧
-      entry.caller = none := by
+      entry.caller = none ∧ c.MemberCallee pt g := by
   cases site : c.siteAt pt with
   | none =>
     have row : (Code.rowAt c pt act : Row SourcePt) = .outside "a member entry without its site" := by
@@ -379,8 +405,8 @@ theorem member_row (texts : ReaderTexts c.base.params c.base.source) {pt : Sourc
         have at_ := List.find?_some site
         simp only [member, returns, Option.isSome_some, ↓reduceIte, Bool.or_false, Bool.and_eq_true, beq_iff_eq] at at_
         exact at_.2.1
-      obtain ⟨g, entry, args, dests, next, rfl, plain⟩ := c.member_execRow member phase run
-      refine .inr ⟨entry, args, g, rfl, ?_⟩
+      obtain ⟨g, entry, args, dests, next, rfl, callee, plain⟩ := c.member_execRow member phase run
+      refine .inr ⟨entry, args, g, rfl, ?_, callee⟩
       have none_ : (PointReading.statement pt).caller = none := by
         simp [PointReading.statement, member]
       have ends := (RowReasons.sourceRowWith_ends (mk := fun q _ => q) (G := fun q : SourcePt => q.caller = none) texts
@@ -482,6 +508,36 @@ private theorem Stands.above (h : Stands c O st) (fr : st.frames = f :: callers)
     · exact homed_cons (by rw [act, org]; exact homed f List.mem_cons_self)
         (fun y hy => homed y (List.mem_cons_of_mem _ hy)) x hx
   stack := by rw [frames]; exact stack
+  mode := mode
+
+/-- A record whose running activation a self-tail transfer replaces with
+another of its origin, and owes the drop of. -/
+private theorem Stands.replaced (h : Stands c O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
+    (frames : st'.frames = g :: callers) (act : g.act.1 = f.origin) (org : g.origin = f.origin)
+    (plain : g.point.caller = none) (drops : dropsOf st'.pending = dropsOf st.pending ++ [f.act])
+    (mode : st'.mode.Settled fun q => q.caller = none) : Stands c O st' where
+  owned := by
+    intro a ha
+    rw [id]
+    rw [heldOf, frames, drops] at ha
+    rcases List.mem_append.mp ha with ha | ha
+    · obtain ⟨x, hx, eq⟩ := List.mem_map.mp ha
+      rcases List.mem_cons.mp hx with here | hx
+      · rw [← eq, here, act]
+        exact h.home fr
+      · refine h.owned a ?_
+        rw [heldOf, fr]
+        exact List.mem_append_left _ (List.mem_map.mpr ⟨x, List.mem_cons_of_mem _ hx, eq⟩)
+    · rcases List.mem_append.mp ha with ha | ha
+      · exact h.owned a (List.mem_append_right _ ha)
+      · rw [List.mem_singleton.mp ha]
+        exact h.owned f.act (by rw [heldOf, fr]; exact List.mem_cons_self)
+  homed := by
+    have homed := h.homed
+    rw [fr] at homed
+    rw [frames]
+    exact homed_cons (act.trans org.symm) fun x hx => homed x (List.mem_cons_of_mem _ hx)
+  stack := by rw [frames]; exact .plain plain (h.rest fr)
   mode := mode
 
 private theorem Stands.goto {next : SourcePt} (h : Stands c O st) (plain : next.caller = none) :
@@ -594,7 +650,15 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
     exact set hm (hst.top fr rfl rfl rfl rfl (.plain hk rest) rfl hst.mode)
   | call entry args dests resume => exact called h hm hst fr hk.1 (.plain hk.2 rest)
   | ret results => exact returned h hm hst fr
-  | tail entry args rel => exact hk.elim
+  | tail entry args rel =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h
+         refine set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _)))
+           (hst.replaced fr rfl rfl rfl rfl hk ?_ hst.mode)
+         exact (dropsOf_append _ _).trans (congrArg (· ++ [f.act]) (released _ _)))
   | start entry args dest next walk =>
     simp only [applyControl] at h
     cases h
@@ -658,9 +722,29 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
       exact set (keep hm (OwnStep.complete_strands _ (by assumption)))
         (hst.top fr rfl rfl rfl rfl (.plain hk rest) (before (calm_complete ended).2) hst.mode)
     · cases h
-  | host => exact hk.elim
+  | host fn args waits dest writes next =>
+    simp only [applyControl] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h
+        exact set (keep hm ((Machine.emit_strands _ _ _).trans rfl)) (hst.fewer rfl all (old_drops rfl) hk)
+    · split at h
+      · cases h
+      · rename_i wrote
+        split at h
+        · rename_i stored
+          cases h
+          exact set (keep hm ((lifecycleWrite_strands stored).trans ((writePairs_strands wrote).trans
+            ((Machine.emit_strands _ _ _).trans rfl)))) (hst.top fr rfl rfl rfl rfl (.plain hk rest) rfl hst.mode)
+        · cases h
   | input => exact hk.elim
-  | endExecution => exact hk.elim
+  | endExecution fn args status =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      exact keep hm ((OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans rfl))
 
 private theorem owed {p : Pending} (h : pendingStep m st p = .next n e) (hm : AllStand c O m)
     (hst : Stands c O st) : AllStand c O n := by
@@ -723,7 +807,8 @@ private theorem inOrder_leaves {a u v : Machine SourcePt} {s : StrandId} {x : St
   have plain : next.caller = none := by rw [gives.next_]
   obtain ⟨news, grown, all, frames, back⟩ := inOrder_records f.origin k ms u 0
   have chain_ := Stack.launch gives.site (x := { f with point := next }) (callers := callers) gives.fn gives.final
-    gives.follows rfl gives.next_ (.plain plain (hst.rest fr)) f.origin site.positions [] ms
+    gives.follows rfl gives.next_ (.plain plain (hst.rest fr))
+    (hst.homed f (by rw [fr]; exact List.mem_cons_self)) site.positions [] ms
     (u.counts f.origin).started rfl gives.points
   rw [← ReplayEffects.inOrder_frames f.origin k ms u 0] at chain_
   have homes : ∀ y ∈ (inOrderMembers u f.origin k 0 ms).2, y.act.1 = y.origin :=
@@ -850,7 +935,7 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
             · exact launched h members (keep ha strands) hs rfl (foundId hs : st.id = s) ⟨st, (strand?_same strands s).trans hs⟩
                 hst' fr gives none_
           | some act =>
-            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain⟩
+            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain, callee⟩
             · refine .same (quiet ?_ h) (returned h (keep ha strands) hst' fr)
               rintro ⟨_, _, _, eq⟩
               cases eq
@@ -859,7 +944,17 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
                 cases eq
               · have stack := hst.stack
                 rw [fr] at stack
-                refine ⟨fun act' called_ => ?_, (parts stack).2⟩
+                refine ⟨⟨fun act' called_ => ?_, fun act' called_ => ⟨?_, fun returns => ⟨g, callee, ?_⟩⟩⟩, (parts stack).2⟩
+                rotate_left
+                · have eq : act = act' := Option.some.inj called_
+                  subst eq
+                  exact (member_frame stack caller).under
+                · have returns : (if (c.base.params.discarded { fn := f.point.fn, pos := f.point.pos } g).isSome = true
+                      then discardPhase else memberReturnPhase) = memberReturnPhase := returns
+                  split at returns
+                  · cases returns
+                  · rename_i no
+                    exact Option.not_isSome_iff_eq_none.mp no
                 have eq : act = act' := Option.some.inj called_
                 subst eq
                 obtain ⟨x, rest, eq, under⟩ := (parts stack).1 act caller
@@ -890,11 +985,24 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
                 ((OwnStep.reduceCells_strands _ reduced).trans (Machine.emit_strands _ _ _)))
           · cases h
         · cases h
-    · rename_i eq
-      have mode := hst.mode
-      have eq : st.mode = .host _ _ _ _ _ := eq
-      rw [eq] at mode
-      exact mode.elim
+    · rename_i k dest writes next made eq
+      have mode : next.caller = none := by
+        have mode := hst.mode
+        have eq : st.mode = .host k dest writes next made := eq
+        rw [eq] at mode
+        exact mode
+      cases made with
+      | none => cases h
+      | some v =>
+        try dsimp only at h
+        split at h
+        · rename_i stored
+          cases h
+          refine .same (Machine.members_of_kept ?_) (set (keep ha ?_) (Stands.goto (hst.fewer rfl same (old_drops rfl)
+            True.intro) mode))
+          · (rw [setStrand_kept, lifecycleWrite_kept stored, emit_kept]) <;> kept_close
+          · exact (lifecycleWrite_strands stored).trans (Machine.emit_strands _ _ _)
+        · cases h
     · rename_i o hd seen next eq
       have mode : hd.Settled ∧ next.caller = none := by
         have mode := hst.mode
@@ -926,15 +1034,16 @@ private theorem present_mem {st : Strand SourcePt} (h : st ∈ m.strands) : Pres
   present_ids.mpr (List.mem_map.mpr ⟨st, h, rfl⟩)
 
 /-- The strands own the origins they run after a step too. -/
-private theorem Leaves.good {env : Env} {a : Machine SourcePt} {s : StrandId}
-    (reach : Reaches c env (Machine.start c) a) (step : stepAt c env a (.strand s) = some n) (good : Good c a)
-    (leaves : Leaves c s a n) : Good c n := by
+private theorem Leaves.good {env : Env} {a : Machine SourcePt} {s : StrandId} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) a) (step : stepAt c env a src = some n) (who : src.concerns = s)
+    (acts : src ≠ .terminate) (good : Good c a) (leaves : Leaves c s a n) : Good c n := by
   obtain ⟨members, stands⟩ := leaves
   have inv : Inv a := inv_reaches reach (inv_start c)
   have all := everyone reach
   have all' := everyone (reach.tail step)
-  have rel : FrameStep.Rel s a n := stepAt_rel inv step
-  obtain ⟨x, y, hs, mv⟩ := (moved inv all step).resolve_left (by intro no; cases no)
+  have rel : FrameStep.Rel s a n := who ▸ stepAt_rel inv step
+  obtain ⟨x, y, hs, mv⟩ := (moved inv all step).resolve_left acts
+  rw [who] at hs mv
   have hs : a.strand? s = some x := hs
   have mv : Moved a n s x y := mv
   have growth := mv.growth rel hs
@@ -1001,6 +1110,39 @@ private theorem start_good (c : SiteCode) : Good c (Machine.start c) := by
     subst id
     exact ⟨reservedNil _, self [], fun _ _ h => h⟩
 
+/-- The host's production of an outcome changes the mode of the strand that
+waits for it, and no other record. -/
+theorem produced_record {env : Env} {a : Machine SourcePt} {t : StrandId} (step : produceStep env a t = some n) :
+    ∃ z k dest writes next v, a.strand? t = some z ∧ z.mode = .host k dest writes next none ∧
+      ∃ u : Machine SourcePt, u.strands = a.strands ∧
+        n.strands = (u.setStrand { z with mode := .host k dest writes next (some v) }).strands := by
+  unfold produceStep at step
+  split at step
+  · cases step
+  · rename_i z hz
+    split at step
+    · rename_i k dest writes next eq
+      split at step
+      · dsimp only at step
+        split at step
+        · rename_i made
+          cases step
+          obtain ⟨u, wrote, rfl⟩ := produce_writes made
+          exact ⟨z, k, dest, writes, next, _, hz, eq, u.markHost a.trace.size,
+            (writePairs_strands wrote).trans (Machine.emit_strands _ _ _), rfl⟩
+        · cases step
+      · cases step
+    · cases step
+
+/-- A step of the host for a strand is its production of the strand's
+outcome. -/
+theorem host_produces {env : Env} {a : Machine SourcePt} {t : StrandId}
+    (step : stepAt c env a (.host t) = some n) : produceStep env a t = some n := by
+  simp only [stepAt] at step
+  split at step
+  · exact step
+  · cases step
+
 /-- Every machine an execution reaches without a site's permission taken is
 `Good`. -/
 theorem good (texts : ReaderTexts c.base.params c.base.source) {env : Env}
@@ -1019,20 +1161,14 @@ theorem good (texts : ReaderTexts c.base.params c.base.source) {env : Env}
          exact ⟨was.stands, fun t ht o ho => ⟨(was.owns t ht o ho).used, (was.owns t ht o ho).under,
            (was.owns t ht o ho).longest⟩, was.known⟩)
   | host s =>
-    exfalso
-    simp only [stepAt] at step
-    split at step
-    · unfold produceStep at step
-      split at step
-      · cases step
-      · rename_i st hs
-        have mode := (was.stands st (List.mem_of_find?_eq_some hs)).mode
-        split at step
-        · rename_i eq
-          rw [eq] at mode
-          exact mode.elim
-        · cases step
-    · cases step
+    have made := host_produces step
+    obtain ⟨z, k, dest, writes, next, v, hz, eq, u, strands, same⟩ := produced_record made
+    have stands := was.stands z (List.mem_of_find?_eq_some hz)
+    have mode := stands.mode
+    rw [eq] at mode
+    refine Leaves.good before_ step rfl (by intro no; cases no) was
+      (.same (Machine.members_of_kept (produce_kept made)) ?_)
+    exact keep (set (keep was.stands strands) (stands.fewer rfl (List.suffix_refl _) (old_drops rfl) mode)) same
   | strand s =>
     have by_ : stepBy c env a s = some n := step
     obtain ⟨n', e, next⟩ := stepBy_next by_
@@ -1040,7 +1176,7 @@ theorem good (texts : ReaderTexts c.base.params c.base.source) {env : Env}
     split at by_
     · cases by_
       have leaves : Leaves c s a n' := own texts next none_ was.stands
-      exact Leaves.good before_ step was leaves
+      exact Leaves.good before_ step rfl (by intro no; cases no) was leaves
     · cases by_
 
 private theorem drops_eq : ∀ ps : List Pending,
