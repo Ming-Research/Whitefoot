@@ -37,6 +37,7 @@ import Whitefoot.Prelude.Boundary
 import Whitefoot.Prelude.Storage
 import Whitefoot.Prelude.Supplied
 import Whitefoot.Prelude.LinkedSource
+import Whitefoot.Prelude.Cancellation
 import Whitefoot.Prelude.Statements
 import Whitefoot.Prelude.ReadData
 import Whitefoot.Prelude.ReadBytes

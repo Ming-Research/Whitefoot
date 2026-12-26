@@ -1,83 +1,34 @@
 import Fixtures.CallForms
 
 /-!
-# Cancellation functions as bodies in the language (#1896)
+# The cancellation functions run from appendix B's bodies (#1896)
 
-The cancellation functions of `std::time` written as source and run by the
-construct table's rows with the supplied definitions of the shared-object
-functions they call. The reference is the text of [PRE-2]: every view made of
-a source reads the state its firing changes, and a close ends one handle.
+Programs that call the cancellation functions of `std::time`, linked with the
+bodies appendix B gives them (`Prelude/Cancellation.lean`) and run by the
+construct table's rows. Every view made of a source reads the state its firing
+changes; a close ends one handle and fires nothing; a watch of `cancel_never`
+never fires; and a program's own function of one of the names is another one.
+Each run ends with every object it made at its end.
 -/
 
 namespace CancellationSourceTesting
 
 open Kernel Kernel.Prelude FirstCaseCorners Fixture CallForms
 
-private def stateTy : Ty := .named (.host "std::time::CancelState") [] [] []
-
-private def library (fires : String) : String := "nocopy struct CancelState {
-  fired: Bool;
-}
-
-struct CancelSource {
-  state: Shared<CancelState>;
-}
-
-struct CancelWatch {
-  state: SharedRead<CancelState>;
-}
-
-fn cancel_source() -> result: CancelSource pure {
-  let unfired = False();
-  let fresh = CancelState(fired: unfired);
-  let made = shared_new::<CancelState>(value: move fresh);
-  return CancelSource(state: move made);
-}
-
-fn cancel_share(source: &CancelSource) -> result: CancelSource reads(source) {
-  let further = shared_share::<CancelState>(shared: &source^.state);
-  return CancelSource(state: move further);
-}
-
-fn cancel_watch(source: &CancelSource) -> result: CancelWatch reads(source) {
-  let further = shared_read::<CancelState>(shared: &source^.state);
-  return CancelWatch(state: move further);
-}
-
-fn cancel_state(watch: &CancelWatch) -> result: SharedRead<CancelState> reads(watch) {
-  return shared_read_share::<CancelState>(shared: &watch^.state);
-}
-
-fn cancel_fire(source: &CancelSource) -> result: unit writes(source) waits {
-  atomic s = &source^.state {
-    set s^.fired = " ++ fires ++ ";
-  }
-  return unit;
-}
-
-fn close_cancel_source(source: CancelSource) -> result: unit pure {
-  return unit;
-}
-
-fn close_cancel_watch(watch: CancelWatch) -> result: unit pure {
-  return unit;
-}
-"
-
-private def program (fires : String := "True()") : String := library fires ++ "
-fn firing(source: CancelSource) -> result: unit pure waits {
-  cancel_fire(source: &source);
-  close_cancel_source(source: move source);
+/-- The context `main` starts fires through `other`, if `fires`, and closes
+it, while `main` waits through a view of a watch it has closed. -/
+private def program (fires : Bool := true) : String := "fn firing(source: std::time::CancelSource) -> result: unit pure waits {
+" ++ (if fires then "  std::time::cancel_fire(source: &source);\n" else "") ++ "  std::time::close_cancel_source(source: move source);
   return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let source = cancel_source();
-  let other = cancel_share(source: &source);
-  let watch = cancel_watch(source: &source);
-  let stop = cancel_state(watch: &watch);
-  close_cancel_watch(watch: move watch);
-  close_cancel_source(source: move source);
+  let source = std::time::cancel_source();
+  let other = std::time::cancel_share(source: &source);
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  std::time::close_cancel_watch(watch: move watch);
+  std::time::close_cancel_source(source: move source);
   let code = 3_u8;
   atomic before = &stop {
     if before^.fired {
@@ -92,36 +43,73 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 "
 
-private def picks : List Pick :=
-  ["shared_new", "shared_share", "shared_read", "shared_read_share"].map (·, [stateTy], [])
+private def handles : List (String × String) := [("main", binderName "stop" [3])]
 
-private def handles : List (String × String) :=
-  [("close_cancel_source", "source"), ("close_cancel_watch", "watch"), ("main", binderName "stop" [3])]
+/-- How a program's run ends: its status, or none for one that does not end,
+with the objects it made and those still live. -/
+private def ending (text : String) (handles : List (String × String)) (status : Int)
+    (owners : List (String × String × Ty) := cancellationOwners) : Option Int × Nat × Nat :=
+  let live := fun (m : Machine (CallPoint SourcePt)) => (m.objects.length, (m.objects.filter (·.2.live)).length)
+  let env := answering [(([], 0), statusV status)]
+  match (link text [] handles env (owners := owners)).map fun l => Kernel.run l.code env 4000 with
+  | some (.ended h m) => (statusOf h, live m)
+  | some (.stopped _ m) => (none, live m)
+  | _ => (none, 0, 0)
 
-/-- The objects made and those still live at the end of the run. -/
-private def objects (text : String) (handles : List (String × String)) : Nat × Nat :=
-  let env := answering [(([], 0), statusV 7)]
-  match (link text picks handles env).map fun l => Kernel.run l.code env 4000 with
-  | some (.ended _ m) => (m.objects.length, (m.objects.filter (·.2.live)).length)
-  | _ => (0, 0)
+private def expectEnd (what : String) (found expected : Option Int × Nat × Nat) : IO Unit :=
+  expectNone what (problem (found == expected) s!"{found}, expected {expected}")
 
-#eval expectNone "what its reading lacks"
-  (problem (sourceOf program).isSome "the text does not parse" ++
-    problem ((sourceOf program).bind (namedCalls · false picks)).isSome "the calls do not match the instances" ++
-    picks.flatMap fun p => problem (Prelude.direct p.1 (match p.1 with
-      | "shared_new" => [stateTy]
-      | "shared_read_share" => [Ty.prelude "SharedRead" [stateTy]]
-      | _ => [Ty.prelude "Shared" [stateTy]]) p.2.1).isSome s!"no instance of {p.1}")
-#eval expectNone "a program that is cancelled" (checkEnd program picks 7 handles)
-#eval expectNone "why its contexts stop" (stops program picks handles)
-#eval expectNone "its one object ends"
-  (problem (objects program handles == (1, 0)) s!"{objects program handles}")
--- A close whose scope releases nothing does not bring the object to its end.
-private def keeping : List (String × String) := handles.filter (·.1 != "close_cancel_watch")
-#eval expectNone "a close that ends no handle"
-  (problem (objects program keeping != (1, 0)) "the object ended")
--- A firing that writes `False` never enables the guard.
-#eval expectNone "a firing that changes nothing"
-  (problem (!(checkEnd (program "False()") picks 7 handles).isEmpty) "the program ends")
+#eval expectNone "a program that is cancelled" (checkEnd program [] 7 handles)
+#eval expectNone "why its contexts stop" (stops program [] handles)
+#eval expectEnd "its one object ends" (ending program handles 7) (some 7, 1, 0)
+-- A close whose body's scope releases nothing keeps the object live.
+#eval expectEnd "a close that ends no handle"
+  (ending program handles 7 (cancellationOwners.filter (·.1 != "std::time::close_cancel_watch"))) (some 7, 1, 1)
+-- Without a firing the guard is never enabled, though every source is closed,
+-- and no context is stuck.
+#eval expectEnd "a close fires nothing" (ending (program false) handles 7) (none, 1, 1)
+#eval expectNone "its contexts wait" (stops (program false) [] handles)
+
+/-- A read of a watch of `cancel_never`, then a wait on it, if `waits`. -/
+private def never (waits : Bool) : String := "fn main() -> status: std::process::ExitStatus pure waits {
+  let watch = std::time::cancel_never();
+  let stop = std::time::cancel_state(watch: &watch);
+  std::time::close_cancel_watch(watch: move watch);
+  let code = 3_u8;
+  atomic before = &stop" ++ (if waits then " when before^.fired" else "") ++ " {
+    if before^.fired {
+      set code = 90_u8;
+    }
+  }
+  return std::process::exit_status(code: code);
+}
+"
+
+private def neverHandles : List (String × String) := [("main", binderName "stop" [1])]
+
+#eval expectNone "a watch that never fires" (checkEnd (never false) [] 3 neverHandles)
+#eval expectEnd "its one object ends" (ending (never false) neverHandles 3) (some 3, 1, 0)
+#eval expectEnd "a wait on it" (ending (never true) neverHandles 3) (none, 1, 1)
+#eval expectNone "its context waits" (stops (never true) [] neverHandles)
+
+/-- A program's own function `cancel_source` beside the module's, which it
+names through an alias. -/
+private def ownName : String := "alias source_of = std::time::cancel_source;
+
+fn cancel_source() -> result: u8 pure {
+  return 5_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = source_of();
+  let code = cancel_source();
+  std::time::cancel_fire(source: &source);
+  std::time::close_cancel_source(source: move source);
+  return std::process::exit_status(code: code);
+}
+"
+
+#eval expectNone "a program's own cancel_source" (checkEnd ownName [] 5)
+#eval expectEnd "the module's makes the one object" (ending ownName [] 5) (some 5, 1, 0)
 
 end CancellationSourceTesting

@@ -20,9 +20,9 @@ those parts of the setting are empty, and every reference is valid. Its cases
 have no references and declare no struct or enum; `fragmentSettingOf` also takes the ones a source
 declares (`typeDeclsOf`), and the setting has the types of references (`refTy`) and of runs of
 elements (`runTy`), for the state monitor's own programs, and of handles of
-a shared object whose state is an integer (`sharedState`). A `let` declares no type, so the type of each
-binding is the type of its initializer. `Runs.lean` uses these to judge the
-formation of every relation of the fragment's accept and run cases and to
+a shared object whose state is an integer or a declared type
+(`sharedState`). A `let` declares no type, so the type of each binding is the
+type of its initializer. `Runs.lean` uses these to judge the formation of every relation of the fragment's accept and run cases and to
 evaluate each owed instance during their runs.
 -/
 
@@ -155,9 +155,10 @@ def elementTy : Whitefoot.Ty → Option Whitefoot.Ty
   | ty => (runElement ty).or ((namedArray ty).map (·.2))
 
 /-- The state's type of the object a handle's type names [SHARE-1]:
-`Shared<T>` of an integer type `T`, whose own type is its name and `T`'s. -/
+`Shared<T>` or `SharedRead<T>` of an integer type or a declared type `T`,
+whose own type is its name and `T`'s. -/
 def sharedState : Whitefoot.Ty → Option Whitefoot.Ty
-  | .named ["Shared", e] => (List.lookup e intTyNames).map Whitefoot.Ty.int
+  | .named ["Shared", e] | .named ["SharedRead", e] => some (if e == "Bool" then .bool else namedType [e])
   | _ => none
 
 /-- The type of a reference to a value of a type, which the fragment's types
@@ -223,8 +224,8 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
 abbrev fragmentSetting : RelSetting := fragmentSettingOf {}
 
 /-- The type a `type` node names: an integer type, `unit`, `Bool`,
-`Array<T, N>`, `Shared<T>`, or another type by its path. The number bounds the
-nesting of arrays. -/
+`Array<T, N>`, `Shared<T>`, `SharedRead<T>`, or another type by its path.
+The number bounds the nesting of arrays. -/
 def tyOfNodeIn (depth : Nat) (n : Tree) : Whitefoot.Ty :=
   match n.kids with
   | [.leaf t] =>
@@ -240,7 +241,7 @@ def tyOfNodeIn (depth : Nat) (n : Tree) : Whitefoot.Ty :=
       match element, (RelRead.text c).toNat? with
       | some e, some k => (arrayTy e k).getD (.named [t.text])
       | _, _ => .named [t.text]
-    | "Shared", [e] => .named ["Shared", RelRead.text e]
+    | "Shared", [e] | "SharedRead", [e] => .named [t.text, RelRead.text e]
     | _, _ => .named [t.text]
   | _ => .named ((RelRead.text n).splitOn "::")
 
