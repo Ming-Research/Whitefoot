@@ -325,7 +325,7 @@ theorem writes_of_rows {prog : OwnProgram Ty} (hw : writesFromRows prog = true) 
 
 /-- A realized call or update enters its callee's entry node and binds its
 callee's names (`controlMatches`). -/
-theorem call_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem call_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat}
     {ws : List (RPlace Ty)} (hl : evs.getLast? = some e) (he : e.callee = some (f, ws))

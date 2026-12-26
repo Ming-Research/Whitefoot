@@ -148,7 +148,7 @@ structure BodyKept (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
 
 /-- A part takes what `EntriesAndReturns` takes, and that each reference read
 through selects one target (`ReferencesSelect`, #2161). -/
-def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
+def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → ClauseReadsAvailable → EveryDescribed S
@@ -182,8 +182,8 @@ window part or a page of another root lies by, and so does EFF-5, since an
 accepted row names that length, and the measures a row writes are lengths alone
 (`rowLengths`). It is one statement for a call that ran a body, a started call
 at its join and a call made in place. -/
-def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop :=
+def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events c, CallRow R src prior s f.readAct made earlier g strand store events c →
     ∀ start before info after st inputs a1 args,
@@ -203,8 +203,8 @@ def CallWritesApart : Prop := OfEntries CallWriteApart
 
 /-- A part that speaks of the store after a call takes `CallWritesApart` as
 well. -/
-def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
-    (_ : List (Machine SourcePt)), Prop) : Prop := CallWritesApart → OfEntries S
+def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart)
+    (_ : Machine SourcePt) (_ : List (Machine SourcePt)), Prop) : Prop := CallWritesApart → OfEntries S
 
 /-! ## Entries (#1992) -/
 
@@ -217,8 +217,8 @@ base; another from the state of its caller, which covers the call or the start
 and derived the requirements there. The arguments are apart where a caller's row writes one of
 them (`comparedApart`), by EFF-5's judgment of the call over the same boundary
 (`CallReading`). -/
-def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop :=
+def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
     ∃ start sig, SymCode.into (R.symbolic src) start = .entry sig ∧
       EntryArrival (R.setting src) sig (R.reading src m prior s f) ∧
@@ -237,8 +237,8 @@ def EntriesDescribed : Prop := OfEntries EntryDescribed
 `BodyKept`. Its store is the caller's with only the places of the call's row
 taken from the machine, so it is no machine's own; `BodyKept.settled` says
 that the caller reads nothing that tells the two apart. -/
-def ReturnKeepsStore (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop :=
+def ReturnKeepsStore (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events entry given dests resume,
       CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
@@ -277,7 +277,7 @@ value (`exitReads`), so this may not rest on their holding: it takes neither
 `ClauseReadsAvailable` nor a statement that does. The return of a member of an
 overlap site is left out: it ends no function, and a reference read at the
 function's end can be without a value there and given one later. -/
-def ReturnedReferenceValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : Machine SourcePt)
+def ReturnedReferenceValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s under n later h rs atEnd, FrameReturns R src prior s under n later h rs atEnd → h.point.returnsMember = false →
     ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = h.point.fn →
@@ -340,8 +340,8 @@ def JoinGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
 
 /-- What a returned call guarantees: one that ran a body in the caller's
 strand, and one a started context ran, at its join. -/
-structure ReturnGivesGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure ReturnGivesGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   body : BodyGuarantees R src m prior
   joined : JoinGuarantees R src m prior
 
@@ -362,8 +362,8 @@ one, and enters no body for.
   row next.
 - `ends`: a row that returns what the call gave it is at an end that names
   it and reads there what the machine holds after the row (`EndReads`). -/
-structure InPlaceCallDescribed (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure InPlaceCallDescribed (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   returns : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events c,
       CallRow R src prior s f.readAct made earlier g strand store events c →
@@ -377,7 +377,7 @@ structure InPlaceCallDescribed (R : Reader) (src : SourceProgram) (env : Env) (m
             StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
               atEnd ∧
             GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
-  ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
     PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
