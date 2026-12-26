@@ -165,7 +165,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s) (holding : X.holding = st.holding)
     (stack : X.frames = { f with point := n } :: callers) {u : Store}
     (same : ∀ t o, m.strand? t = some o → ∀ r, StrandLocal.Readable t o.holding r → u.root? r = store.root? r)
-    (roots : ∀ z ∈ u.roots, z ∈ store.roots ∨ ∃ o v, z = (.state o, .owned v)) {v : Owned}
+    (roots : ∀ z ∈ u.roots, z ∈ store.roots ∨ ∃ (kind : ObjKind) (o : ObjId) (v : Owned), z = (kind.root o, .owned v)) {v : Owned}
     (put : u.put (Place.binding f.act x) (some (.owned v)) = some m'.store) : R.AllShare m' := by
   intro ended
   suffices all : R.AllShare m' from all ended
@@ -211,14 +211,14 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have held := Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)
   have ranges : rangesWellFormed u = true := by
     refine List.all_eq_true.mpr fun z hz => ?_
-    rcases roots z hz with old | ⟨o, v, rfl⟩
+    rcases roots z hz with old | ⟨kind, o, v, rfl⟩
     · exact List.all_eq_true.mp held.2 z old
     · rfl
   have outside : passedRefsOutside u f.act = true := by
     refine List.all_eq_true.mpr fun z hz => ?_
-    rcases roots z hz with old | ⟨o, v, rfl⟩
+    rcases roots z hz with old | ⟨kind, o, v, rfl⟩
     · exact List.all_eq_true.mp held.1 z old
-    · rfl
+    · cases kind <;> rfl
   obtain ⟨G, tops, apart, prepared, keeps, below⟩ := across_row (k := k) hfrom hp hm hfr hres at' other ordinary quiet own holding
     (f' := { f with point := n }) (by rw [stack]; exact List.mem_cons_self) rfl next ended
     (fun r acc held => same s st hs r (StrandLocal.readable_of_accessible fid r acc held)) (by
@@ -242,9 +242,9 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   rw [set, Store.root?_setRoot_other _ _ other, same t o ho r reads]
   exact (row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads
 
-/-- A row that creates a shared object. -/
+/-- A row that creates an object. -/
 theorem _root_.Kernel.createStepShares : CreateStepShares := by
-  intro C P Ty _ _ R m m' s st f callers store evs w v d n hfrom hp hm hfr hres
+  intro C P Ty _ _ R m m' s st f callers store evs kind w v d n hfrom hp hm hfr hres
   have run := running_of hfrom hp hm hfr
   have id : st.id = s := ExitOthers.strand_id hfrom.2.2.1
   have made := WaitingCreate.step_of hfrom run hfr hres
@@ -261,10 +261,12 @@ theorem _root_.Kernel.createStepShares : CreateStepShares := by
   · intro t o ho r reads
     refine Store.root?_setRoot_other _ _ fun eq => ?_
     subst eq
-    exact Hold.unheld hfrom.1 ho f.origin reads
+    cases kind with
+    | shared => exact Hold.unheld hfrom.1 ho f.origin reads
+    | _ => exact reads
   · intro z hz
     rcases List.mem_cons.mp hz with rfl | hz
-    · exact .inr ⟨_, _, rfl⟩
+    · exact .inr ⟨kind, _, _, rfl⟩
     · exact .inl (List.mem_filter.mp hz).1
 
 /-- The binding and the node a further handle's row goes on at. -/

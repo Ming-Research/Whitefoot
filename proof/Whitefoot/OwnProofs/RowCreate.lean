@@ -168,9 +168,9 @@ variable {C Ty : Type} [Code C P] [DecidableEq Ty]
 
 theorem next_of_create {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
-    {act : ActId} {w : Owned → List ObjId} {x : Owned} {d : Place} {n : P}
+    {act : ActId} {k : ObjKind} {w : Owned → List ObjId} {x : Owned} {d : Place} {n : P}
     (hn : c.body.nodes[c.node]? = some node)
-    (hc : controlMatches c fn prog nodeOf val st0 node.evs u act (.create .shared w x d n) = true) :
+    (hc : controlMatches c fn prog nodeOf val st0 node.evs u act (.create k w x d n) = true) :
     (∃ name src ty, node.evs.getLast? = some (.share name src ty) ∧ d = Place.binding act name) ∧
       ∃ k, nodeOf n = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) := by
   unfold controlMatches at hc
@@ -458,13 +458,13 @@ theorem created_handle {src : Src Ty} {stateTy : Ty} (ht : callsTyped tc prog = 
 
 def written (d : Place) : EvKind := .access {kind := .write, place := d}
 
-def createdTrace (t : History) (s a : StrandId) (o : ObjId) (d : Place) : History :=
-  appendEvents (appendEvents t s a [.create o, written ⟨.state o, []⟩]) s a [written d]
+def createdTrace (t : History) (s a : StrandId) (k : ObjKind) (o : ObjId) (d : Place) : History :=
+  appendEvents (appendEvents t s a [.create o, written ⟨k.root o, []⟩]) s a [written d]
 
-theorem creation_trace {walk : Owned → List ObjId} {x : Owned} {holding : List ObjId} {d : Place}
+theorem creation_trace {k : ObjKind} {walk : Owned → List ObjId} {x : Owned} {holding : List ObjId} {d : Place}
     (recOn : m.record = true)
-    (he : Kernel.create m s holding o .shared walk x d = .ok m') :
-    m'.trace = createdTrace m.trace s (m.originOf s) o d := by
+    (he : Kernel.create m s holding o k walk x d = .ok m') :
+    m'.trace = createdTrace m.trace s (m.originOf s) k o d := by
   simp only [Kernel.create, lifecycleWrite] at he
   split at he
   · cases he

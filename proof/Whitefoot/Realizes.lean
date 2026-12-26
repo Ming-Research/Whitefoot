@@ -1118,10 +1118,22 @@ def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
 whose writable handle has type `h`: `SharedRead<T>` for `Shared<T>`
 [SHARE-1]. -/
 def readOnlyHandleOf (tc : TypeCells Ty) (t h : Ty) : Bool :=
-  tc.handle t && tc.readOnly t && !tc.readOnly h && tc.state t == tc.state h
+  tc.handle t && tc.readOnly t && !tc.readOnly h && tc.object t == tc.object h
+
+/-- A further handle names an object of the same kind and content type. -/
+theorem further_object {tc : TypeCells Ty} {t h : Ty} (typed : (t == h || readOnlyHandleOf tc t h) = true) :
+    tc.object t = tc.object h := by
+  rcases Bool.or_eq_true_iff.mp typed with same | read
+  · rw [eq_of_beq same]
+  · exact eq_of_beq (Bool.and_eq_true_iff.mp read).2
+
+/-- A further handle gives the state type the handle it reads gives. -/
+theorem further_state {tc : TypeCells Ty} {t h : Ty} (typed : (t == h || readOnlyHandleOf tc t h) = true) :
+    tc.state t = tc.state h := by
+  simp only [TypeCells.state, further_object typed]
 
 /-- A further handle's binding has a handle type. -/
-theorem further_handle {tc : TypeCells Ty} {t h : Ty} (handle : tc.handle h = true ∧ (tc.state h).isSome = true)
+theorem further_handle {tc : TypeCells Ty} {t h : Ty} (handle : tc.handle h = true ∧ (tc.object h).isSome = true)
     (typed : (t == h || readOnlyHandleOf tc t h) = true) : tc.handle t = true := by
   rcases Bool.or_eq_true_iff.mp typed with same | read
   · rw [eq_of_beq same]
@@ -1234,13 +1246,13 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
   | .destructure l bs cov => armFieldsTyped tc b l none bs cov
   | .share x s t =>
     match b.decl? x with
-    | some (tx, _) => tc.handle tx && (tc.state tx == some t && srcTyped tc b t s)
+    | some (tx, _) => tc.handle tx && ((tc.object tx).map (·.2) == some t && srcTyped tc b t s)
     | none => false
   | .input x t => b.decl? x == some (t, .own)
   | .handle x h =>
     match b.decl? x, b.placeTy tc h with
     | some (tx, .own), some th =>
-      tc.handle th && (tc.state th).isSome && (tx == th || readOnlyHandleOf tc tx th)
+      tc.handle th && (tc.object th).isSome && (tx == th || readOnlyHandleOf tc tx th)
     | _, _ => false
   | .atomicBegin x h g =>
     match b.decl? x, b.placeTy tc h with
@@ -2068,7 +2080,9 @@ node or at the loop head its backedge returns to; a call binds the names
 node's returns one. A starting call starts a strand at its callee's entry,
 binding the callee's parameters and naming its binding, if any, as the place
 the joined result goes to; a join of every started strand, or of the one
-whose result goes to a binding, joins there [WAIT-3]. A further handle names
+whose result goes to a binding, joins there [WAIT-3]. A creation makes an
+object of the kind its binding's declared type gives, with a value that fits
+that type's content and its walk [EXEC-2, SHARE-1]. A further handle names
 the object the handle it reads names, and writes the handle to its binding
 [EXEC-2]. An atomic statement begins on the object the handle it reads names,
 with its binding holding the reference to that object's whole state, the path
@@ -2124,11 +2138,11 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
     (match evs.getLast? with
      | some (.ret s _) => r.length == s.toList.length
      | _ => false)
-  | .create .shared w v dest n =>
+  | .create k w v dest n =>
     rels.isEmpty &&
     (match evs.getLast? with
      | some (.share x _ t) =>
-       w v == releaseWalk c.tc t v && fitsTy c.tc t v && dest == Place.binding act x && next n
+       (c.body.decl? x).any (fun d => (c.tc.object d.1).any (·.1 == k)) && w v == releaseWalk c.tc t v && fitsTy c.tc t v && dest == Place.binding act x && next n
      | _ => false)
   | .start entry args dest n walk =>
     rels.isEmpty &&
