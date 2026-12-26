@@ -204,10 +204,18 @@ pub(crate) enum ShapeResult {
     Compiler(FinalizeCompilerFailure),
 }
 
+/// Which derivation a node's completed children are checked against.
+#[derive(Clone, Copy)]
+pub(crate) struct ExpectedShape {
+    pub(crate) rules: RuleSet,
+    pub(crate) production: Production,
+    /// A [PRE-1] declaration head, an internal `fn_sig` node with the
+    /// `fn_decl` header; see `grammar::prelude_signature_children`.
+    pub(crate) prelude_signature: bool,
+}
+
 fn verify(
-    rules: RuleSet,
-    production: Production,
-    prelude_signature: bool,
+    shape: ExpectedShape,
     children: &[Completed],
     source_tokens: &[ClassifiedToken],
     tasks: &mut Vec<ShapeTask>,
@@ -223,17 +231,16 @@ fn verify(
     .map_err(|_| FinalizeCompilerFailure::CounterOverflow)?;
     let mut child_cursor = 0_usize;
     tasks.clear();
-    // A [PRE-1] declaration head uses an internal `fn_sig` node with the
-    // `fn_decl` header; see `grammar::prelude_signature_children`.
-    if prelude_signature {
-        let spliced = crate::syntax::grammar::prelude_signature_children(rules)
+    if shape.prelude_signature {
+        let spliced = crate::syntax::grammar::prelude_signature_children(shape.rules)
             .ok_or(FinalizeCompilerFailure::InvalidGrammarData)?;
         for child in spliced.iter().rev() {
             push_task(tasks, ShapeTask::Execute(*child), limits)?;
         }
     } else {
-        let root = production
-            .root(rules)
+        let root = shape
+            .production
+            .root(shape.rules)
             .ok_or(FinalizeCompilerFailure::InvalidGrammarData)?;
         push_task(tasks, ShapeTask::Execute(root), limits)?;
     }
@@ -370,25 +377,14 @@ fn verify(
 }
 
 pub(crate) fn verify_production_shape(
-    rules: RuleSet,
-    production: Production,
-    prelude_signature: bool,
+    shape: ExpectedShape,
     children: &[Completed],
     source_tokens: &[ClassifiedToken],
     tasks: &mut Vec<ShapeTask>,
     limits: FinalizeLimits,
     work: &mut FinalizeWork,
 ) -> ShapeResult {
-    match verify(
-        rules,
-        production,
-        prelude_signature,
-        children,
-        source_tokens,
-        tasks,
-        limits,
-        work,
-    ) {
+    match verify(shape, children, source_tokens, tasks, limits, work) {
         Ok(()) => ShapeResult::Complete,
         Err(ShapeFailure::Resource(failure)) => ShapeResult::Resource(failure),
         Err(ShapeFailure::Compiler(failure)) => ShapeResult::Compiler(failure),
