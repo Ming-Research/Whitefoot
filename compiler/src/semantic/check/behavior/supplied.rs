@@ -192,12 +192,7 @@ impl TypeContext<'_> {
             // What a requirement reads is judged at its declaration, the
             // formal's or the supplied function's, where the requirements
             // written before it hold, each of which is owed here.
-            .filter(|drafted| {
-                !matches!(
-                    drafted.kind,
-                    DraftKind::MovedRequirementReads | DraftKind::RangeEndpoints | DraftKind::RequirementReads
-                )
-            })
+            .filter(|drafted| !matches!(drafted.kind, DraftKind::MovedRequirementReads | DraftKind::RangeEndpoints))
             .min_by_key(|drafted| drafted.answer.order);
         let unjudged = || self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
         if !sources.unformed.is_empty() {
