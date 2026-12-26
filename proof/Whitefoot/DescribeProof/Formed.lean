@@ -1383,19 +1383,36 @@ theorem accepted_stated (R : Reader) (src : SourceProgram) (accepts : R.Accepts 
   rw [unfolded]
   exact all (SymCode.order c) [] rfl (fun _ h => by cases h) p hp
 
-/-- Every state the symbolic code of an accepted program computes is well
-formed. -/
-theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) :
-    ∀ p st, stateAt (R.symbolic src) (R.derives src) p = some st → st.WellFormed = true := by
-  have formed := acceptedCodeFormed R src accepts reads
-  obtain ⟨entryWF, actWF, _, headerWF, callWF, invariantWF, joinWF⟩ :=
-    transfersExtend (R.setting src) (R.derives src) laws
-  generalize hc : R.symbolic src = c at formed ⊢
+/-- A property of a point and its state holds of every state a formed code
+computes, where each form of transfer gives it: `entry`, `step`, `join`,
+`header`, `continuation` and `invariant` take it of the states the transfer
+starts from, with the formation the code's gives, and `measures` keeps it over
+the reads a transfer ends with. -/
+theorem states_induction {c : SrcCode σ} {derives : State σ → Obligation → Bool} (formed : CodeFormed σ c derives)
+    (P : SPt → State σ → Prop) (measures : ∀ p st, P p st → P p st.readMeasures)
+    (entry : ∀ p ∈ SymCode.order c, ∀ sig, SymCode.into c p = .entry sig → sig.formed = true →
+      P p (stateAtEntry σ sig))
+    (step : ∀ p ∈ SymCode.order c, ∀ q acts s, SymCode.into c p = .step q acts → stateAt c derives q = some s →
+      P q s → s.actsFormed acts = true → P p (s.applyAll acts))
+    (join : ∀ p ∈ SymCode.order c, ∀ j f ins fs sts, SymCode.into c p = .join j f ins →
+      stateAt c derives f = some fs → P f fs → joinFormed j fs sts = true →
+      (∀ s ∈ sts, ∃ x ∈ ins, ∃ t, stateAt c derives x.1 = some t ∧ P x.1 t ∧ t.actsFormed x.2 = true ∧
+        s = t.applyAll x.2) → P p (Kernel.join σ j fs sts))
+    (header : ∀ p ∈ SymCode.order c, ∀ q acts h nexts s, SymCode.into c p = .header q acts h →
+      stateAt c derives q = some s → P q s → s.actsFormed acts = true →
+      h.formedIn (s.applyAll acts) nexts = true → P p (Kernel.header σ derives (s.applyAll acts) h))
+    (continuation : ∀ p ∈ SymCode.order c, ∀ q before info after s,
+      SymCode.into c p = .continuation q before info after → stateAt c derives q = some s → P q s →
+      s.actsFormed before = true → info.formedIn (s.applyAll before) = true →
+      (callContinuation σ (s.applyAll before) info).actsFormed after = true →
+      P p ((callContinuation σ (s.applyAll before) info).applyAll after))
+    (invariant : ∀ p ∈ SymCode.order c, ∀ q acts inv site s, SymCode.into c p = .invariant q acts inv site →
+      stateAt c derives q = some s → P q s → s.actsFormed acts = true →
+      P p ((s.applyAll acts).localInvariant derives inv site)) :
+    ∀ p st, stateAt c derives p = some st → P p st := by
   obtain ⟨⟨nodup, before, _⟩, each⟩ := formed
-  let derives := R.derives src
-  let next := fun (acc : List (SPt × State (R.setting src))) (p : SPt) =>
-    match transfer (R.setting src) derives (fun q => acc.lookup q) (SymCode.into c p) with
+  let next := fun (acc : List (SPt × State σ)) (p : SPt) =>
+    match transfer σ derives (fun q => acc.lookup q) (SymCode.into c p) with
     | some st => (p, st) :: acc
     | none => acc
   have unfolded : statesOf c derives = (SymCode.order c).foldl next [] := by
@@ -1403,9 +1420,9 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
     congr 1
     funext acc p
     simp only [next]
-    cases transfer (R.setting src) derives (fun q => acc.lookup q) (SymCode.into c p) <;> rfl
+    cases transfer σ derives (fun q => acc.lookup q) (SymCode.into c p) <;> rfl
   -- Later points do not change what an earlier one looks up.
-  have keeps : ∀ (post : List SPt) (acc : List (SPt × State (R.setting src))) (d : SPt), d ∉ post →
+  have keeps : ∀ (post : List SPt) (acc : List (SPt × State σ)) (d : SPt), d ∉ post →
       (post.foldl next acc).lookup d = acc.lookup d := by
     intro post
     induction post with
@@ -1420,8 +1437,8 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
         simp [List.lookup, this]
       · rfl
   have all : ∀ (post pre : List SPt), SymCode.order c = pre ++ post →
-      (∀ p st, (pre.foldl next []).lookup p = some st → st.WellFormed = true) →
-      ∀ p st, ((pre ++ post).foldl next []).lookup p = some st → st.WellFormed = true := by
+      (∀ p st, (pre.foldl next []).lookup p = some st → P p st) →
+      ∀ p st, ((pre ++ post).foldl next []).lookup p = some st → P p st := by
     intro post
     induction post with
     | nil => intro pre _ wf; simpa using wf
@@ -1434,7 +1451,7 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
       rw [List.foldl_append, List.foldl_cons, List.foldl_nil] at h
       generalize acc : pre.foldl next [] = states at h wf
       simp only [next] at h
-      cases result : transfer (R.setting src) derives (fun q => states.lookup q) (SymCode.into c p) with
+      cases result : transfer σ derives (fun q => states.lookup q) (SymCode.into c p) with
       | none => rw [result] at h; exact wf q st h
       | some new =>
         rw [result] at h
@@ -1449,7 +1466,7 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
           subst h
           obtain ⟨given, made, rfl⟩ := Option.map_eq_some_iff.1 result
           replace result := made
-          suffices given.WellFormed = true from (measuresCover (R.setting src) given laws this).1
+          refine measures q given ?_
           -- The inputs are looked up as in the final states.
           have agrees : ∀ d ∈ (SymCode.into c q).deps,
               states.lookup d = (stateAt c derives d) := by
@@ -1468,14 +1485,15 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
           have checked := each q (by rw [split]; simp)
           simp only [SymCode.formedAt, Bool.and_eq_true] at checked
           have into := checked.2
-          generalize (SymCode.nextInputs c q).filterMap (fun (x : SPt × List (Act (R.setting src))) =>
-            (stateAt c (R.derives src) x.1).map (·.applyAll x.2)) = nexts at into
+          generalize (SymCode.nextInputs c q).filterMap (fun (x : SPt × List (Act σ)) =>
+            (stateAt c derives x.1).map (·.applyAll x.2)) = nexts at into
+          have here' : q ∈ SymCode.order c := by rw [split]; simp
           revert result into agrees
-          cases SymCode.into c q with
+          cases kind : SymCode.into c q with
           | entry sig =>
             intro result _ into
             simp only [transferRule, Option.some.injEq] at result
-            exact result ▸ entryWF sig into
+            exact result ▸ entry q here' sig kind into
           | step from' acts =>
             intro result agrees into
             have look := agrees from' (by simp [Into.deps])
@@ -1485,44 +1503,34 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
             | none => simp [input] at result
             | some s =>
               rw [input, Option.map_some, Option.some.injEq] at result
-              rw [show stateAt c (R.derives src) from' = some s from input] at into
-              exact result ▸ applyAll_wellFormed actWF acts s (wf from' s (look.trans input)) into
+              rw [input] at into
+              exact result ▸ step q here' from' acts s kind input (wf from' s (look.trans input)) into
           | join j fork ins =>
             intro result agrees into
             simp only [transferRule] at result
             simp only [Into.formedIn, Bool.and_eq_true] at into
-            have looks : ins.mapM (fun (x : SPt × List (Act (R.setting src))) =>
-                  (states.lookup x.1).map (·.applyAll x.2)) =
-                ins.mapM (fun x => (stateAt c (R.derives src) x.1).map (·.applyAll x.2)) := by
-              have same : ∀ x ∈ ins, states.lookup x.1 = stateAt c (R.derives src) x.1 := fun x hx =>
-                agrees x.1 (by
-                  simp only [Into.deps, List.mem_cons, List.mem_map]
-                  exact .inr ⟨x, hx, rfl⟩)
-              clear result into agrees
+            have same : ∀ x ∈ ins, states.lookup x.1 = stateAt c derives x.1 := fun x hx =>
+              agrees x.1 (by
+                simp only [Into.deps, List.mem_cons, List.mem_map]
+                exact .inr ⟨x, hx, rfl⟩)
+            have looks : ins.mapM (fun (x : SPt × List (Act σ)) => (states.lookup x.1).map (·.applyAll x.2)) =
+                ins.mapM (fun x => (stateAt c derives x.1).map (·.applyAll x.2)) := by
+              clear result into agrees kind
               induction ins with
               | nil => rfl
               | cons x more ih =>
                 simp only [List.mapM_cons, same x List.mem_cons_self,
                   ih fun y hy => same y (List.mem_cons_of_mem _ hy)]
-            have inputs : ∀ x ∈ ins, ∀ s, states.lookup x.1 = some s →
-                (s.applyAll x.2).WellFormed = true := by
-              intro x hx s found
-              have look := agrees x.1 (by
-                simp only [Into.deps, List.mem_cons, List.mem_map]
-                exact .inr ⟨x, hx, rfl⟩)
-              have formedX := List.all_eq_true.1 into.1 x hx
-              change ((stateAt c (R.derives src) x.1).map (·.actsFormed x.2)).getD true = true at formedX
-              rw [show stateAt c (R.derives src) x.1 = some s from look.symm.trans found] at formedX
-              exact applyAll_wellFormed actWF x.2 s (wf x.1 s found) formedX
             have forkLook := agrees fork (by simp [Into.deps])
             have into2 := into.2
-            rw [← show states.lookup fork = stateAt c (R.derives src) fork from forkLook, ← looks] at into2
+            rw [← show states.lookup fork = stateAt c derives fork from forkLook, ← looks] at into2
             split at result
             · rename_i fs sts hf hs
               simp only [Option.some.injEq] at result
               rw [hf, hs] at into2
-              refine result ▸ (joinWF j fs sts into2 fun s hs' => ?_).1
-              have members : ∀ (l : List (SPt × List (Act (R.setting src)))) (out : List (State (R.setting src))),
+              refine result ▸ join q here' j fork ins fs sts kind (forkLook.symm.trans hf) (wf fork fs hf) into2
+                fun s hs' => ?_
+              have members : ∀ (l : List (SPt × List (Act σ))) (out : List (State σ)),
                   l.mapM (fun x => (states.lookup x.1).map (·.applyAll x.2)) = some out →
                   ∀ s ∈ out, ∃ x ∈ l, ∃ t, states.lookup x.1 = some t ∧ s = t.applyAll x.2 := by
                 intro l
@@ -1548,7 +1556,11 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
                       · obtain ⟨y, hy, rest'⟩ := ih outs hm s hs
                         exact ⟨y, List.mem_cons_of_mem _ hy, rest'⟩
               obtain ⟨x, hx, t, found, eq⟩ := members ins sts hs s hs'
-              exact eq ▸ inputs x hx t found
+              have formedX := List.all_eq_true.1 into.1 x hx
+              change ((stateAt c derives x.1).map (·.actsFormed x.2)).getD true = true at formedX
+              have atX := (same x hx).symm.trans found
+              rw [atX] at formedX
+              exact ⟨x, hx, t, atX, wf x.1 t found, formedX, eq⟩
             · cases result
           | header entering acts h =>
             intro result agrees into
@@ -1559,12 +1571,10 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
             | none => simp [input] at result
             | some s =>
               rw [input, Option.map_some, Option.some.injEq] at result
-              rw [show stateAt c (R.derives src) entering = some s from input, Option.map_some,
-                Option.getD_some] at into
+              rw [input, Option.map_some, Option.getD_some] at into
               simp only [Bool.and_eq_true] at into
-              have before' := applyAll_wellFormed actWF acts s (wf entering s (look.trans input))
-                into.1.1.1
-              exact result ▸ (headerWF _ h _ before' into.1.1.2).2.2.2.2.2
+              exact result ▸ header q here' entering acts h _ s kind input (wf entering s (look.trans input))
+                into.1.1.1 into.1.1.2
           | continuation from' prior info after =>
             intro result agrees into
             have look := agrees from' (by simp [Into.deps])
@@ -1574,11 +1584,10 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
             | none => simp [input] at result
             | some s =>
               rw [input, Option.map_some, Option.some.injEq] at result
-              rw [show stateAt c (R.derives src) from' = some s from input, Option.map_some,
-                Option.getD_some] at into
+              rw [input, Option.map_some, Option.getD_some] at into
               simp only [Bool.and_eq_true] at into
-              have called := applyAll_wellFormed actWF prior s (wf from' s (look.trans input)) into.1.1
-              exact result ▸ applyAll_wellFormed actWF after _ (callWF _ info called into.1.2).2 into.2
+              exact result ▸ continuation q here' from' prior info after s kind input
+                (wf from' s (look.trans input)) into.1.1 into.1.2 into.2
           | invariant from' acts inv site =>
             intro result agrees into
             have look := agrees from' (by simp [Into.deps])
@@ -1588,15 +1597,35 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
             | none => simp [input] at result
             | some s =>
               rw [input, Option.map_some, Option.some.injEq] at result
-              rw [show stateAt c (R.derives src) from' = some s from input, Option.map_some,
-                Option.getD_some] at into
+              rw [input, Option.map_some, Option.getD_some] at into
               simp only [Bool.and_eq_true] at into
-              have reached := applyAll_wellFormed actWF acts s (wf from' s (look.trans input)) into.1.1
-              exact result ▸ (invariantWF _ inv site reached).2
+              exact result ▸ invariant q here' from' acts inv site s kind input (wf from' s (look.trans input))
+                into.1.1
   intro p st h
   change (statesOf c derives).lookup p = some st at h
   rw [unfolded] at h
   exact all (SymCode.order c) [] rfl (by simp) p st h
+
+/-- Every state the symbolic code of an accepted program computes is well
+formed. -/
+theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) :
+    ∀ p st, stateAt (R.symbolic src) (R.derives src) p = some st → st.WellFormed = true := by
+  obtain ⟨entryWF, actWF, _, headerWF, callWF, invariantWF, joinWF⟩ :=
+    transfersExtend (R.setting src) (R.derives src) laws
+  refine states_induction (acceptedCodeFormed R src accepts reads) (fun _ st => st.WellFormed = true)
+    (fun _ given wf => (measuresCover (R.setting src) given laws wf).1) ?_ ?_ ?_ ?_ ?_ ?_
+  · exact fun _ _ sig _ hf => entryWF sig hf
+  · exact fun _ _ _ acts s _ _ wf hf => applyAll_wellFormed actWF acts s wf hf
+  · intro _ _ j _ _ fs sts _ _ _ hf inputs
+    refine (joinWF j fs sts hf fun s hs => ?_).1
+    obtain ⟨x, _, t, _, wf, hx, eq⟩ := inputs s hs
+    exact eq ▸ applyAll_wellFormed actWF x.2 t wf hx
+  · exact fun _ _ _ acts h _ s _ _ wf hf hh =>
+      (headerWF _ h _ (applyAll_wellFormed actWF acts s wf hf) hh).2.2.2.2.2
+  · exact fun _ _ _ prior info after s _ _ wf hp hi ha =>
+      applyAll_wellFormed actWF after _ (callWF _ info (applyAll_wellFormed actWF prior s wf hp) hi).2 ha
+  · exact fun _ _ _ acts inv site s _ _ wf hf => (invariantWF _ inv site (applyAll_wellFormed actWF acts s wf hf)).2
 
 /-- Every point of the order of an accepted program's code has a well-formed
 state. -/

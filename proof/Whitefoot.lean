@@ -1298,6 +1298,8 @@ import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
+import Whitefoot.DescribeProof.RootTypes.Kept
+import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
