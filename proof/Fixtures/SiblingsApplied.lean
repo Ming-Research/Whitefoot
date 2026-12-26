@@ -779,7 +779,7 @@ theorem listed : MembersListedAt code takeAll prog real launchReading ms 5 := by
         rw [pt, index]
         rfl
       rw [view]
-      exact ⟨_, .head _, elem, l, rfl, fun no => (by cases no), rfl, res, reads_self res _ _⟩
+      exact ⟨_, .head _, elem, l, rfl, fun no => (by cases no), rfl, res, reads_self (p := elem) res _ _⟩
     · exact (ends e).elim
   · have two : ∀ x ∈ heads, x.2.1 = ([1], 0) → x.2.2 = (1, 2) ∨ x.2.2 = (1, 4) := by decide +kernel
     rcases two _ head act with e | e
@@ -790,9 +790,9 @@ theorem listed : MembersListedAt code takeAll prog real launchReading ms 5 := by
         rfl
       rw [view]
       rcases List.mem_cons.mp mem with rfl | mem
-      · exact ⟨_, .head _, _, l, rfl, fun _ => rfl, rfl, res, reads_self res _ _⟩
+      · exact ⟨_, .head _, _, l, rfl, fun _ => rfl, rfl, res, reads_self (p := par "w" [.measure "len"]) res _ _⟩
       · obtain rfl := List.mem_singleton.mp mem
-        exact ⟨_, .tail _ (.head _), _, l, rfl, fun _ => rfl, rfl, res, reads_self res _ _⟩
+        exact ⟨_, .tail _ (.head _), _, l, rfl, fun _ => rfl, rfl, res, reads_self (p := par "w" [.part .next]) res _ _⟩
     · exact (ends e).elim
 
 theorem runs_read : RunsRead code takeAll prog real judge launchReading ms 5 where
@@ -880,7 +880,7 @@ theorem storage_at {q : Nat} (lt : q < 5) {act : ActId} {w : Place}
     cases (show some callH = some site from node)
     cases List.mem_singleton.mp arg
     obtain rfl := List.mem_singleton.mp mem
-    obtain rfl := (exact_some res).2
+    obtain rfl := (exact_some (p := loc "a") res).2
     have start : l' = .path ⟨.binding "a", []⟩ := by
       rcases through with h | h <;> exact first_step h (Nat.zero_le _)
     subst start
@@ -894,7 +894,7 @@ theorem storage_at {q : Nat} (lt : q < 5) {act : ActId} {w : Place}
     cases (show some callF = some site from node)
     cases List.mem_singleton.mp arg
     obtain rfl := List.mem_singleton.mp mem
-    obtain rfl := (exact_some res).2
+    obtain rfl := (exact_some (p := elem) res).2
     have start : l' = .path ⟨.refParam "w", []⟩ := by
       rcases through with h | h <;> exact first_step h (Nat.le_refl _)
     subst start
@@ -952,7 +952,7 @@ theorem positions_kept (n : Machine Pt) : CoverPositionsKeptAt code takeAll prog
       cases (show some callH = some site from node)
       obtain rfl : "h" = fn := same
       cases h_fn.symm.trans at_.fn
-      obtain ⟨e, mem, rfl, rfl⟩ := compared_steps no_contract compared root res resl resq
+      obtain ⟨e, mem, rfl, rfl⟩ := compared_steps (callee := hFn.boundary) no_contract compared root res resl resq
       exact positions_h e mem
     · obtain ⟨rfl, rfl, rfl, rfl⟩ := at_launch at₀ pt
       cases node
@@ -960,7 +960,7 @@ theorem positions_kept (n : Machine Pt) : CoverPositionsKeptAt code takeAll prog
       cases (show some callF = some site from node)
       obtain rfl : "f" = fn := same
       cases f_fn.symm.trans at_.fn
-      obtain ⟨e, mem, rfl, rfl⟩ := compared_steps no_contract compared root res resl resq
+      obtain ⟨e, mem, rfl, rfl⟩ := compared_steps (callee := fFn.boundary) no_contract compared root res resl resq
       exact positions_f e mem
   · intro _ _ _ _ _ k w cv x ts us _ _ _ _ _ res res'
     cases (show some (Loc.path ⟨.refParam x, ts⟩) = some (.path ⟨.refParam x, us⟩) from res.symm.trans res')
