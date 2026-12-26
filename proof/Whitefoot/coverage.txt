@@ -591,6 +591,7 @@ outside DIAG-2 3efb92899d28f89a compiler: a proof-only form has no code
 outside DIAG-2 f73fcb0a885ab860 compiler: where lowering discharges STOR-6's obligations (part L14)
 outside DIAG-2 06fd96b0ba0bc762 compiler: what optimization facts leave unchanged
 outside DIAG-2 5477c2619e1a0011 compiler: what lowering gives the backend
+outside DIAG-2 90c446a617399169 compiler: what lowering gives the backend in an overlapped member
 outside DIAG-2 00071f75201563c7 compiler: what lowering gives the backend
 outside DIAG-2 e5fdbf2e466c0372 compiler: what the checked program keeps and how its proof state is built
 outside DIAG-2 bcfd147d92988ae4 compiler: what the checked program keeps and how its proof state is built

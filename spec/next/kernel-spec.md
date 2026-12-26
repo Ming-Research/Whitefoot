@@ -24,7 +24,7 @@ Rejection: none.
 This theorem follows from the rules of chapters 2 to 13 taken together, on the condition of [SCOPE-3]; it adds no judgment of its own.
 Rejection: none.
 
-[SAFE-2] Every fact the checker records at a program point of an accepted program holds at every arrival of an execution at that point: for every input of the execution and every host whose histories meet appendix B, each fact whose condition holds is true under the valuation [STATE-1] gives that arrival.
+[SAFE-2] Every fact the checker records at a program point of an accepted program holds at every arrival, at that point, of an execution that overlaps no members [PAR-1, PAR-2]: for every input of the execution and every host whose histories meet appendix B, each fact whose condition holds is true under the valuation [STATE-1] gives that arrival.
 This theorem follows from the rules of chapters 2 to 13 taken together, on the condition of [SCOPE-3]; it adds no judgment of its own.
 Rejection: none.
 
@@ -2007,12 +2007,12 @@ Rejection: [REL-6] at the site the place's REL-3 row names or, for a read whose 
 
 ## 11. Proof
 
-This chapter owns the state and its meaning, a valuation for each arrival at a point; versions, the one way a write changes the state; the entry content of a reference parameter's referent, which is known only on the paths its effect row and contracts read; facts and the conditions under which they hold; the sources of facts; joins and loop headers; the one derivation, its two structural ceilings, a required obligation over a ceiling, which rejects naming that ceiling, and the basis that judges redundancy; the facts a call gives; certificates; and the invariants a type carries. The request that deletes redundant source is chapter 13's [DIAG-3].
+This chapter owns the state and its meaning, a valuation for each arrival at a point of an execution that overlaps no members; versions, the one way a write changes the state; the entry content of a reference parameter's referent, which is known only on the paths its effect row and contracts read; facts and the conditions under which they hold; the sources of facts; joins and loop headers; the one derivation, its two structural ceilings, a required obligation over a ceiling, which rejects naming that ceiling, and the basis that judges redundancy; the facts a call gives; certificates; and the invariants a type carries. The request that deletes redundant source is chapter 13's [DIAG-3].
 
 ### The state
 
-[STATE-1] The state at a program point maps places to symbolic values and holds facts about those values, each with the condition, over the branches taken, under which it holds; along one path facts are only added. For each concrete arrival at the point there is a valuation of the symbolic values consistent with that arrival's activation, the current iteration of each enclosing loop and the edges its activation took, under which every place holds the content the state gives, each value lies in its type's range and every fact whose condition holds is true. Two distinct symbols show neither that their values differ nor that the objects they name are distinct, and the state holds no fact about object identity.
-A state is contradictory when no valuation makes its facts true, and a contradictory state has no arrival; a rule that asks whether a state is contradictory asks the one derivation [DER-1].
+[STATE-1] The state at a program point maps places to symbolic values and holds facts about those values, each with the condition, over the branches taken, under which it holds; along one path facts are only added. For each concrete arrival at the point of an execution that overlaps no members [PAR-1, PAR-2] there is a valuation of the symbolic values consistent with that arrival's activation, the current iteration of each enclosing loop and the edges its activation took, under which every place holds the content the state gives, each value lies in its type's range and every fact whose condition holds is true. Two distinct symbols show neither that their values differ nor that the objects they name are distinct, and the state holds no fact about object identity.
+A state is contradictory when no valuation makes its facts true, and a contradictory state has no such arrival; a rule that asks whether a state is contradictory asks the one derivation [DER-1].
 An instance of a function whose entry state is contradictory is uninhabited: every obligation in its body is derived from that contradiction, and every other judgment of its body still applies.
 Rejection: none.
 
@@ -2394,6 +2394,7 @@ A relation of a contract [REL-1] has no executable form: it is represented only 
 Target lowering discharges each target-domain obligation from the selected target and the checked layout, allocation and bounds facts before emitting the governed operation, and never replaces a missing proof with a runtime guard [STOR-6].
 Compilation with and without optimization facts keeps every source judgment, erases the same proof-only syntax before lowering and discharges the target-domain obligations identically; an optimizer fact discharges no target-domain obligation.
 Every fact the checker has discharged may be supplied to the backend, as target attributes, instruction flags, metadata or assumptions, such as the disjointness of one call's places [EFF-5], the independence of permitted parallel work [PAR-1], a reference's validity and extent [REF-2], a discharged bound [OP-4] and a discharged integer domain [OP-17], the last licensing a no-wrap flag.
+In a member that lowering overlaps, a fact is supplied only where it is derived as [PAR-1] and, for an iteration, [PAR-2] derive that member's obligations.
 A supplied fact adds no runtime branch, lock, dependency or scheduling edge, its absence changes no verdict and no emitted behavior, only a fact the checker discharged may be supplied, never one a writer states, and a supply authorizes no second lowering path and no other acceptance.
 The proof state is failure-atomic: no fact, summary, partial discharge, checked function or lowering input leaves semantic scratch until every premise of its judgment has succeeded, a requirement enters a callee only after the caller has discharged that call's complete instantiated requirements, runtime argument values establish nothing, and any failure discards the whole prospective checked program and every unpublished derivation root.
 The proof state and its diagnostic derivations come from one source-semantic walk.
