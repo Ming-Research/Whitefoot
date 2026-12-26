@@ -149,7 +149,7 @@ def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
 /-- That reader in the first case's setting. -/
 def reader (c : SourceCodeK)
     (sp : SourceStateParams firstCaseStateSetting := stateParamsOf c.params c.source) : Reader :=
-  readerOver firstCaseStateSetting sp firstCaseDerives (fun _ => ()) c
+  readerOver firstCaseStateSetting sp firstCaseDerives ValidityDigest.ofTrace c
 
 /-! ## A code with no site and its source's code -/
 

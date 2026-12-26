@@ -564,7 +564,7 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
     obtain rfl : "u8" = t := Option.some.inj type
     exact mixed_started (by decide +kernel) held
   heldByObjects := by
-    intro i t x type get o u held
+    intro i t x type get o v held
     have get : [object "u64" 1 (u 5)][i]? = some x := get
     match i, type, get with
     | 0, type, get =>
