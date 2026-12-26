@@ -589,12 +589,15 @@ of that parameter in the row. -/
 theorem inRow_of {c : Ctx Ty} {pr : Query Ty → Bool} {write : Bool} {l : Loc Ty} {n : String}
     (under : underRow c.tc pr c.body.row write l = true) (kroot : l.known.root = .refParam n) :
     c.body.inRow n = true := by
-  unfold underRow at under
-  simp only [RowKept.root_known l, kroot, Bool.and_eq_true] at under
-  obtain ⟨en, hen, cov⟩ := List.any_eq_true.mp under.2
-  unfold entryCovers at cov
-  simp only [Bool.and_eq_true] at cov
-  exact List.any_eq_true.mpr ⟨en, hen, cov.1.1.1⟩
+  have named : ∀ {p : RPlace Ty}, (∃ e ∈ c.body.row, entryCovers c.tc pr n write p e = true) →
+      c.body.inRow n = true := by
+    rintro p ⟨en, hen, cov⟩
+    unfold entryCovers at cov
+    simp only [Bool.and_eq_true] at cov
+    exact List.any_eq_true.mpr ⟨en, hen, cov.1.1.1⟩
+  rcases underRow_param under ((RowKept.root_known l).trans kroot) with own | ⟨rfl, _, _, beside⟩
+  · exact named own
+  · exact named beside
 
 /-- An access of a written place that is not at the length of selected entries
 is at a place one of its locations could be written at. -/
