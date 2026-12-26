@@ -942,7 +942,7 @@ fn candidates(
     ordered.sort_by(|(left, _), (right, _)| left.rank.cmp(&right.rank));
     let facts = fork_facts
         .iter()
-        .filter(|fact| !matches!(fact, Fact::Bound { .. } | Fact::Measured { .. }))
+        .filter(|fact| !matches!(fact, Fact::Bound { .. }))
         .flat_map(stated)
         .map(|(terms, constant)| (terms, constant.neg()));
     let carried = read.iter().map(|carried| (carried.form.clone(), carried.bound.clone()));
