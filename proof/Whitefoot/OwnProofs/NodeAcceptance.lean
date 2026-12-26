@@ -170,7 +170,7 @@ theorem laterArguments_of_accepted {tc : TypeCells Ty} {pr : Nat → Nat → Que
     {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
     laterArgumentRejections (ctxAt tc (pr fn) b j)
       (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e = [] := by
-  have clean := (body_clean ha hb).2.2
+  have clean := (body_clean ha hb).2.2.1
   unfold updateArgumentRejections at clean
   have lj := (List.getElem?_eq_some_iff.mp hj).1
   have node := List.flatMap_eq_nil_iff.mp clean j (List.mem_range.mpr lj)
