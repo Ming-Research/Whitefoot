@@ -946,6 +946,8 @@ impl Builder<'_> {
                 None,
                 Places::default(),
             )?;
+            let reached = self.held_roots(target.binding)?;
+            self.targets.insert(state, reached);
             self.rebind(target.binding, state, target_node, true)?;
         }
         if let Some(guard) = guard {

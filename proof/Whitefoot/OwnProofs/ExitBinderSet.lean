@@ -38,7 +38,7 @@ def BR (R : Realized C P Ty) (m : Machine P) (r : Root) : Prop :=
 
 /-- The stack gives the root of an atomic statement's binding no type, whichever
 strand's frames it searches. -/
-theorem rootTy_none (reach : R.Reached m) {r : Root} (hr : BR R m r) {st : Strand P}
+theorem rootTy_none {K : Machine P → Prop} (reach : R.ReachedWith K m) {r : Root} (hr : BR R m r) {st : Strand P}
     (hst : st ∈ m.strands) (s' : Store) : R.rootTy st.frames s' r = none := by
   obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, hpt, hb, hx⟩, rfl⟩ := hr
   cases hf : st.frames.find? (·.act == g.act) with
@@ -204,7 +204,7 @@ theorem whole_of_match {c : Ctx Ty} {val : Valuation} {entry now : Store} {act :
 running activation, and leaves no place for a control to write. -/
 theorem transfer_whole {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (tr : node.transfers = true) :
@@ -258,7 +258,7 @@ theorem transfer_whole {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
 body where it is the running activation's. -/
 theorem transfer_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {r : Root}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (tr : node.transfers = true)
@@ -286,7 +286,7 @@ the stack gives no type, where no event of the node begins the statement when
 the root is the running activation's. -/
 theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {r : Root}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node)
@@ -318,9 +318,9 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowRun C P Ty :=
+    let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
-        store := u, events := es, ctl, reached := reach, running := run, point, body
+        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     refine RowRoots.root_same d r ?_ hnone

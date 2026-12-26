@@ -85,6 +85,7 @@ def textOf : ReasonText → String
 -- tail transfer, a reference argument of a supplied function, and the name of
 -- a constant.
 #guard ["a function call outside a call position",
-    "an operation on a reference", "the name LIMIT is not in scope"].all (stuckOwner · == some .unmodeled)
+    "an operation on a reference", "the name LIMIT is not in scope",
+    "an atomic statement naming other than one handle"].all (stuckOwner · == some .unmodeled)
 
 end Kernel.StuckOwnersTest

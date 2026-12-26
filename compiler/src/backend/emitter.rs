@@ -2152,7 +2152,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.entry_prelude
                     .push_str(&contexts::context_group_prelude(self.function));
                 self.entry_prelude
-                    .push_str(&shared::record_prelude(self.function));
+                    .push_str(&shared::record_prelude(self.program, self.function));
             }
         }
         let reachable = self.enclosing_blocks(&reachable);
@@ -2997,13 +2997,13 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 wrote,
             } => self.emit_atomic_group_target(result, *record, *index, *object, *hold, *wrote),
             IrOperation::AtomicGroupTake { record } => {
-                self.emit_atomic_group_call(result, *record, None, true)
+                self.emit_atomic_group_take(result, *record, "wf__atomic_group_take")
             }
             IrOperation::AtomicGroupAcquire { record } => {
-                self.emit_atomic_group_acquire(result, *record)
+                self.emit_atomic_group_take(result, *record, "wf__atomic_group_acquire")
             }
             IrOperation::AtomicGroupRelease { record, nominal } => {
-                self.emit_atomic_group_call(result, *record, *nominal, false)
+                self.emit_atomic_group_release(result, *record, *nominal)
             }
             IrOperation::TableHoldRead { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_read")
@@ -3037,6 +3037,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 read,
                 inserts,
                 stable_absence,
+                first,
             } => self.emit_table_lock_entry(
                 result,
                 *record,
@@ -3045,6 +3046,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 *read,
                 *inserts,
                 *stable_absence,
+                *first,
             ),
             IrOperation::TableEntrySlot { nominal, record } => {
                 self.emit_table_entry_slot(result, *nominal, *record)
@@ -3119,8 +3121,8 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::TableHoldWhole { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_whole")
             }
-            IrOperation::TableHoldTake { record } => {
-                self.emit_table_hold_call(result, *record, "wf__table_hold_take")
+            IrOperation::TableHoldTake { record, first } => {
+                self.emit_table_hold_take(result, *record, *first)
             }
             IrOperation::TableHoldSlot {
                 nominal,

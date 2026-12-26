@@ -180,15 +180,15 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     rw [owes] at none
     cases none
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
-    intro a m x st h _ id _ _ admitted _ _
+    intro a m x st h _ id _ _ admitted _ _ _
     exact h.set id (admitted_rootless admitted)
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h _ _ => h.same rfl
-  write := fun h ok => h.same (lifecycleWrite_strands ok)
+  write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   start := by
@@ -202,19 +202,19 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     exact h.more strands fun t ht => (born t ht).pending
   inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := by
-    intro a m n y hs o k w v p h _ ok _
+    intro a m n y hs o k w v p h _ ok _ _ _
     have strands := create_strands ok
     exact h.same strands
-  share := fun h ok => h.same (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.same (OwnStep.share_strands ok)
   close := by
-    intro a m n y hs p d pend x st h ok _ id owes _ _ _ _
+    intro a m n y hs p d pend x st h ok _ id owes _ _ _ _ _ _ _
     exact (h.same (OwnStep.close_strands ok)).set id (by rw [owes]; exact ends_rootless (close_ends ok))
-  begin := fun h ok => h.same (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.same (OwnStep.begin_strands ok)
   complete := by
-    intro a m n y os pend x st h ok _ id owes _ _ _ _
+    intro a m n y os pend x st h ok _ id owes _ _ _ _ _
     exact (h.same (OwnStep.complete_strands os ok)).set id (by rw [owes]; exact ends_rootless (complete_ends ok))
-  reduce := fun h ok => h.same (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.same (OwnStep.joinResults_strands _ ok)
+  reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
 
 /-! ## A completed strand -/
@@ -657,15 +657,14 @@ theorem ended_mem {t : List Event} {o : ObjId} {e : Event} {b : Bool} (he : e �
       | _ => false :=
   List.mem_filter.mpr ⟨he, by simp [kind]⟩
 
-/-- A machine an execution reaches is one the cleanups can be done of. -/
-theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : Machine P}
-    (premises : CleanupPremises c env) (reached : Reaches c env.unordered (Machine.start c) m) : m.Cleanable := by
-  have inv := inv_reaches reached
-  have safe := Reachability.reached reached
+/-- A machine whose strands owe what those of a reached one do is one the
+cleanups can be done of, where they own what they release. -/
+theorem _root_.Kernel.cleanable_of {m : Machine P} (inv : Inv m) (safe : Reachability.Safe m)
+    (owes : ∀ t ∈ m.strands, ∀ x ∈ t.pending, OtherStep.Owed m t x) (distinct : m.Distinct)
+    (counted : StoredHandlesCounted m) (noShared : FrozenHoldsNoShared m) (owned : CleanupOwned m)
+    (recorded : m.record = true) : m.Cleanable := by
   have balance : ∀ o, Reachability.Balance (m.obj? o) (Reachability.ended m.trace.toList o)
       (Reachability.total m.strands o) := safe.2.2.2.2.2
-  have owes := (OtherStep.Inv.path reached (OtherStep.Inv.start c)).owes
-  have distinct := distinct_of_reaches reached
   -- A release owed of a frozen or one-word object's root is the object's cleanup.
   have clean : ∀ st ∈ m.strands, ∀ p walk o, Pending.release p walk ∈ st.pending → IsRoot p.root o →
       m.cleanupObject? p = some o := by
@@ -676,14 +675,14 @@ theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : M
     · rcases root with root | root <;> simp [Access.admitted, root] at adm
   refine {
     distinct := distinct
-    counted := premises.counted m reached
-    noShared := premises.noShared m reached
-    owned := premises.owned m reached
+    counted := counted
+    noShared := noShared
+    owned := owned
     once := fun o un => ?_
     follows := fun st hst before after p walk o eq root => ?_
     done := inv.done
-    recorded := (FrameStep.inv_reaches reached (FrameStep.inv_start c)).record
-    lives := fun e he o b kind => ?_ }
+    recorded := recorded
+    lives := fun s e own o b kind => ?_ }
   · obtain ⟨ob, hob, kind⟩ : ∃ ob, m.obj? o = some ob ∧ ob.kind ≠ .shared := by
       unfold Machine.unshared at un
       cases hob : m.obj? o with
@@ -761,7 +760,8 @@ theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : M
     rw [none]
     intro x hx
     cases hx
-  · have pos : 0 < Reachability.ended m.trace.toList o := List.length_pos_of_mem (ended_mem he kind)
+  · have pos : 0 < Reachability.ended m.trace.toList o :=
+      List.length_pos_of_mem (ended_mem (List.mem_filter.mp own).1 kind)
     have most := (balance o).1
     cases hob : m.obj? o with
     | none =>
@@ -776,6 +776,14 @@ theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : M
         rw [hob] at most
         simp only [Reachability.dead, alive, ite_true] at most
         omega
+
+/-- A machine an execution reaches is one the cleanups can be done of. -/
+theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : Machine P}
+    (premises : CleanupPremises c env) (reached : Reaches c env.unordered (Machine.start c) m) : m.Cleanable :=
+  cleanable_of (inv_reaches reached) (Reachability.reached reached)
+    (OtherStep.Inv.path reached (OtherStep.Inv.start c)).owes (distinct_of_reaches reached)
+    (premises.counted m reached).stored (premises.noShared m reached) (premises.owned m reached)
+    (FrameStep.inv_reaches reached (FrameStep.inv_start c)).record
 
 end CleanupReached
 end Kernel

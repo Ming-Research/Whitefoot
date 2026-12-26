@@ -179,12 +179,7 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     let path_binders = (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
     // INV-2 conditions the whole invariant on the carrying path. Reading
     // the binder itself keeps that path even when no term survived.
-    let path_reads = vec![lifting.read(&Read {
-        root: Root::Parameter(0),
-        steps: Vec::new(),
-        version: Version::AtPoint,
-        domain: DomainSide::HoldsWhereDefined,
-    })];
+    let path_reads = vec![part(carried, subject)];
     Ok(Formed::Forall(match lifted {
         Formed::Plain(relation) => RangeClause {
             binders: path_binders.collect(),
@@ -207,6 +202,17 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
             }
         }
     }))
+}
+
+/// The read of the part `carried`'s path reaches below `subject`, holding
+/// where the path is defined.
+pub(crate) fn part(carried: &Carried, subject: &Subject) -> Read {
+    Lifting::of(carried, subject).read(&Read {
+        root: Root::Parameter(0),
+        steps: Vec::new(),
+        version: Version::AtPoint,
+        domain: DomainSide::HoldsWhereDefined,
+    })
 }
 
 /// Each place `carried`'s invariant reads of its binder as written, read of

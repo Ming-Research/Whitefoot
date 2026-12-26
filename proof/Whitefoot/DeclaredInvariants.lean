@@ -32,6 +32,7 @@ says. A row takes numeric types, so a type argument is the name of one or of
 a type parameter. -/
 def Term.atTypes (m : List (String × String)) : Term → Term
   | .lit b s z => .lit b s z
+  | .flt b p => .flt b p
   | .name x => .name x
   | .entry t => .entry (Term.atTypes m t)
   | .field t f => .field (Term.atTypes m t) f

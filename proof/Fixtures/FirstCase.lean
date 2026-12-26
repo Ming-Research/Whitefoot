@@ -122,7 +122,7 @@ private def guardPair : Option (Machine SourcePt × Machine SourcePt) := do
     (stepBy firstCaseCode firstCaseEnv m [0]).isNone &&
     (stepBy firstCaseCode firstCaseEnv n [0]).isSome
 
-private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles
+private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk
 
 -- The key deliberately identifies the two records. Only the restored
 -- representatives can be used to decide which steps are possible.
@@ -136,7 +136,7 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
 -- Restoring from the wrong code changes the reachable machine itself.
 #guard guardPair.any fun (m, _) =>
   let wrong := m.fixUp (fun pt act => invertGuard (atomicHeaderAt firstCaseParams firstCaseSource pt act))
-    Owned.handles
+    firstCaseWalk
   guardValue m [0] == some false && guardValue wrong [0] == some true
 
 -- A release walk matters both on the object and in the queue. Distinguish
@@ -266,13 +266,13 @@ instance : Code EarlyJoin SourcePt where
 /-- The points the root context of the first case passes through, from the
 construct table's rows: its entry; the counted loop's preheader, header and
 body; the atomic statement's begin, its block, its end and its edge; the
-join and its edge; the update; the header's exit; the return and the point
+join and its edge; the update; the header, its exit; the return and the point
 after the release of `cell`. -/
 def mainPoints : List SourcePt :=
   [sp "main" [0], sp "main" [1], sp "main" [1] 2, sp "main" [1, 0, 0], sp "main" [1, 0, 1],
    sp "main" [1, 0, 2], sp "main" [1, 0, 2, 0, 0], sp "main" [1, 0, 2] 7, sp "main" [1, 0, 2] 8,
-   sp "main" [1, 0, 1] 5, sp "main" [1, 0, 1] 6, sp "main" [1] 3, sp "main" [1] 2, sp "main" [2],
-   sp "main" [2] 4]
+   sp "main" [1, 0, 1] 5, sp "main" [1, 0, 1] 6, sp "main" [1] 3, sp "main" [1] 2,
+   sp "main" [1] (leavePhase 1), sp "main" [2], sp "main" [2] 4]
 
 /-- The points the started context passes through: its entry, the atomic
 statement, its block, its end and its edge, the return and the point after
@@ -304,7 +304,7 @@ def preheaderThenUpdate : List SourcePt := [sp "main" [1], sp "main" [1] 3]
 the start, under the fragment's state setting, whose history is `Unit`, with
 no root standing for a reference's referent. -/
 def firstArrivals (preds : SourcePt → List SourcePt) : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds (fun _ => none) firstMachines
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds (fun _ => []) (fun _ => none) firstMachines
 
 /-- Whether two stores hold the same roots and activations. -/
 def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
@@ -333,18 +333,24 @@ def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
 /-- The first case's machines as `Execution` lists them, newest first. -/
 def newest : List (Machine SourcePt) := firstMachines.reverse
 
+/-- The root of the state the started context's atomic statement opens, named
+`state` here, with the statement's binder `value`, to which the statement's
+row writes its reference. -/
+def opensState (p : SourcePt) : List (String × String) :=
+  if p == sp "wait_until_set" [0] then [("state", binderName "value" [0, 0])] else []
+
 /-- What `arrivalsOf` reads of the execution as `Execution` lists it, read
 from its start, under `referent`. -/
 def orderedArrivals (referent : String → Option String) :
     List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate) referent
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate) opensState referent
     (fromStart newest)
 
 /-- What `readyArrivals` reads of the execution as `Execution` lists it, read
 from its start: each ready strand of each machine. -/
 def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
   readyArrivals Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate)
-    (fun _ => none) (fromStart newest)
+    (fun _ => []) (fun _ => none) (fromStart newest)
 
 -- Read from its start, the execution as `Execution` lists it has the
 -- arrivals of both contexts, the root context's entry first; the header
@@ -371,9 +377,8 @@ def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
   ((fromStart newest).zip (fromStart newest).tail).any fun (m, m') =>
     (m'.strand? []).map (·.steps) != (m.strand? []).map (·.steps) && (readyOf m').any (·.1 == [0])
 
-/-- The state root of the started context's atomic statement, named `state`
-here, stands for what the statement's binder `value` refers to: the binding
-the statement's row writes its reference to. -/
+/-- The root `state` stands for what the statement's binder `value` refers
+to. -/
 def stateReferent (r : String) : Option String :=
   if r == "state" then some (binderName "value" [0, 0]) else none
 
@@ -384,7 +389,7 @@ def blockEntryState (referent : String → Option String) : Option (Place × Opt
     (a.place "state").map fun q => (q, a.store.get? q)
 
 -- At the started context's block entry, the state root is where the
--- statement's binder refers to, the state of the object the statement
+-- statement's binder referred to as the block was entered, the state of the object the statement
 -- names, which holds the 1 the root context wrote; read as the binding of
 -- its name, as a root no reference stands for is, it holds nothing.
 #guard match firstMachines.findSome? (atAtomic · [0]) with
@@ -501,7 +506,7 @@ def joinBeforeUseParams : RowParams :=
     release := fun pt act gone =>
       (gone.filter fun b =>
         (pt.fn == "mark" && b == "flag") || (pt.fn == "observe" && b == binderName "flag" [0])).map
-        fun b => (Place.binding act b, Owned.handles) }
+        fun b => (Place.binding act b, firstCaseWalk) }
 
 -- The join comes before the conditional statement, not at the use inside
 -- it, so its atomic statement reads the 1 the started call wrote, and the

@@ -23,6 +23,59 @@ open Growing ReadKey
 
 variable {σ : StateSetting}
 
+/-! ## A frame a state describes, over an arrival's stores -/
+
+/-- The frame of a list of roots over an arrival's stores. The point's own
+frame is one (`pointFrame`), and every frame a state describes is one, over
+the arrival its stores and the valuation's places make. -/
+abbrev overRoots (a : ArrivalAt σ) (rs : List (RootEntry σ.toRelSetting)) : RelFrame σ.toRelSetting :=
+  { entry := a.entry, now := a.store, history := a.history, roots := rs }
+
+/-- What the reads of names take of a frame a state describes: its roots are
+the names in scope whose versions have contents, each root that has a place
+agrees with the stores, and each formal's root has one. A root of another
+kind may have none, as those a view of an exit adds. -/
+structure FrameOf (st : State σ) (a : ArrivalAt σ) (v : SValuation) (rs : List (RootEntry σ.toRelSetting)) :
+    Prop where
+  place : v.place = a.place
+  named : ∀ x e, (overRoots a rs).lookup x = some e → ∃ r ver, st.names.lookup x = some r ∧
+    st.rootVer r = some ver ∧ contentIn (evalAll σ v st) ver = some e.held ∧ st.tyOf ver = some e.ty
+  typed : ∀ x e, (overRoots a rs).lookup x = some e → typedHeld σ e.held e.ty = true
+  present : ∀ x r ver h, st.names.lookup x = some r → st.rootVer r = some ver →
+    contentIn (evalAll σ v st) ver = some h → ∃ e, (overRoots a rs).lookup x = some e
+  roots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
+    RootAgreement st (evalAll σ v st) a.entry a.store r ver p
+  formals : ∀ r ver, st.rootVer r = some ver → (st.formal? r).isSome = true → ∃ p, v.place r = some p
+
+theorem frameOf_of_models {st : State σ} {a : ArrivalAt σ} {v : SValuation} {rs : List (RootEntry σ.toRelSetting)}
+    (hm : ModelsUnder σ st (overRoots a rs) v) (hp : v.place = a.place)
+    (hf : ∀ r ∈ st.roots, (st.formal? r.1).isSome = true → (v.place r.1).isSome = true) : FrameOf st a v rs := by
+  obtain ⟨_, _, h3, h4, h5, h6, _⟩ := hm
+  have hmem : ∀ {x e}, (overRoots a rs).lookup x = some e → e ∈ rs ∧ e.name = x := by
+    intro x e he
+    unfold RelFrame.lookup at he
+    exact ⟨List.mem_of_find?_eq_some he, by simpa using List.find?_some he⟩
+  refine ⟨hp, fun x e he => ?_, fun x e he => h4 e (hmem he).1, fun x r ver h hx hr hc => ?_,
+    fun r ver hr p hp => h6 (r, ver) (mem_of_lookup _ hr) p hp,
+    fun r ver hr hs => Option.isSome_iff_exists.1 (hf (r, ver) (mem_of_lookup _ hr) hs)⟩
+  · obtain ⟨he1, rfl⟩ := hmem he
+    exact h3 e he1
+  · obtain ⟨e, he, hn⟩ := h5 x r ver h hx hr hc
+    cases hl : (overRoots a rs).lookup x with
+    | some e' => exact ⟨e', rfl⟩
+    | none =>
+      unfold RelFrame.lookup at hl
+      have := List.find?_eq_none.1 hl e he
+      simp [hn] at this
+
+/-- The point's own frame is one its state describes. -/
+theorem frameOf_of_covers {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v) :
+    FrameOf st a v (pointFrame σ st v a).roots := by
+  refine frameOf_of_models (coversUnder_models hc) hc.2.1 fun r hr _ => ?_
+  obtain ⟨p, hp, _⟩ := hc.2.2.2.1 r hr
+  rw [hc.2.1, hp]
+  rfl
+
 /-! ## A name and what it reads -/
 
 /-- A name in scope, its root's version and the content both have at the
@@ -38,36 +91,15 @@ structure NameFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSetti
   typed : typedHeld σ h ty = true
 
 theorem nameFacts_of {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation}
-    (hc : CoversUnder σ st a v) {xs : List String} (hh : HeldAt σ st a xs) {x r ver : String} (hx : x ∈ xs)
+    {rs : List (RootEntry σ.toRelSetting)} (D : FrameOf st a v rs) {x r ver : String}
+    (hx : ∃ e, (overRoots a rs).lookup x = some e)
     (hr : st.names.lookup x = some r) (hv : st.rootVer r = some ver) :
-    ∃ h ty, NameFacts st v (pointFrame σ st v a) x r ver h ty := by
-  have hmem : (r, ver) ∈ st.roots := mem_of_lookup _ hv
-  have hver : st.isVer ver = true := wf_rootVer hw _ hmem
-  obtain ⟨n, hn, hname⟩ := node_of_has (has_of_isVer hver)
-  have hty : st.tyOf ver = some n.ty := by
-    rw [← hname]
-    exact tyOf_of_mem (wf_parts hw).1 hn
-  obtain ⟨p, hp, hag⟩ := hc.2.2.2.1 (r, ver) hmem
-  have hheld := List.all_eq_true.1 hh x hx
-  rw [hr] at hheld
-  dsimp only at hheld hp hag
-  rw [hv, hp] at hheld
-  dsimp only at hheld
-  cases hs : a.store.get? p with
-  | none => simp [hs] at hheld
-  | some h =>
-    unfold RootAgreement at hag
-    rw [formal?_of_name hr] at hag
-    obtain ⟨h1, h2, _⟩ := hag
-    have hcn : contentIn (evalAll σ v st) ver = some h := h1.symm.trans hs
-    refine ⟨h, n.ty, hr, hv, hver, ?_, hcn, hty, h2 h n.ty hs hty⟩
-    refine ⟨{ name := x, root := p.root, held := h, ty := n.ty }, pointFrame_lookup_of hr ?_, rfl, rfl⟩
-    unfold pointEntry
-    rw [hr]
-    dsimp only
-    rw [hv, hc.2.1, hp]
-    dsimp only
-    rw [hcn, hty]
+    ∃ h ty, NameFacts st v (overRoots a rs) x r ver h ty := by
+  obtain ⟨e, he⟩ := hx
+  obtain ⟨r', ver', h1, h2, h3, h4⟩ := D.named x e he
+  obtain rfl := Option.some.inj (hr.symm.trans h1)
+  obtain rfl := Option.some.inj (hv.symm.trans h2)
+  exact ⟨e.held, e.ty, hr, hv, wf_rootVer hw _ (mem_of_lookup _ hv), ⟨e, he, rfl, rfl⟩, h3, h4, D.typed x e he⟩
 
 /-- What a reference and the clauses that read its referent have at the
 arrival: `S` gives the store of each leg. -/
@@ -86,21 +118,21 @@ structure SelFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSettin
 def legStore (a : ArrivalAt σ) (b : Bool) : Store := if b then a.entry else a.store
 
 theorem selFacts_of {st : State σ} {a : ArrivalAt σ} {v : SValuation} {us : List ReadUse}
-    (hsrc : ReadSources σ st v a us) {x r ver : String} {h : Held} {ty : σ.Ty}
-    (N : NameFacts st v (pointFrame σ st v a) x r ver h ty) :
+    {rs : List (RootEntry σ.toRelSetting)} (hsrc : FrameSources σ st v (overRoots a rs) us) {x r ver : String} {h : Held} {ty : σ.Ty}
+    (N : NameFacts st v (overRoots a rs) x r ver h ty) :
     (∀ b, reqs us x b = []) ∨ ∃ target, σ.referent ty = some target ∧
-      SelFacts st v (pointFrame σ st v a) (legStore a) us x ver h target := by
+      SelFacts st v (overRoots a rs) (legStore a) us x ver h target := by
   obtain ⟨e, he, rfl, rfl⟩ := N.entry
-  have hstore : ∀ b, (if b = true then (pointFrame σ st v a).entry else (pointFrame σ st v a).now) = legStore a b :=
+  have hstore : ∀ b, (if b = true then (overRoots a rs).entry else (overRoots a rs).now) = legStore a b :=
     fun b => by cases b <;> rfl
-  have hall : ∀ b, ∀ u ∈ reqs us x b, u.root = x ∧ u.selection = some b ∧ u.available σ (pointFrame σ st v a) ∧
+  have hall : ∀ b, ∀ u ∈ reqs us x b, u.root = x ∧ u.selection = some b ∧ u.available σ (overRoots a rs) ∧
       ∀ atEntry, u.selection = some atEntry → ∀ r ver,
         st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
-        ∃ e ty, (pointFrame σ st v a).lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        ∃ e ty, (overRoots a rs).lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
           SelectedSource σ st v (if atEntry then a.entry else a.store) ver e.held ty := by
     intro b u hu
     obtain ⟨h1, h2, h3⟩ := mem_reqs.1 hu
-    exact ⟨h2, h3, (hsrc u h1).2.1, (hsrc u h1).2.2⟩
+    exact ⟨h2, h3, (hsrc.2 u h1).1, (hsrc.2 u h1).2⟩
   by_cases hex : ∃ b, reqs us x b ≠ []
   · refine Or.inr ?_
     obtain ⟨b, hne⟩ := hex
@@ -214,7 +246,7 @@ def EntryVers (st : State σ) (ev : String → Option String) : Prop :=
     ∀ cur, st.rootVer r = some cur → st.tyOf ver = st.tyOf cur
 
 theorem point_leg (C : AroundPoint st s v a)
-    (hroots : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
+    (hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
     (F : SelFacts st v f (legStore a) R x ver h target) (O : OwnOk st s v a.store R x ver h target P)
     {t : State σ} (hst : Grow st t) {ref : String} (href : t.has ref = true)
@@ -258,18 +290,14 @@ theorem point_leg (C : AroundPoint st s v a)
       cases b with
       | true =>
         obtain ⟨rfl, h3, h4⟩ : lv = entryVerName tg'.root ∧ st.isVer lv = true ∧ st.tyOf lv = st.tyOf tv' := hlv
-        obtain ⟨p', hp', hA⟩ := hroots _ _ hr0
-        rw [hp] at hp'
-        cases hp'
+        have hA := hroots _ _ hr0 _ hp
         have hhas := has_of_isVer h3
         exact ⟨version_entry hA (C.has C.grow hhas),
           (C.tyOf C.grow (Grow.refl s) hhas).trans (h4.trans hb0)⟩
       | false =>
         have hv : lv = tv' := hlv
         subst hv
-        obtain ⟨p', hp', hV⟩ := C.after _ _ hr0
-        rw [hp] at hp'
-        cases hp'
+        have hV := C.after _ _ hr0 _ hp
         exact ⟨hV, hbs⟩
     refine ⟨readKey_read C.wf' h2 fun y hy => C.has hst' (C.path_has hmem' y (List.mem_append_left _ hy)), ⟨?_⟩⟩
     exact
@@ -396,7 +424,7 @@ theorem tail_idle {ev : String → Option String} {t : State σ} {m : ReadMap} {
 with contents, and maps each leg the clauses ask for to what the reference
 selects in that leg's store. -/
 theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
-    (hroots : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
+    (hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
     {ev : String → Option String} (hev : EntryVers st ev)
     (F : SelFacts st v f (legStore a) R x ver h target) (O : OwnOk st s v a.store R x ver h target P)
@@ -592,38 +620,41 @@ theorem name_grow (ev : String → Option String) {t : State σ} (hw : t.WellFor
 
 /-- What the map gives a name that has a version: a value of the version's
 type and content, and what its referent's requested reads need. -/
-def NameMapped (st s : State σ) (v : SValuation) (a : ArrivalAt σ) (R : List ReadUse)
+def NameMapped (st s : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (rs : List (RootEntry σ.toRelSetting)) (R : List ReadUse)
     (P : String → Held → σ.Ty → Owned → Prop) (m : ReadMap) (x ver : String) (h : Held) (ty : σ.Ty) : Prop :=
   (∃ n ∈ s.nodes, m.name x = some n.name ∧ n.ty = ty ∧ (∃ sv, n.kind = .val sv) ∧
     contentIn (evalAll σ v s) n.name = some h) ∧
   ((∀ b, reqs R x b = []) ∨ ∃ target, σ.referent ty = some target ∧
-    SelFacts st v (pointFrame σ st v a) (legStore a) R x ver h target ∧
+    SelFacts st v (overRoots a rs) (legStore a) R x ver h target ∧
     Mapped s v (legStore a) m x h target (fun b W' => b = false ∧ P x h target W'))
 
 /-- What a name needs before its step. -/
-def NameNeeds (st s : State σ) (v : SValuation) (a : ArrivalAt σ) (R : List ReadUse)
+def NameNeeds (st s : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (rs : List (RootEntry σ.toRelSetting)) (R : List ReadUse)
     (P : String → Held → σ.Ty → Owned → Prop) (x r ver : String) (h : Held) (ty : σ.Ty) : Prop :=
-  NameFacts st v (pointFrame σ st v a) x r ver h ty ∧
+  NameFacts st v (overRoots a rs) x r ver h ty ∧
   ((∀ b, reqs R x b = []) ∨ ∃ target, σ.referent ty = some target ∧
-    SelFacts st v (pointFrame σ st v a) (legStore a) R x ver h target ∧
+    SelFacts st v (overRoots a rs) (legStore a) R x ver h target ∧
     OwnOk st s v a.store R x ver h target (P x h target))
 
 section Names
 
-variable {st s : State σ} {v : SValuation} {a : ArrivalAt σ} {R : List ReadUse}
+variable {st s : State σ} {v : SValuation} {a : ArrivalAt σ} {rs : List (RootEntry σ.toRelSetting)}
+  {R : List ReadUse}
   {P : String → Held → σ.Ty → Owned → Prop}
 
 theorem name_value (hl : StateLaws σ) (C : AroundPoint st s v a)
-    (hroots : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
+    (hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
     {ev : String → Option String} (hev : EntryVers st ev) {t : State σ} {m : ReadMap}
     (hst : Grow st t) (hinv : Extend.MapInv st (t, m)) (hreq : m.requests = some R) {x r ver : String}
-    {h : Held} {ty : σ.Ty} (H : NameNeeds st s v a R P x r ver h ty)
+    {h : Held} {ty : σ.Ty} (H : NameNeeds st s v a rs R P x r ver h ty)
     (hnone : m.deref x = none ∧ m.entryDeref x = none ∧ m.length x = none)
     (hg : Grow (Extend.nameStep ev (t, m) x).1 s)
-    (hown : ∀ i ∈ (Extend.nameStep ev (t, m) x).2.inputs, v.own i.name = i.content σ (pointFrame σ st v a)) :
+    (hown : ∀ i ∈ (Extend.nameStep ev (t, m) x).2.inputs, v.own i.name = i.content σ (overRoots a rs)) :
     (∀ fact ∈ (Extend.nameStep ev (t, m) x).1.facts, fact ∈ t.facts ∨ TypeFactHolds s v fact) ∧
-      NameMapped st s v a R P (Extend.nameStep ev (t, m) x).2 x ver h ty := by
+      NameMapped st s v a rs R P (Extend.nameStep ev (t, m) x).2 x ver h ty := by
   obtain ⟨N, hreqs⟩ := H
   have hx : t.names.lookup x = some r := by rw [hst.kept.names]; exact N.root
   have hr : t.rootVer r = some ver := by
@@ -719,9 +750,9 @@ theorem names_grow (hl : StateLaws σ) {st0 : State σ} (ev : String → Option 
       j4.trans (g.length y hy.1)⟩
 
 theorem NameMapped.later {m m' : ReadMap} {x ver : String} {h : Held} {ty : σ.Ty}
-    (H : NameMapped st s v a R P m x ver h ty) (h0 : m'.name x = m.name x) (h1 : m'.requests = m.requests)
+    (H : NameMapped st s v a rs R P m x ver h ty) (h0 : m'.name x = m.name x) (h1 : m'.requests = m.requests)
     (h2 : m'.deref x = m.deref x) (h3 : m'.entryDeref x = m.entryDeref x) (h4 : m'.length x = m.length x) :
-    NameMapped st s v a R P m' x ver h ty := by
+    NameMapped st s v a rs R P m' x ver h ty := by
   obtain ⟨⟨n, q1, q2, q3⟩, q4⟩ := H
   refine ⟨⟨n, q1, h0.trans q2, q3⟩, ?_⟩
   rcases q4 with q4 | ⟨target, q5, q6, q7⟩
@@ -730,29 +761,29 @@ theorem NameMapped.later {m m' : ReadMap} {x ver : String} {h : Held} {ty : σ.T
 
 /-- **The names a point reads.** -/
 theorem names_value (hl : StateLaws σ) (C : AroundPoint st s v a)
-    (hroots : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
+    (hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
     {ev : String → Option String} (hev : EntryVers st ev) :
     ∀ (l : List String) (t : State σ) (m : ReadMap), l.Nodup →
       (∀ x ∈ l, ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
-        ∃ h ty, NameNeeds st s v a R P x r ver h ty) →
+        ∃ h ty, NameNeeds st s v a rs R P x r ver h ty) →
       Grow st t → Extend.MapInv st (t, m) ∧ Extend.NamesInv (t, m) → m.requests = some R →
       (∀ x ∈ l, m.deref x = none ∧ m.entryDeref x = none ∧ m.length x = none) →
       Grow (l.foldl (Extend.nameStep ev) (t, m)).1 s →
-      (∀ i ∈ (l.foldl (Extend.nameStep ev) (t, m)).2.inputs, v.own i.name = i.content σ (pointFrame σ st v a)) →
+      (∀ i ∈ (l.foldl (Extend.nameStep ev) (t, m)).2.inputs, v.own i.name = i.content σ (overRoots a rs)) →
       (∀ fact ∈ (l.foldl (Extend.nameStep ev) (t, m)).1.facts, fact ∈ t.facts ∨ TypeFactHolds s v fact) ∧
         (∀ x ∈ l, (∀ r ver, st.names.lookup x = some r → st.rootVer r ≠ some ver) →
           (l.foldl (Extend.nameStep ev) (t, m)).2.name x = m.name x) ∧
         ∀ x ∈ l, ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
-          ∃ h ty, NameFacts st v (pointFrame σ st v a) x r ver h ty ∧
-            NameMapped st s v a R P (l.foldl (Extend.nameStep ev) (t, m)).2 x ver h ty
+          ∃ h ty, NameFacts st v (overRoots a rs) x r ver h ty ∧
+            NameMapped st s v a rs R P (l.foldl (Extend.nameStep ev) (t, m)).2 x ver h ty
   | [], _, _, _, _, _, _, _, _, _, _ =>
     ⟨fun _ h => Or.inl h, fun _ h _ => (nomatch h), fun _ h => nomatch h⟩
   | x :: l, t, m, hd, hneeds, hst, hinv, hreq, hnone, hg, hown => by
     rw [List.nodup_cons] at hd
     have g := name_grow ev hinv.1.wf.wellFormed m x
     have hi := Extend.nameStep_inv hl ev hinv x
-    have hval := fun (r ver : String) (h : Held) (ty : σ.Ty) (H : NameNeeds st s v a R P x r ver h ty) =>
+    have hval := fun (r ver : String) (h : Held) (ty : σ.Ty) (H : NameNeeds st s v a rs R P x r ver h ty) =>
       name_value hl C hroots hev hst hinv.1 hreq H (hnone x List.mem_cons_self)
     have hidle : (∀ r ver, st.names.lookup x = some r → st.rootVer r ≠ some ver) →
         Extend.nameStep ev (t, m) x = (t, m) := fun h => nameStep_unresolved fun r ver hx hr => by
@@ -765,7 +796,7 @@ theorem names_value (hl : StateLaws σ) (C : AroundPoint st s v a)
     obtain ⟨t', m'⟩ := r0
     have k := names_grow hl ev l t' m' hi
     have hg' : Grow t' s := k.grow.trans hg
-    have hown' : ∀ i ∈ m'.inputs, v.own i.name = i.content σ (pointFrame σ st v a) := fun i hi => hown i (by
+    have hown' : ∀ i ∈ m'.inputs, v.own i.name = i.content σ (overRoots a rs) := fun i hi => hown i (by
       obtain ⟨n2, e2⟩ := k.inputs
       rw [e2]
       exact List.mem_append_right _ hi)

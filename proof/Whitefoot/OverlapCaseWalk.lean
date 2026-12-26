@@ -1,5 +1,6 @@
 import Whitefoot.OverlapCase
 import Whitefoot.WalkChoice
+import Whitefoot.WalkSplit
 import Whitefoot.WalkTests
 import Whitefoot.RaceByEvents
 
@@ -207,13 +208,42 @@ theorem overlapCase_walk_inOrder :
       overlapCaseWalkSteps () (Machine.start overlapCaseCode) = true := by
   decide +kernel
 
+-- The choice that takes the site has the most machines, so the kernel checks
+-- its walk in parts, one after another.
+set_option Elab.async false
+
+/-- The depth the walks of the choice that takes the site are split at. -/
+def overlapCaseSplit : Nat := 8
+
+/-- The paths of the machines at that depth. The check of a walk's top computes
+them again. -/
+def overlapCaseFrontier : List (List Nat) :=
+  lit% pathsAt overlapCaseCode overlapTaken.unordered 8 (Machine.start overlapCaseCode)
+
+private def takenPart : Nat → Bool :=
+  walkPart overlapCaseCode overlapTaken.unordered (overlapCaseNode overlapTaken) (fun _ _ => ())
+    overlapCaseLeaf (overlapCaseWalkSteps - overlapCaseSplit) () (Machine.start overlapCaseCode)
+    overlapCaseFrontier 4
+
+private theorem taken0 : takenPart 0 = true := by decide +kernel
+private theorem taken1 : takenPart 1 = true := by decide +kernel
+private theorem taken2 : takenPart 2 = true := by decide +kernel
+private theorem taken3 : takenPart 3 = true := by decide +kernel
+
 /-- Every interleaving of the case's code under the choice that takes its
 site, with every order open, passes the same tests within the same number of
 steps. -/
 theorem overlapCase_walk_taken :
     walk overlapCaseCode overlapTaken.unordered (overlapCaseNode overlapTaken) (fun _ _ => ())
-      overlapCaseLeaf overlapCaseWalkSteps () (Machine.start overlapCaseCode) = true := by
-  decide +kernel
+      overlapCaseLeaf overlapCaseWalkSteps () (Machine.start overlapCaseCode) = true :=
+  walk_of_split_at (paths := overlapCaseFrontier) (n := overlapCaseWalkSteps - overlapCaseSplit)
+    (d := overlapCaseSplit) (by decide +kernel)
+    (walkAt_of_parts (n := 4) (by decide) fun
+      | 0, _ => taken0
+      | 1, _ => taken1
+      | 2, _ => taken2
+      | 3, _ => taken3
+      | n + 4, h => absurd h (Nat.not_lt.mpr (Nat.le_add_left 4 n)))
 
 /-- Every interleaving of the case's source executed in order, under the
 empty environment with every order open, passes `overlapCasePlainNode` at

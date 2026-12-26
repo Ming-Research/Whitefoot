@@ -390,7 +390,7 @@ theorem moves (reach : Reaches c env (Machine.start c) u)
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
   have rel := FrameStep.stepAt_rel inv step
   have nodup := strandIds_nodup reach
-  have records : Records u n src.concerns := by
+  have records : Records c u n src.concerns := by
     cases src with
     | strand s => exact HeldLive.ownStep step
     | host s => exact HeldLive.hostStep step

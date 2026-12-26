@@ -1,0 +1,55 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Parcel {
+  bytes: Array<u8, 5>;
+}
+
+const pattern: Array<u8, 5> = "abcde";
+
+const expected_parcel: Parcel = Parcel(bytes: "abcde");
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn returned() -> result: Array<u8, 5> pure {
+  return pattern;
+}
+
+fn selected(flag: Bool) -> result: Parcel pure {
+  let choice = if flag {
+    give expected_parcel;
+  } else {
+    give expected_parcel;
+  }
+  return choice;
+}
+
+fn main() -> status: ExitStatus pure {
+  let direct = returned();
+  let parcel = Parcel(bytes: pattern);
+  let flag = True();
+  let chosen = selected(flag: flag);
+  if direct != pattern {
+    return exit_status(code: 1_u8);
+  }
+  let tested_1 = parcel != expected_parcel;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+    return exit_status(code: 2_u8);
+  }
+  set chosen.bytes[0_u64] = 'Z'_u8;
+  let tested_2 = chosen == expected_parcel;
+  let outcome_2 = seen_at_run(value: tested_2);
+  if outcome_2 {
+    return exit_status(code: 3_u8);
+  }
+  let tested_3 = expected_parcel.bytes[0_u64] != 'a'_u8;
+  let outcome_3 = seen_at_run(value: tested_3);
+  if outcome_3 {
+    return exit_status(code: 4_u8);
+  }
+  return exit_status(code: 0_u8);
+}

@@ -576,7 +576,7 @@ fn main() -> status: std::process::ExitStatus pure {
 // with the permission marker on `output`.
 const MARKER: &str = "fn write_marker(output: &u64, source: &[u8], start: u64, end: u64) -> result: Result<u64, std::io::IoError> reads(source), writes(output) {\n  let previous = output^;\n  let length = source^.len;\n  set output^ = previous +wrap start;\n  return Ok<u64, std::io::IoError>(value: end);\n}\n\n";
 
-fn permission_of(source: &[u8]) -> PermissionMetadata {
+pub(super) fn permission_of(source: &[u8]) -> PermissionMetadata {
     permission_of_with_discharged_query(source, &[])
 }
 

@@ -2355,15 +2355,23 @@ impl<'check, 'run> Survey<'check, 'run> {
             // accumulator outside its one combine operand still violates
             // PAR-2's occurrence restriction. Keep the occurrence without
             // inventing an element-read footprint for address formation.
-            CheckedExpression::BorrowSegment { root, segment, .. } => {
-                if matches!(segment, super::CheckedSegmentSelect::Page(_)) {
+            CheckedExpression::BorrowSegment {
+                root,
+                segment,
+                forms_reference,
+                ..
+            } => {
+                if let Some(length) = segment.length_read(*forms_reference) {
                     let (spelling, mut path) = root.place();
-                    path.push(PlaceStep::Measure(CheckedMeasure::Length));
+                    path.extend(length);
                     let places = self.places.resolve(spelling, &path);
-                    let subscripts = match root {
+                    let mut subscripts = match root {
                         super::CheckedSegmentSource::Storage(root) => path_subscripts(&root.path),
                         super::CheckedSegmentSource::Element(place) => range_element_subscripts(place),
                     };
+                    if let super::CheckedSegmentSelect::One(index) = segment {
+                        subscripts.push((&index.obligation, false));
+                    }
                     self.record_element_reads(subscripts, &places);
                     root.binding().map(|binding| (binding, places))
                 } else {
@@ -2546,10 +2554,9 @@ impl<'check, 'run> Survey<'check, 'run> {
             CheckedExpression::ContainerMeasure { .. }
             | CheckedExpression::RangeMeasure { .. }
             | CheckedExpression::ArrayMeasure { .. } => (None, true),
-            CheckedExpression::BorrowSegment {
-                segment: super::CheckedSegmentSelect::Page(_),
-                ..
-            } => (None, true),
+            // The one occurrence with places a segment borrow has is the
+            // length it reads.
+            CheckedExpression::BorrowSegment { .. } => (None, true),
             _ => (None, false),
         };
         if let Some((binding, places)) = occurrence {

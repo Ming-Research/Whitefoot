@@ -2258,9 +2258,9 @@ theorem ov_sep_gp (hL : LawfulSubscripts tc) {base : RPlace Ty} {o : Option Sel}
   omega
 
 theorem ov_sep_ms {o : Option Sel} {m : Nat} {b : StepR Ty}
-    (h : (if b.isSlot && decide (m < Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
+    (h : (if b.isSlot && decide (m ≠ Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
     ApartO (ovStep tc val st o (.measure m)) (ovStep tc val st o b) := by
-  have hc : (b.isSlot && decide (m < Layout.slots)) = true := by
+  have hc : (b.isSlot && decide (m ≠ Layout.slots)) = true := by
     split at h
     · assumption
     · cases h
@@ -2277,12 +2277,12 @@ theorem ov_sep_ms {o : Option Sel} {m : Nat} {b : StepR Ty}
       have hx' : x = q.below [m] := ov_mem_one.mp hx
       obtain ⟨k, hk⟩ := ov_one_slot_below hb hy
       rw [hx', hk]
-      exact ov_below_apart q [] [] [k] (Nat.ne_of_lt hm)
+      exact ov_below_apart q [] [] [k] hm
 
 theorem ov_sep_sm {o : Option Sel} {m : Nat} {a : StepR Ty}
-    (h : (if a.isSlot && decide (m < Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
+    (h : (if a.isSlot && decide (m ≠ Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
     ApartO (ovStep tc val st o a) (ovStep tc val st o (.measure m)) := by
-  have hc : (a.isSlot && decide (m < Layout.slots)) = true := by
+  have hc : (a.isSlot && decide (m ≠ Layout.slots)) = true := by
     split at h
     · assumption
     · cases h
@@ -2299,7 +2299,7 @@ theorem ov_sep_sm {o : Option Sel} {m : Nat} {a : StepR Ty}
       have hy' : y = q.below [m] := ov_mem_one.mp hy
       obtain ⟨k, hk⟩ := ov_one_slot_below ha hx
       rw [hy', hk]
-      exact ov_below_apart q [] [k] [] (Nat.ne_of_lt hm).symm
+      exact ov_below_apart q [] [k] [] (Ne.symm hm)
 
 /-- A position the judgment separates selects, from one selection whose
 elements are slots and distinct where the place is, places of which none

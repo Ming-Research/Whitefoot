@@ -2,6 +2,8 @@ import Whitefoot.ConcurrencyProof.EndingSteps
 import Whitefoot.ConcurrencyProof.HandleHolders
 import Whitefoot.ConcurrencyProof.HandleTurns
 import Whitefoot.ConcurrencyProof.IndependentReads
+import Whitefoot.ConcurrencyProof.StateAccesses
+import Whitefoot.ConcurrencyProof.StepSquare
 
 /-! # How a step moves handles (#1949)
 
@@ -31,19 +33,10 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : St
 /-! ## Counts of a step -/
 
 theorem countable (reach : Reaches c env (Machine.start c) m) : Countable m :=
-  ⟨FrameReads.roots_nodup reach, (FrameStep.inv_reaches reach (FrameStep.inv_start c)).bound,
-    strandIds_nodup reach⟩
-
-theorem step_running (step : stepAt c env m src = some n) : m.ended = none := by
-  cases h : m.ended with
-  | none => rfl
-  | some v =>
-    have none := endedTakesNoStep C P c env m src (by rw [h]; rfl)
-    rw [step] at none
-    cases none
+  ⟨FrameReads.roots_nodup reach, strandIds_nodup reach⟩
 
 theorem no_status (step : stepAt c env m src = some n) : m.heldAt o .status = false := by
-  simp [Machine.heldAt, step_running step]
+  simp [Machine.heldAt, StepSquare.going step]
 
 /-- An object's record after a step, from the step's events. -/
 theorem recorded (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {ob : Obj}
@@ -61,7 +54,7 @@ theorem ending_of (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
   refine ⟨s, x, eq, look, ?_⟩
   generalize e.kind = k at from' ends
   cases from' with
-  | complete _ h => exact h
+  | complete _ ran => exact .inr ⟨_, _, _, _, _, ran, rfl⟩
   | close _ _ h => exact h
   | handleEnd _ _ h => exact h
   | idle h => exact absurd (placid_of_idle h) ends
@@ -344,7 +337,7 @@ theorem take_fewer (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n
   have after := recorded reach step found
   rw [found'] at after
   obtain rfl := Option.some.inj after
-  have more := fold_more (o := o) (es := stepEvents m n) (fun e he k => no ⟨e, he, k⟩) ob
+  have more := StateOrder.handles_grow (o := o) (stepEvents m n) (fun e he k => no ⟨e, he, k⟩) ob
   have gone : n.heldAt o h = false := by
     refine Bool.eq_false_iff.mpr fun after => ?_
     rcases taken_gone reach step h held takes (puts after) with g | ⟨e, he, kind⟩

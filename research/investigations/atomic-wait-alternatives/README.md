@@ -6,7 +6,10 @@ Design study, 2026-10-13, with a withdrawal model added after the owner's
 direction (status board item `firn-req-wait-key-or-flag`). The study was
 written against checkout `53809df17f85c5cff8d23a6764c34c820bc70efe`, with
 Kernel Specification v0.149; the model follows the runtime as merged into
-this branch at v0.151. No rule is changed here; the specification,
+this branch at v0.151. The runtime's waits have changed since: a statement that
+holds something parks as well, and borrowed holds and the map's tickets are
+gone (statements that wait while they hold something, in
+`research/investigations/driver-handoff/DESIGN.md`). No rule is changed here; the specification,
 checker, lowering and runtime work is status board item
 `atomic-until-impl`. Firn's four-driver hang is evidence supplied with the
 request, not a run reproduced here. Redis compatibility requirements below

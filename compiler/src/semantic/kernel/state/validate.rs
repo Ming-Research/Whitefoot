@@ -79,7 +79,7 @@ impl State<'_> {
         }
         let entries = self.entry_facts()?;
         for block in self.graph.order.clone() {
-            for fact in entries.get(block).map_or(&[][..], Vec::as_slice) {
+            for fact in entries.get(block).into_iter().flatten() {
                 self.check_fact(fact, At::Entry(block))?;
             }
         }
@@ -87,19 +87,32 @@ impl State<'_> {
     }
 
     fn check_fact(&self, fact: &Fact, at: At) -> Result<(), StateFailure> {
-        if let Fact::Guarded {
-            join,
-            excluded,
-            fact,
-        } = fact
-        {
-            for (arm, edge) in self.graph.arms(join.index()).iter().enumerate() {
-                if !excluded.contains(&arm) {
-                    self.check_fact(fact, At::End(edge.from))?;
+        let Fact::Guarded { condition, fact } = fact else {
+            return self.check_named(fact, at);
+        };
+        let mut seen = HashSet::from([*condition]);
+        let mut pending = vec![*condition];
+        while let Some(condition) = pending.pop() {
+            let condition = self.condition(condition)?;
+            let edges = self.graph.arms(condition.join.index());
+            for (arms, further) in &condition.alternatives {
+                for arm in arms {
+                    let edge = edges
+                        .get(*arm)
+                        .ok_or_else(|| StateFailure(format!("a fact {fact:?} is under an arm the join {condition:?} lacks")))?;
+                    if further.is_none() {
+                        self.check_named(fact, At::End(edge.from))?;
+                    }
                 }
+                pending.extend(further.filter(|further| seen.insert(*further)));
             }
-            return Ok(());
         }
+        Ok(())
+    }
+
+    /// Whether what `fact`, under no join's condition, names is defined at
+    /// `at`.
+    fn check_named(&self, fact: &Fact, at: At) -> Result<(), StateFailure> {
         for value in fact.values() {
             let mut anchors = Vec::new();
             self.anchors(value, &mut HashSet::new(), &mut anchors);
@@ -211,6 +224,7 @@ impl State<'_> {
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Unspecified
+            | Node::UnspecifiedEnd { .. }
             | Node::Iteration(_)
             | Node::Binder(_) => {}
             #[cfg(test)]
@@ -237,26 +251,31 @@ impl State<'_> {
     }
 
     /// Whether every arrival at `block` passed `defined`: it dominates
-    /// `block`, or every arm a join on the way does not leave out [STATE-4]
-    /// comes through it. Of the blocks that dominate `block`, that join is
-    /// the first after the fork `defined` is below.
+    /// `block`, or every arm the joins on the way do not leave out [STATE-4]
+    /// comes through it. Of the blocks that dominate `block`, the join asked
+    /// is the first after the fork `defined` is below.
     fn reached_through(&self, defined: usize, block: usize) -> bool {
-        if self.graph.dominates(defined, block) {
-            return true;
+        let mut asked = HashSet::from([block]);
+        let mut pending = vec![block];
+        while let Some(block) = pending.pop() {
+            if self.graph.dominates(defined, block) {
+                continue;
+            }
+            if self.graph.dominates(block, defined) {
+                return false;
+            }
+            let mut join = block;
+            while let Some(fork) = self.graph.idom_of(join)
+                && !self.graph.dominates(fork, defined)
+            {
+                join = fork;
+            }
+            let left_out = crate::ir::IrBlockId::from_index(join).map_or(&[][..], |join| self.left_out(join));
+            let arms = self.graph.arms(join);
+            let taken = arms.iter().enumerate().filter(|(arm, _)| !left_out.contains(arm));
+            // A block asked before is one an arm of its own comes back to.
+            pending.extend(taken.map(|(_, edge)| edge.from).filter(|from| asked.insert(*from)));
         }
-        let mut join = block;
-        while let Some(fork) = self.graph.idom_of(join)
-            && !self.graph.dominates(fork, defined)
-        {
-            join = fork;
-        }
-        let left_out = crate::ir::IrBlockId::from_index(join).map_or(&[][..], |join| self.left_out(join));
-        !left_out.is_empty()
-            && self
-                .graph
-                .arms(join)
-                .iter()
-                .enumerate()
-                .all(|(arm, edge)| left_out.contains(&arm) || self.reached_through(defined, edge.from))
+        true
     }
 }

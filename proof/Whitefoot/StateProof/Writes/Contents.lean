@@ -250,7 +250,7 @@ theorem Same.index {st S : State σ} {v u : SValuation} (C : Same st S v u) {y :
 /-- What a write leaves at its place, as the version's node reads it. -/
 def Leaves (u : SValuation) (memo : List (String × Option Held)) (name : String) (h : Option Held) :
     WriteKind → Prop
-  | .value x => h = contentIn memo x
+  | .value x => h = contentIn memo x ∧ h.isSome = true
   | .effect => u.own name = h
   | .consumed => h = none
 
@@ -286,7 +286,7 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
     cases wk with
     | value x =>
       simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha', List.isEmpty_nil, ↓reduceIte]
-      exact (show h = contentIn (evalAll σ u S) x from hh).symm
+      exact hh.1.symm
     | effect =>
       simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha', List.isEmpty_nil, ↓reduceIte]
       exact show u.own name = h from hh
@@ -307,7 +307,7 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
   | value x =>
     simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha', hqe, Bool.false_eq_true, ↓reduceIte]
     exact key _ ((contentValue_eq _ _).trans
-      (congrArg ownedOf (show h = contentIn (evalAll σ u S) x from hh).symm))
+      (congrArg ownedOf hh.1.symm))
   | effect =>
     simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha', hqe, Bool.false_eq_true, ↓reduceIte]
     exact key _ (congrArg ownedOf (show u.own name = h from hh))
@@ -360,7 +360,7 @@ theorem version_written {st S : State σ} {v u : SValuation} (hw : st.WellFormed
       subst hp'
       refine ⟨[], lands_plain hc (by rw [List.append_nil]), Or.inl ⟨rfl, ?_⟩⟩
       · cases wk with
-        | value x => exact (show h = contentIn (evalAll σ u S) x from hh).symm
+        | value x => exact hh.1.symm
         | effect => exact hh
         | consumed => exact (show h = none from hh).symm
     | cons st0 rest =>
@@ -417,7 +417,14 @@ theorem version_written {st S : State σ} {v u : SValuation} (hw : st.WellFormed
           cases wk with
           | value x =>
             simp only [nodeContent, hold', hty', hwalk', hemp, Bool.false_eq_true, ite_false]
-            exact key _ (show h = contentIn (evalAll σ u S) x from hh).symm
+            obtain ⟨hh, hh2⟩ := hh
+            rw [← hh]
+            obtain ⟨y, rfl⟩ := Option.isSome_iff_exists.1 hh2
+            have hk := key (some y) rfl
+            cases y with
+            | owned y => exact hk
+            | ref _ _ => cases hk
+            | range _ _ _ => cases hk
           | effect =>
             simp only [nodeContent, hold', hty', hwalk', hemp, Bool.false_eq_true, ite_false]
             exact key _ hh

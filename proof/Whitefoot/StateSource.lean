@@ -1,5 +1,6 @@
 import Whitefoot.StateCode
 import Whitefoot.Rows
+import Whitefoot.OpJudgments
 
 /-!
 # What the symbolic code of a source reads, and the acts of its expressions
@@ -31,6 +32,14 @@ structure DeclaredFn (σ : StateSetting) where
   resultTy : σ.Ty
   ctx : PlaceCtx σ.toRelSetting := {}
 
+/-- What the operation table (L5) says of an application a row's act makes:
+an occurrence of one of its value rows, which OP-17 judges under the
+nominal types and the type parameters' bounds in scope, or a row whose Domain
+is always, for which it judges nothing. -/
+inductive RowReading where
+  | occurrence (inv : Inventory) (bounds : List Bound) (occ : Occurrence)
+  | always
+
 /-- What the symbolic code of a source reads from the parts that type its
 expressions, resolve its calls and read its relations: what each function's
 entry is given [STATE-6]; each function a call may name, by the name its
@@ -39,7 +48,7 @@ names that the rows carry out as an operation [CALL-6] (L6, L13); the type of
 a literal's value, of an expression at a position, of a reference to a value
 of a type, and of the state of the object a handle of a type names [SHARE-1]
 (L3); and each loop's header invariants and each invariant statement, their
-measures read (L7). -/
+measures read (L7); and what OP-17 judges of an operation (L5). -/
 structure SourceStateParams (σ : StateSetting) where
   entry : SourceFn → Option (EntrySig σ)
   declared : String → Option (DeclaredFn σ)
@@ -49,6 +58,9 @@ structure SourceStateParams (σ : StateSetting) where
   stateOf : σ.Ty → Option σ.Ty
   headerInvariants : SourceFn → SPos → List HeaderInvariant
   localInvariant : SourceFn → SPos → Option LocalInvariant
+  /-- What the operation table says of a row's act in the state before it, by
+  the act's row and operands. Acceptance refuses an act it does not read. -/
+  rowReading : State σ → String → List String → Option RowReading
 
 /-! ## Rows by their names -/
 
@@ -70,6 +82,28 @@ def rowKeyParts (r : String) : String × List String :=
   match (splitAtSpaces r.toList).map String.ofList with
   | row :: targs => (row, targs)
   | [] => (r, [])
+
+/-- The occurrence a row's name (`rowKeyOf`) and the operands `args` make in a
+state: the operands' types by `ownTy`, and each operand's value where the state
+holds it as one value. An operand's interval is that value or none, so a
+Domain judged by intervals is derived of constants only [OP-18]. -/
+def readOccurrence {σ : StateSetting} (ownTy : σ.Ty → Option Ty) (st : State σ) (r : String)
+    (args : List String) : Option Occurrence := do
+  let (row, written) := rowKeyParts r
+  let some (.op op) := OpFamily.ofSpelling? row | none
+  let targs ← written.mapM numTyNamed?
+  let tys ← args.mapM fun x => (st.tyOf (st.canon x)).bind ownTy
+  let consts := args.map fun x =>
+    match st.node? (st.canon x) with
+    | some ⟨_, .val (.lit w), _⟩ => some w
+    | _ => none
+  let itvs := consts.map fun
+    | some (.int _ _ z) => some ⟨z, z⟩
+    | _ => none
+  let floats := consts.map fun
+    | some (.float _ b) => some b
+    | _ => none
+  return { op, targs, tys, consts, ctx := { tys, targs, itvs, floats } }
 
 /-- The comparison a comparison row states of its two operands, by its
 spelling [OP-17]. -/
@@ -96,6 +130,10 @@ def exactRowFacts : String → List Term → Term → List Rel
   | "+", [a, b], r => [.cmp .eq r (.add a b)]
   | "-", [a, b], r => [.cmp .eq r (.sub a b)]
   | _, _, _ => []
+
+/-- The row whose two operands may stand in either order for its results to be
+one value: the exact multiplication [STATE-3] (`tableOperation_mul_comm`). -/
+def exactRowCommutes (r : String) : Bool := r == "*"
 
 /-! ## Acts -/
 
@@ -661,17 +699,18 @@ def releasedRoots (prm : RowParams) (pt : SourcePt) (gone : List String) : List 
     | .binding _ r, [] => some r
     | _, _ => none
 
-/-- The phase at which an activation goes on once the row at `pt`, a
-return's or a failed propagation's, has the value it returns. Inside an atomic
+/-- The phase at which an activation goes on once the row at `pt` of the
+statement `s`, a return's or a failed propagation's, has the value it returns. Inside an atomic
 block it first completes the atomic statement (phases 12 and 13) [SHARE-2,
 SHARE-3], then joins the calls the activation started (phase 14) where the
 function starts a call as a whole statement [WAIT-3], and returns from phase 9.
 Elsewhere the row joins those calls itself, on its way to phase 9. The return
-goes to phase 4 where it releases a value [STOR-3]. It is none where the row
-returns at once. -/
-def leavesVia (prm : RowParams) (f : SourceFn) (pt : SourcePt) : Option Nat :=
+goes to phase 4 where it releases a value [STOR-3], one of the bindings
+`taken` the row's own value came through among them (`takenAt`). It is
+none where the row returns at once. -/
+def leavesVia (prm : RowParams) (f : SourceFn) (s : Tree) (pt : SourcePt) (taken : List String) : Option Nat :=
   let released : Option Nat :=
-    if (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).isEmpty then none else some 4
+    if (prm.release pt ([], 0) (returnScope posInfo f s pt.pos pt.phase taken)).isEmpty then none else some 4
   match pt.phase with
   | 12 => some 13
   | 13 => some (if startsWhole f.body then 14 else 9)

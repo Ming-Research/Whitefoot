@@ -1284,7 +1284,7 @@ theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
     (checked : accessRejection c a p = none) (typed : c.body.placeTy c.tc p = some t)
     (kept : h ∈ (evStep c a (.pop p dest)).1.holders) :
     ∀ w ∈ resolve a p, ∀ k ∈ h.dependencies,
-      mayProperPrefix c.tc c.proves w k.selector = false ∨
+      mayProperPrefixAt c w k.selector = false ∨
         overlapsLoc c.tc c.proves k.selector (w.extend [.part t .filled]) = false := by
   let event : Loc Ty → InvEv (Loc Ty) String := fun w => .other fun l => intoWindow c t w l && !(false : Bool)
   have window : Steps c a (endWindowRefs c a p t (fun _ _ => false)) ((resolve a p).map event) :=
@@ -1297,7 +1297,7 @@ theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
   have passed := ((window.trans write).bind dest).survive_keys valid kept
   intro w hw k hk
   have test := passed (event w) (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨w, hw, rfl⟩))) k hk
-  cases above : mayProperPrefix c.tc c.proves w k.selector with
+  cases above : mayProperPrefixAt c w k.selector with
   | false => exact Or.inl rfl
   | true => exact Or.inr (by simpa [event, invalidates, intoWindow, above] using test)
 

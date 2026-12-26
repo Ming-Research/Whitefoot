@@ -318,7 +318,7 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R)
   rw [ctx] at ready
   obtain ⟨_, _, old, _, _, _, _, _, _, valid⟩ := u.oldValue
   rw [ctx] at valid
-  obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := row) (old := old)
+  obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := row.toRowContext) (old := old)
     (split_last u.last) cut good shared ready rfl selected valid
   have formed := call.rowBefore (d := row) (e := .update u.target u.fa u.actuals u.written)
     u.last (fa := u.fa) (ws := u.written) rfl u.declared cut
@@ -654,8 +654,8 @@ private theorem resultOutput {c : Ctx Ty} {input : AState Ty} {events : List (Ev
 
 /-- The binding a call returns to is live where its caller resumes: the call
 binds the name last, and the settled pass preserves its liveness. -/
-theorem Realized.Reached.result_live {fi j k fn : Nat} {node : Node Ty} {b : Body Ty} {a : AState Ty}
-    {name : String} {args : List (Arg Ty)} {ws : List (RPlace Ty)} (h : R.Reached m) (hb : R.prog[fi]? = some b)
+theorem Realized.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b : Body Ty} {a : AState Ty}
+    {name : String} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {K : Machine P → Prop} (h : R.ReachedWith K m) (hb : R.prog[fi]? = some b)
     (hn : b.nodes[j]? = some node) (hed : k ∈ node.succ ∨ node.back = some k)
     (he : node.evs.getLast? = some (.call fn args ws (some name) false)) (ha : R.stateAt fi k = some a) :
     name ∈ a.live := by
@@ -681,9 +681,9 @@ theorem Realized.Reached.result_live {fi j k fn : Nat} {node : Node Ty} {b : Bod
   · simp
 
 /-- Read the destination at the actual successor, including a backedge. -/
-theorem Realized.Reached.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
+theorem Realized.ReachedWith.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
     {a : AState Ty} {name : String} {t : Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    (h : R.Reached m) (point : R.nodeOf g.point = some (fi, k))
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (point : R.nodeOf g.point = some (fi, k))
     (hb : R.prog[fi]? = some b) (hn : b.nodes[j]? = some node)
     (hed : k ∈ node.succ ∨ node.back = some k)
     (he : node.evs.getLast? = some (.call fn args ws (some name) false))

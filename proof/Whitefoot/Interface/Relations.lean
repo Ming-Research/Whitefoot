@@ -65,7 +65,10 @@ def rangePathEnds : InvEv Place Root → Place → Bool
 release's consumption included, roots leaving scope, or a window-selection
 invalidation, which `opInv` gives [OP-10]; part L5 states which window
 operations make one and what they reach (`WinOp.invalidation`). The effect
-of taking an in-place update's first argument is a write [OP-12]. -/
+of taking an in-place update's first argument is a write [OP-12]: the callee's
+result fills the place again before the next node. The update's own later
+arguments are evaluated before that, and the analysis judges them after a
+consumption (`laterArgumentRejections`). -/
 def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (InvEv Place Root) :=
   match e.kind with
   | .access a =>

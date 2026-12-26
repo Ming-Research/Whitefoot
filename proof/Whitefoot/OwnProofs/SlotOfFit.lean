@@ -109,8 +109,8 @@ theorem part_fit_except {n : Nat} {ex : List Path}
     | none => simp [hv, ht] at hb
     | some fields =>
       simp only [partTy, hv, ht, Option.getD_some] at hi
-      simp only [hv, ht] at hb
-      obtain ⟨w, hget, hfit⟩ := field_at_except (k := 0) hb hi (by simpa using kept)
+      simp only [hv, ht, Bool.and_eq_true] at hb
+      obtain ⟨w, hget, hfit⟩ := field_at_except (k := 0) hb.2 hi (by simpa using kept)
       exact ⟨w, by simp [Owned.at?, hget], by simpa using hfit⟩
 
 /-- A map that fits but at the relative paths `ex` has the parts of a map. The

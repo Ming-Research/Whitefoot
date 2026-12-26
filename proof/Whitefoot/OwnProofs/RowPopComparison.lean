@@ -32,7 +32,7 @@ private theorem singleton_encloses (p : Place) :
 private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
     {p : RPlace Ty} {ss : List (StepR Ty)} {same : Bool}
     (parts : PartFree ss) (sep : judgeSteps tc pr p ss [.part t .filled] same = .disjoint) :
-    ∃ i tail, ss = .measure i :: tail ∧ i < Layout.slots := by
+    ∃ i tail, ss = .measure i :: tail ∧ i ≠ Layout.slots := by
   cases ss with
   | nil => simp [judgeSteps] at sep
   | cons step rest =>
@@ -49,10 +49,9 @@ private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
     cases step <;> try contradiction
     case part => exact (parts _ _ List.mem_cons_self).elim
     case measure i _ _ _ =>
-      have hi : i < Layout.slots := by
-        by_cases h : i < Layout.slots
-        · exact h
-        · simp [StepR.isSlot, h] at separated
+      have hi : i ≠ Layout.slots := by
+        intro h
+        simp [StepR.isSlot, h] at separated
       exact ⟨i, rest, rfl, hi⟩
 
 private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
@@ -63,7 +62,7 @@ private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
     (resolved : ∀ i ∈ as, i ≠ .deref) (parts : PartFree as)
     (holds : Encloses (as.foldl (ovStep c.tc val now) o) y.places y.base?)
     (atWindow : bs.foldl (ovStep c.tc val now) o = some (.one q))
-    (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
+    (clear : ∀ i, i ≠ Layout.slots → ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
   rcases ov_besidePrefix f.cells f.answers f.ranges sep sibs distinct aok bok with
     beside | ⟨sameWalk, base, same', rest⟩
@@ -95,7 +94,7 @@ private theorem known_noProper (f : Facts c.tc c.proves val entry now act)
     {p w : RPlace Ty} (hx : Cut c.tc val now act p y)
     (hw : Selected c.tc val now act G (.path w) (.one q)) (parts : PartFree p.steps)
     (sep : judge c.tc c.proves p (w.extend [.part t .filled]) = .disjoint)
-    (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
+    (clear : ∀ i, i ≠ Layout.slots → ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
   unfold judge at sep
   split at sep
@@ -128,7 +127,7 @@ private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
     (hh : (.cover a id ss crossed : Loc Ty).selectsUnder c.tc val now act G y)
     (hw : (.cover b id ts crossed' : Loc Ty).selectsUnder c.tc val now act G (.one q))
     (parts : PartFree ss) (sep : judgeSteps c.tc c.proves a ss (ts ++ [.part t .filled]) true = .disjoint)
-    (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
+    (clear : ∀ i, i ≠ Layout.slots → ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
   obtain ⟨hd, start, hs, wf, u, home, captured⟩ := hh.2.2
   obtain ⟨_, start', hs', _, v, win, capture⟩ := hw.2.2
@@ -165,9 +164,9 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
     (hh : holder.selectsUnder c.tc val now act G y)
     (knownParts : PartFree holder.known.steps)
     (suffixParts : SuffixPartFree holder)
-    (survives : mayProperPrefix c.tc c.proves window holder = false ∨
+    (survives : mayProperPrefixAt c window holder = false ∨
       overlapsLoc c.tc c.proves holder (window.extend [.part t .filled]) = false)
-    (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
+    (clear : ∀ i, i ≠ Layout.slots → ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
   rcases survives with notBelow | sep
   · exact (comp.2 _ _ _ _ _ hw hh).1 notBelow

@@ -1,0 +1,20 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn turn(n: u64, p: &Pair, q: &Pair) -> result: unit writes(p.left), writes(q.left) contract {
+  ensures p^.right == entry(p)^.right;
+} {
+  set p^.left = n;
+  set q^.left = n;
+  if n > 0_u64 {
+    let less = n - 1_u64;
+    turn(n: less, p: q, q: p);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

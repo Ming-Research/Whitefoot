@@ -40,7 +40,7 @@ graph LR
   older fragment. Since part L2 (`LEAN-L2.md`) it reads each case through
   L2's front end and runs the construct table's rows
   (`Whitefoot/Rows.lean`) under the provisional parameters of
-  `Fixtures/Provisional.lean`.
+  `Fixtures/FragmentRelations.lean`.
 
 ## How the machine runs before the tables have rows
 

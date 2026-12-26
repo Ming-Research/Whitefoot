@@ -127,6 +127,14 @@ if (defined $over_budget) {
         $limit = $budget + $over_budget;
     }
 }
+# WHITEFOOT_CHECK_TIMEOUT_CAP, the seconds left before a deadline of the
+# caller's, bounds the limit however it was reached, the margin over the budget
+# included.
+my $cap = delete $ENV{WHITEFOOT_CHECK_TIMEOUT_CAP};
+if (defined $cap) {
+    $cap =~ /^\d+$/ && $cap > 0 or die "WHITEFOOT_CHECK_TIMEOUT_CAP must be positive seconds\n";
+    $limit = $cap if $cap < $limit;
+}
 # How long a stopped group has between TERM and KILL. The fast workflow gives
 # a test stopped for time 10 seconds, as the wf-agents engine's projects do.
 my $kill_after = $ENV{WHITEFOOT_CHECK_KILL_AFTER} // 2;
@@ -151,7 +159,9 @@ if ($child == 0) {
         mkdir "$stage_groups/$$", 0700 or die "register stage process group: $!\n";
     }
     if ($owns_group) {
-        defined setpgid(0, 0) or die "create check process group: $!\n";
+        # The parent makes the same call below, and macOS sometimes refuses
+        # this one with EPERM when the two coincide, after the group is set.
+        defined setpgid(0, 0) or getpgrp() == $$ or die "create check process group: $!\n";
         $ENV{WHITEFOOT_CHECK_PGID} = $$;
     }
     # No external `time`: Git for Windows, whose perl runs this wrapper on the

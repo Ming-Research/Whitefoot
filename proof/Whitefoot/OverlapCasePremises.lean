@@ -238,7 +238,7 @@ theorem overlapCaseSettled : OverlapCaseSettled := by
   intro env m hno hr hnt hf
   obtain ⟨_, hw, _⟩ := overlapCase_walked env
   have h := hw.finals hno hr hnt hf
-  exact ⟨h.1, h.2.2, hw.owesNothing hr⟩
+  exact ⟨h.1, h.2.2.1, h.2.2.2⟩
 
 theorem overlapCaseTakenFaithful : OverlapCaseTakenFaithful := by
   intro T env m hno hr hc hnt

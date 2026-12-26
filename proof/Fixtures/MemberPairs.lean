@@ -219,4 +219,32 @@ def writesEach : List (Member Path') := [{ accesses := [wr ["x"]] }, { accesses 
 #guard !everyOpen (fun u m => (memberPairs flatRelease u m (starter := true)).all fun (a, b, _) => spareAt a b)
   flatRelease takeAll
 
+/-! ## A scope end beside a write of the starter's binding -/
+
+/-- The root binds `x` and gives each of two members a reference to it. The
+first writes the root's `x`; the second ends the scope of an `x` of its own.
+While a scope exit listed roots, the second could end the scope of the root's
+`x` through its reference: no access shows a scope's end, so the premises held
+and `MemberStepsSpare` failed (#1959). A scope exit names bindings of the
+running activation, so no row can do that now. -/
+def endsOwnScope : Script := ⟨[
+  [ fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (v a "x"))]), ((2, 0), [("r", .ref (v a "x"))])] [] (0, 2)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => writeThrough a (.owned (u8 2)) (1, 1),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .write (v a "x") (.owned (u8 3)) (.finish (.scopeExit ["x"] [] (2, 1))),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The first member writes `x`, and the second accesses only its own binding. -/
+def writesX : List (Member Path') := [{ accesses := [wr ["x"]] }, { accesses := [] }]
+
+#guard premisesHold pathJudges (oneSite writesX) endsOwnScope takeAll
+#guard premisesOf (oneSite writesX) endsOwnScope
+#guard everyOpen (fun u m => (memberPairs endsOwnScope u m).all fun (a, b, p) => apartAt m a b p)
+  endsOwnScope takeAll
+#guard memberStepsHold endsOwnScope
+
 end Probe.MemberPairs

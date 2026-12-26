@@ -37,8 +37,12 @@
 //! clause's too, rejects a function the active checker accepts: that checker
 //! counts an exit whose value it does not know to hold another variant. The
 //! active checker must have discharged every remaining condition or source
-//! record. Where every postcondition has its exit, a loop with a separation
-//! certificate also keeps the active verdict.
+//! record.
+//!
+//! The separation certificates of a function it decides are judged beside the
+//! walk [PAR-3] (`kernel::permission::layers::certificates`). The function is
+//! accepted only where each of them holds; one the new checker cannot judge
+//! stops it as unsupported, unless something else rejects it.
 //!
 //! The callee's own records check reads in its requirements at entry after
 //! the earlier requirements [REL-3, REL-4]. The walk's draft-only goals
@@ -46,11 +50,14 @@
 //! an admitted postcondition datum [FN-9] is judged under REL-6 when the
 //! new checker decides the function. Otherwise the active rejection stands.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::PoisonError;
 
-use super::references::{self, InvalidationEvent};
+use super::acceptance::unpreserved_use;
+use super::references::InvalidationEvent;
 use super::{CheckStop, TypeContext, repairs};
+use crate::diagnostic_repairs::redundant::condition_fix;
+use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
 use crate::{NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;
 use crate::semantic::entailment::ObligationFamily;
@@ -58,12 +65,15 @@ use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
+use crate::semantic::kernel::permission::{self, Apart, Overlapping};
+use crate::semantic::kernel::redundancy::{Deletion, Repair};
 use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
-use crate::semantic::kernel::sources::{Answer, Claim, Drafted, ExitAnswer, OwedBy, Slot, Sources, separations};
-use crate::semantic::model::{CheckedFunction, CheckedSeparationJudgment};
+use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, Drafted, ExitAnswer, OwedBy, Slot, Sources, separations};
+use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedSeparationJudgment};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
+use crate::semantic::range_facts::CheckedRangeLoop;
 use crate::semantic::range_judgment::{RangeJudgment, for_each_call};
 use crate::semantic::{
     DerivedDisposition, RelationPlace, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation,
@@ -92,6 +102,14 @@ struct Failure<'s> {
 }
 
 impl<'s> Failure<'s> {
+    /// The construct that owes the goal.
+    fn site(&self) -> &'s NodePath {
+        match self.owed {
+            Owed::Record(record) => &record.site,
+            Owed::Clause { by, .. } => &by.site,
+        }
+    }
+
     /// The call and the clause of a callee's written requirement; `None` for
     /// any other goal.
     fn called(&self) -> Option<(&'s NodePath, &'s NodePath)> {
@@ -106,6 +124,13 @@ impl<'s> Failure<'s> {
             },
         }
     }
+}
+
+/// What the new checker rejects a function for.
+enum Rejected<'s> {
+    Goal(Failure<'s>),
+    /// [OP-5] a condition it decides, with the condition's record.
+    Condition(&'s ObligationRecord, &'s DecidedCondition),
 }
 
 /// Why a function keeps the active verdict under the draft's rules.
@@ -130,8 +155,6 @@ pub(crate) enum Kept {
     /// owe, or such a clause of its own contract the contract table does not
     /// hold.
     Unposed,
-    /// A loop with a separation certificate [PAR-3].
-    Apart,
     /// A record outside the draft verdict's selection.
     NotJudged(usize),
     /// A record the active checker left unanswered or did not discharge.
@@ -218,21 +241,46 @@ impl TypeContext<'_> {
             || sources.answers.len() != function.obligations.len() {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
         }
-        let Some(failure) = first_failure(function, sources) else {
+        let mut untaken = Vec::new();
+        if let Some((_, decided)) = first_condition(function, sources) {
+            untaken = match self.untaken(decided) {
+                Ok(found) => found,
+                Err(stop) => return Some(Err(stop)),
+            };
+        }
+        let never = |site: &NodePath| {
+            untaken.iter().any(|branch| {
+                let tree = &self.declarations.tree;
+                tree.node_with_path(site)
+                    .and_then(|node| tree.coordinate(node).ok())
+                    .is_some_and(|at| {
+                        at.source() == branch.source() && branch.start() <= at.start() && at.end() <= branch.end()
+                    })
+            })
+        };
+        let verdicts = run.map(|run| &run.certificates)?;
+        let certificates = Certificates::of(&function.range_facts.loops, verdicts, &sources.certificate_orders, &never);
+        let Some(reported) = certificates.and_then(|certificates| first_reported(function, sources, certificates, &never)) else {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
         };
         #[cfg(test)]
         {
-            log::decided(self, function, failure.is_none());
+            log::decided(self, function, reported.is_none());
             self.note_contradictions(function, sources);
         }
-        Some(match failure {
-            None => Ok(()),
-            Some(failure) => match self.draft_issue(function, sources, &failure) {
-                Ok(issue) => Err(CheckStop::source_issue(issue)),
-                Err(stop) => Err(stop),
-            },
-        })
+        let issue = match reported {
+            None => return Some(Ok(())),
+            Some(Reported::Goal(rejected)) => self.rejection(function, sources, &rejected),
+            Some(Reported::Overlapping(at, overlapping)) => self.overlapping_issue(at, overlapping),
+            Some(Reported::Rejected(rejection)) => self.certificate_issue(rejection),
+            Some(Reported::Unjudged(at)) => self.declarations.node_location(at).and_then(|node| {
+                Err(CheckStop::Unsupported(SemanticUnsupported {
+                    feature: UnsupportedSemanticFeature::UnjudgedSeparationCertificate,
+                    node,
+                }))
+            }),
+        };
+        Some(Err(issue.map_or_else(|stop| stop, CheckStop::source_issue)))
     }
 
     /// The stop of `function`, which keeps the active verdict, where it owes
@@ -282,7 +330,7 @@ impl TypeContext<'_> {
                     })
                     .collect(),
                 Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
+                Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => Vec::new(),
             };
             let kind = obligations::kind(function, record);
             found.extend(
@@ -388,9 +436,6 @@ impl TypeContext<'_> {
         if let Some(clause) = sources.unselected_clauses.first() {
             return Err(Kept::UnselectedClause(clause.clone()));
         }
-        if function.range_facts.loops.values().any(|entry| entry.apart.is_some()) {
-            return Err(Kept::Apart);
-        }
         if !self.holds_unrecorded_clauses(function) {
             return Err(Kept::Unposed);
         }
@@ -417,8 +462,9 @@ impl TypeContext<'_> {
                 _ => return Err(Kept::NotJudged(index)),
             }
             match &record.subject {
-                ObligationSubject::Condition | ObligationSubject::Source { .. } => {}
-                ObligationSubject::CallRequirement { .. }
+                ObligationSubject::Source { .. } => {}
+                ObligationSubject::Condition
+                | ObligationSubject::CallRequirement { .. }
                 | ObligationSubject::AtomicExit { .. }
                 | ObligationSubject::LoopInvariant { .. }
                 | ObligationSubject::SourceProof
@@ -454,6 +500,67 @@ impl TypeContext<'_> {
             && unrecorded(contracts.postconditions(function.id)) >= postconditions
     }
 
+    /// The extents of what the condition `decided` never reaches: the
+    /// statements of its dead branch, or the chain's links after it.
+    fn untaken(&self, decided: &DecidedCondition) -> Result<Vec<SyntaxCoordinate>, CheckStop> {
+        let tree = &self.declarations.tree;
+        let nodes = kept_branch::dropped(tree, self.link(decided)?.0, decided.truth)?;
+        nodes.into_iter().map(|node| Ok(tree.coordinate(node)?)).collect()
+    }
+
+    /// The link whose test `decided` is, with the repair that deletes it.
+    fn link<'d>(&self, decided: &'d DecidedCondition) -> Result<(NodeId, &'d Repair<NodePath>), CheckStop> {
+        let tree = &self.declarations.tree;
+        let repair = decided.repair.as_ref().ok_or(SemanticCompilerFailure::ObligationContract)?;
+        let (Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. }) = &repair.deletion else {
+            return Err(SemanticCompilerFailure::ObligationContract.into());
+        };
+        let link = tree.node_with_path(link).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        Ok((kept_branch::link_of(tree, link)?, repair))
+    }
+
+    /// The rejection of what the new checker rejects `function` for.
+    fn rejection(
+        &self,
+        function: &CheckedFunction,
+        sources: &Sources,
+        rejected: &Rejected<'_>,
+    ) -> Result<SemanticIssue, CheckStop> {
+        match rejected {
+            Rejected::Goal(failure) => self.draft_issue(function, sources, failure),
+            Rejected::Condition(record, decided) => self.condition_issue(record, decided),
+        }
+    }
+
+    /// [OP-5, DIAG-1] the rejection of a condition the basis decides, whose
+    /// repair deletes its test where that alone does what the program did.
+    fn condition_issue(&self, record: &ObligationRecord, decided: &DecidedCondition) -> Result<SemanticIssue, CheckStop> {
+        let tree = &self.declarations.tree;
+        let (link, repair) = self.link(decided)?;
+        let mut unreachable = Vec::new();
+        let mut gone = Vec::new();
+        for statement in &repair.then_unreachable {
+            let node = tree.node_with_path(statement).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            unreachable.push(tree.source_spelling(node)?);
+            gone.push(tree.coordinate(node)?);
+        }
+        let goes = |statement| tree.coordinate(statement).is_ok_and(|at| gone.contains(&at));
+        let left = kept_branch::left(tree, link, decided.truth, &goes)?;
+        let (disposition, mechanical_fix) = condition_fix(&decided.condition, repair, &left, &unreachable);
+        Ok(SemanticIssue {
+            rule: SemanticRule::Op5,
+            location: self.declarations.node_location(&record.site)?,
+            kind: SemanticIssueKind::RedundantCondition {
+                residual: decided.condition.clone(),
+                decided: if decided.truth { "True" } else { "False" }.to_owned(),
+                disposition: Some(disposition),
+                facts: decided.facts.clone(),
+                mechanical_fix,
+            },
+            request: None,
+        })
+    }
+
     /// The rejection of one goal the new checker does not prove, at the
     /// construct that owes it, with its payload and repair.
     fn draft_issue(&self, function: &CheckedFunction, sources: &Sources, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
@@ -468,10 +575,7 @@ impl TypeContext<'_> {
             .payload
             .as_ref()
             .ok_or(SemanticCompilerFailure::ObligationContract)?;
-        let location = self.declarations.node_location(match failure.owed {
-            Owed::Record(record) => &record.site,
-            Owed::Clause { by, .. } => &by.site,
-        })?;
+        let location = self.declarations.node_location(failure.site())?;
         let disposition = derived(payload);
         let mechanical_fix = match (failure.kind, failure.owed) {
             (RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant), Owed::Record(record)) => {
@@ -508,7 +612,7 @@ impl TypeContext<'_> {
             location,
             kind: SemanticIssueKind::UnprovedObligation {
                 obligation: payload.obligation.clone(),
-                disposition: Some(disposition),
+                disposition,
                 mechanical_fix,
             },
             request: None,
@@ -557,11 +661,8 @@ impl TypeContext<'_> {
                     .get(query as usize)
                     .and_then(|question| question.reference_use.as_ref())
                     .ok_or(missing)?;
-                SemanticIssueKind::InvalidReferenceUse {
-                    binder: used.binder.clone(),
-                    event: if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened },
-                    mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
-                }
+                let event = if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened };
+                unpreserved_use(used, event)
             }
             CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => return Err(missing.into()),
         };
@@ -648,15 +749,52 @@ impl TypeContext<'_> {
         })
     }
 
-    /// The rejection of a local invariant's certificate, at the smallest
-    /// node of its failure, with its payload and repair [PRF-1, PRF-2].
+    /// The rejection of the separation certificate at `at`, which leaves
+    /// `overlapping` [PAR-3]. The draft's PAR-3 is the active RANGE-5
+    /// renumbered, so it is cited by that id until the switch.
+    fn overlapping_issue(&self, at: &NodePath, overlapping: &Overlapping) -> Result<SemanticIssue, CheckStop> {
+        let permission::apart::Payload { pair, repair } =
+            permission::apart::payload(overlapping, |node| self.declarations.quoted(node));
+        Ok(SemanticIssue {
+            rule: SemanticRule::Range5,
+            location: self.declarations.node_location(at)?,
+            kind: SemanticIssueKind::UndischargedApart {
+                pair,
+                disposition: Some(match overlapping.disposition {
+                    permission::Disposition::Refuted => DerivedDisposition::Refuted,
+                    permission::Disposition::Open => DerivedDisposition::Unproved,
+                    permission::Disposition::OverCeiling(ceiling) => over_ceiling(ceiling),
+                }),
+                mechanical_fix: repair,
+            },
+            request: None,
+        })
+    }
+
+    /// The rejection of a certificate at its steps or as a whole, at the
+    /// smallest node of its failure, with its payload and repair [PRF-1,
+    /// PRF-2].
     fn certificate_issue(&self, rejection: &Rejection) -> Result<SemanticIssue, CheckStop> {
         let (rule, node) = certificate_rule(rejection);
+        let step = match rejection {
+            Rejection::Prf1(payload) => Some(payload),
+            Rejection::Prf2(_) => None,
+        };
+        let pending = step.and_then(|payload| payload.condition.pending());
+        let derivation = step.and_then(|payload| payload.derivation.as_ref());
         Ok(SemanticIssue {
             rule,
             location: self.declarations.node_location(node)?,
-            kind: SemanticIssueKind::UnprovedObligation {
-                obligation: rejection.payload(),
+            kind: SemanticIssueKind::RejectedCertificate {
+                step: step.and_then(|payload| payload.step.clone()),
+                condition: rejection.condition(),
+                binding: pending.map(|read| read.binding.clone()),
+                declared_at: pending.map(|read| read.declaration_text.clone()),
+                join: pending.map(|read| read.join_text.clone()),
+                goal: derivation.map(|derivation| derivation.goal.clone()),
+                residual: derivation
+                    .map(|derivation| derivation.residual.join(", "))
+                    .filter(|residual| !residual.is_empty()),
                 disposition: certificate_disposition(rejection),
                 mechanical_fix: rejection
                     .repair()
@@ -815,11 +953,11 @@ const fn decides(kind: RecordKind) -> bool {
         | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
-        | RecordKind::AtomicExit => true,
+        | RecordKind::AtomicExit
+        | RecordKind::Condition => true,
         RecordKind::RelationBounds(RelationPlace::TypeInvariant)
         | RecordKind::HeldSeparation
-        | RecordKind::AtomicTargets
-        | RecordKind::Condition => false,
+        | RecordKind::AtomicTargets => false,
     }
 }
 
@@ -838,9 +976,106 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
     match payload.disposition {
         Disposition::Refuted => DerivedDisposition::Refuted,
         Disposition::Unproved => DerivedDisposition::Unproved,
-        Disposition::OverCeiling(Ceiling::Atoms) => DerivedDisposition::OverAtoms,
-        Disposition::OverCeiling(Ceiling::Instances) => DerivedDisposition::OverInstances,
+        Disposition::OverCeiling(ceiling) => over_ceiling(ceiling),
     }
+}
+
+/// The first condition of `function` the basis decides, in the order the walk
+/// judged them in, with its record.
+fn first_condition<'s>(
+    function: &'s CheckedFunction,
+    sources: &'s Sources,
+) -> Option<(&'s ObligationRecord, &'s DecidedCondition)> {
+    function
+        .obligations
+        .iter()
+        .zip(&sources.answers)
+        .filter_map(|(record, slot)| match slot {
+            Slot::Condition(Some(decided)) => Some((record, decided.as_ref())),
+            _ => None,
+        })
+        .min_by_key(|(_, decided)| decided.order)
+}
+
+/// The disposition of a problem over `ceiling` [DER-2].
+const fn over_ceiling(ceiling: Ceiling) -> DerivedDisposition {
+    match ceiling {
+        Ceiling::Atoms => DerivedDisposition::OverAtoms,
+        Ceiling::Instances => DerivedDisposition::OverInstances,
+    }
+}
+
+/// What the separation certificates of one function came to, beside those
+/// that hold [PAR-3].
+struct Certificates<'s> {
+    /// The rejected one that stands first in the walk's order, with its place
+    /// there.
+    rejected: Option<(usize, &'s NodePath, &'s Apart)>,
+    /// The first in source order that the new checker does not judge.
+    unjudged: Option<&'s NodePath>,
+}
+
+impl<'s> Certificates<'s> {
+    /// The certificates of `loops` by their `verdicts`; one with no verdict is
+    /// not judged, and one at a site `never` names is left out. `None` where a
+    /// rejected one has no place in `orders`.
+    fn of(
+        loops: &'s BTreeMap<CheckedLoopId, CheckedRangeLoop>,
+        verdicts: &'s BTreeMap<CheckedLoopId, Apart>,
+        orders: &BTreeMap<CheckedLoopId, usize>,
+        never: &dyn Fn(&NodePath) -> bool,
+    ) -> Option<Self> {
+        let mut found = Self { rejected: None, unjudged: None };
+        for (id, certificate) in loops.iter().filter_map(|(id, counted)| Some((id, counted.apart.as_ref()?))) {
+            let at = &certificate.node;
+            if never(at) {
+                continue;
+            }
+            match verdicts.get(id) {
+                Some(Apart::Holds) => {}
+                Some(verdict @ (Apart::Rejects { .. } | Apart::Rejected(_))) => {
+                    let order = *orders.get(id)?;
+                    if found.rejected.is_none_or(|(first, ..)| order < first) {
+                        found.rejected = Some((order, at, verdict));
+                    }
+                }
+                Some(Apart::Unproved(_) | Apart::Gap(_)) | None => {
+                    if found.unjudged.is_none_or(|first| at.components() < first.components()) {
+                        found.unjudged = Some(at);
+                    }
+                }
+            }
+        }
+        Some(found)
+    }
+
+    /// What is reported of a function whose first goal not proved in its body
+    /// is `body`, with its place in the walk's order, and whose first one at an
+    /// exit, or else its first decided condition, is `exit`: a rejected
+    /// certificate stands among the body's goals by its own place, and one not
+    /// judged after every rejection. A certificate publishes no fact, so no
+    /// goal's answer rests on one not judged.
+    fn beside<Goal>(self, body: Option<(usize, Goal)>, exit: Option<Goal>) -> Option<Reported<'s, Goal>> {
+        match (body, self.rejected) {
+            (Some((order, goal)), Some((place, ..))) if order < place => Some(Reported::Goal(goal)),
+            (_, Some((_, _, Apart::Rejected(rejection)))) => Some(Reported::Rejected(rejection)),
+            (_, Some((_, at, Apart::Rejects { overlapping, .. }))) => Some(Reported::Overlapping(at, overlapping)),
+            (Some((_, goal)), _) => Some(Reported::Goal(goal)),
+            (None, _) => exit.map(Reported::Goal).or(self.unjudged.map(Reported::Unjudged)),
+        }
+    }
+}
+
+/// What stops a function from being accepted.
+#[derive(Clone, Debug, PartialEq)]
+enum Reported<'s, Goal> {
+    Goal(Goal),
+    /// The certificate at the node leaves two accesses overlapping [PAR-3].
+    Overlapping(&'s NodePath, &'s Overlapping),
+    /// A certificate rejected at its steps or as a whole [PRF-1, PRF-2].
+    Rejected(&'s Rejection),
+    /// The certificate at the node is not judged.
+    Unjudged(&'s NodePath),
 }
 
 /// The failure reported of `function`'s goals the new checker does not prove
@@ -852,10 +1087,22 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
 /// first subscript it reads whose bound fails at an exit, in the order of the
 /// exits, and else its instance [REL-4]; and else the first carried one at
 /// the first exit in source order, as the active checker reports a body's
-/// obligation before its postconditions;
-/// `Some(None)` where every goal is proved, and `None` where a record of
-/// these kinds has no answer.
-fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Option<Option<Failure<'s>>> {
+/// obligation before its postconditions; and else the first condition the
+/// basis decides [OP-5], since a goal that is not proved may be the fact that
+/// decides it. A rejected separation certificate stands where the walk enters
+/// its loop's header, after the goals of the loop's endpoints and before every
+/// goal of its body, and so before every postcondition and condition; one not
+/// judged is reported where nothing is rejected. A goal of the body or a
+/// certificate at a site `never` names, in the branch that condition never
+/// takes, is not reported: the condition's repair deletes it.
+/// `Some(None)` where every goal is proved, no condition is decided and every
+/// certificate holds, and `None` where a record of these kinds has no answer.
+fn first_reported<'s>(
+    function: &'s CheckedFunction,
+    sources: &'s Sources,
+    certificates: Certificates<'s>,
+    never: &dyn Fn(&NodePath) -> bool,
+) -> Option<Option<Reported<'s, Rejected<'s>>>> {
     let mut body = Vec::new();
     let mut exits = Vec::new();
     let mut carried_exits = Vec::new();
@@ -878,7 +1125,11 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
                 .min_by_key(|answer| answer.order),
             // The certificate's own record reports it.
             Slot::Certified => None,
-            Slot::Unanswered | Slot::Other | Slot::Unowed => return None,
+            // [FN-2] a generic body's conditions are its template's.
+            Slot::Unowed if kind == RecordKind::Condition => None,
+            // Reported after every goal.
+            Slot::Condition(_) => None,
+            Slot::Unanswered | Slot::Unowed => return None,
         };
         let Some(answer) = failed else {
             continue;
@@ -931,9 +1182,10 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
             *first = failure.answer.order.min(*first);
         }
     }
-    body.sort_by_key(|failure| match failure.called() {
-        Some((site, clause)) => (calls[site], clause.components(), failure.answer.order),
-        None => (failure.answer.order, &[][..], 0),
+    let place = |failure: &Failure<'_>| failure.called().map_or(failure.answer.order, |(site, _)| calls[site]);
+    let first = body.into_iter().filter(|failure| !never(failure.site())).min_by_key(|failure| {
+        let clause = failure.called().map_or(&[][..], |(_, clause)| clause.components());
+        (place(failure), clause, failure.answer.order)
     });
     exits.sort_by_key(|(clause, failure)| {
         let exit = match failure.owed {
@@ -952,12 +1204,14 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
             .cmp(right.components())
             .then(first.answer.order.cmp(&second.answer.order))
     });
-    Some(
-        body.into_iter()
-            .next()
-            .or_else(|| exits.into_iter().map(|(_, failure)| failure).next())
-            .or_else(|| carried_exits.into_iter().map(|(_, failure)| failure).next()),
-    )
+    let last = exits
+        .into_iter()
+        .map(|(_, failure)| failure)
+        .next()
+        .or_else(|| carried_exits.into_iter().map(|(_, failure)| failure).next())
+        .map(Rejected::Goal)
+        .or_else(|| first_condition(function, sources).map(|(record, decided)| Rejected::Condition(record, decided)));
+    Some(certificates.beside(first.map(|failure| (place(&failure), Rejected::Goal(failure))), last))
 }
 
 /// The block of the postcondition a record of `function` owes, or reads a
@@ -1045,8 +1299,7 @@ fn certificate_disposition(rejection: &Rejection) -> Option<DerivedDisposition> 
     payload.derivation.as_ref().map(|derivation| match derivation.disposition {
         CertificateDisposition::Unproved => DerivedDisposition::Unproved,
         CertificateDisposition::Refuted => DerivedDisposition::Refuted,
-        CertificateDisposition::OverCeiling(Ceiling::Atoms) => DerivedDisposition::OverAtoms,
-        CertificateDisposition::OverCeiling(Ceiling::Instances) => DerivedDisposition::OverInstances,
+        CertificateDisposition::OverCeiling(ceiling) => over_ceiling(ceiling),
         CertificateDisposition::Redundant => DerivedDisposition::Redundant,
     })
 }
@@ -1103,8 +1356,7 @@ pub(crate) mod log {
             | Kept::StateFailure
             | Kept::Unformed
             | Kept::UnselectedClause(_)
-            | Kept::Unposed
-            | Kept::Apart => None,
+            | Kept::Unposed => None,
         };
         let record = index.and_then(|index| function.obligations.get(index)).map(|record| {
             format!(
@@ -1125,10 +1377,100 @@ pub(crate) mod log {
 
 #[cfg(test)]
 mod tests {
-    use super::{certificate_disposition, certificate_rule};
+    use std::collections::BTreeMap;
+
+    use super::{Certificates, Reported, certificate_disposition, certificate_rule};
     use crate::NodePath;
     use crate::semantic::SemanticRule;
     use crate::semantic::kernel::certificate::rejection::{Prf2, Rejection};
+    use crate::semantic::kernel::permission::{AccessSite, Apart, Disposition, Overlapping};
+    use crate::semantic::kernel::state::accesses::AccessKind;
+    use crate::semantic::model::CheckedLoopId;
+    use crate::semantic::range_facts::{CheckedApart, CheckedRangeLoop};
+
+    /// The node of the certificate of loop `id`.
+    fn node(id: u32) -> NodePath {
+        NodePath { components: vec![id] }
+    }
+
+    /// A rejection of the certificate of loop `id`.
+    fn rejects(id: u32) -> Apart {
+        let site = AccessSite { node: node(id), kind: AccessKind::Write };
+        let overlapping = Overlapping { first: site.clone(), second: site, disposition: Disposition::Open };
+        Apart::Rejects { at: node(id), overlapping, refuted: false }
+    }
+
+    /// What is reported beside `body` and `exit`, a goal named by its text,
+    /// of a function whose loop `n` has the `n`th of `verdicts`, one with none
+    /// left out, and stands in the walk at the `n`th of `orders`.
+    fn reported(
+        verdicts: &[Option<Apart>],
+        orders: &[usize],
+        body: Option<(usize, &'static str)>,
+        exit: Option<&'static str>,
+    ) -> String {
+        let ids = || (0..).map(CheckedLoopId);
+        let counted = |id: CheckedLoopId| CheckedRangeLoop {
+            invariants: Vec::new(),
+            apart: Some(CheckedApart { node: node(id.0), uses: Vec::new() }),
+        };
+        let loops: BTreeMap<_, _> = ids().take(verdicts.len()).map(|id| (id, counted(id))).collect();
+        let verdicts: BTreeMap<_, _> =
+            ids().zip(verdicts).filter_map(|(id, verdict)| Some((id, verdict.clone()?))).collect();
+        let orders = ids().zip(orders.iter().copied()).collect();
+        let certificates = Certificates::of(&loops, &verdicts, &orders, &|_| false).expect("each rejected one has a place");
+        match certificates.beside(body, exit) {
+            None => "accepted".to_owned(),
+            Some(Reported::Goal(goal)) => goal.to_owned(),
+            Some(Reported::Overlapping(at, _)) => format!("overlapping {:?}", at.components()),
+            Some(Reported::Rejected(_)) => "steps".to_owned(),
+            Some(Reported::Unjudged(at)) => format!("unjudged {:?}", at.components()),
+        }
+    }
+
+    /// [PAR-3, DIAG-4] a function is accepted only where each of its
+    /// certificates holds: one whose facts are not all formed, one of a form
+    /// the new checker does not judge and one with no verdict stop it, and
+    /// any rejection of the function is reported first. No source the front
+    /// end admits reaches the three together, so only this test does.
+    #[test]
+    fn a_certificate_not_judged_never_accepts() {
+        let unproved = || Some(Apart::Unproved("a fact".to_owned()));
+        let gap = || Some(Apart::Gap("a form".to_owned()));
+        let holds = || Some(Apart::Holds);
+        assert_eq!(reported(&[], &[], None, None), "accepted");
+        assert_eq!(reported(&[holds()], &[], None, None), "accepted");
+        for verdict in [unproved(), gap(), None] {
+            assert_eq!(reported(&[holds(), verdict.clone()], &[], None, None), "unjudged [1]", "{verdict:?}");
+            let alone = std::slice::from_ref(&verdict);
+            assert_eq!(reported(alone, &[], Some((3, "goal")), None), "goal", "{verdict:?}");
+            assert_eq!(reported(alone, &[], None, Some("exit")), "exit", "{verdict:?}");
+            assert_eq!(reported(&[verdict.clone(), Some(rejects(1))], &[0, 1], None, None), "overlapping [1]", "{verdict:?}");
+        }
+        assert_eq!(reported(&[gap(), unproved()], &[], None, None), "unjudged [0]");
+    }
+
+    /// [DIAG-4] a rejected certificate stands among the goals of the body by
+    /// its place in the walk, before every goal at an exit, and of two the one
+    /// the walk meets first is reported.
+    #[test]
+    fn a_rejected_certificate_stands_at_its_place_in_the_walk() {
+        let steps = Apart::Rejected(Rejection::Prf2(Prf2 {
+            node: node(0),
+            name: "within".to_owned(),
+            found_by: Vec::new(),
+            takes: None,
+            repair: Vec::new(),
+        }));
+        for (verdict, name) in [(rejects(0), "overlapping [0]"), (steps, "steps")] {
+            let one = |body, exit| reported(&[Some(verdict.clone())], &[5], body, exit);
+            assert_eq!(one(None, None), name);
+            assert_eq!(one(Some((4, "before")), Some("exit")), "before");
+            assert_eq!(one(Some((6, "after")), Some("exit")), name);
+            assert_eq!(one(None, Some("exit")), name);
+        }
+        assert_eq!(reported(&[Some(rejects(0)), Some(rejects(1))], &[7, 2], None, None), "overlapping [1]");
+    }
 
     /// [PRF-2] a named step's rejection cites the active RANGE-4 at the
     /// step's own node, with no disposition, since a lookup derives nothing.

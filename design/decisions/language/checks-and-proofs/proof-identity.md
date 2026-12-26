@@ -17,3 +17,9 @@ Direct segment and page selections compare their selectors as index steps, while
 A range-reference variable bound by `let` to another one, neither rebound, is identified through its source, so `q^.len`, `q^[i]` and `q^[a..b]` are the source's terms.
 - replaced: identifying every range-reference variable through itself was on main; the owner changed it, because the writer's alias `let q = r;`, the repair TYPE-7 names, then lost every fact about its source.
 - rejected: an agent proposed publishing only `q^.len == r^.len` at the alias's `let`; the owner rejected it, because it carries the length alone, so a fact about a place below the run still does not reach a read through the alias.
+
+### decision both-orders-of-a-product-are-one-value
+In the draft, an exact multiplication of the same two values in either order is one value, and no other operation's operands may change places.
+- replaced: counting the two orders as two values in the draft was on main; the owner changed it, because a proof may then name either product, and arms that compute one order each still give the step its product.
+- rejected: an agent proposed that only a scaled step know the two results equal; the owner rejected it, because the step would hold a fact nobody wrote and arms that compute one order each would still prove nothing.
+- rejected: an agent proposed that a scaled step use the product with the multiplicity first; the owner rejected it, because an unrelated multiplication elsewhere could make a proof that names the other product fail.

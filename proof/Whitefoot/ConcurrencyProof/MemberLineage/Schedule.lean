@@ -14,7 +14,7 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {last m n u : Machine P}
 
 theorem Turn.joined (d : Turn c env last m n st) (edit : Edit m st t)
     (children : ∀ x ∈ ids, Child m st.origin x) (done : Clear m ids)
-    (changes : Joined m u st.origin ids) {eff : List Effect}
+    (changes : Joined Any m u st.origin ids) {eff : List Effect}
     (eq : n = commit (u.setStrand t) eff) : Advance c env last m n st.id := by
   obtain ⟨roots, trace, strands, origins, records, acts⟩ := changes
   have upd : Update m n t [] := by
@@ -60,7 +60,7 @@ theorem Turn.joining (d : Turn c env last m n st) (mode : st.mode = .joining ids
     intro j _ t ht
     rw [← foundId ht]
     exact (d.state.get ht).result
-  have joined := Lineage.join d.state.roots d.ok.safe
+  have joined := Lineage.join (N := Any) d.state.roots d.ok.safe
     (fun cl hc => (targets cl hc).redirect d.ok.safe) values reduced results
   exact d.joined (.resume d.ok d.live pending _) children (d.clear _ _ _ mode pending) joined eq
 
@@ -244,9 +244,9 @@ theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
   | ok u =>
     change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
     cases made
-    have argsWritten := Quiet.hostWrites (st := t)
+    have argsWritten := Quiet.hostWrites (N := Any) (st := t)
       (fun p hp => (places p hp).redirect d.ok.safe) values hw
-    have q : Quiet t.origin [] m u := by
+    have q : Quiet Any t.origin [] m u := by
       refine Quiet.trans ?_ argsWritten
       exact .emit _ _ _ (by simp [Kind])
     rw [← idt]

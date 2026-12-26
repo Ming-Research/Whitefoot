@@ -27,6 +27,7 @@ use super::super::super::super::places::compare::{
     Comparison, Known, Meeting, separable_by_position,
 };
 use super::super::super::separations::{ComparedEntry, EventSite, OpenPairs, OpenRule, call_comparison};
+use super::super::super::boundary_names::{BoundaryNames, Naming};
 use super::super::super::contract_reads::{ContractReadStep, range_term_goal, row_call_steps};
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
@@ -34,7 +35,7 @@ use super::super::super::generics::{
 use super::super::super::references::InvalidationEvent;
 use super::super::super::write_admission::WriteAdmission;
 use super::super::super::{
-    CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
+    AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
     TypedExpression,
 };
 use super::super::super::super::SemanticUnsupported;
@@ -74,6 +75,9 @@ struct SubstitutedEntry {
     stated: CheckedCallAccess,
     /// A proof-only contract observation; compared only across arguments.
     contract_read: bool,
+    /// Key bytes named by a reference that [REF-2] judges after an update's
+    /// take of its target [OP-12]: not compared with that take again.
+    after_take: bool,
     /// The stop of a contract read whose place ends above a position the
     /// footprint cannot state.
     stop: Option<SemanticUnsupported>,
@@ -95,6 +99,20 @@ struct SubstitutedEntry {
     /// actual argument, and the places one entry may name are alternatives
     /// that never conflict with each other [EFF-5].
     origin: usize,
+}
+
+impl SubstitutedEntry {
+    /// Whether this is compared only with what other arguments supply [EFF-5]:
+    /// a contract read, or the key bytes a by-value argument reads.
+    fn across_arguments(&self) -> bool {
+        self.contract_read || matches!(self.stated, CheckedCallAccess::KeyBytes { .. })
+    }
+
+    /// Whether this is the first argument's move out of its own place, which
+    /// takes the target of an in-place update [OP-12].
+    fn takes_the_target(&self) -> bool {
+        self.argument == 0 && matches!(self.access, EntryAccess::Consume)
+    }
 }
 
 /// An argument's position in its call.
@@ -333,6 +351,7 @@ impl<'unit> Checker<'_, 'unit> {
         // or takes by value.
         let mut actual_admissions: Vec<Option<WriteAdmission>> = Vec::with_capacity(fields.len());
         let mut actual_captures = Vec::with_capacity(fields.len());
+        let mut actual_keys = Vec::with_capacity(fields.len());
         let mut actual_modes = Vec::with_capacity(fields.len());
         let call = self.types.declarations.tree.path(node)?.clone();
         self.prepare_atomic_update_call(&call, signature)?;
@@ -489,8 +508,31 @@ impl<'unit> Checker<'_, 'unit> {
                 .as_ref()
                 .map(|reference| reference.paths.clone())
                 .unwrap_or_else(|| {
-                    Places::join(argument.accesses.iter().map(|access| access.place.clone()))
+                    Places::join(
+                        argument
+                            .accesses
+                            .iter()
+                            .filter(|access| access.role != AccessRole::KeyBytes)
+                            .map(|access| access.place.clone()),
+                    )
                 });
+            // [EFF-5] clause 2: a by-value argument also reads every place
+            // its offsets read, and a map's subscript reads its key's bytes
+            // [OP-4, SHARE-2].
+            actual_keys.push(Places::join(
+                argument
+                    .accesses
+                    .iter()
+                    .filter(|access| {
+                        parameter.mode == CheckedMode::Own && access.role == AccessRole::KeyBytes
+                    })
+                    .map(|access| access.place.clone()),
+            ));
+            if ordinal == 0 {
+                self.note_update_take(&call, &argument.accesses, bindings)?;
+            } else {
+                self.note_update_formed_references(parameter_position(ordinal)?, atom, &argument)?;
+            }
             let ordinal_index =
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
             goal_arguments.push(self.types.call_goal_argument(
@@ -587,6 +629,7 @@ impl<'unit> Checker<'_, 'unit> {
         // [EFF-5] would otherwise report against that row.
         let atomic_target =
             self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
+        let after_take = self.judge_update_reference_uses(&call, bindings)?;
         // [OP-11] an exchange's two arguments may name one place and it has no
         // body that relies on what its contract reads, so it compares none.
         let contract_reads = if Checker::is_swap_row(signature) {
@@ -723,6 +766,7 @@ impl<'unit> Checker<'_, 'unit> {
                         steps: self.types.contract_call_steps(read, signature, node),
                     },
                     contract_read: true,
+                    after_take: false,
                     stop: read.stop.clone(),
                     key_set: false,
                     contract_indices,
@@ -735,11 +779,30 @@ impl<'unit> Checker<'_, 'unit> {
                 });
             }
         }
-        // [EFF-5, SHARE-2] each key set a reference argument depends on is a
-        // read the argument supplies.
-        let key_set_origin = origin_start
+        let proof_origin = origin_start
             .checked_add(contract_reads.len())
             .ok_or(SemanticCompilerFailure::CounterOverflow)?;
+        for (argument, keys) in actual_keys.into_iter().enumerate() {
+            if keys.is_empty() {
+                continue;
+            }
+            compared.push(SubstitutedEntry {
+                stated: CheckedCallAccess::KeyBytes {
+                    argument: parameter_position(argument)?,
+                },
+                after_take: after_take.contains(&keys),
+                contract_read: false,
+                stop: None,
+                key_set: false,
+                contract_indices: Vec::new(),
+                place: keys,
+                access: EntryAccess::Read,
+                argument,
+                origin: proof_origin,
+            });
+        }
+        // [EFF-5, SHARE-2] each key set a reference argument depends on is a
+        // read the argument supplies.
         for (argument, anchors) in actual_anchors.iter().enumerate() {
             if anchors.is_empty() {
                 continue;
@@ -749,16 +812,26 @@ impl<'unit> Checker<'_, 'unit> {
                     argument: parameter_position(argument)?,
                 },
                 contract_read: false,
+                after_take: false,
                 stop: None,
                 key_set: true,
                 contract_indices: Vec::new(),
                 place: anchors.above_last_index(),
                 access: EntryAccess::Read,
                 argument,
-                origin: key_set_origin,
+                origin: proof_origin,
             });
         }
         self.check_call_pairwise_disjointness(node, signature, &compared, bindings)?;
+        self.check_contract_reads_passed_on(
+            FunctionContext {
+                check_context,
+                function,
+            },
+            node,
+            &compared,
+            bindings,
+        )?;
         self.check_held_call(node, function, signature, &actual_paths, bindings)?;
         let selected = self.types.signatures.get(target.0 as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
@@ -933,6 +1006,7 @@ impl<'unit> Checker<'_, 'unit> {
                     PlaceStep::Range(super::super::super::super::places::CapturedRange {
                         start: captured(*start),
                         end: captured(*end),
+                        all: false,
                     })
                 }
                 CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
@@ -1054,7 +1128,14 @@ impl<'unit> Checker<'_, 'unit> {
                     // entries after its writes, so it compares no key set.
                     continue;
                 }
-                if (left.contract_read || right.contract_read) && left.argument == right.argument {
+                if (left.across_arguments() || right.across_arguments())
+                    && left.argument == right.argument
+                {
+                    continue;
+                }
+                if (left.after_take && right.takes_the_target())
+                    || (right.after_take && left.takes_the_target())
+                {
                     continue;
                 }
                 if !(left.access.writes() || right.access.writes()) {
@@ -1128,6 +1209,156 @@ impl<'unit> Checker<'_, 'unit> {
             Some(stop) => Err(CheckStop::Unsupported(stop.clone())),
             None => Ok(()),
         }
+    }
+
+    /// [EFF-5] a compared pair with a write, below two reference parameters of
+    /// the enclosing function, is admitted only where that function names a
+    /// path at or above each: its own callers compare nothing else, so the two
+    /// places may be one.
+    ///
+    /// Only a contract read is asked here. Every other entry is an effect of
+    /// the body, which [EFF-2], defined first, refuses where the row does not
+    /// name it; so a pair whose written place the row does not name is left to
+    /// that rule too.
+    fn check_contract_reads_passed_on(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        entries: &[SubstitutedEntry],
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        let FunctionContext {
+            check_context,
+            function,
+        } = context;
+        let parameters = |checker: &Self, entry: &SubstitutedEntry| {
+            entry
+                .place
+                .roots()
+                .into_iter()
+                .filter_map(|root| checker.reference_parameter(function, root, bindings))
+                .collect::<Vec<_>>()
+        };
+        let mut names = None;
+        let mut unsettled = None;
+        for read in entries.iter().filter(|entry| entry.contract_read) {
+            let read_below = parameters(self, read);
+            if read_below.is_empty() {
+                continue;
+            }
+            for write in entries {
+                if write.argument == read.argument || !write.access.writes() {
+                    continue;
+                }
+                let written_below = parameters(self, write);
+                if !written_below
+                    .iter()
+                    .any(|written| read_below.iter().any(|read| read != written))
+                {
+                    continue;
+                }
+                if names.is_none() {
+                    let reads = self.contract_read_footprint(check_context, function)?;
+                    let row = &function.declared_effects;
+                    names = Some((
+                        self.boundary_names(node, function, &[&row.reads, &row.writes], &reads)?,
+                        self.boundary_names(node, function, &[&row.writes], &[])?,
+                    ));
+                }
+                let Some((boundary, writes)) = &names else {
+                    return Err(SemanticCompilerFailure::InvalidResolution.into());
+                };
+                if self
+                    .naming_of_places(function, writes, &write.place, &[], bindings)
+                    .iter()
+                    .any(|(_, naming)| *naming != Naming::Named)
+                {
+                    continue;
+                }
+                let read_naming = self.naming_of_places(
+                    function,
+                    boundary,
+                    &read.place,
+                    &read.contract_indices,
+                    bindings,
+                );
+                for (parameter, naming) in read_naming {
+                    let Some(written) = written_below.iter().find(|one| **one != parameter) else {
+                        continue;
+                    };
+                    match (naming, &read.stop) {
+                        (Naming::Named, _) => {}
+                        (Naming::Unsettled(stop), _) => {
+                            unsettled.get_or_insert(stop);
+                        }
+                        (Naming::Unnamed, Some(stop)) => {
+                            unsettled.get_or_insert(Some(stop.clone()));
+                        }
+                        (Naming::Unnamed, None) => {
+                            return self.refuse_unpassed_read(
+                                context,
+                                node,
+                                boundary,
+                                (read, parameter),
+                                (write, *written),
+                                bindings,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        match unsettled {
+            Some(stop) => self.unsettled_naming(node, stop),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses the first place of `read` that `names` does not name, beside
+    /// the first of `write`, each below its parameter.
+    fn refuse_unpassed_read(
+        &self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        names: &BoundaryNames,
+        (read, read_below): (&SubstitutedEntry, usize),
+        (write, written_below): (&SubstitutedEntry, usize),
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        let function = context.function;
+        let below = |place: &ResolvedPlace, parameter: usize| {
+            self.reference_parameter(function, place.root, bindings) == Some(parameter)
+        };
+        let unnamed = read.place.list(Listing::Rejection).into_iter().find(|place| {
+            below(place, read_below)
+                && self
+                    .naming_of_places(
+                        function,
+                        names,
+                        &self.types.places.one(place),
+                        &read.contract_indices,
+                        bindings,
+                    )
+                    .iter()
+                    .all(|(_, naming)| *naming == Naming::Unnamed)
+        });
+        let written = write
+            .place
+            .list(Listing::Rejection)
+            .into_iter()
+            .find(|place| below(place, written_below));
+        let (Some(unnamed), Some(written)) = (unnamed, written) else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        };
+        self.types.declarations.issue_node(
+            SemanticRule::Eff5,
+            node,
+            SemanticIssueKind::UnpassedContractRead {
+                unnamed: self.types.render_resolved_place(&unnamed, bindings)?,
+                written: self.types.render_resolved_place(&written, bindings)?,
+                mechanical_fix: super::super::super::repairs::UNPASSED_CONTRACT_READ,
+            },
+        )
     }
 
     /// Refuses the first pair of paths of `left` and one of `rights` that no
@@ -1327,6 +1558,7 @@ impl<'unit> TypeContext<'unit> {
                         steps: row_call_steps(signature, &formal.steps),
                     },
                     contract_read: false,
+                    after_take: false,
                     stop: None,
                     key_set: false,
                     contract_indices: Vec::new(),
@@ -1356,6 +1588,7 @@ impl<'unit> TypeContext<'unit> {
                         argument: parameter_position(index)?,
                     },
                     contract_read: false,
+                    after_take: false,
                     stop: None,
                     key_set: false,
                     contract_indices: Vec::new(),

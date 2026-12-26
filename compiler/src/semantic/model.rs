@@ -12,7 +12,7 @@ pub(crate) use atomic::{
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
     CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep,
-    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
+    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
     CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
@@ -1548,6 +1548,13 @@ impl CheckedIntegerOperation {
         )
     }
 
+    pub(crate) const fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            Self::Equal | Self::NotEqual | Self::Less | Self::LessEqual | Self::Greater | Self::GreaterEqual
+        )
+    }
+
     pub(crate) const fn operand_count(self) -> usize {
         match self {
             Self::AbsoluteWrap
@@ -1944,6 +1951,22 @@ impl CheckedSegmentSelect {
             Self::Page(index) => super::places::PlaceStep::Page(index.captured),
             Self::All(range) => super::places::PlaceStep::Range(*range),
         }
+    }
+
+    /// The steps from the `Segments` or `Paged` place to the length that
+    /// evaluating this selection reads [REF-4, OP-15]. Selecting a page reads
+    /// `p.len` wherever it is written. A segment's length and, for `all`,
+    /// `s.len` are read where the selection forms a reference, which captures
+    /// its length, and by no direct access through the selection [OP-4].
+    pub(crate) fn length_read(&self, forms_reference: bool) -> Option<Vec<super::places::PlaceStep>> {
+        let mut steps = match self {
+            Self::Page(_) => Vec::new(),
+            Self::One(_) if forms_reference => vec![self.place_step()],
+            Self::All(_) if forms_reference => Vec::new(),
+            Self::One(_) | Self::All(_) => return None,
+        };
+        steps.push(super::places::PlaceStep::Measure(CheckedMeasure::Length));
+        Some(steps)
     }
 }
 
@@ -2604,6 +2627,9 @@ pub(crate) enum CheckedExpression {
         /// The `Segments<T>` or `Paged<T>` place.
         root: CheckedSegmentSource,
         segment: CheckedSegmentSelect,
+        /// Whether this is a written reference, and not the run a direct
+        /// access selects, which [`CheckedRangeRoot::formation`] holds [OP-4].
+        forms_reference: bool,
         element: CheckedElement,
         element_type: CheckedType,
     },

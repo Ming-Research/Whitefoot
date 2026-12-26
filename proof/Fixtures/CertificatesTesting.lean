@@ -14,7 +14,7 @@ other probe reaches. Each names the sentence it rests on.
 namespace CertTesting
 
 open Kernel CertProbe
-open RelProbe (T u64 pairV)
+open RelProbe (T u64 arrV pairV)
 
 /-! ## A rejection of an earlier stage comes first [DIAG-4]
 
@@ -185,7 +185,7 @@ def prsFrame (prs : List Owned) : RelFrame cs :=
 /-- Whether `ordered(prs[i])`, found by the type lookup, holds at `i = 0`. -/
 def orderedAt (prs : List Owned) : Bool :=
   match lookupNamed toyC scPrs "ordered" [.index (v "prs") (v "i")] with
-  | .ok s => decideStated cs (prsFrame prs) s
+  | .ok s => decideStated cs (prsFrame prs) s.stated
   | .error _ => false
 
 #guard orderedAt [pairV 1 2 3]
@@ -221,6 +221,20 @@ def sepRuleOf (J : Judges String) (steps : List ProofUse) : Option String :=
   [.scaled "n" .lt (v "p") (v "k")] == none
 #guard sepRuleOf (needing (rel .lt (v "p") (v "k"))) [.scaled "n" .lt (v "p") (v "k")] == some "PAR-3"
 
+-- PAR-3: the first name stands for the lower iteration, so a pair of two
+-- accesses is judged with each of them in it: `row` proved apart from a later
+-- iteration's `rest` says nothing of `rest` and a later iteration's `row`.
+def twoAccesses : CertifiedLoop String :=
+  { iteration := { accesses := [{ use := .write, place := some "row" }, { use := .read, place := some "rest" }] },
+    steps := [jn], location := "apart(i, j)" }
+
+def orderedRule (separated : List (String × String)) : Option String :=
+  ((sepJudges termState separated).certificate twoAccesses).map (·.rule)
+
+#guard orderedRule [("row", "row"), ("row", "rest"), ("rest", "row")] == none
+#guard orderedRule [("row", "row"), ("row", "rest")] == some "PAR-3"
+#guard orderedRule [("row", "row"), ("rest", "row")] == some "PAR-3"
+
 -- `certified` judges an obligation with a certificate itself: a derivation
 -- that derives every such obligation changes none of its verdicts.
 @[reducible] def lenientD : Derivation cs where
@@ -240,6 +254,7 @@ def lenientC : CertSetting cs lenientD where
   products (st : Toy) := st.products
   same _ a b := a.norm.beq b.norm
   declared := declaredOf
+  held (st : Toy) fact vals := st.held fact vals
 
 #guard !(certified lenientC (fun _ => sc)).derives termState
   (.holds .localInvariant 0 fitsTarget (some dupComparison.steps))
@@ -258,16 +273,114 @@ def scLe2 : Scope cs := { ctx, requires := [.range le2Fact] }
 
 def le2At (vals : List Term) : Bool :=
   match lookupNamed toyC scLe2 "le2" vals with
-  | .ok s => decideStated cs (frameOf [("x", 1), ("y", 2)]) s
+  | .ok s => decideStated cs (frameOf [("x", 1), ("y", 2)]) s.stated
   | .error _ => false
 
 #guard le2At [v "x", v "y"]
 #guard !le2At [v "y", v "x"]
 
 -- PRF-2: the lexical lookup reads "the range invariants of each loop whose
--- header encloses the step": a header's relation invariant is none.
+-- body encloses the step": a header's relation invariant is none.
 def scHeaderRel : Scope cs := { ctx, headers := [.rel "hrel" (.cmp .lt (v "i") (v "n"))] }
 #guard namedFails (lookupNamed toyC scHeaderRel "hrel" [v "i"]) [] none
+
+/-! ## A named step whose fact the state holds
+
+PRF-1: "Where the entering state holds the named range fact without a
+condition, the step is not derived, since its instance holds with the fact".
+PRF-2: that instance "reads what that fact reads, each at the version at
+which the state holds the fact, whatever was written since". -/
+
+/-- A fact of `values`' content when the function was entered, `forall
+capped(x in 0..3): values[x] <= 10`. -/
+def cappedFact : RangeClause :=
+  { name := "capped", binders := [{ var := "x", lo := l64 0, hi := l64 3 }], guards := [],
+    concl := [.cmp .le (.index (v "values") (v "x")) (l64 10)] }
+
+/-- The same fact over the content before a write, which the toy names
+`before`. -/
+def cappedBefore : RangeClause :=
+  { cappedFact with concl := [.cmp .le (.index (v "before") (v "x")) (l64 10)] }
+
+def scCapped : Scope cs := { ctx, requires := [.range cappedFact] }
+
+/-- `i = 0`, the content of `values` before a write of 11 and after it. -/
+def writtenFrame (before : Int) : RelFrame cs :=
+  { entry := { roots := [] }, now := { roots := [] }, history := ([] : List Root),
+    roots := [entryOf "i" u64 (.owned (.int 64 false 0)),
+              entryOf "before" (T.arr u64) (.owned (arrV [before, 1, 2])),
+              entryOf "values" (T.arr u64) (.owned (arrV [11, 1, 2]))] }
+
+/-- The frames a derivation reads its obligations at: with and without the
+fact of the content before the write. -/
+def candidates : List (RelFrame cs) := [writtenFrame 3, writtenFrame 12]
+
+/-- A derivation by the candidates, which the state's facts leave out: a
+relation is derived where every candidate satisfies it, and a target with
+premises where every candidate that satisfies them satisfies it. The frames
+its state describes are the candidates at which the held fact holds. -/
+@[reducible] def writtenD : Derivation cs where
+  State := Unit
+  derives _ o :=
+    match o with
+    | .holds _ _ s none => candidates.all fun f => decideStated cs f s
+    | .entails ps g => candidates.all fun f => !(ps.all (decideStated cs f)) || decideStated cs f g
+    | .defined _ _ t => candidates.all fun f => t.definedIn cs f
+    | _ => false
+  models _ f := f ∈ candidates ∧ Holds cs f (.range cappedBefore)
+
+/-- The setting whose state holds `capped` over the content before the
+write, or, with `holds` false, holds it nowhere. -/
+def writtenC (holds : Bool) : CertSetting cs writtenD where
+  basis _ _ := false
+  outcome _ _ := (.unproved, "")
+  products _ := []
+  same _ a b := a.norm.beq b.norm
+  declared := declaredOf
+  held _ fact vals :=
+    match fact with
+    | .range c =>
+      if holds && c.name == "capped" then (NamedFact.range cappedBefore).instanceAt? vals else none
+    | _ => none
+
+/-- The rule of the rejection a target gives with the step `capped(i)`. -/
+def cappedAt (holds : Bool) (target : Stated) : String :=
+  match certificateRejection (writtenC holds) scCapped () [.named "capped" [v "i"]] target () with
+  | none => "none"
+  | some (.inl r) => r.rule
+  | some (.inr _) => "the place"
+
+-- After the write the step is still judged, and it says of the content before
+-- the write what the fact says: that target is derived with it, and the same
+-- target about the content after the write is the place's rejection.
+#guard cappedAt true (rel .le (.index (v "before") (v "i")) (l64 10)) == "none"
+#guard cappedAt true (rel .le (.index (v "values") (v "i")) (l64 10)) == "the place"
+-- Where the state does not hold the fact the step is derived, over the
+-- content its place reads, and fails.
+#guard cappedAt false (rel .le (.index (v "before") (v "i")) (l64 10)) == "PRF-1"
+-- The held instance holds at the frame the state describes, and the written
+-- instance does not.
+#guard decideStated cs (writtenFrame 3) (rangeInstance cappedBefore [] [v "i"])
+#guard !decideStated cs (writtenFrame 3) (rangeInstance cappedFact [] [v "i"])
+
+/-- The toy's state where it holds each fact named, stating `capped`'s
+instance over the content before the write. -/
+def heldState : Toy := { termState with held := fun _ _ => some (rangeInstance cappedBefore [] [v "i"]) }
+
+-- A held instance is the step's relation, and the written instance is what
+-- the test for a repeated step reads.
+#guard acceptsWith { state := heldState, target := fitsTarget, steps := [.named "kept" [v "i"], jn] }
+  [rangeInstance cappedBefore [] [v "i"], rel .lt (v "j") (v "n")]
+#guard acceptsWith { state := heldState, target := fitsTarget, steps := [.named "kept" [v "i"], .named "kept" [v "j"]] }
+  [rangeInstance cappedBefore [] [v "i"], rangeInstance cappedBefore [] [v "i"]]
+#guard failsAt (run { state := heldState, target := fitsTarget, steps := [.named "kept" [v "i"], .named "kept" [v "i"]] })
+  "PRF-1" (.step 1) "repeated"
+-- The reads a written value depends on are derived to be defined, held or not.
+def readValue : List ProofUse := [.named "kept" [.index (v "values") (v "i")]]
+#guard failsAt (run { state := { heldState with definedReads := false }, target := fitsTarget, steps := readValue })
+  "PRF-1" (.step 0) "not derived"
+#guard acceptsWith { state := heldState, target := fitsTarget, steps := readValue }
+  [rangeInstance cappedBefore [] [v "i"]]
 
 /-! ## What `NamedInstanceSound` needs of a range fact
 

@@ -157,7 +157,7 @@ def PlacementDecides : Prop :=
 question's type, at the place it would take there, and its Placement cell
 refuses that place. -/
 def PlaceFaultReached : Prop :=
-  ∀ (inv : Inventory) (t u : Ty) (s s' : ValuePlace), L3.Declarations inv → L3.Applied inv t → (placeSumAt inv t s).refused = some (u, s') →
+  ∀ (inv : Inventory) (t u : Ty) (s s' : ValuePlace), L3.Declarations inv → L3.Applied inv t → misplacedAt inv t s = some (u, s') →
       PlaceReach inv t s u s' ∧ (rowOf inv u).placement.admits s' = false
 
 /-- The computed ceiling pair decides `HasLayout`: `layoutOf` gives a type's

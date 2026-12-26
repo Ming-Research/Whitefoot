@@ -254,6 +254,7 @@ impl Checker<'_, '_> {
             );
         }
         self.collect_carried(signature, &mut reads)?;
+        reads.retain(|read| !reads_captured_length(signature, read));
         Ok(reads)
     }
 
@@ -571,6 +572,19 @@ impl Checker<'_, '_> {
             GoalProjection::FormalPlaceSubscript { ordinal, place, ty }
         })))
     }
+}
+
+/// [EFF-5] whether `read` is of the length of a range-reference parameter. Its
+/// formation captured that length [REF-4], so no write changes it and the read
+/// is of no place.
+fn reads_captured_length(signature: &FunctionSignature, read: &ContractReadPath) -> bool {
+    matches!(
+        read.steps.as_slice(),
+        [ContractReadStep::Row(CheckedEffectStep::Measure(CheckedMeasure::Length))]
+    ) && signature
+        .parameters
+        .iter()
+        .any(|parameter| parameter.declaration == read.root && parameter.mode.is_range())
 }
 
 /// Whether `offset` reads a bound variable, in a term or below one.

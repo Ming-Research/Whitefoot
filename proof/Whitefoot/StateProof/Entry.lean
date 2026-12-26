@@ -1819,10 +1819,12 @@ theorem available_roots {f : RelFrame σ.toRelSetting} (rs : List (RootEntry σ.
   cases hs : u.selection with
   | none =>
     simp only [hs] at H ⊢
-    unfold readHolds at H ⊢
+    refine ⟨?_, fun e he => H.2 e ((h _).trans he)⟩
+    have H1 := H.1
+    unfold readHolds at H1 ⊢
     rw [← readAt_roots f rs (.name u.root) false (fun y _ _ => h y),
       ← evalVal_roots f rs (.name u.root) (fun y _ _ => h y)]
-    exact H
+    exact H1
   | some b =>
     simp only [hs] at H ⊢
     obtain ⟨e, ty, w, he, hv, hty, hcap, hsh, hub⟩ := H

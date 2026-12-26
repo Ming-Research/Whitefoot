@@ -133,6 +133,9 @@ pub(crate) struct Conclusion {
 /// each `lower <= v < upper`, the conclusions where the guards hold.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Clause {
+    /// What the joins the fact is under must have taken.
+    pub(crate) condition: Vec<Literal>,
+    pub(crate) under: Option<usize>,
     pub(crate) ranges: Vec<(Template, Template)>,
     pub(crate) guards: Vec<TemplateLiteral>,
     /// Reads lost to cancellation still select tuples and count as reads
@@ -354,9 +357,10 @@ pub(crate) trait Reads {
                     over |= count > INSTANCES;
                     if !over {
                         self.problem().rules.extend(equalities.into_iter().map(|equality| Rule {
+                            condition: rule.condition.clone(),
+                            under: rule.under,
                             guards: rule.guards.clone(),
                             conclusions: vec![equality],
-                            reaches: true,
                         }));
                     }
                 }
@@ -395,9 +399,10 @@ pub(crate) trait Reads {
             }
             let literal = self.instance_literal(&conclusion.literal, tuple, formed)?;
             rules.push(Rule {
+                condition: clause.condition.clone(),
+                under: clause.under,
                 guards,
                 conclusions: vec![literal],
-                reaches: true,
             });
         }
         Ok(rules)
@@ -419,23 +424,6 @@ pub(crate) trait Reads {
         Ok(alternatives)
     }
 
-    /// The instance holds if, for each conclusion, some premise fails
-    /// or the conclusion holds. Keep one choice per conclusion so forming
-    /// the problem never multiplies independent alternatives.
-    fn hold_instance(&mut self, clause: &Clause, tuple: &[Lin]) -> Result<(), StateFailure> {
-        for rule in self.instance(clause, tuple)? {
-            let mut cases = rule
-                .guards
-                .iter()
-                .flat_map(Literal::negation)
-                .map(|negated| vec![negated])
-                .collect::<Vec<_>>();
-            cases.push(rule.conclusions);
-            super::problem::hold(self.problem(), cases, true);
-        }
-        Ok(())
-    }
-
     /// Step 1 over the clauses, then the ceiling the problem exceeds, if
     /// any: the atoms' where both are [DER-2]. `most_atoms` is the state's
     /// ceiling on the atoms, [`ATOMS`] but where a test lowers it.
@@ -450,7 +438,8 @@ pub(crate) trait Reads {
 
 impl Problem {
     /// The problem's size against DER-2: its atoms, each distinct exclusion
-    /// counting one atom for each distinct member of its set. A join's
+    /// counting its expression atom and one atom for each distinct member of
+    /// its set. A join's
     /// inclusion of its selector in some inputs' numbers is no exclusion,
     /// and its members are integers.
     pub(crate) fn size(&self) -> usize {
@@ -465,6 +454,6 @@ impl Problem {
                 _ => None,
             })
             .collect();
-        self.atoms.len() + exclusions.iter().map(|(_, set)| set.len()).sum::<usize>()
+        self.atoms.len() + exclusions.iter().map(|(_, set)| set.len() + 1).sum::<usize>()
     }
 }

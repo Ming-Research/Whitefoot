@@ -2,6 +2,7 @@ fn cut(source: &Slots<Slots<u64, 4>, 8>, destination: &Slots<Slots<u64, 4>, 8>) 
   requires source^.len == 2_u64;
   requires source^[0_u64].len == 1_u64;
   requires destination^.len == 0_u64;
+  requires source^.len - 1_u64 <= destination^.cap - destination^.len;
 } {
   doc "The splitting row writes every filled slot of its source and gives the rows below the index as the source's old ones, so the call does not change them, and what the requirement says of row 0's length holds after a split at 1.";
   split_off(source: source, index: 1_u64, destination: destination);

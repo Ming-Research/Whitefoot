@@ -14,7 +14,7 @@ proofs", names the statements this file may take as premises.
 
 Soundness: where every literal holds, `DerSolveExact` gives a solution and a
 parameter vector at which the solution takes the literals' values, so each of
-the five contradiction tests names a literal that fails; for the last, the
+the six contradiction tests names a literal that fails; for the last, the
 parameter vector is an integer point of every tightened inequality, and of
 each made strict, as it is not zero where an excluded value ends the bound
 (`strictEnd_sound`), and `DerFMDecidesRational` says elimination then finds
@@ -26,7 +26,7 @@ fewer gives (`DerSolveExact`, its last part), each test that holds of the
 fewer holds of the more. Its core, `tests_lift`, asks only that every
 valuation of the one solution be one of the other's and that every literal of
 the one list be one of the other's, so it serves lists that hold the same
-literals in another order too. The first four tests ask only whether an expression
+literals in another order too. The first five tests ask only whether an expression
 written over the parameters is zero, or constant, at every parameter vector,
 and every vector of the larger solution is one of the smaller's. For the
 inequalities, a rational point `x / d` of the larger rows gives the rational
@@ -856,44 +856,6 @@ theorem strictRow_nil {sol : Sol} {e : Affine} (hc : (sol.apply e).coeffs = []) 
 theorem strictRow_normal (sol : Sol) (ls : List Lit) (e : Affine) : (strictRow sol ls e).Normal :=
   strictEnd_normal (tighten_apply_normal sol e) apartFrom_normal
 
-/-- What holding a difference apart says of its values over the solutions:
-it is constant, or up to sign the expression of a disequality, or that of a
-bound less one. -/
-theorem heldApart_values {sol : Sol} {ls : List Lit} {d : Affine} (h : heldApart sol ls d = true) :
-    (sol.apply d).isConst = true ∨ ∃ s : Int, (s = 1 ∨ s = -1) ∧
-      ((∃ e, Lit.ne e ∈ ls ∧ ∀ t, (sol.apply e).eval t = s * (sol.apply d).eval t) ∨
-        ∃ e, Lit.le e ∈ ls ∧ ∀ t, (sol.apply e).eval t = s * (sol.apply d).eval t + 1) := by
-  have hneg : ∀ t, (sol.apply (0 - d)).eval t = -1 * (sol.apply d).eval t := by
-    intro t
-    rw [eval_apply_solVal, eval_apply_solVal, Affine.sub_def, Affine.eval_sub, Affine.zero_def,
-      Affine.eval_ofConst]
-    omega
-  have hone : ∀ e t, (sol.apply (e - 1)).eval t = (sol.apply e).eval t - 1 := by
-    intro e t
-    rw [eval_apply_solVal, eval_apply_solVal, Affine.one_def, eval_sub_const]
-  have hsign : ∀ e, sameUpToSign sol e d = true →
-      ∃ s : Int, (s = 1 ∨ s = -1) ∧ ∀ t, (sol.apply e).eval t = s * (sol.apply d).eval t := by
-    intro e he
-    unfold sameUpToSign at he
-    rcases Bool.or_eq_true_iff.mp he with h1 | h1
-    · exact ⟨1, Or.inl rfl, fun t => by rw [beq_iff_eq.mp h1, Int.one_mul]⟩
-    · exact ⟨-1, Or.inr rfl, fun t => by rw [beq_iff_eq.mp h1, hneg t]⟩
-  unfold heldApart at h
-  rcases Bool.or_eq_true_iff.mp h with hk | hany
-  · exact Or.inl hk
-  · obtain ⟨l, hl, hm⟩ := List.any_eq_true.mp hany
-    cases l with
-    | ne e =>
-      obtain ⟨s, hs, hv⟩ := hsign e hm
-      exact Or.inr ⟨s, hs, Or.inl ⟨e, hl, hv⟩⟩
-    | le e =>
-      obtain ⟨s, hs, hv⟩ := hsign (e - 1) hm
-      refine Or.inr ⟨s, hs, Or.inr ⟨e, hl, fun t => ?_⟩⟩
-      have h1 := hv t
-      rw [hone] at h1
-      omega
-    | _ => simp at hm
-
 /-! ## The tests of the theory step -/
 
 theorem domClash_iff {sol : Sol} {ls : List Lit} :
@@ -1009,7 +971,7 @@ theorem theory_none {ch : TheoryChoice} {reads : List Read} {ls : List Lit}
   · rfl
   · simp_all
 
-/-- The theory step's verdict, where solving gives a solution, as the five
+/-- The theory step's verdict, where solving gives a solution, as the six
 tests it makes. -/
 theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads : List Read}
     {ls : List Lit} {sol : Sol} (hs : solve ch reads ls = some sol) :
@@ -1018,6 +980,8 @@ theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads :
         (∃ e, Lit.ne e ∈ ls ∧ (sol.apply e == 0) = true) ∨
         (∃ e s, Lit.excl e s ∈ ls ∧ (sol.apply e).isConst = true ∧
           s.contains (sol.apply e).const = true) ∨
+        (∃ e s, Lit.inSet e s ∈ ls ∧ (sol.apply e).isConst = true ∧
+          s.contains (sol.apply e).const = false) ∨
         ¬ ∃ (x : Atom → Int) (d : Int), 0 < d ∧
           ∀ e, Lit.le e ∈ ls → (strictRow sol ls e).evalScaled x d ≤ 0) := by
   unfold theory
@@ -1033,15 +997,20 @@ theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads :
       | excl e s =>
         obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hm
         exact Or.inr (Or.inr (Or.inr (Or.inl ⟨e, s, hl, h1, h2⟩)))
+      | inSet e s =>
+        obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hm
+        exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, s, hl, h1, by simpa using h2⟩))))
       | _ => simp at hm
-    · exact Or.inr (Or.inr (Or.inr (Or.inr ((fm_rows_iff hfm ch ls sol _ (by intro e; rfl)
-        (by intro l hl; cases l <;> first | rfl | exact (hl _ rfl).elim)).mp h))))
-  · rintro (h | h | ⟨e, he, h⟩ | ⟨e, s, he, h1, h2⟩ | h)
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ((fm_rows_iff hfm ch ls sol _ (by intro e; rfl)
+        (by intro l hl; cases l <;> first | rfl | exact (hl _ rfl).elim)).mp h)))))
+  · rintro (h | h | ⟨e, he, h⟩ | ⟨e, s, he, h1, h2⟩ | ⟨e, s, he, h1, h2⟩ | h)
     · exact Or.inl (Or.inl (Or.inl h))
     · exact Or.inl (Or.inl (Or.inr h))
     · exact Or.inl (Or.inr (List.any_eq_true.mpr ⟨Lit.ne e, he, h⟩))
     · exact Or.inl (Or.inr (List.any_eq_true.mpr
         ⟨Lit.excl e s, he, Bool.and_eq_true_iff.mpr ⟨h1, h2⟩⟩))
+    · exact Or.inl (Or.inr (List.any_eq_true.mpr
+        ⟨Lit.inSet e s, he, Bool.and_eq_true_iff.mpr ⟨h1, by rw [h2]; rfl⟩⟩))
     · exact Or.inr ((fm_rows_iff hfm ch ls sol _ (by intro e; rfl)
         (by intro l hl; cases l <;> first | rfl | exact (hl _ rfl).elim)).mpr h)
 
@@ -1117,7 +1086,7 @@ theorem fm_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v 
     apartFrom_normal hne (fun t' => (hval t').imp (fun _ h => h.1)) hpair hd
     (evalScaled_comb _ _ t0 t1 x d h0 h1) (hall e (hsub _ he))
 
-/-- The five tests of the theory step, of a solution and a list of literals,
+/-- The six tests of the theory step, of a solution and a list of literals,
 as `theory_eq_true` states them; the inequalities' test reads no choice of
 the theory step. -/
 def Tests (sol : Sol) (ls : List Lit) : Prop :=
@@ -1125,6 +1094,8 @@ def Tests (sol : Sol) (ls : List Lit) : Prop :=
     (∃ e, Lit.ne e ∈ ls ∧ (sol.apply e == 0) = true) ∨
     (∃ e s, Lit.excl e s ∈ ls ∧ (sol.apply e).isConst = true ∧
       s.contains (sol.apply e).const = true) ∨
+    (∃ e s, Lit.inSet e s ∈ ls ∧ (sol.apply e).isConst = true ∧
+      s.contains (sol.apply e).const = false) ∨
     ¬ ∃ (x : Atom → Int) (d : Int), 0 < d ∧
       ∀ e, Lit.le e ∈ ls → (strictRow sol ls e).evalScaled x d ≤ 0
 
@@ -1135,18 +1106,21 @@ theorem tests_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A'
     {ls ls' : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (hsub : ∀ l ∈ ls, l ∈ ls')
     (h : Tests sol ls) : Tests sol' ls' := by
   unfold Tests at h ⊢
-  rcases h with hd | hc | ⟨e, he, h0⟩ | ⟨e, s, he, hk, hm⟩ | hf
+  rcases h with hd | hc | ⟨e, he, h0⟩ | ⟨e, s, he, hk, hm⟩ | ⟨e, s, he, hk, hm⟩ | hf
   · exact Or.inl (domClash_lift R hA hsub hd)
   · exact Or.inr (Or.inl (sameClash_lift R hA hsub hc))
   · exact Or.inr (Or.inr (Or.inl ⟨e, hsub _ he, zero_lift R (fun a ha => hA _ he a ha) h0⟩))
   · obtain ⟨hk', hc'⟩ := const_lift R (fun a ha => hA _ he a ha) hk
     exact Or.inr (Or.inr (Or.inr (Or.inl ⟨e, s, hsub _ he, hk', by rw [hc']; exact hm⟩)))
+  · obtain ⟨hk', hc'⟩ := const_lift R (fun a ha => hA _ he a ha) hk
+    exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨e, s, hsub _ he, hk', by rw [hc']; exact hm⟩))))
   · by_cases hz : ∃ q ∈ apartFrom sol' ls', ∀ t, q.eval t = 0
     · obtain ⟨q, hq, h0⟩ := hz
       rcases apartFrom_zero hq h0 with h1 | h1
       · exact Or.inr (Or.inr (Or.inl h1))
       · exact Or.inr (Or.inr (Or.inr (Or.inl h1)))
-    · exact Or.inr (Or.inr (Or.inr (Or.inr (fm_lift R hA hsub (fun q hq h0 => hz ⟨q, hq, h0⟩) hf))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+        (fm_lift R hA hsub (fun q hq h0 => hz ⟨q, hq, h0⟩) hf)))))
 
 /-! ## Soundness -/
 
@@ -1161,7 +1135,8 @@ theorem theory_sound (hS : DerSolveExact) (hfm : DerFMDecidesRational) (ch : The
   have hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ litAtoms ls ++ readAtoms reads :=
     fun l hl a ha => mem_A_of_lit reads hl ha
   obtain ⟨t, ht⟩ := gives_eval hg
-  rcases (theory_eq_true hfm hs).mp h with hd | hsc | ⟨e, he, h0⟩ | ⟨e, s, he, hk, hm⟩ | hf
+  rcases (theory_eq_true hfm hs).mp h with
+    hd | hsc | ⟨e, he, h0⟩ | ⟨e, s, he, hk, hm⟩ | ⟨e, s, he, hk, hm⟩ | hf
   · obtain ⟨p, c, c', h1, h2, hlen, hz⟩ := domClash_iff.mp hd
     have hm : c.map (Affine.eval I.val) = c'.map (Affine.eval I.val) :=
       map_eq_of_zip c c' hlen (fun ⟨a, b⟩ hab => agree_of_gives hg
@@ -1210,6 +1185,10 @@ theorem theory_sound (hS : DerSolveExact) (hfm : DerFMDecidesRational) (ch : The
     apply hnot
     rw [ht e (fun a ha => hA _ he a ha), eval_of_isConst hk]
     exact List.contains_iff_mem.mp hm
+  · have hin : e.eval I.val ∈ s := hall (Lit.inSet e s) he
+    rw [ht e (fun a ha => hA _ he a ha), eval_of_isConst hk] at hin
+    rw [List.contains_iff_mem.mpr hin] at hm
+    exact absurd hm (by decide)
   · apply hf
     refine ⟨t, 1, by omega, fun e he => ?_⟩
     rw [Affine.evalScaled_one]

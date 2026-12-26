@@ -6,6 +6,7 @@ use crate::{OverlapLowering, RecursionBudget, SourceInput};
 
 mod call_result_repairs;
 mod call_spellings;
+mod cancellation_lock_order;
 mod census_study;
 mod conformance_walk;
 mod decided_conditions;

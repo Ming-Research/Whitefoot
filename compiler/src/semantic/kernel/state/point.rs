@@ -659,6 +659,39 @@ impl State<'_> {
         }
     }
 
+    /// The value of each subscript of `part`, in order, where `value` is
+    /// that part of a root: those of the last steps of the path `value` is
+    /// read along. They are a candidate alone; whether `part` at them is
+    /// `value` is [`Self::clause_read`]'s to say. None where `value` is read
+    /// along no path that long.
+    pub(crate) fn subscripts_to(&self, value: ValueId, part: &Read) -> Option<Vec<ValueId>> {
+        let steps = match part.steps.first() {
+            Some(ReadStep::Referent) => &part.steps[1..],
+            _ => part.steps.as_slice(),
+        };
+        if !steps.iter().any(|step| matches!(step, ReadStep::Index(_))) {
+            return Some(Vec::new());
+        }
+        let (Node::Entry { path, .. }
+        | Node::Leaf { path, .. }
+        | Node::Header { path, .. }
+        | Node::Fresh { path, .. }
+        | Node::Sub { path, .. }) = self.values.node(value)
+        else {
+            return None;
+        };
+        let below = &path[path.len().checked_sub(steps.len())?..];
+        steps
+            .iter()
+            .zip(below)
+            .filter(|(step, _)| matches!(step, ReadStep::Index(_)))
+            .map(|(_, step)| match step {
+                Step::Index(index) => Some(*index),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The value a range clause's `read` names at the values `bound` of its
     /// bound variables, each subscript read as [`Self::clause_linear`] reads
     /// it, as [`Self::clause_read`] reads the rest.

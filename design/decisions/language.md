@@ -77,3 +77,7 @@ In the redesigned specification a contract's or invariant's subscript whose boun
 ### decision a-rule-lists-its-rejection-conditions
 In the redesigned specification a rule whose one judgment fails on several conditions lists them with their sites and fields, and its one Rejection line names the failed condition's site.
 - rejected: an agent proposed splitting each such rule into one rule per condition; the owner rejected it, because it multiplies rule ids and scatters one ordered table of conditions over several rules, so that no rule states their order.
+
+### decision the-first-refused-part-is-reported
+In the draft `spec/next/`, a type refused at a place is reported at itself where its own cell refuses, and otherwise at its first refused part, depth first in declared field order.
+- rejected: an agent proposed reporting the first refused type argument in written order; the overseer rejected it for the owner, because a field that holds no type parameter would need a further rule, and the checker would change.

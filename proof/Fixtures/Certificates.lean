@@ -12,7 +12,7 @@ few named consts added, and they hold:
 - the certificates of the conformance cases with PRF-1 or PRF-2 among their
   rules, transcribed step by step, each with its target under the draft:
   the T3 ledger's or ready line's (`tests/conformance/next/ledger/t3.jsonl`,
-  `research/investigations/spec-redesign/T3-READY-LINES.jsonl`), or, for a
+  `tests/conformance/next/ready/t3.jsonl`), or, for a
   case with no T3 line, the verdict the PRF sentence it cites gives. Group
   (i) cases are decided by PRF-1's and PRF-2's own conditions, so their
   verdict here agrees with the target. Group (ii) cases rest on the
@@ -143,14 +143,16 @@ def scValid : Scope cs := { ctx, requires := [.range validFact] }
 
 /-- A toy state: which relations it derives without a certificate, which its
 basis decides, which targets it derives with any steps' relations, whether
-it derives every read's definedness, and the applications of the exact
-multiplication row it holds. -/
+it derives every read's definedness, the applications of the exact
+multiplication row it holds, and the instances of range facts it holds
+without a condition. -/
 structure Toy where
   derives : Stated → Bool := fun _ => false
   basis : Stated → Bool := fun _ => false
   entails : Stated → Bool := fun _ => false
   definedReads : Bool := true
   products : List (Term × Term × Term) := []
+  held : NamedFact → List Term → Option Stated := fun _ _ => none
 
 /-- The relations of a list, once each is written as DER-1 writes it. -/
 def among (xs : List Stated) (s : Stated) : Bool := xs.any fun x => x.sameWritten s
@@ -171,6 +173,7 @@ def toyC : CertSetting cs toyD where
   products (st : Toy) := st.products
   same _ a b := a.norm.beq b.norm
   declared := declaredOf
+  held (st : Toy) fact vals := st.held fact vals
 
 /-- A transcribed certificate: its point, its state, its steps and its target. -/
 structure Case where
@@ -321,7 +324,7 @@ def arenaNoFirstValue : Case :=
 
 /-- `inv1-neg-loop-range-invariant-name-after-loop` and `-before-loop`, T3
 ready lines: reject PRF-2. PRF-2: the lexical lookup reads "the range
-invariants of each loop whose header encloses the step", which a step after
+invariants of each loop whose body encloses the step", which a step after
 or before the loop is not enclosed by; `i`'s type declares no invariant. -/
 def keptOutsideLoop : Case :=
   { scope := scOutsideLoop, state := termState, target := rel .lt (.index (v "values") (v "i")) (l64 10),
@@ -334,7 +337,7 @@ def keptOutsideLoop : Case :=
 -- accept): `left_before(arena^, at)` is found by the type lookup, through the
 -- first value's type, with the two values its instance takes.
 #guard match lookupNamed toyC sc "left_before" [.deref (v "arena"), v "at"] with
-  | .ok s => s.sameWritten (rangeInstance leftBeforeFact [("w", .deref (v "arena"))] [v "at"])
+  | .ok s => s.stated.sameWritten (rangeInstance leftBeforeFact [("w", .deref (v "arena"))] [v "at"])
   | .error _ => false
 
 /-! ## Group (ii): the verdict rests on the derivation -/
@@ -726,14 +729,14 @@ def scaledHolds (f : RelFrame cs) (m : String) (op : Cmp) (a b : Term) : Bool :=
 /-! ## PRF-2 -/
 
 /-- Whether a named step's lookups fail with these lookups and this count. -/
-def namedFails (r : Except NamedFailure Stated) (found : List Lookup) (takes : Option Nat) : Bool :=
+def namedFails (r : Except NamedFailure NamedInstance) (found : List Lookup) (takes : Option Nat) : Bool :=
   match r with
   | .error e => e.found == found && e.takes == takes && e.stage == .semantic
   | .ok _ => false
 
-def namedGives (r : Except NamedFailure Stated) (s : Stated) : Bool :=
+def namedGives (r : Except NamedFailure NamedInstance) (s : Stated) : Bool :=
   match r with
-  | .ok t => t.sameWritten s
+  | .ok t => t.stated.sameWritten s
   | .error _ => false
 
 -- Found lexically, among the function's range requirements and among an

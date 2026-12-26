@@ -106,6 +106,12 @@ theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (
   unfold TypeCells.declaredNodrop TypeCells.drop
   cases tc.dropStatus t <;> decide
 
+/-- Whether a storage of type `t` has part `i` beside its slots: a descriptor
+word, or the boundaries of a run of segments [OP-13], which a map's storage
+never has. -/
+def TypeCells.partBeside {Ty : Type} (tc : TypeCells Ty) (t : Ty) (i : Nat) : Bool :=
+  decide (i < Layout.slots) || (tc.segmented t && !tc.keyed t && i == Layout.bounds)
+
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds
 [OP-13]. -/

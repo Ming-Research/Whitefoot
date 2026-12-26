@@ -1,13 +1,13 @@
 import Whitefoot.ConcurrencyProof.HolderJoins
 import Whitefoot.ConcurrencyProof.HolderSources
+import Whitefoot.ConcurrencyProof.StateAccesses
 import Whitefoot.OwnProofs.ConstantsKept
 
 /-! # The orders follow the holders of a handle (#1950)
 
-Proves `HoldersKeepOrder` from `StatementUsesOrdered`: the creation of a live
-object is settled for every holder of its handles, and each leading use of a
-step that used the object is seen at a holder or comes before the end of a
-handle.
+Proves `HoldersKeepOrder`: the creation of a live object is settled for every
+holder of its handles, and each leading use of a step that used the object is
+seen at a holder or comes before the end of a handle.
 
 Both halves follow one step (`taken_comes`, `taken_settled`, `taken_kept`).
 What is seen at a holder whose handle the step takes comes before a leading
@@ -243,7 +243,7 @@ def Comes (m m' : Machine P) (i : Nat) : Prop :=
 
 /-- What is seen at a holder comes before a step that takes its handle, where
 it comes before each release of a frozen value that holds the handle. -/
-theorem taken_comes (uses : StatementUsesOrdered) (t : Turn c env J V den m m' src) (old : i < m.trace.size)
+theorem taken_comes (t : Turn c env J V den m m' src) (old : i < m.trace.size)
     (plain : Plain h) (takes : m.takes m' src o h = true) (w : SeenAt c env m o i h)
     (released : ∀ p u, h = .place p → p.root = .frozen u → ∀ (l : Nat) (d : Event) (a : Access),
       m.trace.size ≤ l → m'.trace[l]? = some d → d.kind = .access a → a.writes = true →
@@ -264,8 +264,8 @@ theorem taken_comes (uses : StatementUsesOrdered) (t : Turn c env J V den m m' s
         have over : p.overlaps a.place = true := by simp [Place.overlaps, ok.2]
         refine lead low hl (use_of_access kl) (fun _ eq => by rw [kl] at eq; cases eq) ?_
         cases r : p.root with
-        | binding act name => exact seen_then uses t (.inl ⟨_, _, r⟩) w low hl kl over ok.1
-        | state u => exact seen_then uses t (.inr ⟨_, r⟩) w low hl kl over ok.1
+        | binding act name => exact seen_then statementUsesOrdered t (.inl ⟨_, _, r⟩) w low hl kl over ok.1
+        | state u => exact seen_then statementUsesOrdered t (.inr ⟨_, r⟩) w low hl kl over ok.1
         | constant name => simp only [SeenAt, r] at w
         | frozen u => exact released p u rfl r l e a low hl kl ok.1 ok.2
         | word u => exact absurd r (plain p u rfl)
@@ -420,7 +420,7 @@ theorem created_settled (t : Turn c env J V den m m' src) (runs : m'.ended = non
 
 /-- The creation of a live object that a step made is settled for every holder
 of its handles. -/
-theorem creations_settled (uses : StatementUsesOrdered) (g : Good c env J V den m) (runs : m.ended = none)
+theorem creations_settled (g : Good c env J V den m) (runs : m.ended = none)
     (live : m.liveAt o = true) (first : (Machine.start c : Machine P).trace.size ≤ i) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (held : m.heldAt o h = true) : SettledFor c env m i h := by
   have key : Good c env J V den m → m.ended = none → ∀ o, m.liveAt o = true → ∀ (i : Nat) (e : Event),
@@ -450,7 +450,7 @@ theorem creations_settled (uses : StatementUsesOrdered) (g : Good c env J V den 
         by_cases some' : ∃ h', x.heldAt o h' = true ∧ x.takes y src o h' = true
         · obtain ⟨h', held', takes⟩ := some'
           have w := past h' held'
-          refine taken_settled t runs (taken_comes uses t old
+          refine taken_settled t runs (taken_comes t old
             (plain before t.before.stayLocal held') takes (seen_of_settled (o := o) before w).1 ?_) held
             (plain t.next t.faithful.stayLocal held) puts
           intro p u eq r l d a low hl kl _ cov
@@ -558,7 +558,7 @@ theorem first_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (l
       obtain ⟨r, d', lt, hr, kind⟩ := ending_last t.reach t.step lowi hi other lowq hq ends
       exact .inr ⟨r, d', hr, kind, .inr (own_before t lowi hi use hr (by rw [kind]; rfl) lt)⟩
 
-theorem uses_kept (uses : StatementUsesOrdered) : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
+theorem uses_kept : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
     m.trace.size < N → m.ended = none → UsesKept c env m := by
   intro N
   induction N with
@@ -584,7 +584,7 @@ theorem uses_kept (uses : StatementUsesOrdered) : ∀ (N : Nat) (m : Machine P),
         · have old : i < x.trace.size := by
             obtain ⟨_, _, hi, _⟩ := lead
             exact Nat.lt_of_lt_of_le (inside hi) (size_le start path)
-          refine taken_kept t runs was live held plain takes (taken_comes uses t old plain takes w.1 ?_)
+          refine taken_kept t runs was live held plain takes (taken_comes t old plain takes w.1 ?_)
           intro p v eq r l d a low hl kl writes cov
           have most := size_le (begin'.tail step) rest
           exact released_after gy t (fun b gb short => ih b gb (by omega)) (w.2 p v eq r) low hl kl writes
@@ -593,7 +593,7 @@ theorem uses_kept (uses : StatementUsesOrdered) : ∀ (N : Nat) (m : Machine P),
 
 /-- Both halves at a machine that meets the premises, the first for each
 creation a step made. -/
-theorem holders_keep (uses : StatementUsesOrdered) (g : Good c env J V den m) (runs : m.ended = none)
+theorem holders_keep (g : Good c env J V den m) (runs : m.ended = none)
     (live : m.liveAt o = true) :
     (∀ (i : Nat) (e : Event), (Machine.start c : Machine P).trace.size ≤ i → m.trace[i]? = some e →
       e.kind = .create o → ∀ h, m.heldAt o h = true → SettledFor c env m i h) ∧
@@ -601,18 +601,18 @@ theorem holders_keep (uses : StatementUsesOrdered) (g : Good c env J V den m) (r
       (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i →
       (∃ h, m.heldAt o h = true ∧ SeenAt c env m o i h) ∨
         ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k :=
-  ⟨fun _ _ first hi made _ held => creations_settled uses g runs live first hi made held,
-    fun m₀ m₁ s i on used lead => (uses_kept uses _ m g (Nat.lt_succ_self _) runs o live m₀ m₁ s i on used lead).imp
+  ⟨fun _ _ first hi made _ held => creations_settled g runs live first hi made held,
+    fun m₀ m₁ s i on used lead => (uses_kept _ m g (Nat.lt_succ_self _) runs o live m₀ m₁ s i on used lead).imp
       (fun ⟨h, held, _, w⟩ => ⟨h, held, w.1⟩) fun h => h⟩
 
 end HolderOrder
 
 /-- The creation of a live object comes before whoever holds a handle of it,
 and each use of the object before whoever takes the handle last. -/
-theorem holdersKeepOrder_of (uses : StatementUsesOrdered) : HoldersKeepOrder := by
+theorem holdersKeepOrder : HoldersKeepOrder := by
   intro C P Q _ c env J V den m sound permitted values reach faithful free order runs o live
   obtain ⟨settled, kept⟩ :=
-    HolderOrder.holders_keep uses ⟨sound, permitted, values, reach, faithful, free, order⟩ runs live
+    HolderOrder.holders_keep ⟨sound, permitted, values, reach, faithful, free, order⟩ runs live
   exact ⟨fun i e hi made h held => settled i e (Nat.zero_le _) hi made h held, kept⟩
 
 end Kernel

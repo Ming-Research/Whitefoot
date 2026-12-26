@@ -300,6 +300,27 @@ impl Types<'_> {
         self.elements.get(element.index()).copied()
     }
 
+    /// The element of a run that a step or a formation may select over what
+    /// `at` names: a range, a page, a window part, a segment or the entries of
+    /// a key set.
+    pub(super) fn run_element(&self, at: Named) -> Result<Option<CheckedType>, StateFailure> {
+        Ok(match at {
+            Named::Run(element) => Some(element),
+            Named::Tag(_) => None,
+            Named::Value(ty) => match (ty.storage_element(), self.nominal(ty)) {
+                (Some(element), _) => Some(self.element(element)?),
+                (
+                    None,
+                    Some(CheckedNominalKind::Shared {
+                        shape: CheckedShared::Map { entry },
+                        ..
+                    }),
+                ) => Some(*entry),
+                _ => None,
+            },
+        })
+    }
+
     fn element(&self, element: CheckedElement) -> Result<CheckedType, StateFailure> {
         self.elements
             .get(element.index())

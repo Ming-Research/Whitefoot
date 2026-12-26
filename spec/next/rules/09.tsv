@@ -15,7 +15,7 @@ EFF-2	5-18	merge	GRAM-13	S2	the Declared effect cells, which carry each construc
 EFF-2	19-33	keep	EFF-2	S6	attribution, projection and the two directions; its declared-but-unexhibited rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the entry, in the definition and in the declaration that corresponds to it (MOD-7)
 EFF-2	34-34	merge	SCOPE-3	S1	a definition the build supplies satisfies its declared boundary
 EFF-3	all	keep	EFF-3	S6	
-EFF-5	1-13	keep	EFF-5	S6	
+EFF-5	1-14	keep	EFF-5	S6	
 ERR-1	all	keep	ERR-1	S6	
 ERR-2	1-9	keep	ERR-2	S6	one general coverage rule over the values of the scrutinee's type
 ERR-2	12-12	keep	ERR-2	S6	the site list becomes part of ERR-2's payload

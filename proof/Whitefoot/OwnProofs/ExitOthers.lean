@@ -50,7 +50,7 @@ theorem strand?_set_of_id {m : Machine P} {s t : StrandId} {st' : Strand P} (hid
 /-- The step of a scope exit changes no strand but the one that takes it. -/
 theorem exit_other {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
     {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
-    {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (hend : m.ended = none) (hs : m.strand? s = some st) (hp : st.pending = [])
     (hmode : st.mode = .run) (hfr : st.frames = f :: callers)
     (res : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.scopeExit es rs n))
@@ -194,7 +194,10 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
     fun _ => RowTail.storageAt_congr (h.root _ hz) rfl
   have hde : ∀ path, descriptor s' ⟨d.root, path⟩ = descriptor s ⟨d.root, path⟩ :=
     fun _ => descriptor_same h (q := ⟨d.root, _⟩) hz
-  simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde]
+  have hla : lastPart s' d = lastPart s d := by
+    unfold lastPart
+    rw [h.get? _ hz]
+  simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde, hla]
 
 /-- A waiting frame keeps ready the places the frame above it saved for its
 return, where the store agrees at every root the strand reads and the states

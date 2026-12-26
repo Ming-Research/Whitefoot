@@ -32,6 +32,7 @@ use super::super::super::relation::{
     Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
     Relation, Root, Shared, Step as ReadStep,
 };
+use super::super::super::state::conditions::ConditionId;
 use super::super::super::state::facts::{ClauseRoots, Instance};
 use super::super::super::state::fixed_measure;
 use super::super::super::state::values::{Node, Step, ValueId};
@@ -44,7 +45,7 @@ use super::super::instances::{
 use super::super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::search::Problem;
 use super::super::theory::AtomKind;
-use super::{AtomKey, Base, Former, Guards};
+use super::{AtomKey, Base, Former, Taken};
 use crate::semantic::model::{CheckedMeasure, MeasureCell};
 
 /// The clauses step 1 instantiates, and the instances the facts state at
@@ -133,24 +134,21 @@ impl Former<'_, '_> {
         let mut clauses = Vec::new();
         for fact in std::mem::take(&mut self.range_facts) {
             self.set_copy(fact.copy);
-            let Some(mut clause) = self.guarded_clause(&fact.guards, &fact.clause, fact.at, &fact.roots)? else {
+            let Some(mut clause) = self.guarded_clause(fact.under, &fact.clause, fact.at, &fact.roots)? else {
                 return Ok(None);
             };
             if let Some(route) = fact.route {
-                let Some((alternatives, _)) = self.plain(&route)? else {
+                let Some((selection, _)) = self.stated(&route)? else {
                     return Err(StateFailure("a routed range clause needs a result selection".to_owned()));
-                };
-                let [selection] = alternatives.as_slice() else {
-                    return Err(StateFailure("a result selection must name one variant".to_owned()));
                 };
                 clause.guards.extend(selection.iter().map(literal_template));
             }
             clauses.push(clause);
         }
         let mut instances = Vec::new();
-        for (copy, guards, instance) in std::mem::take(&mut self.instances) {
+        for (copy, under, instance) in std::mem::take(&mut self.instances) {
             self.set_copy(copy);
-            let Some(clause) = self.guarded_clause(&guards, &instance.clause, instance.at, &instance.roots)? else {
+            let Some(clause) = self.guarded_clause(under, &instance.clause, instance.at, &instance.roots)? else {
                 return Ok(None);
             };
             instances.push((clause, self.values(&instance.values)?));
@@ -173,11 +171,10 @@ impl Former<'_, '_> {
         values.iter().map(|value| self.lin(AtomKey::Value(*value))).collect()
     }
 
-    /// `clause` with the conditions of the joins in `guards` among its
-    /// guards.
+    /// `clause` under `under`.
     fn guarded_clause(
         &mut self,
-        guards: &Guards,
+        under: Option<ConditionId>,
         clause: &RangeClause<Read>,
         at: Point,
         roots: &ClauseRoots,
@@ -185,9 +182,7 @@ impl Former<'_, '_> {
         let Some(mut formed) = self.clause(clause, at, roots)? else {
             return Ok(None);
         };
-        for premise in self.join_premises(guards)? {
-            formed.guards.push(literal_template(&premise));
-        }
+        formed.under = under.map(|under| self.joins_condition(under, Taken::All)).transpose()?;
         Ok(Some(formed))
     }
 
@@ -315,7 +310,7 @@ impl Former<'_, '_> {
         written: Option<&Bound<Read>>,
     ) -> Result<Option<Vec<TemplateLiteral>>, StateFailure> {
         let Some(bound) = written else {
-            return self.literals(at, roots, relation, true);
+            return self.clause_literals(at, roots, relation, true);
         };
         let (terms, constant) = bound.sum.parts();
         let mut lin = Template::constant(constant.clone());
@@ -358,7 +353,7 @@ impl Former<'_, '_> {
 
     /// The literals whose conjunction is `relation`, or its negation where
     /// not `positive`; `None` for a relation that is no such conjunction.
-    fn literals(
+    fn clause_literals(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
@@ -372,11 +367,11 @@ impl Former<'_, '_> {
                 lin: Template::constant(Num::ONE),
                 rel: Rel::Le,
             }]),
-            Relation::Not(inner) => self.literals(at, roots, inner, !positive)?,
+            Relation::Not(inner) => self.clause_literals(at, roots, inner, !positive)?,
             Relation::And(parts) if positive => {
                 let mut all = Vec::new();
                 for part in parts {
-                    let Some(literals) = self.literals(at, roots, part, true)? else {
+                    let Some(literals) = self.clause_literals(at, roots, part, true)? else {
                         return Ok(None);
                     };
                     all.extend(literals);
@@ -1041,6 +1036,11 @@ fn relation_reads(relation: &Relation<Read>, reads: &mut Vec<Read>) {
         Relation::And(parts) | Relation::Or(parts) => {
             for part in parts {
                 relation_reads(part, reads);
+            }
+        }
+        Relation::Xor(sides) => {
+            for side in sides.iter() {
+                relation_reads(side, reads);
             }
         }
         Relation::Atom(Atom::Compare(atom)) => {

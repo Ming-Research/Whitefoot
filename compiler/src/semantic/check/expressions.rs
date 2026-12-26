@@ -9,6 +9,7 @@ use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::syntax::NodeId;
@@ -28,6 +29,10 @@ use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
 };
+
+/// The most bytes the arguments of a function argument take where the name of
+/// a type or an instance writes them out: longer ones are described in words.
+const WRITTEN_ARGUMENTS: usize = 1_000;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum AccessKind {
@@ -327,7 +332,7 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Own1,
                 node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
+                    mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
                 },
             );
         }
@@ -961,15 +966,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .get(&declaration)
                     .cloned()
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                if !local.live {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
-                        use_node,
-                        SemanticIssueKind::UseAfterMove {
-                            mechanical_fix: "introduce a new `let` binding before reuse",
-                        },
-                    );
-                }
+                self.types.declarations.require_live(&local, use_node)?;
                 // [REF-1, TYPE-7] a bare reference variable denotes the
                 // reference itself, and the storage it names is reached only
                 // through `^`, so a suffix chain written directly on one
@@ -1060,7 +1057,7 @@ impl<'unit> Checker<'_, 'unit> {
                 // and the same statement reinitializes the target. It is not
                 // [OWN-1]'s root-killing consume and derives no residual
                 // cleanup of the root's unselected content.
-                self.check_commit_places_live(
+                self.check_commit_read(
                     &self
                         .types
                         .places
@@ -2383,21 +2380,52 @@ impl<'unit> TypeContext<'unit> {
     }
     /// The callee one function argument names [GRAM-2 `function_arg`]: the
     /// instance it selects when one exists, and otherwise the declaration
-    /// or formal parameter it names.
+    /// or formal parameter it names. Where its own arguments take more than
+    /// [`WRITTEN_ARGUMENTS`] bytes, they are described in words: a function
+    /// that names another twice would double the text at each level. The
+    /// description holds a digest of them, so that two types which differ in
+    /// such arguments alone never read the same.
     fn function_argument_spelling(
         &self,
         function: super::behavior::FunctionArgument,
     ) -> Result<String, CheckStop> {
+        let reference = match function {
+            super::behavior::FunctionArgument::Source { reference, .. } => Some(reference),
+            super::behavior::FunctionArgument::Parameter(_) => None,
+        };
+        if let Some(known) = reference.and_then(|id| self.behavior.spellings.borrow().get(&id).cloned()) {
+            return Ok(known);
+        }
         if let Some(signature) = self
             .function_argument_instance(function)
             .ok()
             .and_then(|instance| self.signatures.get(instance.0 as usize))
         {
-            return self.render_function_instance(signature);
+            let unnamed = self.behavior.unnamed.get();
+            let mut spelling = self.render_function_instance(signature)?;
+            if spelling.len() > signature.name.len() + WRITTEN_ARGUMENTS {
+                let digest = crate::spec::sha256::digest(spelling.as_bytes());
+                let mut words = "arguments too long to write out, digest ".to_owned();
+                for byte in &digest[..8] {
+                    let _ = write!(words, "{byte:02x}");
+                }
+                spelling = format!("{}::<{}>", signature.name, crate::diagnostic_repairs::described(&words));
+            }
+            // Below a function that has no instance yet the text may change.
+            if let Some(id) = reference
+                && self.behavior.unnamed.get() == unnamed
+            {
+                self.behavior.spellings.borrow_mut().insert(id, spelling.clone());
+            }
+            return Ok(spelling);
         }
         let declaration = match function {
             super::behavior::FunctionArgument::Source { reference, .. } => {
-                self.function_reference(reference)?.declaration
+                let reference = self.function_reference(reference)?;
+                if reference.substitution.len() > 0 {
+                    self.behavior.unnamed.set(self.behavior.unnamed.get() + 1);
+                }
+                reference.declaration
             }
             super::behavior::FunctionArgument::Parameter(parameter) => match parameter {
                 super::generics::GenericParameterKey::Source(declaration)

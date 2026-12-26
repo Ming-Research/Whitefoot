@@ -17,7 +17,7 @@ use super::super::goal::GoalExpression;
 use super::super::model::{
     BindingId, CheckedCallAccess, CheckedCallSeparation, CheckedCallSeparationPositions,
     CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
-    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 use super::super::place_graph::Side;
@@ -142,10 +142,13 @@ pub(super) struct EventSite<'p> {
 pub(super) struct Preservation {
     pub(super) site: NodePath,
     pub(super) happened: CheckedReferenceEvent,
-    /// The variable that held the reference when the event reached it, which
-    /// is not the one used where the reference was copied since.
-    pub(super) holder: BindingId,
+    /// What held the reference when the event reached it: a variable is not
+    /// the one used where the reference was copied since. The values an
+    /// argument's offsets read are asked about in the same way.
+    pub(super) holder: CheckedReferenceHolder,
     pub(super) event: &'static str,
+    /// What makes a use the event leaves unproved valid again.
+    pub(super) repair: &'static str,
     pub(super) rule: PreservationRule,
     /// The written places that may end a reference, or the window.
     pub(super) written: Places,
@@ -288,6 +291,7 @@ pub(super) fn block_step(unstable: &HashSet<CapturedValue>, step: PlaceStep) -> 
         PlaceStep::Range(range) => PlaceStep::Range(super::super::places::CapturedRange {
             start: stable(range.start),
             end: stable(range.end),
+            all: range.all,
         }),
         other => other,
     })
@@ -521,8 +525,10 @@ impl TypeContext<'_> {
                         site: preservation.site.clone(),
                         reference_use: Some(CheckedReferencePreservationUse {
                             site: used.clone(),
+                            value: matches!(preservation.holder, CheckedReferenceHolder::Offsets(_)),
                             binder: binder.clone(),
                             event,
+                            repair: preservation.repair,
                         }),
                         ..question(occasion, positions, left, right)
                     });
@@ -681,7 +687,9 @@ impl TypeContext<'_> {
                     Listing::Questions,
                 ) {
                     let path = &reference.path.place;
-                    let depth = window.path.place.path.len();
+                    let Some(depth) = window.path.place.step_below(path) else {
+                        continue;
+                    };
                     if let Ok(position) = below_window(path.path.get(depth).copied()) {
                         let mut window = path.clone();
                         window.path.truncate(depth);

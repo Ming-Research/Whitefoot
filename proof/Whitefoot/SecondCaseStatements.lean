@@ -56,7 +56,7 @@ calls owe their instantiated requirements in the caller [REL-6]. -/
 def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) : SecondCaseJudgment := Id.run do
   let src := readSource tree
   let unreadableContracts := src.decls.filterMap fun decl =>
-    if decl.prod == "fn_decl" && (secondCaseContractOf decl).isNone then some (readFn decl).name else none
+    if decl.prod == "fn_decl" && (writtenContract decl).isNone then some (readFn decl).name else none
   if !unreadableContracts.isEmpty then
     return { unreadableContracts, others := false }
   let sym := secondCaseSymOf src
@@ -113,7 +113,7 @@ def SecondCaseEnds : Prop :=
 state part L8 derives at its point [STATE-1]. -/
 def SecondCaseCovered : Prop :=
   ∀ env, CoveredRuns secondCaseStateSetting secondCaseSym secondCaseCode env secondCaseDerives (fun _ => ())
-    secondCaseSym.joinOf secondCaseSym.preds referentBinding SPt.of
+    secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens referentBinding SPt.of
 
 /-- A code's realized run of the program's transcription, with part L8's
 answers. -/
@@ -132,14 +132,14 @@ def SecondCaseOwnership : Prop :=
     (val : Machine P → Frame P → Valuation),
     SecondCaseAccepted → NoHoleObserved → ConsumedNotReused → ValidReferenceExists → ProvesHoldsOfCover →
     RealizesProgram c env secondCaseCells secondCasePr secondCaseProg nodeOf val →
-    StatementObjectsLive (P := P) c env →
     RunningCovered secondCaseReading c env nodeOf secondCaseStateAt →
     LocalDerivationSound secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr
       secondCaseDerives →
     QueryAgrees secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr secondCaseCells val →
     ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
-      Reaches c env (Machine.start c) m → m.record = true → ¬ Race m.trace →
-      RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
+      Reaches c env (Machine.start c) m →
+      PassedFacts c env secondCaseCells secondCasePr secondCaseProg nodeOf m → m.record = true →
+      ¬ Race m.trace → RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
       (∀ (b : Body String) (nd : Node String), secondCaseProg[fn]? = some b → b.nodes[j]? = some nd →
         ∀ e ∈ nd.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace String) (t : String) (i : Sym),
           p = base.extend [.index t i] →

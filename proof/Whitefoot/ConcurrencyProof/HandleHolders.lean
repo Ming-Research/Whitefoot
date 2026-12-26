@@ -1,5 +1,6 @@
+import Whitefoot.ConcurrencyProof.HandleLeaves
 import Whitefoot.ConcurrencyProof.HandleStores
-import Whitefoot.ConcurrencyProof.ReplayRelease
+import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.OwnProofs.StrandCount
 
 /-! # Comparing how many handles two machines hold (#1949)
@@ -7,8 +8,8 @@ import Whitefoot.OwnProofs.StrandCount
 `fewer` counts by holder: where each holder of a machine `a` holds a handle of
 the object in a machine `b` too, and the same result, `b` holds at least as
 many (`handlesHeld`), and more where a further holder has one. The places are
-counted by consuming one handle in both stores at a time (`stores`), the
-strands by their identities (`sums`). The rest says what the events of a step
+counted by `HandleLeaves.count_le` and `count_lt`, the strands by their
+identities (`sums`). The rest says what the events of a step
 leave of an object's count.
 
 Nothing here formalizes a sentence of the specification: it is proof
@@ -94,93 +95,6 @@ theorem sums_lt {w : α} : ∀ (xs ys : List α), (xs.map id).Nodup → Matched 
 
 end
 
-/-! ## The places of two stores -/
-
-section
-variable {t t' a b : Store} {o : ObjId} {p q : Place}
-
-theorem in_pos (h : In t p o) : 0 < (storeHandles t).count o := by
-  obtain ⟨w, mem, has⟩ := Store.handleAtRoot h (o := o) (by simp [Held.handleList, Owned.handles])
-  exact List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨_, mem, has⟩)
-
-/-- A store that counts a handle has a place that holds one. -/
-theorem in_of_count (unique : Unique t) (h : (storeHandles t).count o ≠ 0) : ∃ p, In t p o := by
-  obtain ⟨⟨r, w⟩, mem, has⟩ := List.mem_flatMap.mp (List.count_pos_iff.mp (Nat.pos_of_ne_zero h))
-  have root := Store.root?_of_mem unique mem
-  cases w with
-  | owned v =>
-    obtain ⟨d, found⟩ := HandlePlaces.owned_path v has
-    have e := StorePut.get?_append t ⟨r, []⟩ d
-    rw [show t.get? ⟨r, []⟩ = some (.owned v) from root] at e
-    refine ⟨⟨r, d⟩, Eq.trans e ?_⟩
-    cases d with
-    | nil =>
-      obtain rfl : v = .handle o := by simpa [Owned.at?] using found
-      rfl
-    | cons i d =>
-      show (v.at? (i :: d)).map Held.owned = _
-      rw [found]
-      rfl
-  | ref _ _ => exact absurd has List.not_mem_nil
-  | range _ _ _ => exact absurd has List.not_mem_nil
-
-/-- Under a place that is a handle no other place holds a value. -/
-theorem in_leaf (h : In t p o) (h' : In t q o) (c : p.covers q = true) : q = p := by
-  obtain ⟨root, d, path⟩ := ov_covers_iff.mp c
-  have e := StorePut.get?_append t p d
-  have g : t.get? p = some (.owned (.handle o)) := h
-  rw [g, path, ← root] at e
-  have h' : t.get? ⟨q.root, q.path⟩ = some (.owned (.handle o)) := h'
-  rw [e] at h'
-  cases d with
-  | nil =>
-    obtain ⟨r, l⟩ := p
-    obtain ⟨r', l'⟩ := q
-    obtain rfl : r' = r := root
-    obtain rfl : l = l' := (List.append_nil l).symm.trans path
-    rfl
-  | cons i d => cases h'
-
-theorem put_unique {w : Option Held} (unique : Unique t) (put : t.put q w = some t') : Unique t' := by
-  obtain ⟨h, rfl, _⟩ := Occupancy.put_root put
-  exact unique_set unique _ _
-
-/-- A store that holds a handle at each place another does counts as many, and
-more where it holds one at a further place. -/
-theorem stores : ∀ (k : Nat) (a b : Store), (storeHandles a).count o = k → Unique a → Unique b →
-    FrameStep.Bound a → FrameStep.Bound b → (∀ p, In a p o → In b p o) →
-      k ≤ (storeHandles b).count o ∧ ((∃ p, In b p o ∧ ¬ In a p o) → k < (storeHandles b).count o)
-  | 0, _, _, _, _, _, _, _, _ => ⟨Nat.zero_le _, fun ⟨_, h, _⟩ => in_pos h⟩
-  | k + 1, a, b, count, ua, ub, ba, bb, sub => by
-    obtain ⟨p, h⟩ := in_of_count (o := o) ua (by omega)
-    have h' := sub p h
-    obtain ⟨a', pa⟩ : ∃ s, a.put p none = some s :=
-      StorePut.putDefined (x := none) (ReplayRelease.existsOfGet ba h) fun _ e => by cases e
-    obtain ⟨b', pb⟩ : ∃ s, b.put p none = some s :=
-      StorePut.putDefined (x := none) (ReplayRelease.existsOfGet bb h') fun _ e => by cases e
-    have one : heldCount o (some (.owned (.handle o))) = 1 := by
-      simp [heldCount, Held.handleList, Owned.handles]
-    have ca := put_count ua pa o
-    have cb := put_count ub pb o
-    have ga : a.get? p = some (.owned (.handle o)) := h
-    have gb : b.get? p = some (.owned (.handle o)) := h'
-    rw [ga, one] at ca
-    rw [gb, one] at cb
-    have zero : heldCount o none = 0 := rfl
-    rw [zero] at ca cb
-    have none' := StateProof.get?_put_self pa
-    have away : ∀ q, In a' q o → p.covers q ≠ true := fun q i c => Edit.none_under none' c i
-    obtain ⟨le, lt⟩ := stores k a' b' (by omega) (put_unique ua pa) (put_unique ub pb)
-      (put_bound pa ba (.inl rfl)) (put_bound pb bb (.inl rfl)) fun q i =>
-        (Edit.apart pb (away q i)).mpr (sub q ((Edit.apart pa (away q i)).mp i))
-    refine ⟨by omega, ?_⟩
-    rintro ⟨q, i, no⟩
-    have apart : p.covers q ≠ true := fun c => no (in_leaf h' i c ▸ h)
-    have := lt ⟨q, (Edit.apart pb apart).mpr i, fun j => no ((Edit.apart pa apart).mp j)⟩
-    omega
-
-end
-
 /-! ## The strands of two machines -/
 
 section
@@ -217,7 +131,6 @@ theorem mark_le : mark y o ≤ 1 := by
 /-- What the counts of a machine rest on. -/
 structure Countable (m : Machine P) : Prop where
   unique : Unique m.store
-  bound : FrameStep.Bound m.store
   ids : (m.strands.map (·.id)).Nodup
 
 /-- Each holder of a handle to `o` in `a`, none being the status `a` ended
@@ -353,14 +266,17 @@ theorem fewer (h : Kept o a b) (ca : Countable a) (cb : Countable b) :
     have := status_held.mp r
     rw [h.status] at this
     cases this
-  obtain ⟨le, lt⟩ := stores _ a.store b.store rfl ca.unique cb.unique ca.bound cb.bound
+  have keep : ∀ p, In a.store p o → In b.store p o :=
     fun p i => of_decide_eq_true (h.places p (decide_eq_true i))
+  have le := HandleLeaves.count_le ca.unique cb.unique keep
   obtain ⟨le', lt'⟩ := h.strands ca
   refine ⟨by omega, ?_⟩
   rintro ⟨x, held, no⟩
   cases x with
   | place p =>
-    have := lt ⟨p, of_decide_eq_true held, of_decide_eq_false no⟩
+    have more : In b.store p o := of_decide_eq_true held
+    have fresh : ¬ In a.store p o := of_decide_eq_false no
+    have := HandleLeaves.count_lt ca.unique cb.unique keep more fresh
     omega
   | result s =>
     have := lt' ⟨s, .inl ⟨held, no⟩⟩
@@ -399,29 +315,6 @@ theorem fold_fewer : ∀ {es : List Event}, (∀ e ∈ es, e.kind ≠ .share o �
       · exact Nat.le_refl _
     · split
       · exact Nat.sub_le _ _
-      · exact Nat.le_refl _
-    · split <;> exact Nat.le_refl _
-    · split <;> exact Nat.le_refl _
-    · exact Nat.le_refl _
-
-theorem fold_more : ∀ {es : List Event}, (∀ e ∈ es, e.kind ≠ .handleEnd o) →
-    ∀ ob : Obj, ob.handles ≤ (es.foldl (Obj.after o) ob).handles
-  | [], _, _ => Nat.le_refl _
-  | e :: es, no, ob => by
-    refine Nat.le_trans ?_ (fold_more (fun e' he => no e' (List.mem_cons_of_mem _ he)) _)
-    have h := no e List.mem_cons_self
-    unfold Obj.after
-    split
-    · split
-      · exact Nat.le_succ _
-      · exact Nat.le_refl _
-    · split
-      · exact Nat.le_succ _
-      · exact Nat.le_refl _
-    · rename_i x k
-      split
-      · rename_i eq
-        exact absurd (by rw [k, eq]) h
       · exact Nat.le_refl _
     · split <;> exact Nat.le_refl _
     · split <;> exact Nat.le_refl _

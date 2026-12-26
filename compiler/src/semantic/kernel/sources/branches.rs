@@ -78,11 +78,11 @@ pub(crate) fn where_variant(
     if given != value {
         // The value read back holds the variant here, and so does the
         // written one: what that gives under a condition of its own, or for
-        // each integer, holds with no further one. A relation or a join's
-        // bound stays under the variant.
+        // each integer, holds with no further one. A relation, a join's
+        // bound or a measure's stays under the variant.
         let conditional = held_where(state, point, given, tag)?
             .into_iter()
-            .filter(|fact| !matches!(fact, Fact::Relation(_) | Fact::Bound { .. }));
+            .filter(|fact| !matches!(fact, Fact::Relation(_) | Fact::Bound { .. } | Fact::Measured { .. }));
         facts.extend(conditional);
     }
     let Node::Select { join, arms } = state.node(given).clone() else {
@@ -96,12 +96,9 @@ pub(crate) fn where_variant(
         if wrote != *input {
             holds.extend(held_where(state, end, wrote, tag)?);
         }
-        let excluded = (0..arms.len()).filter(|other| *other != arm).collect::<Vec<_>>();
-        facts.extend(holds.into_iter().map(|fact| Fact::Guarded {
-            join,
-            excluded: excluded.clone(),
-            fact: Box::new(fact),
-        }));
+        for fact in holds {
+            facts.push(state.on_arms(join, vec![arm], fact)?);
+        }
     }
     Ok(facts)
 }
@@ -123,10 +120,10 @@ fn held_where(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> 
         selected: Selected::Tag(tag),
     };
     Ok(state
-        .facts(point)?
-        .into_iter()
+        .facts_at(point)?
+        .iter()
         .filter_map(|fact| match fact {
-            Fact::When { guard, fact } if *guard == selection && !matches!(*fact, Fact::Clause { .. }) => Some(*fact),
+            Fact::When { guard, fact } if **guard == selection && !matches!(**fact, Fact::Clause { .. }) => Some(fact.as_ref().clone()),
             _ => None,
         })
         .collect())

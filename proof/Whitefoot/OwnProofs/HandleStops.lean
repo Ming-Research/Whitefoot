@@ -18,9 +18,7 @@ with a handle that has not ended:
 - the completion of an atomic statement ends the handle the statement counts
   as, of the one object its strand holds (`CountControls.ended_statement`).
 
-A count that is not zero also says that the object exists. With this group the
-rows and the releases alone give `OwnershipStepsProgress`
-(`ownershipStepsProgress_of_open`).
+A count that is not zero also says that the object exists.
 -/
 
 namespace Kernel
@@ -202,11 +200,5 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
     · simp only [due, mode] at hsite
       cases hsite
       cases group
-
-/-- Chapter 7 excludes its reasons once its two open groups, the rows and the
-releases, exclude theirs. -/
-theorem ownershipStepsProgress_of_open (rows : RowStopsExcluded) (releases : ReleaseStopsExcluded) :
-    OwnershipStepsProgress :=
-  ownershipStepsProgress_of rows handleStopsExcluded releases
 
 end Kernel

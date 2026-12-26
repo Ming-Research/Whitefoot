@@ -333,7 +333,7 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
   obtain ⟨sel, _, mem, source, _⟩ := operand p rfl
   rw [before, refs] at source
   have after : r.snapshot (argumentStart r.widths r.context a (.update p fn args ws)) = some x.after := by
-    have hx := (RowPrefix.step x.path x.advance).storeBefore
+    have hx := (RowPrefix.step x.path x.advance).storeBefore (point := r.f.point)
     have one := x.advance.one_access
     unfold RowEvent.accesses at one hx
     rw [List.filterMap_append, one, List.length_append, List.length_singleton] at hx

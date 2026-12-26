@@ -31,7 +31,7 @@ theorem goto_store {n : P} (h : applyControl env m1 st f callers (.goto n) accs 
   cases h
   rfl
 
-theorem scopeExit_store {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+theorem scopeExit_store {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (h : applyControl env m1 st f callers (.scopeExit es rs n) accs eff = .next m₂ e) :
     m₂.store = m1.store := by
   simp only [applyControl] at h

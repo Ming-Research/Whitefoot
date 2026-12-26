@@ -82,7 +82,7 @@ def Entry (R : Realized C P Ty) (entry : P) (args : List (String × Held)) : Pro
 
 variable [Code C P] {m : Machine P} {s : StrandId} {st : Strand P}
 
-private theorem aligned_entry {fn : Nat} (reach : R.Reached m) (point : R.nodeOf f.point = some (fn, 0))
+private theorem aligned_entry {fn : Nat} {K : Machine P → Prop} (reach : R.ReachedWith K m) (point : R.nodeOf f.point = some (fn, 0))
     (outside : ∀ b, R.prog[fn]? = some b → ∀ x t, (x, t, BindMode.ref) ∈ b.params →
       ∀ y, ¬ Points u f.act x y) : RootAligned R u f := by
   intro g j b a pt body state
@@ -104,7 +104,7 @@ private theorem aligned_entry {fn : Nat} (reach : R.Reached m) (point : R.nodeOf
   subst eq
   exact outside b body h.name t ref y p
 
-theorem Entry.aligned (d : Entry R f.point args) (reach : R.Reached m)
+theorem Entry.aligned (d : Entry R f.point args) {K : Machine P → Prop} (reach : R.ReachedWith K m)
     (outside : StackOrder.ArgumentsOutside f.act args) : RootAligned R (bindArgs u f.act args) f := by
   obtain ⟨fn, pt, names⟩ := d
   apply aligned_entry reach pt
@@ -125,7 +125,7 @@ def Landing (R : Realized C P Ty) (u : Store) (f : Frame P) : Control P → Prop
   | .ret _ => True
   | _ => False
 
-private theorem edge (d : RowRun C P Ty) (input : RootAligned d.R d.m.store d.f)
+private theorem edge (d : RowWhole C P Ty) (input : RootAligned d.R d.m.store d.f)
     (n : P) (next : (match d.R.nodeOf n with
       | some (g, k) => g == d.fn && (d.node.succ.contains k || d.node.back == some k)
       | none => false) = true) :
@@ -143,7 +143,7 @@ private theorem edge (d : RowRun C P Ty) (input : RootAligned d.R d.m.store d.f)
   exact post.transfer (Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode follows out
     (Realized.ins_of_stateAt d.body ha))
 
-private theorem ordinary (d : RowRun C P Ty) (input : RootAligned d.R d.m.store d.f) :
+private theorem ordinary (d : RowWhole C P Ty) (input : RootAligned d.R d.m.store d.f) :
     Landing d.R d.store d.f d.ctl := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -199,7 +199,7 @@ private theorem ordinary (d : RowRun C P Ty) (input : RootAligned d.R d.m.store 
 /-- A binding event belongs to the row's activation. Claims cannot
 install references even at places the row does not otherwise access. -/
 theorem other_row {es : List RowEvent} {ctl : Control P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) {a : ActId} (ne : a ≠ f.act) :
     ∀ name r, RootPoints u a name r → RootPoints m.store a name r := by
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
@@ -231,7 +231,7 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
     exact (ne (Root.binding.inj eq).1).elim
 
 theorem row_landing {es : List RowEvent} {ctl : Control P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) (input : RootAligned R m.store f) :
     Landing R u f ctl ∧ StackOrder.Passed m.counts f.origin ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
@@ -245,9 +245,9 @@ theorem row_landing {es : List RowEvent} {ctl : Control P}
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowRun C P Ty :=
+    let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := es, ctl, reached := reach, running := run, point, body
+        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     exact ⟨ordinary d input, StackOrder.arguments d⟩

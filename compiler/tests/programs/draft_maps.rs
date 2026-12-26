@@ -84,6 +84,31 @@ fn parts_met_in_any_order_are_taken_in_field_order() {
     runs("map_lock_order.wf", &["1", "4"], 2);
 }
 
+/// [SHARE-2, SHARE-3, WAIT-2] a statement that names a cancellation state
+/// beside an object with a map and other fields holds each part it reaches
+/// and the flag through its end, and its guard wakes on the firing.
+#[test]
+fn a_cancellation_beside_a_state_with_maps_is_held_with_its_parts() {
+    runs("cancellation_beside_maps.wf", &["1", "4"], 2);
+}
+
+/// [SHARE-2, SHARE-3, WAIT-2] beside a cancellation state, a write to each part
+/// of an object wakes the guard that reads it, every way out of a statement
+/// gives up what it took, and a loop in a statement, split or not, reads the
+/// maps and the flag as they are at its one point.
+#[test]
+fn a_statement_beside_a_cancellation_keeps_every_part_on_every_way_out() {
+    for lowering in LOWERINGS {
+        let program = build_program(&compile_draft_program("cancellation_beside_parts.wf", lowering));
+        for drivers in ["1", "4"] {
+            let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
+            let output = program.run_with_settings(Some("4"), &settings);
+            assert_eq!(output.status.code(), Some(0), "{lowering:?}, drivers {drivers}: {output:?}");
+            assert!(output.stderr.is_empty(), "{lowering:?}, drivers {drivers}: {output:?}");
+        }
+    }
+}
+
 /// [SHARE-1, SHARE-2, SHARE-3] entry statements, statements over a key set and
 /// whole-map counts of one state agree on every sum.
 #[test]

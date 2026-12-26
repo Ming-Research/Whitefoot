@@ -1,0 +1,187 @@
+import Whitefoot.StateReadingProof
+import Whitefoot.StateCallsAgree
+import Fixtures.CallViews
+
+/-!
+# Chapter 9's boundaries that are, and are not, the source's
+
+`CallReading` holds of the second whole program, whose `main` calls `fill` and
+`total`, with chapter 9's view of its functions written here by hand. The other
+boundaries are of small programs and each has one thing altered: the clause of
+`BoundaryRead` meant for it refuses it, and no other does.
+-/
+
+namespace CallReadings
+
+open Kernel
+
+/-! ## The second whole program -/
+
+section SecondCase
+
+/-- `u64` and `Array<u64, 4>` as part L3's types. -/
+def u64 : Ty := .int 64 false
+def cells : Ty := arrayTy u64 4
+
+/-- `fill`'s requirement as chapter 9 reads it. -/
+def bounded : RelClause :=
+  { requirement := true, stated := .rel (.cmp .le (.name "count") (.lit 64 false 4)), closed := ["count", "base"] }
+
+/-- The program's functions with their boundaries. No judgment of a call reads
+a body [FN-1], so none is given. -/
+def functions : Prog MT RelClause := [
+  { name := "fill", body := none
+    boundary := { params := [⟨"values", .ref, .owned cells⟩, ⟨"count", .owned, .owned u64⟩, ⟨"base", .owned, .owned u64⟩],
+                  results := [.owned .unit], row := [⟨.writes, "values", []⟩], waits := false, requires := [bounded],
+                  ensures := [], supplied := false } },
+  { name := "total", body := none
+    boundary := { params := [⟨"values", .ref, .owned cells⟩], results := [.owned u64], row := [⟨.reads, "values", []⟩],
+                  waits := false, requires := [], ensures := [], supplied := false } },
+  { name := "main", body := none
+    boundary := { params := [], results := [.owned exitStatusTy], row := [], waits := false, requires := [],
+                  ensures := [], supplied := false } }]
+
+/-- A type of part L3's as the setting's. -/
+def tyOf (t : MT) : secondCaseStateSetting.Ty := t
+
+/-- These boundaries are read from the program's source. -/
+theorem secondCase_calls :
+    CallReading secondCaseSource (secondCaseStateParams secondCaseSource) tyOf functions :=
+  callReading_sound (by decide +kernel)
+
+/-- The program is within the limit on lookups beside a length. -/
+theorem secondCase_lengths : LookupLengthsRead secondCaseSource functions = true := by
+  decide +kernel
+
+/-- So the two views of each function agree. -/
+theorem functions_agree (bound : List (String × Owned)) {f : SourceFn} (hf : f ∈ secondCaseSource.fns)
+    {b : Boundary MT RelClause} (hb : boundaryOf functions f.name = some b) :
+    ∃ sig, (secondCaseStateParams secondCaseSource).entry f = some sig ∧ CallViewsAgree f.name sig tyOf b :=
+  let ⟨sig, he, agrees, _⟩ := stateCallsAgree (secondCaseReadingTrue bound) secondCase_calls hf hb
+  ⟨sig, he, agrees⟩
+
+end SecondCase
+
+/-! ## One thing altered -/
+
+section Altered
+
+open Fixture
+
+/-- The clauses of `BoundaryRead` a boundary does not meet, by name. -/
+def unmet {σ : StateSetting} {T K : Type} [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : EntrySig σ)
+    (tyOf : T → σ.Ty) (b : Boundary T K) : List String :=
+  (if b.params.map (·.name) = (readFn d).params then [] else ["params"]) ++
+  (if ∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
+      (p.mode == .rangeRef) = (writtenRanges d).any (·.1 == p.name) then [] else ["modes"]) ++
+  (if ∀ p ∈ b.params, ∀ q ∈ sig.params, q.1 = p.name →
+      (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type) then [] else ["types"]) ++
+  (if b.rowEntries .reads = writtenEffects d "reads" then [] else ["reads"]) ++
+  (if b.rowEntries .writes = writtenEffects d "writes" then [] else ["writes"]) ++
+  (if ((readFn d).refParams.all fun x =>
+      samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true then [] else ["contract"])
+
+local instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty :=
+  inferInstanceAs (DecidableEq Whitefoot.Ty)
+
+/-- What a boundary of the function `name` of a program does not meet, and
+whether `callReading` refuses the program with the boundary: none where the
+text does not read. `carried` gives the types' invariants, which the fixture's
+reading of a tree leaves out. -/
+def judged {T K : Type} [ContractReads K] (text name : String) (tyOf : T → Whitefoot.Ty) (b : Boundary T K)
+    (carried : List (Whitefoot.Ty × String × Stated) := []) : Option (List String × Bool) :=
+  (DeclaredPlaces.treeOf text).bind fun tree =>
+    let decls := { typeDeclsOf tree with invariants := carried }
+    let src := readSource tree
+    let sp := sourceParams src (fnInfos tree src decls) decls
+    let toSetting : T → (sourceStateSettingOf decls).Ty := tyOf
+    (src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name).bind fun d =>
+      (sp.entry (readFn d)).map fun sig =>
+        let one : Source := { src with decls := [d], fns := [readFn d] }
+        (unmet d sig toSetting b, callReading one sp toSetting [{ name, boundary := b, body := none }])
+
+/-! ### The view that leaves out a write
+
+`CallViews.DroppedWrite` has a call that chapter 9 accepts on it and the
+states' comparison refuses. -/
+
+def fixtureTy : Probe.Calls.FTy → Whitefoot.Ty
+  | .u64 => .int .u64
+  | _ => .unit
+
+open CallViews.DroppedWrite in
+#guard judged text "shift" fixtureTy (shift written) == some ([], true)
+
+open CallViews.DroppedWrite in
+#guard judged text "shift" fixtureTy (shift [Probe.Calls.ent .reads "a" []]) == some (["writes"], false)
+
+/-! ### A mode, a clause's read and an invariant's read
+
+`lower` requires a bound of its array's element `i`, and its other parameter
+is of a type that carries `g.level <= g.top`. -/
+
+def text : String := DeclaredPlaces.program
+  ("struct Gauge {\n  level: u64;\n  top: u64;\n  invariant under(g): g.level <= g.top;\n}\n\n" ++
+    "fn lower(a: &Array<u64, 4>, g: &Gauge, i: u64) -> made: u64 reads(a), writes(g.level) contract {\n" ++
+    "  requires i < 4_u64;\n  requires a^[i] <= 9_u64;\n} {\n  set g^.level = 0_u64;\n  return a^[i];\n}\n\n") []
+
+def gauge : Whitefoot.Ty := .named ["Gauge"]
+
+/-- The invariant the type carries, over its binder. -/
+def under (x : Term) : Stated := .rel (.cmp .le (.field x "level") (.field x "top"))
+
+def carried : List (Whitefoot.Ty × String × Stated) := [(gauge, "g", under (.name "g"))]
+
+def requirement (s : Stated) : RelClause := { requirement := true, stated := s, closed := ["i"] }
+def promise (s : Stated) : RelClause := { requirement := false, stated := s, results := ["made"], closed := ["i"] }
+
+/-- The clause `a^[i] <= 9`, or one of another element. -/
+def below (i : Term) : Stated := .rel (.cmp .le (.index (.deref (.name "a")) i) (.lit 64 false 9))
+
+/-- `lower`'s boundary, with the clauses given and `a` passed as `mode`. -/
+def lower (reqs posts : List RelClause) (mode : PassMode := .ref) : Boundary Whitefoot.Ty RelClause :=
+  { params := [⟨"a", mode, .array .u64 4⟩, ⟨"g", .ref, gauge⟩, ⟨"i", .owned, .int .u64⟩], results := [.int .u64],
+    row := [⟨.reads, "a", []⟩, ⟨.writes, "g", [.field "level"]⟩], waits := false,
+    requires := reqs, ensures := posts, supplied := false }
+
+/-- What the declaration writes, and what the type of `g` carries. -/
+def owed : List RelClause := [requirement (below (.name "i")), requirement (under (.deref (.name "g")))]
+def given : List RelClause := [promise (under (.deref (.name "g")))]
+
+#guard judged text "lower" id (lower owed given) carried == some ([], true)
+#guard judged text "lower" id (lower owed given .rangeRef) carried == some (["modes"], false)
+#guard judged text "lower" id (lower owed given .owned) carried == some (["modes"], false)
+-- The clause's read at another element.
+#guard judged text "lower" id
+  (lower [requirement (below (.lit 64 false 0)), requirement (under (.deref (.name "g")))] given) carried ==
+    some (["contract"], false)
+-- The clauses the declaration writes alone: no invariant's read is there.
+#guard judged text "lower" id (lower [requirement (below (.name "i"))] []) carried == some (["contract"], false)
+
+end Altered
+
+/-! ## The limit on lookups beside a length
+
+`CallViews.LengthBesideElement` has the function the limit leaves out: the row
+`reads(a[i]), writes(b.next), writes(b.len)`. Reading `a.len` as well, it is
+within it. -/
+
+#guard !(CallViews.LengthBesideElement.grow false).lengthsRead
+#guard (CallViews.LengthBesideElement.grow true).lengthsRead
+
+/-- A row over two windows `a` and `b`. -/
+def twoWindows (row : EffRow) : Boundary Probe.Calls.FTy Probe.Calls.Clause :=
+  Probe.Calls.bnd [Probe.Calls.refP "a", Probe.Calls.refP "b", Probe.Calls.valP "i"] row
+
+-- A whole read holds every measure of its place, and a length one parameter
+-- writes for itself asks nothing.
+#guard (twoWindows [⟨.reads, "a", []⟩, ⟨.writes, "b", [.part .next]⟩, ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+#guard (twoWindows [⟨.reads, "a", [.field "used"]⟩, ⟨.writes, "b", [.part .next]⟩,
+  ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+-- The other way round: `a` grows itself while `b` names its next slot.
+#guard !(twoWindows [⟨.writes, "a", [.measure "len"]⟩, ⟨.writes, "b", [.part .next]⟩]).lengthsRead
+-- A length inside another place of the parameter is not the one looked up by.
+#guard !(twoWindows [⟨.reads, "a", [.field "inner", .measure "len"]⟩, ⟨.reads, "a", [.index "i"]⟩,
+  ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+
+end CallReadings

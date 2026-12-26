@@ -166,6 +166,17 @@ const COLUMNS: &[Column] = &[
         ],
     ),
     (
+        "Settles once",
+        "settles",
+        "Settles",
+        &[
+            ("yes", "Yes"),
+            ("no", "No"),
+            ("by host table", "ByHostTable"),
+            ("-", "NotApplicable"),
+        ],
+    ),
+    (
         "Shared access (shared handle; one-word cell; host handle)",
         "shared_access",
         "SharedAccess",
@@ -247,14 +258,14 @@ const FORMS: &[(&str, &str)] = &[
 ];
 
 /// The header every property table has, chapter 6's and appendix B's.
-const HEADER: &str = "| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |";
+const HEADER: &str = "| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |";
 
 /// The header of TYPE-12's table of values.
 const VALUES_HEADER: &str = "| Column | Value | Meaning |";
 
 /// The header of each host module's table of its opaque structs' Changes by
-/// itself cells [PRE-2].
-const CHANGES_HEADER: &str = "| Opaque struct | Changes by itself |";
+/// itself and Settles once cells [PRE-2].
+const HOST_CELLS_HEADER: &str = "| Opaque struct | Changes by itself | Settles once |";
 
 /// The table as Rust source: a function `generated() -> Table` over the
 /// property block's types, from the core `spec` and its appendix file
@@ -264,7 +275,7 @@ pub(crate) fn generate(spec: &str, appendix: &str) -> Result<String, Vec<String>
     let values = table_of_values(spec, &mut faults);
     let rows = property_rows(spec, &values, &mut faults);
     let host = host_row(appendix, &values, &mut faults);
-    let changes = host_changes(appendix, &mut faults);
+    let host_cells = host_cells(appendix, &mut faults);
     let modifiers = prelude_modifiers(appendix, &mut faults);
     if !faults.is_empty() {
         return Err(faults);
@@ -286,12 +297,13 @@ pub(crate) fn generate(spec: &str, appendix: &str) -> Result<String, Vec<String>
     for (module, name) in names {
         let _ = writeln!(out, "            ({module:?}.to_owned(), {name:?}.to_owned()),");
     }
-    out.push_str("        ],\n        host_changes: vec![\n");
-    for (module, name, yes) in changes {
-        let cell = if yes { "Changes::Yes" } else { "Changes::No" };
+    out.push_str("        ],\n        host_cells: vec![\n");
+    for (module, name, changes, settles) in host_cells {
+        let changes = if changes { "Changes::Yes" } else { "Changes::No" };
+        let settles = if settles { "Settles::Yes" } else { "Settles::No" };
         let _ = writeln!(
             out,
-            "            ({module:?}.to_owned(), {name:?}.to_owned(), {cell}),"
+            "            HostCells {{ module: {module:?}.to_owned(), name: {name:?}.to_owned(), changes: {changes}, settles: {settles} }},"
         );
     }
     out.push_str("        ],\n        prelude_modifiers: vec![\n");
@@ -543,10 +555,16 @@ fn host_row(
     Some((names, row_source(row, values, "appendix B's row", faults)))
 }
 
-/// Each host module's Changes by itself cells, from its marker line
-/// ``std::<m>`, the record `<m>/module.wfm`:` and the table after it.
-fn host_changes(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String, bool)> {
-    let mut changes = Vec::new();
+/// Each host module's opaque structs with their Changes by itself and Settles
+/// once cells, from its marker line ``std::<m>`, the record
+/// `<m>/module.wfm`:` and the table after it.
+fn host_cells(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String, bool, bool)> {
+    let mut found = Vec::new();
+    let yes = |cell: Option<&String>| match cell.map(String::as_str) {
+        Some("yes") => Some(true),
+        Some("no") => Some(false),
+        _ => None,
+    };
     let mut module: Option<String> = None;
     let lines = appendix.lines().collect::<Vec<_>>();
     let mut index = 0;
@@ -558,9 +576,9 @@ fn host_changes(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String
         {
             module = Some(name.to_owned());
         }
-        if line == CHANGES_HEADER {
+        if line == HOST_CELLS_HEADER {
             let Some(current) = module.clone() else {
-                faults.push("a table of Changes by itself cells precedes every module marker".to_owned());
+                faults.push("a table of host opaque structs' cells precedes every module marker".to_owned());
                 index += 1;
                 continue;
             };
@@ -571,9 +589,10 @@ fn host_changes(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String
                     .first()
                     .and_then(|name| name.strip_prefix('`'))
                     .and_then(|name| name.strip_suffix('`'));
-                match (name, row.get(1).map(String::as_str)) {
-                    (Some(name), Some("yes")) => changes.push((current.clone(), name.to_owned(), true)),
-                    (Some(name), Some("no")) => changes.push((current.clone(), name.to_owned(), false)),
+                match (name, yes(row.get(1)), yes(row.get(2))) {
+                    (Some(name), Some(changes), Some(settles)) if row.len() == 3 => {
+                        found.push((current.clone(), name.to_owned(), changes, settles));
+                    }
                     _ => faults.push(format!("std::{current}'s table has the row {row:?}")),
                 }
                 index += 1;
@@ -582,10 +601,10 @@ fn host_changes(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String
         }
         index += 1;
     }
-    if changes.is_empty() {
-        faults.push("the appendix has no table of Changes by itself cells".to_owned());
+    if found.is_empty() {
+        faults.push("the appendix has no table of host opaque structs' cells".to_owned());
     }
-    changes
+    found
 }
 
 /// The capability modifiers of appendix A's opaque structs, each by name.

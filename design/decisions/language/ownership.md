@@ -14,6 +14,10 @@ Reference validity, call interference and parallel permission share one conserva
 - replaced: Index separation only among the targets of one multi-place commit was on main; the owner changed it, because the same proof must serve reference validity, calls and statement overlap.
 - rejected: an agent proposed treating every access to one allocation as a conflict with the whole allocation; the owner rejected it, because uneven recursive partitions and rows of runtime width need independent access to disjoint parts of one block.
 
+### decision a-variant-write-keeps-other-variants-values
+Under the draft's rules, a write through one variant's payload leaves what is read through another variant unchanged, while the two places still overlap for validity and permission.
+- rejected: an agent proposed separating the payloads of two variants in the overlap relation itself; the owner rejected it, because reference validity and parallel permission would change with it and need a new proof that they are safe.
+
 ### decision different-roots-do-not-overlap
 In the draft `spec/next/`, places of different roots do not overlap, and each reference parameter's referent and each state an atomic statement opens is a root of its own.
 - rejected: an agent proposed a sentence for the opened state alone, leaving two reference parameters, and a parameter beside a constant, unstated; the owner rejected it, because it mends one place of the gap and the rule would have to change again.
@@ -28,6 +32,10 @@ A reference target of unknown depth has a subtree cover for interference and its
 ### decision derived-release-runs-no-code
 Every release action is derived from the value's type and runs no user code, and no declaration, attribute or binding attaches a finalizer to an edge that leaves a scope.
 - rejected: an agent proposed destructors or native finalizers chosen by a value's origin; the owner rejected it, because a user-defined release would hide code and effects on every scope exit, and with one heap the derived release needs no store, provider or capability.
+
+### decision an-assignment-releases-every-droppable-old-value
+In the draft `spec/next/`, an assignment over a live owned place releases the old value whenever its type has drop, copy types included.
+- replaced: Exempting a copy type's old value from that release was on main; the overseer changed it for the owner, because one rule then holds without a case by type, and the Lean model and its proofs already follow it.
 
 ### decision no-global-mutable-state
 There is no global mutable state, only immutable const items; state that several contexts share is a shared object each reaches by a handle and changes only in atomic statements.

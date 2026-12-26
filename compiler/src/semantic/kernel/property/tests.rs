@@ -1,7 +1,7 @@
 use super::source::generate;
 use super::{
     Capacity, Changes, Declared, Form, Kind, Layout, Measure, Modifiers, Place, PreludeStruct,
-    ReferenceOrigin, Resolver, Subscript, TABLE, Types,
+    ReferenceOrigin, Resolver, Settles, Subscript, TABLE, Types,
 };
 
 const CORE: &str = include_str!("../../../../../spec/next/kernel-spec.md");
@@ -55,11 +55,13 @@ fn the_build_reads_the_table_and_names_each_fault() {
             && faults.iter().any(|fault| fault.contains("`handle` of column Release does work")),
         "{faults:?}"
     );
-    let faults = faults_with(("", ""), ("| `Clock` | yes |", "| `Clock` | sometimes |"));
-    assert!(
-        faults.iter().any(|fault| fault.contains("Clock")),
-        "{faults:?}"
-    );
+    for row in ["| `Clock` | sometimes | no |", "| `Clock` | yes | sometimes |", "| `Clock` | yes |"] {
+        let faults = faults_with(("", ""), ("| `Clock` | yes | no |", row));
+        assert!(
+            faults.iter().any(|fault| fault.contains("Clock")),
+            "{row}: {faults:?}"
+        );
+    }
 }
 
 /// A Windows checkout ends the draft's lines with CRLF, since `.gitattributes`
@@ -81,11 +83,18 @@ fn the_built_table_is_the_drafts() {
     assert_eq!(TABLE.rows.len(), 34);
     assert_eq!(TABLE.host_row_names.len(), 23);
     let changing = TABLE
-        .host_changes
+        .host_cells
         .iter()
-        .filter(|(_, _, cell)| *cell == Changes::Yes)
-        .map(|(module, name, _)| format!("{module}::{name}"))
+        .filter(|cells| cells.changes == Changes::Yes)
+        .map(|cells| format!("{}::{}", cells.module, cells.name))
         .collect::<Vec<_>>();
+    let settling = TABLE
+        .host_cells
+        .iter()
+        .filter(|cells| cells.settles == Settles::Yes)
+        .map(|cells| format!("{}::{}", cells.module, cells.name))
+        .collect::<Vec<_>>();
+    assert_eq!(settling, ["time::CancelState"]);
     assert_eq!(
         changing,
         ["time::Clock", "time::WallClock", "io::HandleFactory", "process::MemoryMeter"]
@@ -279,6 +288,55 @@ fn a_state_holding_its_own_handle_has_the_drop_its_other_parts_give() {
     assert_eq!(resolver.droppable(4), Some(false));
 }
 
+/// [TYPE-12] a type that contains itself has each property its other parts
+/// give: a list through a cell has drop unless an element lacks it, and a
+/// struct with an array of itself has copy and equality with its other field.
+#[test]
+fn a_type_met_again_among_its_parts_adds_no_condition() {
+    let types = toy(vec![
+        // 2: enum { Cons(value: u8, next: 3), Nil }; 3: Box<2>.
+        Kind::Enum {
+            declared: declared(false, false),
+            variants: 2,
+            payloads: vec![U8, 3],
+        },
+        prelude(PreludeStruct::Box, vec![2], Capacity::Runtime),
+        // 4: the same list over a nodrop struct, 6, through its cell 5.
+        Kind::Enum {
+            declared: declared(false, false),
+            variants: 2,
+            payloads: vec![6, 5],
+        },
+        prelude(PreludeStruct::Box, vec![4], Capacity::Runtime),
+        Kind::Struct {
+            declared: declared(false, true),
+            fields: Vec::new(),
+        },
+        // 7: struct { value: u8; inner: 8 }; 8: Array<7, 0>.
+        Kind::Struct {
+            declared: declared(false, false),
+            fields: vec![U8, 8],
+        },
+        prelude(PreludeStruct::Array, vec![7], Capacity::Constant(Some(0))),
+        // 9: the same struct beside a list's cell, 3; 10: Array<9, 0>.
+        Kind::Struct {
+            declared: declared(false, false),
+            fields: vec![3, 10],
+        },
+        prelude(PreludeStruct::Array, vec![9], Capacity::Constant(Some(0))),
+    ]);
+    let resolver = Resolver {
+        table: &TABLE,
+        types: &types,
+    };
+    assert_eq!(resolver.droppable(2), Some(true));
+    assert_eq!(resolver.droppable(4), Some(false));
+    assert_eq!(resolver.copy(7), Some(true));
+    assert_eq!(resolver.equality(7), Some(true));
+    assert_eq!(resolver.copy(9), Some(false));
+    assert_eq!(resolver.equality(9), Some(false));
+}
+
 /// [CONST-2, TYPE-9] a const item over owned parts, and the places a
 /// cell's content takes.
 #[test]
@@ -324,6 +382,8 @@ fn host_structs_take_appendix_b_by_name() {
         host("time", "Clock"),
         host("snapshot", "Reserve"),
         host("process", "ExitStatus"),
+        host("time", "CancelState"),
+        host("snapshot", "CancelState"),
     ]);
     let resolver = Resolver {
         table: &TABLE,
@@ -335,6 +395,10 @@ fn host_structs_take_appendix_b_by_name() {
     assert_eq!(form(4), Form::HostHandle);
     assert_eq!(resolver.changes_by_itself(2), Some(true));
     assert_eq!(resolver.changes_by_itself(4), Some(false));
+    assert_eq!(resolver.settles_once(2), Some(false));
+    assert_eq!(resolver.settles_once(5), Some(true));
+    assert_eq!(resolver.settles_once(6), Some(false));
+    assert_eq!(resolver.settles_once(U8), Some(false));
     assert_eq!(resolver.layout_ceiling(2), Some((32, 16)));
     assert_eq!(resolver.first_filled_shared_access(2), Some(Some(2)));
     assert_eq!(resolver.first_filled_shared_access(3), Some(None));

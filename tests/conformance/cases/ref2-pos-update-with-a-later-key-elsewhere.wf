@@ -1,0 +1,31 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keep(old: Box<Array<u8, 2>>, seen: Option<u8>) -> result: Box<Array<u8, 2>> pure {
+  return move old;
+}
+
+fn same(old: Array<u8, 2>, seen: Option<u8>) -> result: Array<u8, 2> pure {
+  return old;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let fixed = &names[0_u64..2_u64];
+  set w = keep(old: move w, seen: m^[fixed]);
+  let other = names;
+  let key = &other[0_u64..2_u64];
+  set w = keep(old: move w, seen: m^[key]);
+  let v = slots_new::<Box<Array<u8, 2>>, 2>();
+  let a = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move a);
+  let b = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move b);
+  let beside = &v[1_u64].inner[0_u64..2_u64];
+  set v[0_u64] = keep(old: move v[0_u64], seen: m^[beside]);
+  set other = same(old: other, seen: m^[key]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

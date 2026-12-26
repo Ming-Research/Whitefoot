@@ -275,18 +275,33 @@ impl<'unit> DeclarationInventory<'unit> {
             self.tree.coordinate(node)?,
         ))
     }
+    /// The source text of `path` on one line, quoted, with its line.
+    pub(super) fn quoted(&self, path: &crate::NodePath) -> String {
+        let text = self.tree.path_spelling(path).unwrap_or_default();
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        match self.tree.source_line(path) {
+            Ok((_, line)) => format!("`{text}` (line {line})"),
+            Err(_) => format!("`{text}`"),
+        }
+    }
     pub(super) fn unsupported<ResultValue>(
         &self,
         feature: UnsupportedSemanticFeature,
         node: NodeId,
     ) -> Result<ResultValue, CheckStop> {
+        Err(CheckStop::Unsupported(self.unsupported_at(feature, node)?))
+    }
+
+    /// The stop `unsupported` gives, for a caller that may not need it.
+    pub(super) fn unsupported_at(
+        &self,
+        feature: UnsupportedSemanticFeature,
+        node: NodeId,
+    ) -> Result<SemanticUnsupported, CheckStop> {
         let node = SemanticLocation::SourceNode(
             self.tree.path(node)?.clone(),
             self.tree.coordinate(node)?,
         );
-        Err(CheckStop::Unsupported(SemanticUnsupported {
-            feature,
-            node,
-        }))
+        Ok(SemanticUnsupported { feature, node })
     }
 }

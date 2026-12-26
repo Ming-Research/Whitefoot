@@ -585,7 +585,7 @@ theorem RowSources.solo {m : Machine P} {st : Strand P} {f : Frame P} {evs : Lis
 
 theorem Issued.local' {m u : Machine P} {st : Strand P} {p : Place} (h : Issued m u st p) :
     Local m st.id p := by
-  rcases h with w | ⟨k, o, root, _⟩
+  rcases h with ⟨w, _⟩ | ⟨k, o, root, _⟩
   · exact w.loc
   · intro act name eq
     rw [root] at eq

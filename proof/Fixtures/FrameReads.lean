@@ -140,27 +140,47 @@ def started : List StepSource := List.replicate 7 (.strand [])
   (afterSources claimedByAnother (Env.unordered {}) (started ++ [.strand [1], .strand [1]]))
   (.strand [1]) == some true
 
-/-- Context `[0]` makes a tail transfer, which leaves its first activation to
-drop; context `[1]` ends the scope of that activation's binding. -/
-def endedByAnother : Script := ⟨[
-  [ fun _ => .finish (.start (1, 0) [("x", .owned (u8 0))] none (0, 1)),
-    fun _ => .finish (.start (2, 0) [] none (0, 2)),
-    fun _ => .finish (.join (0, 3)),
+/-- The root calls function 2, which binds `x`, reads the word through `r`,
+ends the scope of `x` only where the word is 0, and makes a tail transfer,
+which leaves the activation to drop. The claim of context `[0]` decides which,
+as in `endedBeforeReturn`, so both ways come to the drop with one strand
+record. -/
+def endedBeforeDrop : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "h") (0, 2))),
+    fun a => .consume (v a "h") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .finish (.call (2, 0) [("r", .ref (v a "w"))] [] (0, 4)),
+    fun _ => .finish (.join (0, 5)),
     fun _ => .finish (.ret [(statusOwned 0)]) ],
-  [ fun _ => .finish (.tail (1, 1) [] []),
+  [ fun a => .read (v a "h") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
     fun _ => .finish (.ret []) ],
-  [ fun _ => .finish (.scopeExit [.binding ([0], 0) "x"] [] (2, 1)),
+  [ fun a => .write (v a "x") (.owned (u8 7)) (.finish (.goto (2, 1))),
+    fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p _ => .read p (handleOf fun o => .read ⟨.word o, []⟩ fun n =>
+          match n with
+          | .owned (.int _ _ 0) => .finish (.scopeExit ["x"] [] (2, 2))
+          | _ => .finish (.goto (2, 2)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.tail (2, 3) [] []),
     fun _ => .finish (.ret []) ]
 ]⟩
 
-#guard Probe.Determinism.safe endedByAnother (Env.unordered {}) 30
+/-- The machine before the drop, the word read before context `[0]` claims it
+or after. -/
+def beforeDrop (readFirst : Bool) : Option (Machine Pt) :=
+  let root := StepSource.strand []
+  let child := StepSource.strand [0]
+  afterSources endedBeforeDrop (Env.unordered {}) (List.replicate 5 root ++
+    (if readFirst then [root, child] else [child, root]) ++ List.replicate 3 child ++ [root])
+
+#guard Probe.Determinism.safe endedBeforeDrop (Env.unordered {}) 20
 
 -- The drop of a replaced activation records the scope end of the bindings
 -- that have not left scope yet [REF-2], so it reads which have.
-#guard leftOut .objects endedByAnother
-  (afterSources endedByAnother (Env.unordered {}) [.strand [], .strand [], .strand [0]])
-  (afterSources endedByAnother (Env.unordered {}) [.strand [], .strand [], .strand [0], .strand [1]])
-  (.strand [0]) == some true
+#guard leftOut .objects endedBeforeDrop (beforeDrop true) (beforeDrop false) (.strand []) == some true
 
 /-- `claimedByAnother`, context `[0]` also making an atomic statement with no
 guard on the same object after its claim. -/
@@ -299,39 +319,38 @@ def returnBesideTest : Script := ⟨[
   pure (x.events.isEmpty && x.guard.isSome && independentB unread y && !independentB x y &&
     !independentB y x && !readsAgreeB u m mb ma [1])) == some true
 
-/-! ## A scope end of a third activation
+/-! ## A scope end beside another strand's write
 
-The root waits at its join while context `[0]` ends the scope of the root's
-`x` and context `[1]` writes `x` whole, which begins a new lifetime. The two
+The root waits at its join while context `[0]` ends the scope of its `x` and
+context `[1]` writes that `x` whole, which begins a new lifetime. The two
 orders leave machines that differ only in which bindings have left scope. -/
 
-def thirdScopeEnd : Script := ⟨[
-  [ fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 1))),
-    fun _ => .finish (.start (1, 0) [] none (0, 2)),
-    fun _ => .finish (.start (2, 0) [] none (0, 3)),
-    fun _ => .finish (.join (0, 4)),
+def scopeEndBesideWrite : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [("x", .owned (u8 1))] none (0, 1)),
+    fun _ => .finish (.start (2, 0) [] none (0, 2)),
+    fun _ => .finish (.join (0, 3)),
     fun _ => .finish (.ret [(statusOwned 0)]) ],
-  [ fun _ => .finish (.scopeExit [.binding ([], 0) "x"] [] (1, 1)),
+  [ fun _ => .finish (.scopeExit ["x"] [] (1, 1)),
     fun _ => .finish (.ret []) ],
-  [ fun _ => .write (Place.binding ([], 0) "x") (.owned (u8 2)) (.finish (.goto (2, 1))),
+  [ fun _ => .write (Place.binding ([0], 0) "x") (.owned (u8 2)) (.finish (.goto (2, 1))),
     fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- The machine at which both contexts take their first step. -/
 def besideWrite : Option (Machine Pt) :=
-  afterSources thirdScopeEnd (Env.unordered {}) (List.replicate 4 (.strand []))
+  afterSources scopeEndBesideWrite (Env.unordered {}) (List.replicate 3 (.strand []))
 
-#guard Probe.Determinism.safe thirdScopeEnd (Env.unordered {}) 20
-#guard (besideWrite.bind fun m => mistaken thirdScopeEnd m (.strand [0]) (.strand [1])) == some true
-#guard (besideWrite.map (diamondBy firstIndependent thirdScopeEnd (Env.unordered {}))) == some false
-#guard (besideWrite.map (diamondAt thirdScopeEnd (Env.unordered {}))) == some true
+#guard Probe.Determinism.safe scopeEndBesideWrite (Env.unordered {}) 20
+#guard (besideWrite.bind fun m => mistaken scopeEndBesideWrite m (.strand [0]) (.strand [1])) == some true
+#guard (besideWrite.map (diamondBy firstIndependent scopeEndBesideWrite (Env.unordered {}))) == some false
+#guard (besideWrite.map (diamondAt scopeEndBesideWrite (Env.unordered {}))) == some true
 #guard (do
   let u := Env.unordered {}
   let m ← besideWrite
-  let ma ← stepAt thirdScopeEnd u m (.strand [0])
-  let mb ← stepAt thirdScopeEnd u m (.strand [1])
-  let x ← stepAt thirdScopeEnd u ma (.strand [1])
-  let y ← stepAt thirdScopeEnd u mb (.strand [0])
+  let ma ← stepAt scopeEndBesideWrite u m (.strand [0])
+  let mb ← stepAt scopeEndBesideWrite u m (.strand [1])
+  let x ← stepAt scopeEndBesideWrite u ma (.strand [1])
+  let y ← stepAt scopeEndBesideWrite u mb (.strand [0])
   pure (!alikeB x y && alikeB { x with endedBindings := [] } { y with endedBindings := [] })) == some true
 
 /-! ## A return -/
@@ -357,7 +376,7 @@ def endedBeforeReturn : Script := ⟨[
       match r with
       | .ref p _ => .read p (handleOf fun o => .read ⟨.word o, []⟩ fun n =>
           match n with
-          | .owned (.int _ _ 0) => .finish (.scopeExit [.binding a "x"] [] (2, 2))
+          | .owned (.int _ _ 0) => .finish (.scopeExit ["x"] [] (2, 2))
           | _ => .finish (.goto (2, 2)))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
@@ -416,7 +435,7 @@ def isOne : Held → Bool
 saw 0. -/
 def endedApart : Script := sharedBranch [
   fun a => .consume (v a "c") fun h =>
-    if isOne h then .finish (.scopeExit [.binding a "y"] [] (2, 5)) else .finish (.goto (2, 5)),
+    if isOne h then .finish (.scopeExit ["y"] [] (2, 5)) else .finish (.goto (2, 5)),
   fun _ => .finish (.ret []) ]
 
 /-- The reader makes a tail transfer, which ends its first activation, where
@@ -532,7 +551,7 @@ def sitesRepeat (kinds : List SiteStep) (c : Script) (env : Env) (fuel : Nat) : 
 #guard repeatsWithin .rows twoClaims {} 16
 #guard repeatsWithin .objects closeDuringStatement {} 20
 #guard repeatsWithin .objects (guardOnWord true) {} 20
-#guard repeatsWithin .objects endedByAnother {} 20
+#guard repeatsWithin .objects endedBeforeDrop {} 20
 #guard repeatsWithin .objects frozenLastHandle {} 16
 #guard repeatsWithin .objects claimedByAnother {} 24
 -- The inner site of the first member, beside the second member.
@@ -549,8 +568,8 @@ pairs the first form of `ReadsAgree` refused though they exchange are among
 them. -/
 
 #guard exchangesHold effectBesideReread {} 16
-#guard exchangesHold endedByAnother {} 20
-#guard exchangesHold thirdScopeEnd {} 20
+#guard exchangesHold endedBeforeDrop {} 20
+#guard exchangesHold scopeEndBesideWrite {} 20
 
 /-- The root and the context it started each add a handle to one word, which
 the context then claims. -/

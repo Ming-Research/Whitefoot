@@ -78,11 +78,16 @@ def inOrder (xs want : List SourcePt) : Bool :=
 /-- The first case's parameters, with releases at the scope ends of the
 handle bindings `handles` names, each a function and a binding: the stand-in
 for part L4's releases [STOR-3] that `firstCaseParams` gives the first case,
-for another program's handles of a `Shared` object. -/
+for another program's handles of a `Shared` object. What else the first case's
+parameters say of its bindings, that each is live and holds a `u64`, they do
+not say here: an assignment overwrites, and a result of a type the first case
+has not is consumed. -/
 def releasing (handles : List (String × String)) : RowParams :=
   { firstCaseParams with
+    displaced := fun _ _ _ => some .vacant
+    copyResult := Fixture.copyResult
     release := fun pt act gone =>
-      (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, Owned.handles) }
+      (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, firstCaseWalk) }
 
 /-- The code of a program's text under parameters. -/
 def codeFor (text : String) (prm : RowParams) : Option SourceCodeK :=
@@ -377,7 +382,11 @@ def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : Li
   let reads := List.replicate (if hasLaterStatement then 2 else 1) (access .read item)
   let joins := if members == [true, true] then
     [rootEvent (.join [0]), rootEvent (.join [1])] else []
-  let cleanup := [rootEvent (.scopeEnd [item.root, cell.root]), access .consume cell,
+  -- An ordinary call receives the result its statement releases, which leaves
+  -- scope on the edge the call at the block tail takes; a member receives none.
+  let received := if members.isEmpty && !hasLaterStatement then
+    [Root.binding ([], 0) (hiddenName "result0" [1, 0, 3])] else []
+  let cleanup := [rootEvent (.scopeEnd (received ++ [item.root, cell.root])), access .consume cell,
     rootEvent (.handleEnd obj), rootEvent (.endOfLife obj false)]
   problem (endsWith (some o) (if hasLaterStatement then 9 else 7)) s!"{label}: {shown (some o)}" ++
     problem (ranMembers == members) s!"{label}: unexpected overlap choices {reprStr ranMembers}" ++
@@ -463,14 +472,18 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
   let second : ObjId := ([], 1)
   let scopeEnd := EvKind.scopeEnd [cell.root]
   let consume := EvKind.access { kind := .consume, place := cell }
+  -- Where the block's last statement is a call that received its result, that
+  -- result leaves scope with the first pass's owner.
+  let received := EvKind.scopeEnd [Root.binding ([], 0) (hiddenName "result0" [1, 0, 4]), cell.root]
   let afterLoop := EvKind.access { kind := .write, place := Place.binding ([], 0) (binderName "after_loop" [2]) }
-  let expected := [EvKind.create first, scopeEnd, consume, .handleEnd first,
+  let expected := fun (atTail : EvKind) => [EvKind.create first, atTail, consume, .handleEnd first,
     .endOfLife first false, .create second, scopeEnd, consume, .handleEnd second, .endOfLife second false,
     afterLoop]
   let prm := releasing [("main", binder)]
-  let check := fun label members (o : Outcome SourcePt) =>
+  let check := fun label members (atTail : EvKind) (o : Outcome SourcePt) =>
     let m := match o with
       | .ended _ m | .stopped _ m | .outOfFuel m => m
+    let expected := expected atTail
     let events := (m.trace.toList.filter fun e => e.strand == [] && expected.contains e.kind).map (·.kind)
     problem (endsWith (some o) 1) s!"{label}: {shown (some o)}" ++
       problem (m.members.map (fun (_, key) => key.taken) == members) s!"{label}: unexpected overlap choices" ++
@@ -484,10 +497,10 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
     let code := siteCodeOf base
     problem (code.sites == [{ fn := "main", first := [1, 0, 3], count := 2 }])
       s!"expected one two-call site, got {reprStr code.sites}" ++
-    check "ordinary source code" [] (Kernel.run base {} 100) ++
-    check "site choice declined" [false, false] (Kernel.run code {} 100) ++
-    check "site choice taken" [true, true] (Kernel.run code overlapTaken 100) ++
-    check "assignment at the block tail" [] (Kernel.run control {} 100)
+    check "ordinary source code" [] received (Kernel.run base {} 100) ++
+    check "site choice declined" [false, false] scopeEnd (Kernel.run code {} 100) ++
+    check "site choice taken" [true, true] scopeEnd (Kernel.run code overlapTaken 100) ++
+    check "assignment at the block tail" [] scopeEnd (Kernel.run control {} 100)
   | _, _ => ["the text derives no tree"]
 
 #eval expectNone "scope exit after a block-tail binding" <|
@@ -1204,6 +1217,25 @@ def atomicNaming (rhs : String) : String := textOf [
   "  return std::process::exit_status(code: seen);",
   "}"]
 
+/-- A program whose atomic statement names `cells` handles of one made object,
+its block reading the first `read` of its bindings. -/
+def atomicNamingSeveral (cells read : Nat) : String := textOf ([
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  let cell = shared_new::<u8>(value: 0_u8);",
+  "  let seen = 0_u8;",
+  "  atomic " ++ ", ".intercalate ((List.range cells).map fun i => s!"v{i} = &cell") ++ " {"] ++
+  (List.range read).map (fun i => s!"    set seen = v{i}^;") ++ [
+  "  }",
+  "  return std::process::exit_status(code: seen);",
+  "}"])
+
+/-- Typing that takes every handle but a statement's first for a read-only
+handle of a state that settles once. -/
+def besideSettled : SourceTyping :=
+  { viewTyping with
+    handle := fun _ _ i => if i == 0 then .shared else .sharedRead
+    settles := fun _ _ i => i != 0 }
+
 /-- The program of `atomicNaming "value^"` whose function does not wait [WAIT-1]. -/
 def atomicWithoutWaits : String := (atomicNaming "value^").replace " waits " " "
 
@@ -1261,6 +1293,10 @@ def viewCases : List (String × String × SourceTyping × List String) := [
     { viewTyping with reachesCell := (· == ["is_set"]) }, ["SHARE-2"]),
   ("an atomic block that names its binding", atomicNaming "value^", viewTyping, []),
   ("an atomic block that names no binding of its statement", atomicNaming "1_u8", viewTyping, ["SHARE-2"]),
+  ("an atomic statement naming an object beside two settled states", atomicNamingSeveral 3 3, besideSettled, []),
+  ("an atomic statement leaving a settled state's binding unnamed", atomicNamingSeveral 3 2, besideSettled,
+    ["SHARE-2"]),
+  ("an atomic statement naming two ordinary objects", atomicNamingSeveral 2 2, viewTyping, ["SHARE-2"]),
   ("an atomic statement in a function that does not wait", atomicWithoutWaits, viewTyping, ["WAIT-1"]),
   ("a starting call assigned by set", spawnInSet, viewTyping, ["WAIT-3"]),
   ("a starting call delivered by give", spawnInGive, viewTyping, ["WAIT-3"])]

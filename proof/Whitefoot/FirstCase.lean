@@ -5,6 +5,7 @@ import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.Concurrency
 import Whitefoot.StateCode
+import Whitefoot.Release
 
 /-!
 # The first concurrent case: its statement
@@ -123,6 +124,70 @@ def refusedCaseSource : Source := readSource refusedCaseTree
 /-- The value of `std::process::ExitStatus` reporting a code. -/
 def exitStatusValue (c : Int) : Owned := .agg false 0 (.full (.int 8 false c) .nil)
 
+/-- The cells chapter 7 reads of the types of the first case and of the
+programs beside it, by the types' spellings, standing for chapter 6's (L3,
+#762) [TYPE-12, OWN-15]: the integers and `unit` are copy primitives, the exit
+status is a copy struct of a `u8`, and a `Shared` handle has no copy, its
+release is an action of its own and its state is of the type it names. -/
+def firstCaseCells : TypeCells String where
+  copy t := t == "u64" || t == "u8" || t == "unit" || t == "std::process::ExitStatus"
+  dropStatus _ := .allowed
+  fields t := if t == "std::process::ExitStatus" then ["u8"] else []
+  variants _ := []
+  elem _ := none
+  window _ := false
+  subscript _ := { injective := true, reads := false, slot := fun _ _ i => i }
+  rangeKind _ := none
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle t := t == "Shared<u64>" || t == "Shared<u8>"
+  primitive t := t == "u64" || t == "u8" || t == "unit"
+  releaseAction t := t == "Shared<u64>" || t == "Shared<u8>"
+  word := "u64"
+  state t := if t == "Shared<u64>" then some "u64" else if t == "Shared<u8>" then some "u8" else none
+
+/-- The derived release's walk of a `u64`, which is the walk of every type of
+`firstCaseCells` without owned parts (`firstCaseWalk_of`). -/
+def firstCaseWalk : Owned → List ObjId := releaseWalk firstCaseCells "u64"
+
+theorem firstCaseWalk_of {t : String} (h : t ≠ "std::process::ExitStatus") :
+    releaseWalk firstCaseCells t = firstCaseWalk := by
+  have fields : firstCaseCells.fields t = [] := by simp [firstCaseCells, h]
+  funext v
+  cases v with
+  | agg a tag ps =>
+    show walkParts (walkF firstCaseCells (Owned.agg a tag ps).size) (firstCaseCells.fields t) ps =
+      walkParts (walkF firstCaseCells (Owned.agg a tag ps).size) (firstCaseCells.fields "u64") ps
+    rw [fields]
+    rfl
+  | _ => rfl
+
+/-- The walk of the release of a call's result by the spelling of its type, for
+the types of `firstCaseCells` without owned parts; none for any other type. -/
+def firstCaseResultWalk (t : String) : Option (Owned → List ObjId) :=
+  if firstCaseCells.primitive t || firstCaseCells.handle t then some (releaseWalk firstCaseCells t) else none
+
+/-- Whether a declared result's type has copy, for the types of
+`firstCaseCells`; none for any other type. -/
+def firstCaseCopies (g : SourceFn) (i : Nat) : Option Bool :=
+  (g.resultTypes[i]?).bind fun t =>
+    if firstCaseCells.copy t then some true else if firstCaseCells.handle t then some false else none
+
+/-- The bindings of the first case that are live on an edge that leaves their
+scope, each with its function and type: every own binding but `handle`, which
+the start consumes. Each `value` is a reference and has no release. -/
+def firstCaseLive : List ((String × String) × String) :=
+  [(("wait_until_set", "cell"), "Shared<u64>"), (("main", binderName "cell" [0]), "Shared<u64>"),
+   (("main", hiddenName "lower" [1]), "u64"), (("main", hiddenName "upper" [1]), "u64"),
+   (("main", binderName "index" [1, 0]), "u64"), (("main", binderName "pending" [1, 0, 1]), "unit")]
+
+/-- The releases an edge owes by a list of the bindings live on it [STOR-3]. -/
+def releasesOf (live : List ((String × String) × String)) (pt : SourcePt) (act : ActId) (gone : List String) :
+    List (Place × (Owned → List ObjId)) :=
+  gone.filterMap fun b => (live.find? (·.1 == (pt.fn, b))).map fun e =>
+    (Place.binding act b, releaseWalk firstCaseCells e.2)
+
 /-- The parameters the rows of the first case run with, each standing in for
 the part that will give it. -/
 def firstCaseParams : RowParams where
@@ -134,26 +199,27 @@ def firstCaseParams : RowParams where
     | "std::process::exit_status", [], [.int 8 false c] => .ok (exitStatusValue c)
     | _, _, _ => tableOperation row targs xs
   -- PRE-1 gives the object operation. For this program the only created
-  -- state is a u64, so its release walk ends no handles.
+  -- state is a u64, whose derived walk its creation gives.
   callee := fun src path =>
     match path with
     | [n] =>
       if (src.fn? n).isSome then .function n
-      else if let some op := Prelude.objectOp n Owned.handles then .object op
+      else if let some op := Prelude.objectOp n firstCaseWalk then .object op
       else .unresolved s!"the callee {n} is outside the first case's resolution"
     | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
     | p => .unresolved s!"the callee {"::".intercalate p} is outside the first case's resolution"
   -- Part L4's releases [STOR-3] (`releaseParam`,
-  -- `Interface/Constructs.lean`), on the two edges of the first case that
-  -- release a value: the return of `wait_until_set` releases its parameter
-  -- `cell`, and the return of `main` releases `cell`, both handles of
-  -- `Shared<u64>`, whose walk is `Owned.handles`. No other edge releases a
-  -- value: `handle` is moved into the started call, `pending` holds `unit`,
-  -- each `value` a reference, and the loop's binder and endpoints `u64`s.
-  release := fun pt act gone =>
-    (gone.filter fun b =>
-      (pt.fn == "wait_until_set" && b == "cell") || (pt.fn == "main" && b == binderName "cell" [0])).map
-      fun b => (Place.binding act b, Owned.handles)
+  -- `Interface/Constructs.lean`): each own binding live on the edge takes
+  -- its release, also where the release does no work.
+  release := releasesOf firstCaseLive
+  -- Part L4's liveness [WIN-4]: every assignment of the first case, the
+  -- counted binder's update among them, is over a `u64` its target holds.
+  displaced := fun _ _ _ => some (.held firstCaseWalk)
+  -- Part L3's properties, and part L4's releases of a call statement's
+  -- results, by the results' declared types.
+  copyResult := firstCaseCopies
+  discarded := fun _ g => g.resultTypes.mapM firstCaseResultWalk
+  handleWalk := firstCaseWalk
   -- Part L4's path steps: the first case selects no field.
   step := fun _ _ => none
   -- Part L6's `propagate` [ERR-3]: the first case propagates nothing.
@@ -185,7 +251,8 @@ whose declared boundary reaches a one-word cell; and a result type with the drop
 def firstCaseTyping : SourceTyping where
   table := firstCaseTypes
   typeOf := fun t => if t == "u64" then 0 else 2
-  handle := fun _ _ => .shared
+  handle := fun _ _ _ => .shared
+  settles := fun _ _ _ => false
   guardReaches := fun fn _ => if fn == "wait_until_set" then [0] else []
   reachesCell := fun _ => false
   resultDrops := fun _ => true

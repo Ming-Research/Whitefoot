@@ -22,12 +22,9 @@ private def agree (cases : List (String × String × String)) : IO Unit := do
 
 private def placed (r : Rejection) : String := s!"{r.rule} {r.site.start}..{r.site.stop}"
 
-private def withTable : Kernel.L3Params :=
-  { l3Fixture with opResult := Kernel.opRowType (Kernel.Inventory.of []) [] }
-
 private def reports (p : Program) (m : ModId := bundleModule) : List Rejection :=
-  (tagged (chapter5Judgments fixtureParams ++ Kernel.chapter6Judgments fixtureParams withTable)
-    (p.typed fixtureParams withTable) m).map (·.2)
+  (tagged (chapter5Judgments fixtureParams ++ Kernel.chapter6Judgments fixtureParams l3Fixture)
+    (p.typed fixtureParams l3Fixture) m).map (·.2)
 
 private def sitesOf (rules : List String) (p : Program) : String :=
   " ".intercalate (((reports p).filter fun r => rules.contains r.rule).map placed)

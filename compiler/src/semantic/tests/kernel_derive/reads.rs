@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use crate::semantic::kernel::derive::{Outcome, contradictory_with_no_split, interval, judge};
+use crate::semantic::kernel::derive::{Outcome, contradictory_with_no_case, interval, judge};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
 use crate::semantic::kernel::relation::{Read, Relation};
@@ -177,6 +177,24 @@ fn a_judgment_that_opens_no_definition_does_not_read_a_value_back() {
     let (point, goal) = posed.goal(&mut state, "same");
     let range = (Some(Num::from(0)), Some(Num::from(i128::from(u64::MAX))));
     assert_eq!(interval(&mut state, point, only_value(&goal)).expect("an interval"), Some(range));
-    assert!(!contradictory_with_no_split(&mut state, point).expect("the basis").0);
+    assert!(!contradictory_with_no_case(&mut state, point).expect("the basis").0);
     assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
+}
+
+/// [DER-1] a write through one reference that takes one of two places at
+/// each of several levels, read through another: each level more doubles the
+/// places either may name, which are values of the problem, and the literals
+/// the theory step reads grow at most five times.
+#[test]
+fn a_write_through_one_descent_read_through_another_grows_with_the_places() {
+    let body = "  set q0^ = 5_u64;\n  let x = r0^;\n  invariant same: x == 5_u64;\n";
+    let read = [2, 3, 4, 5].map(|levels| {
+        let posed = Posed::of(&descents(levels, false, &["q", "r"], body), "descents");
+        let mut state = posed.kept.state().expect("the state forms");
+        let (point, goal) = posed.goal(&mut state, "same");
+        let judged = judge(&mut state, point, &goal).expect("judged");
+        assert!(matches!(judged.outcome, Outcome::Open { .. }), "{:?} at {levels} levels", judged.outcome);
+        judged.work.theory.literals
+    });
+    assert!(read[0] > 0 && read.windows(2).all(|pair| pair[1] <= 5 * pair[0]), "literals read: {read:?}");
 }

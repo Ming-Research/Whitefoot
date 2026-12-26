@@ -80,15 +80,16 @@ theorem firstCase_atomic_edge :
   decide +kernel
 
 /-- The join point of `pending` joins it and goes to phase 6, whose edge
-ends the scope of `pending` and `handle`, releases nothing, and goes to
+ends the scope of `pending` and `handle`, releases `pending`, and goes to
 phase 3 of the `for` statement at `[1]`, its update. -/
 theorem firstCase_join_row :
     (match firstCaseRow { fn := "main", pos := [1, 0, 1], phase := 5 } with
       | .finish (.joinOne dest next) => dest == firstCasePending && next == ({ fn := "main", pos := [1, 0, 1], phase := 6 } : SourcePt)
       | _ => false) = true ∧
     (match firstCaseRow { fn := "main", pos := [1, 0, 1], phase := 6 } with
-      | .finish (.scopeExit ends [] next) =>
-        ends == [Root.binding ([], 0) (binderName "pending" [1, 0, 1]), Root.binding ([], 0) (binderName "handle" [1, 0, 0])] &&
+      | .finish (.scopeExit ends [(owed, _)] next) =>
+        owed == firstCasePending &&
+        ends == [binderName "pending" [1, 0, 1], binderName "handle" [1, 0, 0]] &&
           next == ({ fn := "main", pos := [1], phase := 3 } : SourcePt)
       | _ => false) = true ∧
     ((firstCaseSource.fn? "main").bind fun f => (posInfo f [1]).map (·.stmt.prod)) = some "for_stmt" := by

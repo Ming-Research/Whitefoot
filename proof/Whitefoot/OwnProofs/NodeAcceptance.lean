@@ -89,19 +89,22 @@ theorem settle_eq_runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (
     · exact ⟨start, true, rfl⟩
     · exact ih _
 
-/-- Acceptance leaves neither kind of rejection of any body. -/
+/-- Acceptance leaves no kind of rejection of any body. -/
 private theorem body_clean {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} (ha : accepted tc pr prog = true)
     (hb : prog[fn]? = some b) :
     (analyzeBody tc (pr fn) b).rejections = [] ∧
-      measureRejections tc (pr fn) prog b (analyzeBody tc (pr fn) b).pass = [] := by
+      measureRejections tc (pr fn) prog b (analyzeBody tc (pr fn) b).pass = [] ∧
+      updateArgumentRejections tc (pr fn) b (analyzeBody tc (pr fn) b).pass = [] := by
   simp only [accepted, Bool.and_eq_true] at ha
   have hnil : checkOwnership tc pr prog = [] := List.isEmpty_iff.mp ha.1
   have hf := (List.getElem?_eq_some_iff.mp hb).1
   unfold checkOwnership at hnil
   have one := List.flatMap_eq_nil_iff.mp hnil fn (List.mem_range.mpr hf)
   simp only [hb] at one
-  exact List.append_eq_nil_iff.mp one
+  obtain ⟨both, later⟩ := List.append_eq_nil_iff.mp one
+  obtain ⟨own, measures⟩ := List.append_eq_nil_iff.mp both
+  exact ⟨own, measures, later⟩
 
 /-- Acceptance excludes both pass and backedge rejections in each body. -/
 theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
@@ -143,7 +146,7 @@ theorem measuresUnwritten_of_accepted {tc : TypeCells Ty} {pr : Nat → Nat → 
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
     {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
     writesMeasure prog (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e = false := by
-  have clean := (body_clean ha hb).2
+  have clean := (body_clean ha hb).2.1
   unfold measureRejections at clean
   have lj := (List.getElem?_eq_some_iff.mp hj).1
   have node := List.flatMap_eq_nil_iff.mp clean j (List.mem_range.mpr lj)

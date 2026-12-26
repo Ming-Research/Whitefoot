@@ -247,10 +247,6 @@ No statement of part L12 names these theorems. Each rests on the three axioms of
 #guard_msgs (whitespace := lax) in
 #print axioms Kernel.StepSquare.commute
 
-/-- info: 'Kernel.FrameSample.repeats_call' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms Kernel.FrameSample.repeats_call
-
 /-- info: 'Kernel.FrameSample.repeats_share' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms Kernel.FrameSample.repeats_share

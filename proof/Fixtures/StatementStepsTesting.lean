@@ -16,10 +16,9 @@ const is selected by its value [GRAM-12, CONST-2], and a call that makes an
 object gives its handle to whatever takes the call's value [EXEC-2].
 
 The programs with shared objects run under the first concurrent case's
-setting, whose types have handles, and the others under the fragment's. The
-stand-in derivation reads no value past a write beside it and no field of a
-call's result (`IntervalTheory.readTerm`), so what a postcondition says of one
-result, and which places an exchange leaves alone, are read from the state. Each
+setting, whose types have handles, and the others under the fragment's. What a
+postcondition says of one result, and which places an exchange leaves alone,
+are read from the state's facts and versions, not asked of the derivation. Each
 control changes one step of the code, or drops one edge of it, and is found.
 -/
 

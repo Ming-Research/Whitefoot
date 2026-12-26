@@ -20,10 +20,12 @@ use super::super::entailment::{
     RangeEndpointReading, SourceProofCertificateFailure, TermRead, separation_form,
 };
 use super::super::goal::{GoalExpression, GoalOperation};
-use super::super::model::{CheckedFunction, CheckedNumericType, FunctionId};
+use super::super::model::{
+    CheckedFunction, CheckedNumericType, CheckedReferencePreservationUse, FunctionId,
+};
 use super::super::obligations::{ObligationRecord, RecordAnswer};
 use super::control::SHARE2_PROVE_THE_HANDLE_PLACES_APART;
-use super::{CheckStop, references, repairs};
+use super::{CheckStop, repairs};
 
 /// One position in the causal order in which obligations are decided.
 ///
@@ -218,6 +220,7 @@ impl<'unit> DeclarationInventory<'unit> {
             kind: SemanticIssueKind::RedundantCondition {
                 residual: outcome.residual.clone(),
                 decided: if decided { "True" } else { "False" }.to_owned(),
+                disposition: None,
                 facts: outcome.facts.clone(),
                 mechanical_fix: format!("{repair}{facts}"),
             },
@@ -630,6 +633,7 @@ impl<'unit> TypeContext<'unit> {
                 | SemanticRule::Eff5
                 | SemanticRule::Hold1
                 | SemanticRule::Op11
+                | SemanticRule::Own1
                 | SemanticRule::Ref2
                 | SemanticRule::Ref4
                 | SemanticRule::Share2,
@@ -921,9 +925,14 @@ impl<'unit> TypeContext<'unit> {
                     mechanical_fix: super::held::REPAIR.to_owned(),
                 }
             }
-            (SemanticRule::Eff5 | SemanticRule::Op11 | SemanticRule::Share2 | SemanticRule::Ref2, family) => {
-                separation_kind(function, rule, family, residual)?
-            }
+            (
+                SemanticRule::Eff5
+                | SemanticRule::Op11
+                | SemanticRule::Share2
+                | SemanticRule::Ref2
+                | SemanticRule::Own1,
+                family,
+            ) => separation_kind(function, rule, family, residual)?,
             (SemanticRule::Ref4, ObligationFamily::RangeFormation) => {
                 SemanticIssueKind::UndischargedRangeFormationObligation {
                     mechanical_fix: repairs::range_formation(&case),
@@ -1299,18 +1308,30 @@ fn separation_kind(
                 mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
             }
         }
-        (SemanticRule::Ref2, ObligationFamily::ReferencePreservation(query)) => {
+        (SemanticRule::Ref2 | SemanticRule::Own1, ObligationFamily::ReferencePreservation(query)) => {
             let use_site = function
                 .call_separations
                 .get(query as usize)
                 .and_then(|query| query.reference_use.as_ref())
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            SemanticIssueKind::InvalidReferenceUse {
-                binder: use_site.binder.clone(),
-                event: use_site.event,
-                mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
-            }
+            unpreserved_use(use_site, use_site.event)
         }
         _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
     })
+}
+
+/// The rejection of a use an event leaves unproved: of a reference [REF-2],
+/// or of a value read where the event may have moved it out [OWN-1].
+pub(super) fn unpreserved_use(used: &CheckedReferencePreservationUse, event: &'static str) -> SemanticIssueKind {
+    if used.value {
+        SemanticIssueKind::UseAfterMove {
+            mechanical_fix: used.repair,
+        }
+    } else {
+        SemanticIssueKind::InvalidReferenceUse {
+            binder: used.binder.clone(),
+            event,
+            mechanical_fix: used.repair.to_owned(),
+        }
+    }
 }

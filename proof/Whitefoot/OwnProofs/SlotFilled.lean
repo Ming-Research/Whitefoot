@@ -166,8 +166,7 @@ theorem single {a : StepR Ty} {z : Sel}
     | some u => exact ⟨u, rfl⟩
   | measure i =>
     apply atField i sel
-    simp only [RowEdit.parentFits, Bool.and_eq_true] at checked
-    obtain ⟨u, base⟩ := Option.isSome_iff_exists.mp checked.1
+    obtain ⟨u, base, _⟩ := any_witness checked
     exact ⟨u, (RowEdit.storage_facts base).1⟩
   | index t j =>
     have base : RowEdit.storageAt tc s rt q = some t := by

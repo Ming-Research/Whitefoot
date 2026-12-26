@@ -114,7 +114,7 @@ private theorem field_fit {i : Nat} {fs : List Ty}
       | cons u us =>
         simp only [hv] at ht shape
         rw [ht] at shape
-        exact shape
+        exact (Bool.and_eq_true_iff.mp shape).2
     obtain ⟨a, ha, hfit⟩ := part_fit hparts hp
     rw [hi] at ha
     cases ha

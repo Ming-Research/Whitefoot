@@ -199,7 +199,6 @@ structure Facts (e : SuccessfulEntry) : Prop where
   args : ArgumentsPass e.pr e.l3 e.p
   decls : Declarations e.inv
   fields : FieldProjection e.pr e.l3 e.p
-  types : BoundaryConstTypes
 
 theorem Facts.written (facts : Facts e) (reach : e.reaches i)
     (defined : Defined e.pr e.l3 e.p i.fn sc) (used : Use sc s a)
