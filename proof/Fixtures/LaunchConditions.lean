@@ -156,21 +156,23 @@ def pairReading : LaunchReading Pt Q Nat where
 
 def pairJudges : Judges Q := judges (byOwn7 pairState)
 
-/-- The judgment permits the two members to overlap. -/
-theorem pairPermitted : (pairReading.views (0, 1)).permits pairJudges = true := by decide +kernel
+-- The judgment permits the two members to overlap.
+#guard (pairReading.views (0, 1)).permits pairJudges
 
 /-- What a launching machine shows: the point of the launch, well-formed
-references, the state's answer true, and the slots the two calls reach. -/
+references, the state's answer true, the slots the two calls reach, and a
+trace with no race. -/
 def launchOk (m : Machine Pt) (f : Frame Pt) : Bool :=
   f.point == (0, 1) && heldWellFormed m.store f.act &&
     (Query.ltLen 0 w).holds SuffixCounter.tcA (pairReading.val m f) m.store f.act &&
     (standsB pairReading m f (Loc.path wNext).duringCall &&
       (placesB pairReading m f (Loc.path wNext).duringCall).contains (slot wPlace 2)) &&
     (standsB pairReading m f (Loc.path wAt).duringCall &&
-      (placesB pairReading m f (Loc.path wAt).duringCall).contains (slot wPlace 1))
+      (placesB pairReading m f (Loc.path wAt).duringCall).contains (slot wPlace 1)) &&
+    !racesE m.trace.toList
 
 def pairNode (m : Machine Pt) : Bool :=
-  !races m.trace && m.strands.all fun st =>
+  m.strands.all fun st =>
     match st.frames with
     | [] => true
     | f :: _ =>
@@ -183,19 +185,21 @@ theorem pairWalk :
       true := by
   decide +kernel
 
-theorem pair_launch {m₀ : Machine Pt} {f : Frame Pt} (h : LaunchingAt pairCode takeAll m₀ f) :
-    launchOk m₀ f = true := by
-  have node := walk_reaches pairWalk (reaches_unordered h.reached)
-  obtain ⟨st, _, _, _, there, _, _, ⟨_, frames⟩, _, _, row⟩ := h.site
-  have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp node).2 st (List.mem_of_find?_eq_some there)
+theorem pair_launch {m₀ : Machine Pt} {st : Strand Pt} {f : Frame Pt} {members : List (Pt × List (String × Held))}
+    {cells : List Cell} {next : Pt} (reached : Reaches pairCode takeAll (Machine.start pairCode) m₀)
+    (site : AtSite pairCode m₀ st f members cells next) : launchOk m₀ f = true := by
+  have node : pairNode m₀ = true := walk_reaches pairWalk (reaches_unordered reached)
+  obtain ⟨there, _, _, ⟨_, frames⟩, _, _, row⟩ := site
+  unfold pairNode at node
+  have here := List.all_eq_true.mp node st (List.mem_of_find?_eq_some there)
   simp only [frames, row] at here
   exact here
 
 theorem pairFacts : LaunchFactsHold pairCode takeAll pairJudges pairReading := by
-  intro m₀ f launching
-  have ok := pair_launch launching
+  intro m₀ f ⟨reached, _, _, _, _, _, site⟩
+  have ok := pair_launch reached site
   simp only [launchOk, Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨_, held⟩, below⟩, _⟩, _⟩ := ok
+  obtain ⟨⟨⟨⟨⟨_, held⟩, below⟩, _⟩, _⟩, _⟩ := ok
   refine ⟨SuffixCounter.lawfulA, fun q _ says => ?_, fun _ _ _ answered _ _ => ?_, held⟩
   · have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
     subst e
@@ -211,11 +215,11 @@ theorem pairWidened : WidenedApartHolds pairCode takeAll pairJudges pairReading 
 /-- The pair meets the conditions, so what its judges separate is apart. -/
 theorem pairSeparate :
     LaunchesSeparate pairCode takeAll pairJudges pairReading.views (launchDenotes pairReading) := by
-  refine launchesSeparate_of_runs (fun m₀ f launching => ?_)
+  refine launchesSeparate_of_runs (fun m₀ f ⟨reached, _, _, _, _, _, site⟩ => ?_)
     (fun _ f _ => separatesAt_own7 pairReading f.point fun _ => rfl) pairFacts pairWidened
-  have ok := pair_launch launching
+  have ok := pair_launch reached site
   simp only [launchOk, Bool.and_eq_true, beq_iff_eq] at ok
-  rw [ok.1.1.1.1]
+  rw [ok.1.1.1.1.1]
   exact ⟨_, rfl⟩
 
 /-- The conclusion is not empty: an execution launches the pair, where the
@@ -223,25 +227,18 @@ append stands for the free slot and the read for the slot it reads. -/
 theorem pairStandsFor : ∃ m₀ f, LaunchingAt pairCode takeAll m₀ f ∧
     launchDenotes pairReading m₀ f 0 wNext (slot wPlace 2) ∧
     launchDenotes pairReading m₀ f 1 wAt (slot wPlace 1) := by
-  have taken {A : Type} {o : Option A} {d : A} (h : o.isSome = true) : o = some (o.getD d) := by
-    cases o with
-    | none => cases h
-    | some _ => rfl
-  have first := taken (d := {})
-    (show (stepAt pairCode takeAll (Machine.start pairCode) (.strand [])).isSome = true by decide +kernel)
-  have shown : ((stepAt pairCode takeAll (Machine.start pairCode) (.strand [])).getD {}).sitePoint?
-      pairCode [] 0 = some (0, 1) := by decide +kernel
+  have shown : ((stepAt pairCode takeAll (Machine.start pairCode) (.strand [])).bind
+      fun m => m.sitePoint? pairCode [] 0) = some (0, 1) := by decide +kernel
+  obtain ⟨m, first, point⟩ := Option.bind_eq_some_iff.mp shown
   obtain ⟨m₀, st, f, members, cells, next, start, _, site, _⟩ :=
-    LaunchViews.sitePoint_site (.step _ _ _ _ first (.refl _)) shown
-  have free := (Bool.and_eq_true_iff.mp (walk_reaches pairWalk (reaches_unordered start))).1
+    LaunchViews.sitePoint_site (.step _ _ _ _ first (.refl _)) point
+  have ok := pair_launch start site
+  simp only [launchOk, Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨⟨⟨point, _⟩, _⟩, append⟩, read⟩, free⟩ := ok
   have launching : LaunchingAt pairCode takeAll m₀ f :=
     ⟨start, fun race => by
-      have race : races m₀.trace = true := race
-      rw [race] at free
+      rw [racesE_of_races race] at free
       cases free, st, members, cells, next, site⟩
-  have ok := pair_launch launching
-  simp only [launchOk, Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨point, _⟩, _⟩, append⟩, read⟩ := ok
   have view : pairReading.views f.point = twoMembers [wNext, wLen] wAt := by
     rw [beq_iff_eq.mp point]
     rfl
