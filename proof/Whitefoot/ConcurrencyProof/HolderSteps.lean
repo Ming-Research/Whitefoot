@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.EndingSteps
 import Whitefoot.ConcurrencyProof.HandleHolders
+import Whitefoot.ConcurrencyProof.HandleLeaves
 import Whitefoot.ConcurrencyProof.HandleMoves
 
 /-! # What one step does around a creation and the ends of handles (#1950)
@@ -281,7 +282,7 @@ theorem only_place (reach : Reaches c env (Machine.start c) m) (counted : Handle
     · exfalso
       have there : In m.store p' o := of_decide_eq_true held
       obtain ⟨t, put⟩ : ∃ t, m.store.put p none = some t :=
-        StorePut.putDefined (x := none) (ReplayRelease.existsOfGet countable.bound here) fun _ e => by cases e
+        StorePut.putDefined (x := none) (StorePut.existsOfGet countable.bound here) fun _ e => by cases e
       have count := HandleCount.put_count countable.unique put o
       have g : m.store.get? p = some (.owned (.handle o)) := here
       have unit : HandleCount.heldCount o (some (.owned (.handle o))) = 1 := by
@@ -289,7 +290,7 @@ theorem only_place (reach : Reaches c env (Machine.start c) m) (counted : Handle
       have zero : HandleCount.heldCount o none = 0 := rfl
       rw [g, unit, zero] at count
       have rest := HandleCells.count_pos (o := o)
-        ((HandleSteps.Edit.apart put fun c => eq (HandleSteps.in_leaf here there c)).mpr there)
+        ((HandleSteps.Edit.apart put fun c => eq (HandleLeaves.Leaf.bottom here there c)).mpr there)
         (by simp [Held.handleList, Owned.handles])
       omega
   | result t =>
