@@ -37,11 +37,11 @@ strand is stuck for a reason chapter 9's judgments exclude (`L6Stuck`). This
 is the form the first safety theorem (part L14) takes it in. -/
 def CallStepsProgress : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (tc : TypeCells T) (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (why : String),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r →
-    ValuesWellTyped c prog r env → TypeValuesExact r →
+    ValuesWellTyped tc c prog r env → TypeValuesExact tc r →
     ReturnsLeaveNoReleaseWork c env → DestinationsExist c env → ChildrenJoinedBeforeLeave c env →
     Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.stuck why) → ¬ L6Stuck why
 
@@ -102,7 +102,22 @@ def RowApartHoldsAt {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P
     (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    RowApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+    RowApartOn (fun _ => True) f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+
+/-- `RowApartHoldsAt` of the parameters whose arguments are kept up to machine
+`m` (`ParamKept`): of two reference parameters, both. Beside a named constant
+or the state an atomic statement opens it speaks of every one. -/
+def KeptRowApartAt {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    RowApartOn (ParamKept m f.boundary) f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+
+/-- Where no permission was taken, that is all of `RowApartHoldsAt`. -/
+theorem KeptRowApartAt.all {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] {c : C} {env : Env}
+    {prog : Prog T K} {r : Realization T P} {m : Machine P} (h : KeptRowApartAt c env prog r m) (inOrder : NoneTaken m) :
+    RowApartHoldsAt c env prog r m :=
+  fun s st fr fn i f run site hf p q y _ => h s st fr fn i f run site hf p q y fun _ _ _ _ => ⟨.inr inOrder, .inr inOrder⟩
 
 /-- The same of a range whose upper end the length of its window may have
 passed (`RowRangesApartOn`), at every running frame of machine `m`. -/
@@ -114,7 +129,10 @@ def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [ContractReads K] [Co
 
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
 function's row and contract hold apart (`rowApart`) are apart at any running
-frame of it, in an execution of code that realizes an accepted program. The
+frame of it, in an execution of code that realizes an accepted program
+(`KeptRowApartAt`). It says so of every parameter where no parallel group's
+permission was taken in the execution (`KeptRowApartAt.all`), and of those the
+function's row names otherwise. The
 premises speak of the program's reading, of the machine `m` at turn `p` of an
 execution (`RunTo`) and of those passed on the way to it, so an induction over
 the execution can take it for the answers at `m`.
@@ -134,7 +152,10 @@ its starter's covers [WAIT-2], and the entry's first activation those the call
 beside a named constant is apart since no call passes a constant to a
 parameter its callee writes (`ConstArgsUnwritten`, CONST-2), and one beside
 the state an atomic statement of the function opens by
-`ParametersMissOpenedStatesAt`. -/
+`ParametersMissOpenedStatesAt`. A callee's parameter its row names is passed
+storage of the caller's own, or of a parameter the caller's row names in turn
+(`CallProof.caller_names`), so what the two kinds of execution keep goes from
+caller to callee. -/
 def RowApartSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat),
@@ -143,9 +164,9 @@ def RowApartSound : Prop :=
     PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) → RunTo c env ms p →
     (∀ n, Reaches c env n (ms p) →
       CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
-    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n) →
+    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → CallsJudgedTrulyAt c env prog r n) →
     EntryCallMade c prog r e → ArgumentsStillSelectAt c env prog r e ms p →
-    RowApartHoldsAt c env prog r (ms p)
+    KeptRowApartAt c env prog r (ms p)
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere, at
 one machine. Where the state's own answers and the row's are true there
@@ -247,9 +268,9 @@ its scrutinee's type by exactly one arm, given that the types' values are
 what part L3 says they are and that the labels are of the type's kind
 (`LabelsOfType`). -/
 def MatchSelectsExactlyOne : Prop :=
-  ∀ (T P : Type) [TypeSys T] (r : Realization T P) (t : T) (arms : List (List Label))
-    (hasElse : Bool) (v : Owned),
-    TypeValuesExact r → LabelsOfType t arms → err2Check t arms hasElse = none → TypeSys.values t v →
+  ∀ (T P : Type) [DecidableEq T] [TypeSys T] (tc : TypeCells T) (r : Realization T P) (t : T)
+    (arms : List (List Label)) (hasElse : Bool) (v : Owned),
+    TypeValuesExact tc r → LabelsOfType t arms → err2Check t arms hasElse = none → fitsTy tc t v = true →
     armsSelecting (r.variantOf t v) v.intValue arms hasElse = 1
 
 /-- ERR-3: the forwarding construct dispatches its operand's variant. Read by

@@ -354,7 +354,8 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
         rw [eq] at along'' valid
         exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along'' valid (.refl _) fun _ mem => mem
       · intro stood
-        refine does_displaced row along' edge' (fits _ _ edge') written (spare _ before c last acc along' edge'.before stood)
+        refine does_displaced row along' edge' (fits _ _ edge') written
+          (spare _ before c last acc along' edge'.before stood)
           (by have := unnamed _ edge'; rw [State.applyAll_append] at this; exact this) stood
           fun d last' t acc along'' valid beside => ?_
         rw [eq] at along'' valid

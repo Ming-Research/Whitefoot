@@ -93,8 +93,8 @@ variable {self : Boundary T K} {o : OverlapAt T} {s : Store} {act : ActId}
 /-- What a written entry selects is away from each compared path of another
 parameter. -/
 theorem Entered.away {y y' : String} {q : Place} (h : Entered self o val s act y q)
-    (whole : RowApartOn self o val s act) (below : RowRangesApartOn self o val s act) (ne : y ≠ y') {b : Bool}
-    {c : CodePath} {ts : List (StepR T)} (hc : (b, c) ∈ comparedCovers self)
+    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
+    (ne : y ≠ y') {b : Bool} {c : CodePath} {ts : List (StepR T)} (hc : (b, c) ∈ comparedCovers self)
     (res : o.resolve c = some (.path ⟨.refParam y', ts⟩)) (nd : .deref ∉ ts) {x : Sel}
     (root : rootSel s act (.refParam y') = some x) : Away o.tc val s q x ts := by
   obtain ⟨c', ps, x', X, hc', res', nd', root', now, hq⟩ := h
@@ -102,8 +102,8 @@ theorem Entered.away {y y' : String} {q : Place} (h : Entered self o val s act y
 
 /-- What a written entry selects is apart from a place that stands where the row
 holds its parameters apart from every place of the kind. -/
-theorem Entered.beside {y : String} {q : Place} (h : Entered self o val s act y q) (whole : RowApartOn self o val s act)
-    (below : RowRangesApartOn self o val s act) {r : SRoot} {w : Place} (root : rootSel s act r = some (.one w))
+theorem Entered.beside {y : String} {q : Place} (h : Entered self o val s act y q)
+    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act) {r : SRoot} {w : Place} (root : rootSel s act r = some (.one w))
     (apart : ∀ c ts, (true, c) ∈ comparedCovers self → o.resolve c = some (.path ⟨.refParam y, ts⟩) → .deref ∉ ts →
       rowApart self o ⟨.refParam y, ts⟩ ⟨r, []⟩ = true) : q.overlaps w = false := by
   obtain ⟨c, ts, x, X, hc, res, nd, hx, now, hq⟩ := h
@@ -111,13 +111,13 @@ theorem Entered.beside {y : String} {q : Place} (h : Entered self o val s act y 
     stands_of root List.not_mem_nil ⟨rfl, rfl⟩
   have h : X.Apart (.one w) := by
     rcases selects_of hx nd now with h | h
-    · exact (whole _ _ _ (Or.inl (apart c ts hc res nd)) stands).1 X h
+    · exact (whole _ _ _ everyKept (Or.inl (apart c ts hc res nd)) stands).1 X h
     · exact (below _ _ X (Or.inl (apart c ts hc res nd)) h).1 _ (Or.inl stands)
   exact h.1 q (Sel.places_reach hq) w (Sel.places_reach (List.mem_singleton.2 rfl))
 
 /-- A named constant is apart from a place under a written entry. -/
 theorem Placed.constant {y : String} {p : Place} (h : Placed self o val s act y p)
-    (whole : RowApartOn self o val s act) (below : RowRangesApartOn self o val s act) (k : String) :
+    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act) (k : String) :
     p.overlaps ⟨.constant k, []⟩ = false := by
   obtain ⟨q, entered, cov⟩ := h
   refine ov_apart_of_covers (entered.beside whole below (r := .constant k) rfl fun c ts hc res nd => ?_) cov
@@ -138,7 +138,7 @@ theorem Placed.constant {y : String} {p : Place} (h : Placed self o val s act y 
 /-- The state an atomic statement of the function opened is apart from a place under
 a written entry. -/
 theorem Placed.opened {y : String} {p w : Place} (h : Placed self o val s act y p)
-    (whole : RowApartOn self o val s act) (below : RowRangesApartOn self o val s act) {b : String}
+    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act) {b : String}
     (param : y ∈ self.refParams) (opens : b ∈ o.opened) (root : rootSel s act (.state b) = some (.one w)) :
     p.overlaps w = false := by
   obtain ⟨q, entered, cov⟩ := h
@@ -225,7 +225,7 @@ theorem goes_from {idx : String → Option Int} {r : ObservationPath} {ts : List
 parameter selects in the store the row began from. -/
 theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
-    (whole : RowApartOn self o val s act) (below : RowRangesApartOn self o val s act)
+    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
     (since : ∀ e ∈ D, Sourced self o val s act e) {root ver : String} (hd : S.formal? root = some d)
     (hver : S.rootVer root = some ver) (hty : S.tyOf ver = some ty) {p : Place}
     (typed : (RowEdit.addressTy tc a.store rt p).isSome = true) (attributed : attributedWrite S a root p true = true) :
@@ -304,7 +304,7 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
 of it. -/
 theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
-    (whole : RowApartOn self o val s act) (below : RowRangesApartOn self o val s act)
+    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
     (since : ∀ e ∈ D, Sourced self o val s act e) {ver : String} (hty : S.tyOf ver = some ty) {p : Place}
     (typed : (RowEdit.addressTy tc a.store rt p).isSome = true)
     (source : (∃ y, y ≠ d.parameter ∧ Placed self o val s act y p) ∨ Outside self s act p) :

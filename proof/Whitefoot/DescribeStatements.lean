@@ -27,7 +27,7 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    that is undefined, which acceptance excludes, an activation's beginning and
    its calls keep the ways to what its references select, each live reference has
    one selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first into parts (#2096, #2010, #2025, #2026 and #2033),
+   divides the first into parts (#2096, #2010, #2025, #2026, #2033, #2153 and #2154),
    `ClauseReadStatements.lean` the third (#2028 to #2030), and the last is
    #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
@@ -1058,7 +1058,8 @@ variable {R : Reader}
 a start, over the node of chapter 9's view the point stands at.
 `comparedCallsApart` (`DescribeProof/ComparedCalls.lean`) proves it at one
 machine from the answers of the states there and of the function's row
-(`RowApartHoldsAt`); #1967 takes it of the machines so far, in the induction
+(`RowApartHoldsAt`, which `RowApartSound` gives where no parallel group's
+permission was taken); #1967 takes it of the machines so far, in the induction
 that gives those answers. The start of an execution is no step: what its
 arguments meet is the trusted base's. -/
 def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Machine SourcePt) : Prop :=
@@ -1101,7 +1102,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   ownership : OwnershipPremises w src env
   calls : CallPremises w src env
   contexts : ContextPremises w src env
-  rows : RowPremises (R := R) src env
+  rows : RowPremises w src env
   callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m

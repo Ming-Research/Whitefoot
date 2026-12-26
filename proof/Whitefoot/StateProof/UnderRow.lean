@@ -70,10 +70,12 @@ theorem rowApart_of {K : Type} [ContractReads K] {self : Boundary T K} {o : Over
   rw [plain nd, plain nd', one, two, bne_iff_ne.2 ne]
   rfl
 
+theorem everyKept {a b : SRoot} : RootsKept (fun _ => True) a b := fun _ _ _ _ => ⟨trivial, trivial⟩
+
 /-- A place under what one parameter's written entry selects now is away from
 the path of another parameter's entry. -/
 theorem away_of_rowApart {K : Type} [ContractReads K] {self : Boundary T K} {o : OverlapAt T} {st : Store}
-    {act : ActId} (whole : RowApartOn self o val st act) (below : RowRangesApartOn self o val st act)
+    {act : ActId} (whole : RowApartOn (fun _ => True) self o val st act) (below : RowRangesApartOn self o val st act)
     {P : RPlace T} {y : String} {ts : List (StepR T)} (apart : rowApart self o P ⟨.refParam y, ts⟩ = true)
     {X x : Sel} (hX : P.Stands o.tc val st act X ∨ P.StandsBelow o.tc val st act X) {q : Place} (hq : q ∈ X.places)
     (root : rootSel st act (.refParam y) = some x) (nd : .deref ∉ ts) : Away o.tc val st q x ts := by
@@ -82,14 +84,14 @@ theorem away_of_rowApart {K : Type} [ContractReads K] {self : Boundary T K} {o :
     have h : X.Apart Y := by
       rcases hX with hX | hX
       · rcases hY with hY | hY
-        · exact (whole P _ Y (Or.inl apart) hY).1 X hX
+        · exact (whole P _ Y everyKept (Or.inl apart) hY).1 X hX
         · exact ((below _ P Y (Or.inr apart) hY).1 X (Or.inl hX)).swap
       · exact (below P _ X (Or.inl apart) hX).1 Y hY
     exact h.1 q (Sel.places_reach hq) e (Sel.places_reach he)
   · have hw := stands_of (act := act) root (fun hm => nd (List.mem_of_mem_take hm)) hw
     have h : X.clears (.one w) := by
       rcases hX with hX | hX
-      · exact (whole _ P X (Or.inr apart) hX).2 k _ hw
+      · exact (whole _ P X everyKept (Or.inr apart) hX).2 k _ hw
       · exact (below P _ X (Or.inl apart) hX).2 k _ hw
     exact Bool.eq_false_iff.2 fun hc => Bool.eq_false_iff.1 (Bool.or_eq_false_iff.1 h).1
       (List.any_eq_true.2 ⟨q, hq, hc⟩)
