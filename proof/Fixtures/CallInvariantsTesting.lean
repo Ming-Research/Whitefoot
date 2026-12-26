@@ -1,4 +1,5 @@
 import Fixtures.Calls
+import Fixtures.CallReadings
 import Fixtures.Invariants
 import Whitefoot.StateCallsAgree
 
@@ -125,5 +126,62 @@ def accepts (name other : String) : Bool :=
 #guard accepts "k" "x"
 #guard (footprint (beside "k") [.ref [loc "z"], .ref [loc "x"], .ref [loc "x"]]).all (·.arg == 0)
 #guard ((beside "k").contractPaths "k").isEmpty
+
+/-! ## Both views of such a function
+
+The states' view and chapter 9's name the same contract reads below each
+reference parameter, whatever name the callee gives it: `CallReading` asks it
+of every function, and a parameter spelled as the clause's bound variable has
+none of its own [EFF-5, REL-3, TYPE-6]. -/
+
+namespace Views
+
+/-- `helper(<first>: &Zeroes, <second>: &u64, other: &u64) -> made: u64 writes(other)`.
+The struct's invariant is given beside the text, as `judged` takes it. -/
+def text (first second : String) : String := DeclaredPlaces.program
+  ("struct Zeroes {\n  cells: Array<u64, 4>;\n}\n\n" ++
+    s!"fn helper({first}: &Zeroes, {second}: &u64, other: &u64) -> made: u64 writes(other) \{\n" ++
+    "  set other^ = 0_u64;\n  return 1_u64;\n}\n\n") []
+
+def zeroes : Whitefoot.Ty := .named ["Zeroes"]
+
+/-- `forall zero(k in 0..c.cells.len): c.cells[k] == 0`, over its binder `c`. -/
+def zero : Stated := .range
+  { name := "zero",
+    binders := [{ var := "k", lo := .lit 64 false 0, hi := .measure (.field (.name "c") "cells") "len" }],
+    guards := [],
+    concl := [.cmp .eq (.index (.field (.name "c") "cells") (.name "k")) (.lit 64 false 0)] }
+
+/-- The types' reads: `Zeroes` carries `zero`, or, where `carries` is false,
+nothing. -/
+@[instance_reducible]
+def types (carries : Bool) : TypeSys Whitefoot.Ty where
+  values _ _ := True
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads t x requirement :=
+    if carries && t == zeroes then
+      Lifted.reads [] x requirement (⟨[], zeroes, 0, CarryProbe.zero⟩ : Lifted Whitefoot.Ty)
+    else []
+
+def helper (first second : String) : Boundary Whitefoot.Ty RelClause :=
+  { params := [⟨first, .ref, zeroes⟩, ⟨second, .ref, .int .u64⟩, ⟨"other", .ref, .int .u64⟩], results := [.int .u64],
+    row := [⟨.writes, "other", []⟩], waits := false, requires := [], ensures := [], supplied := false }
+
+/-- What `helper`'s boundary does not meet of its source. -/
+def judged (first second : String) (carries : Bool := true) : Option (List String × Bool) :=
+  letI := types carries
+  CallReadings.judged (text first second) "helper" id (helper first second) [(zeroes, "c", zero)]
+
+#guard judged "part" "flag" == some ([], true)
+#guard judged "part" "k" == some ([], true)
+#guard judged "k" "c" == some ([], true)
+#guard judged "c" "k" == some ([], true)
+-- A chapter 9 view that leaves the invariant out is refused.
+#guard judged "part" "k" (carries := false) == some (["contract"], false)
+
+end Views
 
 end CallInvariantsTesting
