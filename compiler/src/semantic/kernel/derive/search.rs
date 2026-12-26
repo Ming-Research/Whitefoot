@@ -273,13 +273,17 @@ impl<'p> Branch<'p> {
     /// `None` where they are consistent, which a point at which `more` is
     /// true, or one moved to where it is, shows without the theory step.
     fn refutes(&mut self, more: &[Literal], work: &mut Work) -> Option<Tags> {
-        if self.points.iter().flatten().any(|point| point.holds_all(more)) {
+        // An equality can make two domain atoms one, which no point's literals
+        // show, so a point answers one only where it tells them apart.
+        let equates = more.iter().any(|literal| literal.rel == Rel::Eq);
+        let apart = |point: &Point| !equates || self.held.tells_domains_apart(point);
+        if self.points.iter().flatten().any(|point| point.holds_all(more) && apart(point)) {
             return None;
         }
         if !more.iter().any(|literal| matches!(literal.rel, Rel::Domain { .. })) {
             let wanted = more.iter().collect::<Vec<_>>();
             let mut points = self.points.iter().flatten().rev();
-            if let Some(point) = points.find_map(|point| self.held.moved(point.as_ref().clone(), &wanted)) {
+            if let Some(point) = points.find_map(|point| self.held.moved(point.as_ref().clone(), &wanted).filter(apart)) {
                 self.keep(Rc::new(point));
                 return None;
             }
@@ -572,7 +576,8 @@ impl<'p> Run<'p> {
         if let Some((holds, tags)) = branch.truth(literal) {
             return Some(Answer { holds, tags, new: false });
         }
-        // Only a domain atom or its negation among the literals decides it.
+        // Only a domain atom among the literals that is it or its negation
+        // over the solutions decides it.
         if matches!(literal.rel, Rel::Domain { .. }) {
             return None;
         }
