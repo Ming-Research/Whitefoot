@@ -28,6 +28,9 @@ structure HeldRun where
   ofReference : Bool
   /-- Whether its path starts at the elements a range parameter captured. -/
   ofParameter : Bool
+  /-- Whether the target's path leads to an element. It leads to none of the
+  run a parameter was given, whose storage the callee has no root of. -/
+  placed : Bool
   inSlots : Bool
   /-- Whether the words of the length in place of the elements would lie so. -/
   words : Bool
@@ -48,6 +51,7 @@ def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
       let .range _ es _ ← contentIn memo ver | none
       let selected : List RefTarget := (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo)
       return selected.map fun (t : RefTarget) =>
+        let past := t.past σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (st.tyOf t.ver)
         let slotted := fun (es : List Place) => es.all fun q =>
           t.inSlot σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (st.tyOf t.ver) q
         { size := es.length, saved := t.capture.isSaved
@@ -55,6 +59,7 @@ def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
             | .interval _ _ _ (some _) => true
             | _ => false
           ofParameter := t.projection.isSome && t.path.isEmpty
+          placed := es.any fun q => (past q).isSome
           inSlots := slotted es, words := slotted (es.map wordBeside) }
     found.getD []
 
@@ -92,17 +97,18 @@ def ofParameter := program ("fn work(part: &[u64]) -> made: u64 writes(part) {\n
     "  return 3_u64;\n}\n\n")
   (lines ([four, "work(part: &v[0_u64..4_u64]);"] ++ reads))
 
-/-- Each run lies in slots, and some run is as `seen` asks. A run whose elements
-were words of the length would not, where a path leads to its storage. -/
-def expectSlots (what text : String) (seen : List (HeldRun → Bool)) : IO Unit :=
-  expectRun what (fun rs => rs.all (fun r => r.inSlots && (r.size == 0 || r.ofParameter || !r.words)) &&
+/-- Each run lies in slots, and some run is as `seen` asks. Where the path
+leads to the elements, words of the length in their place would not lie so.
+`given` says that the run also has the runs a parameter was given. -/
+def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (given : Bool := false) : IO Unit :=
+  expectRun what (fun rs => rs.all (fun r => r.inSlots && (r.size == 0 || (if r.placed then !r.words else given))) &&
     seen.all fun f => rs.any f) (runsAlong text)
 
 #eval expectSlots "resliced" resliced [fun r => r.ofReference && r.size == 2]
 #eval expectSlots "savedTwice" savedTwice
   [fun r => r.saved && r.size == 4, fun r => r.saved && r.size == 3, fun r => r.saved && r.size == 2]
 #eval expectSlots "emptied" emptied [fun r => r.saved && r.size == 0, fun r => r.ofReference && r.size == 0]
-#eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved]
+#eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved, fun r => r.placed] (given := true)
 
 end RunSlots
 

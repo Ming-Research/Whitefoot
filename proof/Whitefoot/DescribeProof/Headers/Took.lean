@@ -324,9 +324,8 @@ theorem took_recorded {w : Witness R} {permits : HostPermits} (h : DescribePremi
   obtain ⟨_, p, b, mid, chain, took⟩ := way_last h way untagged ⟨T, v, state, holds, covers⟩
   obtain ⟨none_, some_⟩ := joins_at h.reads plain state
   -- The source of the edge whose walk the join's input ends.
-  have source : ∀ {g : SourceFn}, g ∈ (R.source src).fns → ∀ {e : SymEdge (R.setting src)},
-      e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g → (p = SPt.of e.src ∨ OnWalk e p) →
-        R.lastPoint src prior s f = some e.src := fun hg he on =>
+  have source : ∀ g ∈ (R.source src).fns, ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g,
+      (p = SPt.of e.src ∨ OnWalk e p) → R.lastPoint src prior s f = some e.src := fun g hg e he on =>
     left_at h free ex from_ hg he (way_back h.reads hg (live_edge he).1 (fun _ _ tag => tag) chain on)
   cases point : R.lastPoint src prior s f with
   | none =>
@@ -334,7 +333,7 @@ theorem took_recorded {w : Witness R} {permits : HostPermits} (h : DescribePremi
     rcases took with ⟨same, _⟩ | ⟨j, fk, ins, i, acts, into, input, _⟩
     · exact same.symm
     · obtain ⟨_, g, hg, e, he, on, _⟩ := some_ j fk ins i p acts into input
-      have at' := source hg he on
+      have at' := source g hg e he on
       rw [point] at at'
       cases at'
   | some l =>
@@ -364,7 +363,7 @@ theorem took_recorded {w : Witness R} {permits : HostPermits} (h : DescribePremi
     rcases took with ⟨same, alone⟩ | ⟨j, fk, ins, i, acts, into, input, same⟩
     · rw [none_ alone, same, beforeX]
     · obtain ⟨joinOf, g, hg, e, he, on, index⟩ := some_ j fk ins i p acts into input
-      have at' := source hg he on
+      have at' := source g hg e he on
       rw [point] at at'
       have at' : l = e.src := Option.some.inj at'
       rw [joinOf, at', index, same]
