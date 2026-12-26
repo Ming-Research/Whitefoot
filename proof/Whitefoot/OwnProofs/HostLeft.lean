@@ -11,7 +11,7 @@ node left, where another edge comes to the next node.
 `Realized.LeftAtHost` says that the frame agrees with the state the call's node
 left, but at the place of the outcome. The row of the call gives it (`called`),
 a step of another source keeps it (`LeftAtHost.others`), and so does the host's
-production (`LeftAtHost.produced`). When the strand takes the outcome, its frame
+production (`LeftAtHost.supplied`). When the strand takes the outcome, its frame
 agrees with that state everywhere (`LeftAtHost.resumed`).
 
 The writes are those of `HostWrites.lean`. `Level` there leaves the state of the
@@ -75,7 +75,7 @@ structure Takes (R : Realized C P Ty) (T : Frames P Ty) (u : Store) (origin : St
     (writes : List Place) (produced : Option Held) : Prop where
   outcome : ∃ td w, R.env.inputs.hostOutcome origin k = .owned w ∧ fitsTy R.tc td w = true ∧ Lands R T u dest td
   ready : produced = none →
-    Ready R T u dest writes (R.env.inputs.hostWrites origin k) (R.env.inputs.hostOutcome origin k)
+    HostSites.Ready R T u dest writes (R.env.inputs.hostWrites origin k) (R.env.inputs.hostOutcome origin k)
 
 omit [Code C P] in
 theorem Takes.map {T T' : Frames P Ty} {u u' : Store} {origin : StrandId}
@@ -95,9 +95,9 @@ def Realized.LeftAtHost {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realize
     (s : StrandId) (f : Frame P) : Prop :=
   ∃ x g callers k dest writes next produced b o v, m.strand? s = some x ∧
     x.mode = .host k dest writes next produced ∧ x.frames = g :: callers ∧ g.act = f.act ∧
-    (∃ fn r, R.nodeOf g.point = some (fn, r) ∧ R.prog[fn]? = some b) ∧ Leaves R f b o ∧
-    Holds R m x.holding g callers b o v dest ∧
-    Takes R (leftFrames R m x.holding g callers b o v) m.store x.origin k dest writes produced
+    (∃ fn r, R.nodeOf g.point = some (fn, r) ∧ R.prog[fn]? = some b) ∧ HostLeft.Leaves R f b o ∧
+    HostLeft.Holds R m x.holding g callers b o v dest ∧
+    HostLeft.Takes R (leftFrames R m x.holding g callers b o v) m.store x.origin k dest writes produced
 
 namespace HostLeft
 
@@ -182,6 +182,7 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
     exact holds.top
   · exact low_vals (V := R.val m) callers [dest] g (fun h hh => valued_low (below h hh)) old.low
 
+omit [Code C P] in
 /-- The first frame of the stack agrees and shares its targets after writes. -/
 theorem holds_of (after : Level R (leftFrames R m objects g callers b o v) N [dest]) (store : m'.store = N.store)
     (trace : m'.trace = N.trace)
@@ -193,7 +194,7 @@ theorem holds_of (after : Level R (leftFrames R m objects g callers b o v) N [de
   obtain ⟨G, shared⟩ := after.rests.shares
   have shared : frameShared R.tc (valued R m g v g) N.store (R.rootTy (g :: callers) N.store) b g.act G o := shared
   rw [valued_top] at top shared
-  exact ⟨by rw [store, trace]; exact top, G, by rw [store]; exact shared, states⟩
+  exact ⟨by rw [store, trace]; exact top, ⟨G, by rw [store]; exact shared⟩, states⟩
 
 /-! ## The row of the call -/
 
@@ -370,7 +371,7 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
 
 /-- The host's production writes the values of the call, each at a place that
 takes it, and puts no reference into a root. -/
-theorem _root_.Kernel.Realized.LeftAtHost.produced (left : R.LeftAtHost m s f) (reach : R.Reached m)
+theorem _root_.Kernel.Realized.LeftAtHost.supplied (left : R.LeftAtHost m s f) (reach : R.Reached m)
     (run : R.AgreedRun m) (step : stepAt R.code R.env m (.host s) = some m')
     (events : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e) :
     R.LeftAtHost m' s f := by
@@ -416,7 +417,7 @@ theorem _root_.Kernel.Realized.LeftAtHost.resumed (left : R.LeftAtHost m s f) (f
   obtain ⟨rfl, rfl⟩ := List.cons.inj (frames.symm.trans stands.frames)
   have strands := Strands.resumed_strands live found going more owes frames mode taken
   obtain ⟨w, m₁, given', wrote, rfl⟩ := HostCalls.resume_step live found going more owes mode taken
-  rw [Strand.reached_nil ((Strands.reached_strands reach.1 reach.2.2.1).2.2 x mem).redirect] at wrote
+  rw [Strand.reached_nil ((reached_strands reach.1 reach.2.2.1).2.2 x mem).redirect] at wrote
   obtain ⟨td, value, out, fit, lands⟩ := takes.outcome
   have same : w = .owned value := by
     rcases (HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode).2 with none' | some'
@@ -432,8 +433,9 @@ theorem _root_.Kernel.Realized.LeftAtHost.resumed (left : R.LeftAtHost m s f) (f
   have strands : m'.strands = Strands.setL m.strands { x with steps := x.steps + 1, mode := .run } := by
     rw [eq]
     exact strands
-  refine ⟨{ x with steps := x.steps + 1, mode := .run }, g, callers,
-    own_strand from_ strands (ExitOthers.strand_id found), frames, act, .inl ⟨rfl, fn, j, b, o, _, _, [], point, prog, state, ?_⟩⟩
+  have sid : x.id = s := ExitOthers.strand_id found
+  refine ⟨{ x with steps := x.steps + 1, mode := .run }, g, callers, own_strand from_ strands sid, frames, act,
+    .inl ⟨rfl, fn, j, b, o, valued R m g v g, R.rootTy (g :: callers) m₁.store, [], point, prog, state, ?_⟩⟩
   rw [← act, eq]
   exact top
 

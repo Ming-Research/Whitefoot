@@ -53,7 +53,7 @@ theorem host_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
     exact .inl (left.resumed (step_from good reach found step))
   by_cases supplied : from_ = .host s
   · subst supplied
-    exact .inr (left.produced owned run step (Others.production_unbinding owned step))
+    exact .inr (left.supplied owned run step (Others.production_unbinding owned step))
   · refine .inr (left.others owned run after run' (running_of_stepAt step) live
       (record_kept owned found mine supplied step live) (fun x found busy => ?_) fun x found busy => ?_)
     · exact Others.source_keeps owned run after step mine supplied found busy

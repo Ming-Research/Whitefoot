@@ -266,6 +266,7 @@ theorem own_step (reach : R.Reached m) (found : m.strand? s = some st) (mode : s
       rw [frames] at none_
       cases none_
 
+omit [DecidableEq Ty] in
 /-- The host gives an outcome only to a strand that waits for one. -/
 theorem not_supplied (found : m.strand? s = some st) (quiet : ¬ st.atHost) {from_ : StepSource}
     (step : stepAt R.code R.env m from_ = some m') : from_ ≠ .host s := by
