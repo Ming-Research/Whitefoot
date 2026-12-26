@@ -83,7 +83,7 @@ def oneSlotTwice : Probe where
       locals := [("r", "Slots<Box<u64>>", .own)],
       nodes := [
         nd [.init "r" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
-        nd [.call 1 [.ref (B "r"), .own (lit (u 1)), .own (lit (u 1))] [B "r"] none false] [2],
+        nd [.call 1 [.ref (B "r"), .own (lit (u 1)), .own (lit (u 1))] [B "r"] [] false] [2],
         nd [.scopeExit [["r"]]] [3],
         nd [retStatus 0] []] },
       swapSamePlace.low.prog.getD 1 {}],
@@ -285,14 +285,14 @@ def boxesChangedOver (transfer : Bool) : Probe where
       nodes := [
         nd [.init "x" (.leaf (lit (u 5))), .init "a0" (.leaf (lit (boxed (u 1)))),
           .init "b0" (.leaf (lit (boxed (u 2))))] [1],
-        nd [.call 1 [.own (lit (bool true)), .own (mv (B "a0")), .ref (B "x"), .own (mv (B "b0"))] [] none false] [2],
+        nd [.call 1 [.own (lit (bool true)), .own (mv (B "a0")), .ref (B "x"), .own (mv (B "b0"))] [] [] false] [2],
         nd [.scopeExit [["x", "a0", "b0"]]] [3],
         nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("a", "Box<u64>", .own), ("p", "u64", .ref), ("b", "Box<u64>", .own)],
       row := [rowReads "p"],
       nodes := [
         nd [.branch (B "more")] [1, 3],
-        nd [.call 1 [.own (lit (bool false)), .own (mv (B "b")), .ref (via "p"), .own (mv (B "a"))] [] none true,
+        nd [.call 1 [.own (lit (bool false)), .own (mv (B "b")), .ref (via "p"), .own (mv (B "a"))] [] [] true,
           .scopeExit [["more", "a", "p", "b"]]] [2],
         nd [.transfer 1 4] [],
         nd [.scopeExit [["more", "a", "p", "b"]]] [4],

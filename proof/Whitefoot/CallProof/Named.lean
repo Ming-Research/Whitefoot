@@ -148,7 +148,7 @@ end
 
 /-! ## A written cover that names a storage -/
 
-variable [ContractReads K]
+variable [TypeSys T] [ContractReads K]
 
 /-- A written cover of function `self` names the storage at `w` for activation
 `act`: within its bounds and shapes `w` lies under what it selects, or it is
@@ -358,7 +358,7 @@ theorem cover_noSummary {self : Boundary T K} (written : self.NamesNoSummary) {w
   obtain ⟨q, as_⟩ := (cover_compared h).2 [] fun _ => ⟨.refParam "", []⟩
   cases as_ with
   | row e he => exact written.1 e he
-  | read k rd own hk hr _ _ => exact ViewsProof.kept_noSummary (written.2 k hk rd hr)
+  | read rd own hr _ _ => exact ViewsProof.kept_noSummary (written.2 rd hr)
 
 end CallProof
 end Kernel
