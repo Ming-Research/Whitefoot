@@ -8,6 +8,7 @@ import Fixtures.KeyReads
 import Fixtures.KeyReadsTesting
 import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
+import Fixtures.ReferenceTable
 import Fixtures.MapScans
 import Fixtures.FragmentRelations
 import Fixtures.Examples
@@ -198,7 +199,7 @@ import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.ReturnedOperations
-import Fixtures.SharedInputs
+import Fixtures.EmptyBlocks
 import Fixtures.EmptyLoopOrder
 import Fixtures.EmptyLoopPlaces
 import Fixtures.PremiseForms
@@ -210,6 +211,7 @@ import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.SerialCalls
 import Fixtures.SerialOwed
+import Fixtures.SerialRows
 import Fixtures.SerialShared
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
@@ -220,6 +222,7 @@ import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.JoinPartBounds
+import Fixtures.JoinRunLengths
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.ContractTruthValues
@@ -258,6 +261,10 @@ import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.SiteViews
+import Fixtures.SourceHandles
+import Fixtures.ContextParts
+import Fixtures.ReaderConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.StatePlacesTesting
@@ -269,15 +276,18 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
+import Fixtures.OperationSites
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
+import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards

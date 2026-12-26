@@ -274,7 +274,7 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc
   | .start _ args _ => args.flatMap (leafSiblings c)
   | _ => []
 
--- spec OP-4 793310626ac4556f
+-- spec OP-4 1ef4cff8277c0fbb
 -- spec WIN-4 56f19b02bc1b8760
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and
@@ -2310,17 +2310,20 @@ def Held.qualified (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
 whose entry the step selects. The reference then names a range of exactly as
 many places as the key of the symbol's value has bytes; its binding's read
 checks this once for each key step, of a key without bytes too, whose row
-makes no other read. The read of byte `n` is at place `n` of the range and
-finds byte `n` of that key. -/
+makes no other read. The read of byte `n` is at place `n` of the range, and a
+value that place holds is byte `n` of that key. Whether it holds one is not
+asked here, as it is of no other access. -/
 def keyHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
     (prior : List RowEvent) (a : Access) (r : KeyRead) : Bool :=
   let key := Sparse.bytes (val r.sym)
   match RowEdit.fresh c val entry now rt act (boundSoFar act prior) (keyPlace r.var), r.byte with
   | some (.elems _ ps), none => ps.length == key.length
   | some (.elems _ ps), some n =>
-    match now.get? a.place, key[n]? with
-    | some (.owned v), some byte => ps[n]? == some a.place && Prelude.KeySet.byte (some v) == some byte
-    | _, _ => false
+    key[n]?.any fun byte => ps[n]? == some a.place &&
+      match now.get? a.place with
+      | none => true
+      | some (.owned v) => Prelude.KeySet.byte (some v) == some byte
+      | some _ => false
   | _, _ => false
 
 /-- Whether an access a step makes after the records `prior` of its row is

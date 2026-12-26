@@ -59,7 +59,7 @@ fn literal(stream: &mut Stream, count: usize, domains: bool) -> Literal {
         3 => Literal::unequal(&side(stream, count), &side(stream, count)),
         4 => Literal::excluded(side(stream, count), members(stream)),
         5 => Literal::included(side(stream, count), members(stream)),
-        _ => Literal::domain(stream.next(2) as u32, stream.next(2) == 0),
+        _ => Literal::domain(stream.next(2) as u32, [side(stream, count)], stream.next(2) == 0),
     }
 }
 
@@ -103,7 +103,13 @@ impl Renaming {
     fn literal(&self, literal: &Literal) -> Literal {
         Literal {
             lin: self.lin(&literal.lin),
-            rel: literal.rel.clone(),
+            rel: match &literal.rel {
+                Rel::Domain { atom, positive } => {
+                    let operands = atom.operands.iter().map(|operand| self.lin(operand)).collect::<Vec<_>>();
+                    Literal::domain(atom.row, operands, *positive).rel
+                }
+                rel => rel.clone(),
+            },
         }
     }
 

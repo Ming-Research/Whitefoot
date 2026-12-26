@@ -20,8 +20,9 @@ proved.
   place, which enters no body.
 
 The last three owe that a call's writes are apart from what every other root
-reads (`PlaceApart`). `CallWritesApart` (#1993) says it once, for a call of
-each kind, and they take it.
+reads (`PlaceApart`), and that each element a root looks up is found as it was
+(`lookupsKept`). `CallWritesApart` (#1993) says both once, for a call of each
+kind, and they take it.
 
 The parts meet at the row that made the call (`CallRow`), the arrival its
 arguments are evaluated at (`ArgumentsAt`), the machine in which the call
@@ -30,7 +31,7 @@ part give one, and the third speaks of any that is `StoreKept`, so neither
 proof needs the other's.
 
 Only the proof of `CallWritesApart` may use the limit
-`DescribePremises.lengths`, until #1997 removes it. The three parts that take
+`DescribePremises.lengths`, until #2070 removes it. The three parts that take
 the statement rest on the limit through it alone, `ReturnsGiveGuarantees` for
 the join of a started call.
 -/
@@ -52,6 +53,7 @@ structure ArgumentsAt (R : Reader) (src : SourceProgram) (made : Machine SourceP
   taken : ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args
   entry : a1.entry = (R.reading src made earlier s g).entry
   place : a1.place = (R.reading src made earlier s g).place
+  took : a1.took = (R.reading src made earlier s g).took
 
 /-- What a call did to the caller's store: `a1` is the arrival its arguments
 are evaluated at, and `a2` the one after it, with the callee's parameters
@@ -63,8 +65,9 @@ postconditions. So it owes that every place outside the call's row is as it
 was; that each reference the row writes through has one target, at which the
 version and the store have one shape (`writesAlike`, in `rowPlaces`), the
 write lies under a declared one and apart from what every other root reads,
-before the call and after it (`PlaceApart`); that the call brings into view no
-part on which the version and the store differed (`shownAlike`); and where the
+before the call and after it (`PlaceApart`); that each element looked up is
+found as it was before the call (`lookupsKept`); that the call brings into view
+no part on which the version and the store differed (`shownAlike`); and where the
 state finds each reference the return's clauses read through
 (`ReturnSelectionSource`). `atEnd` is the machine in which the call ended
 (`CallEnds`): the return has its history, and the clauses read its store
@@ -90,11 +93,13 @@ arrival `a2` after it: the result is one of the callee's result type, the
 postconditions and the invariants hold in the frame of the return, the acts
 after the call take its result, each write giving its place what the act says
 (`WriteGives`), and the transfers after them reach the caller's arrival in the
-newest machine, counting references valid as its moment does (`Moment`). The
-last arrival there has the entry store and the places `a2` has, what the state
-reads of it is untouched, the versions follow the store,
-and the hidden slots hold what the run names (`Reader.SlotsHold`): the call's
-result among them, where a later row of the statement takes it. -/
+newest machine by the way of one step (`Reader.StepWay`), counting references
+valid as its moment does (`Moment`). The acts after the call pass no join, so
+they keep what the joins took. The last arrival there has the entry store and
+the places `a2` has, what the state reads of it is untouched, the versions
+follow the store, and the hidden slots hold what the run names
+(`Reader.SlotsHold`): the call's result among them, where a later row of the
+statement takes it. -/
 structure GoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (start : SPt) (st : State (R.setting src)) (info : CallInfo (R.setting src))
     (after : List (Act (R.setting src))) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
@@ -108,7 +113,9 @@ structure GoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
   goes : ∃ b out last to_,
     ActsTaken (R.setting src) (callContinuation (R.setting src) st info) after a2 b
       (FromCall st info a1 a2 result.held args) out ∧
-    (∃ t ends, R.Moment src m prior s f t ends ∧ R.WayIn src f.act t ends start b out (SPt.of f.point) last to_) ∧
+    b.took = a2.took ∧
+    (∃ t ends, R.Moment src m prior s f t ends ∧
+      R.StepWay src (R.ValidIn src f.act t ends) start b out (SPt.of f.point) last to_) ∧
     last.entry = a2.entry ∧ last.place = a2.place ∧
     (∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ v, to_ v →
       CoversUnder (R.setting src) state last v →
@@ -162,12 +169,17 @@ structure TakenAfter (R : Reader) (src : SourceProgram) (prior : List (Machine S
 
 /-- Each place a call's row writes (`callPlaces`) lies under a place the
 caller's own row declares it writes, and is apart from what every other root
-of the caller reads, in the store before the call and in the one after it. It
-is EFF-5's judgment of the caller's own arguments and of this call. A lookup
-of another root that reads a length the call writes is what the limit
-`DescribePremises.lengths` is for: `PlaceApart` compares that word, and EFF-5
-does not [WIN-2]. It is one statement for a call that ran a body, a started
-call at its join and a call made in place, so that #1997 changes one place. -/
+of the caller reads, in the store before the call and in the one after it, and
+each element another root looks up is found after the call where it was before
+it (`lookupsKept`), since a length the call writes takes no element from view
+or into it that EFF-5 was shown lies below it. It is EFF-5's judgment of the
+caller's own arguments and of this call. A window part, a page or a segment
+that another root reads beside a length the call writes, and an element beside
+another measure the call writes, are what the limit
+`DescribePremises.lengths` is for: `PlaceApart` compares the words they are
+looked up by, and EFF-5 does not [WIN-2]. It is one statement for a call that
+ran a body, a started call at its join and a call made in place, so that #2070
+changes one place. -/
 def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
@@ -175,12 +187,15 @@ def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine Sou
     ∀ start before info after st inputs a1 args,
       ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-    ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-      attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧ PlaceApart (st.applyAll before) a1 w.1 w.2 ∧
-        ∀ a2 params atEnd,
-          TakenAfter R src prior s made earlier g store events c
-            (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
-          PlaceApart (st.applyAll before) a2 w.1 w.2
+    (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+      attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧
+        PlaceApart (st.applyAll before) a1 w.1 w.2 (atCall := true)) ∧
+    ∀ a2 params atEnd,
+      TakenAfter R src prior s made earlier g store events c
+        (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
+      (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+        PlaceApart (st.applyAll before) a2 w.1 w.2 (atCall := true)) ∧
+      lookupsKept (st.applyAll before) a1 a2 (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true
 
 def CallWritesApart : Prop := OfEntries CallWriteApart
 
@@ -192,12 +207,12 @@ def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine Sou
 /-! ## Entries (#1992) -/
 
 /-- The first arrival of an activation, as the machine reads it, meets what
-its function's entry asks, and the transfers from there reach its point,
-counting references valid as its moment does (`Moment`). There the versions
-follow the store and the hidden slots hold what the run names. The program's
-first activation has it from the trusted base; another from the
-state of its caller, which covers the call or the start and derived the
-requirements there. The arguments are apart where a caller's row writes one of
+its function's entry asks, and the transfers from there reach its point by the
+way of one step (`Reader.StepWay`), counting references valid as its moment
+does (`Moment`). There the versions follow the store and the hidden slots hold
+what the run names. The program's first activation has it from the trusted
+base; another from the state of its caller, which covers the call or the start
+and derived the requirements there. The arguments are apart where a caller's row writes one of
 them (`comparedApart`), by EFF-5's judgment of the call over the same boundary
 (`CallReading`). -/
 def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
@@ -206,7 +221,8 @@ def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine Sou
     ∃ start sig, SymCode.into (R.symbolic src) start = .entry sig ∧
       EntryArrival (R.setting src) sig (R.reading src m prior s f) ∧
       ∃ last to_, (∃ t ends, R.Moment src m prior s f t ends ∧
-          R.WayIn src f.act t ends start (R.reading src m prior s f) (fun _ => True) (SPt.of f.point) last to_) ∧
+          R.StepWay src (R.ValidIn src f.act t ends) start (R.reading src m prior s f) (fun _ => True)
+            (SPt.of f.point) last to_) ∧
         Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) ∧
         VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_ ∧
         R.SlotsHold src f (R.reading src m prior s f) to_
