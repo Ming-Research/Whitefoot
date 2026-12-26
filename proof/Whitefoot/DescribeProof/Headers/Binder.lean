@@ -68,7 +68,8 @@ theorem leaving_keeps : ∀ (gone : List String) (st : State σ),
     rw [step]
     obtain ⟨nodes, stays⟩ := leaving_keeps gone (st.leave g)
     refine ⟨nodes, fun r off => ?_⟩
-    obtain ⟨ne, off⟩ := List.not_mem_cons.1 off
+    have ne : r ≠ g := fun e => off (e ▸ List.mem_cons_self)
+    have off : r ∉ gone := fun h => off (List.mem_cons_of_mem _ h)
     obtain ⟨root, names⟩ := stays r off
     exact ⟨root.trans (lookup_filter_ne g r ne st.roots), fun y h => names y (lookup_kept ne h)⟩
 
