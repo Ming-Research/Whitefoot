@@ -1,0 +1,32 @@
+fn two(left: &Slots<u64, 4>, right: &Slots<u64, 4>) -> result: unit writes(left), writes(right) {
+  clear(window: left);
+  clear(window: right);
+  return unit;
+}
+
+fn probe(s: &Segments<Slots<u64, 4>>, i: u64, j: u64) -> result: unit writes(s) {
+  let all = &s^.all;
+  let other = &s^.all;
+  if s^.len == 0_u64 {
+    return unit;
+  }
+  let one = &s^[0_u64];
+  if all^.len <= i {
+    return unit;
+  }
+  if all^.len <= j {
+    return unit;
+  }
+  if other^.len <= j {
+    return unit;
+  }
+  if one^.len <= j {
+    return unit;
+  }
+  swap(first: &all^[i], second: &one^[j]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

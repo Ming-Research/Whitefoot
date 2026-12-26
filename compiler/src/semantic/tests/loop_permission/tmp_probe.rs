@@ -3,7 +3,7 @@ use super::permission_of;
 
 #[test]
 fn permissions() {
-    let table = permission_of(include_bytes!("../../../../../tests/tmp-probe/zz-permission.wf"));
+    let table = permission_of(include_bytes!("../../../driver/tests/tmp_probe/zz-permission.wf"));
     let mut said = String::new();
     for name in [
         "own", "own_formed_inside", "beside_segment", "two_formations", "neighbour", "fixed",

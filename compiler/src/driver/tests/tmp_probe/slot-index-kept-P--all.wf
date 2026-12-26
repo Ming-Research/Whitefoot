@@ -1,0 +1,28 @@
+fn trim_to(window: &Slots<u64, 4>, need: u64) -> result: unit writes(window.last), writes(window.len) contract {
+  requires need < window^.len;
+  ensures need < window^.len;
+} {
+  let after = need + 1_u64;
+  if after < window^.len {
+    let old = take_back(window: window);
+  }
+  return unit;
+}
+
+fn probe(outer: &Segments<Slots<u64, 4>>, first: u64) -> result: u64 writes(outer) {
+  let part = &outer^.all;
+  if part^.len < 2_u64 {
+    return 0_u64;
+  }
+  let j = first;
+  if part^[0_u64].len <= j {
+    return 0_u64;
+  }
+  let kept = &part^[0_u64][j];
+  trim_to(window: &part^[0_u64], need: j);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

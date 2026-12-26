@@ -1,0 +1,26 @@
+fn maybe(window: &Slots<u64, 4>) -> result: Bool writes(window.last), writes(window.len) contract {
+  requires window^.len >= 1_u64;
+} {
+  let old = take_back(window: window);
+  return 0_u64 < window^.len;
+}
+
+fn probe(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  let part = &outer^.all;
+  if part^.len < 2_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64].len < 1_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[0_u64][0_u64];
+  let some = maybe(window: &part^[0_u64]);
+  if 0_u64 < part^[0_u64].len {
+    return kept^;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

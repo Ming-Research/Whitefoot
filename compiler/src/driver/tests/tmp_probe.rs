@@ -4,7 +4,7 @@ use super::super::draft_rules::check_under;
 use crate::{CompilerLimits, RuleSet, SourceInput};
 
 fn verdicts(part: &str) {
-    let mut files: Vec<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/tmp-probe"))
+    let mut files: Vec<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/driver/tests/tmp_probe"))
         .expect("the probes read")
         .map(|entry| entry.expect("an entry reads").path())
         .collect();
