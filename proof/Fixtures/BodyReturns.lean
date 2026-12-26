@@ -8,9 +8,9 @@ import Whitefoot.DescribeProof.BodyKept
 `BodyKept.kept` compares the caller's store after a call with the store when
 the callee's last row has run: at every root the caller's strand can read, with
 the destinations the row left empty emptied. The programs here are run, and at
-each call of `main` the check builds the caller's store as `ReturnsKeepStore` gives it: the store of the
-caller's row with the places of the call's row (`callPlaces`) taken from the
-callee's end.
+each call of `main` the check builds the caller's store as `ReturnsKeepStore`
+gives it: the store of the caller's row with the places of the call's row
+(`callPlaces`) taken from the callee's end.
 
 An in-place update that moves its target passes the value to the callee and
 leaves the target empty until the return [OP-12]. The state gives the target

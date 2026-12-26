@@ -13,13 +13,13 @@ proved.
 
 - `EntriesDescribed` (#1992): the first arrival of an activation meets what
   its function's entry asks (`EntryArrival`).
-- `ReturnsKeepStore` (#1993): what a call that ran a body did to the store
+- `ReturnsKeepStore` (#2179): what a call that ran a body did to the store
   (`StoreKept`).
 - `ReturnsGiveGuarantees`: what its callee guarantees, and the way on
   from the return (`GoesOn`); and the same of a started call that is joined.
   It takes that the references a postcondition reads through are valid when
   the callee returns (`ReturnedReferencesValid`, #2030). It is in two halves,
-  which `returnsGiveGuarantees` puts together: `CalleesGuarantee` (#2180) and
+  which `returnsGiveGuarantees` puts together: `CalleesGuarantee` (#2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
 - `InPlaceCallsDescribed` (#1995): all of it for a call that a row makes in
@@ -27,7 +27,7 @@ proved.
 
 The last three owe that a call's writes are apart from what every other root
 reads (`PlaceApart`), and that each element a root looks up is found as it was
-(`lookupsKept`). `CallWritesApart` (#1993) says both once, for a call of each
+(`lookupsKept`). `CallWritesApart` (#2178) says both once, for a call of each
 kind, and that the place an in-place update writes its result to is apart from
 what other roots read; they take it.
 
@@ -210,7 +210,7 @@ def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine S
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → ClauseReadsAvailable → EveryDescribed S
 
-/-! ## What a call writes is apart from what other roots read (#1993) -/
+/-! ## What a call writes is apart from what other roots read (#2178) -/
 
 /-- A store after a call, as far as what the call's row writes is concerned:
 `a1` is the arrival its arguments are evaluated at. Every place apart from
@@ -309,7 +309,7 @@ def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine Sou
 
 def EntriesDescribed : Prop := OfEntries EntryDescribed
 
-/-! ## The store after a call that ran a body (#1993) -/
+/-! ## The store after a call that ran a body (#2179) -/
 
 /-- A call that ran a body and returned leaves the caller an arrival that is
 `BodyKept`. Its store is the caller's with only the places of the call's row
@@ -371,7 +371,7 @@ def ReturnedReferencesValid : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed ReturnedReferenceValid
 
-/-! ## What a callee guarantees (#2180) -/
+/-! ## What a returned call guarantees -/
 
 /-- After a call that ran a body the activation goes on from one of the call's
 continuations, whatever arrival after the call is `BodyKept`. The callee's run
@@ -381,7 +381,7 @@ what the clauses read there is what the callee's last machine holds
 `ReturnedReferencesValid` and from what the obligation names and what its route
 binds (`FormsProof.exitReads_of`, of `ExitNamed` and `RouteFits`). `CalleesGuarantee`
 takes neither of those two, nor the source of each referent (`ExitSources`): its
-proof gives them. -/
+proof is to give them. -/
 def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events entry given dests resume,
@@ -531,7 +531,9 @@ structure CalleeGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (m : Mac
   body : BodyGives R src m prior
   joined : JoinGives R src m prior
 
-/-- #2180. -/
+/-- #2189. It takes nothing that a formed contract, the run of the callee or its
+entry gives: `ExitNamed`, `RouteFits`, `ExitSources` and that the call is given
+the contract of the function that ended are its proof's to show. -/
 def CalleesGuarantee : Prop :=
   JoinsReachTheirStarts → ReturnedReferencesValid → InPlaceCallsDescribed → OfCalls CalleeGuarantees
 
