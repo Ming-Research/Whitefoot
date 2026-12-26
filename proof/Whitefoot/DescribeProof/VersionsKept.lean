@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.StateProof.Extend.Join
 import Whitefoot.StateProof.Header
+import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Measures
 
@@ -715,7 +716,8 @@ theorem invariant_quiet (laws : StateLaws σ) (derives : State σ → Obligation
 /-- What an edge between two points does by the code: its acts and the point it
 comes from, in the rule of the point it leads to. -/
 def EdgeActs (c : SrcCode σ) (p q : SPt) (acts : List (Act σ)) : Prop :=
-  SymCode.into c q = .step p acts ∨ (∃ j f ins i, SymCode.into c q = .join j f ins ∧ ins[i]? = some (p, acts)) ∨
+  SymCode.into c q = .step p acts ∨ (∃ (j : String) (f : SPt) (ins : List (SPt × List (Act σ))) (i : Nat),
+      SymCode.into c q = .join j f ins ∧ ins[i]? = some (p, acts)) ∨
     (∃ h, SymCode.into c q = .header p acts h) ∨ (p, acts) ∈ SymCode.nextInputs c q ∨
       ∃ inv site, SymCode.into c q = .invariant p acts inv site
 
@@ -805,7 +807,8 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
         obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed_
         simpa using (names _ (List.mem_of_getElem? place)).1
       obtain ⟨u, hu, covers, rfl⟩ := from_
-      refine follows_join laws joined.1 (List.all_eq_true.1 joined.2) wfs place (a := a') rfl (by simp)
+      refine follows_join laws joined.1 (List.all_eq_true.1 joined.2) wfs place (a := a')
+        (b := { a' with took := fun x => if x == j then some i else a'.took x }) rfl (by simp)
         (Identities.keeps_atJoin unnamed u a' i) (acted st acts a' out at_ edge taken u hu covers) cover
   | headerEnter _ _ acts info st _ _ _ out into at_ taken =>
     have edge : EdgeActs c p q acts := .inr (.inr (.inl ⟨info, into⟩))
@@ -816,7 +819,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     obtain ⟨u, hu, covers, kept, _, own⟩ := from_
     have two := (Grows.acts laws (wf _ _ at_) formedIn.1.1.1).two
     have follows := acted st acts b out at_ edge taken u hu covers
-    have rooted : (st.applyAll acts).knownRooted = true := ((Bool.and_eq_true _ _).mp formedIn.2).1
+    have rooted : (st.applyAll acts).knownRooted = true := ((Bool.and_eq_true _ _).mp formedIn.2.2).1
     exact follows_header laws derives two formedIn.1.1.2
       ⟨two, rfl, fun rv hrv => ⟨rv.2, hrv, rfl⟩, fun _ _ _ _ => rfl⟩ rooted (fun _ h => h) (fun _ _ h _ _ => h) covers
       follows kept own cover fun r d ver formal written inPart mem value =>
@@ -833,7 +836,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     have enters := (Grows.acts laws (wf _ _ entering) formedIn.1.1.1).two
     have follows := acted st acts b out at_ edge taken u hu covers
     have member := among p acts st next at_
-    obtain ⟨rooted, keeps⟩ := (Bool.and_eq_true _ _).mp formedIn.2
+    obtain ⟨rooted, keeps⟩ := (Bool.and_eq_true _ _).mp formedIn.2.2
     obtain ⟨unwritten, nodes⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.1 keeps _ member)
     have headed := Iterations.headerParts_of laws formedIn.1.1.2
     refine follows_header laws derives enters formedIn.1.1.2
