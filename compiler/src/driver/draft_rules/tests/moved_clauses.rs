@@ -908,7 +908,8 @@ fn a_reference_in_a_value_s_place_is_an_implicit_read() {
 
 /// [TYPE-7] A reference to a run names no one value of its element type, so
 /// condition 1 does not hold where such a value is required: the position's
-/// own rule rejects it, bare or consumed, and no repair proposes `^`.
+/// own rule rejects it, bare or consumed, and no repair proposes `^`. A
+/// returned `move p` is [OWN-1]'s, defined before [REF-3] [DIAG-4].
 #[test]
 fn a_reference_to_a_run_in_a_value_s_place_is_no_implicit_read() {
     const ITEMS: &str = "nocopy struct Pair {\n  left: u64;\n}\n\nstruct Cell<T: copy> {\n  item: T;\n}\n\n";
@@ -940,6 +941,7 @@ fn a_reference_to_a_run_in_a_value_s_place_is_no_implicit_read() {
     for (name, items, rule, at) in &cases {
         for operand in ["p", "move p"] {
             let source = program(&items.replace('@', operand));
+            let (rule, at) = if *rule == "REF-3" && operand == "move p" { (&"OWN-1", &"p") } else { (rule, at) };
             let (failure, marked) = rejected(&source, RuleSet::Draft);
             let text = failure.to_string();
             let right = failure.rule_id() == Some(*rule) && marked.trim_end_matches(';') == at.replace('@', operand).trim_end_matches(';');
@@ -1056,11 +1058,12 @@ fn a_reference_in_every_other_value_s_place_is_an_implicit_read() {
 /// elsewhere, and REF-2 only where the reference itself is wanted.
 #[test]
 fn an_ended_reference_is_cited_by_the_first_rule_that_refuses_it() {
-    const ITEMS: &str = "fn take(value: u64) -> r: unit pure {\n  return unit;\n}\n\nfn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
-    let ended = |statement: &str| {
-        let body = format!("  let made = box_new::<u64>(value: 1_u64);\n  let p = &made.inner;\n  let gone = move made;\n  {statement}\n");
+    const ITEMS: &str = "struct Pair {\n  left: u64;\n}\n\nfn narrow(value: u32) -> r: unit pure {\n  return unit;\n}\n\nfn take(value: u64) -> r: unit pure {\n  return unit;\n}\n\nfn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
+    let ended_of = |ty: &str, value: &str, statement: &str| {
+        let body = format!("  let first = {value};\n  let made = box_new::<{ty}>(value: first);\n  let p = &made.inner;\n  let gone = move made;\n  {statement}\n");
         format!("{ITEMS}{}", unit_fn("probe", "", "", &body))
     };
+    let ended = |statement: &str| ended_of("u64", "1_u64", statement);
     hold(&[
         ("a consumed argument", ended("take(value: move p);"), Some(("TYPE-7", "p"))),
         ("a consumed operand", ended("let kept = move p +wrap 1_u64;"), Some(("TYPE-7", "p"))),
@@ -1069,5 +1072,14 @@ fn an_ended_reference_is_cited_by_the_first_rule_that_refuses_it() {
         ("a consumed initializer", ended("let kept = move p;"), Some(("OWN-1", "p"))),
         ("a consumed reference argument", ended("look(value: move p);"), Some(("OWN-1", "p"))),
         ("a reference argument", ended("look(value: p);"), Some(("REF-2", "p"))),
+        ("a copied reference", ended("let kept = p;"), Some(("REF-2", "p"))),
+        ("an argument of another type", ended("narrow(value: p);"), Some(("TYPE-5", "p"))),
+        ("a field", ended("let kept = Pair(left: p);"), Some(("TYPE-7", "p"))),
+        ("a new value", ended("let kept = 1_u64;\n  set kept = p;"), Some(("TYPE-7", "p"))),
+        ("a scrutinee", ended("match p {\n    0_u64 => {\n    }\n    else => {\n    }\n  }"), Some(("TYPE-7", "p"))),
+        ("an endpoint", ended("for (i in 0_u64..p) {\n  }"), Some(("TYPE-7", "p"))),
+        ("an offset", ended("let cells = array_filled::<u64, 2>(value: 0_u64);\n  let kept = cells[p];"), Some(("TYPE-7", "p"))),
+        ("a condition", ended_of("Bool", "True()", "if p {\n  }"), Some(("TYPE-7", "p"))),
+        ("a destructuring", ended_of("Pair", "Pair(left: 1_u64)", "let Pair(left: kept) = p;"), Some(("TYPE-7", "p"))),
     ]);
 }

@@ -1046,8 +1046,8 @@ impl<'unit> Checker<'_, 'unit> {
                                 consumption,
                             );
                         }
-                        // The rejection is certain, and [DIAG-4] cites it
-                        // before the reference's validity [REF-2].
+                        // The rejection is certain, whether or not the
+                        // reference is still valid [REF-2, DIAG-4].
                         self.defer_moved_reference(
                             check_context,
                             use_node,
@@ -1056,7 +1056,7 @@ impl<'unit> Checker<'_, 'unit> {
                             consumption,
                         )?;
                     } else {
-                        self.check_reference_valid(&local, use_node)?;
+                        self.check_bare_reference_valid(&local, use_node, node)?;
                     }
                     return Ok(TypedExpression {
                         expression: CheckedExpression::Binding {

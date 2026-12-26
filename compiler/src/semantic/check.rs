@@ -722,9 +722,9 @@ struct BodyChecker {
     /// Empty everywhere else: `check_commit` installs it around exactly that
     /// one expression and removes it before any rejection leaves.
     commit_read_outs: Vec<control::CommitReadOut>,
-    /// [OWN-1, TYPE-7] the consumption of a bare reference variable the
-    /// statement being checked met, which that statement rejects.
-    moved_references: control::MovedReferences,
+    /// [DIAG-4] the consumption [OWN-1] or ended use [REF-2] of a bare
+    /// reference variable the statement being checked met, which it rejects.
+    refused_references: control::RefusedReferences,
     /// [EFF-5, REF-2, HOLD-1, SHARE-2] the comparisons of the function being
     /// checked that syntax could not settle, handed to the entailment
     /// fragment with the finished body.

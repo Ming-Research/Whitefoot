@@ -9,8 +9,8 @@ pub(super) mod atomic;
 mod commit;
 mod loops;
 mod matches;
-mod moved_references;
 mod proofs;
+mod refused_references;
 mod results;
 
 use crate::syntax::NodeId;
@@ -28,7 +28,7 @@ use super::{CheckStop, Checker, EffectSet, LocalBinding};
 pub(super) use atomic::{SHARE2_PROVE_THE_HANDLE_PLACES_APART, SHARE2_WAIT_OUTSIDE_THE_BLOCK};
 pub(super) use commit::CommitReadOut;
 use loops::{LoopContext, LoopTransferState};
-pub(super) use moved_references::MovedReferences;
+pub(super) use refused_references::RefusedReferences;
 
 pub(super) struct BlockResult {
     pub(super) statements: Vec<CheckedStatement>,
@@ -196,7 +196,7 @@ impl<'unit> Checker<'_, 'unit> {
             let path = self.types.declarations.tree.path(node)?.clone();
             self.body.entry_reference_statements.insert(path);
         }
-        self.judge_moved_references(|checker| {
+        self.judge_refused_references(|checker| {
             checker.check_statement_body(context, node, bindings, counters, scope)
         })
     }
