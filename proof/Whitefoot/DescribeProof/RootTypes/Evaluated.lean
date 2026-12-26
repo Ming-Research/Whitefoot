@@ -614,7 +614,7 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
           exact ⟨u, (keeps_act hl w' f).value value, same⟩
         · cases h
       · cases h
-    · next p _ _ hk =>
+    · next p _ _ _ hk =>
       split at h
       · next b how hm =>
         obtain ⟨as, hacts, h⟩ := Option.map_eq_some_iff.1 h
