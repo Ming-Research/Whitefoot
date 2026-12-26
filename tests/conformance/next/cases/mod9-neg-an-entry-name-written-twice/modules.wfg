@@ -1,4 +1,5 @@
 pkg: [std::process];
 
 entry main = pkg::main;
+
 entry main = pkg::main;

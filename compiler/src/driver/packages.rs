@@ -534,14 +534,14 @@ mod formatting_tests {
         let directory = Directory::new("graph-citations");
         let graph_path = directory.0.join("modules.wfg");
         let bound: &[u8] = b"package lib = \"bound\";\n\npkg: [];\n";
-        let twice: &[u8] = b"pkg: [];\n\nentry main = pkg::main;\nentry main = pkg::main;\n";
+        let twice: &[u8] = b"pkg: [];\n\nentry main = pkg::main;\n\nentry main = pkg::main;\n";
         let unregistered: &[u8] = b"pkg: [];\n\nentry main = pkg::a::main;\n";
         let control: &[u8] = b"pkg: [];\x01\n";
         for (program, package, active, draft) in [
-            (twice, None, "4:1: error[MOD-1]", "4:1: error[MOD-9]"),
+            (twice, None, "5:1: error[MOD-1]", "5:1: error[MOD-9]"),
             (unregistered, None, "3:14: error[MOD-1]", "3:1: error[MOD-9]"),
             (control, None, "1:9: error[FORM-2]", "1:9: error[FORM-8]"),
-            (bound, Some(twice), "4:1: error[MOD-1]", "4:1: error[MOD-9]"),
+            (bound, Some(twice), "5:1: error[MOD-1]", "5:1: error[MOD-9]"),
             (bound, Some(control), "1:9: error[FORM-2]", "1:9: error[FORM-8]"),
         ] {
             directory.write("modules.wfg", program);

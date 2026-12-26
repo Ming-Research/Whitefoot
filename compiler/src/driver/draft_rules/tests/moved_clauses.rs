@@ -735,3 +735,21 @@ fn a_longer_chain_of_definitions_does_not_multiply_the_work_per_level() {
         assert!(counts[1] <= 5 * counts[0] && counts[2] <= 5 * counts[1], "{form}: {counts:?}");
     }
 }
+
+/// [PROG-4] A heap declaration that is not the first item of a source bundle,
+/// and a second one, cite the rule that admits it, at the declaration; the
+/// active rules cite GRAM-2 there.
+#[test]
+fn a_misplaced_heap_declaration_cites_the_rule_that_admits_it() {
+    let declaration = "program no_heap;";
+    let later = format!("{}\n{declaration}\n", MAIN.trim_start());
+    let second = format!("{declaration}\n\n{declaration}\n{MAIN}");
+    for source in [later, second] {
+        let at = source.rfind(declaration).expect("the source declares it");
+        for (rules, rule) in [(RuleSet::Active, "GRAM-2"), (RuleSet::Draft, "PROG-4")] {
+            let failure = judge(&source, rules).expect_err("a misplaced declaration rejects");
+            assert_eq!(failure.rule_id(), Some(rule), "{failure}");
+            assert_eq!(super::span(&failure), at..at + declaration.len(), "{failure}");
+        }
+    }
+}
