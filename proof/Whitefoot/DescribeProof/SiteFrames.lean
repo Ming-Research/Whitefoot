@@ -1256,7 +1256,8 @@ theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {m : M
 
 theorem siteFramesStand : SiteFramesStand := by
   intro R _ _ src env premises _ m prior sofar
-  exact siteFrames_reached (.of premises.accepts.contexts premises.contexts.sites premises.rows.texts) sofar.execution sofar.inOrder
+  exact siteFrames_reached (.of premises.accepts.contexts premises.contexts.sites premises.rows.texts premises.rows.once)
+    sofar.execution sofar.inOrder
 
 end DescribeProof
 
