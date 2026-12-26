@@ -389,6 +389,7 @@ import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
+import Fixtures.EntryPremises
 import Fixtures.RangesBelow
 import Fixtures.SiblingArguments
 import Fixtures.SiblingsApplied
