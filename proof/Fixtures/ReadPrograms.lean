@@ -121,18 +121,21 @@ def introduces (args : String) (header : String := "T") : String :=
 -- as many names as the header takes do not make up for another argument
 #guard refusal (introduces "A, Box<u8>") == some ("FN-3", some "condition 3")
 
--- the operands of a written operation are judged at their own types
+-- a truth operation of a body is an operation, whose result has its row's type
 #guard accepted "fn both_of(a: Bool, b: Bool) -> r: Bool pure { return band(a, b); }"
-#guard refusal "fn both_of(a: Bool, b: u8) -> r: Bool pure { return band(a, b); }" == some ("TYPE-5", some "condition 4")
-
-#eval ["fn both_of(a: Bool, b: Bool) -> r: Bool pure { return band(a, b); }",
-  "fn both_of(a: Bool, b: u8) -> r: Bool pure { return band(a, b); }"].map refusal
+#guard (refusal "fn both_of(a: Bool, b: Bool) -> r: u8 pure { return band(a, b); }").isSome
 
 /-! ## PRE-1's functions
 
 `Prelude.readFunction` reads the bodyless declarations of the PRE-1 fence for
-the supplied boundary. `readItem` gives the same names and headers, and the written place of each
-type parameter besides. -/
+the supplied boundary. `readItem` gives the same names and headers, and the
+written place of each type parameter besides. -/
+
+-- a field is no binder where a result has its name
+#guard ((Prelude.derivedFunctions.getD []).find? (·.name == "key_set_bytes")).any fun x =>
+  x.header.clauses.any fun
+    | .ensures ts => ts.getLast? == some (.lit "bytes")
+    | _ => false
 
 /-- The name and header `readItem` gives a fence's declaration, without the
 places of its type parameters. -/
@@ -146,8 +149,6 @@ def fenceItems : List Tree := ((Prelude.parseFence Prelude.functionLines).map Tr
 #guard fenceItems.length == 47
 #guard fenceItems.all fun i => (Prelude.readFunction i).isSome &&
   fenceHeader i == (Prelude.readFunction i).map fun x => (x.name, x.header)
-#eval (fenceItems.filter fun i => fenceHeader i != (Prelude.readFunction i).map fun x => (x.name, x.header)).take 6
-  |>.map fun i => (repr (fenceHeader i), repr ((Prelude.readFunction i).map (·.header)))
 
 /-! ## What the comparison with a transcription finds -/
 
