@@ -53,6 +53,36 @@ theorem writing_written {q : PlaceAt} {x ver : String} {act : Act σ} (writes : 
       subst writes
       exact ⟨is.1 r root, by simp [WriteGives, value]⟩
 
+/-- The act that writes at a place the value of an evaluated expression writes a
+value of the place's type, where the reading gives the expression that type
+[TYPE-2] and only acts of an evaluation came between, those that find the
+place. So the type of what is written comes from the evaluation, before any
+write is taken. -/
+theorem writing_typed (laws : StateLaws σ) {rd : ActReads σ} {st : State σ} {acts more : List (Act σ)} {e : Tree}
+    {x ver : String} (value : TypedAfter rd st acts e x) {t : σ.Ty} (reads : rd.exprTy e = some t)
+    (wf : (st.applyAll acts).WellFormed = true) (formed : (st.applyAll acts).actsFormed more = true)
+    (rootless : Rootless more) {q : PlaceAt} {act : Act σ} (writes : q.writing x ver = some act)
+    (root : ∀ r ty, q.through = none → q.root = some r → (st.applyAll (acts ++ more)).versionType r q.path = some ty →
+      ty = t)
+    (through : ∀ ref ty, q.through = some ref →
+      (((st.applyAll (acts ++ more)).tyOf ((st.applyAll (acts ++ more)).canon ref)).bind σ.referent).bind
+        (pathTy σ · q.path) = some ty → ty = t) : act.WritesTyped (st.applyAll (acts ++ more)) := by
+  have typed : (st.applyAll (acts ++ more)).tyOf ((st.applyAll (acts ++ more)).canon x) = some t := by
+    rw [State.applyAll_append]
+    exact type_kept laws wf formed rootless (value t reads)
+  cases by_ : q.through with
+  | some ref =>
+    simp only [PlaceAt.writing, by_, Option.some.injEq] at writes
+    subst writes
+    exact fun ty there => (through ref ty by_ there).symm ▸ typed
+  | none =>
+    cases at_ : q.root with
+    | none => simp [PlaceAt.writing, by_, at_] at writes
+    | some r =>
+      simp only [PlaceAt.writing, by_, at_, Option.map_some, Option.some.injEq] at writes
+      subst writes
+      exact fun ty there => (root r ty by_ at_ there).symm ▸ typed
+
 /-- A place that the next act writes is in use: forming the act asks that its
 root is in the state. -/
 theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.writing x ver = some act) {st : State σ}
@@ -162,7 +192,7 @@ the temporary, which was empty, and writes. The edge has only the write. -/
 theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel)
     {done : List (Act (R.setting src))} {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
-    (edge : OnEdge R src f st0 (done ++ [act]))
+    (edge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))
     (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
       WrittenAt (st0.applyAll done) v a p (some h) act)
     (spare : Spare m s f (st0.applyAll done) acc a)
@@ -239,7 +269,7 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
               .write (by rw [same]) hd2 hp2
             have kept := spare.apart p o
             obtain ⟨b, out, taken, eqs, _, left⟩ := row.writes.takes s f strand row.ready row.at_ act
-              (st0.applyAll done) a held _ (along.inRow kept.validWith edge) p (some h) u1 (written exists_)
+              (st0.applyAll done) a held _ (along.inRow kept.validWith edge) typed p (some h) u1 (written exists_)
               (fun _ => .inl ⟨_, _, _, _, _, _, path, move, by simp, rfl⟩) one
             have two : some (u1.setRoot (.binding f.readAct displacedName) (some o)) = some u2 := two
             cases two
@@ -270,6 +300,7 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (object : objectOf (R.params src) (R.source src) e = none)
     (spare : ∀ next done b out acc, Along R src m prior s f st0 inputs done b out → OnEdge R src f st0 done →
       Stood R src m s f st0 strand next acc done b → Spare m s f (st0.applyAll done) acc b)
+    (fits : ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done))
     (unnamed : ∀ done, OnEdge R src f st0 done → ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ displacedName)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
@@ -315,13 +346,13 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       split
       · exact fun _ => does_outside fun owner => absurd owner (by decide +kernel)
       · intro stood
-        refine does_write row.writes row.ready row.at_ row.plain along' edge' written stood
+        refine does_write row.writes row.ready row.at_ row.plain along' edge' (fits _ _ edge') written stood
           fun d last' acc along'' stood _ => ?_
         have valid := stood.valid
         rw [eq] at along'' valid
         exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along'' valid (.refl _) fun _ mem => mem
       · intro stood
-        refine does_displaced row along' edge' written (spare _ before c last acc along' edge'.before stood)
+        refine does_displaced row along' edge' (fits _ _ edge') written (spare _ before c last acc along' edge'.before stood)
           (by have := unnamed _ edge'; rw [State.applyAll_append] at this; exact this) stood
           fun d last' t acc along'' valid beside => ?_
         rw [eq] at along'' valid
@@ -374,7 +405,7 @@ theorem give_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
       edge_.before stood ?_
     intro h b out acc along _ stood value
-    refine does_write row.writes row.ready row.at_ row.plain along edge_
+    refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
       (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ => ?_
     exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' stood.valid (.refl _) fun _ mem => mem
 

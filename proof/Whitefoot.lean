@@ -194,7 +194,6 @@ import Whitefoot.StateProof.Described
 import Whitefoot.StateProof.Untouched
 import Whitefoot.StateProof.RunConstants
 import Whitefoot.StateProof.OwnWrite
-import Whitefoot.StateProof.RowApartNow
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements

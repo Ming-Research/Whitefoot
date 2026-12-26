@@ -228,7 +228,7 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
       edge_.before stood ?_
     intro h b out acc along _ stood value
-    refine does_write row.writes row.ready row.at_ row.plain along edge_
+    refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
       (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ => ?_
     exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' stood.valid (.refl _) fun _ mem => mem
 
