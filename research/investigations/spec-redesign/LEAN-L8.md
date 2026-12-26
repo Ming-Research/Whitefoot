@@ -126,6 +126,7 @@ proved of it and which are open. Every statement that needs one takes
 | `const_names` | a named const's name holds none of the characters a transfer puts in each name it makes: a space, `#`, `?`, `^`, `&` | L3 |
 | `int_no_referent` | an integer type has no referent, so formation refuses a referent selection of a range clause's bound variable | L3 |
 | `int_no_element`, `int_no_field`, `int_no_payload` | an integer type has no elements, fields or payload fields, so nothing goes on below a measure ([2031.md](LEAN-L8/2031.md)) | L3 |
+| `referent_plain` | a type with a referent has no range and no variants, so a new reference is in its type's range ([2153.md](S5-PREMISES/2153.md)) | L3 |
 | `element_len` | a type with elements has the measure `len`, so a range's length read has a type wherever its elements do | L3 |
 | `slot_outside` | a subscript outside the measure `len` selects no slot, and that lookup reads only what the measure reads, so the offsets below the length are all a widened position can select. A storage may have slots past `len`, which only a row names (`rowSlots`) | L3 |
 
@@ -198,11 +199,12 @@ read premise of `DerivesSound`.
   (`DescribeProof/Compose.lean`) concludes `DescribedInOrder` by
   induction on the execution from the open statements of six pieces, which
   [S5-PREMISES.md](S5-PREMISES.md) lists with their items, with
-  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts, but for what
-  parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
+  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts and
+  [that of #1824](S5-PREMISES/1824.md) for the objects an execution starts with,
+  but for what parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
   piece and the rows that hold in place of that table's. The premises at an
   entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
-  from the open statements of #1992 to #1995
+  from the open statements of #1992, #2178, #2179, #2180 and #1995
   ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
@@ -528,7 +530,7 @@ Three assumptions that these statements share are stronger since #1205:
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
   acts gives it for a row's writes (#2181, #2182, #2154, #2025), and the steps about a call
-  for theirs (#2063, #1995).
+  for theirs (#2180, #1995).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
@@ -1447,7 +1449,11 @@ call's row makes a `Ver.region`, which names the root's version before the
 call beside the one the entry before it made. `RangeSource.applyRegion`
 finds the entry's places in the version before the call and takes only the
 parts there from one input in version coordinates. The callee's return store
-supplies this input.
+supplies this input. A part above which the version so far and the input differ
+in shape is left as it is (`takeShared`), since another entry takes the value
+around it whole. At a call that runs a body `CallInfo.actualWrite` reads `last`
+as every filled slot and `next` as every free one (`RowRegion.reached`), and so
+does `attributedWrite` in the declared row that covers the call's writes.
 
 L6 owes the EFF-2 attribution of every write, including those made by
 nested calls. `attributedWrite` checks containment of the resolved
@@ -1494,7 +1500,8 @@ unchanged component, including an absent suffix. For the same
 formal use `get?_put_self`, `setAt_reads` and `projectRange_put_self`
 for the update and rebuild enclosing parts. At calls the frame on
 disjoint places needs `ancestorsKept` as well. A leaf write preserves
-the enclosing aggregate's tag, storage kind and part count. Without
+the enclosing aggregate's tag, storage kind and part count, unless another
+place the call writes covers that aggregate. Without
 this property even exact agreement on every sibling would allow a
 tag change. `OverlappingActuals` compares the same two field values
 with and without that change. Only the chosen conditional target
@@ -2377,7 +2384,7 @@ every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
-(#1993 and #2063, open), and one a row makes in place, of an operation table's
+(#2179 and #2180, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
 its parts are #2010, #2025, #2026, #2161, #2181, #2182 and #2154) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
@@ -2403,9 +2410,12 @@ reports the code that keeps an object's state after its atomic statement.
 
 A part a call shows for the first time is then alike in the version and the
 store, unless a write through another root changed it. The comparison of the
-argument paths that EFF-5 asks has to exclude that. For the window part `last`
-this needs L6's `rowSlots` to give every filled slot, since WIN-2 has one entry
-of `last` cover successive removals.
+argument paths that EFF-5 asks has to exclude that. WIN-2 has one entry of
+`last` cover successive removals, so at a call that runs a body the state reads
+the part as every filled slot, and `next` as every free one
+(`RowRegion.reached`, `StateCall.lean`). L6's `rowSlots` gives the slots of
+`filled` and `free`, and for `last` and `next` the one slot, which a call of an
+operation table row and a function's own write take.
 
 `PlaceApart` after the call says more than before it only of a part that a
 formal shows for the first time. The positions a formal observes are those of
@@ -3128,7 +3138,7 @@ none yet.
 **What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
 of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1993 and #2063, open):
+`EntriesAndReturns` (#2179 and #2180, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -3142,7 +3152,16 @@ type as facts (`ActTaken`). `ObjectStatesKept` (#2011, open) gives them:
 `Reader.ObjectStatesHold` says that the state of each object no strand holds
 satisfies them, and the induction of `piecesDescribe` carries it from the
 object's creation and from each edge that leaves a block on it, where
-acceptance derived them (`typeInvariantRejections`).
+acceptance derived them (`typeInvariantRejections`). Of an object the
+execution starts with, it carries it from the start. There the trusted base
+gives it for the type chapter 7 gives the object (`StatesMeet`), and that the
+state is a value of that type (`OthersKeep.guarded`, #2011), both read through
+the reader's map between the two views' types (`Reader.ownType`). That this is
+the type an atomic statement on the object reads takes the map to be right,
+which `DescribePremises.types` and `.bindings` say
+(`proof/Whitefoot/OwnTypes.lean`). `Fixtures/SafetyControls.lean` shows that
+`TypesMatch` refuses a map that gives a type with an invariant and one without
+the same type, and a map that gives an object's state none.
 
 **Runs.**
 

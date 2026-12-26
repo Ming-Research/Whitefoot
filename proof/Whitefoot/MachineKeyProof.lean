@@ -16,17 +16,25 @@ namespace Kernel
 
 variable {C P : Type}
 
-/-- The functions that a row at this point and activation may install. -/
-def FixedControl (hdr : P → ActId → Atomic) (W : Owned → List ObjId)
-    (pt : P) (act : ActId) : Control P → Prop
+/-- What a row at this point and activation may install: the header `hdr` gives
+its atomic statement, and walks of which `V` holds. -/
+def GivenControl (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop) (pt : P) (act : ActId) :
+    Control P → Prop
   | .atomicBegin _ h _ => h = hdr pt act
-  | .create _ w _ _ _ => w = W
-  | .start _ _ _ _ walk => ∀ w, walk = some w → w = W
-  | .scopeExit _ rel _ | .tail _ _ rel => ∀ e ∈ rel, e.2 = W
+  | .create _ w _ _ _ => V w
+  | .start _ _ _ _ walk => ∀ w, walk = some w → V w
+  | .scopeExit _ rel _ | .tail _ _ rel => ∀ e ∈ rel, V e.2
   | _ => True
 
+def RowsGive [Code C P] (c : C) (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop) : Prop :=
+  ∀ pt act, RowFinishes (GivenControl hdr V pt act) (Code.rowAt c pt act)
+
+/-- The same where every walk is the one `W`. -/
+def FixedControl (hdr : P → ActId → Atomic) (W : Owned → List ObjId) : P → ActId → Control P → Prop :=
+  GivenControl hdr (· = W)
+
 def RowsFixed [Code C P] (c : C) (hdr : P → ActId → Atomic) (W : Owned → List ObjId) : Prop :=
-  ∀ pt act, RowFinishes (FixedControl hdr W pt act) (Code.rowAt c pt act)
+  RowsGive c hdr (· = W)
 
 /-- The common-walk premise applies to each source of release functions in a
 program, the release of a handle no binding takes among them. Other programs
@@ -110,18 +118,6 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
         | exact .outside _
         | exact .finish _ True.intro
         | split
-
-/-- What `FixedControl` asks of a row with `V` in place of being one walk. -/
-def GivenControl (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop) (pt : P) (act : ActId) :
-    Control P → Prop
-  | .atomicBegin _ h _ => h = hdr pt act
-  | .create _ w _ _ _ => V w
-  | .start _ _ _ _ walk => ∀ w, walk = some w → V w
-  | .scopeExit _ rel _ | .tail _ _ rel => ∀ e ∈ rel, V e.2
-  | _ => True
-
-def RowsGive [Code C P] (c : C) (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop) : Prop :=
-  ∀ pt act, RowFinishes (GivenControl hdr V pt act) (Code.rowAt c pt act)
 
 namespace MachineKey
 
@@ -450,12 +446,15 @@ private theorem reaches (rows : RowsGive c hdr V) {env : Env}
 end MachineKey
 
 theorem codeFixed_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} {W : Owned → List ObjId}
-    (rows : RowsFixed c hdr W) : CodeFixed c hdr W := by
+    (rows : RowsFixed c hdr W) (start : ∀ x ∈ (Code.entryStart c).objects, x.walk = W) :
+    CodeFixed c hdr W := by
   intro env m path
-  have rows : RowsGive c hdr (· = W) := fun pt act => (rows pt act).mono fun ctl h => by cases ctl <;> exact h
   apply MachineKey.Fixed.equal
-  apply MachineKey.reaches rows path
-  constructor <;> simp [Machine.start, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
+  apply MachineKey.reaches (V := (· = W)) rows path
+  refine ⟨fun e he => ?_, ?_, ?_, ?_⟩
+  · obtain ⟨i, x, _, get, eq⟩ := Machine.start_walk_mem (w := e.2) he
+    exact eq.trans (start x (List.mem_of_getElem? get))
+  all_goals simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
 
 /-- A strand of a reachable machine that waits at an atomic statement has the
 header the rows give the statement at the point of its running frame. -/
@@ -465,7 +464,8 @@ theorem waitingHeader_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} 
     (waits : x.mode = .atomic o h seen next) :
     ∃ f rest, x.frames = f :: rest ∧ h = hdr f.point f.act := by
   have all := MachineKey.reaches rows path (by
-    constructor <;> simp [Machine.start, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk])
+    refine ⟨fun _ _ => True.intro, ?_, ?_, ?_⟩ <;>
+      simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk])
   have header := all.headers x mem
   rw [waits] at header
   exact header

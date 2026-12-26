@@ -17,9 +17,9 @@ The store's and a row's lemmas are in `Store.lean`. Every machine a realized
 run of a sequential program reaches has one strand, in
 the mode that runs rows or waiting on the host, each of whose frames is at a
 point of a node (`reached_shape`, `OwnProofs/Strands.lean`, a corollary of the shape of
-every strand of any realized run, `reached_strands`). The start's store holds only
-the named constants' roots, which hold no handle (`storeHandles_start`); that
-no step changes them is `ConstantsKept.lean`'s.
+every strand of any realized run, `reached_strands`). What the start's store
+holds is `StartStore.lean`'s; that no step changes the named constants' roots
+is `ConstantsKept.lean`'s.
 -/
 
 namespace Kernel
@@ -103,37 +103,6 @@ theorem Code.releaseWork_of_mem [Code C P] {c : C} {x : String} {v : Owned}
   · rw [hr] at hs
     exact absurd hs (by decide)
 
-/-- The start's store holds no handle: each of its roots is a named
-constant's, whose value does no work when released (`Code.consts_static`). -/
-theorem storeHandles_start [Code C P] (c : C) (record : Bool := true) :
-    storeHandles (Machine.start c record : Machine P).store = [] := by
-  have hs := Code.consts_static (P := P) c
-  show ((Code.consts c).map
-      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).flatMap (fun x => x.2.handleList) = []
-  generalize Code.consts (P := P) c = l at hs ⊢
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at hs
-    have hr : a.2.releaseWork = false := by
-      cases hr : a.2.releaseWork
-      · rfl
-      · have h1 := hs.1
-        rw [hr] at h1
-        exact absurd h1 (by decide)
-    rw [List.map_cons, List.flatMap_cons, ih hs.2, List.append_nil]
-    exact Owned.handles_nil_of_releaseWork hr
-
-/-- A binding of the start's store holds nothing. -/
-theorem Machine.start_root?_binding [Code C P] (c : C) (record : Bool := true) (a : ActId) (x : String) :
-    (Machine.start c record : Machine P).store.root? (.binding a x) = none :=
-  Machine.start_root?_none (fun _ e => by cases e)
-
-/-- An object's state holds nothing at the start. -/
-theorem Machine.start_root?_state [Code C P] (c : C) (record : Bool := true) (o : ObjId) :
-    (Machine.start c record : Machine P).store.root? (.state o) = none :=
-  Machine.start_root?_none (fun _ e => by cases e)
-
 /-- Whether a control is one a realized step of a program that starts and
 joins no strand ends with: going on at a node, leaving scopes, a call, a
 return, the creation of a shared object, a host call, an input, or a host call
@@ -168,7 +137,7 @@ variable {Ty : Type} [DecidableEq Ty]
 /-- `controlMatches` admits only the controls a realized step ends with, and
 the concurrent ones (`Control.concurrent`). -/
 theorem controlMatches_realizable {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) :
     (ctl.realizable || ctl.concurrent) = true := by
@@ -181,7 +150,7 @@ theorem controlMatches_realizable {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Own
 control (`stepActs`) and leaves what its node gives (`stepLeaves`), against
 the node's context and the analysis's state on entry to it (`nodeAt?`). -/
 theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {nodeOf : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
     {frames : List (Frame P)} (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true) :
@@ -199,7 +168,7 @@ theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog :
 
 /-- Each successful row checked the sources at their own boundaries. -/
 theorem stepRealizes_sources {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {nodeOf : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
@@ -278,7 +247,7 @@ theorem atomicSources_noBegin {c : Ctx Ty} {entry after : Store} {act : ActId}
 /-- A defined step that realizes its node ends with a control a realized step
 ends with, or a concurrent one (`Control.concurrent`). -/
 theorem stepRealizes_controls {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {nodeOf : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
     {frames : List (Frame P)} (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true) :
@@ -320,7 +289,7 @@ theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body
 /-- A concurrent control `controlMatches` admits ends a node whose last
 event is concurrent. -/
 theorem controlMatches_concurrent {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) (hc : ctl.concurrent = true) :
     ∃ e, evs.getLast? = some e ∧ e.concurrent = true := by
@@ -364,7 +333,7 @@ theorem GoesOnAt.at_node {P : Type} {c : Ctx Ty} {fn : Nat} {nodeOf : P → Opti
 /-- An input `controlMatches` admits ends a node whose last event is an
 input, and goes to that event's binding [EXEC-7]. -/
 theorem controlMatches_input {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {dest : Place} {n : P}
     (h : controlMatches c fn prog nodeOf val st0 evs store act (.input dest n) = true) :
     ∃ x t, evs.getLast? = some (.input x t) ∧ dest = Place.binding act x ∧ GoesOnAt c fn nodeOf n := by
@@ -382,11 +351,11 @@ theorem controlMatches_input {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgr
 a node whose last event calls a host function that waits, and names that
 call's binding, if any [HOST-2]. -/
 theorem controlMatches_end {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {name : String} {args : List Owned} {status : Held} {dest : Option Place}
     (h : controlMatches c fn prog nodeOf val st0 evs store act (.endExecution name args status dest) = true) :
     ∃ f eargs ws d, evs.getLast? = some (.call f eargs ws d false) ∧ hostCallee prog f name true = true ∧
-      dest = d.map (Place.binding act) := by
+      dest.toList = d.map (Place.binding act) := by
   unfold controlMatches at h
   generalize nodeReleases c st0 evs = r at h
   obtain ⟨rels, ends⟩ := r
@@ -401,12 +370,12 @@ theorem controlMatches_end {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram
 updates through a host function of its name: its outcome goes to the call's
 binding, or to a place the update's target resolves to [HOST-2, OP-12]. -/
 theorem controlMatches_host {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {name : String} {args : List Owned} {waits : Bool} {dest : Place}
     {writes : List Place} {n : P}
     (h : controlMatches c fn prog nodeOf val st0 evs store act (.host name args waits dest writes n) = true) :
     GoesOnAt c fn nodeOf n ∧
-    ((∃ f eargs ws x, evs.getLast? = some (.call f eargs ws (some x) false) ∧
+    ((∃ f eargs ws x, evs.getLast? = some (.call f eargs ws [x] false) ∧
         hostCallee prog f name waits = true ∧ dest = Place.binding act x) ∨
       ∃ p f eargs ws, evs.getLast? = some (.update p f eargs ws) ∧ hostCallee prog f name waits = true ∧
         (resolve (stateBeforeLast c st0 evs) p).any (fun l =>
@@ -426,10 +395,56 @@ theorem controlMatches_host {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgra
     exact ⟨.of_next h4.2, .inr ⟨p, f, eargs, ws, hl, h4.1, h3.2⟩⟩
   · cases h2
 
+omit [DecidableEq Ty] in
+theorem mem_zip_map {α β : Type} (g : α → β) {xs : List α} {x : α} (h : x ∈ xs) : (x, g x) ∈ xs.zip (xs.map g) := by
+  induction xs with
+  | nil => cases h
+  | cons y ys ih =>
+    rcases List.mem_cons.mp h with rfl | h
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih h)
+
+/-- The places a control leaves to a later step, at a node that ends with a
+call that is no self-tail call, are the call's bindings in order. -/
+theorem pendingDest_of_call {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {ctl : Control P}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {f : Nat} {args : List (Arg Ty)}
+    {ws : List (RPlace Ty)} {ds : List String} (hl : evs.getLast? = some (.call f args ws ds false)) :
+    ctl.pendingDest = ds.map (Place.binding act) := by
+  cases ctl
+  case input dest n =>
+    obtain ⟨x, t, hl', _⟩ := controlMatches_input h
+    rw [hl] at hl'
+    cases hl'
+  case host name args waits dest writes n =>
+    obtain ⟨_, last⟩ := controlMatches_host h
+    rcases last with ⟨g, actual, ws', x, hl', _, eq⟩ | ⟨p, g, actual, ws', hl', _, _⟩
+    · rw [hl] at hl'
+      cases hl'
+      rw [eq]
+      rfl
+    · rw [hl] at hl'
+      cases hl'
+  case endExecution name args status dest =>
+    obtain ⟨g, actual, ws', d, hl', _, eq⟩ := controlMatches_end h
+    rw [hl] at hl'
+    cases hl'
+    exact eq
+  all_goals
+    unfold controlMatches at h
+    generalize nodeReleases c st0 evs = r at h
+    obtain ⟨rels, ends⟩ := r
+  case call entry args dests resume =>
+    simp only [hl, Bool.and_eq_true, beq_iff_eq] at h
+    exact h.2.1.2
+  case create k w v dest n => cases k <;> simp [hl] at h
+  all_goals simp [hl, Ev.goesOn, Ev.endsStep] at h
+
 /-- A defined step that realizes its node, in a program that starts and joins
 no strand, ends with a control a realized step of such a program ends with. -/
 theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {nodeOf : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store} (hseq : prog.sequential = true)
     {frames : List (Frame P)} (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true) :
@@ -452,7 +467,7 @@ theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation}
 
 /-- The step clause of `RealizesProgram` at a running frame. -/
 theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
@@ -466,7 +481,7 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
 /-- A step of a running frame that joins every strand the frame started joins
 none a binding statement started (`joinsTakeUnboundStarts`). -/
 theorem joins_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
     joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
@@ -539,6 +554,15 @@ theorem lifecycleWrite_strands {m m' : Machine P} {s : StrandId} {holding : List
   · cases h
     exact Machine.emit_strands _ _ _
   · cases h
+
+/-- What holds of any two of the places holds of any two of the writes there. -/
+theorem pairwise_zip {α β : Type} {rel : α → α → Prop} : ∀ (xs : List α) (ys : List β), xs.Pairwise rel →
+    (xs.zip ys).Pairwise fun w z => rel w.1 z.1
+  | [], _, _ => by simp
+  | _ :: _, [], _ => by simp
+  | x :: xs, y :: ys, h => by
+    obtain ⟨first, later⟩ := List.pairwise_cons.mp h
+    exact List.pairwise_cons.mpr ⟨fun z hz => first z.1 (List.of_mem_zip hz).1, pairwise_zip xs ys later⟩
 
 /-- Writing a return's results to their destinations changes no strand. -/
 theorem writePairs_strands {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)} :
@@ -880,7 +904,7 @@ theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
 /-- The conjunct of `RealizesProgram` that carries the captured symbols the
 frames' valid references name across a step (`CapturesKept`). -/
 theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
     CapturesKept c env tc pr prog nodeOf val := by
   unfold RealizesProgram at h
@@ -889,7 +913,7 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
 
 /-- `capturesKept_of_realizes` at a step of a strand. -/
 theorem capturesKept_step {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val)
     (m m' : Machine P) (s t t' : StrandId) (st st' : Strand P) (g g' : Frame P)
     (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m')
@@ -1091,5 +1115,59 @@ theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act :
   rw [hs, hb]
 
 end
+
+section Results
+
+variable {Ty : Type} [DecidableEq Ty] {b : Body Ty} {ds : List String} {ts : List Ty}
+
+theorem resultsTyped_nodup (h : resultsTyped b ds ts = true) : ds.Nodup :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
+
+theorem resultsTyped_map (h : resultsTyped b ds ts = true) :
+    ds.map b.decl? = ts.map fun t => some (t, BindMode.own) :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp h).2
+
+theorem resultsTyped_length (h : resultsTyped b ds ts = true) : ds.length = ts.length := by
+  simpa using congrArg List.length (resultsTyped_map h)
+
+/-- The binding a result goes to is an own binding of the result's type. -/
+theorem resultsTyped_at (h : resultsTyped b ds ts = true) {i : Nat} {x : String} (hx : ds[i]? = some x) :
+    ∃ t, ts[i]? = some t ∧ b.decl? x = some (t, .own) := by
+  have same := congrArg (fun l => l[i]?) (resultsTyped_map h)
+  simp only [List.getElem?_map, hx, Option.map_some] at same
+  cases ht : ts[i]? with
+  | none => rw [ht] at same; cases same
+  | some t =>
+    rw [ht] at same
+    exact ⟨t, rfl, Option.some.inj same⟩
+
+/-- One destination receives the only result. -/
+theorem resultsTyped_one {x : String} (h : resultsTyped b [x] ts = true) :
+    ∃ t, ts = [t] ∧ b.decl? x = some (t, .own) := by
+  obtain ⟨t, ht, decl⟩ := resultsTyped_at h (i := 0) rfl
+  have len := resultsTyped_length h
+  match ts, len, ht with
+  | [_], _, rfl => exact ⟨_, rfl, decl⟩
+
+/-- A call with destinations binds its callee's results in order. -/
+theorem evTyped_dests {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn f : Nat} {cb : Body Ty} {args : List (Arg Ty)}
+    {ws : List (RPlace Ty)} {tail : Bool} (h : evTyped tc prog fn b (.call f args ws ds tail) = true)
+    (callee : prog[f]? = some cb) (some_ : ds ≠ []) : resultsTyped b ds cb.results = true := by
+  simp only [evTyped, callee, Bool.and_eq_true] at h
+  have typed := h.2
+  cases ds with
+  | nil => exact absurd rfl some_
+  | cons x xs =>
+    simp only [List.isEmpty_cons, Bool.false_or, Bool.and_eq_true] at typed
+    exact typed.1
+
+/-- The binding a call's result goes to is an own binding of its type. -/
+theorem evTyped_dest_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn f : Nat} {cb : Body Ty}
+    {args : List (Arg Ty)} {ws : List (RPlace Ty)} {tail : Bool}
+    (h : evTyped tc prog fn b (.call f args ws ds tail) = true) (callee : prog[f]? = some cb) {i : Nat} {x : String}
+    (hx : ds[i]? = some x) : ∃ t, cb.results[i]? = some t ∧ b.decl? x = some (t, .own) :=
+  resultsTyped_at (evTyped_dests h callee fun none_ => by rw [none_] at hx; cases hx) hx
+
+end Results
 
 end Kernel

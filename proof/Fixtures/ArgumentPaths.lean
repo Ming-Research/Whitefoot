@@ -134,6 +134,12 @@ def twiceBody : BodyView FTy :=
 def twiceFn : Fn FTy Clause :=
   { name := "f", boundary := bnd [refP "v", refP "w"] (ent .reads "v" [] :: appends "w"), body := some twiceBody }
 
+/-- `f` has no clause, and no type of the fixture carries an invariant. -/
+theorem no_contract_read (rd : ContractRead) : rd ∉ twiceFn.boundary.contractReads := by
+  have none_ : twiceFn.boundary.contractReads = [] := List.isEmpty_iff.mp (by decide +kernel)
+  rw [none_]
+  exact List.not_mem_nil
+
 def site (window : CodePath) : CallSite :=
   { callee := "f", args := [.ref [{ window with steps := window.steps ++ [.index "i"] }], .ref [window]] }
 
@@ -358,11 +364,11 @@ theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (plain
       refine joined h' ?_
       rw [show ts = e.steps.map placed from steps_of h]
       exact subst_shapes _ _ _
-    | read c rd own _ _ _ _ =>
+    | read rd own _ _ _ =>
       cases root
       refine joined h' ?_
       rw [show ts = (rd.stepsAt true f.boundary (selfArgs f.boundary)
-        ((rd.param, ⟨.refParam rd.param, []⟩) :: own)).map placed from steps_of h]
+        ((rd.read.param, ⟨.refParam rd.read.param, []⟩) :: own)).map placed from steps_of h]
       exact kept_shapes _ _ _
   called gn g gb k site f b i paths a e l l' _ _ _ _ _ _ _ _ _ _ h h' := by
     refine ⟨_, exact_of (p := { a with steps := a.steps ++ e.steps.map (substStep f.boundary site.args) }) ?_⟩
@@ -865,7 +871,7 @@ theorem made : call.Made twiceFn.boundary (usual.states "f" 0) (fun _ => 3) (sto
       · have passed : call.passed e.root = chosen e.root := rfl
         rw [at_]
         simp [passed, Loc.extend, RPlace.extend]
-    | read k _ _ mem _ _ _ => cases (show k ∈ ([] : List Clause) from mem)
+    | read rd _ mem _ _ => exact absurd mem (no_contract_read rd)
 
 /-- So what `f`'s row names is apart once it has appended twice. -/
 example (lawful : LawfulCells callCells) :

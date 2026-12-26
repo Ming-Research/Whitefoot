@@ -201,7 +201,7 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
             intro s'
             simp only [Realized.rootTy, stackRootTy]
             cases hf : st.frames.find? (·.act == k.act) with
-            | none => rfl
+            | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hf k (sub k hk))
             | some y =>
               have act : y.act = k.act := by simpa using List.find?_some hf
               have same := (ExitActs.frames_unique reach mem mem (List.mem_of_find?_eq_some hf) (sub k hk) act).2
@@ -219,26 +219,6 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
         have eq : u.root? (.binding k.act x) = m.store.root? (.binding k.act x) := same
         simp only [eq]
   | _ => rfl
-
-/-- What the entries, or the structural ones, of a frame of the running strand
-select only narrows at the strand's row. -/
-theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} {above : Frame P} {fa ja : Nat}
-    {b part : Body Ty} (of : CallScope.Part R.tc b part) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
-    (mem : above ∈ st.frames) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some b) :
-    WritesNarrow (writeEntryPlaces m.store part above.act) (writeEntryPlaces u part above.act) := by
-  have strand : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
-  have top : f ∈ st.frames := by
-    obtain ⟨_, _, _, _, _, callers, stack⟩ := run
-    rw [stack]
-    exact List.mem_cons_self
-  have rows := reached_rows reach
-  have hb := List.mem_of_getElem? body
-  have names := reached_names reach hb
-  refine narrow_of_within of rows hb names ((within_writes of rows hb names).row of body reach run ?_ res)
-  intro act
-  rw [(ExitActs.frames_unique reach strand strand top mem act).2]
-  exact ⟨ja, point⟩
 
 /-- A frame still waits as it must after the strand's row, where the row
 leaves its entry copies, its argument temporaries and what its valid
@@ -258,8 +238,8 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
   | some ba =>
     refine ⟨fn, r, fa, ja, w.point, pointA, ?_⟩
     rw [Machine.afterRow_store]
-    have whole := above_narrow (R := R) .whole reach run res mem pointA body
-    have parts := above_narrow (R := R) .structural reach run res mem pointA body
+    have whole := row_narrow (R := R) .whole reach run res mem pointA body
+    have parts := row_narrow (R := R) .structural reach run res mem pointA body
     exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same nd (holders fn r b a w) whole parts held
 
 omit [Code C P] [DecidableEq Ty] in
@@ -297,7 +277,15 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
   | binding a x =>
     simp only [Realized.rootTy, stackRootTy] at h ⊢
     cases hf : gs.find? (·.act == a) with
-    | none => simp [hf] at h
+    | none =>
+      simp only [hf] at h
+      cases full : st.frames.find? (·.act == a) with
+      | none => exact h
+      | some y =>
+        have act : y.act = a := by simpa using List.find?_some full
+        have away := StackOrder.callerTy_none reach mem (List.mem_of_find?_eq_some full) x
+        rw [act, h] at away
+        cases away
     | some k =>
       have order := StackOrder.activationOrder reach mem
       rw [← eq] at order
@@ -1069,8 +1057,8 @@ theorem pending {holes : List Place}
     (old : d.R.PendingHeld d.m g rest (holes ++ above.dests) above) :
     (d.R.valuedAt d.m).PendingHeld (d.m.afterRow d.strand d.store d.events) g rest
       (d.ctl.pendingDest ++ holes ++ above.dests) above := by
-  obtain ⟨inner, ready⟩ := old
-  constructor
+  obtain ⟨inner, ready, distinct⟩ := old
+  refine ⟨?_, ?_, distinct⟩
   · refine ⟨fn, r, b, a, h.waits.point, h.waits.body, h.waits.state, fun z mem valid v root => ?_⟩
     rw [Machine.afterRow_store] at root
     obtain ⟨fn', r', b', a', point, body, state, all⟩ := inner
@@ -1090,11 +1078,11 @@ theorem pending {holes : List Place}
       rw [h.selects_no_dest mem valid known later]
       rfl
     · exact List.all_eq_true.mp (all z mem valid v root) q hole
-  · intro q hq
-    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready q hq
+  · intro i q hq
+    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready i q hq
     refine ⟨fa, ja, ba, t, point, body, result, ?_⟩
     rw [Machine.afterRow_store]
-    exact h.position hq position
+    exact h.position (List.mem_of_getElem? hq) position
 
 end Here
 

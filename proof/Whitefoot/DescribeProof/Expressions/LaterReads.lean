@@ -142,14 +142,15 @@ end State
 
 section Way
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+  {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done mid : List (Act (R.setting src))} {b : ArrivalAt (R.setting src)}
 
 /-- The read of a place a row has found is taken after other acts that only read, and
 names what the store has there. -/
 theorem found_read (laws : StateLaws (R.setting src)) (well : st0.WellFormed = true)
-    (selects : SelectsReferences R src env m prior) (along : Along R src m prior s f st0 inputs done b held)
+    (selects : SelectsReferences R src env start m prior) (along : Along R src m prior s f st0 inputs done b held)
     {q : PlaceAt} {place : Place}
     (is_ : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) b v →
       q.Is (st0.applyAll done) b v place ∧ FoundThrough (st0.applyAll done) b v q)

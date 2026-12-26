@@ -68,6 +68,7 @@ instance : TypeSys Cell where
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 def cells : TypeCells Cell where
   copy _ := true

@@ -174,7 +174,7 @@ The access is not said to be defined: whether its place exists, holds a value
 and admits it is what the statements on stuck reasons conclude. The read of a
 byte of a map's key is compared with that byte where its place holds a value
 (`keyHeld`). -/
-def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
     (row : Row P) (now : Store) (acc : List RowEvent) : Bool :=
@@ -243,7 +243,7 @@ read its statement's guard makes, in the store `now`: at a place that read's
 locations select (`accessMatches`), its written place as resolved then
 (`accessHeld`). A reason the test gives itself is not one of chapter 7's. The
 read is not said to be defined. -/
-def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (frames : List (Frame P)) (val : Valuation) (now : Store) (act : ActId) (st0 : AState Ty)
     (node : Node Ty) (t : Test) (acc : List Access) : Bool :=
   match t with
@@ -384,19 +384,20 @@ def readOnlyStatesKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
      | .update p .. => (resolve st p).all kept
      | _ => true)
 
-/-- Whether each call whose result no binding receives is of a function that
-declares none or one of a primitive type, whose values own nothing; and
+/-- Whether each call whose results no binding receives is of a function whose
+results, if any, are each of a primitive type, whose values own nothing; and
 whether a function that declares no result returns none. An expression
 statement releases its call's results [STOR-3], so the construct table has to
 give a result of another type a binding and its release. The `expr_stmt` row
 of `Rows.lean` gives the call no destination whatever its result's type, so
 this is false of a program that drops such a result there. A return gives
 what the signature declares [FN-1], from which a caller or a start knows what
-it receives. `callsTyped` compares a result only where a binding receives it. -/
+it receives. `callsTyped` compares the results only where bindings receive
+them. -/
 def resultsReceived (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun
-    | .call f _ _ none false => ((prog[f]?).bind Body.result).all tc.primitive
-    | .ret (some _) _ => b.result.isSome
+    | .call f _ _ [] false => (prog[f]?).all fun cb => cb.results.all tc.primitive
+    | .ret ss _ => ss.isEmpty || !b.results.isEmpty
     | _ => true
 
 end
