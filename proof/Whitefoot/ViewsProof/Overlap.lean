@@ -89,23 +89,66 @@ theorem cut_of_held {l : Loc T} {x : Sel} (h : l.heldAt tc val st act targets = 
   refine ⟨.cover l.known (0, "") [] false, noDeref held.1.1, ?_, rfl, List.take_prefix _ _⟩
   exact Bool.and_eq_true_iff.mpr ⟨cover_iff.mpr enc, Bool.and_eq_true_iff.mpr ⟨held.1.2, held.2⟩⟩
 
+private theorem rooted {r : SRoot} {z : Sel}
+    (h : (∀ w ∈ z.places, RootOK act r w.root) ∧ ∀ b ∈ z.base?, RootOK act r b.root) (a : Place)
+    (ha : a ∈ z.places ∨ z.base?.map RunBase.toPlace = some a) : RootOK act r a.root := by
+  rcases ha with ha | ha
+  · exact h.1 a ha
+  · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp ha
+    exact h.2 b hb
+
+/-- Where the judgment separates two paths, what lies under a cut of one is
+apart from what lies under a cut of the other, the number of selected entries
+included. -/
+theorem cutsApart (cells : LawfulCells tc)
+    (answers : ∀ q, pr q = true → q.holds tc val st act = true) (held : heldWellFormed st act = true)
+    {p q : RPlace T} {x y : Sel} (hx : Cut tc val st act p x) (hy : Cut tc val st act q y)
+    (hj : judge tc pr p q = .disjoint) : ApartAt x y := by
+  have ranges : rangesWellFormed st = true := (Bool.and_eq_true_iff.mp held).2
+  obtain ⟨_, ex, ox⟩ := hx.facts
+  obtain ⟨_, ey, oy⟩ := hy.facts
+  obtain ⟨a, ha⟩ := present ex
+  obtain ⟨b, hb⟩ := present ey
+  rw [ha] at ex
+  rw [hb] at ey
+  unfold judge at hj
+  split at hj
+  · rename_i hr
+    have eq := beq_iff_eq.mp hr
+    rw [ov_conc_fold] at ha hb
+    rw [← eq] at hb oy
+    have start := ov_root_sibs (act := act) ranges p.root
+    have h := ov_besideFrom cells answers ranges hj start.1 (fun _ => start.2) ox oy
+    rw [ha, hb] at h
+    exact apart_under (apart_of_walk h) ex ey
+  split at hj
+  · rename_i hr
+    have outside := (Bool.and_eq_true_iff.mp held).1
+    exact apart_of_roots fun a ha b hb =>
+      ov_rootOK_apart (ov_rootsApartFor hr).1 (rooted (hx.roots outside) a ha) (rooted (hy.roots outside) b hb)
+  split at hj
+  · rename_i says
+    exact apart_under (query_apart (answers _ says) ha hb) ex ey
+  · contradiction
+
 /-- OWN-7 for two locations that meet their conditions: where the judgment
-separates them, what they select does not overlap. -/
+separates them, what they reach does not overlap: what they select, and for
+selected entries the map's numbers, where their length is (`Sel.reach`). -/
 theorem locationsApart (cells : LawfulCells tc)
     (answers : ∀ q, pr q = true → q.holds tc val st act = true) (held : heldWellFormed st act = true)
     {l r : Loc T} (hj : judgeLoc tc pr l r = .disjoint)
     (hl : l.heldAt tc val st act targets = true) (hr : r.heldAt tc val st act targets = true)
     (tl : l.targetHeld tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
     {x y : Sel} (hx : l.select tc val st act targets = some x) (hy : r.select tc val st act targets = some y) :
-    ∀ p ∈ x.places, ∀ q ∈ y.places, p.overlaps q = false := by
-  have facts : Facts tc pr val st st act := Facts.sameStore cells held answers
+    ∀ p ∈ x.reach, ∀ q ∈ y.reach, p.overlaps q = false := by
+  have ranges : rangesWellFormed st = true := (Bool.and_eq_true_iff.mp held).2
   have whole (n : Loc T) : n.known.take n.known.steps.length = n.known := by
     simp [RPlace.take]
-  have before (h : separatedBefore tc pr l.known r.known = true) : x.beside y :=
-    facts.disjoint (cut_of_held hl tl hx _) (cut_of_held hr tr hy _)
+  have before (h : separatedBefore tc pr l.known r.known = true) : ApartAt x y :=
+    cutsApart cells answers held (cut_of_held hl tl hx _) (cut_of_held hr tr hy _)
       (beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2)
-  have before' (h : separatedBefore tc pr r.known l.known = true) : y.beside x :=
-    facts.disjoint (cut_of_held hr tr hy _) (cut_of_held hl tl hx _)
+  have before' (h : separatedBefore tc pr r.known l.known = true) : ApartAt y x :=
+    cutsApart cells answers held (cut_of_held hr tr hy _) (cut_of_held hl tl hx _)
       (beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2)
   cases l with
   | path p =>
@@ -115,13 +158,13 @@ theorem locationsApart (cells : LawfulCells tc)
       have b := cut_of_held hr tr hy q.steps.length
       rw [show (Loc.path p).known.take p.steps.length = p from whole (.path p)] at a
       rw [show (Loc.path q).known.take q.steps.length = q from whole (.path q)] at b
-      exact (facts.disjoint a b hj).1
+      exact (cutsApart cells answers held a b hj).1
     | cover b u s' _ =>
       have sep : separatedBefore tc pr b p = true := by
         by_cases h : separatedBefore tc pr b p = true
         · exact h
         · simp [judgeLoc, h] at hj
-      exact fun p hp q hq => flip ((before' sep).1 q hq p hp)
+      exact (before' sep).swap.1
   | cover a t s _ =>
     cases r with
     | path q =>
@@ -148,9 +191,9 @@ theorem locationsApart (cells : LawfulCells tc)
           have ey := stepsFrom_of_held hr.2 hy
           obtain ⟨ax, ox⟩ := ov_stepsFrom ex (shaped ex)
           obtain ⟨ay, oy⟩ := ov_stepsFrom ey (shaped ey)
-          have apart := ov_walkFrom cells answers facts.ranges hj start.1 (fun _ => start.2) ox oy
+          have apart := ov_walkFrom cells answers ranges hj start.1 (fun _ => start.2) ox oy
           rw [ax, ay] at apart
-          exact fun p hp q hq => apart.1 p (Sel.places_reach hp) q (Sel.places_reach hq)
+          exact apart.1
       · have sep : separatedBefore tc pr a b = true := by
           by_cases h : separatedBefore tc pr a b = true
           · exact h
@@ -159,8 +202,8 @@ theorem locationsApart (cells : LawfulCells tc)
 
 variable {K C P : Type} [Code C P]
 
-theorem mem_places {o : Option Sel} {p : Place} (h : p ∈ (o.map Sel.places).getD []) :
-    ∃ x, o = some x ∧ p ∈ x.places := by
+theorem mem_places {g : Sel → List Place} {o : Option Sel} {p : Place} (h : p ∈ (o.map g).getD []) :
+    ∃ x, o = some x ∧ p ∈ g x := by
   cases o with
   | none => cases h
   | some x => exact ⟨x, rfl, h⟩
@@ -189,7 +232,7 @@ theorem resolvedOverlapAt {c : C} {env : Env} {r : Realization T P} {m : Machine
       obtain ⟨x, hx, px⟩ := mem_places hp
       obtain ⟨y, hy, qy⟩ := mem_places hq
       exact locationsApart (cells fn i) (fun q hq => answers s st fr fn i q run site hq) (held s st fr run)
-        hj ha.1 hb.1 ha.2 hb.2 hx hy p px q qy
+        hj ha.1 hb.1 ha.2 hb.2 hx hy p (Sel.places_reach px) q (Sel.places_reach qy)
 
 end ViewsProof
 end Kernel
