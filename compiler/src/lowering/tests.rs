@@ -1923,9 +1923,8 @@ fn probe_needle_counts(program: &IrProgram) -> Vec<usize> {
 
 #[test]
 fn indexed_aliases_select_one_private_family_and_one_block_per_resolved_root() {
-    let source =
-        include_bytes!("../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
-    with_ir_mode(source, OverlapLowering::On, |program| {
+    let source = crate::backend::tests::indexed_reductions::aliased_updates_of_one_operation();
+    with_ir_mode(source.as_bytes(), OverlapLowering::On, |program| {
         for (name, count, blocked) in [
             ("calls", 1, true),
             ("direct", 1, false),
@@ -2528,7 +2527,7 @@ fn rebound(k: &[u8]) -> result: unit reads(k) waits {
         // A map whose entry reference the body rebinds keeps the whole-entry
         // write made through it before; the other map's write stays in its
         // entry's payload.
-        assert_eq!(flags("rebound"), [(false, true), (false, false)]);
+        assert_eq!(flags("rebound"), [(false, true), (false, false)], "{:#?}", function(program, "rebound").blocks());
     });
 }
 

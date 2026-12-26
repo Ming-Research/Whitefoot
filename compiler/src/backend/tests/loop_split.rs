@@ -201,7 +201,7 @@ fn split_table_read_fold_with_overlapping_writes_stays_sequential() {
     assert!(
         ledger
             .iter()
-            .any(|line| line.starts_with("PAR loop") && line.contains("denied")),
+            .any(|line| line.starts_with("PAR-2 ") && line.contains(": not granted: ")),
         "{ledger:#?}"
     );
     let module = emit_with_overlap(source.as_bytes());
@@ -237,7 +237,7 @@ fn split_loop_keeps_atomic_aliases_in_element_prefixes() {
     assert!(
         ledger
             .iter()
-            .any(|line| line.starts_with("PAR loop") && line.contains("denied")),
+            .any(|line| line.starts_with("PAR-2 ") && line.contains(": not granted: ")),
         "{ledger:#?}"
     );
     assert!(!emit_with_overlap(source).contains("@wf__par_split_"));
@@ -248,7 +248,7 @@ fn split_loop_keeps_atomic_aliases_in_element_prefixes() {
     assert!(
         ledger
             .iter()
-            .any(|line| line.starts_with("PAR loop") && line.contains("permitted")),
+            .any(|line| line.starts_with("PAR-2 ") && line.contains(": granted")),
         "{ledger:#?}"
     );
 }
@@ -1754,7 +1754,12 @@ fn rows(width: u64) -> result: Box<Array<u64>> pure contract {
 } {
   let cells = 64_u64 * width;
   let values = box_array_filled::<u64>(count: cells, value: 0_u64);
-  for (r in 0_u64..64_u64) {
+  for (
+    r in 0_u64..64_u64,
+    apart(a, b) {
+      use width times (a + 1_u64 <= b);
+    }
+  ) {
     let start = r * width;
     let end = start + width;
     invariant bounded: end <= cells {
@@ -2619,8 +2624,6 @@ __attribute__((constructor)) static void register_report(void) { atexit(report);
 /// report. Declining here converts that into a line naming the width.
 #[test]
 fn a_loop_whose_frame_is_too_wide_declines_and_says_so() {
-    // KEPT AS WRITTEN for the lowering port: `declined:` and `lane frame` are
-    // the permission reporter's own words for the capacity refusal.
     let ledger = super::compile_permission_ledger(WIDE_FRAME);
     let declined = ledger
         .iter()
@@ -2633,7 +2636,7 @@ fn a_loop_whose_frame_is_too_wide_declines_and_says_so() {
     assert!(
         ledger
             .iter()
-            .any(|line| line.starts_with("PAR loop") && line.contains("permitted")),
+            .any(|line| line.starts_with("PAR-2 ") && line.contains(": granted; accumulates `set total = ")),
         "the judgment must still permit the loop the lowering declined:\n{ledger:#?}"
     );
 

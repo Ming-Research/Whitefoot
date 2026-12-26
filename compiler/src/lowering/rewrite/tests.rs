@@ -784,7 +784,7 @@ fn indexed_families_updated_through_calls_are_rewritten() {
         &["reduce", "composed", "nested_owner", "two_roots"],
     );
     assert_rewritten(
-        include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf"),
+        crate::backend::tests::indexed_reductions::aliased_updates_of_one_operation().as_bytes(),
         &["calls", "fields", "fields_reversed", "mixed"],
     );
     assert_rewritten(

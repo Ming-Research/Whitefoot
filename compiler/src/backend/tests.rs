@@ -35,7 +35,7 @@ mod frozen;
 mod generics;
 mod heap_alignment;
 mod heap_programs;
-mod indexed_reductions;
+pub(crate) mod indexed_reductions;
 mod integer_absolute;
 mod integer_conversion;
 mod integer_extended;

@@ -1251,9 +1251,9 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
 /// loaded machine can give, that both ended before.
 ///
 /// `statement` is the text that begins the one line where those members
-/// stand, and `denied` how the ledger names them there: the program holds
-/// other members denied for a handle.
-fn handles_end_in_order(name: &str, statement: &str, denied: &str) {
+/// stand, and `rule` the one that judges them: the program holds other members
+/// refused for a handle.
+fn handles_end_in_order(name: &str, statement: &str, rule: &str) {
     let source = String::from_utf8(read_program(name)).expect("the program is text");
     let lines = (1..)
         .zip(source.lines())
@@ -1263,13 +1263,14 @@ fn handles_end_in_order(name: &str, statement: &str, denied: &str) {
     let [line] = lines[..] else {
         panic!("{statement} begins {lines:?}");
     };
-    let site = format!("{name}:{line}  {denied}");
     let ledger = program_permission_ledger(name);
     assert!(
-        ledger
-            .iter()
-            .any(|entry| entry.contains(&site) && entry.contains("whose type holds a shared handle")),
-        "{site}: {ledger:#?}"
+        ledger.iter().any(|entry| {
+            entry.starts_with(&format!("{rule} "))
+                && entry.split(".wf:").nth(1).is_some_and(|rest| rest.starts_with(&format!("{line})")))
+                && entry.contains("not granted: a member writes or consumes an outside place that holds a shared handle")
+        }),
+        "{rule} at line {line}: {ledger:#?}"
     );
     let program = build_program(&compile_program_with_overlap(name));
     let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
@@ -1282,7 +1283,7 @@ fn statements_that_end_shared_handles_end_them_in_order() {
     handles_end_in_order(
         "parallel/handle_ends_in_two_calls.wf",
         "let long = end_after(",
-        "pair(end_after, end_after)",
+        "PAR-1",
     );
 }
 
@@ -1292,6 +1293,6 @@ fn iterations_that_end_shared_handles_end_them_in_order() {
     handles_end_in_order(
         "parallel/handle_ends_in_iterations.wf",
         "for (i in 0_u64..1024_u64) {",
-        "loop  denied",
+        "PAR-2",
     );
 }
