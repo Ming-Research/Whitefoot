@@ -209,7 +209,7 @@ theorem endExecutionStepShares : EndExecutionStepShares := by
 
 theorem inputStepAgrees : InputStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs dest n h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
     (input_agrees d h frames waits ctl).1
 
 theorem inputStepShares : InputStepShares := by
@@ -242,7 +242,8 @@ theorem inputStepShares : InputStepShares := by
 
 theorem hostCallStepAgrees : HostCallStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs name args waits dest writes n h hp hm hfr hres
-  refine ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames below ctl => ?_
+  refine ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e)
+    fun d h frames below ctl => ?_
   cases waits with
   | true => exact (waiting_agrees d h frames below ctl).1
   | false => exact HostSites.now_agrees h frames below ctl

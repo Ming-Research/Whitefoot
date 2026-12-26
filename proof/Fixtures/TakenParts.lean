@@ -41,29 +41,31 @@ def peekDecl := "fn peek(r: &Inner, owner: Outer) -> got: u64 pure {\n  let n = 
 def ownerTaken := DeclaredPlaces.program (outerDecl ++ peekDecl)
   ["  let x = make_outer(first: 5_u64);", "  let r = &x.inner;", "  let k = peek(r: r, owner: move x);"]
 
-/-- For each parameter of `fn` at its entry points of the run, whether
-`EntryArrival` holds of it (`paramB`), and for a reference whether its whole
-referent has a value of its type. -/
-def entered (fn text : String) : Except String (List (String × Bool × Option Bool)) := do
+/-- At the entry of `fn` in the run, each parameter with whether what
+`EntryArrival` asks of it holds (`paramB`). -/
+def entered (fn text : String) : Except String (List (String × Bool)) := do
   let r ← SelectedReferences.followRun DeclaredPlaces.params text
-  return r.carries.flatMap fun k =>
-    match StatementInstances.atPoint k.prev with
-    | none => []
-    | some f =>
-      if f.point.fn != fn then [] else
-      let a := r.read k f
-      match SymCode.into r.sym (SPt.of f.point) with
-      | .entry sig => sig.params.map fun (x, ty, isRef) =>
-          (x, EntryReturnInstances.paramB sig a x ty isRef,
-            if !isRef then none else
-              some ((a.place x).any fun p => (a.store.get? p).any fun h => (a.place (referentName x)).any fun q =>
-                ((ArrivalMoments.tracedOf r.d).referent ty).any fun rty =>
-                  captureTyped (ArrivalMoments.tracedOf r.d) rty (sig.ranges.lookup x) a.entry q h))
-      | _ => []
+  let .entry sig := SymCode.into r.sym { fn, pos := [], tag := "entry" } | .error s!"no entry of {fn}"
+  let some a := r.carries.findSome? fun k =>
+    (StatementInstances.atPoint k.prev).bind fun f => if f.point.fn == fn then some (r.read k f) else none
+    | .error s!"{fn} is not entered"
+  return sig.params.map fun (x, ty, isRef) => (x, EntryReturnInstances.paramB sig a x ty isRef)
 
-def shown {α : Type} [Repr α] : Except String α → String
-  | .ok x => s!"{repr x}"
-  | .error e => s!"error: {e}"
+/-- Whether `entered` gives this. -/
+def enters (fn text : String) (params : List (String × Bool)) : Bool :=
+  match entered fn text with
+  | .ok found => found == params
+  | .error _ => false
+
+-- The symbolic code goes on past both calls, and what it says of each
+-- callee's entry is false there: the reference's referent has a part, or is
+-- a part, that holds no value.
+#guard DeclaredPlaces.unfinished "part taken" partTaken == []
+#guard DeclaredPlaces.unfinished "owner taken" ownerTaken == []
+#guard !(DeclaredPlaces.problems "part taken" partTaken).isEmpty
+#guard !(DeclaredPlaces.problems "owner taken" ownerTaken).isEmpty
+#guard enters "renew" partTaken [("old", true), ("r", false)]
+#guard enters "peek" ownerTaken [("r", false), ("owner", true)]
 
 /-! ## Chapter 7 -/
 
@@ -105,36 +107,52 @@ def peekBeside : Lowered :=
         nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
 
 open OwnFixture in
-def judged (low : Lowered) : String :=
-  let r := checkRun low
-  s!"rejected by {(checkOwnership cells low.pr low.prog).map (·.rule)}, " ++
-    s!"arguments apart {programArgsApart cells low.pr low.prog}, ended {r.machine.ended.isSome}, exit {r.exit}, " ++
-    s!"findings {r.findings.take 4}"
+/-- The rules by which chapter 7 rejects a program. -/
+def rejectedBy (low : Lowered) : List String := (checkOwnership cells low.pr low.prog).map (·.rule)
 
-/-! ## Chapters 9 and 14 -/
+-- Chapter 7 accepts both. A reference to the target itself ends with it.
+#guard rejectedBy (updateBeside [] [.field 1]) == []
+#guard rejectedBy peekBeside == []
+#guard rejectedBy (updateBeside [.field 0] []) == ["REF-2"]
 
-open Probe.Calls in
-/-- EFF-5 of `renew`'s call, its row reading `steps` of `r`. -/
-def renewApart (steps : List RStep) : Bool :=
-  (eff5Check (overlapAt []) (bnd [valP "old" .record, refP "r"] [ent .reads "r" steps])
-    { callee := "renew",
-      args := [.byValue true (some (loc "x" [.field "inner"])) [] "x", .ref [loc "x"]] }).isNone
+/-! ## Chapter 9
+
+The fixture's paths call the taken part `left` and the other `right`. -/
 
 open Probe.Calls in
-def peekApart : Bool :=
-  (eff5Check (overlapAt []) (bnd [refP "r", valP "owner" .record] [])
-    { callee := "peek",
-      args := [.ref [loc "x" [.field "inner"]], .byValue true (some (loc "x")) [] "x"] }).isNone
+/-- `renew`'s boundary, its row reading `steps` of `r`. -/
+def renewBoundary (steps : List RStep) : Boundary FTy Clause :=
+  bnd [valP "old" .record, refP "r"] [ent .reads "r" steps]
 
-#eval show IO Unit from throw (IO.userError ("\n".intercalate [
-  s!"run: {DeclaredPlaces.problems "part taken" partTaken}, {DeclaredPlaces.problems "owner taken" ownerTaken}",
-  s!"code: {DeclaredPlaces.unfinished "part taken" partTaken}, {DeclaredPlaces.unfinished "owner taken" ownerTaken}",
-  s!"renew: {shown (entered "renew" partTaken)}",
-  s!"peek: {shown (entered "peek" ownerTaken)}",
-  s!"chapter 7, renew: {judged (updateBeside [] [.field 1])}",
-  s!"chapter 7, renew reads all: {judged (updateBeside [] [])}",
-  s!"chapter 7, r at the target: {judged (updateBeside [.field 0] [])}",
-  s!"chapter 7, peek: {judged peekBeside}",
-  s!"EFF-5: label {renewApart [.field "label"]}, inner {renewApart [.field "inner"]}, all {renewApart []}, peek {peekApart}"]))
+open Probe.Calls in
+def renewCall : CallSite :=
+  { callee := "renew", args := [.byValue true (some (loc "x" [.field "left"])) [] "x", .ref [loc "x"]] }
+
+open Probe.Calls in
+def peekCall : CallSite :=
+  { callee := "peek", args := [.ref [loc "x" [.field "left"]], .byValue true (some (loc "x")) [] "x"] }
+
+open Probe.Calls in
+def peekBoundary : Boundary FTy Clause := bnd [refP "r", valP "owner" .record] []
+
+-- EFF-5 clause 2 compares the taken part with what the row reads: the other
+-- field is apart from it, the part itself and the whole are not.
+#guard (eff5Check (Probe.Calls.overlapAt []) (renewBoundary [.field "right"]) renewCall).isNone
+#guard (eff5Check (Probe.Calls.overlapAt []) (renewBoundary [.field "left"]) renewCall).isSome
+#guard (eff5Check (Probe.Calls.overlapAt []) (renewBoundary []) renewCall).isSome
+#guard (eff5Check (Probe.Calls.overlapAt []) peekBoundary peekCall).isNone
+
+/-! ## The limit of what is proved
+
+The proofs take a program whose calls hold apart from a consumed argument each
+other reference's whole target (`wholeCallOk`, of `coarseCallsOk` in
+`ViewPremises`), which neither call does. Without that limit (#1891), the
+statement of an entry (`EntryArrival`) may ask for no value at a part the call
+took that the row and the contract do not name. -/
+
+#guard !wholeCallOk (renewBoundary [.field "right"]) (Probe.Calls.overlapAt []) renewCall
+#guard !wholeCallOk peekBoundary (Probe.Calls.overlapAt []) peekCall
+#guard !programArgsApart OwnFixture.cells (updateBeside [] [.field 1]).pr (updateBeside [] [.field 1]).prog
+#guard !programArgsApart OwnFixture.cells peekBeside.pr peekBeside.prog
 
 end TakenParts
