@@ -69,6 +69,34 @@ private theorem depth_or_apart {same : Bool}
       · exact .inl trivial
       · contradiction
 
+/-- `depth_or_apart` of the longer path compared first. -/
+private theorem depth_or_apart_left {same : Bool}
+    (h : judgeSteps tc pr p (t ++ extra) s same = .disjoint) :
+    judgeSteps tc pr p t s same = .disjoint ∨ ReachesDepth s t := by
+  induction s generalizing p t same with
+  | nil =>
+    cases t with
+    | nil => exact .inr (by intro k m n hm hn; simp [suffixDepth] at hm hn; omega)
+    | cons => simp [judgeSteps] at h
+  | cons a s ih =>
+    cases t with
+    | nil => exact .inr (by intro k m n _ hn; simp [suffixDepth] at hn; omega)
+    | cons b t =>
+      cases hj : stepJudge tc pr p b a <;>
+        simp only [List.cons_append, judgeSteps, hj] at h ⊢
+      · exact (ih h).imp_right fun le => by rw [← ov_identical hj]; exact le.cons _
+      · refine (ih h).imp_right fun le => ?_
+        obtain ⟨u, i, j, pairs, _, _⟩ := ov_transparent hj
+        rcases pairs with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · intro k m n hm hn
+          apply le.cons (.index u j) k m n hm
+          cases k <;> exact hn
+        · intro k m n hm hn
+          apply le.cons (.segment u j) k m n hm
+          cases k <;> exact hn
+      · exact .inl trivial
+      · contradiction
+
 /-- Whether steps from a selection of elements (`k`), or from one place, end
 at a selection of elements. -/
 private def endsElems : Bool → List (StepR Ty) → Bool
@@ -400,6 +428,214 @@ private theorem comparedCut {R : Place → Place → Prop} (cuts : Cuts c val no
           ((Sel.matchesCapture_prefix mb).places_subset hz)
       · apply doneIf
         simpa [Loc.extend, judgeLoc, same] using hj
+
+omit [DecidableEq Ty] in
+theorem encloses_prefix {a : Sel} (h : x.IsPrefix a) : Encloses (some a) x.places x.base? := by
+  refine ⟨fun w hw => ⟨w, h.places_subset hw, ov_covers_refl w⟩, fun b hb => .inr ?_⟩
+  rw [h.base_eq] at hb
+  cases a with
+  | one => cases hb
+  | elems z es => cases hb; exact ⟨es, rfl⟩
+
+/-- As `walks`, of whole selections: what lies under the end of the left walk
+is above nothing the right one selects, and covers no base of it. -/
+private theorem walksNoProper {start a b : Sel} (wf : rangesWellFormed now = true) (hs : SibsO (some start))
+    (hd : .deref ∉ s) (hd' : .deref ∉ t)
+    (ha : s.foldl (ovStep tc val now) (some start) = some a)
+    (hb : t.foldl (ovStep tc val now) (some start) = some b)
+    (le : ReachesDepth s t) (hx : Encloses (some a) x.places x.base?) (cap : y.IsPrefix b) : NoProper x y := by
+  obtain ⟨sa, m, hm, da⟩ := ov_suffixDepth wf hs hd ha
+  obtain ⟨sb, n, hn, db⟩ := ov_suffixDepth wf hs hd' hb
+  have bound := le _ _ _ hm hn
+  exact noProper_under (noProper_depth sa (capture_sibs cap sb) (by rw [capture_depth cap]; omega)) hx
+
+/-- An answer of the row about a path that goes on past `q` keeps what the
+other path selects off the places above what `q` selects. -/
+private theorem answerNoProper (f : Facts c.tc c.proves val entry now act)
+    (roots : ∀ a, rootSel now act (.refParam a) = rootSel entry act (.refParam a))
+    (ground : Ground c val entry act) (opened : StatesOpened c.body entry now act)
+    (hx : Cut c.tc val now act p x) (hy : Selected c.tc val now act G (.path q) y)
+    (answer : c.proves (.apart p (q.extend extra)) = true) : NoProper x y := by
+  have checked := ground _ _ answer
+  by_cases param : ∃ b, q.root = .refParam b
+  · obtain ⟨b, hq⟩ := param
+    have root : (q.extend extra).root = q.root := rfl
+    have pre : q.steps <+: (q.extend extra).steps := ⟨extra, rfl⟩
+    cases hp : p.root with
+    | binding => simp [apartGround, root, hp, hq] at checked
+    | refParam a =>
+      simp only [apartGround, root, hp, hq, Bool.and_eq_true] at checked
+      obtain ⟨_, rows⟩ := checked.2
+      obtain ⟨e, _, eOk⟩ := List.any_eq_true.mp rows
+      obtain ⟨coverP, others⟩ := Bool.and_eq_true_iff.mp eOk
+      obtain ⟨g, _, gOk⟩ := List.any_eq_true.mp others
+      obtain ⟨gCovers, apart⟩ := Bool.and_eq_true_iff.mp gOk
+      obtain ⟨coverQ, _⟩ := Bool.and_eq_true_iff.mp gCovers
+      obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
+      have above := covered_steps (covered_prefix coverP).1
+      obtain ⟨l, resolved, holds, rootL, preL⟩ := hx
+      have cutX : Cut c.tc val now act e.path.place x :=
+        ⟨l, resolved, holds, above.1.trans rootL, above.2.trans preL⟩
+      have underU := cutX.facts.2.1
+      rw [(rowPath_now (tc := c.tc) (val := val) e.path roots).trans hu] at underU
+      exact covered_noProper f roots hy root.symm pre coverQ hv (query_beside apart hu hv) underU
+    | constant k =>
+      simp only [apartGround, root, hp, hq, Bool.and_eq_true] at checked
+      obtain ⟨g, _, ok⟩ := List.any_eq_true.mp checked.2
+      obtain ⟨coverQ, apart⟩ := Bool.and_eq_true_iff.mp ok
+      obtain ⟨v, u, hv, hu, apart⟩ := compared_places apart
+      obtain ⟨l, resolved, holds, rootL, _⟩ := hx
+      have cutX : Cut c.tc val now act ⟨.constant k, []⟩ x :=
+        ⟨l, resolved, holds, hp.symm.trans rootL, List.nil_prefix⟩
+      have underU := cutX.facts.2.1
+      have hu' : concretize c.tc val now act ⟨.constant k, []⟩ = some u := hu
+      rw [hu'] at underU
+      exact covered_noProper f roots hy root.symm pre coverQ hv (swap (query_beside apart hv hu)) underU
+    | state s =>
+      simp only [apartGround, root, hp, hq, Bool.and_eq_true] at checked
+      have apart := (StatesApart.rootsBeside opened checked.2.1 checked.2.2).swap
+      refine noProper (rootsBeside_beside ?_ (hx.comparedAt roots) (hy.cut.comparedAt roots))
+      show RootsBeside entry now act p.root q.root
+      rw [hp, hq]
+      exact apart
+  · have short : ∀ name write e v, entryCovers c.tc c.proves name write (q.extend extra) e = true →
+        concretize c.tc val entry act e.path.place = some v →
+        entryCovers c.tc c.proves name write q e = true := by
+      intro name write e v cover _
+      exact (param ⟨e.path.param, (covered_steps (covered_prefix cover).1).1.symm⟩).elim
+    rcases (groundedComparison (c := c) (q := q) opened checked short
+        (hx.comparedAt roots) (hy.cut.comparedAt roots)).2 with
+      ⟨_, _, _, _, _, _, hu, hv, _, hab⟩ | ⟨_, apart⟩
+    · exact noProper (beside_under (query_beside hab hu.2.1 hv.2.1) (covering_encloses hu) (covering_encloses hv))
+    · exact noProper (rootsBeside_beside apart (hx.comparedAt roots) (hy.cut.comparedAt roots))
+
+/-- As `walksNoProper`, of two paths from one root. -/
+private theorem pathPassed (f : Facts c.tc c.proves val entry now act) (hx : Cut c.tc val now act p x)
+    (hy : Selected c.tc val now act G (.path q) y) (eq : p.root = q.root) (le : ReachesDepth p.steps q.steps) :
+    NoProper x y := by
+  obtain ⟨start, b, base, walk, cap⟩ := hy.origin
+  obtain ⟨nd, enc, _⟩ := hx.facts
+  obtain ⟨a, ha⟩ := present enc
+  rw [ha] at enc
+  rw [ov_conc_fold, eq, base] at ha
+  have sibs := (ov_root_sibs (act := act) f.ranges q.root).1
+  rw [base] at sibs
+  exact walksNoProper f.ranges sibs (fun h => nd _ h rfl) hy.noDeref ha walk le enc cap
+
+private theorem pathNoProper (f : Facts c.tc c.proves val entry now act)
+    (roots : ∀ a, rootSel now act (.refParam a) = rootSel entry act (.refParam a))
+    (ground : Ground c val entry act) (opened : StatesOpened c.body entry now act)
+    (hx : Cut c.tc val now act p x) (hy : Selected c.tc val now act G (.path q) y)
+    (hj : judge c.tc c.proves p (q.extend extra) = .disjoint) : NoProper x y := by
+  by_cases eq : p.root = q.root
+  · have sep : judgeSteps c.tc c.proves ⟨p.root, []⟩ p.steps (q.steps ++ extra) true = .disjoint := by
+      simpa only [judge, RPlace.extend, ← eq, beq_self_eq_true, ↓reduceIte] using hj
+    rcases depth_or_apart sep with near | le
+    · exact noProper (f.disjoint hx hy.cut (by
+        simpa only [judge, Loc.known, ← eq, beq_self_eq_true, ↓reduceIte] using near))
+    exact pathPassed f hx hy eq le
+  have sep : rootsApartFor p (q.extend extra) = true ∨ c.proves (.apart p (q.extend extra)) = true := by
+    simp only [judge, show (q.extend extra).root = q.root from rfl, beq_eq_false_iff_ne.mpr eq,
+      Bool.false_eq_true, ↓reduceIte] at hj
+    split at hj
+    · exact .inl ‹_›
+    split at hj
+    · exact .inr ‹_›
+    · contradiction
+  rcases sep with apart | answer
+  · have hr : rootsApart p.root q.root = true := (Bool.and_eq_true_iff.mp
+      (Bool.and_eq_true_iff.mp apart).1).1
+    have nd : .deref ∉ p.steps := fun h => hx.facts.1 _ h rfl
+    have near : judge c.tc c.proves p q = .disjoint := by
+      simp [judge, eq, rootsApartFor, hr, RPlace.hasDeref, nd, hy.noDeref]
+    exact noProper (f.disjoint hx hy.cut near)
+  · exact answerNoProper f roots ground opened hx hy answer
+
+/-- Two paths of different roots are separated alike in either order, where the
+answers on roots are. -/
+private theorem judge_swap (sym : ∀ p q : RPlace Ty, pr (.apart p q) = pr (.apart q p)) (ne : p.root ≠ q.root)
+    (h : judge tc pr p q = .disjoint) : judge tc pr q p = .disjoint := by
+  have roots : rootsApart p.root q.root = rootsApart q.root p.root := by
+    cases p.root <;> cases q.root <;> first
+      | rfl
+      | exact bne_comm
+  have flat : rootsApartFor p q = rootsApartFor q p := by
+    unfold rootsApartFor
+    rw [roots, Bool.and_assoc, Bool.and_assoc, Bool.and_comm (!p.hasDeref)]
+  unfold judge at h ⊢
+  simp only [beq_eq_false_iff_ne.mpr ne, Bool.false_eq_true, ↓reduceIte] at h
+  simp only [beq_eq_false_iff_ne.mpr (Ne.symm ne), Bool.false_eq_true, ↓reduceIte]
+  rw [← flat, sym q p]
+  exact h
+
+/-- Where the judgment separates a path that goes on past `r` from `l`, what
+`l` selects is no place above what `r` selects, and covers no base of it. The
+longer path need select nothing: a lookup it makes may fail. So a write apart
+from what a contract reads through a reference leaves the reference valid
+[EFF-5, REF-2]. The pair stands in the order EFF-5 compares it in; a window
+part the contract names may be judged otherwise in the other order. -/
+theorem cutNoProper (f : Facts c.tc c.proves val entry now act)
+    (roots : ∀ a, rootSel now act (.refParam a) = rootSel entry act (.refParam a))
+    (ground : Ground c val entry act) (opened : StatesOpened c.body entry now act)
+    (sym : ∀ p q : RPlace Ty, c.proves (.apart p q) = c.proves (.apart q p))
+    (hx : Selected c.tc val now act G l x) (hy : Selected c.tc val now act G r y)
+    (dx : l.suffixResolved) (dy : r.suffixResolved)
+    (hj : judgeLoc c.tc c.proves (r.extend extra) l = .disjoint) : NoProper x y := by
+  have doneIf (h : judgeLoc c.tc c.proves r l = .disjoint) : NoProper x y :=
+    noProper (swap ((compare f hy hx).2.2 (by simp [overlapsLoc, h])))
+  cases r with
+  | path q =>
+    cases l with
+    | path p =>
+      have h : judge c.tc c.proves (q.extend extra) p = .disjoint := hj
+      by_cases eq : q.root = p.root
+      · have sep : judgeSteps c.tc c.proves ⟨q.root, []⟩ (q.steps ++ extra) p.steps true = .disjoint := by
+          simpa only [judge, RPlace.extend, eq, beq_self_eq_true, ↓reduceIte] using h
+        rcases depth_or_apart_left sep with near | le
+        · exact doneIf (by simpa only [judgeLoc, judge, eq, beq_self_eq_true, ↓reduceIte] using near)
+        exact pathPassed f hx.cut hy eq.symm le
+      · exact pathNoProper f roots ground opened hx.cut hy (judge_swap sym eq h)
+    | cover p i s _ =>
+      have sep : separatedBefore c.tc c.proves p (q.extend extra) = true := by
+        simp only [Loc.extend, judgeLoc] at hj
+        split at hj
+        · assumption
+        · contradiction
+      let n := min p.steps.length (q.extend extra).steps.length
+      have judged : judge c.tc c.proves (p.take n) ((q.extend extra).take n) = .disjoint :=
+        beq_iff_eq.mp (Bool.and_eq_true_iff.mp sep).2
+      by_cases le : n ≤ q.steps.length
+      · have eq : (q.extend extra).take n = q.take n := by
+          simp only [RPlace.extend, RPlace.take, List.take_append_of_le_length le]
+        rw [eq] at judged
+        exact noProper (f.disjoint (hx.shorten n) (hy.shorten n) judged)
+      obtain ⟨tail, _, ht⟩ := take_extra q.steps extra n (by omega)
+      have eq : (q.extend extra).take n = q.extend tail := congrArg (RPlace.mk q.root) ht
+      rw [eq] at judged
+      exact pathNoProper f roots ground opened (hx.shorten n) hy judged
+  | cover q j t _ =>
+    cases l with
+    | path => exact doneIf hj
+    | cover p i s _ =>
+      by_cases same : i = j
+      · subst j
+        have sep : judgeSteps c.tc c.proves q (t ++ extra) s true = .disjoint := by
+          simpa [Loc.extend, judgeLoc] using hj
+        rcases depth_or_apart_left sep with near | le
+        · exact doneIf (by simp [judgeLoc, near])
+        obtain ⟨start, hs, wf, a, ha, ma⟩ := hx.mapped
+        obtain ⟨start', hs', _, b', hb, mb⟩ := hy.mapped
+        have eq := Option.some.inj (hs'.symm.trans hs)
+        subst start'
+        have sibs : SibsO (some start) := by
+          cases start with
+          | one => trivial
+          | elems base es' => exact (ov_range_ok (r := base.root) (keys := []) wf).1
+        exact walksNoProper f.ranges sibs dx dy (ov_stepsFrom ha (shaped ha)).1 (ov_stepsFrom hb (shaped hb)).1 le
+          (encloses_prefix (Sel.matchesCapture_prefix ma)) (Sel.matchesCapture_prefix mb)
+      · have ne : j ≠ i := fun h => same h.symm
+        apply doneIf
+        simpa [Loc.extend, judgeLoc, ne] using hj
 
 /-- Compare a selected write to the elements whose range is being
 projected. -/

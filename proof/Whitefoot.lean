@@ -861,6 +861,7 @@ import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.ReturnWrites
 import Whitefoot.OwnProofs.CallWrites
 import Whitefoot.OwnProofs.PassedValid
+import Whitefoot.OwnProofs.PassedApart
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.Numeric
@@ -1260,6 +1261,7 @@ import Whitefoot.ViewsTyped
 import Whitefoot.ViewsProof.Typed
 import Whitefoot.ViewsProof.Written
 import Whitefoot.ViewsProof.Grounds
+import Whitefoot.ViewsProof.ReadApart
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes

@@ -1,0 +1,181 @@
+import Whitefoot.OwnProofs.PassedApart
+import Whitefoot.ViewsProof.Arguments
+import Whitefoot.ViewsProof.Targets
+
+/-!
+# A contract's reads beside a call's writes, from chapter 9's judgment (#2030)
+
+EFF-5 compares each place a callee's contract reads through an argument with
+what the callee's row writes through the others. Under the limit of what is
+proved (`coarseCallsOk`) it does so with the row cut to what chapter 7 states,
+and with a whole read of each range whose captured length the contract names
+(`Boundary.cutRead`). `readApart_of_views` states what that gives of the
+argument in chapter 7's terms (`CallWrites.ReadApart`): the path compared is
+the argument's with the contract's steps appended, which place resolution
+appends to the argument's location (`OverlapAt.Appends`).
+-/
+
+namespace Kernel
+namespace ViewsProof
+
+open CallAccess (callActuals)
+
+variable {T K : Type} [DecidableEq T] [ContractReads K] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
+  {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+
+omit [DecidableEq T] in
+/-- A contract's read through a reference argument, but of a range's captured
+length, is in the call's footprint at each path of the argument. -/
+theorem footprint_mem {callee : Boundary T K} {args : List CallArg} {k : K} {rd : FootRead} {i : Nat}
+    {paths : List CodePath} {q : CodePath} (hk : k ∈ callee.requires ++ callee.ensures)
+    (hrd : rd ∈ ContractReads.reads k) (free : rd.isCapturedLength callee.params = false)
+    (hi : callee.params.findIdx? (·.name == rd.param) = some i) (ha : args[i]? = some (.ref paths))
+    (hq : q ∈ paths) :
+    ({ arg := i, declared := none,
+       access := { write := false,
+                   path := { q with steps := q.steps ++
+                     keepOrWiden (rd.steps.map (FootStep.rename (substName callee args))) } } } : CallEffect) ∈
+      footprint callee args := by
+  unfold footprint
+  refine List.mem_flatMap.mpr ⟨k, hk, List.mem_flatMap.mpr
+    ⟨rd, List.mem_filter.mpr ⟨hrd, by simp [free]⟩, ?_⟩⟩
+  simp only [hi, ha]
+  exact List.mem_map.mpr ⟨q, hq, rfl⟩
+
+omit [DecidableEq T] in
+/-- A range parameter whose captured length a contract reads is one
+`Boundary.cutRead` reads whole. -/
+theorem lengths_named {b : Boundary T K} {k : K} {rd : FootRead} (hk : k ∈ b.requires ++ b.ensures)
+    (hrd : rd ∈ ContractReads.reads k) (captured : rd.isCapturedLength b.params = true) :
+    rd.param ∈ b.lengthsNamed := by
+  have parts := captured
+  unfold FootRead.isCapturedLength at parts
+  obtain ⟨p, hp, both⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp parts).2
+  obtain ⟨name, mode⟩ := Bool.and_eq_true_iff.mp both
+  have name : p.name = rd.param := beq_iff_eq.mp name
+  unfold Boundary.lengthsNamed
+  refine List.mem_map.mpr ⟨p, List.mem_filter.mpr ⟨hp, ?_⟩, name⟩
+  exact Bool.and_eq_true_iff.mpr ⟨mode, List.any_eq_true.mpr ⟨k, hk, List.any_eq_true.mpr
+    ⟨rd, hrd, Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr name.symm, captured⟩⟩⟩⟩
+
+omit [ContractReads K] in
+/-- Two paths judged disjoint both resolve, and the judgment is of their
+locations in that order. -/
+private theorem judged_of {o : OverlapAt T} {a b : CodePath} {l : Loc T} (h : o.disjoint a b = true)
+    (hb : o.resolve b = some l) : ∃ m, o.resolve a = some m ∧ judgeLoc o.tc o.pr m l = .disjoint := by
+  unfold OverlapAt.disjoint at h
+  cases ha : o.resolve a with
+  | none => simp [ha] at h
+  | some m =>
+    rw [ha, hb] at h
+    exact ⟨m, rfl, beq_iff_eq.mp h⟩
+
+omit [DecidableEq T] [ContractReads K] in
+/-- An event that calls makes a call of chapter 9's, whose arguments are the
+event's from the callee's parameter `callOffset` on. -/
+theorem made_args {e : Ev T} {fa : Nat} {ws : List (RPlace T)} (called : e.callee = some (fa, ws)) (c : Ctx T) :
+    ∃ args, e.madeCall c = some (fa, args, callOffset e) ∧
+      ∀ i, args[i + callOffset e]? = (callActuals e)[i]? := by
+  cases e with
+  | call _ xs _ _ tail =>
+    cases tail with
+    | true => simp [Ev.callee] at called
+    | false =>
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
+      obtain ⟨rfl, rfl⟩ := called
+      exact ⟨xs, rfl, fun _ => rfl⟩
+  | update =>
+    simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
+    obtain ⟨rfl, rfl⟩ := called
+    exact ⟨_, rfl, fun _ => rfl⟩
+  | _ => simp [Ev.callee] at called
+
+/-- **The place a contract reads through an argument is apart from what the
+call writes through the others**, in chapter 7's terms: at a call whose
+callee's contract reads through its parameter at `j₀ + callOffset e`, EFF-5's
+judgment gives `CallWrites.ReadApart` of the argument there. -/
+theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : coarseCallsOk prog states = true)
+    {fn j : Nat} {b cb : Body T} {node : Node T} (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node)
+    {st : AState T} {e : Ev T} (arg : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st e = true)
+    {fa : Nat} {ws : List (RPlace T)} (called : e.callee = some (fa, ws)) (body : bodies[fa]? = some cb)
+    {f : Fn T K} {v : BodyView T} {n : Nat} {o : OverlapAt T} {site : CallSite} {callee : Boundary T K}
+    (view : viewAt prog states vm fn j = some (f, v, n, o)) (makes : (v.node n).callSite? = some site)
+    (calls : boundaryOf prog site.callee = some callee) (appends : o.Appends) (written : callee.NamesNoSummary)
+    {k : K} (hk : k ∈ callee.requires ++ callee.ensures) {rd : FootRead} (hrd : rd ∈ ContractReads.reads k)
+    {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == rd.param) = some (j₀ + callOffset e)) :
+    CallWrites.ReadApart (ctxAt tc (pr fn) b j) st cb (callActuals e) (callOffset e) j₀ := by
+  obtain ⟨args, hm, listed⟩ := made_args called (ctxAt tc (pr fn) b j)
+  obtain ⟨f', v', n', o', site', callee', ca⟩ := call_at arg hm
+  have view' : viewAt prog states vm fn j = some (f', v', n', o') := ca.view
+  obtain ⟨rfl, rfl, rfl, rfl⟩ : f = f' ∧ v = v' ∧ n = n' ∧ o = o' := by
+    have eq := Option.some.inj (view.symm.trans view')
+    simpa only [Prod.mk.injEq] using eq
+  obtain rfl : site = site' := Option.some.inj (makes.symm.trans ca.makes)
+  obtain rfl : callee = callee' := Option.some.inj (calls.symm.trans ca.calls)
+  have at' := node_at va hb hn view
+  have cut := (coarse_at limit at'.listed at'.body at'.bound makes calls).1
+  rw [← at'.answers] at cut
+  unfold cutCallOk at cut
+  have proves : (ctxAt tc (pr fn) b j).proves = (o.withRow f.boundary).pr := at'.proves
+  have cells : (o.withRow f.boundary).tc = tc := at'.cells
+  have eff := ca.effects _ _ (CallWrites.called_row called body)
+  have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by
+    intro a ha
+    rw [at'.cells]
+    exact (ca.paths a ha).2
+  refine ⟨fun p q => ?_, fun i p a mem ne actual l hl r hr => ?_⟩
+  · rw [proves]
+    exact rowApart_comm f.boundary o p q
+  obtain ⟨x, hx, argx, write, resx⟩ := effect_of eff mem hl
+  have write : x.access.write = true := write
+  have inRow : x ∈ callAccesses callee.cutRead (site.args.map (CallArg.sparing (v.written n))) :=
+    cutRead_accesses (row_accesses (substRow_sparing _ hx))
+  obtain ⟨y, hy, same⟩ := ca.same (j₀ + callOffset e) (.ref a) ((listed j₀).trans actual)
+  obtain ⟨paths, rfl, names, _⟩ := ref_arg same
+  obtain ⟨q, hq, resq⟩ := names r hr
+  have spared : (site.args.map (CallArg.sparing (v.written n)))[j₀ + callOffset e]? = some (.ref paths) := by
+    rw [List.getElem?_map, hy]
+    rfl
+  have apart : ∀ {a' : CodePath}, (o.withRow f.boundary).disjoint a' x.access.path = true →
+      ∃ m, o.resolve a' = some m ∧
+        judgeLoc (ctxAt tc (pr fn) b j).tc (ctxAt tc (pr fn) b j).proves m l = .disjoint := by
+    intro a' h
+    obtain ⟨m, res, judged⟩ := judged_of h resx
+    rw [cells] at judged
+    rw [proves]
+    exact ⟨m, res, judged⟩
+  cases captured : rd.isCapturedLength callee.params with
+  | true =>
+    have entry : ({ cat := .reads, root := rd.param, steps := [] } : Entry) ∈ callee.cutRead.row :=
+      List.mem_append_right _ (List.mem_map.mpr ⟨rd.param, lengths_named hk hrd captured, rfl⟩)
+    have whole : ({ arg := j₀ + callOffset e, declared := some [],
+                    access := { write := false, path := q } } : CallEffect) ∈
+        callAccesses callee.cutRead (site.args.map (CallArg.sparing (v.written n))) := by
+      refine List.mem_append_left _ (mem_substRow.mpr ⟨_, entry, _, at_, paths, spared, q, hq, ?_⟩)
+      cases q
+      simp <;> rfl
+    obtain ⟨m, res, judged⟩ := apart (effects_apart cut whole inRow (by rw [argx]; dsimp only; omega)
+      (by rw [write]; rfl) (plain q (ref_path hy hq)) (plain _ (row_path hx)))
+    obtain rfl := Option.some.inj (resq.symm.trans res)
+    refine ⟨[], ?_⟩
+    have none_ : r.extend [] = r := by cases r <;> simp [Loc.extend, RPlace.extend]
+    rw [none_]
+    exact judged
+  | false =>
+    have read := footprint_mem (callee := callee.cutRead) (args := site.args.map (CallArg.sparing (v.written n)))
+      hk hrd captured at_ spared hq
+    obtain ⟨m, res, judged⟩ := apart (compared_apart cut (b := x) (by
+      unfold comparedPairs
+      dsimp only
+      refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr
+        ⟨_, read, List.mem_map.mpr ⟨x, List.mem_filter.mpr ⟨inRow, ?_⟩, rfl⟩⟩))
+      refine bne_iff_ne.mpr ?_
+      rw [argx]
+      dsimp only
+      omega) (by rw [write, Bool.or_true]))
+    obtain ⟨r', ts, named, rfl⟩ := appends q _ m (kept_noSummary (written.2 k hk rd hrd)) res
+    obtain rfl := Option.some.inj (resq.symm.trans named)
+    exact ⟨ts, judged⟩
+
+end ViewsProof
+end Kernel
