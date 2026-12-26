@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.HeldLive
+import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.Others
 
 /-!
@@ -51,6 +52,12 @@ inductive Began (c : C) (m m' : Machine P) : StrandId → Frame P → Prop
       Began c m m' (f.origin ++ [(m.counts f.origin).started])
         { point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
           origin := f.origin ++ [(m.counts f.origin).started] }
+
+theorem Began.stores {n : Machine P} {g : Frame P} (h : Began c m m' s g) (same : n.store = m'.store) :
+    Began c m n s g := by
+  cases h with
+  | call row stored => exact .call row (same.trans stored)
+  | start row stored => exact .start row (same.trans stored)
 
 /-- Each frame of the record `y` is of an activation a frame of `x` is of, and
 both records are of one strand. -/
@@ -167,10 +174,7 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
     intro y hy
     refine (all y hy).imp_right ?_
     rintro ⟨g, below, frames, done, owes, mode, began, rest⟩
-    refine ⟨g, below, frames, done, owes, mode, ?_, rest⟩
-    cases began with
-    | call row stored => exact .call row stored
-    | start row stored => exact .start row stored
+    exact ⟨g, below, frames, done, owes, mode, began.stores rfl, rest⟩
   obtain ⟨hend, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
   have same : ∀ {X : Strand P}, X.id = x.id → X.frames = x.frames → ActsKept x X :=
     fun id_ frames => ⟨id_, fun g hg => ⟨g, frames ▸ hg, rfl⟩⟩
@@ -183,9 +187,9 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
   | nil =>
     cases hm : x.mode with
     | joining ids cells next =>
-      exact from_set look (ReplaySteps.joining_strands hend look active room hp hm raw) ((same rfl rfl).goto _)
+      refine from_set look (ReplaySteps.joining_strands hend look active room hp hm raw) (.goto (same ?_ ?_) _) <;> rfl
     | host k dest writes next produced =>
-      exact from_set look (ReplaySteps.resume_strands hend look active room hp hm raw) ((same rfl rfl).goto _)
+      refine from_set look (ReplaySteps.resume_strands hend look active room hp hm raw) (.goto (same ?_ ?_) _) <;> rfl
     | atomic o hd seen next =>
       obtain ⟨X, hs, kept⟩ := atomic_kept hend look active room hp hm raw
       exact from_set look hs kept
