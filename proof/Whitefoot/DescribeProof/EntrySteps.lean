@@ -441,7 +441,7 @@ theorem first_began {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (first : R.lastPoint src (made :: earlier) s f = none) : Began (R.code src) made m s f := by
   obtain ⟨⟨from_, step⟩, ex0⟩ := execution_tail ex
   have reach0 := newest_reached ex0
-  have own := read_ready h free (newest_reached ex) ready
+  have own := Others.read_ready h free (newest_reached ex) ready
   obtain ⟨live, st, found, _, _, _, rest, frames⟩ := ready
   have id_ : st.id = s := ReplaySteps.foundId found
   rcases step_frames (never_tails h free made reach0) (never_overlaps h free made reach0) step st
@@ -451,7 +451,7 @@ theorem first_began {w : Witness R} {permits : HostPermits} (h : DescribePremise
       made ex0 (ReadyArrivalsProof.running_of_stepAt step) x hx k hk
     rw [← same, id_] at there
     refine absurd first (arrived_before ex sub there ?_)
-    rw [own, read_ready h free (newest_reached (execution_suffix _ n later ex0 sub)) there, eq, act_]
+    rw [own, Others.read_ready h free (newest_reached (execution_suffix _ n later ex0 sub)) there, eq, act_]
   · rw [frames] at frames'
     injection frames' with top _
     rw [top, ← id_]
