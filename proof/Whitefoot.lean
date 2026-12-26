@@ -892,6 +892,7 @@ import Whitefoot.CallProof.NodeEnds
 import Whitefoot.CallProof.Points
 import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Covers
+import Whitefoot.CallProof.Beginnings
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion

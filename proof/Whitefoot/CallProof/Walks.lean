@@ -316,7 +316,7 @@ def rangeEnds (lo hi : Nat) : Valuation
 
 theorem range_value {z : Sel} {t : T} {lo hi : Sym} :
     formationStep tc v st z (.range t lo hi) =
-      formationStep tc (ends (v lo) (v hi)) st z (.range t (.at 0) (.at 1)) := by
+      formationStep tc (rangeEnds (v lo) (v hi)) st z (.range t (.at 0) (.at 1)) := by
   cases z <;> rfl
 
 /-- Steps of one shape whose positions have the same values form alike. -/
