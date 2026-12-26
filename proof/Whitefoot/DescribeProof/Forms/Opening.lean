@@ -387,19 +387,23 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       · split
         · refine hEdge _ _ _ _ _ (closed_append (closed_append (closed_append
             (closed_rootless (place_rootless (by assumption))) ?_) ?_) ?_)
-          · refine closed_pairs (gives_use (Q := fun ys => ∀ y ∈ ys, opening y.1 = false) (by assumption)
-              (gives_mapM _ fun ⟨_, _⟩ _ => ?_))
-            dsimp only
+          · refine closed_pairs (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, opening y.1 = false)
+              (by assumption) ?_)
+            refine gives_mapM (P := fun y : Act σ × Act σ => opening y.1 = false) _ ?_
+            rintro ⟨_, _⟩ _
+            try dsimp only
             split <;> first | exact gives_some rfl | exact gives_none
-          · refine gives_use (Q := Closed) (by assumption) ?_
+          · refine gives_use (Q := Closed (σ := σ)) (by assumption) ?_
             repeat' first
               | exact gives_none
               | exact gives_some closed_nil
               | exact gives_some (closed_cons rfl closed_nil)
               | split
-          · refine closed_pairs (gives_use (Q := fun ys => ∀ y ∈ ys, opening y.2 = false) (by assumption)
-              (gives_mapM _ fun ⟨_, _⟩ _ => ?_))
-            dsimp only
+          · refine closed_pairs (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, opening y.2 = false)
+              (by assumption) ?_)
+            refine gives_mapM (P := fun y : Act σ × Act σ => opening y.2 = false) _ ?_
+            rintro ⟨_, _⟩ _
+            try dsimp only
             split <;> first | exact gives_some (opening_binder _ _ _ _ _) | exact gives_none
         · exact shut_nil
       · exact shut_nil

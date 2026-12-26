@@ -157,43 +157,43 @@ theorem move_came (move : Move c new (g :: fs) .run gs md) (leads : Leads c src 
   | leave same => simp [next?] at same
   | next ends mem =>
     intro x there
-    obtain ⟨k, there, rfl⟩ := run_targets there
-    rcases List.mem_cons.1 there with rfl | there
+    obtain ⟨k, kept, rfl⟩ := run_targets there
+    rcases List.mem_cons.1 kept with rfl | kept
     · exact goes ends mem
-    · exact below k there
+    · exact below k kept
   | enter ends mem same _ _ _ =>
     intro x there
     rcases List.mem_cons.1 there with rfl | there
     · rw [same]
       exact goes ends mem
-    · obtain ⟨k, there, rfl⟩ := List.mem_map.1 there
-      exact below k there
+    · obtain ⟨k, kept, rfl⟩ := List.mem_map.1 there
+      exact below k kept
   | call ends _ =>
     intro x there
-    obtain ⟨k, there, rfl⟩ := run_targets there
-    rcases List.mem_cons.1 there with rfl | there
+    obtain ⟨k, kept, rfl⟩ := run_targets there
+    rcases List.mem_cons.1 kept with rfl | kept
     · exact aside_came ((leads _ ends).2 _ List.mem_cons_self)
-    · rcases List.mem_cons.1 there with rfl | there
+    · rcases List.mem_cons.1 kept with rfl | kept
       · exact goes ends List.mem_cons_self
-      · exact below k there
+      · exact below k kept
   | inOrder ends all =>
     intro x there
-    obtain ⟨k, there, rfl⟩ := run_targets there
-    rcases List.mem_append.1 there with there | there
-    · exact aside_came ((leads _ ends).2 _ (all k there).1)
-    · rcases List.mem_cons.1 there with rfl | there
+    obtain ⟨k, kept, rfl⟩ := run_targets there
+    rcases List.mem_append.1 kept with kept | kept
+    · exact aside_came ((leads _ ends).2 _ (all k kept).1)
+    · rcases List.mem_cons.1 kept with rfl | kept
       · exact goes ends List.mem_cons_self
-      · exact below k there
+      · exact below k kept
   | ret _ =>
     intro x there
-    obtain ⟨k, there, rfl⟩ := run_targets there
-    exact below k there
+    obtain ⟨k, kept, rfl⟩ := run_targets there
+    exact below k kept
   | tail ends _ =>
     intro x there
-    obtain ⟨k, there, rfl⟩ := run_targets there
-    rcases List.mem_cons.1 there with rfl | there
+    obtain ⟨k, kept, rfl⟩ := run_targets there
+    rcases List.mem_cons.1 kept with rfl | kept
     · exact aside_came ((leads _ ends).2 _ List.mem_cons_self)
-    · exact below k there
+    · exact below k kept
 
 theorem born_came {y : Strand SourcePt} (born : Born c new (g :: fs) y) (leads : Leads c src g) :
     ∀ x ∈ targets y.mode y.frames, Came src ms x := by
@@ -201,8 +201,8 @@ theorem born_came {y : Strand SourcePt} (born : Born c new (g :: fs) y) (leads :
   obtain ⟨rfl, _⟩ := List.cons.inj eq
   rw [mode, frames]
   intro x there
-  obtain ⟨k', there, rfl⟩ := run_targets there
-  obtain rfl := List.mem_singleton.1 there
+  obtain ⟨k', kept, rfl⟩ := run_targets there
+  obtain rfl := List.mem_singleton.1 kept
   rcases how with ⟨entry, args, dest, next, walk, ends, at_, _⟩ | ⟨members, cells, next, ends, at_, _⟩
   · rw [at_]
     exact aside_came ((leads _ ends).2 _ List.mem_cons_self)
@@ -233,9 +233,9 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (described : R.Described src env (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
     Leads (R.code src) (R.source src) g ∧ ∃ fn, (R.source src).fn? g.point.fn = some fn ∧ g.point.caller = none ∧
-      ∀ ctl, Ends (R.code src) g ctl → Follows (R.source src) fn g.point ctl := by
+      ∀ ctl, Ends (R.code src) g ctl → AtomicInside.Follows (R.source src) fn g.point ctl := by
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready
-  have follows : ∀ ctl, Ends (R.code src) g ctl → Follows (R.source src) fn g.point ctl := by
+  have follows : ∀ ctl, Ends (R.code src) g ctl → AtomicInside.Follows (R.source src) fn g.point ctl := by
     rintro ctl ⟨reach, before, after, evs, ran⟩
     rcases H.row with row | row
     · rw [row] at ran
@@ -261,8 +261,8 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
     have start : m = Machine.start (R.code src) := so.execution
     rw [start] at mem
     obtain rfl := List.mem_singleton.1 mem
-    obtain ⟨k, there, rfl⟩ := run_targets there
-    obtain rfl := List.mem_singleton.1 there
+    obtain ⟨k, kept, rfl⟩ := run_targets there
+    obtain rfl := List.mem_singleton.1 kept
     exact aside_came first_aside
   | cons m0 before ih =>
     intro m so live y mem x there
