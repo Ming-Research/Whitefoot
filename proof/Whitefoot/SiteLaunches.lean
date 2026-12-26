@@ -187,7 +187,7 @@ strand `y` at machine `start`. -/
 structure MemberStarts (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (y : StrandId)
     (start : Machine SourcePt) : Prop where
   launch : ∃ st, m₀.strand? st.id = some st ∧ st.frames.head? = some f ∧ stepBy c env m₀ st.id = some start
-  member : ∃ key : SoloKey, (y, key) ∈ start.members ∧ (y, key) ∉ m₀.members ∧ key.taken = true ∧ key.index = k
+  member : ∃ key : MemberKey, (y, key) ∈ start.members ∧ (y, key) ∉ m₀.members ∧ key.taken = true ∧ key.index = k
 
 /-- The place of the binding `r` that a frame of a member names. -/
 def memberBinding (g : Frame SourcePt) (r : String) : Place :=
