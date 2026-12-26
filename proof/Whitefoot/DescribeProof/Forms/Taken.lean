@@ -128,7 +128,8 @@ theorem Stood.start {strand : Strand SourcePt} (reads : ReadsTrace (R.setting sr
   rw [same]
   exact (reads m.trace (.binding f.readAct r.1)).1
 
-theorem keepsComplete_refl (t : Store) : KeepsComplete t t := fun _ _ h _ => h
+theorem keepsComplete_refl (t : Store) : KeepsComplete t t :=
+  ⟨fun _ _ h _ => h, fun _ _ _ h h' none_ => by rw [← Option.some.inj (h.symm.trans h')]; exact none_⟩
 
 theorem keepsReferences_refl {σ : StateSetting} (st : State σ) (act : ActId) (t : Store) :
     KeepsReferences st act t t := fun _ _ _ h _ => h

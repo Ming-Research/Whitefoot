@@ -276,12 +276,21 @@ theorem moved_keeps {s : Store} (h : moved = some s) : KeepsComplete s (holding 
 /-- An arrival at which the index has another value is refused. -/
 theorem other_index_refused : ¬ KeepsComplete (holding 5) (holding 0) := by
   intro h
-  exact absurd (h (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+  exact absurd (h.kept (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
 
 /-- So is the other direction, in which the arrival lacks what the row has. -/
 theorem lacking_refused : ¬ KeepsComplete (holding 5) {} := by
   intro h
-  exact absurd (h (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+  exact absurd (h.kept (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+
+/-- So is an arrival with a reference at the root where the row has an owned
+value, here one whose part was consumed. -/
+theorem reference_refused : ¬ KeepsComplete
+    ((holding 5).setRoot (place "x").root (some (.owned (.agg false 0 (.vacant .nil)))))
+    ((holding 5).setRoot (place "x").root (some (.ref (place "i") []))) := by
+  intro keeps
+  have none_ := keeps.kinds _ _ _ (Store.root?_setRoot_self _ _ _) (Store.root?_setRoot_self _ _ _) rfl
+  cases none_
 
 /-! ## A release the row leaves to its strand -/
 

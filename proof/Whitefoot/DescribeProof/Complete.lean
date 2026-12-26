@@ -131,9 +131,34 @@ theorem get?_below {s : Store} {r : Root} {path : Path} (gone : s.get? ⟨r, pat
         simpa [Store.get?, root] using below
       | _ => simp [Store.get?, root]
 
+/-- A root that holds an owned value after a consumption held one before it. -/
+theorem kinds_of_consume {s t : Store} {p : Place} (h : s.put p none = some t) (r : Root) (x y : Held)
+    (after : t.root? r = some x) (before : s.root? r = some y) (none_ : x.targets = none) : y.targets = none := by
+  obtain ⟨q, path⟩ := p
+  by_cases same : r = q
+  · subst same
+    cases path with
+    | nil =>
+      have gone := StateProof.get?_put_self h
+      simp only [Store.get?] at gone
+      rw [gone] at after
+      cases after
+    | cons i rest =>
+      obtain ⟨_, v, _, _, there, _, _⟩ := StateProof.put_part h
+      obtain rfl := Option.some.inj (there.symm.trans before)
+      rfl
+  · have apart : (⟨q, path⟩ : Place).overlaps ⟨r, []⟩ = false := by
+      simp [Place.overlaps, Place.covers, same, Ne.symm same]
+    have kept := StateProof.get?_put_apart h apart
+    simp only [Store.get?] at kept
+    rw [after, before] at kept
+    rw [← Option.some.inj kept]
+    exact none_
+
 /-- Every complete value that is there after a consumption was there before
 it. -/
 theorem KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t) : KeepsComplete t s := by
+  refine ⟨?_, kinds_of_consume h⟩
   intro q x got whole
   cases apart : p.overlaps q with
   | false => rw [← StateProof.get?_put_apart h apart]; exact got

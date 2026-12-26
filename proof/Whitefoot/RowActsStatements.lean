@@ -241,10 +241,17 @@ def Held.complete : Held → Bool
   | .owned v => v.complete
   | _ => true
 
-/-- Each complete value the store `s` holds at a place, `t` holds there. The
+/-- What the store `t` of an arrival has of the store `s` a row reads. The
 other direction is not said: `s` may lack what a row has consumed and an act
-has not (`DescribeProof/Complete.lean`). -/
-def KeepsComplete (s t : Store) : Prop := ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
+has not (`DescribeProof/Complete.lean`).
+
+- `kept`: each complete value `s` holds at a place, `t` holds there.
+- `kinds`: where `s` holds an owned value at a root, whatever parts it lacks,
+  `t` holds no reference there. A read asks that a reference it finds is valid
+  (`holderValid`), and the row's read speaks only of what `s` holds. -/
+structure KeepsComplete (s t : Store) : Prop where
+  kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
+  kinds : ∀ r h h', s.root? r = some h → t.root? r = some h' → h.targets = none → h'.targets = none
 
 /-! ## Evaluation (#2033) -/
 
