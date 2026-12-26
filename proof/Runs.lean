@@ -331,7 +331,7 @@ def probeProblems (cases : List Overlay.Case) (pr : Fixtures.Probe) : IO (List S
         if o.source == s!"tests/conformance/cases/{pr.id}" then
           ps := ps ++ (← transcriptionProblems pr.id p)
           if ps.isEmpty then
-            ps := ← readProblems pr p fun f => (f.1 ++ [f.2]).foldl (· / ·) (casesDir / pr.id)
+            ps := ← readProblems pr p fun f => (f.1 ++ [f.2]).foldl (fun d n => d / n) (casesDir / pr.id)
         else ps := ps ++ [s!"{pr.id}: the case {o.source} is not a directory"]
     return ps
 

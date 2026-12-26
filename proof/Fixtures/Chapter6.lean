@@ -470,7 +470,7 @@ def bindingView (name : String) (iface : String) (args : List TyW) (entries : Li
 /-- `fn name() -> result: i32 pure { return v_i32; }`. -/
 def constantFn (name v : String) (s r : Site) : DeclView :=
   fnView name { results := [{ name := "result", ty := tyP "i32" }], row := [.lit "pure"] }
-    [stmt (.ret [.atom (lit v "i32" r)]) r] s
+    [retAtom (lit v "i32" (returned r)) r] s
 
 def i32Member (name : String) (s : Site) : MemberView :=
   { name, sig := { results := [{ name := "result", ty := tyP "i32" }], row := [.lit "pure"] }, site := s }
@@ -506,8 +506,8 @@ def extraBinding : Probe :=
      .decl (bindingView "First" "Single" []
       [{ member := "value", fn := here "make_value", site := ⟨f, 176, 195⟩ },
        { member := "extra", fn := here "make_extra", site := ⟨f, 198, 217⟩ }] ⟨f, 149, 219⟩),
-     .decl (constantFn "make_value" "1" ⟨f, 221, 276⟩ ⟨f, 268, 273⟩),
-     .decl (constantFn "make_extra" "2" ⟨f, 278, 333⟩ ⟨f, 325, 330⟩),
+     .decl (constantFn "make_value" "1" ⟨f, 221, 276⟩ ⟨f, 261, 274⟩),
+     .decl (constantFn "make_extra" "2" ⟨f, 278, 333⟩ ⟨f, 318, 331⟩),
      .decl (mainView [exitWith "0" ⟨f, 376, 407⟩] ⟨f, 335, 409⟩)])
 
 -- tests/conformance/cases/fn3-neg-missing-binding.wf
@@ -519,8 +519,8 @@ def missingBinding : Probe :=
        i32Member "second" ⟨f, 146, 177⟩] ⟨f, 93, 180⟩),
      .decl (bindingView "First" "Pair" []
       [{ member := "first", fn := here "make_first", site := ⟨f, 207, 226⟩ }] ⟨f, 182, 228⟩),
-     .decl (constantFn "make_first" "1" ⟨f, 230, 285⟩ ⟨f, 277, 282⟩),
-     .decl (constantFn "make_second" "2" ⟨f, 287, 343⟩ ⟨f, 335, 340⟩),
+     .decl (constantFn "make_first" "1" ⟨f, 230, 285⟩ ⟨f, 270, 283⟩),
+     .decl (constantFn "make_second" "2" ⟨f, 287, 343⟩ ⟨f, 328, 341⟩),
      .decl (mainView [exitWith "0" ⟨f, 386, 417⟩] ⟨f, 345, 419⟩)])
 
 -- tests/conformance/cases/fn3-neg-formal-generic-header-2.wf
@@ -964,7 +964,7 @@ def stdMain (body : List StmtW) (s ret : Site) : ItemView :=
 
 def unitResult : Param := { name := "result", ty := tyP "unit" }
 
-def returnUnit (s : Site) : StmtW := stmt (.ret [.atom (lit "unit" "" s)]) s
+def returnUnit (s : Site) : StmtW := retAtom (lit "unit" "" (returned s)) s
 
 def boxSlotsNew (x elem cap : String) (call s c : Site) : StmtW :=
   stmt (.letE x (.call (callW (here "box_slots_new") call [("capacity", lit cap "u64" c)] [tyP elem]))) s
@@ -1006,7 +1006,7 @@ def typeArgumentValue : Probe :=
     [.decl (fnView "consume"
       { generics := [{ name := "T", bound := some "drop" }], params := [{ name := "x", ty := tyN "T" }],
         results := [unitResult], row := [.lit "pure"] }
-      [returnUnit ⟨f, 58, 62⟩] ⟨f, 0, 65⟩),
+      [returnUnit ⟨f, 51, 63⟩] ⟨f, 0, 65⟩),
      stdMain
       [boxSlotsNew "cell" "u8" "4" ⟨f, 133, 169⟩ ⟨f, 122, 170⟩
          ⟨f, 163, 168⟩,
@@ -1022,7 +1022,7 @@ def typeArgumentReference : Probe :=
     [.decl (fnView "id"
       { generics := [{ name := "T", bound := some "drop" }], params := [{ name := "x", kind := "&", ty := tyN "T" }],
         results := [unitResult], row := [.lit "pure"] }
-      [returnUnit ⟨f, 54, 58⟩] ⟨f, 0, 61⟩),
+      [returnUnit ⟨f, 47, 59⟩] ⟨f, 0, 61⟩),
      stdMain
       [boxSlotsNew "cell" "u8" "4" ⟨f, 129, 165⟩ ⟨f, 118, 166⟩
          ⟨f, 159, 164⟩,
@@ -1047,17 +1047,17 @@ def capacityPlacement : Probe :=
   let lenOf (fn x : String) (param : Param) (row : List STok) (steps : List PStep) (head stmtSite readSite ret : Site) :
       DeclView :=
     fnView fn { params := [param], results := [{ name := "result", ty := tyP "u64" }], row }
-      [stmt (.letE "n" (.atom (rd x readSite steps))) stmtSite, stmt (.ret [.atom (rd "n" ret)]) ret] head
+      [stmt (.letE "n" (.atom (rd x readSite steps))) stmtSite, retAtom (rd "n" (returned ret)) ret] head
   aliasedCase "type9-pos-constant-and-runtime-capacity-placement" .accept none
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
     [lenOf "window_length" "window" { name := "window", kind := "&", ty := tyN "Slots" [tyP "u64", [.const { left := .num 4 }]] }
        [.lit "reads", .binder "window", .lit ".len"] [.referent, .field "len"]
        ⟨f, 93, 372⟩ ⟨f, 338, 358⟩
-       ⟨f, 346, 357⟩ ⟨f, 368, 369⟩,
+       ⟨f, 346, 357⟩ ⟨f, 361, 370⟩,
      lenOf "boxed_length" "cell" { name := "cell", kind := "&", ty := tyN "Box" [tyN "Slots" [tyP "u64"]] }
        [.lit "reads", .binder "cell", .lit ".inner", .lit ".len"] [.referent, .field "inner", .field "len"]
        ⟨f, 374, 657⟩ ⟨f, 619, 643⟩
-       ⟨f, 627, 642⟩ ⟨f, 653, 654⟩]
+       ⟨f, 627, 642⟩ ⟨f, 646, 655⟩]
     [stmt (.letE "s" (.call (callW (here "slots_new") ⟨f, 909, 930⟩ [] [tyP "u64", [.const { left := .num 4 }]])))
        ⟨f, 901, 931⟩,
      boxSlotsNew "bs" "u64" "4" ⟨f, 943, 980⟩ ⟨f, 934, 981⟩
@@ -1165,7 +1165,7 @@ def functionActualSwap : Probe :=
         params := [slotsRef "first", slotsRef "second"], results := [unitResult], row := writesBoth }
       [stmt (.call (callW (here "exchange") ⟨f, 290, 328⟩
          [("first", rd "first" ⟨f, 306, 311⟩), ("second", rd "second" ⟨f, 321, 327⟩)])) ⟨f, 290, 329⟩,
-       returnUnit ⟨f, 339, 343⟩]
+       returnUnit ⟨f, 332, 344⟩]
       ⟨f, 0, 346⟩),
      stdMain
       [boxSlotsNew "small" "u64" "1" ⟨f, 522, 559⟩ ⟨f, 510, 560⟩ ⟨f, 553, 558⟩,
@@ -1235,11 +1235,11 @@ def eqNocopyStruct : Probe :=
 def eqNocopyEnum : Probe :=
   let f := caseFile "op16-neg-nocopy-enum"
   rejects "op16-neg-nocopy-enum" "OP-7" (caseAliases ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
-    [.decl { kind := .enum, name := "PayloadEq", modifier := .nocopy, site := ⟨f, 93, 116⟩,
+    [.decl { kind := .enum, name := "PayloadEq", modifier := .nocopy, site := ⟨f, 93, 164⟩,
              variants := ["PayloadEmpty", "PayloadValue"],
              fields := [{ name := "value", ty := tyP "u32", variant := some "PayloadValue", site := ⟨f, 150, 160⟩ }] },
-     comparing f "compare" (tyN "PayloadEq") "==" ⟨f, 371, 384⟩ ⟨f, 166, 240⟩ (result := "return_value"),
-     .decl (mainView [exitWith "0" ⟨f, 436, 467⟩] ⟨f, 389, 433⟩ returnValueSig)])
+     comparing f "compare" (tyN "PayloadEq") "==" ⟨f, 371, 384⟩ ⟨f, 166, 387⟩ (result := "return_value"),
+     .decl (mainView [exitWith "0" ⟨f, 436, 467⟩] ⟨f, 389, 469⟩ returnValueSig)])
 
 -- tests/conformance/cases/op16-neg-generic-copy-bound.wf
 def eqGenericCopy : Probe :=
@@ -1252,8 +1252,8 @@ def eqGenericCopy : Probe :=
 def eqBoolParameters : Probe :=
   let f := caseFile "op16-pos-equality-bool-parameters"
   accepts "op16-pos-equality-bool-parameters" (caseAliases ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ ++
-    [comparing f "compare" (tyN "Bool") "==" ⟨f, 167, 180⟩ ⟨f, 93, 157⟩ (result := "return_value"),
-     .decl (mainView [exitWith "0" ⟨f, 232, 263⟩] ⟨f, 185, 229⟩ returnValueSig)])
+    [comparing f "compare" (tyN "Bool") "==" ⟨f, 167, 180⟩ ⟨f, 93, 183⟩ (result := "return_value"),
+     .decl (mainView [exitWith "0" ⟨f, 232, 263⟩] ⟨f, 185, 265⟩ returnValueSig)])
 
 -- tests/conformance/cases/op16-pos-opaque-struct.wf
 def eqOpaqueStruct : Probe :=

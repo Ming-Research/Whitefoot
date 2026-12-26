@@ -263,7 +263,7 @@ def callW (q : Path) (s : Site) (args : List (String × AtomW) := []) (targs : L
 
 def stmt (k : StmtKind) (s : Site) (scope : List Nat := []) : StmtW := { scope, kind := k, site := s }
 
-/-- The call in the statement `return CALL;` at `s`. -/
+/-- What the statement `return X;` at `s` returns. -/
 def returned (s : Site) : Site := { s with start := s.start + 7, stop := s.stop - 1 }
 
 /-- `return exit_status(code: c_u8);` at `s`, the callee spelled `q`. -/
