@@ -400,7 +400,7 @@ edge from the point of its frame `f` to that of `g`: the acts of an edge that
 makes no call are taken from the reading of the machine `m` before the step.
 The edge ends with the acts `gone`, by which roots leave scope. Those before
 them leave the validity of the moment `t` and, at each ordinary root the state
-there has, what its store holds (`Reader.holdsAt`); the roots that leave change
+there has, what the moment's store holds (`Reader.holdsAt`); the roots that leave change
 no store, so one comparison serves every arrival from there on. Each of these
 has the validity with the ends of `ends` so far (`LeavesIn`). `gone` is every such act at the
 edge's end, since the way may pass an invariant statement between any two of

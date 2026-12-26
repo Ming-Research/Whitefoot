@@ -145,6 +145,7 @@ from the moment by its references and by its store. -/
 structure Seen where
   tag : String
   held : Bool
+  referred : Nat
   released : Bool
   emptied : List (Bool × Bool)
   moment : Bool
@@ -264,18 +265,20 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
         let earlier : Option Earlier ← match (ks.take i).findSome? fun (k0 : FactsCarry) =>
             (atPoint k0.prev).bind fun f0 => if f0.act == f.act && f0.point == f.point then some (k0, f0) else none with
           | none => .ok none
-          | some (k0, f0) => do
-            let (last, v, seen) ← wayFrom k0 f0
-            let some st := stateAt sym derives (SPt.of f'.point) | .error "no state at the step's end"
-            let some st0 := stateAt sym derives (SPt.of f.point) | .error "no state at the step's start"
-            let states ← seen.mapM fun (q, b) => match stateAt sym derives q with
-              | none => Except.error s!"no state at {q.tag}"
-              | some st => .ok (st, b)
-            .ok (some {
-              references := states.all fun (st, b) => Reader.validAt st f.act trace ends b
-              settles := sameAt st last (read k' f') && untouchedB σ st v last (read k' f')
-              held := states.all fun (st, b) => Reader.holdsAt st stood b
-              begins := sameAt st0 (read k0 f0) (read k f) })
+          | some (k0, f0) => match wayFrom k0 f0 with
+            -- That arrival takes another branch.
+            | .error _ => .ok none
+            | .ok (last, v, seen) => do
+              let some st := stateAt sym derives (SPt.of f'.point) | .error "no state at the step's end"
+              let some st0 := stateAt sym derives (SPt.of f.point) | .error "no state at the step's start"
+              let states ← seen.mapM fun (q, b) => match stateAt sym derives q with
+                | none => Except.error s!"no state at {q.tag}"
+                | some st => .ok (st, b)
+              .ok (some {
+                references := states.all fun (st, b) => Reader.validAt st f.act trace ends b
+                settles := sameAt st last (read k' f') && untouchedB σ st v last (read k' f')
+                held := states.all fun (st, b) => Reader.holdsAt st stood b
+                begins := sameAt st0 (read k0 f0) (read k f) })
         let (_, _, seen) ← wayFrom k f
         let seen : List Seen ← seen.mapM fun (q, b) => match stateAt sym derives q with
           | none => Except.error s!"no state at {q.tag}"
@@ -287,7 +290,10 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
               let _ ← b.store.get? p
               let b' := { b with store := b.store.emptied [p] }
               return (Reader.validAt st f.act trace ends b', Reader.holdsAt st stood b')
-            .ok { tag := q.tag, held := Reader.holdsAt st stood b, released := Reader.holdsAt st bare b, emptied,
+            .ok { tag := q.tag, held := Reader.holdsAt st stood b
+                  referred := (st.roots.filter fun (r, _) => (b.place r).any fun p =>
+                    refValid b.history p.root && (b.store.get? p).any fun h => !(heldPlaces h).isEmpty).length
+                  released := Reader.holdsAt st bare b, emptied,
                   moment := valid trace ends, before := valid k.prev.trace ends,
                   row := valid (after events).trace ends, noEnds := valid trace [],
                   allEnds := valid (trace.push ⟨[], .scopeEnd ends, [], false⟩) [] }
@@ -484,22 +490,46 @@ def earlyOf (steps : List (Except String Step)) : List String :=
 -- The failed propagation and the return after the other each release both.
 #guard releasesOf propagatedSteps == List.replicate 2 { placed := true, partWay := [(true, true), (true, false)] }
 
-/-! ## The store of the moment -/
+/-! ## The store of the moment
 
-/-- A list as an error, to read it in the log. -/
-def shows {α : Type} [Repr α] (label : String) (x : α) : IO Unit :=
-  throw (IO.userError (label ++ ": " ++ (repr x).pretty))
+Every arrival on a way holds what the moment's store does at the roots its
+state has, and so does an edge's arrival before the roots leave that leave at
+its end. -/
 
 def okSteps (steps : List (Except String Step)) : List Step := steps.filterMap (·.toOption)
 
-#eval shows "lengths" (allSteps.map (·.length))
-#eval shows "held" (allSteps.flatMap (failing (·.held)))
-#eval shows "released" (allSteps.map (failing (·.released)))
-#eval shows "made" (allSteps.flatMap fun s => (okSteps s).filterMap fun x => if x.made then none else some x.text)
-#eval shows "tags" ([keptSteps, calledSteps, armedSteps, roundsSteps].map fun s =>
-  (okSteps s).map fun x => (x.text, x.seen.map (·.tag)))
-#eval shows "emptied" (allSteps.flatMap fun s => (okSteps s).flatMap fun x =>
-  (x.seen.filter (!·.emptied.isEmpty)).map fun y => (x.text, y.tag, y.emptied))
-#eval shows "earlier" (allSteps.flatMap fun s => (okSteps s).filterMap fun x => x.earlier.map (x.text, ·))
+#guard allSteps.flatMap (failing (·.held)) == []
+#guard allSteps.all fun steps => (okSteps steps).all (·.made)
+-- The places a reference parameter refers to are among those compared.
+#guard (okSteps steppedSteps).any fun s => s.text == "reset [0] 0 to [1] 0" && s.seen.all (·.referred == 1)
+-- A call ends a block here, by a row of its own after the return, and a
+-- conditional's row passes an invariant statement and ends none.
+#guard [calledSteps, armedSteps].map (fun steps => (okSteps steps).filterMap fun s =>
+    if s.seen.any (·.tag == "edge 0 invariant 0") then some s.text else none) ==
+  [["main [3, 0, 1, 0, 0] 1 to [4] 0"], ["main [2] 0 to [3] 0"]]
+-- At the invariant statement `o` still has the value the row left the release
+-- of, so a store with every released place emptied is not the moment's.
+#guard allSteps.flatMap (failing (·.released)) == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
+
+/-- At the points no machine stands at, whether the arrivals with one root's
+place emptied are told from the moment, as `told` says of the comparison of the
+references and of the stores. -/
+def emptiedTold (told : Bool → Bool → Bool) : Bool :=
+  allSteps.all fun steps => (okSteps steps).all fun s => s.seen.all fun x => x.emptied.all fun (r, h) => told r h
+
+-- The references tell none of them, and the last arrival settles whatever the
+-- root that left held. The store tells each.
+#guard allSteps.any fun steps => (okSteps steps).any fun s => s.seen.any fun x => !x.emptied.isEmpty
+#guard emptiedTold fun references _ => references
+#guard emptiedTold fun _ held => !held
+
+/-- The way of the second round of `rounds` past the invariant statement, taken
+from the arrival of the first. -/
+def earlierRound : List Earlier :=
+  (okSteps roundsSteps).filterMap fun s => if s.text == "main [1, 0, 2, 0, 0] 0 to [1, 0, 0] 0" then s.earlier else none
+
+-- It has the references of the moment and settles into the machine's arrival.
+-- What tells it is where it begins, and what `o` holds.
+#guard earlierRound == [{ references := true, settles := true, held := false, begins := false }]
 
 end ArrivalMoments
