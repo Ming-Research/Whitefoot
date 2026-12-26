@@ -141,8 +141,8 @@ def follow (c : SiteCode) (forced : List String) (env : Env) (pick : Nat → Nat
 
 /-- A program in order, and with its sites taken on two schedules. -/
 def run (c : SiteCode) (forced : List String) : List (String × Found) :=
-  [("in order", ({} : Env), fun _ _ => 0), ("taken, first strand", taking, fun _ _ => 0),
-    ("taken, last strand", taking, fun _ k => k - 1)].map fun (what, env, pick) =>
+  [("in order", ({} : Env), fun _ _ => 0), ("taken, first strand", MemberProbe.taking, fun _ _ => 0),
+    ("taken, last strand", MemberProbe.taking, fun _ k => k - 1)].map fun (what, env, pick) =>
       (what, follow c forced env.unordered pick fuel [] (Machine.start c))
 
 /-! ## The programs -/
