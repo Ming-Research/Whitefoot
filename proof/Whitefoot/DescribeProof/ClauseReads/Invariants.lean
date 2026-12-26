@@ -302,9 +302,9 @@ theorem edge_arrival (covered : StepStaysCovered) {w : Witness R} {permits : Hos
     obtain ⟨q', hq', hcon, _⟩ := StateProof.HeaderBinder.plain_agrees hc formal hr
     have e : q = q' := Option.some.inj (hq.symm.trans hq')
     subst e
-    exact ((select s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state (List.append_nil _).symm a'
+    exact (select s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state (List.append_nil _).symm a'
       out taken v hv hc).2 r ver q hd ty rty (StateProof.mem_of_lookup _ hr) hq valid (hcon.symm.trans hg) ht referent
-        known).1 reads
+        known reads
 
 /-- The counter's place holds an owned value where it holds what a live root of
 no reference's type does. -/
@@ -524,10 +524,10 @@ theorem reads_stated (covered : StepStaysCovered) {w : Witness R} {permits : Hos
 end DescribeProof
 
 theorem invariantsReadThere : InvariantsReadThere := by
-  intro covered formed typed others rows joins select calls live R w permits src env h free m prior so
-  have roots := live covered formed typed others rows select calls R w permits src env h free m prior so
+  intro covered formed typed others rows joins ways select referents calls live R w permits src env h free m prior so
+  have roots := live covered formed typed others rows ways select referents calls R w permits src env h free m prior so
   have joined := joins covered formed typed others rows R w permits src env h free m prior so
-  have selected := select covered formed R w permits src env h free m prior so
+  have selected := select covered formed ways R w permits src env h free m prior so
   exact {
     enters := fun _ _ ready arrives _ _ _ _ _ _ _ _ _ into state taken way =>
       DescribeProof.reads_entering covered h so joined selected roots ready arrives into state taken way

@@ -187,6 +187,7 @@ structure LaunchStep (c : SiteCode) (env : Env) (a n : Machine SourcePt) (s : St
   frames : x.frames = f0 :: callers
   ready : Ready a s f0
   plain : f0.point.callAct? = none
+  outside : f0.point.inside = none
   home : f0.act.1 = f0.origin
   at_ : c.siteAt f0.point = some site
   form : site.form = .run
@@ -292,7 +293,7 @@ private theorem launch_own (known : SourceRows c env) (reach : Reaches c env (Ma
               exact low_set id (.inr ⟨_, _, rfl, plain⟩)
           | none =>
             rcases known.plain running caller row with
-              ⟨settled, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, at_, gives⟩
+              ⟨settled, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, at_, outside, gives⟩
             · exact .inl (low_control h id fr rfl strands hs settled straight)
             · right
               refine ⟨f, callers, site, fn, ms, next, ?_⟩
@@ -318,7 +319,7 @@ private theorem launch_own (known : SourceRows c env) (reach : Reaches c env (Ma
                 rw [taken] at not
                 cases not
               · cases h
-                refine ⟨hs, fr, ⟨live, x, hs, active, owes, mode, callers, fr⟩, caller,
+                refine ⟨hs, fr, ⟨live, x, hs, active, owes, mode, callers, fr⟩, caller, outside,
                   stands.homed f (by rw [fr]; exact List.mem_cons_self), at_, gives.form, gives.made, row, gives.points, gives.fn, ?_, ?_, ?_⟩
                 · rw [ReplayEffects.setStrand_store, Machine.noteLaunch_store, Machine.emit_store]
                   refine SameOn.trans ?_ (inOrder_same f.origin _ ms _ 0)
@@ -508,6 +509,7 @@ theorem launched_at (known : SourceRows c env) (reach : Reaches c env (Machine.s
           rw [(List.cons.inj eq).1, plain] at called
           cases called
       · exact ⟨x, f0, callers, site, fn, ms, next', launch.running, launch.frames, launch.ready, launch.plain,
+          launch.outside,
           launch.home, launch.at_, launch.form, launch.made, launch.row, launch.points, launch.fn_, launch.store, launch.trace, launch.after⟩
     · cases by_
 

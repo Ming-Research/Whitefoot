@@ -171,7 +171,7 @@ private theorem keeps {env : Env} (known : SourceRows c env) : Keeps (Called c) 
     cases caller : f.point.callAct? with
     | none =>
       rcases known.plain running caller row with
-        ⟨hk, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, _, gives⟩
+        ⟨hk, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, _, _, gives⟩
       · exact .inl (leads_of_settled hk straight (fun _ => called_free)
           fun _ none_ _ _ _ g _ point => called_free none_ g _ point)
       · have plain : next.callAct? = none := uncalled_of_plain (by rw [gives.next_])

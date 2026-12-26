@@ -111,7 +111,7 @@ structure SourceRows (c : SiteCode) (env : Env) : Prop where
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl →
       (ctl.Settled (fun q => q.callAct? = none) ∧ ctl.Straight) ∨
         ∃ ms next s g last target, ctl = .overlap ms [] next ∧ c.siteAt f.point = some s ∧
-          Launch c f.act ms next s g last target
+          f.point.inside = none ∧ Launch c f.act ms next s g last target
   member : ∀ {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
       {events : List RowEvent} {ctl : Control SourcePt} {caller : ActId}, RunningFrame c env m s st f →
     f.point.callAct? = some caller →
@@ -244,7 +244,7 @@ private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base
     (bare : Bare c pt) (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
     (ctl.Settled (Bare c) ∧ ctl.Straight) ∨
       ∃ ms next s g last target, ctl = .overlap ms [] next ∧ c.siteAt pt = some s ∧
-        Launch c act ms next s g last target := by
+        pt.inside = none ∧ Launch c act ms next s g last target := by
   cases site : c.siteAt pt with
   | none =>
     have plain : pt.caller = none := by
@@ -271,7 +271,7 @@ private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base
     rw [row] at run
     rcases own_execRow_finishes r (siteRow_controls site act) run with ⟨ms, cells, next, rfl⟩ | ⟨refs, rfl, there⟩
     · obtain ⟨rfl, g, last, target, launch⟩ := launch_of calls formed site outside run
-      exact .inr ⟨ms, next, s, g, last, target, rfl, rfl, launch⟩
+      exact .inr ⟨ms, next, s, g, last, target, rfl, rfl, outside, launch⟩
     · refine .inl ⟨?_, True.intro⟩
       rw [outside] at there ⊢
       exact .inr ⟨_, refs, rfl, there⟩
@@ -309,7 +309,7 @@ private theorem rows_run (calls : CallRuns c) (accepts : sourceRejections c.base
     f.point f.act good).exec row) ?_
   rcases point with bare | ⟨a, role⟩
   · rcases bare_row calls accepts formed texts good bare row with
-      ⟨settled, _⟩ | ⟨ms, next, s, g, last, target, rfl, _, launch⟩
+      ⟨settled, _⟩ | ⟨ms, next, s, g, last, target, rfl, _, _, launch⟩
     · exact settled_mono (fun _ => .inl) settled
     · refine ⟨fun e he => .inr ?_, rfl, .inl (.inl ?_)⟩
       · have there : e.1 ∈ ms.map Prod.fst := List.mem_map.mpr ⟨e, he, rfl⟩

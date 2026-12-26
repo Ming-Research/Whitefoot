@@ -457,6 +457,16 @@ theorem SiteCode.siteAt_run {c : SiteCode} {pt : SourcePt} {s : SourceSite} (sit
       | none => simp only [form, role, Bool.and_eq_true, beq_iff_eq] at at_; exact at_.2
       | some _ => simp [form, role] at at_
 
+/-- A point that reaches a run is at its phase of the source's rows. -/
+theorem SiteCode.siteAt_run_source {c : SiteCode} {pt : SourcePt} {s : SourceSite} (site : c.siteAt pt = some s)
+    (form : s.form = .run) : pt.sourcePhase = pt.phase := by
+  have at_ := List.find?_some site
+  unfold SourcePt.sourcePhase
+  split
+  · rename_i role
+    simp [form, role] at at_
+  · rfl
+
 /-- Whether the statement at a position is a member of a run of the code. -/
 def SiteCode.inRun (c : SiteCode) (fn : String) (p : SPos) : Bool :=
   c.sites.any fun s => s.fn == fn && s.form == .run && s.positions.contains p

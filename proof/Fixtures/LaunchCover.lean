@@ -106,7 +106,7 @@ theorem place_iff {q : RPlace T} {x : Place} (listed : ∃ u ∈ us, u.place = s
   constructor
   · rintro ⟨_, l, v, el, hv, st, sel, hs, _, hx, rfl⟩
     cases el
-    obtain rfl : v = val := hv
+    obtain rfl : val = v := (show v = val from hv).symm
     have held : stands tc val m f (Loc.path q).duringCall = true := Bool.and_eq_true_iff.mpr ⟨st.held, st.target⟩
     unfold placesOf
     split
@@ -126,7 +126,7 @@ theorem words_iff {q : RPlace T} {w : Place} (listed : ∃ u ∈ us, u.place = s
   constructor
   · rintro ⟨_, l, v, el, hv, st, ⟨sel, hs⟩, wl, hwl, sel', hs', _, hx, rfl⟩
     cases el
-    obtain rfl : v = val := hv
+    obtain rfl : val = v := (show v = val from hv).symm
     have held : stands tc val m f (Loc.path q).duringCall = true := Bool.and_eq_true_iff.mpr ⟨st.held, st.target⟩
     have some_ : (selected tc val m f (Loc.path q).duringCall).isSome = true :=
       Option.isSome_iff_exists.mpr ⟨sel, hs⟩

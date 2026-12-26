@@ -50,8 +50,9 @@ inductive AfterMember (c : SiteCode) (fn : String) (p : SPos) (base : ActId) (f 
   | leave (s : SourceSite) (g : SourceFn) (target : Arrival) :
       s ∈ c.sites → s.form = .run → s.fn = fn → s.positions.getLast? = some p → c.base.source.fn? fn = some g →
       followingWith g.body p = some target → f.readAct = base →
-      f.point = backTo f.point.inside { fn, pos := (stmtContinuation posInfo g p target).1.1,
-        phase := if (stmtContinuation posInfo g p target).1 == (p, 1) &&
+      f.point = backTo f.point.inside
+        { fn, pos := (stmtContinuation posInfo g p target).1.1,
+          phase := if (stmtContinuation posInfo g p target).1 == (p, 1) &&
               !(posInfo g p).any fun pi => callStatement c.base.params c.base.source pi.stmt
             then runLeavePhase else (stmtContinuation posInfo g p target).1.2 } →
       AfterMember c fn p base f
@@ -273,7 +274,8 @@ private theorem loop_stack {fn : String} {p : SPos} {base : ActId} {x : Frame So
     | nil => exact ⟨x, callers, rfl, ends⟩
     | cons e' es =>
       obtain ⟨e', args'⟩ := e'
-      exact ⟨_, _, rfl, iterates _ (all _ (List.mem_cons_of_mem _ List.mem_cons_self))⟩
+      exact ⟨_, _, rfl, iterates { point := e', act := (o ++ [d + 1], 0), origin := o ++ [d + 1] }
+        (all _ (List.mem_cons_of_mem _ List.mem_cons_self))⟩
 
 /-- What a row that launches a site does to a stack `Linked` speaks of. -/
 private def LaunchKeeps (c : SiteCode) (f : Frame SourcePt) (ctl : Control SourcePt) : Prop :=
@@ -339,13 +341,13 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
       (F := siteMember c.base.params c.base.source s body f.point.inside f.act f.point.refs) (fun p' final' => ?_)
       ⟨onward linked act point rfl, rest⟩ (fun _ _ => member_begins) f.origin
       s.positions [] ms d rfl ok
-    obtain rfl : p = p' := Option.some.inj (final.symm.trans final')
-    exact .leave s body a hs form rfl final fn follows own there
+    obtain rfl : last = p' := Option.some.inj (final.symm.trans final')
+    exact .leave s body target hs form rfl final fn follows own there
   · rename_i form
     have form : s.form ≠ .run := form
     split
     · rename_i pi first _ lower upper refs inside info entered role
-      have entered : enterWith body s.first 0 = some (first, _) := entered
+      have entered : enterWith body.body s.first 0 = some (first, _) := entered
       refine .finish _ fun callers linked =>
         .inr ⟨_, _, rfl, linked_on linked (back _ rfl), fun d g act point rest => ?_⟩
       obtain ⟨own, there⟩ := reads act point rfl
@@ -456,7 +458,7 @@ theorem linked_keeps (accepts : sourceRejections c.base.params c.base.source ty 
             obtain ⟨src, eq, from_⟩ := (w.row_ends f.act (K := Control.Settled (Bare c)) (out := RowFine)
               (K' := fun ctl => ∃ src, ctl = w.control f.act src ∧ src.Settled (Bare c)) (fun src h => ⟨src, rfl, h⟩)
               (by decide +kernel) (plainRow_ends (pt := { f.point with caller := none }) texts rfl
-                (good_stands accepts texts good (.inr ⟨⟨w, role⟩, on⟩)) f.act)).exec row
+                (good_stands (pt := f.point) accepts texts good (.inr ⟨⟨w, role⟩, on⟩)) f.act)).exec row
             subst eq
             exact member_leads from_ settled straight fun q => linked_on linked ((memberOf_next w q).trans here.symm)
         | launch _ _ _ =>
@@ -530,7 +532,7 @@ theorem run_leads {c : SiteCode} (formed : SitesFormed c) {s : SourceSite} (hs :
     exact Option.some.inj this
   have second : q = s.member (before.length + 1) := by
     have := at_ (before.length + 1) length
-    rw [split_, List.getElem?_append_right (Nat.le_succ _), Nat.add_sub_cancel_left] at this
+    rw [split_, List.getElem?_append_right (Nat.le_succ _), Nat.succ_sub (Nat.le_refl _), Nat.sub_self] at this
     exact Option.some.inj this
   rw [first, second]
   exact (sitesFollow_of_formed formed).next s hs form g fn before.length length

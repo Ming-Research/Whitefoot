@@ -208,7 +208,7 @@ theorem returned (known : MemberStacks.SourceRows (R.code src) env)
     rw [← left.2.2.1]
     show act = PointReading.act g.point g.act
     rw [gp]
-    show act = p.callAct?.getD g.act
+    show act = p.callAct?.getD ((p.inside.map (·.base)).getD g.act)
     rw [called]
     rfl
   subst reads

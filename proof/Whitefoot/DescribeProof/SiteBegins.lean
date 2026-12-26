@@ -175,21 +175,22 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code 
     rw [point]
     rfl
   have own : f0.readAct = f0.act := by
-    show f0.point.callAct?.getD f0.act = f0.act
-    rw [at_.plain]
+    show f0.point.callAct?.getD ((f0.point.inside.map (·.base)).getD f0.act) = f0.act
+    rw [at_.plain, at_.outside]
     rfl
   have same : f0.readAct = arr.frame.readAct := own.trans act.symm
   have here := List.find?_some at_.at_
   simp only [Bool.and_eq_true, beq_iff_eq] at here
   obtain ⟨⟨inFn, atPos⟩, _⟩ := here
   have phase := SiteCode.siteAt_run at_.at_ at_.form
+  have source := SiteCode.siteAt_run_source at_.at_ at_.form
   have spt : SPt.of f0.point = SPt.of arr.frame.point := by
     have entry : SPt.of (site.entry f0.act site.first) = { fn := site.fn, pos := site.first, phase := 0 } := rfl
     have plain : SPt.of f0.point = { fn := f0.point.fn, pos := f0.point.pos, phase := f0.point.phase } := by
-      simp [SPt.of, at_.plain]
+      simp [SPt.of, at_.plain, source]
     rw [point, entry, plain, inFn, atPos, phase]
   have reads0 : PointReading.statement f0.point = { f0.point with caller := none } := by
-    simp [PointReading.statement, at_.plain]
+    simp [PointReading.statement, at_.plain, source]
   have stays : PointReading.statement arr.frame.point = PointReading.statement f0.point := by
     have made : ∀ q : SourcePt, site.fn = q.fn → site.first = q.pos → q.phase = 0 →
         ({ fn := site.fn, pos := site.first } : SourcePt) = { q with caller := none } := by
