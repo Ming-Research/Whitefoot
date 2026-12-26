@@ -7,7 +7,7 @@
 
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::derivation::One;
-use super::super::obligations::DraftKind;
+use super::super::obligations::OwnKind;
 use super::with_sources_of;
 
 const NEED: &str = "fn need(flag: Bool) -> result: unit pure contract {\n  requires flag is True;\n} {\n  return unit;\n}\n\n";
@@ -19,9 +19,8 @@ fn derived(items: &str) -> Vec<Option<bool>> {
     with_sources_of(&format!("{NEED}{items}"), "probe", &mut One::new(Shortcuts::On), |_, _, sources| {
         // A clause that names a variant has no record: its goals carry the call.
         let mut goals = sources
-            .draft_only
-            .iter()
-            .filter(|goal| goal.kind == DraftKind::MovedRequirement)
+            .drafted()
+            .filter(|goal| goal.kind == OwnKind::MovedRequirement)
             .collect::<Vec<_>>();
         goals.sort_by_key(|goal| goal.owed.as_ref().expect("the call").site.components().to_vec());
         for goal in goals {

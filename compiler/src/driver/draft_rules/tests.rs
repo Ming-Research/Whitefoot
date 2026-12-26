@@ -53,6 +53,8 @@ mod range_relation_corners;
 mod range_relations;
 mod receipts;
 mod refusals;
+mod relation_place_corners;
+mod relation_places;
 mod relation_shape_corners;
 mod relation_subscripts;
 mod requirement_subscripts;
@@ -1248,6 +1250,45 @@ fn draft_rules_cite_an_earlier_rule_at_the_same_node() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// [TYPE-7] a reference not followed by `^`, or a run read whole, is rejected
+/// with its own reason and repair, where the active checker stops earlier in
+/// the relation at a form the draft admits, here the operation `iand`, as
+/// where it stops at the same place, and in a definition.
+#[test]
+fn the_draft_says_how_to_read_a_reference_a_relation_reads_whole() {
+    let mut wrong = Vec::new();
+    for (clauses, cited, kind, fix) in [
+        ("  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= n;\n", "n", "MissingDereference", "write `n^`"),
+        ("  requires m <= n;\n", "n", "MissingDereference", "write `n^`"),
+        ("  define sum = iand(m, 3_u64) + n;\n  requires sum <= m;\n", "n", "MissingDereference", "write `n^`"),
+        ("  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs.len;\n", "xs.len", "MissingDereference", "write `xs^.len`"),
+        (
+            "  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs;\n",
+            "xs",
+            "MissingDereference",
+            "read one element of the run, such as `xs^[i]`, or its length `xs^.len`",
+        ),
+        (
+            "  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs^;\n",
+            "xs^",
+            "RangeReferentUse",
+            "read one element of the run, such as `xs^[i]`, or its length `xs^.len`",
+        ),
+    ] {
+        let source = format!(
+            "fn probe(xs: &[u64], m: u64, n: &u64) -> r: unit pure contract {{\n{clauses}}} {{\n  return unit;\n}}\n{MAIN}"
+        );
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        let text = format!("{failure}\n");
+        if (failure.rule_id(), failure.kind_name(), at) != (Some("TYPE-7"), Some(kind), cited)
+            || !text.contains(&format!("\n  mechanical_fix: {fix}\n"))
+        {
+            wrong.push(format!("{clauses}{text}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Why a relation's outcome under the draft's rules is not a REL-5
 /// rejection with `condition` and `reason`, or `None` where it is one.
 fn not_rel5(source: &str, condition: u32, reason: &str) -> Option<String> {
@@ -1428,7 +1469,7 @@ fn the_draft_cites_the_specific_pending_read() {
             "let seen = pending;",
         ),
         (
-            "next/cases/wait3-neg-pending-target-before-step-comparison-step",
+            "cases/wait3-neg-pending-target-before-step",
             "pending",
             "let seen = pending;",
         ),

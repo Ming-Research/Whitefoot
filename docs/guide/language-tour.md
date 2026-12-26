@@ -733,30 +733,38 @@ timeout and no work budget, so two machines never disagree about whether a
 program is accepted ([DER-1](../../spec/kernel-spec.md)). When a goal is
 beyond that procedure, you add a named `invariant` with `use` steps that say
 which known facts add up to it. The compiler checks the steps you wrote and
-does not search for others. Here a weighted sum of three bounds needs the
-facts named:
+does not search for others. Here a grid's rows lie one after another in
+`cells`, and the slice of one row needs its end to be inside the grid:
 
 ```whitefoot file=use_steps.wf
-fn combined_ports(p: u32, p_cap: u32, q: u32, q_cap: u32, r: u32, r_cap: u32) -> result: unit pure contract {
-  requires p <= p_cap;
-  requires q <= q_cap;
-  requires r <= r_cap;
+fn clear_row(cells: &[u8], width: u64, height: u64, row: u64) -> result: unit writes(cells) contract {
+  requires width <= 65536_u64;
+  requires height <= 65536_u64;
+  requires row < height;
 } {
-  invariant base_p: p <= p_cap;
-  invariant base_q: q <= q_cap;
-  invariant base_r: r <= r_cap;
-  invariant combined: 2_u32 * p + 3_u32 * q + 4_u32 * r <= 2_u32 * p_cap + 3_u32 * q_cap + 4_u32 * r_cap {
-    use 2 times base_p;
-    use 3 times base_q;
-    use 4 times base_r;
+  let total = width * height;
+  if cells^.len != total {
+    return unit;
+  }
+  let start = width * row;
+  let end = start + width;
+  invariant within: end <= total {
+    use width times (row + 1_u64 <= height);
+  }
+  let line = &cells^[start..end];
+  for (at in 0_u64..width) {
+    set line^[at] = 0_u8;
   }
   return unit;
 }
 ```
 
-`use 2 times base_p;` adds the fact `base_p` twice. A proof written where
-the compiler needs none is an error (PRF-1), so the proofs in your source are
-exactly the ones the compiler could not find:
+`row + 1_u64 <= height` is known from the contract, and `use width times`
+multiplies both of its sides by `width`. That gives
+`width * row + width <= width * height`, which is the invariant. The compiler
+does not try such products on its own. A proof written where the compiler needs none is an error (PRF-1),
+so the proofs in your source are exactly the ones the compiler could not
+find:
 
 ```whitefoot reject PRF-1 file=redundant_use.wf
 fn two_parts(first: u64, first_limit: u64, second: u64, second_limit: u64) -> result: unit pure contract {

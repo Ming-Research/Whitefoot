@@ -114,6 +114,7 @@ impl TypeContext<'_> {
             },
             request: None,
             further: Vec::new(),
+            unformed: None,
         })
     }
 

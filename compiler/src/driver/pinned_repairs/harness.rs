@@ -84,6 +84,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(std::iter::once(&super::common_syntax::SUFFIXED_CONST_ARGUMENT))
         .chain(super::draft_shared_state::DRAFT_SHARED_STATE)
         .chain(super::draft_relations::DRAFT_RELATIONS)
+        .chain(super::draft_oversized::DRAFT_OVERSIZED)
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(super::place_separations::DRAFT_SEPARATIONS)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)

@@ -32,6 +32,7 @@ impl Checker<'_, '_> {
             kind: SemanticIssueKind::InvalidMusttail { condition, subject },
             request: None,
             further: Vec::new(),
+            unformed: None,
         });
         Ok(())
     }

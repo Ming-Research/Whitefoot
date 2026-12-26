@@ -2136,6 +2136,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 kind: SemanticIssueKind::FunctionFallthrough,
                 request: None,
                 further: Vec::new(),
+                unformed: None,
             }));
         }
         let exhibited = self

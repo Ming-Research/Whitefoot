@@ -1399,7 +1399,7 @@ impl<'unit> DeclarationInventory<'unit> {
         clause: ClauseKind<'_>,
         node: NodeId,
     ) -> Result<T, CheckStop> {
-        match clause {
+        let refused = match clause {
             ClauseKind::Requires => {
                 self.issue_node(SemanticRule::Fn8, node, SemanticIssueKind::InvalidRequires)
             }
@@ -1408,7 +1408,8 @@ impl<'unit> DeclarationInventory<'unit> {
                 node,
                 SemanticIssueKind::InvalidPostconditionClause,
             ),
-        }
+        };
+        self.formed(refused, 1)
     }
 }
 

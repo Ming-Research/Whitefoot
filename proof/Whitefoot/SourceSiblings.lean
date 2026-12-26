@@ -17,7 +17,7 @@ variable {T K Q : Type}
 
 /-- A run launched from a point of a source's code has the view of its
 statements, and the state of the node there. -/
-theorem runsViewedAt [DecidableEq T] [ContractReads K] {c : SiteCode} {env : Env} {prog : Prog T K}
+theorem runsViewedAt [DecidableEq T] [TypeSys T] [ContractReads K] {c : SiteCode} {env : Env} {prog : Prog T K}
     {r : Realization T SourcePt} {J : Judges Q} {R : LaunchReading SourcePt Q T} {m : Machine SourcePt}
     (read : ViewsHaveTheirMembers c J R.views)
     (states : ∀ pt s fn i f b, c.siteAt pt = some s → AtNode prog r pt fn i f b →

@@ -81,6 +81,7 @@ impl Checker<'_, '_> {
             },
             request: None,
             further: Vec::new(),
+            unformed: None,
         };
         let stop = self
             .types
