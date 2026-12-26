@@ -19,10 +19,10 @@ carries the call results along with those records.
 namespace Kernel
 namespace SecondCaseWalk
 
-/-- The execution supplies no external history to the symbolic states. -/
+/-- The states read of a trace which references are valid. -/
 def spec (c : SrcCode secondCaseStateSetting) : FactsSpec secondCaseStateSetting :=
   { src := secondCaseSource, sym := c, derives := secondCaseDerives,
-    hist := fun _ => (), referent := referentBinding }
+    hist := ValidityDigest.ofTrace, referent := referentBinding }
 
 /-- A call result is a value of its own even when the caller discards
 it. Read it from the returning row before advancing the caller's witness
@@ -114,7 +114,7 @@ private theorem ready {r : ArrivalState SourcePt} {w : List (ActId × Wit)} {p :
     {arr : List (StepArrival SourcePt)} {m : Machine SourcePt}
     (h : (factsFrom (spec secondCaseSym) r w p arr m).problems = []) :
     let k := factsFrom (spec secondCaseSym) r w p arr m
-    ∀ sf ∈ readyOf m, readyCheck (spec secondCaseSym) k.records k.wits m sf.1 sf.2 = [] := by
+    ∀ sf ∈ readyOf m, readyCheck (spec secondCaseSym) k.records (ValidityDigest.ofTrace m.trace) k.wits m sf.1 sf.2 = [] := by
   simp only [factsFrom, readyProblems, List.append_eq_nil_iff, List.flatMap_eq_nil_iff,
     List.map_eq_nil_iff] at h
   exact fun sf hs => (h.2 sf hs).2
@@ -128,7 +128,7 @@ private theorem atIndex {env : Env} {ms : List (Machine SourcePt)} (ex : Executi
         walk secondCaseCode ({} : Env).unordered (checked secondCaseCode) (advance secondCaseSym)
           finish n k m = true ∧ k.prev = m ∧
         (arrivalRecords secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens (fromStart ms))[i]? = some k.records ∧
-        ∀ sf ∈ readyOf m, readyCheck (spec secondCaseSym) k.records k.wits m sf.1 sf.2 = []
+        ∀ sf ∈ readyOf m, readyCheck (spec secondCaseSym) k.records (ValidityDigest.ofTrace m.trace) k.wits m sf.1 sf.2 = []
   | 0, m, hm, _ => by
     have h0 := (execution_steps ex).1
     rw [h0] at hm
