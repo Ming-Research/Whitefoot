@@ -126,8 +126,6 @@ theorem created_kept {w : Witness R} {permits : HostPermits} (h : DescribePremis
     (formed : (Act.own name ty).formedIn (st0.applyAll done) = true)
     (typed : ∀ o, typedHeld (R.setting src) (.owned (.handle o)) ty = true)
     (valid : ValidAs m s f.readAct evs (st0.applyAll done) a)
-    (constants : ∀ r ∈ (st0.applyAll done).roots, ∀ c, r.1 = State.constRootName c →
-      ∃ act x, a.place r.1 = some (Place.binding act x))
     (apart : SlotApart (st0.applyAll done) (m.emit s (evs.map RowEvent.toEvKind)).trace a (.binding f.act x))
     {walk : Owned → List ObjId} {v : Owned}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
@@ -146,12 +144,8 @@ theorem created_kept {w : Witness R} {permits : HostPermits} (h : DescribePremis
     have placed : ∀ r ∈ (st0.applyAll done).roots, ∀ p, a.place r.1 = some p →
         p.root ≠ .state (f.origin, (m.counts f.origin).creations) := by
       intro r mem p there
-      rcases rootless_roots rootless st0 r mem with ⟨r', mem', eq⟩ | ⟨c, eq⟩
-      · exact before r' mem' p ((places r'.1).symm.trans (by rw [eq]; exact there))
-      · obtain ⟨act, z, found⟩ := constants r mem c eq
-        rw [found] at there
-        cases there
-        exact fun wrong => nomatch wrong
+      obtain ⟨r', mem', eq⟩ := rootless_roots rootless st0 r mem
+      exact before r' mem' p ((places r'.1).symm.trans (by rw [eq]; exact there))
     refine object_taken
       (Z := fun r => r ≠ .state (f.origin, (m.counts f.origin).creations) ∧ r ≠ .binding f.act x)
       (fun r mem => ?_) (along.step (taken_own formed (typed _) a held)) places

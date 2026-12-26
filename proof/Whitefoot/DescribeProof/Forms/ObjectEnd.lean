@@ -118,8 +118,6 @@ theorem created_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (typed : ∀ o, typedHeld (R.setting src) (.owned (.handle o)) ty = true)
     (valid : ValidAs m s f.readAct evs (st0.applyAll done) a)
     (refs : RefsLast (st0.applyAll done) f.readAct (m.emit s (evs.map RowEvent.toEvKind)).trace a)
-    (constants : ∀ r ∈ (st0.applyAll (done ++ [.own name ty, .declare y root name ver])).roots, ∀ c,
-      r.1 = State.constRootName c → ∃ act x, a.place r.1 = some (Place.binding act x))
     (place : a.place root = some d) {walk : Owned → List ObjId} {v : Owned}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok a.store evs (.create .shared walk v d n))
@@ -139,12 +137,7 @@ theorem created_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
   have apart := apart_placed (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
     along.state)
   have placed := made_placed (a := a) (o := (f.origin, (m.counts f.origin).creations)) rootless
-    (fun r mem p there => apart r mem p ((places r.1).symm.trans there))
-    (fun r mem c eq p there => by
-      obtain ⟨act, x, found⟩ := constants r mem c eq
-      rw [found] at there
-      cases there
-      exact fun wrong => nomatch wrong) place
+    (fun r mem p there => apart r mem p ((places r.1).symm.trans there)) place
   refine ⟨a1, out, object_taken (Z := (· ≠ .state (f.origin, (m.counts f.origin).creations)))
     (fun _ _ => by rw [history]; exact (reads _ _).1) along1 (fun r => (congrFun same r).trans (places r))
     (by rw [stored]; exact kept) (fun _ e => nomatch e)
@@ -178,7 +171,8 @@ theorem shared_taken {w : Witness R} {permits : HostPermits} (h : DescribePremis
     valid refs place put trace
   refine ⟨a1, out, object_taken (Z := fun _ => True) (fun _ _ => by rw [history]; exact (reads _ _).1) along1
     (fun r => (congrFun same r).trans (places r)) (by rw [stored]; exact .refl _) (fun _ => trivial)
-    (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩) ⟨_, callers, found, ?_, ?_, rfl⟩⟩
+    (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
+    ⟨_, callers, found, ?_, ?_, rfl⟩⟩
   · exact run.2.2.2.2.1
   · exact owes_none run.2.2.2.1
 

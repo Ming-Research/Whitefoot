@@ -232,26 +232,21 @@ theorem apart_placed (apart : storeRootApart st a (.state o) = true) :
   exact both.1
 
 /-- So is none of the state after the acts of a creation's or a share's edge,
-where the new root is placed at a binding and so are the named constants. -/
+where the new root is placed at a binding. -/
 theorem made_placed {done : List (Act σ)} (rootless : DescribeProof.Formed.Rootless done)
     (before : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ .state o)
-    {name y root ver : String} {ty : σ.Ty}
-    (constants : ∀ r ∈ (st.applyAll (done ++ [.own name ty, .declare y root name ver])).roots, ∀ c,
-      r.1 = State.constRootName c → ∀ p, a.place r.1 = some p → p.root ≠ .state o)
-    {act : ActId} {x : String} (place : a.place root = some (Place.binding act x)) :
+    {name y root ver : String} {ty : σ.Ty} {act : ActId} {x : String} (place : a.place root = some (Place.binding act x)) :
     ∀ r ∈ (st.applyAll (done ++ [.own name ty, .declare y root name ver])).roots, ∀ p, a.place r.1 = some p →
       p.root ≠ .state o := by
-  intro r there p at_
-  have mem := there
+  intro r mem p at_
   rw [State.applyAll_append] at mem
   rcases declare_roots ((st.applyAll done).perform (.own name ty)) y root name ver r mem with eq | mem
   · rw [eq, place] at at_
     cases at_
     exact fun wrong => nomatch wrong
   · rw [own_roots] at mem
-    rcases rootless_roots rootless st r mem with ⟨r', mem', eq⟩ | ⟨c, eq⟩
-    · exact before r' mem' p (by rw [eq]; exact at_)
-    · exact constants r there c eq p at_
+    obtain ⟨r', mem', eq⟩ := rootless_roots rootless st r mem
+    exact before r' mem' p (by rw [eq]; exact at_)
 
 /-- What a state reads whose roots are placed where two stores agree is the same
 in both, and its versions follow both alike. -/

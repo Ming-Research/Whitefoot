@@ -128,7 +128,8 @@ theorem does_object (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
       show Does _ _ _ (Row.read q _) _ _
       rcases walks_read (P := SourcePt) strand.reach b.store q with ⟨y, _, walk⟩ | ⟨why, owner, walk⟩
       · refine does_walk
-          (fin := .gives b.store [.access { kind := .read, place := q.redirectBy strand.reach.redirect } none] y) walk (fun t' events z eq => ?_) fun why eq => nomatch eq
+          (fin := .gives b.store [.access { kind := .read, place := q.redirectBy strand.reach.redirect } none] y) walk
+          (fun t' events z eq => ?_) fun why eq => nomatch eq
         cases eq
         have valid : ValidAs m s f.readAct
             (acc ++ [.access { kind := .read, place := q.redirectBy strand.reach.redirect } none])
@@ -147,25 +148,13 @@ theorem does_object (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
 
 /-! ## The hidden slot -/
 
-theorem constant_slot (c : String) (pos : SPos) : State.constRootName c ≠ hiddenName "result" pos := by
-  intro same
-  have same := congrArg String.toList same
-  unfold State.constRootName hiddenName binderName at same
-  have one : "const ".toList = 'c' :: "onst ".toList := by decide +kernel
-  have two : ("#" ++ "result").toList = '#' :: "result".toList := by decide +kernel
-  simp only [String.toList_append] at same two
-  rw [one, two] at same
-  exact absurd (List.cons.inj same).1 (by decide)
-
 /-- Acts that place no root give none the slot's name. -/
 theorem unnamed_slot (rootless : DescribeProof.Formed.Rootless done) (apart : SlotsApart st0) (pos : SPos) :
     ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ hiddenName "result" pos := by
   intro r mem
-  rcases rootless_roots rootless st0 r mem with ⟨r', mem', same⟩ | ⟨c, same⟩
-  · rw [← same]
-    exact (apart r' mem').2 pos
-  · rw [same]
-    exact constant_slot c pos
+  obtain ⟨r', mem', same⟩ := rootless_roots rootless st0 r mem
+  rw [← same]
+  exact (apart r' mem').2 pos
 
 theorem slot_reserved (pos : SPos) : ¬ OpenName (hiddenName "result" pos) :=
   hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pos
