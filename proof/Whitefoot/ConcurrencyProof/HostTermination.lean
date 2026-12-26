@@ -61,7 +61,7 @@ theorem runningQuiet (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun m : Machine P => m.ended = none → ∀ e ∈ m.trace.toList, e.ending = false)
     ?_ ?_ reach
   · intro _ e he
-    simp [Machine.start] at he
+    obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;> simp [Event.ending, k]
   · intro m n src reach ih step live e he
     have no : src ≠ .terminate := by
       rintro rfl
@@ -93,7 +93,9 @@ theorem lastTermination (reach : Reaches c env (Machine.start c) m) (over : Host
       stepAt c env u .terminate = some m := by
   obtain ⟨e, he, status, kind⟩ := over
   rcases reach.last with rfl | ⟨u, src, before, step⟩
-  · simp [Machine.start] at he
+  · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;>
+      · rw [kind] at k
+        cases k
   · have live := live_of_step step
     have quiet : ¬ HostTerminated u := by
       rintro ⟨e, he, status, kind⟩

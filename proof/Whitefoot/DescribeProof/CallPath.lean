@@ -321,9 +321,9 @@ theorem callee_path {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   refine call_path older sub row.ready row.running ?_ returns.ready.1 ?_
   · intro k l sub' lt g' own
     exact row.last k l (sub'.trans returns.before) lt g' (own.trans row.own)
-  · refine ⟨under, _, _, returns.running, ?_, ?_⟩
-    · rw [FrameReach.keys, frames, List.map_cons]
-    · rw [List.map_cons, List.map_cons, row.own, ← caller]
+  · refine ⟨under, FrameReach.key h, FrameReach.key below :: callers.map FrameReach.key, returns.running, ?_, ?_⟩
+    · rw [FrameReach.keys, frames, List.map_cons, List.map_cons]
+    · rw [List.map_cons, row.own, ← caller]
       exact List.mem_cons_self
 
 end DescribeProof
