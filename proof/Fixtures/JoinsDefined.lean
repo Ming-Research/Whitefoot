@@ -151,11 +151,11 @@ where sp' (fn : String) (p : SPos) : SourcePt := { fn, pos := p, phase := 5 }
 
 /-! ## At the machines -/
 
-private def frameProblems (src : Source) (m : Machine SourcePt) (f : Frame SourcePt) : List String :=
+private def frameProblems (src : Source) (m : Machine SourcePt) (waited : List StrandId) (f : Frame SourcePt) : List String :=
   match src.fn? f.point.fn with
   | none => [s!"no function {f.point.fn}"]
   | some g =>
-    let kids := f.children.filterMap m.strand?
+    let kids := (waited ++ f.children).filterMap m.strand?
     let bound := kids.filterMap (·.resultTo)
     let want := (owedNames g.body f.point.pos f.point.phase).map (Place.binding f.act)
     problem (bound.length == want.length && want.all bound.contains && bound.all want.contains)
@@ -165,7 +165,11 @@ private def frameProblems (src : Source) (m : Machine SourcePt) (f : Frame Sourc
 private def runProblems (src : Source) : List String :=
   let code : SourceCode := { source := src, params := prm }
   let ms := picked code {} 3000 (Machine.start code)
-  let bad := ms.flatMap fun m => m.strands.flatMap fun st => st.frames.flatMap (frameProblems src m)
+  -- A strand that waits at a join has taken the contexts off its running
+  -- frame, whose point is still the join's.
+  let bad := ms.flatMap fun m => m.strands.flatMap fun st =>
+    let waited : List StrandId := match st.mode with | .joining ids _ _ => ids | _ => []
+    st.frames.zipIdx.flatMap fun (f, i) => frameProblems src m (if i == 0 then waited else []) f
   let ended := (ms.getLast?.bind (·.ended)).isSome
   bad.take 3 ++ problem ended s!"the run does not end: {shown (some (Kernel.run code {} 3000))}"
 
@@ -201,14 +205,12 @@ private def movingGuard := body "nocopy struct Token {\n  number: u64;\n}\n\nfn 
 private def startedOperation := body "" ["let a = spawn array_filled::<u64, 3>(value: 1_u64);"]
 
 #eval do
-  let shown := [("join between, not taken", stopOf joinBetween [{ fn := "main", first := [3], count := 2 }]),
+  let shown : List (String × String) := [("join between, not taken", stopOf joinBetween [{ fn := "main", first := [3], count := 2 }]),
     ("join between, taken", stopOf joinBetween [{ fn := "main", first := [3], count := 2 }] overlapTaken),
     ("join between, no site", stopOf joinBetween []),
     ("moving guard", stopOf (movingGuard.replace "_unused" "unused") []),
     ("started operation", stopOf startedOperation [])]
-
-  for (what, why) in shown do IO.println s!"{what}: {why}"
   -- The first run of this probe reports what it found.
-  throw (IO.userError (reprStr shown))
+  (throw (IO.userError (reprStr shown)) : IO Unit)
 
 end JoinsDefined
