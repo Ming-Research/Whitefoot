@@ -46,6 +46,9 @@ def cell := "let cell = shared_new::<u64>(value: 3_u64);"
 def share := "shared_share::<u64>(shared: cell)"
 def choices := DeclaredPlaces.choiceDecl
 
+def rangeElement := text ""
+  ["let v = array_filled::<u64, 3>(value: 1_u64);", "let a = v[1_u64..3_u64][0_u64];", "let b = a;"]
+
 def programs : List (String × String) := [
   ("slots of one name at two stages of a list", text (purses ++
       fnText "give_up(cell: &Shared<u64>, p: Purse, q: Purse) -> (c: u64, t: Token, h: Shared<u64>, n: u64) pure"
@@ -77,11 +80,39 @@ def programs : List (String × String) := [
   ("a list bound and a struct taken apart in a loop", text (DeclaredPlaces.pairDecl ++
       fnText "halves(n: u64) -> (a: u64, b: Pair) pure" ["let p = Pair(left: n, right: 4_u64);", "return n, p;"])
     ["for (i in 0_u64..3_u64) {", "  let (a, p) = halves(n: i);", "  let Pair(left: l, right: m) = p;", "  let r = &p;",
-      "  let s = &r^.left;", "  set s^ = m;", "}"])]
+      "  let s = &r^.left;", "  set s^ = m;", "}"]),
+  ("an element of a range step", rangeElement)]
 
 #eval show IO Unit from do
   let results := programs.map fun (what, text) => (what, compared text)
   let bad := results.filter fun (_, found) => found.isEmpty || found.any fun (meets, some_, wrong) => !meets || !some_ || !wrong.isEmpty
   unless bad.isEmpty do throw (IO.userError s!"the types of the roots: {bad.map (·.1)}")
+
+/-! ## An element of a range step read at another type
+
+No equation of the reading types a place that goes on after a range step, so
+a reading may give it, and the binding that takes it, any type. The code reads
+the element at the type the run has. -/
+
+/-- The program `rangeElement` where the reading gives the element, `a` and `b` the
+truth type: whether the equations hold, whether those of passed values do,
+whether the code is formed, and the wrong roots of `main`. -/
+def misread : Option (Bool × Bool × Bool × List (String × String)) := do
+  let tree ← DeclaredPlaces.treeOf rangeElement
+  let sp := DeclaredPlaces.declaredParams tree none
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  let read := fun (e : Tree) => String.join (e.tokens.map (·.text))
+  let sp := { sp with exprTy := fun f pos e =>
+    if ["v[1_u64..3_u64][0_u64]", "a"].contains (read e) then some σ.truth else sp.exprTy f pos e }
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let c := Kernel.srcCode params sp src
+  let (meets, _, bad) ← (wrong params sp src c srcDerives (given params sp src))[0]?
+  return (meets, (passedEquations params sp src f).all fun (x, y) => x.isNone || same x y,
+    (DeclaredPlaces.codeProblems params src c srcDerives).isEmpty, bad)
+
+#eval show IO Unit from do
+  unless misread == some (true, true, true, [("binding", binderName "a" [1]), ("binding", binderName "b" [2])]) do
+    throw (IO.userError s!"the misread element: {misread}")
 
 end RootTypes
