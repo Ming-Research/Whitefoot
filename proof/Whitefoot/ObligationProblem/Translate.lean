@@ -2172,6 +2172,24 @@ def Env.leftFacts (E : Env σ) : List Lit :=
   let ps := plainDefs ds
   E.keys.flatMap fun k => orNone (leftTr E ds ps k)
 
+/-- A read of a clause taken at the oldest version that holds its part. -/
+def originRead (defs : List (Nat × VerDef)) (r : Der.Read) : Der.Read :=
+  let o := leftOrigin defs defs.length r.ver r.path
+  ⟨r.atom, o.1, o.2⟩
+
+/-- A clause with each of its reads taken there. A read under a binder is no atom
+of the problem, so `leftFacts` says nothing of it, and a clause over the newest
+version and one over an older would name one part by two reads. -/
+def originSchema (defs : List (Nat × VerDef)) (s : Schema) : Schema :=
+  if s.vars.all (fun w => decide (localBase ≤ w.atom)) && s.reads.all fun r => decide (localBase ≤ r.atom) then
+    { s with reads := s.reads.map (originRead defs) }
+  else s
+
+/-- `originSchema` of a goal. -/
+def originGoal (defs : List (Nat × VerDef)) : Goal → Goal
+  | .rel l => .rel l
+  | .clause s => .clause (originSchema defs s)
+
 /-- One round of filling the lists. A label a later translation adds can give
 an earlier one more to say, so there are several. -/
 def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Stated) (E : Env σ) : Env σ :=
@@ -2345,17 +2363,19 @@ def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : S
   let rs := E.ranges (E.typeLits facts asked more)
   let fs := E.facts rs facts more
   let ls := E.links
-  let ss := (facts.filterMap fun f => (schemaTr E f).toOption) ++ held.filterMap fun s => (heldTr E s).toOption
+  let ds := E.defs
+  let ss := ((facts.filterMap fun f => (schemaTr E f).toOption) ++
+    held.filterMap fun s => (heldTr E s).toOption).map (originSchema ds)
   let named := namedUnder fs ss
   { facts := fs, bounds := Der.dedup (facts.flatMap E.joinBound), ranges := rs,
     schemas := ss,
     reads := E.keys.zipIdx.filterMap fun (k, i) => match k with
       | .read v p => some ⟨i, v, p⟩
       | _ => none,
-    vers := E.defs,
+    vers := ds,
     truths := ns.flatMap fun n => orNone (truthTr E n),
     joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named ls i k).toOption).join,
-    goal, next := localBase + 4096 }
+    goal := originGoal ds goal, next := localBase + 4096 }
 
 /-- A clause as a fact with no condition. -/
 def premise (s : Stated) : Fact := { id := "", cond := [], stated := s, source := .call }

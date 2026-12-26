@@ -698,7 +698,7 @@ private theorem step_hosts (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
   · cases (show (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) = .host k d ws p v from mode)
     have run := made.running
     obtain rfl := Option.some.inj (found.symm.trans run.2.2.1)
-    have res : R.result m st f = .ok store evs (.host name args true dest writes next) := made.row
+    have res : R.result m st f = .ok store evs (.host name args true d ws p) := made.row
     obtain ⟨above, g, shape, act, point, _, _⟩ := at'.parts found
     rw [made.frames] at shape
     obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
@@ -1079,6 +1079,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
         | false =>
           refine .inr (.inl ?_)
           rw [eq']
+          show n'.store.holds x.place = true
           exact HostPlaces.call_holds control shape.redirect
         | true =>
           obtain ⟨_, strands, ⟨no, _⟩ | ⟨_, rfl⟩⟩ := ctlHost_strands control

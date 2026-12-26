@@ -1,4 +1,4 @@
-import Whitefoot.ObligationProblem.FactProof
+import Whitefoot.ObligationProblem.ClauseProof
 
 /-!
 # A part that versions leave as it was is one value
@@ -7,7 +7,9 @@ import Whitefoot.ObligationProblem.FactProof
 version that holds a part of a version. Each definition holds of the versions'
 contents (`Base.passes`), a joined one that some input passes its content
 (`Base.vers_one`), so the part is the same in both (`leftOrigin_mem`), and what
-the problem states of the two reads holds (`Base.left_holds`).
+the problem states of the two reads holds (`Base.left_holds`). So a clause whose
+reads are taken at those versions holds where the clause does
+(`originSchema_holds`).
 -/
 
 namespace Kernel.ObligationProblem
@@ -431,5 +433,69 @@ theorem Base.left_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
     unfold leftTr at h
     cases h
     cases hl
+
+/-- The reads of a clause have the same values at the versions `originSchema`
+takes them of, whatever the reads before them are valued. -/
+theorem originReads_vals {f : RelFrame σ.toRelSetting} {M : List (String × Option Held)} {I : Interp}
+    (hI : Below E f v M I) {defs : List (Nat × Der.VerDef)}
+    (hp : ∀ J, Below E f v M J → ∀ d ∈ defs, Passes J d) {s : Der.Schema} {xs : List Int}
+    (hv : ∀ w ∈ s.vars, localBase ≤ w.atom) : ∀ (rs : List Der.Read) (A : List (Der.Atom × Int)),
+    (∀ r ∈ rs, localBase ≤ r.atom) → (∀ e ∈ A, localBase ≤ e.1) →
+      (rs.map (originRead defs)).foldl (Der.Elaborate.rvStep s I xs) A = rs.foldl (Der.Elaborate.rvStep s I xs) A
+  | [], _, _, _ => rfl
+  | r :: rs, A, hr, hA => by
+    have hJ : Below E f v M { I with val := Der.Elaborate.rvVal s I xs A } := by
+      refine ⟨hI.mem, hI.dom, fun a ha => Eq.trans ?_ (hI.val a ha)⟩
+      show Der.Elaborate.rvVal s I xs A a = I.val a
+      rw [Der.Elaborate.rvVal_of_not_mem]
+      · unfold Der.Schema.varVal
+        cases h : (s.vars.zip xs).find? (fun p => p.1.atom == a) with
+        | none => rfl
+        | some p =>
+          have h1 : p.1.atom = a := by simpa using List.find?_some h
+          have h2 := hv p.1 (List.of_mem_zip (List.mem_of_find?_eq_some h)).1
+          exact absurd (h1 ▸ h2) (Nat.not_le.2 ha)
+      · intro hm
+        obtain ⟨e, h1, h2⟩ := List.mem_map.1 hm
+        exact absurd (h2 ▸ hA e h1) (Nat.not_le.2 ha)
+    have hstep : Der.Elaborate.rvStep s I xs A (originRead defs r) = Der.Elaborate.rvStep s I xs A r :=
+      congrArg (fun z => A ++ [(r.atom, z)]) (leftOrigin_mem (hp _ hJ) defs.length r.ver r.path).symm
+    rw [List.map_cons, List.foldl_cons, List.foldl_cons, hstep]
+    refine originReads_vals hI hp hv rs _ (fun q hq => hr q (List.mem_cons_of_mem _ hq)) fun e he => ?_
+    rcases List.mem_append.1 (show e ∈ A ++ [_] from he) with he | he
+    · exact hA e he
+    · cases List.mem_singleton.1 he
+      exact hr r List.mem_cons_self
+
+/-- A clause holds with its reads taken at older versions where it does with
+them as they are. -/
+theorem originSchema_holds {f : RelFrame σ.toRelSetting} {M : List (String × Option Held)} {I : Interp}
+    (hI : Below E f v M I) {defs : List (Nat × Der.VerDef)}
+    (hp : ∀ J, Below E f v M J → ∀ d ∈ defs, Passes J d) (s : Der.Schema) :
+    (originSchema defs s).holds I ↔ s.holds I := by
+  unfold originSchema
+  split
+  · next hc =>
+    rw [Bool.and_eq_true] at hc
+    have ht : ∀ xs, ({ s with reads := s.reads.map (originRead defs) } : Der.Schema).atTuple I xs = s.atTuple I xs := by
+      intro xs
+      have h : ({ s with reads := s.reads.map (originRead defs) } : Der.Schema).readVals I xs = s.readVals I xs :=
+        originReads_vals hI hp (xs := xs) (fun w hw => of_decide_eq_true (List.all_eq_true.1 hc.1 w hw)) s.reads []
+          (fun r hr => of_decide_eq_true (List.all_eq_true.1 hc.2 r hr)) fun e he => by cases he
+      unfold Der.Schema.atTuple
+      rw [h]
+      rfl
+    unfold Der.Schema.holds Der.Schema.holdsAt
+    simp only [ht]
+  · exact Iff.rfl
+
+theorem originSchema_atoms (defs : List (Nat × Der.VerDef)) (s : Der.Schema) :
+    (originSchema defs s).vars.map (·.atom) ++ (originSchema defs s).reads.map (·.atom) =
+      s.vars.map (·.atom) ++ s.reads.map (·.atom) := by
+  unfold originSchema
+  split
+  · rw [List.map_map]
+    rfl
+  · rfl
 
 end Kernel.ObligationProblem
