@@ -99,10 +99,14 @@ def declaredBy (f : SourceFn) (p : SPos) : List String :=
 def SoloMember.positions (m : SoloMember) (f : SourceFn) : List SPos :=
   (fnPositions f).filter fun p => m.region.isPrefixOf p
 
-/-- The bindings a member's block or a block inside it declares: storage the
-member creates [PAR-2]. What a statement of a run itself declares is not among
-them, since the statements after it name it. -/
+/-- The bindings a member's block or a block inside it declares, an iteration's
+binder among them: storage the member creates [PAR-2]. What a statement of a
+run itself declares is not among them, since the statements after it name
+it. -/
 def declaredInside (m : SoloMember) (f : SourceFn) : List String :=
+  (match m with
+    | .iteration q => ((stmtAt f.body q).map fun s => (bindsIn s.stmt 0).map (binderName · (q ++ [0]))).getD []
+    | .statement .. => []) ++
   (m.positions f).flatMap fun p =>
     (if p == m.region then [] else declaredBy f p) ++
       match stmtAt f.body p with

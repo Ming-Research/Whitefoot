@@ -85,8 +85,46 @@ def siteStateSetting (src : Source) : StateSetting :=
     rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
       (rowRegions src true fn x).map (x, ·) }
 
+/-- Whether the basis alone decides a clause in a state [DER-3], read as
+`ObligationProblem.derivesStated` reads it. -/
+def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
+  open ObligationProblem in
+  let us := g.readUses
+  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
+  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
+    statedShapedB g &&
+    match g.checkedValues σ m [] with
+    | some g' => (problemOf t (mappedTyped st t m us) [] false g').any fun p =>
+        decide p.WellFormed && Der.basis Der.TheoryChoice.first p
+    | none => false
+
+/-- The interval of an integer value of a state [OP-18]: the theory step with
+no case tried is the basis, asked for the negation of the bound the search
+adds. -/
+def basisInterval {σ : StateSetting} (st : State σ) (x : String) (ty : IntTy) : Option Itv :=
+  let (view, ts) := st.bindOperands [x]
+  let refutes : List Rel → Bool := fun
+    | [.cmp .le a b] => basisDecides view (.rel (.cmp .lt b a))
+    | [] => basisDecides view (.rel (.cmp .lt (tK 0) (tK 0)))
+    | _ => false
+  ts.head?.bind fun t => intervalOf refutes [] t ty
+
+/-- The intervals of the operands of an exact multiplication, whose Domain
+reads them [OP-17]: a constant's is its value, and every other operand's is
+read of the state. -/
+def withIntervals {σ : StateSetting} (st : State σ) (args : List String) (occ : Occurrence) : Occurrence :=
+  if occ.op != .mul then occ
+  else
+    let itvs := ((args.zip occ.tys).zip occ.ctx.itvs).map fun ((x, t), known) =>
+      match known, t with
+      | some i, _ => some i
+      | none, .int bits signed => (IntTy.ofShape? bits signed).bind (basisInterval st x)
+      | none, _ => none
+    { occ with ctx := { occ.ctx with itvs } }
+
 /-- What the operation table says of a row's act, as `secondCaseRowReading`
-says it. -/
+says it, but that an exact multiplication of two values that are no constants
+reads their intervals too. -/
 def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : String) (args : List String) :
     Option RowReading :=
   if (rowKeyParts r).1 == "array_filled" then
@@ -96,7 +134,8 @@ def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : Strin
       | some (b, s), some _ => if MT.isInt ty b s then some .always else none
       | _, _ => none
     | _, _, _ => none
-  else (readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
+  else (readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args).map fun occ =>
+    .occurrence (Inventory.of []) [] (withIntervals st args occ)
 
 /-- What the symbolic code reads of a source's types and declarations. It is
 given no invariant. -/

@@ -48,6 +48,5 @@ def facts (src : Source) (fn : String) (m : SoloMember) (p : SPos) : IO Unit := 
         IO.println s!"state {reprStr q}"
         for n in st.nodes do IO.println s!"  node {n.name}"
         for x in st.facts do IO.println s!"  fact {x.id} plain {x.plain} {match x.stated with | .rel r => r.names | .range _ => []}"
-#eval show' (DerivedSites.mainOf (DerivedSites.words ++ ["  if true {", "    set x = 1_u64;", "  }", "  set y = 2_u64;"])) "main" [] (.statement [2] [2])
+#eval show' (DerivedSites.mainOf (DerivedSites.words ++ ["  if x == 0_u64 {", "    set x = 1_u64;", "  }", "  set y = 2_u64;"])) "main" [] (.statement [2] [2])
 #eval show' (SiteCertificates.fill SiteCertificates.row ("let o = words * i;" :: SiteCertificates.guarded "o")) "fill" [] (.iteration [0])
-#eval facts (SiteCertificates.fill SiteCertificates.row ("let o = words * i;" :: SiteCertificates.guarded "o")) "fill" (.iteration [0]) [0, 0, 0]
