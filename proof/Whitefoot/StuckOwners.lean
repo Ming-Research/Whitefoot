@@ -1,6 +1,8 @@
 import Whitefoot.Realize
 import Whitefoot.OpTable
-import Whitefoot.SourceSites
+import Whitefoot.Rows
+import Whitefoot.Concurrency
+import Whitefoot.MemberRows
 import Whitefoot.ArrayRows
 
 /-!
