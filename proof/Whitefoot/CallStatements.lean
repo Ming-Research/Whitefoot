@@ -121,8 +121,8 @@ theorem KeptRowApartAt.all {T K C P : Type} [DecidableEq T] [TypeSys T] [Contrac
 
 /-- The same of a range whose upper end the length of its window may have
 passed (`RowRangesApartOn`), at every running frame of machine `m`. -/
-def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env)
-    (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C)
+    (env : Env) (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     RowRangesApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.act

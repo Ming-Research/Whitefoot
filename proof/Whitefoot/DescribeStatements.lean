@@ -1123,13 +1123,13 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   callsRead : letI := R.bodyTypes src; ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m
-  apart : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m →
+  apart : letI := R.bodyTypes src; RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m →
     RowApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m
-  ranges : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m →
+  ranges : letI := R.bodyTypes src; RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m →
     RowRangesApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
-  regions : RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src))
+  regions : letI := R.bodyTypes src; RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src))
     w.nodeOf (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
   runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal

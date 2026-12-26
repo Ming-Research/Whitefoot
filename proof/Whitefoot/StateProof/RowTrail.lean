@@ -57,7 +57,7 @@ theorem apart_roots {p q : Place} (h : p.root ≠ q.root) : p.overlaps q = false
     · exact absurd (ov_covers_iff.1 hc).1.symm h
     · exact absurd (ov_covers_iff.1 hc).1 h
 
-variable [ContractReads K]
+variable [TypeSys T] [ContractReads K]
 
 /-! ## Where a write lies -/
 

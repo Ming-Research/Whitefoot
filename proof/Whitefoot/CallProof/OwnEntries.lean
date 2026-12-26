@@ -177,7 +177,7 @@ theorem locations_beside (cells : LawfulCells tc) (held : heldWellFormed st act 
 end
 
 section
-variable [DecidableEq T] [ContractReads K]
+variable [DecidableEq T] [TypeSys T] [ContractReads K]
 
 /-- A function's row holds no two places of one root apart. -/
 theorem rowApart_same {self : Boundary T K} {o : OverlapAt T} {p q : RPlace T} (h : p.root = q.root) :
@@ -185,7 +185,7 @@ theorem rowApart_same {self : Boundary T K} {o : OverlapAt T} {p q : RPlace T} (
   obtain ⟨rp, ps⟩ := p
   obtain ⟨rq, qs⟩ := q
   obtain rfl : rp = rq := h
-  unfold rowApart
+  unfold rowApart coversApart
   cases rp <;> simp
 
 /-- Two locations of one root are separated by answers other than the row's. -/
@@ -207,11 +207,11 @@ theorem separated_alone {self : Boundary T K} {o : OverlapAt T} {val : Valuation
 variable {ok : String → Prop} {og o : OverlapAt T} {vg v : Valuation} {S s : Store} {ga a : ActId}
   {tg : Nat × String → Option Sel} {callee : Boundary T K} {ch : String → CodePath}
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem extend_root (l : Loc T) (us : List (StepR T)) : (l.extend us).known.root = l.known.root := by
   cases l <;> rfl
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem extend_inj {l : Loc T} {us vs : List (StepR T)} (h : l.extend us = l.extend vs) : us = vs := by
   have h := congrArg Loc.allSteps h
   rw [extend_steps, extend_steps] at h

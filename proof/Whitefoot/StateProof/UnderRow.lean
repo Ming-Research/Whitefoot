@@ -45,7 +45,7 @@ theorem selects_of {st : Store} {act : ActId} {r : SRoot} {x y : Sel} {ts : List
 
 /-- The row's entries of two parameters hold their paths apart, one of the two
 being written. -/
-theorem rowApart_of {K : Type} [ContractReads K] {self : Boundary T K} {o : OverlapAt T} {x y : String}
+theorem rowApart_of {K : Type} [TypeSys T] [ContractReads K] {self : Boundary T K} {o : OverlapAt T} {x y : String}
     {ps ts : List (StepR T)} {c c' : CodePath} {b : Bool} (ne : x ≠ y) (hc : (true, c) ∈ comparedCovers self)
     (hc' : (b, c') ∈ comparedCovers self) (hr : o.resolve c = some (.path ⟨.refParam x, ps⟩))
     (hr' : o.resolve c' = some (.path ⟨.refParam y, ts⟩)) (nd : .deref ∉ ps) (nd' : .deref ∉ ts) :
@@ -74,7 +74,7 @@ theorem everyKept {a b : SRoot} : RootsKept (fun _ => True) a b := fun _ _ _ _ =
 
 /-- A place under what one parameter's written entry selects now is away from
 the path of another parameter's entry. -/
-theorem away_of_rowApart {K : Type} [ContractReads K] {self : Boundary T K} {o : OverlapAt T} {st : Store}
+theorem away_of_rowApart {K : Type} [TypeSys T] [ContractReads K] {self : Boundary T K} {o : OverlapAt T} {st : Store}
     {act : ActId} (whole : RowApartOn (fun _ => True) self o val st act) (below : RowRangesApartOn self o val st act)
     {P : RPlace T} {y : String} {ts : List (StepR T)} (apart : rowApart self o P ⟨.refParam y, ts⟩ = true)
     {X x : Sel} (hX : P.Stands o.tc val st act X ∨ P.StandsBelow o.tc val st act X) {q : Place} (hq : q ∈ X.places)
