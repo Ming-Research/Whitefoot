@@ -504,7 +504,7 @@ theorem pathTy_nil (t : σ.Ty) : pathTy σ t [] = some t := rfl
 theorem pathTy_append : ∀ (t : σ.Ty) (a b : SPath), pathTy σ t (a ++ b) = (pathTy σ t a).bind fun u => pathTy σ u b
   | _, [], _ => rfl
   | t, s :: a, b => by
-    rw [List.cons_append, pathTy_cons, pathTy_cons]
+    rw [List.cons_append, pathTy_cons t s (a ++ b), pathTy_cons t s a]
     cases pathTy σ t [s] with
     | none => rfl
     | some u => exact pathTy_append u a b
