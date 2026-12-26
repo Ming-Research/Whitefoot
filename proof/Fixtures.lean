@@ -278,6 +278,8 @@ import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.StartedArguments
+import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
