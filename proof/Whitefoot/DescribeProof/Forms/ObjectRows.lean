@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.RowReads
 import Whitefoot.DescribeProof.Forms.HandleSlot
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Forms.PlainRows

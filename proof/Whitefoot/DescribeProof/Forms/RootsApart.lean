@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.PlainRows
+import Whitefoot.StateProof.ExitView
 
 /-!
 # No root has a slot's name (part L8, #2025)

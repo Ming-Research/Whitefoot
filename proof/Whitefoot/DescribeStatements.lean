@@ -26,7 +26,7 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    its calls keep the ways to what its references select, each live reference has
    one selected target and refers to values of its type, and what the clauses read is
    there. `RowActsStatements.lean` divides `RowTakesActs` into parts (#2161, #2010,
-   #2025, #2026, #2153 and #2154),
+   #2025, #2026, #2181, #2182 and #2154),
    `ClauseReadStatements.lean` divides `ClauseReadsAvailable` (#2028 to #2030), and
    `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as

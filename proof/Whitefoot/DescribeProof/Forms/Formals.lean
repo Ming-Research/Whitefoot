@@ -98,8 +98,10 @@ theorem perform_known (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
     exact mem
   cases act with
   | constant name k => exact mem_same (constant_known st name k) mem
-  | write root place wk ver => exact mem_same (write_known st root place wk ver) mem
-  | through ref targets place wk ver region => exact mem_same (through_known st ref targets place wk ver region) mem
+  | write root place wk ver => exact mem_same (write_known st root (place.canonical st.canon) (st.canonWrite wk) ver) mem
+  | through ref place wk ver =>
+    exact mem_same (through_known st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite wk)
+      ver _) mem
   | declare x root v ver =>
     have same : (st.declare x root v ver).known = st.known := by
       unfold State.declare
