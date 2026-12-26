@@ -95,7 +95,7 @@ open StoreWays in
 /-- Whether `&r^[0]` is led alike after the write through `x`, in a store whose
 activation has begun, so that its places exist. -/
 def handwritten (zs : List Int) : Option Bool :=
-  let begun := { StoreWays.entered with store := { StoreWays.entered.store with acts := [act0] } }
+  let begun := { StoreWays.entered with store := { StoreWays.entered.store with acts := [RelProbe.act0] } }
   let before := replaced zs ++ [.lit "i" (RelProbe.u 0) RelProbe.u64]
   (StatementInstances.takeActs (values zs) start before begun (values zs)).map fun (b, w) =>
     ledAlike StoreWays.σ (start.applyAll before) w b [.form "b" "r^" [.index "i"] (RelProbe.T.ref RelProbe.u64) none]
