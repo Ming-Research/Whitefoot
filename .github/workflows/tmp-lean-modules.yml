@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.ReadRecords.Program Whitefoot.ReadRecords.InstanceNames Whitefoot.TypeProof.ScopeTypes
+        Whitefoot.ReadRecords.Program Whitefoot.ReadRecords.InstanceNames Fixtures.Probes
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,3 +51,10 @@ jobs:
           WHITEFOOT_PROOF_TARGETS: ${{ env.TARGETS }}
           WHITEFOOT_PROOF_ESTIMATE: 1000
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+      - name: Compare the readers with the corpus
+        if: ${{ !cancelled() }}
+        working-directory: proof
+        run: |
+          cp tmp/Check.lean Syntax.lean
+          lake build syntax
+          .lake/build/bin/syntax
