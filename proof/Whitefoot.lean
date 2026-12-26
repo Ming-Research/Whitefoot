@@ -875,6 +875,7 @@ import Whitefoot.OwnProofs.HostSites
 import Whitefoot.OwnProofs.HostNow
 import Whitefoot.OwnProofs.HostWaits
 import Whitefoot.OwnProofs.HostSteps
+import Whitefoot.OwnProofs.HostLeft
 import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
@@ -947,9 +948,15 @@ import Whitefoot.CallProof.FrameMoves
 import Whitefoot.CallProof.NodeEnds
 import Whitefoot.CallProof.Points
 import Whitefoot.CallProof.Walks
+import Whitefoot.CallProof.Removals
+import Whitefoot.CallProof.KeptPaths
+import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
+import Whitefoot.CallProof.Named
+import Whitefoot.CallProof.Climb
+import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
 import Whitefoot.Problem
 import Whitefoot.Theory
@@ -1272,6 +1279,7 @@ import Whitefoot.OwnProofs.ExchangeEvents
 import Whitefoot.OwnProofs.PopEvents
 import Whitefoot.OwnProofs.UpdateEvents
 import Whitefoot.OwnProofs.LaterAccesses
+import Whitefoot.OwnProofs.LeftNode
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.ReadOnlyStrands
@@ -1325,6 +1333,7 @@ import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.CallReadStatements
 import Whitefoot.DescribeProof.ComparedCalls
 import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
@@ -1346,6 +1355,10 @@ import Whitefoot.DescribeProof.ClauseReads.RootsJudged
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.DescribeProof.ClauseReads.RootsKept
 import Whitefoot.DescribeProof.ClauseReads.RootsBefore
+import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+import Whitefoot.DescribeProof.ClauseReads.RootsAfter
+import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+import Whitefoot.DescribeProof.ClauseReads.RootsLive
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing

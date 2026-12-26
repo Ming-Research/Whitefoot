@@ -21,15 +21,16 @@ theorem rowTakesActs_of_parts (references : ReferencesSelect) (writes : WritesTa
     calls := (expressions covered formed typed references writes others R w permits src env h free m prior so).calls }
 
 theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
-    (joins : JoinsAndHeaders) (references : ReferencesSelect) (roots : InvariantRootsLive)
-    (invariants : InvariantsReadThere) (returns : ReturnsReadThere) : ClauseReadsAvailable := by
+    (joins : JoinsAndHeaders) (references : ReferencesSelect) (calls : CallsKeepReads)
+    (roots : InvariantRootsLive) (invariants : InvariantsReadThere) (returns : ReturnsReadThere) :
+    ClauseReadsAvailable := by
   intro covered formed R w permits src env h free m prior so
   exact {
     toEntryReads := ⟨fun _ _ _ _ _ here formed same meets _ =>
       ClauseReads.reads_at_entry h.reads h.laws so.execution (h.ownership.counted free) here formed same meets⟩
     toReturnReads := returns covered formed typed others rows R w permits src env h free m prior so
     toInvariantReads :=
-      invariants covered formed typed others rows joins references roots R w permits src env h free m prior so }
+      invariants covered formed typed others rows joins references calls roots R w permits src env h free m prior so }
 
 /-- Each step is of the group of its row's point, and a stop for an
 operation's domain is a row's or a guard's (`StepReasons.stop_operations`). -/
