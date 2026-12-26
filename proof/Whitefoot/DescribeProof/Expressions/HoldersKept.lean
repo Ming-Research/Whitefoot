@@ -1,0 +1,408 @@
+import Whitefoot.OwnProofs.ExitRoots
+import Whitefoot.OwnProofs.ExitTrace
+import Whitefoot.OwnProofs.RowKeySets
+import Whitefoot.OwnProofs.UpdateEvents
+
+/-!
+# A reference an operand goes through is valid in the trace (part L8, #2033)
+
+A row that evaluates the operands of an event has consumed the bindings that
+the earlier ones took. The judgment leaves each reference variable a later
+operand goes through valid in the state after those (`Operands`). This file
+proves that the trace does too, at each cut of the row before the operand is
+used up (`operand_valid`, `bare_valid`).
+
+The boundary before the event has the reference valid in the trace
+(`RowPart.Boundary`). What the accesses since took lies in the bindings
+consumed. A place the reference selects, the base of its range and a key set
+it was selected by lie in a binding of the activation only where a location
+the analysis holds of the reference is rooted there (`holder_roots`), and the
+state after the operands holds each such root live, so none of them is one
+consumed (`apart_from`).
+-/
+
+namespace Kernel
+namespace EventCut
+
+open PlaceReads FirstAccess
+
+/-! ## The roots a held reference has -/
+
+section Roots
+variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
+
+/-- The base of a range that lies in the activation is under a location rooted
+at the binding it lies in, as each element is (`RowHeldFit.local_root`). -/
+theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts : List Place} {base : Option RunBase}
+    {b : RunBase} {x : String} (outside : passedRefsOutside s act = true) (resolved : Joins.Resolved l)
+    (holds : locHolds tc val s act l ts base = true) (hb : base = some b)
+    (hr : b.toPlace.root = .binding act x) : l.root = .binding x := by
+  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
+  rw [ov_conc_fold] at encl
+  have atRoot := Joins.enclose_prefix _ _ resolved encl
+  rcases atRoot.2 b hb with under | ⟨es, elems⟩
+  · obtain ⟨p, hp, cover⟩ := under.reach
+    have ok := ov_root_ok outside l.known.root p hp
+    have e : b.toPlace.root = p.root := (ov_covers_iff.mp cover).1
+    rw [← e, hr, Joins.known_root] at ok
+    exact ExitHistory.RootOK.local ok
+  · exfalso
+    cases kroot : l.known.root with
+    | binding y => rw [kroot] at elems; simp [rootSel] at elems
+    | constant c => rw [kroot] at elems; simp [rootSel] at elems
+    | state y =>
+      rw [kroot] at elems
+      simp only [rootSel] at elems
+      split at elems <;> cases elems
+    | refParam name =>
+      rw [kroot] at elems
+      cases get : s.root? (.binding act (entryName name)) with
+      | none => simp [rootSel, get] at elems
+      | some held =>
+        cases held with
+        | owned v => simp [rootSel, get] at elems
+        | ref p ks => simp [rootSel, get] at elems
+        | range c ps ks =>
+          simp only [rootSel, get, Option.some.injEq, Sel.elems.injEq] at elems
+          obtain ⟨rfl, _⟩ := elems
+          have h : passedOutside act (.binding act (entryName name), .range c ps ks) = true :=
+            List.all_eq_true.mp outside _ (ov_root?_mem get)
+          have hne : (act != act) = false := by simp
+          simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne, Bool.false_or,
+            Bool.and_eq_true] at h
+          have out : outsideAct act c.toPlace = true :=
+            List.all_eq_true.mp h.2 c.toPlace (by simp [Held.support, RefSupport.places, Held.base])
+          unfold outsideAct at out
+          rw [hr] at out
+          simp at out
+
+end Roots
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
+
+/-- At a boundary, a place that a valid reference selects, or that its
+validity rests on, lies in a binding of the activation only where a location
+the analysis holds of the reference is rooted there. -/
+theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d.after pre).holders)
+    (valid : g.invalid = none) {held : Held} {ts : List Place}
+    (stored : d.store.root? (.binding d.f.act g.name) = some held) (targets : held.targets = some ts) {q : Place}
+    (hq : q ∈ ts ∨ q ∈ held.support.places) {x : String} (root : q.root = .binding d.f.act x) :
+    (∃ l ∈ g.targets, l.root = .binding x) ∨ ∃ k ∈ g.dependencies, k.selector.root = .binding x := by
+  have mem' : g ∈ (S.row.captures pre).input.holders := by rw [S.state]; exact mem
+  obtain ⟨w, selected, _⟩ := S.sound.selected g mem' valid
+  obtain ⟨t, decl⟩ := RowEditClass.qualified_ref selected.2.1
+  have user : machineName g.name = false := RowTail.decl_not_machine S.row.toRowRun decl
+  have root₁ : S.store.root? (.binding d.f.act g.name) = some w.held := selected.root
+  obtain rfl : held = w.held := Option.some.inj
+    (stored.symm.trans ((S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).symm.trans root₁))
+  obtain rfl : ts = w.targets := Option.some.inj (targets.symm.trans selected.places)
+  have direct := (RowEdit.witness_resolved (d := S.row.toRowRun) (List.prefix_refl pre) mem' selected.member).1
+  have resolved : Joins.Resolved w.loc := fun s hs eq => direct (eq ▸ hs)
+  have selection : locHolds d.R.tc (d.R.val d.m d.f) S.store d.f.act w.loc w.targets w.held.base = true :=
+    selected.selection
+  rcases hq with hq | hq
+  · exact .inl ⟨w.loc, selected.member, RowHeldFit.local_root S.outside resolved selection hq root⟩
+  rcases List.mem_append.mp (show q ∈ w.held.base.toList.map (·.toPlace) ++ w.held.selectors from hq) with hb | hk
+  · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
+    exact .inl ⟨w.loc, selected.member,
+      base_root S.outside resolved selection (Option.mem_toList.mp hm) root⟩
+  obtain ⟨G, shared⟩ := S.row.shared
+  have quiet : ∀ e ∈ S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
+    rintro e he n p guard rfl
+    have goes := S.goes he
+    simp [Ev.endsStep] at goes
+  rcases RowKeySets.boundaries_keyed S.row shared quiet pre S.store S.events S.row.finalBoundary g mem' valid w.held
+      root₁ q hk with entry | ⟨k, hk, _, v, _, sel⟩
+  · have out : outsideAct d.f.act q = true := (shared.2.2 q entry).1
+    unfold outsideAct at out
+    rw [root] at out
+    simp at out
+  · unfold Loc.selectsKey at sel
+    simp only [Bool.and_eq_true] at sel
+    have placed := sel.1.1
+    refine .inr ⟨k, hk, RowHeldFit.local_root S.outside (fun s hs eq => ?_) sel.2.1.1 (List.mem_singleton_self q) root⟩
+    have one := List.all_eq_true.mp placed s hs
+    rw [eq] at one
+    cases one
+
+/-! ## The state after some operands -/
+
+/-- The state after the first events of an ordinary node holds live the root
+of each key set a valid reference depends on. -/
+theorem selectors_live (d : RowPart C P Ty) (ordinary : d.node.transfers = false) (inside : pre <+: d.node.evs) :
+    LiveSelectors.SelectorsLive (d.after pre) := by
+  obtain ⟨entry, ok⟩ := RowOwners.node_facts d.reached.1 d.body d.atNode d.state
+  obtain ⟨hacc, hform, _, htyped, _⟩ := d.reached.1
+  have ins := Realized.ins_of_stateAt d.body d.state
+  obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp d.atNode
+  obtain ⟨ex, hp⟩ := Joins.final_pass hacc hform d.body
+  have eqi := Option.some.inj (Option.some.inj ((hp.atNode hj).before.symm.trans ins))
+  have formed : LiveTargets.NodesFormed d.R.tc (d.R.pr d.fn) d.R.prog d.fn d.b := by
+    intro k hk e he
+    obtain ⟨nd, hnd⟩ : ∃ nd, d.b.nodes[k]? = some nd := ⟨_, List.getElem?_eq_getElem hk⟩
+    rw [hnd, Option.getD_some] at he
+    have hfk := Creation.formed_at hform d.body (hp.atNode hk).before hnd
+    have hty := callsTyped_at htyped d.body (List.mem_of_getElem? hnd) he
+    simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hfk
+    exact ⟨hfk.1.2 e he, hfk.1.1.1.1.1.2 e he, hty.1⟩
+  have keys := (LiveSelectors.pass_selectors_live hp hform d.body formed d.j hj).1
+  rw [eqi] at keys
+  exact keys.events entry.targets d.context (prog := d.R.prog) (fn := d.fn) pre fun e he =>
+    (ok e (inside.subset he) (Bool.eq_false_iff.mpr (List.any_eq_false.mp ordinary e (inside.subset he)))).formed
+
+section Arguments
+variable {c : Ctx Ty}
+
+/-- Operands keep the root of each key set live that a reference still valid
+depends on, and change no reference that stays valid. -/
+theorem args_keep : ∀ (xs : List (Arg Ty)) (a : AState Ty) (rs : List OwnRejection), LiveSelectors.SelectorsLive a →
+    LiveSelectors.SelectorsLive (RowEditEvents.argsFrom c xs a rs).1 ∧
+      ∀ g ∈ (RowEditEvents.argsFrom c xs a rs).1.holders, g.invalid = none → g ∈ a.holders
+  | [], _, _, live => ⟨live, fun _ mem _ => mem⟩
+  | .ref p :: xs, a, rs, live => by
+    rw [RowEditEvents.argsFrom_ref]
+    exact args_keep xs a _ live
+  | .own l :: xs, a, rs, live => by
+    rw [RowEditEvents.argsFrom_own]
+    obtain ⟨keys, same⟩ := args_keep xs (useLeaf c a l).1 (rs ++ (useLeaf c a l).2) (live.leaf c l)
+    refine ⟨keys, fun g mem valid => ?_⟩
+    have mem := same g mem valid
+    cases l with
+    | lit v => exact mem
+    | use p m =>
+      simp only [useLeaf] at mem
+      split at mem
+      · exact mem
+      · cases m with
+        | bare => exact mem
+        | move =>
+          dsimp only at mem
+          split at mem
+          · exact mem
+          · exact mem
+          · exact (RowEditAccess.consume_survives c a p g valid mem).1
+
+theorem argsFrom_append (l r : List (Arg Ty)) (a : AState Ty) (rs : List OwnRejection) :
+    RowEditEvents.argsFrom c (l ++ r) a rs =
+      RowEditEvents.argsFrom c r (RowEditEvents.argsFrom c l a rs).1 (RowEditEvents.argsFrom c l a rs).2 := by
+  unfold RowEditEvents.argsFrom
+  rw [List.foldl_append]
+
+/-- The first of some operands none of which is rejected. -/
+theorem first_accepted {x : Arg Ty} {r : List (Arg Ty)} {b : AState Ty} {rs : List OwnRejection}
+    (clean : (RowEditEvents.argsFrom c (x :: r) b rs).2 = []) : (FirstEvent.argStep c (b, []) x).2 = [] := by
+  cases x with
+  | own l =>
+    rw [RowEditEvents.argsFrom_own] at clean
+    exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c r _ _ clean)).2
+  | ref p =>
+    rw [RowEditEvents.argsFrom_ref] at clean
+    exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c r _ _ clean)).2
+
+/-- An operand's one access that is no read takes a value and marks no update's
+target. -/
+theorem operand_takes {kw : ReadWidths} {a : AState Ty} {x : Arg Ty} {sa : SAccess Ty}
+    (mem : sa ∈ RowTail.argAccesses kw c a x) (nonread : sa.kind ≠ .read) :
+    sa.kind = .consume ∧ sa.updateTarget = false := by
+  cases x with
+  | ref p => exact absurd (resolveAccesses_read mem) nonread
+  | own l =>
+    cases l with
+    | lit v => cases mem
+    | use p m =>
+      cases m with
+      | bare =>
+        rcases List.mem_append.mp mem with h | h
+        · exact absurd (resolveAccesses_read h) nonread
+        · exact absurd (valueRead_read h) nonread
+      | move =>
+        rcases List.mem_append.mp mem with h | h
+        · exact absurd (resolveAccesses_read h) nonread
+        · rw [List.mem_singleton.mp h]
+          exact ⟨rfl, rfl⟩
+
+end Arguments
+
+/-- No location the analysis holds of the reference `g` is rooted at one of
+the bindings `gone`, nor is a key set it depends on. -/
+def ApartFrom (g : Holder Ty) (gone : List String) : Prop :=
+  ∀ y ∈ gone, (∀ l ∈ g.targets, l.root ≠ .binding y) ∧ ∀ k ∈ g.dependencies, k.selector.root ≠ .binding y
+
+/-- What a reference valid after some operands selects and depends on is in no
+binding they took. -/
+theorem apart_from {c : Ctx Ty} {a b : AState Ty} {gone : List String} (O : Operands c a b gone)
+    (live : LiveSelectors.SelectorsLive b) {g : Holder Ty} (mem : g ∈ b.holders) (valid : g.invalid = none) :
+    ApartFrom g gone := fun y hy =>
+  ⟨fun l hl root => (O.dead y hy).2 (O.inv.targets g mem valid l hl y root),
+    fun k hk root => (O.dead y hy).2 (live g mem valid k hk y root)⟩
+
+/-! ## The trace since a boundary -/
+
+/-- The accesses between two cuts of a row that keep the reference in root `r`
+valid, none of them a write, leave its last record and its validity. -/
+theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
+    (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁) {r : Root}
+    {w : RowSelection Ty} {i : Nat} (last : lastBind (CutRow.logged d acc₁) r = some (i, w.targets, w.held.support))
+    (old : refValid (CutRow.logged d acc₁) r = true) {N : Nat}
+    (keeps : ∀ {row : Row P} {s : Store} {acc : List RowEvent}
+      (_ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) (a : Access)
+      (sa : SAccess Ty), (RowEvent.accesses acc₁).length ≤ (RowEvent.accesses acc).length →
+      (RowEvent.accesses acc).length < N →
+      (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa →
+      accessMatches d.R.tc (d.R.val d.m d.f) d.m.store s d.f.act [a.place] a sa = true →
+      accessHeld d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act acc a sa = true →
+      a.kind = sa.kind → a.updateTarget = sa.updateTarget → a.kind ≠ .read →
+      a.kind ≠ .write ∧ keepsTests d.strand (d.m.originOf d.strand) a w = true)
+    {row : Row P} {s : Store} {acc : List RowEvent}
+    (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) :
+    (RowEvent.accesses acc₁).length ≤ (RowEvent.accesses acc).length → (RowEvent.accesses acc).length ≤ N →
+      lastBind (CutRow.logged d acc) r = some (i, w.targets, w.held.support) ∧
+        refValid (CutRow.logged d acc) r = true := by
+  induction path with
+  | entry =>
+    intro le _
+    have same := (RowPrefix.same_cut d.f.point .entry path₁ (Nat.le_zero.mp le).symm).2
+    rw [same]
+    exact ⟨last, old⟩
+  | @step row s acc a added next t path move ih =>
+    intro le small
+    by_cases here : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc₁).length
+    · rw [(RowPrefix.same_cut d.f.point (.step path move) path₁ here).2]
+      exact ⟨last, old⟩
+    rw [AttemptsRealized.count_step acc move] at le small here
+    obtain ⟨before, held⟩ := ih (by omega) (by omega)
+    obtain ⟨_, sa, index, matched, checked, kind, mark, _⟩ := CutRow.access_at d path move
+    have kept : a.kind ≠ .write ∧ keepsTests d.strand (d.m.originOf d.strand) a w = true := by
+      by_cases read : a.kind = .read
+      · refine ⟨by rw [read]; simp, ?_⟩
+        simp [keepsTests, invEvOf, read]
+      · exact keeps path a sa (by omega) (by omega) index matched checked kind mark read
+    obtain ⟨v, rfl⟩ : ∃ v, added = [.access a v] := by
+      cases move with
+      | read => exact ⟨_, rfl⟩
+      | consume => exact ⟨_, rfl⟩
+      | write ha => exact absurd (by rw [ha]) kept.1
+      | claim ha => exact absurd (by rw [ha]) kept.1
+    rw [CutRow.logged_access]
+    exact ⟨by rw [Creation.last_push]; exact before, RowKept.valid_access before held kept.2⟩
+
+/-- A consumption of a place in one binding of the activation keeps a
+reference that selects and depends on nothing there. -/
+theorem consume_kept {a : Access} {w : RowSelection Ty} {strand origin : StrandId} {r : Root}
+    (kind : a.kind = .consume) (mark : a.updateTarget = false) (root : a.place.root = r)
+    (away : ∀ q, q ∈ w.targets ∨ q ∈ w.held.support.places → q.root ≠ r) :
+    keepsTests strand origin a w = true := by
+  have miss : ∀ q, q ∈ w.targets ∨ q ∈ w.held.support.places → a.place.covers q = false := fun q hq =>
+    StrandLocal.covers_false (by rw [root]; exact away q hq)
+  unfold keepsTests
+  simp only [invEvOf, kind, mark, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true']
+  constructor
+  · refine List.any_eq_false.mpr fun q hq => ?_
+    simp [invalidates, machineRel, miss q (.inl hq)]
+  · show w.held.support.places.any (rangePathEnds (.consume a.place)) = false
+    refine List.any_eq_false.mpr fun q hq => ?_
+    simp [rangePathEnds, invalidates, rangePathRel, miss q (.inr hq)]
+
+/-- What the trace says of a reference the analysis holds valid at the boundary
+before an event: its last record there is of what the store holds, and it is
+valid. -/
+theorem held_at (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none) :
+    ∃ w : RowSelection Ty, ∃ i, I.s₁.root? (.binding d.f.act g.name) = some w.held ∧ w.held.targets = some w.targets ∧
+      lastBind (CutRow.logged d I.acc₁) (.binding d.f.act g.name) = some (i, w.targets, w.held.support) ∧
+      refValid (CutRow.logged d I.acc₁) (.binding d.f.act g.name) = true := by
+  obtain ⟨w, selected, _⟩ := I.B.held g mem valid
+  obtain ⟨root, places, _, _, _, ok, _⟩ := selectedIn_iff.mp selected
+  have root : I.s₁.root? (.binding d.f.act g.name) = some w.held := root
+  have trace : (d.m.afterRow d.strand I.s₁ I.acc₁).trace = CutRow.logged d I.acc₁ :=
+    RowKept.trace_after d.m (ExitHistory.recording d.reached) d.strand I.s₁ I.acc₁
+  have ok : refValid (d.m.afterRow d.strand I.s₁ I.acc₁).trace (.binding d.f.act g.name) = true := ok
+  have logged := ExitHistory.recordedCut d.reached d.strand I.path₁ fun a v mem claim => by
+    have made_ : a ∈ RowEvent.accesses I.acc₁ := List.mem_filterMap.mpr ⟨_, mem, rfl⟩
+    rw [CutRow.made_claimless (d := d.cut I.path₁) made_] at claim
+    cases claim
+  obtain ⟨i, _, last, _⟩ := logged _ _ _ root places
+  rw [trace] at ok last
+  exact ⟨w, i, root, places, last, ok⟩
+
+/-- A reference valid before an event is valid in the trace while the accesses
+since only took values from bindings that nothing of it lies in. -/
+theorem valid_since (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.after pre).holders)
+    (valid : g.invalid = none) {gone : List String} (apart : ApartFrom g gone)
+    (strikes : ∀ i sa, (RowEvent.accesses I.acc₁).length ≤ i → i < d.made →
+      (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some sa → sa.kind ≠ .read →
+      sa.kind = .consume ∧ sa.updateTarget = false ∧ ∃ y ∈ gone, Strikes sa y)
+    (le : (RowEvent.accesses I.acc₁).length ≤ d.made) :
+    refValid (CutRow.logged d d.events) (.binding d.f.act g.name) = true := by
+  obtain ⟨w, i, root, places, last, ok⟩ := held_at I mem valid
+  refine (valid_between I.path₁ last ok (N := d.made) (fun _ a sa low high index matched _ kind mark nonread => ?_)
+    d.path le (Nat.le_refl _)).2
+  obtain ⟨takes_, plain, y, hy, q, locs, rooted, direct⟩ := strikes _ sa low high index (kind ▸ nonread)
+  have kind := kind.trans takes_
+  refine ⟨by rw [kind]; simp, consume_kept kind (mark.trans plain) (RowShape.path_root matched locs rooted direct)
+    fun z hz at_ => ?_⟩
+  rcases holder_roots (d := d.cut I.path₁) I.S mem valid root places hz at_ with ⟨l, hl, there⟩ | ⟨k, hk, there⟩
+  · exact (apart y hy).1 l hl there
+  · exact (apart y hy).2 k hk there
+
+/-! ## The references an operand goes through -/
+
+/-- Before any access of an event that is no read, each reference the analysis
+holds valid is valid in the trace. -/
+theorem bare_valid (I : Inside d pre post e) {left right : List (SAccess Ty)} {sa : SAccess Ty}
+    (eq : accs d pre e = left ++ sa :: right)
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
+    (reads : ∀ s ∈ left, s.kind = .read) {x : String} (valid : FirstEvent.Valid (d.after pre).holders x) :
+    refValid (CutRow.logged d d.events) (.binding d.f.act x) = true := by
+  obtain ⟨g, found, valid⟩ := valid
+  obtain rfl : g.name = x := by simpa using List.find?_some found
+  refine valid_since I (List.mem_of_find?_eq_some found) valid (gone := []) (fun y hy => by cases hy)
+    (fun i s low high at_ nonread => absurd (reads s (I.since eq count low high at_)) nonread) ?_
+  rw [I.count₁, count]
+  exact Nat.le_add_right _ _
+
+/-- Each reference that an operand after others goes through is valid in the
+trace while its accesses are made. -/
+theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
+    (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
+      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+    (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
+    (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right : List (SAccess Ty)}
+    {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
+    {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
+    (before : left = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left')
+    (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {y : String}
+    (through : Through d.context p y) :
+    refValid (CutRow.logged d d.events) (.binding d.f.act y) = true := by
+  have rooted : ∀ y ∈ xs, Rooted y := by
+    rintro y hy q m rfl z hz
+    rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
+  have within : ∀ y ∈ l, y ∈ xs := fun y hy => by rw [hx]; exact List.mem_append_left _ hy
+  rw [hx, argsFrom_append] at clean
+  have accepted := first_accepted clean
+  obtain ⟨O, owns⟩ := operands_all l (.start I.inv I.good.liveNodup) (fun y hy => rooted y (within y hy))
+    (rs := []) (RowEditEvents.argsFrom_rs d.context _ _ _ clean)
+  rw [List.nil_append] at O
+  obtain ⟨keys, same⟩ := args_keep (c := d.context) l (d.after pre) [] (selectors_live d I.ordinary I.inside)
+  have ready := (operand_ready accepted hp).1
+  have valid : FirstEvent.Valid (RowEditEvents.argsFrom d.context l (d.after pre) []).1.holders y := by
+    rcases through with holder | key
+    · exact ready.1 y holder
+    · exact operand_keys accepted hp y key
+  obtain ⟨g, found, ok⟩ := valid
+  obtain rfl : g.name = y := by simpa using List.find?_some found
+  have mem := List.mem_of_find?_eq_some found
+  refine valid_since I (same g mem ok) ok (apart_from O keys mem ok) (fun i s low high at_ nonread => ?_) ?_
+  · have hs := I.since eq count low high at_
+    rw [before] at hs
+    rcases List.mem_append.mp hs with hs | hs
+    · obtain ⟨u, hu, hs⟩ := List.mem_flatMap.mp hs
+      obtain ⟨takes_, plain⟩ := operand_takes hs nonread
+      obtain ⟨z, taken, strikes⟩ := operand_strikes hs nonread (owns u hu)
+      exact ⟨takes_, plain, z, List.mem_flatMap.mpr ⟨u, hu, taken⟩, strikes⟩
+    · exact absurd (reads s hs) nonread
+  · rw [I.count₁, count]
+    exact Nat.le_add_right _ _
+
+end EventCut
+end Kernel

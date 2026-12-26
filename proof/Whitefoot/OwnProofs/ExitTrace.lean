@@ -582,6 +582,15 @@ theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
   exact (recordedAt d.reached).upto x.path fun b y hb claim =>
     Option.isNone_iff_eq_none.mp (d.claims b (some y) (by rw [whole]; simp [hb]) claim)
 
+/-- The same after the records of a row that is still to run on and has made no
+claim that writes a reference. -/
+theorem recordedCut {K : Machine P → Prop} (reach : R.ReachedWith K m) (s : StrandId) {r : StrandReach}
+    {start row : Row P} {u : Store} {es : List RowEvent} (path : RowPrefix r start m.store row u es)
+    (claims : ∀ acc w, RowEvent.access acc (some w) ∈ es → acc.claim = true → w.targets = none) :
+    Logged u (m.afterRow s u es).trace := by
+  rw [RowKept.trace_after _ (recording reach)]
+  exact (recordedAt reach).upto path claims
+
 theorem recordsAt (reach : R.Reached m) (act : ActId) (state : AState Ty) :
     records m.store m.trace act state (accessible act) := by
   intro holder _ _
