@@ -1357,6 +1357,36 @@ def Env.runZones (E : Env σ) (n : SNode σ) : Option (String × List Zone) :=
         else none
     else none
 
+/-- Whether a name's node is a value that has a content of its own. -/
+def Env.holdsValue (E : Env σ) (y : String) : Bool :=
+  match E.st.node? y with
+  | some ⟨_, .val _, ty⟩ =>
+    E.typed.contains y || E.made.contains y || (E.valued [] y && (defaultHeld σ ty).isSome)
+  | _ => false
+
+/-- The value a write through a range puts at its place, and the number of
+steps to it, where that is a part of an element fields alone lead to. That the
+element the run has at an offset is one the container admits is no fact of the
+state, so a read at the place is the old one or that value. -/
+def Env.runPut (E : Env σ) (n : SNode σ) : Option (String × Nat) :=
+  match n.kind with
+  | .ver (.slots _ src (.index _ :: rest) (.value y)) =>
+    (E.runsOf E.st.nodes.length src.ref).bind fun us => us.head?.bind fun u0 =>
+      if rest.all isField && E.holdsValue y && us.all (fun u => u.path.length == u0.path.length &&
+          u.path.all (fun s => match s with | .payload _ _ => false | _ => true) &&
+          (((E.st.tyOf src.ref).bind σ.referent).bind σ.element).any fun e =>
+            ((pathTy σ n.ty u.path).bind σ.element).any (σ.sameTy e) &&
+              (pathTy σ e rest).any fun t => (E.st.tyOf y).any (σ.sameTy t)) then
+        some (y, u0.path.length + 1 + rest.length)
+      else none
+  | _ => none
+
+def putTr (E : Env σ) : Option (String × Nat) → Tr σ (Option Der.PutValue)
+  | none => .ok none
+  | some w => do
+    let v ← E.ver (.node w.1)
+    return some { ver := v, path := [], depth := w.2 }
+
 def lenTr (E : Env σ) : Option (String × List String) → Tr σ Affine
   | none => .ok (Affine.ofConst 0)
   | some e => do
@@ -1473,7 +1503,8 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       | some k => do
         let o ← E.ver (.node k.1)
         let cs ← k.2.mapM (zoneTr E n.ty)
-        return [(self, .kept o cs.flatten)]
+        let w ← putTr E (E.runPut n)
+        return [(self, .kept o cs.flatten w)]
       | none => return []
 
 /-! ## Facts of nodes -/

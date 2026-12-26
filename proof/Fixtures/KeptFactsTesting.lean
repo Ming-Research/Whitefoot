@@ -413,7 +413,9 @@ def outside (st : State runs) (inside : List Int) : Bool :=
 def written : State runs := cut.applyAll [.through "rs" [.index "vk"] (.value "one") "xs1"]
 #guard outside written []
 #guard !derived written (.rel (le (element 3) (lit 1)))
-#guard derived written (.rel (le (.index (n "xs") (.add (lit 2) (n "k"))) (lit 1)))
+-- That `s` has an element at `k` is no fact of the state, so what is read there
+-- is the old integer or the one written.
+#guard limit written (.rel (le (.index (n "xs") (.add (lit 2) (n "k"))) (lit 1)))
 
 /-- A call through the reference value `ref`. -/
 def through (st : State runs) (callee p ref : String) (values : List (String × String) := []) : State runs :=
@@ -425,9 +427,7 @@ def through (st : State runs) (callee p ref : String) (values : List (String × 
 /-- `setSecond(q: s);`, which may write each element of `s`. -/
 def called : State runs := through cut "setSecond" "q" "rs"
 #guard outside called [2, 3, 4]
-def below2 : Stated := .range { name := "all", binders := [{ var := "a", lo := lit 0, hi := lit 2 }], guards := [],
-  concl := [le (at_ "xs" "a") (lit 5)] }
-#guard derived called below2
+#guard derived called (all "a" (lit 2) (le (at_ "xs" "a") (lit 5)))
 #guard !derived called (all "a" (lit 3) (le (at_ "xs" "a") (lit 5)))
 
 /-- `setAt(p: s, i: 1);`, whose row names the element at `i`. -/
@@ -468,8 +468,10 @@ def each (hi : Term) : Obligation := .scopedDefined .localInvariant 0 [{ var := 
 def after (reqs : List Rel) : State runs := through ((parameter reqs).applyAll [.read "rv" "v" []]) "setSecond" "q" "rv"
 def below : List Rel := [lt (n "i") (len (deref "v")), le item (lit 5)]
 #guard defined (after below) item
-#guard derived (parameter below) (.rel (le item (lit 5)))
 #guard !derived (after below) (.rel (le item (lit 5)))
+-- Two reads of one range are two copies of its elements, which nothing equates,
+-- so a requirement on an element is not known of a later read.
+#guard limit (parameter below) (.rel (le item (lit 5)))
 
 end Run
 

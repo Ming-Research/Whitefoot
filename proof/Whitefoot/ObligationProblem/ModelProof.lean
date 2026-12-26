@@ -16,7 +16,7 @@ its value, and `Env.interp` reads terms and relations at their values
 
 namespace Kernel.ObligationProblem
 
-open Der (Affine Lit Interp PathVal)
+open Der (Affine Lit Interp PathVal ChangedShape)
 open StateProof
 
 variable {σ : StateSetting}
@@ -2431,6 +2431,17 @@ theorem headerKept_ranges {n : SNode σ} {k : String × List Der.ChangedShape} (
     · cases h
   · cases h
 
+/-- A version kept but at some places, of which nothing is said. -/
+theorem kept_holds {J : Interp} {self old : Nat} {js : List Der.Join} {cs : List ChangedShape}
+    (h : ∀ q, cs.any (·.touches J.val q) = false → J.mem self q = J.mem old q) :
+    Der.VerDef.holds J self js (.kept old cs) := by
+  intro q
+  cases hq : cs.any (·.touches J.val q) with
+  | false => exact .inl (h q hq)
+  | true =>
+    obtain ⟨c, hc, ht⟩ := List.any_eq_true.1 hq
+    exact .inr ⟨c, hc, ht, fun _ h => by cases h⟩
+
 /-- What the problem says of a loop header's version holds. -/
 theorem Base.header_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) {name entering : String} {pats : List ChangedPlace} {projected : Bool}
@@ -2438,7 +2449,7 @@ theorem Base.header_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSet
     {k : String × List Der.ChangedShape} (hk : E.headerKept ⟨name, .ver (.header entering pats projected), ty⟩ = some k)
     {self o : Nat} (hself : E.ver (.node name) = .ok self) (hold : E.ver (.node k.1) = .ok o) (js : List Der.Join) :
     Der.VerDef.holds J self js (.kept o k.2) := by
-  intro q hq
+  refine kept_holds fun q hq => ?_
   rw [any_touches (headerKept_ranges hk)] at hq
   rw [ver_mem hJ hself, ver_mem hJ hold]
   show E.mem v (evalAll σ v E.st) name q = E.mem v (evalAll σ v E.st) k.1 q
@@ -2512,7 +2523,7 @@ theorem Base.len_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting
     obtain ⟨k, hk, h⟩ := bind_ok h
     obtain ⟨a, ha, h⟩ := bind_ok h
     cases pure_ok h
-    have h1 : J.val a = E.versMem v (evalAll σ v E.st) n ((p ++ [.sel k]).map (Der.Step.val J.val)) := B.key_val hJ ha
+    have h1 : J.val a = E.versMem v (evalAll σ v E.st) n ((p ++ [Der.Step.sel k]).map (Der.Step.val J.val)) := B.key_val hJ ha
     have h2 := stepsOf_concrete (g := E.mem v (evalAll σ v E.st)) (B.pathTr_val hJ hp)
     rw [Der.Affine.eval_var, h1, Env.mem_ok v _ hn, List.map_append]
     unfold lenVal
@@ -2547,7 +2558,7 @@ theorem Base.bound_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
     obtain ⟨n, hn, ha⟩ := bind_ok ha
     have h1 : J.val a = E.versMem v (evalAll σ v E.st) n [] := B.key_val hJ ha
     rw [Env.mem_ok v _ hn] at h1
-    have h2 := ih has'
+    have h2 := ih as' has'
     show (Der.Affine.add (Der.Affine.var a)
       (as'.foldr (fun a e => Der.Affine.var a + e) (l + Der.Affine.ofConst b.off))).eval J.val = _
     rw [Der.Affine.eval_add, h2, Der.Affine.eval_var, h1]
@@ -3005,6 +3016,8 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                           observe_fields _ m _ [z.toNat] e1 e' t w1 ht pt hpt hsup
                         rw [hpath, List.cons_prefix_cons] at h9
                         exact h9.2
+                  unfold RowRegion.parts at hpt
+                  dsimp only at hpt
                   refine key _ _ hpt fun z hz => ?_
                   exact lookup_mapped (g := contentIndex (evalAll σ v E.st)) hz
               obtain ⟨b, qp, hb, hpe, z, hz, hhit⟩ := part hru hheld r hp hat.1 hat.2
@@ -3035,11 +3048,13 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
               cases hcap : contentIn (evalAll σ v E.st) src.ref with
               | none =>
                 rw [hcap] at hq
-                exact (element_none hq).elim
+                exact (element_none (show src.elementAddress σ (contentIndex (evalAll σ v E.st)) (v.place src.root)
+                  (src.projection.bind (contentIn (evalAll σ v E.st))) none (E.st.tyOf src.ref) (some o)
+                  (.index x :: rest) = some (pl, q) from hq)).elim
               | some cap =>
                 obtain ⟨b1, es, ks, rfl, ru, hru, hheld⟩ := B.runs_held _ _ hus hcap
                 rw [hcap] at hq
-                obtain ⟨z, p, q1, el, r, hz, hz0, hd, hq1, hel, rfl, hr⟩ := element_at (show
+                obtain ⟨z, p, q1, el, r, hz, hz0, hd, hq1, hel, rfl, _, hr⟩ := element_at (show
                   src.elementAddress σ (contentIndex (evalAll σ v E.st)) (v.place src.root)
                     (src.projection.bind (contentIn (evalAll σ v E.st))) (some (.range b1 es ks)) (E.st.tyOf src.ref)
                     (some o) (.index x :: rest) = some (pl, q) from hq)
@@ -3079,22 +3094,141 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
     · cases hk
   · cases hk
 
+/-- A value `Env.holdsValue` finds has a content. -/
+theorem Base.holds_value (B : Base E v entry now hist) {y : String} (h : E.holdsValue y = true) :
+    ∃ w, contentValue (evalAll σ v E.st) y = some w := by
+  unfold Env.holdsValue at h
+  split at h
+  · next name sv ty hnode =>
+    obtain ⟨hn, hname⟩ := node?_mem hnode
+    have hname : name = y := hname
+    subst hname
+    rw [Bool.or_eq_true, Bool.or_eq_true] at h
+    rcases h with (h | h) | h
+    · obtain ⟨w, hw, _⟩ := B.typed name (by simpa using h) _ hnode ⟨sv, rfl⟩
+      exact ⟨w, hw⟩
+    · exact B.made name (by simpa using h)
+    · rw [Bool.and_eq_true] at h
+      obtain ⟨h0, hh0⟩ := Option.isSome_iff_exists.1 (B.valued_content (c := []) rfl hn (sv := sv) rfl h.1)
+      have hh1 : frameHeld σ (evalAll σ v E.st) ⟨name, .val sv, ty⟩ = some h0 := by
+        unfold frameHeld
+        rw [hh0]
+      obtain ⟨w, rfl⟩ := owned_of_default h.2 (B.held_inRange hn (sv := sv) rfl hh1)
+      exact ⟨w, Growing.contentValue_of hh0⟩
+  · cases h
+
+/-- Along each path a version a write through a range makes holds the older
+one's integer or that of the value written. -/
+theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {k : String × List Zone}
+    (hk : E.runZones n = some k) (hs : SlotsBeside σ n.ty) (hty : E.st.tyOf k.1 = some n.ty) {y : String} {d : Nat}
+    (hput : E.runPut n = some (y, d)) {w : Owned} (hw : contentValue (evalAll σ v E.st) n.name = some w)
+    (q : List PathVal) :
+    E.mem v (evalAll σ v E.st) n.name q = E.mem v (evalAll σ v E.st) k.1 q ∨
+      E.mem v (evalAll σ v E.st) n.name q = E.mem v (evalAll σ v E.st) y (q.drop d) := by
+  obtain ⟨name, kind, ty⟩ := n
+  unfold Env.runPut at hput
+  dsimp only at hput
+  split at hput
+  · next old src x rest y' =>
+    obtain ⟨us, hus, hput⟩ := Option.bind_eq_some_iff.1 hput
+    obtain ⟨u0, _, hput⟩ := Option.bind_eq_some_iff.1 hput
+    split at hput
+    · next hc =>
+      cases hput
+      simp only [Bool.and_eq_true] at hc
+      obtain ⟨⟨hrest, hy⟩, hall⟩ := hc
+      obtain ⟨yv, hyv⟩ := B.holds_value hy
+      have hk' : k.1 = old ∧ src.projection = none ∧ us.all (fun u => u.root == src.root &&
+          (E.st.tyOf u.ver).any (σ.sameTy ty)) = true := by
+        unfold Env.runZones runWrite at hk
+        simp only [Option.bind_some] at hk
+        split at hk
+        · next hc =>
+          simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
+          rw [hus, Option.bind_some] at hk
+          split at hk
+          · next ha =>
+            cases hk
+            exact ⟨rfl, hc.1.1, ha⟩
+          · cases hk
+        · cases hk
+      obtain ⟨hold, hproj, hroots⟩ := hk'
+      have h3 := B.ver_content hn hw
+      simp only [nodeContent] at h3
+      obtain ⟨o, ho, h3⟩ := rel_bind_some h3
+      obtain ⟨⟨pl, q1⟩, hq, h3⟩ := rel_bind_some h3
+      dsimp only at h3
+      cases hcap : contentIn (evalAll σ v E.st) src.ref with
+      | none =>
+        rw [hcap] at hq
+        exact (element_none (show src.elementAddress σ (contentIndex (evalAll σ v E.st)) (v.place src.root)
+          (src.projection.bind (contentIn (evalAll σ v E.st))) none (E.st.tyOf src.ref) (some o)
+          (.index x :: rest) = some (pl, q1) from hq)).elim
+      | some cap =>
+        obtain ⟨b1, es, ks, rfl, u, hu, hheld⟩ := B.runs_held _ _ hus hcap
+        rw [hcap] at hq
+        obtain ⟨z, p, q2, el, r, _, _, hd, hq2, hel, rfl, ⟨child, t, hwalk⟩, _⟩ := element_at (show
+          src.elementAddress σ (contentIndex (evalAll σ v E.st)) (v.place src.root)
+            (src.projection.bind (contentIn (evalAll σ v E.st))) (some (.range b1 es ks)) (E.st.tyOf src.ref)
+            (some o) (.index x :: rest) = some (pl, q1) from hq)
+        obtain ⟨p', hp, hpe⟩ := Option.map_eq_some_iff.1
+          (show (es[z.toNat]?).map Sum.inl = some (Sum.inl p) from hd)
+        cases hpe
+        obtain ⟨b, ty', qp, cty, m, hb, hty', hpp, hafter, _, _⟩ := hheld _ _ hp
+        have h4 := List.all_eq_true.1 hroots u hu
+        rw [Bool.and_eq_true, beq_iff_eq] at h4
+        have h5 := named_ty B.laws h4.2
+        rw [hty'] at h5
+        cases h5
+        have h6 : qp = q2 := by
+          rw [← h4.1, hb, hpp, relative_plain hproj] at hq2
+          exact Option.some.inj hq2
+        subst h6
+        have h7 := List.all_eq_true.1 hall u hu
+        simp only [Bool.and_eq_true, beq_iff_eq] at h7
+        obtain ⟨⟨hlen, hplain⟩, h8⟩ := h7
+        rw [hel, Option.any_some, Bool.and_eq_true] at h8
+        obtain ⟨h9, h10⟩ := h8
+        -- the place lies along the run's path, at a slot, and along the fields
+        have hr := walk_lies rest child el t r hrest hwalk
+        have hpath := walk_ty rest child el t r hwalk
+        rw [hpath, Option.any_some] at h10
+        have hyt := named_ty B.laws h10
+        have hafter' := after_append r _ _ _ _ _ hafter
+        have hcty : pathTy σ ty u.path = some cty := (after_lies (.nil cty) u.path ty _ hplain (by
+          simpa using after_ty hafter)).2
+        rw [hcty, Option.bind_some] at h9
+        cases hce : σ.element cty with
+        | none => rw [hce] at h9; cases h9
+        | some e =>
+          rw [hce, Option.any_some] at h9
+          have h11 := B.laws.same_ty _ _ h9
+          subst h11
+          have h12 := (after_lies (Lies.slot (k := m) hce hr) u.path ty _ hplain hafter').1
+          have hne : qp ++ r ≠ [] := by
+            intro he
+            have h13 := after_nil _ _ _ _ (he ▸ hafter')
+            simp at h13
+          have h14 : ¬ (qp ++ r).isEmpty = true := fun he => hne (List.isEmpty_iff.1 he)
+          rw [ite_eq_right h14] at h3
+          obtain ⟨out, hout, he⟩ := rel_map_some h3
+          cases he
+          rw [hyv] at hout
+          rw [hold] at hty ⊢
+          have hd : u0.path.length + 1 + rest.length = u.path.length + (rest.length + 1) := by omega
+          rw [B.mem_content hn hw, B.mem_named ho hty, B.mem_named hyv hyt, hd]
+          exact lies_or B.laws hs h12 hne hout q
+    · cases hput
+  · cases hput
+
 /-- What the problem says of a version a write or a call through a range makes
 holds. -/
 theorem Base.run_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) {n : SNode σ} (hn : n ∈ E.st.nodes) {k : String × List Zone}
     (hk : E.runZones n = some k) {self o : Nat} (hself : E.ver (.node n.name) = .ok self)
     (hold : E.ver (.node k.1) = .ok o) {cs : List (List ChangedShape)} (hcs : k.2.mapM (zoneTr E n.ty) = .ok cs)
-    (js : List Der.Join) : Der.VerDef.holds J self js (.kept o cs.flatten) := by
-  intro q hq
-  have hz : ∀ z ∈ k.2, z.hits σ E.labels (ZBound.val E.labels (E.mem v (evalAll σ v E.st))) n.ty q = false := by
-    intro z hz
-    refine Bool.eq_false_iff.2 fun h => ?_
-    obtain ⟨c, hc, h1⟩ := tr_mapM_of hcs hz
-    obtain ⟨x, hx, h2⟩ := List.any_eq_true.1 (B.zone_touches hJ h1 h)
-    exact Bool.noConfusion (hq.symm.trans (List.any_eq_true.2 ⟨x, List.mem_flatten.2 ⟨c, hc, hx⟩, h2⟩))
-  rw [ver_mem hJ hself, ver_mem hJ hold]
-  show E.mem v (evalAll σ v E.st) n.name q = E.mem v (evalAll σ v E.st) k.1 q
+    {put : Option Der.PutValue} (hput : putTr E (E.runPut n) = .ok put)
+    (js : List Der.Join) : Der.VerDef.holds J self js (.kept o cs.flatten put) := by
   have hold' : ∃ w, runWrite n = some w ∧ w.1 = k.1 ∧ E.st.tyOf k.1 = some n.ty ∧ SlotsBeside σ n.ty := by
     unfold Env.runZones at hk
     obtain ⟨w, hw, hk⟩ := Option.bind_eq_some_iff.1 hk
@@ -3116,13 +3250,51 @@ theorem Base.run_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSettin
       · cases hk
     · cases hk
   obtain ⟨w0, hw0, he, hty, hs⟩ := hold'
-  cases hv : contentValue (evalAll σ v E.st) n.name with
-  | none =>
+  -- without a content the version holds the older one's integers
+  have hnone : contentValue (evalAll σ v E.st) n.name = none → ∀ q,
+      E.mem v (evalAll σ v E.st) n.name q = E.mem v (evalAll σ v E.st) k.1 q := by
+    intro hv q
     refine (congrFun (B.mem_fallback hn hv) q).trans ?_
+    clear hput hk hcs hs hv
     obtain ⟨name, kind, ty⟩ := n
     unfold runWrite at hw0
     dsimp only at hw0
     split at hw0 <;> cases hw0 <;> simp only [fallback, Env.copyOf, Option.filter_none] <;> rw [← he]
+  intro q
+  rw [ver_mem hJ hself, ver_mem hJ hold]
+  show E.mem v (evalAll σ v E.st) n.name q = E.mem v (evalAll σ v E.st) k.1 q ∨ _
+  cases hq : cs.flatten.any (·.touches J.val q) with
+  | true =>
+    obtain ⟨c, hc, ht⟩ := List.any_eq_true.1 hq
+    cases hr : E.runPut n with
+    | none =>
+      rw [hr] at hput
+      cases (show (Except.ok none : Tr σ (Option Der.PutValue)) = .ok put from hput)
+      exact .inr ⟨c, hc, ht, fun _ h => by cases h⟩
+    | some y =>
+      rw [hr] at hput
+      obtain ⟨m, hm, hput⟩ := bind_ok (show (E.ver (.node y.1) >>= fun v =>
+        pure (some { ver := v, path := [], depth := y.2 } : Option Der.PutValue)) = .ok put from hput)
+      cases pure_ok hput
+      cases hv : contentValue (evalAll σ v E.st) n.name with
+      | none => exact .inl (hnone hv q)
+      | some w =>
+        rcases B.run_put hn hk hs hty hr hv q with h | h
+        · exact .inl h
+        · refine .inr ⟨c, hc, ht, fun x hx => ?_⟩
+          cases hx
+          rw [ver_mem hJ hm]
+          exact h
+  | false =>
+  refine .inl ?_
+  have hz : ∀ z ∈ k.2, z.hits σ E.labels (ZBound.val E.labels (E.mem v (evalAll σ v E.st))) n.ty q = false := by
+    intro z hz
+    refine Bool.eq_false_iff.2 fun h => ?_
+    obtain ⟨c, hc, h1⟩ := tr_mapM_of hcs hz
+    obtain ⟨x, hx, h2⟩ := List.any_eq_true.1 (B.zone_touches hJ h1 h)
+    exact Bool.noConfusion (hq.symm.trans (List.any_eq_true.2 ⟨x, List.mem_flatten.2 ⟨c, hc, hx⟩, h2⟩))
+  cases hv : contentValue (evalAll σ v E.st) n.name with
+  | none => exact hnone hv q
   | some w =>
     obtain ⟨u, hu, hch⟩ := B.run_changed hn hk hv
     rw [B.mem_content hn hv, B.mem_named hu hty]
@@ -3240,10 +3412,11 @@ theorem Base.vers_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
         · next k hk =>
           obtain ⟨o, hold, h⟩ := bind_ok h
           obtain ⟨cs, hcs, h⟩ := bind_ok h
+          obtain ⟨w, hw, h⟩ := bind_ok h
           cases pure_ok h
           intro d hd
           cases List.mem_singleton.1 hd
-          exact B.run_hold hJ hn hk hself hold hcs js
+          exact B.run_hold hJ hn hk hself hold hcs hw js
         · cases pure_ok h
           intro d hd
           cases hd

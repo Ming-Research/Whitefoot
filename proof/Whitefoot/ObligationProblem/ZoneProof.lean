@@ -479,6 +479,7 @@ theorem element_at {src : RangeSource} {idx : String → Option Int} {base : Opt
     (h : src.elementAddress σ idx base parent (some c) ty version (.index x :: rest) = some (p, q)) :
     ∃ z p0 q0 el r, idx x = some z ∧ 0 ≤ z ∧ derefStep c (.index z.toNat) = some (.inl p0) ∧
       src.relative base parent p0 = some q0 ∧ (ty.bind σ.referent).bind σ.element = some el ∧ q = q0 ++ r ∧
+      (∃ child t, walkPath σ idx child el rest = some (r, t)) ∧
       ∀ t e, fieldsAt σ el (fieldSteps rest) = some (t, e) → t <+: r := by
   cases hz : idx x with
   | none => simp [RangeSource.elementAddress, hz] at h
@@ -507,7 +508,8 @@ theorem element_at {src : RangeSource} {idx : String → Option Int} {base : Opt
                     have h' : some (p0, q0) = some (p, q) := by
                       simpa [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hg] using h
                     cases h'
-                    refine ⟨z, _, _, el, [], rfl, h0, hd, hr, rfl, (List.append_nil _).symm, fun t e ht => ?_⟩
+                    refine ⟨z, _, _, el, [], rfl, h0, hd, hr, rfl, (List.append_nil _).symm, ⟨w, el, rfl⟩,
+                      fun t e ht => ?_⟩
                     cases ht
                     exact List.nil_prefix
                 | cons s' rest =>
@@ -521,8 +523,187 @@ theorem element_at {src : RangeSource} {idx : String → Option Int} {base : Opt
                       have h' : some ((⟨p0.root, p0.path ++ tail⟩ : Place), q0 ++ tail) = some (p, q) := by
                         simpa [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hc, hw] using h
                       cases h'
-                      exact ⟨z, p0, q0, el, tail, rfl, h0, hd, hr, rfl, rfl, fun t e ht => walk_fields hw ht⟩
+                      exact ⟨z, p0, q0, el, tail, rfl, h0, hd, hr, rfl, rfl, ⟨child, t, hw⟩,
+                        fun t e ht => walk_fields hw ht⟩
     · simp [RangeSource.elementAddress, hz, h0, guard, option_failure] at h
+
+/-! ## What a write at an element puts there -/
+
+/-- A part `n` steps below a value of a type: a field at each, or a slot. -/
+inductive Lies (σ : StateSetting) : σ.Ty → Nat → Path → σ.Ty → Prop where
+  | nil (ty : σ.Ty) : Lies σ ty 0 [] ty
+  | field {ty e el : σ.Ty} {f : String} {i n : Nat} {p : Path} :
+      σ.field ty f = some (i, e) → Lies σ e n p el → Lies σ ty (n + 1) ([i] ++ p) el
+  | slot {ty e el : σ.Ty} {k n : Nat} {p : Path} :
+      σ.element ty = some e → Lies σ e n p el → Lies σ ty (n + 1) ((σ.slotsPath ty ++ [k]) ++ p) el
+
+theorem Lies.at_nil {ty el : σ.Ty} {n : Nat} {p : Path} (h : Lies σ ty n p el) (hp : p = []) : n = 0 ∧ el = ty := by
+  cases h with
+  | nil => exact ⟨rfl, rfl⟩
+  | field _ _ => simp at hp
+  | slot _ _ => simp at hp
+
+theorem walk_lies {idx : String → Option Int} : ∀ (path : SPath) (w : Owned) (ty el : σ.Ty) (t : Path),
+    path.all isField = true → walkPath σ idx w ty path = some (t, el) → Lies σ ty path.length t el
+  | [], w, ty, el, t, _, h => by
+    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact .nil _
+  | .field f :: rest, w, ty, el, t, ha, h => by
+    simp only [walkPath] at h
+    cases hf : σ.field ty f with
+    | none => rw [hf] at h; cases h
+    | some e =>
+      obtain ⟨i, e⟩ := e
+      rw [hf] at h
+      dsimp only at h
+      cases hc : w.at? [i] with
+      | none =>
+        rw [hc] at h
+        dsimp only at h
+        split at h
+        · next hr =>
+          rw [Bool.and_eq_true] at hr
+          rw [List.isEmpty_iff.1 hr.1]
+          cases h
+          exact Lies.field hf (.nil _)
+        · cases h
+      | some c =>
+        rw [hc] at h
+        dsimp only at h
+        obtain ⟨⟨r, el2⟩, h1, h2⟩ := Option.map_eq_some_iff.1 h
+        cases h2
+        exact Lies.field hf (walk_lies rest c e _ r (by
+          rw [List.all_cons, Bool.and_eq_true] at ha
+          exact ha.2) h1)
+  | .index _ :: _, _, _, _, _, ha, _ => by simp [isField] at ha
+  | .payload _ _ :: _, _, _, _, _, ha, _ => by simp [isField] at ha
+
+theorem after_lies {idx : String → Option Int} {n : Nat} {el e : σ.Ty} {r : Path} (h0 : Lies σ e n r el) :
+    ∀ (path : SPath) (ty : σ.Ty) (q : Path),
+      path.all (fun s => match s with | .payload _ _ => false | _ => true) = true →
+      afterPath σ idx ty path q = some (e, r) → Lies σ ty (path.length + n) q el ∧ pathTy σ ty path = some e
+  | [], ty, q, _, h => by
+    simp only [afterPath, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    rw [List.length_nil, Nat.zero_add]
+    exact ⟨h0, rfl⟩
+  | .payload _ _ :: _, _, _, ha, _ => by simp at ha
+  | .field f :: rest, ty, q, ha, h => by
+    rw [List.all_cons, Bool.and_eq_true] at ha
+    cases hf : σ.field ty f with
+    | none => simp only [afterPath, hf, reduceCtorEq] at h
+    | some x =>
+      cases q with
+      | nil => simp only [afterPath, hf, reduceCtorEq] at h
+      | cons j q =>
+        simp only [afterPath, hf] at h
+        split at h
+        · next hj =>
+          subst hj
+          obtain ⟨h1, h2⟩ := after_lies h0 rest x.2 q ha.2 h
+          refine ⟨?_, ?_⟩
+          · rw [List.length_cons, Nat.add_right_comm]
+            exact Lies.field hf h1
+          · simp only [pathTy, hf, Option.bind_some, h2]
+        · cases h
+  | .index x :: rest, ty, q, ha, h => by
+    rw [List.all_cons, Bool.and_eq_true] at ha
+    cases he : σ.element ty with
+    | none => simp only [afterPath, he, reduceCtorEq] at h
+    | some e1 =>
+      cases hk : slotUnder σ ty q with
+      | none => simp only [afterPath, he, hk, reduceCtorEq] at h
+      | some k =>
+        have hq := slotUnder_split hk
+        generalize hd : q.drop ((σ.slotsPath ty).length + 1) = d at hq
+        subst hq
+        simp only [afterPath, he, hk, drop_slot] at h
+        split at h
+        · obtain ⟨h1, h2⟩ := after_lies h0 rest e1 d ha.2 h
+          refine ⟨?_, ?_⟩
+          · rw [List.length_cons, Nat.add_right_comm]
+            have hp : σ.slotsPath ty ++ k :: d = (σ.slotsPath ty ++ [k]) ++ d := by simp
+            rw [hp]
+            exact Lies.slot he h1
+          · simp only [pathTy, he, Option.bind_some, h2]
+        · cases h
+
+/-- A value put at a part is what a path that selects the part holds then. -/
+theorem lies_put (laws : StateLaws σ) {ty el : σ.Ty} {n : Nat} {p : Path} (h : Lies σ ty n p el) {y : Owned} :
+    ∀ {o w : Owned}, p ≠ [] → o.setAt p (some y) = some w →
+      ∃ S : List ZStep, Hit σ o w ty S none false p ∧
+        ∀ q, Touches σ L ty S none q → leaf σ L q w ty = leaf σ L (q.drop n) y el := by
+  -- one step to a part, and what is put below it
+  have step : ∀ {ty e el : σ.Ty} {n : Nat} {t p : Path} {st : ZStep} {o w : Owned}, t ≠ [] →
+      StepPart σ o ty st t e → stepTy σ ty st = some e →
+      (∀ s, StepMatches L st s → ∃ a, partStep L s = some a ∧ a.part σ o ty = some (t, e)) →
+      (p = [] → n = 0 ∧ el = e) →
+      (∀ {o w : Owned}, p ≠ [] → o.setAt p (some y) = some w →
+        ∃ S : List ZStep, Hit σ o w e S none false p ∧
+          ∀ q, Touches σ L e S none q → leaf σ L q w e = leaf σ L (q.drop n) y el) →
+      o.setAt (t ++ p) (some y) = some w →
+      ∃ S : List ZStep, Hit σ o w ty S none false (t ++ p) ∧
+        ∀ q, Touches σ L ty S none q → leaf σ L q w ty = leaf σ L (q.drop (n + 1)) y el := by
+    intro ty e el n t p st o w hne hst hty hm hnil ih hw
+    have hk := Writes.keeps_of_setAt laws ty hne hw
+    -- the step finds the part in the new value too
+    have sel : ∀ {s : PathVal} {q : List PathVal} {c : Owned}, StepMatches L st s → w.at? t = some c →
+        leaf σ L (s :: q) w ty = leaf σ L q c e := by
+      intro s q c hs hc
+      obtain ⟨a, h1, h2⟩ := hm s hs
+      exact leaf_step h1 ((part_kept laws h2 hk).trans h2) hc
+    have split : ∀ {S : List ZStep} {q : List PathVal}, Touches σ L ty (st :: S) none q →
+        ∃ s q', q = s :: q' ∧ StepMatches L st s ∧ Touches σ L e S none q' := by
+      intro S q ht
+      cases q with
+      | nil => simp [Touches] at ht
+      | cons s q =>
+        simp only [Touches] at ht
+        obtain ⟨h1, e', h2, h3⟩ := ht
+        rw [hty] at h2
+        cases h2
+        exact ⟨s, q, rfl, h1, h3⟩
+    rcases Writes.put_child hne hw with ⟨h1, h2⟩ | ⟨c, d, h1, h2, h3, h4⟩
+    · subst h1
+      obtain ⟨rfl, rfl⟩ := hnil rfl
+      refine ⟨[st], Hit.step hst (fun o' z' _ _ => .here o' z' _ _) fun _ => ⟨rfl, rfl, rfl⟩, fun q ht => ?_⟩
+      obtain ⟨s, q', rfl, hs, _⟩ := split ht
+      exact sel hs h2
+    · obtain ⟨S, h5, h6⟩ := ih h3 h4
+      refine ⟨st :: S, Hit.step hst (fun o' z' ho hz => ?_) fun h => absurd h h3, fun q ht => ?_⟩
+      · rw [h1] at ho
+        rw [h2] at hz
+        cases ho
+        cases hz
+        exact h5
+      · obtain ⟨s, q', rfl, hs, hq⟩ := split ht
+        exact (sel hs h2).trans (h6 q' hq)
+  induction h with
+  | nil ty => exact fun hp => absurd rfl hp
+  | @field ty e el f i n p hf hl ih =>
+    intro o w _ hw
+    exact step (st := .field f) (by simp) (field_part hf) (by simp only [stepTy, hf, Option.map_some])
+      (fun s hs => ⟨_, hs, field_part hf⟩) hl.at_nil ih hw
+  | @slot ty e el k n p he hl ih =>
+    intro o w _ hw
+    refine step (st := .elems fun x => σ.slot ty o x = some k) (by simp) ⟨he, k, rfl, fun _ h => h⟩ he
+      (fun s hs => ?_) hl.at_nil ih hw
+    obtain ⟨x, rfl, hx⟩ := hs
+    exact ⟨.index x, rfl, by simp only [ObservationStep.part, he, hx]⟩
+
+/-- Along each path the new value holds what the old one did, or what is put,
+from the step the part lies at on. -/
+theorem lies_or (laws : StateLaws σ) {ty el : σ.Ty} (hs : SlotsBeside σ ty) {n : Nat} {p : Path}
+    (h : Lies σ ty n p el) {y o w : Owned} (hp : p ≠ []) (hw : o.setAt p (some y) = some w) (q : List PathVal) :
+    leaf σ L q w ty = leaf σ L q o ty ∨ leaf σ L q w ty = leaf σ L (q.drop n) y el := by
+  obtain ⟨S, h1, h2⟩ := lies_put (L := L) laws h hp hw
+  by_cases ht : Touches σ L ty S none q
+  · exact .inr (h2 q ht)
+  · have hc : Changed (fun x => x = p) o w := .set rfl hp hw (.refl _)
+    refine .inl (leaf_beside laws q o w ty _ _ hc.beside hs (fun x hx => ?_) fun _ h => h.elim)
+    subst hx
+    exact ⟨S, none, h1, ht⟩
 
 /-- Below an element a step names, a part a row names lies in the element. -/
 theorem projected_index {idx : String → Option Int} {rest : ObservationPath} {ty : σ.Ty} {a : Owned} {n : Int}
