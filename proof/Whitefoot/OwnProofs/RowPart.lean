@@ -407,6 +407,7 @@ theorem next {a : Access} {value : Option Held} (starts : d.row.attempt d.st.rea
   obtain ⟨⟨⟨⟨mark, matched⟩, held⟩, stores⟩, claims⟩ := fits
   exact ⟨sa, fun claim => by simpa [claim] using mark, at_, matched, held, stores, claims⟩
 
+omit [DecidableEq Ty] in
 /-- An access that realizes one of storage is no claim. -/
 theorem _root_.Kernel.unclaimed {a : Access} {sa : SAccess Ty} (marked : a.claim = true → sa.isWord = true)
     (plain : sa.isWord = false) : a.claim = false :=

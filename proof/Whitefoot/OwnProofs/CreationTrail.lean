@@ -43,7 +43,7 @@ theorem creates_one {o o' : ObjId} {t t' : ObjKind × Ty} (h : Creates R m s o t
   rw [e1, e2] at res
   have kind : t.1 = t'.1 := by
     have same := res.symm.trans res'
-    simp only [ExecResult.ok.injEq, Control.create.injEq] at same
+    simp only [RowResult.ok.injEq, Control.create.injEq] at same
     exact same.2.2.1
   rw [e2] at point key
   obtain ⟨e3, e4⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))

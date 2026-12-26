@@ -129,10 +129,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
   case scopeExit n => exact go n stays
   case call n => exact go n stays.2
   case ret => exact True.intro
-  case create kind walk value dest n =>
-    cases kind
-    · exact go n stays
-    all_goals exact stays.elim
+  case create kind walk value dest n => exact go n stays
   case start n _ => exact go n stays
   case join n =>
     obtain ⟨k, hk, _⟩ := stays

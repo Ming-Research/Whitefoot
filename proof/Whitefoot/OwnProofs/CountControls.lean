@@ -277,11 +277,10 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
     have fresh : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ M1.objects := fun ob mem =>
       Nat.lt_irrefl _ (T.objects _ ob mem)
     have new := T.moves.trans (Moves.create (T.moves.unique T.unique) (T.moves.registry T.count.registry) fresh
-      (creation_visits T.reach T.running T.res).1 (creation_visits T.reach T.running T.res).2 (says_root fun H eq t mem => by
-        cases k <;> try exact False.elim mem
-        have mem : ((f.origin, (m.counts f.origin).creations), .shared, t) ∈ H := mem
+      (creation_visits T.reach T.running T.res).1 (creation_visits T.reach T.running T.res).2
+      (says_root (r := k.root (f.origin, (m.counts f.origin).creations)) fun H eq t mem => by
         obtain ⟨_, grows⟩ := T.grows H eq
-        obtain ⟨_, rfl⟩ := Prod.mk.inj (grows.once _ _ _ mem (grows.made _ _ made_))
+        obtain ⟨_, rfl⟩ := Prod.mk.inj (grows.once _ _ _ (typed_object mem) (grows.made _ _ made_))
         exact fun o u held => T.handed H eq _ last (o, u) held))
     have before : Moves st.id st.holding [] [] [] (fun _ => 0)
         (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) m

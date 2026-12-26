@@ -468,7 +468,7 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
     obtain ⟨o, place⟩ := Access.word_of at_
     have misses : x.access.place.covers q = false := untyped_misses (word_untyped d x.before at_) typed
     exact ⟨misses, reads_after x reads wf (word_roots nonread at_) nonread misses
-      (fun _ => ⟨fun _ eq => by rw [place] at eq; cases eq, fun _ eq => by rw [place] at eq; cases eq⟩)
+      (fun _ => ⟨fun _ eq => (by rw [place] at eq; cases eq), fun _ eq => (by rw [place] at eq; cases eq)⟩)
       (.inr (.inl (by rw [place])))⟩
   have plain : sa.isWord = false := Bool.eq_false_iff.mpr word
   have compare := compare_under d vals facts.2.2.2.2.1 facts.2.2.2.2.2.1 (StatesApart.at_access d x)

@@ -66,10 +66,7 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
   case atomicEnd n =>
     intro y _ _ x hx
     exact (StateHeld.row_leaves atomicStackHolds reach run stack res).ends n rfl x hx
-  case create kind walk value dest n =>
-    cases kind
-    · exact old edge.1
-    all_goals exact edge.elim
+  case create kind walk value dest n => exact old edge.1
   case endExecution => exact old edge
   all_goals first
     | exact old edge.1
@@ -107,10 +104,7 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
     case scopeExit => exact to edge.2
     case call => exact to edge.2.2
     case ret => exact True.intro
-    case create kind walk value dest n =>
-      cases kind
-      · exact to edge.2
-      all_goals exact edge.elim
+    case create kind walk value dest n => exact to edge.2
     case start => exact to edge.2.2
     case join => exact ⟨to edge.2, trivial⟩
     case joinOne => exact ⟨to edge.2, trivial⟩

@@ -1434,14 +1434,11 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               · intro g' hg' i hi
                 exact kc g' hg' i hi
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              obtain ⟨k, hn⟩ := stays
-              obtain ⟨a1, a2, a3⟩ := here n k hn
-              have h2 := ctlCreate_strands hss
-              unfold StrandsShape; rw [h2, hM1s]
-              exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
-            | _ => exact False.elim stays
+            obtain ⟨k, hn⟩ := stays
+            obtain ⟨a1, a2, a3⟩ := here n k hn
+            have h2 := ctlCreate_strands hss
+            unfold StrandsShape; rw [h2, hM1s]
+            exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
           | start entry args dest n walk =>
             obtain ⟨k, hn⟩ := stays
             obtain ⟨f', eargs, d, hl, hentry, hdest⟩ := controlMatches_start hcm

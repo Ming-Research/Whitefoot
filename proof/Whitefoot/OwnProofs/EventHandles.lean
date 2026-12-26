@@ -719,6 +719,27 @@ theorem event_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandl
   | transfer fn n =>
     have no := List.any_eq_false.mp d.ordinary _ S.mem
     exact (no rfl).elim
+  | decide h claim =>
+    cases claim with
+    | false => exact (event_quiet S typed once sound rfl kept cut').1
+    | true =>
+      refine (event_sound S typed once sound
+        (L := resolveAccesses d.widths d.context (d.captures pre).input h ++
+          [⟨.read, resolve (d.captures pre).input h, false, some h, none⟩])
+        (W := [⟨.write, [], false, none, some (.word h true)⟩]) (by simp [evAccesses])
+        (RowOwners.noWrites_append.mpr ⟨RowOwners.noWrites_resolve _ _ _, fun z hz => by
+          rw [List.mem_singleton.mp hz]
+          exact fun h => nomatch h⟩)
+        (fun sa h => by
+          cases List.mem_singleton.mp h
+          rfl) kept (fun _ _ i sa w v hi hw leaves _ => ?_) cut').1
+      obtain ⟨rfl, rfl⟩ := at_one hi
+      obtain rfl : Written.word (d.context.body.wordTy d.context.tc h) = w := by simpa [evWrites] using hw
+      -- what a claim leaves in the word holds no handle
+      refine .inr (.inr fun u eq => ?_)
+      subst eq
+      simp only [Written.leaves, Bool.and_eq_true, Bool.not_eq_true'] at leaves
+      exact bare_of_handles (HandleCount.no_handles leaves.2)
   | _ => exact (event_quiet S typed once sound rfl kept cut').1
 
 end HandleTypes

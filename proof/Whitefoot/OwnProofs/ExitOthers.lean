@@ -177,7 +177,6 @@ theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
       generalize nodeReleases (ctxAt R.tc (R.pr fn') b' j') input node.evs = pair at control
       obtain ⟨_, _⟩ := pair
       cases ctl <;> try simp [single] at control
-      case create kind walk value dest n => cases kind <;> simp at control
       case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
       case goto n => exact (plain n rfl).elim
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb

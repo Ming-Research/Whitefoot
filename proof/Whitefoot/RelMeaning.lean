@@ -527,7 +527,7 @@ def Rel.domAtom? (σ : RelSetting) (tyOf : String → Option σ.Ty) : Rel → Op
   | .truth1 .bnot a => (Rel.domAtom? σ tyOf a).map fun d => { d with positive := !d.positive }
   | _ => none
 
--- spec REL-4 f7d6d0047151e4eb
+-- spec REL-4 3a2001c04aa248ee
 /-- One conclusion of a range clause at one tuple: it holds wherever every
 guard holds and every read it depends on is defined, those being the reads
 its clause's guards form and the reads it forms itself, so that two

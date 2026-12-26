@@ -440,7 +440,6 @@ theorem row_leaves (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.Re
     generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at control
     obtain ⟨_, _⟩ := pair
     cases ctl <;> try simp [single] at control
-    case create kind walk value dest n => cases kind <;> simp at control
     case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
     case goto n =>
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩

@@ -85,7 +85,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   -- the node the strand waits at begins the statement, and nothing else
   have wait : Strands.AtomicWait R.prog R.nodeOf f next := by
-    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨_, _, _, _, _, _, hf', hm', _, wait⟩
+    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨_, _, _, _, _, _, hf', hm', _, wait⟩ |
+      ⟨_, _, _, _, _, _, _, hm'⟩
     · rw [hm] at hm'
       cases hm'
     · rw [hm] at hm'
@@ -95,6 +96,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
       rw [hf] at hf'
       cases hf'
       exact wait
+    · rw [hm] at hm'
+      cases hm'
   have stack := agreed.agree.2 live s st hs
   rw [hf] at stack
   obtain ⟨⟨k, j, b, a, point, body, state, _⟩, _⟩ := stack
@@ -118,8 +121,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
   have matched := (Bool.and_eq_true_iff.mp ok).1
   have member := List.mem_of_getElem? index
   simp only [guardReads, only] at member
-  simp only [accessMatches, Bool.and_eq_true] at matched
-  obtain ⟨l, hl, selects⟩ := List.any_eq_true.mp matched.2
+  have plain : w.isWord = false := guardAccesses_plain member
+  obtain ⟨l, hl, selects⟩ := List.any_eq_true.mp (matched_storage matched plain)
   have selects := (Bool.and_eq_true_iff.mp selects).1
   -- and one chapter 9's node contributes
   have event := RowOwners.evs_check _ (clauses va.program).accesses body atNode input (pre := []) (post := []) only

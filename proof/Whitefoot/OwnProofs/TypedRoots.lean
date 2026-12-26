@@ -49,6 +49,15 @@ def TypedRoot (R : Realized C P Ty) (H : List (ObjId × ObjKind × Ty)) (xs : Li
   | .state o, t => (o, .shared, t) ∈ H
   | _, _ => False
 
+omit [DecidableEq Ty] in
+/-- An object's root has only the type `H` has of the object. -/
+theorem typed_object {k : ObjKind} {o : ObjId} {t' : Ty}
+    (root : TypedRoot R H xs (k.root o) t') : (o, k, t') ∈ H := by
+  cases k with
+  | shared => exact root
+  | frozen => exact False.elim root
+  | word => exact False.elim root
+
 /-- Strand `y` is to join strand `i`, which a frame with activation `a`
 started. -/
 def Linked (y : Strand P) (a : ActId) (i : StrandId) : Prop :=
@@ -155,7 +164,8 @@ theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.R
       exact ⟨t, eq, grows.keeps _ mem⟩
     · obtain ⟨st, hst, f, s, cap⟩ := capture
       obtain ⟨u, mem⟩ := begun st hst f s o cap
-      obtain rfl : u = t := one u (grows.created o _ mem)
+      have same : u = t := one u (grows.created o _ mem)
+      rw [same] at mem
       exact ⟨t, eq, grows.keeps _ mem⟩
   · obtain ⟨z, hz, link⟩ := linked
     rcases root.before grows frames with old | ⟨a', x', eq, new⟩ | ⟨_, _, eq, _⟩
@@ -340,13 +350,16 @@ theorem linked_fits {K : Machine P → Prop} (reach : R.ReachedWith K m) (nd : (
     obtain rfl := Option.some.inj (found.symm.trans at_)
     exact ⟨g, hg, act, child x (by rw [to, act])⟩
   rcases link with ⟨g, rest, frames, act, mem⟩ | ⟨g, hg, act, mem⟩
-  · rcases shape.mode with mode | ⟨g', rest', ids, next, frames', mode, waits⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩
+  · rcases shape.mode with mode | ⟨g', rest', ids, next, frames', mode, waits⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩ |
+      ⟨_, _, _, _, _, _, _, mode⟩
     · rw [mode] at mem
       cases mem
     · rw [mode] at mem
       obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans frames')
       obtain ⟨_, _, _, _, _, _, _, _, _, children⟩ := waits
       exact take g (by rw [frames]; exact List.mem_cons_self) act (children _ mem)
+    · rw [mode] at mem
+      cases mem
     · rw [mode] at mem
       cases mem
   · exact take g hg act (shape.children g hg _ mem)

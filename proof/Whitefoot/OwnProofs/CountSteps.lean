@@ -581,7 +581,7 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
   have effect : ∀ {st' : Strand P}, m₂.strands = setL m.strands st' → st'.id = st.id → st'.mode = .run →
       Shared m o := by
     intro st' strands id run
-    obtain ⟨x, strands', id', _, kinds⟩ := OpenStates.atomic_out live found open_ more idle mode frames hss
+    obtain ⟨x, strands', id', _, kinds⟩ := atomic_out live found open_ more idle mode frames hss
     have here : st' ∈ setL m.strands x := by
       rw [← strands', strands]
       exact List.mem_map.mpr ⟨st, mem, by rw [id]; simp⟩
@@ -652,7 +652,7 @@ theorem whole_step (reach : R.Reached m) (joins : Joins R m.strands) (found : m.
     have live := (stepStrand_next_shape hss).1
     have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
     exact (count.typed H before).passed reach count.registry count.active grows names fun st hst f s o cap =>
-      (begin_typed rows reach count.registry once (count.typed H before) hst live cap).imp fun _ h => h.1
+      (begin_typed rows reach.bare count.registry once (count.typed H before) hst live cap).imp fun _ h => h.1
   have record := StrandOrigins.everyone reach.2.2.1 st.id st found
   obtain ⟨_, moved⟩ := StrandOrigins.own inv record found hss
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1

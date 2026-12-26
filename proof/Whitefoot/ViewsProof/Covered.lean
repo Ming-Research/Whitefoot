@@ -271,6 +271,17 @@ theorem guardAccesses_read {kw : ReadWidths} {c : Ctx T} {st : AState T} {e : Ev
     · exact valueRead_read h
   | _ => simp [Ev.guardAccesses] at h
 
+/-- A guard accesses no cell's word [SHARE-2]. -/
+theorem guardAccesses_plain {kw : ReadWidths} {c : Ctx T} {st : AState T} {e : Ev T} {a : SAccess T}
+    (h : a ∈ e.guardAccesses kw c st) : a.isWord = false := by
+  cases e with
+  | atomicBegin x p g =>
+    simp only [Ev.guardAccesses, List.mem_flatMap, List.mem_append] at h
+    obtain ⟨q, _, h | h⟩ := h
+    · exact OffWord.resolve a h
+    · exact OffWord.value a h
+  | _ => simp [Ev.guardAccesses] at h
+
 /-- What chapter 9's judgments give of the locations one event reaches. -/
 theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
     (constArgs : ConstArgsUnwritten prog) {fn j : Nat} {b : Body T} {node : Node T} {e : Ev T} {st : AState T}

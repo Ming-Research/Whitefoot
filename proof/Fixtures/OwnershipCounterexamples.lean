@@ -3290,13 +3290,12 @@ def pastLen : Lowered :=
 /-! ## A shared object's handle written to a binding of another type
 
 `CreateStepAgrees`. `shareIntoWord` creates a shared object and binds its
-handle to `x: u64`. The creation's step realizes its node: the state it
-creates has its type's shape, and the place its control writes later is
-exempt from what the step leaves. The next node's step releases `x` whatever
-it holds, so it realizes its node too. On entry to that node `x` is live and
-holds a handle, which `u64` does not take. The typing of events now asks a
-creation's binding to be of a type that holds a handle (`evTyped`), so the
-program is not typed. -/
+handle to `x: u64`. The next node's step releases `x` whatever it holds, so it
+realizes its node. On entry to that node `x` is live and holds a handle, which
+`u64` does not take. The typing of events asks a creation's binding to be of a
+type whose handles name an object of the created type (`evTyped`), so the
+program is not typed, and the creation's step does not realize its node: a
+`u64` names no object, so none of the created kind (`controlMatches`). -/
 
 /-- A shared object created with its handle bound to `x: u64`, which the next
 node releases. -/
@@ -3309,7 +3308,8 @@ def shareIntoWord : Lowered :=
         nd [retStatus 0] []] }] }
 
 #guard !premisesHold shareIntoWord && !callsTyped cells shareIntoWord.prog
-#eval expectEq "shareIntoWord's unrealized steps" ((checkRun shareIntoWord).of "realizes") []
+#eval expectEq "shareIntoWord's unrealized steps" ((checkRun shareIntoWord).of "realizes")
+  ["function 0 node 0"]
 #eval expectEq "shareIntoWord's frames that do not agree" ((checkRun shareIntoWord).of "FrameAgrees")
   ["function 0 node 1"]
 

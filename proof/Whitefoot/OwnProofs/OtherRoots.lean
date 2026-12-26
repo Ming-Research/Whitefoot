@@ -241,13 +241,10 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
               .other (other p.root (dest_readable reach hend mem top hp))
           | share o dest n => exact share_ctl_same hss red (own rfl dest List.mem_cons_self)
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              refine create_ctl_same hss ?_ red (own rfl dest List.mem_cons_self)
-              intro same
-              rw [same, hM1c] at read
-              exact Hold.unheld reach (strand_of reach hy) f.origin read
-            | _ => exact False.elim rf.edge
+            refine create_ctl_same hss ?_ red (own rfl dest List.mem_cons_self)
+            intro same
+            rw [same, hM1c] at read
+            exact Hold.unheld reach (strand_of reach hy) f.origin read
           | input dest n => exact input_ctl_same hss red (own rfl dest List.mem_cons_self)
           | host name args waits d ws n =>
             exact host_ctl_same hss red fun q hq => .other (other q.root

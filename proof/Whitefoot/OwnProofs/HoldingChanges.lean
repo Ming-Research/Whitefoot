@@ -312,12 +312,9 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             · rw [hM1s] at h2
               exact HoldingStep.same hst h2 rfl rfl
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              have h2 := ctlCreate_strands hss
-              rw [hM1s] at h2
-              exact HoldingStep.same hst h2 rfl rfl
-            | _ => exact False.elim stays
+            have h2 := ctlCreate_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
           | start entry args dest n walk =>
             obtain ⟨S, h2, hSid, hSfr, hSres, hSmode, hScomp, hSresult, hSred, hSwit, hShold⟩ :=
               start_strands hss

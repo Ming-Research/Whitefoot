@@ -58,7 +58,10 @@ theorem claim_leaves {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.ac
   subst same
   constructor
   · have found : ∃ old, x.before.get? x.access.place = some old := by
-      cases x.advance with
+      have move := x.advance
+      generalize x.row = row at move
+      generalize x.next = next at move
+      cases move with
       | read ha => rw [ha] at claim; cases claim
       | consume ha => rw [ha] at claim; cases claim
       | write ha => rw [ha] at claim; cases claim

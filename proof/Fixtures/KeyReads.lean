@@ -78,15 +78,15 @@ def passed (readsKey : Bool) : Lowered :=
 
 /-- The locations and the key reads of the first `n` accesses of the use's
 node, with `kw` reads of each key's bytes. -/
-private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option (Subject Ty))) := do
+private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option (Subject T))) := do
   let L := keyed use 1 3
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let first := (nodeAccesses kw c a node.evs).take n
   guard (first.all (·.kind == .read))
   return first.map fun s => (s.locs, s.subject)
 
-private def binding : List (Loc T) × Option (Subject Ty) := ([bindingLoc "k"], some (.key ⟨"k", 5, none⟩))
-private def keyByte (n : Nat) : List (Loc T) × Option (Subject Ty) :=
+private def binding : List (Loc T) × Option (Subject T) := ([bindingLoc "k"], some (.key ⟨"k", 5, none⟩))
+private def keyByte (n : Nat) : List (Loc T) × Option (Subject T) :=
   ([.path (at_ "bytes" [.range "Array<u8>" 1 3])], some (.key ⟨"k", 5, some n⟩))
 
 -- The static list holds the reference and one read of what it names.

@@ -82,10 +82,18 @@ theorem OffWord.resolve {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord 
         | apply OffWord.cons rfl
         | split
 
+/-- Reading a place by value accesses no cell's word. -/
+theorem OffWord.value {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (valueRead kw c st p) := fun sa h => by
+  rw [valueRead_mem h]
+  rfl
+
 theorem OffWord.leaf {c : Ctx Ty} {st : AState Ty} (l : Leaf Ty) : OffWord (leafAccesses kw c st l) := by
   cases l with
   | lit => exact .nil
-  | use p m => cases m <;> exact .append .resolve (.cons rfl .nil)
+  | use p m =>
+    cases m
+    · exact .append .resolve .value
+    · exact .append .resolve (.cons rfl .nil)
 
 end
 
@@ -99,6 +107,7 @@ theorem OffWord.event {c : Ctx Ty} {st : AState Ty} {k : Nat} {e : Ev Ty} (other
     repeat' first
       | exact OffWord.leaf _
       | exact OffWord.resolve
+      | exact OffWord.value
       | exact OffWord.nil
       | apply OffWord.append
       | apply OffWord.cons rfl

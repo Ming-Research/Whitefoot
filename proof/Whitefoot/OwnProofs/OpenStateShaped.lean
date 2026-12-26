@@ -39,7 +39,7 @@ namespace Kernel
 namespace OpenStates
 
 open ExitFacts BinderSet Pr Strands ControlSame Hold
-open Realized (OpenIn OpenAs StatesFit HeaderFit OpenFit)
+open Realized (OpenIn OpenAs StackStatesFit HeaderFit OpenFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
@@ -96,18 +96,18 @@ theorem fit_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {o : ObjId} {E L : Lis
 
 omit [Code C P] [DecidableEq Ty] in
 theorem statesFit_none {s : Store} {frames : List (Frame P)} {holes : List Place} :
-    StatesFit R s frames [] holes := fun _ _ _ _ _ _ o ho => by cases ho
+    StackStatesFit R s frames [] holes := fun _ _ _ _ _ _ o ho => by cases ho
 
 omit [Code C P] [DecidableEq Ty] in
 theorem statesFit_same {s s' : Store} {frames : List (Frame P)} {objects : List ObjId} {holes : List Place}
-    (same : ∀ o ∈ objects, RootKept.Same (.state o) s s') (h : StatesFit R s frames objects holes) :
-    StatesFit R s' frames objects holes :=
+    (same : ∀ o ∈ objects, RootKept.Same (.state o) s s') (h : StackStatesFit R s frames objects holes) :
+    StackStatesFit R s' frames objects holes :=
   fun younger g older eq t opened o ho => fit_same (same o ho) (h younger g older eq t opened o ho)
 
 omit [Code C P] [DecidableEq Ty] in
 theorem statesFit_drop {s : Store} {frames : List (Frame P)} {objects : List ObjId} {holes : List Place}
-    (off : ∀ q ∈ holes, ∀ o, q.root ≠ .state o) (h : StatesFit R s frames objects holes) :
-    StatesFit R s frames objects [] := fun younger g older eq t opened o ho => by
+    (off : ∀ q ∈ holes, ∀ o, q.root ≠ .state o) (h : StackStatesFit R s frames objects holes) :
+    StackStatesFit R s frames objects [] := fun younger g older eq t opened o ho => by
   have fit := fit_drop (fun q hq => off q hq o) (h younger g older eq t opened o ho)
   exact fit
 
@@ -116,7 +116,7 @@ omit [Code C P] [DecidableEq Ty] in
 statement only where the head was. -/
 theorem statesFit_head {s : Store} {f f' : Frame P} {callers : List (Frame P)} {objects : List ObjId}
     {holes : List Place} (dests : f'.dests = f.dests) (back : ∀ b x, OpenIn R f' b x → OpenIn R f b x)
-    (h : StatesFit R s (f :: callers) objects holes) : StatesFit R s (f' :: callers) objects holes := by
+    (h : StackStatesFit R s (f :: callers) objects holes) : StackStatesFit R s (f' :: callers) objects holes := by
   intro younger g older eq t opened o ho
   cases younger with
   | nil =>
@@ -131,8 +131,8 @@ omit [Code C P] [DecidableEq Ty] in
 /-- A new frame at the first node of its function is inside no statement: the
 places its call left out are now the ones it writes on its return. -/
 theorem statesFit_push {s : Store} {c : Frame P} {frames : List (Frame P)} {objects : List ObjId}
-    (closed : ∀ b x, ¬ OpenIn R c b x) (h : StatesFit R s frames objects c.dests) :
-    StatesFit R s (c :: frames) objects [] := by
+    (closed : ∀ b x, ¬ OpenIn R c b x) (h : StackStatesFit R s frames objects c.dests) :
+    StackStatesFit R s (c :: frames) objects [] := by
   intro younger g older eq t opened o ho
   cases younger with
   | nil =>
@@ -281,7 +281,7 @@ inside the statement write on their return. -/
 theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) :
-    StatesFit R store st.frames st.holding ctl.pendingDest := by
+    StackStatesFit R store st.frames st.holding ctl.pendingDest := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
   have holds := (hold_inv reach).sh st mem
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
@@ -454,15 +454,12 @@ theorem dest_own (reach : R.Reached m) (running : RunningFrame R.code R.env m s 
     | some x => exact ⟨x, List.eq_of_mem_singleton hq⟩
   | create k w v dest n =>
     obtain rfl := List.mem_singleton.mp hq
-    cases k with
-    | shared =>
-      dsimp only at hc
-      have h := (Bool.and_eq_true_iff.mp hc).2
-      split at h
-      · simp only [Bool.and_eq_true, beq_iff_eq] at h
-        exact ⟨_, h.1.2⟩
-      · contradiction
-    | _ => simp at hc
+    dsimp only at hc
+    have h := (Bool.and_eq_true_iff.mp hc).2
+    split at h
+    · simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact ⟨_, h.1.2⟩
+    · contradiction
   | share o dest n =>
     obtain rfl := List.mem_singleton.mp hq
     dsimp only at hc
@@ -524,16 +521,13 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
   | share o' dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
-      intro same
-      have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-      have fresh := Hold.unheld reach (strand?_of_nodup nd hy) f.origin
-      have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
-      rw [S.hM1c] at eq
-      exact fresh (eq ▸ ho)
-    | _ => exact False.elim S.rf.edge
+    refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
+    intro same
+    have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
+    have fresh := Hold.unheld reach (strand?_of_nodup nd hy) f.origin
+    have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
+    rw [S.hM1c] at eq
+    exact fresh (eq ▸ ho)
   | _ => exact False.elim S.rf.edge
 
 /-- Replacing a strand, and perhaps adding strands that hold nothing and are
@@ -543,7 +537,7 @@ theorem set_awaiting {st' : Strand P} {extra : List (Strand P)} (old : OpenFit R
     (hs : m₂.strands = setL (m.strands ++ extra) st') (id : st'.id = st.id)
     (empty : ∀ y ∈ extra, y.holding = [] ∧ ∀ g ∈ y.frames, ∀ b x, ¬ OpenIn R g b x)
     (others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store)
-    (own : StatesFit R m₂.store st'.frames st'.holding st'.awaited ∧ HeaderFit R st'.frames st'.readOnly) :
+    (own : StackStatesFit R m₂.store st'.frames st'.holding st'.awaited ∧ HeaderFit R st'.frames st'.readOnly) :
     OpenFit R m₂ := by
   intro y hy
   rw [hs] at hy
@@ -560,13 +554,13 @@ theorem set_fit {st' : Strand P} {extra : List (Strand P)} (old : OpenFit R m)
     (hs : m₂.strands = setL (m.strands ++ extra) st') (id : st'.id = st.id) (awaits : st'.awaited = [])
     (empty : ∀ y ∈ extra, y.holding = [] ∧ ∀ g ∈ y.frames, ∀ b x, ¬ OpenIn R g b x)
     (others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store)
-    (own : StatesFit R m₂.store st'.frames st'.holding [] ∧ HeaderFit R st'.frames st'.readOnly) : OpenFit R m₂ :=
+    (own : StackStatesFit R m₂.store st'.frames st'.holding [] ∧ HeaderFit R st'.frames st'.readOnly) : OpenFit R m₂ :=
   set_awaiting old hs id empty others (by rw [awaits]; exact own)
 
 theorem set_fit_one {st' : Strand P} (old : OpenFit R m) (hs : m₂.strands = setL m.strands st')
     (id : st'.id = st.id) (awaits : st'.awaited = [])
     (others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store)
-    (own : StatesFit R m₂.store st'.frames st'.holding [] ∧ HeaderFit R st'.frames st'.readOnly) : OpenFit R m₂ :=
+    (own : StackStatesFit R m₂.store st'.frames st'.holding [] ∧ HeaderFit R st'.frames st'.readOnly) : OpenFit R m₂ :=
   set_fit (extra := []) old (by rw [List.append_nil]; exact hs) id awaits (fun _ h => by cases h) others own
 
 /-- A return to a caller fills the place the frame was called for. -/
@@ -577,8 +571,8 @@ theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : L
     (S : Hold.RowStep R m st f (g :: rest) u (.ret r) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: g :: rest, steps := st.steps + 1 } f (g :: rest) (.ret r)
       accs eff = .next m₂ e)
-    (base : StatesFit R u (f :: g :: rest) st.holding []) :
-    StatesFit R m₂.store (g :: rest) st.holding [] := by
+    (base : StackStatesFit R u (f :: g :: rest) st.holding []) :
+    StackStatesFit R m₂.store (g :: rest) st.holding [] := by
   have holds := (hold_inv reach).sh st S.hmem
   obtain ⟨y, wrote, rfl, _, length⟩ := applyControl_ret_cons hss
   have dropped : (((M1.emit st.id (activationEnd M1 f.act)).dropActivation f.act).store) =
@@ -700,7 +694,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     fun other o ho => control_apart reach S hss own noHost S.hmem ho fun r eq => (other r eq).elim
   have moved : (∀ r, ctl ≠ .ret r) → ctl.sends = false →
       ∀ f' : Frame P, f'.dests = f.dests → (∀ b x, OpenIn R f' b x → OpenIn R f b x) →
-      StatesFit R m₂.store (f' :: callers) st.holding [] ∧ HeaderFit R (f' :: callers) st.readOnly := by
+      StackStatesFit R m₂.store (f' :: callers) st.holding [] ∧ HeaderFit R (f' :: callers) st.readOnly := by
     intro noRet noCall f' dests back
     refine ⟨statesFit_head dests back (statesFit_same (kept noRet) (statesFit_drop ?_ base)),
       headerFit_head back header⟩
@@ -725,15 +719,12 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     exact moved (fun _ h => nomatch h) rfl { f with point := n } rfl
       (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      have h2 := ctlCreate_strands hss
-      rw [S.hM1s] at h2
-      refine set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others ?_
-      obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-      exact moved (fun _ h => nomatch h) rfl { f with point := n } rfl
-        (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
-    | _ => exact False.elim S.rf.edge
+    have h2 := ctlCreate_strands hss
+    rw [S.hM1s] at h2
+    refine set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others ?_
+    obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
+    exact moved (fun _ h => nomatch h) rfl { f with point := n } rfl
+      (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | share o dest n =>
     have h2 := ctlShare_strands hss
     rw [S.hM1s] at h2

@@ -6,33 +6,33 @@ import Whitefoot.OwnProofs.ExitBinderSet
 import Whitefoot.OwnProofs.Store
 
 /-!
-# The contents of objects the ownership analysis cannot name
+# The value of a frozen object, which the ownership analysis cannot name
 
-A program reads the value of a frozen object, and reads and claims the word
-of a decision cell [EXEC-2, SHARE-1, SHARE-3]. Each program below makes one
-such access and runs to its end on the machine. No ownership program describes
-the step that makes it (`contents_unnamed`): every root of a chapter 7 path
-(`SRoot`) selects a binding, a constant or a shared object's state, or what a
-reference parameter was passed (`selected_object`), and no step crosses from a
-handle into the object it names.
+A program reads the value of a frozen object [EXEC-2, SHARE-1]. The program
+below makes one such read and runs to its end on the machine. No ownership
+program describes the step that makes it (`contents_unnamed`): every root of a
+chapter 7 path (`SRoot`) selects a binding, a constant or a shared object's
+state, or what a reference parameter was passed (`selected_frozen`), no step
+crosses from a handle into the object it names, and no event reads a frozen
+value as `Ev.decide` reads a cell's word.
 -/
 
 namespace Probe.ObjectContents
 
 open Kernel Probe
 
-/-- A root whose contents chapter 7 has no path into. -/
-def objectRoot : Root → Bool
-  | .frozen _ | .word _ => true
+/-- Whether a root is a frozen object's value. -/
+def frozenRoot : Root → Bool
+  | .frozen _ => true
   | _ => false
 
 section
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
 
-/-- A location that selects a place in a frozen value or a word starts at a
+/-- A location that selects a place in a frozen value starts at a
 reference parameter whose entry binding holds something. -/
-theorem selected_object {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
-    (hc : concretizesB tc val st act l a = true) (ho : objectRoot a.root = true) :
+theorem selected_frozen {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
+    (hc : concretizesB tc val st act l a = true) (ho : frozenRoot a.root = true) :
     ∃ x, l.known.root = .refParam x ∧ st.root? (.binding act (entryName x)) ≠ none := by
   obtain ⟨r, hr, hra⟩ := rootCovers nd hc
   have same := (ov_covers_iff.mp hra).1
@@ -45,15 +45,15 @@ theorem selected_object {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
     exact ov_reach_none hr
   | binding x =>
     rw [ov_reach_one.mp hr] at ho
-    simp [objectRoot, Place.binding] at ho
+    simp [frozenRoot, Place.binding] at ho
   | constant c =>
     rw [ov_reach_one.mp hr] at ho
-    simp [objectRoot] at ho
+    simp [frozenRoot] at ho
   | state x =>
     simp only [rootSel] at hr
     split at hr
     · rw [ov_reach_one.mp hr] at ho
-      simp [objectRoot] at ho
+      simp [frozenRoot] at ho
     · exact (ov_reach_none hr).elim
 
 end
@@ -62,7 +62,7 @@ section
 variable {C P : Type} [Code C P]
 
 /-- Whether the root context's next row, in a store that holds no binding
-passed on entry, makes an access into a frozen value or a word. -/
+passed on entry, makes an access into a frozen value. -/
 def contentStep (c : C) (m : Machine P) : Bool :=
   match m.strand? [] with
   | some st =>
@@ -72,7 +72,7 @@ def contentStep (c : C) (m : Machine P) : Bool :=
         | .binding _ x => x.toList.head? != some '$'
         | _ => true) &&
       match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-      | .ok _ evs _ => (RowEvent.accesses evs).any fun a => objectRoot a.place.root
+      | .ok _ evs _ => (RowEvent.accesses evs).any fun a => frozenRoot a.place.root
       | .stuck _ => false
     | [] => false
   | none => false
@@ -105,8 +105,8 @@ theorem noEntry {st : Store} {act : ActId}
     exact absurd hm (by decide)
 
 /-- No node of a program whose accesses its rows cover realizes a step that
-reads or claims the contents of a frozen object or a decision cell, under any
-type cells, derivation, node map and valuation. -/
+reads the value of a frozen object, under any type cells, derivation, node map
+and valuation. -/
 theorem contents_unnamed {Ty : Type} [DecidableEq Ty] {c : C} {m : Machine P} {st : Strand P} {f : Frame P}
     {rest : List (Frame P)} (hs : m.strand? [] = some st) (hf : st.frames = f :: rest)
     (h : contentStep c m = true) (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty)
@@ -126,15 +126,16 @@ theorem contents_unnamed {Ty : Type} [DecidableEq Ty] {c : C} {m : Machine P} {s
     simp only [Bool.and_eq_true] at hacts
     obtain ⟨a, ha, ho⟩ := List.any_eq_true.mp h
     obtain ⟨s, hsa, now, hmatch⟩ := BinderSet.accessesMatch_mem hacts.1.2 a ha
-    unfold accessMatches at hmatch
-    simp only [Bool.and_eq_true] at hmatch
-    obtain ⟨l, hl, hm⟩ := List.any_eq_true.mp hmatch.2
+    have plain : s.isWord = false := matched_off hmatch (Access.off_word fun o eq => by
+      rw [eq] at ho
+      simp [frozenRoot] at ho)
+    obtain ⟨l, hl, hm⟩ := List.any_eq_true.mp (matched_storage hmatch plain)
     have under := List.all_eq_true.mp (List.all_eq_true.mp (nodeAccessesUnderRow hn hr) s hsa) l hl
     unfold underRow at under
     have nd : l.known.hasDeref = false := by
       simpa using (Bool.and_eq_true_iff.mp under).1
     simp only [Bool.and_eq_true] at hm
-    obtain ⟨x, hx, held⟩ := selected_object nd hm.1 ho
+    obtain ⟨x, hx, held⟩ := selected_frozen nd hm.1 ho
     apply held
     rw [hx]
     simp only [formationStore]
@@ -156,28 +157,15 @@ def readsFrozen : Script := ⟨[
     fun _ => .finish (.ret [statusOwned 0]),
     fun _ => .finish (.ret [statusOwned 1]) ] ]⟩
 
-/-- `c = decision_cell_new()` and one access to its word: `decision_cell_read`,
-or the claim `claim_written`, which writes the word where it is `Open`. -/
-def decides (claim : Bool) : Script := ⟨[
-  [ fun a => .finish (.create .word Owned.handles (.agg false 0 .nil) (v a "c") (0, 1)),
-    fun a => .read (v a "c") (handleOf fun o =>
-      if claim then
-        .claim ⟨.word o, []⟩
-          (fun old => if old == .owned (.agg false 0 .nil) then some (.owned (.agg false 1 .nil)) else none)
-          fun _ => .finish (.goto (0, 2))
-      else .read ⟨.word o, []⟩ fun _ => .finish (.goto (0, 2))),
-    fun a => .finish (.scopeExit ["c"] [(v a "c", Owned.handles)] (0, 3)),
-    fun _ => .finish (.ret [statusOwned 0]) ] ]⟩
-
 /-- The contrast: the same frame reads its own binding. -/
 def readsBinding : Script := ⟨[
   [ fun a => .write (v a "x") (.owned (u8 7)) (.finish (.goto (0, 1))),
     fun a => .read (v a "x") fun _ => .finish (.goto (0, 2)),
     fun _ => .finish (.ret [statusOwned 0]) ] ]⟩
 
--- Each program runs to its end, and each but the contrast reaches such a step.
-#guard [readsFrozen, decides false, decides true, readsBinding].all fun c => exitOf (run c) == some 0
-#guard [readsFrozen, decides false, decides true].all fun c => (contentAt c 8 (Machine.start c)).isSome
+-- Each program runs to its end, and the first reaches such a step.
+#guard [readsFrozen, readsBinding].all fun c => exitOf (run c) == some 0
+#guard (contentAt readsFrozen 8 (Machine.start readsFrozen)).isSome
 #guard (contentAt readsBinding 8 (Machine.start readsBinding)).isNone
 
 end Probe.ObjectContents

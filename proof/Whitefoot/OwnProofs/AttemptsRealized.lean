@@ -440,6 +440,15 @@ def passAccesses (c : Ctx Ty) (i : Nat) : List (SAccess Ty) :=
     | none => [⟨.write, [], false, none, none⟩]
 
 omit [DecidableEq Ty] in
+/-- A transfer accesses no cell's word. -/
+theorem pass_plain {i : Nat} {sa : SAccess Ty} (h : sa ∈ passAccesses c i) : sa.isWord = false := by
+  unfold passAccesses at h
+  rcases List.mem_cons.mp h with rfl | h
+  · rfl
+  · split at h <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at h <;>
+      first | (subst h; rfl) | (rcases h with rfl | rfl <;> rfl)
+
+omit [DecidableEq Ty] in
 /-- A transfer's entries, each read just before its write. -/
 theorem transfer_prefix : ∀ (is : List Nat) (n m : Nat) (sa : SAccess Ty),
     (is.flatMap (passAccesses c))[m]? = some sa → n + m ≤ part.length →
@@ -762,6 +771,7 @@ theorem word_entry {evs : List (Ev Ty)} {k n i : Nat} {st : AState Ty} {sa : SAc
   | false => simp [evWrites] at mem
   | true => exact ⟨_, by simpa [evWrites] using mem⟩
 
+omit [DecidableEq Ty] in
 /-- A value that a cell's word may hold is no reference. -/
 theorem word_owned {tc : TypeCells Ty} {t : Option Ty} {v : Held} (stores : (Written.word t).stores tc v = true) :
     v.targets = none := by

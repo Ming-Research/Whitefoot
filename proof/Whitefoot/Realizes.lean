@@ -2176,6 +2176,7 @@ theorem Access.off_binding {a : Access} {act : ActId} {x : String} (h : a.place.
     rw [h] at eq
     cases eq
 
+omit [DecidableEq Ty] in
 /-- An access that realizes one of a cell's word is at the word, and it writes
 exactly where it claims. -/
 theorem matched_word {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
@@ -2189,6 +2190,7 @@ theorem matched_word {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
     exact ⟨none_, at_, kind⟩
   · cases word
 
+omit [DecidableEq Ty] in
 /-- An access that realizes one of storage is at a place one of its locations
 selects. -/
 theorem matched_storage {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
@@ -2204,6 +2206,7 @@ theorem matched_storage {tc : TypeCells Ty} {val : Valuation} {entry now : Store
     simp [eq] at plain
   · exact last
 
+omit [DecidableEq Ty] in
 /-- An access realizes one of a cell's word, at the word and at no location,
 or one of storage, at a place one of its locations selects. -/
 theorem matched_cases {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
@@ -2217,12 +2220,14 @@ theorem matched_cases {tc : TypeCells Ty} {val : Valuation} {entry now : Store} 
   · exact .inr ⟨rfl, matched_storage h word⟩
   · exact .inl ⟨rfl, matched_word h word⟩
 
+omit [DecidableEq Ty] in
 /-- An access that realizes one with a location realizes one of storage. -/
 theorem matched_plain {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
     {a : Access} {s : SAccess Ty} (h : accessMatches tc val entry now act dests a s = true) (some_ : s.locs ≠ []) :
     s.isWord = false :=
   Bool.eq_false_iff.mpr fun word => some_ (matched_word h word).1
 
+omit [DecidableEq Ty] in
 /-- A consumption realizes an access of storage. -/
 theorem matched_consume {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
     {a : Access} {s : SAccess Ty} (h : accessMatches tc val entry now act dests a s = true) (kind : a.kind = .consume) :
@@ -2232,6 +2237,7 @@ theorem matched_consume {tc : TypeCells Ty} {val : Valuation} {entry now : Store
     rw [kind] at made
     split at made <;> cases made
 
+omit [DecidableEq Ty] in
 /-- An access that is not of a cell's whole word realizes one of storage. -/
 theorem matched_off {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
     {a : Access} {s : SAccess Ty} (h : accessMatches tc val entry now act dests a s = true)
@@ -2241,6 +2247,7 @@ theorem matched_off {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {a
     rw [off] at at_
     cases at_
 
+omit [DecidableEq Ty] in
 /-- An access has the kind and the update mark of the one it realizes. -/
 theorem matched_kind {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
     {a : Access} {s : SAccess Ty} (h : accessMatches tc val entry now act dests a s = true) :

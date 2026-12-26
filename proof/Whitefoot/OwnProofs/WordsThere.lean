@@ -15,7 +15,8 @@ that has not ended, so it lives (`Count`).
 namespace Kernel
 namespace HandleTypes
 
-open StrandCount RootChanges (KindIs)
+open StrandCount
+open RootChanges (KindIs)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {H : List (ObjId × ObjKind × Ty)}
@@ -62,8 +63,9 @@ theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List Ro
   · rename_i M made
     have made : Kernel.create (m.afterRow st.id store es) st.id
         ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes
-        (f.origin, ((m.afterRow st.id store es).counts f.origin).creations) k w v d = .ok M := made
-    rw [FrameSample.afterRow_counts] at made
+        (f.origin, ((m.afterRow st.id store es).counts f.origin).creations) k w v
+        (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached d) = .ok M := made
+    rw [Machine.afterRow_counts] at made
     cases taken
     exact (RootChanges.create_after (o := (f.origin, (m.counts f.origin).creations)) made).kinds _ k
       (RootChanges.added_self fresh)
@@ -111,7 +113,7 @@ theorem words_there (bare : R.ReachedWith (fun _ => True) m) (trail : Trail R m 
   -- the object has a handle, so it lives, and its root is in the store
   obtain ⟨w, stored, has⟩ := Store.handleAtRoot get
     (show o ∈ Held.handleList (.owned (.handle o)) from List.mem_singleton.mpr rfl)
-  have positive : 0 < (HandleCount.storeHandles m.store).count o :=
+  have positive : 0 < (storeHandles m.store).count o :=
     List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨_, stored, has⟩)
   have balance := count.balance o
   have alive : ob.live = true := by

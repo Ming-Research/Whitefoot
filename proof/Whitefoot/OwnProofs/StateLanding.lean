@@ -2575,7 +2575,6 @@ theorem plain_landing (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)
       exact ⟨follow n last.2, start_args_origin d ctl heq⟩
     · contradiction
   case create kind walk value dest n =>
-    cases kind <;> try contradiction
     have last := (Bool.and_eq_true_iff.mp control).2
     split at last
     · exact follow _ (Bool.and_eq_true_iff.mp last).2
@@ -2890,7 +2889,6 @@ theorem stateOriginsLanding : StateOriginsLanding := by
     generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a' node.evs = pair at control
     obtain ⟨_, _⟩ := pair
     cases ctl <;> try simp [single] at control
-    case create kind walk value dest n => cases kind <;> simp at control
     case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
     case goto n =>
       obtain ⟨k, target, kind⟩ := SelfTransfer.target hn checked.2 (fun _ => single)

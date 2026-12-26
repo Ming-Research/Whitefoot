@@ -32,6 +32,7 @@ def Sound (d : RowRun C P Ty) (H : List (ObjId × ObjKind × Ty)) (u : Store) : 
 
 theorem strand_mem (d : RowRun C P Ty) : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The type a stack gives a binding is its frame's function's declaration. -/
 theorem root_decl {R : Realized C P Ty} {gs : List (Frame P)} {a : ActId} {x : String} {T : Ty} {u : Store}
     (h : R.rootTy gs u (.binding a x) = some T) :
@@ -72,6 +73,7 @@ theorem known_of (typed : Typed d.R H d.m) {r : Root} {T : Ty}
     (h : d.R.rootTy d.st.frames d.m.store r = some T) : Known d H r T :=
   root_known (strand_mem d) typed h
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Below a root that is no binding and no object's the store holds no
 handle. -/
 theorem constant_bare {R : Realized C P Ty} {m : Machine P} (registry : HandleMoves.Registry m) {r : Root} {T : Ty}

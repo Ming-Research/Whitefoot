@@ -804,7 +804,7 @@ theorem whole_root {u : Store} {T : Ty} {Z : Place} (whole : Whole d u T Z) :
   rcases whole.2 with ty | ⟨_, word⟩
   · exact root_typed ty
   · obtain ⟨z, ws, _, rfl, _, base⟩ := wordPos_iff.mp word
-    exact root_typed base
+    exact root_typed (q := z) base
 
 /-- A cell's word, read or claimed: no whole place is in it. -/
 theorem Here.decide {h : RPlace Ty} {claim : Bool} (H : Here d pre (.decide h claim) post s prior)

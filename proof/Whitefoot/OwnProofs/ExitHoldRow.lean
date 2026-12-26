@@ -573,31 +573,28 @@ theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest
     (hinv : HoldInv R m) (S : RowStep R m st f callers u (.create kind w v dest n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.create kind w v dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
-  cases kind with
-  | shared =>
-    have h2 := ctlCreate_strands hss
-    rw [S.hM1s] at h2
-    obtain ⟨st', hs, hid, hfr', hmode', hh', hp'⟩ : ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧
-        st'.id = st.id ∧ st'.frames = { f with point := n } :: callers ∧ st'.mode = .run ∧
-        st'.holding = st.holding ∧ st'.pending = st.pending :=
-      ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
-    have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
-      intro a x hp
-      obtain ⟨o, ho⟩ := pr_ref hinv hp
-      refine (S.roots a x hp).1.trans ?_
-      have hr : M1.store.root? (.binding a x) = some (.ref ⟨.state o, []⟩) := by
-        rw [S.hM1]
-        exact Eq.trans (show u.root? (.binding a x) = m.store.root? (.binding a x) from
-          (S.roots a x hp).1) ho
-      have hc := create_ctl_same hss (by simp [ObjKind.root]) S.hred
-        (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
-      rw [S.hM1] at hc
-      exact hc
-    obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-    exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-      (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
-      (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
-  | _ => exact False.elim S.rf.edge
+  have h2 := ctlCreate_strands hss
+  rw [S.hM1s] at h2
+  obtain ⟨st', hs, hid, hfr', hmode', hh', hp'⟩ : ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧
+      st'.id = st.id ∧ st'.frames = { f with point := n } :: callers ∧ st'.mode = .run ∧
+      st'.holding = st.holding ∧ st'.pending = st.pending :=
+    ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
+  have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
+    intro a x hp
+    obtain ⟨o, ho⟩ := pr_ref hinv hp
+    refine (S.roots a x hp).1.trans ?_
+    have hr : M1.store.root? (.binding a x) = some (.ref ⟨.state o, []⟩) := by
+      rw [S.hM1]
+      exact Eq.trans (show u.root? (.binding a x) = m.store.root? (.binding a x) from
+        (S.roots a x hp).1) ho
+    have hc := create_ctl_same hss (by simp [ObjKind.root]) S.hred
+      (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
+    rw [S.hM1] at hc
+    exact hc
+  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
+  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
+    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
+    (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
 omit [Code C P] [DecidableEq Ty] in
 theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)

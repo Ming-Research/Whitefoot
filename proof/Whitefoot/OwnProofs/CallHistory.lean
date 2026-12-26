@@ -1075,7 +1075,7 @@ frames above that statement's frame save (`Realized.OpenFit`), and each
 frame between keeps its written place apart from those. -/
 private theorem stateRoot (h : R.Reached m) {now : Store} {frames : List (Frame P)} {objects : List ObjId}
     {z : Place} {o : ObjId} (root : z.root = .state o) (ho : o ∈ objects)
-    (fits : R.StatesFit m.store frames objects [])
+    (fits : R.StackStatesFit m.store frames objects [])
     (typed : ∀ younger g older, frames = younger ++ g :: older → ∀ t, R.OpenAs g t →
       ∀ o ∈ objects, R.rootTy frames m.store (.state o) = some t) :
     ∀ (callers younger : List (Frame P)) (above : Frame P) (k : Nat),

@@ -143,6 +143,68 @@ theorem owed_unbinding (reach : R.Reached m) (found : m.strand? s = some st) (du
       rw [kind] at eq
       cases eq
 
+/-- Events that put no reference into a root, after others that put none. -/
+private theorem unbinding_trans {a b c : History}
+    (first : ∃ new : List Event, b = a ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e)
+    (second : ∃ new : List Event, c = b ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e) :
+    ∃ new : List Event, c = a ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
+  obtain ⟨xs, rfl, quiet⟩ := first
+  obtain ⟨ys, rfl, quiet'⟩ := second
+  refine ⟨xs ++ ys, by rw [Array.append_assoc]; simp, fun e he => ?_⟩
+  exact (List.mem_append.mp he).elim (quiet e) (quiet' e)
+
+private theorem emit_unbinding (m : Machine P) (s : StrandId) (ks : List EvKind)
+    (none_ : ∀ k ∈ ks, ∀ r ts b, k ≠ .refBind r ts b) :
+    ∃ new : List Event, (m.emit s ks).trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
+  obtain ⟨new, trace, kinds⟩ := OtherSteps.emit_appends m s ks
+  exact ⟨new, trace, fun e he => none_ _ (kinds e he)⟩
+
+/-- The writes of values that are no references put none into a root. -/
+private theorem writes_unbinding {holding : List ObjId} : ∀ {xs : List (Place × Held)} {m n : Machine P},
+    writePairs m s holding xs = .ok n → (∀ q ∈ xs, q.2.targets = none) →
+      ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro m n wrote _
+    simp only [writePairs] at wrote
+    cases wrote
+    exact ⟨[], by simp, fun _ h => by cases h⟩
+  | cons x xs ih =>
+    intro m n wrote plain
+    obtain ⟨p, v⟩ := x
+    simp only [writePairs] at wrote
+    split at wrote
+    · rename_i first
+      refine unbinding_trans ?_ (ih wrote fun q hq => plain q (List.mem_cons_of_mem _ hq))
+      have value : v.targets = none := plain (p, v) List.mem_cons_self
+      simp only [lifecycleWrite] at first
+      split at first
+      · cases first
+        refine emit_unbinding _ _ _ ?_
+        cases path : p.path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, path, value, RowEvent.toEvKind]
+      · cases first
+    · cases wrote
+
+/-- The host's production of an outcome writes owned values, so it puts no
+reference into a root. -/
+theorem production_unbinding (reach : R.Reached m) (step : stepAt R.code R.env m (.host s) = some m') :
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
+  obtain ⟨x, k, dest, writes, resume, n, _, found, _, mode, made, rfl⟩ := Strands.stepAt_host step
+  obtain ⟨w, wrote, rfl⟩ := HostCalls.produce_step made
+  obtain ⟨vals, _⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some found) mode
+  have whole : ∃ new : List Event, w.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e :=
+    unbinding_trans (emit_unbinding _ _ _ (by simp))
+      (writes_unbinding wrote (HostCalls.host_pairs (at' := x.reached) vals).2)
+  obtain ⟨new, trace, quiet⟩ := whole
+  refine ⟨new.map fun e => { e with byHost := true }, ?_, fun e he => ?_⟩
+  · show (w.markHost m.trace.size).trace = _
+    apply Array.ext'
+    rw [Machine.markHost_append (m := m) (n := w) (es := new) (by rw [trace]; simp)]
+    simp
+  · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp he
+    exact quiet z hz
+
 /-- A step into a running machine of a source that is not strand `s` puts no
 reference into a binding of an activation of `s`. -/
 theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
@@ -165,7 +227,9 @@ theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.R
       exact own
     · obtain ⟨new, trace, quiet⟩ := owed_unbinding reach foundT due step'
       exact ⟨new, trace, fun e he _ _ => elsewhere_of_unbinding (quiet e he)⟩
-  | host t => exact (Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step).elim
+  | host t =>
+    obtain ⟨new, trace, quiet⟩ := production_unbinding reach step
+    exact ⟨new, trace, fun e he _ _ => elsewhere_of_unbinding (quiet e he)⟩
   | terminate =>
     have ended := terminate_ended step
     rw [live] at ended

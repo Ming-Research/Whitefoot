@@ -1212,7 +1212,7 @@ def OpenAs (R : Realized C P Ty) (g : Frame P) (t : Ty) : Prop :=
 /-- In store `s` the state of each object of `objects` has the type the frame
 of `frames` that is inside a statement gives it, but at the places `holes` and
 those the frames above that one write on their return. -/
-def StatesFit (R : Realized C P Ty) (s : Store) (frames : List (Frame P)) (objects : List ObjId)
+def StackStatesFit (R : Realized C P Ty) (s : Store) (frames : List (Frame P)) (objects : List ObjId)
     (holes : List Place) : Prop :=
   ∀ younger g older, frames = younger ++ g :: older → ∀ t, OpenAs R g t → ∀ o ∈ objects,
     holdsFitExcept R.tc s t ⟨.state o, []⟩ (holes ++ younger.flatMap (·.dests)) = true
@@ -1228,7 +1228,7 @@ the places the frames called from inside the statement write on their return
 and the place the outcome of a host call the strand waits on goes to, and the
 strand is read-only only as its statement's handle is. -/
 def OpenFit (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ y ∈ m.strands, StatesFit R m.store y.frames y.holding y.awaited ∧ HeaderFit R y.frames y.readOnly
+  ∀ y ∈ m.strands, StackStatesFit R m.store y.frames y.holding y.awaited ∧ HeaderFit R y.frames y.readOnly
 
 /-- Both invariants hold of `m` and of every machine a run from the start
 passed on its way to `m`, and the states its strands hold have their
@@ -3619,11 +3619,8 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
           exact ⟨hRet C P Ty R m₁ m₂ s st f callers store evs r hfrom hpend hmode hfr hres,
             sRet C P Ty R m₁ m₂ s st f callers store evs r hfrom hpend hmode hfr hres⟩
         | create k w v d n =>
-          cases k with
-          | shared =>
-            exact ⟨hCreate C P Ty R m₁ m₂ s st f callers store evs w v d n hfrom hpend hmode hfr hres,
-              sCreate C P Ty R m₁ m₂ s st f callers store evs w v d n hfrom hpend hmode hfr hres⟩
-          | _ => simp [Control.realizable, Control.concurrent] at hk
+          exact ⟨hCreate C P Ty R m₁ m₂ s st f callers store evs w v d n hfrom hpend hmode hfr hres,
+            sCreate C P Ty R m₁ m₂ s st f callers store evs w v d n hfrom hpend hmode hfr hres⟩
         | start entry args dest n walk =>
           exact ⟨hStartStep C P Ty R m₁ m₂ s st f callers store evs entry args dest n walk hfrom hpend hmode hfr hres,
             sStartStep C P Ty R m₁ m₂ s st f callers store evs entry args dest n walk hfrom hpend hmode hfr hres⟩

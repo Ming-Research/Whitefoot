@@ -211,7 +211,11 @@ theorem transfer_typed (reach : R.Reached m) (typed : Typed R H m) (running : Ru
     obtain rfl := Option.some.inj eq
     rcases transfer_entry (List.range b.params.length) 0 _ static wr entry with
       none_ | ⟨i, y, t', z, par, name, locs⟩ | ⟨i, y, t', k, par, index, locs, taken, val⟩
-    · simp [accessMatches, none_] at fits
+    · have plain : sa.isWord = false := by
+        obtain ⟨_, _, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? static)
+        exact pass_plain mem
+      have found := matched_storage fits plain
+      simp [none_] at found
     · have place : x.place = Place.binding f.act z := binding_place locs fits
       rw [cb] at par
       rw [place] at root

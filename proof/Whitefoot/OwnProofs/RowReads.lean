@@ -609,7 +609,7 @@ theorem source_stored {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEve
   by_cases read : x.access.kind = .read
   · exact (x.read_source ev hp read).resolve_left fun h => Bool.false_ne_true (nl.symm.trans h)
   · have matched := (x.positions.2 _ _ _ ev).2.1
-    obtain ⟨⟨_, _, _, _, inside, _⟩, _⟩ := ev
+    obtain ⟨_, _, _, _, inside, _⟩ := ev
     have found := matched_storage matched (placed_plain (by rw [inside]; simp) hp)
     simp only [Bool.and_eq_true, List.any_eq_true] at found
     obtain ⟨l, hl, _, _, stored⟩ := found
