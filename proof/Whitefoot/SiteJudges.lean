@@ -364,19 +364,6 @@ def siteSeparate (prm : RowParams) (src : Source) (ask : Option (List Stated)) (
 
 /-! ## Certificates -/
 
-/-- Whether the basis alone decides a clause in a state [DER-3], read as
-`ObligationProblem.derivesStated` reads it. -/
-def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
-  open ObligationProblem in
-  let us := g.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
-    statedShapedB g &&
-    match g.checkedValues σ m [] with
-    | some g' => (problemOf t (mappedTyped st t m us) [] false g' (made := mappedMade m us)).any fun p =>
-        decide p.WellFormed && Der.basis Der.TheoryChoice.first p
-    | none => false
-
 namespace CertifiedAt
 
 variable (l : CertifiedAt) (prm : RowParams) (src : Source)
@@ -391,14 +378,6 @@ def state : Option (State (siteStateSetting src)) := do
   let st ← s.state prm src (fun _ => []) false
   l.named prm src binder st
 
-/-- The value a term names in a state, where it is a name. -/
-def valueNamed {σ : StateSetting} (st : State σ) : Term → Option String
-  | .name x =>
-    match (st.names.lookup x).bind st.rootVer with
-    | some ver => st.valueOf ver
-    | none => if st.isVal x then some (st.canon x) else none
-  | _ => none
-
 /-- What part L10 reads at a certificate of a source: the products of `state`,
 one value two names of it read, and no named invariant, since this reading has
 none. -/
@@ -410,10 +389,7 @@ def setting : CertSetting (siteStateSetting src).toRelSetting
     match args.map (fun (x, isBinder) => Term.name (if isBinder then sideTag second ++ x else x)) with
     | [x, y] => some (x, y, .name (productName second i))
     | _ => none
-  same := fun st s t => s.beq t ||
-    match valueNamed st s, valueNamed st t with
-    | some x, some y => x == y
-    | _, _ => false
+  same := fun (st : State (siteStateSetting src)) s t => sameValue st s t
   declared := fun _ => []
   held := fun _ _ _ => none
 

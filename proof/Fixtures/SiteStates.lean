@@ -52,6 +52,37 @@ def ownInvariant : Source :=
 def boundInBody : Source :=
   stopping ["  for (i in 0_u64..count) {"] ["    if i < 3_u64 {", "      set a^[i] = 1_u64;", "    }"]
 
+/-- An iteration that reads `c` at its inner loop's `j`, which the header
+`header` bounds. -/
+def inner (header : List String) : Source :=
+  mainOf (["  let c = array_filled::<u64, 3>(value: 0_u64);", "  for (i in 0_u64..2_u64) {", "    let j = 0_u64;", "    for ("] ++
+    header.map ("      " ++ ·) ++ ["    ) {", "      let v = c[j];", "      set j = q;", "    }", "  }"])
+
+/-- A loop whose iterations stop at the third, with an inner loop whose header
+says that they do. Only the iterations before it say so. -/
+def innerOfStopping : Source :=
+  stopping ["  for (i in 0_u64..count) {"]
+    ["    let c = array_filled::<u64, 3>(value: 0_u64);", "    let j = 0_u64;", "    for (", "      q in 0_u64..3_u64,",
+      "      invariant low: i <= 2_u64,", "      invariant below: j <= q", "    ) {", "      let v = c[j];",
+      "      set j = q;", "    }"]
+
+/-- A statement after a call of `ask`, whose block states `low` and then runs
+`use_`. The call alone says that `k` is below three. -/
+def stated (use_ : List String) : Source :=
+  programOf (["fn ask(k: u64) -> result: unit pure contract {", "  ensures k < 3_u64;", "} {", "  if k < 3_u64 {",
+    "    return unit;", "  }", "  loop {", "  }", "}", "fn write(k: u64) -> result: unit pure {",
+    "  let a = array_filled::<u64, 3>(value: 0_u64);", "  ask(k: k);", "  if k != 1_u64 {", "    let gap = 0_u64;",
+    "    invariant low: k <= 2_u64;"] ++ use_ ++ ["  }", "  return unit;", "}"])
+
+/-- An iteration that needs `o + words <= e`, which follows from the product of
+`words` and a comparison, and is stated with the steps `steps`. -/
+def scaled (steps : List String) : Source :=
+  programOf (["fn rows(words: u64, m: u64) -> result: unit pure contract {", "  requires words <= 8_u64;",
+    "  requires m <= 8_u64;", "} {", "  for (i in 0_u64..m) {", "    let o = words * i;", "    let e = words * m;",
+    "    let gap = 0_u64;", "    invariant fits: o + words <= e" ++ (if steps.isEmpty then ";" else " {")] ++
+    steps.map ("      " ++ ·) ++ (if steps.isEmpty then [] else ["    }"]) ++
+    ["    let last = o + words;", "    let left = e - last;", "  }", "  return unit;", "}"])
+
 #eval show IO Unit from do
   let proved : List (String × List String) := [
     ("a computed offset", owed (computed 3) "main" (.iteration [1])),
@@ -60,16 +91,31 @@ def boundInBody : Source :=
     ("a run that starts at the statement", owed asked "write" (.statement [2] [2])),
     ("a bound in the body", owed boundInBody "fill" (.iteration [0])),
     ("a loop as a member of a run", owed (computed 3) "main" (.statement [1] [1])),
+    ("what an inner loop's invariant gives",
+      owed (inner ["q in 0_u64..3_u64,", "invariant below: j <= q"]) "main" (.iteration [1])),
+    ("the same where the invariant rests on another of the header",
+      owed (inner ["q in 0_u64..3_u64,", "invariant low: j <= 2_u64,", "invariant below: j <= q"]) "main" (.iteration [1])),
+    ("a local invariant the member does not derive and nothing needs", owed (stated []) "write" (.statement [1] [2])),
+    ("what a local invariant's steps give", owed (scaled ["use words times (i + 1_u64 <= m);"]) "rows" (.iteration [0])),
     ("an iteration inside a member", owed (computed 3) "main" (.iteration [1]) [.statement [1] [1]])]
   let refused : List (String × List String) := [
     ("a computed offset past the end", owed (computed 2) "main" (.iteration [1])),
     ("fill without its requirement", owed secondCaseUnboundSource "fill" (.iteration [0])),
+    ("an inner invariant that says nothing of the subscript", owed (inner ["q in 0_u64..3_u64,", "invariant some: 0_u64 <= q"]) "main" (.iteration [1])),
+    ("a subscript that needs a local invariant the member does not derive",
+      owed (stated ["    let v = a[k];"]) "write" (.statement [1] [2])),
+    ("the same difference without the invariant's steps", owed (scaled []) "rows" (.iteration [0])),
     ("a bound an earlier member establishes", owed asked "write" (.statement [1] [2]))]
   -- What only the loop's own header gives is the subscript's bound: nothing else
   -- of the iteration is left unproved.
   let own := owed ownInvariant "fill" (.iteration [0])
   let named := !own.isEmpty && own.all fun x => x.startsWith "an obligation at [0, 0, 0],"
-  let problems := (if named then [] else [s!"a bound only the loop's own invariant gives: {own}"]) ++
+  -- Of the inner loop's two invariants the member derives the one its subscript
+  -- needs, and not the one that the iterations before it say.
+  let one := owed innerOfStopping "fill" (.iteration [0])
+  let kept := one.length == 1 && one.all fun x => x.startsWith "an invariant of a header at [0, 0, 2],"
+  let problems := (if kept then [] else [s!"an inner invariant that only the iterations before it give: {one}"]) ++
+    (if named then [] else [s!"a bound only the loop's own invariant gives: {own}"]) ++
     (proved.filter fun x => !x.2.isEmpty).map (fun x => s!"{x.1}: {x.2}") ++
     (refused.filter fun x => x.2.isEmpty).map fun x => s!"{x.1}: proved"
   IO.println s!"refused: {refused}"
@@ -80,11 +126,6 @@ def boundInBody : Source :=
 The relation `e != c`, asked by an invariant one statement after the joins of
 the two values, so that both joins are in its problem. DER-1 probes a join's
 choice, and what a case says is what the facts under that input state. -/
-
-def branchParams (src : Source) : SourceStateParams (siteStateSetting src) :=
-  { siteStateParams src with
-    localInvariant := fun f q => (stmtAt f.body q).bind fun s =>
-      if s.stmt.prod == "invariant_stmt" then RelRead.localInvariant s.stmt else none }
 
 /-- `x` takes its value from one of two branches on `at_ < 10`. -/
 def chosen (x at_ : String) (first second : List String) : List String :=
@@ -99,11 +140,7 @@ def refusedOf (body : List String) : Nat × Nat :=
   match src.fn? "pair" with
   | none => (0, 0)
   | some f =>
-    let c := settledFn secondCaseParams (branchParams src) src (stepBound f) f
-    let code : SrcCode (siteStateSetting src) :=
-      { table := c.table, nexts := c.nexts, order := topo c.table, arrivals := c.arrivals, joins := c.joins,
-        predecessors := c.preds, opened := c.opened, starts := c.starts, objects := c.objects,
-        entryReads := c.entryReads, exits := c.exits, unsettled := if c.settled then [] else [f.name] }
+    let code := siteSym secondCaseParams src f
     let owed := code.table.filter fun x => match x.2 with
       | .invariant .. => true
       | _ => false

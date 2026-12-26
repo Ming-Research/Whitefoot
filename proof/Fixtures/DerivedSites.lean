@@ -33,13 +33,13 @@ def words : List String := ["  let x = 0_u64;", "  let y = 0_u64;"]
 /-- Two array writes at written offsets, after the array. -/
 def two (i j : Nat) : Source := mainOf [array "a" 3, s!"  set a[{i}_u64] = 1_u64;", s!"  set a[{j}_u64] = 2_u64;"]
 
-/-- `ask` returns only where its argument is below three, and `write` writes the
-element at its own after the statements `before`. -/
-def bounded (before : List String) : Source :=
+/-- `ask` returns only where its argument is below three. `write` calls it after
+the statements `before`, and the statements `after` follow. -/
+def bounded (before : List String) (after : List String := ["  set a^[k] = 1_u64;"]) : Source :=
   programOf (["fn ask(k: u64) -> result: unit pure contract {", "  ensures k < 3_u64;", "} {", "  if k < 3_u64 {",
     "    return unit;", "  }", "  loop {", "  }", "}",
     "fn write(a: &Array<u64, 3>, k: u64) -> result: unit writes(a) {"] ++ before ++
-    ["  ask(k: k);", "  set a^[k] = 1_u64;", "  return unit;", "}"])
+    ["  ask(k: k);"] ++ after ++ ["  return unit;", "}"])
 
 /-- Each iteration writes its own element after an inner loop with the header
 `header`, which reads the element at `x`. -/
@@ -47,9 +47,25 @@ def held (header : List String) (x : String) : Source :=
   mainOf ([array "a" 3, array "c" 3] ++ times 3 (["    let j = 0_u64;"] ++ header ++
     [s!"      let v = c[{x}];", "      set j = q;", "    }", "    set a[i] = j;"]))
 
-/-- An inner loop over `q` whose invariant nothing in the program needs. -/
-def noted : List String :=
-  ["    for (", "      q in 0_u64..3_u64,", "      invariant below: j <= q", "    ) {"]
+/-- An inner loop over `q` with an invariant. -/
+def noted (invariant_ : String) : List String :=
+  ["    for (", "      q in 0_u64..3_u64,", "      invariant below: " ++ invariant_, "    ) {"]
+
+/-- A loop whose invariant says that `k` is below `n`. -/
+def low (n : String) : List String :=
+  ["  for (", "    q in 0_u64..3_u64,", "    invariant low: k < " ++ n, "  ) {", "    let v = q;", "  }"]
+
+def unlessBelow : List String := ["  if 3_u64 <= k {", "    return unit;", "  }"]
+
+/-- A call after which `words` is at least one, then a loop whose certificate
+needs that, with the requirement `clause`. -/
+def rows (clause : String) : Source :=
+  programOf (["fn need(w: u64) -> result: unit pure contract {", "  ensures 1_u64 <= w;", "} {", "  if 1_u64 <= w {",
+    "    return unit;", "  }", "  loop {", "  }", "}",
+    "fn fill(a: &Array<u64, 64>, words: u64) -> result: unit writes(a) contract {", "  requires words <= 8_u64;"] ++
+    (if clause.isEmpty then [] else [clause]) ++ ["} {", "  need(w: words);", "  for (", "    i in 0_u64..8_u64,",
+      "    apart(p, q) {", "      use words times (p + 1_u64 <= q);", "    }", "  ) {", "    let o = words * i;",
+      "    if o < 64_u64 {", "      set a^[o] = i;", "    }", "  }", "  return unit;", "}"])
 
 /-- `r` leads to `a`, and each iteration writes its own element of `x`. -/
 def through (x : String) : Source :=
@@ -78,10 +94,21 @@ def expected : List (String × Source × List Listed) := [
   ("an offset each iteration computes alike",
     mainOf (array "a" 3 :: times 3 ["    let k = i - i;", "    set a[k] = i;"]), []),
   ("a bound only an earlier member establishes", bounded [], []),
-  ("the same bound before the run", bounded ["  if 3_u64 <= k {", "    return unit;", "  }"], [([1], 2, .run)]),
-  ("a member whose obligation needs its inner loop's invariant (#2138)", held noted "j", [([0], 2, .run)]),
-  ("a member whose inner loop states an invariant nothing needs (#2138)", held noted "q",
+  ("the same bound before the run", bounded unlessBelow, [([1], 2, .run)]),
+  ("a member whose obligation needs its inner loop's invariant", held (noted "j <= q") "j",
+    [([0], 2, .run), ([2], 1, .loop)]),
+  ("a member whose inner loop states an invariant nothing needs", held (noted "j <= q") "q",
+    [([0], 2, .run), ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)]),
+  ("one whose inner loop states what does not hold", held (noted "j < q") "q",
     [([0], 2, .run), ([2, 0, 1, 0, 0], 2, .run)]),
+  ("an inner invariant that only an earlier member gives", bounded [] (low "3_u64"), [([1], 1, .loop)]),
+  ("the same given before the run", bounded unlessBelow (low "3_u64"), [([1], 2, .run), ([2], 1, .loop)]),
+  ("a local invariant that only an earlier member gives, which nothing needs",
+    bounded [] ["  if k != 7_u64 {", "    let gap = 0_u64;", "    invariant low: k < 3_u64;", "  }"], [([0], 2, .run)]),
+  ("one that a subscript needs",
+    bounded [] ["  if k != 7_u64 {", "    let gap = 0_u64;", "    invariant low: k < 3_u64;", "    set a^[k] = 1_u64;", "  }"], []),
+  ("an inner certificate that only an earlier member's fact gives", rows "", [([1], 1, .certified)]),
+  ("the same given by a requirement", rows "  requires 1_u64 <= words;", [([0], 2, .run), ([1], 1, .certified)]),
   ("a bound the inner binder's range gives", held ["    for (q in 0_u64..3_u64) {"] "q",
     [([0], 2, .run), ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)]),
   ("an offset no fact bounds", mainOf (array "a" 3 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]), []),

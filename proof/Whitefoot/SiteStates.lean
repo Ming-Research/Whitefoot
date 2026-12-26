@@ -1,5 +1,7 @@
 import Whitefoot.SecondCaseState
+import Whitefoot.StateReading
 import Whitefoot.StateJudgments
+import Whitefoot.Certificate
 
 /-!
 # The state a member of an overlap site is judged in (PAR-1, PAR-2)
@@ -21,11 +23,14 @@ A member of a site inside another member is judged on that member's code, so
 both layers' earlier members are left out, as [PAR-1] asks of the two taken
 together.
 
-No invariant is read here (`siteStateParams`): a fact that rests on one, an
-inner loop's included, is not used, and a member that states one owes an
-obligation this file does not form, which counts as not proved. That is a limit
-of this reading and not [PAR-1]'s: there an invariant of a member is a fact of
-the member where it is proved again, and a local one is no obligation (#2138).
+An invariant a member states is a fact of the member only where the member
+proves it again by itself [PAR-1]. A local one enters where it is derived, with
+its certificate's steps, and is no obligation of the member. The header
+invariants of a loop inside the member are the most that its entering state and
+each next-header input derive with only one another as facts (`undrawn`), and
+one that is not among them, or that does not read, is an obligation not proved.
+A local invariant whose certificate names a range fact or a type's invariant is
+not derived here, since no lookup of [PRF-2] is made (#2149).
 
 What types and declarations give is the second whole program's reading
 (`SecondCaseState.lean`), over any source, with the effect rows the source's
@@ -128,9 +133,32 @@ def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : Strin
   else (readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args).map fun occ =>
     .occurrence (Inventory.of []) [] (withIntervals st args occ)
 
-/-- What the symbolic code reads of a source's types and declarations. It is
-given no invariant, and no loop's certificate, whose steps are judged at two
-iterations (`CertifiedAt.judge`). -/
+/-! ## Invariants -/
+
+/-- The type of a name in scope, `scope` being the bindings in scope by source
+name. -/
+def scopedTy (src : Source) (f : SourceFn) (scope : List (String × String)) (x : String) : Option MT :=
+  (scope.lookup x).bind (secondCaseBindings src f).lookup
+
+/-- Each invariant the header of the loop at a position writes, its measures
+read by the types of the names in scope there, or none for one that does not
+read [REL-1, STATE-5]. -/
+def headerReads (src : Source) (f : SourceFn) (q : SPos) : List (Option HeaderInvariant) :=
+  match stmtAt f.body q with
+  | some s => (s.stmt.kids.filter (·.prod == "header_invariant")).map fun n =>
+      (RelRead.headerInvariant n).map (·.measures secondCaseRelSetting (scopedTy src f (headerScope f q s)))
+  | none => []
+
+/-- The local invariant the statement at a position is [REL-1]. -/
+def localRead (src : Source) (f : SourceFn) (q : SPos) : Option LocalInvariant :=
+  (stmtAt f.body q).bind fun s =>
+    if s.stmt.prod == "invariant_stmt" then
+      (RelRead.localInvariant s.stmt).map (·.measures secondCaseRelSetting (scopedTy src f (scopeAt f q)))
+    else none
+
+/-- What the symbolic code reads of a source's types and declarations, its
+invariants among them. It is given no loop's separation certificate, whose
+steps are judged at two iterations (`CertifiedAt.judge`). -/
 def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) where
   entry f := ((secondCaseStateParams src).entry f).map fun e =>
     { fn := e.fn, params := e.params, contract := e.contract, ctx := {}, ranges := e.ranges }
@@ -141,8 +169,8 @@ def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) wh
   exprTy := secondCaseExprTy src
   refOf := firstCaseRefOf
   stateOf := fun _ => none
-  headerInvariants _ _ := []
-  localInvariant _ _ := none
+  headerInvariants f q := (headerReads src f q).filterMap id
+  localInvariant := localRead src
   separation _ _ := none
   rowReading := siteRowReading src
 
@@ -154,8 +182,68 @@ def siteSym (prm : RowParams) (src : Source) (f : SourceFn) : SrcCode (siteState
     predecessors := c.preds, opened := c.opened, starts := c.starts, objects := c.objects,
     entryReads := c.entryReads, exits := c.exits, unsettled := if c.settled then [] else [f.name] }
 
-/-- The one derivation, of a source's states. -/
-def siteDerives (src : Source) : State (siteStateSetting src) → Obligation → Bool := ObligationProblem.derives
+/-- Whether the basis alone decides a clause in a state [DER-3], read as
+`ObligationProblem.derivesStated` reads it. -/
+def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
+  open ObligationProblem in
+  let us := g.readUses
+  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
+  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
+    statedShapedB g &&
+    match g.checkedValues σ m [] with
+    | some g' => (problemOf t (mappedTyped st t m us) [] false g' (made := mappedMade m us)).any fun p =>
+        decide p.WellFormed && Der.basis Der.TheoryChoice.first p
+    | none => false
+
+/-- The value a term names in a state, where it is a name. -/
+def valueNamed {σ : StateSetting} (st : State σ) : Term → Option String
+  | .name x =>
+    match (st.names.lookup x).bind st.rootVer with
+    | some ver => st.valueOf ver
+    | none => if st.isVal x then some (st.canon x) else none
+  | _ => none
+
+/-- Whether two terms name one value of a state. -/
+def sameValue {σ : StateSetting} (st : State σ) (s t : Term) : Bool :=
+  s.beq t ||
+    match valueNamed st s, valueNamed st t with
+    | some x, some y => x == y
+    | _, _ => false
+
+/-- The exact products a state has, each as its operands and its result. Where
+the step a product comes from is the member's, its domain is an obligation of the
+member, and is asked again here, so that no fact rests on it unproved. -/
+def heldProducts (src : Source) (st : State (siteStateSetting src)) : List (Term × Term × Term) :=
+  st.nodes.filterMap fun n =>
+    match n.kind with
+    | .val (.row r [x, y]) =>
+      if (rowKeyParts r).1 == "*" &&
+          (judgeRowAct (siteStateParams src) ObligationProblem.derives st r [x, y]).isEmpty then
+        some (.name x, .name y, .name n.name)
+      else none
+    | _ => none
+
+/-- What part L10 reads at a local invariant's certificate of a source. No
+invariant a type declares and no range fact is among it, so a step that names
+one fails here, and the invariant it stands under is no fact. -/
+def stepSetting (src : Source) : CertSetting (siteStateSetting src).toRelSetting
+    (stateDerivation (siteStateSetting src) ObligationProblem.derives) where
+  basis := fun (st : State (siteStateSetting src)) s => basisDecides st s
+  outcome := fun _ _ => (.unproved, "")
+  products := fun st => heldProducts src st
+  same := fun (st : State (siteStateSetting src)) s t => sameValue st s t
+  declared := fun _ => []
+  held := fun _ _ _ => none
+
+/-- What a certificate's place gives its steps in a state: the names live
+there. -/
+def stepScope (src : Source) (st : State (siteStateSetting src)) : Scope (siteStateSetting src).toRelSetting :=
+  { ctx := { live := st.names.filterMap fun (x, r) => ((st.rootVer r).bind st.tyOf).map (x, ·) } }
+
+/-- The one derivation, of a source's states, an obligation with a certificate
+judged with its steps [PRF-1]. -/
+def siteDerives (src : Source) : State (siteStateSetting src) → Obligation → Bool :=
+  (certified (stepSetting src) (stepScope src)).derives
 
 /-! ## A member by itself -/
 
@@ -198,19 +286,25 @@ def code (m : SoloMember) (fn : String) (c : SrcCode σ) : SrcCode σ :=
 /-- Whether a point is one of the member's. -/
 def holds (m : SoloMember) (fn : String) (p : SPt) : Bool := p.fn == fn && m.region.isPrefixOf p.pos
 
-/-- Whether a statement of the member states an invariant or a certificate,
-whose own obligations [REL-6, PAR-3] this file does not form (#2138). -/
-def statesProof (m : SoloMember) (f : SourceFn) : Bool :=
-  (fnPositions f).any fun p => m.region.isPrefixOf p &&
-    (stmtAt f.body p).any fun s =>
-      s.stmt.own.any fun n => ["invariant_stmt", "header_invariant", "apart_clause"].contains n.prod
+/-- The loops inside the member with an invariant in the header that is not
+derived by the member itself: `c`, the code the member is judged on, has fewer
+there than the source writes [PAR-1, REL-6]. -/
+def refusedHeaders (m : SoloMember) (src : Source) (f : SourceFn) (c : SrcCode (siteStateSetting src)) : List SPt :=
+  c.table.filterMap fun (p, i) =>
+    match i with
+    | .header _ _ h =>
+      if m.holds f.name p && h.invariants.length < (headerReads src f p.pos).length then some p else none
+    | _ => none
 
 /-- What keeps a member's obligations from being proved, each by what it is
 and where, on the code `c` the member is entered in (`code`): a point with no
 state or no way on, a call or a step that is not formed, an obligation of an
 operation, a subscript, a run of elements or a call that the one derivation
-does not derive, or an invariant or a certificate of its own. Nothing here says
-that every obligation was read and derived. -/
+does not derive, or an invariant in the header of a loop inside it. A local
+invariant is no obligation of the member: it is one of the source in order, and
+where the member does not derive it, it is no fact. A separation certificate
+inside it is judged apart (`SourceSite.members`). Nothing here says that every
+obligation was read and derived. -/
 def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
     (c : SrcCode (siteStateSetting src)) : List String :=
   let sp := siteStateParams src
@@ -219,7 +313,7 @@ def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
   let mine := m.holds f.name
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
   let judged := rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives
-  (if m.statesProof f then ["an invariant or a certificate"] else []) ++
+  (m.refusedHeaders src f c).map (at_ "an invariant of a header") ++
     (if c.unsettled.isEmpty then [] else ["a header with no description"]) ++
     (if states.any fun x => mine x.1 then [] else [s!"no state at {m.region}"]) ++
     ((incompleteFlow prm src c states).map SPt.of |>.filter mine).map (at_ "no way on") ++
@@ -237,10 +331,69 @@ def owesNothing (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
 
 end SoloMember
 
+/-- The code with some header invariants left out, each named by its header and
+its number among those of `c`. -/
+def SrcCode.without {σ : StateSetting} (c : SrcCode σ) (dropped : List (SPt × Nat)) : SrcCode σ :=
+  if dropped.isEmpty then c
+  else { c with table := c.table.map fun (p, i) => (p, match i with
+    | .header e acts h => .header e acts { h with
+        invariants := (h.invariants.zipIdx.filter fun x => !dropped.contains (p, x.2)).map (·.1) }
+    | _ => i) }
+
+/-- Of the headers inside a member, each invariant that its entering state or
+one of its next-header inputs does not derive in the states `c.without dropped`
+has, those dropped already among them [STATE-5, REL-6]. No other invariant of
+the header is a fact of either state. -/
+def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
+    (dropped : List (SPt × Nat)) : List (SPt × Nat) :=
+  let states := statesOf (c.without dropped) (siteDerives src)
+  c.table.flatMap fun (p, i) =>
+    match i with
+    | .header e acts h =>
+      if !m.holds fn p then []
+      else
+        let nexts := ((c.nexts.lookup p).getD []).map fun (q, acts) => (states.lookup q).map (·.applyAll acts)
+        h.invariants.zipIdx.filterMap fun (inv, k) =>
+          let one := { h with invariants := [inv] }
+          let holds := !dropped.contains (p, k) &&
+            ((states.lookup e).map (·.applyAll acts)).any (fun st => one.batch.all (siteDerives src (baseBatchState st h))) &&
+            nexts.all fun st => st.any fun st => one.batch.all (siteDerives src (nextBatchState st h))
+          if holds then none else some (p, k)
+    | _ => []
+
+/-- The code of a member with only those invariants of the loops inside it that
+the member derives by itself: all of them to begin with, and each round without
+those the round before did not derive, until all that are left are derived with
+those left [PAR-1]. That is the most there are, since leaving a fact out derives
+nothing more. A round that goes on leaves one out, so `fuel` above their number
+is enough. -/
+def undrawn (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src)) :
+    Nat → List (SPt × Nat) → SrcCode (siteStateSetting src)
+  | 0, dropped => c.without dropped
+  | fuel + 1, dropped =>
+    let next := underived src fn m c dropped
+    if next.length == dropped.length then c.without dropped else undrawn src fn m c fuel next
+
+/-- How many header invariants the loops inside a member have. -/
+def innerInvariants {σ : StateSetting} (fn : String) (m : SoloMember) (c : SrcCode σ) : Nat :=
+  (c.table.map fun (p, i) =>
+    match i with
+    | .header _ _ h => if m.holds fn p then h.invariants.length else 0
+    | _ => 0).sum
+
+/-- The code entered through one member, with the invariants inside it that it
+derives by itself. Without one there is nothing to derive. -/
+def enter (src : Source) (fn : String) (c : SrcCode (siteStateSetting src)) (m : SoloMember) :
+    SrcCode (siteStateSetting src) :=
+  let c := m.code fn c
+  match innerInvariants fn m c with
+  | 0 => c
+  | n => undrawn src fn m c (n + 1) []
+
 /-- The code a member is judged on: the function's own, entered through each
 enclosing member in turn, the outermost first, and then through the member. -/
 def soloCode (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember) :
     SrcCode (siteStateSetting src) :=
-  ms.foldl (fun c m => m.code f.name c) (siteSym prm src f)
+  ms.foldl (enter src f.name) (siteSym prm src f)
 
 end Kernel

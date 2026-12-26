@@ -103,13 +103,23 @@ def SourceSite.view (src : Source) (s : SourceSite) (ms : List (Member SitePlace
     | _ => none
   | _, _ => none
 
+/-- Whether the separation certificate of each loop inside a site's member is
+one the member proves by itself: an obligation of the member [PAR-1], which its
+other obligations (`SoloMember.owesNothing`) leave out. It is judged on the code
+the member is judged on. -/
+def SourceSite.certificatesHold (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
+  (src.fn? s.fn).all fun f => s.solo.all fun m => (fnPositions f).all fun p =>
+    let l : CertifiedAt := { f, loop := p, outer := s.outer ++ [m] }
+    !m.region.isPrefixOf p || l.clause.isNone || l.verdict prm src == .holds
+
 /-- Whether the judgment permits a site's members to overlap: each has a view,
 and [PAR-1], [PAR-2] or [PAR-3] permits the site of those views. A member that
 waits or leaves its statement is refused before any obligation is asked. -/
 def sitePermitted (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
   match s.members prm src with
   | some ms => ms.all (fun x => !x.1.mayWait && !x.1.leaves) &&
-      (s.view src (ms.map (·.1))).any (·.permits (judgesOf prm src ms (s.loops src)))
+      (s.view src (ms.map (·.1))).any fun v =>
+        v.permits (judgesOf prm src ms (s.loops src)) && s.certificatesHold prm src
   | none => false
 
 /-- How many statements from index `i` of the block at `b` of `f` the
