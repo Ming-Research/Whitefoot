@@ -2038,7 +2038,7 @@ default alone, since every index names a child [PRE-1]. -/
 inductive HeldShape where
   | whole (h : Held)
   | agg (heap : Bool) (tag : Nat) (width : Nat)
-  | map (numbers : Bool)
+  | map (numbers : EntryDefault)
 
 /-- The shape of a held value (`HeldShape`). -/
 def Held.shape : Held → HeldShape

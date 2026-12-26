@@ -83,16 +83,13 @@ private theorem empty_keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : O
   intro ps hp
   subst hp
   have back := Sparse.unpack_pack hu
-  cases ps with
-  | nil => simp [EmptyParts, Parts.handles, Parts.allocations]
-  | vacant r =>
-    subst back
-    change (Owned.agg false 1 (.vacant r)).releaseWork = false at hw
-    exact (empty_agg.mp hw).2
-  | full x r =>
-    subst back
-    change (Owned.agg false 1 (.full x r)).releaseWork = false at hw
-    exact (empty_agg.mp hw).2
+  by_cases empty : ps = .nil
+  · subst empty
+    simp [EmptyParts, Parts.handles, Parts.allocations]
+  rw [Sparse.unpack_present empty] at back
+  subst back
+  change (Sparse.present s.numbers ps).releaseWork = false at hw
+  simpa [Owned.releaseWork, Sparse.present_handles, Sparse.present_allocations, EmptyParts] using hw
 
 /-- Removing one part of an aggregate or one entry of a map. -/
 private theorem remove_one {v w : Owned} {i : Nat} (hs : v.setAt [i] none = some w) :

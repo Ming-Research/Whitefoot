@@ -29,7 +29,9 @@ theorem sameParts_refl : ∀ a : Parts, Parts.same a a = true
 
 theorem sameSparse_refl : ∀ a : Sparse, Sparse.same a a = true
   | .nil _ => by simp [Sparse.same]
-  | .cell g p r => by simp [Sparse.same, sameParts_refl p, sameSparse_refl r]
+  | .cell g p r => by
+    have entry : r.numbers.sameEntry p p = true := by cases r.numbers <;> simp [EntryDefault.sameEntry]
+    simp [Sparse.same, sameParts_refl p, sameSparse_refl r, entry]
 end
 
 /-! ## Types of the terms that have a value -/

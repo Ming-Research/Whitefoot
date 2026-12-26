@@ -1014,13 +1014,13 @@ def Family.Holds (T : Owned → Prop) : Family → Option Held → Prop
   | .mark _, _ => True
 
 /-- The default of the keyed component a read gives (`Sparse.numbers`). -/
-def keyedRead : Option Held → Option Bool
+def keyedRead : Option Held → Option EntryDefault
   | some (.owned (.keyed s)) => some s.numbers
   | _ => none
 
 /-- The default of the keyed component the last step of a place selects into,
 where it selects into one. -/
-def Store.selectsEntry (s : Store) (p : Place) : Option Bool :=
+def Store.selectsEntry (s : Store) (p : Place) : Option EntryDefault :=
   if p.path.isEmpty then none else keyedRead (s.get? ⟨p.root, p.path.dropLast⟩)
 
 /-- Whether the component a place selects into takes a value there: a map's
