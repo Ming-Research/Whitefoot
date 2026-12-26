@@ -849,6 +849,7 @@ import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingAbove
+import Whitefoot.OwnProofs.ReleasedOwners
 import Whitefoot.OwnProofs.WritableStates
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
@@ -1327,6 +1328,7 @@ import Whitefoot.DescribeProof.Forms.Arms
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Returning.Points
 import Whitefoot.DescribeProof.Forms.Returning.Quiet
+import Whitefoot.DescribeProof.Forms.Returning.Releasing
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating

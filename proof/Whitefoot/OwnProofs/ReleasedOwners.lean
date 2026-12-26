@@ -1,0 +1,59 @@
+import Whitefoot.OwnProofs.ReferenceNames
+import Whitefoot.OwnProofs.WaitingAbove
+
+/-!
+# What a scope exit releases holds no reference (part L4, #2124)
+
+`wholeBindingReleaseHoldsNoRef` says this of the machine in which the release
+is the next step. `scope_owned` says it of the store the row leaves, before any
+release is done: the bindings a scope exit queues are no reference variables of
+the function, no entry copies and no argument temporaries (`ExitHistory.Due`),
+and only under such names does an activation hold a reference
+(`ReferenceNames.Names`).
+-/
+
+namespace Kernel
+namespace ReferenceNames
+
+open ExitHistory
+
+variable {C P Ty : Type} [DecidableEq Ty] [Code C P] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+  {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+
+/-- The binding of a release a scope exit queues holds no reference in the
+store the row leaves. -/
+theorem scope_owned {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P} (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es (.scopeExit ends rs n)) :
+    ∀ x ∈ rs, ∀ h, u.root? x.1.root = some h → h.targets = none := by
+  intro x mem h held
+  obtain ⟨callers, frames⟩ := run.2.2.2.2.2
+  obtain ⟨i, lt, at_⟩ := List.mem_iff_getElem.1 mem
+  have cut : (queued rs).drop i = Pending.release x.1 x.2 :: queued (rs.drop (i + 1)) := by
+    unfold queued
+    rw [← List.map_drop, List.drop_eq_getElem_cons lt, at_]
+    rfl
+  have due := scope_due reach run res callers i _ _ cut
+  obtain ⟨y, whose⟩ := scope_places reach run res x mem
+  rcases due with ⟨k, o, eq⟩ | ⟨g, cs, eq, z, root, entry, arg, _, ⟨fn, j, b, pt, hb, own⟩, _⟩ | ⟨_, none_, _⟩
+  · rw [eq] at whose
+    cases k <;> cases whose
+  · have same := (List.cons.inj eq).1
+    subst same
+    have before : NamesAt R m.store f := WaitingAbove.at_top (nameTracking R) reach run frames
+    obtain ⟨fn', b', node, hb', names, k, point⟩ := row_names reach run res before
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
+    obtain rfl := Option.some.inj (hb.symm.trans hb')
+    cases ht : h.targets with
+    | none => rfl
+    | some ts =>
+      exfalso
+      rw [root] at held
+      obtain ⟨r, sel⟩ := selects_some ht
+      rcases names z r ⟨h, ts, held, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩ | ⟨i, eq⟩
+      · exact own t decl
+      · exact entry y eq
+      · exact arg i eq
+  · cases none_
+
+end ReferenceNames
+end Kernel
