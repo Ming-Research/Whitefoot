@@ -19,6 +19,21 @@ jobs:
           perl ../.github/run-check.pl trial cargo clippy --all-targets --locked --offline --keep-going -- -D warnings > "$RUNNER_TEMP/log" 2>&1 && status=0 || status=$?
           grep -E '^(error|warning)' -A9 "$RUNNER_TEMP/log" | grep -vE '^ *\|$' | head -900 || true
           exit $status
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_GATE_LTO: 'off'
+    steps:
+      - uses: actions/checkout@v7
+      - name: toolchain
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: probe
+        run: |
+          cd compiler
+          perl ../.github/run-check.pl trial cargo test --profile gate --locked --offline --lib tmp_probe -- --nocapture > "$RUNNER_TEMP/log" 2>&1 && status=0 || status=$?
+          sed -n '/PROBE\|^error/,$p' "$RUNNER_TEMP/log" | cut -c1-900 | head -400
+          exit $status
   part:
     needs: check
     strategy:

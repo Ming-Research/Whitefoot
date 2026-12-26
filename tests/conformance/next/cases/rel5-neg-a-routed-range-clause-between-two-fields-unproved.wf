@@ -5,7 +5,7 @@ enum Cut {
 
 fn cut(row: &[u64], at: u64) -> result: Cut reads(row) contract {
   requires at < row^.len;
-  ensures when At(low: low, high: high): forall zero(k in low..high): row^[k] == 0_u64;
+  ensures when At(low: first, high: second): forall zero(k in first..second): row^[k] == 0_u64;
 } {
   if row^[at] == 1_u64 {
     let next = at + 1_u64;

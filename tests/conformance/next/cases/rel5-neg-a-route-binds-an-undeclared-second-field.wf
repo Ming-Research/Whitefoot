@@ -4,7 +4,7 @@ enum Span {
 }
 
 fn span(a: u64) -> result: Span pure contract {
-  ensures when Range(low: low, top: top): low <= top;
+  ensures when Range(low: first, top: second): first <= second;
 } {
   return Span::Range(low: a, high: a);
 }

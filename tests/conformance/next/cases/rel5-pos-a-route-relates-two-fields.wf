@@ -4,7 +4,7 @@ enum Span {
 }
 
 fn span(a: u64, b: u64) -> result: Span pure contract {
-  ensures when Range(low: low, high: high): low <= high;
+  ensures when Range(low: first, high: second): first <= second;
 } {
   if a < b {
     return Span::Range(low: a, high: b);
@@ -15,8 +15,8 @@ fn span(a: u64, b: u64) -> result: Span pure contract {
 fn main() -> status: std::process::ExitStatus pure {
   let made = span(a: 2_u64, b: 5_u64);
   match made {
-    Range(low: low, high: high) => {
-      let width = high - low;
+    Range(low: first, high: second) => {
+      let width = second - first;
       let code = cvt.wrap::<u64, u8>(width);
       return std::process::exit_status(code: code);
     }

@@ -50,6 +50,7 @@ mod ring_elements;
 mod self_containment;
 mod sources;
 mod truth_values;
+mod tmp_probe;
 mod type_invariants;
 mod variants;
 mod window_measures;

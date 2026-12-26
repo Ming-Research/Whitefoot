@@ -1,4 +1,4 @@
-fn needs(row: &[u64], lo: u64, hi: u64) -> result: unit reads(row) contract {
+fn needs(row: &[u64], lo: u64, hi: u64) -> result: unit pure contract {
   requires lo < hi;
   requires hi <= row^.len;
   requires forall zero(k in lo + 1_u64..hi - 1_u64): row^[k] == 0_u64;
