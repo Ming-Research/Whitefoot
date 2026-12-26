@@ -63,7 +63,7 @@ theorem points_plain (h : DescribePremises w permits src env start received)
     · rfl
   · intro m s st f store evs ctl run plain row
     have settle := siteCode_rowsSettle (c := R.started src start received) h.accepts.contexts h.contexts.sites
-      h.contexts.follow h.rows.texts
+      (sitesFollow_of_formed h.contexts.sites) h.rows.texts
     have good : (R.code src).Good f.point := by
       obtain ⟨reach, _, found, _, _, _, frames⟩ := run
       exact (SourceStops.settled settle reach st (List.mem_of_find?_eq_some found)).1 f
