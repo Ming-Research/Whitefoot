@@ -451,7 +451,7 @@ def StatesMeet {σ : StateSetting} {Ty : Type} (ownType : σ.Ty → Option Ty) (
 order, and after them, for each reference parameter, the reference it passes,
 again, under the name of the binding that keeps what the parameter selected at
 the entry (`entryName`), as every call of the model binds (`Body.boundNames`,
-`entryArgsMatch`). -/
+`entriesPaired`). -/
 def Receives {T : Type} (params : List (String × T × Bool)) (args : List (String × Held)) : Prop :=
   (args.take params.length).map (·.1) = params.map (·.1) ∧
     args.drop params.length =
