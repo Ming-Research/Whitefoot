@@ -9,8 +9,8 @@
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::{assert_programs, laid_out};
 use super::nested_subscripts::Kept;
-use super::{MAIN, judge};
-use crate::{CompilationFailureKind, RuleSet};
+use super::{MAIN, judge, span};
+use crate::RuleSet;
 use crate::semantic::judged_bindings::bindings;
 
 /// `{ clauses }` as a contract, and nothing for no clause [FN-8].
@@ -210,70 +210,64 @@ fn a_promise_over_a_range_owes_the_reads_of_its_ends_at_the_binding() {
     ]);
 }
 
-/// A range clause that concludes a domain query, or applies an operation to
-/// an element, which the derivation does not express, stops the program on
-/// either side of a binding: neither accepted nor rejected. A comparison or a
-/// disjunction in its place is judged.
+/// [FN-5, REL-1, REL-6] A range clause that concludes a domain query, a row
+/// of an element or a disjunction is judged on either side of a binding, and
+/// an interface member's that no binding uses stops nothing.
 #[test]
-fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
+fn a_binding_over_any_range_conclusion_is_judged() {
     let cells = "(a: &Array<u64, 2>) -> r: unit";
     let clause = |conclusion: &str| format!("forall room(k in 0_u64..2_u64): {conclusion};");
+    let known = "a^[k] <= 6_u64";
+    let given = format!("requires forall low(k in 0_u64..2_u64): {known};");
     let promised = |conclusion: &str| {
         let promise = format!("ensures {}", clause(conclusion));
-        bound(&format!("{cells} reads(a) contract {{ {promise} }}"), "keep", &format!("fn keep{cells} pure {{ return unit; }}"))
+        bound(
+            &format!("{cells} reads(a) contract {{ {given} {promise} }}"),
+            "keep",
+            &format!("fn keep{cells} pure contract {{ {given} }} {{ return unit; }}"),
+        )
     };
     let required = |conclusion: &str| {
         let requirement = format!("requires {}", clause(conclusion));
         bound(
-            &format!("{cells} reads(a) contract {{ requires forall low(k in 0_u64..2_u64): a^[k] <= 9_u64; }}"),
+            &format!("{cells} reads(a) contract {{ {given} }}"),
             "keep",
             &format!("fn keep{cells} pure contract {{ {requirement} }} {{ return unit; }}"),
         )
     };
-    let unbound = |conclusion: &str| format!("interface Make {{ fn make{cells} reads(a) contract {{ ensures {} }}; }}\n", clause(conclusion));
+    let unbound = |conclusion: &str| {
+        let member = format!("interface Make {{ fn make{cells} reads(a) contract {{ ensures {} }}; }}", clause(conclusion));
+        format!("{member}\nfn probe() -> r: unit pure {{ return unit; }}\n")
+    };
     // The layout is made by the active grammar, which lacks these conclusions.
     let place = "a^[k] <= 7_u64";
-    let verdict = |items: String, conclusion: &str| judge(&format!("{}{MAIN}", laid_out(&items).replace(place, conclusion)), RuleSet::Draft);
-    // The member's own clause stops at the clause or where it is bound, and
-    // the supplied function's at the binding.
-    let (query, applied) = ("a^[k] +defined 1_u64", "imin(a^[k], 9_u64) <= 9_u64");
-    let stops = [
-        ("a query, unbound", unbound(place), query),
-        ("a query promised", promised(place), query),
-        ("a query required", required(place), query),
-        ("an operation promised", promised(place), applied),
-        ("an operation required", required(place), applied),
-    ]
-    .map(|(name, items, conclusion)| {
-        let failure = verdict(items, conclusion).expect_err(name);
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{name}: {failure}");
-        (name, failure.kind_name().map(str::to_owned))
-    });
-    let expected = [
-        ("a query, unbound", "RelationForm"),
-        ("a query promised", "RelationForm"),
-        ("a query required", "UnjudgedBinding"),
-        ("an operation promised", "UnjudgedClause"),
-        ("an operation required", "UnjudgedBinding"),
-    ];
-    assert_eq!(stops, expected.map(|(name, kind)| (name, Some(kind.to_owned()))));
-    // The formal bounds each element by 9 where the function requires.
-    for (name, items, conclusion, rule) in [
-        ("a disjunction promised", promised(place), "bor(a^[k] <= 9_u64, a^[k] >= 9_u64)", None),
-        ("a disjunction promised that need not hold", promised(place), "bor(a^[k] <= 4_u64, a^[k] >= 9_u64)", Some("REL-6")),
-        ("a disjunction required", required(place), "bor(a^[k] <= 4_u64, a^[k] <= 9_u64)", None),
-        ("a disjunction required that need not hold", required(place), "bor(a^[k] <= 4_u64, a^[k] >= 9_u64)", Some("REL-6")),
+    let mut wrong = Vec::new();
+    // A row only a contract applies has no result fact [OP-17], so what is
+    // known of it is given.
+    for (known_of, holds, fails) in [
+        ("a^[k] <= 9_u64", "a^[k] +defined 1_u64", "a^[k] -defined 1_u64"),
+        ("a^[k] <= 9_u64", "cvt.defined::<u64, u8>(a^[k])", "bnot(cvt.defined::<u64, u8>(a^[k]))"),
+        ("imin(a^[k], 4_u64) <= 3_u64", "imin(a^[k], 4_u64) <= 4_u64", "imin(a^[k], 4_u64) <= 2_u64"),
+        ("a^[k] <= 9_u64", "bor(a^[k] <= 9_u64, a^[k] >= 9_u64)", "bor(a^[k] <= 4_u64, a^[k] >= 9_u64)"),
+        ("a^[k] <= 9_u64", "a^[k] <= 10_u64", "a^[k] <= 8_u64"),
     ] {
-        let failure = verdict(items, conclusion).err();
-        assert_eq!(failure.as_ref().map(|failure| failure.rule_id()), rule.map(Some), "{name}: {failure:?}");
+        for (name, items, conclusion, rule) in [
+            ("promised", promised(place), holds, None),
+            ("promised", promised(place), fails, Some("REL-6")),
+            ("required", required(place), holds, None),
+            ("required", required(place), fails, Some("REL-6")),
+            ("unbound", unbound(place), fails, None),
+        ] {
+            let source = format!("{}{MAIN}", laid_out(&items).replace(known, known_of).replace(place, conclusion));
+            let failure = judge(&source, RuleSet::Draft).err();
+            // The rejection is at the entry that binds the function.
+            let found = failure.as_ref().map(|failure| (failure.rule_id(), &source[span(failure)]));
+            if found != rule.map(|rule| (Some(rule), "make = keep;")) {
+                wrong.push(format!("{conclusion} {name}: expected {rule:?}, {}", failure.map_or_else(|| "accepted".to_owned(), |failure| failure.to_string())));
+            }
+        }
     }
-    assert_programs(vec![
-        ("a comparison promised, unbound", format!("{}\nfn probe() -> r: unit pure {{ return unit; }}\n", unbound("a^[k] <= 9_u64")), Accepted),
-        ("a comparison promised", promised("a^[k] >= 0_u64"), Accepted),
-        ("a comparison promised that need not hold", promised("a^[k] <= 9_u64"), Rejected("REL-6", "make = keep;")),
-        ("a comparison required", required("a^[k] <= 10_u64"), Accepted),
-        ("a comparison required that need not hold", required("a^[k] <= 8_u64"), Rejected("REL-6", "make = keep;")),
-    ]);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// [WAIT-1, FN-5] a waiting call through a parameter, made in place or

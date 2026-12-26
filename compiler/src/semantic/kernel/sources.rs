@@ -210,7 +210,7 @@ pub(crate) enum Unsupported {
     Unformed(String),
     /// No reachable block holds the record's instruction.
     Unreached,
-    /// A range goal or fact the derivation cannot express.
+    /// A range goal or fact with a read the state names no value for.
     RangeClause,
     /// A local invariant with a written certificate the certificate checker
     /// does not judge, and why: a range clause's target, a certificate the

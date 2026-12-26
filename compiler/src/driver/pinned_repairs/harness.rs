@@ -393,6 +393,7 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
         .chain(super::draft_relations::DRAFT_RELATIONS)
+        .chain(super::draft_oversized::DRAFT_OVERSIZED)
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(super::place_separations::DRAFT_SEPARATIONS)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
@@ -542,6 +543,7 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NoTwoVersions => "NoTwoVersions",
         RelationRefusal::NotAVariant => "NotAVariant",
         RelationRefusal::NotAnEqualityType => "NotAnEqualityType",
+        RelationRefusal::BinderOperand => "BinderOperand",
         RelationRefusal::BinderUnread => "BinderUnread",
         RelationRefusal::ManyBinders => "ManyBinders",
         RelationRefusal::ConflictingVariants => "ConflictingVariants",

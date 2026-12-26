@@ -449,7 +449,7 @@ impl TypeContext<'_> {
 
     /// [REL-5] the rejection at `node` of a postcondition no exit selects.
     fn unselected_at(&self, node: &NodePath) -> CheckStop {
-        match self.no_selected_exit(SemanticRule::Rel5, node) {
+        match self.no_selected_exit(node) {
             Ok(issue) => CheckStop::source_issue(issue),
             Err(stop) => stop,
         }
@@ -463,6 +463,10 @@ impl TypeContext<'_> {
         functions: &[&CheckedFunction],
         range: &RangeJudgment,
     ) -> Result<&Sources, Kept> {
+        #[cfg(test)]
+        if log::keeps(function) {
+            return Err(Kept::NoRun);
+        }
         let Ok(sources) = &self.draft_runs.get(&function.id).ok_or(Kept::NoRun)?.sources else {
             return Err(Kept::StateFailure);
         };
@@ -620,6 +624,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -678,6 +683,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -733,6 +739,7 @@ impl TypeContext<'_> {
             location: self.declarations.node_location(&record.site)?,
             kind,
             request: None,
+            unformed: None,
         })
     }
 
@@ -785,7 +792,7 @@ impl TypeContext<'_> {
         let Some((place, clause)) = relation_of(record) else {
             return Ok(issue);
         };
-        let SemanticIssue { rule, location, kind, request } = issue;
+        let SemanticIssue { rule, location, kind, request, unformed } = issue;
         Ok(match kind {
             SemanticIssueKind::UndischargedBoundsObligation {
                 residual,
@@ -806,8 +813,9 @@ impl TypeContext<'_> {
                     mechanical_fix,
                 },
                 request,
+                unformed: None,
             },
-            kind => SemanticIssue { rule, location, kind, request },
+            kind => SemanticIssue { rule, location, kind, request, unformed },
         })
     }
 
@@ -829,6 +837,7 @@ impl TypeContext<'_> {
                 mechanical_fix: repair,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -865,6 +874,7 @@ impl TypeContext<'_> {
                     .join("; or "),
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -919,6 +929,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -1387,7 +1398,7 @@ fn certificate_disposition(rejection: &Rejection) -> Option<DerivedDisposition> 
 /// thread, for a test that reads which functions the new checker decides.
 #[cfg(test)]
 pub(crate) mod log {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use super::{Kept, TypeContext};
     use crate::semantic::model::CheckedFunction;
@@ -1404,6 +1415,21 @@ pub(crate) mod log {
 
     thread_local! {
         static DECISIONS: RefCell<Option<Vec<(String, Decision)>>> = const { RefCell::new(None) };
+        static KEEPING: Cell<Option<&'static str>> = const { Cell::new(None) };
+    }
+
+    /// `run`'s result, where each function with a parameter named
+    /// `parameter` keeps the active verdict on this thread, as one the new
+    /// checker gives nothing of does.
+    pub(crate) fn keeping<T>(parameter: &'static str, run: impl FnOnce() -> T) -> T {
+        let before = KEEPING.with(|keeping| keeping.replace(Some(parameter)));
+        let result = run();
+        KEEPING.with(|keeping| keeping.set(before));
+        result
+    }
+
+    pub(super) fn keeps(function: &CheckedFunction) -> bool {
+        KEEPING.with(Cell::get).is_some_and(|name| function.parameters.iter().any(|parameter| parameter.name == name))
     }
 
     /// `run`'s result, with each decision the draft's acceptance made on

@@ -82,6 +82,14 @@ def ChapterParts : Prop := ChapterLaw fun σ =>
       (w' : Owned),
     σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → w.at? q = some w' → σ.typed w' ty' = true
 
+/-- A value of a type with the part a path selects replaced by a value of the
+path's type is one of the type [TYPE-12]. The value has each part the steps of a
+path reach (`ChapterPartPresent`), so the part replaced is there. -/
+def ChapterPartReplaced : Prop := ChapterLaw fun σ =>
+  ∀ (idx : String → Option Int) (w w' w'' : Owned) (ty ty' : σ.Ty) (path : SPath) (q : Path),
+    σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → σ.typed w' ty' = true →
+    w.setAt q (some w') = some w'' → σ.typed w'' ty = true
+
 /-- No measure is the whole value. -/
 def ChapterMeasureInside : Prop := ChapterLaw fun σ =>
   ∀ (ty : σ.Ty) (a : Owned) (m : String), σ.measurePath ty a m ≠ some []
@@ -129,6 +137,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (rowTruth : ChapterRowTruth) (rowQuery : ChapterRowQuery) (rowFactsNames : ChapterRowFactsNames)
     (rowFactsStable : ChapterRowFactsStable) (measureFactsNames : ChapterMeasureFactsNames)
     (measureFactsStable : ChapterMeasureFactsStable) (ranges : ChapterRanges) (parts : ChapterParts)
+    (partReplaced : ChapterPartReplaced)
     (measureInside : ChapterMeasureInside) (projectionRowSlots : ChapterProjectionRowSlots)
     (partPresent : ChapterPartPresent) (slotInside : ChapterSlotInside) (measurePresent : ChapterMeasurePresent)
     (equalValues : ChapterEqualValues) :
@@ -149,6 +158,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   ranges := ranges I L
   variants := ChapterInput.variants_law
   parts := parts I L
+  part_replaced := partReplaced I L
   measures := ChapterInput.measures_law
   const_bounds := ChapterInput.const_bounds
   range_ordered := ChapterInput.range_ordered

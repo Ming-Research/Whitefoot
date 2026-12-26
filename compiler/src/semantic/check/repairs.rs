@@ -42,6 +42,7 @@ use super::super::model::{
     CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
 };
 use super::super::overlap::recognize::visit_read_bindings;
+use super::super::kernel::relation::{Conjoined, Oversized};
 use super::super::places::{CapturedTerm, CapturedValue};
 use crate::NodePath;
 use crate::diagnostic_repairs::SeparationForm;
@@ -58,12 +59,15 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
 
 /// [REL-5] a written form the draft's rules do not form, by how it fails
 /// the rule's condition: each sentence names the source change at the
-/// refused form that lets the relation form. A relation of too many nodes,
-/// which the active rules accept, has none yet (#480).
-pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> Option<&'static str> {
+/// refused form that lets the relation form. Of a relation of too many nodes
+/// this is the sentence for a value; [`relation_too_large`] chooses where the
+/// relation may combine others or stand in a contract.
+pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> &'static str {
     use super::super::RelationRefusal;
-    Some(match reason {
-        RelationRefusal::TooManyNodes => return None,
+    match reason {
+        RelationRefusal::TooManyNodes => {
+            "where the value over the limit adds one value to itself, write the sum as one product by a constant, such as `4_u64 * x` for `x + x + x + x`"
+        }
         RelationRefusal::BareTruth => {
             "name the truth value the relation states: write it followed by `is True`, or by `is False` for its negation"
         }
@@ -98,6 +102,9 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::NotAnEqualityType => {
             "compare with `==` or `!=` only two values of one equality type, whose parts are integers and variant tags, and compare an integer field of other values on its own"
         }
+        RelationRefusal::BinderOperand => {
+            "apply the operation to an element the range variable selects, such as `v^[k]`, or compare the range variable itself: it has no integer type, so it is no operand of an operation"
+        }
         RelationRefusal::BinderUnread => {
             "read the invariant's binder in its relation, such as a field of it, or delete an invariant that states nothing about the type's values"
         }
@@ -107,8 +114,42 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::ConflictingVariants => {
             "read one variant of an element in a conclusion with its guards, and state each other variant in a conclusion of its own"
         }
+    }
+}
+
+/// [REL-2, REL-5] a relation of too many nodes, by what of it is over the
+/// count and the place that states it. Another truth combination than a
+/// conjunction has none where no parameter can carry its value.
+pub(super) const fn relation_too_large(form: Oversized, place: super::super::RelationPlace) -> Option<&'static str> {
+    use super::super::RelationPlace;
+    let contract = matches!(place, RelationPlace::Requirement | RelationPlace::Postcondition);
+    Some(match form {
+        Oversized::Value if contract => {
+            "where the value over the limit adds one value to itself, write the sum as one product by a constant, such as `4_u64 * x` for `x + x + x + x`; where it reads only the parameters, take it as a parameter of its own, which the caller computes"
+        }
+        Oversized::Value => relation_not_formed(super::super::RelationRefusal::TooManyNodes),
+        Oversized::Conjunction(Conjoined::Guard) => "write each conjunct as a guard of its own, separated by commas",
+        Oversized::Conjunction(Conjoined::Conclusion) => {
+            "write each conjunct as a conclusion of its own, separated by commas"
+        }
+        Oversized::Conjunction(Conjoined::Relation) => match place {
+            RelationPlace::Requirement | RelationPlace::Postcondition => "write each conjunct as a clause of its own",
+            RelationPlace::TypeInvariant => {
+                "where each conjunct reads the invariant's binder, write each as an invariant of its own"
+            }
+            RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant => {
+                "write each conjunct as an invariant of its own"
+            }
+        },
+        Oversized::Truth if contract => {
+            "where the truth value over the limit reads only the parameters, take it as a `Bool` parameter, which the caller computes, and write `is True` after its name"
+        }
+        Oversized::Truth => return None,
     })
 }
+
+/// [TYPE-7] an expression uses a run whole.
+pub(super) const RUN_READ_WHOLE: &str = "write `let q = r;` to alias the reference, `&r^[i]` to borrow one element, or `&r^[a..b]` to borrow a subrange";
 
 /// [REF-4] a relation's range step over a base that is no run of elements.
 pub(super) const RANGE_STEP_OVER_NO_RUN: &str = "delete the range step: a relation reads the value itself, or a field, an element or a measure its type has";
@@ -2145,7 +2186,7 @@ pub(in crate::semantic) fn certificate_repair(
         Alternative::MoveToJoin => PENDING_SPAWN.to_owned(),
         Alternative::FormStep { step, reason } => format!(
             "in the step `{step}`, {}",
-            relation_not_formed(*reason).expect("a reason with no repair offers no form-step")
+            relation_not_formed(*reason)
         ),
         Alternative::DeleteStep { step } => format!("delete the step `{step}`"),
         Alternative::BindUnsigned { multiplicity } => format!(

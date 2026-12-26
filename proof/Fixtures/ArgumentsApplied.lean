@@ -431,7 +431,7 @@ theorem no_summary : ∀ f ∈ prog, f.boundary.NamesNoSummary := by
   intro f mem
   unfold prog at mem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl <;> exact ⟨by decide +kernel, fun k mem => by cases mem⟩
+  rcases mem with rfl | rfl <;> exact ⟨by decide +kernel, by decide +kernel⟩
 
 theorem values (twice : Bool) : StartArgsAreValues (P := Pt) (code twice) := by
   intro pt act r s s' accs entry xs dest next walk h
@@ -827,7 +827,7 @@ theorem positions_kept (twice : Bool) (n : Machine Pt) : CoverPositionsKeptAt (c
       obtain rfl := List.append_cancel_left both
       subst eq
       exact Entry.positions e mem
-    | read k _ _ mem _ _ _ => cases (show k ∈ ([] : List Clause) from mem)
+    | read rd _ mem _ _ => exact absurd mem (no_contract_read rd)
   · intro m₀ s₀ st₀ g m₁ k w cv x ts us begins _ at₀ node
     obtain ⟨_, _, _, rfl⟩ := begins_at begins
     cases (calls at₀ (head_call twice)).symm.trans node
