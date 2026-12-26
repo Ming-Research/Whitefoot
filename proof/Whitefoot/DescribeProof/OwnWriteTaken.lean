@@ -150,7 +150,7 @@ theorem change_act (K : RowFacts R w permits src env m prior s f i j body fn b n
     · rw [event_of at_.2 (known_of_typed (.inl known))]
       exact after
   | through ref path wk ver =>
-    obtain ⟨kind, valid, resolves⟩ := stands
+    obtain ⟨kind, valid, resolves, _⟩ := stands
     obtain ⟨⟨t, only, goes⟩, gives⟩ := at_
     have at_ : WrittenAt st v a p h (.through ref path wk ver) := ⟨⟨t, only, goes⟩, gives⟩
     have into : WritesInto st v t.root (Act.through ref path wk ver : Act (R.setting src)) := ⟨t, only, rfl⟩

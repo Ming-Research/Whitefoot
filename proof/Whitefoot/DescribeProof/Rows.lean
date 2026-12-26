@@ -13,11 +13,11 @@ import Whitefoot.DescribeProof.ClauseReads.Entry
 namespace Kernel
 
 theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
-    (frames : FramesAgree) (reach : ParametersReachStorage) (writes : WritesTakeActs)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (led : WrittenPlacesLed) (writes : WritesTakeActs)
     (expressions : ExpressionsTakeActs) (forms : FormsTakeActs) : RowTakesActs := by
   intro covered formed typed others R w permits src env h free m prior so
   have ways := ways covered formed typed
-  have writes := writes covered formed ways references others frames reach
+  have writes := writes covered formed ways references others frames reach led
   exact {
     toFormsTake :=
       forms covered formed typed ways references referents writes expressions others R w permits src env h free m prior
