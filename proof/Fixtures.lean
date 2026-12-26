@@ -20,6 +20,7 @@ import Fixtures.RowLengthsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.CallStops
+import Fixtures.CallStatementRuns
 import Fixtures.MemberStops
 import Fixtures.CallPlaces
 import Fixtures.CallViews
@@ -330,6 +331,8 @@ import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
+import Fixtures.LoopFormsTesting
+import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks

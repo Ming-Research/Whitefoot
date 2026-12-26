@@ -285,10 +285,39 @@ theorem used_back (run : RunTo c env ms (p + 1)) (used : InUse c env ms (p + 1) 
 
 /-! ## The strand of each activation -/
 
+/-- The first activation of a strand: the entry's on the strand an execution
+starts with, and number 0 on one a step started. Number 0 of the first strand
+is the caller's where the entry borrows storage of it. -/
+def firstAct (c : C) (t : StrandId) : ActId := if t = [] then (Code.entryStart (P := P) c).act else (t, 0)
+
+theorem firstAct_root : firstAct (P := P) c [] = (Code.entryStart (P := P) c).act := if_pos rfl
+
+theorem firstAct_of_ne {t : StrandId} (ne : t ≠ []) : firstAct (P := P) c t = (t, 0) := if_neg ne
+
+theorem firstAct_fst (t : StrandId) : (firstAct (P := P) c t).1 = t := by
+  unfold firstAct
+  split
+  · rename_i e
+    exact e.symm
+  · rfl
+
+theorem entry_allocated (reach : Reaches c env (Machine.start c) m) :
+    FrameStep.Allocated m (Code.entryStart (P := P) c).act :=
+  allocated_along (.refl _) reach (frame_allocated (env := env) (.refl _)
+    (y := { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] })
+    (List.mem_singleton.mpr rfl) List.mem_cons_self)
+
+/-- A strand a step started is not the one the execution starts with. -/
+theorem started_ne_root {s : StrandId} {st : Strand P} {g : Frame P} {t : StrandId}
+    (begins : BeginsAt c env m s st g n (t, 0)) : t ≠ [] := by
+  rintro rfl
+  have h := entry_allocated begins.running.1
+  exact (begun_fresh begins).1 ⟨Nat.lt_of_le_of_lt (Nat.zero_le _) h.1, h.2⟩
+
 /-- Activation `a` is the first of strand `t`, or began on it by a step of the
 strand from one that did. -/
 inductive Ran (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (t : StrandId) : ActId → Prop
-  | first : Ran c env ms p t (t, 0)
+  | first : Ran c env ms p t (firstAct (P := P) c t)
   | step {j : Nat} {st : Strand P} {g : Frame P} {a : ActId} {y : Strand P} :
       Ran c env ms p t g.act → BeginsAt c env (ms j) t st g (ms (j + 1)) a → j < p →
       y ∈ (ms (j + 1)).strands → y.id = t → a ∈ framed y → Ran c env ms p t a
@@ -299,7 +328,8 @@ theorem Ran.mono {q : Nat} {t : StrandId} {a : ActId} (h : Ran c env ms q t a) (
   | first => exact .first
   | step _ begins lt hy id ha ih => exact .step ih begins (Nat.lt_of_lt_of_le lt le) hy id ha
 
-theorem Ran.begun {t : StrandId} {a : ActId} (h : Ran c env ms p t a) : BegunFrom c env ms p (t, 0) a := by
+theorem Ran.begun {t : StrandId} {a : ActId} (h : Ran c env ms p t a) :
+    BegunFrom c env ms p (firstAct (P := P) c t) a := by
   induction h with
   | first => exact .self
   | step _ begins lt _ _ _ ih => exact .step ih begins lt
@@ -309,6 +339,7 @@ theorem Ran.owner (run : RunTo c env ms p) {t : StrandId} {a : ActId} (h : Ran c
     (here : Present (ms p) t) : Owner (ms p) t a.1 := by
   cases h with
   | first =>
+    rw [firstAct_fst]
     obtain ⟨x, look⟩ := here
     have w := FrameReach.struct_reaches (run.started (Nat.le_refl p))
     have res := w.inv.ids x (List.mem_of_find?_eq_some look)
@@ -379,7 +410,9 @@ theorem placed (run : RunTo c env ms p) : ∀ n, n ≤ p → ∀ y ∈ (ms n).st
     obtain rfl := List.mem_singleton.mp mem
     refine ⟨fun a ha => ?_, List.pairwise_singleton _ _, fun ne => absurd rfl ne, fun is => by cases is⟩
     obtain rfl := List.mem_singleton.mp ha
-    exact .first
+    have first : Ran c env ms 0 [] (firstAct (P := P) c []) := .first
+    rw [firstAct_root] at first
+    exact first
   | succ n ih =>
     intro upto y mem
     have less : n < p := upto
@@ -582,7 +615,14 @@ theorem placed (run : RunTo c env ms p) : ∀ n, n ≤ p → ∀ y ∈ (ms n).st
       refine ⟨fun d hd => ?_, by rw [only]; exact List.pairwise_singleton _ _, fun _ _ => ?_, fun is _ => ?_⟩
       · rw [only] at hd
         rw [List.mem_singleton.mp hd]
-        exact .first
+        have ne : y.id ≠ [] := by
+          intro none'
+          refine bn.fresh ?_
+          rw [none']
+          exact FrameStep.reservedNil _
+        have first : Ran c env ms (n + 1) y.id (firstAct (P := P) c y.id) := .first
+        rw [firstAct_of_ne ne] at first
+        exact first
       · refine ⟨n, _, x, f, A.length, Nat.lt_succ_self n, b, X, ks', A, mv.here, ?_, rfl, fun _ => ?_, ?_⟩
         · rw [e, hK]
           exact List.suffix_refl _
@@ -632,12 +672,12 @@ theorem home {a : ActId} (h : BegunFrom c env ms p act a) : ∀ y ∈ (ms p).str
       subst e
       have ne : y.id ≠ [] := by
         intro nil
-        have first : FrameStep.Allocated (ms 0) ([], 0) := by
-          rw [run.1]
-          exact frame_allocated (env := env) (.refl _) (List.mem_singleton.mpr rfl) List.mem_cons_self
-        rw [nil] at begins
+        have first : FrameStep.Allocated (ms 0) (firstAct (P := P) c y.id) := by
+          rw [run.1, nil, firstAct_root]
+          exact entry_allocated (env := env) (.refl _)
         exact (begun_fresh begins).1 (allocated_along (run.started (Nat.zero_le _))
           (run.reaches (Nat.zero_le _) (Nat.le_of_lt lt)) first)
+      rw [firstAct_of_ne ne] at begins
       have live : y.frames ≠ [] := by
         obtain ⟨b, hb, _⟩ := has
         obtain ⟨h, hh, _⟩ := mem_framed.mp hb
@@ -675,7 +715,7 @@ theorem head_begun (alone : ∀ g, ¬ Twin c env ms p g act) {t : Strand P} (ht 
 /-- Where an unfinished strand is under a member, each of its frames was begun
 from the member's first activation. -/
 theorem under_begun {w t : StrandId} (h : Under (ms p) w t) : ∀ r, (ms p).strand? t = some r →
-    r.completed = false → ∀ a ∈ framed r, BegunFrom c env ms p (w, 0) a := by
+    r.completed = false → ∀ a ∈ framed r, BegunFrom c env ms p (firstAct (P := P) c w) a := by
   have reach := run.started (Nat.le_refl p)
   induction h with
   | self =>
@@ -693,7 +733,9 @@ theorem under_begun {w t : StrandId} (h : Under (ms p) w t) : ∀ r, (ms p).stra
     obtain rfl := Option.some.inj (found.symm.trans link.look)
     have top := ih q found link.active f.act (mem_framed.mpr ⟨f, by rw [frames]; exact List.mem_cons_self, rfl⟩)
     rw [← same] at top
-    exact (BegunFrom.step top begins lt).trans (at_.ran a ha).begun
+    have on := (at_.ran a ha).begun
+    rw [firstAct_of_ne (started_ne_root begins)] at on
+    exact (BegunFrom.step top begins lt).trans on
 
 omit [Code C P] run in
 theorem under_active {m : Machine P} (tree : Invariants.Tree m) {w t : StrandId} (h : Under m w t) :
@@ -783,8 +825,11 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
         obtain ⟨rfl, _⟩ := List.cons.inj frames'
         rw [← eq] at head
         have first := BegunFrom.step head begins lt
-        rw [foundId look₁] at first
-        exact first.trans (under_begun run under st look active _ mine)
+        have ne := started_ne_root begins
+        rw [foundId look₁] at first ne
+        have on := under_begun run under st look active _ mine
+        rw [firstAct_of_ne ne] at on
+        exact first.trans on
     · refine .inr ⟨t.id, t, f₀, found, active', by rw [top]; exact List.mem_cons_self, head, ran, .inl ?_⟩
       have unfinished : ∀ {v z : StrandId} {r q : Strand P}, Under (ms p) v z → (ms p).strand? z = some q →
           q.completed = false → (ms p).strand? v = some r → r.completed ≠ true := by

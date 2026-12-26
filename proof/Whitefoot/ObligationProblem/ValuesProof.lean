@@ -155,6 +155,14 @@ theorem saidTr_ok {rs : List (Der.Atom × Int × Int)} {f : Fact} {c ls : List L
     split at hl <;> exact (List.mem_filter.1 hl).1
   · cases h
 
+/-- Each definition of the problem passes the content it says. -/
+theorem Base.defs_pass (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) : ∀ d ∈ E.defs, Passes J d := by
+  intro d hd
+  obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 (show d ∈ E.reached.flatMap (fun n => orNone (verTr E n)) from hd)
+  obtain ⟨ds, ho, h⟩ := orNone_mem h
+  exact B.passes hJ (reached_mem hn) ho d h
+
 /-- What a problem states of the parts versions left as they were holds. -/
 theorem Base.left_facts (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) : ∀ l ∈ E.leftFacts, l.holds J := by
@@ -162,10 +170,7 @@ theorem Base.left_facts (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
   obtain ⟨k, _, hl⟩ := List.mem_flatMap.1
     (show l ∈ E.keys.flatMap (fun k => orNone (leftTr E E.defs (plainDefs E.defs) k)) from hl)
   obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-  refine B.left_holds hJ (fun d hd => ?_) ho l hl
-  obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 (show d ∈ E.reached.flatMap (fun n => orNone (verTr E n)) from hd)
-  obtain ⟨ds, ho, h⟩ := orNone_mem h
-  exact B.passes hJ (reached_mem hn) ho d h
+  exact B.left_holds hJ (B.defs_pass hJ) ho l hl
 
 /-- The facts of a problem hold. -/
 theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
@@ -333,8 +338,12 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
   schemas := by
     intro s hs
     have hnd := hw.2.1 s (List.mem_append_left _ hs)
-    rcases List.mem_append.1 (show s ∈ (facts.filterMap fun f => (schemaTr E f).toOption) ++
-      held.filterMap fun s => (heldTr E s).toOption from hs) with hs | hs
+    obtain ⟨s, hm, rfl⟩ := List.mem_map.1
+      (show s ∈ ((facts.filterMap fun f => (schemaTr E f).toOption) ++
+        held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs) from hs)
+    rw [originSchema_atoms] at hnd
+    refine (originSchema_holds hJ (fun _ hJ => B.defs_pass hJ) s).2 ?_
+    rcases List.mem_append.1 hm with hs | hs
     · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hs
       exact B.schema_holds hJ (hfacts fact hf) (ok_of_toOption ho) hnd
     · obtain ⟨c, hc, ho⟩ := List.mem_filterMap.1 hs
@@ -363,7 +372,8 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     obtain ⟨⟨k, i⟩, _, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
-          ((facts.filterMap fun f => (schemaTr E f).toOption) ++ held.filterMap fun s => (heldTr E s).toOption)) E.links i k).toOption).join) from hj)
+          (((facts.filterMap fun f => (schemaTr E f).toOption) ++
+            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs))) E.links i k).toOption).join) from hj)
     exact joinTr_id (ok_of_join h1)
   truths := by
     intro t ht
@@ -376,7 +386,8 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     obtain ⟨⟨k, i⟩, hm, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
-          ((facts.filterMap fun f => (schemaTr E f).toOption) ++ held.filterMap fun s => (heldTr E s).toOption)) E.links i k).toOption).join) from hj)
+          (((facts.filterMap fun f => (schemaTr E f).toOption) ++
+            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs))) E.links i k).toOption).join) from hj)
     exact B.join_holds hJ (B.link_holds hJ fun _ => reached_mem) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
 
 /-! ## The goal -/
@@ -495,9 +506,15 @@ theorem problem_sound (laws : StateLaws σ) {st : State σ} {typed made : List S
           · exact hps q hq
           · exact (hheld q (List.mem_filter.1 hq).1).holds
       have M := B.model hJ hfacts hheld (B.goal_more hJ hgoal) hwf
-      refine B.goal_holds hJ hgoal hends (fun s hs' => ?_) ((derOutcomesHold Der.Strategy.canon _ hwf).1 hd _ M)
-      subst hs'
-      exact hwf.2.1 s (List.mem_append_right _ (List.mem_singleton.2 rfl))
+      have hg : (originGoal E.defs g).holds (E.interp (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st)) :=
+        (derOutcomesHold Der.Strategy.canon _ hwf).1 hd _ M
+      refine B.goal_holds hJ hgoal hends (fun s hs' => ?_) ?_
+      · subst hs'
+        rw [← originSchema_atoms E.defs s]
+        exact hwf.2.1 _ (List.mem_append_right _ (List.mem_singleton.2 rfl))
+      · cases g with
+        | rel l => exact hg
+        | clause s => exact (originSchema_holds hJ (fun _ hJ => B.defs_pass hJ) s).1 hg
     · cases hp
   · cases hp
 

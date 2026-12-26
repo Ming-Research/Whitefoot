@@ -876,6 +876,7 @@ import Whitefoot.OwnProofs.HostSites
 import Whitefoot.OwnProofs.HostNow
 import Whitefoot.OwnProofs.HostWaits
 import Whitefoot.OwnProofs.HostSteps
+import Whitefoot.OwnProofs.HostLeft
 import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
@@ -956,6 +957,12 @@ import Whitefoot.CallProof.Graph
 import Whitefoot.CallProof.FrameMoves
 import Whitefoot.CallProof.NodeEnds
 import Whitefoot.CallProof.Points
+import Whitefoot.CallProof.Reasons
+import Whitefoot.CallProof.Arms
+import Whitefoot.CallProof.ResultCounts
+import Whitefoot.CallProof.Handoff
+import Whitefoot.CallProof.Progress
+import Whitefoot.CallProof.Forwarding
 import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
@@ -1291,6 +1298,7 @@ import Whitefoot.OwnProofs.ExchangeEvents
 import Whitefoot.OwnProofs.PopEvents
 import Whitefoot.OwnProofs.UpdateEvents
 import Whitefoot.OwnProofs.LaterAccesses
+import Whitefoot.OwnProofs.LeftNode
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.ReadOnlyStrands
@@ -1346,6 +1354,7 @@ import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.CallReadStatements
 import Whitefoot.DescribeProof.ComparedCalls
 import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
@@ -1371,6 +1380,17 @@ import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+import Whitefoot.DescribeProof.ClauseReads.RootsSites
+import Whitefoot.DescribeProof.ClauseReads.RootsExit
+import Whitefoot.DescribeProof.ClauseReads.RootsHeld
+import Whitefoot.DescribeProof.ClauseReads.RootsJudged
+import Whitefoot.DescribeProof.ClauseReads.RootsToward
+import Whitefoot.DescribeProof.ClauseReads.RootsKept
+import Whitefoot.DescribeProof.ClauseReads.RootsBefore
+import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+import Whitefoot.DescribeProof.ClauseReads.RootsAfter
+import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+import Whitefoot.DescribeProof.ClauseReads.RootsLive
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
