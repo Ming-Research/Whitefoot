@@ -578,7 +578,7 @@ theorem places_kept {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 /-- The record of an activation's first arrival: no edge is taken and no state
 is opened. -/
 theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
     ∃ r, (R.recordsOf src (m :: prior)).bind (·.get s f.act) = some r ∧ r.opened = [] ∧ r.took = [] := by
   have nd := strandIds_nodup (newest_reached ex)
@@ -625,7 +625,7 @@ theorem first_reading {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 /-- The first arrival of an activation took no edge, and none was recorded
 before it. -/
 theorem first_took {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
     (R.reading src m prior s f).took = R.tookBefore src prior s f.act := by
   obtain ⟨r, hr, _, none_⟩ := first_record ex arrives first

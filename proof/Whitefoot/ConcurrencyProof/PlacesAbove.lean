@@ -1171,8 +1171,8 @@ theorem Named.near {src : StepSource} (named : Named m n src.concerns)
 
 theorem atStart (c : C) : Places (Machine.start c : Machine P) ∧ Tended (Machine.start c : Machine P) := by
   have only : ∀ x (st : Strand P), (Machine.start c : Machine P).strand? x = some st →
-      x = [] ∧ st = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act,
-        origin := [] }] } := by
+      x = [] ∧ st = { id := [], frames :=
+        [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] } := by
     intro x st h
     have mem := List.mem_of_find?_eq_some h
     obtain rfl := List.mem_singleton.mp mem
@@ -1182,7 +1182,7 @@ theorem atStart (c : C) : Places (Machine.start c : Machine P) ∧ Tended (Machi
     obtain ⟨x, e, _, admits⟩ := Machine.start_selects (r := d.1) (h := d.2) hd hq
     refine ⟨_, x, e, fun a n root => ?_⟩
     rw [(EntryStart.admits_binding admits root).1]
-    exact ⟨[], rfl⟩
+    exact List.nil_prefix
   · obtain ⟨_, rfl⟩ := only x st h
     refine ⟨⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩, fun _ h => (by cases h), ?_, none_owed, trivial⟩
     intro g hg
