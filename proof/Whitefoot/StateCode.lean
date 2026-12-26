@@ -1828,6 +1828,15 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
       let i := SymCode.into c p
       !(i.deps.isEmpty || i.incoming.any order.contains) || order.contains p
 
+/-- Whether a next-header input keeps what the header takes of the entering
+state: each of its nodes, and the version of each root of a reference's type
+that the header neither summarizes nor overlays. So a reference the loop does
+not bind again has in each iteration the targets it entered with [STATE-5]. -/
+def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : Bool :=
+  (entering.nodes.all fun n => (input.node? n.name).any fun m => decide (m.kind = n.kind) && σ.sameTy m.ty n.ty) &&
+    entering.roots.all fun (r, ver) => ((entering.tyOf ver).bind σ.referent).isNone ||
+      h.summaries.any (·.1 == r) || h.overlayRoots.contains r || input.rootVer r == some ver
+
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, a
 loop's header with its next-header inputs' states, and a call. -/
@@ -1845,7 +1854,8 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
     let names := (h.stated.flatMap Stated.names).eraseDups
     ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
       (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
-      (headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown names)).getD true
+      (headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown names) &&
+      nexts.all (h.keptBy (st.applyAll acts))).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&

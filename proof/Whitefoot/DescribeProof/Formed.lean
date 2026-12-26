@@ -1489,8 +1489,8 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
                 Option.getD_some] at into
               simp only [Bool.and_eq_true] at into
               have before' := applyAll_wellFormed actWF acts s (wf entering s (look.trans input))
-                into.1.1.1
-              exact result ▸ (headerWF _ h _ before' into.1.1.2).2.2.2.2.2
+                into.1.1.1.1
+              exact result ▸ (headerWF _ h _ before' into.1.1.1.2).2.2.2.2.2
           | continuation from' prior info after =>
             intro result agrees into
             have look := agrees from' (by simp [Into.deps])

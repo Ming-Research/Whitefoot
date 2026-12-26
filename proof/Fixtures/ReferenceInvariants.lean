@@ -14,11 +14,15 @@ namespace DeclaredPlaces.ReferenceInvariants
 
 open Kernel Fixture
 
-/-- Whether every loop header of the program owes an invariant and accepts it,
-where the variable enters the loop at `a` and the body is `body`. -/
+/-- The program where the variable enters the loop at `a` and the body is
+`body`. -/
+private def looping (a : Nat) (body : String) : String :=
+  program "" [s!"  let a = {a}_u64;", "  let x = &a;", "  for (", "    i in 0_u64..2_u64,",
+    "    invariant low: x^ <= 4_u64", "  ) {", "    " ++ body, "  }"]
+
+/-- Whether every loop header of the program owes an invariant and accepts it. -/
 private def accepted (a : Nat) (body : String) : Option Bool :=
-  (treeOf (program "" [s!"  let a = {a}_u64;", "  let x = &a;", "  for (", "    i in 0_u64..2_u64,",
-      "    invariant low: x^ <= 4_u64", "  ) {", "    " ++ body, "  }"])).map fun tree =>
+  (treeOf (looping a body)).map fun tree =>
     let c := symOf tree
     let headers := c.table.filterMap fun (q, i) => match i with
       | .header e acts h => some (q, e, acts, h)
@@ -33,5 +37,39 @@ private def accepted (a : Nat) (body : String) : Option Bool :=
 -- Broken where the loop is entered, and by a write in the body.
 #guard accepted 5 "let t = 1_u64;" == some false
 #guard accepted 1 "set x^ = 5_u64;" == some false
+
+/-! ## What a next input keeps (#2029)
+
+Where nothing in the loop binds `x` again, the header takes its version from
+the entering state alone, so its formation asks that each next input has it
+too, with each node of that state (`HeaderInfo.keptBy`). -/
+
+/-- What the loop's header answers of each of its next inputs, changed by
+`change`. -/
+private def kept (body : String) (change : ∀ {σ : StateSetting}, State σ → State σ) : Option (List Bool) :=
+  (treeOf (looping 1 body)).map fun tree =>
+    let c := symOf tree
+    c.table.flatMap fun (q, i) => match i with
+      | .header e acts h => (SymCode.nextInputs c q).map fun (p, back) =>
+        (stateAt c srcDerives e).any fun entering => (stateAt c srcDerives p).any fun st =>
+          h.keptBy (entering.applyAll acts) (change (st.applyAll back))
+      | _ => []
+
+/-- The state without the node of `x`'s version. -/
+private def withoutNode {σ : StateSetting} (st : State σ) : State σ :=
+  let ver := (st.names.lookup "x").bind st.rootVer
+  { st with nodes := st.nodes.filter fun n => some n.name != ver }
+
+/-- The state with another version for `x`. -/
+private def otherVersion {σ : StateSetting} (st : State σ) : State σ :=
+  { st with roots := st.roots.map fun (r, ver) => if some r == st.names.lookup "x" then (r, "another") else (r, ver) }
+
+#guard kept "let t = 1_u64;" (fun st => st) == some [true]
+#guard kept "let t = 1_u64;" withoutNode == some [false]
+#guard kept "let t = 1_u64;" otherVersion == some [false]
+-- A reference the body binds again has a summary at the header, whatever its
+-- version is at the next input.
+#guard kept "set x = &a;" (fun st => st) == some [true]
+#guard kept "set x = &a;" otherVersion == some [true]
 
 end DeclaredPlaces.ReferenceInvariants
