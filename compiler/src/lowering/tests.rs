@@ -13,7 +13,7 @@ mod wake;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, CallGrain, CanonicalLimits, CanonicalOutcome, FinalizeLimits,
+    CallGrain, CanonicalLimits, CanonicalOutcome, FinalizeLimits,
     FinalizeOutcome, OverlapLowering, ParseLimits, ParseOutcome, RecursionBudget,
     ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
     TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, parse, resolve,
@@ -661,7 +661,7 @@ pub(crate) fn with_checked<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -681,7 +681,7 @@ pub(crate) fn with_checked<ResultValue>(
     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
         panic!("lowering test source must resolve");
     };
-    let outcome = check_semantics(&resolved, crate::VerdictScope::BUNDLE);
+    let outcome = check_semantics(&resolved, crate::VerdictScope::Bundle);
     let SemanticOutcome::Complete(checked) = outcome else {
         panic!("lowering test source must check: {outcome:?}");
     };

@@ -288,8 +288,8 @@ theorem ofLife {o : ObjId} {r : Option Place} (ok : endOfLife m y o r = .ok (n, 
               cases e
               exact ⟨ob.kind, get⟩
 
-theorem ofReduce {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
-    (ok : reduceCell m y r acts i c = .ok n) : Still m.store n.store := by
+theorem ofReduce {r : StrandReach} {acts : List ActId} {c : CellPart}
+    (ok : reduceCell m y r acts c = .ok n) : Still m.store n.store := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -307,16 +307,11 @@ theorem ofReduce {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
       rw [Machine.emit_store]
       exact .refl
 
-theorem ofReduces {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n →
-      Still m.store n.store
-  | [], _, _, ok => by cases ok; exact .refl
-  | _ :: cs, m, i, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i b first
-      exact (ofReduce first).trans (ofReduces ok)
-    · cases ok
+theorem ofReduces {r : StrandReach} {acts : List ActId} {cells : List Cell} {m : Machine P} {i : Nat}
+    (ok : reduceCells m y r acts i cells = .ok n) : Still m.store n.store :=
+  reduceCells_keeps (R := fun n => Still m.store n.store) ok
+    (fun _ _ => by rw [Machine.emit_store]; exact .refl)
+    (fun _ _ _ _ g first => g.trans (ofReduce first))
 
 theorem ofResults {r : StrandReach} : ∀ {ids : List StrandId} {m : Machine P},
     joinResults m y r ids = .ok n →
@@ -524,7 +519,7 @@ def Fresh (m : Machine P) (a b : ActId) : Prop :=
   ¬ Allocated m b ∧ (b.1 = a.1 ∨ ¬ Reserved m b.1)
 
 /-- A strand the step of a strand with redirects `r` starts. -/
-structure Born (m : Machine P) (r : List (Place × Place)) (z : Strand P) : Prop where
+structure Born (m : Machine P) (r : List (CellPlaces × Place)) (z : Strand P) : Prop where
   fresh : ¬ Reserved m z.id
   keys : keys z = [((z.id, 0), [])]
   pending : z.pending = []
@@ -685,12 +680,9 @@ theorem startMembers_strands (s o : StrandId) (site : Nat) (cells : List Cell) (
         · exact .inl old
       · intro d hd
         obtain ⟨⟨j, cl⟩, _, e⟩ := List.mem_filterMap.mp hd
-        cases hf : cl.family with
-        | op identity _ =>
-          simp only [hf, Family.initialCopy, Option.map_some, Option.some.injEq] at e
-          subst e
-          exact owned_places _
-        | mark _ => simp [hf, Family.initialCopy] at e
+        obtain ⟨h₀, first, rfl⟩ := Option.map_eq_some_iff.mp e
+        obtain ⟨v, rfl⟩ := Cell.initial_owned first
+        exact owned_places _
     refine ⟨z :: B, ?_, ?_, ?_, ?_, ?_⟩
     · rw [startMembers_cons, hs, str, List.append_assoc]
       rfl
@@ -2089,7 +2081,7 @@ theorem moved_born (h : Moved m L t x X new gone B) : ∀ z ∈ B, Born m x.redi
   | link _ _ _ _ _ _ _ _ born => exact born z hz
   | _ => cases hz
 
-theorem born_owned {r : List (Place × Place)} {z : Strand P} (b : Born m r z) :
+theorem born_owned {r : List (CellPlaces × Place)} {z : Strand P} (b : Born m r z) :
     owned z = [(z.id, 0)] := by
   simp [owned, b.keys, b.pending, drops]
 

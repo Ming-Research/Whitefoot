@@ -8,7 +8,6 @@
 use super::refusals::{assert_refused, verdict_of};
 use super::{MAIN, judge, rejected};
 use crate::RuleSet;
-use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
 
 /// The enum and the calls that give its values: `seven` and `nine` bound
@@ -498,9 +497,8 @@ fn probe(flag: Bool) -> (left: Slot, right: Slot) pure contract {{
 }
 
 /// What went wrong with one case whose one exit returns a value that holds a
-/// variant other than `Full`: the new checker found an exit that selects the
-/// postcondition, or the draft's rules accepted what [REL-5] condition 7
-/// rejects.
+/// variant other than `Full`: anything but the rejection of [REL-5]
+/// condition 7.
 fn unselected(name: &str, items: &str) -> Option<String> {
     let source = format!("{items}{MAIN}");
     let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
@@ -509,16 +507,14 @@ fn unselected(name: &str, items: &str) -> Option<String> {
         .filter(|(function, _)| function == "probe")
         .map(|(_, decision)| decision)
         .collect::<Vec<_>>();
-    let found = matches!(
-        probe.as_slice(),
-        [Decision::Kept { why: Kept::Unselected(_), .. }]
-    );
+    let rejected = matches!(probe.as_slice(), [Decision::Decided { accepted: false }])
+        && verdict.as_ref().is_err_and(|failure| failure.kind_name() == Some("NoSelectedNormalExit"));
     let verdict = match verdict {
         Ok(()) => "accepted".to_owned(),
         Err(failure) => format!("rejected: {failure}"),
     };
     println!("{name}: {verdict}; probe: {probe:?}");
-    (!found || verdict == "accepted").then(|| format!("{name}: {verdict}; probe: {probe:?}"))
+    (!rejected).then(|| format!("{name}: {verdict}; probe: {probe:?}"))
 }
 
 /// [REL-5, REL-6] a value every path gives another variant selects no
@@ -1003,7 +999,7 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
         let failure = verdict.expect_err(name);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{name}: {failure}");
         let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-        assert!(matches!(probe.as_slice(), [(_, Decision::Kept { why: Kept::UnselectedClause(_), .. })]), "{name}: {probe:?}");
+        assert!(matches!(probe.as_slice(), [(_, Decision::Decided { accepted: false })]), "{name}: {probe:?}");
     }
 }
 

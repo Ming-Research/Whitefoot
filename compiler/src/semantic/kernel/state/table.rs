@@ -35,7 +35,7 @@ use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
 use super::{Point, State, StateFailure};
-use crate::semantic::entailment::Entries;
+use crate::semantic::calls::Entries;
 use crate::IrOperation;
 use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrParameterOf, IrPlaceId, IrRootId,
@@ -1067,7 +1067,7 @@ impl State<'_> {
 
     /// The arguments a call's row may write `root` through, each with the
     /// place it names; `None` where one is not known, or there is none.
-    fn written_arguments(
+    pub(super) fn written_arguments(
         &mut self,
         call: &IrAnalysisCall,
         root: IrRootId,
