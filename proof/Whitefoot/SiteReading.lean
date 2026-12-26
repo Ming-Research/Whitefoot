@@ -648,7 +648,7 @@ write leaves nothing equal to the present value, what the statement declares is
 new, and the temporary it assigns holds the value, which is evaluated before the
 write. -/
 def after (i : Nat) (written : Bool) (p : SPos) (σ : HeldState) : HeldState :=
-  let rest := (if written then σ.spoil else σ).filter fun x => !(declaredBy c.f p).contains x.1
+  let rest : HeldState := (if written then σ.spoil else σ).filter fun x => !(declaredBy c.f p).contains x.1
   match (c.stmt? p).bind (c.assigned? p) with
   | some (.binding x, e) => if c.kept.contains x then rest.put x ((c.valueAt i σ p e).getD .varied) else rest
   | _ => rest
@@ -702,7 +702,7 @@ def holdsOnce (i : Nat) (written : List SPos) (states : HeldStates) : HeldStates
         | none => states
         | some q =>
           (q, match states.lookup q with
-            | some ρ => ρ.meet τ
+            | some ρ => HeldState.meet ρ τ
             | none => τ) :: states.filter (·.1 != q)
 
 /-- `holdsOnce` until nothing changes. A temporary's state changes at most
@@ -721,7 +721,7 @@ def holdsAlong (i : Nat) (states : HeldStates) : Bool :=
   let arrives := fun (t : Option (SPos × Nat)) (τ : HeldState) =>
     match c.reaches t with
     | none => true
-    | some q => (q.bind states.lookup).any fun ρ => c.kept.all fun x => ρ.held x == τ.held x || ρ.held x == .varied
+    | some q => (q.bind fun q => states.lookup q).any fun (ρ : HeldState) => c.kept.all fun x => ρ.held x == τ.held x || ρ.held x == .varied
   arrives c.entry [] && states.all fun (p, σ) =>
     states.lookup p != some σ || (c.goesTo p).all fun t => arrives t (c.after i (c.writesCell i p) p σ)
 
