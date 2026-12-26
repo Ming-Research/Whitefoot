@@ -280,6 +280,157 @@ fn a_range_cut_from_a_per_iteration_origin_keeps_every_update() {
     }
 }
 
+/// Loops and calls over the elements of one `s.all`: a map through a run
+/// formed before the loop and one formed in each round, a histogram through
+/// each, and two calls on disjoint ranges. The segments have unequal lengths
+/// and one is empty, and the results are read back through the segments.
+const ALL_OF_SEGMENTS_PROGRAM: &str = r#"fn fill(window: &[u64], value: u64) -> result: unit writes(window) {
+  let count = window^.len;
+  for (j in 0_u64..count) {
+    set window^[j] = value;
+  }
+  return unit;
+}
+
+fn map(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  let count = all^.len;
+  for (i in 0_u64..count) {
+    set all^[i] = i;
+  }
+  return unit;
+}
+
+fn map_formed_inside(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
+  for (i in 0_u64..count) {
+    let all = &s^.all;
+    if i < all^.len {
+      set all^[i] = i;
+    }
+  }
+  return unit;
+}
+
+fn histogram(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
+  let all = &s^.all;
+  for (i in 0_u64..count) {
+    let at = iand(i, 7_u64);
+    if at < all^.len {
+      set all^[at] = all^[at] +wrap 1_u64;
+    }
+  }
+  return unit;
+}
+
+fn histogram_formed_inside(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
+  for (i in 0_u64..count) {
+    let all = &s^.all;
+    let at = iand(i, 7_u64);
+    if at < all^.len {
+      set all^[at] = all^[at] +wrap 1_u64;
+    }
+  }
+  return unit;
+}
+
+fn halves(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  if all^.len < 200000_u64 {
+    return unit;
+  }
+  fill(window: &all^[0_u64..100000_u64], value: 3_u64);
+  fill(window: &all^[100000_u64..200000_u64], value: 5_u64);
+  return unit;
+}
+
+fn wrong(run: &[u64], from: u64) -> count: u64 reads(run) {
+  let count = 0_u64;
+  let size = run^.len;
+  for (j in 0_u64..size) {
+    let expected = from +wrap j;
+    if run^[j] != expected {
+      set count = count +wrap 1_u64;
+    }
+  }
+  return count;
+}
+
+fn element(s: &Segments<u64>, segment: u64, at: u64) -> value: u64 reads(s) {
+  if segment < s^.len {
+    if at < s^[segment].len {
+      return s^[segment][at];
+    }
+  }
+  return 999_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let lengths = box_array_filled::<u64>(count: 4_u64, value: 70000_u64);
+  set lengths.inner[0_u64] = 3_u64;
+  set lengths.inner[1_u64] = 0_u64;
+  set lengths.inner[3_u64] = 129997_u64;
+  let s = box_segments_filled::<u64>(lengths: &lengths.inner[0_u64..4_u64], value: 0_u64);
+  histogram(s: &s.inner, count: 200000_u64);
+  histogram_formed_inside(s: &s.inner, count: 200000_u64);
+  let first = element(s: &s.inner, segment: 0_u64, at: 2_u64);
+  let later = element(s: &s.inner, segment: 2_u64, at: 4_u64);
+  let past = element(s: &s.inner, segment: 2_u64, at: 5_u64);
+  if first != 50000_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if later != 50000_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if past != 0_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  halves(s: &s.inner);
+  let left = element(s: &s.inner, segment: 3_u64, at: 29996_u64);
+  let right = element(s: &s.inner, segment: 3_u64, at: 29997_u64);
+  if left != 3_u64 {
+    return std::process::exit_status(code: 4_u8);
+  }
+  if right != 5_u64 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  map(s: &s.inner);
+  if s.inner.len == 4_u64 {
+    let bad = wrong(run: &s.inner[3_u64], from: 70003_u64);
+    if bad != 0_u64 {
+      return std::process::exit_status(code: 6_u8);
+    }
+  }
+  halves(s: &s.inner);
+  map_formed_inside(s: &s.inner, count: 200000_u64);
+  if s.inner.len == 4_u64 {
+    let bad = wrong(run: &s.inner[2_u64], from: 3_u64);
+    if bad != 0_u64 {
+      return std::process::exit_status(code: 7_u8);
+    }
+  }
+  let last = element(s: &s.inner, segment: 3_u64, at: 129996_u64);
+  if last != 199999_u64 {
+    return std::process::exit_status(code: 8_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [OWN-7, REF-4, PAR-1, PAR-2] one formation of `s.all` is one run, so the
+/// parallel lowering may split a loop over its elements and overlap two calls
+/// on its parts. The results are the sequential ones on every worker count.
+#[test]
+fn loops_and_calls_over_one_run_of_all_segments_keep_their_results() {
+    let parallel = build_program(&super::support::compile_sources_with_cli_parallel_defaults(
+        &[("all_of_segments.wf", ALL_OF_SEGMENTS_PROGRAM.as_bytes())],
+    ));
+    for workers in ["1", "2", "4", "8"] {
+        let output = parallel.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "workers={workers}: {output:?}");
+        assert!(output.stderr.is_empty(), "workers={workers}: {output:?}");
+    }
+}
+
 /// One ordinary and one parallel build cover the real default-grain fold and
 /// unhooked runtime reports. The reference is independent Rust arithmetic.
 #[test]

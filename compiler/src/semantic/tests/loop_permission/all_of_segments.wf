@@ -102,17 +102,6 @@ fn overlapping_range_beside_index(s: &Segments<u64>) -> result: unit writes(s) {
   return unit;
 }
 
-fn rows(outer: &Slots<Box<Segments<u64>>, 4>) -> result: unit writes(outer) {
-  let count = outer^.len;
-  for (i in 0_u64..count) {
-    let all = &outer^[i].inner.all;
-    if 0_u64 < all^.len {
-      set all^[0_u64] = i;
-    }
-  }
-  return unit;
-}
-
 fn rows_fixed(outer: &Slots<Box<Segments<u64>>, 4>) -> result: unit writes(outer) {
   if outer^.len == 0_u64 {
     return unit;
@@ -196,6 +185,36 @@ fn pair_with_segment(s: &Segments<u64>) -> result: unit writes(s) {
   }
   fill(item: 1_u64, window: &all^[2_u64..4_u64]);
   fill(item: 2_u64, window: &s^[0_u64]);
+  return unit;
+}
+
+fn histogram(s: &Segments<u64>, order: &[u64]) -> result: unit reads(order), writes(s) {
+  let all = &s^.all;
+  let count = order^.len;
+  for (i in 0_u64..count) {
+    let at = order^[i];
+    if at < all^.len {
+      set all^[at] = all^[at] +wrap 1_u64;
+    }
+  }
+  return unit;
+}
+
+fn histogram_beside_segment(s: &Segments<u64>, order: &[u64]) -> result: unit reads(order), writes(s) {
+  if s^.len == 0_u64 {
+    return unit;
+  }
+  let one = &s^[0_u64];
+  let all = &s^.all;
+  let count = order^.len;
+  for (i in 0_u64..count) {
+    let at = order^[i];
+    if at < all^.len {
+      if 0_u64 < one^.len {
+        set all^[at] = all^[at] +wrap one^[0_u64];
+      }
+    }
+  }
   return unit;
 }
 
