@@ -219,6 +219,57 @@ def elements : ChangedPlace := { path := [.index "*"] }
 
 end Windows
 
+/-! ## A type that stores measures and has no elements
+
+A `KeySet` stores its number of keys and their bytes in words, and has no part
+a subscript selects [TYPE-12]. A loop that changes one of the two words keeps
+the other. -/
+
+namespace NoElements
+
+def rel : RelSetting :=
+  { RelProbe.setting with
+    element := fun (t : T) => if t == T.wordStorage then none else tElement t
+    hasMeasure := fun (t : T) m => t == T.wordStorage && (m == "len" || m == "bytes")
+    measure := fun t m w => match t, m with
+      | .wordStorage, "len" => Windows.word w 0
+      | .wordStorage, "bytes" => Windows.word w 1
+      | _, _ => none
+    slot := fun _ _ _ => none }
+def setting : StateSetting :=
+  { stSetting with
+    toRelSetting := rel
+    measurePath := fun t _ m => match t, m with
+      | .wordStorage, "len" => some [0]
+      | .wordStorage, "bytes" => some [1]
+      | _, _ => none
+    lookupReads := fun _ k m => k.getD "len" == m
+    theoryContra := ObligationProblem.contra rel
+    theorySup := ObligationProblem.sup rel }
+
+def before : State setting :=
+  stateAtEntry setting
+    { fn := "f", params := [("ks", T.wordStorage, false)], ctx := {}
+      contract := { params := ["ks"], result := "result", ensures := [],
+                    requires := [.rel (eq (.measure (n "ks") "len") (lit 2)), .rel (eq (.measure (n "ks") "bytes") (lit 37))] } }
+def after (m : String) : State setting :=
+  header setting (fun _ _ => false) before { name := "L", writes := [("ks", { path := [], word := some m })] }
+#guard derived (after "bytes") (.rel (eq (.measure (n "ks") "len") (lit 2)))
+#guard !derived (after "bytes") (.rel (eq (.measure (n "ks") "bytes") (lit 37)))
+#guard derived (after "len") (.rel (eq (.measure (n "ks") "bytes") (lit 37)))
+#guard !derived (after "len") (.rel (eq (.measure (n "ks") "len") (lit 2)))
+
+/-- Two keys, 37 bytes, a capacity of 5, and the data of the keys, whose first
+word is where a window has its slots. -/
+def keys : Owned := .agg true 0 (Parts.ofList ([2, 37, 5, 0, 2].map fun z => some (u z)))
+-- The word changes alone: no slot sequence lies beside it.
+#guard ["len", "bytes"].all fun m =>
+  let c : ChangedPlace := { path := [], word := some m }
+  let ty : setting.Ty := T.wordStorage
+  c.partsFrom setting false keys ty == [[if m == "len" then 0 else 1]] && (c.roomsFrom setting false keys ty).isEmpty
+
+end NoElements
+
 /-! ## `tests/programs/heap_run.wf`
 
 The loop calls `place_back(window: &built.inner, ..)`, which changes the
