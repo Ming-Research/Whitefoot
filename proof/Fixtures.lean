@@ -112,7 +112,6 @@ import Fixtures.ModuleStatements
 import Fixtures.ModuleLocality
 import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
-import Fixtures.CopiedWhole
 import Fixtures.ConstSources
 import Fixtures.ConstNames
 import Fixtures.Chapter6Testing

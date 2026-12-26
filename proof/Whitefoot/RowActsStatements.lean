@@ -218,10 +218,33 @@ def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Lis
 
 /-! ## The complete values of two stores -/
 
-/-- Whether what a place holds has every part (`Owned.complete`). A reference
-has no parts. -/
+mutual
+/-- Whether a value has every part, no part of it consumed. A map's entry that
+was consumed has a cell with no payload (`Sparse`). -/
+def Owned.complete : Owned → Bool
+  | .agg _ _ ps => Parts.complete ps
+  | .keyed s => Sparse.complete s
+  | _ => true
+
+def Parts.complete : Parts → Bool
+  | .nil => true
+  | .vacant _ => false
+  | .full v r => Owned.complete v && Parts.complete r
+
+def Sparse.complete : Sparse → Bool
+  | .nil _ => true
+  | .cell _ ps r => (ps.length != 0 && Parts.complete ps) && Sparse.complete r
+end
+
+/-- The same of what a place holds. A reference has no parts. -/
 def Held.complete : Held → Bool
   | .owned v => v.complete
+  | _ => true
+
+/-- Whether what a place holds has no parts: a scalar, a handle or a
+reference. A consumption below a place leaves none there. -/
+def Held.isLeaf : Held → Bool
+  | .owned (.agg ..) | .owned (.keyed _) => false
   | _ => true
 
 /-- What the store `t` of an arrival has of the store `s` a row reads. The
@@ -229,12 +252,14 @@ other direction is not said: `s` may lack what a row has consumed and an act
 has not (`DescribeProof/Complete.lean`).
 
 - `kept`: each complete value `s` holds at a place, `t` holds there.
-- `kinds`: where `s` holds an owned value at a root, whatever parts it lacks,
-  `t` holds no reference there. A read asks that a reference it finds is valid
-  (`holderValid`), and the row's read speaks only of what `s` holds. -/
+- `leaves`: where both hold something at a place and `t` holds a value of no
+  parts or a reference, they hold the same. A walk from the arrival goes on by
+  the index or the reference it finds in `t`, and the row by what it finds in
+  `s`: without this, `s` could hold a value with a part missing where `t` holds
+  an index, and the two would go on to different places. -/
 structure KeepsComplete (s t : Store) : Prop where
   kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
-  kinds : ∀ r h h', s.root? r = some h → t.root? r = some h' → h.targets = none → h'.targets = none
+  leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
 
 /-! ## Evaluation (#2033) -/
 

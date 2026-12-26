@@ -8,9 +8,10 @@ The acts of an expression name what the row reads at the arrival, and the row
 reads it in a store of its own, from which it may have consumed what the acts
 have not. `RowAt` says what ties the two before a part of the row: the
 arrival has the row's complete values and its valid references. A read
-changes neither store and ends no reference (`valid_emit_reads`), so both go
-on alike from a read of a complete value (`RowAt.read`), and the arrival's walk
-finds the value the row reads.
+changes neither store and ends no reference (`valid_emit_reads`), so the row
+stands beside the arrival after it too (`RowAt.read`). The value it goes on
+with is the one the arrival's walk finds, or one no later step of the walk
+looks into (`Alike`).
 -/
 
 namespace Kernel
@@ -95,15 +96,19 @@ end Emitted
 
 /-! ## The walk of a read at the arrival -/
 
-/-- The walk that reads a place which holds a value gives that value, or the
-place does not admit the read, a fault of chapter 7's. -/
-theorem walks_read {P : Type} (r : StrandReach) {t : Store} {p : Place} {held : Held}
-    (there : t.get? (p.redirectBy r.redirect) = some held) :
-    Walks (Q := P) r t (fun k => .read p k)
-        (.gives t [.access { kind := .read, place := p.redirectBy r.redirect } none] held) ∨
+/-- The walk that reads a place gives the value there, or the place holds none
+or does not admit the read, a fault of chapter 7's. -/
+theorem walks_read {P : Type} (r : StrandReach) (t : Store) (p : Place) :
+    (∃ held, t.get? (p.redirectBy r.redirect) = some held ∧ Walks (Q := P) r t (fun k => .read p k)
+        (.gives t [.access { kind := .read, place := p.redirectBy r.redirect } none] held)) ∨
       ∃ why, stuckOwner why = some .ownership ∧ Walks (Q := P) r t (fun k => .read p k) (.stops why) := by
   cases defined : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined t r.holding with
-  | true => exact .inl fun k acc => by simp [execRow, defined, there]
+  | true =>
+    cases there : t.get? (p.redirectBy r.redirect) with
+    | some held => exact .inl ⟨held, rfl, fun k acc => by simp [execRow, defined, there]⟩
+    | none =>
+      exact .inr ⟨"a read of a place that does not exist, holds no value or does not admit it", by decide +kernel,
+        fun k acc => by simp [execRow, defined, there]⟩
   | false =>
     exact .inr ⟨"a read of a place that does not exist, holds no value or does not admit it", by decide +kernel,
       fun k acc => by simp [execRow, defined]⟩
@@ -112,42 +117,53 @@ theorem walks_read {P : Type} (r : StrandReach) {t : Store} {p : Place} {held : 
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
-  {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
+  {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {E : Prop}
 
 /-- The strand's row came to stand before `row` with the records `acc`, and the
 arrival `a` has the complete values it can read there and the references valid
-after those records. -/
+after those records. `E` says whether the two stores are the same, as they are
+at a call, whose row begins with its arguments. -/
 structure RowAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
-    (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowEvent) (st : State (R.setting src))
+    (strand : Strand SourcePt) (E : Prop) (row : Row SourcePt) (acc : List RowEvent) (st : State (R.setting src))
     (a : ArrivalAt (R.setting src)) : Prop where
   stands : ∃ u, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc ∧
-    KeepsComplete u a.store
+    KeepsComplete u a.store ∧ (E → a.store = u)
   valid : ValidWith m s f.readAct acc st a
 
-/-- From a read whose value is complete, the row and the arrival go on with one
-value. -/
+/-- What the arrival's walk found, `x`, and what the row found at the same
+place, `y`. The two are one where either says enough of the other, or the
+stores are the same. A value the row left with a part missing, or a window with
+an empty slot, may be another: what is done with it before the walk's end looks
+at no part of it. -/
+structure Alike (E : Prop) (x y : Held) : Prop where
+  leaf : x.isLeaf = true → x = y
+  whole : y.complete = true → x = y
+  same : E → x = y
+
+theorem Alike.refl (x : Held) : Alike E x x := ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl⟩
+
+/-- What the two stores hold at a place is alike. -/
+theorem alike_at {u t : Store} (keeps : KeepsComplete u t) (same : E → t = u) {q : Place} {x y : Held}
+    (row : u.get? q = some y) (there : t.get? q = some x) : Alike E x y where
+  leaf := fun leaf => (keeps.leaves q y x row there leaf).symm
+  whole := fun whole => Option.some.inj (there.symm.trans (keeps.kept q y row whole))
+  same := fun e => by rw [same e, row] at there; exact (Option.some.inj there).symm
+
+/-- After a read the row goes on with a value like the one the arrival has. -/
 theorem RowAt.read (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand) {p : Place} {k : Held → Row SourcePt}
-    (at_ : RowAt R src m s f strand (.read p k) acc st a)
-    (whole : ∀ u held, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.read p k) u acc →
-      u.get? (p.redirectBy strand.reach.redirect) = some held → held.complete = true) :
-    ∃ held, a.store.get? (p.redirectBy strand.reach.redirect) = some held ∧
-      RowAt R src m s f strand (k held)
+    (at_ : RowAt R src m s f strand E (.read p k) acc st a) :
+    ∃ y, (∀ x, a.store.get? (p.redirectBy strand.reach.redirect) = some x → Alike E x y) ∧
+      RowAt R src m s f strand E (k y)
         (acc ++ [.access { kind := .read, place := p.redirectBy strand.reach.redirect } none]) st a := by
-  obtain ⟨u, path, keeps⟩ := at_.stands
-  obtain ⟨held, there, next⟩ := row_reads h free reach ready found path
-  refine ⟨held, keeps.kept _ _ there (whole u held path there), ⟨u, next, keeps⟩, ?_⟩
+  obtain ⟨u, path, keeps, same⟩ := at_.stands
+  obtain ⟨y, there, next⟩ := row_reads h free reach ready found path
+  refine ⟨y, fun x here => alike_at keeps same there here, ⟨u, next, keeps, same⟩, ?_⟩
   refine (validWith_reads fun e mem => ?_).mpr at_.valid
   rw [List.mem_singleton] at mem
   subst mem
   rfl
-
-/-- A reference has no parts, so a read of one is of a complete value. -/
-theorem complete_of_targets {held : Held} (refers : held.targets.isNone = false) : held.complete = true := by
-  cases held with
-  | owned v => cases refers
-  | _ => rfl
 
 end DescribeProof
 end Kernel

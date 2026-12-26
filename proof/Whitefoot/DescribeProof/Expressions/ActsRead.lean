@@ -113,7 +113,8 @@ theorem version_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed 
     readVer_found (path := []) (ver := ver) (ty := ty) laws read new alias_ (by rw [type]; rfl)
   have kept : contentIn (evalAll σ v (st.readVer name ver [])) ver = some h := by
     obtain ⟨k, memk, called⟩ := node_of_content content
-    have same := content_sub v wf wf' (readVer_named laws read new alias_ (ne_entry_of_made made) ver []).spec.sub k memk
+    have same := content_sub v wf wf'
+      (readVer_named laws read new alias_ (ne_entry_of_made made) ver []).spec.sub k memk
     rw [called] at same
     exact same.trans content
   refine ⟨n, mem, is, nty, ⟨sv, kind⟩, ?_⟩

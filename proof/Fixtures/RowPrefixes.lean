@@ -292,6 +292,15 @@ theorem reference_refused : ¬ KeepsComplete
   have none_ := keeps.kinds _ _ _ (Store.root?_setRoot_self _ _ _) (Store.root?_setRoot_self _ _ _) rfl
   cases none_
 
+/-- So is an arrival with an index where the row has a value whose part was
+consumed: the arrival's walk would go on to an element, and the row stops. -/
+theorem index_refused : ¬ KeepsComplete
+    ((holding 5).setRoot (place "x").root (some (.owned (.agg false 0 (.vacant .nil)))))
+    ((holding 5).setRoot (place "x").root (some (.owned (u64V 0)))) := by
+  intro keeps
+  have same := keeps.leaves (place "x") _ _ (Store.root?_setRoot_self _ _ _) (Store.root?_setRoot_self _ _ _) rfl
+  simp [u64V] at same
+
 /-! ## A release the row leaves to its strand -/
 
 /-- A row that writes `ret`, leaves the releases of `b` and `c` and ends the

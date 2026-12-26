@@ -18,7 +18,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
   {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {k : Held → Row SourcePt}
-  {acts : List (Act (R.setting src))} {x : String}
+  {acts : List (Act (R.setting src))} {x : String} {E : Prop}
 
 /-- An evaluated atom's value: its name stands for it. -/
 def NameSays (R : Reader) (src : SourceProgram) (x : String) : Says R src Held := fun st _ v h =>
@@ -28,10 +28,10 @@ theorem literal_evaluated (laws : StateLaws (R.setting src)) (wf : st.WellFormed
     (kids : n.kids = [.leaf t]) (typed : ∀ v ty, literalValue t = .ok v → rd.litTy v = some ty →
       typedHeld (R.setting src) (.owned v) ty = true)
     (gives : atomActs rd name (fuel + 1) n = some (acts, x)) (formed : st.actsFormed acts = true)
-    (row : RowAt R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) n k)
+    (row : RowAt R src m s f strand E (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) n k)
       acc st a) :
-    Evaluated R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) n) k acts
-      (NameSays R src x) [] acc st a held := by
+    Evaluated E R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) n) k acts
+      (NameSays R src x) (Alike E) [] acc st a held := by
   rw [atomActs, kids] at gives
   dsimp only at gives
   cases value : literalValue t with
@@ -55,7 +55,7 @@ theorem literal_evaluated (laws : StateLaws (R.setting src)) (wf : st.WellFormed
       exact formed.1
     obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ _ =>
       lit_named laws wf formed (typed v ty value type) a u
-    exact .here row taken (addValue_roots st name (.lit v) ty) fun u out _ => holds u out
+    exact .here row (.refl _) taken (addValue_roots st name (.lit v) ty) fun u out _ => holds u out
 
 /-- A name of a binding of the function's own, which the row reads whole. -/
 theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
@@ -68,13 +68,10 @@ theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     (gives : atomActs rd name (fuel + 3) n = some (acts, x))
     (formed : st.actsFormed acts = true) (own : st.formal? r = none)
     (place : a.place r = some (Place.binding f.readAct r))
-    (row : RowAt R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n k)
-      acc st a)
-    (whole : ∀ u held, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (.read (Place.binding f.readAct r) k) u acc → u.get? (Place.binding f.readAct r) = some held →
-        held.complete = true) :
-    Evaluated R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n) k acts
-      (NameSays R src x) [] acc st a held := by
+    (row : RowAt R src m s f strand E (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n k)
+      acc st a) :
+    Evaluated E R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n) k acts
+      (NameSays R src x) (Alike E) [] acc st a held := by
   have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n :
       (Held → Row SourcePt) → Row SourcePt) = fun k => .read (Place.binding f.readAct r) k := by
     funext k
@@ -101,7 +98,7 @@ theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     rw [plain]
     rfl
   have valid : holderValid a r = true := by
-    obtain ⟨u, path, keeps⟩ := row.stands
+    obtain ⟨u, path, keeps, _⟩ := row.stands
     obtain ⟨old, there, _⟩ := row_reads h free reach ready found path
     rw [stays] at there
     refine holder_valid h free reach ready found path keeps row.valid ⟨ver, StateProof.mem_of_lookup _ at_⟩ place
@@ -110,7 +107,7 @@ theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     rw [stays]
     rfl
   obtain ⟨new, alias_, made, _⟩ := fresh_parts fresh.1
-  refine .read h free reach ready found row (by rw [stays]; exact whole) ?_ ?_
+  refine .read h free reach ready found row ?_ ?_
   · exact (readPlace_named h.laws (readable_of_wf wf) new (Option.isNone_iff_eq_none.mp alias_)
       (ne_entry_of_made made) r []).spec.kept.roots
   · intro old there
