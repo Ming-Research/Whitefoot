@@ -20,10 +20,15 @@ jobs:
           sudo sysctl -w kernel.core_pattern=core
           cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Build
-        run: perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run
+        run: perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --test=corpus --no-run
       - name: Library tests
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           sh .github/host-toolchain.sh wait
           perl .github/run-check.pl tmp-library timeout 1200 cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-fail-fast -- --skip every_relation_the_active_checker_forms driver::draft_rules semantic::kernel semantic::tests::kernel_derive driver::pinned_repairs driver::tests::relation_formation 2>&1 | grep -v ' \.\.\. ok$'
+      - name: Ledger
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp-ledger timeout 1200 cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test=corpus --no-fail-fast -- conformance::adapter::ledger 2>&1 | grep -v ' \.\.\. ok$'
