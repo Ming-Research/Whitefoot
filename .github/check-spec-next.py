@@ -44,6 +44,8 @@ DRAFT_RECORD_LINES = (
     ("process", "release_map_reserve<V: drop>(map: &Shared<ConcurrentHashMap<V>>,",
      "release_map_reserve<V: drop>(map: &ConcurrentHashMap<V>,"),
     ("time", "public opaque struct CancelState {", "public opaque nocopy struct CancelState {"),
+    ("time", "cancel_fire(source: &CancelSource) -> result: unit writes(source) waits",
+     "cancel_fire(source: &CancelSource) -> result: unit reads(source) waits"),
 )
 
 CORE_HEADINGS = [
@@ -1087,6 +1089,8 @@ def host_errors(root, core, appendix):
     marker line, then its record's fence, which equals its lib/std record
     outside DRAFT_RECORD_LINES and but for the order of an effect row's
     entries, then a table with one row per opaque struct the record declares.
+    A further fence that begins with a function gives bodies: the header of
+    each is that of a function the record declares, which has one body.
     The core names none of the records' declarations outside the rows of the
     naming tables name_errors exempts and grammar fences: in prose and in
     another table's row inside backticks, in any other fence as an identifier.
@@ -1151,6 +1155,20 @@ def host_errors(root, core, appendix):
                     expected = expected.replace(active, draft)
             if without_entry_order(record[1]) != without_entry_order(expected):
                 errors.append(f"{where(record[0])}: the record of std::{module} differs from {path}")
+        headers = dict(re.findall(r'^public (fn ([a-z_0-9]+)\b.*?)(?: doc ".*")?;$', record[1], re.M))
+        headers = {name: without_entry_order(header) for header, name in headers.items()}
+        bodies = set()
+        for opening, text in fences:
+            if not (record[0] < opening < stop and text.startswith("fn ")):
+                continue
+            for line in text.splitlines():
+                body = re.match(r"(fn ([a-z_0-9]+)\b.*) \{$", line)
+                if body and headers.get(body[2]) != without_entry_order(body[1]):
+                    errors.append(f"{where(opening)}: the body of {body[2]} has another header than std::{module}'s record")
+                elif body and body[2] in bodies:
+                    errors.append(f"{where(opening)}: {body[2]} of std::{module} has a second body")
+                elif body:
+                    bodies.add(body[2])
         opaque = set()
         for line in record[1].splitlines():
             if DECLARATION.match(line):
@@ -1475,7 +1493,8 @@ FIXTURE_CORE = "\n".join(
     "```wf-ebnf GRAM-1\nhost_call = \"tick_now\" \"(\" args \")\" ;\n```\n",
 )
 # One host module, `std::clock`, whose record declares two opaque structs, one
-# of them changing by itself; OLD-5 is the appendix B rule that states it.
+# of them changing by itself, and a function with a body; OLD-5 is the appendix
+# B rule that states it.
 FIXTURE_RECORD = """public opaque nocopy struct Tick {
 }
 
@@ -1484,6 +1503,10 @@ public opaque struct Stamp {
 }
 
 public fn tick_now(tick: &Tick) -> result: Stamp writes(tick);
+"""
+FIXTURE_BODY = """fn tick_now(tick: &Tick) -> result: Stamp writes(tick) {
+  return tick_read(tick: tick);
+}
 """
 FIXTURE_GRAPH = "pkg::clock: [];\npkg::collections::list: [];\n"
 FIXTURE_APPENDIX = "\n".join(
@@ -1498,7 +1521,7 @@ FIXTURE_APPENDIX = "\n".join(
     + "\n".join(PROPERTY_LINES + [table_line(TICK)]) + "\n\n"
     "[OLD-5] Kept in the appendix, with its module's graph row:\n\n```\npkg::clock: [];\n```\n\n"
     "`std::clock`, the record `clock/module.wfm`:\n\n```\n" + FIXTURE_RECORD + "```\n\n"
-    "A call of `tick_now` reads the clock.\n\n"
+    "A call of `tick_now` reads the clock:\n\n```\n" + FIXTURE_BODY + "```\n\n"
     f"{HOST_CELLS_TABLE}\n|---|---|---|\n| `Tick` | yes | no |\n| `Stamp` | no | yes |\n\nRejection: none.\n",
 )
 FIXTURE_MAPS = {
@@ -1715,7 +1738,7 @@ FAULTS = [
         "## 9. Functions, calls and effects\n\nOwns.\n", "## 9. Functions, calls and effects\n\nOwns.\n\n[OLD-1] A kept rule.\nRejection: none.\n")},
      "[OLD-1] is defined in part 09 but reserved in spec/next/rules/02.tsv"),
     # (g) appendix B and the host declarations
-    ("a host record that differs from the library's", {"appendix": appendix_with("-> result: Stamp writes", "-> result: Stamp reads")},
+    ("a host record that differs from the library's", {"appendix": appendix_with("-> result: Stamp writes(tick);", "-> result: Stamp reads(tick);")},
      "the record of std::clock differs from lib/std/clock/module.wfm"),
     ("a host record with no graph row", {"appendix": appendix_with("```\npkg::clock: [];\n```", "```\n```")},
      "appendix B's records are ['clock'], not the graph rows' modules [] in order"),
@@ -1729,6 +1752,10 @@ FAULTS = [
      "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
     ("an opaque struct missing from its module's table", {"appendix": appendix_with("| `Stamp` | no | yes |\n", "")},
      "opaque struct Stamp of std::clock has no row in its table"),
+    ("a body under another header", {"appendix": appendix_with("\nfn tick_now(tick: &Tick)", "\nfn tick_now(tick: Tick)")},
+     "the body of tick_now has another header than std::clock's record"),
+    ("a second body of one function", {"appendix": appendix_with(FIXTURE_BODY, FIXTURE_BODY + "\n" + FIXTURE_BODY)},
+     "tick_now of std::clock has a second body"),
     ("a table row naming no opaque struct", {"appendix": appendix_with("| `Stamp` | no | yes |\n", "| `Stamp` | no | yes |\n| `tick_now` | no | no |\n")},
      "row `tick_now` names no opaque struct of std::clock's record"),
     ("an opaque struct with two rows", {"appendix": appendix_with("| `Stamp` | no | yes |\n", "| `Stamp` | no | yes |\n| `Stamp` | yes | no |\n")},
@@ -1930,6 +1957,7 @@ def self_test():
         for path, row in ((LIBRARY / "clock/module.wfm", "writes(tick.b), writes(tick.a);"),
                           (APPENDIX, "writes(tick.a), writes(tick.b);")):
             text = (root / path).read_text()
+            text = text.replace("writes(tick) {", row.replace(";", " {"))
             (root / path).write_text(text.replace("writes(tick);", row))
         errors, _ = check(root)
         if errors:
