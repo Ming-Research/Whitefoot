@@ -148,8 +148,10 @@ fn a_struct_s_equality_is_its_fields_whatever_their_length() {
             Accepted,
         ));
         let given = |tests: &[&str]| {
-            let open = tests.iter().map(|field| format!("  if a.{field} == b.{field} {{\n")).collect::<String>();
-            format!("{open}    {need}(a: a, b: b);\n{}", "  }\n".repeat(tests.len()))
+            tests.iter().rev().fold(format!("  {need}(a: a, b: b);\n"), |inner, field| {
+                let inner = inner.lines().map(|line| format!("  {line}\n")).collect::<String>();
+                format!("  if a.{field} == b.{field} {{\n{inner}  }}\n")
+            })
         };
         programs.push((format!("{length}: every field"), of("a == b", mixed, &given(&["tag", "short", "long"])), Accepted));
         for missing in [["short", "long"], ["tag", "long"], ["tag", "short"]] {
@@ -172,46 +174,67 @@ fn wide() -> String {
     text + "struct Wide {\n  many: Manyl;\n  last: u64;\n}\n\n"
 }
 
+/// `need`, whose requirement over two values of `ty` is `relation`.
+fn need(parameters: &str, ty: &str, relation: &str) -> String {
+    format!("fn need{parameters}(a: {ty}, b: {ty}) -> r: unit pure contract {{\n  requires {relation};\n}} {{\n  return unit;\n}}\n\n")
+}
+
+/// `probe` over two values of `Wide`, `body` under `test`.
+fn guarded(test: &str, body: &str) -> String {
+    format!("fn probe(a: Wide, b: Wide, i: u64) -> r: u64 pure contract {{\n  requires i <= 10_u64;\n}} {{\n  if {test} {{\n    {body}\n  }}\n  return 0_u64;\n}}\n")
+}
+
+fn assert_wide(programs: Vec<(&str, String, Expected)>) {
+    assert_programs(
+        programs.into_iter().map(|(name, items, expected)| (name.to_owned(), format!("{}{items}", wide()), expected)).collect(),
+    );
+}
+
+const PART: &str = "a.last == b.last";
+
 /// [DER-2] an equality of more parts than a problem holds atoms takes every
 /// problem it enters over the ceiling and stops nothing else: comparing is
-/// accepted, and an obligation is proved once only the parts it relies on, or
-/// none, reach it.
+/// accepted, and so is an obligation the comparison does not reach.
 #[test]
 fn an_equality_past_the_ceiling_is_over_it_where_it_is_read() {
-    let need = |parameters: &str, ty: &str, relation: &str| {
-        format!("fn need{parameters}(a: {ty}, b: {ty}) -> r: unit pure contract {{\n  requires {relation};\n}} {{\n  return unit;\n}}\n\n")
-    };
-    let probe = |body: &str| format!("fn probe(a: Wide, b: Wide, i: u64) -> r: u64 pure contract {{\n  requires i <= 10_u64;\n}} {{\n{body}  return 0_u64;\n}}\n");
-    let guarded = |test: &str, body: &str| probe(&format!("  if {test} {{\n    {body}\n  }}\n"));
+    let compared = |name: &str| format!("fn {name}(a: Wide, b: Wide) -> r: Bool pure {{\n  return a == b;\n}}\n");
     let add = "let next = i + 2_u64;\n    return next;";
+    assert_wide(vec![
+        ("compared alone", compared("probe"), Accepted),
+        ("another obligation beside it", guarded("a == b", add), Rejected("OP-17", "i + 2_u64")),
+        ("the comparison in a function", format!("{}\n{}", compared("same"), guarded("same(a: a, b: b)", add)), Accepted),
+    ]);
+}
+
+/// [DER-2, REL-6] such an equality is proved of no call, one a type parameter
+/// stands for included, and a part of it is.
+#[test]
+fn a_requirement_past_the_ceiling_is_stated_by_its_parts() {
+    let call = "need(a: a, b: b);";
+    assert_wide(vec![
+        ("required", need("", "Wide", "a == b") + &guarded("a == b", call), Rejected("REL-6", "need(a: a, b: b)")),
+        ("a part required", need("", "Wide", PART) + &guarded(PART, call), Accepted),
+        ("a part required, untested", need("", "Wide", PART) + &guarded("i <= 5_u64", call), Rejected("REL-6", "")),
+        (
+            "required over a type parameter",
+            need("<T: copy>", "T", "a == b") + &guarded("a == b", "need::<Wide>(a: a, b: b);"),
+            Rejected("REL-6", "need::<Wide>(a: a, b: b)"),
+        ),
+    ]);
+}
+
+/// [DER-2, REL-6] the same of a postcondition.
+#[test]
+fn a_postcondition_past_the_ceiling_is_stated_by_its_parts() {
     let ensured = |relation: &str, test: &str| {
         format!(
             "fn probe(a: Wide, b: Wide) -> r: Wide pure contract {{\n  ensures {relation};\n}} {{\n  if {test} {{\n    return b;\n  }}\n  return a;\n}}\n"
         )
     };
-    let compared = "fn same(a: Wide, b: Wide) -> r: Bool pure {\n  return a == b;\n}\n\n";
-    let part = "a.last == b.last";
-    let programs = [
-        ("compared alone", "fn probe(a: Wide, b: Wide) -> r: Bool pure {\n  return a == b;\n}\n".to_owned(), Accepted),
-        ("another obligation beside it", guarded("a == b", add), Rejected("OP-17", "i + 2_u64")),
-        ("the comparison in a function", format!("{compared}{}", guarded("same(a: a, b: b)", add)), Accepted),
-        (
-            "required",
-            format!("{}{}", need("", "Wide", "a == b"), guarded("a == b", "need(a: a, b: b);")),
-            Rejected("REL-6", "need(a: a, b: b)"),
-        ),
-        ("a part required", format!("{}{}", need("", "Wide", part), guarded(part, "need(a: a, b: b);")), Accepted),
-        ("a part required, untested", format!("{}{}", need("", "Wide", part), probe("  need(a: a, b: b);\n")), Rejected("REL-6", "")),
+    assert_wide(vec![
         ("ensured", ensured("r == a", "a == b"), Rejected("REL-6", "")),
-        ("a part ensured", ensured("r.last == a.last", part), Accepted),
-        (
-            "required over a type parameter",
-            format!("{}{}", need("<T: copy>", "T", "a == b"), guarded("a == b", "need::<Wide>(a: a, b: b);")),
-            Rejected("REL-6", "need::<Wide>(a: a, b: b)"),
-        ),
-    ]
-    .map(|(name, items, expected)| (name.to_owned(), format!("{}{items}", wide()), expected));
-    assert_programs(programs.to_vec());
+        ("a part ensured", ensured("r.last == a.last", PART), Accepted),
+    ]);
 }
 
 /// [DER-2] listed arrays that together have more elements than a problem holds

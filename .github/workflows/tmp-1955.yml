@@ -14,9 +14,7 @@ jobs:
       matrix:
         include:
           - name: rules
-            args: '--lib -- draft_rules --skip products:: --skip range_disequalities:: --skip value_equality:: --nocapture'
-          - name: new
-            args: '--lib -- draft_rules::tests::products draft_rules::tests::range_disequalities draft_rules::tests::value_equality --nocapture'
+            args: '--lib -- draft_rules --skip past_the_ceiling'
           - name: sources
             args: '--lib -- semantic:: driver::tests::relation_formation'
           - name: pinned
@@ -36,12 +34,41 @@ jobs:
         run: |
           status=0
           perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
-          if [ "${{ matrix.name }}" = rules ]; then grep -E '^(error|warning)' -A14 "$RUNNER_TEMP/out.txt" | head -400 || true; fi
+          grep -E '^(error|warning)' -A14 "$RUNNER_TEMP/out.txt" | head -400 || true
           grep -E '^test .*FAILED|test result|has been running' "$RUNNER_TEMP/out.txt" || true
           case "${{ matrix.name }}" in
             ledger) grep -vE '^(ok|test) ' "$RUNNER_TEMP/out.txt" | cut -c1-1200 | tail -400 ;;
-            rules|new) grep -vE '^test .* ok$|^ *(Compiling|Finished)' "$RUNNER_TEMP/out.txt" | cut -c1-1500 | tail -900 ;;
-            *) sed -n '/^failures:/,$p' "$RUNNER_TEMP/out.txt" | cut -c1-1500 | head -700 ;;
+            *) sed -n '/^failures:/,$p' "$RUNNER_TEMP/out.txt" | cut -c1-1500 | head -1200 ;;
           esac
           tail -5 "$RUNNER_TEMP/out.txt"
           exit $status
+  wide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: sudo apt-get install -y gdb > /dev/null
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Stacks
+        run: |
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run > "$RUNNER_TEMP/out.txt" 2>&1 || { tail -50 "$RUNNER_TEMP/out.txt"; exit 1; }
+          bin=$(grep -oE '\(.*deps/[^)]*\)' "$RUNNER_TEMP/out.txt" | tail -1 | tr -d '()')
+          case "$bin" in /*) ;; *) bin="$PWD/$([ -e "$bin" ] && echo "$bin" || echo "compiler/$bin")" ;; esac
+          cd compiler
+          pids=()
+          for test in an_equality_past_the_ceiling a_requirement_past_the_ceiling a_postcondition_past_the_ceiling; do
+            timeout 600 "$bin" "$test" > "$RUNNER_TEMP/$test.txt" 2>&1 &
+            pids+=($!)
+          done
+          for at in 30 90 240; do
+            sleep $at
+            for pid in $(pgrep -f "deps/.*past_the_ceiling"); do
+              echo "== after $at more: $(tr '\0' ' ' < /proc/$pid/cmdline)"
+              sudo gdb -p "$pid" -batch -ex 'thread apply all bt 45' 2>/dev/null | grep -E '^#' | cut -c1-230 || true
+            done
+          done
+          for pid in "${pids[@]}"; do wait "$pid" || true; done
+          for test in an_equality_past_the_ceiling a_requirement_past_the_ceiling a_postcondition_past_the_ceiling; do
+            echo "== $test"; cut -c1-1500 "$RUNNER_TEMP/$test.txt" | head -60
+          done

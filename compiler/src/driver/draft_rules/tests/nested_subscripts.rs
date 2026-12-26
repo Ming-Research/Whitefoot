@@ -172,11 +172,11 @@ fn a_function_kept_on_the_active_verdict_stops_at_a_nested_clause() {
     assert!(judge(&plain, RuleSet::Draft).is_ok(), "{plain}");
 }
 
-/// [FN-4] a binding compares the two contracts by the active formation, so
-/// one with a nested clause on either side stops: the actual asks for more
-/// than its formal gives, or promises less.
+/// [FN-4, REL-6] a binding whose formal or actual reads a nested place is
+/// judged as one call of the actual: a requirement of the actual's follows
+/// from the formal's, and a promise of the formal's from the actual's.
 #[test]
-fn a_binding_of_a_nested_clause_stops() {
+fn a_binding_of_a_nested_clause_is_judged_as_a_call() {
     let bound = |formal: &str, actual: &str| {
         format!(
             "interface Narrow {{\n  fn apply({PLACES}) -> r: u64 pure contract {{\n{}{}  }};\n}}\n\n{}\nbinding First : Narrow {{\n  apply = narrow;\n}}\n{MAIN}",
@@ -185,11 +185,23 @@ fn a_binding_of_a_nested_clause_stops() {
             declared("narrow", actual)
         )
     };
-    unsupported(&bound("", AT_MOST));
-    unsupported(&bound(RESULT, ""));
-    let plain = bound("", "");
-    let verdict = judge(&plain, RuleSet::Draft);
-    assert!(verdict.is_ok(), "{plain}{verdict:?}");
+    for (formal, actual, accepted) in [
+        ("", "", true),
+        ("", AT_MOST, false),
+        (AT_MOST, AT_MOST, true),
+        (RESULT, "", false),
+        (RESULT, "  ensures r == 0_u64;\n", true),
+    ] {
+        let source = bound(formal, actual);
+        match judge(&source, RuleSet::Draft) {
+            Ok(()) => assert!(accepted, "{source}"),
+            Err(failure) => {
+                assert!(!accepted, "{source}{failure}");
+                assert_eq!(failure.rule_id(), Some("REL-6"), "{source}{failure}");
+                assert_eq!(&source[span(&failure)], "apply = narrow;", "{failure}");
+            }
+        }
+    }
 }
 
 /// [EFF-5] a nested read is compared with what the call writes by its root

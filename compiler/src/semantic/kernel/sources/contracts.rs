@@ -273,14 +273,16 @@ impl ContractTable {
         }
     }
 
-    /// Notes that the requirement or postcondition of `function` kept under
-    /// `node` states nothing at this instance [REL-3]: it is owed nowhere and
+    /// Notes that the contract of `function` in `place` kept under `node`
+    /// states nothing at this instance [REL-3]: it is owed nowhere and
     /// holds nowhere.
     pub(crate) fn deactivate(&mut self, function: FunctionId, place: RelationPlace, node: &NodePath) {
         let contracts = match place {
             RelationPlace::Requirement => self.requires.get_mut(&function),
             RelationPlace::Postcondition => self.ensures.get_mut(&function),
-            _ => None,
+            RelationPlace::LoopHeaderInvariant => self.headers.get_mut(&function),
+            RelationPlace::LocalInvariant => self.locals.get_mut(&function),
+            RelationPlace::TypeInvariant => None,
         };
         if let Some(contracts) = contracts {
             contracts.retain(|contract| contract.node != *node);

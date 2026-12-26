@@ -7,9 +7,8 @@
 //! does not judge. A postcondition no exit selects [REL-5] is judged in
 //! `variants`.
 
-use super::{MAIN, assert_accepted, cited_span, judge, rejected, span};
+use super::{KEPT, MAIN, assert_accepted, cited_span, judge, rejected, span};
 use crate::{CompilationFailureKind, RuleSet};
-use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
 
 /// What the draft's acceptance did with each function of `source`, by name,
@@ -364,7 +363,7 @@ fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
     let source = certified
         .replacen(
             "  for (\n    k in 0_u64..n,\n    apart(i, j) {\n    }\n  ) {\n",
-            &format!("{UNLISTED}  for (k in 0_u64..n) {{\n"),
+            &format!("{KEPT}  for (k in 0_u64..n) {{\n"),
             1,
         );
     assert!(!source.contains("apart"), "{source}");
@@ -375,7 +374,7 @@ fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
     assert_eq!(draft.kind_name(), Some("InvalidPostconditionReturn"), "{draft}");
     assert_eq!(cited, active_cited, "{draft}");
     assert!(
-        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
+        matches!(of(&decisions, "forward")[..], [Decision::Kept { .. }]),
         "{decisions:?}"
     );
     let (verdict, decisions) = decided(&certified);
@@ -622,19 +621,12 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
 }
 
-/// An equality of more parts than the new checker lists [OP-16], which leaves
-/// its function to the active verdict.
-const UNLISTED: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
-";
-
 /// A function that keeps the active verdict, with `parameters` and `before`
 /// its other parameters and its first statements.
 fn kept(parameters: &str, row: &str, before: &str) -> String {
     format!(
         "fn kept({parameters}, out: &[u64], count: u64) -> result: unit {row} {{
-{before}{UNLISTED}  for (k in 0_u64..count) {{
+{before}{KEPT}  for (k in 0_u64..count) {{
     if k < out^.len {{
       set out^[k] = k;
     }}
@@ -697,7 +689,7 @@ fn take_leaf(leaf: Leaf) -> result: unit pure {
         assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{name}: {failure}");
         assert!(failure.to_string().contains("UnjudgedTypeInvariant"), "{name}: {failure}");
         assert!(
-            matches!(of(&decisions, "kept")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
+            matches!(of(&decisions, "kept")[..], [Decision::Kept { .. }]),
             "{name}: {decisions:?}"
         );
     }
@@ -735,7 +727,7 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
     let (verdict, decisions) = decisions(|| judge(&format!("{pair}{taken}{function}{MAIN}"), RuleSet::Draft));
     assert!(verdict.is_ok(), "{verdict:?}");
     assert!(
-        matches!(of(&decisions, "kept")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
+        matches!(of(&decisions, "kept")[..], [Decision::Kept { .. }]),
         "{decisions:?}"
     );
     let constant = "const turned: Pair<f32> = Pair<f32>(first: 2.0_f32, second: 1.0_f32);\n";
@@ -831,12 +823,11 @@ struct Two {
     }
 }
 
-/// [REL-3, REL-6] A range clause of the function's own contract that the
-/// new formation cannot form, an equality of more parts than it lists,
-/// leaves the function the active verdict: a false postcondition is
-/// rejected, and a requirement is no fact the walk silently lacks.
+/// [REL-1, REL-3, REL-6] A range clause of the function's own contract may be
+/// guarded by an equality of arrays too long to list: a false postcondition is
+/// rejected, and a requirement is a fact of the body.
 #[test]
-fn a_range_clause_of_the_contract_that_is_not_formed_keeps_the_active_verdict() {
+fn a_range_clause_guarded_by_a_long_array_s_equality_is_judged() {
     let guarded = |clause: &str| {
         format!(
             "fn probe(rows: &[Array<u32, 5000>], marks: &[u64], row: Array<u32, 5000>) -> result: u64 pure contract {{
@@ -850,10 +841,7 @@ fn a_range_clause_of_the_contract_that_is_not_formed_keeps_the_active_verdict() 
     };
     for (clause, accepted) in [("ensures", false), ("requires", true)] {
         let (verdict, decisions) = decided(&guarded(clause));
-        assert!(
-            matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
-            "{clause}: {decisions:?}"
-        );
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted }], "{clause}: {decisions:?}");
         assert_eq!(verdict.is_ok(), accepted, "{clause}: {verdict:?}");
     }
 }

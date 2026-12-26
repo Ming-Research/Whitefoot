@@ -775,7 +775,8 @@ impl<'unit> Checker<'_, 'unit> {
     /// The outcome of the contract definition at `definition`, which the
     /// active formation gave `formed`. Under the draft's rules one the new
     /// formation has a value of, in a requirement or in a postcondition, joins
-    /// `stopped` where the active one refuses or stops at it. A refusal both
+    /// `stopped` where the active one refuses or stops at it, and so does one
+    /// that a concrete instance's types do not admit. Any other refusal both
     /// give stands, and a stop is kept for the end of the contract, whose
     /// clauses may be refused.
     pub(super) fn settle_definition(
@@ -811,6 +812,9 @@ impl<'unit> Checker<'_, 'unit> {
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let stop = match (self.definition_stop(context, expression, bindings, &stop)?, stop) {
             (Some(stop), _) | (None, CheckStop::Unsupported(stop)) => stop,
+            (None, _) if self.definition_inactive(context, expression, bindings) => {
+                self.types.declarations.unsupported_at(crate::UnsupportedSemanticFeature::UnjudgedClause, expression)?
+            }
             (None, stop) => return Err(stop),
         };
         stopped.definitions.push((declaration, expression, stop));
@@ -828,7 +832,8 @@ impl<'unit> Checker<'_, 'unit> {
     /// The stop of the first definition of `stopped`, none of which the
     /// active formation formed; it stands as an error where the new formation
     /// does not form the definition either, whose clauses, if any, might not
-    /// say so. A definition whose operands no row takes is rejected.
+    /// say so. A definition whose operands no row takes is rejected, and one
+    /// inactive at this instance states nothing, as its clauses do [REL-3].
     fn judge_stopped_definitions(
         &self,
         context: FunctionContext<'_, '_>,
@@ -837,6 +842,9 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<Option<SemanticUnsupported>, CheckStop> {
         let mut first = None;
         for (_, expression, stop) in stopped.definitions {
+            if self.definition_inactive(context, expression, bindings) {
+                continue;
+            }
             if let Some(failures) = self.definition_failures(context, expression, bindings) {
                 // An operation no row of which takes its operands is a
                 // rejection of the definition itself, named or not [OP-7].

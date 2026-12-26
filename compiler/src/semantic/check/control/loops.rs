@@ -524,8 +524,8 @@ impl<'unit> Checker<'_, 'unit> {
                     let formed = self.check_range_clause(context, clause, bindings);
                     let (shadow, formed) = range_formed(shadow, formed);
                     match self.header_outcome(context, clause, bindings, shadow, formed, &mut ranges)? {
-                        Some(clause) => ranges.invariants.extend(clause),
-                        None => self.leave_range_fact(clause)?,
+                        Decided::Active(clause) => ranges.invariants.extend(clause),
+                        Decided::Moves(_) | Decided::Inactive(_) => self.leave_range_fact(clause)?,
                     }
                 }
                 None => affine.push(invariant),
@@ -535,7 +535,8 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// [`Checker::decided`] for the header invariant at `node`: one the new
-    /// checker decides joins `ranges` and gives `None`.
+    /// checker decides joins `ranges`, and one that states nothing at this
+    /// instance [REL-3] leaves the unit's contract table.
     fn header_outcome<T>(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -544,25 +545,26 @@ impl<'unit> Checker<'_, 'unit> {
         shadow: Option<Shadow>,
         active: Result<T, CheckStop>,
         ranges: &mut crate::semantic::range_facts::CheckedRangeLoop,
-    ) -> Result<Option<T>, CheckStop> {
+    ) -> Result<Decided<T>, CheckStop> {
         let judged = Judged {
             check_context: context.check_context,
             bindings: Some(bindings),
             node,
             postcondition: None,
         };
-        match self.decided(judged, shadow, active)? {
-            Decided::Active(value) => Ok(Some(value)),
-            Decided::Inactive(stop) => Err(stop),
+        let decided = self.decided(judged, shadow, active)?;
+        let path = self.types.declarations.tree.path(node)?.clone();
+        let place = crate::semantic::RelationPlace::LoopHeaderInvariant;
+        match &decided {
+            Decided::Active(_) => {}
+            Decided::Inactive(_) => self.deactivate(context.function.id, place, &path),
             Decided::Moves(stop) => {
-                let path = self.types.declarations.tree.path(node)?.clone();
-                let place = crate::semantic::RelationPlace::LoopHeaderInvariant;
-                let clause = self.moved_clause(context.function.id, place, &path, (stop, false))?;
+                let clause = self.moved_clause(context.function.id, place, &path, (stop.clone(), false))?;
                 self.body.moved_invariants.push(clause);
                 ranges.moved.push(path);
-                Ok(None)
             }
         }
+        Ok(decided)
     }
 
     fn form_loop_invariants(
@@ -600,9 +602,16 @@ impl<'unit> Checker<'_, 'unit> {
                 loop_depth,
                 AffineProofOwner::InvariantTarget,
             );
-            let Some(relation) = self.header_outcome(context, node, bindings, shadow, formed, ranges)? else {
-                self.body.computed_invariants.insert(declaration);
-                continue;
+            let relation = match self.header_outcome(context, node, bindings, shadow, formed, ranges)? {
+                Decided::Active(relation) => relation,
+                Decided::Moves(_) => {
+                    self.body.computed_invariants.insert(declaration);
+                    continue;
+                }
+                Decided::Inactive(_) => {
+                    self.body.inactive_invariants.insert(declaration);
+                    continue;
+                }
             };
             if relation.reads_a_computed_place() {
                 // Only the draft's checker has a value for such a measure.

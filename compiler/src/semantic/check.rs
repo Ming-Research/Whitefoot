@@ -784,6 +784,10 @@ struct BodyChecker {
     /// computed subscript offset, or a step of whose certificate does. No
     /// certificate step can name one: the flow has no value for it.
     computed_invariants: HashSet<DeclarationId>,
+    /// The loop header and local invariants that state nothing at this
+    /// concrete instance [REL-3]; a step that names one states nothing either
+    /// [PRF-1].
+    inactive_invariants: HashSet<DeclarationId>,
     /// The local invariants only the new checker judges, which the finished
     /// body adds to the function's moved clauses.
     moved_invariants: Vec<super::model::MovedClause>,
