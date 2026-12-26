@@ -1422,6 +1422,7 @@ import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Expressions.RowReads
 import Whitefoot.DescribeProof.Expressions.Evaluated
 import Whitefoot.DescribeProof.Expressions.ActsRead
+import Whitefoot.DescribeProof.Expressions.OperationRow
 import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
