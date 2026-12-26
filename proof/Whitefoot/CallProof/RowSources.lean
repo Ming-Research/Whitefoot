@@ -34,8 +34,7 @@ theorem redirects_copies (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun m : Machine P => ∀ y ∈ m.strands, ∀ e ∈ y.redirect, ∃ a i, e.2 = copyPlace a i)
     ?_ ?_ reach
   · intro y hy e he
-    simp only [Machine.start, List.mem_singleton] at hy
-    rw [hy] at he
+    obtain rfl := List.mem_singleton.mp hy
     cases he
   · intro u u' src _ old step y hy e he
     rcases HeldLive.stepRecords step with ⟨x, X, look, _, _, follows, all⟩ | same
