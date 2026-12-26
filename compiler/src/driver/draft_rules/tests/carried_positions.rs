@@ -2,7 +2,8 @@
 //! under the draft's rules [REL-3, INV-2]. Each verdict expected here is read
 //! from the rule its test names, never from what the checker gave.
 
-use super::{LOOSE, MAIN, judge};
+use super::{LOOSE, MAIN, judge, stays_active};
+use crate::semantic::draft_decisions::decisions;
 use crate::{CompilationFailureKind, RuleSet};
 
 /// What the rules say of a program.
@@ -55,14 +56,16 @@ const PAIR: &str = "struct Pair<T> {
 ";
 
 /// Judges each program, its functions after [`TYPES`], and lists every one
-/// whose verdict is not the one wanted.
+/// whose verdict is not the one wanted, or whose function `kept` with a
+/// parameter of the type [`LOOSE`] declares does not keep the active verdict.
 fn each(programs: &[(&str, &str, Want)]) {
     let mut wrong = Vec::new();
     for (name, functions, want) in programs {
         let pair = if functions.contains("Pair<") { PAIR } else { "" };
         let loose = if functions.contains("Loose") { LOOSE } else { "" };
-        let verdict = judge(&format!("{TYPES}{pair}{loose}{functions}{MAIN}"), RuleSet::Draft);
-        let right = match (&verdict, want) {
+        let (verdict, made) = decisions(|| judge(&format!("{TYPES}{pair}{loose}{functions}{MAIN}"), RuleSet::Draft));
+        let judged = loose.is_empty() || stays_active(&made, "kept");
+        let right = judged && match (&verdict, want) {
             (Ok(()), Want::Accepted) => true,
             (Err(failure), Want::Rejected(rule)) => {
                 // The payload names the type's invariant over a value the
@@ -85,7 +88,7 @@ fn each(programs: &[(&str, &str, Want)]) {
         };
         if !right {
             let got = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
-            wrong.push(format!("{name}: wanted {want:?}, got {got}"));
+            wrong.push(format!("{name}: wanted {want:?}, got {got}, {made:?}"));
         }
     }
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), programs.len(), wrong.join("\n"));
