@@ -123,7 +123,7 @@ table names the block whose merge makes the draft compiler reach the line.
 | --- | --- | --- | --- |
 | C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact` |
 
-The file also holds `ent2-pos-array-length-survives-root-replace` and the two `mod7-neg-entry-of-a-define*` cases, and
+The file also holds `ent2-pos-array-length-survives-root-replace`, and
 the lines of "A bare `Bool` in a contract" below.
 
 #796 answered the fact sources (C4, #471) by the one derivation (C3, #470) and let the new checker decide, under the

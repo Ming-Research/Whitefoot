@@ -136,9 +136,10 @@ checker does not decide the function, the clause stops as unsupported. The
 constants of a type with invariants are judged by the same walk, and enum
 constants are admitted.
 
-Of the 150 ready lines, 83 reached their targets and are in the ledger. At
-649de914a (run 51886750539) the ledger test judged 4172 entries with a target,
-of which none failed and none stopped as unsupported. No function of the
+Of the 150 ready lines, 86 reached their targets and are in the ledger. At
+02be7c019 (run 51888545781) the ledger test judged 4172 entries with a target,
+of which none failed and none stopped as unsupported, and listed the last
+three of the 86 as reached. No function of the
 standard library stops or is rejected, once three host functions' effect rows
 are in the draft's order [EFF-1]
 (`draft_rules::tests::library::the_standard_library_is_accepted`).

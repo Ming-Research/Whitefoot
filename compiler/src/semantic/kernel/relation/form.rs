@@ -559,6 +559,10 @@ impl Variants {
     }
 }
 
+/// How a `define` is used: its expression, the suffixes written after its name,
+/// whether the use is in a row's operand, and whether it is at entry.
+type DefineUse = (NodeId, Vec<NodeId>, bool, bool);
+
 struct Former<'env> {
     env: &'env dyn Env,
     /// Each operation applied so far, by [`Shared::address`], with the call or
@@ -577,7 +581,7 @@ struct Former<'env> {
     /// a range endpoint or a range relation begins, which record their own.
     /// Beside each value are the nodes it stands for, which every use outside
     /// an operand counts [REL-2].
-    defined: HashMap<(NodeId, Vec<NodeId>, bool, bool), (Value, usize)>,
+    defined: HashMap<DefineUse, (Value, usize)>,
     /// Whether a row's operand is being formed: the value the program has
     /// where it computes what is written, each `+`, `-`, `*` and conversion a
     /// row of its own and each subscript below it such a value too, since two
