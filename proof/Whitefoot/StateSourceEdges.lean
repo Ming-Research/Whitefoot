@@ -245,12 +245,12 @@ it names, by source name and binding [SHARE-2]. -/
 def atomicBindings (s : Tree) (pos : SPos) : List (String × String) :=
   (atomicTargets s).map fun t => (t.1, binderName t.1 (pos ++ [0]))
 
-/-- The reads of an atomic statement's guard: it names the statement's
-bindings, each a reference to a state that is a root of its own, and is typed
+/-- The reads of an atomic statement's guard, in the scope of its block: it
+names the statement's bindings, each a reference to a state that is a root of its own, and is typed
 at the first position of the statement's block [SHARE-2, STATE-3]. -/
 def guardReadsAt {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (s : Tree)
     (rd : ActReads σ) : ActReads σ :=
-  let bound := atomicBindings s pos
+  let bound := boundIn s 0 (pos ++ [0])
   { rd with
     names := bound ++ rd.names,
     referent := fun r => if bound.any (·.2 == r) then some (referentName r) else rd.referent r,
@@ -795,7 +795,7 @@ def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | some m =>
       let held := m.names pt.pos
       if second then
-        value { rd with names := held ++ rd.names, exprTy := fun e => rd.exprTy (m.written fuel e) }
+        value { rd with names := held ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
           ((rowExprs m.stmt).headD e) (held.map fun (_, r) => .leave r)
       else
         match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos m nm with
@@ -828,7 +828,7 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     | some m =>
       let held := m.names pt.pos
       let over : ActReads σ :=
-        { rd with names := held ++ scope, exprTy := fun e => sp.exprTy f pt.pos (m.written fuel e) }
+        { rd with names := held ++ scope, exprTy := fun e => sp.exprTy f pt.pos (m.written e) }
       if pt.phase == 0 then
         match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos m fun tag => s!"{pt.pos}.0 {tag}" with
         | some _, some acts => [{ src := pt, k := 0, dst := { pt with phase := afterPartMove }, passed := [], acts }]
