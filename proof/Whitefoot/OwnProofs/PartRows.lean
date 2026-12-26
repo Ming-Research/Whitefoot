@@ -336,8 +336,10 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
       (.use (wholeOf y) .move) = some (.owned o) := by
     have len : (leafAccesses d.widths d.context d.input (.use (wholeOf y) .move)).length = 1 := by
       simp [leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf]
-    simp only [leafValue, len, foundAt]
-    simp [rowStoreBefore, thereY, getY]
+    have found : foundAt (rowStoreBefore d.R.code d.m d.st d.f) [a₁] 0 = some (.owned o) := by
+      simp [foundAt, rowStoreBefore, thereY, getY]
+    simp only [leafValue, len]
+    exact found
   have variant : ∃ hp ps, o = .agg hp v ps := by
     have h := (d.cut path₁).variants
     have h : variantsHeldTo d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses acc₁) 0 0 d.input
