@@ -372,7 +372,7 @@ every arrival a symbolic run reaches is covered by the state its point
 holds, for a sound derivation whose header obligations are derived, over a
 formed symbolic code (`CodeFormed`). Its two instances are
 `HeaderCoversEveryIteration` and `CallContinuationCovered`; with
-`Describes`, every ready strand of every execution is covered, part L8's
+`ArrivalsDescribedIn`, every ready strand of an execution is covered, part L8's
 share of SAFE-2 (`DescribedRunsCovered`). -/
 def StepStaysCovered : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
@@ -382,34 +382,34 @@ def StepStaysCovered : Prop :=
     ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
       CarriedHold σ st v a.entry a.store a.history
 
-/-- A symbolic code that describes a program's code (`Describes`) covers
-every ready strand of every execution of it (`CoveredRuns`), where a step
+/-- A symbolic code that describes an execution (`ArrivalsDescribedIn`) covers
+every ready strand of it (`ArrivalsCoveredIn`), where a step
 stays covered (`StepStaysCovered`) and the code meets that statement's
 premises. Proved in `StateProof/Described.lean`. -/
 def DescribedRunsCovered : Prop :=
-  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
-    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
+  ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
+    (sym : C) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds opens referent pointOf →
-    CoveredRuns σ sym code env derives hist joinOf preds opens referent pointOf
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
+    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms
 
 /-- What a join says at an execution's arrivals: under the premises of
-`DescribedRunsCovered`, each ready strand of every execution is covered by
+`DescribedRunsCovered`, each ready strand of the execution is covered by
 the state at its point under a valuation that makes true each bound a join
 recorded there, where the bound's condition holds, and each form the joins
 carry to there. `JoinBoundsHold` is of one join, whose inputs it takes as
 covered; this is of every join an execution reaches, whose inputs' cover
 `StepStaysCovered` gives. Proved in `StateProof/Described.lean`. -/
 def JoinBoundsAtArrivals : Prop :=
-  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
-    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
+  ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
+    (sym : C) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds opens referent pointOf →
-    ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
+    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
       ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
         (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
           fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →

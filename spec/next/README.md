@@ -187,6 +187,9 @@ order, it has:
   the order of an effect row's entries, which the active specification's text
   of the same records does not follow; the switch writes the draft's order in
   `lib/std`;
+- where the module has functions with a body, one more fence that holds the
+  bodies, each under the header its record declares without `public` and the
+  `doc` entry; such a function is no host function;
 - the module's host calls, each stated as the outcomes the host may produce and
   the histories of chapter 9's host execution events the module permits;
 - a table headed `| Opaque struct | Changes by itself | Settles once |` with one
@@ -199,14 +202,20 @@ The check holds:
 - Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
   graph rows' modules, in their order.
 - Each record's fence equals its `lib/std` record but for that order, so the
-  compiler's own check of the library's records judges the appendix's text. Two
-  more lines differ until the switch: a map is an ordinary value in the draft,
+  compiler's own check of the library's records judges the appendix's text.
+  Three more lines differ until the switch: a map is an ordinary value in the draft,
   so `release_map_reserve` takes `&ConcurrentHashMap<V>` there and
-  `&Shared<ConcurrentHashMap<V>>` in `lib/std`; and `CancelState` is `nocopy`
-  there, so that a program makes no state of its own from one. The script holds
-  these two differences in `DRAFT_RECORD_LINES`, and the compiler forms the
+  `&Shared<ConcurrentHashMap<V>>` in `lib/std`; `CancelState` is `nocopy`
+  there, so that a program makes no state of its own from one; and
+  `cancel_fire` declares `reads(source)` there, the row its body exhibits, and
+  `writes(source)` in `lib/std`. The script holds these three differences in
+  `DRAFT_RECORD_LINES`, and the compiler forms the
   draft's records, every difference included, under the draft's rules
   (`compiler/src/library.rs`).
+- Each body's header is that of a function the module's record declares, which
+  has one body. The Lean model keeps a text of `std::time`'s bodies, which
+  `lake exe syntax` in `proof/` compares with the appendix's; it does not run
+  them yet (#1896).
 - Each opaque struct of a record has exactly one row in its module's table,
   every row names one, and each of its two cells is `yes` or `no`.
 - Outside the three tables and the grammar, `kernel-spec.md` names no struct,
@@ -218,7 +227,8 @@ The check holds:
 ### What the switch changes for appendix B
 
 - `release_map_reserve` in `lib/std/process/module.wfm` takes the draft's
-  parameter, `CancelState` in `lib/std/time/module.wfm` becomes `nocopy`, and
+  parameter, `CancelState` in `lib/std/time/module.wfm` becomes `nocopy`,
+  `cancel_fire` there declares `reads(source)`, and
   `DRAFT_RECORD_LINES` in the script goes.
 - The doc strings of `exit_now` and `release_map_reserve` in
   `lib/std/process/module.wfm` cite WAIT-2 and SHARE-1, whose sentences on them
