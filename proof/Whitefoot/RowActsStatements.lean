@@ -198,7 +198,7 @@ def Parts.complete : Parts → Bool
   | .full v r => Owned.complete v && Parts.complete r
 
 def Sparse.complete : Sparse → Bool
-  | .nil => true
+  | .nil _ => true
   | .cell _ ps r => (ps.length != 0 && Parts.complete ps) && Sparse.complete r
 end
 
