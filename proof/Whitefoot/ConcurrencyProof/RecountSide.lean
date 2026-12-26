@@ -206,7 +206,7 @@ variable [Code C P] {c : C} {env : Env} {a b : StepSource} {p p' u u' n : Machin
 /-- Two steps beside each other of which one only adds or ends a handle of
 each object both use: the one is taken where the other was, and leaves alike
 what it changes but for the ends of life owed of those objects. -/
-theorem carry (frame : FrameRepeatsRecounted) (premises : CleanupPremises c env)
+theorem carry (frame : FrameRepeatsRecounted) (premises : HandlePremises c env)
     (h : Beside c env.unordered a b p p' u u' n) (use : UsedApart (stepEvents u u') (stepEvents p p'))
     {O : ObjId → Bool} (hO : ∀ o, Both (stepEvents u u') (stepEvents p p') o → O o = true)
     (turns : ∀ i, i < ((stepEvents u u').filter Event.host).length →

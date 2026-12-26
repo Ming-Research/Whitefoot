@@ -498,8 +498,8 @@ def noGuardRead : String := "a guard reads a place that does not exist, holds no
 
 /-- An update of a window `w` or `v` whose second argument reads an entry of a
 map. The key's bytes are in `w`, so an update of `w` takes them before the
-argument reads them. The analysis judges the arguments in the state before the
-target is written, where the key's reference is still valid. -/
+argument reads them. The analysis judges the later arguments as after the
+target is taken, where the key's reference is no longer valid. -/
 def updatesKeySource (target : String) : Lowered :=
   let bytes : Owned := full [.int 8 false 97, .int 8 false 98]
   { prog := [
@@ -546,7 +546,8 @@ def moreSuspects : List (String × Lowered × String × List String) :=
    ("a guard that reads past the window", guardSlot 2, noGuardRead, ["HeadersMatchTheirStatements"]),
    ("a guard that reads another variant's payload", guardPayload, noGuardRead, ["HeadersMatchTheirStatements"]),
    ("a guard that reads an uninitialized binding", guardLocal false, noGuardRead, ["accepted"]),
-   ("an update that takes the bytes of an argument's key", updatesKeySource "w", noRead, ["RowsAttemptTheirNode"])]
+   ("an update that takes the bytes of an argument's key", updatesKeySource "w", noRead,
+      ["accepted", "RowsAttemptTheirNode"])]
 
 /-- The same programs without the fault. -/
 def moreSound : List (String × Lowered) :=

@@ -147,9 +147,9 @@ theorem pass_last {c : Ctx Ty} {a : AState Ty} {es : List (Ev Ty)} {e : Ev Ty}
     rw [Joins.passEvents_fst, split_last he, List.foldl_append, List.foldl_cons, List.foldl_nil]
   rfl
 
-theorem Realized.Reached.edgeStates {fn j k : Nat} {b : Body Ty} {node : Node Ty}
+theorem Realized.ReachedWith.edgeStates {fn j k : Nat} {b : Body Ty} {node : Node Ty}
     {a : AState Ty} {e : Ev Ty}
-    (h : R.Reached m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) (he : node.evs.getLast? = some e)
     (hed : k ∈ node.succ ∨ node.back = some k) :
     let c := ctxAt R.tc (R.pr fn) b j
@@ -221,8 +221,8 @@ private theorem entry_carried {tc : TypeCells Ty} {val : Valuation} {store : Sto
 
 /-- A callee's first node can itself be a loop head. Its state keeps each
 valid holder's entering target, with unchanged binding liveness. -/
-theorem Realized.Reached.atEntry {fn : Nat} {b : Body Ty} {frames : List (Frame P)}
-    (h : R.Reached m) (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
+theorem Realized.ReachedWith.atEntry {fn : Nat} {b : Body Ty} {frames : List (Frame P)}
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
     (hj : 0 < b.nodes.length)
     (hf : frameAgrees R.tc (R.val m' f) m'.store m'.trace (R.rootTy frames m'.store) b f.act
       [] [] (entryState b) = true) : R.FrameAgreesAt m' frames f [] [] := by
@@ -342,7 +342,7 @@ theorem atLastEvent {fn j : Nat} {b : Body Ty} {node : Node Ty}
   rw [state] at ht
   exact ht
 
-theorem Realized.Reached.comparedRows (h : R.Reached m)
+theorem Realized.ReachedWith.comparedRows {K : Machine P → Prop} (h : R.ReachedWith K m)
     {fn j fa : Nat} {b cb : Body Ty} {node : Node Ty} {a : AState Ty}
     {e : Ev Ty} {ws : List (RPlace Ty)} {written : List (Arg Ty)} {off : Nat}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
@@ -367,7 +367,7 @@ theorem Realized.Reached.comparedRows (h : R.Reached m)
     have hd := List.all_eq_true.mp (List.all_eq_true.mp hp l hl) r hr
     simpa [overlapsLoc] using hd
 
-private theorem Realized.Reached.comparedArguments (h : R.Reached m)
+private theorem Realized.ReachedWith.comparedArguments {K : Machine P → Prop} (h : R.ReachedWith K m)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
     nodeArgsApart (ctxAt R.tc (R.pr fn) b j) a node.evs = true := by
@@ -424,7 +424,7 @@ private theorem callResultArgumentFit (d : RowDone C P Ty)
       simpa [holdsFitExcept, exemptUnder, hg, fitsTyExcept, fitsTy] using
         (show fitsTy d.R.tc t v = true from fit)
 
-theorem Realized.Reached.attributedWrites (h : R.Reached m)
+theorem Realized.ReachedWith.attributedWrites {K : Machine P → Prop} (h : R.ReachedWith K m)
     {fn j : Nat} {b cb : Body Ty} {node : Node Ty} {a : AState Ty}
     {e : Ev Ty} {ws : List (RPlace Ty)} {written : List (Arg Ty)} {off : Nat}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
@@ -450,7 +450,7 @@ theorem Realized.Reached.attributedWrites (h : R.Reached m)
 
 /-- The caller's structural entries cover each structural substituted write
 (`structuralWritesCovered`). -/
-private theorem Realized.Reached.attributedStructural (h : R.Reached m)
+private theorem Realized.ReachedWith.attributedStructural {K : Machine P → Prop} (h : R.ReachedWith K m)
     {fn j : Nat} {b cb : Body Ty} {node : Node Ty} {a : AState Ty}
     {e : Ev Ty} {ws : List (RPlace Ty)} {written : List (Arg Ty)} {off : Nat}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
@@ -654,7 +654,7 @@ private theorem Realized.StepFrom.callDestination {fn j fa : Nat} {b cb : Body T
 holder rooted at a local binding names a binding the state holds live: the
 settled pass gives it on entry to the node (`LiveTargets.pass_live`, #1013),
 and every event before the last keeps it (`LiveTargets.TargetsLive.events`). -/
-theorem Realized.Reached.targetsBeforeLast (h : R.Reached m) {fn j : Nat} {b : Body Ty}
+theorem Realized.ReachedWith.targetsBeforeLast {K : Machine P → Prop} (h : R.ReachedWith K m) {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) :
     LiveTargets.TargetsLive (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) := by
@@ -3202,10 +3202,7 @@ private theorem RowDone.entryTargetAt (d : RowDone C P Ty)
     have binder := BinderSet.label_binder d.j (Pr.label_lt label) x label
     obtain ⟨t, decl⟩ := Guards.binder_ref d.reached.1.2.2.2.1 d.body binder
     have typed := openStateRootTyped C P Ty d x t E opens decl bound
-    have fit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
-      have h := d.stepChecks.2
-      simp only [stepLeaves, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
+    have fit := d.open_state d.reached
     unfold openStateFit at fit
     simp only [RowRun.context, ctxAt, opens, decl, bound] at fit
     refine ⟨t, placeTyped_of_typed ?_, holdsFit_mono (fun z hz => ?_) fit⟩

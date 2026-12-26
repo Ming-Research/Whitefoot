@@ -98,10 +98,11 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   `RealizesRest`. The construct table's rows owe its steps for every program
   (part L2, #1225). They meet the whole `RealizesProgram` for the first
   concurrent case (`firstCase_realizes`, `FirstCaseRealizes.lean`). That the
-  objects atomic statements hold live is no
-  field: `reached_of_realizes` proves it with the count of handles, from the
-  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks` and
-  `starts`. In `CutEntriesApart`, #814 owes that the compared paths' places do
+  objects atomic statements hold live, and that a statement begins where its
+  strand holds nothing and names no state, are no fields:
+  `reached_of_realizes` proves them with the count of handles, from the
+  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks`,
+  `starts`, `waits` and `contents`. In `CutEntriesApart`, #814 owes that the compared paths' places do
   not overlap, and #1891 that both select and neither covers the other's range
   base. The relation admits no overlapped run, self-tail transfer, host call,
   host input or end of the execution (#1888), and no closing of a shared
@@ -149,6 +150,15 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
   `ExitsWalkTheirType`, `StartsWalkTheirType`, `EdgeInputs`; part L2, #1225).
+- `waits`: the source says which of its functions wait, and its bodies begin
+  statements and call such functions only where WAIT-1 and SHARE-2 let them
+  (`WaitsFormed`). The source reading owes it (#762), from the declarations
+  and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
+- `contents`: the states of the shared objects fit the types they were
+  created with where statements read them and hand them back
+  (`ContentsFit`): the type of the object a begin names (`beginType`, #1952),
+  and the state a guard reads and a row leaves (`guardFit` and `openFit`,
+  #1953). Whichever of the two merges last removes this field.
 
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
@@ -172,6 +182,8 @@ structure OwnershipPremises : Prop where
   walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)
   starts : RaceFreeRuns (R.code src) env → StartsWalkTheirType (w.realized src env)
   edges : RaceFreeRuns (R.code src) env → EdgeInputs (w.realized src env)
+  waits : ∃ waits, WaitsFormed waits (R.bodies src)
+  contents : RaceFreeRuns (R.code src) env → StateContentsFit (w.realized src env)
 
 /-! ## Chapter 9 -/
 
@@ -269,7 +281,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   that each reference the clauses of a loop's header or of an invariant
   statement read through points where the state records (`ReadSources`,
   `ClauseReadsAvailable`, #2001), and each that an exit's clauses read through
-  (`ExitSources`, #1994); that each write leaves a value (`WriteGives`, #1998
+  (`ExitSources`, #1994); that each write leaves a value (`WriteGives`, #2033
   and #2025 for a row's writes, #1994 and #1995 about a call); and that each
   value whose measure a relation of the state reads has its type
   (`MeasuresTyped`, #1967).
@@ -296,9 +308,11 @@ structure StatePremises : Prop where
   its trace (parts L4 and L6), the sites and the places its frames name,
   none of them a member's copy of a cell (parts L2 and L4, #1882), and the
   count of handles on the store
-  (`HandlesCountedIn`), which part L4 gives (#1798, `countHandles`) where
-  the frames agree (#814) and the rows keep handles (#1225); #827 proves the
-  liveness of held objects from that count.
+  (`HandlesCountedIn`), which part L4 gives (`reached_of_realizes`) where
+  the frames agree (#814), the rows keep handles (#1225), the source says
+  which functions wait (`WaitsFormed`, #762) and the states' contents fit
+  (`StateContentsFit`, #1952 and #1953); #827 proves the liveness of held
+  objects from that count.
 - `stops`: a strand stuck for a reason of chapter 12's is an overlapped
   member whose next step waits (`MemberWaits`), which `MembersNeverWait`
   excludes. So this says that contexts are joined, that statements are begun

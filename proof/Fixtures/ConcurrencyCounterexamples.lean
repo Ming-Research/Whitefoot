@@ -1211,7 +1211,7 @@ theorem copyListedSeparation :
       simpa using eq
   intro o n k k' p q x y _ hp hq proved
   rw [only hp, only hq] at proved
-  rcases proved with sep | ⟨l, _, _, cert, _, _⟩
+  rcases proved with sep | ⟨_, l, _, _, cert, _, _⟩
   · have e : addJudges.separate ["C"] ["C"] = .unproved := by decide +kernel
     rw [e] at sep
     cases sep

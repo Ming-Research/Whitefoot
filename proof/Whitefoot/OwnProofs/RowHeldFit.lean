@@ -1562,10 +1562,7 @@ theorem open_target (d : RowDone C P Ty) (openTyped : OpenStateRootTyped) {x : P
           exact ⟨_, hs.symm⟩
         · cases hs
       obtain ⟨o, rfl⟩ := shape
-      have ofit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
-        have h := d.stepChecks.2
-        simp only [stepLeaves, Bool.and_eq_true] at h
-        exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
+      have ofit := d.open_state d.reached
       unfold openStateFit at ofit
       simp only [RowRun.context, ctxAt, hb, hs] at ofit
       cases hd : d.b.decl? y with

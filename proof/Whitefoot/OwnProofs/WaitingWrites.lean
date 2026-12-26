@@ -275,7 +275,7 @@ theorem entry_not_constant (d : RowDone C P Ty) (stack : d.st.frames = d.f :: ca
 
 /-! ## What a frame that waits names -/
 
-private theorem stack_at {T : FrameSteps.Tracking R} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
+private theorem stack_at {K : Machine P → Prop} {T : FrameSteps.Tracking R K} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
     ∀ {fs : List (Frame P)}, FrameSteps.Stack T u t h i fs → (g :: rest) <:+ fs → T.At u t h g rest
   | [], _, suf => by simp at suf
   | y :: fs, k, suf => by

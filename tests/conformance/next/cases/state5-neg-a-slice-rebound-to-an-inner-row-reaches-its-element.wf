@@ -1,0 +1,22 @@
+struct Table {
+  flat: Array<u64, 2>;
+  rows: Array<Array<u64, 2>, 2>;
+}
+
+fn probe(n: u64) -> result: u64 pure {
+  let flat = array_filled::<u64, 2>(value: 2_u64);
+  let rows = array_filled::<Array<u64, 2>, 2>(value: flat);
+  let s = Table(flat: flat, rows: rows);
+  let x = &s.flat[0_u64..2_u64];
+  for (i in 0_u64..n) {
+    if 0_u64 < x^.len {
+      set x^[0_u64] = 0_u64;
+    }
+    set x = &s.rows[1_u64][0_u64..2_u64];
+  }
+  return 10_u64 / s.rows[1_u64][0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
