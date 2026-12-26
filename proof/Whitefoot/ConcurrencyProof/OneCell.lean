@@ -20,7 +20,7 @@ def OnePlaceCells (cells : List Cell) : Prop := ∀ c ∈ cells, c.elements = no
 
 namespace OneCell
 
-variable {P : Type}
+variable {C P Q : Type}
 
 theorem places {c : Cell} (one : c.elements = none) : c.places = { toPlace := c.cell } := by
   unfold Cell.places
@@ -36,7 +36,7 @@ theorem copy (c : Cell) (i : Nat) (act : ActId) : (c.part i).copy act = copyPlac
 
 /-- The parts of a site's cells are the cells. -/
 theorem _root_.Kernel.CellPart.in_one {cells : List Cell} (one : OnePlaceCells cells) {x : CellPart} :
-    x.In cells ↔ ∃ i c, cells[i]? = some c ∧ x = c.part i := by
+    x.In cells ↔ ∃ (i : Nat) (c : Cell), cells[i]? = some c ∧ x = c.part i := by
   constructor
   · rintro ⟨c, at_, _, fam, part⟩
     refine ⟨x.index, c, at_, ?_⟩
@@ -189,20 +189,16 @@ theorem pack_map (b : Bool) (i : Nat) (v : Owned) :
       | .agg false 1 (.full w rest) => some (some (.full w rest))
       | .agg false 1 (.vacant rest) => some (some (.vacant rest))
       | v => if v = (if b then .int 64 false i else .agg false 0 .nil) then some none else none := by
-  unfold Sparse.pack
-  split <;> rename_i eq
-  · cases eq
-  · cases eq
-    rfl
-  · cases eq
-    rfl
-  · cases eq
-    split
-    · rename_i no _ _ _
-      exact absurd rfl (no _ _)
-    · rename_i no _
-      exact absurd rfl (no _)
-    · rfl
+  cases v with
+  | agg h t ps =>
+    cases h with
+    | true => rfl
+    | false =>
+      rcases t with _ | _ | t
+      · rfl
+      · cases ps <;> rfl
+      · rfl
+  | _ => rfl
 
 end OneCell
 end Kernel

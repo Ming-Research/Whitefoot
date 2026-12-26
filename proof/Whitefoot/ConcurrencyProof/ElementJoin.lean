@@ -71,7 +71,8 @@ theorem joinAdds (ok : reduceCells m y r acts 0 cells = .ok n) : Adds (Joins m.s
   exact .inl ⟨z, hz, j, rfl⟩
 
 /-- An element no member's copy stores an entry for is none a join combines. -/
-theorem unstored {k : Nat} (sub : x.sub = [k, 0]) (none_ : ∀ a ∈ acts, k ∉ m.store.storedKeys (copyPlace a x.index)) :
+theorem unstored {k : Nat} (sub : x.sub = [k, 0])
+    (none_ : ∀ a ∈ acts, k ∉ m.store.storedKeys (copyPlace a x.index)) :
     x ∉ joinedParts m.store acts 0 cells := by
   intro mem
   rcases CopyEntries.joined_stored mem with one | ⟨k', sub', a, ha, stored⟩
