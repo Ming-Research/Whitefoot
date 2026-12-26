@@ -23,7 +23,7 @@ variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace T
 
 /-- `x` is the binding that a captured value of `p`, other than the reference a
 map's key is read through, is read from. -/
-def Subscript {Ty : Type} (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
+def SubscriptOf {Ty : Type} (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
   ∃ s ∈ p.steps, (∀ i, s ≠ .key i) ∧ ∃ i ∈ s.syms, ∃ y, c.body.syms.find? (·.1 == i) = some (y, x)
 
 /-- A read of a descriptor word is not at a whole binding, being below the
@@ -53,7 +53,7 @@ theorem reference_named {kw : ReadWidths} {dests : List Place} (at_ : acc.place 
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (keyed : ∀ i, .key i ∈ p.steps → ∀ x, c.body.keyVar? i = some x → KeyTyped c x)
     (mem : sa ∈ resolveAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
-    (held : accessHeld c val entry s rt act prior acc sa = true) : Through c p r ∨ Subscript c p r := by
+    (held : accessHeld c val entry s rt act prior acc sa = true) : Through c p r ∨ SubscriptOf c p r := by
   have bound : ∀ {x : String}, sa.locs = [bindingLoc x] → x = r := by
     intro x locs
     have eq := (at_binding matched locs).symm.trans at_
@@ -75,7 +75,7 @@ theorem reference_named {kw : ReadWidths} {dests : List Place} (at_ : acc.place 
       have mw : e ∈ (writtenSteps c p).2 := by rw [written]; exact List.mem_of_getElem? hs
       have ms : e ∈ p.steps := written_sub mw
       have sym : (∀ i, e ≠ .key i) → ∀ i ∈ e.syms, sa ∈ symRead (Ty := Ty) c.body i →
-          Through c p r ∨ Subscript c p r := by
+          Through c p r ∨ SubscriptOf c p r := by
         intro plain i hi h
         unfold symRead at h
         split at h

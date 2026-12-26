@@ -30,7 +30,7 @@ namespace PlaceReads
 /-- No captured value of `p`, other than a map's key, is read from a reference
 variable. -/
 def SubscriptsOwned {Ty : Type} (c : Ctx Ty) (p : RPlace Ty) : Prop :=
-  ∀ x, Subscript c p x → c.body.isRef x = false
+  ∀ x, SubscriptOf c p x → c.body.isRef x = false
 
 end PlaceReads
 
@@ -105,7 +105,7 @@ or a subscript of it is read from. -/
 theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
     (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p) :
     h.targets = none ∨ FirstEvent.Valid (d.after pre).holders x ∧
-      (Through d.context p x ∨ Subscript d.context p x) := by
+      (Through d.context p x ∨ SubscriptOf d.context p x) := by
   cases targets : h.targets with
   | none => exact .inl rfl
   | some ts =>
@@ -418,7 +418,7 @@ theorem read_valid (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d
     exfalso
     have kind : sa.kind = .read := (RowOwners.match_loc matched).1.symm.trans R.kind
     have mem := List.mem_of_getElem? index
-    rw [transfer_accesses d ordinary] at mem
+    rw [RowPart.transfer_accesses d ordinary] at mem
     obtain ⟨i, _, mem⟩ := List.mem_flatMap.mp mem
     unfold AttemptsRealized.passAccesses at mem
     rcases List.mem_cons.mp mem with rfl | mem
