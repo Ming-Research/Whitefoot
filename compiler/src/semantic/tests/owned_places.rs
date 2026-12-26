@@ -72,7 +72,7 @@ fn a_consuming_use_kills_the_whole_binding_a_separated_index_pair_included() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/own1-neg-an-unproved-candidate-index-pair-does-not-separate-a-cross-path.wf"
     );
-    assert_rule_kind(source, SemanticRule::Own1, |kind| {
+    assert_rule_kind(source, SemanticRule::Own17, |kind| {
         matches!(kind, SemanticIssueKind::UseAfterMove { .. })
     });
 }
@@ -148,7 +148,7 @@ fn main() -> status: std::process::ExitStatus pure {
 fn assigning_over_a_linear_owned_place_is_refused() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/win3-neg-overwrite-linear-place.wf");
-    assert_rule_kind(source, SemanticRule::Win3, |kind| {
+    assert_rule_kind(source, SemanticRule::Win4, |kind| {
         matches!(kind, SemanticIssueKind::LinearAssignmentTarget { .. })
     });
 }
@@ -191,7 +191,7 @@ fn a_field_move_cannot_discharge_a_declared_nodrop_owner() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/prov6-neg-nodrop-field-move.wf"
     );
-    assert_rule_at(source, SemanticRule::Prov6, "guard.value");
+    assert_rule_at(source, SemanticRule::Prov7, "guard.value");
 }
 
 /// Both proper ancestors have their own obligations. Report the outer
@@ -378,7 +378,7 @@ fn copy_destructuring_preserves_its_source_and_noncopy_requires_move() {
         include_bytes!(
             "../../../../tests/conformance/cases/own1-neg-copy-destructuring-with-move.wf"
         ),
-        SemanticRule::Own1,
+        SemanticRule::Own16,
         |kind| {
             matches!(kind, SemanticIssueKind::MoveOfCopy { mechanical_fix, .. }
             if *mechanical_fix == "write `rebuilt` without `move`")
@@ -415,12 +415,12 @@ fn release_consumes_drop_values_and_cannot_release_linear_values() {
     }
     assert_rule_kind(
         include_bytes!("../../../../tests/conformance/cases/own1-neg-use-after-release.wf"),
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         |kind| matches!(kind, SemanticIssueKind::UseAfterMove { .. }),
     );
     assert_rule_kind(
         include_bytes!("../../../../tests/conformance/cases/pre1-neg-release-linear.wf"),
-        SemanticRule::Prov6,
+        SemanticRule::Fn2,
         |kind| matches!(kind, SemanticIssueKind::LinearityBoundMismatch { .. }),
     );
 }
@@ -499,7 +499,7 @@ fn a_payload_move_cannot_discharge_a_declared_nodrop_owner() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/prov6-neg-nodrop-payload-move.wf"
     );
-    assert_rule_at(source, SemanticRule::Prov6, "parcel.Packed.value");
+    assert_rule_at(source, SemanticRule::Prov7, "parcel.Packed.value");
 }
 
 /// [WIN-3, GRAM-5] a payload move takes the selected part of the active

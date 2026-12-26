@@ -266,7 +266,7 @@ fn frozen_range_reads_use_the_same_version_and_refuse_an_unrelated_value() {
                 "../../../../tests/conformance/cases/share1-neg-frozen-range-wrong-value.wf"
             )
             .as_slice(),
-            Some("RANGE-3"),
+            Some("REL-6"),
         ),
     ] {
         with_semantics(source, |outcome| match (outcome, expected) {

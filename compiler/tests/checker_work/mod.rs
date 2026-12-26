@@ -190,7 +190,7 @@ fn checker_work_is_opt_in_and_preserves_verdicts() {
         let disabled = check(&path, None);
         assert_eq!(disabled.status.success(), accepts, "{disabled:?}");
         if !accepts {
-            assert!(String::from_utf8_lossy(&disabled.stderr).contains("OP-2"));
+            assert!(String::from_utf8_lossy(&disabled.stderr).contains("OP-17"));
         }
         assert!(!counters.exists(), "unset instrumentation created output");
         let enabled = check(&path, Some(&counters));

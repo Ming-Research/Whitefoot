@@ -226,7 +226,7 @@ fn assignment_releases_an_affine_old_value_and_refuses_a_linear_one() {
     ));
     let linear =
         include_bytes!("../../../../tests/conformance/cases/win3-neg-overwrite-linear-place.wf");
-    assert_rule_kind(linear, SemanticRule::Win3, |kind| {
+    assert_rule_kind(linear, SemanticRule::Win4, |kind| {
         matches!(kind, SemanticIssueKind::LinearAssignmentTarget { .. })
     });
 }
@@ -342,7 +342,7 @@ fn clear_ends_every_reference_into_its_window() {
 fn place_back_on_a_full_window_is_an_undischarged_requirement() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/op10-neg-place-back-full-window.wf");
-    assert_rule_kind(source, SemanticRule::Fn8, |kind| {
+    assert_rule_kind(source, SemanticRule::Rel6, |kind| {
         matches!(kind, SemanticIssueKind::UndischargedCallRequirement { .. })
     });
 }
@@ -526,7 +526,7 @@ fn free_empty_of_a_nonempty_window_is_refused() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/op14-neg-free-empty-nonempty-window.wf"
     );
-    assert_rule_kind(source, SemanticRule::Op14, |kind| {
+    assert_rule_kind(source, SemanticRule::Rel6, |kind| {
         matches!(kind, SemanticIssueKind::UndischargedEmptyRunRelease { .. })
     });
 }
@@ -777,13 +777,13 @@ fn a_no_heap_unit_names_no_box_and_calls_no_allocating_row() {
     ));
     let named =
         include_bytes!("../../../../tests/conformance/cases/stor8-neg-no-heap-names-box.wf");
-    assert_rule_kind(named, SemanticRule::Stor8, |kind| {
+    assert_rule_kind(named, SemanticRule::Prog5, |kind| {
         matches!(kind, SemanticIssueKind::HeapTypeUnderNoHeap { .. })
     });
     let called = include_bytes!(
         "../../../../tests/conformance/cases/stor8-neg-no-heap-calls-allocating-row.wf"
     );
-    assert_rule_kind(called, SemanticRule::Stor8, |kind| {
+    assert_rule_kind(called, SemanticRule::Prog5, |kind| {
         matches!(kind, SemanticIssueKind::HeapTypeUnderNoHeap { .. })
     });
 }

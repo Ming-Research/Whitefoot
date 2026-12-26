@@ -245,12 +245,12 @@ fn main() -> status: std::process::ExitStatus pure {
 fn requires_rejects_user_calls_and_partial_operations() {
     assert_rule(
         include_bytes!("../../../../tests/conformance/cases/fn8-neg-requires-user-call.wf"),
-        SemanticRule::Fn8,
+        SemanticRule::Rel5,
         SemanticIssueKind::InvalidRequires,
     );
     assert_rule(
         include_bytes!("../../../../tests/conformance/cases/fn8-neg-requires-partial-op.wf"),
-        SemanticRule::Fn8,
+        SemanticRule::Rel1,
         SemanticIssueKind::InvalidRequires,
     );
 }
@@ -276,7 +276,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     assert_rule(
         include_bytes!("../../../../tests/conformance/cases/fn8-neg-requires-non-bool-check.wf"),
-        SemanticRule::Op5,
+        SemanticRule::Rel5,
         SemanticIssueKind::InvalidPredicateCondition,
     );
 }

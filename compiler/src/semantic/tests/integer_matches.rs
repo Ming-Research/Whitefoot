@@ -35,7 +35,7 @@ fn integer_headers_and_coverage_fail_for_their_named_rules() {
         )
         .as_slice(),
     ] {
-        assert_rule_kind(source, SemanticRule::Gram12, |issue| {
+        assert_rule_kind(source, SemanticRule::Gram14, |issue| {
             matches!(issue, SemanticIssueKind::DuplicateIntegerMatchValue { .. })
         });
     }
@@ -51,7 +51,7 @@ fn integer_headers_and_coverage_fail_for_their_named_rules() {
             .as_slice(),
         include_bytes!("../../../../tests/conformance/cases/gram12-neg-else-only.wf").as_slice(),
     ] {
-        assert_rule_kind(source, SemanticRule::Gram12, |issue| {
+        assert_rule_kind(source, SemanticRule::Gram14, |issue| {
             matches!(issue, SemanticIssueKind::InvalidIntegerMatchArm { .. })
         });
     }

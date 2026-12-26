@@ -2333,7 +2333,7 @@ fn nonlinear_contract_definitions_name_the_expanded_range_term() {
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("expected an expanded range-term rejection: {outcome:?}");
             };
-            assert_eq!(issue.rule(), SemanticRule::Range1, "{issue:?}");
+            assert_eq!(issue.rule(), SemanticRule::Rel5, "{issue:?}");
             assert!(
                 matches!(issue.kind(), SemanticIssueKind::InvalidRangeClause { .. }),
                 "{issue:?}"
@@ -2364,14 +2364,14 @@ fn payload_binder_referents_are_element_projections() {
                 "../../../../tests/conformance/cases/range1-neg-payload-binder-referent-unproved.wf"
             )
             .as_slice(),
-            Some((SemanticRule::Range3, "follow(")),
+            Some((SemanticRule::Rel6, "follow(")),
         ),
         (
             include_bytes!(
                 "../../../../tests/conformance/cases/range1-neg-payload-binder-referent-written.wf"
             )
             .as_slice(),
-            Some((SemanticRule::Fn8, "need_below(value: jump_to^")),
+            Some((SemanticRule::Rel6, "need_below(value: jump_to^")),
         ),
         (
             include_bytes!(
@@ -2406,7 +2406,7 @@ fn payload_binder_referents_are_element_projections() {
                 "../../../../tests/conformance/cases/range1-neg-payload-binder-written-clause.wf"
             )
             .as_slice(),
-            Some((SemanticRule::Range1, "jump_to^")),
+            Some((SemanticRule::Rel6, "jump_to^")),
         ),
     ]);
 }
@@ -2440,7 +2440,7 @@ fn variant_relations_reach_their_verdicts() {
                 "../../../../tests/conformance/cases/range3-neg-variant-not-guard-owed.wf"
             )
             .as_slice(),
-            Some((SemanticRule::Range3, "walk(")),
+            Some((SemanticRule::Rel6, "walk(")),
         ),
     ]);
 }
@@ -2906,7 +2906,7 @@ fn aggregate_range_negatives_name_the_consumer_call() {
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("expected the consumer's range rejection: {outcome:?}");
             };
-            assert_eq!(issue.rule(), SemanticRule::Range3, "{issue:?}");
+            assert_eq!(issue.rule(), SemanticRule::Rel6, "{issue:?}");
             assert!(
                 matches!(issue.kind(), SemanticIssueKind::UndischargedRangeFact { site, .. } if *site == "a call"),
                 "{issue:?}"
@@ -3028,7 +3028,7 @@ fn aggregate_range_large_array_reports_the_atom_ceiling() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("{outcome:?}")
         };
-        assert_eq!(issue.rule(), SemanticRule::Range3, "{issue:?}");
+        assert_eq!(issue.rule(), SemanticRule::Rel6, "{issue:?}");
         assert!(
             matches!(issue.kind(), SemanticIssueKind::UndischargedRangeFact { site, missing, .. } if *site == "a call" && missing.contains("4096 atoms")),
             "{issue:?}"
@@ -3211,7 +3211,7 @@ fn nongeneric_equality_forms_bool_tags_and_variant_conditioned_payloads() {
 fn nongeneric_noninteger_relations_reject_at_the_relation() {
     let float =
         include_str!("../../../../tests/conformance/cases/range1-neg-equality-float-struct.wf");
-    super::assert_rule_at(float.as_bytes(), SemanticRule::Range1, "xs^[k] == v");
+    super::assert_rule_at(float.as_bytes(), SemanticRule::Rel5, "xs^[k] == v");
     let integer = float.replace("fraction: f64;", "fraction: u64;");
     for comparison in ["!=", "<", "<=", ">", ">="] {
         let relation = format!("xs^[k] {comparison} v");
@@ -3238,7 +3238,7 @@ fn an_integer_projection_after_a_float_struct_is_still_a_range_term() {
 fn generic_float_struct_equality_exports_no_integer_field_fact() {
     super::assert_rule_at(
         include_bytes!("../../../../tests/conformance/cases/range3-neg-aggregate-float-struct.wf"),
-        SemanticRule::Range3,
+        SemanticRule::Rel6,
         "need(xs: &xs[0_u64..1_u64], expected: value.index)",
     );
 }

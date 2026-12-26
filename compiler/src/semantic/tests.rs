@@ -668,7 +668,7 @@ fn break_free_loop_reachability_reports_the_statement_or_function_exit() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("the trailing return must be unreachable: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn1);
+        assert_eq!(issue.rule(), SemanticRule::Fn11);
         assert_eq!(*issue.kind(), SemanticIssueKind::UnreachableStatement);
         let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("source offset fits usize");
@@ -692,7 +692,7 @@ fn break_free_loop_reachability_reports_the_statement_or_function_exit() {
     ] {
         assert_rule(
             source,
-            SemanticRule::Fn1,
+            SemanticRule::Fn11,
             SemanticIssueKind::FunctionFallthrough,
         );
     }
@@ -965,7 +965,7 @@ fn nominal_diagnostics_retain_required_lists_and_repairs() {
     );
     assert_rule(
         include_bytes!("../../../tests/conformance/cases/x-match-gram10-out-of-order-fields.wf"),
-        SemanticRule::Gram10,
+        SemanticRule::Gram8,
         SemanticIssueKind::InvalidMatchFields {
             variant: "Both".to_owned(),
             declared_fields: vec!["a".to_owned(), "b".to_owned()],

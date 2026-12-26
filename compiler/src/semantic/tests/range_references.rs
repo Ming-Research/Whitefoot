@@ -1814,7 +1814,7 @@ fn unresolved_formal_writes_keep_an_unrelated_range_failure() {
         )
         .as_slice(),
     ] {
-        assert_rule_kind(source, SemanticRule::Range3, |kind| {
+        assert_rule_kind(source, SemanticRule::Rel6, |kind| {
             matches!(
                 kind,
                 SemanticIssueKind::UndischargedRangeFact { fact, site, .. }
@@ -1845,7 +1845,7 @@ fn a_formal_write_row_loses_only_the_elements_its_argument_selects() {
             .replace("rows^.len == 1_u64", "rows^.len == 2_u64")
             .replace("array_filled::<u64, 1>", "array_filled::<u64, 2>")
             .replace("&rows[0_u64..1_u64]", "&rows[0_u64..2_u64]");
-        assert_rule_kind(read.as_bytes(), SemanticRule::Range3, |kind| {
+        assert_rule_kind(read.as_bytes(), SemanticRule::Rel6, |kind| {
             matches!(
                 kind,
                 SemanticIssueKind::UndischargedRangeFact { fact, site, .. }

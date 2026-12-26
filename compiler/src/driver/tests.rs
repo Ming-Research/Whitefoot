@@ -3337,7 +3337,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
                 "../../../tests/conformance/cases/x-match-gram10-out-of-order-fields.wf"
             )
             .as_slice(),
-            "GRAM-10",
+            "GRAM-8",
         ),
         (
             "err2-neg-missing-variant.wf",
@@ -3351,7 +3351,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
                 "../../../tests/conformance/cases/x-ownmove-partial-move-kills-binding.wf"
             )
             .as_slice(),
-            "OWN-1",
+            "OWN-17",
         ),
         (
             "x-ownmove-payload-binder-consumed-twice.wf",
@@ -3359,7 +3359,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
                 "../../../tests/conformance/cases/x-ownmove-payload-binder-consumed-twice.wf"
             )
             .as_slice(),
-            "OWN-1",
+            "OWN-17",
         ),
         (
             "x-gram-construct-repeated-field.wf",
@@ -3388,7 +3388,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
             // then and this second witness was not, which is exactly the
             // desync it exists to catch — so it is updated by hand against
             // the ruling, never derived from the manifest.
-            "GIVE-1",
+            "GIVE-2",
         ),
         (
             "x-integ-give-in-statement-match-rejected.wf",

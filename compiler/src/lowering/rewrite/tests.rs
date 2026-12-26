@@ -2249,29 +2249,27 @@ fn atomic_statements_are_rewritten() {
 /// group taken through a record [SHARE-2], one with a guard; and a guard
 /// over two objects of different types, one compared by a field of its
 /// state, whose false guard watches both through a watch record.
-const GROUPS: &[u8] = br#"struct Flag {
-  fired: Bool;
-}
+const GROUPS: &[u8] = br#"alias CancelState = std::time::CancelState;
 
-fn exchange(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
-  atomic left = &first, right = &second {
-    let kept = left^;
-    set left^ = right^;
-    set right^ = kept;
+fn agreed(first: &SharedRead<CancelState>, second: &SharedRead<CancelState>) -> result: Bool reads(first), reads(second) waits {
+  let both = False();
+  atomic left = &first^, right = &second^ {
+    set both = band(left^.fired, right^.fired);
   }
-  return unit;
+  return both;
 }
 
-fn level(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
-  atomic left = &first, right = &second when left^ != right^ {
-    set left^ = right^;
+fn unlike(first: &SharedRead<CancelState>, second: &SharedRead<CancelState>) -> result: Bool reads(first), reads(second) waits {
+  let seen = False();
+  atomic left = &first^, right = &second^ when bxor(left^.fired, right^.fired) {
+    set seen = left^.fired;
   }
-  return unit;
+  return seen;
 }
 
-fn either(work: Shared<Bool>, stop: Shared<Flag>) -> result: unit pure waits {
+fn either(work: &Shared<Bool>, stop: &SharedRead<CancelState>) -> result: unit reads(work), reads(stop) waits {
   let off = False();
-  atomic item = &work, state = &stop when bor(item^, state^.fired) {
+  atomic item = &work^, state = &stop^ when bor(item^, state^.fired) {
     set item^ = off;
   }
   return unit;
@@ -2286,22 +2284,18 @@ fn tried(cell: &Shared<u8>, outcome: Result<u8, unit>) -> result: Result<u8, uni
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let first = shared_new::<u64>(value: 1_u64);
-  let second = shared_new::<u64>(value: 2_u64);
-  let one = shared_share::<u64>(shared: &first);
-  let two = shared_share::<u64>(shared: &second);
-  exchange(first: move one, second: move two);
-  let three = shared_share::<u64>(shared: &first);
-  let four = shared_share::<u64>(shared: &second);
-  level(first: move three, second: move four);
+  let first_source = std::time::cancel_source();
+  let first_watch = std::time::cancel_watch(source: &first_source);
+  let first = std::time::cancel_state(watch: &first_watch);
+  let second_source = std::time::cancel_source();
+  let second_watch = std::time::cancel_watch(source: &second_source);
+  let second = std::time::cancel_state(watch: &second_watch);
+  std::time::cancel_fire(source: &first_source);
+  agreed(first: &first, second: &second);
+  unlike(first: &first, second: &second);
   let yes = True();
   let work = shared_new::<Bool>(value: yes);
-  let no = False();
-  let flag = Flag(fired: no);
-  let stop = shared_new::<Flag>(value: flag);
-  let five = shared_share::<Bool>(shared: &work);
-  let six = shared_share::<Flag>(shared: &stop);
-  either(work: move five, stop: move six);
+  either(work: &work, stop: &second);
   return std::process::exit_status(code: 0_u8);
 }
 "#;
@@ -2309,15 +2303,15 @@ fn main() -> status: std::process::ExitStatus pure waits {
 #[test]
 fn groups_of_objects_and_their_watches_are_rewritten() {
     use crate::IrAtomicStep;
-    let steps = atomic_steps(&expanded_of(GROUPS, "exchange"));
+    let steps = atomic_steps(&expanded_of(GROUPS, "agreed"));
     let grouped = steps.iter().flatten().any(|step| {
         matches!(step, IrAtomicStep::Take { group, .. }
             if group.targets.len() == 2 && group.record.is_some())
     });
-    assert!(grouped, "exchange takes its two objects as one group: {steps:?}");
+    assert!(grouped, "agreed takes its two states as one group: {steps:?}");
     // Each false guard enters both objects in one watch record, gives up
     // what it holds, and parks.
-    for (name, groups) in [("level", 1), ("either", 2)] {
+    for (name, groups) in [("unlike", 1), ("either", 2)] {
         let steps = atomic_steps(&expanded_of(GROUPS, name));
         let steps = steps.iter().flatten().collect::<Vec<_>>();
         let begin = steps
@@ -2336,10 +2330,11 @@ fn groups_of_objects_and_their_watches_are_rewritten() {
             .count();
         assert_eq!((watched, released), (2, groups), "{name}: {steps:?}");
     }
-    assert_rewritten(GROUPS, &["exchange", "level", "either", "tried", "main"]);
+    assert_rewritten(GROUPS, &["agreed", "unlike", "either", "tried", "main"]);
 }
 
-const MAPS: &[u8] = br#"struct Meta {
+const MAPS: &[u8] = br#"struct Store {
+  slots: ConcurrentHashMap<u8>;
   count: u64;
 }
 
@@ -2360,18 +2355,19 @@ fn present(slots: &Entries<u8>) -> result: u64 reads(slots.len) {
   return slots^.len;
 }
 
-fn put(store: Shared<ConcurrentHashMap<u8>>, key: &[u8], byte: u8) -> result: unit reads(key) waits {
-  atomic slot = &store[key] {
-    set slot^ = Some<u8>(value: byte);
+fn put(store: &Shared<Store>, key: &[u8], byte: u8) -> result: unit reads(store), reads(key) waits {
+  atomic s = &store^ {
+    set s^.slots[key] = Some<u8>(value: byte);
   }
   return unit;
 }
 
-fn count(store: Shared<ConcurrentHashMap<u8>>, meta: Shared<Meta>, key: &[u8]) -> result: unit reads(key) waits {
-  atomic slot = &store[key], m = &meta {
+fn count(store: &Shared<Store>, key: &[u8]) -> result: unit reads(store), reads(key) waits {
+  atomic s = &store^ {
+    let slot = &s^.slots[key];
     match slot^ {
       Some(value: seen) => {
-        set m^.count = m^.count +wrap 1_u64;
+        set s^.count = s^.count +wrap 1_u64;
       }
       None() => {
       }
@@ -2381,55 +2377,46 @@ fn count(store: Shared<ConcurrentHashMap<u8>>, meta: Shared<Meta>, key: &[u8]) -
   return unit;
 }
 
-fn take(store: Shared<ConcurrentHashMap<u8>>, meta: Shared<Meta>, key: &[u8]) -> result: u8 reads(key) waits {
+fn take(store: &Shared<Store>, key: &[u8]) -> result: u8 reads(store), reads(key) waits {
   let byte = 0_u8;
-  atomic slot = &store[key], m = &meta when full(observed: slot) {
-    match slot^ {
+  atomic s = &store^ when full(observed: &s^.slots[key]) {
+    match s^.slots[key] {
       Some(value: seen) => {
         set byte = seen^;
       }
       None() => {
       }
     }
-    set m^.count = m^.count +wrap 1_u64;
+    set s^.count = s^.count +wrap 1_u64;
   }
   return byte;
 }
 
-fn both(store: Shared<ConcurrentHashMap<u8>>, first: &[u8], again: &[u8]) -> result: unit reads(first), reads(again) waits {
-  atomic one = &store[first], other = &store[again] {
-    set one^ = Some<u8>(value: 3_u8);
-    set other^ = Some<u8>(value: 9_u8);
+fn both(store: &Shared<Store>, first: &[u8], again: &[u8]) -> result: unit reads(store), reads(first), reads(again) waits {
+  atomic s = &store^ {
+    set s^.slots[first] = Some<u8>(value: 3_u8);
+    set s^.slots[again] = Some<u8>(value: 9_u8);
   }
   return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 2_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let zero = 0_u64;
-  let initial = Meta(count: zero);
-  let meta = shared_new::<Meta>(value: initial);
+  let slots = map_new::<u8>(capacity: 2_u64);
+  let initial = Store(slots: move slots, count: 0_u64);
+  let store = shared_new::<Store>(value: move initial);
   let first = &names[0_u64..1_u64];
   let again = &names[1_u64..2_u64];
-  let one = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
-  put(store: move one, key: first, byte: 5_u8);
-  let two = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
-  let three = shared_share::<Meta>(shared: &meta);
-  count(store: move two, meta: move three, key: first);
-  let four = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
-  both(store: move four, first: first, again: again);
-  let five = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
-  let six = shared_share::<Meta>(shared: &meta);
-  let byte = take(store: move five, meta: move six, key: first);
+  put(store: &store, key: first, byte: 5_u8);
+  count(store: &store, key: first);
+  both(store: &store, first: first, again: again);
+  let byte = take(store: &store, key: first);
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: again);
-  let view = shared_read::<ConcurrentHashMap<u8>>(shared: &store);
   let counted = 0_u64;
   let sized = 0_u64;
-  atomic whole = &store, selected = &view[keys] {
-    set counted = map_count::<u8>(map: whole);
-    set sized = present(slots: selected);
+  atomic s = &store {
+    set counted = map_count::<u8>(map: &s^.slots);
+    set sized = present(slots: &s^.slots[keys]);
   }
   if counted != 2_u64 {
     return std::process::exit_status(code: 1_u8);
@@ -2461,20 +2448,16 @@ fn map_targets_are_rewritten() {
             })
             .collect::<Vec<_>>();
         tables.sort_unstable();
-        let entries = steps
-            .iter()
-            .filter(|step| matches!(step, IrAtomicStep::Entry { .. }))
-            .count();
-        (tables, entries)
+        tables
     };
-    // An entry alone is locked directly; two entries of one map are held
-    // as one group; each statement that reaches an entry's binding is given
-    // its address first.
-    assert_eq!(forms("put"), (vec!["entry"], 1));
-    assert_eq!(forms("count"), (vec!["entry"], 2));
-    assert_eq!(forms("take"), (vec!["entry"], 2));
-    assert_eq!(forms("both"), (vec!["key", "key"], 2));
-    assert_eq!(forms("main"), (vec!["set", "whole"], 0));
+    // The entry of one key is locked directly, beside the rest of the state
+    // where the statement reaches it; a map reached by two keys or by a key
+    // set is held whole.
+    assert_eq!(forms("put"), vec!["entry"]);
+    assert_eq!(forms("count"), vec!["entry"]);
+    assert_eq!(forms("take"), vec!["entry"]);
+    assert_eq!(forms("both"), vec!["whole"]);
+    assert_eq!(forms("main"), vec!["whole"]);
     assert_rewritten(MAPS, &["put", "count", "take", "both", "main"]);
     // A key formed by an expression of several instructions, evaluated
     // after the map's table is read.
@@ -2485,10 +2468,31 @@ const MARKS: &[u8] = include_bytes!("../../../../tests/programs/unit_set.wf");
 
 /// A guard that calls a helper over one object, which a writer's wake
 /// evaluates through a callback taking the state and a local; and one over
-/// two objects, which reads both and so gets no callback.
+/// an object and a cancellation state, which reads both and so gets no
+/// callback.
 const HELPER_GUARDS: &[u8] = include_bytes!("../../../../tests/programs/helper_guard_false_wakes.wf");
-const TWO_OBJECT_GUARD: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/share-pos-targets-guard-over-two-objects.wf");
+const TWO_OBJECT_GUARD: &[u8] = br#"fn fire(source: std::time::CancelSource) -> result: unit pure waits {
+  std::time::cancel_fire(source: &source);
+  return unit;
+}
+
+fn ready(count: &u64, fired: Bool) -> result: Bool reads(count) {
+  let some = count^ > 0_u64;
+  return band(some, fired);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let counter = shared_new::<u64>(value: 1_u64);
+  spawn fire(source: move source);
+  atomic count = &counter, state = &stop when ready(count: count, fired: state^.fired) {
+    set count^ = 0_u64;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
 
 #[test]
 fn helper_guards_are_rewritten() {
@@ -2658,26 +2662,34 @@ const LAZY_EXITS: &[u8] = br#"fn sink(value: Box<u64>) -> result: u64 pure {
   return 1_u64;
 }
 
-fn settle(small: &Shared<u8>, wide: &Shared<u64>, flag: Bool) -> result: u64 reads(small), reads(wide) waits {
+struct Pair {
+  small: u8;
+  wide: ConcurrentHashMap<u64>;
+}
+
+const name: Array<u8, 1> =[97_u8];
+
+fn settle(state: &Shared<Pair>, key: &[u8], flag: Bool) -> result: u64 reads(state), reads(key) waits {
   let kept = box_new::<u64>(value: 5_u64);
-  atomic s = &small^, w = &wide^ {
+  atomic s = &state^ {
     if flag {
-      set w^ = w^ +wrap 1_u64;
+      set s^.wide[key] = Some<u64>(value: 1_u64);
     }
-    if s^ == 0_u8 {
+    if s^.small == 0_u8 {
       return 2_u64;
     }
-    set s^ = 0_u8;
+    set s^.small = 0_u8;
   }
   let done = sink(value: move kept);
   return done;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let small = shared_new::<u8>(value: 0_u8);
-  let wide = shared_new::<u64>(value: 0_u64);
+  let wide = map_new::<u64>(capacity: 1_u64);
+  let initial = Pair(small: 0_u8, wide: move wide);
+  let state = shared_new::<Pair>(value: move initial);
   let yes = True();
-  let settled = settle(small: &small, wide: &wide, flag: yes);
+  let settled = settle(state: &state, key: &name[0_u64..1_u64], flag: yes);
   return std::process::exit_status(code: 0_u8);
 }
 "#;

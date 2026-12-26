@@ -1195,7 +1195,7 @@ fn a_statement_holds_what_a_writing_or_guarded_split_loop_first_uses() {
 /// [SHARE-2, SHARE-3, PAR-2] loops over entries: of two maps in a loop in
 /// a branch, used again after it; selected by a key set in a loop in a loop;
 /// and selected in each round beside entries the loop writes, of the other
-/// map or of the same one, which is not split.
+/// map, or of the same one, which is not split.
 #[test]
 fn split_loops_over_entries_give_the_sequential_result() {
     let parallel = compile_program_with_overlap("split_loop_entries.wf");
@@ -1207,7 +1207,7 @@ fn split_loops_over_entries_give_the_sequential_result() {
         [
             ("entries_in_branch", true),
             ("total_nested", true),
-            ("fill_beside_other", false),
+            ("fill_beside_other", true),
             ("fill_beside_same", false),
         ]
     );
@@ -1226,8 +1226,10 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
         let body = definition(&parallel, name);
         let writes = body
             .lines()
-            .filter(|line| line.contains("@wf__table_held_entry("))
-            .map(|line| line.contains("i32 1)"))
+            .filter_map(|line| {
+                let reads = line.contains("@wf__table_held_entry(");
+                (reads || line.contains("@wf__map_own_entry(")).then_some(!reads)
+            })
             .collect::<Vec<_>>();
         (name, body.matches("@wf__par_acquire_lane(").count(), writes)
     });

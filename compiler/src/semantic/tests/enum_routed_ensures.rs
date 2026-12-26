@@ -77,7 +77,7 @@ fn a_missing_source_variant_field_is_reported_at_its_fieldbind() {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("missing field must be an FN-9 source issue: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
+        assert_eq!(issue.rule(), SemanticRule::Rel5);
         assert_eq!(
             issue.kind(),
             &SemanticIssueKind::InvalidPostconditionFields {
@@ -95,7 +95,7 @@ fn a_missing_source_variant_field_is_reported_at_its_fieldbind() {
 fn a_variant_owned_by_another_enum_is_an_fn9_selector_issue() {
     assert_rule(
         include_bytes!("../../../../tests/conformance/cases/fn9-neg-enum-foreign-variant.wf"),
-        SemanticRule::Fn9,
+        SemanticRule::Rel5,
         SemanticIssueKind::invalid_postcondition_selector(),
     );
 }

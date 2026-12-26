@@ -731,7 +731,7 @@ fn manifest_span_assertions_require_single_source_rejections_in_bounds() {
             "single .wf source",
         ),
         (
-            r#"{"id":"prov6-neg-copy-bound-call-span","expect":{"kind":"reject","rule":"PROV-6","span":{"start":0,"end":999999}}}"#,
+            r#"{"id":"prov6-neg-copy-bound-call-span","expect":{"kind":"reject","rule":"FN-2","span":{"start":0,"end":999999}}}"#,
             "exceeds source byte length",
         ),
     ] {
