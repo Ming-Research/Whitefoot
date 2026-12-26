@@ -101,7 +101,6 @@ A Lean call comparison takes of the length an element or a segment is looked up 
 ### decision l8-a-called-functions-window-parts-are-every-slot-it-reaches
 In the Lean state a call that runs a body reads its row's `last` as every filled slot and `next` as every free one, as the caller's row that covers it; an operation table row's part is one slot.
 - rejected: an agent proposed widening the two parts in chapters 7 and 9 as well; the architect rejected it for the owner, because those chapters judge each access at the length it is made at, which is right, and would lose exact answers and need merged proofs redone.
-- rejected: an agent proposed no longer asking that the window the caller reads is as the callee left it; the architect rejected it for the owner, because the statement would then not say that memory after a return agrees with the state.
 
 ### decision l8-header-and-call-inputs-equal-the-store
 After a loop's header and after a call, the Lean state's own inputs equal what the store holds of each root, the parts no observation reads included.
