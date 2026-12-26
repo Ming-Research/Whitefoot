@@ -223,21 +223,24 @@ theorem arriving_enters {p q : SPt} {acts : List (Act σ)} {st : State σ} {a b 
   | headerNext e eacts h est into next _ => exact .headerNext e eacts h into next
   | invariant inv site into => exact .invariant inv site into
 
-/-- After an invariant statement the state has the very roots its transfer's
-acts leave. -/
+/-- After an invariant statement the state has the very roots and reference
+parameters its transfer's acts leave, and their values. -/
 theorem invariant_same (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) {p q : SPt} {acts : List (Act σ)}
     {st T : State σ} (at_ : stateAt c derives p = some st) (state : stateAt c derives q = some T)
     {inv : LocalInvariant} {site : String} (into : SymCode.into c q = .invariant p acts inv site) :
-    T.roots = (st.applyAll acts).roots := by
+    T.roots = (st.applyAll acts).roots ∧ T.known = (st.applyAll acts).known ∧
+      ∀ n ∈ (st.applyAll acts).nodes, n ∈ T.nodes := by
   have two := (enters_wellFormed laws formed wf at_ state (.invariant inv site into)).2
   obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made formed.1 state)
   subst eq
   rw [into] at made
   simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
   subst made
-  obtain ⟨quiet, _⟩ := invariant_quiet laws derives (st.applyAll acts) inv site two
-  exact (readMeasures_kept ((st.applyAll acts).localInvariant derives inv site)).roots.trans quiet.roots
+  obtain ⟨quiet, three⟩ := invariant_quiet laws derives (st.applyAll acts) inv site two
+  have kept := readMeasures_kept ((st.applyAll acts).localInvariant derives inv site)
+  exact ⟨kept.roots.trans quiet.roots, kept.known.trans quiet.known, fun n mem =>
+    (StateProof.measuresCover laws three).2.1.1.1 n (quiet.adds.nodes n mem)⟩
 
 end DescribeProof.Formed
 

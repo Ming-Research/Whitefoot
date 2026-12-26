@@ -34,7 +34,8 @@ inductive Legs (c : SrcCode σ) (H : Prop) (End : Option (String × Nat) → Pro
       (∀ e eacts h, SymCode.into c d = .header e eacts h → H) → TakesInput c p (made ++ gone) d used → End used →
       Legs c H End p made gone d
   | via (p : SPt) (made now later : List (Act σ)) (q d : SPt) : Enters c p (made ++ now) q →
-      (∀ e eacts h, SymCode.into c q = .header e eacts h → H) → q.tag ≠ "" →
+      (∀ e eacts h, SymCode.into c q = .header e eacts h → H) → (∀ j fork ins, SymCode.into c q ≠ .join j fork ins) →
+      q.tag ≠ "" →
       (later = [] ∨ ∃ inv site, SymCode.into c q = .invariant p (made ++ now) inv site) →
       Legs c H End q [] later d → Legs c H End p made (now ++ later) d
 
@@ -51,7 +52,7 @@ theorem route_legs {c : SrcCode σ} {f : SourceFn} {H : Prop} {End : Option (Str
     intro made gone parts _
     subst parts
     exact ⟨gone, .refl _, .last _ _ _ _ used enters headed takes ends⟩
-  | via p all now later q d enters headed tagged spread left _ ih =>
+  | via p all now later q d enters headed plain tagged spread left _ ih =>
     intro made gone parts first
     obtain ⟨keep, named, taken, rest⟩ := spread
     have none' : ∀ a ∈ made, keep a = false := by
@@ -70,7 +71,7 @@ theorem route_legs {c : SrcCode σ} {f : SourceFn} {H : Prop} {End : Option (Str
     have leaves : later = gone.filter keep := by
       rw [rest, parts, List.filter_append, empty, List.nil_append]
     obtain ⟨gone', perm, legs⟩ := ih [] later rfl fun _ mem => absurd mem List.not_mem_nil
-    refine ⟨gone.filter (fun a => !keep a) ++ gone', ?_, .via _ _ _ _ q _ (takes ▸ enters) headed tagged ?_ legs⟩
+    refine ⟨gone.filter (fun a => !keep a) ++ gone', ?_, .via _ _ _ _ q _ (takes ▸ enters) headed plain tagged ?_ legs⟩
     · rw [leaves] at perm
       have both := List.filter_append_perm (fun a => !keep a) gone
       simp only [Bool.not_not] at both

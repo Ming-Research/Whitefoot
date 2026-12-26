@@ -220,6 +220,21 @@ theorem table_stated (accepts : R.Accepts src) (reads : R.Reads src) :
   show x.1 ∈ topo (R.symbolic src).table
   exact (topo_spec _ (table_nodup R src reads)).2.2.2 x hx fun d hd => table_fed R src accepts reads x hx d hd
 
+/-- A point of an accepted program's code has a state, or the code enters it
+from itself alone. -/
+theorem stated_or_stays (accepts : R.Accepts src) (reads : R.Reads src) (q : SPt) :
+    (∃ st, R.stateAt src q = some st) ∨ SymCode.into (R.symbolic src) q = .step q [] := by
+  cases found : (R.symbolic src).table.find? (·.1 == q) with
+  | none =>
+    right
+    show (((R.symbolic src).table.find? (·.1 == q)).map (·.2)).getD (.step q []) = _
+    rw [found]
+    rfl
+  | some x =>
+    left
+    obtain rfl : x.1 = q := beq_iff_eq.1 (List.find?_some (p := fun y : SPt × Into (R.setting src) SPt => y.1 == q) found)
+    exact table_stated accepts reads x (List.mem_of_find?_eq_some found)
+
 /-- A join of the code is at a point its function's edges arrive at past no
 header. -/
 theorem join_named (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) {d : SourcePt} {j : String}

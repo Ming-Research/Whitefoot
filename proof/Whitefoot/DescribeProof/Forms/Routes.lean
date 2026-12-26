@@ -56,7 +56,7 @@ def RecordsInput (c : SrcCode σ) (from_ d : SourcePt) : Option (String × Nat) 
   | some (j, i) => c.joinOf d = some j ∧ (c.preds d).findIdx? (· == from_) = some i
 
 /-- The code's way from `p` to the point `d`, the acts from `p` on being
-`acts`. It passes no point of the machine between the two, and acts are left to
+`acts`. It passes no point of the machine and no join between the two, and acts are left to
 later transfers by an invariant statement alone. It enters a loop's header only
 where `H`, and `End` holds of the join's input its last transfer takes. -/
 inductive Route (c : SrcCode σ) (f : SourceFn) (H : Prop) (End : Option (String × Nat) → Prop) :
@@ -65,7 +65,8 @@ inductive Route (c : SrcCode σ) (f : SourceFn) (H : Prop) (End : Option (String
       (∀ e eacts h, SymCode.into c d = .header e eacts h → H) → TakesInput c p acts d used → End used →
       Route c f H End p acts d
   | via (p : SPt) (all now later : List (Act σ)) (q d : SPt) : Enters c p now q →
-      (∀ e eacts h, SymCode.into c q = .header e eacts h → H) → q.tag ≠ "" → Spread f all now later →
+      (∀ e eacts h, SymCode.into c q = .header e eacts h → H) → (∀ j fork ins, SymCode.into c q ≠ .join j fork ins) →
+      q.tag ≠ "" → Spread f all now later →
       (later = [] ∨ ∃ inv site, SymCode.into c q = .invariant p now inv site) →
       Route c f H End q later d → Route c f H End p all d
 
@@ -118,8 +119,8 @@ theorem chain_route (c : SrcCode σ) (f : SourceFn) (H : Prop) (End : Option (St
         have here := whole ({ base with tag := s!"{label} invariant {j}" },
           .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}") (by rw [list]; simp)
         refine .via _ _ _ _ _ _ (.invariant i _ here)
-          (fun _ _ _ eq => by rw [here] at eq; cases eq) (tagged j) ⟨keep, plain, ?_, ?_⟩
-          (.inr ⟨i, _, here⟩) rest
+          (fun _ _ _ eq => by rw [here] at eq; cases eq) (fun _ _ _ eq => by rw [here] at eq; cases eq)
+          (tagged j) ⟨keep, plain, ?_, ?_⟩ (.inr ⟨i, _, here⟩) rest
         · rw [List.partition_eq_filter_filter]
           rfl
         · rw [List.partition_eq_filter_filter]
@@ -261,11 +262,12 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         have into := partIn _ (List.mem_append_right _ (List.mem_singleton.2 rfl))
         exact .last _ _ _ none (.step into) (fun _ _ _ _ => by simp [passes])
           (fun _ _ _ eq => by rw [into] at eq; cases eq) (header_unjoined reads hf he passes)
+    have header := partIn _ (by rw [points]; exact List.mem_append_left _ List.mem_cons_self)
     refine .via _ _ _ _ (headerPt f q) _ ?_ (fun _ _ _ _ => by simp [passes])
-      (show "header" ≠ "" by decide) (spread_all f _) (.inl rfl) onward
+      (fun _ _ _ eq => by rw [header] at eq; cases eq) (show "header" ≠ "" by decide) (spread_all f _) (.inl rfl) onward
     rcases headerPart_takes _ _ _ f settled found he passes with ⟨info', ht⟩ | taken
     · exact .headerEnter info' (partIn _ ht)
-    · refine .headerNext _ _ info (partIn _ (by rw [points]; exact List.mem_append_left _ List.mem_cons_self)) ?_
+    · refine .headerNext _ _ info header ?_
       have listed' : (headerPt f q, part.2.1.2) ∈ (R.symbolic src).nexts := by
         rw [symbolic_nexts]
         refine List.mem_flatMap.2 ⟨f, hf, ?_⟩
