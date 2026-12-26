@@ -332,6 +332,42 @@ fn judge(entries: &[&Entry], map: &RuleMap, reach: impl Fn(&Entry) -> Verdict) -
     report
 }
 
+/// Reaches every entry of `entries` that has a target, on the walk's threads,
+/// and gives the verdicts back by entry, so that what judges them prints and
+/// lists in the ledger's order.
+fn reach_together(
+    entries: &[&Entry],
+    reach: impl Fn(&Entry) -> Verdict + Sync,
+) -> impl Fn(&Entry) -> Verdict {
+    let targeted: Vec<&Entry> = entries
+        .iter()
+        .copied()
+        .filter(|entry| entry.target.is_some())
+        .collect();
+    let verdicts = super::run_cases(&targeted, super::case_workers(), |entry| {
+        let _named = NamedPanic(&entry.id);
+        reach(entry)
+    });
+    let verdicts: BTreeMap<String, Verdict> = targeted
+        .iter()
+        .map(|entry| entry.id.clone())
+        .zip(verdicts)
+        .collect();
+    move |entry| verdicts[&entry.id].clone()
+}
+
+/// Says which entry a worker thread was judging when it panicked, which the
+/// thread's own panic message does not.
+struct NamedPanic<'a>(&'a str);
+
+impl Drop for NamedPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("verdict ledger: the panic above is from entry {}", self.0);
+        }
+    }
+}
+
 /// The ready lines whose target `reach` now gives: met as an entry's is, but
 /// with no cited id that has another destination than the target, since such a
 /// citation does not say that the target's rule is the one that rejected.
@@ -547,10 +583,10 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
         return;
     }
     let selected = corpus::shard(entries.iter());
-    let report = judge(&selected, &map, reach_under_draft);
+    let report = judge(&selected, &map, reach_together(&selected, reach_under_draft));
     let ready = lines_of("ready");
     let ready = corpus::shard(ready.iter());
-    let reached = reached_ready_lines(&ready, &map, reach_under_draft);
+    let reached = reached_ready_lines(&ready, &map, reach_together(&ready, reach_under_draft));
     for line in report.failures.iter().chain(&report.unsupported) {
         println!("{line}");
     }
