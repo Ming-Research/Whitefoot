@@ -422,8 +422,14 @@ impl Analyzer<'_, '_> {
         expression: &CheckedExpression,
         state: &mut ProofFlowState,
     ) {
-        if let CheckedExpression::UserCall { call, .. } = expression {
-            self.judging().judge_window_bounds(call, state);
+        if let CheckedExpression::UserCall {
+            call,
+            goal_arguments,
+            ..
+        } = expression
+        {
+            self.judging()
+                .judge_window_bounds(call, goal_arguments, state);
         }
     }
 

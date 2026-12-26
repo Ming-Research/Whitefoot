@@ -8,6 +8,7 @@ import Fixtures.KeyReads
 import Fixtures.KeyReadsTesting
 import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
+import Fixtures.ReferenceTable
 import Fixtures.MapScans
 import Fixtures.FragmentRelations
 import Fixtures.Examples

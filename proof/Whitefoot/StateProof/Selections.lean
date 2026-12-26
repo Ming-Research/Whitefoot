@@ -50,7 +50,8 @@ def absentPart (base : Path) : ObservedPart := { path := base, support := true }
 /-- The layout words an indexed step depends on. -/
 def slotWords (σ : StateSetting) (base : Path) (ty : σ.Ty) (a : Owned) (z : Int) : List ObservedPart :=
   (layoutPaths σ ty a (.slot z)).map fun p =>
-    { path := base ++ p, value := a.at? p, support := true, descriptor := true }
+    { path := base ++ p, value := listedValue σ ty a (.slot z) p, support := true, descriptor := true,
+      lookup := lookupOf σ ty a (.slot z) p }
 
 theorem observe_nil (i : String → Option Int) (base : Path) (ty : σ.Ty) (w : Option Owned) :
     observePath σ i [] base ty w false =
@@ -199,7 +200,108 @@ def layoutWords (σ : StateSetting) (projected : Bool) (base : Path) (ty : σ.Ty
   | some a =>
     if projected then [] else
       (layoutPaths σ ty a q).map fun p =>
-        { path := base ++ p, value := a.at? p, support := true, descriptor := true }
+        { path := base ++ p, value := listedValue σ ty a q p, support := true, descriptor := true,
+          lookup := lookupOf σ ty a q p }
+
+/-- A word is taken of two contents alike where they hold one value there. -/
+theorem lookupOf_same (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) (p : Path)
+    (h : a.at? p = b.at? p) : lookupOf σ ty a q p = lookupOf σ ty b q p := by
+  cases q with
+  | slot z =>
+    unfold lookupOf
+    dsimp only
+    rw [laws.len_path ty a b, h]
+  | measure _ => rfl
+  | rowSlots _ => rfl
+
+theorem listedValue_same (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) (p : Path)
+    (h : a.at? p = b.at? p) : listedValue σ ty a q p = listedValue σ ty b q p := by
+  unfold listedValue
+  rw [lookupOf_same laws ty a b q p h, h]
+
+/-- Of the length an element is looked up by, a content that admits the
+position where the other does lists the same. -/
+theorem lookupOf_admits (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) (p : Path) {z : Int}
+    {y : Bool} (hl : lookupOf σ ty a q p = some (z, y)) (h : lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) :
+    lookupOf σ ty b q p = lookupOf σ ty a q p ∧ listedValue σ ty b q p = listedValue σ ty a q p := by
+  cases q with
+  | slot k =>
+    have hk : σ.measurePath ty a "len" = some p ∧ k = z := by
+      by_cases hm : σ.measurePath ty a "len" = some p
+      · have e1 : lookupOf σ ty a (.slot k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
+        rw [e1] at hl
+        exact ⟨hm, congrArg Prod.fst (Option.some.inj hl)⟩
+      · rw [show lookupOf σ ty a (.slot k) p = none from ite_eq_right hm] at hl
+        cases hl
+    obtain ⟨hm, rfl⟩ := hk
+    have e1 : lookupOf σ ty a (.slot k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
+    have e2 : lookupOf σ ty b (.slot k) p = some (k, lengthAdmits (b.at? p) k) :=
+      ite_eq_left ((laws.len_path ty b a).trans hm)
+    refine ⟨by rw [e1, e2, h], ?_⟩
+    unfold listedValue
+    rw [e1, e2]
+    rfl
+  | measure _ => cases hl
+  | rowSlots _ => cases hl
+
+/-- What a lookup lists of a length says whether the length admits the
+position. -/
+theorem lookupOf_bit {ty : σ.Ty} {a : Owned} {q : LayoutQuery} {p : Path} {z : Int} {y : Bool}
+    (hl : lookupOf σ ty a q p = some (z, y)) : lengthAdmits (a.at? p) z = y := by
+  cases q with
+  | slot k =>
+    by_cases hm : σ.measurePath ty a "len" = some p
+    · have e1 : lookupOf σ ty a (.slot k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
+      rw [e1] at hl
+      cases hl
+      rfl
+    · rw [show lookupOf σ ty a (.slot k) p = none from ite_eq_right hm] at hl
+      cases hl
+  | measure _ => cases hl
+  | rowSlots _ => cases hl
+
+/-- A word a lookup does not mark is listed whole. -/
+theorem listedValue_whole {ty : σ.Ty} {a : Owned} {q : LayoutQuery} {p : Path} (hl : lookupOf σ ty a q p = none) :
+    listedValue σ ty a q p = a.at? p := by
+  unfold listedValue
+  rw [hl]
+  rfl
+
+/-- Two contents of one tag and one number of parts, of whose layout words a
+query lists the same, answer the query alike. -/
+theorem layout_listed (laws : StateLaws σ) {ty : σ.Ty} {a b : Owned} {q : LayoutQuery} (ht : a.tag? = b.tag?)
+    (hc : a.partCount = b.partCount) (h : ∀ p ∈ layoutPaths σ ty a q, lookupOf σ ty b q p = lookupOf σ ty a q p ∧
+      listedValue σ ty b q p = listedValue σ ty a q p) :
+    SameLayout σ ty a b q ∧
+      ∀ base, layoutWords σ false base ty (some b) q = layoutWords σ false base ty (some a) q := by
+  have hs : SameLayout σ ty a b q := by
+    cases q with
+    | slot z =>
+      refine laws.slot_admitted ty a b z ht hc (fun p hl => ?_) fun p hp hl => ?_
+      · have hp : p ∈ layoutPaths σ ty a (.slot z) := by
+          unfold layoutPaths
+          dsimp only
+          rw [hl]
+          exact List.mem_append_left _ List.mem_cons_self
+        have e1 : lookupOf σ ty a (.slot z) p = some (z, lengthAdmits (a.at? p) z) := ite_eq_left hl
+        have e2 : lookupOf σ ty b (.slot z) p = some (z, lengthAdmits (b.at? p) z) :=
+          ite_eq_left ((laws.len_path ty b a).trans hl)
+        have h1 := (h p hp).1
+        rw [e1, e2] at h1
+        exact (congrArg Prod.snd (Option.some.inj h1)).symm
+      · have e1 : lookupOf σ ty a (.slot z) p = none := ite_eq_right hl
+        have e2 : lookupOf σ ty b (.slot z) p = none :=
+          ite_eq_right fun e => hl ((laws.len_path ty a b).trans e)
+        have h2 := (h p hp).2
+        unfold listedValue at h2
+        rw [e1, e2] at h2
+        exact h2.symm
+    | measure m => exact laws.layout_stable ty a b _ ht hc fun p hp => ((h p hp).2).symm
+    | rowSlots sel => exact laws.layout_stable ty a b _ ht hc fun p hp => ((h p hp).2).symm
+  refine ⟨hs, fun base => ?_⟩
+  show (layoutPaths σ ty b q).map _ = (layoutPaths σ ty a q).map _
+  rw [← hs.1]
+  exact List.map_congr_left fun p hp => by rw [(h p hp).1, (h p hp).2]
 
 /-- The slot a position selects. -/
 def slotOf (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (w : Option Owned) (z : Int) : Option Nat :=
