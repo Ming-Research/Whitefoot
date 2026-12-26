@@ -313,7 +313,7 @@ fn a_nested_requirement_resting_on_the_iterations_before_denies_the_loop_its_per
 
 /// Proof receipts kept in memory.
 #[derive(Default)]
-struct Kept {
+pub(super) struct Kept {
     receipts: RefCell<HashMap<Vec<u8>, Vec<u8>>>,
     reused: RefCell<usize>,
 }
@@ -330,26 +330,30 @@ impl ProofReceipts for Kept {
     fn missed(&self, _: bool) {}
 }
 
-/// [MOD-8] a caller's receipt stands only for the callee's nested clause it
-/// was proved with. No entry of the driver takes receipts under the draft's
-/// rules, so the test gives the check a store of its own.
-#[test]
-fn an_edit_of_a_callee_s_nested_clause_judges_its_caller_again() {
-    let receipts = Kept::default();
-    let check = |bound: &str| {
-        let source = program(&[&declared("narrow", &AT_MOST.replace("3_u64", bound)), &caller("narrow", "3_u64")]);
-        *receipts.reused.borrow_mut() = 0;
+impl Kept {
+    /// The draft's verdict on `source` with these receipts, and how many of
+    /// them it reused. No entry of the driver takes receipts under the
+    /// draft's rules, so a test gives the check a store of its own.
+    pub(super) fn check(&self, source: &str) -> (Result<(), CompilationFailure>, usize) {
+        *self.reused.borrow_mut() = 0;
         let verdict = crate::driver::with_program_receipts(
             &[SourceInput::new("draft.wf", source.as_bytes())],
             None,
             CompilerLimits::default(),
             (RuleSet::Draft, crate::VerdictScope::BUNDLE),
-            Some(&receipts),
+            Some(self),
             |_, _| Ok(()),
         );
-        let reused = *receipts.reused.borrow();
-        (verdict, reused)
-    };
+        (verdict, *self.reused.borrow())
+    }
+}
+
+/// [MOD-8] a caller's receipt stands only for the callee's nested clause it
+/// was proved with.
+#[test]
+fn an_edit_of_a_callee_s_nested_clause_judges_its_caller_again() {
+    let receipts = Kept::default();
+    let check = |bound: &str| receipts.check(&program(&[&declared("narrow", &AT_MOST.replace("3_u64", bound)), &caller("narrow", "3_u64")]));
     let (first, _) = check("3_u64");
     assert!(first.is_ok(), "{first:?}");
     let (again, reused) = check("3_u64");

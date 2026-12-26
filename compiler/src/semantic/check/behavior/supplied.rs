@@ -225,6 +225,17 @@ impl TypeContext<'_> {
                 );
                 (RelationPlace::Requirement, clause, instance, repair)
             }
+            // A read in the clause's ranges is owed before what it concludes.
+            DraftKind::RangePostcondition if let Some(read) = &payload.range_read => (
+                RelationPlace::Postcondition,
+                by.clause.clone(),
+                read.bound.clone(),
+                if read.of_binder {
+                    repairs::unbounded_range_read(&read.bound, &formal.name, &actual.name, &self.declarations.quoted(&by.clause))
+                } else {
+                    repairs::unbounded_bound_read(&read.bound, &formal.name, &actual.name, &self.declarations.quoted(&by.clause))
+                },
+            ),
             DraftKind::MovedPostcondition | DraftKind::RangePostcondition => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),

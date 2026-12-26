@@ -263,4 +263,191 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // The same of a read in a range clause's ranges.
+    RepairPair {
+        name: "draft-binding-range-read.wf",
+        rejected: br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows) contract {
+    ensures forall low(k in 0_u64..rows^[i].len): r <= k;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  ensures r == 0_u64;
+} {
+  return 0_u64;
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  instance: i < rows^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the contract of the formal `find`, where the supplied function leaves both sides as they were; or state in the contract of the supplied `first` a postcondition that gives `i < rows^.len`, and make its body establish it\n",
+        ],
+        repaired: &[
+            // Required by the formal.
+            br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows) contract {
+    requires i < rows^.len;
+    ensures forall low(k in 0_u64..rows^[i].len): r <= k;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  ensures r == 0_u64;
+} {
+  return 0_u64;
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            // Given by the supplied function.
+            br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows) contract {
+    ensures forall low(k in 0_u64..rows^[i].len): r <= k;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows.len) contract {
+  ensures i < rows^.len;
+  ensures r == 0_u64;
+} {
+  if i < rows^.len {
+    return 0_u64;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // One under a variable an earlier range binds.
+    RepairPair {
+        name: "draft-binding-ranged-read.wf",
+        rejected: br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows) contract {
+    ensures forall low(j in 0_u64..i, k in 0_u64..rows^[j].len): r <= k;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  ensures r == 0_u64;
+} {
+  return 0_u64;
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  instance: j < rows^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add to the contract of the formal `find` a requirement on the ends of the variable's range from which `j < rows^.len` follows, where the supplied function leaves what it reads as it was; or state such a relation as a postcondition of the supplied `first`, and make its body establish it; or remove the read from the ranges of `ensures forall low(j in 0_u64..i, k in 0_u64..rows^[j].len): r <= k;` (line 3)\n",
+        ],
+        repaired: &[
+            // Required by the formal.
+            br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows) contract {
+    requires i <= rows^.len;
+    ensures forall low(j in 0_u64..i, k in 0_u64..rows^[j].len): r <= k;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  ensures r == 0_u64;
+} {
+  return 0_u64;
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            // Given by the supplied function.
+            br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows) contract {
+    ensures forall low(j in 0_u64..i, k in 0_u64..rows^[j].len): r <= k;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows.len) contract {
+  ensures i <= rows^.len;
+  ensures r == 0_u64;
+} {
+  if i <= rows^.len {
+    return 0_u64;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            // Removed.
+            br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows) contract {
+    ensures forall low(j in 0_u64..i, k in 0_u64..8_u64): r <= k;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  ensures r == 0_u64;
+} {
+  return 0_u64;
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
 ];

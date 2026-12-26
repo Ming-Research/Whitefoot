@@ -8,8 +8,9 @@
 
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::{assert_programs, laid_out};
+use super::nested_subscripts::Kept;
 use super::{MAIN, judge};
-use crate::RuleSet;
+use crate::{CompilationFailureKind, RuleSet};
 use crate::semantic::judged_bindings::bindings;
 
 /// `{ clauses }` as a contract, and nothing for no clause [FN-8].
@@ -173,6 +174,157 @@ fn a_promise_that_reads_an_element_owes_its_bound_at_the_binding() {
         ("a written argument, no bound", raw(""), Rejected("REL-6", "fn zero")),
         ("a written argument, bounded", raw("requires i < rows^.len; "), Accepted),
     ]);
+}
+
+/// [REL-4, REL-6] what the ranges of a member's range clause read is owed
+/// defined as well, before the clause's conclusions, and what a conclusion
+/// reads owes nothing. The function returns 0, so each conclusion holds and
+/// only a read can fail.
+#[test]
+fn a_promise_over_a_range_owes_the_reads_of_its_ends_at_the_binding() {
+    let runs = "(rows: &[Slots<u8, 8>], i: u64)";
+    let zero = format!("fn zero{runs} -> r: u64 pure contract {{ ensures r == 0_u64; }} {{ return 0_u64; }}");
+    let program = |formal: &str| bound(&format!("{runs} -> r: u64 reads(rows) contract {{ {formal} }}"), "zero", &zero);
+    let entry = "make = zero;";
+    let end = "ensures forall low(k in 0_u64..rows^[i].len): r <= k;";
+    let given = "ensures forall low(k in 0_u64..rows^[r].len): r <= k;";
+    let nested = "ensures forall low(j in 0_u64..i, k in 0_u64..rows^[j].len): r <= k;";
+    assert_programs(vec![
+        ("no bound", program(end), Rejected("REL-6", entry)),
+        ("a bound the member requires", program(&format!("requires i < rows^.len; {end}")), Accepted),
+        ("a bound that is one too weak", program(&format!("requires i <= rows^.len; {end}")), Rejected("REL-6", entry)),
+        ("a bound the function gives", program(&format!("requires 1_u64 <= rows^.len; {given}")), Accepted),
+        ("the same with an empty run", program(given), Rejected("REL-6", entry)),
+        ("under a binder, no bound", program(nested), Rejected("REL-6", entry)),
+        ("under a binder, its range bounded", program(&format!("requires i <= rows^.len; {nested}")), Accepted),
+        ("a conclusion's read", program("ensures forall low(k in 0_u64..i): r <= rows^[k].len;"), Accepted),
+    ]);
+    let raw = |requires: &str| {
+        format!(
+            "fn probe<fn width{runs} -> r: u64 reads(rows) contract {{ {requires}{end} }}>(rows: &[Slots<u8, 8>]) -> r: unit pure {{ return unit; }}\n\n{zero}\n\nfn instance(rows: &[Slots<u8, 8>]) -> r: unit pure {{ return probe::<fn zero>(rows: rows); }}\n"
+        )
+    };
+    assert_programs(vec![
+        ("a written argument, no bound", raw(""), Rejected("REL-6", "fn zero")),
+        ("a written argument, bounded", raw("requires i < rows^.len; "), Accepted),
+    ]);
+}
+
+/// A range clause whose conclusion the derivation does not express stops the
+/// binding, on either side: neither accepted nor rejected. A comparison in
+/// its place is judged.
+#[test]
+fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
+    let cells = "(a: &Array<u64, 2>) -> r: unit";
+    let clause = |conclusion: &str| format!("forall room(k in 0_u64..2_u64): {conclusion};");
+    let promised = |conclusion: &str| {
+        let promise = format!("ensures {}", clause(conclusion));
+        bound(&format!("{cells} reads(a) contract {{ {promise} }}"), "keep", &format!("fn keep{cells} pure {{ return unit; }}"))
+    };
+    let required = |conclusion: &str| {
+        let requirement = format!("requires {}", clause(conclusion));
+        bound(
+            &format!("{cells} reads(a) contract {{ requires forall low(k in 0_u64..2_u64): a^[k] <= 9_u64; }}"),
+            "keep",
+            &format!("fn keep{cells} pure contract {{ {requirement} }} {{ return unit; }}"),
+        )
+    };
+    let verdict = |items: &str| judge(&format!("{}{MAIN}", laid_out(items)), RuleSet::Draft);
+    for conclusion in ["a^[k] +defined 1_u64", "bor(a^[k] <= 9_u64, a^[k] >= 9_u64)"] {
+        for (side, items) in [("promised", promised(conclusion)), ("required", required(conclusion))] {
+            let failure = verdict(&items).expect_err(side);
+            assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{side}: {conclusion}: {failure}");
+            assert_eq!(failure.kind_name(), Some("UnjudgedBinding"), "{side}: {conclusion}: {failure}");
+        }
+    }
+    assert_programs(vec![
+        ("a comparison promised", promised("a^[k] >= 0_u64"), Accepted),
+        ("a comparison promised that need not hold", promised("a^[k] <= 9_u64"), Rejected("REL-6", "make = keep;")),
+        ("a comparison required", required("a^[k] <= 10_u64"), Accepted),
+        ("a comparison required that need not hold", required("a^[k] <= 8_u64"), Rejected("REL-6", "make = keep;")),
+    ]);
+}
+
+/// [WAIT-1, FN-5] a waiting call through a parameter, made in place or
+/// started, owes the parameter's requirement and gives its promise.
+#[test]
+fn a_waiting_call_uses_the_contract_the_parameter_states() {
+    let both = "requires n <= 10_u64; ensures r <= 20_u64;";
+    let program = |formal: &str, probe: &str, call: &str| {
+        format!(
+            "fn probe<fn build(n: u64) -> r: u64 pure waits{}>(n: u64) -> r: u64 pure waits{} {{ {call} return built; }}\n\nfn twice(n: u64) -> r: u64 pure waits{} {{ return n; }}\n\nfn instance() -> r: u64 pure waits {{ let got = probe::<fn twice>(n: 3_u64); return got; }}\n",
+            contract(formal),
+            contract(probe),
+            contract(both)
+        )
+    };
+    let direct = "let built = build(n: n);";
+    let started = "let begun = spawn build(n: n); let built = begun;";
+    let mut programs = Vec::new();
+    for call in [direct, started] {
+        programs.extend([
+            ("both", program(both, both, call), Accepted),
+            ("the requirement open", program(both, "ensures r <= 20_u64;", call), Rejected("REL-6", "build(n: n)")),
+            ("only the supplied function promises", program("requires n <= 10_u64;", both, call), Rejected("REL-6", "")),
+        ]);
+    }
+    assert_programs(programs);
+}
+
+/// [REL-3, FN-5] a clause of the parameter that an instance's type does not
+/// admit states nothing there: the binding does not owe it, the call neither
+/// owes nor gives it, and it is no rejection. At an integer it is judged.
+#[test]
+fn a_parameter_s_clause_an_instance_does_not_admit_states_nothing_there() {
+    let program = |formal: &str, given: &str, actual: &str, values: &str| {
+        let (instance, low, high) = if values.is_empty() { ("Bool", "yes", "no") } else { ("u64", "1_u64", values) };
+        format!(
+            "fn probe<T: copy, fn build(a: T, b: T) -> r: unit pure{}>(a: T, b: T) -> r: unit pure{} {{ return build(a: a, b: b); }}\n\nfn meet(a: {instance}, b: {instance}) -> r: unit pure{} {{ return unit; }}\n\nfn instance(yes: Bool, no: Bool) -> r: unit pure {{ return probe::<{instance}, fn meet>(a: {low}, b: {high}); }}\n",
+            contract(formal),
+            contract(given),
+            contract(actual)
+        )
+    };
+    let requires = "requires a <= b;";
+    let ensures = "ensures a <= b;";
+    assert_programs(vec![
+        ("a requirement at Bool", program(requires, requires, "", ""), Accepted),
+        ("a requirement at an integer", program(requires, requires, requires, "3_u64"), Accepted),
+        ("a requirement at an integer, not held", program(requires, requires, requires, "0_u64"), Rejected("REL-6", "")),
+        ("a promise at Bool", program(ensures, "", "", ""), Accepted),
+        ("a promise at an integer, not given", program(ensures, "", "", "3_u64"), Rejected("REL-6", "fn meet")),
+        ("a promise at an integer, given", program(&format!("{requires} {ensures}"), requires, "", "3_u64"), Accepted),
+    ]);
+}
+
+/// [MOD-8] a receipt stands only for the contracts it was proved with: with
+/// the receipts of other versions of a program kept, each version has the
+/// verdict it has with none.
+#[test]
+fn an_edit_of_a_parameter_s_or_a_supplied_contract_judges_its_uses_again() {
+    let both = "requires n <= 10_u64; ensures r <= 20_u64;";
+    let kept = Kept::default();
+    let source = |formal: &str, twice: &str| format!("{}{MAIN}", laid_out(&over_one(formal, both, twice)));
+    let first = source(both, both);
+    let (cold, _) = kept.check(&first);
+    assert!(cold.is_ok(), "{cold:?}");
+    let (warm, reused) = kept.check(&first);
+    assert!(warm.is_ok() && reused > 0, "{warm:?}, {reused} reused");
+    for (name, formal, twice, rule) in [
+        ("the parameter promises less", "requires n <= 10_u64; ensures r <= 21_u64;", both, Some("REL-6")),
+        ("the parameter requires more", "requires n <= 9_u64; ensures r <= 20_u64;", both, Some("REL-6")),
+        ("the function promises less", both, "requires n <= 10_u64; ensures r <= 21_u64;", Some("REL-6")),
+        ("the function requires more", both, "requires n <= 9_u64; ensures r <= 20_u64;", Some("REL-6")),
+        ("the function promises more", both, "requires n <= 10_u64; ensures r <= 19_u64;", None),
+        ("the first again", both, both, None),
+    ] {
+        let source = source(formal, twice);
+        let text = |verdict: Result<(), crate::CompilationFailure>| verdict.map_err(|failure| (failure.rule_id(), failure.to_string()));
+        let (alone, again) = (text(Kept::default().check(&source).0), text(kept.check(&source).0));
+        assert_eq!(alone.as_ref().err().and_then(|(rule, _)| *rule), rule, "{name}: {alone:?}");
+        assert_eq!(alone, again, "{name}");
+        assert_eq!(text(kept.check(&source).0), again, "{name}, a second time");
+    }
 }
 
 /// [FN-5] a body may use a promise whose bound no binding has shown, since

@@ -2058,6 +2058,14 @@ pub(super) fn unbounded_bound_read(bound: &str, formal: &str, supplied: &str, wr
     )
 }
 
+/// [REL-4, REL-6] the same of a read in a range clause's ranges, under a
+/// variable an earlier range binds: no clause outside can name the variable.
+pub(super) fn unbounded_range_read(bound: &str, formal: &str, supplied: &str, written: &str) -> String {
+    format!(
+        "add to the contract of the formal `{formal}` a requirement on the ends of the variable's range from which `{bound}` follows, where the supplied function leaves what it reads as it was; or state such a relation as a postcondition of the supplied `{supplied}`, and make its body establish it; or remove the read from the ranges of {written}"
+    )
+}
+
 /// [EFF-5] a call reads, in a contract, a place below one reference parameter
 /// of the enclosing function that this function does not name, beside a write
 /// through another.
