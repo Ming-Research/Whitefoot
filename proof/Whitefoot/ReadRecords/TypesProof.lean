@@ -103,7 +103,8 @@ theorem covers_fn {f : FileId} {r : RecordView} {q : Modules.Path} {k a : Nat} {
   exact h
 
 theorem toks_flatten (xs : List (List Spelled)) : spelledToks xs.flatten = (xs.map spelledToks).flatten := by
-  simp [spelledToks]
+  unfold spelledToks
+  exact List.map_flatten
 
 /-- A type or an argument a reader gives. -/
 structure Typed (f : FileId) (res : Got (List Spelled)) : Prop where
@@ -202,10 +203,10 @@ theorem optional_member {ks : List Tree} (h : Shapes (.seq [r "pack_use", .opt (
   · cases inv_seqNil hb
     exact .inl rfl
   · cases inv_seqNil hb
-    obtain ⟨c, a, rfl, hc, ha⟩ := seq_term ha
-    obtain ⟨a, b, rfl, ha, hb⟩ := inv_seqCons ha
-    cases inv_seqNil hb
-    obtain ⟨x, hx, hs⟩ := inv_alt ha
+    obtain ⟨c, a1, rfl, hc, ha1⟩ := seq_term ha
+    obtain ⟨a2, b2, rfl, ha2, hb2⟩ := inv_seqCons ha1
+    cases inv_seqNil hb2
+    obtain ⟨x, hx, hs⟩ := inv_alt ha2
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl
     · obtain ⟨m, rfl, s⟩ := inv_term hs
@@ -230,7 +231,7 @@ theorem pack_parts {p : String} {ks : List Tree} (h : Good (.node p ks)) (fuel :
   obtain ⟨ls, e | ⟨c, m, e, hc, hm⟩⟩ := optional_member s (fun t m => h.leaf m)
   · subst e
     have mem : Tree.node "pack_use" ls ∈ (Tree.node p [.node "pack_use" ls]).kids := by simp [Tree.kids]
-    refine ⟨_, by simp [calleeParts, child?, Tree.kids, Tree.prod]; rfl, h.kid mem (by simp [Tree.prod]), rfl,
+    refine ⟨_, by simp [calleeParts, child?, Tree.kids, Tree.prod], h.kid mem (by simp [Tree.prod]), rfl,
       kid_size mem, ?_, ?_⟩
     · simp [calleeParts, child?, Tree.kids, Tree.prod]
     · simp [calleeParts, child?, Tree.kids, Tree.prod, leaves_node, pathNames]
@@ -241,7 +242,7 @@ theorem pack_parts {p : String} {ks : List Tree} (h : Good (.node p ks)) (fuel :
       show pathNames ([c] ++ [m]) = [m]
       rw [names_append, names_sep hc, names_member hm]
       rfl
-    refine ⟨_, by simp [calleeParts, child?, Tree.kids, Tree.prod]; rfl, h.kid mem (by simp [Tree.prod]), rfl,
+    refine ⟨_, by simp [calleeParts, child?, Tree.kids, Tree.prod], h.kid mem (by simp [Tree.prod]), rfl,
       kid_size mem, ?_, ?_⟩
     · simp [calleeParts, child?, Tree.kids, Tree.prod]
     · intro m' hm'
@@ -269,9 +270,9 @@ theorem tail_parts : ∀ (fuel : Nat) (n : Tree), Good n → n.prod = "callee_pa
         · simp [calleeParts, child?, Tree.kids, Tree.prod]
         · simp [calleeParts, child?, Tree.kids, Tree.prod]
       · cases inv_seqNil hb
-        obtain ⟨c, a, rfl, hc, ha⟩ := seq_term ha
-        obtain ⟨ls, a, rfl, ha⟩ := seq_ref ha
-        cases inv_seqNil ha
+        obtain ⟨c, a1, rfl, hc, ha1⟩ := seq_term ha
+        obtain ⟨ls, a2, rfl, ha2⟩ := seq_ref ha1
+        cases inv_seqNil ha2
         have mem : Tree.node "callee_path" ls ∈
             (Tree.node "callee_path" (.leaf t :: ([.leaf c, .node "callee_path" ls] ++ []))).kids := by simp [Tree.kids]
         have good := h.kid mem (by simp [Tree.prod])
@@ -321,7 +322,7 @@ theorem callee_parts {n : Tree} (h : Good n) (hq : n.prod = "callee") :
       rw [names_append, names_root root, names_sep hc]
       rfl
     have tl := tail_parts ((Tree.node "callee" [.leaf t, .leaf c, .node "callee_path" ls]).tokens.length)
-      (.node "callee_path" ls) good rfl (by simp [Tree.tokens, Tree.tokensList])
+      (.node "callee_path" ls) good rfl (by simp [Tree.tokens, Tree.tokensList]; try omega)
     have e : partsOf (.node "callee" [.leaf t, .leaf c, .node "callee_path" ls]) =
         { calleeParts ((Tree.node "callee" [.leaf t, .leaf c, .node "callee_path" ls]).tokens.length) (.node "callee_path" ls) with
           names := [t] ++ (calleeParts ((Tree.node "callee" [.leaf t, .leaf c, .node "callee_path" ls]).tokens.length)
@@ -340,7 +341,7 @@ theorem callee_parts {n : Tree} (h : Good n) (hq : n.prod = "callee") :
       exact ⟨g, pr, by omega⟩
     | function pk mm ne nms =>
       obtain ⟨pre, x, hp⟩ : ∃ pre x, c'.names = pre ++ [x] :=
-        ⟨_, _, (List.dropLast_append_getLast ne).symm⟩
+        ⟨_, _, (List.dropLast_concat_getLast ne).symm⟩
       refine ⟨.function (pre := t :: pre) (x := x) pk mm (by simp [hp]) ⟨root, fun y hy => nms y (by simp [hp, hy])⟩
         (nms x (by simp [hp])), fun k hk => ?_⟩
       have hk : c'.pack = some k := hk
@@ -366,22 +367,22 @@ theorem callee_parts {n : Tree} (h : Good n) (hq : n.prod = "callee") :
       rw [e]
       exact ⟨.function (pre := []) rfl rfl rfl trivial wt, fun k hk => by cases hk⟩
     · cases inv_seqNil hb
-      obtain ⟨c, a, rfl, hc, ha⟩ := seq_term ha
-      obtain ⟨ls, a, rfl, ha⟩ := seq_ref ha
-      cases inv_seqNil ha
+      obtain ⟨c, a1, rfl, hc, ha1⟩ := seq_term ha
+      obtain ⟨ls, a2, rfl, ha2⟩ := seq_ref ha1
+      cases inv_seqNil ha2
       exact rooted rfl (.inr (.inr wt)) hc
   · obtain ⟨a, b, rfl, ha, hb⟩ := inv_seqCons hs
     obtain ⟨t, rfl, root⟩ : ∃ t, a = [.leaf t] ∧ Root t := by
-      obtain ⟨y, hy, ha⟩ := inv_alt ha
+      obtain ⟨y, hy, ha1⟩ := inv_alt ha
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
       rcases hy with rfl | rfl
-      · obtain ⟨t, rfl, s⟩ := inv_term ha
-        exact ⟨t, rfl, .inl (text_of_fixed s)⟩
-      · obtain ⟨t, rfl, s⟩ := inv_term ha
-        exact ⟨t, rfl, .inr (.inl (text_of_fixed s))⟩
-    obtain ⟨c, b, rfl, hc, hb⟩ := seq_term hb
-    obtain ⟨ls, b, rfl, hb⟩ := seq_ref hb
-    cases inv_seqNil hb
+      · obtain ⟨t, rfl, st⟩ := inv_term ha1
+        exact ⟨t, rfl, .inl (text_of_fixed st)⟩
+      · obtain ⟨t, rfl, st⟩ := inv_term ha1
+        exact ⟨t, rfl, .inr (.inl (text_of_fixed st))⟩
+    obtain ⟨c, b1, rfl, hc, hb1⟩ := seq_term hb
+    obtain ⟨ls, b2, rfl, hb2⟩ := seq_ref hb1
+    cases inv_seqNil hb2
     exact rooted rfl root hc
   · obtain ⟨k', pk, g, pr, sz, nms, mem⟩ := pack_parts h (Tree.node "callee" ks).tokens.length hs
     obtain ⟨x, hx, wx⟩ := pack_name g pr
@@ -476,11 +477,11 @@ theorem const_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "const") : T
     refine ⟨fine t, fills_const ?_, fun _ _ => rfl⟩
     simp [L3.SourceRecord.constArgument, constTerm_ok wt]
   · cases inv_seqNil hb
-    subst e'
-    obtain ⟨ls, c, rfl, hc⟩ := seq_ref hc
-    obtain ⟨c, d, rfl, hc, hd⟩ := inv_seqCons hc
+    obtain ⟨ls, c1, rfl, hc1⟩ := seq_ref hc
+    obtain ⟨c2, d, rfl, hc2, hd⟩ := inv_seqCons hc1
     cases inv_seqNil hd
-    obtain ⟨u, rfl, wu⟩ := term hc (fun k hk => by rw [e]; simp at hk ⊢; simp [hk])
+    obtain ⟨u, rfl, wu⟩ := term hc2 (fun k hk => by rw [e, e']; simp at hk ⊢; simp [hk])
+    subst e'
     subst e
     have good : Good (.node "infix_op" ls) := h.kid (by simp [Tree.kids]) (by simp [Tree.prod])
     obtain ⟨o, ho, atom, ne⟩ := infix_atoms good rfl
@@ -500,7 +501,9 @@ theorem const_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "const") : T
 
 theorem applied_toks (head : Nat → WTok) (site : Site) (args : List (List Spelled)) :
     spelledToks (applied head site args) = head (args.map spelledToks).length :: (args.map spelledToks).flatten := by
-  simp [applied, spelledToks]
+  unfold applied
+  show head args.length :: spelledToks args.flatten = _
+  rw [toks_flatten, List.length_map]
 
 /-- An application of a type's name to arguments. -/
 theorem applied_typed {w : Where} {q : Modules.Path} {site : Site} {args : Got (List (List Spelled))} {m : Met}
@@ -659,11 +662,13 @@ theorem types_ok : ∀ fuel : Nat,
         generalize targsAt fuel w ((partsOf c).pack.bind (child? · "targs")) = o at own none' ⊢
         generalize targsAt fuel w (child? n "targs") = a at rest ⊢
         have toks : spelledToks ({ tok := WTok.fnArg (pathOf (partsOf c).whole) a.1.length o.1.length,
-              sites := { argument := nodeSpan w.file n },
-              qualifier := if (partsOf c).member.isSome then some ((partsOf c).applied w) else none } ::
+                                 sites := { argument := nodeSpan w.file n },
+                                 qualifier := if (partsOf c).member.isSome then some ((partsOf c).applied w) else none } ::
               (o.1.flatten ++ a.1.flatten)) =
             .fnArg (pathOf (partsOf c).whole) (a.1.map spelledToks).length (o.1.map spelledToks).length ::
               ((o.1.map spelledToks).flatten ++ (a.1.map spelledToks).flatten) := by
+          show WTok.fnArg _ _ _ :: spelledToks _ = _
+          rw [← toks_flatten, ← toks_flatten, List.length_map, List.length_map]
           simp [spelledToks]
         refine ⟨⟨((lookup_fine w _ true).append own.fine).append rest.fine, ?_, fun r hr => ?_⟩,
           fun no => by rw [hq] at no; simp at no⟩
