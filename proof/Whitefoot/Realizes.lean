@@ -3647,7 +3647,7 @@ def leafValue (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → 
 
 omit [DecidableEq Ty] in
 theorem capturedCount_bound {h v : Held} (e : capturedCount h = some v) :
-    ∃ n, n < 2 ^ 64 ∧ v = .owned (.int 64 false n) := by
+    ∃ n : Nat, n < 2 ^ 64 ∧ v = .owned (.int 64 false n) := by
   cases h with
   | range base es ks =>
     have e : (if es.length < 2 ^ 64 then some (Held.owned (.int 64 false es.length)) else none) = some v := e
