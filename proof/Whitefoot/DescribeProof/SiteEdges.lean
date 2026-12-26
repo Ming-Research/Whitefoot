@@ -17,7 +17,7 @@ namespace Kernel
 namespace DescribeProof
 namespace SiteEdges
 
-open Formed
+open _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting}
 

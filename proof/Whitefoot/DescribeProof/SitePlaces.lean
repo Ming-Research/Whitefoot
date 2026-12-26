@@ -213,9 +213,9 @@ theorem drop_same {Z : Root → Prop} (s : Store) (a : ActId) (out : ∀ x, ¬ Z
               exact out x hr
             | _ => rfl
           rw [ite_eq_left kept]
-          simp [List.find?_cons]
+          simp
         · have skip : ∀ t : List (Root × Held), ((q, v) :: t).find? (·.1 == r) = t.find? (·.1 == r) :=
-            fun t => by simp [List.find?_cons, here]
+            fun t => by simp [here]
           rw [skip l]
           split
           · rw [skip]
