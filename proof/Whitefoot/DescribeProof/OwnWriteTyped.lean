@@ -40,7 +40,8 @@ theorem put_typed (laws : StateLaws σ) {s t : Store} {u : Place} {q : Path} {h 
   rw [tagsAt_owned old] at way
   have there : (ownedAt s ⟨u.root, u.path ++ q⟩).isSome = true := there
   rw [ownedAt_suffix, old, Option.bind_some] at there
-  rcases store_written (s := s) (t := t) (r := u.root) (path := u.path) (q := q) put with ⟨rfl, new⟩ | ⟨v, v', ne, gv, gv', set⟩
+  rcases store_written (s := s) (t := t) (r := u.root) (path := u.path) (q := q) put with
+    ⟨rfl, new⟩ | ⟨v, v', ne, gv, gv', set⟩
   · rcases leads_first way with ⟨_, rfl⟩ | ⟨t', u', mid, eq, step, _⟩
     · exact ⟨x, new, typedX⟩
     · exact absurd (List.append_eq_nil_iff.1 eq.symm).1 (typeStep_ne_nil step)
@@ -498,7 +499,8 @@ theorem write_typed (K : RowFacts R w permits src env m prior s f i j body fn b 
     have mem0 := mem_of_lookup _ W.rootVer
     exact typed_moved (formal r) ((W.mine _ mem rfl).1.trans W.oldTy.symm) (params r old mem0) (target old mem0 W.rootVer)
   · obtain ⟨u', mem', _, ty'⟩ := W.others _ mem same
-    exact typed_moved (formal r) (ty'.trans (W.same.types u' (has_of_isVer (Growing.wf_rootVer wf _ mem')))) (params r u' mem')
+    exact typed_moved (formal r) (ty'.trans (W.same.types u' (has_of_isVer (Growing.wf_rootVer wf _ mem'))))
+      (params r u' mem')
       (typed_kept laws cover rooted (readsKept_put laws cover (inputs_held cover rooted r0) put apart) entry place mem'
         (beq_eq_false_iff_ne.2 same))
 

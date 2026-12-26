@@ -14,7 +14,7 @@ proved: that the write is attributed to the row and is apart from what the other
 read (`OwnWriteApart.lean`), that a new binding's place is fresh (`declared_fresh`), that
 no named constant changes (`makes_no_constant`), and which references the arrival after
 it counts as valid (`OwnWriteHistory.lean`). That what the state then observes is typed
-is a hypothesis here.
+is a hypothesis here, which `OwnWriteTyped.lean` gives.
 -/
 
 namespace Kernel
@@ -182,7 +182,8 @@ theorem change_act (K : RowFacts R w permits src env m prior s f i j body fn b n
       intro r mem e
       have off := List.lookup_eq_none_iff.mp gone r mem
       simp [e] at off
-    refine ⟨Place.binding f.readAct root, by rw [place]; exact at_p, by rw [← value]; exact put, entry, took, fun r _ => by rw [place],
+    refine ⟨Place.binding f.readAct root, by rw [place]; exact at_p, by rw [← value]; exact put, entry, took,
+      fun r _ => by rw [place],
       kept_constants put rfl, declared_fresh K.reach outside placed own new at_p, typed, ?_, rfl⟩
     obtain ⟨z, eq⟩ := Option.isSome_iff_exists.mp some_
     rw [← value]
