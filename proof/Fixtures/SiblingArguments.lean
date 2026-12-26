@@ -178,7 +178,8 @@ def rowApartHolds (x : Case) (m : Machine Pt) : Bool :=
 
 /-- `f(x)` passes its parameter on to `g(x) reads(x)`. -/
 def passer (row : EffRow) : List (Fn T Clause) :=
-  [main [], { name := fnName 1, boundary := bnd [refP "x" "u64"] row [] [reads "x"],
+  [main [],
+    { name := fnName 1, boundary := bnd [refP "x" "u64"] row [] [reads "x"],
       body := bodyOf [(callTo 2 [.ref [par "x"]], [1], []), finished] },
     { name := fnName 2, boundary := bnd [refP "x" "u64"] [ent .reads "x" []],
       body := bodyOf [finished [rd (par "x")]] }]
