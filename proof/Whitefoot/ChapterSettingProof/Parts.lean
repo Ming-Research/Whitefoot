@@ -2,6 +2,7 @@ import Whitefoot.ChapterSetting
 import Whitefoot.ObligationProblem.TheoryProof
 import Whitefoot.StateProof.JoinParts
 import Whitefoot.TypeProof.ActualCells
+import Whitefoot.ValidityDigestProof
 
 /-!
 # The laws of the chapters' setting on types and parts
@@ -71,7 +72,8 @@ theorem elements_len {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts.hasElem
   have all := rowOf_all
     (P := fun r => !r.parts.hasElements || ((r.measures.filter (· != .noMeasure)).find? (·.name == "len")).isSome)
     (by decide +kernel) inv t
-  simpa only [h, Bool.not_true, Bool.false_or] using all
+  simp only [h, Bool.not_true, Bool.false_or] at all
+  exact all
 
 theorem payload_no_handle {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts = .payloadFieldsOwned) :
     L3.rowHandle inv t = false := by
@@ -115,9 +117,11 @@ theorem element_spec {t : Ty} {el : MT} (h : I.element (.owned t) = some el) :
   have h' : (if ((rowOf I.inv t).parts == .entriesOwned ||
       (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
       then none else (L3.slotType I.inv t).bind partMode) = some el := h
-  split at h'
-  · cases h'
-  · rename_i no
+  by_cases no : ((rowOf I.inv t).parts == .entriesOwned ||
+      (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
+  · rw [ite_eq_left no] at h'
+    cases h'
+  · rw [ite_eq_right no] at h'
     obtain ⟨e, he, hm⟩ := Option.bind_eq_some_iff.1 h'
     refine ⟨?_, e, he, hm⟩
     have he' := he
@@ -139,7 +143,7 @@ theorem elem_none {t : Ty} (h : (rowOf I.inv t).parts.hasFields = true) : I.cell
   unfold L3.slotType elementType
   generalize (rowOf I.inv t).parts = parts at h ⊢
   cases parts <;> first
-    | cases h
+    | exact absurd h (by decide)
     | (cases t with
        | named d ts cs fs => cases ts <;> rfl
        | _ => rfl)
@@ -156,6 +160,7 @@ theorem field_spec {t : Ty} {f : String} {i : Nat} {m : MT} (h : I.field (.owned
       (∃ d, I.inv.declOf t = some d ∧ indexIn f (d.fields.map (·.name)) = some i) ∧
       ((I.cells.fields t)[i]?).bind partMode = some m := by
   unfold field at h
+  dsimp only at h
   split at h
   · cases h
   · rename_i no
@@ -178,6 +183,7 @@ theorem tagged_spec {t : Ty} {vs : List Variant} (h : I.tagged (.owned t) = some
   cases t with
   | named id ts cs fs =>
     unfold tagged at h
+    dsimp only at h
     split at h
     · rename_i parts
       obtain ⟨d, hd, h⟩ := Option.map_eq_some_iff.1 h
@@ -269,7 +275,7 @@ theorem variants_distinct (L : I.Lawful) (ty : MT) (vs : List String)
     unfold Decl.variantsByTag
     split
     · rw [List.map_reverse]
-      exact List.nodup_reverse.2 names
+      exact (List.reverse_perm _).nodup_iff.2 names
     · exact names
   | _ => cases hws
 
@@ -282,6 +288,7 @@ theorem steps_fields (ty : MT) (f : String) (i : Nat) (el : MT) (h : I.chapterSe
     show (SStep.field f, el) ∈ (I.partNames (.owned t)).filterMap _
     refine List.mem_filterMap.2 ⟨.field f, ?_, ?_⟩
     · unfold partNames
+      dsimp only
       rw [hd]
       obtain ⟨g, hg, name⟩ := List.mem_map.1 (List.mem_of_getElem? (indexIn_get hi))
       exact List.mem_append_left _ (List.mem_map.2 ⟨g, hg, by rw [name]⟩)
@@ -302,6 +309,7 @@ theorem steps_payloads (ty : MT) (vn f : String) (i : Nat) (el : MT)
     refine List.mem_filterMap.2 ⟨.payload vn f, ?_, ?_⟩
     · have hd' : I.inv.declOf (.named id ts cs fs) = some d := hd
       unfold partNames
+      dsimp only
       rw [hd']
       have named : v.name = vn := by
         have at_ := indexIn_get hk
@@ -355,14 +363,17 @@ theorem variants_law (w : Owned) (ty : MT) (vs : List String) (typed : I.chapter
     | keyed s => cases fit
     | int b s z =>
       unfold proper at fit
+      dsimp only at fit
       rw [show (Ty.named id ts cs fs == Ty.int b s) = false from rfl] at fit
       cases fit
     | float b x =>
       unfold proper at fit
+      dsimp only at fit
       rw [show (Ty.named id ts cs fs == Ty.float b) = false from rfl] at fit
       cases fit
     | unit =>
       unfold proper at fit
+      dsimp only at fit
       rw [show (Ty.named id ts cs fs == Ty.unit) = false from rfl] at fit
       cases fit
   | _ => cases hws
@@ -402,9 +413,9 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
         have eq : c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w =
             (w.numberAt i).map fun k => c.bounded (measuresOf I.inv t) (constCapacityOf t) k := by
           cases c <;> first
+            | exact absurd rfl page
             | (cases hi; rfl)
             | cases hi
-            | exact absurd rfl page
         rw [eq] at hn''
         obtain ⟨k, _, hk⟩ := Option.map_eq_some_iff.1 hn''
         exact ⟨k, hk⟩
@@ -414,7 +425,7 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
         cases c <;> simp [MeasureCell.facts] at mem''
       | some b =>
         rw [cap] at mem'' bound
-        have eqFact : c.bounded (measuresOf I.inv t) (some b) = (fun _ => b) → (∃ i, c.part = some i ∧ c ≠ .pageCount) →
+        have eqFact : (∀ k, c.bounded (measuresOf I.inv t) (some b) k = b) → (∃ i, c.part = some i ∧ c ≠ .pageCount) →
             rel = .cmp .eq y (.lit 64 false b) → evalRel I.chapterSetting.toRelSetting f rel = some true := by
           rintro const ⟨i, hi, page⟩ rfl
           obtain ⟨k, hk⟩ := bound hi page
@@ -432,13 +443,13 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
           show (n : Int) ≤ (b : Int)
           omega
         cases c with
-        | lenConstant => exact eqFact rfl ⟨_, rfl, by decide⟩ (by simpa [MeasureCell.facts] using mem'')
-        | capConstant => exact eqFact rfl ⟨_, rfl, by decide⟩ (by simpa [MeasureCell.facts] using mem'')
+        | lenConstant => exact eqFact (fun _ => rfl) ⟨_, rfl, by decide⟩ (by simpa [MeasureCell.facts] using mem'')
+        | capConstant => exact eqFact (fun _ => rfl) ⟨_, rfl, by decide⟩ (by simpa [MeasureCell.facts] using mem'')
         | lenExact =>
           by_cases const : (measuresOf I.inv t).contains .capConstant = true
           · refine leFact (fun k => ?_) ⟨_, rfl, by decide⟩ ?_
             · simp only [MeasureCell.bounded, const, ↓reduceIte, Option.map_some, Option.getD_some]
-              exact Nat.min_le_left ..
+              exact Nat.min_le_right ..
             · simpa only [MeasureCell.facts, const, ↓reduceIte, Option.map_some, Option.toList_some,
                 List.mem_singleton] using mem''
           · simp only [MeasureCell.facts, const, Bool.false_eq_true, ↓reduceIte, List.not_mem_nil] at mem''
@@ -446,7 +457,7 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
           by_cases const : (measuresOf I.inv t).contains .capConstant = true
           · refine leFact (fun k => ?_) ⟨_, rfl, by decide⟩ ?_
             · simp only [MeasureCell.bounded, const, ↓reduceIte, Option.map_some, Option.getD_some]
-              exact Nat.min_le_left ..
+              exact Nat.min_le_right ..
             · simpa only [MeasureCell.facts, const, ↓reduceIte, Option.map_some, Option.toList_some,
                 List.mem_singleton] using mem''
           · simp only [MeasureCell.facts, const, Bool.false_eq_true, ↓reduceIte, List.not_mem_nil] at mem''

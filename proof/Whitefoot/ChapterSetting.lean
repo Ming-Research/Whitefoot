@@ -142,9 +142,9 @@ def MeasureCell.bounded (cells : List MeasureCell) (cap : Option Nat) (n : Nat) 
 /-- What a measure's cell states of its value in every state, for a type with
 a constant capacity (`MeasureCell.bounded`). -/
 def MeasureCell.facts (cells : List MeasureCell) (cap : Option Nat) (y : Term) : MeasureCell → List Rel
-  | .lenConstant | .capConstant => (cap.map fun c => Rel.cmp .eq y (.lit 64 false c)).toList
+  | .lenConstant | .capConstant => (cap.map fun (c : Nat) => Rel.cmp .eq y (.lit 64 false c)).toList
   | .lenExact | .headBounded =>
-    if cells.contains .capConstant then (cap.map fun c => Rel.cmp .le y (.lit 64 false c)).toList else []
+    if cells.contains .capConstant then (cap.map fun (c : Nat) => Rel.cmp .le y (.lit 64 false c)).toList else []
   | _ => []
 
 /-- A measure's value in a value: its word as the cell bounds it, the page

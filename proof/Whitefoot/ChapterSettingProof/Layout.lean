@@ -107,7 +107,7 @@ theorem segmentExtent_eq {a b : Owned} (tag : a.tag? = b.tag?) (len : a.at? [Lay
   | _ =>
     cases b with
     | agg h' t' ps' => cases tag
-    | _ => rw [none_ rfl, none_ rfl]
+    | _ => exact Eq.trans (none_ rfl) (Eq.symm (none_ rfl))
 
 namespace ChapterInput
 
@@ -140,8 +140,9 @@ theorem run_lookup {ty : MT} (h : ty.isRun = true) (q : LayoutQuery) : I.lookupP
   | owned t =>
     cases t with
     | run paged e =>
-      unfold lookupPaths layoutWords
-      rw [h, run_words]
+      show (I.measurePath _ _).toList ++ I.layoutWords _ q = []
+      have words : I.layoutWords (.owned (.run paged e)) q = [] := rfl
+      rw [run_words, words]
       rfl
     | _ => cases h
   | _ => cases h
@@ -206,9 +207,13 @@ theorem fields_lookup {t : Ty} (h : (rowOf I.inv t).parts.hasFields = true) (q :
     show ((measuresOf I.inv t).find? (·.name == m)).bind _ = none
     rw [fields_no_measure h]
     rfl
-  unfold lookupPaths layoutWords
-  rw [path, element_none h]
-  simp
+  have words : I.layoutWords (.owned t) q = [] := by
+    unfold layoutWords
+    rw [element_none h]
+    simp
+  show (I.measurePath _ _).toList ++ I.layoutWords _ q = []
+  rw [path, words]
+  rfl
 
 /-! ## What a lookup finds depends on -/
 
@@ -572,14 +577,14 @@ theorem parts_distinct (ty : MT) (a : Owned) (s t : ObservationStep) (p : Path) 
   have rs := part_reaches hs
   have rt := part_reaches ht
   obtain ⟨u, rfl⟩ := reaches_owned rs
+  generalize eq : p = p' at rt
   rcases index_or rs with ⟨z, rfl⟩ | ps
   · rcases index_or rt with ⟨y, rfl⟩ | pt
-    · generalize eq : p = p' at rt
-      cases rs with
+    · cases rs with
       | index he hz =>
         cases rt with
         | index he' hy =>
-          have same := List.append_cancel_left eq
+          have same := List.append_cancel_left (as := I.chapterSetting.slotsPath (.owned u)) eq
           cases same
           rw [slot_injective he hz hy]
     · cases rs with
@@ -597,6 +602,7 @@ theorem parts_distinct (ty : MT) (a : Owned) (s t : ObservationStep) (p : Path) 
         obtain ⟨_, no, ⟨d, hd, hi⟩, _⟩ := field_spec hf
         cases rt with
         | field hg =>
+          cases eq
           obtain ⟨_, _, ⟨d', hd', hi'⟩, _⟩ := field_spec hg
           cases hd.symm.trans hd'
           have := (indexIn_get hi).symm.trans (indexIn_get hi')
@@ -611,6 +617,7 @@ theorem parts_distinct (ty : MT) (a : Owned) (s t : ObservationStep) (p : Path) 
         cases rt with
         | field hg => exact absurd (tagged_spec hvs).1 (field_spec hg).2.1
         | payload hv' hp' hk' hh' =>
+          cases eq
           obtain ⟨vs', k', v', hvs', hk2, hv2, hi', _⟩ := payload_spec hp'
           cases hvs.symm.trans hvs'
           cases hv.symm.trans hv'
