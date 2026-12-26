@@ -263,7 +263,7 @@ theorem guarded {p : Prop} [Decidable p] {α : Type} {k : Unit → Option α} {v
   · exact ⟨hp, by simpa [guard, hp] using h⟩
   · have e : (guard p : Option Unit) = none := by
       unfold guard
-      rw [if_neg hp] <;> rfl
+      rw [ite_eq_right hp] <;> rfl
     rw [e] at h
     have h : (none : Option α) = some v := h
     cases h

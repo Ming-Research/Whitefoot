@@ -59,10 +59,10 @@ theorem infix_right {o b : Tree} (h : Derived (.node "infix_tail" [o, b])) : b.p
   have rhs : pr.rhs = .seq [.alt [.r "infix_op", .r "compare_op"], .r "atom"] :=
     DeliveryProof.rhs_of (n := "infix_tail") (by decide +kernel) hp
   rw [rhs] at shape
-  obtain ⟨l, _, e, _, t⟩ := inv_seqCons shape
-  obtain ⟨_, _, rfl, h2, t⟩ := inv_seqCons t
+  obtain ⟨l, _, e, _, t1⟩ := inv_seqCons shape
+  obtain ⟨_, _, rfl, h2, t2⟩ := inv_seqCons t1
   obtain ⟨_, rfl⟩ := ref_one h2
-  cases inv_seqNil t
+  cases inv_seqNil t2
   rw [List.append_nil] at e
   rw [last_node (b := [o]) (a := l) e] <;> rfl
 
@@ -70,10 +70,10 @@ theorem tail_atom {o b : Tree} (h : Derived (.node "range_tail" [o, b])) : b.pro
   obtain ⟨pr, hp, shape⟩ := h
   have rhs : pr.rhs = .seq [.k "..", .r "atom"] := DeliveryProof.rhs_of (n := "range_tail") (by decide +kernel) hp
   rw [rhs] at shape
-  obtain ⟨l, _, e, _, t⟩ := inv_seqCons shape
-  obtain ⟨_, _, rfl, h2, t⟩ := inv_seqCons t
+  obtain ⟨l, _, e, _, t1⟩ := inv_seqCons shape
+  obtain ⟨_, _, rfl, h2, t2⟩ := inv_seqCons t1
   obtain ⟨_, rfl⟩ := ref_one h2
-  cases inv_seqNil t
+  cases inv_seqNil t2
   rw [List.append_nil] at e
   rw [last_node (b := [o]) (a := l) e] <;> rfl
 
@@ -82,11 +82,11 @@ theorem field_atom {n c a : Tree} (h : Derived (.node "fieldinit" [n, c, a])) : 
   have rhs : pr.rhs = .seq [.term .ident, .k ":", .r "atom"] :=
     DeliveryProof.rhs_of (n := "fieldinit") (by decide +kernel) hp
   rw [rhs] at shape
-  obtain ⟨l, _, e, _, t⟩ := inv_seqCons shape
-  obtain ⟨m, _, rfl, _, t⟩ := inv_seqCons t
-  obtain ⟨_, _, rfl, h2, t⟩ := inv_seqCons t
+  obtain ⟨l, _, e, _, t1⟩ := inv_seqCons shape
+  obtain ⟨m, _, rfl, _, t2⟩ := inv_seqCons t1
+  obtain ⟨_, _, rfl, h2, t3⟩ := inv_seqCons t2
   obtain ⟨_, rfl⟩ := ref_one h2
-  cases inv_seqNil t
+  cases inv_seqNil t3
   rw [List.append_nil, ← List.append_assoc] at e
   rw [last_node (b := [n, c]) (a := l ++ m) e] <;> rfl
 
@@ -323,7 +323,8 @@ theorem row_sourced {s e : Tree} (R : Root s) (he : e ∈ rowExprs s) :
   have found : Listed.erased true s.prod = false → ∀ {e}, e ∈ (s.kids.find? (·.prod == "expr")).toList →
       Sourced s e := fun live e he => by
     have he := Option.mem_toList.1 he
-    exact kid live _ (List.mem_of_find?_eq_some he) (List.find?_some he)
+    have is := List.find?_some he
+    exact kid live _ (List.mem_of_find?_eq_some he) is
   unfold rowExprs at he
   split at he
   · next is =>
@@ -348,7 +349,6 @@ theorem row_sourced {s e : Tree} (R : Root s) (he : e ∈ rowExprs s) :
   · next is =>
     have own := Own.self (t := s) (by rw [is]; decide)
     obtain ⟨k, hk, h⟩ := List.exists_of_findSome?_eq_some (Option.mem_toList.1 he)
-    dsimp only at h
     split at h
     · next call =>
       cases h
@@ -377,7 +377,8 @@ theorem operands_own (R : Root t) {e : Tree} (S : Sourced t e) : ∀ a ∈ opera
   split at ha
   · next a' o b hk =>
     have tail : Own t (.node "infix_tail" [o, b]) :=
-      S.own _ (by rw [hk]; exact List.mem_cons_of_mem _ List.mem_cons_self) (by decide)
+      S.own _ (by rw [hk]; exact List.mem_cons_of_mem _ List.mem_cons_self)
+        (show "infix_tail" ∈ exprNames by decide)
     have left := S.left a' [o, b] hk
     have right := infix_right (tail.derived R).self
     rcases List.mem_cons.1 ha with rfl | ha
@@ -530,7 +531,7 @@ theorem holdStep_reads {st : List Tree × List (String × Tree)} {step : Tree} (
             let (upper, held) := holdAtom scope ended held hi
             (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
           | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
-        | _ => (done ++ [step], held)).2 := by
+        | _ => (done ++ [step], held) : List Tree × List (String × Tree)).2 := by
   obtain ⟨done, held⟩ := st
   dsimp only at h ⊢
   split

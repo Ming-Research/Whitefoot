@@ -41,28 +41,28 @@ theorem let_shape {s rhs : Tree} (h : Derived s) (is : s.prod = "let_stmt")
         .opt (.k "move"), .r "place", .k ";"]]] :=
     DeliveryProof.rhs_of (n := "let_stmt") (by decide +kernel) hp
   rw [rhs] at shape
-  obtain ⟨_, m, rfl, h1, shape⟩ := inv_seqCons shape
+  obtain ⟨_, _, rfl, h1, t1⟩ := inv_seqCons shape
   obtain ⟨k, rfl, _⟩ := inv_term h1
-  obtain ⟨m, _, rfl, h2, shape⟩ := inv_seqCons shape
-  cases inv_seqNil shape
-  obtain ⟨y, hy, h2⟩ := inv_alt h2
+  obtain ⟨m, _, rfl, h2, t2⟩ := inv_seqCons t1
+  cases inv_seqNil t2
+  obtain ⟨y, hy, g⟩ := inv_alt h2
   have mem : Tree.node "ordinary_let_rhs" l ∈ m := by
     rcases List.mem_append.1 mem with mem | mem
     · cases List.mem_singleton.1 mem
     · rwa [List.append_nil] at mem
-  have named := kid_ref h2 mem
+  have named := kid_ref g mem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
   rcases hy with rfl | rfl | rfl
-  · obtain ⟨_, m, rfl, h3, h2⟩ := inv_seqCons h2
-    obtain ⟨x, rfl, ident⟩ := inv_term h3
-    obtain ⟨_, m, rfl, h3, h2⟩ := inv_seqCons h2
-    obtain ⟨o, rfl, _⟩ := inv_term h3
-    obtain ⟨m, _, rfl, h3, h2⟩ := inv_seqCons h2
-    cases inv_seqNil h2
-    obtain ⟨t, rfl⟩ : ∃ t, m = [t] := by
-      obtain ⟨y, hy, h3⟩ := inv_alt h3
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
-      rcases hy with rfl | rfl | rfl | rfl <;> (obtain ⟨_, rfl⟩ := ref_one h3; exact ⟨_, rfl⟩)
+  · obtain ⟨_, _, rfl, g1, g2⟩ := inv_seqCons g
+    obtain ⟨x, rfl, ident⟩ := inv_term g1
+    obtain ⟨_, _, rfl, g3, g4⟩ := inv_seqCons g2
+    obtain ⟨o, rfl, _⟩ := inv_term g3
+    obtain ⟨right_, _, rfl, g5, g6⟩ := inv_seqCons g4
+    cases inv_seqNil g6
+    obtain ⟨t, rfl⟩ : ∃ t, right_ = [t] := by
+      obtain ⟨z, hz, g7⟩ := inv_alt g5
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
+      rcases hz with rfl | rfl | rfl | rfl <;> (obtain ⟨_, e⟩ := ref_one g7; exact ⟨_, e⟩)
     have low : x.shape = .lower := eq_of_beq (Bool.and_eq_true_iff.1 ident).1
     simp only [List.mem_append, List.mem_singleton, List.not_mem_nil, or_false] at mem
     rcases mem with mem | mem | mem
