@@ -646,13 +646,6 @@ impl Checker<'_, '_> {
             .add_invariant_name(name);
     }
 
-    /// How many of the invariants the type `nominal` declares are inactive at
-    /// this instance [REL-3].
-    pub(super) fn inactive_invariants(&self, nominal: NominalId) -> usize {
-        let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        contracts.invariants(nominal).iter().filter(|contract| contract.inactive).count()
-    }
-
     /// Whether the unit's contract table holds each of the `count` invariants
     /// the type `nominal` declares, inactive ones included.
     pub(super) fn holds_invariants(&self, nominal: NominalId, count: usize) -> bool {

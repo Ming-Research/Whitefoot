@@ -3,6 +3,7 @@
 //! type declares it, and the walk's three invariant sources: a type's
 //! invariants at a function's boundary and at a formation ([`boundary`]),
 //! a loop header's batches ([`header`]) and a local invariant ([`local`]).
+//! A constant's declaration owes them outside any walk ([`constant`]).
 //!
 //! A type invariant is formed once, over its binder `Root::Parameter(0)`
 //! [REL-3]. Each use re-roots it at the value its site gives, through the
@@ -10,6 +11,7 @@
 //! contract's relation.
 
 pub(crate) mod boundary;
+pub(crate) mod constant;
 pub(crate) mod header;
 pub(crate) mod identity;
 pub(crate) mod limit;

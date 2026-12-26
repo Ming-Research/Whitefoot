@@ -1066,6 +1066,14 @@ pub(crate) enum CheckedValue {
         ty: CheckedType,
         fields: Vec<CheckedValue>,
     },
+    /// One enum constant value under the draft's rules [CONST-2]: the variant
+    /// its declaration constructs, by its tag, and that variant's payload in
+    /// declared order. A `Bool` is a [`Self::Bool`].
+    Enum {
+        ty: CheckedType,
+        variant: u32,
+        fields: Vec<CheckedValue>,
+    },
 }
 
 impl CheckedValue {
@@ -1078,7 +1086,7 @@ impl CheckedValue {
             Self::ConstGeneric { ty, .. } => CheckedType::Integer(*ty),
             Self::NumericIdentity { ty, .. } => *ty,
             Self::Array { ty, .. } => *ty,
-            Self::Struct { ty, .. } => *ty,
+            Self::Struct { ty, .. } | Self::Enum { ty, .. } => *ty,
         }
     }
 }

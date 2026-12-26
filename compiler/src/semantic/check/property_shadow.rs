@@ -229,6 +229,17 @@ impl TypeContext<'_> {
         .equality(ty)
     }
 
+    /// Whether a const item may have type `ty` [CONST-2], as the draft's table
+    /// gives it; `None` where the table cannot read an owned part.
+    pub(super) fn draft_const_item(&self, ty: CheckedType) -> Option<bool> {
+        let view = PropertyView(self);
+        Resolver {
+            table: &super::super::kernel::property::TABLE,
+            types: &view,
+        }
+        .const_item(ty)
+    }
+
     /// Whether a shared object's state of type `ty` changes at most once
     /// [SHARE-2], as the draft's table gives it. A type the table cannot read,
     /// a type parameter among them, may change more often.

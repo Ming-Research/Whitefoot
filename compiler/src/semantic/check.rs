@@ -2995,6 +2995,16 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     })
                     .collect::<Result<Vec<_>, _>>()?,
             },
+            CheckedValue::Enum { ty, variant, fields } => CheckedValue::Enum {
+                ty: self.instantiate_goal_type(check_context, *ty, signature, regions)?,
+                variant: *variant,
+                fields: fields
+                    .iter()
+                    .map(|field| {
+                        self.instantiate_goal_value(check_context, field, signature, regions)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+            },
         })
     }
 

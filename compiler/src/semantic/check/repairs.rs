@@ -1084,6 +1084,15 @@ pub(super) fn constant_construction_invariant(text: &str) -> String {
     )
 }
 
+/// [REL-3, REL-6] a type invariant a `const` initializer's construction owes
+/// that what the declaration gives does not decide. A const item holds no
+/// step, guard or requirement, so only its values or its type can change.
+pub(super) fn unproved_constant_invariant(text: &str) -> String {
+    format!(
+        "`{text}` is not proved for the field values this constant writes: write values it follows from, or declare the constant with a struct that states no such invariant"
+    )
+}
+
 /// [TYPE-11] a type invariant of an object's state at an edge that leaves
 /// an atomic block.
 pub(super) fn atomic_exit_invariant(case: &GoalCase<'_>) -> String {
