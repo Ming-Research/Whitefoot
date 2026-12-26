@@ -2,6 +2,7 @@ import Whitefoot.BodyPositions
 import Whitefoot.RowReasons
 import Whitefoot.SourceRowsProof
 import Whitefoot.SourceViews
+import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # A guard of an accepted source only reads
@@ -14,7 +15,10 @@ machine takes from it never stops for a guard that writes, consumes or claims
 (`atomicHeaderBy_onlyReads`).
 
 The walk over operands follows `atomKeepsStore`, which finds a `move` along
-the way `withAtom` evaluates an operand. It holds for any tree.
+the way `withAtom` evaluates an operand. It holds for any tree. It splits the
+same matches as the proof in `SyntaxProof/ReferentOperand.lean`, and Lean
+generates the lemmas of a split under one name in each file, so this file
+imports that one.
 -/
 
 namespace Kernel
