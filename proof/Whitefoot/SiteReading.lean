@@ -90,12 +90,17 @@ def handleFree : MT → Bool
   | .owned t => t == Ty.bool || t == exitStatusTy || (elementOf? (.owned t)).isSome
   | _ => false
 
-/-- Whether a step is a field's or one element's. The places of
-`MemberCtx.placesAt` have ranges of elements besides. -/
+/-- Whether a step is a field's or one element's. -/
 def isPlain : StepR String → Bool
   | .field _ => true
   | .index t _ => t == arrayCell
   | _ => false
+
+/-- Whether a step is a field, or an element or a range of an array, the steps
+the places of `MemberCtx.placesAt` have. -/
+def isKept : StepR String → Bool
+  | .range t _ _ => t == arrayCell
+  | s => isPlain s
 
 /-- Whether an entry of an effect row names a path at or above the steps
 `steps` below the reference parameter `x`. A path that writes another step than
@@ -112,7 +117,7 @@ they are below two of its reference parameters, and the row names a path at or
 above each, one of them by a write. Every caller has then proved the two paths
 disjoint [OWN-7, EFF-5]. A current target names no such path. -/
 def rowSeparates (src : Source) (p q : SitePlace) : Bool :=
-  p.current.isNone && q.current.isNone && p.place.steps.all isPlain && q.place.steps.all isPlain &&
+  p.current.isNone && q.current.isNone && p.place.steps.all isKept && q.place.steps.all isKept &&
     match p.place.root, q.place.root, src.fnDecl? p.fn with
     | .refParam x, .refParam y, some d =>
       let names := fun (written : Bool) (z : String) (r : SitePlace) =>
