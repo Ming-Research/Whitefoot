@@ -229,7 +229,7 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d pre p]) ++
       (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) {y : String}
-    (through : Through d.context q y) : refValid (CutRow.logged d d.events) (.binding d.f.act y) = true := by
+    (through : Through d.context q y) : refValid (logged d d.events) (.binding d.f.act y) = true := by
   obtain ⟨_, clean, rooted⟩ := update_judged I
   obtain ⟨_, _, _, _, _, _, struck, _, _⟩ := argument_state I hx hq
   have rooted : ∀ y ∈ l, Rooted y := fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)

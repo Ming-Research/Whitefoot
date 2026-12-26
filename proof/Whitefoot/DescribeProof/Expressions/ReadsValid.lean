@@ -43,7 +43,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPart C P Ty} {pre p
 /-- What is shown of a read of the binding `x`, which holds `h`: `h` is no
 reference, or the binding is valid in the trace. -/
 abbrev HoldsValid (d : RowPart C P Ty) (x : String) (h : Held) : Prop :=
-  h.targets = none ∨ refValid (CutRow.logged d d.events) (.binding d.f.act x) = true
+  h.targets = none ∨ refValid (logged d d.events) (.binding d.f.act x) = true
 
 /-- The row attempts to read or to take the binding `x`, which holds `h`. -/
 structure ReadsBinding (d : RowPart C P Ty) (acc : Access) (x : String) (h : Held) : Prop where
@@ -182,7 +182,7 @@ theorem assign_valid {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {left' : List (SAccess Ty)}
     (before : left = (s.leaves.map Arg.own).flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) (through : Through d.context p x) :
-    refValid (CutRow.logged d d.events) (.binding d.f.act x) = true := by
+    refValid (logged d d.events) (.binding d.f.act x) = true := by
   obtain ⟨clean, places, after, _⟩ := assign_operands I
   have accepted := d.clean I.split
   have rooted : ∀ y ∈ s.leaves.map Arg.own, Rooted y := by
