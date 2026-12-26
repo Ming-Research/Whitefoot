@@ -1420,7 +1420,8 @@ theorem control (w : Ready m m1 x f fs)
     split at h
     · cases h
       refine w.quiet hs rfl rfl w.live w.runs rfl (goes next) pend (orgs next) ?_
-      show Still m1.store (if ends.isEmpty then m1 else m1.emit x.id [.scopeEnd ends]).store
+      show Still m1.store (if (ends.map (Root.binding f.act)).isEmpty then m1
+        else m1.emit x.id [.scopeEnd (ends.map (Root.binding f.act))]).store
       split
       · exact .refl
       · rw [Machine.emit_store]

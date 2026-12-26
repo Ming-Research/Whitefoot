@@ -61,6 +61,11 @@ import Fixtures.States
 import Fixtures.ActualPostcondition
 import Fixtures.ContractPlaces
 import Fixtures.SourceStates
+import Fixtures.ObligationProblems
+import Fixtures.DerivedObligations
+import Fixtures.DerivedObligationsTesting
+import Fixtures.HeaderFactsTesting
+import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
 import Fixtures.RelationCorners
@@ -161,6 +166,11 @@ import Fixtures.OwnershipAtomicTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.TwoStateTypes
+import Fixtures.TwoStateTypesWalk1
+import Fixtures.TwoStateTypesWalk2
+import Fixtures.TwoStateTypesRealizes
+import Fixtures.WaitingForm
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
@@ -176,6 +186,7 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.HandlePremises
 import Fixtures.DrainedSteps
+import Fixtures.DrainedStepsForms
 import Fixtures.DrainedStepsMore
 import Fixtures.CleanupMachines
 import Fixtures.ExchangeCounts
@@ -197,6 +208,7 @@ import Fixtures.MemberOrigins
 import Fixtures.RaceParts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
+import Fixtures.SerialCalls
 import Fixtures.SerialOwed
 import Fixtures.SerialShared
 import Fixtures.MemberTransfer
@@ -225,6 +237,7 @@ import Fixtures.DeclaredPlacesTesting
 import Fixtures.DraftAgreement
 import Fixtures.DraftAgreementTesting
 import Fixtures.HeaderChanges
+import Fixtures.HeaderIdentities
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.CallPremises
@@ -237,6 +250,7 @@ import Fixtures.PartEdgesTesting
 import Fixtures.ReboundReferences
 import Fixtures.ReboundReferencesTesting
 import Fixtures.RunReferencesTesting
+import Fixtures.ReferenceInvariants
 import Fixtures.StuckOwners
 import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
@@ -257,10 +271,13 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.ReferenceCounterexamples
+import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases

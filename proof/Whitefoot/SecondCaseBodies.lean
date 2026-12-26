@@ -296,7 +296,7 @@ def secondCaseIndices : List IndexUse :=
 Each yes is derived from the corresponding source state [OWN-7, OP-4]. -/
 def secondCasePrIn (states : List (SPt × State secondCaseStateSetting)) (fn j : Nat) (q : Query String) : Bool :=
   (secondCaseIndices.any fun u => u.fn == fn && u.node == j && u.questions.contains q) &&
-    prOfStates secondCaseDerives secondCaseProg (secondCaseStateIn states) fn j q
+    prOfStates secondCaseDerives noHeads secondCaseProg (secondCaseStateIn states) fn j q
 
 /-- Chapter 7's answers for W. -/
 def secondCasePr : Nat → Nat → Query String → Bool := secondCasePrIn secondCaseStates

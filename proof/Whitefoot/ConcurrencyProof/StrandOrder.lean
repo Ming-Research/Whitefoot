@@ -323,7 +323,7 @@ def Near (e : Event) : Prop :=
   ∀ acc, e.kind = .access acc → ∃ q, Lineage.Local (e.origin ++ [q]) acc.place
 
 theorem near_of_trace {src : StepSource} {ids : List StrandId}
-    (step : stepAt c env u src = some n) (made : Trace (u.originOf src.concerns) ids u n)
+    (step : stepAt c env u src = some n) (made : Trace Any (u.originOf src.concerns) ids u n)
     (kids : ∀ x ∈ ids, Child u (u.originOf src.concerns) x) : ∀ e ∈ stepEvents u n, Near e := by
   intro e he acc kind
   have reached := made.events he
@@ -360,65 +360,83 @@ theorem near_open (steps : Preserves c env n)
     · obtain ⟨ids, made, _, kids, _⟩ := (steps a b src before step rest (steps.state ⟨before, path⟩)).locality
       exact near_of_trace step made kids e new
 
-/-- The step that ends an execution makes accesses only in its row. -/
+/-- The step that ends an execution names what its row names, and changes no
+activation. -/
+theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
+    (step : stepAt c env u src = some n) (running : u.ended = none) (ended : n.ended ≠ none)
+    (state : Lineage.State c env u u) (rows : RowsStayLocalIn c env n) :
+    Trace Any (u.originOf src.concerns) [] u n ∧ n.store.acts = u.store.acts := by
+  rcases endsOnlyByItsSource C P c env u n src step running ended with
+    rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
+  · simp only [stepAt] at step
+    split at step
+    · obtain ⟨status, trace, _⟩ :=
+        StepCounts.terminated (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record step
+      refine ⟨⟨_, trace, fun e he => ?_⟩, ?_⟩
+      · cases List.mem_singleton.mp he
+        trivial
+      · unfold terminateStep at step
+        split at step <;> try contradiction
+        split at step <;> try contradiction
+        cases step
+        rfl
+    · cases step
+  · have id := Lineage.foundId look
+    have ok := state.get look
+    have act := (ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).origin
+    have origin : st.origin = f.origin := by rw [Strand.origin, frames]
+    have here : u.originOf s = f.origin := by simp [Machine.originOf, look, origin]
+    have safe := ok.safe
+    rw [origin] at safe
+    have taken : StepTaken c env n u st.id := ⟨reach, n, by rw [id]; exact step, .refl _⟩
+    have sources := rows.1 u st f fs store evs ctl taken (List.mem_of_find?_eq_some look) mode pending
+      frames exec
+    have quietRow := (rowQuiet (N := Any) state.roots act safe exec sources).2
+    have row := quietRow.trace
+    obtain ⟨store', evs', ctl', m₂, effs, exec', control, eq⟩ :=
+      ReplaySteps.rowNext (show stepBy c env u s = some n from step) look pending mode frames
+    rw [exec] at exec'
+    cases exec'
+    show Trace Any (u.originOf s) [] u n ∧ n.store.acts = u.store.acts
+    rw [here, eq]
+    have kept (v : Held) (y : StrandId) (ks : List EvKind) :
+        (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks).store.acts =
+          u.store.acts := by
+      rw [Machine.emit_store]
+      exact (quietRow.store state.roots).2
+    have more (v : Held) (y : StrandId) (ks : List EvKind)
+        (quiet : ∀ k ∈ ks, Lineage.Kind Any f.origin [] k) : Trace Any f.origin [] u
+          (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks) :=
+      (row.trans (.same rfl)).trans (Quiet.emit _ y ks quiet).trace
+    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+    · have empty : st.id = [] := id.trans root
+      simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
+      split at control
+      · cases control
+      · cases control
+        obtain ⟨es, grown, fine⟩ := more (.owned (results.head?.getD .unit)) [] [.ended]
+          (fun k hk => by cases List.mem_singleton.mp hk; trivial)
+        have same := kept (.owned (results.head?.getD .unit)) [] [.ended]
+        rw [empty] at grown same
+        exact ⟨⟨es, grown, fine⟩, same⟩
+    · simp only [applyControl] at control
+      split at control
+      · cases control
+      · cases control
+        obtain ⟨es, grown, fine⟩ := more status st.id
+          [.hostCall fn args ((ReplaySteps.rowMachine u st.id store evs).counts f.origin).hostCalls, .ended]
+          (fun k hk => by
+            rcases List.mem_cons.mp hk with rfl | hk
+            · trivial
+            · cases List.mem_singleton.mp hk
+              trivial)
+        exact ⟨⟨es, grown, fine⟩, kept status st.id _⟩
+
+/-- So its accesses are near its origin. -/
 theorem near_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some n) (running : u.ended = none) (ended : n.ended ≠ none)
-    (state : Lineage.State c env u u) (rows : RowsStayLocalIn c env n) : ∀ e ∈ stepEvents u n, Near e := by
-  have made : Trace (u.originOf src.concerns) [] u n := by
-    rcases endsOnlyByItsSource C P c env u n src step running ended with
-      rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
-    · simp only [stepAt] at step
-      split at step
-      · obtain ⟨status, trace, _⟩ :=
-          StepCounts.terminated (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record step
-        refine ⟨_, trace, fun e he => ?_⟩
-        cases List.mem_singleton.mp he
-        trivial
-      · cases step
-    · have id := Lineage.foundId look
-      have ok := state.get look
-      have act := (ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).origin
-      have origin : st.origin = f.origin := by rw [Strand.origin, frames]
-      have here : u.originOf s = f.origin := by simp [Machine.originOf, look, origin]
-      have safe := ok.safe
-      rw [origin] at safe
-      have taken : StepTaken c env n u st.id := ⟨reach, n, by rw [id]; exact step, .refl _⟩
-      have sources := rows.1 u st f fs store evs ctl taken (List.mem_of_find?_eq_some look) mode pending
-        frames exec
-      have row := (rowQuiet state.roots act safe exec sources).2.trace
-      obtain ⟨store', evs', ctl', m₂, effs, exec', control, eq⟩ :=
-        ReplaySteps.rowNext (show stepBy c env u s = some n from step) look pending mode frames
-      rw [exec] at exec'
-      cases exec'
-      show Trace (u.originOf s) [] u n
-      rw [here, eq]
-      have more (v : Held) (y : StrandId) (ks : List EvKind)
-          (quiet : ∀ k ∈ ks, Lineage.Kind f.origin [] k) : Trace f.origin [] u
-            (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks) :=
-        (row.trans (.same rfl)).trans (Quiet.emit _ y ks quiet).trace
-      rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
-      · have empty : st.id = [] := id.trans root
-        simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
-        split at control
-        · cases control
-        · cases control
-          obtain ⟨es, grown, fine⟩ := more (.owned (results.head?.getD .unit)) [] [.ended]
-            (fun k hk => by cases List.mem_singleton.mp hk; trivial)
-          rw [empty] at grown
-          exact ⟨es, grown, fine⟩
-      · simp only [applyControl] at control
-        split at control
-        · cases control
-        · cases control
-          obtain ⟨es, grown, fine⟩ := more status st.id
-            [.hostCall fn args ((ReplaySteps.rowMachine u st.id store evs).counts f.origin).hostCalls, .ended]
-            (fun k hk => by
-              rcases List.mem_cons.mp hk with rfl | hk
-              · trivial
-              · cases List.mem_singleton.mp hk
-                trivial)
-          exact ⟨es, grown, fine⟩
-  exact near_of_trace step made (fun _ h => by cases h)
+    (state : Lineage.State c env u u) (rows : RowsStayLocalIn c env n) : ∀ e ∈ stepEvents u n, Near e :=
+  near_of_trace step (trace_end reach step running ended state rows).1 (fun _ h => by cases h)
 
 /-- Each access of an execution that meets the premises of
 `ChapterTwelveRaceFree` is near its origin. -/

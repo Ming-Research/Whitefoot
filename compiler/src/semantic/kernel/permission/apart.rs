@@ -1,9 +1,10 @@
 //! A counted loop's separation certificate [PAR-3]: the obligation that, for
-//! any two distinct values of the binder within its range, each pair of
-//! accesses of the two iterations of which one writes is disjoint or a pair
-//! of accumulating accesses of one cell whose reads and writes lie in the
-//! loop body. A call's accesses are its declared row, and no other
-//! function's body bears on the verdict.
+//! any two values of the binder within its range, the certificate's first
+//! name the lower and its second the higher, each pair of accesses, one of
+//! each iteration, of which one writes is disjoint or a pair of accumulating
+//! accesses of one cell whose reads and writes lie in the loop body. A call's
+//! accesses are its declared row, and no other function's body bears on the
+//! verdict.
 //!
 //! A certificate is judged in a state the fact sources have been run over:
 //! each pair of accesses is judged under what its two
@@ -38,7 +39,7 @@ use super::accumulate::{Met, Tags, accumulating};
 use super::alone::Judged;
 use super::judge::{Decide, Members, iteration_roots, mets, pairs};
 use super::members::Tree;
-use super::{AccessSite, Apart, Body, Disposition, Overlapping, Verdict};
+use super::{AccessSite, Apart, Disposition, Overlapping, Read, Verdict};
 use crate::NodePath;
 use crate::ir::{IrRegionId, IrRootId};
 use crate::semantic::model::CheckedLoopId;
@@ -49,13 +50,13 @@ use crate::semantic::range_facts::CheckedApart;
 /// is the certificate's gap, and the result is no `Result`, so no failure
 /// reaches the function's other verdicts.
 pub(super) fn judge(
-    body: &Body,
+    read: Read<'_>,
     tree: &Tree<'_>,
     (region, id): (IrRegionId, CheckedLoopId),
     judged: &mut Judged<'_, '_, '_>,
 ) -> Option<Apart> {
-    let certificate = body.function.range_facts.loops.get(&id)?.apart.as_ref()?;
-    Some(contained(attempt(body, tree, region, judged, certificate)))
+    let certificate = read.function.range_facts.loops.get(&id)?.apart.as_ref()?;
+    Some(contained(attempt(read, tree, region, judged, certificate)))
 }
 
 /// The verdict of a certificate from the result of judging it in
@@ -79,14 +80,13 @@ fn refuted(verdict: &Verdict) -> bool {
 /// The verdict of a certificate, judged in the state of the function's fact
 /// sources [PRF-1], where a failure of that state is the caller's to contain.
 fn attempt(
-    body: &Body,
+    read: Read<'_>,
     tree: &Tree<'_>,
     region: IrRegionId,
     judged: &mut Judged<'_, '_, '_>,
     certificate: &CheckedApart,
 ) -> Result<Apart, StateFailure> {
-    let function = &body.function;
-    let read = &body.sourced;
+    let function = read.function;
     // The unit's contract table keeps a certificate that has steps, whether or
     // not the active checker's instance of the function states anything for it.
     let written = read.contracts.certificate(function.id, &certificate.node);
@@ -102,15 +102,16 @@ fn attempt(
         }
     };
     let state = &mut *judged.state;
-    let Iterations::Counted(counted) = state.counted_loop(region)? else {
+    let Iterations::Counted(mut counted) = state.counted_loop(region)? else {
         return Ok(Apart::Gap(
             "the loop has no two iterations in the state of the fact sources".to_owned(),
         ));
     };
+    counted.ordered = true;
     let points = tree.iteration(region);
     let member = mets(state, &points)?;
     let own = iteration_roots(state, &points);
-    let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], None)?;
+    let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], None)?;
     let mut owed = Separation {
         tree,
         counted: &counted,
@@ -257,37 +258,27 @@ impl Owed for Separation<'_, '_> {
     }
 }
 
-/// A rejection of a separation certificate as the writer reads it [DIAG-1].
+/// What a rejection of a separation certificate says of the pair of accesses
+/// it names, beside the pair's disposition [PAR-3, DIAG-1].
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Rejection {
-    pub(crate) rule: &'static str,
-    /// The certificate.
-    pub(crate) at: NodePath,
-    /// The first pair of accesses left overlapping and its disposition
-    /// [PAR-3].
-    pub(crate) payload: String,
+pub(crate) struct Payload {
+    /// The first pair of accesses left overlapping.
+    pub(crate) pair: String,
     /// The one alternative a refuted pair carries: change one of the two
     /// accesses.
     pub(crate) repair: Option<String>,
 }
 
-/// The rejection of a certificate that does not hold, each access spelled
-/// by `spell` as the writer wrote it.
-pub(crate) fn rejection(at: &NodePath, overlapping: &Overlapping, spell: impl Fn(&NodePath) -> String) -> Rejection {
+/// The payload of the rejection of a certificate that leaves `overlapping`,
+/// each access spelled by `spell` as the writer wrote it.
+pub(crate) fn payload(overlapping: &Overlapping, spell: impl Fn(&NodePath) -> String) -> Payload {
     let access = |site: &AccessSite| {
         let kind = if site.kind.writes() { "write" } else { "read" };
         format!("the {kind} {}", spell(&site.node))
     };
     let (first, second) = (spell(&overlapping.first.node), spell(&overlapping.second.node));
-    Rejection {
-        rule: "PAR-3",
-        at: at.clone(),
-        payload: format!(
-            "{} and {} of another iteration, {}",
-            access(&overlapping.first),
-            access(&overlapping.second),
-            overlapping.disposition.describe()
-        ),
+    Payload {
+        pair: format!("{} and {} of another iteration", access(&overlapping.first), access(&overlapping.second)),
         repair: (overlapping.disposition == Disposition::Refuted).then(|| apart_overlap_repair(&first, &second)),
     }
 }

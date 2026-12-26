@@ -60,7 +60,7 @@ fn obligation_records(
         let query = u32::try_from(query).expect("separation queries exceed u32");
         let (rule, site, family) = match (&separation.reference_use, &separation.occasion) {
             (Some(use_site), _) => (
-                SemanticRule::Ref2,
+                if use_site.value { SemanticRule::Own1 } else { SemanticRule::Ref2 },
                 use_site.site.clone(),
                 ObligationFamily::ReferencePreservation(query),
             ),

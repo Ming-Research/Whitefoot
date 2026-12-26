@@ -66,19 +66,6 @@ theorem sameStore_eq {s t : Store} (h : sameStore s t = true) : s = t := by
   obtain rfl := h.2
   rfl
 
-/-- The reads of clauses that read names alone, each of which holds a value. -/
-def namesRead (f : RelFrame σ.toRelSetting) (us : List ReadUse) : Bool :=
-  us.all fun u => u.selection.isNone && readHolds σ.toRelSetting f (.name u.root)
-
-theorem namesRead_sound {f : RelFrame σ.toRelSetting} {us : List ReadUse} (h : namesRead f us = true) {u : ReadUse}
-    (hu : u ∈ us) : u.selection = none ∧ u.available σ f := by
-  have e := List.all_eq_true.mp h u hu
-  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at e
-  refine ⟨e.1, ?_⟩
-  unfold ReadUse.available
-  rw [e.1]
-  exact e.2
-
 def ownedB : Held → Bool
   | .owned _ => true
   | _ => false
@@ -87,6 +74,25 @@ theorem ownedB_sound {h : Held} (e : ownedB h = true) : ∃ w, h = .owned w := b
   cases h with
   | owned w => exact ⟨w, rfl⟩
   | _ => simp [ownedB] at e
+
+/-- The reads of clauses that read names alone, each of which holds a value,
+an owned one where its type has no referent. -/
+def namesRead (f : RelFrame σ.toRelSetting) (us : List ReadUse) : Bool :=
+  us.all fun u => u.selection.isNone && (readHolds σ.toRelSetting f (.name u.root) &&
+    (f.lookup u.root).all fun e => (σ.referent e.ty).isSome || ownedB e.held)
+
+theorem namesRead_sound {f : RelFrame σ.toRelSetting} {us : List ReadUse} (h : namesRead f us = true) {u : ReadUse}
+    (hu : u ∈ us) : u.selection = none ∧ u.available σ f := by
+  have e := List.all_eq_true.mp h u hu
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at e
+  obtain ⟨no, holds, owned⟩ := e
+  refine ⟨no, ?_⟩
+  unfold ReadUse.available
+  rw [no]
+  refine ⟨holds, fun e he plain => ?_⟩
+  rw [he] at owned
+  simp only [Option.all_some, plain, Option.isSome_none, Bool.false_or] at owned
+  exact ownedB_sound owned
 
 def refersB : Held → Bool
   | .ref .. | .range .. => true

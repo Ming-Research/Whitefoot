@@ -12,10 +12,11 @@
 //! subscripts is a read atom, so reads whose subscripts the equalities make
 //! equal are one value.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::super::number::Num;
 use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared};
+use super::super::state::conditions::ConditionId;
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
@@ -104,16 +105,12 @@ pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reach
     }
 }
 
-/// The joins whose conditions guard a fact, each with the arms it excludes,
-/// innermost last.
-type Guards = Vec<(IrBlockId, Vec<usize>)>;
-
 /// The conditions on a range fact are deferred with the clause. Neither
 /// its joins nor the tag of a routed result enter the basis [DER-3].
 #[derive(Clone)]
 struct RangeFact {
     copy: u8,
-    guards: Guards,
+    under: Option<ConditionId>,
     route: Option<Fact>,
     clause: RangeClause<Read>,
     at: Point,
@@ -121,11 +118,21 @@ struct RangeFact {
 }
 
 /// What a join's choice gathers: each joined value with the value each
-/// input passes, and each guarded fact with the inputs it excludes.
+/// input passes, and each fact under the join alone with the inputs it holds
+/// on.
 #[derive(Clone, Default)]
 struct JoinCases {
     values: Vec<(Lin, Vec<Lin>)>,
     facts: Vec<(Vec<usize>, Vec<Literal>)>,
+}
+
+/// Which alternatives of a condition are taken.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Taken {
+    All,
+    /// Those under a condition of an earlier join too: a fact under one join
+    /// alone is a case of that join's choice.
+    Further,
 }
 
 /// Which definitions a walk over the atoms opens.
@@ -176,22 +183,26 @@ pub(crate) struct Forming<S> {
     /// The cases of each join's choice, by iteration, gathered as its values
     /// are defined and its guarded facts are read.
     joins: BTreeMap<(u8, u32), JoinCases>,
-    /// Each family of the state's facts [OP-17], with the joins whose
-    /// conditions guard it, for step 1 to instantiate.
-    families: Vec<(u8, Guards, FamilySum, FamilySum)>,
+    /// The problem's number of each condition of the state's facts, by the
+    /// iteration it is read in, whole or without the alternatives that are a
+    /// case of its join's choice.
+    conditions: HashMap<(u8, ConditionId, Taken), usize>,
+    /// Each family of the state's facts [OP-17], with the condition it is
+    /// under, for step 1 to instantiate.
+    families: Vec<(u8, Option<ConditionId>, FamilySum, FamilySum)>,
     /// Whether step 1 formed more than [`INSTANCES`] instances of one
     /// family [DER-2].
     pub(crate) over_instances: bool,
     /// Whether step 2 opened a value whose own definition names more values
     /// than a problem holds atoms [DER-2].
     pub(crate) over_atoms: bool,
-    /// Each range clause of the state's facts, with the joins whose
-    /// conditions guard it, for step 1 to instantiate once the problem's
+    /// Each range clause of the state's facts, with the condition it
+    /// is under, for step 1 to instantiate once the problem's
     /// reads are known ([`Self::range_clauses`]).
     range_facts: Vec<RangeFact>,
-    /// Each instance a fact states at written values [PRF-2], with the joins
-    /// whose conditions guard it.
-    instances: Vec<(u8, Guards, Instance)>,
+    /// Each instance a fact states at written values [PRF-2], with the
+    /// condition it is under.
+    instances: Vec<(u8, Option<ConditionId>, Instance)>,
     opened: usize,
     /// The counted loop two of whose iterations the problem judges.
     iterations: Option<CountedLoop>,
@@ -237,6 +248,7 @@ impl<S> Forming<S> {
             domains: self.domains,
             join_names: self.join_names,
             joins: self.joins,
+            conditions: self.conditions,
             families: self.families,
             over_instances: self.over_instances,
             over_atoms: self.over_atoms,
@@ -279,6 +291,7 @@ impl<'s, 'f> Former<'s, 'f> {
             domains: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
+            conditions: HashMap::new(),
             families: Vec::new(),
             over_instances: false,
             over_atoms: false,
@@ -593,12 +606,10 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// Adds one fact of the state at the point under its condition.
     pub(crate) fn fact(&mut self, fact: &Fact) -> Result<(), StateFailure> {
-        let mut guards = Vec::new();
-        let mut inner = fact;
-        while let Fact::Guarded { join, excluded, fact } = inner {
-            guards.push((*join, excluded.clone()));
-            inner = fact.as_ref();
-        }
+        let (under, inner) = match fact {
+            Fact::Guarded { condition, fact } => (Some(*condition), fact.as_ref()),
+            _ => (None, fact),
+        };
         let (body, route) = match inner {
             Fact::When { guard, fact } => (fact.as_ref(), Some(guard.as_ref())),
             _ => (inner, None),
@@ -606,7 +617,7 @@ impl<'s, 'f> Former<'s, 'f> {
         if let Fact::Clause { clause, at, roots, .. } = body {
             self.range_facts.push(RangeFact {
                 copy: self.copy,
-                guards,
+                under,
                 route: route.cloned(),
                 clause: clause.clone(),
                 at: *at,
@@ -615,18 +626,18 @@ impl<'s, 'f> Former<'s, 'f> {
             return Ok(());
         }
         match inner {
-            Fact::When { guard, fact } => return self.when(&guards, guard, fact),
+            Fact::When { guard, fact } => return self.when(under, guard, fact),
             Fact::Family { when, then } => {
-                self.families.push((self.copy, guards, when.clone(), then.clone()));
+                self.families.push((self.copy, under, when.clone(), then.clone()));
                 return Ok(());
             }
             Fact::Instance(instance) => {
-                self.instances.push((self.copy, guards, instance.clone()));
+                self.instances.push((self.copy, under, instance.clone()));
                 return Ok(());
             }
             _ => {}
         }
-        if guards.is_empty() {
+        let Some(under) = under else {
             let Some((literals, reaches)) = self.stated(inner)? else {
                 return Ok(());
             };
@@ -638,26 +649,29 @@ impl<'s, 'f> Former<'s, 'f> {
             }
             self.hold(vec![literals], reaches);
             return Ok(());
-        }
+        };
         let Some((conclusions, _)) = self.stated(inner)? else {
             return Ok(());
         };
-        let condition = self.join_premises(&guards)?;
         let named = conclusions.iter().flat_map(Literal::atoms).collect::<Vec<_>>();
-        self.name_at_joins(&guards, &named);
+        self.name_at_joins(under, &named)?;
         // A fact under one join's condition is a case of that join's choice
         // [DER-1]; under several it is asserted where its conditions are
         // entailed.
-        if let [(join, excluded)] = guards.as_slice() {
-            let copy = self.copy_of(self.copy, AtomKey::Selector(*join));
-            self.joins
-                .entry((copy, join.0))
-                .or_default()
-                .facts
-                .push((excluded.clone(), conclusions));
-        } else {
+        let condition = self.state.condition(under)?;
+        let selector = AtomKey::Selector(condition.join);
+        self.atom_at(self.copy, selector)?;
+        let copy = self.copy_of(self.copy, selector);
+        let alone = condition.alternatives.iter().filter(|(_, further)| further.is_none());
+        for (arms, _) in alone {
+            let cases = self.joins.entry((copy, condition.join.0)).or_default();
+            cases.facts.push((arms.clone(), conclusions.clone()));
+        }
+        if condition.alternatives.iter().any(|(_, further)| further.is_some()) {
+            let under = Some(self.joins_condition(under, Taken::Further)?);
             self.problem.rules.push(Rule {
-                condition,
+                condition: Vec::new(),
+                under,
                 guards: Vec::new(),
                 conclusions,
             });
@@ -690,7 +704,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 };
                 (vec![literal], true)
             }
-            Fact::Relation(relation) => (self.literals(relation, true)?, true),
+            Fact::Relation(relation) | Fact::Measured { relation } => (self.literals(relation, true)?, true),
             Fact::Bound { relation, .. } => (self.literals(relation, true)?, false),
             Fact::Guarded { .. }
             | Fact::When { .. }
@@ -700,41 +714,95 @@ impl<'s, 'f> Former<'s, 'f> {
         }))
     }
 
-    /// The selector literals that hold where each join in `guards` was
-    /// reached by none of the arms it excludes.
-    fn join_premises(&mut self, guards: &[(IrBlockId, Vec<usize>)]) -> Result<Vec<Literal>, StateFailure> {
-        let mut premises = Vec::with_capacity(guards.len());
-        for (join, excluded) in guards {
-            let arms = self.state.arm_sources(*join).len();
-            premises.push(self.selector_is(*join, (0..arms).filter(|arm| !excluded.contains(arm)))?);
+    /// The problem's condition that is the state's `condition`, or `taken` of
+    /// its alternatives, formed once with those it names.
+    fn joins_condition(&mut self, condition: ConditionId, taken: Taken) -> Result<usize, StateFailure> {
+        if let Some(known) = self.conditions.get(&(self.copy, condition, taken)) {
+            return Ok(*known);
         }
-        Ok(premises)
+        let mut missing = BTreeSet::new();
+        let mut pending = self.further(condition)?;
+        while let Some(next) = pending.pop() {
+            if !self.conditions.contains_key(&(self.copy, next, Taken::All)) && missing.insert(next) {
+                pending.extend(self.further(next)?);
+            }
+        }
+        // Each names only conditions numbered before it.
+        for next in missing {
+            self.form_condition(next, Taken::All)?;
+        }
+        self.form_condition(condition, taken)
     }
 
-    /// Notes that the facts under the joins of `guards` name `named`, for the
-    /// nearness of each join's choice [DER-1].
-    fn name_at_joins(&mut self, guards: &[(IrBlockId, Vec<usize>)], named: &[AtomId]) {
-        for (join, _) in guards {
-            let copy = self.copy_of(self.copy, AtomKey::Selector(*join));
-            self.join_names.entry((copy, *join)).or_default().extend(named.iter().copied());
+    /// The conditions the alternatives of `condition` name.
+    fn further(&self, condition: ConditionId) -> Result<Vec<ConditionId>, StateFailure> {
+        let condition = self.state.condition(condition)?;
+        #[cfg(test)]
+        super::super::state::conditions::counted::add(condition.alternatives.len());
+        Ok(condition.alternatives.iter().filter_map(|(_, further)| *further).collect())
+    }
+
+    /// [`Self::joins_condition`] where those `condition` names are formed.
+    fn form_condition(&mut self, condition: ConditionId, taken: Taken) -> Result<usize, StateFailure> {
+        let formed = self.state.condition(condition)?;
+        let mut alternatives = Vec::with_capacity(formed.alternatives.len());
+        for (arms, further) in &formed.alternatives {
+            let further = match further {
+                Some(further) => Some(
+                    *self
+                        .conditions
+                        .get(&(self.copy, *further, Taken::All))
+                        .ok_or_else(|| StateFailure(format!("{condition:?} names {further:?}, which is not formed")))?,
+                ),
+                None if taken == Taken::Further => continue,
+                None => None,
+            };
+            alternatives.push((self.selector_is(formed.join, arms.iter().copied())?, further));
         }
+        let number = self.problem.conditions.len();
+        self.problem.conditions.push(alternatives);
+        self.conditions.insert((self.copy, condition, taken), number);
+        Ok(number)
+    }
+
+    /// Notes that a fact under `condition` names `named`, for the nearness of
+    /// each join's choice [DER-1].
+    fn name_at_joins(&mut self, condition: ConditionId, named: &[AtomId]) -> Result<(), StateFailure> {
+        let mut seen = HashSet::from([condition]);
+        let mut pending = vec![condition];
+        while let Some(condition) = pending.pop() {
+            let join = self.state.condition(condition)?.join;
+            let copy = self.copy_of(self.copy, AtomKey::Selector(join));
+            self.join_names.entry((copy, join)).or_default().extend(named.iter().copied());
+            pending.extend(self.further(condition)?.into_iter().filter(|further| seen.insert(*further)));
+        }
+        Ok(())
+    }
+
+    /// The problem's condition of a fact under `under` that names `named`.
+    fn under(&mut self, under: Option<ConditionId>, named: &[AtomId]) -> Result<Option<usize>, StateFailure> {
+        let Some(condition) = under else {
+            return Ok(None);
+        };
+        self.name_at_joins(condition, named)?;
+        self.joins_condition(condition, Taken::All).map(Some)
     }
 
     /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where
-    /// `guard` holds, under the conditions of the joins in `guards`.
-    fn when(&mut self, guards: &[(IrBlockId, Vec<usize>)], guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
+    /// `guard` holds, under `under`.
+    fn when(&mut self, under: Option<ConditionId>, guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
         let (Some((premises, _)), Some((conclusions, _))) = (self.stated(guard)?, self.stated(fact)?) else {
             return Ok(());
         };
-        let condition = self.join_premises(guards)?;
         let named = premises
             .iter()
             .chain(&conclusions)
             .flat_map(Literal::atoms)
             .collect::<Vec<_>>();
-        self.name_at_joins(guards, &named);
+        let under = self.under(under, &named)?;
         self.problem.rules.push(Rule {
-            condition,
+            condition: Vec::new(),
+            under,
             guards: premises,
             conclusions,
         });
@@ -775,7 +843,7 @@ impl<'s, 'f> Former<'s, 'f> {
             .chain(goal.iter().flatten())
             .cloned()
             .collect::<Vec<_>>();
-        for (copy, guards, when, then) in families {
+        for (copy, under, when, then) in families {
             self.set_copy(copy);
             if then.terms.iter().any(|(_, _, c1)| *c1 != 0) || then.constant.1 == 0 {
                 continue;
@@ -786,7 +854,7 @@ impl<'s, 'f> Former<'s, 'f> {
             }
             // `then` at j is `value + k1 * j`.
             let step = Num::from(then.constant.1);
-            let mut compared = std::collections::BTreeSet::new();
+            let mut compared = BTreeSet::new();
             for literal in &literals {
                 for bound in compared_bounds(&value, literal) {
                     // The instance's conclusion is `value - value.constant <=
@@ -802,14 +870,14 @@ impl<'s, 'f> Former<'s, 'f> {
             if compared.len() > INSTANCES {
                 self.over_instances = true;
             }
-            let condition = self.join_premises(&guards)?;
             for j in compared {
                 let premise = Literal::at_most(&self.family_lin(&when, &j)?, &Lin::default());
                 let conclusion = Literal::at_most(&self.family_lin(&then, &j)?, &Lin::default());
                 let named = premise.atoms().chain(conclusion.atoms()).collect::<Vec<_>>();
-                self.name_at_joins(&guards, &named);
+                let under = self.under(under, &named)?;
                 self.problem.rules.push(Rule {
-                    condition: condition.clone(),
+                    condition: Vec::new(),
+                    under,
                     guards: vec![premise],
                     conclusions: vec![conclusion],
                 });
@@ -930,7 +998,8 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// [STATE-2, TYPE-12] what a measure's cell states of it in every state,
     /// against the measure beside it at the same version, wherever it is read:
-    /// a program's read, a requirement's, a call's or an exit's. A window's
+    /// a program's read, a requirement's, a call's or an exit's. It is no
+    /// join's bound and no type's range, so it connects the two. A window's
     /// length and head are at most its capacity. A page count is at most the
     /// length, and with `cases` it is zero where the length is zero and above
     /// zero where the length is, which no judgment without cases reads. The
@@ -944,7 +1013,7 @@ impl<'s, 'f> Former<'s, 'f> {
             return Ok(());
         };
         let (read, beside) = (Lin::atom(atom), self.defining(copy, value, beside)?);
-        self.give(Literal::at_most(&read, &beside), false);
+        self.give(Literal::at_most(&read, &beside), true);
         if cases && measure == CheckedMeasure::Pages {
             let (none, one) = (Lin::default(), Lin::constant(Num::ONE));
             self.problem.choices.push(Choice {
@@ -1068,6 +1137,7 @@ impl<'s, 'f> Former<'s, 'f> {
             self.give(Literal::at_most(&stored, &high), false);
             self.problem.rules.push(Rule {
                 condition: vec![Literal::at_most(&low, &lin), Literal::at_most(&lin, &high)],
+                under: None,
                 guards: Vec::new(),
                 conclusions: vec![Literal::equal(&stored, &lin)],
             });
@@ -1325,8 +1395,8 @@ impl<'s, 'f> Former<'s, 'f> {
                             case.push(Literal::equal(value, input));
                         }
                     }
-                    for (excluded, conclusions) in &cases.facts {
-                        if !excluded.contains(&arm) {
+                    for (holding, conclusions) in &cases.facts {
+                        if holding.contains(&arm) {
                             case.extend(conclusions.iter().cloned());
                         }
                     }
@@ -1377,6 +1447,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 let conclusion = self.selector_at(*earlier_copy, *earlier, [earlier_arms])?;
                 self.problem.rules.push(Rule {
                     condition: vec![guard],
+                    under: None,
                     guards: Vec::new(),
                     conclusions: vec![conclusion],
                 });
@@ -1390,6 +1461,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 let selector = Lin::atom(self.atom_at(*earlier_copy, AtomKey::Selector(*earlier))?);
                 self.problem.rules.push(Rule {
                     condition: vec![guard],
+                    under: None,
                     guards: Vec::new(),
                     conclusions: vec![Literal::below(&selector, &Lin::constant(Num::from(earlier_arms as i128)))],
                 });

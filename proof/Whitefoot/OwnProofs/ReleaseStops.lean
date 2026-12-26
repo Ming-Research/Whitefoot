@@ -188,7 +188,7 @@ theorem call_return_stops (idle : (M.store.held f.act (x.redirect.map (·.2))).a
           cases step
 
 /-- A scope exit whose releases are of bindings is not stuck. -/
-theorem scope_runs {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {n : P}
+theorem scope_runs {ends : List String} {rel : List (Place × (Owned → List ObjId))} {n : P}
     (reached : ∀ p, x.reached p = p) (roots : ∀ pw ∈ rel, ∃ y, pw.1.root = .binding f.act y) :
     applyControl env M x f rest (.scopeExit ends rel n) accs eff ≠ .stop (.stuck why) := by
   intro step
@@ -634,9 +634,10 @@ open Stops in
 `rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
-    starts edges owners
+    starts edges owners waiting contents
     m s why path step owned
-  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts m path (free m path)
+  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts waiting contents m path
+    (free m path)
   obtain ⟨site, hsite⟩ := site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩

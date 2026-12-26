@@ -384,7 +384,6 @@ structure Unread (Z : Root → Prop) (m : Machine P) (f : Frame P) (callers : Li
   state : ∀ kind : ObjKind, ¬ Z (kind.root (f.origin, (m.counts f.origin).creations))
   created : ∀ kind w v d n, ctl = .create kind w v d n → ¬ Z d.root
   shared : ∀ o d n, ctl = .share o d n → ¬ Z d.root
-  ends : ∀ es rs n, ctl = .scopeExit es rs n → ∀ x ∈ es, ¬ Z x ∧ ∀ o, x ≠ Root.state o
   saved : callers ≠ [] → ∀ d ∈ f.dests, (∀ c, d.root ≠ .constant c) → ¬ Z d.root
   passed : ∀ entry args dests n, ctl = .call entry args dests n →
     ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
@@ -454,8 +453,9 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
       refine Quiet.installed ?_ _
       split
       · exact h
-      · exact h.emit _ _ (plain_one (scope_kind (fun x hx => (un.ends _ _ _ rfl x hx).1)
-        fun x hx => (un.ends _ _ _ rfl x hx).2))
+      · exact h.emit _ _ (plain_one (scope_kind
+        (fun x hx => by obtain ⟨y, _, rfl⟩ := List.mem_map.mp hx; exact un.own y)
+        fun x hx _ e => by obtain ⟨y, _, rfl⟩ := List.mem_map.mp hx; cases e))
     · cases ok
   case call entry args dests resume =>
     simp only [applyControl] at ok
@@ -702,9 +702,6 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
   · rintro o d n rfl
     obtain ⟨x, rfl⟩ := share_own matched
     exact own f head x
-  · rintro es rs n rfl x hx
-    obtain ⟨y, rfl⟩ := ExitHistory.endingNames reach run res x hx
-    exact ⟨own f head y, fun _ e => by cases e⟩
   · intro waits d hd plain
     cases callers with
     | nil => exact (waits rfl).elim

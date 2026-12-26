@@ -501,8 +501,8 @@ theorem owned_reached {w : Witness R} {permits : HostPermits}
     (w.realized src env start received).Reached m ∧ (w.realized src env start received).AgreedRun m := by
   have all := reached_of_realizes (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free)
     (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.walks free)
-    (h.ownership.starts free) m reach
-  exact ⟨all.1, all.2.1⟩
+    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) m reach
+  exact ⟨all.1, all.2.2.1⟩
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}

@@ -132,13 +132,6 @@ pub(crate) const fn executable_caller_repair() -> &'static str {
 /// [PAR-3] a separation certificate whose two iterations are derived to
 /// reach one place at the two accesses named: that is false wherever the
 /// loop stands, so the repair changes what reaches it, one of the accesses.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the new checker's permission, which words this repair, has no consumer outside the compiler's tests until the checker that reads it is built"
-    )
-)]
 pub(crate) fn apart_overlap_repair(first: &str, second: &str) -> String {
     format!(
         "two iterations reach the same place at {first} and {second}: change one of the two accesses so that each iteration reaches places no other iteration reaches, such as an element at the loop's own index"
@@ -1192,6 +1185,9 @@ pub(super) fn propagated_postcondition(disposition: Disposition) -> &'static str
     }
 }
 
+/// [OWN-1] a use of a binding a consuming use ended.
+pub(super) const REBIND_BEFORE_REUSE: &str = "introduce a new `let` binding before reuse";
+
 /// [FN-9] a clause whose route no normal return selects.
 pub(super) const NO_SELECTED_EXIT: &str = "no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause";
 
@@ -1954,6 +1950,10 @@ pub(super) const UNPASSED_CONTRACT_READ: &str = "state the callee's clause that 
 /// of its reference arguments names [SHARE-2].
 pub(super) const KEY_SET_OVERLAP: &str = "pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference";
 
+/// [REF-2, OP-12] a later argument of an in-place update uses a reference
+/// into the target the update took first.
+pub(super) const USE_AFTER_UPDATE_TAKE: &str = "bind the value this argument reads with `let` before the update and pass that binding, or use a reference to storage the update does not take";
+
 /// [EFF-5] one argument's joined places have no separating position.
 pub(super) const fn joined_argument_overlap(unnamed_positions: bool) -> &'static str {
     if unnamed_positions {
@@ -2054,6 +2054,9 @@ pub(in crate::semantic) fn certificate_repair(
             step,
         } => format!(
             "compute the product of `{multiplicity}` with the value of term {term} of `{step}` in a `let` before the invariant, on every path to it, where both operands are bounded so that the product is proved within its type"
+        ),
+        Alternative::BindBodyProduct { multiplicity } => format!(
+            "compute the product of `{multiplicity}` with the loop's binder in a `let` of the loop's body, with both bounded before the loop or in its header so that the product is proved within its type where the body begins"
         ),
         Alternative::AddStep { clause } => format!(
             "add a step that, with the entering state, derives `{clause}`, or establish what it reads by an earlier invariant or a `requires` clause"

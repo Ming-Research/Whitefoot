@@ -263,7 +263,7 @@ fn drain(cell: &Option<u64>) -> result: u64 writes(cell) {
 
 ## 写引用路径的前缀，引用失效；只写它指着的内容，不失效
 
-引用指着 `a[1]`，整个 `a` 被写，路径的前缀变了，引用失效；写 `a[1]` 本身只是改内容，引用照旧。
+引用指着 `a[1]`，整个 `a` 被写，路径的前缀变了，引用失效；写 `a[1]` 本身只是改内容，引用照旧。范围不变式的端点，或 `use` 的参数经失效的引用读内容，同样被拒。
 
 键集不在路径上，但写它也让引用失效：从并发表按键集取的条目引用 `&m^[keys^]`，以及从中再取的任何引用，在 `keys` 被写、移走或释放后都不能用。要先写键集，再取引用。
 
@@ -423,6 +423,41 @@ fn main() -> status: std::process::ExitStatus pure {
   let p = &v.values[1_u64];
   let w = move v;
   let seen = p^;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 原地更新取走目标以后，后面的实参不能再用指向它的引用
+
+`set w = f(move w, …);` 先取走 `w`，再求后面的实参。指向 `w` 或它里面的引用这时已经失效，在后面的实参里读它、传它、拿它当并发表的键（`m^[key]`），都被拒。在后面的实参里新写 `&w.…` 去指里面，也被拒；取走的是 `v[i]` 时，后面写 `&v[j]` 要能证明 `i != j`；`&names[0_u64..v[j].len]` 的下标和区间端点从 `v[j]` 里读值，也一样。
+
+能过：更新以前先把值读出来。
+
+```whitefoot
+fn keep(old: Box<u64>, seen: u64) -> result: Box<u64> pure {
+  return move old;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = box_new::<u64>(value: 6_u64);
+  let r = &w.inner;
+  let seen = r^;
+  set w = keep(old: move w, seen: seen);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：在后面的实参里才读。
+
+```whitefoot reject REF-2
+fn keep(old: Box<u64>, seen: u64) -> result: Box<u64> pure {
+  return move old;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = box_new::<u64>(value: 6_u64);
+  let r = &w.inner;
+  set w = keep(old: move w, seen: r^);
   return std::process::exit_status(code: 0_u8);
 }
 ```

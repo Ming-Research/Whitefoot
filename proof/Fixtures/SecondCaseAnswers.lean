@@ -168,7 +168,8 @@ theorem agrees (env : Env) :
 theorem answers (env : Env) :
     ProvesHolds secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation :=
   provesHoldsOfCover Lowered Pt String secondCaseStateSetting reading secondCaseLowered env
-    secondCaseCells secondCaseProg secondCaseDerives secondCaseStateAt some valuation secondCasePr
+    secondCaseCells secondCaseProg secondCaseDerives noHeads secondCaseStateAt some valuation secondCasePr
     secondCase_fromState (covered env) (sound env) (agrees env)
+    (localValuesSound_noHeads _ _ _ _ _ _ _) (headersAgree_noHeads _ _ _ _ _ _ _ _ _)
 
 end SecondCaseRuns.LoweredWalk

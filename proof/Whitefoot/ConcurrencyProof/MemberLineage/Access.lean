@@ -12,7 +12,7 @@ finished. A launch adds only fresh activations.
 namespace Kernel.Lineage
 
 variable {P : Type} {m n : Machine P} {o x y s : StrandId} {ids : List StrandId}
-  {st : Strand P} {a : ActId} {p : Place}
+  {N : StrandId → Prop} {st : Strand P} {a : ActId} {p : Place}
 
 theorem clear (h : waitingAtJoin m ids = none) : Clear m ids := by
   rintro x hx ⟨t, ht, active⟩
@@ -38,7 +38,7 @@ def Changes (m n : Machine P) (o : StrandId) (ids : List StrandId) : Prop :=
   ∀ a : ActId, (a ∈ m.store.acts ↔ a ∈ n.store.acts) ∨ a.1 = o ∨
     a.1 ∈ ids ∨ ∃ len, Fresh o (m.counts o).started len a.1
 
-theorem protect (trace : Trace o ids m n) (changes : Changes m n o ids)
+theorem protect (trace : Trace N o ids m n) (changes : Changes m n o ids)
     (children : ∀ x ∈ ids, Child m o x) (done : Clear m ids)
     (live : Active m y) (used : Reserved m y) (outside : ¬ y <+: o) :
     Protected m n y := by
@@ -112,11 +112,25 @@ theorem survivesJoin (present : ∀ x ∈ ids, Present m x) (done : Clear m ids)
     exact done _ joined (eq ▸ live)
   exact (keep _ ne).mp mem
 
-theorem scopeKinds (m : Machine P) (a : ActId) :
-    ∀ k ∈ activationEnd m a, Kind o ids k := by
+theorem scopeKinds (m : Machine P) (a : ActId) (near : a.1 = o ∨ a.1 ∈ ids) :
+    ∀ k ∈ activationEnd m a, Kind N o ids k := by
   intro k hk
-  obtain ⟨_, rfl⟩ := activationEnd_scope hk
-  simp [Kind]
+  have named : ∀ r ∈ (m.store.activationRoots a).filter (fun r => !m.endedBindings.contains r),
+      ∃ name, r = .binding a name := by
+    intro r hr
+    obtain ⟨⟨root, held⟩, _, eq⟩ := List.mem_filterMap.mp (List.mem_filter.mp hr).1
+    cases root <;> simp at eq
+    obtain ⟨rfl, rfl⟩ := eq
+    exact ⟨_, rfl⟩
+  unfold activationEnd at hk
+  generalize (m.store.activationRoots a).filter (fun r => !m.endedBindings.contains r) = rs at hk named
+  cases rs with
+  | nil => exact absurd hk List.not_mem_nil
+  | cons x xs =>
+    obtain rfl := List.mem_singleton.mp hk
+    intro r hr
+    obtain ⟨name, eq⟩ := named r hr
+    exact ⟨a, name, eq, near⟩
 
 theorem dropMany (acts : List ActId) (store : Store) (h : Roots store) :
     Roots (acts.foldl Store.dropActivation store) ∧
@@ -131,8 +145,8 @@ theorem dropMany (acts : List ActId) (store : Store) (h : Roots store) :
     rw [List.foldl_cons, ← keep a ha.2]
     simp [Store.dropActivation, ha.1]
 
-def Joined (m n : Machine P) (o : StrandId) (ids : List StrandId) : Prop :=
-  Roots n.store ∧ Trace o ids m n ∧ n.strands = m.strands ∧ n.origins = m.origins ∧
+def Joined (N : StrandId → Prop) (m n : Machine P) (o : StrandId) (ids : List StrandId) : Prop :=
+  Roots n.store ∧ Trace N o ids m n ∧ n.strands = m.strands ∧ n.origins = m.origins ∧
     n.members = m.members ∧
     ∀ a : ActId, a.1 ∉ ids → (a ∈ m.store.acts ↔ a ∈ n.store.acts)
 
@@ -144,21 +158,22 @@ theorem join {r : StrandReach} {cells : List Cell} {u v : Machine P}
       0 cells = .ok u) (deliver : joinResults u s r ids = .ok v) :
     let acts := ids.map fun j => ((j, 0) : ActId)
     let w := v.emit s (acts.flatMap (activationEnd v))
-    Joined m (w.dropActivations acts) o ids := by
+    Joined N m (w.dropActivations acts) o ids := by
   let acts := ids.map fun j => ((j, 0) : ActId)
   let w := v.emit s (acts.flatMap (activationEnd v))
-  have red : Quiet o ids m u := by
+  have red : Quiet N o ids m u := by
     refine .trans (.emit _ _ _ ?_) (.reductions targets reduce)
     intro k hk
-    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hk
-    trivial
-  have results : Quiet o ids u v := .results safe (fun _ h => h)
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hk
+    exact hj
+  have results : Quiet N o ids u v := .results safe (fun _ h => h)
     (fun j hj t ht => children j hj t ((red.lookup j).symm.trans ht)) deliver
-  have q : Quiet o ids m w := by
+  have q : Quiet N o ids m w := by
     refine (red.trans results).trans (.emit _ _ _ ?_)
     intro k hk
-    obtain ⟨a, _, ha⟩ := List.mem_flatMap.mp hk
-    exact scopeKinds _ _ k ha
+    obtain ⟨a, mem, ha⟩ := List.mem_flatMap.mp hk
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp mem
+    exact scopeKinds _ _ (.inr hj) k ha
   obtain ⟨before, same⟩ := q.store roots
   obtain ⟨after, keep⟩ := dropMany acts w.store before
   refine ⟨after, q.trace, q.strands, q.origins, q.members, ?_⟩

@@ -171,26 +171,7 @@ theorem stepRealizes_sources {P : Type} {tc : TypeCells Ty} {val : Valuation} {p
     (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
     rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨a, 0, 0, []⟩ n.evs = true := by
   simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
-  exact h.2.1
-
-theorem stepRealizes_atomicSources {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
-    {nodeOf : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
-    {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
-    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
-    (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
-    atomicSources c st store act a n (callersOutsideState (nodeAt? tc prog pr) nodeOf (frames.drop 1) st) = true := by
-  simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
-  exact h.2.2.1
-
-theorem stepRealizes_atomicSelectors {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
-    {nodeOf : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
-    {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
-    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
-    (hn : nodeAt? tc prog pr fn j = some (c, a, n)) : atomicSelectors c st act a n = true := by
-  simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
-  exact h.2.2.2
+  exact h.2
 
 /-- The same traversal covers the elements and the base of a range,
 including a range with no elements. -/
@@ -203,6 +184,7 @@ theorem Held.allStates_at {v : Held} {test : ObjId → Bool} {q : Place} {o : Ob
     simpa only [root] using checked
   · simpa only [hb, Option.all_some, root] using all.1
 
+omit [DecidableEq Ty] in
 /-- A valid holder at a begin cannot already name state, even when
 the effect row is empty. -/
 theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
@@ -222,20 +204,22 @@ theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
   have impossible : false = true := Held.allStates_at checked target root
   contradiction
 
+omit [DecidableEq Ty] in
 private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
     (saved : entry.root? (.binding act (entryName x)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
-    node.noLocalState c a = true ∧
+    node.beginsAtomic = false ∧
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true := by
   unfold atomicSources at sources
   have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 _ mem
   simp only [saved, Option.all_some, bne_self_eq_false, Bool.false_or] at h
   have checked := Held.allStates_at h target root
-  simp only [Bool.and_eq_true] at checked
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at checked
   exact ⟨checked.1.1, checked.1.2, checked.2⟩
 
+omit [DecidableEq Ty] in
 /-- Both lookups are about the object of the saved input reference.
 The output may already have replaced the entry binding. -/
 theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
@@ -246,22 +230,15 @@ theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true :=
   (atomicSources_entry_checks sources mem saved target root).2
 
-/-- A reference parameter naming state excludes a begin and all accesses
-through local statement bindings, including a different object's. -/
-theorem atomicSources_noLocalState {c : Ctx Ty} {entry after : Store} {act : ActId}
+omit [DecidableEq Ty] in
+/-- A reference parameter naming state excludes a begin. -/
+theorem atomicSources_noBegin {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
     (saved : entry.root? (.binding act (entryName x)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
-    node.beginsAtomic = false ∧
-    ∀ sa ∈ nodeAccesses kw c a node.evs, ∀ l ∈ sa.locs, ∀ y, l.root ≠ .state y := by
-  have checked := (atomicSources_entry_checks sources mem saved target root).1
-  simp only [Node.noLocalState, Bool.and_eq_true, Bool.not_eq_true'] at checked
-  refine ⟨checked.1, ?_⟩
-  intro sa hs l hl y hy
-  obtain ⟨sb, hb, _, locs, _⟩ := nodeAccesses_listed c a node.evs sa hs
-  have ok := List.all_eq_true.mp (List.all_eq_true.mp checked.2 sb hb) l (locs ▸ hl)
-  simp [hy] at ok
+    node.beginsAtomic = false :=
+  (atomicSources_entry_checks sources mem saved target root).1
 
 /-- A defined step that realizes its node ends with a control a realized step
 ends with, or a concurrent one (`Control.concurrent`). -/

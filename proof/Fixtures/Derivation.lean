@@ -59,6 +59,9 @@ def twoX : Problem :=
 #guard outcome twoX == some .proved
 #guard basis TheoryChoice.first twoX
 
+-- The kernel evaluates the derivation, so a proof can decide an outcome.
+theorem twoX_proved : deriveCanon twoX = .proved := by decide +kernel
+
 -- `x == 3z, x == -2y, x == 3` (x = 0, y = 1, z = 2) has no integer
 -- solution, solved in either order.
 def chainEqs : List Lit :=
@@ -295,6 +298,29 @@ def msr3 : Problem :=
 
 #guard outcome msr3 == some .proved
 #guard !redundant TheoryChoice.first msr3
+
+-- A loop header's version 1, kept from version 0 but at `changed`, read along
+-- `path`, where version 0 holds 6 [STATE-5]. Atoms: 0 the read of version 0, 1
+-- that of version 1, 2 and 3 two subscripts.
+def headerRead (changed : List ChangedShape) (path : List Step) : Problem :=
+  { facts := [([], .eq (v 0 - 6))], reads := [⟨0, 0, path⟩, ⟨1, 1, path⟩], vers := [(1, .kept 0 changed)],
+    goal := .rel (.eq (v 1 - 6)), next := 4 }
+def headerKeeps (changed : List ChangedShape) (path : List Step) : Bool :=
+  outcome (headerRead changed path) == some .proved
+
+#guard headerKeeps [] [.sel 0]
+#guard headerKeeps [{ path := [some 1] }] [.sel 0, .sel 1]
+#guard !headerKeeps [{ path := [some 1] }, { path := [some 0] }] [.sel 0, .sel 1]
+-- A subscript covers every offset, and what is above a changed place is kept.
+#guard !headerKeeps [{ path := [none] }] [.sub (v 2)]
+#guard headerKeeps [{ path := [none, some 0] }] [.sub (v 2), .sel 1]
+#guard headerKeeps [{ path := [some 0, some 1] }] [.sel 0]
+-- Below an unknown tail: from any step at or below the known path on.
+#guard [[Step.sel 0, .sel 1], [.sel 0, .sub (v 2), .sel 1, .sel 3]].all fun p =>
+  !headerKeeps [{ above := some [some 0], path := [some 1] }] p
+#guard [[Step.sel 1], [.sel 0], [.sel 0, .sel 2], [.sel 2, .sel 1]].all fun p =>
+  headerKeeps [{ above := some [some 0], path := [some 1] }] p
+#guard !headerKeeps [{ above := some [], path := [] }] []
 
 /-! ## Computed truth values -/
 

@@ -654,7 +654,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     all_goals first
       | (cases h; done)
       | (cases h; exact hm)
-      | (cases h; exact emit_quiet hm st.id [.scopeEnd ends] (by simp [quiet]))
+      | (cases h; exact emit_quiet hm st.id [.scopeEnd (ends.map (Root.binding f.act))] (by simp [quiet]))
   case create k w v d n =>
     have hf : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ m.objects :=
       fun ob ho => Nat.lt_irrefl _ (hb _ ob ho)

@@ -29,6 +29,8 @@ cat > "$work/bin/lake" <<'STANDIN'
 stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 stage=${stage#--no-build }
+# A part's build names its targets after the flag.
+case $stage in "build --wfail"*) stage=build ;; esac
 stage=${stage% --wfail}
 # FAKE_LAKE_COVERAGE_BUILDS names modules the coverage check builds.
 if [ "$stage" = "exe coverage" ]; then
@@ -113,11 +115,29 @@ junit = runpy.run_path('.github/junit.py')
 for workflow in ('proof', 'map-sanitizers'):
     text = Path(f'.github/workflows/{workflow}.yml').read_text()
     header = text.split('\n  scope:\n', 1)[1].split('\n    steps:', 1)[0]
-    if "    if: ${{ inputs.call || inputs.batch_manifest != '' }}" not in header.splitlines():
-        raise SystemExit(f'{workflow}: scope must run when the dispatch has a manifest and no call')
+    # The scope job of proof.yml runs for every event and compares for a dispatch
+    # of the engine's.
+    asked = {'proof': "          COMPARED: ${{ inputs.call != '' || inputs.batch_manifest != '' }}",
+             'map-sanitizers': "    if: ${{ inputs.call || inputs.batch_manifest != '' }}"}[workflow]
+    if asked not in (text if workflow == 'proof' else header).splitlines():
+        raise SystemExit(f'{workflow}: scope must compare when the dispatch has a manifest and no call')
     [steps] = junit['results_job_steps'](text, 'Choose whether to check')
     [step] = [step for step in steps if step[0].strip() == '- name: Choose whether to check']
     (Path(sys.argv[1]) / f'{workflow}-scope.sh').write_text(junit['step_run'](step))
+    if workflow == 'proof':
+        [steps] = junit['results_job_steps'](text, 'scope')
+        [step] = [step for step in steps if step[0].strip() == '- name: Divide the build over the machines']
+        (Path(sys.argv[1]) / 'proof-divide.sh').write_text(junit['step_run'](step))
+        [steps] = junit['results_job_steps'](text, 'part')
+        [step] = [step for step in steps if step[0].strip() == '- name: Pack what this machine made']
+        (Path(sys.argv[1]) / 'proof-pack.sh').write_text(junit['step_run'](step))
+fast = Path('.github/workflows/fast.yml').read_text()
+for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
+                          ('proof-start', 'Divide the build and look for room', 'fast-room.sh'),
+                          ('proof', 'Say that a divided build was broad', 'fast-broad.sh')):
+    [steps] = junit['results_job_steps'](fast, job)
+    [step] = [step for step in steps if step[0].strip() == f'- name: {name}']
+    (Path(sys.argv[1]) / script).write_text(junit['step_run'](step))
 PY
 fixture=tests/programs/bound_context_block_end.wf
 mkdir "$work/proof-scope"
@@ -157,6 +177,14 @@ mkdir "$work/proof-scope"
     done
 )
 grep -qx 'run=true' "$work/proof-scope.out" || fail "the proof dispatch skipped a change to $fixture"
+# A push to main compares nothing: its merge base with main is itself, and the
+# check would be skipped. The scope step runs in main's own commit here.
+(
+    cd "$work/proof-scope"
+    git checkout -q --detach refs/remotes/origin/main
+    COMPARED=false WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/push-scope.out" bash -e "$work/proof-scope.sh" > /dev/null
+)
+grep -qx 'run=true' "$work/push-scope.out" || fail "a push to main was not checked"
 
 # The cases up to the memory section check the stage order, the labels, the
 # budget rows, the rebuild classification and the failed-stages line, none of which depends
@@ -1068,6 +1096,12 @@ starts=$work/starts
 cat > "$work/bin/gh" <<'STANDIN'
 #!/usr/bin/env bash
 [ -z "${FAKE_GH_STATUS:-}" ] || { echo 'HTTP 503' >&2; exit "$FAKE_GH_STATUS"; }
+if [ "$2" = --method ]; then
+    [ "$3" = DELETE ] || { echo "unknown method $3" >&2; exit 2; }
+    [ -z "${FAKE_GH_DELETE_STATUS:-}" ] || { echo 'HTTP 403' >&2; exit "$FAKE_GH_DELETE_STATUS"; }
+    jq -r --arg id "${4##*/}" '.[] | select((.id | tostring) == $id) | "\(.ref) \(.key)"' "$FAKE_GH_ENTRIES" >> "$FAKE_GH_DELETED"
+    exit 0
+fi
 query=${!#}
 prefix=${query##*&key=}
 jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]}]' "$FAKE_GH_ENTRIES"
@@ -1126,7 +1160,7 @@ entries() {
         IFS=: read -r space name seconds <<< "$word"
         case $space in formal) space=proof-lake-v2 ;; *) space=fast-proof-v3 ;; esac
         printf '%s %s-Linux-cfg-%s%s\n' "$ref" "$space" "$(tree_of "$name")" "${seconds:+-partial-$seconds}"
-    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}]' > "$work/entries"
+    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}] | to_entries | map(.value + {id: (.key + 1)})' > "$work/entries"
 }
 # expect_start CASE USE "KEPT KEY ...": the choice, with each tree by its name.
 expect_start() {
@@ -1139,13 +1173,18 @@ expect_start() {
         print join(" ", $v{kept}, grep { $_ ne "" } $v{key}, split /\n/, $v{restore_keys});
     ' "$work/start-output" | sed -f "$work/names")
     [ "$got" = "$3" ] || fail "$1: chose '$got', not '$3': $(cat "$work/start.txt")"
+    # `cost` is the work the choice printed for its first entry.
+    got=$(sed -n '/^cost<</{n;p;}' "$work/start-output")
+    [ "$got" = "$(sed -n 's/.* change, \([0-9]*\) s of work$/\1/p' "$work/start.txt" | head -1)" ] \
+        || fail "$1: the cost is '$got': $(cat "$work/start.txt")"
+    [ $# -lt 4 ] || [ "$got" = "$4" ] || fail "$1: the cost is '$got', not '$4'"
 }
 sources=$(dirname "$script")/proof-sources.pl
 start_case() { ( "$@" ) || start_failures=$((start_failures + 1)); }
 start_failures=0
 start_times 20000
 entries fast:work1 formal:main1 formal:root
-start_case expect_start "main's ancestor is closer than the work's build" fast 'none formal:main1 fast:work1 formal:root'
+start_case expect_start "main's ancestor is closer than the work's build" fast 'none formal:main1 fast:work1 formal:root' 25
 start_times 50000
 start_case expect_start "the work's build is closer than main's ancestor" fast 'none fast:work1 formal:main1 formal:root'
 start_case expect_start 'a formal check reads no build of the fast check' formal 'none formal:main1 formal:root'
@@ -1160,7 +1199,7 @@ start_case expect_start "an entry under the run's ref" fast 'none fast:merge for
 entries fast:merge:60 formal:main1
 start_case expect_start "a failed build with much unfinished" fast 'none formal:main1 fast:merge-partial-60'
 entries fast:merge:2 formal:main1
-start_case expect_start "a failed build with little unfinished" fast 'none fast:merge-partial-2 formal:main1'
+start_case expect_start "a failed build with little unfinished" fast 'none fast:merge-partial-2 formal:main1' 5
 entries fast:head formal:main1
 start_case expect_start 'the same sources' fast 'full fast:head formal:main1'
 start_case expect_start 'the same sources built by the fast check, formal' formal 'none formal:main1'
@@ -1168,10 +1207,63 @@ entries fast:head:9 formal:main1
 start_case expect_start 'a failed build of the same sources' fast 'partial-9 fast:head-partial-9 formal:main1'
 entries fast:head:9 fast:head:5
 start_case expect_start 'two failed builds of the same sources' fast 'partial-5 fast:head-partial-5 fast:head-partial-9'
+# make_partial UNFINISHED_STEM ...: sets partial_key to the key the driver gives
+# a failed build of `merge` that did not finish these modules, from a checkout of
+# `merge`.
+make_partial() {
+    local stem
+    git checkout -q tree/merge
+    rm -rf proof/.lake "$work/partial-logs" "$work/partial-output"
+    mkdir -p proof/.lake/build/lib/lean proof/.lake/build/ir "$work/partial-logs"
+    : > "$work/partial-logs/plan"
+    : > "$work/partial-logs/build.log"
+    for stem in Base Left Right Solo Far; do
+        case " $* " in
+        *" $stem "*) awk -v name="$stem.lean" '$2 == name' proof/whitefoot-times >> "$work/partial-logs/plan" ;;
+        *) touch -t 202001010000 "proof/.lake/build/ir/$stem.setup.json" "proof/.lake/build/lib/lean/$stem.trace" ;;
+        esac
+    done
+    printf 'proof-build-cached 1\n' > "$work/partial-logs/stages"
+    echo wide > "$work/partial-logs/build-class"
+    local unfinished count seconds finished roots now
+    now=$(date +%s)
+    unfinished=$(perl "$sources" partial "$now" "$now" "$work/partial-logs/plan" "$work/partial-logs/build.log")
+    read -r count seconds finished roots <<< "$unfinished"
+    echo "$seconds" > "$work/partial-logs/unfinished"
+    echo "${roots:--}" > "$work/partial-logs/unfinished-roots"
+    GITHUB_OUTPUT=$work/partial-output perl "$sources" keep "$work/partial-logs" Linux-cfg fast none '' > "$work/keep.txt" 2>&1 \
+        || fail "keeping a failed build: $(cat "$work/keep.txt")"
+    partial_key=$(sed -n '/^key<</{n;p;}' "$work/partial-output")
+    rm -rf proof/.lake
+    git checkout -q work
+    jq -Rn --arg partial "$partial_key" --arg main "proof-lake-v2-Linux-cfg-$(tree_of main1)" \
+        '[$partial, $main | {ref: "refs/heads/main", key: .}]' > "$work/entries"
+    partial_name=$(printf '%s' "$partial_key" | sed -f "$work/names")
+}
+start_times 2000
+make_partial Solo
+start_case expect_start 'a module both changed and unfinished counts once' fast "none $partial_name formal:main1"
+# Changed since `merge` is Solo, 5 s, and unfinished is Right, 30 s: together
+# 35 s, more than main's ancestor's 26 + 5.
+start_times 26000
+make_partial Right
+start_case expect_start 'a change and other unfinished modules are both counted' fast "none formal:main1 $partial_name"
+# Base and its importers were not finished: the key names Base alone, and the
+# cost is that of all of them and of Solo, 10 + 26 + 30 + 5 s.
+make_partial Base Left Right
+[[ $partial_key =~ -partial-[0-9]+-[0-9a-f]{8}$ ]] || start_case fail "the key of an unfinished import chain does not name one root: $partial_key"
+start_case expect_start "a root's importers are counted" fast "none formal:main1 $partial_name"
+grep -qF 'partial-' "$work/start.txt" && grep -qE ': 4 modules changed or import a change, 71 s of work$' "$work/start.txt" \
+    || start_case fail "the cost of an unfinished import chain: $(cat "$work/start.txt")"
+# A key with no roots, as older builds have, takes the larger of the two.
+entries fast:merge:30 formal:main1
+start_case expect_start 'a failed build with no roots takes the larger cost' fast 'none fast:merge-partial-30 formal:main1'
+start_times 20000
+
 entries fast:other fast:main2 formal:main2 formal:other
 start_case expect_start "no build of this history, one of main's" fast 'none formal:main2'
 entries fast:other fast:main2
-start_case expect_start 'no build a check may start from' fast none
+start_case expect_start 'no build a check may start from' fast none ''
 entries
 start_case expect_start 'an empty cache' fast none
 entries formal:old1 formal:old2 formal:old3 formal:old4 formal:old5 formal:old6 formal:old7 formal:old8 formal:old9 formal:root formal:main1 formal:merge
@@ -1217,7 +1309,12 @@ expect_keep() {
     got=$(sed -n '/^key<</{n;p;}' "$work/keep-output" | sed -f "$work/names")
     [ "${got:--}" = "$8" ] || fail "$1: kept as '$got', not '$8': $(cat "$work/keep.txt")"
 }
+mkdir -p proof/.lake/build/bin && : > proof/.lake/build/bin/runs
+start_case expect_keep 'a build that is not kept' fast none formal:main1 0 narrow - -
+[ -e proof/.lake/build/bin/runs ] || start_case fail 'a build that is not kept lost its executables'
 start_case expect_keep 'a passed formal build' formal none formal:main1 0 narrow - formal:head
+[ ! -e proof/.lake/build/bin ] || start_case fail 'a kept build holds its executables'
+rm -rf proof/.lake
 start_case expect_keep 'a failed formal build' formal none formal:main1 1 wide 9 -
 start_case expect_keep 'a formal build of kept sources' formal full - 0 narrow - -
 start_case expect_keep 'a build that never ran' formal none - - - - -
@@ -1240,7 +1337,540 @@ start_case expect_keep 'a stopped build that finished nothing' fast none formal:
 start_case expect_keep 'a narrow pass after a failed build' fast none fast:main1-partial-9 0 narrow - fast:head
 start_case expect_keep 'a passed build over a failed one' fast partial-9 fast:head-partial-9 0 wide - fast:head
 start_case expect_keep 'a restored build of the same sources that was not listed' fast none formal:head 0 wide - -
-[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice of a kept build failed"
+# After the parts of a divided build little is left to the last machine, whose
+# own class is then narrow; the fast workflow's step says what the whole was.
+broad_build() {
+    rm -rf "$work/proof-logs"
+    mkdir "$work/proof-logs"
+    echo narrow > "$work/proof-logs/build-class"
+    RUNNER_TEMP=$work bash -e "$work/fast-broad.sh"
+    expect_keep 'a joined build' fast none formal:main1 0 "$(cat "$work/proof-logs/build-class")" - fast:head
+    [ ! -e "$work/proof-logs/finished" ] || fail 'a joined build that passed has a count of modules finished'
+    # The build failed: how many modules the parts finished, then the last machine.
+    while read -r parts last sum key; do
+        echo "$parts" > "$work/parts-finished"
+        echo "$last" > "$work/proof-logs/finished"
+        RUNNER_TEMP=$work bash -e "$work/fast-broad.sh"
+        [ "$(cat "$work/proof-logs/finished")" = "$sum" ] || fail "a joined build of $parts and $last modules counts $(cat "$work/proof-logs/finished")"
+        expect_keep "a failed joined build of $parts and $last modules" fast none formal:main1 1 "$(cat "$work/proof-logs/build-class")" 9 "$key" "$sum"
+    done <<'COUNTS'
+3 0 3 fast:head-partial-9
+0 2 2 fast:head-partial-9
+0 0 0 -
+COUNTS
+}
+start_case broad_build
+# More roots than a key of GitHub's 512 characters holds: the key names none.
+many=$work/many
+mkdir -p "$many/proof/.lake/build"
+cd "$many"
+git -c init.defaultBranch=main init -q
+git config user.name test
+git config user.email test@example.invalid
+git config commit.gpgsign false
+: > plan
+for index in $(seq 60); do echo "def x := 1" > "proof/M$index.lean"; echo "1000 M$index.lean" >> plan; done
+git add proof && git commit -q -m many
+mkdir logs
+: > logs/build.log
+read -r count seconds finished roots <<< "$(perl "$sources" partial "$(date +%s)" "$(date +%s)" plan logs/build.log)"
+printf 'proof-build-cached 1\n' > logs/stages
+echo wide > logs/build-class
+echo "$seconds" > logs/unfinished
+echo "$roots" > logs/unfinished-roots
+GITHUB_OUTPUT=$many/output perl "$sources" keep logs Linux-cfg fast none '' > keep.txt || fail "keeping many roots: $(cat keep.txt)"
+many_key=$(sed -n '/^key<</{n;p;}' output)
+[[ $count = 60 && $many_key =~ -partial-60$ ]] || start_case fail "a build with 60 unfinished roots was kept as $many_key"
+
+# What a kept fast build supersedes (.github/proof-sources.pl supersede).
+#
+#   root (main) -- a1 -- a2 ------ a3 (merges b1) -- trial (merges; no trailer)
+#             \                  /
+#              \-- b1 ----------/       d1 (no change to proof/) -- d2, from b1
+#               \-- c1
+#                \-- e1 (no change to proof/) -- e2
+#
+# Work W1 made a1 to a3, W2 b1, W3 c1, W4 d1 and d2 and W5 e1 and e2.
+over=$work/supersede
+mkdir -p "$over/proof"
+cd "$over"
+git -c init.defaultBranch=main init -q
+git config user.name test
+git config user.email test@example.invalid
+git config commit.gpgsign false
+for stem in A B C D Root Trial; do echo "def x$stem := 1" > "proof/$stem.lean"; done
+git add proof && git commit -q -m root && git tag tree/root
+git update-ref refs/remotes/origin/main main
+# work_commit NAME MODULE WORK: a change of the module by the work, tagged.
+work_commit() {
+    echo "-- $1" >> "proof/$2.lean"
+    git commit -q -a -m "$1" -m "Work: $3"
+    git tag "tree/$1"
+}
+git checkout -q -b a
+work_commit a1 A W1
+work_commit a2 A W1
+git checkout -q -b b main
+work_commit b1 B W2
+git checkout -q -b d
+git commit -q --allow-empty -m d1 -m 'Work: W4' && git tag tree/d1
+work_commit d2 D W4
+git checkout -q -b c main
+work_commit c1 C W3
+# A commit that leaves proof/ as main has it, then one that changes it.
+git checkout -q -b e main
+git commit -q --allow-empty -m e1 -m 'Work: W5'
+work_commit e2 D W5
+git checkout -q a
+git merge -q --no-commit b
+echo '-- a3' >> proof/A.lean
+git commit -q -a -m a3 -m 'Work: W1' && git tag tree/a3
+# A trial merge has no trailer, with the work as its second or first parent.
+git checkout -q -b trial main
+git merge -q --no-ff --no-commit a
+echo '-- trial' >> proof/Trial.lean
+git commit -q -a -m 'Trial: not to be merged' && git tag tree/trial
+git checkout -q -b trial2 a
+git merge -q --no-ff --no-commit c
+echo '-- trial2' >> proof/Trial.lean
+git commit -q -a -m 'Trial: not to be merged either' && git tag tree/trial2
+git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
+    | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
+printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
+cat "$work/tree-names" >> "$work/names"
+# expect_supersede CASE NAME[:SECONDS] COMMIT "DELETED ...": the entries deleted
+# when the fast build of NAME is kept by a check of COMMIT.
+expect_supersede() {
+    local name seconds key got
+    IFS=: read -r name seconds <<< "$2"
+    key=fast-proof-v3-Linux-cfg-$(tree_of "$name")${seconds:+-partial-$seconds}
+    : > "$work/deleted"
+    GITHUB_REPOSITORY=o/r GITHUB_REF=${SUPERSEDE_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
+        perl "$sources" supersede "$key" "$(git rev-parse "tree/$3")" > "$work/supersede.txt" 2>&1 \
+        || fail "$1: it failed: $(cat "$work/supersede.txt")"
+    got=$(sed 's/^refs\/heads\/main //' "$work/deleted" | sed -f "$work/names" | LC_ALL=C sort | tr '\n' ' ')
+    [ "${got% }" = "$4" ] || fail "$1: deleted '${got% }', not '$4': $(cat "$work/supersede.txt")"
+}
+entries fast:root fast:a1 fast:a2 fast:b1 fast:c1 fast:a3 fast:a3:9 formal:a2 other:fast:a1
+start_case expect_supersede "a work's older builds, not another's, main's or a formal one" a3 a3 'fast:a1 fast:a2 fast:a3-partial-9'
+start_case expect_supersede 'an older check finishing late' a2 a2 'fast:a1'
+start_case expect_supersede 'a failed build over a passed one of the same sources' a3:9 a3 'fast:a1 fast:a2'
+start_case expect_supersede 'a trial merge of a work' trial trial ''
+start_case expect_supersede 'a trial merge from a work' trial2 trial2 ''
+entries fast:a1 fast:a3:5 fast:a3:9 fast:a3:12
+start_case expect_supersede 'a stopped build over less complete ones of the same sources only' a3:9 a3 'fast:a1 fast:a3-partial-12'
+entries fast:b1 fast:d2
+start_case expect_supersede "sources another work's commit has too" d2 d2 ''
+entries fast:root fast:e2
+start_case expect_supersede "sources main has too" e2 e2 ''
+entries fast:a1 other:fast:a2
+SUPERSEDE_REF=refs/heads/other start_case expect_supersede "a run on another ref than main" a3 a3 'refs/heads/other fast:a2'
+entries fast:a1 fast:a3
+FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
+grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
+[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
+
+# How a build is divided over machines (.github/proof-sources.pl split). The
+# numbers are the seconds of each module, and the arrows are imports:
+#
+#   Base 10 <- Mid 10 <- Left 20, Right 30     Solo 5     Far 40
+#   Whitefoot (a root) imports Left, Right, Solo and Far
+#   Checks 1 imports Mid and is in no root, as a library of its own is
+#
+# To build Checks, Lake first builds all of the shared library that Mid is in,
+# so no machine is given it: it is left to the last one, as the root is.
+#
+# On two machines Right and what it needs is 50 s and Far is 40 s; Left then
+# goes beside Right, whose machine has Base and Mid, or beside Far, for 80 s,
+# and the first is less: 70 s. Solo goes beside Far.
+divided=$work/divided
+mkdir -p "$divided/proof"
+cd "$divided"
+git -c init.defaultBranch=main init -q
+git config user.name test
+git config user.email test@example.invalid
+git config commit.gpgsign false
+printf '/whitefoot-times\n/.lake\n' > proof/.gitignore
+for stem in Base Solo Far; do echo "def x$stem := 1" > "proof/$stem.lean"; done
+printf 'import Base\ndef xMid := 1\n' > proof/Mid.lean
+mkdir proof/Sub
+for stem in Left Right; do printf 'import Mid\ndef x%s := 1\n' "$stem" > "proof/Sub/$stem.lean"; done
+printf 'import Sub.Left\nimport Sub.Right\nimport Solo\nimport Far\n' > proof/Whitefoot.lean
+printf 'import Mid\ndef xChecks := 1\n' > proof/Checks.lean
+git add proof
+git commit -q -m base
+base_tree=$(git rev-parse HEAD:proof)
+echo '-- changed' >> proof/Far.lean
+git commit -q -a -m far
+far_tree=$(git rev-parse HEAD:proof)
+echo '-- changed' >> proof/Mid.lean
+git commit -q -a -m mid
+divided_times() {
+    printf '%s\n' '10000 Base.lean' '10000 Mid.lean' '20000 Sub/Left.lean' '30000 Sub/Right.lean' '5000 Solo.lean' \
+        '40000 Far.lean' '1000 Whitefoot.lean' '1000 Checks.lean' > proof/whitefoot-times
+}
+divided_times
+# expect_split CASE KEY MACHINES SECONDS PARTS TARGETS ESTIMATES
+expect_split() {
+    local seed got
+    for seed in 1 2; do
+        rm -f "$work/split-output"
+        PERL_HASH_SEED=$seed GITHUB_OUTPUT=$work/split-output perl "$sources" split "$2" "$3" "$4" > "$work/split.txt" 2>&1 \
+            || fail "$1: the division failed: $(cat "$work/split.txt")"
+        got=$(sed -n '/<<END_OF_KEYS$/{n;p;}' "$work/split-output")
+        [ "$got" = "$5
+$6
+$7" ] || fail "$1 (hash seed $seed): divided as $got: $(cat "$work/split.txt")"
+    done
+}
+# Each estimate is the larger of a quarter of the machine's seconds, on four
+# processors, and its longest chain: Base, Mid and Right are 50 s.
+expect_split 'a build from nothing on two machines' '' 2 5 '[0,1]' '["+Sub.Left +Sub.Right","+Far +Solo"]' '["50.000","40.000"]'
+# The change since the entry's tree decides, though main or a closer entry may
+# have less: Mid changed since `far`, and Far too since `base`.
+expect_split 'a rebuild of Mid' "proof-lake-v2-Linux-cfg-$far_tree" 2 5 '[0,1]' '["+Sub.Right","+Sub.Left"]' '["40.000","30.000"]'
+expect_split 'a rebuild of Mid and Far' "proof-lake-v2-Linux-cfg-$base_tree" 2 5 '[0,1]' '["+Far","+Sub.Left +Sub.Right"]' '["40.000","40.000"]'
+expect_split 'more machines than modules to assign' "proof-lake-v2-Linux-cfg-$far_tree" 8 5 '[0,1]' '["+Sub.Right","+Sub.Left"]' '["40.000","30.000"]'
+# The rebuild of Mid takes 41 s, its longest chain with the root.
+expect_split 'a rebuild at the limit' "proof-lake-v2-Linux-cfg-$far_tree" 2 41 '[0,1]' '["+Sub.Right","+Sub.Left"]' '["40.000","30.000"]'
+expect_split 'a rebuild under the limit' "proof-lake-v2-Linux-cfg-$far_tree" 2 42 '[]' '[]' '[]'
+expect_split 'nothing to rebuild' "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" 2 0 '[]' '[]' '[]'
+# A failed build's key names at most the roots of what it did not finish. Its
+# record, where the directory is restored, leaves out Solo and Far: they are
+# built with Mid, which changed since, and what imports it. With no record the
+# key's tree decides, and a passed build's key never asks for the record.
+mkdir proof/.lake
+git ls-tree -r --name-only "$far_tree" | grep 'lean$' | grep -vx -e Solo.lean -e Far.lean | while read -r file; do
+    printf '%s %s\n' "$(git show "$far_tree:$file" | perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)')" "$file"
+done > proof/.lake/whitefoot-sources
+expect_split "a failed build's unfinished modules" "fast-proof-v3-Linux-cfg-$far_tree-partial-45" 2 5 '[0,1]' '["+Far +Solo","+Sub.Left +Sub.Right"]' '["40.000","40.000"]'
+expect_split "a failed build's key with its roots" "fast-proof-v3-Linux-cfg-$far_tree-partial-45-0a1b2c3d.4e5f6a7b" 2 5 '[0,1]' '["+Far +Solo","+Sub.Left +Sub.Right"]' '["40.000","40.000"]'
+expect_split "a passed build's key beside a record" "fast-proof-v3-Linux-cfg-$far_tree" 2 5 '[0,1]' '["+Sub.Right","+Sub.Left"]' '["40.000","30.000"]'
+rm -r proof/.lake
+expect_split 'a failed build that was not restored' "fast-proof-v3-Linux-cfg-$far_tree-partial-45" 2 5 '[0,1]' '["+Sub.Right","+Sub.Left"]' '["40.000","30.000"]'
+rm proof/whitefoot-times
+expect_split 'no module timings' '' 2 5 '[]' '[]' '[]'
+
+# The workflow's own step: a waiting work's check before its turn is not divided,
+# and the next lot's early run and any other commit are. A module takes 100 times
+# as long as above, so that the build is over the step's limit.
+expect_divided() {
+    local want=$1 runner=$work/divide-step
+    rm -rf "$runner"
+    mkdir "$runner"
+    cp "$sources" "$runner/proof-start.pl"
+    git commit -q --allow-empty -m "$2"
+    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY='' bash -e "$work/proof-divide.sh" > "$runner/log" 2>&1 \
+        || fail "the division of '$2' failed: $(cat "$runner/log")"
+    grep -q '^began=[0-9]' "$runner/output" || fail "'$2' has no time to begin from"
+    [ "$(grep -c '^part_jobs="Lean part (0)": "success", ' "$runner/output")" = "$want" ] \
+        || fail "'$2' was divided wrongly: $(cat "$runner/log" "$runner/output")"
+}
+divided_times
+sed 's/^[0-9]*/&00/' proof/whitefoot-times > "$work/long-times"
+mv "$work/long-times" proof/whitefoot-times
+mkdir -p .github
+cp "$script" .github/proof-check.sh
+expect_divided 1 'Land a lot (#1)'
+expect_divided 1 'Run of W12 before its turn; never merged'
+expect_divided 0 'Check of W12 before its turn; never merged'
+
+# The fast workflow's steps: which build is large enough to ask about, and that
+# it is divided only where .github/proof-room.sh finds room.
+expect_large() {
+    rm -f "$work/size-output"; : > "$work/size-output"
+    COST=$2 GITHUB_OUTPUT=$work/size-output bash -e "$work/fast-size.sh" > "$work/size.txt" || fail "$1: $(cat "$work/size.txt")"
+    [ "$(cat "$work/size-output")" = "$3" ] || fail "$1: said '$(cat "$work/size-output")': $(cat "$work/size.txt")"
+}
+expect_large 'a small build' 599 ''
+expect_large 'a build at the limit' 600 large=true
+expect_large 'a build of unknown work' '' large=true
+mv .github/proof-check.sh .github/kept
+echo '# no parts' > .github/proof-check.sh
+expect_large 'a commit whose check builds no part' 9000 ''
+mv .github/kept .github/proof-check.sh
+fast_room() {
+    local runner=$work/fast-room
+    rm -rf "$runner"
+    mkdir "$runner"
+    cp "$sources" "$runner/proof-start.pl"
+    printf 'echo "asked $*"\nexit %s\n' "$2" > "$runner/proof-room.sh"
+    : > "$runner/output"
+    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY=$3 bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
+    [ "$(cat "$runner/output")" = "$4" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
+    [ "$(grep -c '^asked 8 30 30$' "$runner/log")" = "$5" ] || fail "$1: asked for room wrongly: $(cat "$runner/log")"
+}
+fast_room 'a large build with room' 0 '' room=true 1
+fast_room 'a large build without room' 1 '' '' 1
+fast_room 'nothing to divide' 0 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' 0
+git reset -q --hard HEAD~3
+rm -r .github proof/whitefoot-times
+
+# When there is room (.github/proof-room.sh), with at most two other checks
+# divided at once and a stand-in for `gh`. The run is number 100 and began at
+# 12:00:00. A run is written `ID:HH:MM:SS:STATUS`, and one divided has the mark.
+mkdir "$work/room-bin"
+cat > "$work/room-bin/gh" <<'STANDIN'
+#!/usr/bin/env bash
+query=${!#}
+echo "$query" >> "$FAKE_ROOM/asked"
+case $query in
+*/runs/100/jobs\?*) listing=jobs ;;
+*/workflows/fast.yml/runs\?*created=%3E%3D20*) listing=runs ;;
+*/actions/artifacts\?name=lean-parts\&*) listing=artifacts ;;
+*) echo "gh $*" >&2; exit 1 ;;
+esac
+[ "$listing" != "${FAKE_ROOM_FAILS:-}" ] || { echo 'HTTP 503' >&2; exit 1; }
+cat "$FAKE_ROOM/$listing"
+STANDIN
+chmod +x "$work/room-bin/gh"
+# expect_room CASE WAITED "RUN ..." "MARKED ..." STATUS SAID
+expect_room() {
+    local status=0
+    export FAKE_ROOM=$work/room
+    rm -rf "$FAKE_ROOM"
+    mkdir "$FAKE_ROOM"
+    jq -n --argjson waited "$2" '("2026-12-25T12:00:05Z" | fromdate) as $made
+        | [{jobs: [{name: "tests", created_at: ($made | todate), started_at: ($made + 500 | todate)},
+                   {name: "proof-start", created_at: ($made | todate), started_at: ($made + $waited | todate)}]}]' > "$FAKE_ROOM/jobs"
+    # The listings come in pages.
+    printf '%s\n' $3 | jq -Rn '[inputs | select(. != "") | capture("^(?<id>[0-9]+):(?<at>.{8}):(?<status>.*)$")
+        | {workflow_runs: [{id: (.id | tonumber), created_at: "2026-12-25T\(.at)Z", status}]}]' > "$FAKE_ROOM/runs"
+    printf '%s\n' $4 | jq -Rn '[inputs | select(. != "") | {artifacts: [{expired: false, workflow_run: {id: tonumber}}]}]' > "$FAKE_ROOM/artifacts"
+    PATH=$work/room-bin:$PATH RUNNER_TEMP=$work GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 GITHUB_JOB=proof-start \
+        GITHUB_WORKFLOW_REF=o/r/.github/workflows/fast.yml@refs/heads/main \
+        bash "$(dirname "$script")/proof-room.sh" 2 30 30 > "$work/room.txt" 2>&1 || status=$?
+    [ "$status" = "$5" ] && grep -q "$6" "$work/room.txt" || fail "room, $1: status $status: $(cat "$work/room.txt")"
+}
+own=100:12:00:00:in_progress
+expect_room 'nothing else runs' 3 "$own" '' 0 ': 0 other checks'
+expect_room 'one other is divided' 3 "$own 90:11:40:00:in_progress" 90 0 ': 1 other checks'
+expect_room 'two others are divided' 3 "$own 90:11:40:00:in_progress 91:11:50:00:in_progress" '90 91' 1 ': 2 other checks'
+expect_room 'divided ones that ended' 3 "$own 90:11:40:00:completed 91:11:50:00:completed" '90 91' 0 ': 0 other checks'
+expect_room 'others that are not divided' 3 "$own 90:11:40:00:in_progress 91:11:50:00:in_progress" 80 0 ': 0 other checks'
+expect_room 'others that began just before' 3 "$own 90:11:59:30:queued 91:12:00:00:in_progress" '' 1 ': 2 other checks'
+expect_room 'others that began before that or after' 3 "$own 90:11:59:29:in_progress 91:12:00:01:queued" '' 0 ': 0 other checks'
+expect_room 'one that began just before and is divided' 3 "$own 90:11:59:40:in_progress" 90 0 ': 1 other checks'
+expect_room 'a wait under the limit' 29 "$own" '' 0 'waited 29 s'
+expect_room 'a wait at the limit' 30 "$own" '' 1 'waited 30 s'
+[ "$(wc -l < "$FAKE_ROOM/asked")" -eq 1 ] || fail 'a check that waited asked for more than its own jobs'
+expect_room 'a list without this run' 3 90:11:59:40:in_progress '' 1 'do not hold this one'
+for listing in jobs runs artifacts; do
+    FAKE_ROOM_FAILS=$listing expect_room "no list of the $listing" 3 "$own" '' 1 'could not be listed'
+done
+
+# The machines' products put together (.github/proof-join.sh): the parts
+# above over a build of `far`, or over nothing. Each part's files are packed as
+# the job `part` packs them and come back through the job list and the artifacts
+# of a stand-in for `gh`. The record then holds all but what no part finished,
+# and what proof-check.sh counts from it is what the last machine builds.
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+    join_failures=0
+    cat > "$work/bin/sleep" <<'STANDIN'
+#!/bin/sh
+echo "$1" >> "$FAKE_JOIN/sleeps"
+STANDIN
+    chmod +x "$work/bin/sleep"
+    mv "$work/bin/gh" "$work/bin/gh-caches"
+    cat > "$work/bin/gh" <<'STANDIN'
+#!/usr/bin/env bash
+[ -z "${FAKE_UNLISTED:-}" ] || { echo 'HTTP 503' >&2; exit 1; }
+case "$*" in
+*/jobs\?*) cat "$FAKE_JOIN/jobs" ;;
+*/artifacts\?*)
+    # The list lags: it is empty until as many waits as FAKE_LAG names.
+    if [ "$(wc -l < "$FAKE_JOIN/sleeps")" -gt "${FAKE_LAG:-0}" ]; then cat "$FAKE_JOIN/artifacts"; else echo '[{"artifacts":[]}]'; fi ;;
+*/artifacts/*/zip)
+    id=${*%/zip}
+    # The first fetch of the artifact FAKE_CUT ends early.
+    if [ "${id##*/}" = "${FAKE_CUT:-}" ] && [ ! -e "$FAKE_JOIN/last/cut" ]; then
+        : > "$FAKE_JOIN/last/cut"; head -c 100 "$FAKE_JOIN/${id##*/}.zip"
+    else cat "$FAKE_JOIN/${id##*/}.zip"; fi ;;
+*) echo "gh $*" >&2; exit 1 ;;
+esac
+STANDIN
+    chmod +x "$work/bin/gh"
+    # make_products DIRECTORY SECONDS STEM...: modules built one after another
+    # from that time on, each 1.25 s.
+    make_products() {
+        perl -MTime::HiRes=utime -MFile::Basename=dirname -MFile::Path=make_path -e '
+            my ($dir, $at, @stems) = @ARGV;
+            for my $stem (@stems) {
+                for my $path ("ir/$stem.setup.json", "lib/lean/$stem.trace") {
+                    my $file = "$dir/proof/.lake/build/$path";
+                    make_path(dirname($file));
+                    open my $out, ">", $file or die "$file: $!";
+                    close $out;
+                    utime($at, $at, $file) == 1 or die "$file: $!";
+                    $at += 1.25;
+                }
+            }
+        ' "$@"
+    }
+    # part_made NUMBER CONCLUSION STEM...: that part's job, and its artifact.
+    part_made() {
+        local number=$1 conclusion=$2 runner=$FAKE_JOIN/runner-$1
+        shift 2
+        mkdir -p "$runner/proof" "$runner/temp"
+        touch -d '@1800000000' "$runner/temp/mark"
+        make_products "$runner" 1800000010.5 "$@"
+        ( cd "$runner" && RUNNER_TEMP=$runner/temp bash -e "$work/proof-pack.sh" > /dev/null ) || fail "part $number was not packed"
+        ( cd "$runner/temp/products" && python3 -I -m zipfile -c "$FAKE_JOIN/$((number + 70)).zip" part.tar.zst )
+        printf 'Lean part (%s) %s\n' "$number" "$conclusion" >> "$FAKE_JOIN/parts"
+    }
+    # expect_join CASE PLANNED LEFT WAITS FINISHED [MISSING]: LEFT is what the
+    # record leaves out, FINISHED how many modules of the plan the parts
+    # finished, and MISSING the parts waited for and not found.
+    expect_join() {
+        jq -Rn '[{jobs: [inputs | capture("^(?<name>.*\\)) (?<conclusion>.*)$") | . + {started_at: "2027-01-15T08:00:00Z"}]}]' \
+            < "$FAKE_JOIN/parts" > "$FAKE_JOIN/jobs"
+        rm -f "$work/join-env"; : > "$FAKE_JOIN/sleeps"
+        rm -rf "$FAKE_JOIN/last"; mkdir "$FAKE_JOIN/last"
+        cp "$sources" "$FAKE_JOIN/last/proof-start.pl"
+        RUNNER_TEMP=$FAKE_JOIN/last GITHUB_ENV=$work/join-env GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 PARTS='[0,1]' \
+            BEGAN=1800000000 PLANNED=$2 START=${FAKE_START:-chosen} bash "$(dirname "$script")/proof-join.sh" > "$work/join.txt" 2>&1 || fail "$1: $(cat "$work/join.txt")"
+        grep -qx 'WHITEFOOT_PROOF_CACHE=restored' "$work/join-env" || fail "$1: the joined build is not said to be restored"
+        [ "$(tr '\n' ' ' < "$FAKE_JOIN/sleeps")" = "$4 " ] || fail "$1: waited $(tr '\n' ' ' < "$FAKE_JOIN/sleeps"), not $4: $(cat "$work/join.txt")"
+        got=$(find proof -name '*.lean' | sed 's|^proof/||' | LC_ALL=C sort | grep -vxF -f <(cut -d' ' -f2 proof/.lake/whitefoot-sources) | tr '\n' ' ') || true
+        [ "$got" = "$3" ] || fail "$1: leaves out '$got', not '$3': $(cat "$work/join.txt")"
+        got=$(tr '\n' ' ' < "$FAKE_JOIN/last/parts-missing")
+        [ "$got" = "${6:-}" ] || fail "$1: names '$got' as not found, not '${6:-}': $(cat "$work/join.txt")"
+        got=$(cat "$FAKE_JOIN/last/parts-finished")
+        [ "$got" = "$5" ] || fail "$1: the parts finished $got modules, not $5: $(cat "$work/join.txt")"
+    }
+    new_join() {
+        export FAKE_JOIN=$work/join-$1
+        mkdir -p "$FAKE_JOIN"
+        : > "$FAKE_JOIN/parts"
+        rm -rf proof/.lake
+        divided_times
+    }
+    restored_far() {
+        # The build of `far`: what it was made from, and all of its files.
+        make_products . 1700000000 Base Mid Sub/Left Sub/Right Solo Far Whitefoot Checks
+        git ls-tree -r --name-only far_tag -- proof | grep 'lean$' | while read -r file; do
+            printf '%s %s\n' "$(git show "far_tag:$file" | perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)')" "${file#proof/}"
+        done > proof/.lake/whitefoot-sources
+    }
+    listed() {
+        # listed NUMBER...: the artifacts the run lists, made after their job began.
+        for number in "$@"; do echo "$number"; done | jq -n '[{artifacts: [inputs | {id: (. + 70), name: "proof-part-\(.)", expired: false,
+            created_at: "2027-01-15T08:05:00Z"}]}]' > "$FAKE_JOIN/artifacts"
+    }
+    git tag far_tag HEAD~1
+
+    new_join all
+    restored_far
+    part_made 0 success Mid Sub/Right
+    part_made 1 success Mid Sub/Left
+    listed 0 1
+    expect_join 'every part over a restored build' classify 'Checks.lean Whitefoot.lean ' 0 3
+    # The fractions of the files' times came through the archive.
+    perl "$sources" record
+    grep -qx '1250 Sub/Left.lean' proof/whitefoot-times || fail "a part's module lost its time: $(tr '\n' ' ' < proof/whitefoot-times)"
+    divided_times
+    rm -rf proof/.lake
+    restored_far
+    FAKE_LAG=2 expect_join 'the list lags' classify 'Checks.lean Whitefoot.lean ' '0 5 10' 3
+    rm -rf proof/.lake
+    restored_far
+    FAKE_CUT=70 expect_join 'a fetch that ends early' classify 'Checks.lean Whitefoot.lean ' '0 5' 3
+    rm -rf proof/.lake
+    restored_far
+    listed 1
+    expect_join 'an artifact that never appears' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' 2 '0 '
+    grep -q '^::warning::' "$work/join.txt" || fail 'a part that never appeared was not said'
+    # An artifact of an earlier attempt of the job is not this attempt's.
+    rm -rf proof/.lake
+    restored_far
+    listed 0 1
+    sed 's/"id":70,/&"early":1,/' <(jq -c . "$FAKE_JOIN/artifacts") | jq '.[0].artifacts |= map(if .early then .created_at = "2027-01-15T07:00:00Z" else . end)' > "$FAKE_JOIN/early"
+    mv "$FAKE_JOIN/early" "$FAKE_JOIN/artifacts"
+    expect_join "an earlier attempt's artifact" classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' 2 '0 '
+    # A run that cannot be listed says nothing of any part, so all are named.
+    rm -rf proof/.lake
+    restored_far
+    FAKE_UNLISTED=1 expect_join 'a run that cannot be listed' classify 'Checks.lean Mid.lean Sub/Left.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' 0 '0 1 '
+
+    # Lake finds a module up to date where what it imports came out the same, so
+    # a part that passed has no new files of it: it is not left. Parts that
+    # started from another build than the division's may not have covered it.
+    new_join unchanged
+    restored_far
+    part_made 0 success Mid Sub/Right
+    part_made 1 success Mid
+    listed 0 1
+    expect_join 'a module that a part found up to date' classify 'Checks.lean Whitefoot.lean ' 0 3
+    rm -rf proof/.lake
+    restored_far
+    FAKE_START=other expect_join 'parts from another start' classify 'Checks.lean Sub/Left.lean Whitefoot.lean ' 0 2
+
+    # A part stopped before it packed anything: nothing is waited for, and Mid,
+    # which the other part built too, is not left.
+    new_join stopped
+    restored_far
+    printf 'Lean part (0) cancelled\n' >> "$FAKE_JOIN/parts"
+    part_made 1 success Mid Sub/Left
+    listed 1
+    expect_join 'a part that was stopped' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2
+    # A part whose build failed leaves what it finished.
+    new_join failed
+    restored_far
+    part_made 0 failure Mid
+    part_made 1 failure Mid Sub/Left
+    listed 0 1
+    expect_join 'a part whose build failed' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2
+
+    # Every part stopped at Mid, which they all make first.
+    new_join broken
+    restored_far
+    part_made 0 failure
+    part_made 1 failure
+    listed 0 1
+    expect_join 'parts that finished no module' classify 'Checks.lean Mid.lean Sub/Left.lean Sub/Right.lean Whitefoot.lean ' 0 0
+
+    new_join nothing
+    part_made 0 success Base Mid Sub/Left Sub/Right
+    part_made 1 success Far Solo
+    listed 0 1
+    expect_join 'every part of a build from nothing' cold 'Checks.lean Whitefoot.lean ' 0 6
+    rm -rf proof/.lake
+    listed 0
+    expect_join 'a part missing from a build from nothing' cold 'Checks.lean Far.lean Solo.lean Whitefoot.lean ' '0 5 10 20 40' 4 '1 '
+    rm "$work/bin/sleep"
+    mv "$work/bin/gh-caches" "$work/bin/gh"
+else
+    # The jobs that join parts run on Linux only.
+    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || [ "$(uname -s)" != Linux ] || fail "a hosted Linux runner has no GNU tar"
+    echo "test-proof-check: the joining of the parts is skipped: the host has no GNU tar"
+fi
+
+# One machine's part: a single stage that builds the targets it is given, held
+# to its scaled row by the estimate it is given, over a restored directory whose
+# files of deleted modules it removes. It leaves the record alone, and ends
+# with the build's status.
+mkdir -p "$tree/proof/.lake/build/lib/lean"
+model
+mkdir -p "$tree/proof/.lake/build/lib/lean"
+: > "$tree/proof/.lake/build/lib/lean/Gone.olean"
+echo kept > "$tree/proof/.lake/whitefoot-sources"
+sed -e 's/^scale proof-build 30 100$/&\nscale proof-build-part 30 100/' -e 's/^proof-build 100 100 100$/&\nproof-build-part 50 50 50/' \
+    "$work/proof-budgets" > "$work/part-budgets"
+: > "$FAKE_LAKE_LOG"
+BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_TARGETS='+Sub.C +H' WHITEFOOT_PROOF_ESTIMATE=70.000 run_model part
+[ "$(cat "$FAKE_LAKE_LOG")" = 'build --wfail +Sub.C +H' ] || fail "a part ran $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+[ "$(cat "$work/logs-part/stages")" = 'proof-build-part 0' ] || fail "a part's stages are $(cat "$work/logs-part/stages")"
+[ ! -e "$tree/proof/.lake/build/lib/lean/Gone.olean" ] || fail 'a part kept the built file of a module with no source'
+[ "$(cat "$tree/proof/.lake/whitefoot-sources")" = kept ] || fail 'a part wrote a record of the sources'
+grep -q '^proof-check: estimated rebuild 70.000 s of ' "$work/part.txt" || fail 'a part did not print its estimate'
+expect_budget part proof-build-part 50
+FAKE_LAKE_BUILD_STATUS=1 BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_TARGETS='+H' WHITEFOOT_PROOF_ESTIMATE=1 run_model part-failed
+[ "$(cat "$work/logs-part-failed/stages")" = 'proof-build-part 1' ] || fail 'a failed part did not fail its stage'
+grep -q '^proof check failed in: proof-build-part (exit 1)$' "$work/part-failed.txt" || fail 'a failed part did not say so'
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_PROOF_DEADLINE=$(($(date +%s) + 299)) BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_TARGETS='+H' WHITEFOOT_PROOF_ESTIMATE=1 run_model part-late
+[ ! -s "$FAKE_LAKE_LOG" ] || fail 'a part began its build after the time the deadline leaves it'
+grep -q '^proof check did not run: proof-build-part$' "$work/part-late.txt" || fail 'a part with no time left did not say so'
 cd "$work/checkout"
 
 # The memory limit of each stage. Where the host can give it (Linux with
@@ -1249,8 +1879,9 @@ cd "$work/checkout"
 # WHITEFOOT_PROOF_MEMORY_MAX sets, here 128 MiB. A build whose child needs
 # more fails with Lake's report of the stopped module and the line that says
 # the limit was reached, and the other stages still run and say how much they
-# used. The same holds on a hosted runner, which this section requires to give
-# the limit; elsewhere it is skipped with its reason.
+# used. The same holds on a hosted Linux runner, which this section requires
+# to give the limit; elsewhere, a host that is not Linux included, it is
+# skipped with its reason.
 PATH=$with_sudo
 cgroup_reason=
 if [ "$(uname -s)" != Linux ]; then
@@ -1263,7 +1894,8 @@ elif ! sudo -n true 2>/dev/null; then
     cgroup_reason="sudo asks for a password"
 fi
 if [ -n "$cgroup_reason" ]; then
-    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail "a hosted runner cannot give the memory limit: $cgroup_reason"
+    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || [ "$cgroup_reason" = "not Linux" ] \
+        || fail "a hosted runner cannot give the memory limit: $cgroup_reason"
     echo "test-proof-check: the memory limit is skipped: $cgroup_reason"
 else
     leftover() { find /sys/fs/cgroup -maxdepth 1 -name 'whitefoot-proof-*' | grep . || true; }

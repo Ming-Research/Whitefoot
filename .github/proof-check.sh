@@ -120,7 +120,8 @@
 # record `proof/.lake/whitefoot-sources` that the build which made the
 # directory left in it: one line `SHA1 PATH` for every module file. After a
 # build stage that failed it leaves out the modules that build had to make and
-# did not finish, and LOGDIR/unfinished holds the seconds they last took, so
+# did not finish, LOGDIR/unfinished holds the seconds they last took and
+# LOGDIR/unfinished-roots hashes of those that import none of the others, so
 # that the fast workflow can keep a failed build too. A module the record leaves
 # out counts as changed, and Lake checks its proof again. The
 # modules to rebuild, k of the n module files, are those whose source differs
@@ -151,8 +152,17 @@
 # parallelism that got slower (research/investigations/test-economy/
 # lean-stage-budgets.md, "Budgets for builds from nothing").
 #
+# proof.yml and fast.yml divide a large rebuild over several machines. On each
+# of them they set WHITEFOOT_PROOF_TARGETS to the modules that machine builds, as
+# Lake's targets, and WHITEFOOT_PROOF_ESTIMATE to their estimated seconds
+# (`split` of .github/proof-sources.pl). The script then runs one stage,
+# `proof-build-part`, which is `lake build --wfail` of those targets, held to a
+# scaled row of its own by that estimate, and leaves no record of the sources:
+# the last machine puts the products together, records what they hold and runs
+# the six stages over all of them.
+#
 # .github/proof-sources.pl holds the reading of sources, imports and timings,
-# and the workflows' choice of the kept directory.
+# the division of a build, and the workflows' choice of the kept directory.
 #
 # The fast workflow copies this driver and its helpers from the checked commit
 # or takes main's for a commit older than the script. A helper that is not
@@ -163,7 +173,7 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
-rm -f "$logs/memory" "$logs/unfinished" "$logs/finished" "$logs/compiling"
+rm -f "$logs/memory" "$logs/unfinished" "$logs/unfinished-roots" "$logs/finished" "$logs/compiling"
 now() {
     perl -MTime::HiRes=time -e 'printf "%.6f", time'
 }
@@ -222,11 +232,22 @@ build_class=cold
 build_estimate=
 # The least seconds the build stage is given, where the start has one.
 build_floor=
+# The targets of one machine's part of a divided build, empty for the whole check.
+part_targets=${WHITEFOOT_PROOF_TARGETS:-}
 if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     pruner=$here/proof-cache.pl
     [ -f "$pruner" ] || pruner=$PWD/.github/proof-cache.pl
     removed=$(cd proof && perl "$pruner") || { echo "proof-check: pruning the restored cache failed" >&2; exit 1; }
     echo "proof-check: deleted $removed built files of modules with no source"
+fi
+if [ -n "$part_targets" ]; then
+    build_label=proof-build-part
+    build_class=part
+    build_estimate=${WHITEFOOT_PROOF_ESTIMATE:-}
+    [ -n "$build_estimate" ] || { echo "proof-check: WHITEFOOT_PROOF_TARGETS needs WHITEFOOT_PROOF_ESTIMATE" >&2; exit 1; }
+    echo "proof-check: one machine's part of a divided build; it runs as $build_label"
+    echo "proof-check: estimated rebuild $build_estimate s of $build_estimate s for this part"
+elif [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     classified=$(perl "$sources" classify "$logs/plan") || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
     if [ "$classified" = unknown ]; then
         build_label=proof-build-unestimated
@@ -269,6 +290,7 @@ stages=(
     "proof-runs lake exe runs"
     "proof-syntax lake exe syntax"
 )
+[ -z "$part_targets" ] || stages=("$build_label lake build --wfail $part_targets")
 failed=0
 # The stages the kernel stopped a process of for memory, and those run with
 # `--no-build`.
@@ -358,7 +380,7 @@ for stage in "${stages[@]}"; do
     fi
     echo "$label $status" >> "$logs/stages"
     [ "$status" -eq 0 ] || failed=1
-    if [ "$label" = "$build_label" ]; then
+    if [ "$label" = "$build_label" ] && [ -z "$part_targets" ]; then
         # What the directory was built from, and how long each module took,
         # for the next restore of it and for a build from nothing.
         if [ "$status" -eq 0 ]; then
@@ -366,9 +388,10 @@ for stage in "${stages[@]}"; do
         else
             rm -f proof/.lake/whitefoot-sources proof/whitefoot-times
             if partial=$(perl "$sources" partial "$check_start" "$build_start" "$logs/plan" "$logs/$label.log"); then
-                read -r unfinished seconds finished <<< "${partial%%$'\n'*}"
+                read -r unfinished seconds finished roots <<< "${partial%%$'\n'*}"
                 echo "$seconds" > "$logs/unfinished"
                 echo "$finished" > "$logs/finished"
+                echo "${roots:--}" > "$logs/unfinished-roots"
                 echo "proof-check: the build did not finish $unfinished modules ($seconds s at their last times); the record of the kept sources leaves them out"
             else
                 partial=

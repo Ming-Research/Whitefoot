@@ -324,7 +324,7 @@ row, before the pending releases. Part L2 supplies `EdgeInputs`. -/
 def OnReleaseEdge (post : Store → List (Place × (Owned → List ObjId)) → Prop) : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j → EdgeInputs R →
-    ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+    ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
       (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) → post store rel
 
 /-- STOR-3, line 1: the releases a scope exit carries are of distinct places,
@@ -423,7 +423,7 @@ the row leaves at a place it releases is of no type's shape that realization
 judges, the binding having left scope. -/
 def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
-    (a : AState Ty) (store : Store) (evs : List RowEvent) (ends : List Root)
+    (a : AState Ty) (store : Store) (evs : List RowEvent) (ends : List String)
     (rel : List (Place × (Owned → List ObjId))) (n : P),
     RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     b.nodes[j]? = some node → R.stateAt fn j = some a →
@@ -527,8 +527,8 @@ def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
     (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
-      (∀ (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (n : P),
-        ctl = .scopeExit ends rel n → ∀ r ∈ ends, ∀ v, store.root? r = some (.owned v) →
+      (∀ (ends : List String) (rel : List (Place × (Owned → List ObjId))) (n : P),
+        ctl = .scopeExit ends rel n → ∀ r ∈ ends.map (Root.binding f.act), ∀ v, store.root? r = some (.owned v) →
           v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
       (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
         v.releaseWork = false)
@@ -585,7 +585,7 @@ def ReleaseWalkOrder : Prop :=
     R.premises m →
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t) ∧
     ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
       (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) →
         ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
           R.stateAt fn j = some a →

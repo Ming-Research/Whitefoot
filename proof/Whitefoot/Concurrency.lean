@@ -119,7 +119,10 @@ def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :
 
 -- spec PAR-1 740f48ce4e640be2
 /-- The one derivation is sound: an obligation it proves holds of the places
-its places stand for, at any two distinct members of a site. Those are the
+its places stand for, at any two distinct members of a site; one it proves
+with the relations of a certificate's steps holds where the first place is
+the lower iteration's, since the certificate's first name stands for that
+iteration [PAR-3]. Those are the
 places each of the two reaches when run alone from the launch (`Denotes`), so
 the facts a member itself establishes on the way to its access, and the
 conditions of its branches, hold of them [PAR-1]. Where one member executed
@@ -139,7 +142,7 @@ derivation sound with premises that hold meets it. -/
 def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
   ∀ o n k k' p q x y, k ≠ k' → den o n k p x → den o n k' q y →
     (J.separate p q = .proved ∨
-      ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
+      k < k' ∧ ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
         J.separateWith rels p q = .proved) →
     x.overlaps y = false
 
@@ -399,7 +402,7 @@ def Control.places {P : Type} : Control P → List Place
   | .create _ _ _ dest _ => [dest]
   | .share _ dest _ => [dest]
   | .close handle dest _ => [handle, dest]
-  | .scopeExit ends rel _ => ends.map (fun r => ({ root := r, path := [] } : Place)) ++ rel.map (·.1)
+  | .scopeExit _ rel _ => rel.map (·.1)
   | .atomicBegin _ _ _ => []
   | .atomicEnd _ => []
   | .host _ _ _ dest writes _ => dest :: writes
@@ -897,7 +900,7 @@ theorem SoloRow.endsNoStatement {C P : Type} [Code C P] {c : C} {env : Env} {m :
   fun st f fs store evs ctl look mode idle frames row =>
     (h st f fs store evs ctl look mode idle frames row).2.2.2
 
--- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 6e6508ccaafa8a0d
 -- spec PAR-1 740f48ce4e640be2
 -- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the

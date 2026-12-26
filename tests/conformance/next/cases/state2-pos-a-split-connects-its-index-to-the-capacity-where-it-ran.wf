@@ -1,0 +1,19 @@
+fn probe(w: &Slots<u64>, rest: &Slots<u64>, values: &[u64], a: u64) -> result: u64 reads(values), writes(w), writes(rest) contract {
+  requires a <= 100_u64;
+  requires w^.cap <= 100_u64;
+  requires w^.cap <= rest^.cap;
+  requires values^.len == 101_u64;
+  requires rest^.len == 0_u64;
+} {
+  let at = a + 1_u64;
+  if at <= w^.len {
+    split_off(source: w, index: at, destination: rest);
+    let left = w^.len;
+    return values^[at];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
