@@ -569,7 +569,7 @@ fn hold_written(former: &mut Former<'_, '_>, instances: &[(Clause, Vec<Lin>)]) -
     former.open_values()?;
     for (clause, tuple) in instances {
         let rules = former.instance(clause, tuple)?;
-        former.problem.rules.extend(rules);
+        former.problem.rules.extend(rules.into_iter().map(|(_, rule)| rule));
     }
     Ok(())
 }

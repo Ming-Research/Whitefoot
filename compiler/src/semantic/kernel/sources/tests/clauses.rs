@@ -3,10 +3,14 @@
 //! conditions of the joins that guard it, at most 256 times for one fact,
 //! and never by the basis.
 
-use super::super::super::derive::instances::Ceiling;
+use super::super::super::derive::instances::{Ceiling, Reads};
+use super::super::super::derive::literal::{Lin, Rel};
+use super::super::super::derive::problem::Former;
 use super::super::super::derive::{self, Outcome, Shortcuts};
+use super::super::super::number::Num;
 use super::super::super::relation::{
-    Atom, DomainAtom, Formed as FormedRelation, RangeClause, Read, Relation, SelectedRow, Version, Written,
+    Application, Atom, DomainAtom, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, SelectedRow, Shared, Sum, Version,
+    Written, compare, computed,
 };
 use super::super::derivation::{Derivation, One};
 use super::super::obligations::{self, RecordKind};
@@ -18,7 +22,7 @@ use crate::semantic::kernel::state::facts::{ClauseName, Fact, Selected, relation
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, SumOf};
-use crate::semantic::model::IntegerType;
+use crate::semantic::model::{CheckedType, IntegerType};
 
 fn one() -> One {
     One::new(Shortcuts::On)
@@ -270,15 +274,15 @@ fn a_range_requirement_is_instantiated_at_the_read_a_goal_compares() {
     });
 }
 
-/// A guard the template language cannot express must stop the judgment,
-/// even when a different fact suffices for its goal.
+/// A guard over a row the operation table does not have, which has no value,
+/// must stop the judgment, even when a different fact suffices for its goal.
 fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_>, at: Point, mut goal: Goal) {
     let mut clause = range_requirement(kept);
-    clause.guards.push(Relation::Atom(Atom::Domain(DomainAtom {
+    let unknown = computed(Root::Apply(Shared::new(Application {
         row: SelectedRow { family: "/", types: Vec::new() },
-        operands: Vec::new(),
-        positive: true,
+        operands: vec![Linear::term(computed(Root::Bound(0)))],
     })));
+    clause.guards.push(compare(&Sum::term(unknown), Written::LessEqual, &Sum::constant(Num::ZERO)));
     goal.assuming.push(Fact::Clause {
         name: ClauseName::Unnamed,
         clause,
@@ -287,6 +291,82 @@ fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_
     });
     let answer = one().judge(state, at, &goal).expect("judgment");
     assert!(answer.is_none(), "{answer:?}");
+}
+
+/// [DER-1] An instance of a clause and the same relations written over the
+/// element are the same literals over the same atoms: one truth value for a
+/// combination, one parity for an exclusive or, one atom for a domain
+/// query, and the value of a query over literals.
+#[test]
+fn a_relation_of_an_instance_is_the_plain_relation_s_literal() {
+    let items = "fn inner(v: &[u64], b: u64) -> r: unit pure contract {
+  requires forall each(k in 0_u64..v^.len): v^[k] <= 4_u64, b <= 4_u64, v^[k] == b, v^[k] <= 7_u64;
+} {
+  return unit;
+}
+";
+    with_sources_of(items, "inner", &mut one(), |kept, state, _| {
+        let (at, roots) = (point(0, 0), Vec::new());
+        // The active grammar the test's source is read by nests no
+        // comparison, so the combinations are made of the parsed ones.
+        let mut clause = range_requirement(kept);
+        let [low, low_b, same, seven] = clause.conclusions.as_slice() else {
+            panic!("four comparisons: {:?}", clause.conclusions);
+        };
+        let read_of = |relation: &Relation<Read>| {
+            let mut reads = Vec::new();
+            relation_keys(relation, &mut reads);
+            Linear::term(reads.first().expect("a read").clone())
+        };
+        let defined = |ty, operands| {
+            Relation::Atom(Atom::Domain(DomainAtom {
+                row: SelectedRow { family: "+defined", types: vec![CheckedType::Integer(ty)] },
+                operands,
+                positive: true,
+            }))
+        };
+        let never = defined(IntegerType::U8, vec![Linear::constant(250), Linear::constant(6)]);
+        clause.conclusions = vec![
+            Relation::xor(low.clone(), low_b.clone()),
+            Relation::Or(vec![low.clone(), same.clone()]),
+            defined(IntegerType::U64, vec![read_of(low), read_of(low_b)]),
+            Relation::Or(vec![never, seven.clone()]),
+        ];
+        let first = state.constant(IntegerType::U64, 1).expect("constant").expect("a u64");
+        let written = clause
+            .conclusions
+            .iter()
+            .map(|conclusion| {
+                conclusion.map_keys(&mut |read| {
+                    Linear::term(state.clause_value(at, &roots, &[first], read).expect("read").expect("a value"))
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let mut former = Former::new(state, at);
+        let plain = written.iter().flat_map(|relation| former.literals(relation, true).expect("literals")).collect::<Vec<_>>();
+        assert_eq!(plain.len(), 4, "{plain:?}");
+        let named = former.problem.named.len();
+        // The two sides of the exclusive or, itself and the disjunction. The
+        // query over literals is false, so its disjunction is its other
+        // member.
+        assert_eq!(named, 4, "{:?}", former.problem.named);
+
+        let formed = former.clause(&clause, at, &roots).expect("forms").expect("each read has a value");
+        let rules = former.instance(&formed, &[Lin::constant(Num::ONE)]).expect("an instance");
+        let stated = rules.iter().flat_map(|(_, rule)| rule.conclusions.clone()).collect::<Vec<_>>();
+        assert_eq!(stated, plain);
+        assert_eq!(former.problem.named.len(), named, "{:?}", former.problem.named);
+
+        former.open_values().expect("the values open");
+        let parities = former
+            .problem
+            .given
+            .iter()
+            .filter(|given| given.literal.rel == Rel::Eq && given.literal.lin.terms.len() == 4)
+            .count();
+        assert_eq!(parities, 1, "{:?}", former.problem.given);
+    });
 }
 
 /// [DER-1, STATE-4] the walk gives the index its bound. Add the range

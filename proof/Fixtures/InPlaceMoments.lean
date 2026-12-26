@@ -82,14 +82,15 @@ def evaluated (code : SourceCode) (sp : SourceStateParams σ) (m : Machine Sourc
     return (store, own, r, (e.kids.head?.map fun c => callTargs c.kids).getD [])
   | _ => none
 
-/-- The point the acts of a row's edge lead to, from which the code goes on to
-`q` past invariant statements alone. -/
-def wayTo (c : SrcCode σ) : Nat → SPt → SPt
-  | 0, q => q
+/-- The point from which the code goes on to `q` by points of its own alone,
+which have a tag, with the acts of those steps. -/
+def wayTo (c : SrcCode σ) : Nat → SPt → SPt × List (Act σ)
+  | 0, q => (q, [])
   | n + 1, q =>
     match SymCode.into c q with
-    | .step r _ | .invariant r _ _ _ => if r.tag == "" then q else wayTo c n r
-    | _ => q
+    | .step r acts | .invariant r acts _ _ =>
+      if r.tag == "" then (q, []) else let (p, before) := wayTo c n r; (p, before ++ acts)
+    | _ => (q, [])
 
 variable [DecidableEq σ.Ty]
 
@@ -114,10 +115,12 @@ def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (c
     let strand ← k.prev.strand? []
     let (store, own, r, targs) ← evaluated code sp k.prev strand f
     let .ok last events _ := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
-    let ways := F.sym.table.filterMap fun
-      | (q, .continuation p before info after) =>
-        let went := if f'.act == f.act then q == wayTo F.sym 6 (SPt.of f'.point) else F.sym.exits.any (·.point == q)
-        if p == SPt.of f.point && went then some (before, info, after) else none
+    -- The points the row can lead to: the one the run goes on at, or an end of its activation.
+    let targets := if f'.act == f.act then [SPt.of f'.point] else F.sym.exits.map (·.point)
+    let ways := targets.filterMap fun q =>
+      let (first, acts) := wayTo F.sym 6 q
+      match SymCode.into F.sym first with
+      | .continuation p before info after => if p == SPt.of f.point then some (before, info, after ++ acts) else none
       | _ => none
     -- An activation that goes on does so when its strand has made the releases the row left.
     let last := if f'.act == f.act then k'.prev.store else last
