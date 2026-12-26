@@ -936,17 +936,30 @@ theorem termination {env : Env} (record : m.record = true) (h : Live m C O D)
   rw [tr, List.filter_append]
   rfl
 
-/-- What the entry receives is no event the host sees. -/
-theorem history_start [Code K P] (c : K) : history (Machine.start c : Machine P).trace = [] := by
-  refine List.filter_eq_nil_iff.mpr fun e he => ?_
-  obtain ⟨_, _, _, ⟨_, _, _, kind | kind⟩ | ⟨_, _, _, _, _, kind⟩⟩ := Machine.start_event he
-  all_goals simp [Event.host, kind]
+/-- What the start does for the entry's arguments, creating the objects they
+reach and binding its references, is nothing a host does. -/
+theorem start_history [Code K P] (c : K) : history (Machine.start c : Machine P).trace = [] := by
+  show (((startEvents (Code.entryStart (P := P) c)).map
+    fun k => ({ strand := [], kind := k, origin := [] } : Event)).toArray.toList).filter Event.host = []
+  refine List.filter_eq_nil_iff.mpr fun e mem => ?_
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+  rcases List.mem_append.mp hk with hk | hk
+  · obtain ⟨_, _, hk⟩ := List.mem_flatMap.mp hk
+    rcases List.mem_cons.mp hk with rfl | hk
+    · exact Bool.false_ne_true
+    · obtain rfl := List.eq_of_mem_replicate hk
+      exact Bool.false_ne_true
+  · obtain ⟨⟨_, v⟩, _, bound⟩ := List.mem_filterMap.mp hk
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp bound
+    exact Bool.false_ne_true
 
 theorem start [Code K P] (c : K) : Live (Machine.start c : Machine P) [] [] [] := by
   have run : ∀ z ∈ (Machine.start c : Machine P).strands, z.mode = .run := by
     intro z hz
-    rw [List.mem_singleton.mp hz]
-  refine ⟨fun _ => by rw [history_start]; rfl, fun _ _ h => (by cases h), fun _ h => h, fun _ h => h, ?_, ?_, ?_⟩
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hz
+    rw [hz]
+  refine ⟨fun _ => by rw [start_history, List.nil_append], fun _ _ h => (by cases h), fun _ h => h, fun _ h => h,
+    ?_, ?_, ?_⟩
   · intro z hz k d ws p mode
     rw [run z hz] at mode
     cases mode
