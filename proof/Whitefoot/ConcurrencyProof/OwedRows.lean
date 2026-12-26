@@ -1135,7 +1135,7 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (texts : R
       simp only [sourceRowWith, plain, hf, hi]
       exact .outside _
     | some t =>
-      obtain ⟨pi, hi, stmt, next_, scoped⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧
+      obtain ⟨pi, hi, stmt, next_, scopes⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧
           pi.next = followingWith f.body pt.pos ∧ pi.scope = scopeAt f pt.pos := by
         simp only [posInfo, at', Option.map_some]
         exact ⟨_, rfl, rfl, rfl, rfl⟩
@@ -1161,7 +1161,7 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (texts : R
         simp only [sourceRowWith, plain, hf, hi, stage, moves]
         cases start : spawnBinding? t with
         | none => exact stmtRow_onward accepts texts here next_ start
-        | some r => exact binding_onward accepts texts here next_ (fun _ => by rw [← scoped, ← stmt]; exact moves) start
+        | some r => exact binding_onward accepts texts here next_ (fun _ => by rw [← scopes, ← stmt]; exact moves) start
       | some m =>
         by_cases zero : pt.phase = 0
         · simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_left zero]
