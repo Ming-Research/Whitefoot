@@ -62,9 +62,10 @@ inductive SiteOffset where
 
 /-- A place a site's view names: a root and its steps, a binding by the name
 its binder has on the machine (`binderName`). The symbol `Sym.at i` in its
-steps is its offset number `i`. A place with offsets says too whose they are:
-the function, and the member that makes the access, after the members it lies
-in. `mayHold` says that a value of the place may hold a shared handle. -/
+steps is its offset number `i`. A place below a reference parameter says its
+function, and one with offsets says too whose they are: the function, and the
+member that makes the access, after the members it lies in. `mayHold` says that
+a value of the place may hold a shared handle. -/
 structure SitePlace where
   place : RPlace String
   offsets : List SiteOffset := []
@@ -141,6 +142,35 @@ def fieldIndex (src : Source) (x : String) : Option Nat :=
     match src.structs.filter fun s => s.2.contains x with
     | [(_, fields)] => fields.findIdx? (· == x)
     | _ => none
+
+/-- Whether a step is one `MemberCtx.readPlace` gives. -/
+def isPlain : StepR String → Bool
+  | .field _ => true
+  | .index t _ => t == arrayCell
+  | _ => false
+
+/-- Whether an entry of an effect row names a path at or above the steps
+`steps` below the reference parameter `x`. A path that writes another step than
+a field's names none here. -/
+def EffectEntry.covers (src : Source) (e : EffectEntry) (x : String) (steps : List (StepR String)) : Bool :=
+  let field := fun (s : Tree) =>
+    match s.kids with
+    | [.leaf _, .leaf y] => (fieldIndex src y.text).map fun i => (StepR.field i : StepR String)
+    | _ => none
+  e.param == x && (e.steps.mapM field).any fun above => above.isPrefixOf steps
+
+/-- Whether the function two places are of keeps them apart by its effect row:
+they are below two of its reference parameters, and the row names a path at or
+above each, one of them by a write. Every caller has then proved the two paths
+disjoint [OWN-7, EFF-5]. -/
+def rowSeparates (src : Source) (p q : SitePlace) : Bool :=
+  p.place.steps.all isPlain && q.place.steps.all isPlain &&
+    match p.place.root, q.place.root, src.fnDecl? p.fn with
+    | .refParam x, .refParam y, some d =>
+      let names := fun (written : Bool) (z : String) (r : SitePlace) =>
+        (rowEntries d).any fun e => (e.writes || !written) && e.covers src z r.place.steps
+      p.fn == q.fn && x != y && ((names true x p && names false y q) || (names false x p && names true y q))
+    | _, _, _ => false
 
 /-- Where a `let` forms the reference the binding `r` holds, and the place it
 borrows. -/
@@ -238,7 +268,10 @@ def placeAt (p : SPos) (t : Tree) : Option ResolvedPlace := c.readPlace ((fnPosi
 /-- A resolved place as a view names it. -/
 def name (q : ResolvedPlace) : SitePlace :=
   let mayHold := !q.ty.any handleFree
-  if q.offsets.isEmpty then { place := q.place, mayHold }
+  let fn := match q.place.root with
+    | .refParam _ => c.f.name
+    | _ => ""
+  if q.offsets.isEmpty then { place := q.place, fn, mayHold }
   else { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.outer ++ [c.member], mayHold }
 
 /-- The number of the cell a place is of, if any. -/
