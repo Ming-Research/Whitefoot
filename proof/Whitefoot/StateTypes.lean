@@ -329,7 +329,7 @@ def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
     else
       match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
       | some [lo, hi] => (bindsIn s0 0).map (fun x => (binderName x (pos ++ [0]), operandTy sp f pos lo)) ++
-          [(binderName "%lower" pos, operandTy sp f pos lo), (binderName "%upper" pos, operandTy sp f pos hi)]
+          [(hiddenName "lower" pos, operandTy sp f pos lo), (hiddenName "upper" pos, operandTy sp f pos hi)]
       | _ => []
   let states : List (String × Option σ.Ty) :=
     if s.prod != "atomic_stmt" then []
@@ -354,11 +354,18 @@ def typeEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
     ((statementsOf f).flatMap fun (pos, s) => (introduced prm sp src f pos s).map fun (b, ty) => (ty, rootTy b)) ++
     (typedExprs f).filterMap fun (pos, e) => (fixedType prm sp src rootTy pageTy f pos e).map fun ty => (ty, sp.exprTy f pos e)
 
+/-- The condition a statement tests, with the position its names are in scope
+at: a conditional's or a conditional initializer's, and the guard of an atomic
+statement, whose binding it may read [SHARE-2]. -/
+def conditionOf (pos : SPos) (s : Tree) : Option (SPos × Tree) :=
+  if testKind? s = some "if_stmt" then (((valueForm? s).getD s).kids.find? (·.prod == "expr")).map (pos, ·)
+  else (atomicGuard? s).map (pos ++ [0, 0], ·)
+
 /-- Where a value is passed on, the type of where it goes, and its own: a
 returned value's the declared result, or the field of its result [REL-6];
 an argument's the parameter's [CALL-6]; an assigned value's its target's
-[TYPE-5]; and a counted loop's endpoints' that of the 1 its update adds
-[GRAM-13]. A type of where it goes that is none asks nothing: of an undeclared
+[TYPE-5]; a counted loop's endpoints' that of the 1 its update adds
+[GRAM-13]; and a condition's `Bool` (`conditionOf`). A type of where it goes that is none asks nothing: of an undeclared
 function's result, which acceptance refuses at the function's end
 (`exitRejections`); of an argument for no parameter, or a loop with no type
 for its 1, which has no edge; and of an assigned place with none, whose
@@ -381,6 +388,8 @@ def passedEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
       | some b => (b.kids.filter (·.prod == "atom")).map fun a => (sp.litTy (.int 64 false 1), operandTy sp f pos a)
       | none => []
     else []) ++
+  ((statementsOf f).flatMap fun (pos, s) =>
+    (conditionOf pos s.stmt).toList.map fun (at_, c) => (some σ.truth, sp.exprTy f at_ c)) ++
   (typedExprs f).flatMap fun (pos, e) =>
     match e.kids with
     | [.node "call" ck] =>

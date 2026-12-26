@@ -362,7 +362,7 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h _ _ _ _ _ _ _ _ => h.even ⟨rfl, rfl⟩
   emit := fun h _ _ => h.even (even_emit _ _ _)
   ended := fun h => h.even ⟨rfl, rfl⟩
-  drop := fun h d => h.drop d
+  drop := fun h d _ => h.drop d
   write := fun h ok _ => h.even (even_write ok)
   counts := fun h ho acts started _ => h.recount ho acts started
   call := by
@@ -386,9 +386,9 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   inOrder := fun h ho _ => Begins.inOrder ho _ _ _ _ h
   create := fun h ho ok _ _ _ => (h.even (even_create ok)).recount ho (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
-  share := fun h ok _ => h.even (even_share ok)
+  share := fun h ok _ _ => h.even (even_share ok)
   close := fun h ok _ _ _ _ _ _ _ _ _ _ => (h.even (even_close ok)).even ⟨rfl, rfl⟩
-  begin := fun h ok => h.even (even_begin ok)
+  begin := fun h ok _ => h.even (even_begin ok)
   complete := fun h ok _ _ _ _ _ _ _ _ => (h.even (even_complete ok)).even ⟨rfl, rfl⟩
   reduce := fun h ok _ => h.even (even_reduceCells ok)
   results := fun h ok _ => h.even (even_results ok)

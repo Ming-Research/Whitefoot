@@ -1,8 +1,8 @@
 //! [OP-17, REL-6, PRF-1] The draft front end can use the new checker's
 //! answers for operation domains, subscript bounds, range formations,
 //! written call requirements and postconditions, loop header and local
-//! invariants, range clauses, local certificates and the invariants a type
-//! carries. A function the new checker does not judge whole keeps the active
+//! invariants, range clauses, local and separation certificates and the
+//! invariants a type carries. A function the new checker does not judge whole keeps the active
 //! verdict, or stops as unsupported where it owes an invariant that verdict
 //! does not judge. A postcondition no exit selects [REL-5] is judged in
 //! `variants`.
@@ -329,11 +329,12 @@ fn a_function_with_a_local_invariant_is_decided_by_the_new_checker_under_the_dra
 }
 
 /// [FN-9, REL-6] The new checker judges the postcondition on the returned
-/// call's value. A loop with a separation certificate keeps the function's
-/// active verdict, including the rejection of a return with no admitted datum.
+/// call's value. A function that keeps the active verdict keeps its rejection
+/// of a return with no admitted datum, and one with a separation certificate
+/// is decided [PAR-3].
 #[test]
 fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
-    let source = "fn bounded(n: u64) -> r: u64 pure contract {
+    let certified = "fn bounded(n: u64) -> r: u64 pure contract {
   ensures r <= 5_u64;
 } {
   if n <= 5_u64 {
@@ -360,6 +361,13 @@ fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
 "
     .to_owned()
         + MAIN;
+    let source = certified
+        .replacen(
+            "  for (\n    k in 0_u64..n,\n    apart(i, j) {\n    }\n  ) {\n",
+            &format!("{UNLISTED}  for (k in 0_u64..n) {{\n"),
+            1,
+        );
+    assert!(!source.contains("apart"), "{source}");
     let (active, active_cited) = rejected(&source, RuleSet::Active);
     assert_eq!(active.kind_name(), Some("InvalidPostconditionReturn"), "{active}");
     let ((draft, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
@@ -367,9 +375,12 @@ fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
     assert_eq!(draft.kind_name(), Some("InvalidPostconditionReturn"), "{draft}");
     assert_eq!(cited, active_cited, "{draft}");
     assert!(
-        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::Apart, .. }]),
+        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
         "{decisions:?}"
     );
+    let (verdict, decisions) = decided(&certified);
+    assert!(verdict.is_ok(), "{verdict:?}");
+    assert_eq!(of(&decisions, "forward"), [&Decision::Decided { accepted: true }], "{decisions:?}");
 }
 
 /// A counted loop summing `step` per iteration under the header invariant
@@ -462,13 +473,95 @@ fn a_redundant_certificate_rejects_at_prf_1_under_the_draft_rules() {
     );
     let ((failure, _), decisions) = decisions(|| rejected(source, RuleSet::Draft));
     assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
-    assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("RejectedCertificate"), "{failure}");
     let text = format!("{failure}");
-    for field in ["[PRF-1]", "condition: ", "\n  disposition: Redundant\n"] {
+    for field in ["\n  condition: the certificate is redundant\n", "\n  goal: ", "\n  disposition: Redundant\n"] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
     assert!(!text.contains("repair: "), "the repair is the mechanical fix alone: {text}");
     assert_eq!(of(&decisions, "scaled_bound"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [PAR-3, DIAG-4] a rejected separation certificate is reported where the
+/// walk enters its loop's header: after a goal before the loop, and before a
+/// goal of the loop's body and a postcondition.
+#[test]
+fn a_rejected_separation_certificate_is_reported_where_its_loop_begins() {
+    let source = |before: &str, inside: &str, result: &str| {
+        format!(
+            "fn probe(cells: &[u64], n: u64) -> result: u64 writes(cells) contract {{
+  ensures result <= 5_u64;
+}} {{
+{before}  for (
+    k in 0_u64..4_u64,
+    apart(i, j) {{
+    }}
+  ) {{
+{inside}    if 0_u64 < cells^.len {{
+      set cells^[0_u64] = k;
+    }}
+  }}
+  return {result};
+}}
+{MAIN}"
+        )
+    };
+    let early = "  let early = n + 1_u64;\n";
+    let inner = "    let inner = n + 2_u64;\n";
+    for (name, text, rule, cited) in [
+        ("the certificate alone", source("", "", "5_u64"), "RANGE-5", "apart(i, j)"),
+        ("a goal before the loop", source(early, "", "5_u64"), "OP-17", "n + 1_u64"),
+        ("a goal of the body", source("", inner, "5_u64"), "RANGE-5", "apart(i, j)"),
+        ("a postcondition", source("", "", "n"), "RANGE-5", "apart(i, j)"),
+    ] {
+        let ((failure, at), decisions) = decisions(|| rejected(&text, RuleSet::Draft));
+        assert_eq!(failure.rule_id(), Some(rule), "{name}: {failure}");
+        assert!(at.contains(cited), "{name}: {at:?} in {failure}");
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{name}: {decisions:?}");
+    }
+}
+
+/// [PAR-3, OP-5, DIAG-4] a rejected certificate is reported before a condition
+/// the basis decides, on whichever side of it the loop stands; but one in the
+/// branch that condition never takes is not, for the condition's repair deletes
+/// it. The certificate's step is unneeded in every state, a contradictory one
+/// included.
+#[test]
+fn a_rejected_certificate_is_reported_unless_a_decided_condition_drops_its_loop() {
+    let filled = "  for (
+    k in 0_u64..4_u64,
+    apart(i, j) {
+      use same(i);
+    }
+  ) {
+    if k < out^.len {
+      set out^[k] = k;
+    }
+  }
+";
+    let nested: String = filled.lines().map(|line| format!("  {line}\n")).collect();
+    let decided = "  if n < 9_u64 {\n    set seen = 1_u64;\n  }\n";
+    for (name, body, rule, cited) in [
+        ("before the condition", format!("{filled}{decided}"), "PRF-1", "same"),
+        ("after the condition", format!("{decided}{filled}"), "PRF-1", "same"),
+        ("in the branch taken", format!("  if n < 9_u64 {{\n{nested}  }}\n"), "PRF-1", "same"),
+        ("in the branch never taken", format!("  if 9_u64 <= n {{\n{nested}  }}\n"), "OP-5", "9_u64 <= n"),
+    ] {
+        let source = format!(
+            "fn probe(out: &[u64], n: u64) -> result: u64 writes(out) contract {{
+  requires n < 8_u64;
+  requires forall same(q in 0_u64..out^.len): out^[q] == out^[q];
+}} {{
+  let seen = 0_u64;
+{body}  return seen;
+}}
+{MAIN}"
+        );
+        let ((failure, at), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+        assert_eq!(failure.rule_id(), Some(rule), "{name}: {failure}");
+        assert!(at.contains(cited), "{name}: {at:?} in {failure}");
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{name}: {decisions:?}");
+    }
 }
 
 /// [PRF-1, DIAG-1] a certificate's step the state refutes rejects at the
@@ -529,17 +622,19 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
 }
 
-/// A function with a loop whose separation certificate the new checker does
-/// not judge [PAR-3], so it keeps the active verdict, with `parameters` and
-/// `before` its other parameters and the statements before the loop.
-fn separated(parameters: &str, row: &str, before: &str) -> String {
+/// An equality of more parts than the new checker lists [OP-16], which leaves
+/// its function to the active verdict.
+const UNLISTED: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
+  let right = array_filled::<u8, 4097>(value: 1_u8);
+  let same = left == right;
+";
+
+/// A function that keeps the active verdict, with `parameters` and `before`
+/// its other parameters and its first statements.
+fn kept(parameters: &str, row: &str, before: &str) -> String {
     format!(
-        "fn separated({parameters}, out: &[u64], count: u64) -> result: unit {row} {{
-{before}  for (
-    k in 0_u64..count,
-    apart(i, j) {{
-    }}
-  ) {{
+        "fn kept({parameters}, out: &[u64], count: u64) -> result: unit {row} {{
+{before}{UNLISTED}  for (k in 0_u64..count) {{
     if k < out^.len {{
       set out^[k] = k;
     }}
@@ -588,33 +683,33 @@ fn take_leaf(leaf: Leaf) -> result: unit pure {
     for (name, function) in [
         (
             "a part broken before a call",
-            separated("pair: Pair", "writes(out)", "  set pair.leaf.v = 99_u64;\n  take(pair: pair);\n"),
+            kept("pair: Pair", "writes(out)", "  set pair.leaf.v = 99_u64;\n  take(pair: pair);\n"),
         ),
-        ("a part whole at a call", separated("pair: Pair", "writes(out)", "  take(pair: pair);\n")),
+        ("a part whole at a call", kept("pair: Pair", "writes(out)", "  take(pair: pair);\n")),
         (
             "a generic struct's own",
-            separated("below: Below<u8>", "writes(out)", "  set below.v = 99_u64;\n  take_below(below: below);\n"),
+            kept("below: Below<u8>", "writes(out)", "  set below.v = 99_u64;\n  take_below(below: below);\n"),
         ),
-        ("a written part at the exit", separated("cell: &Pair", "writes(cell), writes(out)", "  set cell^.leaf.v = 99_u64;\n")),
+        ("a written part at the exit", kept("cell: &Pair", "writes(cell), writes(out)", "  set cell^.leaf.v = 99_u64;\n")),
     ] {
         let (verdict, decisions) = decisions(|| judged(function));
         let failure = verdict.expect_err(name);
         assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{name}: {failure}");
         assert!(failure.to_string().contains("UnjudgedTypeInvariant"), "{name}: {failure}");
         assert!(
-            matches!(of(&decisions, "separated")[..], [Decision::Kept { why: Kept::Apart, .. }]),
+            matches!(of(&decisions, "kept")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
             "{name}: {decisions:?}"
         );
     }
     for (name, function) in [
-        ("no invariant", separated("n: u64", "writes(out)", "")),
-        ("a recorded invariant", separated("leaf: Leaf", "writes(out)", "  take_leaf(leaf: leaf);\n")),
+        ("no invariant", kept("n: u64", "writes(out)", "")),
+        ("a recorded invariant", kept("leaf: Leaf", "writes(out)", "  take_leaf(leaf: leaf);\n")),
     ] {
         if let Err(failure) = judged(function) {
             panic!("{name}: {failure}");
         }
     }
-    let broken = separated("leaf: Leaf", "writes(out)", "  set leaf.v = 99_u64;\n  take_leaf(leaf: leaf);\n");
+    let broken = kept("leaf: Leaf", "writes(out)", "  set leaf.v = 99_u64;\n  take_leaf(leaf: leaf);\n");
     let failure = judged(broken).expect_err("the active checker rejects it");
     assert_eq!(failure.kind(), CompilationFailureKind::Source, "{failure}");
 }
@@ -636,11 +731,11 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
 }
 
 ";
-    let function = separated("pair: Pair<Bool>", "writes(out)", "  take(pair: pair);\n");
+    let function = kept("pair: Pair<Bool>", "writes(out)", "  take(pair: pair);\n");
     let (verdict, decisions) = decisions(|| judge(&format!("{pair}{taken}{function}{MAIN}"), RuleSet::Draft));
     assert!(verdict.is_ok(), "{verdict:?}");
     assert!(
-        matches!(of(&decisions, "separated")[..], [Decision::Kept { why: Kept::Apart, .. }]),
+        matches!(of(&decisions, "kept")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
         "{decisions:?}"
     );
     let constant = "const turned: Pair<f32> = Pair<f32>(first: 2.0_f32, second: 1.0_f32);\n";
@@ -1315,16 +1410,16 @@ fn a_target_its_certificate_does_not_reach_rejects_at_rel_6_under_the_draft_rule
 fn a_rejected_certificate_is_ordered_among_the_other_failures() {
     let redundant = "  invariant small: i <= 9_u64 {\n    use (i <= 9_u64);\n  }\n";
     let subscript = "  let read = a^[i];\n";
-    for (body, rule) in [
-        (format!("{redundant}{subscript}"), "PRF-1"),
-        (format!("{subscript}{redundant}"), "OP-4"),
+    for (body, rule, kind) in [
+        (format!("{redundant}{subscript}"), "PRF-1", "RejectedCertificate"),
+        (format!("{subscript}{redundant}"), "OP-4", "UnprovedObligation"),
     ] {
         let source = format!(
             "fn probe(a: &Array<u8, 4>, i: u64) -> r: u8 reads(a) contract {{\n  requires i <= 9_u64;\n}} {{\n{body}  return read;\n}}\n{MAIN}"
         );
         let ((failure, _), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
         assert_eq!(failure.rule_id(), Some(rule), "{failure}");
-        assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+        assert_eq!(failure.kind_name(), Some(kind), "{failure}");
         assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
     }
 }

@@ -218,8 +218,8 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
     have outs := (EntriesTyped.inputFacts d).2.2
     simp only [heldWellFormed, Bool.and_eq_true] at outs
     have lroot := local_root outs.1 resolved selected.selection hq root
-    have live := validRootsLiveAfterPrefix C P Ty d.R d.fn d.j d.b d.node d.input [] d.node.evs d.reached.1.1
-      d.reached.1.2.1 d.body d.atNode d.state rfl h mem valid w.loc selected.member n lroot
+    have live := validRootsLiveAfterPrefix C P Ty d.R d.fn d.j d.b d.whole d.input [] d.whole.evs d.reached.1.1
+      d.reached.1.2.1 d.body d.atWhole d.state rfl h mem valid w.loc selected.member n lroot
       (by simp [Body.isOwn, declared])
     have agree := d.agrees
     simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agree
@@ -237,7 +237,7 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
       obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
       have proot : p.root = .state o := (ov_covers_iff.mp cover).1
       have label := OpenStateRootTyped.label_of_open hb
-      have binder := BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atNode).1 x label
+      have binder := BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atWhole).1 x label
       obtain ⟨T, declared⟩ := RowEditEvents.atomic_ref d.toRowRun binder
       have shape := openStateShapedOnEntry C P Ty d x T _ hb declared found
       have last := openStateRootTyped C P Ty d x T _ hb declared hs
@@ -379,9 +379,9 @@ section Boundaries
 holds at each later cut. -/
 theorem segment (d : RowRun C P Ty) {Q : Store → List RowEvent → Prop} {row0 : Row P} {s0 : Store}
     {prior0 : List RowEvent}
-    (path0 : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row0 s0 prior0)
+    (path0 : RowPrefix d.st.reach d.start d.m.store row0 s0 prior0)
     (start : Q s0 prior0) {row : Row P} {s : Store} {prior : List RowEvent}
-    (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior)
+    (path : RowPrefix d.st.reach d.start d.m.store row s prior)
     (step : ∀ x : RowAccess d, (RowEvent.accesses prior0).length ≤ (RowEvent.accesses x.prior).length →
       (RowEvent.accesses x.prior).length < (RowEvent.accesses prior).length → Q x.before x.prior →
       Q x.after (x.prior ++ x.added))
@@ -389,7 +389,7 @@ theorem segment (d : RowRun C P Ty) {Q : Store → List RowEvent → Prop} {row0
     (hi : (RowEvent.accesses prior).length ≤ (RowEvent.accesses d.events).length) : Q s prior := by
   suffices all : ∀ n, (RowEvent.accesses prior0).length ≤ n → n ≤ (RowEvent.accesses prior).length →
       ∀ (row' : Row P) (u : Store) (es : List RowEvent),
-        RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row' u es →
+        RowPrefix d.st.reach d.start d.m.store row' u es →
         (RowEvent.accesses es).length = n → Q u es from all _ lo (Nat.le_refl _) row s prior path rfl
   intro n
   induction n with
@@ -496,8 +496,9 @@ theorem BoundarySound.fits (keys : EntryKeySetsHeld d d.m.store) (B : BoundarySo
     exact ⟨w, chosen, start_keys d keys gm valid chosen fit, fun _ => RowFormedStep.heldFits_mono (by simp) fit⟩
 
 /-- Every event boundary of the row is sound, by induction over the node's
-events. -/
-theorem boundary_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store) :
+events, whether the row completed or was cut before its node ended
+(`EndShaped`). -/
+theorem boundary_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store) (last : EndShaped d) :
     ∀ n (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), pre.length = n → d.boundary pre s prior →
       BoundarySound d pre s prior := by
   intro n
@@ -505,7 +506,7 @@ theorem boundary_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.st
   | ind n ih =>
   intro pre s prior len cut
   rcases List.eq_nil_or_concat pre with rfl | ⟨pre0, e, rfl⟩
-  · refine ⟨rowShapeStart C P Ty d s prior cut, fun h mem valid => ?_⟩
+  · refine ⟨rowShapeStart C P Ty d s prior last cut, fun h mem valid => ?_⟩
     obtain ⟨rfl, rfl⟩ := RowShape.start_cut cut
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [here] at mem
@@ -535,7 +536,7 @@ theorem boundary_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.st
         (d.toRowRun.position_of_boundary _ _ _ cut').2.1
       omega
     exact ⟨(ih _ shorter pre' s' prior' rfl cut').occupied, entryInnerFilled d cut'⟩
-  refine ⟨RowShape.rowShapeStep C P Ty d pre0 e post s0 s prior0 prior split cut0 cut B0.shaped fits0
+  refine ⟨RowShape.rowShapeStep C P Ty d pre0 e post s0 s prior0 prior last split cut0 cut B0.shaped fits0
     B0.occupied, fun h mem valid => ?_⟩
   have total : (RowEvent.accesses prior).length ≤ (RowEvent.accesses d.events).length := by
     have more := RowShares.accesses_le d.toRowRun (pre0 ++ [e]) post
@@ -584,7 +585,7 @@ theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
     · refine EntryOccupancy.inner_filled d hole hz (ov_covers_trans zc cover) ?_
       rintro rfl
       exact ne (covers_antisymm zc cover)
-    · have no := (d.toRowRun.entry_state hole (troot.trans ho)).2.1
+    · have no := (d.entry_state hole (troot.trans ho)).2
       rw [begins] at no
       cases no
     · by_cases const : ∃ c, q.root = .constant c

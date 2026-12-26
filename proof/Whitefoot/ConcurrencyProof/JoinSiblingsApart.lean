@@ -159,10 +159,11 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
   rw [← root] at notRight
   obtain ⟨_, v1, hv1, vn, vw, vc⟩ := covD.resolve_left notRight
   obtain ⟨fits, ok, accSome, cellsDen⟩ := siteFacts sites permitted launch left
-  obtain ⟨sep, valid, pairs⟩ := Ordinary.permittedPairs _ fits ok left.2.2.2.1 right.2.2.2.1 ne
+  obtain ⟨sep, valid, pairs, backs⟩ := Ordinary.permittedPairs _ fits ok left.2.2.2.1 right.2.2.2.1 ne
   obtain ⟨origin, index⟩ := Ordinary.sameView left right
   rw [origin, index] at hv1 vc
   have pair := pairs u1 hu1 v1 hv1
+  have back := backs u1 hu1 v1 hv1
   by_cases both : accumulatingPair ((V k.origin k.site).acc J) u1.use v1.use = true
   · exfalso
     unfold accumulatingPair at both
@@ -193,10 +194,8 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
   rcases uc with ua | ⟨q, x, ua, hx, ca⟩ <;>
     rcases vc with vb | ⟨r, t, vb, ht, cd⟩ <;>
     simp [pairOk, un, vn, hw, ordinary, ua, vb] at pair
-  have apart := separation _ _ _ _ _ _ _ _ ne hx ht (by
-    rcases valid with rfl | ⟨loop, base, rels, view, proof, rfl⟩
-    · exact .inl pair
-    · exact .inr ⟨loop, base, rels, view, proof, pair⟩)
+  have apart := apart_of_proved separation valid ne hx ht pair
+    (proved_of_pairOk un vn hw ordinary ua vb back)
   have h := ov_apart_of_covers apart ca cd
   simpa only [Place.overlaps, Bool.or_comm] using h
 

@@ -18,11 +18,12 @@ It is the composition and not the safety statement, which is `NeverStuck`,
 `FactsHold` and `RaceFree` at the reader that reads every view from the
 records (#762). Three things stand between them.
 
-1. The construct table's rows do not meet `RealizesProgram` (#1225), which
-   itself admits no overlapped run, self-tail transfer, host call, host input
-   or end of the execution (#1888), and no closing of a shared handle and no
-   creation of a frozen object or a one-word cell (#1899). The witness takes
-   only a program within the limit of `ViewPremises` (#1891).
+1. That the construct table's rows meet `RealizesProgram` is proved of one
+   program (`firstCase_realizes`) and not of every program (#1225). The
+   relation itself admits no overlapped run, self-tail transfer, host call,
+   host input or end of the execution (#1888), and no closing of a shared
+   handle and no creation of a frozen object or a one-word cell (#1899). The
+   witness takes only a program within the limit of `ViewPremises` (#1891).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
    item that owes each. Whole programs need two that #1848 owes. No row makes
    a tail transfer for `return musttail f(..)`. None calls a function whose
@@ -160,7 +161,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
-      h.ownership.owners
+      h.ownership.owners h.ownership.waits (h.ownership.contents free)
   have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded choice h.contexts free
   intro m reach s why stuck
   cases owner : stuckOwner why with

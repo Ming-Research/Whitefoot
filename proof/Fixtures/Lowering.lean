@@ -1,4 +1,5 @@
 import Lean
+import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Prelude.MapRows
 import Whitefoot.Walk
@@ -33,22 +34,6 @@ the strands (`shapeFindings`, `Strands.StrandsShape`).
 namespace OwnFixture
 
 open Kernel
-
-deriving instance Lean.ToExpr for SRoot
-deriving instance Lean.ToExpr for WinPart
-deriving instance Lean.ToExpr for StepTag
-deriving instance Lean.ToExpr for Sym
-deriving instance Lean.ToExpr for StepR
-deriving instance Lean.ToExpr for RPlace
-deriving instance Lean.ToExpr for Loc
-deriving instance Lean.ToExpr for SelectionDep
-deriving instance Lean.ToExpr for Holder
-deriving instance Lean.ToExpr for BoundCapture
-deriving instance Lean.ToExpr for BoundOperand
-deriving instance Lean.ToExpr for CapturedLength
-deriving instance Lean.ToExpr for RefSubjects
-deriving instance Lean.ToExpr for BoundWrite
-deriving instance Lean.ToExpr for AState
 
 /-- The fixtures' types, named. -/
 abbrev T := String
@@ -105,6 +90,7 @@ def rows : List TRow := [
   { name := "Shared", handle := true, releaseAction := true, state := some "u64" },
   { name := "SharedRead", handle := true, releaseAction := true, state := some "u64", readOnly := true },
   { name := "Shared<u8>", handle := true, releaseAction := true, state := some "u8" },
+  { name := "Shared<bool>", handle := true, releaseAction := true, state := some "bool" },
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
   { name := "Shared<Outer>", handle := true, releaseAction := true, state := some "Outer" },
   { name := "Shared<Deep>", handle := true, releaseAction := true, state := some "Deep" },
@@ -558,7 +544,7 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
     (rel : List (Place × (Owned → List ObjId))) (ends : List String) (k : Nat) (e : Ev T) : Row Pt :=
   let next := (fn, succAt node 0)
   match e with
-  | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
+  | .scopeExit _ => .finish (.scopeExit ends rel next)
   | .call f args _ dest false =>
     argsRow b act args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)).toList next)
   | .update p f args _ =>
@@ -737,7 +723,7 @@ scope exit ends that holds a value owning an allocation or a handle is one it
 releases, and no binding of a returning activation holds such a value. -/
 def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
   | .ok store _ (.scopeExit ends rel _) =>
-    ends.filterMap fun r =>
+    (ends.map (Root.binding act)).filterMap fun r =>
       match store.root? r with
       | some (.owned v) =>
         if v.releaseWork && !(rel.map (·.1)).contains (⟨r, []⟩ : Place) then
@@ -1272,9 +1258,20 @@ def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
             (next, acc.2 ++ check next)) (input, [])).2
         | _, _ => []
 
+/-- What a machine passed shows of one row: that it realizes its node
+(`stepRealizesAt`), begins a statement only where no frame of its strand names
+state (`rowOutsideState`) and leaves the open state whole (`rowStateFit`). -/
+def rowPassesAt (at? : Option (Ctx T × AState T × Node T)) (nodes : Nat → Nat → Option (Ctx T × AState T × Node T))
+    (val : Valuation) (prog : OwnProgram T) (nodeOf : Pt → Option (Nat × Nat)) (fn : Nat) (st : Store) (act : ActId)
+    (before : Nat → Option Store) (frames : List (Frame Pt)) (res : RowResult Pt) : Bool :=
+  stepRealizesAt at? val prog nodeOf fn st act before frames res &&
+    rowOutsideState at? nodes nodeOf st act frames res && rowStateFit at? st act res
+
 /-- The checks at a frame about to take a step: that it realizes its node
 (report the first failing clause among its actions, what it writes, what it leaves and
-the sources of its formations and state accesses), that it meets the step premises of
+the sources of its formations; a fact of the machine that fails, on the states
+its strand names, the open state or a begin's type, is reported under the same
+name, `realizes`), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
 frame agrees with the state after its node, but at the place its control
@@ -1294,8 +1291,8 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
   | some b =>
     let an := analyzeBody cells (L.pr fn) b
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
-    let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act
-      (rowStoreBefore L m st f) st.frames res
+    let realized := rowPassesAt (nodeAt? cells L.prog L.pr fn j) (nodeAt? cells L.prog L.pr) (valOf vals f.act) L.prog
+      some fn m.store f.act (rowStoreBefore L m st f) st.frames res
     let here := s!"function {fn} node {j}"
     let beginFindings : List Finding :=
       match res with

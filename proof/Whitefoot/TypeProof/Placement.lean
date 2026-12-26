@@ -424,9 +424,53 @@ private theorem summaries_sound (decls : Declarations inv) : TableSound inv (pla
   rw [lookup _ (fun _ => ({} : PlaceSum)) k hk]
   exact empty_sound
 
+private theorem summary_fault (decls : Declarations inv) (ok : Applied inv t)
+    (eq : (placeSumAt inv t s).refused = some (u, p)) :
+    PlaceReach inv t s u p ∧ (rowOf inv u).placement.admits p = false :=
+  (site_sound decls (summaries_sound decls) ok s).fault u p eq
+
+/-- The walk over parts a path reaches names one a path reaches. -/
+private theorem walk_fault {n : Nat} {queue : List (Ty × ValuePlace)} {seen : List Ty}
+    (reached : ∀ v q, (v, q) ∈ queue → PlaceReach inv t s v q)
+    (eq : firstRefusedPart inv n queue seen = some (u, p)) :
+    PlaceReach inv t s u p ∧ (rowOf inv u).placement.admits p = false := by
+  induction n generalizing queue seen with
+  | zero => simp [firstRefusedPart] at eq
+  | succ n ih =>
+    cases queue with
+    | nil => simp [firstRefusedPart] at eq
+    | cons x rest =>
+      obtain ⟨v, q⟩ := x
+      have here := reached v q List.mem_cons_self
+      have later : ∀ w r, (w, r) ∈ rest → PlaceReach inv t s w r :=
+        fun w r h => reached w r (List.mem_cons_of_mem _ h)
+      simp only [firstRefusedPart] at eq
+      split at eq
+      · split at eq
+        · exact ih later eq
+        · refine ih (fun w r h => ?_) eq
+          rcases List.mem_append.mp h with part | h
+          · exact trans here (.step _ _ _ _ _ _ part (.refl _ _))
+          · exact later w r h
+      · rename_i no
+        cases eq
+        exact ⟨here, by simpa using no⟩
+
 private theorem fault : PlaceFaultReached := by
   intro inv t u s p decls ok eq
-  exact (site_sound decls (summaries_sound decls) ok s).fault u p eq
+  unfold misplacedAt misplacedIn at eq
+  obtain ⟨⟨v, q⟩, summary, same⟩ := Option.map_eq_some_iff.mp eq
+  cases walk : firstRefusedPart inv (2 ^ 24) [(t, s)] [] with
+  | none =>
+    rw [walk, Option.getD_none] at same
+    cases same
+    exact summary_fault decls ok summary
+  | some found =>
+    rw [walk, Option.getD_some] at same
+    subst same
+    refine walk_fault (fun v q h => ?_) walk
+    cases List.mem_singleton.mp h
+    exact .refl _ _
 
 /-! ## At a fixed point an accepted type admits each reachable place -/
 
@@ -601,7 +645,7 @@ private theorem decides (growth : SummaryFixedPoint) : PlacementDecides := by
     | none => rfl
     | some pair =>
       obtain ⟨u, p⟩ := pair
-      obtain ⟨r, no⟩ := fault inv t u s p decls ok e
+      obtain ⟨r, no⟩ := summary_fault decls ok e
       rw [h u p r] at no
       contradiction
 

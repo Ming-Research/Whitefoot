@@ -4,8 +4,8 @@
 //!
 //! Under [`crate::RuleSet::Draft`] the new relation formation judges the
 //! unit, and the walk's answers decide each function whose goals it all
-//! answers, those with range clauses and those that owe type invariants among
-//! them, unless a loop has a separation certificate. The active checker
+//! answers, those with range clauses, those that owe type invariants and those
+//! with separation certificates among them. The active checker
 //! decides the others. `check/draft_acceptance.rs` states the exact
 //! conditions.
 
@@ -20,21 +20,19 @@ pub(crate) mod meeting;
 pub(crate) mod number;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the overlap permission is judged beside the active checker, and only compiler tests read it")
+    expect(dead_code, reason = "the overlap permissions are judged beside the active checker, and only compiler tests read them; the draft reads the certificates")
 )]
 pub(crate) mod permission;
 pub(crate) mod property;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the redundancy judgments and the request that deletes redundant source are reached only by the compiler's tests until the new checker reports redundant rejections")
+    expect(dead_code, reason = "the certificates' and effect-row entries' deletions serve the request that deletes redundant source, which only the compiler's tests reach")
 )]
 pub(crate) mod redundancy;
 pub(crate) mod relation;
 #[cfg(test)]
 mod sharing_tests;
 pub(crate) mod sources;
-#[cfg(test)]
-pub(crate) mod stand_in;
 pub(crate) mod state;
 #[cfg(test)]
 pub(crate) mod tallies;

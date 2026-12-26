@@ -1,0 +1,22 @@
+alias Item = pkg::items::Item;
+alias Status = pkg::items::Status;
+
+fn overwrite(word: &u64) -> result: unit writes(word) {
+  set word^ = 0_u64;
+  return unit;
+}
+
+fn probe(item: &Item) -> result: unit writes(item) {
+  match &item^.status {
+    Ready(count: taken) => {
+      overwrite(word: taken);
+    }
+    Closed() => {
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

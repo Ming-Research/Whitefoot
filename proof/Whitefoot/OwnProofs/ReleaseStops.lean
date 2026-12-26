@@ -21,7 +21,8 @@ Each step of the group of releases finds what it needs in what a run keeps:
   activation exists (`frameActivationsExist`).
 
 With this group the rows alone give `OwnershipStepsProgress`
-(`ownershipStepsProgress_of`).
+(`ownershipStepsProgress_of`), which `RowStops.lean` applies to the rows'
+exclusion.
 -/
 
 namespace Kernel
@@ -187,7 +188,7 @@ theorem call_return_stops (idle : (M.store.held f.act (x.redirect.map (·.2))).a
           cases step
 
 /-- A scope exit whose releases are of bindings is not stuck. -/
-theorem scope_runs {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {n : P}
+theorem scope_runs {ends : List String} {rel : List (Place × (Owned → List ObjId))} {n : P}
     (reached : ∀ p, x.reached p = p) (roots : ∀ pw ∈ rel, ∃ y, pw.1.root = .binding f.act y) :
     applyControl env M x f rest (.scopeExit ends rel n) accs eff ≠ .stop (.stuck why) := by
   intro step
@@ -379,7 +380,7 @@ theorem result_written {v : Owned} {q : Place} (reach : R.Reached m) (run : R.Ag
     ExitOthers.row_node reach running res (fun _ e => by cases e) point body
   rw [state] at state'
   obtain rfl := Option.some.inj state'
-  let d : RowContext C P Ty :=
+  let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret [v]
       reached := reach, running, point, body, atNode, ordinary, state, out, result := res, agrees
       shared := Realized.shares_of_running run.share running point body state, history := run }
@@ -629,13 +630,14 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
       cases group
 
 open Stops in
-/-- Chapter 7 excludes its reasons once the rows, the one open group, exclude
-theirs. -/
+/-- Chapter 7 excludes its reasons where the rows exclude theirs, which
+`rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
-    starts edges owners
+    starts edges owners waiting contents
     m s why path step owned
-  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts m path (free m path)
+  have premises : R.premises m := premises_of_realizes real holds consts keep walks starts waiting contents m path
+    (free m path)
   obtain ⟨site, hsite⟩ := site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩
