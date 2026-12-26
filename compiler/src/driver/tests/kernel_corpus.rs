@@ -1316,7 +1316,13 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
 
 /// Where the two tables of lowering's differ over the corpus, by case and
 /// function, each with its reason and the item that takes it.
-const TABLES_DIFFER: &[(&str, &str, &str)] = &[];
+const TABLES_DIFFER: &[(&str, &str, &str)] = &[(
+    "par2-pos-runtime-stride-range-helper.wf",
+    "rows",
+    "#480: each iteration fills its own run of `width` elements with one constant through a call. The new checker \
+     permits the loop because the writes mark their cells [PAR-4], and does not prove the runs of two iterations \
+     apart, so the cells count as shared; no split recombines a run a call marks, and the loop is lowered in order",
+)];
 
 /// How the tables of one function compare, in lines.
 #[derive(Default)]

@@ -47,12 +47,13 @@ fn a_certified_loop_shares_the_cells_its_certificate_does_not_separate() {
     let source = UNIQUE_APART
         .replace("a: &[u64], out: &[u64]", "a: &[u64], h: &[u64], out: &[u64], sums: &[u64], hist: &[u64]")
         .replace("reads(a), writes(out)", "reads(a), reads(h), writes(out), writes(sums), writes(hist)")
-        .replace("  requires forall bounded", "  requires h^.len == a^.len;\n  requires sums^.len == out^.len;\n  requires forall bounded")
+        .replace("  requires forall bounded", "  requires h^.len == a^.len;\n  requires forall bounded")
         .replace(
             "    set out^[a^[k]] = k;\n",
-            "    let e = a^[k];\n    set out^[e] = k;\n    set sums^[e] = sums^[e] +wrap k;\n    let x = h^[k];\n    if x < hist^.len {\n      set hist^[x] = hist^[x] +wrap 1_u64;\n    }\n",
+            "    set out^[a^[k]] = k;\n    let e = a^[k];\n    if e < sums^.len {\n      set sums^[e] = sums^[e] +wrap k;\n    }\n    let x = h^[k];\n    if x < hist^.len {\n      set hist^[x] = hist^[x] +wrap 1_u64;\n    }\n",
         );
-    let functions = concrete(&source);
+    // The active checker's own verdict on it is no concern here.
+    let functions = judged(&format!("{source}{MAIN}")).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
     assert_eq!(only_loop(&functions, "distinct_slots").apart, Some(Apart::Holds));
     assert_eq!(shared(&functions, "distinct_slots", 0), [false, true], "{}", report(&functions, "distinct_slots"));
 }

@@ -109,17 +109,19 @@ fn shown(split: &Split) -> String {
     shown
 }
 
-/// A function `split` whose loop runs `body` with `at` below the eight
-/// elements of `hist`, and below those of `cells` where the body names them.
+/// A function `split` whose loop runs `body` with `at` below the number of the
+/// elements of `cells`, where the body names it, and else below the eight of
+/// `hist`.
 fn looped(body: &str) -> String {
-    let body = body.lines().map(|line| format!("        {line}\n")).collect::<String>();
-    let (parameter, row, guard) = if body.contains("cells") {
+    let of_cells = body.contains("cells^");
+    let body = body.lines().map(|line| format!("      {line}\n")).collect::<String>();
+    let (parameter, row, bound) = if of_cells {
         (", cells: &Box<Array<Cell>>", ", writes(cells)", "cells^.inner.len")
     } else {
         ("", "", "8_u64")
     };
     format!(
-        "struct Cell {{\n  x: u64;\n  y: u64;\n}}\n\nfn add(cells: &Array<u64, 8>, at: u64) -> result: unit writes(cells) contract {{\n  requires at < 8_u64;\n}} {{\n  set cells^[at] = cells^[at] +wrap 1_u64;\n  return unit;\n}}\n\nfn forward(counts: &Array<u64, 8>, at: u64) -> result: unit writes(counts) contract {{\n  requires at < 8_u64;\n}} {{\n  add(cells: counts, at: at);\n  return unit;\n}}\n\nfn first(counts: &Array<u64, 8>) -> result: u64 reads(counts) {{\n  return counts^[0_u64];\n}}\n\nfn split(a: &[u64]{parameter}) -> result: u64 reads(a){row} {{\n  let count = a^.len;\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n  let one = Cell(x: 0_u64, y: 0_u64);\n  let total = 0_u64;\n  let other = 0_u64;\n  for (k in 0_u64..count) {{\n    let at = a^[k];\n    if at < 8_u64 {{\n      if at < {guard} {{\n{body}      }}\n    }}\n  }}\n  return total +wrap other;\n}}\n"
+        "struct Cell {{\n  x: u64;\n  y: u64;\n}}\n\nfn add(cells: &Array<u64, 8>, at: u64) -> result: unit writes(cells) contract {{\n  requires at < 8_u64;\n}} {{\n  set cells^[at] = cells^[at] +wrap 1_u64;\n  return unit;\n}}\n\nfn forward(counts: &Array<u64, 8>, at: u64) -> result: unit writes(counts) contract {{\n  requires at < 8_u64;\n}} {{\n  add(cells: counts, at: at);\n  return unit;\n}}\n\nfn first(counts: &Array<u64, 8>) -> result: u64 reads(counts) {{\n  return counts^[0_u64];\n}}\n\nfn split(a: &[u64]{parameter}) -> result: u64 reads(a){row} {{\n  let count = a^.len;\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n  let one = Cell(x: 0_u64, y: 0_u64);\n  let total = 0_u64;\n  let other = 0_u64;\n  for (k in 0_u64..count) {{\n    let at = a^[k];\n    if at < {bound} {{\n{body}    }}\n  }}\n  return total +wrap other;\n}}\n"
     )
 }
 
@@ -238,7 +240,7 @@ fn a_statement_gives_each_kind_of_storage_end() {
             &[Argument(0), Formation, OwnerSlot(0)],
             &[],
         ),
-        (one("held: Pair", "pure", "consume(value: move held.first);"), "one", &[], &[Argument(0), MovedOwner]),
+        (one("pair: Pair", "pure", "consume(value: move pair.first);"), "one", &[], &[Argument(0), MovedOwner]),
         (
             one("value: &Pair, fresh: Box<u64>", "writes(value)", "set value^.first = move fresh;"),
             "one",
@@ -246,7 +248,7 @@ fn a_statement_gives_each_kind_of_storage_end() {
             &[Displaced],
         ),
         (one("seed: u64", "pure", "let kept = seed;"), "one", &[], &[]),
-        (one("held: Pair", "pure", "let Pair(first: kept, ..) = move held;"), "one", &[Unknown], &[Unknown]),
+        (one("pair: Pair", "pure", "let Pair(first: kept, ..) = move pair;"), "one", &[Unknown], &[Unknown]),
         (mapped.to_owned(), "entered", &[Argument(0), Formation, Formation], &[EnteredMap]),
     ];
     for (source, name, borrowed, released) in cases {
