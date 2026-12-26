@@ -20,6 +20,8 @@ namespace Kernel
 namespace StateProof
 namespace SavedPaths
 
+open Writes
+
 variable {σ : StateSetting}
 
 /-! ## Two paths of one shape -/
@@ -113,7 +115,8 @@ theorem selected_element (S : Store) (idx : String → Option Int) (ty : σ.Ty) 
 
 theorem selected_element_of (S : Store) {idx : String → Option Int} {ty : σ.Ty} (b : RunBase) {es : List Place}
     (ks : List Place) {x : String} {rest : SPath} {q e : Place} {z : Int} {el : σ.Ty} (hz : idx x = some z)
-    (h0 : 0 ≤ z) (hel : σ.element ty = some el) (hq : es[z.toNat]? = some e) (h : placeBelow σ S idx e el rest = some q) :
+    (h0 : 0 ≤ z) (hel : σ.element ty = some el) (hq : es[z.toNat]? = some e)
+    (h : placeBelow σ S idx e el rest = some q) :
     selectedPlace σ S idx ty (.range b es ks) (.index x :: rest) = some q := by
   rw [← selected_one S idx el e []] at h
   simpa [selectedPlace, hz, h0, hel, guard, derefStep, hq] using h
@@ -327,7 +330,8 @@ theorem below_prefix (hl : StateLaws σ) {S : Store} {idx : String → Option In
   | cons s' p' =>
     rw [hp] at h4 h7
     have hne : ¬ (s' :: p').isEmpty = true := by simp
-    refine ⟨⟨a.root, a.path ++ r1⟩, r2, t1, ?_, (congrArg (Place.mk a.root) (List.append_assoc _ _ _)).symm, h7, h6⟩
+    refine ⟨⟨a.root, a.path ++ r1⟩, r2, t1, ?_, (congrArg (Place.mk a.root) (List.append_assoc _ _ _)).symm,
+      h7, h6⟩
     unfold placeBelow
     rw [if_neg hne, hw, Option.bind_some, h4]
     rfl
@@ -602,8 +606,8 @@ theorem sourceAt_plain (hin : parentIn memo' proj p = parentIn memo proj p)
 
 /-- `targetAt` of a header's target from the terms of `SourceAt`. -/
 theorem targetAt_of {st : State σ} {v : SValuation} {ver : String}
-    (kind : t.capture = .plain ∨ t.capture.isSaved = true) (hp : v.place t.root = some p) (hver : st.rootVer t.root = some ver) (hv : st.isVer ver = true)
-    (hty : st.tyOf ver = some baseTy)
+    (kind : t.capture = .plain ∨ t.capture.isSaved = true) (hp : v.place t.root = some p)
+    (hver : st.rootVer t.root = some ver) (hv : st.isVer ver = true) (hty : st.tyOf ver = some baseTy)
     (h : SourceAt (evalAll σ v st) st.tyOf S (st.projectionOf t.root) p baseTy ty t g) :
     targetAt σ st v S t g ty = true := by
   have hsrc : st.rangeSource t.root "" = ⟨t.root, st.canon "", st.projectionOf t.root⟩ := rfl
