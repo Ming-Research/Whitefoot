@@ -1369,29 +1369,36 @@ theorem lits_atoms {P : Atom → Prop} {b : SubscriptRange} {path : List Step} (
 
 /-- The bounds of a kept version's changed places are atoms of the problem. -/
 theorem range_lt {p : Problem} (hW : p.WellFormed) {n old : Nat} {changed : List ChangedShape}
-    (hd : (n, VerDef.kept old changed) ∈ p.vers) {c : ChangedShape} (hc : c ∈ changed) {b : SubscriptRange}
+    {put : Option PutValue} (hd : (n, VerDef.kept old changed put) ∈ p.vers) {c : ChangedShape} (hc : c ∈ changed) {b : SubscriptRange}
     (hb : b ∈ c.ranges) : ∀ a ∈ b.lo.atoms ++ (b.hi.map Affine.atoms).getD [], a < p.next :=
-  fun a ha => vers_lt hW hd a (show a ∈ changed.flatMap fun c =>
-    c.ranges.flatMap fun b => b.lo.atoms ++ (b.hi.map Affine.atoms).getD [] from
-    List.mem_flatMap.2 ⟨c, hc, List.mem_flatMap.2 ⟨b, hb, ha⟩⟩)
+  fun a ha => vers_lt hW hd a (List.mem_append_left _
+    (List.mem_flatMap.2 ⟨c, hc, List.mem_flatMap.2 ⟨b, hb, ha⟩⟩))
+
+/-- So are those of the path of the value put there. -/
+theorem put_lt {p : Problem} (hW : p.WellFormed) {n old : Nat} {changed : List ChangedShape} {w : PutValue}
+    (hd : (n, VerDef.kept old changed (some w)) ∈ p.vers) : ∀ a ∈ pathAtoms w.path, a < p.next :=
+  fun a ha => vers_lt hW hd a (List.mem_append_right _ ha)
 
 /-- A kept version's content along a path is that of the version it is kept
-from, or the path leads to or below a changed place. -/
+from, or the path leads to or below a changed place and the content is that of
+the value put there. -/
 theorem ver_kept {p : Problem} {I J : Interp} (hW : p.WellFormed) (hM : Model p I) (hA : Agree p.next I J)
-    {n old : Nat} {changed : List ChangedShape} (hd : (n, VerDef.kept old changed) ∈ p.vers) (q : List PathVal) :
-    J.mem n q = J.mem old q ∨ ∃ c ∈ changed, c.touches J.val q = true := by
-  cases h : changed.any (·.touches I.val q) with
-  | false =>
-    rw [hA.mem]
-    exact .inl (hM.vers _ hd q h)
-  | true =>
-    obtain ⟨c, hc, ht⟩ := List.any_eq_true.1 h
-    refine .inr ⟨c, hc, ?_⟩
-    unfold ChangedShape.touches at ht ⊢
-    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 ht
-    refine Bool.and_eq_true_iff.2 ⟨h1, List.all_eq_true.2 fun b hb => ?_⟩
-    rw [within_congr (fun a ha => hA.val a (range_lt hW hd hc hb a ha)) q]
-    exact List.all_eq_true.1 h2 b hb
+    {n old : Nat} {changed : List ChangedShape} {put : Option PutValue}
+    (hd : (n, VerDef.kept old changed put) ∈ p.vers) (q : List PathVal) :
+    J.mem n q = J.mem old q ∨ ∃ c ∈ changed, c.touches J.val q = true ∧
+      ∀ w, put = some w → J.mem n q = J.mem w.ver (w.path.map (Step.val J.val) ++ q.drop w.depth) := by
+  rw [hA.mem]
+  rcases hM.vers _ hd q with h | ⟨c, hc, ht, hput⟩
+  · exact .inl h
+  · refine .inr ⟨c, hc, ?_, fun w hw => ?_⟩
+    · unfold ChangedShape.touches at ht ⊢
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 ht
+      refine Bool.and_eq_true_iff.2 ⟨h1, List.all_eq_true.2 fun b hb => ?_⟩
+      rw [within_congr (fun a ha => hA.val a (range_lt hW hd hc hb a ha)) q]
+      exact List.all_eq_true.1 h2 b hb
+    · subst hw
+      rw [path_agree hA (put_lt hW hd)]
+      exact hput w rfl
 
 /-! ## Step 2: opening a value -/
 
@@ -1873,7 +1880,7 @@ theorem openRead_ext {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model 
                   rw [eval_var_sub_var, hJb, hE.agree.val r.atom hr.1, hrv, hver, hE.agree.mem,
                     path_agree hE.agree hr.2]
                   omega
-    | kept old changed =>
+    | kept old changed put =>
       try dsimp only
       split
       · exact ⟨J, Ext.refl h.good⟩
@@ -1885,32 +1892,83 @@ theorem openRead_ext {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model 
           obtain ⟨b, hb, hlb⟩ := List.mem_flatMap.1 hl
           exact lits_atoms (P := (· < st.next)) hr.2
             (fun a ha => Nat.lt_of_lt_of_le (range_lt hW hd hc' hb a ha) h.le) l hlb
-        refine ⟨J1, hE1.trans (Ext.same (Good.addDef hE1.good _ ?_ ?_) rfl)⟩
-        · intro cs hcs l hl a ha
-          rcases List.mem_cons.mp hcs with hcs | hcs
-          · subst hcs
-            rw [List.mem_singleton] at hl
-            subst hl
-            exact ap_sub (P := (· < st1.next)) (ap_var (Nat.lt_of_lt_of_le hr.1 hE1.le)) (ap_var ho) a ha
-          · obtain ⟨c, hc', rfl⟩ := List.mem_map.1 hcs
-            exact Nat.lt_of_lt_of_le (hreach c (List.mem_filter.1 hc').1 l hl a ha) hE1.le
-        · rcases ver_kept hW hM h.agree hd (r.path.map (Step.val J.val)) with hold | ⟨c, hc', ht⟩
-          · refine ⟨_, List.mem_cons_self, ?_⟩
-            intro l hl
-            rw [List.mem_singleton] at hl
-            subst hl
-            show (Affine.var r.atom - Affine.var o).eval J1.val = 0
-            rw [eval_var_sub_var, hJo, hE1.agree.val r.atom hr.1, hrv, hold, hE1.agree.mem,
-              path_agree hE1.agree hr.2]
-            omega
-          · unfold ChangedShape.touches at ht
-            obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 ht
-            rw [shape_val] at h1
-            refine ⟨_, List.mem_cons_of_mem _ (List.mem_map.2 ⟨c, List.mem_filter.2 ⟨hc', h1⟩, rfl⟩), ?_⟩
-            intro l hl
-            refine (holds_agree hE1.agree (hreach c hc' l hl)).mpr ?_
-            obtain ⟨b, hb, hlb⟩ := List.mem_flatMap.1 hl
-            exact lits_hold (List.all_eq_true.1 h2 b hb) l hlb
+        have hsame : LB st1.next [Lit.eq (Affine.var r.atom - Affine.var o)] := by
+          intro l hl a ha
+          rw [List.mem_singleton] at hl
+          subst hl
+          exact ap_sub (P := (· < st1.next)) (ap_var (Nat.lt_of_lt_of_le hr.1 hE1.le)) (ap_var ho) a ha
+        have hold : J.mem r.ver (r.path.map (Step.val J.val)) = J.mem old (r.path.map (Step.val J.val)) →
+            ∀ l ∈ [Lit.eq (Affine.var r.atom - Affine.var o)], l.holds J1 := by
+          intro hold l hl
+          rw [List.mem_singleton] at hl
+          subst hl
+          show (Affine.var r.atom - Affine.var o).eval J1.val = 0
+          rw [eval_var_sub_var, hJo, hE1.agree.val r.atom hr.1, hrv, hold, hE1.agree.mem,
+            path_agree hE1.agree hr.2]
+          omega
+        have hin : ∀ c ∈ changed, c.touches J.val (r.path.map (Step.val J.val)) = true →
+            c.reach r.path ∈ (changed.filter (·.covers (r.path.map Step.shape))).map (·.reach r.path) ∧
+              ∀ l ∈ c.reach r.path, l.holds J := by
+          intro c hc' ht
+          unfold ChangedShape.touches at ht
+          obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 ht
+          rw [shape_val] at h1
+          refine ⟨List.mem_map.2 ⟨c, List.mem_filter.2 ⟨hc', h1⟩, rfl⟩, fun l hl => ?_⟩
+          obtain ⟨b, hb, hlb⟩ := List.mem_flatMap.1 hl
+          exact lits_hold (List.all_eq_true.1 h2 b hb) l hlb
+        have hkept := ver_kept hW hM h.agree hd (r.path.map (Step.val J.val))
+        cases put with
+        | none =>
+          try dsimp only
+          refine ⟨J1, hE1.trans (Ext.same (Good.addDef hE1.good _ ?_ ?_) rfl)⟩
+          · intro cs hcs l hl a ha
+            rcases List.mem_cons.mp hcs with hcs | hcs
+            · subst hcs
+              exact hsame l hl a ha
+            · obtain ⟨c, hc', rfl⟩ := List.mem_map.1 hcs
+              exact Nat.lt_of_lt_of_le (hreach c (List.mem_filter.1 hc').1 l hl a ha) hE1.le
+          · rcases hkept with hk | ⟨c, hc', ht, _⟩
+            · exact ⟨_, List.mem_cons_self, hold hk⟩
+            · obtain ⟨h1, h2⟩ := hin c hc' ht
+              exact ⟨_, List.mem_cons_of_mem _ h1, fun l hl =>
+                (holds_agree hE1.agree (hreach c hc' l hl)).mpr (h2 l hl)⟩
+        | some w =>
+          try dsimp only
+          rcases hreg2 : st1.register w.ver (w.path ++ r.path.drop w.depth) with ⟨b, st2⟩
+          try dsimp only
+          have hpath : ∀ a ∈ pathAtoms (w.path ++ r.path.drop w.depth), a < st.next := by
+            intro a ha
+            rw [pathAtoms_append] at ha
+            rcases List.mem_append.mp ha with ha | ha
+            · exact Nat.lt_of_lt_of_le (put_lt hW hd a ha) h.le
+            · exact pathAtoms_drop w.depth hr.2 a ha
+          obtain ⟨J2, hE2, hb2, hJb⟩ := register_ext hE1.good
+            (fun a ha => Nat.lt_of_lt_of_le (hpath a ha) hE1.le) hreg2
+          have hE := hE1.trans hE2
+          refine ⟨J2, hE.trans (Ext.same (Good.addDef hE2.good _ ?_ ?_) rfl)⟩
+          · intro cs hcs l hl a ha
+            rcases List.mem_cons.mp hcs with hcs | hcs
+            · subst hcs
+              exact Nat.lt_of_lt_of_le (hsame l hl a ha) hE2.le
+            · obtain ⟨cs', hcs', rfl⟩ := List.mem_map.1 hcs
+              obtain ⟨c, hc', rfl⟩ := List.mem_map.1 hcs'
+              rcases List.mem_append.mp hl with hl | hl
+              · exact Nat.lt_of_lt_of_le (hreach c (List.mem_filter.1 hc').1 l hl a ha) hE.le
+              · rw [List.mem_singleton] at hl
+                subst hl
+                exact ap_sub (P := (· < st2.next)) (ap_var (Nat.lt_of_lt_of_le hr.1 hE.le)) (ap_var hb2) a ha
+          · rcases hkept with hk | ⟨c, hc', ht, hput⟩
+            · exact ⟨_, List.mem_cons_self, fun l hl => (holds_agree hE2.agree (hsame l hl)).mpr (hold hk l hl)⟩
+            · obtain ⟨h1, h2⟩ := hin c hc' ht
+              refine ⟨_, List.mem_cons_of_mem _ (List.mem_map.2 ⟨_, h1, rfl⟩), fun l hl => ?_⟩
+              rcases List.mem_append.mp hl with hl | hl
+              · exact (holds_agree hE.agree (hreach c hc' l hl)).mpr (h2 l hl)
+              · rw [List.mem_singleton] at hl
+                subst hl
+                show (Affine.var r.atom - Affine.var b).eval J2.val = 0
+                rw [eval_var_sub_var, hJb, hE.agree.val r.atom hr.1, hrv, hput w rfl, hE.agree.mem,
+                  path_agree hE.agree hpath, List.map_append, List.map_drop]
+                omega
 
 /-- One pass of step 2 keeps the state fresh and true at an extended
 valuation. -/

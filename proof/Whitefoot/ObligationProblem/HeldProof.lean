@@ -7,8 +7,9 @@ import Whitefoot.StateProof.ValuesFor
 # A read through a reference parameter that has a value
 
 `heldType` follows a read below the referent of a reference that leads to one
-place. In a frame whose reads are sourced (`FrameSources`) that place holds a
-value of the referent's type, and each field, and each element at an offset
+place, or to a range of elements. In a frame whose reads are sourced
+(`FrameSources`) that place holds a value of the referent's type, each element
+of the range one of the element type, and each field, and each element at an offset
 inside the length, is a value of its own type there (`heldType_held`). So what
 `heldFacts` states of such a read holds (`heldFacts_true`).
 -/
@@ -191,21 +192,155 @@ theorem read_typed (laws : StateLaws σ) : ∀ (o : ObservationPath), (∀ s ∈
     | every => cases h0
     | group _ => cases h0
 
+/-- An observation that begins with no field and no payload. -/
+def RunStart : ObservationPath → Prop
+  | .field _ :: _ | .payload _ _ :: _ => False
+  | _ => True
+
+theorem RunStart.append {o : ObservationPath} (h : RunStart o) (hne : o ≠ []) (x : ObservationPath) :
+    RunStart (o ++ x) := by
+  cases o with
+  | nil => exact absurd rfl hne
+  | cons s o => cases s <;> first | exact h | trivial
+
+theorem observation_ne {pos : Term → ObservationStep} {t : Term} (h : ∀ u, t = .deref u → False) :
+    t.observation pos ≠ [] := by
+  cases t with
+  | deref u => exact fun _ => h u rfl
+  | _ => simp [Term.observation]
+
+/-- A term that enters a range begins at an element of it or at its length. -/
+theorem enters_start {pos : Term → ObservationStep} (hpos : ∀ i, RunStart [pos i]) :
+    ∀ t : Term, entersRun t = true → RunStart (t.observation pos)
+  | .field t f, h => by
+    unfold entersRun at h
+    split at h
+    · cases h
+    · next hne =>
+      exact (enters_start hpos t h).append (observation_ne fun u hu => hne u hu) [.field f]
+  | .payload t v f, h => by
+    unfold entersRun at h
+    split at h
+    · cases h
+    · next hne =>
+      exact (enters_start hpos t h).append (observation_ne fun u hu => hne u hu) [.payload v f]
+  | .index t i, h => by
+    unfold entersRun at h
+    have ih := enters_start hpos t h
+    show RunStart (t.observation pos ++ [pos i])
+    by_cases hn : t.observation pos = []
+    · rw [hn]
+      exact hpos i
+    · exact ih.append hn _
+  | .measure t m, h => by
+    unfold entersRun at h
+    have ih := enters_start hpos t h
+    show RunStart (t.observation pos ++ [.measure m])
+    by_cases hn : t.observation pos = []
+    · rw [hn]
+      trivial
+    · exact ih.append hn _
+  | .deref _, _ => trivial
+  | .lit .., _ => trivial
+  | .flt .., _ => trivial
+  | .name _, _ => trivial
+  | .entry _, _ => trivial
+  | .row .., _ => trivial
+  | .add .., _ => trivial
+  | .sub .., _ => trivial
+  | .mul .., _ => trivial
+
+/-- The same of the steps from a range whose elements hold values of the
+element type. -/
+theorem run_typed (laws : StateLaws σ) {S : Store} {es : List Place} {ty : σ.Ty} (he : ElementsHeld σ S ty es)
+    (o : ObservationPath) (hs : ∀ s ∈ o, TermStep s = true) (hr : RunStart o) :
+    (observePath σ (fun _ => none) o [] ty (some (projectRange S es)) true).all
+      (fun p => p.support || p.typed) = true := by
+  obtain ⟨el, hel, hh⟩ := he
+  have typed : ∀ i x, (projectRange S es).at? [i] = some x → typedHeld σ (.owned x) el = true := by
+    intro i x hx
+    rw [projectRange_at] at hx
+    obtain ⟨p, hp, hx⟩ := rel_bind_some hx
+    rw [List.append_nil] at hx
+    have hx' : ownedAt S p = some x := hx
+    obtain ⟨w, hw, ht⟩ := hh p (List.mem_of_getElem? hp)
+    rw [hw] at hx'
+    cases hx'
+    exact ht
+  cases o with
+  | nil =>
+    have h0 : observePath σ (fun _ => none) [] [] ty (some (projectRange S es)) true =
+        (List.range (projectRange S es).partCount).map fun i =>
+          { path := [] ++ [i], value := (projectRange S es).at? [i],
+            typed := ((projectRange S es).at? [i]).all fun x => typedHeld σ (.owned x) el } := by
+      rw [observePath] <;> first | exact hel | rfl
+    rw [h0]
+    simp only [List.all_map, List.all_eq_true, Function.comp_apply, Bool.or_eq_true]
+    refine fun i _ => Or.inr ?_
+    cases hx : (projectRange S es).at? [i] with
+    | none => rfl
+    | some x => exact typed i x hx
+  | cons s o =>
+    cases s with
+    | field _ => exact False.elim hr
+    | payload _ _ => exact False.elim hr
+    | every => cases hs _ List.mem_cons_self
+    | group _ => cases hs _ List.mem_cons_self
+    | missing =>
+      rw [observe_missing]
+      rfl
+    | measure m =>
+      rw [step_length]
+      rfl
+    | index z =>
+      rw [Frozen.index_form, List.all_append, List.all_cons, Bool.and_eq_true, Bool.and_eq_true]
+      refine ⟨List.all_eq_true.2 fun p hp => ?_, rfl, ?_⟩
+      · simp only [(Frozen.wordsAt_words [] ty (some (projectRange S es)) z true p hp).2.1, Bool.true_or]
+      · unfold Frozen.belowAt
+        split
+        · next k el' hk he' =>
+          rw [hel] at he'
+          cases he'
+          have hslot : (if 0 ≤ z ∧ z.toNat < (projectRange S es).partCount then some z.toNat else none) = some k := by
+            unfold Frozen.elementSlot at hk
+            rw [hel] at hk
+            exact hk
+          split at hslot
+          · next hz =>
+            cases hslot
+            rw [projectRange_count] at hz
+            obtain ⟨w, hw, _⟩ := hh (es[z.toNat]'hz.2) (List.getElem_mem hz.2)
+            have hat : (projectRange S es).at? [z.toNat] = some w := by
+              rw [projectRange_at, List.getElem?_eq_getElem hz.2, Option.bind_some, List.append_nil]
+              exact hw
+            refine read_typed laws o (fun y hy => hs y (List.mem_cons_of_mem _ hy)) _ el _
+              (fun x hx => typedHeld_typed (typed _ x hx)) ?_
+            show ((projectRange S es).at? [z.toNat]).isSome = true
+            rw [hat]
+            rfl
+          · cases hslot
+        · rfl
+
 section Frame
 
 variable {st : State σ} {f : RelFrame σ.toRelSetting} {v : SValuation} {us : List ReadUse}
 
-/-- A reference `plainReferent` finds leads in the frame to a value of the
-type, and is sourced. -/
-theorem plainReferent_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {x : String} {a : Bool}
-    {ty : σ.Ty} (h : plainReferent st us x a = some ty) :
-    ∃ e w p ks, f.lookup x = some e ∧ σ.refValid f.history e.root = true ∧ σ.referent e.ty = some ty ∧
-      e.held = .ref p ks ∧ ownedAt (if a then f.entry else f.now) p = some w ∧
-      typedHeld σ (.owned w) ty = true ∧
+/-- A reference `heldReferent` finds leads in the frame to a value of the
+type, or to elements that hold values of its element type, and is sourced. -/
+theorem heldReferent_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {run : Bool} {x : String}
+    {a : Bool} {ty : σ.Ty} (h : heldReferent run st us x a = some ty) :
+    ∃ e w, f.lookup x = some e ∧ σ.refValid f.history e.root = true ∧ σ.referent e.ty = some ty ∧
+      captureContents (if a then f.entry else f.now) e.held = some w ∧
+      (match e.held with
+       | .ref _ _ => run = false ∧ typedHeld σ (.owned w) ty = true
+       | .range b es _ => run = true ∧ es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+          ElementsHeld σ (if a then f.entry else f.now) ty es ∧
+          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
+       | _ => False) ∧
       ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver → st.readsTarget ver = true →
         ∃ e ty, f.lookup x = some e ∧ σ.referent e.ty = some ty ∧
           SelectedSource σ st v (if a then f.entry else f.now) ver e.held ty := by
-  unfold plainReferent at h
+  unfold heldReferent at h
   split at h
   · next hc =>
     rw [Bool.and_eq_true] at hc
@@ -221,16 +356,22 @@ theorem plainReferent_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ 
         obtain ⟨r, hr, hrv⟩ := rel_bind_some hver
         obtain ⟨hav, hs⟩ := hsrc.2 u hu
         have hs' := hs a hsel
-        obtain ⟨e, ty1, w, h1, h2, h3, h4, h5, _⟩ := available_selection hsel hav
+        unfold ReadUse.available at hav
+        rw [hsel] at hav
+        obtain ⟨e, ty1, w, h1, h2, h3, h4, h5, _⟩ := hav
         rw [hroot] at h1 hs'
         obtain ⟨e', ty', h1', _, tg, hft, hat⟩ := hs' r ver hr hrv hrt.1
         rw [h1] at h1'
         cases h1'
-        -- the reference holds one place, as its target is no run
+        -- the reference holds a range just where its target is a run
         have htg : tg ∈ (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st)) := by
           rw [hft]
           exact List.mem_singleton.2 rfl
-        have hrun := List.all_eq_true.1 hrt.2 tg (List.mem_filter.1 htg).1
+        have hrun : tg.capture.isRun = run :=
+          beq_iff_eq.1 (List.all_eq_true.1 hrt.2 tg (List.mem_filter.1 htg).1)
+        obtain ⟨_, _, _, _, _, _, _, hS⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
+          (tyOf := st.tyOf) hat (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+        have hkind := kind_of_source hS
         -- the type the state gives the reference is the frame's
         have hety : st.tyOf ver = some e.ty := by
           have hmem : e ∈ f.roots := List.mem_of_find?_eq_some h1
@@ -245,23 +386,61 @@ theorem plainReferent_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ 
         rw [hety] at h
         have hty : ty1 = ty := Option.some.inj (h3.symm.trans h)
         subst hty
+        refine ⟨e, w, h1, h2, h3, h4, ?_, hs'⟩
         cases hh : e.held with
         | owned _ =>
           rw [hh] at h5
           exact h5.elim
         | ref p ks =>
-          rw [hh] at h4 h5
-          exact ⟨e, w, p, ks, h1, h2, h3, hh, h4, h5, hs'⟩
+          rw [hh] at h5 hkind
+          refine ⟨?_, h5⟩
+          rw [← hrun]
+          cases hr' : tg.capture.isRun with
+          | false => rfl
+          | true =>
+            obtain ⟨_, _, _, hc'⟩ := hkind.1 hr'
+            cases hc'
         | range b es ks =>
-          exfalso
-          rw [hh] at hat
-          obtain ⟨_, _, _, _, _, _, _, hS⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
-            (tyOf := st.tyOf) hat (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
-          rw [(kind_of_source hS).2 ⟨b, es, ks, rfl⟩] at hrun
-          exact absurd hrun (by decide)
+          rw [hh] at h5 hkind
+          exact ⟨hrun.symm.trans (hkind.2 ⟨b, es, ks, rfl⟩), h5⟩
       · cases h
     · cases h
   · cases h
+
+/-- `heldReferent_held` of one place. -/
+theorem plainReferent_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {x : String} {a : Bool}
+    {ty : σ.Ty} (h : heldReferent false st us x a = some ty) :
+    ∃ e w p ks, f.lookup x = some e ∧ σ.refValid f.history e.root = true ∧ σ.referent e.ty = some ty ∧
+      e.held = .ref p ks ∧ ownedAt (if a then f.entry else f.now) p = some w ∧
+      typedHeld σ (.owned w) ty = true := by
+  obtain ⟨e, w, h1, h2, h3, h4, h5, _⟩ := heldReferent_held hm hsrc h
+  cases hh : e.held with
+  | owned _ =>
+    rw [hh] at h5
+    exact h5.elim
+  | ref p ks =>
+    rw [hh] at h4 h5
+    exact ⟨e, w, p, ks, h1, h2, h3, hh, h4, h5.2⟩
+  | range b es ks =>
+    rw [hh] at h5
+    cases h5.1
+
+/-- `heldReferent_held` of a range. -/
+theorem runReferent_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {x : String} {a : Bool}
+    {ty : σ.Ty} (h : heldReferent true st us x a = some ty) :
+    ∃ e b es ks, f.lookup x = some e ∧ σ.refValid f.history e.root = true ∧ σ.referent e.ty = some ty ∧
+      e.held = .range b es ks ∧ ElementsHeld σ (if a then f.entry else f.now) ty es := by
+  obtain ⟨e, w, h1, h2, h3, _, h5, _⟩ := heldReferent_held hm hsrc h
+  cases hh : e.held with
+  | owned _ =>
+    rw [hh] at h5
+    exact h5.elim
+  | ref p ks =>
+    rw [hh] at h5
+    cases h5.1
+  | range b es ks =>
+    rw [hh] at h5
+    exact ⟨e, b, es, ks, h1, h2, h3, hh, h5.2.2.2.1⟩
 
 /-- A sourced read is available, and its reference points where the state
 records. -/
@@ -277,26 +456,52 @@ theorem sourced_ok (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : Fr
     exact hsrc.2 b hb
   · split at h
     · next a hsel =>
-      obtain ⟨ty, hty⟩ := Option.isSome_iff_exists.1 h
-      obtain ⟨e, w, p, ks, h1, h2, h3, h4, h5, h6, h7⟩ := plainReferent_held hm hsrc hty
+      have leads : ∃ run ty, heldReferent run st us u.root a = some ty ∧ (run = true → entersRun u.term = true) := by
+        rw [Bool.or_eq_true] at h
+        rcases h with h | h
+        · obtain ⟨ty, hty⟩ := Option.isSome_iff_exists.1 h
+          exact ⟨false, ty, hty, fun h => by cases h⟩
+        · rw [Bool.and_eq_true] at h
+          obtain ⟨ty, hty⟩ := Option.isSome_iff_exists.1 h.2
+          exact ⟨true, ty, hty, fun _ => h.1⟩
+      obtain ⟨run, ty, hty, hent⟩ := leads
+      obtain ⟨e, w, h1, h2, h3, h4, h5, h6⟩ := heldReferent_held hm hsrc hty
+      have steps : ∀ g : RelFrame σ.toRelSetting, ∀ s ∈ u.term.observation (fun i =>
+          ((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing), TermStep s = true :=
+        fun g => Frozen.obs_steps _ (fun i => by
+          show TermStep (((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing) = true
+          cases evalInt σ.toRelSetting g i <;> rfl) u.term
       refine ⟨?_, fun a' ha' => ?_⟩
       · unfold ReadUse.available
         rw [hsel]
-        refine ⟨e, ty, w, h1, h2, h3, ?_, ?_, ?_⟩
-        · rw [h4]
-          exact h5
-        · rw [h4]
-          exact h6
-        · rw [h4]
-          exact underBinders_all (fun g => read_typed laws
-            (u.term.observation fun i => ((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing)
-            (Frozen.obs_steps _ (fun i => by
-              show TermStep (((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing) = true
-              cases evalInt σ.toRelSetting g i <;> rfl) u.term) [] ty (some w)
-              (fun x hx => by cases hx; exact typedHeld_typed h6) rfl) _ _
+        refine ⟨e, ty, w, h1, h2, h3, h4, ?_, ?_⟩
+        · cases hh : e.held with
+          | owned _ =>
+            rw [hh] at h5
+            exact h5.elim
+          | ref p ks =>
+            rw [hh] at h5
+            exact h5.2
+          | range b es ks =>
+            rw [hh] at h5
+            exact h5.2
+        · cases hh : e.held with
+          | owned _ =>
+            rw [hh] at h5
+            exact h5.elim
+          | ref p ks =>
+            rw [hh] at h5
+            exact underBinders_all (fun g => read_typed laws _ (steps g) [] ty (some w)
+              (fun x hx => by cases hx; exact typedHeld_typed h5.2) rfl) _ _
+          | range b es ks =>
+            rw [hh] at h4 h5
+            cases h4
+            exact underBinders_all (fun g => run_typed laws h5.2.2.2.1 _ (steps g) (enters_start (fun i => by
+              show RunStart [((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing]
+              cases evalInt σ.toRelSetting g i <;> trivial) u.term (hent h5.1))) _ _
       · rw [hsel] at ha'
         cases ha'
-        exact h7
+        exact h6
     · cases h
 
 /-! ## Values below the referent -/
@@ -431,14 +636,14 @@ theorem below_int {i : Term} (h : evalRel σ.toRelSetting f (.cmp .le (.lit 64 f
     | int z => exact ⟨z, rfl, by simpa [evalRel, evalVal, hv, Cmp.eval] using h⟩
     | other _ => simp [evalRel, evalVal, hv] at h
 
-/-- The referent of a reference `plainReferent` finds, in the frame of a tuple
+/-- The one place a reference `heldReferent` finds leads to, in the frame of a tuple
 none of whose variables is the reference's name. -/
 theorem deref_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {x : String} {a : Bool} {ty : σ.Ty}
-    (h : plainReferent st us x a = some ty) {g : RelFrame σ.toRelSetting} (hg : g = { f with bound := g.bound })
+    (h : heldReferent false st us x a = some ty) {g : RelFrame σ.toRelSetting} (hg : g = { f with bound := g.bound })
     (hb : List.lookup x g.bound = none) :
     ∃ s q e w, readAt σ.toRelSetting g false (.deref (if a then .entry (.name x) else .name x)) =
       some (.place s q, ty, e) ∧ ownedAt s q = some w ∧ σ.typed w ty = true := by
-  obtain ⟨e, w, p, ks, h1, h2, h3, h4, h5, h6, _⟩ := plainReferent_held hm hsrc h
+  obtain ⟨e, w, p, ks, h1, h2, h3, h4, h5, h6⟩ := plainReferent_held hm hsrc h
   have h1' : g.lookup x = some e := (lookup_bound hg x).trans h1
   have h2' : σ.refValid g.history e.root = true := by
     rw [hg]
@@ -461,6 +666,57 @@ theorem deref_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f u
     show stepDeref σ.toRelSetting g false (.held e.root e.held, e.ty, true) = _
     rw [rel_stepDeref_valid h3 h2', h4] <;> rfl
 
+/-- The elements a range leads to, in the frame of a tuple none of whose
+variables is the reference's name. -/
+theorem run_deref_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {x : String} {a : Bool}
+    {ty : σ.Ty} (h : heldReferent true st us x a = some ty) {g : RelFrame σ.toRelSetting}
+    (hg : g = { f with bound := g.bound }) (hb : List.lookup x g.bound = none) :
+    ∃ s b es ks e, readAt σ.toRelSetting g false (.deref (if a then .entry (.name x) else .name x)) =
+      some (.through s (.range b es ks), ty, e) ∧ ElementsHeld σ s ty es := by
+  obtain ⟨e, b, es, ks, h1, h2, h3, h4, h5⟩ := runReferent_held hm hsrc h
+  have h1' : g.lookup x = some e := (lookup_bound hg x).trans h1
+  have h2' : σ.refValid g.history e.root = true := by
+    rw [hg]
+    exact h2
+  have h5' : ElementsHeld σ (if a then g.entry else g.now) ty es := by
+    rw [hg]
+    exact h5
+  have hn : ∀ b, readAt σ.toRelSetting g b (.name x) = some (.held e.root e.held, e.ty, false) := by
+    intro b
+    simp only [readAt, hb, h1']
+  refine ⟨if a then g.entry else g.now, b, es, ks, a, ?_, h5'⟩
+  cases a with
+  | false =>
+    show readAt σ.toRelSetting g false (.deref (.name x)) = _
+    rw [rel_readAt_deref, hn, Option.bind_some, rel_stepDeref_valid h3 h2', h4] <;> rfl
+  | true =>
+    show readAt σ.toRelSetting g false (.deref (.entry (.name x))) = _
+    rw [rel_readAt_deref, rel_readAt_entry, hn, Option.map_some, Option.bind_some]
+    show stepDeref σ.toRelSetting g false (.held e.root e.held, e.ty, true) = _
+    rw [rel_stepDeref_valid h3 h2', h4] <;> rfl
+
+theorem runType_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {bs : List Binder}
+    {gs : List Rel} (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) {t : Term} {ty : σ.Ty}
+    (h : runType st us bs t = some ty) :
+    InScope f bs gs fun g => ∃ s b es ks e,
+      readAt σ.toRelSetting g false t = some (.through s (.range b es ks), ty, e) ∧ ElementsHeld σ s ty es := by
+  have base : ∀ {x : String} {a : Bool}, (if bs.any (·.var == x) then none else heldReferent true st us x a) = some ty →
+      InScope f bs gs fun g => ∃ s b es ks e,
+        readAt σ.toRelSetting g false (.deref (if a then .entry (.name x) else .name x)) =
+          some (.through s (.range b es ks), ty, e) ∧ ElementsHeld σ s ty es := by
+    intro x a h
+    split at h
+    · cases h
+    · next hx =>
+      refine eachTuple_mono (fun g hg _ => run_deref_held hm hsrc h hg.1 ?_) _ _ (eachTuple_frame bs f hbs)
+      rw [hg.2 x (by simpa using hx), hm.2.1]
+      rfl
+  unfold runType at h
+  split at h
+  · exact base (a := false) h
+  · exact base (a := true) h
+  · cases h
+
 /-- A read `heldType` gives a type reaches a place that holds a value of it, at
 each tuple. -/
 theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
@@ -469,7 +725,7 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
     ∀ (t : Term) (ty : σ.Ty), heldType st us ask bs gs t = some ty → InScope f bs gs fun g => PlaceHeld g t ty
   | .deref t, ty, h => by
     unfold heldType at h
-    have base : ∀ {x : String} {a : Bool}, (if bs.any (·.var == x) then none else plainReferent st us x a) = some ty →
+    have base : ∀ {x : String} {a : Bool}, (if bs.any (·.var == x) then none else heldReferent false st us x a) = some ty →
         InScope f bs gs fun g => ∃ s q e w,
           readAt σ.toRelSetting g false (.deref (if a then .entry (.name x) else .name x)) = some (.place s q, ty, e) ∧
             ownedAt s q = some w ∧ σ.typed w ty = true := by
@@ -549,45 +805,87 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
     · cases h
   | .index t i, ty, h => by
     unfold heldType at h
-    obtain ⟨ty0, h0, h⟩ := rel_bind_some h
-    obtain ⟨el, he, h⟩ := rel_bind_some h
     dsimp only at h
+    have hks : InScope f bs gs fun g => ∀ r ∈ ((heldType st us ask bs gs i).map fun e => heldRels σ e i).getD [],
+        evalRel σ.toRelSetting g r = some true := by
+      cases hi : heldType st us ask bs gs i with
+      | none =>
+        refine InScope.of_all hbs fun g r hr => ?_
+        simp at hr
+      | some e => exact (heldType_held laws hm hsrc hask hbs i e hi).mono fun g hg => heldRels_true laws hg
     split at h
-    · next hc =>
-      have hel : el = ty := Option.some.inj h
-      subst hel
-      rw [Bool.and_eq_true] at hc
-      have H := heldType_held laws hm hsrc hask hbs t ty0 h0
-      have hks : InScope f bs gs fun g => ∀ r ∈ ((heldType st us ask bs gs i).map fun e => heldRels σ e i).getD [],
-          evalRel σ.toRelSetting g r = some true := by
-        cases hi : heldType st us ask bs gs i with
-        | none =>
-          refine InScope.of_all hbs fun g r hr => ?_
-          simp at hr
-        | some e => exact (heldType_held laws hm hsrc hask hbs i e hi).mono fun g hg => heldRels_true laws hg
-      have a1 := inScope_true (hask _ _ (knownAt_owed hks) hc.1)
-      have a2 := inScope_true (hask _ _ (knownAt_owed ((H.and hks).mono fun g hg r hr =>
-        (List.mem_append.1 hr).elim (lenBelow_held laws hg.1 he r) (hg.2 r))) hc.2)
-      refine ((H.and a1).and a2).mono fun g hg => ?_
-      obtain ⟨⟨H, a1⟩, a2⟩ := hg
-      obtain ⟨z, hz, hz0⟩ := below_int a1
-      obtain ⟨_, s, q, e, w, hr, ho, ht⟩ := H
-      obtain ⟨n, hn, _⟩ := laws.measure_present ty0 "len" w ht (laws.element_len ty0 el he)
-      have hl := lenBelow_val laws hr ho hn
-      have hzn : z < n := by simpa [evalRel, hz, hl, Cmp.eval] using a2
-      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty0 el w z n ht he hn hz0 hzn)
-      have hp : (ObservationStep.index z).part σ w ty0 = some (σ.toRelSetting.slotPath ty0 k, el) := by
-        simp only [ObservationStep.part, he, hk]
-      obtain ⟨w', ha⟩ := Option.isSome_iff_exists.1 (laws.part_present ty0 el w (.index z) _ ht hp)
-      obtain ⟨h2, h3⟩ := place_part (pre := σ.toRelSetting.slotsPath ty0) ho ha
-      refine ⟨rel_evalVal_index _ g t i, s, _, e, w', ?_, h3, part_typed laws ht hp ha⟩
-      have hi : (evalVal σ.toRelSetting g i).bind Val.asInt = some z := by
-        rw [hz]
-        rfl
-      rw [rel_readAt_index_some _ _ hi, hr, Option.bind_some]
-      have hv : (Cursor.place s q).value? = some w := (Frozen.place_value s q).trans ho
-      simp only [stepIndex, he, hv, hk, h2, Option.map_some]
-    · cases h
+    · next ty0 h0 =>
+      obtain ⟨el, he, h⟩ := rel_bind_some h
+      split at h
+      · next hc =>
+        have hel : el = ty := Option.some.inj h
+        subst hel
+        unfold insideLen at hc
+        rw [Bool.and_eq_true] at hc
+        have H := runType_held (gs := gs) hm hsrc hbs h0
+        -- a range has a length, the number of its elements
+        have len : ∀ {g : RelFrame σ.toRelSetting} {s : Store} {b : Place} {es ks : List Place} {e : Bool},
+            readAt σ.toRelSetting g false t = some (.through s (.range b es ks), ty0, e) →
+              evalVal σ.toRelSetting g (.measure t "len") = some (.int es.length) := by
+          intro g s b es ks e hr
+          rw [rel_evalVal_measure, hr]
+          rfl
+        have a1 := inScope_true (hask _ _ (knownAt_owed hks) hc.1)
+        have a2 := inScope_true (hask _ _ (knownAt_owed ((H.and hks).mono fun g hg r hr =>
+          (List.mem_append.1 hr).elim (fun hr => by
+            obtain ⟨_, _, _, _, _, hr', _⟩ := hg.1
+            rw [List.mem_singleton.1 hr]
+            exact paired_true (len hr')) (hg.2 r))) hc.2)
+        refine ((H.and a1).and a2).mono fun g hg => ?_
+        obtain ⟨⟨⟨s, b, es, ks, e, hr, el', he', held⟩, a1⟩, a2⟩ := hg
+        rw [he] at he'
+        cases he'
+        obtain ⟨z, hz, hz0⟩ := below_int a1
+        have hl := len hr
+        have hzn : z < es.length := by simpa [evalRel, hz, hl, Cmp.eval] using a2
+        have hlt : z.toNat < es.length := by omega
+        obtain ⟨w, hw, ht⟩ := held (es[z.toNat]'hlt) (List.getElem_mem hlt)
+        refine ⟨rel_evalVal_index _ g t i, s, es[z.toNat]'hlt, e, w, ?_, hw, typedHeld_typed ht⟩
+        have hi : (evalVal σ.toRelSetting g i).bind Val.asInt = some z := by
+          rw [hz]
+          rfl
+        rw [rel_readAt_index_some _ _ hi, hr, Option.bind_some]
+        have hd : derefStep (.range b es ks) (.index z.toNat) = some (.inl (es[z.toNat]'hlt)) := by
+          simp only [derefStep, List.getElem?_eq_getElem hlt, Option.map_some]
+        simp only [stepIndex, he, hd, hz0, Frozen.get_of_owned hw, decide_true, Bool.and_self, ite_true]
+      · cases h
+    · obtain ⟨ty0, h0, h⟩ := rel_bind_some h
+      obtain ⟨el, he, h⟩ := rel_bind_some h
+      split at h
+      · next hc =>
+        have hel : el = ty := Option.some.inj h
+        subst hel
+        unfold insideLen at hc
+        rw [Bool.and_eq_true] at hc
+        have H := heldType_held laws hm hsrc hask hbs t ty0 h0
+        have a1 := inScope_true (hask _ _ (knownAt_owed hks) hc.1)
+        have a2 := inScope_true (hask _ _ (knownAt_owed ((H.and hks).mono fun g hg r hr =>
+          (List.mem_append.1 hr).elim (lenBelow_held laws hg.1 he r) (hg.2 r))) hc.2)
+        refine ((H.and a1).and a2).mono fun g hg => ?_
+        obtain ⟨⟨H, a1⟩, a2⟩ := hg
+        obtain ⟨z, hz, hz0⟩ := below_int a1
+        obtain ⟨_, s, q, e, w, hr, ho, ht⟩ := H
+        obtain ⟨n, hn, _⟩ := laws.measure_present ty0 "len" w ht (laws.element_len ty0 el he)
+        have hl := lenBelow_val laws hr ho hn
+        have hzn : z < n := by simpa [evalRel, hz, hl, Cmp.eval] using a2
+        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty0 el w z n ht he hn hz0 hzn)
+        have hp : (ObservationStep.index z).part σ w ty0 = some (σ.toRelSetting.slotPath ty0 k, el) := by
+          simp only [ObservationStep.part, he, hk]
+        obtain ⟨w', ha⟩ := Option.isSome_iff_exists.1 (laws.part_present ty0 el w (.index z) _ ht hp)
+        obtain ⟨h2, h3⟩ := place_part (pre := σ.toRelSetting.slotsPath ty0) ho ha
+        refine ⟨rel_evalVal_index _ g t i, s, _, e, w', ?_, h3, part_typed laws ht hp ha⟩
+        have hi : (evalVal σ.toRelSetting g i).bind Val.asInt = some z := by
+          rw [hz]
+          rfl
+        rw [rel_readAt_index_some _ _ hi, hr, Option.bind_some]
+        have hv : (Cursor.place s q).value? = some w := (Frozen.place_value s q).trans ho
+        simp only [stepIndex, he, hv, hk, h2, Option.map_some]
+      · cases h
   | .lit .., _, h => by unfold heldType at h; cases h
   | .flt .., _, h => by unfold heldType at h; cases h
   | .name _, _, h => by unfold heldType at h; cases h

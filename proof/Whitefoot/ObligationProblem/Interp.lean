@@ -38,6 +38,39 @@ def fieldsMem (L : Labels) (g : String → Mem) : List (SStep × String) → Mem
   | [], _ | _ :: _, [] => 0
   | (s, y) :: rest, a :: q => if labelStep L s = some a then g y q else fieldsMem L g rest (a :: q)
 
+/-- The length of the container some fields of a node lead to, `g` giving what
+each node holds; 0 where none is named. -/
+def lenVal (L : Labels) (g : String → Mem) : Option (String × List String) → Int
+  | none => 0
+  | some e => g e.1 (stepsOf L g (e.2.map .field) ++ [.sel ((labelAt L (.measure "len")).getD L.length)])
+
+/-- An offset's value. -/
+def ZBound.val (L : Labels) (g : String → Mem) (b : ZBound) : Int :=
+  b.names.foldr (fun x z => g x [] + z) (lenVal L g b.len + b.off)
+
+/-- Whether a step of a path is one of a changed place's. -/
+def ZoneStep.meets (L : Labels) (val : ZBound → Int) : ZoneStep → PathVal → Bool
+  | .field f, s => s.shape == some ((labelAt L (.field f)).getD L.length)
+  | .any, s => s.shape == none
+  | .span lo hi, .sub x => decide (val lo ≤ x) && hi.all fun h => decide (x < val h)
+  | .span _ _, .sel _ => false
+
+def meetsAll (L : Labels) (val : ZBound → Int) : List ZoneStep → List PathVal → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | st :: S, s :: q => st.meets L val s && meetsAll L val S q
+
+/-- Whether a path leads to or below a changed place, or reads the word it is. -/
+def Zone.hits (σ : StateSetting) (L : Labels) (val : ZBound → Int) (ty : σ.Ty) (z : Zone) (q : List PathVal) : Bool :=
+  meetsAll L val z.steps q && match z.word with
+    | none => true
+    | some (m, bs) =>
+      match q[z.steps.length]? with
+      | none => false
+      | some s => (wordReaders σ L (zoneTy σ ty z.steps) m).contains s.shape && match s, bs with
+        | .sub x, some bs => bs.any fun b => decide (val b ≤ x)
+        | _, _ => true
+
 /-- What a node without an owned value holds, by its definition. -/
 def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g : String → Mem) (n : SNode σ) : Mem :=
   match E.copyOf n with
@@ -66,7 +99,7 @@ def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g
       match E.headerKept n with
       | some k => fun q => if k.2.any (·.covers (q.map PathVal.shape)) then 0 else g k.1 q
       | none => fun _ => 0
-    | .ver (.region old ..) | .ver (.stored old ..) => g old
+    | .ver (.region old ..) | .ver (.stored old ..) | .ver (.slots old ..) => g old
     | _ => fun _ => 0
 
 /-- What a node holds, over what the nodes it names hold. -/
@@ -173,6 +206,7 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
       · split
         · next k hk => rw [h k.1 (headerKept_reads hk)]
         · rfl
+      · exact h _ List.mem_cons_self
       · exact h _ List.mem_cons_self
       · exact h _ List.mem_cons_self
       · rfl

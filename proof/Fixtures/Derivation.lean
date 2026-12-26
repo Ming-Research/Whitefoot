@@ -357,6 +357,22 @@ def changedIn (lo : Affine) (hi : Option Affine) : ChangedShape :=
 #guard !rangeKeeps [{ path := [none, none], ranges := [{ position := 1, lo := 2, hi := some 5 }] }]
   [ofCmp .lt (v 3) 2] [.sub (v 3), .sub (v 2)]
 
+-- Version 2, atom 4 its read, holds 1 and is put at one of the places 2 to 4:
+-- an integer there is 1 or the 6 it was, and one elsewhere is 6.
+def putKeeps (hi : Int) (facts : List Lit) : Bool :=
+  let p := headerRead [] [.sub (v 2)]
+  let one : Problem :=
+    { p with
+      facts := p.facts ++ ([], .eq (v 4 - 1)) :: facts.map ([], ·)
+      reads := p.reads ++ [⟨4, 2, []⟩]
+      vers := [(1, .kept 0 [changedIn 2 (some 5)] (some ⟨2, [], 1⟩))]
+      goal := .rel (.le (v 1 - Affine.ofConst hi))
+      next := 5 }
+  outcome one == some .proved
+#guard putKeeps 6 []
+#guard !putKeeps 5 []
+#guard !putKeeps 1 [ofCmp .eq (v 2) 3]
+
 /-! ## Computed truth values -/
 
 /-- The truth value with the tag `t` is `True`, whose number is 0. -/

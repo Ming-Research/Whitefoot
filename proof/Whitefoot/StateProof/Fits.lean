@@ -301,6 +301,40 @@ theorem slotPlaces_slots {sub : Subscript} {b : Place} {h c : Nat} {offs : List 
   obtain ⟨j, _, rfl⟩ := List.mem_map.1 hp
   exact ⟨_, rfl⟩
 
+/-- An interval of the storage at a place selects its slots from the lower
+offset up to the upper one. -/
+theorem interval_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.rangeCells = some tc) {s : Store}
+    {b b' : Place} {ty : σ.Ty} {memo : List (String × Option Held)} {mode : RangeMode} {lo hi : String} {es : List Place}
+    (hsel : selectorPlaces tc s b ty (contentIn memo) (.interval mode lo hi none) = some (.elems b' es)) :
+    b' = b ∧ tc.rangeKind ty ≠ none ∧ ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
+      0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] := by
+  have laws := hl.run_slots tc ty hcells
+  simp only [selectorPlaces] at hsel
+  obtain ⟨l, hlo, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨u, hhi, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨⟨src, n⟩, hsrc, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+  obtain ⟨z1, hz1, h1, rfl⟩ := offsetIn_index hlo
+  obtain ⟨z2, hz2, h2, rfl⟩ := offsetIn_index hhi
+  have hle : z1.toNat ≤ z2.toNat ∧ z2.toNat ≤ n := of_guard_some hg
+  simp only [intervalSource] at hsrc
+  obtain ⟨_, hk, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
+  obtain ⟨⟨n', hd, cp⟩, hdes, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
+  have he : (Sel.one b, n') = (src, n) := Option.some.inj hsrc
+  cases he
+  have hkind : tc.rangeKind ty ≠ none := fun hn => by
+    have h3 := beq_iff_eq.1 (of_guard_some hk)
+    rw [hn] at h3
+    cases h3
+  have hsel' : (descriptor s b).map (fun (_, h, c) => Sel.elems b (slotPlaces (tc.subscript ty) b h c
+      (offsets z1.toNat z2.toNat))) = some (.elems b' es) := hsel
+  rw [hdes] at hsel'
+  have he : Sel.elems b (slotPlaces (tc.subscript ty) b hd cp (offsets z1.toNat z2.toNat)) = .elems b' es :=
+    Option.some.inj hsel'
+  cases he
+  exact ⟨rfl, hkind, z1, z2, hz1, hz2, h1, by omega, List.map_congr_left fun j _ =>
+    congrArg (fun k => b.below (Layout.slotPath k)) ((laws.2 hkind).2 hd cp j)⟩
+
 theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.rangeCells = some tc) {s : Store}
     {b : Place} {ty : σ.Ty} {memo : List (String × Option Held)} {c : Capture} {g : Held}
     (hval : c.parent? = none → ∃ w, σ.typed w ty = true)
@@ -315,39 +349,22 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
   clear h
   cases c with
   | interval mode lo hi parent =>
-    simp only [selectorPlaces] at hsel
-    obtain ⟨l, hlo, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-    obtain ⟨u, hhi, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-    obtain ⟨⟨src, n⟩, hsrc, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-    obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-    obtain ⟨z1, hz1, h1, rfl⟩ := offsetIn_index hlo
-    obtain ⟨z2, hz2, h2, rfl⟩ := offsetIn_index hhi
-    have hle : z1.toNat ≤ z2.toNat ∧ z2.toNat ≤ n := of_guard_some hg
     cases parent with
     | none =>
-      simp only [intervalSource] at hsrc
-      obtain ⟨_, hk, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
-      obtain ⟨⟨n', hd, cp⟩, hdes, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
-      have he : (Sel.one b, n') = (src, n) := Option.some.inj hsrc
-      cases he
-      have hkind : tc.rangeKind ty ≠ none := fun hn => by
-        have h3 := beq_iff_eq.1 (of_guard_some hk)
-        rw [hn] at h3
-        cases h3
-      have hsel' : (descriptor s b).map (fun (_, h, c) => Sel.elems b (slotPlaces (tc.subscript ty) b h c
-          (offsets z1.toNat z2.toNat))) = some (.elems b' es) := hsel
-      rw [hdes] at hsel'
-      have he : Sel.elems b (slotPlaces (tc.subscript ty) b hd cp (offsets z1.toNat z2.toNat)) = .elems b' es :=
-        Option.some.inj hsel'
-      cases he
+      obtain ⟨_, hkind, l, u, h1, h2, h3, h4, h5⟩ := interval_run hl hcells hsel
       have hres : ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧
-          σ.slotsPath ty = [Layout.slots] ∧
-          slotPlaces (tc.subscript ty) b hd cp (offsets z1.toNat z2.toNat) =
-            (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] :=
-        ⟨z1, z2, hz1, hz2, h1, by omega, laws.1 (Or.inl hkind) (hval rfl), List.map_congr_left fun j _ =>
-          congrArg (fun k => b.below (Layout.slotPath k)) ((laws.2 hkind).2 hd cp j)⟩
+          σ.slotsPath ty = [Layout.slots] ∧ es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] :=
+        ⟨l, u, h1, h2, h3, h4, laws.1 (Or.inl hkind) (hval rfl), h5⟩
       exact hres
     | some ref =>
+      simp only [selectorPlaces] at hsel
+      obtain ⟨l, hlo, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+      obtain ⟨u, hhi, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+      obtain ⟨⟨src, n⟩, hsrc, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+      obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+      obtain ⟨z1, hz1, h1, rfl⟩ := offsetIn_index hlo
+      obtain ⟨z2, hz2, h2, rfl⟩ := offsetIn_index hhi
+      have hle : z1.toNat ≤ z2.toNat ∧ z2.toNat ≤ n := of_guard_some hg
       simp only [intervalSource] at hsrc
       cases hr : contentIn memo ref with
       | none => rw [hr] at hsrc; cases hsrc
@@ -685,28 +702,48 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
   rw [hplace, hrt]
   exact h2 r
 
-theorem runPartOf_parts {memo : List (String × Option Held)} {parent lo hi : String} {g : Held}
-    (h : runPartOf (contentIn memo) parent lo hi = some g) :
-    ∃ b es ks l u, contentIn memo parent = some (.range b es ks) ∧ contentIndex memo lo = some l ∧
-      contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es.length ∧
-      g = .range b ((es.drop l.toNat).take (u.toNat - l.toNat)) ks := by
+theorem runPartOf_parts (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.rangeCells = some tc) {s : Store}
+    {ty : Option σ.Ty} {mode : RangeMode} {memo : List (String × Option Held)} {parent lo hi : String} {g : Held}
+    (h : runPartOf tc s ty mode (contentIn memo) parent lo hi = some g) :
+    ∃ b es ks l u, g = .range b es ks ∧ contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
+      0 ≤ l ∧ l ≤ u ∧
+      ((∃ es', contentIn memo parent = some (.range b es' ks) ∧ u ≤ Int.ofNat es'.length ∧
+          es = (es'.drop l.toNat).take (u.toNat - l.toNat)) ∨
+        (contentIn memo parent = some (.ref b ks) ∧
+          es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j])) := by
   unfold runPartOf at h
-  split at h
-  · next b es ks hp =>
+  obtain ⟨c, hp, h⟩ := Option.bind_eq_some_iff.1 h
+  cases c with
+  | owned _ => cases h
+  | range b es ks =>
+    dsimp only at h
     split at h
     · next l hlo =>
       split at h
       · next u hhi =>
         obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨h1, h2, h3⟩ := of_guard_some hg
-        exact ⟨b, es, ks, l, u, hp, index_of hlo, index_of hhi, h1, h2, h3, (Option.some.inj h).symm⟩
+        exact ⟨b, _, ks, l, u, (Option.some.inj h).symm, index_of hlo, index_of hhi, h1, h2, Or.inl ⟨es, hp, h3, rfl⟩⟩
       · cases h
     · cases h
-  · cases h
+  | ref p ks =>
+    dsimp only at h
+    obtain ⟨t, _, h⟩ := Option.bind_eq_some_iff.1 h
+    split at h
+    · next b es ks' hsel =>
+      cases h
+      unfold selectionAt at hsel
+      split at hsel
+      · next b' es' hpl =>
+        cases hsel
+        obtain ⟨rfl, _, l, u, h1, h2, h3, h4, h5⟩ := interval_run hl hcells hpl
+        exact ⟨_, _, ks, l, u, rfl, h1, h2, h3, h4, Or.inr ⟨hp, h5⟩⟩
+      · cases hsel
+    · cases h
 
-/-- The part of a run a formation captures is the part of that run its target
-says [REF-4]. -/
-theorem sliceAt_fits {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name ref lo hi : String} {mode : RangeMode}
+/-- The run a formation takes through a reference is the one its target says
+[REF-4]. -/
+theorem sliceAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name ref lo hi : String} {mode : RangeMode}
     {ty : σ.Ty} {extent : Term} (h : sliceAt σ st v a name ref mode lo hi ty extent = true) :
     ∃ g, v.own name = some g ∧ ∀ (t : RefTarget) (m : RangeMode),
       t.capture = .interval m (st.canon lo) (st.canon hi) (some (st.canon ref)) →
@@ -715,16 +752,20 @@ theorem sliceAt_fits {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name r
   dsimp only at h
   split at h
   · next target b es ks _ hpart =>
+    obtain ⟨tc, hcells, hpart⟩ := Option.bind_eq_some_iff.1 hpart
     simp only [Bool.and_eq_true] at h
     refine ⟨_, sameHeld_eq h.1.2, fun t m ht => ?_⟩
-    obtain ⟨b1, es1, ks1, l, u, hp, hlo, hhi, h1, h2, h3, he⟩ := runPartOf_parts hpart
+    obtain ⟨_, _, _, l, u, he, hlo, hhi, h1, h2, h3⟩ := runPartOf_parts hl hcells hpart
     cases he
     unfold RefTarget.fits
     rw [ht]
     dsimp only
-    rw [hp, hlo, hhi]
-    dsimp only
-    exact decide_eq_true ⟨rfl, h1, h2, h3, rfl⟩
+    rw [hlo, hhi]
+    rcases h3 with ⟨es', hp, h3, h4⟩ | ⟨hp, h4⟩
+    · rw [hp]
+      exact decide_eq_true ⟨rfl, h1, h2, h3, h4⟩
+    · rw [hp]
+      exact decide_eq_true ⟨rfl, h1, h2, h4⟩
   · cases h
 
 /-! ### A saved reference -/
@@ -748,24 +789,6 @@ theorem versionPath_range {src : RangeSource} {c : String} (hs : src.projection 
       cases h
     | some x =>
       exact List.any_eq_true.2 ⟨x, List.mem_of_find?_eq_some hf, List.find?_some (p := fun y : Place => y.covers q) hf⟩
-
-theorem relative_range {src : RangeSource} {c : String} (hs : src.projection = some c) {base : Option Place}
-    {parent : Held} {q : Place} (h : (src.relative base (some parent) q).isSome = true) :
-    ∃ b es ks, parent = .range b es ks ∧ (es.any fun x => x.covers q) = true := by
-  unfold RangeSource.relative at h
-  rw [hs] at h
-  cases parent with
-  | owned _ => cases h
-  | ref _ _ => cases h
-  | range b es ks =>
-    refine ⟨b, es, ks, rfl, ?_⟩
-    dsimp only at h
-    obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 h
-    obtain ⟨_, hg, _⟩ := Option.bind_eq_some_iff.1 h
-    refine List.any_eq_true.2 ⟨q, List.idxOf_lt_length_iff.1 (of_guard_some hg), ?_⟩
-    have h1 := covers_append q []
-    rw [List.append_nil] at h1
-    exact h1
 
 /-- A place below the one a target's path names in a store lies where the
 target says. -/
@@ -840,7 +863,7 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     obtain ⟨_, _, _, parent, hpar, ⟨q0, hk, hcov⟩, _, hall⟩ := hs
     refine List.all_eq_true.2 fun q hq => ?_
     obtain ⟨h1, _, h3⟩ := hall q hq
-    refine leadsTo_of hl hpar hk ?_ fun c hc => relative_range (src := ⟨t.root, "", t.projection⟩) hc (h3 "")
+    refine leadsTo_of hl hpar hk ?_ fun c hc => versionPath_range (src := ⟨t.root, "", t.projection⟩) hc (h3 "")
     obtain ⟨r1, rfl⟩ := covers_split hcov
     obtain ⟨r2, rfl⟩ := covers_split h1
     have h4 := covers_append q0 (r1 ++ r2)

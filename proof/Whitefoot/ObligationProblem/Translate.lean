@@ -1244,6 +1244,203 @@ def Env.headerKept (E : Env σ) (n : SNode σ) : Option (String × List Der.Chan
     else none
   | _ => none
 
+/-! ### The places a write or a call through a range changes -/
+
+/-- An offset of an element: a constant, the integers some values are, and the
+length of the window some fields of a version lead to. -/
+structure ZBound where
+  names : List String := []
+  off : Int := 0
+  len : Option (String × List String) := none
+  deriving DecidableEq
+
+def ZBound.plus (b : ZBound) (x : String) : ZBound := { b with names := x :: b.names }
+
+def ZBound.next (b : ZBound) : ZBound := { b with off := b.off + 1 }
+
+/-- A step of a changed place: a field, any element, or the elements of some
+offsets. -/
+inductive ZoneStep where
+  | field (f : String)
+  | any
+  | span (lo : ZBound) (hi : Option ZBound)
+
+def ZoneStep.exactly (b : ZBound) : ZoneStep := .span b (some b.next)
+
+/-- What a step may change of a version's root: what lies at and below the
+place the steps lead to, or the word of a measure of the value there. A new
+length bears on the elements from the offsets given on, which one of the two
+lengths does not admit. -/
+structure Zone where
+  steps : List ZoneStep
+  word : Option (String × Option (List ZBound)) := none
+
+/-- Where the elements of a run lie: the container a path of the version `ver`
+leads to, and the offsets there. -/
+structure RunAt where
+  root : String
+  ver : String
+  path : SPath
+  lo : ZBound
+  hi : ZBound
+
+/-- The runs a range reference may refer to. There are none for a reference
+whose target is no interval. -/
+def Env.runsOf (E : Env σ) : Nat → String → Option (List RunAt)
+  | 0, _ => none
+  | n + 1, x =>
+    match E.st.node? (E.holder x) with
+    | some ⟨_, .ver (.joined _ ins), _⟩ => (ins.mapM fun y => E.runsOf n y).map List.flatten
+    | some ⟨_, .val (.ref ts), _⟩ => (ts.mapM fun (t : RefTarget) =>
+        (match t.capture, t.projection with
+        | .interval _ l h none, none =>
+          some [{ root := t.root, ver := t.ver, path := t.path, lo := { names := [l] }, hi := { names := [h] } }]
+        | .interval _ l h (some r), none =>
+          (E.runsOf n r).map fun (us : List RunAt) =>
+            us.map fun (u : RunAt) => { u with lo := u.lo.plus l, hi := u.lo.plus h }
+        | _, _ => none : Option (List RunAt))).map List.flatten
+    | _ => none
+
+/-- The steps of a path, `tail` those of the value it leads to. The element a
+subscript selects lies at its offset in each type a range is formed of, and is
+any in another, whose content may have moved it; and what a variant's field
+leads to is the whole value, whose variant may be another. -/
+def runSteps (σ : StateSetting) (tail : σ.Ty → List ZoneStep) : σ.Ty → SPath → List ZoneStep
+  | ty, [] => tail ty
+  | ty, .field f :: rest =>
+    match σ.field ty f with
+    | some e => .field f :: runSteps σ tail e.2 rest
+    | none => []
+  | _, .payload _ _ :: _ => []
+  | ty, .index x :: rest =>
+    match σ.element ty with
+    | some el => (if slotIsOffset σ ty then ZoneStep.exactly { names := [x] } else .any) :: runSteps σ tail el rest
+    | none => []
+
+/-- The fields `more` starts with, below a value of type `ty`, where that is
+the type `r` they are read at. -/
+def fieldsBelow (σ : StateSetting) (ty : σ.Ty) (r : Option σ.Ty) (more : SPath) : List ZoneStep :=
+  if r.any (fun t => σ.sameTy t ty) && (fieldsAt σ ty (fieldSteps more)).isSome then (fieldSteps more).map .field else []
+
+/-- The part of a run at the offset `k`, or all of it, and the fields below. -/
+def RunAt.zone (u : RunAt) (σ : StateSetting) (ty : σ.Ty) (el : Option σ.Ty) (k : Option String) (more : SPath) : Zone :=
+  { steps := runSteps σ (fun cty =>
+      match σ.element cty with
+      | some e =>
+        (if slotIsOffset σ cty then
+          match k with
+          | some x => ZoneStep.exactly (u.lo.plus x)
+          | none => .span u.lo (some u.hi)
+        else .any) :: fieldsBelow σ e el more
+      | none => []) ty u.path }
+
+/-- The version a write or a call through a range makes its own from, the
+reference, the offset in the run where the step names one, and the path below
+the element. -/
+def runWrite (n : SNode σ) : Option (String × RangeSource × Option String × SPath) :=
+  match n.kind with
+  | .ver (.slots old src (.index k :: rest) _) => some (old, src, some k, rest)
+  | .ver (.region old _ src ⟨.index k :: rest, sel, suffix⟩) => some (old, src, some k, rowSteps ⟨rest, sel, suffix⟩)
+  | .ver (.region old _ src _) => some (old, src, none, [])
+  | _ => none
+
+/-- The version such a step's version keeps the content of, and the places
+where it does not [STATE-3]. -/
+def Env.runZones (E : Env σ) (n : SNode σ) : Option (String × List Zone) :=
+  (runWrite n).bind fun w =>
+    if w.2.1.projection.isNone && (E.st.tyOf w.1).any (σ.sameTy n.ty) &&
+        ((σ.element n.ty).isNone || !(σ.slotsPath n.ty).isEmpty) then
+      (E.runsOf E.st.nodes.length w.2.1.ref).bind fun us =>
+        if us.all fun u => u.root == w.2.1.root && (E.st.tyOf u.ver).any (σ.sameTy n.ty) then
+          some (w.1, us.map fun u =>
+            u.zone σ n.ty (((E.st.tyOf w.2.1.ref).bind σ.referent).bind σ.element) w.2.2.1 w.2.2.2)
+        else none
+    else none
+
+/-- Whether a name's node is a value that has a content of its own. -/
+def Env.holdsValue (E : Env σ) (y : String) : Bool :=
+  match E.st.node? y with
+  | some ⟨_, .val _, ty⟩ =>
+    E.typed.contains y || E.made.contains y || (E.valued [] y && (defaultHeld σ ty).isSome)
+  | _ => false
+
+/-- The value a write through a range puts at its place, and the number of
+steps to it, where that is a part of an element fields alone lead to. That the
+element the run has at an offset is one the container admits is no fact of the
+state, so a read at the place is the old one or that value. -/
+def Env.runPut (E : Env σ) (n : SNode σ) : Option (String × Nat) :=
+  match n.kind with
+  | .ver (.slots _ src (.index _ :: rest) (.value y)) =>
+    (E.runsOf E.st.nodes.length src.ref).bind fun us => us.head?.bind fun u0 =>
+      if rest.all isField && E.holdsValue y && us.all (fun u => u.path.length == u0.path.length &&
+          u.path.all (fun s => match s with | .payload _ _ => false | _ => true) &&
+          (((E.st.tyOf src.ref).bind σ.referent).bind σ.element).any fun e =>
+            ((pathTy σ n.ty u.path).bind σ.element).any (σ.sameTy e) &&
+              (pathTy σ e rest).any fun t => (E.st.tyOf y).any (σ.sameTy t)) then
+        some (y, u0.path.length + 1 + rest.length)
+      else none
+  | _ => none
+
+def putTr (E : Env σ) : Option (String × Nat) → Tr σ (Option Der.PutValue)
+  | none => .ok none
+  | some w => do
+    let v ← E.ver (.node w.1)
+    return some { ver := v, path := [], depth := w.2 }
+
+def lenTr (E : Env σ) : Option (String × List String) → Tr σ Affine
+  | none => .ok (Affine.ofConst 0)
+  | some e => do
+    let v ← E.ver (.node e.1)
+    let p ← pathTr E (e.2.map .field)
+    let n ← E.label (.measure "len")
+    let a ← E.key (.read v (p ++ [.sel n]))
+    return Affine.var a
+
+/-- An offset over the problem's atoms. -/
+def boundTr (E : Env σ) (b : ZBound) : Tr σ Affine := do
+  let l ← lenTr E b.len
+  let as ← b.names.mapM fun x => do
+    let v ← E.ver (.node x)
+    E.key (.read v [])
+  return as.foldr (fun a e => Affine.var a + e) (l + Affine.ofConst b.off)
+
+def ZoneStep.shape (L : Labels) : ZoneStep → Option Nat
+  | .field f => some ((labelAt L (.field f)).getD L.length)
+  | _ => none
+
+def upperTr (E : Env σ) : Option ZBound → Tr σ (Option Affine)
+  | none => .ok none
+  | some h => (boundTr E h).map some
+
+/-- The ranges of a place's subscripts, the first step at the position `i`. -/
+def rangesTr (E : Env σ) : Nat → List ZoneStep → Tr σ (List Der.SubscriptRange)
+  | _, [] => .ok []
+  | i, .span lo hi :: S => do
+    let l ← boundTr E lo
+    let h ← upperTr E hi
+    let rs ← rangesTr E (i + 1) S
+    return { position := i, lo := l, hi := h } :: rs
+  | i, _ :: S => rangesTr E (i + 1) S
+
+/-- The type of the value the steps of a place lead to. -/
+def zoneTy (σ : StateSetting) : σ.Ty → List ZoneStep → Option σ.Ty
+  | ty, [] => some ty
+  | ty, .field f :: S => (σ.field ty f).bind fun e => zoneTy σ e.2 S
+  | ty, _ :: S => (σ.element ty).bind fun e => zoneTy σ e S
+
+/-- The places a changed place changes the integers of. -/
+def zoneTr (E : Env σ) (ty : σ.Ty) (z : Zone) : Tr σ (List Der.ChangedShape) := do
+  let path := z.steps.map (ZoneStep.shape E.labels)
+  let rs ← rangesTr E 0 z.steps
+  match z.word with
+  | none => return [{ path, ranges := rs }]
+  | some w => do
+    let ls ← (w.2.getD []).mapM (boundTr E)
+    return (wordReaders σ E.labels (zoneTy σ ty z.steps) w.1).flatMap fun e =>
+      if e.isNone && w.2.isSome then
+        ls.map fun l => { path := path ++ [e], ranges := rs ++ [{ position := path.length, lo := l }] }
+      else [{ path := path ++ [e], ranges := rs }]
+
 /-- What a node's definition says of its content, where that has a form of a
 version's definition of the problem. -/
 def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
@@ -1301,7 +1498,14 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let p ← pathTr E k.2
       let o ← E.ver (.node k.1)
       return [(self, .write o p .own)]
-    | none => return []
+    | none =>
+      match E.runZones n with
+      | some k => do
+        let o ← E.ver (.node k.1)
+        let cs ← k.2.mapM (zoneTr E n.ty)
+        let w ← putTr E (E.runPut n)
+        return [(self, .kept o cs.flatten w)]
+      | none => return []
 
 /-! ## Facts of nodes -/
 

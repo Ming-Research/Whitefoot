@@ -9,17 +9,14 @@ import Whitefoot.StateProof.Growing
 is undefined (`Whitefoot/DescribeStatements.lean`). Each program point here is
 a state that covers an arrival at which an operation or a subscript has no
 result, while the judgment of it refuses nothing under a sound derivation. A
-site without the condition the point fails would make the statement false, but
-for the second:
+site without the condition the point fails would make the statement false:
 
 - the operand holds a value of the type the state gives it (`IllTypedOffset`):
   no frame the state describes has a root that holds the value, so a sound
   derivation may answer anything of a name bound to it;
 - the reference is to a run by what the state records (`PlainTarget`): the
-  judgment asks the length of the place it is recorded to refer to. A
-  reference recorded to refer to another place than the run it holds has no
-  content (`RefTarget.given`), so this condition also follows from there being
-  elements;
+  judgment asks the length of the place it is recorded to refer to. A run that
+  the state records as a place has no content there, so no such point is a site;
 - a row of the operation table is outside its Domain (`RowWithoutResult`):
   the judgment asks for the Domain, not for a result;
 - the last act before the site gives the base or the offset
@@ -252,10 +249,7 @@ def pre : List (Act fours) := [.lit "i" (u 3) u64]
 def act : Act fours := .readThrough "z" "ref" [.index "i"]
 
 #guard StatementInstances.coversB (st.applyAll pre) a v
-#guard !(st.applyAll pre).startsInRun (.through "ref")
--- The run lies elsewhere than at the array the state records, so `ref` has no
--- content there (`RefTarget.given`) and the subscript no elements to pass.
-#guard (offsetOf (st.applyAll pre) v act).isNone
+#guard (contentIn (evalAll fours v (st.applyAll pre)) "ref").isNone && offsetOf (st.applyAll pre) v act == none
 #guard lastGives pre act
 #guard subscriptsPass literals st pre act
 

@@ -705,7 +705,8 @@ def RefTarget.leadsTo (t : RefTarget) (σ : StateSetting) (idx : String → Opti
 
 /-- Whether what a reference holds lies where its target says. The elements of
 an interval are the slots from its lower endpoint up to its upper one, in
-order, or that part of the run it was taken of; those of a page, a segment or
+order, or that part of the run, or of the slots of the place, that the
+reference it was taken through leads to; those of a page, a segment or
 the whole storage are slots there; and what a header saved lies at or below
 the place of the path. A formal's run is the one the entry gives, and the place
 of a target with no capture, or of a part of a reference, is computed and so
@@ -721,6 +722,8 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     | some (.range b' es' _), some l, some u =>
       decide (b = b' ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
         es = (es'.drop l.toNat).take (u.toNat - l.toNat))
+    | some (.ref p _), some l, some u =>
+      decide (b = p ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
     | _, _, _ => false
   | .interval _ lo hi none, .range _ es _ =>
     match idx lo, idx hi with
