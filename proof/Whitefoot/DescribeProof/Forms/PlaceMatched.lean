@@ -451,7 +451,7 @@ theorem place_match_takes
     obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
         binder = fun z => ⟨z.1.2, binderName z.1.2 (pos ++ [k]), armName pos k s!"payload {z.1.2}",
           armName pos k s!"version {z.1.2}",
-          (((partsOf v)[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD v⟩ := ⟨_, rfl⟩
+          .owned ((((partsOf v)[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD v)⟩ := ⟨_, rfl⟩
     have declares : (zs.map binder).map Binds.act = zs.map (·.2.2) := by
       rw [List.map_map]
       refine List.map_congr_left fun z mem => ?_

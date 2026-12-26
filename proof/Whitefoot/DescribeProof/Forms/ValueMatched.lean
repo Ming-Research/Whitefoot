@@ -241,7 +241,7 @@ theorem value_dispatched
         ⟨.payload t'.text z.1.1, (fields.findIdx? (· == z.1.1)).getD 0, payName z, z.2.1⟩ := ⟨_, rfl⟩
   obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
       binder = fun z => ⟨z.1.2, binderName z.1.2 (pos ++ [k]), payName z, verName z,
-        (((partsOf (.agg heap tg parts))[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD (.agg heap tg parts)⟩ :=
+        .owned ((((partsOf (.agg heap tg parts))[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD (.agg heap tg parts))⟩ :=
     ⟨_, rfl⟩
   have readsAre : (zs.map part).map PartTaken.act = zs.map (·.2.1) := by
     rw [List.map_map, isPart]

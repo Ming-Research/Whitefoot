@@ -194,7 +194,7 @@ theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 st
       (∀ y ∈ ys, referentBinding y.root = none ∧ y.root ∉ aside) →
       (∀ y ∈ ys, ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
         contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon y.name) =
-          some (.owned y.value)) →
+          some y.value) →
       RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
         (writeAll (ys.map (Binds.write f.readAct)) next) t acc →
       Beside f.readAct aside a.store t →
@@ -226,10 +226,10 @@ theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 st
       rw [← eq, ownership_owns.2.2.2] at owner
       cases owner
     have path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-        (.write (Place.binding f.readAct y.root) (.owned y.value) (writeAll (ys.map (Binds.write f.readAct)) next)) t
+        (.write (Place.binding f.readAct y.root) y.value (writeAll (ys.map (Binds.write f.readAct)) next)) t
         acc := path
     show Does strand.reach Post (R.SiteReached src)
-      (.write (Place.binding f.readAct y.root) (.owned y.value) (writeAll (ys.map (Binds.write f.readAct)) next)) t acc
+      (.write (Place.binding f.readAct y.root) y.value (writeAll (ys.map (Binds.write f.readAct)) next)) t acc
     cases hd : ({ kind := .write, place := Place.binding f.readAct y.root } : Access).defined t
         strand.reach.writeHolding with
     | false =>
@@ -237,23 +237,23 @@ theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 st
       · cases eq
       · exact unowned why (RowResult.stuck.inj eq)
     | true =>
-      have hp : t.put (Place.binding f.readAct y.root) (some (.owned y.value)) =
-          some (t.setRoot (.binding f.readAct y.root) (some (.owned y.value))) := rfl
-      have move : RowAdvance strand.reach (.write (Place.binding f.readAct y.root) (.owned y.value)
+      have hp : t.put (Place.binding f.readAct y.root) (some y.value) =
+          some (t.setRoot (.binding f.readAct y.root) (some y.value)) := rfl
+      have move : RowAdvance strand.reach (.write (Place.binding f.readAct y.root) y.value
             (writeAll (ys.map (Binds.write f.readAct)) next)) t
           { kind := .write, place := Place.binding f.readAct y.root }
           (RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct y.root }
-            (Place.binding f.readAct y.root) (.owned y.value))
+            (Place.binding f.readAct y.root) y.value)
           (writeAll (ys.map (Binds.write f.readAct)) next)
-          (t.setRoot (.binding f.readAct y.root) (some (.owned y.value))) := .write (by rw [same]) hd hp
+          (t.setRoot (.binding f.readAct y.root) (some y.value)) := .write (by rw [same]) hd hp
       have quiet : (y.act : Act (R.setting src)).writes = true → False := fun no => by cases no
       obtain ⟨b, out, taken, store, placed, left⟩ := row.writes.takes s f strand row.ready row.at_
         y.act (st0.applyAll done) a held acc (along.inRow valid.validWith one) trivial
-        (Place.binding f.readAct y.root) (some (.owned y.value))
-        (a.store.setRoot (.binding f.readAct y.root) (some (.owned y.value)))
+        (Place.binding f.readAct y.root) (some y.value)
+        (a.store.setRoot (.binding f.readAct y.root) (some y.value))
         (fun u holds covers => ⟨at_, (value u holds covers).symm⟩) (fun no => (quiet no).elim) rfl
-      have beside' := sameOn_setRoot beside (.binding f.readAct y.root) (some (.owned y.value))
-      have vacant' : ∀ z ∈ aside, ∀ h, (t.setRoot (.binding f.readAct y.root) (some (.owned y.value))).root?
+      have beside' := sameOn_setRoot beside (.binding f.readAct y.root) (some y.value)
+      have vacant' : ∀ z ∈ aside, ∀ h, (t.setRoot (.binding f.readAct y.root) (some y.value)).root?
           (.binding f.readAct z) = some h → h.targets.isNone = true := by
         intro z mem h got
         have ne : Root.binding f.readAct z ≠ .binding f.readAct y.root := fun is =>
@@ -261,8 +261,8 @@ theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 st
         rw [Store.root?_setRoot_other _ _ ne] at got
         exact vacant z mem h got
       have keeps : KeepsReferences ((st0.applyAll done).perform y.act) f.readAct
-          (t.setRoot (.binding f.readAct y.root) (some (.owned y.value)))
-          (a.store.setRoot (.binding f.readAct y.root) (some (.owned y.value))) := by
+          (t.setRoot (.binding f.readAct y.root) (some y.value))
+          (a.store.setRoot (.binding f.readAct y.root) (some y.value)) := by
         intro r _ h got refers
         by_cases inside : r.1 ∈ aside
         · rw [vacant' r.1 inside h got] at refers

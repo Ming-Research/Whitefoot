@@ -276,13 +276,13 @@ structure Binds where
   root : String
   name : String
   ver : String
-  value : Owned
+  value : Held
 
 /-- The act that declares the binder. -/
 def Binds.act {σ : StateSetting} (y : Binds) : Act σ := .declare y.source y.root y.name y.ver
 
 /-- What the row writes to it. -/
-def Binds.write (act : ActId) (y : Binds) : Place × Held := (Place.binding act y.root, .owned y.value)
+def Binds.write (act : ActId) (y : Binds) : Place × Held := (Place.binding act y.root, y.value)
 
 /-- The binders' writes, each by the act that declares its binding. -/
 theorem does_binds (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {next : Row SourcePt}
@@ -293,7 +293,7 @@ theorem does_binds (row : AtReads R src env entryStart m prior s f st0 strand fn
       (∀ y ∈ ys, referentBinding y.root = none) →
       (∀ y ∈ ys, ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
         contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon y.name) =
-          some (.owned y.value)) →
+          some y.value) →
       Stood R src m s f st0 strand (writeAll (ys.map (Binds.write f.readAct)) next) acc done a →
       (∀ b out acc, Along R src m prior s f st0 inputs (done ++ ys.map Binds.act) b out →
         (∀ r, b.place r = (R.reading src m prior s f).place r) →
