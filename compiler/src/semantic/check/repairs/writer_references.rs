@@ -27,6 +27,16 @@ pub(in crate::semantic::check) fn dereference_before(name: &str, steps: &str) ->
     format!("write `{name}^{steps}`")
 }
 
+/// [TYPE-7] a relation reads the run `run` whole.
+pub(in crate::semantic::check) fn run_in_relation(run: &str) -> String {
+    format!("read one element of the run, such as `{run}[i]`, or its length `{run}.len`")
+}
+
+/// [TYPE-7] a relation reads the pages `pages` of a paged window whole.
+pub(in crate::semantic::check) fn pages_in_relation(pages: &str) -> String {
+    format!("read one element of a page, such as `{pages}[k][i]`, or the number of pages `{pages}.len`")
+}
+
 /// [TYPE-7] `move name` stands where a copy of the referent is required.
 pub(in crate::semantic::check) fn consumed_copy_reference(name: &str) -> String {
     format!("write `{name}^` in place of `move {name}`")

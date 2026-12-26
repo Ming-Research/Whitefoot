@@ -41,7 +41,7 @@ use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
     Bound, CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name,
-    Arguments, Oversized, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Untyped,
+    Arguments, Oversized, Parts, Read, ReadWhole, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Untyped,
     Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
 use super::super::{
@@ -54,6 +54,7 @@ use super::super::model::{
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::{GenericParameter, GenericSubstitution};
+use super::repairs::writer_references;
 use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
@@ -326,7 +327,7 @@ impl Checker<'_, '_> {
             _ => None,
         };
         let preceded = match &new {
-            Err(FormationFailure::Preceded { node, run, .. }) if draft => Some(self.implicit_read(node, *run)),
+            Err(FormationFailure::Preceded { node, whole, .. }) if draft => Some(self.implicit_read(node, *whole)),
             _ => None,
         };
         let draft = if draft && symbolic {
@@ -692,8 +693,8 @@ impl Checker<'_, '_> {
             return None;
         };
         issue.unformed?;
-        if let Some(FormationFailure::Preceded { node, run, .. }) = &failures[0] {
-            return Some(self.implicit_read(node, *run));
+        if let Some(FormationFailure::Preceded { node, whole, .. }) = &failures[0] {
+            return Some(self.implicit_read(node, *whole));
         }
         // How a definition of too many nodes is made smaller is chosen where
         // a clause names it.
@@ -987,9 +988,8 @@ impl Checker<'_, '_> {
     }
 
     /// [TYPE-7]'s rejection of the place at `node`, or the place `node` is a
-    /// step of: a reference not followed by `^`, or, where `run`, a run read
-    /// whole, which a reference names or `^` selects.
-    fn implicit_read(&self, node: &crate::NodePath, run: bool) -> CheckStop {
+    /// step of, which reads `whole`.
+    fn implicit_read(&self, node: &crate::NodePath, whole: ReadWhole) -> CheckStop {
         let tree = &self.types.declarations.tree;
         let invalid = || CheckStop::Compiler(SemanticCompilerFailure::InvalidCanonicalTree);
         let mut at = tree.node_with_path(node);
@@ -1008,15 +1008,18 @@ impl Checker<'_, '_> {
             return invalid();
         };
         let steps = written.strip_prefix(&name).unwrap_or_default();
-        let kind = match (run, steps) {
-            (true, "") => SemanticIssueKind::MissingDereference {
-                mechanical_fix: format!("read one element of the run, such as `{name}^[i]`, or its length `{name}^.len`"),
+        let kind = match whole {
+            ReadWhole::Reference => SemanticIssueKind::MissingDereference {
+                mechanical_fix: writer_references::dereference_before(&name, steps),
             },
-            (true, _) => SemanticIssueKind::RangeReferentUse {
-                mechanical_fix: super::repairs::RUN_READ_WHOLE,
+            ReadWhole::RangeReference => SemanticIssueKind::MissingDereference {
+                mechanical_fix: writer_references::run_in_relation(&format!("{name}^")),
             },
-            (false, _) => SemanticIssueKind::MissingDereference {
-                mechanical_fix: super::repairs::writer_references::dereference_before(&name, steps),
+            ReadWhole::Run => SemanticIssueKind::RangeReferentUse {
+                mechanical_fix: writer_references::run_in_relation(&written),
+            },
+            ReadWhole::Pages => SemanticIssueKind::RangeReferentUse {
+                mechanical_fix: writer_references::pages_in_relation(&written),
             },
         };
         self.types.declarations.issue_value(SemanticRule::Type7, place, kind)

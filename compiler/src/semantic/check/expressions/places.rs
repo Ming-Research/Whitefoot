@@ -2461,7 +2461,7 @@ impl<'unit> DeclarationInventory<'unit> {
             SemanticRule::Type7,
             place,
             SemanticIssueKind::RangeReferentUse {
-                mechanical_fix: super::super::repairs::RUN_READ_WHOLE,
+                mechanical_fix: super::super::repairs::RUN_READ_WHOLE.to_owned(),
             },
         )
     }

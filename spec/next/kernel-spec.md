@@ -942,7 +942,7 @@ After a reference to a run, the step denotes the run of elements that the refere
 The rejected conditions, each judged in the semantic stage [DIAG-4]:
 
 1. a reference binding used where a value of its referent type is required, at the place that names it;
-2. a run referent used other than as one of those three bases, a borrow of the complete run included, at the complete place, with a repair naming a binding of the reference to a second name, a borrow of one element and a borrow of a subrange;
+2. a run referent used other than as one of those three bases, a borrow of the complete run included, at the complete place;
 3. a referent step after a place whose selected kind is no reference, a cell included, at the complete place;
 4. an assignment whose target is a reference variable and whose right side forms no reference, at the target place, since only a reference that the right side forms rebinds a reference variable [REF-1].
 

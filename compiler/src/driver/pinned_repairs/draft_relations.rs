@@ -6,9 +6,23 @@
 //! a source of its own where the case also declares a row its body does not
 //! need [EFF-2], which the alternatives could not keep. A relation of too many
 //! nodes has its pairs in `draft_oversized`. The last pairs are of a
-//! range step over a base with no range kind [REF-4].
+//! range step over a base with no range kind [REF-4] and of a reference or a
+//! run a relation reads whole [TYPE-7].
 
 use super::RepairPair;
+
+/// A program whose one requirement compares with the place given, after an
+/// operation the active formation refuses before it reads the place.
+macro_rules! read_whole {
+    ($relation:literal) => {
+        concat!(
+            "fn probe(xs: &[u64], n: &u64, p: &Paged<u64>, m: u64) -> result: unit pure contract {\n  requires 4_u64 <= xs^.len;\n  requires 0_u64 < p^.pages.len;\n  requires 0_u64 < p^.pages[0_u64].len;\n  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= ",
+            $relation,
+            ";\n} {\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
+        )
+        .as_bytes()
+    };
+}
 
 pub(super) const DRAFT_RELATIONS: &[RepairPair] = &[
     RepairPair {
@@ -715,5 +729,47 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#],
+    },
+    RepairPair {
+        name: "draft-relation-reference.wf",
+        rejected: read_whole!("n"),
+        rule: "TYPE-7",
+        sentences: &["]: MissingDereference\n", "\n  mechanical_fix: write `n^`\n"],
+        repaired: &[read_whole!("n^")],
+    },
+    RepairPair {
+        name: "draft-relation-length-of-a-reference.wf",
+        rejected: read_whole!("xs.len"),
+        rule: "TYPE-7",
+        sentences: &["]: MissingDereference\n", "\n  mechanical_fix: write `xs^.len`\n"],
+        repaired: &[read_whole!("xs^.len")],
+    },
+    RepairPair {
+        name: "draft-relation-range-reference.wf",
+        rejected: read_whole!("xs"),
+        rule: "TYPE-7",
+        sentences: &["]: MissingDereference\n", "\n  mechanical_fix: read one element of the run, such as `xs^[i]`, or its length `xs^.len`\n"],
+        repaired: &[read_whole!("xs^[j]"), read_whole!("xs^.len")],
+    },
+    RepairPair {
+        name: "draft-relation-run.wf",
+        rejected: read_whole!("xs^"),
+        rule: "TYPE-7",
+        sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of the run, such as `xs^[i]`, or its length `xs^.len`\n"],
+        repaired: &[read_whole!("xs^[j]"), read_whole!("xs^.len")],
+    },
+    RepairPair {
+        name: "draft-relation-page.wf",
+        rejected: read_whole!("p^.pages[0_u64]"),
+        rule: "TYPE-7",
+        sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of the run, such as `p^.pages[0_u64][i]`, or its length `p^.pages[0_u64].len`\n"],
+        repaired: &[read_whole!("p^.pages[0_u64][0_u64]"), read_whole!("p^.pages[0_u64].len")],
+    },
+    RepairPair {
+        name: "draft-relation-pages.wf",
+        rejected: read_whole!("p^.pages"),
+        rule: "TYPE-7",
+        sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of a page, such as `p^.pages[k][i]`, or the number of pages `p^.pages.len`\n"],
+        repaired: &[read_whole!("p^.pages[0_u64][0_u64]"), read_whole!("p^.pages.len")],
     },
 ];

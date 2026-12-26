@@ -25,7 +25,7 @@ use super::super::state::truth_tag;
 use super::super::tallies::{self, Tally};
 use super::{
     Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, FormationFailure, Formed, Limit,
-    Linear, Meaning, NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Linear, Meaning, NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, ReadWhole,
     Refusal, Relation, Root, SelectedRow, Shared, Step, Sum, Version, Written, WrittenComparison,
     bound, compare, equality_parts,
 };
@@ -427,7 +427,7 @@ struct Failure {
 enum FailureKind {
     Pending(Box<super::PendingRead>),
     Refused(Refusal),
-    Preceded { rule: &'static str, run: bool },
+    Preceded { rule: &'static str, whole: ReadWhole },
     Untyped(Option<(CheckedType, CheckedType)>),
     Rangeless(CheckedType),
     Unsupported(Limit),
@@ -441,10 +441,10 @@ impl Failure {
             kind: FailureKind::Refused(reason),
         }
     }
-    fn preceded(node: NodeId, rule: &'static str, run: bool) -> Self {
+    fn preceded(node: NodeId, rule: &'static str, whole: ReadWhole) -> Self {
         Self {
             node: Some(node),
-            kind: FailureKind::Preceded { rule, run },
+            kind: FailureKind::Preceded { rule, whole },
         }
     }
     fn unsupported(node: NodeId, limit: Limit) -> Self {
@@ -469,7 +469,7 @@ impl Failure {
             node: Some(node),
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
-                Unanswered::Preceded(rule) => FailureKind::Preceded { rule, run: false },
+                Unanswered::Preceded(rule) => FailureKind::Preceded { rule, whole: ReadWhole::Reference },
                 Unanswered::Untyped(Untyped::Operand { expected, found, .. }) => {
                     FailureKind::Untyped(Some((expected, found)))
                 }
@@ -500,7 +500,7 @@ impl Failure {
         match self.kind {
             FailureKind::Pending(read) => FormationFailure::Pending(read),
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
-            FailureKind::Preceded { rule, run } => FormationFailure::Preceded { node, rule, run },
+            FailureKind::Preceded { rule, whole } => FormationFailure::Preceded { node, rule, whole },
             FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
             FailureKind::Rangeless(base) => FormationFailure::Rangeless { node, base },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
@@ -2015,8 +2015,10 @@ impl Former<'_> {
                 _ => Ok(Value::Place(read, ty)),
             },
             // [TYPE-7] a reference not followed by `^`, or a run read whole.
-            Selected::Holder { range: run, .. } => Err(Failure::preceded(place, "TYPE-7", run)),
-            Selected::Run(_) | Selected::Pages(_) => Err(Failure::preceded(place, "TYPE-7", true)),
+            Selected::Holder { range: false, .. } => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Reference)),
+            Selected::Holder { range: true, .. } => Err(Failure::preceded(place, "TYPE-7", ReadWhole::RangeReference)),
+            Selected::Run(_) => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Run)),
+            Selected::Pages(_) => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Pages)),
         }
     }
 

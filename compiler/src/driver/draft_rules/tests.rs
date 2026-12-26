@@ -1260,7 +1260,7 @@ fn the_draft_says_how_to_read_a_reference_a_relation_reads_whole() {
             "  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs^;\n",
             "xs^",
             "RangeReferentUse",
-            "write `let q = r;` to alias the reference, `&r^[i]` to borrow one element, or `&r^[a..b]` to borrow a subrange",
+            "read one element of the run, such as `xs^[i]`, or its length `xs^.len`",
         ),
     ] {
         let source = format!(
