@@ -62,6 +62,9 @@ theorem Makes.before (f : Makes n u ws) (r : n.record = m.record) (t : n.trace =
 
 theorem Makes.set (f : Makes m n ws) (st : Strand P) : Makes m (n.setStrand st) ws := f
 
+theorem Makes.noteLaunch (f : Makes m n ws) (o : StrandId) (site : Nat) (pt : P) :
+    Makes m (n.noteLaunch o site pt) ws := f
+
 theorem Makes.count (f : Makes m n ws) (o : StrandId) (cn : Counts) : Makes m (n.setCounts o cn) ws := f
 
 theorem Makes.drop (f : Makes m n ws) (act : ActId) : Makes m (n.dropActivation act) ws := f
@@ -226,10 +229,11 @@ theorem controlMakes (member : st.member = true) (named : st.id.isEmpty = false)
     simp only [applyControl] at ok
     split at ok
     · cases ok
-      refine Makes.set (ws := []) (Makes.before (makesStarts _ _ _ _ _ _ _ _) ?_ ?_) _ <;> rfl
+      refine Makes.set (ws := []) (Makes.noteLaunch
+        (Makes.before (makesStarts _ _ _ _ _ _ _ _) ?_ ?_) _ _ _) _ <;> rfl
     · cases ok
-      refine Makes.set (ws := []) (Makes.trans (ws := []) (ws' := [])
-        (Makes.before (makesInOrder _ _ _ _ _) ?_ ?_) (Makes.emit _ _ (silent fun a h => ?_))) _
+      refine Makes.set (ws := []) (Makes.noteLaunch (Makes.trans (ws := []) (ws' := [])
+        (Makes.before (makesInOrder _ _ _ _ _) ?_ ?_) (Makes.emit _ _ (silent fun a h => ?_))) _ _ _) _
       · rfl
       · rfl
       · obtain ⟨⟨g, p, args⟩, _, h⟩ := List.mem_flatMap.mp h

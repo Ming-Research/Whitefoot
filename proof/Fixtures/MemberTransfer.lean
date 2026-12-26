@@ -104,6 +104,7 @@ def launched : M :=
                roots := (H.root, handle) :: refs ++ [(A.root, handle), payload] }
     origins := [([], { creations := 1, started := 2, sites := 1 })]
     strands := [waiting, xStart, yStart]
+    launches := [(([], 0), .launch)]
     members
     trace := shared.trace ++ #[access [] .consume B,
       ⟨[], .start X, [], false⟩, ⟨[], .refBind (R X).root [A] ⟨none, []⟩, [], false⟩,

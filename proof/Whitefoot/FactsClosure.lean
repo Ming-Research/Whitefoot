@@ -243,6 +243,7 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.keep (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
+  note := fun h => h.keep rfl
 
 /-! ## A step from a machine with its trace reduced -/
 
