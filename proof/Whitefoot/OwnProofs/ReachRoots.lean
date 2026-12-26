@@ -194,18 +194,64 @@ variable [DecidableEq Ty] {want : Ty} {q : Place}
 theorem typedAt_root (h : rt' q.root = rt q.root) : typedAt tc s rt' want q = typedAt tc s rt want q := by
   unfold typedAt
   cases hr : q.root with
-  | constant | frozen => rfl
+  | constant => rfl
   | _ =>
     rw [hr] at h
     simp only [h]
 
 /-- A place in a frozen value is a typed position: its type is the handle's
 that leads to it. -/
-theorem typedAt_frozen (h : q.root.isFrozen = true) : typedAt tc s rt want q = true := by
+theorem typedAt_frozen (closed : ∀ o, rt (.frozen o) = none) (h : q.root.isFrozen = true) :
+    typedAt tc s rt want q = true := by
   unfold typedAt
   cases hr : q.root with
-  | constant | frozen => rfl
+  | constant => rfl
+  | frozen => simp only [closed]
   | _ => rw [hr] at h; cases h
+
+/-- A typed position under a root that has a declared type is a part of it. -/
+theorem typedAt_type (nc : ∀ c, q.root ≠ .constant c) (some_ : (rt q.root).isSome = true)
+    (typed : typedAt tc s rt want q = true) :
+    ∃ T, rt q.root = some T ∧ typeUnder tc s T ⟨q.root, []⟩ q = some want := by
+  obtain ⟨T, root⟩ := Option.isSome_iff_exists.mp some_
+  refine ⟨T, root, ?_⟩
+  unfold typedAt at typed
+  cases hr : q.root with
+  | constant c => exact absurd hr (nc c)
+  | _ =>
+    rw [hr] at root
+    simpa only [hr, root, beq_iff_eq] using typed
+
+/-- The root of a typed position has a declared type but where it is a
+constant or a frozen value. -/
+theorem typedAt_some (nc : ∀ c, q.root ≠ .constant c) (nf : q.root.isFrozen = false)
+    (typed : typedAt tc s rt want q = true) : (rt q.root).isSome = true := by
+  unfold typedAt at typed
+  cases hr : q.root with
+  | constant c => exact absurd hr (nc c)
+  | frozen => rw [hr] at nf; cases nf
+  | _ =>
+    cases ht : rt q.root with
+    | some => rw [← hr, ht]; rfl
+    | none =>
+      rw [hr] at ht
+      simp only [hr, ht] at typed
+      cases typed
+
+omit [DecidableEq Ty] in
+/-- The root of a place with an address has a declared type. -/
+theorem address_some {z : Place} {t : Ty} (root : z.root = q.root) (addr : RowEdit.addressTy tc s rt q = some t) :
+    (rt z.root).isSome = true := by
+  obtain ⟨T, eq, _⟩ := Option.bind_eq_some_iff.mp addr
+  rw [root, eq]
+  rfl
+
+/-- So has the root of a descriptor word. -/
+theorem word_some (word : wordTyped tc s rt want q = true) : (rt q.root).isSome = true := by
+  unfold wordTyped at word
+  cases ht : rt q.root with
+  | some => rfl
+  | none => simp [ht] at word
 
 /-- It is of no activation. -/
 theorem outside_frozen {act : ActId} {q : Place} (h : q.root.isFrozen = true) : outsideAct act q = true := by
@@ -269,11 +315,36 @@ theorem resolve_split (step : Sel → StepR Ty → Option Sel) (c : Ctx Ty) (st 
 
 end RowTail
 
+/-- A location up to its handle starts where the location does. -/
+theorem Loc.handle_root {Ty : Type} {l k : Loc Ty} (h : l.handlePart = some k) : k.known.root = l.known.root := by
+  cases l with
+  | path p =>
+    obtain ⟨front, _, rfl⟩ := Option.map_eq_some_iff.mp (show (beforeContent p.steps).map _ = some k from h)
+    rfl
+  | cover a t suf crossed =>
+    simp only [Loc.handlePart] at h
+    split at h
+    · cases h
+      rfl
+    · split at h
+      · cases h
+        rfl
+      · obtain ⟨front, _, rfl⟩ := Option.map_eq_some_iff.mp h
+        rfl
+
 theorem beforeContent_none : ∀ {ss : List (StepR Ty)}, .content ∉ ss → beforeContent ss = none
   | [], _ => rfl
   | s :: ss, no => by
     have rest : beforeContent ss = none := beforeContent_none fun h => no (List.mem_cons_of_mem _ h)
     cases s <;> first | exact absurd List.mem_cons_self no | simp [beforeContent, rest]
+
+theorem beforeContent_at : ∀ {ss rest : List (StepR Ty)}, .content ∉ ss →
+    beforeContent (ss ++ .content :: rest) = some ss
+  | [], _, _ => rfl
+  | a :: ss, rest, no => by
+    have more : beforeContent (ss ++ .content :: rest) = some ss :=
+      beforeContent_at fun m => no (List.mem_cons_of_mem _ m)
+    cases a <;> first | exact absurd List.mem_cons_self no | simp [beforeContent, more]
 
 theorem beforeContent_append {ss : List (StepR Ty)} (no : .content ∉ ss) :
     ∀ steps : List (StepR Ty), beforeContent (steps ++ ss) = beforeContent steps
@@ -362,5 +433,16 @@ theorem RowAccess.typed_under {d : RowRun C P Ty} (x : RowAccess d) (nr : x.acce
   (RowTail.addressTy_congr rfl (d.typesAfter_of (by rw [root]; exact x.unfrozen nr))).symm.trans typed
 
 end
+
+/-- A place a waiting call can install its result at is the last part of the
+value above it. -/
+theorem pending_last {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty}
+    {d : Place} (h : pendingPosition tc s rt t d = true) : lastPart s d = true :=
+  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).2).1
+
+/-- It is in no frozen value. -/
+theorem pending_unfrozen {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty}
+    {d : Place} (h : pendingPosition tc s rt t d = true) : d.root.isFrozen = false := by
+  simpa using (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).2).2
 
 end Kernel

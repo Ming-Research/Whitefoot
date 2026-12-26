@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReachRoots
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.CarriedProofs
@@ -1571,7 +1572,7 @@ private theorem boundSelectors_entries (act : ActId) (r : String) (es : List Row
             split at hr
             · cases hr
             · rename_i other
-              simp [boundSelectors, other]
+              simp [boundSelectors, show a ≠ act from fun e => other (beq_iff_eq.mpr e)]
           | _ => rfl
       simp [none_]
     | some e =>
@@ -1593,7 +1594,7 @@ private theorem boundSelectors_entries (act : ActId) (r : String) (es : List Row
               cases hr
               by_cases hx : x = r
               · subst hx
-                simp [boundSelectors, List.lookup, recordedSelectors, same]
+                simp [boundSelectors, List.lookup, recordedSelectors, beq_iff_eq.mp same]
               · have away : (r == x) = false := by simpa using Ne.symm hx
                 simp [boundSelectors, List.lookup, hx, away]
             · cases hr

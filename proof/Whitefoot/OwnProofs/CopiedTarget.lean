@@ -158,7 +158,7 @@ theorem Copied.roots {q : Place} {p : RPlace Ty} {t : Ty} (h : Copied d q p t) :
 /-- What a copied target holds when the row ends is at an address of the
 target's type, or the type is a primitive one. A target that names a
 descriptor word has the word's type, and a word has no address (`addressTy`). -/
-theorem Copied.placed {q : Place} {p : RPlace Ty} {t : Ty} (h : Copied d q p t) :
+theorem Copied.placed {q : Place} {p : RPlace Ty} {t : Ty} (h : Copied d q p t) (nf : q.root.isFrozen = false) :
     d.R.tc.primitive t = true ∨
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = some t := by
   obtain ⟨f, args, ws, last⟩ := h.last
@@ -172,7 +172,7 @@ theorem Copied.placed {q : Place} {p : RPlace Ty} {t : Ty} (h : Copied d q p t) 
   obtain ⟨old, matched⟩ := callArgsMatch_value last matched
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists d.node.evs.dropLast (List.dropLast_prefix _)
   obtain ⟨value, placed⟩ := CallAccess.copiedRead (r := d.toRowRun) (StructuralRow.split_last last) cut
-    selected matched h.read
+    nf selected matched h.read
   have law : LawfulCells d.R.tc := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact law

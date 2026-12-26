@@ -319,7 +319,8 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R)
   obtain ⟨_, _, old, _, _, _, _, _, _, valid⟩ := u.oldValue
   rw [ctx] at valid
   obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := row.toRowContext) (old := old)
-    (split_last u.last) cut good shared ready rfl selected valid
+    (split_last u.last) cut good shared ready rfl
+    (row.pendingUnfrozen (List.mem_singleton_self _)) selected valid
   have formed := call.rowBefore (d := row) (e := .update u.target u.fa u.actuals u.written)
     u.last (fa := u.fa) (ws := u.written) rfl u.declared cut
   intro w hw
@@ -334,14 +335,17 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R)
   refine ⟨i, d.path.subst p, l, entry, hl, ?_⟩
   split
   · obtain ⟨q, hq, rfl⟩ := heldRowPlaces_target hwritten
-    obtain ⟨r, hr, x, hx, right⟩ := a.baseOperand call good shared (formed _ _ _ _ a)
+    obtain ⟨x, hx, sibs, located⟩ := a.baseOperand call good shared (Bool.and_eq_true_iff.mp facts.held).2
+      (formed _ _ _ _ a)
+    obtain ⟨r, hr, right⟩ := located ((RowComparison.row_side hx sibs hwritten).symm.trans nf)
     have targets : v.targets = some x.places := by
       cases v <;> simp [Held.sel?] at hx <;> subst x <;> rfl
     rw [targets, Option.getD_some] at hq
     refine ⟨p, r, q, a.actual, hr, ov_covers_below q _, ?_⟩
     intro sep
     exact ov_unfrozen_right nf (((RowComparison.compare facts left right).2.2 sep).1 u.dest includes q hq)
-  · obtain ⟨r, hr, x, hw', right⟩ := a.operand call good shared (formed _ _ _ _ a) hwritten
+  · obtain ⟨r, hr, x, hw', right⟩ := a.operand call good shared (Bool.and_eq_true_iff.mp facts.held).2
+      (formed _ _ _ _ a) hwritten nf
     refine ⟨r.extend (d.path.steps.map RowStep.toStepR), ?_, ?_⟩
     · rw [RowComparison.resolve_row_subst]
       exact List.mem_map_of_mem hr

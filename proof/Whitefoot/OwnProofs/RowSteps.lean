@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReachRoots
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Joins

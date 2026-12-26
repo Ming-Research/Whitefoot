@@ -375,7 +375,8 @@ theorem dest_table (respects : Respects d k) (writes : ∀ p, Entry d p → ∀ 
       have low : a.covers (c.below [Layout.lengths, 0]) = true := by
         rw [below_two]
         exact ov_covers_trans top (ov_covers_below _ _)
-      have covers := (RowEdit.word_over (wordPath_length plain el keyed) address (placed_position nc typedA)
+      have covers := (RowEdit.word_over (wordPath_length plain el keyed) address (placed_position nc
+        (RowEdit.address_some root.symm address) typedA)
         low).resolve_right fun eq => by
           have len := (ov_covers_iff.mp top).2.length_le
           rw [eq] at len

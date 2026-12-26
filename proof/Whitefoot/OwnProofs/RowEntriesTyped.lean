@@ -243,7 +243,8 @@ theorem word_of_occupied {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
 /-- A prepared temporary of a reference parameter whose selection is one the
 parameter may receive is typed, its fit giving the values on the way. -/
 theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
-    {k : Nat} {x : String} {t : Ty} (param : b.params[k]? = some (x, t, .ref))
+    {k : Nat} {x : String} {t : Ty} (closed : ∀ o, rt (.frozen o) = none) (wf : rangesWellFormed s = true)
+    (param : b.params[k]? = some (x, t, .ref))
     (fit : temporariesFit tc s b act [] = true) {v : Held} {sel : Sel}
     (stored : s.root? (.binding act (tempName "arg" k)) = some v) (held : v.sel? = some sel)
     (placed : argPlaced tc s rt b x t sel = true) :
@@ -253,6 +254,28 @@ theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b 
     List.mem_filterMap.mpr ⟨_, ov_root?_mem stored, by simp⟩
   have ok := List.all_eq_true.mp fit _ mem
   simp only [Creation.argument_name, Bool.not_true, Bool.false_or, find_arg idx, stored] at ok
+  have sibs := RowComparison.stored_sibs wf (show (s.root? _).bind Held.sel? = some sel by rw [stored]; exact held)
+  cases side : sel.inFrozen with
+  | true =>
+    -- a place in a frozen value is a typed position
+    refine Bool.or_eq_true_iff.mpr (.inl ?_)
+    cases v with
+    | owned o => simp [Held.sel?] at held
+    | ref q =>
+      obtain rfl := Option.some.inj held
+      simp only [bindingTyped, stored]
+      exact RowEdit.typedAt_frozen closed side
+    | range base es =>
+      obtain rfl := Option.some.inj held
+      simp only [param, selFitsExcept, Held.sel?, Bool.and_eq_true] at ok
+      cases he : tc.rangeElem? t with
+      | none => simp [he] at ok
+      | some e =>
+        simp only [bindingTyped, stored, elem_of_rangeElem he]
+        exact List.all_eq_true.mpr fun q hq =>
+          RowEdit.typedAt_frozen closed ((ov_place_frozen sibs (sel := .elems base es) hq).trans side)
+  | false =>
+  have placed := (Bool.or_eq_true_iff.mp placed).resolve_left (by rw [side]; exact Bool.false_ne_true)
   cases v with
   | owned o => simp [Held.sel?] at held
   | ref q =>
@@ -440,7 +463,10 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
         rw [root] at bound
         exact absurd hr (StatesApart.at_access d w x t y o' ks v z param binder bound saved (.inl hz))
     | constant c => exact absurd (same.trans hr) (nc c)
-    | frozen o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+    | frozen o =>
+      have nf := w.unfrozen (Access.not_read wr)
+      rw [same, hr] at nf
+      cases nf
     | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
   · exact protect_apart same
 
@@ -557,7 +583,10 @@ theorem temp_after (d : RowDone C P Ty) (tails : RowTailSelections) {k : Nat} {x
     obtain ⟨s, prior, cut⟩ := (rowPrefixPositions C P Ty d).1 pre ⟨_, split.symm⟩
     obtain ⟨fit, _⟩ := d.tailTypingInput tails split cut
     obtain ⟨v, sel, stored, held, placed⟩ := d.tailArgumentPlaced split cut param
-    exact temp_typed param fit stored held placed
+    have ranges := (rowPrefixReferences C P Ty d.toRowContext (rowPrefixBindings C P Ty d.toRowContext).1).2.2
+    exact temp_typed (fun _ => rfl) (Bool.and_eq_true_iff.mp
+      (show (passedRefsOutside d.store d.f.act && rangesWellFormed d.store) = true from ranges)).2
+      param fit stored held placed
   | false =>
     have empty := (stepLeaves_parts d.stepChecks.2).noPreparedRefs
     rw [tail, Bool.false_or] at empty

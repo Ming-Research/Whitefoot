@@ -2186,7 +2186,9 @@ theorem handle_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Acc
     exact ne (handle_leaf typed handle at')
   · obtain ⟨front, last, rfl⟩ := (List.eq_nil_or_concat tail).resolve_left ne
     rw [eq] at at'
-    have root : q.root = b.root := congrArg Place.root at'
+    have root : q.root = b.root := by
+      have := congrArg Place.root at'
+      exact this
     have path : (q.path ++ front) ++ [last] = b.path ++ [i] := by
       have := congrArg Place.path at'
       simpa [Place.below, List.append_assoc] using this

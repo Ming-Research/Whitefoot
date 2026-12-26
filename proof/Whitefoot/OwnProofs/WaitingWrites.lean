@@ -343,9 +343,9 @@ theorem holder_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s s
 /-- A place the frame above saves for its return, typed in the frames below
 it, lies in a root they name. -/
 theorem dest_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (suf : (above :: g :: rest) <:+ st.frames) {d : Place} (hd : d ∈ above.dests) {u : Store} {t : Ty}
-    (typed : typedAt R.tc u (R.rootTy (g :: rest) u) t d = true) : Foot R (g :: rest) d.root := by
-  rcases StrandLocal.typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) typed with
+    (suf : (above :: g :: rest) <:+ st.frames) {d : Place} (hd : d ∈ above.dests) (nf : d.root.isFrozen = false)
+    {u : Store} {t : Ty} (typed : typedAt R.tc u (R.rootTy (g :: rest) u) t d = true) : Foot R (g :: rest) d.root := by
+  rcases StrandLocal.typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) nf typed with
     ⟨y, hy, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
   · rw [root]
     exact ⟨y, hy, rfl, Nat.le_refl _⟩

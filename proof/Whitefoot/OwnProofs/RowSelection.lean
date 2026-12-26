@@ -123,9 +123,13 @@ theorem traced_here (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
 but at its entry targets: a state such a place is in is the open statement's
 or one an entry target selects (`frameStateOrigins`). -/
 theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) {q : Place}
-    (traced : OuterEntry.Traced d q) (out : outsideAct d.f.act q = true) {u : Store} {ty : Ty}
+    (traced : q.root.isFrozen = false → OuterEntry.Traced d q) (out : outsideAct d.f.act q = true) {u : Store} {ty : Ty}
     (typed : placeTyped d.R.tc u (RowKept.startTy d) ty q = true) :
     RowKept.Guarded (Foreign d) (rowEntryTargets d.m.store d.b d.f.act d.j) q := by
+  cases nf : q.root.isFrozen with
+  | true => exact .inl (.inl nf)
+  | false =>
+  have traced := traced nf
   have named : (∃ c, q.root = .constant c) ∨ (∃ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers q = true) ∨
       ∀ o, q.root = .state o → OuterEntry.StateNamed d o := by
     rcases traced with inside | const | hole | ⟨_, begins⟩ | ⟨g, gm, gv, hg, hr, t, ht, tq⟩ | ⟨_, named⟩
@@ -141,12 +145,12 @@ theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) 
       | some ts => rfl
     · exact .inr (.inr named)
   rcases named with const | ⟨z, hz, zc⟩ | named
-  · exact .inl const
+  · exact .inl (.inr const)
   · exact .inr (.inl ⟨z, List.mem_append_left _ hz, zc⟩)
   cases hqr : q.root with
   | binding a n => exact .inr (.inr (.inl ⟨a, n, hqr, by simpa [outsideAct, hqr] using out⟩))
-  | constant c => exact .inl ⟨c, hqr⟩
-  | frozen o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+  | constant c => exact .inl (.inr ⟨c, hqr⟩)
+  | frozen o => rw [hqr] at nf; cases nf
   | word o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
   | state o =>
     have unbound : ExitFacts.entryRecords d.m.trace d.f.act d.b o →
@@ -282,8 +286,7 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
       (RowKept.rowSelectorRootsKept C P Ty d x h w keep) (before.fits out)
     rw [before.places]
     intro q hq ty tq
-    rcases guarded d begins (traced_here d x survives free before.root before.places q hq
-      ((RowEdit.known_outside (RowEdit.selected_known before) fun _ => rfl).1 q hq)) (outs q hq) tq with
+    rcases guarded d begins (traced_here d x survives free before.root before.places q hq) (outs q hq) tq with
       const | ⟨z, hz, cover⟩ | foreign
     · exact .inl const
     · exact .inr (.inl ⟨z, entry_exempt hz, cover⟩)
@@ -472,6 +475,6 @@ theorem rowFrozenKept : RowFrozenKept := by
       rw [apart read (frozen q hq)] at cover
       cases cover
   · rw [eq] at root' fits'
-    exact RowLastBinding.holderTyped_frozen root' frozen fits'
+    exact RowLastBinding.holderTyped_frozen (fun _ => rfl) root' frozen fits'
 
 end Kernel

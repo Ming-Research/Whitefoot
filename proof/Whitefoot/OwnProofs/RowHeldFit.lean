@@ -1158,23 +1158,15 @@ theorem root_typed {s : Store} {rt : Root → Option Ty} {q : Place} {u : Ty}
 /-- A typed position at a root other than a constant reads the root's
 declared type. -/
 theorem typed_parts [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {t : Ty} {x : Place}
-    (nc : ∀ c, x.root ≠ .constant c) (h : typedAt tc s rt t x = true) :
+    (nc : ∀ c, x.root ≠ .constant c) (top : (rt x.root).isSome = true) (h : typedAt tc s rt t x = true) :
     ∃ T, rt x.root = some T ∧ typeUnder tc s T ⟨x.root, []⟩ x = some t := by
-  unfold typedAt at h
-  cases hr : x.root
-  case constant c => exact absurd hr (nc c)
-  all_goals
-    simp only [hr] at h
-    split at h
-    · rename_i T hT
-      exact ⟨T, hT, by simpa using h⟩
-    · cases h
+  exact RowEdit.typedAt_type nc top h
 
 /-- A descriptor word that is a part of its root is a word position. -/
 theorem wordPos_of_typed [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {ty : Ty} {q : Place}
     (nc : ∀ c, q.root ≠ .constant c) (word : wordTyped tc s rt ty q = true) : RowEdit.wordPos tc s rt q = true := by
-  obtain ⟨z, ws, t, rfl, path, _, typed, _⟩ := wordTyped_storage word
-  exact wordPos_iff.mpr ⟨z, ws, t, rfl, path, CallFill.address_of_typed (q := z) nc typed⟩
+  obtain ⟨z, ws, t, rfl, path, _, typed, top⟩ := wordTyped_storage word
+  exact wordPos_iff.mpr ⟨z, ws, t, rfl, path, CallFill.address_of_typed (q := z) nc top typed⟩
 
 /-- No address lies at or below a word position. -/
 theorem word_covers_none {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {q w : Place}
@@ -1185,9 +1177,10 @@ theorem word_covers_none {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
 
 /-- A placed position outside a constant is one a reference may select. -/
 theorem placed_position [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {q : Place}
-    (nc : ∀ c, q.root ≠ .constant c) (here : placeTyped tc s rt t q = true) : RowEdit.Placed tc s rt q := by
+    (nc : ∀ c, q.root ≠ .constant c) (top : (rt q.root).isSome = true) (here : placeTyped tc s rt t q = true) :
+    RowEdit.Placed tc s rt q := by
   rcases Bool.or_eq_true_iff.mp here with typed | word
-  · exact .inl ⟨t, CallFill.address_of_typed nc typed⟩
+  · exact .inl ⟨t, CallFill.address_of_typed nc top typed⟩
   · exact .inr (wordPos_of_typed nc word)
 
 /-- A placed position above an address has one itself. -/
@@ -1196,7 +1189,7 @@ theorem address_of_placed [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt :
     (address : RowEdit.addressTy tc s rt w = some u) (cover : q.covers w = true) :
     RowEdit.addressTy tc s rt q = some t := by
   rcases Bool.or_eq_true_iff.mp here with typed | word
-  · exact CallFill.address_of_typed nc typed
+  · exact CallFill.address_of_typed nc (RowEdit.address_some (ov_covers_iff.mp cover).1.symm address) typed
   · rw [word_covers_none (wordPos_of_typed nc word) address] at cover
     cases cover
 
@@ -1672,7 +1665,10 @@ theorem copied_slots {d : RowDone C P Ty} {q c : Place} {p : RPlace Ty} {t u e :
     (copied : RowOwners.Copied d q p t) (eq : q = c.below [Layout.slots])
     (address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) c = some u)
     (el : d.R.tc.elem u = some e) {w : Owned} (value : d.store.get? q = some (.owned w)) : slotsPart w = false := by
-  rcases copied.placed with primitive | typed
+  have nf : q.root.isFrozen = false := by
+    rw [eq]
+    exact Realized.unfrozen_of_address address
+  rcases copied.placed nf with primitive | typed
   · exact slotsPart_of_primitive primitive (copied.value w value).1
   · rw [eq, slots_untyped address el] at typed
     cases typed
@@ -1978,11 +1974,11 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
       rcases List.mem_append.mp he with heE | heO
       · obtain ⟨tx, fx, tyx⟩ := entry_target d typed heE
         have ncE : ∀ c, e.root ≠ .constant c := fun c eq => nc c (rootE.trans eq)
-        rcases RowEdit.word_over path tz (placed_position ncE tyx) hcov with over | same
+        rcases RowEdit.word_over path tz (placed_position ncE (RowEdit.address_some rootE.symm tz) tyx) hcov with over | same
         · exact toH (down fx (address_of_placed ncE tyx tz over) over)
         · subst same
           rcases Bool.or_eq_true_iff.mp tyx with part | isWord
-          · have none := word_covers_none word (CallFill.address_of_typed (q := z.below ws) nc part)
+          · have none := word_covers_none word (CallFill.address_of_typed (q := z.below ws) nc (RowEdit.address_some rfl tz) part)
             rw [ov_covers_refl] at none
             cases none
           · rw [wordTyped_ty isWord] at fx

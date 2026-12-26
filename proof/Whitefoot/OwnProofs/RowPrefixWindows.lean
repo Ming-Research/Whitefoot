@@ -698,7 +698,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     have law : LawfulCells d.R.tc := typed.2.2.2.2.2.2.2.2.2.2.2.2.2.2
     unfold RowEdit.fresh at fresh
     have before := resolved_before (p := p.extend [.measure Layout.len]) law
-      (clear _ (d.typesAfter_of (k.unfrozen (by rw [takeKind]; decide)))) fresh
+      (clear _ (d.typesAfter_of (k.unfrozen (by rw [takeKind]; intro h; cases h)))) fresh
     rw [kStore] at before
     exact measure_at resolved ⟨sel, before, mem⟩
   refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,

@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReachRoots
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.WordPlaces
 import Whitefoot.OwnProofs.Cover
@@ -1280,40 +1281,27 @@ theorem covered_here {F : Root → Prop} (start_covered : Covered d F d.m.store)
   rw [eq]
   exact List.mem_append_left _ (List.mem_append_left _ ha)
 
-private theorem typed_root {r : Root}
-    (ht : (match rt r with
-      | some t => typeUnder tc s t ⟨r, []⟩ q == some ty
-      | none => false) = true) :
-    ∃ u, rt r = some u ∧ typeUnder tc s u ⟨r, []⟩ q = some ty := by
-  cases hu : rt r with
-  | none => simp [hu] at ht
-  | some u => exact ⟨u, rfl, by simpa [hu] using ht⟩
-
-/-- A typed position at a root that is no constant is the type its walk
-from the root's declared type gives. -/
-theorem typed_walk (ht : typedAt tc s rt ty q = true) (nc : ∀ c, q.root ≠ .constant c) :
+/-- A typed position under a declared root that is no constant is the type its
+walk from the root's type gives. -/
+theorem typed_walk (ht : typedAt tc s rt ty q = true) (nc : ∀ c, q.root ≠ .constant c)
+    (top : (rt q.root).isSome = true) :
     ∃ u, rt q.root = some u ∧ walk tc s ⟨q.root, []⟩ u q.path = some ty := by
-  have under : ∃ u, rt q.root = some u ∧ typeUnder tc s u ⟨q.root, []⟩ q = some ty := by
-    unfold typedAt at ht
-    revert ht nc
-    cases q.root <;> intro ht nc
-    case constant c => exact absurd rfl (nc c)
-    all_goals exact typed_root ht
-  obtain ⟨u, hu, tu⟩ := under
+  obtain ⟨u, hu, tu⟩ := RowEdit.typedAt_type nc top ht
   exact ⟨u, hu, (walk_root tc s q u).symm.trans tu⟩
 
 theorem typed_binding {act : ActId} {name : String}
     (hr : q.root = .binding act name) (ht : typedAt tc s rt ty q = true) :
     ∃ u, rt q.root = some u ∧ walk tc s ⟨q.root, []⟩ u q.path = some ty :=
-  typed_walk ht fun c h => by rw [hr] at h; cases h
+  have nc : ∀ c, q.root ≠ .constant c := fun c h => by rw [hr] at h; cases h
+  typed_walk ht nc (RowEdit.typedAt_some nc (by rw [hr]; rfl) ht)
 
 theorem relative {a : Place} {e : Ty} {v : Owned}
-    (nc : ∀ c, q.root ≠ .constant c) (hq : typedAt tc s rt ty q = true)
+    (nc : ∀ c, q.root ≠ .constant c) (top : (rt q.root).isSome = true) (hq : typedAt tc s rt ty q = true)
     (ha : typedAt tc s rt e a = true) (below : q.covers a = true) (hv : s.get? q = some (.owned v)) :
     ∃ l, a.path = q.path ++ l ∧ typeAtPath tc ty v l = some e := by
   obtain ⟨same, l, eq⟩ := ov_covers_iff.mp below
-  obtain ⟨u, hu, h⟩ := typed_walk hq nc
-  obtain ⟨u', hu', h'⟩ := typed_walk ha (fun c h => nc c (same.symm.trans h))
+  obtain ⟨u, hu, h⟩ := typed_walk hq nc top
+  obtain ⟨u', hu', h'⟩ := typed_walk ha (fun c h => nc c (same.symm.trans h)) (by rw [same]; exact top)
   rw [same, hu] at hu'
   cases hu'
   rw [same, ← eq, walk_suffix l _ h] at h'
@@ -1342,7 +1330,7 @@ theorem word_apart {a : Place} {e : Ty} (nc : ∀ c, q.root ≠ .constant c) (wo
   obtain ⟨same, l, eq⟩ := ov_covers_iff.mp below
   change a.root = z.root at same
   change (z.path ++ ws) ++ l = a.path at eq
-  obtain ⟨U, declared, walked⟩ := typed_walk typed fun c h => nc c (same.symm.trans h)
+  obtain ⟨U, declared, walked⟩ := typed_walk typed (fun c h => nc c (same.symm.trans h)) (by rw [same, root]; rfl)
   rw [same, root] at declared
   cases declared
   rw [walk_root] at under
@@ -1358,7 +1346,7 @@ theorem word_apart {a : Place} {e : Ty} (nc : ∀ c, q.root ≠ .constant c) (wo
 
 /-- An edit at or under a typed place the fit exempts keeps the fit. An edit
 of a descriptor word is under a place above it, which exempts the word. -/
-theorem Edit.fit (he : Edit s t p) (nc : ∀ c, p.root ≠ .constant c) {xs : List Place}
+theorem Edit.fit (he : Edit s t p) (nc : ∀ c, p.root ≠ .constant c) (nf : p.root.isFrozen = false) {xs : List Place}
     (cov : p.root = q.root → ∃ a ∈ xs, a.covers p = true ∧ ∃ e, typedAt tc s rt e a = true)
     (typed : placeTyped tc s rt ty q = true) (fit : holdsFitExcept tc s ty q xs = true) :
     holdsFitExcept tc t ty q xs = true := by
@@ -1382,7 +1370,8 @@ theorem Edit.fit (he : Edit s t p) (nc : ∀ c, p.root ≠ .constant c) {xs : Li
   have nq : ∀ c, q.root ≠ .constant c := fun c h => nc c (root.trans h)
   have typed : typedAt tc s rt ty q = true :=
     (Bool.or_eq_true_iff.mp typed).resolve_right fun word => word_apart nq word ht qa
-  obtain ⟨path, hp, htype⟩ := relative (fun c h => nc c (root.trans h)) typed ht qa hv
+  have top : (rt q.root).isSome = true := RowEdit.typedAt_some nq (by rw [← root]; exact nf) typed
+  obtain ⟨path, hp, htype⟩ := relative (fun c h => nc c (root.trans h)) top typed ht qa hv
   obtain ⟨rest, eq⟩ := pref
   change a.path ++ rest = q.path ++ l at eq
   rw [hp, List.append_assoc] at eq
@@ -1395,9 +1384,10 @@ theorem Edit.fit (he : Edit s t p) (nc : ∀ c, p.root ≠ .constant c) {xs : Li
     (transport _ _ _ _ _ _ rel ((Bool.or_eq_true_iff.mp fit).resolve_left free) _ (Nat.lt_succ_self _)))
 
 /-- The row's writes cannot break the fit of `q` except at the places `xs`:
-`q` is a constant's, is under one of `xs`, or its root satisfies `F`. -/
+`q` is a constant's or lies in a frozen object's value, is under one of `xs`,
+or its root satisfies `F`. -/
 def Guarded (F : Root → Prop) (xs : List Place) (q : Place) : Prop :=
-  (∃ c, q.root = .constant c) ∨ (∃ a ∈ xs, a.covers q = true) ∨ F q.root
+  (q.root.isFrozen = true ∨ ∃ c, q.root = .constant c) ∨ (∃ a ∈ xs, a.covers q = true) ∨ F q.root
 
 /-- A row access keeps the fit of a typed place except at `xs`, where the
 row's writes at the roots `F` lie under reached entry targets (`Covered`)
@@ -1409,10 +1399,12 @@ theorem fit_place {F : Root → Prop} (cov : Covered d F d.m.store) (x : RowAcce
     holdsFitExcept d.R.tc x.after ty q xs = true := by
   rcases edit_of_advance x.advance with eq | ⟨wr, he, nc⟩
   · rw [← eq]; exact fit
-  rcases out with ⟨c, hc⟩ | ⟨a, mem, cover⟩ | out
-  · exact he.fit nc (fun root => absurd (root.trans hc) (nc c)) typed fit
+  have nf := x.unfrozen (Access.not_read wr)
+  rcases out with (inside | ⟨c, hc⟩) | ⟨a, mem, cover⟩ | out
+  · exact he.fit nc nf (fun root => by rw [root, inside] at nf; cases nf) typed fit
+  · exact he.fit nc nf (fun root => absurd (root.trans hc) (nc c)) typed fit
   · exact Bool.or_eq_true_iff.mpr (.inl (exempt mem cover))
-  refine he.fit nc (fun root => ?_) typed fit
+  refine he.fit nc nf (fun root => ?_) typed fit
   obtain ⟨a, mem, under, typedA⟩ := covered_here cov x _ (access_mem x) wr (by rw [root]; exact out)
   exact ⟨a, sub a mem, under, typedA⟩
 

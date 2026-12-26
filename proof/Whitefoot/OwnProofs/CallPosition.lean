@@ -51,7 +51,7 @@ theorem update {C P : Type} [Code C P] {r : RowDone C P Ty}
   have held : ∀ g ∈ (stateBeforeLast r.context r.input r.node.evs).holders, g.invalid = none →
       ∃ x, (s.root? (.binding r.f.act g.name)).bind Held.sel? = some x := by
     intro g live valid
-    obtain ⟨_, _, x, read, _⟩ := RowComparison.holder good shared live valid
+    obtain ⟨x, read, _⟩ := RowComparison.holder good shared live valid
     exact ⟨x, read⟩
   exact SlotFilled.fresh (r := r.toRowContext) cut held (FirstEvent.access access) (fun name _ => roots name) noPart
     checked mem

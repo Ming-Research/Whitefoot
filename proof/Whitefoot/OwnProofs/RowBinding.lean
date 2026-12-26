@@ -667,6 +667,7 @@ private theorem holds_leLen {act : ActId} {q : RPlace Ty} {z : Sel} (i : Sym)
   simp only [Query.holds, len]
   cases z.len? s <;> rfl
 
+omit [DecidableEq Ty] in
 /-- The bounds of a path hold in another store where, at each of its steps,
 either a path that begins alike has them there, or the walk before the step
 and the bound of the step are the same in both. -/
@@ -1278,7 +1279,7 @@ writes a measure, and where the reference variable it names holds a word. -/
 theorem ends_marked {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId} {rt : Root → Option Ty}
     {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {q : Place}
     (shared : targetsShared c.tc val s rt c.body act G a = true) (wf : rangesWellFormed s = true)
-    (outside : ∀ name z ks, holderOf c p = some name → s.root? (.binding act name) = some (z.capture ks) →
+    (outside : ∀ name (z : Sel) ks, holderOf c p = some name → s.root? (.binding act name) = some (z.capture ks) →
       z.inFrozen = false)
     (ready : ∀ name, holderOf c p = some name → FirstEvent.Valid a.holders name)
     (nd : .deref ∉ (writtenSteps c p).2)
@@ -1327,7 +1328,7 @@ theorem source_marked {c : Ctx Ty} {val : Valuation} {entry s now : Store} {act 
     {rt rt' : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {q : Place}
     {refs : List (String × Option Sel)}
     (shared : targetsShared c.tc val s rt c.body act G a = true) (wf : rangesWellFormed s = true)
-    (outside : ∀ name z ks, holderOf c p = some name → s.root? (.binding act name) = some (z.capture ks) →
+    (outside : ∀ name (z : Sel) ks, holderOf c p = some name → s.root? (.binding act name) = some (z.capture ks) →
       z.inFrozen = false)
     (ready : ∀ name, holderOf c p = some name → FirstEvent.Valid a.holders name) (nd : .deref ∉ (writtenSteps c p).2)
     (written : ∀ name, p.root ≠ .refParam name)
@@ -1380,6 +1381,50 @@ theorem source_marked {c : Ctx Ty} {val : Valuation} {entry s now : Store} {act 
       · refine word_walk (tc := c.tc) (val := val) (s := now) (rt := rt') steps slots word ?_
         simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, captured] using fresh
     exact ends.symm.imp id fun nil => ⟨name, rfl, same nil, here⟩
+
+/-- The reference variable a written place starts at holds a selection. -/
+theorem held_sel {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId} {rt : Root → Option Ty}
+    {G : TargetMap} {a : AState Ty} {p : RPlace Ty}
+    (shared : targetsShared c.tc val s rt c.body act G a = true) (wf : rangesWellFormed s = true)
+    (ready : ∀ name, holderOf c p = some name → FirstEvent.Valid a.holders name) :
+    ∀ name, holderOf c p = some name → ∃ x, (s.root? (.binding act name)).bind Held.sel? = some x := by
+  intro name hh
+  obtain ⟨_, z, ks, _, stored, _⟩ := held_start shared wf ready hh
+  exact ⟨z, by rw [stored]; cases z <;> rfl⟩
+
+omit [DecidableEq Ty] in
+/-- The elements a written place starts at are slots of one base. -/
+theorem start_sibs {c : Ctx Ty} {entry s : Store} {act : ActId} {p : RPlace Ty} {x : Sel}
+    {refs : List (String × Option Sel)} (wf : rangesWellFormed s = true)
+    (held : ∀ name, holderOf c p = some name → ∃ x, (s.root? (.binding act name)).bind Held.sel? = some x)
+    (saved : ∀ name, p.root = .refParam name →
+      rootSel entry act (.refParam name) = rootSel s act (.refParam name))
+    (lookup : ∀ (name : String) (x : Sel), (s.root? (.binding act name)).bind Held.sel? = some x →
+      refs.lookup name = none ∨ refs.lookup name = some (some x))
+    (start : RowTail.startSel c (formationStore entry s act p.root) act refs p = some x) : SibsO (some x) := by
+  unfold RowTail.startSel at start
+  cases hh : holderOf c p with
+  | none =>
+    simp only [hh] at start
+    have roots : rootSel (formationStore entry s act p.root) act p.root = rootSel s act p.root := by
+      cases hr : p.root with
+      | refParam name =>
+        have set : rootSel (s.setRoot (.binding act (entryName name)) (entry.root? (.binding act (entryName name))))
+            act (.refParam name) = rootSel entry act (.refParam name) := by
+          simp only [rootSel, Store.root?_setRoot_self]
+        simpa only [formationStore, hr] using set.trans (saved name hr)
+      | _ => rfl
+    rw [roots] at start
+    exact start ▸ (ov_root_sibs (act := act) wf p.root).1
+  | some name =>
+    obtain ⟨z, stored⟩ := held name hh
+    obtain ⟨steps, rfl, _⟩ := holder_shape hh
+    have sibs := RowComparison.stored_sibs wf stored
+    rcases lookup name z stored with missing | captured
+    · simp only [hh, missing, formationStore, stored] at start
+      exact start ▸ sibs
+    · simp only [hh, captured] at start
+      exact start ▸ sibs
 
 /-- `source_marked` where the steps are checked in the boundary's own store,
 by a typing that agrees outside the frozen values. -/
@@ -1859,6 +1904,54 @@ theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
     (fun n _ => (roots n).symm)
     (fun name _ _ _ held => prefix_newest path (d.cut_claims cut) d.f.act name held) fresh out
   exact ⟨l, member, loc.selection⟩
+
+/-- The selection that holds a place outside every frozen value lies outside
+them: it is checked alike at the declared types, from its start on. -/
+theorem boundary_fresh {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel} {rt' : Root → Option Ty}
+    (cut : d.boundary pre s prior)
+    (agree : ∀ r : Root, r.isFrozen = false → rt' r = d.R.rootTy d.st.frames s r)
+    (held : ∀ name, holderOf d.context p = some name →
+      ∃ x, (s.root? (.binding d.f.act name)).bind Held.sel? = some x)
+    (roots : ∀ name, p.root = .refParam name →
+      rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name))
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s rt' d.f.act (boundSoFar d.f.act prior) p =
+      some sel) {q : Place} (mem : q ∈ sel.places) (nf : q.root.isFrozen = false) :
+    sel.inFrozen = false ∧
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s)
+        d.f.act (boundSoFar d.f.act prior) p = some sel := by
+  have starts : ∀ x, RowTail.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act
+      (boundSoFar d.f.act prior) p = some x → SibsO (some x) := fun x =>
+    start_sibs (c := d.context) (entry := d.m.store) (refs := boundSoFar d.f.act prior) (boundary_ranges cut)
+      held roots fun _ _ => bound_lookup cut
+  have sibs : SibsO (some sel) := by
+    have walk := fresh
+    unfold RowEdit.fresh at walk
+    rw [RowTail.resolve_split] at walk
+    cases start : RowTail.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act
+        (boundSoFar d.f.act prior) p with
+    | none =>
+      rw [start, RowEdit.freshFold_none] at walk
+      cases walk
+    | some x =>
+      rw [start] at walk
+      exact RowEdit.freshFold_sibs _ (starts x start) walk
+  have out := (ov_place_frozen sibs mem).symm.trans nf
+  exact ⟨out, (RowEdit.fresh_closed agree starts out fresh).1⟩
+
+/-- So does the location of a place it selects that is of no frozen value. -/
+theorem boundary_place {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel} {q : Place}
+    {G : TargetMap} {a : AState Ty} (cut : d.boundary pre s prior)
+    (good : Joins.Good (fun _ => True) a)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true)
+    (ready : FirstEvent.Ready d.context a p)
+    (roots : ∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesAfter s prior p)
+      d.f.act (boundSoFar d.f.act prior) p = some sel) (mem : q ∈ sel.places) (nf : q.root.isFrozen = false) :
+    ∃ l ∈ resolve a p, RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
+  exact boundary_selection cut good shared ready roots fresh (boundary_fresh cut
+    (fun _ => d.typesAfter_of) (held_sel shared (boundary_ranges cut) ready.1) (fun n _ => (roots n).symm) fresh mem nf).1
 
 /-- Before a fresh operand, the execution's reference records agree
 with the holder that the boundary witness selects. -/

@@ -101,7 +101,7 @@ theorem state_apart (d : RowDone C P Ty) {callers younger rest : List (Frame P)}
   obtain ⟨_, _, b, _, here, _⟩ := UpdateReturn.callers_here stack waiting suffix
   obtain ⟨_, _, _, _, _, _, _, position⟩ :=
     pending_of_suspended callers [] d.f waiting younger above g rest (stack.symm.trans split) q hq
-  have foot := WaitingWrites.dest_foot d.reached d.running suffix hq (Bool.and_eq_true_iff.mp position).1
+  have foot := WaitingWrites.dest_foot d.reached d.running suffix hq (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1
   have prot : q ∈ protectedDest d.R.tc b g.act above.dests := by
     by_cases h : q ∈ protectedDest d.R.tc b g.act above.dests
     · exact h

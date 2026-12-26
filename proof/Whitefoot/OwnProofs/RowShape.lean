@@ -212,7 +212,7 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
           obtain ⟨w, hw⟩ := fit_value fit
           exact .inl ⟨w, (RowTail.get_congr same).trans hw⟩
         · have kept := keep t1 x.access.place (.entry (List.mem_append_left _ hole)) here
-            ⟨fit, placeAt_of_typed (fun c hc => constant ⟨c, hc⟩) typed⟩
+            ⟨fit, placeAt_of_typed (fun c hc => constant ⟨c, hc⟩) sorry typed⟩
           obtain ⟨w, _, hw, _⟩ := kept.value
           exact .inl ⟨w, hw⟩
       · right

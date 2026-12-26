@@ -81,7 +81,7 @@ theorem fit_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
     selected.root typed ?_ (RowKept.rowSelectorRootsKept C P Ty d x h w keep) fit
   rw [selected.places]
   intro q hq ty tq
-  exact guarded d noBegin (traced_here d x survives free selected.root selected.places q hq sorry)
+  exact guarded d noBegin (traced_here d x survives free selected.root selected.places q hq)
     (List.all_eq_true.mp (Bool.and_eq_true_iff.mp out).1 q hq) tq
 
 /-- An access that a reference survives keeps each slot the reference
@@ -180,6 +180,9 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
   by_cases const : ∃ c, (p.below [Layout.slots, j]).root = .constant c
   · obtain ⟨c, hc⟩ := const
     exact EntryOccupancy.filled_constant d hc occ
+  cases frozen : (p.below [Layout.slots, j]).root.isFrozen with
+  | true => exact EntryOccupancy.filled_frozen d frozen
+  | false =>
   rcases Bool.or_eq_true_iff.mp typed with typed | word
   case inr =>
     -- a descriptor word is no slot of a storage
@@ -193,6 +196,7 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
       rw [RowEdit.wordPos_typed ty] at at'
       cases at'
   obtain ⟨u, hu, _⟩ := RowKept.typed_walk typed (fun c hc => const ⟨c, hc⟩)
+    (RowEdit.typedAt_some (fun c hc => const ⟨c, hc⟩) frozen typed)
   have whole : ∀ T, RowKept.startTy d p.root = some T →
       holdsFitExcept d.R.tc d.m.store T ⟨p.root, []⟩ [] = true →
       slotFilled d.R.tc d.m.store (RowKept.startTy d) (p.below [Layout.slots, j]) = true := by
@@ -233,7 +237,9 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
   · rcases List.mem_append.mp ht with hole | opened
     · obtain ⟨V, tv, fv⟩ := EntryOccupancy.entry_above d hole cover ne occ
       exact EntryOccupancy.filled_of_fit
-        (CallFill.address_of_typed (fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩) tv) fv (by simp)
+        (CallFill.address_of_typed (fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩)
+          (RowEdit.typedAt_some (fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩)
+            (by rw [← (ov_covers_iff.mp cover).1]; exact frozen) tv) tv) fv (by simp)
         cover ne occ
     · have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
       obtain ⟨x, hb, hs⟩ := Option.bind_eq_some_iff.mp found

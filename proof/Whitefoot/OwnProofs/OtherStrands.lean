@@ -745,7 +745,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
       rw [frames] at stack
       obtain ⟨_, _, _, ⟨_, ready⟩, _⟩ := stack
       obtain ⟨_, _, _, _, _, _, _, position⟩ := ready d hd
-      rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with
+      rcases typedAt_stack_root (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1 with
         ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
       · rw [root]
         exact own k (by rw [frames]; exact List.mem_cons_of_mem _ hk) x

@@ -1644,13 +1644,97 @@ open Joins
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {now : Store}
   {act : ActId} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {x : Sel} {c : Ctx Ty}
 
-/-- Read the location once. A different candidate at a join may satisfy
-the anchor condition alone. -/
+/-- The elements a stored reference selects are slots of one base. -/
+theorem stored_sibs (wf : rangesWellFormed now = true) {r : Root} {z : Sel}
+    (h : (now.root? r).bind Held.sel? = some z) : SibsO (some z) := by
+  obtain ⟨held, stored, sel⟩ := Option.bind_eq_some_iff.mp h
+  cases held with
+  | owned => cases sel
+  | ref => cases sel; trivial
+  | range => cases sel; exact (ov_root_range wf stored).1
+
+omit [DecidableEq Ty] in
+/-- A bounded walk keeps the elements of a selection slots of its base. -/
+theorem formation_sibs (wf : rangesWellFormed now = true) {ss : List (StepR Ty)} {o : Option Sel} (so : SibsO o)
+    (he : ss.foldl (fun o s => o.bind fun z => formationStep tc val now z s) o = some x) : SibsO (some x) := by
+  rw [← he]
+  refine Joins.fold_inv SibsO so fun y hy k _ => ?_
+  cases y with
+  | none => trivial
+  | some z =>
+    show SibsO (formationStep tc val now z k)
+    cases eq : formationStep tc val now z k with
+    | none => trivial
+    | some w =>
+      have next := ov_sibs_step (tc := tc) (val := val) wf hy k
+      rwa [(formation_ok eq).1] at next
+
+omit [DecidableEq Ty] in
+/-- A bounded walk leaves no frozen value. -/
+theorem formation_frozen (wf : rangesWellFormed now = true) {ss : List (StepR Ty)} (nd : .deref ∉ ss) {z : Sel}
+    (sz : SibsO (some z)) (inside : z.inFrozen = true)
+    (he : ss.foldl (fun o s => o.bind fun z => formationStep tc val now z s) (some z) = some x) :
+    x.inFrozen = true := by
+  have all : SibsO (ss.foldl (fun o s => o.bind fun z => formationStep tc val now z s) (some z)) ∧
+      ∀ w, ss.foldl (fun o s => o.bind fun z => formationStep tc val now z s) (some z) = some w →
+        w.inFrozen = true := by
+    refine Joins.fold_inv (fun o : Option Sel => SibsO o ∧ ∀ w, o = some w → w.inFrozen = true)
+      ⟨sz, fun w eq => by cases eq; exact inside⟩ fun y hy k mem => ?_
+    cases y with
+    | none => exact ⟨trivial, fun _ eq => by cases eq⟩
+    | some v =>
+      show SibsO (formationStep tc val now v k) ∧ ∀ w, formationStep tc val now v k = some w → w.inFrozen = true
+      cases eq : formationStep tc val now v k with
+      | none => exact ⟨trivial, fun _ eq => by cases eq⟩
+      | some w =>
+        have step := (formation_ok eq).1
+        have next := ov_sibs_step (tc := tc) (val := val) wf hy.1 k
+        rw [step] at next
+        exact ⟨next, fun _ same => by
+          cases same
+          exact ov_step_frozen hy.1 (fun e => nd (e ▸ mem)) step (.inl (hy.2 v rfl))⟩
+  exact all.2 x he
+
+omit [DecidableEq Ty] in
+/-- What a row's path selects from a captured argument lies in a frozen value
+exactly where the argument does. -/
+theorem row_side {path : RowPath} {v : Held} {q : Place} (held : v.sel? = some x) (sibs : SibsO (some x))
+    (hq : q ∈ heldRowPlaces path (some v)) : q.root.isFrozen = x.inFrozen := by
+  have hq : q ∈ ovPlaces (rowSels path.steps v.sel?) := by
+    unfold heldRowPlaces at hq
+    rw [Option.bind_some] at hq
+    cases s : rowSels path.steps v.sel? with
+    | none => rw [s] at hq; cases hq
+    | some x => rw [s] at hq; exact hq
+  obtain ⟨y, hy, cover⟩ := rowSels_below hq
+  rw [held] at hy
+  rw [ov_frozen_covers cover]
+  exact ov_place_frozen sibs hy
+
+omit [DecidableEq Ty] in
+/-- A place outside every frozen value is beside each selection in one. -/
+theorem beside_frozen {q : Place} (nf : q.root.isFrozen = false) (sibs : SibsO (some y)) (inside : y.inFrozen = true) :
+    (Sel.one q).beside y := by
+  refine ⟨fun w hw z hz => ?_, fun w hw b hb => ?_, fun _ _ _ hb => by cases hb⟩
+  · obtain rfl : w = q := List.mem_singleton.mp hw
+    refine ov_clear_of fun _ other => ?_
+    rw [ov_place_frozen sibs hz, inside] at other
+    cases other
+  · obtain rfl : w = q := List.mem_singleton.mp hw
+    refine ov_outside_of fun _ => ?_
+    refine Bool.eq_false_iff.mpr fun hit => ?_
+    have same := ov_frozen_covers hit
+    rw [nf] at same
+    exact Bool.noConfusion (same.symm.trans ((ov_base_frozen hb).trans inside))
+
+/-- What a valid reference variable holds. Outside the frozen values one of its
+locations holds it. Read the location once. A different candidate at a join
+may satisfy the anchor condition alone. -/
 theorem holder {rt : Root → Option Ty} {b : Body Ty} (good : Joins.Good (fun _ => True) a)
     (shared : targetsShared tc val now rt b act G a = true)
     {h : Holder Ty} (hm : h ∈ a.holders) (hv : h.invalid = none) :
-    ∃ l ∈ h.targets, ∃ y, (now.root? (.binding act h.name)).bind Held.sel? = some y ∧
-      Selected tc val now act G l y := by
+    ∃ y, (now.root? (.binding act h.name)).bind Held.sel? = some y ∧
+      (y.inFrozen = false → ∃ l ∈ h.targets, Selected tc val now act G l y) := by
   have hit := List.all_eq_true.mp shared h hm
   rw [hv, Option.isSome_none, Bool.false_or] at hit
   cases he : now.root? (.binding act h.name) with
@@ -1659,15 +1743,19 @@ theorem holder {rt : Root → Option Ty} {b : Body Ty} (good : Joins.Good (fun _
     cases ht : held.targets with
     | none => simp [he, ht] at hit
     | some ts =>
-      simp only [he, ht, List.any_eq_true, Bool.and_eq_true] at hit
-      obtain ⟨_, l, hl, ⟨hh, _⟩, below⟩ := hit
-      have hb := (Bool.and_eq_true_iff.mp below).1
-      obtain ⟨y, hy, ht', he'⟩ : ∃ y, held.sel? = some y ∧ y.places = ts ∧ y.base? = held.base := by
+      simp only [he, ht, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true] at hit
+      obtain ⟨y, hy, ht', he', side⟩ : ∃ y, held.sel? = some y ∧ y.places = ts ∧ y.base? = held.base ∧
+          y.inFrozen = held.intoFrozen := by
         cases held with
         | owned => cases ht
-        | ref z _ => cases ht; exact ⟨.one z, rfl, rfl, rfl⟩
-        | range b es _ => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
-      refine ⟨l, hl, y, hy, (good.holders.paths h hm l hl).1, ?_, ?_⟩
+        | ref z _ => cases ht; exact ⟨.one z, rfl, rfl, rfl, rfl⟩
+        | range b es _ => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl, rfl⟩
+      refine ⟨y, hy, fun out => ?_⟩
+      rcases hit with ⟨inside, _⟩ | ⟨_, l, hl, ⟨hh, _⟩, below⟩
+      · rw [← side, out] at inside
+        cases inside
+      have hb := (Bool.and_eq_true_iff.mp below).1
+      refine ⟨l, hl, (good.holders.paths h hm l hl).1, ?_, ?_⟩
       · rw [ht', he']
         exact hh
       cases l with
@@ -1697,11 +1785,11 @@ theorem direct (hd : .deref ∉ p.steps)
     exact start.extend hd he
 
 theorem operand {rt : Root → Option Ty} (good : Joins.Good (fun _ => True) a)
-    (shared : targetsShared c.tc val now rt c.body act G a = true)
+    (shared : targetsShared c.tc val now rt c.body act G a = true) (wf : rangesWellFormed now = true)
     (hd : .deref ∉ (writtenSteps c p).2)
     (hv : (holderOf c p).all (fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
     (he : resolvePlaceWith (formationStep c.tc val now) c.body now act [] p = some x) :
-    ∃ l ∈ resolve a p, Selected c.tc val now act G l x := by
+    SibsO (some x) ∧ (x.inFrozen = false → ∃ l ∈ resolve a p, Selected c.tc val now act G l x) := by
   cases hh : holderOf c p with
   | none =>
     have nd : .deref ∉ p.steps := by simpa [writtenSteps, hh] using hd
@@ -1711,12 +1799,14 @@ theorem operand {rt : Root → Option Ty} (good : Joins.Good (fun _ => True) a)
       · rename_i _ _ _ eq
         simp [eq] at nd
       · rfl
-    refine ⟨.path p, by simp [one], direct nd ?_⟩
-    unfold resolvePlaceWith at he
-    split at he
-    · rename_i _ _ _ eq
-      simp [eq] at nd
-    · exact he
+    have walk : p.steps.foldl (fun o s => o.bind fun z => formationStep c.tc val now z s)
+        (rootSel now act p.root) = some x := by
+      unfold resolvePlaceWith at he
+      split at he
+      · rename_i _ _ _ eq
+        simp [eq] at nd
+      · exact he
+    exact ⟨formation_sibs wf (ov_root_sibs wf p.root).1 walk, fun _ => ⟨.path p, by simp [one], direct nd walk⟩⟩
   | some name =>
     rw [hh] at hv
     cases hg : a.holders.find? (·.name == name) with
@@ -1724,7 +1814,7 @@ theorem operand {rt : Root → Option Ty} (good : Joins.Good (fun _ => True) a)
     | some h =>
       have hn : h.name = name := by simpa using List.find?_some hg
       have valid : h.invalid = none := by simpa [hg] using hv
-      obtain ⟨l, hl, z, hz, hs⟩ := holder good shared (List.mem_of_find?_eq_some hg) valid
+      obtain ⟨z, hz, located⟩ := holder good shared (List.mem_of_find?_eq_some hg) valid
       rw [hn] at hz
       unfold holderOf at hh
       split at hh
@@ -1734,11 +1824,17 @@ theorem operand {rt : Root → Option Ty} (good : Joins.Good (fun _ => True) a)
           have eq : r = name := Option.some.inj hh
           rw [← eq] at hg hz
           have nd : .deref ∉ rest := by simpa [writtenSteps, holderOf, hr, es, ref] using hd
-          refine ⟨l.extend rest, ?_, hs.extend nd ?_⟩
-          · simp only [resolve, hr, es, hg]
-            exact List.mem_map.mpr ⟨l, hl, rfl⟩
-          · simp only [resolvePlaceWith, hr, es, ref, ↓reduceIte, List.lookup, hz] at he
+          have walk : rest.foldl (fun o s => o.bind fun z => formationStep c.tc val now z s) (some z) = some x := by
+            simp only [resolvePlaceWith, hr, es, ref, ↓reduceIte, List.lookup, hz] at he
             exact he
+          have sibs := stored_sibs wf hz
+          refine ⟨formation_sibs wf sibs walk, fun out => ?_⟩
+          obtain ⟨l, hl, hs⟩ := located (Bool.eq_false_iff.mpr fun inside => by
+            rw [formation_frozen wf nd sibs inside walk] at out
+            cases out)
+          refine ⟨l.extend rest, ?_, hs.extend nd walk⟩
+          simp only [resolve, hr, es, hg]
+          exact List.mem_map.mpr ⟨l, hl, rfl⟩
         · contradiction
       · contradiction
 
@@ -1761,10 +1857,17 @@ theorem sharedTargetsApart : SharedTargetsApart := by
     simp only [frameAgrees, Bool.and_eq_true] at frame
     exact frame.1.2.2
   have facts := Facts.sameStore cells wf answers
-  obtain ⟨lw, hlw, hx⟩ := operand (c := ctxAt R.tc (R.pr fn) b j) good shared hd hv he
-  obtain ⟨l, hl, y, hy, chosen⟩ := holder good shared hm valid
-  have safe := noProper_at (c := ctxAt R.tc (R.pr fn) b j) facts grounded (fun _ => rfl) hx chosen
-    (static lw hlw l hl)
+  have ranges := (Bool.and_eq_true_iff.mp wf).2
+  obtain ⟨sx, written⟩ := operand (c := ctxAt R.tc (R.pr fn) b j) good shared ranges hd hv he
+  obtain ⟨y, hy, located⟩ := holder good shared hm valid
+  have safe : NoProper sel y := by
+    by_cases frozen : sel.inFrozen = true ∨ y.inFrozen = true
+    · exact (noAbove_frozen sx (stored_sibs ranges hy) frozen).1
+    rw [not_or, Bool.not_eq_true, Bool.not_eq_true] at frozen
+    obtain ⟨lw, hlw, hx⟩ := written frozen.1
+    obtain ⟨l, hl, chosen⟩ := located frozen.2
+    exact noProper_at (c := ctxAt R.tc (R.pr fn) b j) facts grounded (fun _ => rfl) hx chosen
+      (static lw hlw l hl)
   rw [root, Option.bind_some] at hy
   have eq : y.places = ts ∧ y.base? = held.base := by
     cases held <;> cases targets <;> cases hy <;> exact ⟨rfl, rfl⟩

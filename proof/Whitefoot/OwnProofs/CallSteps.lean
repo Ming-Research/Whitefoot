@@ -170,11 +170,21 @@ private theorem RowDone.updateClear (d : RowDone C P Ty)
     obtain ⟨live, passed⟩ := survivesUpdate ok hz hv
     obtain ⟨G, s, prior, _, cut, good, shared, facts, roots⟩ := d.sharedBeforeLast last
     obtain ⟨l, hl, left, mem, chosen⟩ := CallAccess.selectedTarget (d := d.toRowContext)
-      (split_last last) cut good shared (updateReady ok) pending selected matched
-    obtain ⟨r, hr, right, held, other⟩ := RowComparison.holder good shared live hv
-    have test := RowComparison.noProper_at facts (d.grounded · ·) roots chosen other ((passed (by
-      change ((d.b.placeTy d.R.tc p).map d.R.tc.primitive).getD false = false
-      simp [ty, prim]) l hl).1 r hr)
+      (split_last last) cut good shared (updateReady ok) pending (Realized.unfrozen_of_address addr) selected matched
+    have nf := Realized.unfrozen_of_address addr
+    obtain ⟨right, held, located⟩ := RowComparison.holder good shared live hv
+    have test : RowComparison.NoProper (.one dest) right := by
+      cases side : right.inFrozen with
+      | true =>
+        have ranges := (Bool.and_eq_true_iff.mp facts.held).2
+        exact (RowComparison.beside_frozen nf (RowComparison.stored_sibs ranges held) side).noProper
+      | false =>
+        obtain ⟨r, hr, other⟩ := located side
+        have whole := RowComparison.noProper_at facts (d.grounded · ·) roots chosen other ((passed (by
+          change ((d.b.placeTy d.R.tc p).map d.R.tc.primitive).getD false = false
+          simp [ty, prim]) l hl).1 r hr)
+        exact ⟨fun w hw => by rw [List.mem_singleton.mp hw]; exact whole.1 dest mem,
+          fun w hw => by rw [List.mem_singleton.mp hw]; exact whole.2 dest mem⟩
     have callee : (Ev.update p fa actuals writes).callee = some (fa, writes) := rfl
     cases sel : x.sel? with
     | none => cases x <;> simp [Held.sel?, Held.selectsInside] at sel ⊢
@@ -182,7 +192,7 @@ private theorem RowDone.updateClear (d : RowDone C P Ty)
       have after : (d.store.root? (.binding d.f.act z.name)).bind Held.sel? = some y := by
         rw [found]; exact sel
       have before := RowDone.holderBefore (d := d) last callee cut after
-      exact clearOfComparison mem (Realized.unfrozen_of_address addr) (sel.trans (before.symm.trans held)) test
+      exact clearOfComparison (List.mem_singleton_self dest) nf (sel.trans (before.symm.trans held)) test
 
 /-- No reference the caller holds valid at its resume node selects
 strictly inside the result binding. For a primitive the physical route
@@ -591,7 +601,9 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
     (h.liveBeforeLast hb hn ha)
   have addr : RowEdit.addressTy R.tc store (R.rootTy st.frames store) dest = some t :=
-    CallFill.address_of_typed nc (Bool.and_eq_true_iff.mp position).1
+    CallFill.address_of_typed nc
+      (RowEdit.typedAt_some nc (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1)
+      (Bool.and_eq_true_iff.mp position).1
   have clear := ctx.updateClear he rfl ok type addr pend sel matched
   have pending := h.pendingUpdate hp hm hs hr hfn hb hk hu tr hcb hen result clear position
   exact h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits pending

@@ -699,7 +699,7 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
         · rw [no] at h
           cases h
       obtain ⟨t, fit, ty⟩ := S.entry_at hole
-      have placedR := RowShape.placeAt_of_typed (fun c hc => free c (qr.trans hc)) ty
+      have placedR := RowShape.placeAt_of_typed (fun c hc => free c (qr.trans hc)) sorry ty
       obtain ⟨w, get, _⟩ := holdsFit_get fit rfl
       refine .inr ⟨r, t, placedR, good_of_placed placedR (RowFormedStep.value_exists (roots_exist d) get) fit, over,
         fun eq => ?_, cover⟩

@@ -175,7 +175,11 @@ include h
 
 theorem typed : typedAt tc s rt ty q = true := (Bool.and_eq_true_iff.mp h.position).1
 
-theorem address : RowEdit.addressTy tc s rt q = some ty := CallFill.address_of_typed h.fixed h.typed
+theorem unfrozen : q.root.isFrozen = false := pending_unfrozen h.position
+
+theorem top : (rt q.root).isSome = true := RowEdit.typedAt_some h.fixed h.unfrozen h.typed
+
+theorem address : RowEdit.addressTy tc s rt q = some ty := CallFill.address_of_typed h.fixed h.top h.typed
 
 theorem value : t.get? q = some (.owned v) := StateProof.get?_put_self h.put
 
@@ -205,7 +209,7 @@ theorem fits {u : Ty} {L : List Place} (kept : Protected q z) (typed : typedAt t
     (old : holdsFitExcept tc s u z (q :: L) = true) : holdsFitExcept tc t u z L = true := by
   refine CallFill.fill (.inr ⟨_, h.put⟩) h.fixed h.position h.value h.fit typed (fun cover _ => ?_)
     (fun cover => same_of_protected cover kept) old
-  refine CallFill.address_of_typed (fun c eq => h.fixed c ?_) typed
+  refine CallFill.address_of_typed (fun c eq => h.fixed c ?_) (by rw [← (ov_covers_iff.mp cover).1]; exact h.top) typed
   exact (ov_covers_iff.mp cover).1.trans eq
 
 /-- A kept descriptor word keeps its value: the write is at a part of a type. -/
@@ -417,11 +421,12 @@ theorem ended_types (stack : d.st.frames = d.f :: callers) (store : y.store = d.
 write, or both are one whole binding of a primitive type. -/
 theorem saved_apart (stack : d.st.frames = d.f :: callers) (store : y.store = d.store.dropActivation d.f.act)
     (h : Here d callers above g rest fn r b a) (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q)
-    (hp : p ∈ above.dests) {u : Store} {t : Ty} (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true)
+    (hp : p ∈ above.dests) (nf : p.root.isFrozen = false) {u : Store} {t : Ty}
+    (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true)
     (written : typedAt d.R.tc y.store (d.R.rootTy callers y.store) ty q = true) :
     q.overlaps p = false ∨ ∃ x u', p = Place.binding g.act x ∧ q = Place.binding g.act x ∧
       b.decl? x = some (u', .own) ∧ d.R.tc.primitive u' = true := by
-  have foot := dest_foot d.reached d.running h.suffix hp typed
+  have foot := dest_foot d.reached d.running h.suffix hp nf typed
   by_cases prot : p ∈ protectedDest d.R.tc b g.act above.dests
   · left
     rcases place with ⟨w, hw, cover⟩ | off
@@ -508,7 +513,7 @@ theorem wrote_types {gs : List (Frame P)} (sub : ∀ x ∈ gs, x ∈ callers) :
     d.R.rootTy gs m'.store = d.R.rootTy gs y.store := by
   refine RowShares.stackRootTy_put k.write.put ?_
   intro _ h hh c hc n hn same
-  obtain ⟨D, declared, _⟩ := typed_walk k.write.typed k.write.fixed
+  obtain ⟨D, declared, _⟩ := typed_walk k.write.typed k.write.fixed k.write.top
   rw [same] at declared
   obtain ⟨⟨i, j⟩, point, body⟩ := Option.bind_eq_some_iff.mp hc
   have body : d.R.prog[i]? = some c := body
@@ -603,9 +608,10 @@ theorem frame (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
     · exact quiet w value
 
 /-- A place the frame above saves for its return is settled. -/
-theorem saved (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) (hp : p ∈ above.dests) {u : Store} {t : Ty}
+theorem saved (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) (hp : p ∈ above.dests)
+    (nf : p.root.isFrozen = false) {u : Store} {t : Ty}
     (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true) : Settled q m'.store p := by
-  rcases saved_apart k.stack k.store h place hp typed k.write.typed with away | ⟨x, u', rfl, whole, decl, prim⟩
+  rcases saved_apart k.stack k.store h place hp nf typed k.write.typed with away | ⟨x, u', rfl, whole, decl, prim⟩
   · exact ⟨protected_apart away, .inl away⟩
   have address := k.write.address
   have declared : d.R.rootTy callers y.store (.binding g.act x) = some u' :=
@@ -648,7 +654,7 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
       rcases List.mem_append.mp hp with hole | saved
       · exact settled p hole
       · obtain ⟨_, _, _, t, _, _, _, position⟩ := ready p saved
-        exact k.saved h place saved (Bool.and_eq_true_iff.mp position).1
+        exact k.saved h place saved (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1
     have open' : ∀ z ∈ a₂.holders, z.invalid = none → ∀ w, y.store.root? (.binding g.act z.name) = some w →
         w.selectsInside q = false ∧ (holes ++ above.dests).all (fun p => !w.selectsInside p) = true := by
       intro z mem valid w root
@@ -687,8 +693,9 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
       change pendingPosition d.R.tc m'.store (d.R.rootTy (g :: rest) m'.store) t p = true
       rw [k.wrote_types h.low]
       obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp position
-      obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
-      have out := h.outside (dest_foot d.reached d.running h.suffix hp typed)
+      obtain ⟨filled, both⟩ := Bool.and_eq_true_iff.mp both
+      obtain ⟨last, nf⟩ := Bool.and_eq_true_iff.mp both
+      have out := h.outside (dest_foot d.reached d.running h.suffix hp (pending_unfrozen position) typed)
       have eq : d.R.rootTy callers y.store p.root = d.R.rootTy (g :: rest) y.store p.root := by
         have typed := typed
         rw [k.low_types h.low] at typed ⊢
@@ -696,7 +703,7 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
         exact suffix_root d.reached (Here.strand (d := d)) h.suf typed
       have safe := (settled' p (List.mem_append_right _ hp)).1
       refine Bool.and_eq_true_iff.mpr ⟨k.write.chain.typed safe typed,
-        Bool.and_eq_true_iff.mpr ⟨?_, (k.write.chain.last safe).trans last⟩⟩
+        Bool.and_eq_true_iff.mpr ⟨?_, Bool.and_eq_true_iff.mpr ⟨(k.write.chain.last safe).trans last, nf⟩⟩⟩
       rw [← filled_root eq, k.write.chain.filled safe, filled_root eq]
       exact filled
     · exact below rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)

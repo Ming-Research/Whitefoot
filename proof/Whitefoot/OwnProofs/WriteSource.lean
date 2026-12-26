@@ -302,6 +302,7 @@ theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (non
     exact .own y (by rw [whole]; rfl)
   | some p =>
     obtain ⟨sel, _, member, fresh, typed⟩ := operand p place
+    have address := (x.edit_address nonread p).trans address
     have noWord : ∀ i, p.steps.getLast? ≠ some (.measure i) := by
       intro i last
       obtain ⟨ys, steps⟩ := List.getLast?_eq_some_iff.mp last
@@ -335,8 +336,8 @@ private theorem window_parts {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RPla
     cases z with
     | elems q es => simp [formationStep, selStep] at last
     | one q =>
-      have base : RowEdit.storageAt d.R.tc k.take.before (d.R.rootTy d.st.frames k.take.before) q =
-          some k.windowTy := beq_iff_eq.mp fits
+      have base : RowEdit.storageAt d.R.tc k.take.before
+          (d.typesAfter k.take.before k.take.prior (op.extend [.part k.windowTy .last])) q = some k.windowTy := beq_iff_eq.mp fits
       exact (Bool.or_eq_false_iff.mp (RowEdit.storage_facts base).2.1).1
   · cases last
 

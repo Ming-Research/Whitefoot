@@ -528,12 +528,132 @@ theorem held_of {h : Held} {z : Sel} (hz : h.sel? = some z) : h = z.capture h.se
   | range b es ks => cases hz; rfl
 
 omit [DecidableEq Ty] in
+/-- A written place past a handle starts where its part up to the handle does. -/
+theorem cut_steps {c : Ctx Ty} {r : SRoot} {front rest : List (StepR Ty)}
+    (nd : .deref ∉ (writtenSteps c ⟨r, front ++ .content :: rest⟩).2) :
+    .deref ∉ (.content :: rest : List (StepR Ty)) ∧
+    holderOf c ⟨r, front ++ .content :: rest⟩ = holderOf c ⟨r, front⟩ ∧
+    (writtenSteps c ⟨r, front ++ .content :: rest⟩).2 = (writtenSteps c ⟨r, front⟩).2 ++ .content :: rest := by
+  have tail : .deref ∉ (.content :: rest : List (StepR Ty)) := by
+    intro m
+    refine nd ?_
+    unfold writtenSteps
+    split
+    · rename_i head tail _ eq
+      have eq' : front ++ .content :: rest = head :: tail := eq
+      cases front with
+      | nil =>
+        have eq'' := (List.cons.inj eq').2
+        rw [← eq'']
+        exact (List.mem_cons.mp m).resolve_left (by simp)
+      | cons b front =>
+        rw [← (List.cons.inj eq').2]
+        exact List.mem_append_right _ m
+    · exact List.mem_append_right _ m
+  have holder : holderOf c ⟨r, front ++ .content :: rest⟩ = holderOf c ⟨r, front⟩ :=
+    FirstEvent.holder_extend c ⟨r, front⟩ _ tail
+  have steps : (writtenSteps c ⟨r, front ++ .content :: rest⟩).2 =
+      (writtenSteps c ⟨r, front⟩).2 ++ .content :: rest := by
+    unfold writtenSteps
+    rw [holder]
+    cases hh : holderOf c ⟨r, front⟩ with
+    | none => rfl
+    | some x =>
+      obtain ⟨more, eq, _⟩ := RowBinding.holder_shape hh
+      cases eq
+      rfl
+  exact ⟨tail, holder, steps⟩
+
+/-- Where resolution steps leave a place outside every frozen value to enter
+one, they enter it from the handle the place crosses. -/
+theorem crossed_first {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId} {p : RPlace Ty} {z : Sel} {n : Nat}
+    {q : Place} (wf : rangesWellFormed st = true) (nd : .deref ∉ (writtenSteps c p).2)
+    (start : startSel c st act [] p = some z) (here : (writtenSteps c p).2[n]? = some .content)
+    (walk : ((writtenSteps c p).2.take n).foldl (fun (acc : Option Sel) a => acc.bind fun sel =>
+      formationStep c.tc val st sel a) (some z) = some (.one q)) (nf : q.root.isFrozen = false) :
+    q ∈ crossedHandle c.tc c.body val st st act [] p := by
+  obtain ⟨m, at_, first⟩ := first_content _ (List.mem_of_getElem? here)
+  have len := (List.getElem?_eq_some_iff.mp here).1
+  have lenM := (List.getElem?_eq_some_iff.mp at_).1
+  rcases Nat.lt_trichotomy m n with lt | rfl | gt
+  · exfalso
+    have within : m < ((writtenSteps c p).2.take n).length := by rw [List.length_take]; omega
+    have cut := split_at ((writtenSteps c p).2.take n) m within
+    have get : ((writtenSteps c p).2.take n)[m] = .content := by
+      rw [List.getElem_take]
+      exact (List.getElem?_eq_some_iff.mp at_).2
+    rw [List.take_take, Nat.min_eq_left (Nat.le_of_lt lt), get] at cut
+    have tail : .deref ∉ ((writtenSteps c p).2.take n).drop (m + 1) :=
+      fun h => nd (List.mem_of_mem_take (List.mem_of_mem_drop h))
+    rw [cut, List.foldl_append, List.foldl_cons] at walk
+    cases mid : ((writtenSteps c p).2.take m).foldl (fun (acc : Option Sel) a => acc.bind fun sel =>
+        formationStep c.tc val st sel a) (some z) with
+    | none =>
+      rw [mid, Option.bind_none, foldl_none (formationStep c.tc val st)] at walk
+      cases walk
+    | some y =>
+      rw [mid, Option.bind_some] at walk
+      cases next : formationStep c.tc val st y .content with
+      | none =>
+        rw [next, foldl_none (formationStep c.tc val st)] at walk
+        cases walk
+      | some w =>
+        obtain ⟨o, rfl⟩ := selStep_enters (formation_sel next)
+        rw [next] at walk
+        have inner := RowComparison.formation_frozen wf tail trivial rfl walk
+        rw [show (Sel.one q).inFrozen = false from nf] at inner
+        cases inner
+  · have cut := split_at (writtenSteps c p).2 m lenM
+    rw [(List.getElem?_eq_some_iff.mp at_).2] at cut
+    generalize (writtenSteps c p).2.take m = front at cut first walk
+    generalize (writtenSteps c p).2.drop (m + 1) = rest at cut
+    rcases p with ⟨r, ps⟩
+    obtain ⟨front0, rfl, free⟩ : ∃ front0, ps = front0 ++ .content :: rest ∧ .content ∉ front0 := by
+      cases hh : holderOf c ⟨r, ps⟩ with
+      | none => exact ⟨front, by simpa [writtenSteps, hh] using cut, first⟩
+      | some x =>
+        obtain ⟨more, eq, _⟩ := RowBinding.holder_shape hh
+        cases eq
+        refine ⟨.deref :: front, ?_, fun h => (List.mem_cons.mp h).elim (fun e => by cases e) first⟩
+        have rest : more = front ++ .content :: rest := by simpa [writtenSteps, hh] using cut
+        rw [rest]
+        rfl
+    obtain ⟨_, holder, written⟩ := cut_steps nd
+    have same : (writtenSteps c ⟨r, front0⟩).2 = front := List.append_cancel_right (written.symm.trans cut)
+    have begin_ : startSel c st act [] ⟨r, front0⟩ = some z := by
+      rw [← start]
+      unfold startSel
+      rw [holder]
+    have found : resolvePlaceWith (selStep c.tc val st) c.body st act [] ⟨r, front0⟩ = some (.one q) := by
+      rw [resolve_split, same, begin_]
+      exact RowBinding.formation_raw _ _ walk
+    unfold crossedHandle
+    simp only [beforeContent_at free, Option.bind_some, found, nf]
+    simp
+  · refine absurd (List.mem_of_getElem? (i := n) ?_) first
+    rw [List.getElem?_take_of_lt gt]
+    exact here
+
+/-- The key sets and handles an argument temporary keeps lie outside the
+activation. -/
+theorem selectors_outside {st : Store} {act : ActId} {i : Nat} {v : Held} (wf : passedRefsOutside st act = true)
+    (hv : st.root? (.binding act (tempName "arg" i)) = some v) {q : Place} (hq : q ∈ v.selectors) (y : String) :
+    q.root ≠ .binding act y := by
+  have pass := List.all_eq_true.mp wf _ (ov_root?_mem hv)
+  simp only [passedOutside, bne_self_eq_false, Creation.argument_name, Bool.or_true, Bool.not_true,
+    Bool.false_or, Bool.and_eq_true] at pass
+  have out := List.all_eq_true.mp pass.2 q (List.mem_append_right _ hq)
+  intro eq
+  simp [outsideAct, eq] at out
+
+omit [DecidableEq Ty] in
 /-- What a self-call's preparation checks of one reference argument. -/
 theorem prepared_at {c : Ctx Ty} {val : Valuation} {act : ActId} {args : List (Arg Ty)}
     {source prepared : Store} (h : preparedRefsMatch c val act args source prepared = true) {i : Nat}
     {p : RPlace Ty} (hi : args[i]? = some (.ref p)) :
     ∃ v x, prepared.root? (.binding act (tempName "arg" i)) = some v ∧
-      resolveFormation c val source act [] p = some x ∧ v.selects x = true := by
+      resolveFormation c val source act [] p = some x ∧ v.selects x = true ∧
+      v.selectors = formedSelectors c.tc c.body val source act p := by
   have lt : i < args.length := (List.getElem?_eq_some_iff.mp hi).1
   have one := List.all_eq_true.mp h i (List.mem_range.mpr lt)
   rw [hi] at one
@@ -542,7 +662,7 @@ theorem prepared_at {c : Ctx Ty} {val : Valuation} {act : ActId} {args : List (A
   | some v =>
     rw [hv] at one
     obtain ⟨x, hx, sel⟩ := any_witness (Bool.and_eq_true_iff.mp one).1
-    exact ⟨v, x, rfl, hx, sel⟩
+    exact ⟨v, x, rfl, hx, sel, beq_iff_eq.mp (Bool.and_eq_true_iff.mp one).2⟩
 
 /-- The static accesses of a call's argument: its operand's, or its
 reference's resolution. -/
@@ -565,7 +685,7 @@ theorem argument_at {c : Ctx Ty} {val : Valuation} {entry : Store} {rt : Store �
       argumentSources c val entry rt act before s n ts args = true →
       args[i]? = some (.ref p) → ts[i]? = some t →
       (before (n + ((args.take i).flatMap (argAccesses (keyWidths val) c s.input)).length)).any
-        (fun now => sourceTyped c val entry now (rt now) act s.refs p t) = true
+        (fun now => sourceTyped c val entry now (rt now) act s.refs s.selectors p t) = true
   | [], _, _, _, _, _, _, ha, _ => by simp at ha
   | a :: as, [], _, _, _, _, h, _, _ => by cases a <;> simp [argumentSources] at h
   | a :: as, t0 :: ts, n, 0, p, t, h, ha, ht => by
@@ -1363,7 +1483,7 @@ theorem rowTailSelections : RowTailSelections := by
   obtain ⟨p, hp⟩ := ref_arg typedArgs param
   have hmem : Arg.ref p ∈ args := List.mem_of_getElem? hp
   -- The selection the temporary holds after the operands and at the end.
-  obtain ⟨v, x, hv, hx, sel⟩ := prepared_at matchArgs hp
+  obtain ⟨v, x, hv, hx, sel, keys⟩ := prepared_at matchArgs hp
   have hvx : v.sel? = some x := selects_sel sel
   have away : ∀ y, (anchor x).root ≠ .binding d.f.act y := anchor_outside outside hv hvx
   have anchorEq : ∀ {u w : Store}, Agree d.b d.f.act u w → u.root? (anchor x).root = w.root? (anchor x).root :=
@@ -1378,7 +1498,7 @@ theorem rowTailSelections : RowTailSelections := by
   replace hnow : d.snapshot ((d.captures pre).accesses +
       ((args.take i).flatMap (argAccesses d.widths d.context (d.captures pre).input)).length) = some now := hnow
   obtain ⟨y, hy, ty⟩ := any_witness typedNow
-  replace ty := placed_of_source ty
+  have ty := placed_of_source ty
   have nd := fresh_noDeref hy
   have notState : ∀ z, p.root ≠ .state z := place_not_state d.toRowRun callMem (ref_place hmem)
   -- The stores agree between the positions.
@@ -1407,22 +1527,52 @@ theorem rowTailSelections : RowTailSelections := by
     cases srcFold
   | some z =>
     rw [hz] at srcFold
+    -- The handles the resolution crosses lie outside the activation, or in a frozen value.
+    have sourceRanges := (RowPrefixReferencesProof.held_at_cut d.toRowContext
+      (rowPrefixBindings C P Ty d.toRowContext).1 (by rw [total]; omega) hsource')
+    have sourceRanges : rangesWellFormed source = true := (Bool.and_eq_true_iff.mp
+      (show (passedRefsOutside source d.f.act && rangesWellFormed source) = true from sourceRanges)).2
+    have cross : ∀ n, (writtenSteps d.context p).2[n]? = some .content → ∀ mid,
+        ((writtenSteps d.context p).2.take n).foldl (fun (acc : Option Sel) a => acc.bind fun sel =>
+          formationStep d.context.tc (d.R.val d.m d.f) source sel a) (some z) = some mid →
+        ∀ y, (anchor mid).root ≠ .binding d.f.act y := by
+      intro n here mid walk y eq
+      cases mid with
+      | elems b es =>
+        have whole := srcFold
+        rw [← List.take_append_drop n (writtenSteps d.context p).2, List.foldl_append, walk,
+          List.drop_eq_getElem?_toList_append, here] at whole
+        simp only [Option.toList_some, List.singleton_append, List.foldl_cons, Option.bind_some] at whole
+        rw [show formationStep d.context.tc (d.R.val d.m d.f) source (.elems b es) .content = none from rfl,
+          foldl_none (formationStep d.context.tc (d.R.val d.m d.f) source)] at whole
+        cases whole
+      | one q =>
+        have nf : q.root.isFrozen = false := by rw [show q.root = .binding d.f.act y from eq]; rfl
+        refine selectors_outside outside hv (q := q) ?_ y eq
+        rw [keys]
+        exact List.mem_append_right _ (crossed_first sourceRanges nd hz here walk nf)
     -- At the event's input.
     have atS : resolveFormation d.context (d.R.val d.m d.f) s d.f.act [] p = some x := by
       unfold resolveFormation
       rw [resolve_split, start_agree d.toRowContext A1 notState, hz]
-      exact fold_congr _ z x nd srcFold sorry (anchorEq A1.symm)
+      exact fold_congr _ z x nd srcFold (fun n here mid walk => A1.symm _ fun y _ => cross n here mid walk y)
+        (anchorEq A1.symm)
     -- At the argument's operand, with the node's earlier bindings.
     have freshNow := RowEdit.fresh_resolves hy
     rw [resolve_split, start_now d.toRowContext hsplit cut A1 A2 A4 entryEnd notState (by rw [hz]; simp)] at freshNow
     rw [hz] at freshNow
-    have toNow := fold_congr _ z x nd srcFold sorry (anchorEq A2.symm)
+    have toNow := fold_congr _ z x nd srcFold (fun n here mid walk => A2.symm _ fun y _ => cross n here mid walk y)
+      (anchorEq A2.symm)
     have yx : y = x := Option.some.inj (freshNow.symm.trans toNow)
     rw [yx] at hy ty
     -- The type in the store the row leaves.
-    have typedEnd : RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
-      rw [← rootTy_agree d.toRowContext A3, ← placed_congr (anchorEq A3)]
-      exact ty
+    have typedEnd : x.inFrozen = true ∨
+        RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
+      cases side : x.inFrozen with
+      | true => exact .inl rfl
+      | false =>
+        rw [← rootTy_agree d.toRowContext A3, ← placed_congr (anchorEq A3)]
+        exact .inr ((RowEdit.selectionPlaced_root (z := x) (RowEdit.reachTy_of side)).symm.trans ty)
     refine ⟨p, v, x, hp, hv, hvx, atS, nd, holder_valid d.toRowContext hsplit hmem, typedEnd, now, source, d.store,
       hnow, hy, hsource, hx, ?_, hv⟩
     rw [stopTotal]

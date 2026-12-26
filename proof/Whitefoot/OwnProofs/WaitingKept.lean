@@ -336,7 +336,14 @@ theorem suffix_root (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
   · obtain ⟨c, root⟩ := const
     rw [root]
     rfl
-  · obtain ⟨u, root, _⟩ := typed_parts (fun c root => const ⟨c, root⟩) typed
+  cases frozen : q.root.isFrozen with
+  | true =>
+    cases root : q.root with
+    | frozen o => rfl
+    | _ => rw [root] at frozen; cases frozen
+  | false =>
+    have nc : ∀ c, q.root ≠ .constant c := fun c root => const ⟨c, root⟩
+    obtain ⟨u, root, _⟩ := typed_parts nc (RowEdit.typedAt_some nc frozen typed) typed
     rw [root]
     exact root_suffix reach mem suf root
 
@@ -736,8 +743,10 @@ theorem primitive_whole {x : String} {u t : Ty} (decl : b.decl? x = some (u, .ow
     (typed : placeTyped d.R.tc s (startTy d.toRowContext) t q = true) : q = Place.binding g.act x := by
   have nc : ∀ c, q.root ≠ .constant c := fun c eq => by rw [root] at eq; cases eq
   have address : RowEdit.Placed d.R.tc s (startTy d.toRowContext) q :=
-    (Bool.or_eq_true_iff.mp typed).imp (fun typed => ⟨t, CallFill.address_of_typed nc typed⟩) (wordPos_of_typed nc)
-  have whole := CallFill.address_of_typed (fun c eq => by cases eq) (h.own_typed decl s)
+    (Bool.or_eq_true_iff.mp typed).imp (fun typed => ⟨t, CallFill.address_of_typed nc
+      (RowEdit.typedAt_some nc (by rw [root]; rfl) typed) typed⟩) (wordPos_of_typed nc)
+  have whole := CallFill.address_of_typed (fun c eq => by cases eq)
+    (by rw [show (Place.binding g.act x).root = .binding g.act x from rfl, h.own_type decl]; rfl) (h.own_typed decl s)
   have no := RowEditAccess.primitive_no_placed prim whole address
   obtain ⟨r, path⟩ := q
   have root : r = .binding g.act x := root
@@ -750,9 +759,9 @@ theorem primitive_whole {x : String} {u t : Ty} (decl : b.decl? x = some (u, .ow
     cases no
 
 /-- A place the frame above saves for its return is left ready. -/
-theorem dest_left (hq : q ∈ above.dests) {t : Ty}
+theorem dest_left (hq : q ∈ above.dests) (nf : q.root.isFrozen = false) {t : Ty}
     (typed : typedAt d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t q = true) : Left d q := by
-  have foot := dest_foot d.reached d.running h.suffix hq typed
+  have foot := dest_foot d.reached d.running h.suffix hq nf typed
   have out := h.outside foot
   have typed' : typedAt d.R.tc d.m.store (startTy d.toRowContext) t q = true := by
     rw [EntriesTyped.typedAt_root (suffix_root d.reached (strand (d := d)) h.suf typed)]
@@ -782,10 +791,13 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
     have oroot : o.root = .binding g.act x :=
       (ov_covers_iff.mp (ov_covers_trans (ov_covers_below o _) cover)).1.symm.trans proot
     obtain ⟨t', fit, typedO⟩ := entry_end d mem
-    have addressQ := CallFill.address_of_typed (fun c eq => by cases eq) (h.own_typed decl d.store)
+    have addressQ := CallFill.address_of_typed (fun c eq => by cases eq)
+      (by rw [show (Place.binding g.act x).root = .binding g.act x from rfl, h.own_type decl]; rfl)
+      (h.own_typed decl d.store)
     have same : o = Place.binding g.act x := h.primitive_whole decl prim oroot typedO
     rw [same] at typedO fit
     have addressO := CallFill.address_of_typed (fun c eq => by cases eq)
+      (by rw [show (Place.binding g.act x).root = .binding g.act x from rfl, h.own_type decl]; rfl)
       ((Bool.or_eq_true_iff.mp typedO).resolve_right (by
         rw [show wordTyped d.R.tc d.store (startTy d.toRowContext) t' (Place.binding g.act x) = false from wordTyped_root]
         simp))
@@ -1052,14 +1064,15 @@ theorem position (hq : q ∈ above.dests) {t : Ty}
     (old : pendingPosition d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t q = true) :
     pendingPosition d.R.tc d.store (d.R.rootTy (g :: rest) d.store) t q = true := by
   obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp old
-  obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
-  have kept := (h.dest_left hq typed).1
+  obtain ⟨filled, both⟩ := Bool.and_eq_true_iff.mp both
+  obtain ⟨last, nf⟩ := Bool.and_eq_true_iff.mp both
+  have kept := (h.dest_left hq (pending_unfrozen old) typed).1
   have root := suffix_root d.reached (strand (d := d)) h.suf typed
   rw [types_kept d.reached d.running d.ran d.point d.body d.atNode (fun k hk => h.suf.subset hk)
     fun k hk act => ((h.outside (Foot.mono (xs := [k]) (fun x hx => by
       rw [List.mem_singleton.mp hx]; exact hk) (Foot.own ""))).own "" (by rw [act])).elim]
   refine Bool.and_eq_true_iff.mpr ⟨(chain d).typed kept typed,
-    Bool.and_eq_true_iff.mpr ⟨?_, ((chain d).last kept).trans last⟩⟩
+    Bool.and_eq_true_iff.mpr ⟨?_, Bool.and_eq_true_iff.mpr ⟨((chain d).last kept).trans last, nf⟩⟩⟩
   rw [← filled_root root, (chain d).filled kept, filled_root root]
   exact filled
 

@@ -138,6 +138,23 @@ theorem freshFold_closed {val : Valuation} (agree : ∀ r : Root, r.isFrozen = f
       rw [List.foldl_cons, Option.bind_some, ← freshStep_root (agree _ nx), step]
       exact rest
 
+/-- A checked walk keeps the elements of a selection slots of its base. -/
+theorem freshFold_sibs {val : Valuation} :
+    ∀ (ss : List (StepR Ty)) {x y : Sel}, SibsO (some x) →
+      ss.foldl (fun o a => o.bind fun z => freshStep tc val s rt z a) (some x) = some y → SibsO (some y)
+  | [], _, _, sibs, h => by
+    cases h
+    exact sibs
+  | a :: ss, x, y, sibs, h => by
+    rw [List.foldl_cons, Option.bind_some] at h
+    cases step : freshStep tc val s rt x a with
+    | none =>
+      rw [step, freshFold_none] at h
+      cases h
+    | some z =>
+      rw [step] at h
+      exact freshFold_sibs ss (fresh_slots sibs step) h
+
 /-- The place a checked walk selects from a frozen value lies in one. -/
 theorem freshFold_frozen {val : Valuation} {ss : List (StepR Ty)} {x y : Sel}
     (sibs : SibsO (some x)) (inside : x.inFrozen = true)

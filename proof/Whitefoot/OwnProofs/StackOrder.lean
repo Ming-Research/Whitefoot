@@ -443,6 +443,13 @@ private theorem inherited_keys {entry : Store} (hk : KeysClosed a entry) {act : 
       exact hk _ _ (ov_root?_mem hs) ha q hq
   | _ => simp [inheritedSelector] at h
 
+/-- So is a handle a location crosses. -/
+private theorem crossed_keys {entry now : Store} {act : ActId} {q : Place} {l : Loc Ty}
+    (hc : Closed a entry) (ha : Le act a) (h : selectorCrossed tc val entry now act q l = true) :
+    Before a q.root := by
+  obtain ⟨k, _, holds⟩ := any_witness h
+  exact (tail_targets hc ha holds).1 q List.mem_cons_self
+
 /-- Each key set an argument depends on is inherited from an entry copy or
 selected without a referent step, so it lies at most as new as the
 activation reading the store on entry. -/
@@ -452,11 +459,15 @@ private theorem argSelectors_keys {entry now : Store} (hc : Closed a entry) (hk 
   intro q hq
   rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h q hq) with target | dependency
   · obtain ⟨_, _, inherited⟩ := List.any_eq_true.mp target
-    exact inherited_keys hk ha inherited
+    rcases Bool.or_eq_true_iff.mp inherited with inherited | crossed
+    · exact inherited_keys hk ha inherited
+    · exact crossed_keys hc ha crossed
   obtain ⟨dep, _, found⟩ := List.any_eq_true.mp dependency
-  rcases Bool.or_eq_true_iff.mp found with inherited | direct
-  · exact inherited_keys hk ha inherited
-  · exact (tail_targets hc ha direct).1 q List.mem_cons_self
+  rcases Bool.or_eq_true_iff.mp found with found | crossed
+  · rcases Bool.or_eq_true_iff.mp found with inherited | direct
+    · exact inherited_keys hk ha inherited
+    · exact (tail_targets hc ha direct).1 q List.mem_cons_self
+  · exact crossed_keys hc ha crossed
 
 omit [DecidableEq Ty] in
 /-- The key sets a path inherits come from an earlier capture of the row or
@@ -493,25 +504,20 @@ private theorem lookup_mem {β : Type} {xs : List (String × β)} {k : String} {
     · obtain ⟨k'', hm⟩ := ih h
       exact ⟨k'', List.mem_cons_of_mem _ hm⟩
 
-/-- A formation in a closed store, after earlier bindings whose selections
-are bounded, selects places at most as new as the activation. -/
-private theorem resolve_selected {c : Ctx Ty} {now : Store} {act : ActId}
-    {refs : List (String × Option Sel)} (h : Closed a now) (ha : Le act a)
-    (hr : ∀ y ∈ refs, Selected a y.2) (p : RPlace Ty) :
-    Selected a (resolveFormation c val now act refs p) := by
-  have one : ∀ (o : Option Sel) (k : StepR Ty), Selected a o →
-      Selected a (o.bind fun sel => formationStep c.tc val now sel k) := by
+/-- A resolution in a closed store, after earlier bindings whose selections are
+bounded, selects places at most as new as the activation where each step does. -/
+private theorem resolve_with {step : Sel → StepR Ty → Option Sel} {b : Body Ty} {now : Store} {act : ActId}
+    {refs : List (String × Option Sel)}
+    (each : ∀ (sel : Sel) (k : StepR Ty), Selected a (some sel) → Selected a (step sel k))
+    (h : Closed a now) (ha : Le act a) (hr : ∀ y ∈ refs, Selected a y.2) (p : RPlace Ty) :
+    Selected a (resolvePlaceWith step b now act refs p) := by
+  have one : ∀ (o : Option Sel) (k : StepR Ty), Selected a o → Selected a (o.bind fun sel => step sel k) := by
     intro o k ho
     cases o with
     | none => trivial
-    | some sel =>
-      show Selected a (formationStep c.tc val now sel k)
-      unfold formationStep
-      split
-      · exact h.step (tc := c.tc) (val := val) ho k
-      · trivial
+    | some sel => exact each sel k ho
   have fold : ∀ (steps : List (StepR Ty)) (o : Option Sel), Selected a o →
-      Selected a (steps.foldl (fun acc s => acc.bind fun sel => formationStep c.tc val now sel s) o) :=
+      Selected a (steps.foldl (fun acc s => acc.bind fun sel => step sel s) o) :=
     fun steps o ho => Joins.fold_inv (Selected a) ho (fun y hy k _ => one y k hy)
   have look : ∀ (q : String) (sel : Option Sel), refs.lookup q = some sel → Selected a sel := by
     intro q sel he
@@ -522,7 +528,7 @@ private theorem resolve_selected {c : Ctx Ty} {now : Store} {act : ActId}
     cases hg : now.root? (.binding act q) with
     | none => trivial
     | some v => exact h _ _ (ov_root?_mem hg) ha
-  unfold resolveFormation resolvePlaceWith
+  unfold resolvePlaceWith
   try dsimp only
   split
   · split
@@ -533,6 +539,37 @@ private theorem resolve_selected {c : Ctx Ty} {now : Store} {act : ActId}
       · exact bound _
     · exact fold _ _ (h.root ha _)
   · exact fold _ _ (h.root ha _)
+
+/-- A formation in a closed store, after earlier bindings whose selections
+are bounded, selects places at most as new as the activation. -/
+private theorem resolve_selected {c : Ctx Ty} {now : Store} {act : ActId}
+    {refs : List (String × Option Sel)} (h : Closed a now) (ha : Le act a)
+    (hr : ∀ y ∈ refs, Selected a y.2) (p : RPlace Ty) :
+    Selected a (resolveFormation c val now act refs p) := by
+  unfold resolveFormation
+  refine resolve_with (fun sel k ho => ?_) h ha hr p
+  unfold formationStep
+  split
+  · exact h.step (tc := c.tc) (val := val) ho k
+  · trivial
+
+/-- A handle a formed reference crosses is one its place selects. -/
+private theorem handle_keys {c : Ctx Ty} {now : Store} {act : ActId}
+    {refs : List (String × Option Sel)} (h : Closed a now) (ha : Le act a)
+    (hr : ∀ y ∈ refs, Selected a y.2) (p : RPlace Ty) :
+    Keys a (crossedHandle c.tc c.body val now now act refs p) := by
+  intro q hq
+  unfold crossedHandle at hq
+  split at hq
+  · rename_i q' found
+    split at hq
+    · simp at hq
+    · rw [List.mem_singleton.mp hq]
+      obtain ⟨front, _, found⟩ := Option.bind_eq_some_iff.mp found
+      show Selected a (some (Sel.one q'))
+      rw [← found]
+      exact resolve_with (fun sel k ho => h.step (tc := c.tc) (val := val) ho k) h ha hr _
+  · simp at hq
 
 /-- The selection a record gives is the record's targets and base. -/
 private theorem recordSel_targets {ts : List Place} {base : Option RunBase} {sel : Sel}
@@ -635,7 +672,8 @@ private theorem captureSelectors_keys {c : Ctx Ty} {act : ActId} {s0 : CaptureSt
     simp [captureSelectors] at hq
   | some now =>
     obtain ⟨cl, kc⟩ := closed now rfl
-    have inh := pathSelectors_keys (Ty := Ty) (st := now) (act := act) kc ha prior
+    have inh := pathSelectors_keys (Ty := Ty) (st := now) (act := act) (prior := s0.selectors) kc ha prior
+    have cross := handle_keys (c := c) (val := val) cl ha hs
     cases hp : e.formedPlace c x with
     | none =>
       intro q hq
@@ -647,16 +685,21 @@ private theorem captureSelectors_keys {c : Ctx Ty} {act : ActId} {s0 : CaptureSt
         · rename_i q' heq
           intro q hq
           simp only [List.mem_append, List.mem_singleton] at hq
-          rcases hq with (hq | hq) | hq
+          rcases hq with ((hq | hq) | (hq | hq)) | hq
           · exact inh _ q hq
+          · exact cross _ q hq
           · exact inh _ q hq
+          · exact cross _ q hq
           · rw [hq]
             show Selected a (some (Sel.one q'))
             rw [← heq]
             exact resolve_selected cl ha hs _
         · intro q hq
           simp at hq
-      · exact inh _
+      · intro q hq
+        rcases List.mem_append.mp hq with hq | hq
+        · exact inh _ q hq
+        · exact cross _ q hq
 
 private theorem captures_keys {c : Ctx Ty} {act : ActId} {before : Nat → Option Store}
     (ha : Le act a) :

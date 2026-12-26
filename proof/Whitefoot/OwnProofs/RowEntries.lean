@@ -138,9 +138,9 @@ theorem RowDone.tailComparisonInput (tails : RowTailSelections) (boundaries : Ro
       ∃ (p : RPlace Ty) (v : Held) (x : Sel), args[i]? = some (.ref p) ∧
         d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧ v.sel? = some x ∧
         (i, e.cat, e.path.subst p) ∈ substRow d.b args 0 ∧
-        .deref ∉ (writtenSteps d.context p).2 ∧
-        ∃ l ∈ resolve (d.captures pre).input p,
-          RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l x := by
+        .deref ∉ (writtenSteps d.context p).2 ∧ SibsO (some x) ∧
+        (x.inFrozen = false → ∃ l ∈ resolve (d.captures pre).input p,
+          RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l x) := by
   obtain ⟨G, entry⟩ := d.shares
   have shared := d.sharedAtBoundary boundaries entry cut
   have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
@@ -149,7 +149,7 @@ theorem RowDone.tailComparisonInput (tails : RowTailSelections) (boundaries : Ro
   obtain ⟨_, selected⟩ := tails C P Ty d pre fn args writes dest post s prior call cut
   obtain ⟨p, v, x, actual, stored, held, formed, nd, valid, _⟩ := selected i _ t param
   refine ⟨p, v, x, actual, stored, held, substRow_mem (off := 0) actual param mem rfl, nd, ?_⟩
-  exact RowComparison.operand (c := d.context) (p := p) good shared nd valid formed
+  exact RowComparison.operand (c := d.context) (p := p) good shared (RowBinding.boundary_ranges cut) nd valid formed
 
 end
 end Kernel

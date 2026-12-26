@@ -819,7 +819,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
       rcases List.mem_append.mp among with entry | opened
       · obtain ⟨t, whole_, typed⟩ := h.entry_at entry
         have free : ∀ c, l.root ≠ .constant c := fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩
-        rcases RowShape.placeAt_of_typed free typed with part | ⟨eq, atWord⟩
+        rcases RowShape.placeAt_of_typed free sorry typed with part | ⟨eq, atWord⟩
         · exact inside (under whole_ part cover occ)
         -- nothing a reference selects lies below a descriptor word
         by_cases same : l = q

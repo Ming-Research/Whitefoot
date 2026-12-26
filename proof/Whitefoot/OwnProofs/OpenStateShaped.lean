@@ -653,7 +653,7 @@ theorem return_fit {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : L
         exact CallFill.fill (.inr ⟨_, put⟩) nc
           ((CallFill.position_root (tc := R.tc) (rt := R.rootTy (g :: rest) u) (t := t') same).2.trans ready)
           (StateProof.get?_put_self put) value here'
-          (fun _ _ => CallFill.address_of_typed (fun c h => nomatch h) here')
+          (fun _ _ => CallFill.address_of_typed (fun c h => nomatch h) (by rw [show (⟨.state o, []⟩ : Place).root = .state o from rfl, type]; rfl) here')
           (fun cover => by
             have short := List.prefix_nil.mp (ov_covers_iff.mp cover).2
             obtain ⟨droot, dpath⟩ := d

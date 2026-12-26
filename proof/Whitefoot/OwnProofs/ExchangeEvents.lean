@@ -336,7 +336,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     have address₃ : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) a.place = some t := by
       rw [types₂, RowEdit.addressTy_put put fun _ => Nat.le_refl _]
       exact address₂
-    refine below_entry (write_fixed I under stores) (EntriesTyped.typed_of_address address₃ ⟨w₂, now⟩)
+    refine below_entry (write_fixed I under stores) (RowEdit.address_some rfl address) (EntriesTyped.typed_of_address address₃ ⟨w₂, now⟩)
       (FitEdit.fit_of_get now fit₂) (EntriesTyped.typed_of_address address ⟨w', get⟩) strict.1 (fun eq => ?_) parent
     rw [eq] at strict
     exact Nat.lt_irrefl _ strict.2

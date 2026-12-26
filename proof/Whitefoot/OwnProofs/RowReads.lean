@@ -269,10 +269,10 @@ def Whole (d : RowContext C P Ty) (u : Store) (T : Ty) (Z : Place) : Prop :=
 
 /-- A placed position outside a constant is a part of a type or a word. -/
 theorem placeAt_of_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {q : Place}
-    (nc : ∀ c, q.root ≠ .constant c) (h : placeTyped tc s rt t q = true) :
+    (nc : ∀ c, q.root ≠ .constant c) (nf : q.root.isFrozen = false) (h : placeTyped tc s rt t q = true) :
     RowFormedStep.PlaceAt tc s rt t q := by
   rcases Bool.or_eq_true_iff.mp h with typed | word
-  · exact .inl (CallFill.address_of_typed nc typed)
+  · exact .inl (CallFill.address_of_typed nc (RowEdit.typedAt_some nc nf typed) typed)
   · exact .inr ⟨wordTyped_ty word, wordPos_of_typed nc word⟩
 
 variable {d : RowContext C P Ty}
@@ -715,7 +715,7 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
       obtain ⟨t, fit, ty⟩ := RowFormedStep.entry_at H.before hole
       rw [types] at ty
       have entry : r ∈ rowEntryTargets d.m.store d.b d.f.act d.j := List.mem_append_left _ hole
-      exact ⟨t, r, cover, ⟨fit, placeAt_of_typed (fun c hc => constant ⟨c, sameRoot.trans hc⟩) ty⟩, .entry entry,
+      exact ⟨t, r, cover, ⟨fit, placeAt_of_typed (fun c hc => constant ⟨c, sameRoot.trans hc⟩) sorry ty⟩, .entry entry,
         .outside (entry_outside d entry), fun _ _ _ _ => .inr hole⟩
   | constant c =>
     rw [kroot] at hr

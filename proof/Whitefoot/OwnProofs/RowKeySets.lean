@@ -115,7 +115,8 @@ theorem held_kept {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : Lis
     by_cases read : x.access.kind = .read
     · rw [x.advance.read_store read]
       exact old
-    obtain ⟨left, sa, right, split, len⟩ := split_at _ i (by omega)
+    obtain ⟨left, sa, right, split, len⟩ := split_at
+      (evAccesses d.widths d.context (d.captures pre).input pre.length e) i (Nat.lt_of_succ_le le)
     have atEvent : x.atEvent pre e sa := ⟨post, left, right, events, split, by rw [hx, len]⟩
     exact (root_after x.advance (reference_kept events boundary atEvent read ref free)).trans old
 
@@ -127,11 +128,11 @@ theorem fixed_at {n : Nat} {t : Store} (le : n ≤ (RowEvent.accesses d.events).
   have refs := rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1
   rcases Nat.lt_or_eq_of_le le with lt | rfl
   · obtain ⟨x, hx⟩ := d.toRowRun.access_at n lt
-    have before := x.path.storeBefore
+    have before : d.snapshot (RowEvent.accesses x.prior).length = some x.before := x.path.storeBefore
     rw [hx] at before
     obtain rfl : t = x.before := Option.some.inj (snap.symm.trans before)
     exact ⟨RowEdit.prefix_frozen x.path, (refs.1 x).1⟩
-  · obtain rfl : t = d.store := Option.some.inj (snap.symm.trans (RowPrefixReferences.final_snapshot d))
+  · obtain rfl : t = d.store := Option.some.inj (snap.symm.trans (RowPrefixReferencesProof.final_snapshot d))
     obtain ⟨_, _, _, path, _⟩ := d.finalBoundary
     exact ⟨RowEdit.prefix_frozen path, refs.2.1⟩
 
@@ -239,7 +240,7 @@ theorem supports_keys {a : AState Ty} {p : RPlace Ty} {h : Holder Ty}
 
 theorem Depends.imp {s : Store} {ks ks' : List (Loc Ty)} {q : Place} (h : Depends d G s ks q)
     (sub : ∀ k ∈ ks, k ∈ ks') : Depends d G s ks' q :=
-  h.imp id (.imp id fun ⟨k, hk, at'⟩ => ⟨k, sub k hk, at'⟩)
+  Or.imp id (Or.imp id fun ⟨k, hk, at'⟩ => ⟨k, sub k hk, at'⟩) h
 
 /-- Each key set a place inherits at an event boundary is an argument's or is
 selected by a dependency of the place. -/
@@ -378,7 +379,7 @@ theorem formed_lookup {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
   refine ⟨fun name root => d.toRowRun.entry_root_agrees boundary source (RowBinding.refParam_present resolved root),
     fun name x ks root stored => ?_⟩
   rw [← d.toRowRun.written_lookup boundary source (user name root)]
-  exact prefix_newest path (d.toRowRun.cut_claims boundary) d.f.act name stored
+  exact RowBinding.prefix_newest path (d.toRowRun.cut_claims boundary) d.f.act name stored
 
 /-- A holder an event binds has a location. -/
 theorem holder_nonempty {pre : List (Ev Ty)} {e : Ev Ty} (hp : pre ++ [e] <+: d.node.evs) {h : Holder Ty}
@@ -418,7 +419,7 @@ theorem crossed_key {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : L
       exact at'.2.1) cross
   refine ⟨k, List.mem_append_right _ (List.mem_filterMap.mpr ⟨l, List.mem_append_left _ hl, hk⟩), fun n root => ?_,
     d.R.val d.m d.f, KeyVals.refl _, reads_iff.mpr reads⟩
-  exact state l hl n ((FrozenBindings.handle_root hk).symm.trans root)
+  exact state l hl n ((Loc.handle_root hk).symm.trans root)
 
 /-- What the capture of a new binding records, before the event: each key set
 and handle is an argument's or selected by a dependency of the new holder,
@@ -441,7 +442,7 @@ theorem bound_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
     (((rowPrefixBindings C P Ty d).2 pre s prior boundary).2 e post events) bound
   obtain ⟨sel', _, capture', now⟩ :=
     (RowBinding.binding_lookups events bound boundary after (rowPrefixBindings C P Ty d).1).2.1 h.name bound
-  obtain rfl : sel' = sel := congrArg (fun x : Store × Sel × List (Nat × Place) => x.2.1)
+  obtain rfl : sel = sel' := Eq.symm <| congrArg (fun x : Store × Sel × List (Nat × Place) => x.2.1)
     (Option.some.inj (capture'.symm.trans capture))
   rw [stored] at now
   obtain rfl := Option.some.inj now
@@ -520,7 +521,7 @@ theorem bound_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
       (fun g gm ok held root inside ref => (keyed g gm ok held root).2 inside ref)
     refine ⟨l, by rw [targets]; exact hl, by cases sel <;> exact holds, crosses.imp id ?_⟩
     rintro ⟨k, q, hk, from_, reads, handle, enters⟩
-    refine ⟨k, q, hk, ?_, fun n root => state l hl n ((FrozenBindings.handle_root hk).symm.trans root),
+    refine ⟨k, q, hk, ?_, fun n root => state l hl n ((Loc.handle_root hk).symm.trans root),
       reads_iff.mpr reads, handle, by cases sel <;> exact enters⟩
     rw [selectors]
     refine StateLanding.captureSelectors_supports place capture ?_
@@ -593,7 +594,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
     have nonempty : ∃ t, t ∈ h.targets :=
       holder_nonempty after.1 (by rw [input]; exact member) bound
     obtain ⟨keysOf, frozenOf⟩ := bound_keyed events boundary after atBoundary keyed member bound nonempty root
-    refine ⟨fun q hq => (keysOf q hq).imp id (.imp id ?_), fun inside ref => ?_⟩
+    refine ⟨fun q hq => Or.imp id (Or.imp id ?_) (keysOf q hq), fun inside ref => ?_⟩
     · rintro ⟨k, hk, state, v, vals, reads⟩
       exact ⟨k, hk, state, v, vals, reads_iff.mpr (moved state (reads_iff.mp reads))⟩
     · have hp : pre ++ [e] <+: d.node.evs := after.1
@@ -632,7 +633,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
     have now := held_kept events boundary ref free stored _ (Nat.le_refl _) u snap
     obtain rfl : held = held0 := Option.some.inj (root.symm.trans now)
     obtain ⟨keysOf, frozenOf⟩ := keyed h before valid held stored
-    refine ⟨fun q hq => (keysOf q hq).imp id (.imp id ?_), fun inside ref =>
+    refine ⟨fun q hq => Or.imp id (Or.imp id ?_) (keysOf q hq), fun inside ref =>
       frozen_kept events boundary atBoundary hc notBegin (frozenOf inside ref) _ (Nat.le_refl _) u snap⟩
     rintro ⟨k, hk, state, v, vals, reads⟩
     exact ⟨k, hk, state, v, vals, reads_iff.mpr (RowKeyEdits.event_keeps events boundary atBoundary hc hk state

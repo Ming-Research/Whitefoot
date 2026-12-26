@@ -270,16 +270,9 @@ theorem pending_clear {N : Machine P} {frames : List (Frame P)} {d : Place} :
 
 omit [Code C P] in
 theorem typed_some {tc : TypeCells Ty} {rt : Root → Option Ty} {u : Store} {T : Ty} {q : Place}
-    (fixed : ∀ c, q.root ≠ .constant c) (typed : typedAt tc u rt T q = true) : ∃ t, rt q.root = some t := by
-  obtain ⟨root, path⟩ := q
-  cases root with
-  | constant c => exact (fixed c rfl).elim
-  | _ =>
-    simp only [typedAt] at typed
-    split at typed
-    · rename_i t eq
-      exact ⟨t, eq⟩
-    · cases typed
+    (fixed : ∀ c, q.root ≠ .constant c) (nf : q.root.isFrozen = false)
+    (typed : typedAt tc u rt T q = true) : ∃ t, rt q.root = some t := by
+  exact Option.isSome_iff_exists.mp (RowEdit.typedAt_some fixed nf typed)
 
 /-! ## The step -/
 
@@ -389,7 +382,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       have typed : typedAt R.tc u (R.rootTy (g :: rest) u) T d = true := by
         rw [typesDrop, CallFill.typed_root (other d.root far.2)]
         exact (Bool.and_eq_true_iff.mp position).1
-      obtain ⟨D, declared⟩ := typed_some fixed typed
+      obtain ⟨D, declared⟩ := typed_some fixed (pending_unfrozen position) typed
       have types : R.rootTy (g :: rest) (commit m1 e).store = R.rootTy (g :: rest) u := by
         refine RowShares.stackRootTy_put put ?_
         intro _ h hh c hc n hn same

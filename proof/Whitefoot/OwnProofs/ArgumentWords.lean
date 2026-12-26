@@ -200,8 +200,8 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
     (ready : (holderOf d.context p).all (fun r =>
       ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
     (bound : n ≤ (RowEvent.accesses d.events).length) (atNow : d.snapshot n = some now)
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now) d.f.act
-      (d.captures pre).refs p = some (.one q))
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.typesIn now (d.captures pre) p) d.f.act
+      (d.captures pre).refs p = some (.one q)) (nf : q.root.isFrozen = false)
     (formed : resolveFormation d.context (d.R.val d.m d.f) s d.f.act [] p = some (.one q))
     (back : RowEdit.wordPos d.R.tc now (d.R.rootTy d.st.frames now) q = true →
       RowEdit.wordPos d.R.tc s (d.R.rootTy d.st.frames s) q = true) :
@@ -225,10 +225,25 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
   have plain := d.argument_plain split passes actual param written
   have nd := RowTail.fresh_noDeref fresh
   have marked := RowBinding.source_marked (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
-    shared valid nd root ?_ ?_ fresh word ?_ here
+    shared (RowBinding.boundary_ranges cut) ?_ valid nd root ?_ ?_ fresh
+    ((RowEdit.wordPos_root (d.typesIn_of nf)).trans word) ?_ here
   · have marked : (resolve (d.captures pre).input p).any (Loc.mayWord d.b) = true := marked
     rw [plain] at marked
     cases marked
+  · intro name z ks hh stored
+    cases inside : z.inFrozen with
+    | false => rfl
+    | true =>
+      have start : (s.root? (.binding d.f.act name)).bind Held.sel? = some z := by
+        rw [stored]
+        cases z <;> rfl
+      unfold resolveFormation at formed
+      rw [RowTail.resolve_split] at formed
+      simp only [RowTail.startSel, hh, List.lookup, start] at formed
+      have there := RowComparison.formation_frozen (RowBinding.boundary_ranges cut) nd
+        (RowComparison.stored_sibs (RowBinding.boundary_ranges cut) start) inside formed
+      rw [show (Sel.one q).inFrozen = false from nf] at there
+      cases there
   · intro name _
     cases held : now.root? (.binding d.f.act name) with
     | none => trivial
@@ -256,6 +271,11 @@ theorem RowDone.tailArgumentPlaced (d : RowDone C P Ty) {pre post : List (Ev Ty)
   obtain ⟨p, v, sel, actual, stored, held, formed, _, valid, placed, now, _, _, atNow, fresh, _⟩ :=
     selected i x t param
   refine ⟨v, sel, stored, held, ?_⟩
+  cases side : sel.inFrozen with
+  | true => exact Bool.or_eq_true_iff.mpr (.inl side)
+  | false =>
+  have placed := placed.resolve_left (by rw [side]; exact Bool.false_ne_true)
+  refine Bool.or_eq_true_iff.mpr (.inr ?_)
   cases written : d.b.writesParam x with
   | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp [written], placed⟩))
   | true =>
@@ -287,7 +307,7 @@ theorem RowDone.tailArgumentPlaced (d : RowDone C P Ty) {pre post : List (Ev Ty)
       have away : ∀ y, q.root ≠ .binding d.f.act y :=
         RowTail.anchor_outside (x := .one q) outside stored held
       have strict := d.argument_strict split (.inl ⟨d.fn, writes, dest, true, rfl, rfl, d.body⟩) actual param
-        written cut valid bound atNow fresh formed fun word => by
+        written cut valid bound atNow fresh side formed fun word => by
           rw [RowTail.rootTy_agree d.toRowContext early, wordPos_root (early _ fun y _ => away y)]
           exact word
       rw [RowTail.rootTy_agree d.toRowContext late, wordPos_root (late _ fun y _ => away y)] at strict

@@ -247,7 +247,9 @@ theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCal
     | true =>
       rw [ov_covers_trans cover hit] at miss
       cases miss
-  obtain ⟨l, hl, base⟩ := RowComparison.operand (c := d.context) (p := p) good targets nd' valid' formed
+  obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) (p := p) good targets
+    (RowBinding.boundary_ranges cut) nd' valid' formed
+  obtain ⟨l, hl, base⟩ := located ((RowComparison.row_side holds sibs hq).symm.trans nf)
   change q ∈ ((rowSels e.path.steps w.sel?).map Sel.places).getD [] at hq
   rw [holds] at hq
   cases below : rowSels e.path.steps (some sel) with

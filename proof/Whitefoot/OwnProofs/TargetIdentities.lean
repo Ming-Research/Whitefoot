@@ -670,6 +670,8 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         | some ts => exact ⟨held, ts, rfl, hts⟩
     simp only [Option.isSome_none, Bool.false_or, he, hts]
     simp only [hvy, hn, Option.isSome_none, Bool.false_or, he, hts] at hr
+    rcases Bool.or_eq_true_iff.mp hr with frozen | hr
+    · exact Bool.or_eq_true_iff.mpr (.inl (by rw [← hn]; exact frozen))
     obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
     obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
     obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
@@ -680,6 +682,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
       obtain ⟨u, hu, m⟩ := List.any_eq_true.mp m
       obtain ⟨z, hz, m⟩ := ht.1 (stable_mayWord b) ⟨u, hu, m⟩
       exact List.any_eq_true.mpr ⟨z, hz, m⟩
+    refine Bool.or_eq_true_iff.mpr (.inr ?_)
     refine Bool.and_eq_true_iff.mpr ⟨qualified_moved hn mark qualified, List.any_eq_true.mpr ?_⟩
     by_cases hm : x.name ∈ rb
     · have hmy : rb.contains y.name = true := by rw [hn]; exact List.contains_iff_mem.mpr hm
@@ -750,9 +753,12 @@ theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' :
       | some ts =>
         simp only [he, hts] at hr
         simp only [Option.isSome_none, Bool.false_or, hts]
+        rcases Bool.or_eq_true_iff.mp hr with frozen | hr
+        · exact Bool.or_eq_true_iff.mpr (.inl frozen)
         obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
         obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
         obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
+        refine Bool.or_eq_true_iff.mpr (.inr ?_)
         refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ?_⟩
         by_cases hm : x.name ∈ rb
         · have located := layouts x hx hv hm ⟨val, by

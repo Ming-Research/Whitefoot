@@ -169,16 +169,20 @@ def typeUnder (tc : TypeCells Ty) (store : Store) (t : Ty) (a q : Place) : Optio
   | _ => none
 
 /-- Whether place `q` is a part of type `want` of the root it lies under: a
-place of a named constant or of a frozen object's value, which no step writes
-(`Access.admitted`) and whose type the invariant leaves to others, the
-constants premise (`constantsHeld`) and the handles a written place is reached
-through (`RowEdit.reachTy`); or a place under a
+place of a named constant or, where its root has no declared type, of a frozen
+object's value, which no step writes (`Access.admitted`) and whose type the
+invariant leaves to others, the constants premise (`constantsHeld`) and the
+handles a written place is reached through (`RowEdit.reachTy`); or a place under a
 root of declared type `t` (`rootTy`) whose part at `q`'s path has type `want`
 (`typeUnder`). A root itself is read for no value: while the callee of an
 atomic update of a whole binding runs, the binding holds none. -/
 def typedAt (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (want : Ty) (q : Place) : Bool :=
   match q.root with
-  | .constant _ | .frozen _ => true
+  | .constant _ => true
+  | .frozen o =>
+    match rootTy (.frozen o) with
+    | some t => typeUnder tc store t ⟨.frozen o, []⟩ q == some want
+    | none => true
   | r =>
     match rootTy r with
     | some t => typeUnder tc store t ⟨r, []⟩ q == some want
@@ -221,10 +225,12 @@ def argTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (
 
 /-- What a reference argument for the parameter `x` of type `t` may select: a
 part of that type, or a placed descriptor word where the row of `b` does not
-write through `x`. -/
+write through `x`. What it selects in a frozen object's value has its handle's
+type, which these declared types do not give [SHARE-1]. -/
 def argPlaced (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty)
     (x : String) (t : Ty) (z : Sel) : Bool :=
-  RowEdit.selectionTyped tc store rootTy t z || (!b.writesParam x && RowEdit.selectionPlaced tc store rootTy t z)
+  z.inFrozen || (RowEdit.selectionTyped tc store rootTy t z ||
+    (!b.writesParam x && RowEdit.selectionPlaced tc store rootTy t z))
 
 /-- The parameter and temporary part of `refsTyped`. What a parameter the row
 does not write selects may be a descriptor word; what a written one selects is
@@ -903,9 +909,9 @@ def lastPart (s : Store) (q : Place) : Bool :=
 /-- A waiting call can install a result of type `t` here. The place must
 still be a part of the value above it, and a slot must still belong to its
 storage's window, even while the update has taken its contents [FN-3, OP-12,
-WIN-1]. -/
+WIN-1]. No result is installed in a frozen value [TYPE-2]. -/
 def pendingPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) (d : Place) : Bool :=
-  typedAt tc s rt t d && (slotFilled tc s rt d && lastPart s d)
+  typedAt tc s rt t d && (slotFilled tc s rt d && (lastPart s d && !d.root.isFrozen))
 
 /-- The places a row of activation `act` of body `b` may leave without a value
 of its type's shape outside the activation: the places `dests` its control
@@ -2600,7 +2606,7 @@ def RowTailSelections : Prop :=
         .deref ∉ (writtenSteps d.context p).2 ∧
         (holderOf d.context p).all (fun r =>
           (a.input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true ∧
-        (x.storage.root.isFrozen = true ∨ RowEdit.selectionPlaced d.R.tc d.store (rt d.store) t x = true) ∧
+        (x.inFrozen = true ∨ RowEdit.selectionPlaced d.R.tc d.store (rt d.store) t x = true) ∧
         ∃ now source prepared,
           d.snapshot (offset (args.take i)) = some now ∧
           RowEdit.fresh d.context val d.m.store now (d.typesIn now a p) d.f.act a.refs p = some x ∧

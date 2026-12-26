@@ -328,7 +328,7 @@ def putLimits (q : Place) : StoreEdits.Limits :=
   { kept := RowKept.Protected q, apart := fun z => q.overlaps z = false, under := [q] }
 
 theorem put_step (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = true) {q : Place} {x : Option Held} (put : s.put q x = some u)
-    (fixed : ∀ c, q.root ≠ .constant c) {T : Ty} (typed : typedAt tc s rt T q = true) :
+    (fixed : ∀ c, q.root ≠ .constant c) (nf : q.root.isFrozen = false) {T : Ty} (typed : typedAt tc s rt T q = true) :
     StoreEdits.Step (putLimits q) tc rt s q u where
   edit := .inr ⟨x, put⟩
   wf := wf
@@ -336,20 +336,21 @@ theorem put_step (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = tr
   protect _ kept := kept
   clear _ away := away
   under _ _ _ := ⟨q, List.mem_singleton_self q, ov_covers_refl q, T, typed⟩
-  form := .inr (.inl ⟨T, CallFill.address_of_typed fixed typed⟩)
+  form := .inr (.inl ⟨T, CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed nf typed) typed⟩)
   closed := closed
 
 /-- A witness is kept by a put at a typed place its reference selects nothing
 strictly inside of, in no binding that holds a reference. -/
 theorem witness_put (closed : RowEdit.ClosedTypes rt) (law : LawfulCells tc) (hw : w.Witness tc val act G s rt b h)
     (resolved : Joins.Resolved w.loc) (suffix : w.loc.suffixResolved) (wf : rangesWellFormed s = true)
-    {q : Place} {x : Option Held} (put : s.put q x = some u) (fixed : ∀ c, q.root ≠ .constant c) {T : Ty}
+    {q : Place} {x : Option Held} (put : s.put q x = some u) (fixed : ∀ c, q.root ≠ .constant c)
+    (nf : q.root.isFrozen = false) {T : Ty}
     (typed : typedAt tc s rt T q = true) (clear : w.held.selectsInside q = false)
     (free : ∀ n v ts, s.root? (.binding act n) = some v → v.targets = some ts → q.root ≠ .binding act n) :
     w.Witness tc val act G u rt b h := by
   obtain ⟨targets, base⟩ :=
-    protected_of_clear hw.1.2.1 hw.1.2.2.2.2.1 ⟨T, CallFill.address_of_typed fixed typed⟩ clear
-  refine (StoreEdits.Chain.refl.step (put_step closed wf put fixed typed)).witness law (fun m => resolved _ m rfl) suffix ?_
+    protected_of_clear hw.1.2.1 hw.1.2.2.2.2.1 ⟨T, CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed nf typed) typed⟩ clear
+  refine (StoreEdits.Chain.refl.step (put_step closed wf put fixed nf typed)).witness law (fun m => resolved _ m rfl) suffix ?_
     targets base hw
   intro n mem
   obtain ⟨v, ts, root, held⟩ := reads_refs hw resolved wf n mem
@@ -491,7 +492,7 @@ theorem HolderShared.put (shared : HolderShared tc val s rt b act G h) (closed :
     (law : LawfulCells tc)
     (paths : ∀ l ∈ h.targets, Joins.Resolved l ∧ l.suffixResolved) (wf : rangesWellFormed s = true)
     {q : Place} {x : Option Held} (put : s.put q x = some u) (plain : ∀ y, x = some y → y.targets = none)
-    (fixed : ∀ c, q.root ≠ .constant c) {T : Ty} (typed : typedAt tc s rt T q = true)
+    (fixed : ∀ c, q.root ≠ .constant c) (nf : q.root.isFrozen = false) {T : Ty} (typed : typedAt tc s rt T q = true)
     (clear : ∀ held, s.root? (.binding act h.name) = some held → held.selectsInside q = false)
     (missed : ∀ held, s.root? (.binding act h.name) = some held → ∀ k ∈ held.selectors,
       (∃ T, RowEdit.addressTy tc s rt k = some T ∧ tc.keySet T = true) → q.covers k = false)
@@ -499,12 +500,12 @@ theorem HolderShared.put (shared : HolderShared tc val s rt b act G h) (closed :
     HolderShared tc val u rt b act G h := by
   obtain ⟨⟨w, hw⟩, keys⟩ := shared
   obtain ⟨resolved, suffix⟩ := paths w.loc hw.1.2.2.1
-  refine ⟨⟨w, witness_put closed law hw resolved suffix wf put fixed typed (clear _ hw.1.1) free⟩, ?_⟩
+  refine ⟨⟨w, witness_put closed law hw resolved suffix wf put fixed nf typed (clear _ hw.1.1) free⟩, ?_⟩
   have refs : RefsKept s u act := .of_put put plain free
   refine keys.moved hw.1.1 hw.1.2.1 refs fun k hk d _ _ v _ reads => ?_
   have miss := missed _ hw.1.1 k hk (RowKeyEdits.reads_typed reads)
   obtain ⟨z, start, _⟩ := reads_start wf reads
-  refine KeySets.step_reads law (put_step closed wf put fixed typed) (RowKept.protect fun cover => ?_)
+  refine KeySets.step_reads law (put_step closed wf put fixed nf typed) (RowKept.protect fun cover => ?_)
     ((rootSel_kept refs start).trans start.symm) reads
   rcases cover_one cover with above | place
   · rw [miss] at above

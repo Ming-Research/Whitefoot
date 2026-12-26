@@ -575,26 +575,26 @@ theorem bound_of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
     simp only [bindingWord, root]
     exact wordTyped_of_pos word ex
 
-/-- A reference variable that holds a qualified selection of existing places has typed
-positions. -/
 /-- A reference variable's reference into a frozen value is at a typed position:
 its places are, and a range's elements fit the element type of its declared
 type. -/
-theorem holderTyped_frozen {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+theorem holderTyped_frozen {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} (closed : RowEdit.ClosedTypes rt)
     {b : Body Ty} {act : ActId} {h : Holder Ty} {sel : Sel} {ks holes : List Place}
     (root : s.root? (.binding act h.name) = some (sel.capture ks)) (frozen : ∀ q ∈ sel.places, q.root.isFrozen = true)
     (fits : heldFits tc s holes b h.name (sel.capture ks) = true) : holderTyped tc s rt b act h = true := by
   unfold heldFits at fits
-  unfold holderTyped
   split at fits
   · rename_i t decl
-    simp only [decl]
+    rw [show holderTyped tc s rt b act h = (bindingTyped tc s rt act t h.name ||
+      (h.targets.any (Loc.mayWord b) && bindingWord tc s rt act t h.name)) by
+        unfold holderTyped
+        rw [decl]]
     refine Bool.or_eq_true_iff.mpr (.inl ?_)
     cases sel with
     | one q =>
       have root : s.root? (.binding act h.name) = some (.ref q ks) := root
       simp only [bindingTyped, root]
-      exact RowTail.typedAt_frozen (frozen q (List.mem_singleton_self q))
+      exact RowEdit.typedAt_frozen closed (frozen q (List.mem_singleton_self q))
     | elems c es =>
       have root : s.root? (.binding act h.name) = some (.range c es ks) := root
       have fits := (Bool.and_eq_true_iff.mp fits).1
@@ -607,10 +607,12 @@ theorem holderTyped_frozen {tc : TypeCells Ty} {s : Store} {rt : Root → Option
           · cases ranged
           · exact ranged
         simp only [bindingTyped, root, elem]
-        exact List.all_eq_true.mpr fun q hq => RowTail.typedAt_frozen (frozen q hq)
+        exact List.all_eq_true.mpr fun q hq => RowEdit.typedAt_frozen closed (frozen q hq)
       · cases fits
   · cases fits
 
+/-- A reference variable that holds a qualified selection of existing places has typed
+positions. -/
 theorem holderTyped_of_held {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {h : Holder Ty} {held : Held}
     (root : s.root? (.binding act h.name) = some held)
@@ -889,11 +891,11 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
       have frozen : ∀ q ∈ sel.places, q.root.isFrozen = true := fun q hq =>
         (ov_place_frozen sibs hq).trans ((RowBinding.capture_frozen sel _).symm.trans inside)
       have fit := fit (Bool.and_eq_true_iff.mpr
-        ⟨List.all_eq_true.mpr fun q hq => RowTail.outside_frozen (frozen q hq), by
+        ⟨List.all_eq_true.mpr fun q hq => RowEdit.outside_frozen (frozen q hq), by
           cases sel with
           | one => rfl
-          | elems c es => exact RowTail.outside_frozen (act := d.f.act) (q := c.toPlace) inside⟩)
-      exact .inr ⟨_, stored, inside, ref, exist', x.valid_at_bind record, holderTyped_frozen stored frozen fit, fit⟩
+          | elems c es => exact RowEdit.outside_frozen (act := d.f.act) (q := c.toPlace) inside⟩)
+      exact .inr ⟨_, stored, inside, ref, exist', x.valid_at_bind record, holderTyped_frozen (fun _ => rfl) stored frozen fit, fit⟩
     exact .inl ⟨⟨sel.capture base.selectors, sel.places, l⟩,
       RowSelected.intro (d := d.toRowRun) wit.1.1 wit.1.2.1 wit.1.2.2.1 wit.1.2.2.2.1 exist
         (x.valid_at_bind record) (holderTyped_of_held wit.1.1 wit.1.2.2.2.2.1 exist') fit

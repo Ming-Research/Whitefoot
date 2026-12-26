@@ -522,6 +522,19 @@ theorem filled_constant (d : RowContext C P Ty) {q : Place} {c : String} (root :
       have path := congrArg Place.path eq
       simp [Place.below] at path
 
+/-- A slot of a frozen value has no declared type to be a slot of. -/
+theorem filled_frozen (d : RowContext C P Ty) {s : Store} {q : Place} (frozen : q.root.isFrozen = true) :
+    slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true := by
+  rcases slot_cases (tc := d.R.tc) q with filled | ⟨p, j, rfl⟩
+  · exact filled _ _
+  apply slotFilled_none
+  cases hp : p.root with
+  | frozen o => simp [RowEdit.storageAt, RowEdit.addressTy, hp, Realized.rootTy, stackRootTy]
+  | _ =>
+    have frozen : p.root.isFrozen = true := frozen
+    rw [hp] at frozen
+    cases frozen
+
 /-- A reached entry target strictly under another is a filled slot when the
 row starts: the target above it fits its type with no exempt place. -/
 theorem inner_filled (d : RowContext C P Ty) {q z : Place} (hq : q ∈ rowHoles d.m.store d.b d.f.act [])
@@ -530,9 +543,13 @@ theorem inner_filled (d : RowContext C P Ty) {q z : Place} (hq : q ∈ rowHoles 
   by_cases const : ∃ c, z.root = .constant c
   · obtain ⟨c, hc⟩ := const
     exact filled_constant d ((ov_covers_iff.mp cover).1.trans hc) (entry_present d hq)
-  · obtain ⟨U, typed, fit⟩ := entry_above d hz cover ne (entry_present d hq)
-    exact filled_of_fit (CallFill.address_of_typed (fun c h => const ⟨c, h⟩) typed) fit (by simp) cover ne
-      (entry_present d hq)
+  cases frozen : z.root.isFrozen with
+  | true => exact filled_frozen d (by rw [(ov_covers_iff.mp cover).1]; exact frozen)
+  | false =>
+    obtain ⟨U, typed, fit⟩ := entry_above d hz cover ne (entry_present d hq)
+    have nc : ∀ c, z.root ≠ .constant c := fun c h => const ⟨c, h⟩
+    exact filled_of_fit (CallFill.address_of_typed nc (RowEdit.typedAt_some nc frozen typed) typed) fit (by simp)
+      cover ne (entry_present d hq)
 
 end Run
 end EntryOccupancy

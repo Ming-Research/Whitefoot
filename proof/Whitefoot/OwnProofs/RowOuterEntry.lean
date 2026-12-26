@@ -516,7 +516,7 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
     (src : ∃ g ∈ d.input.holders, g.invalid = none ∧ ∃ held,
       d.m.store.root? (.binding d.f.act g.name) = some held ∧ ∃ t ∈ held.targets.getD [], t.covers q = true)
     (qe : q.covers (p.below [Layout.slots, j]) = true) (ne : q ≠ p.below [Layout.slots, j])
-    (nonconst : ∀ x, q.root ≠ .constant x) :
+    (nonconst : ∀ x, q.root ≠ .constant x) (nf : q.root.isFrozen = false) :
     slotFilled d.R.tc d.m.store (RowKept.startTy d) (p.below [Layout.slots, j]) = true := by
   obtain ⟨g, gm, gv, held, hr, t, ht, tq⟩ := src
   obtain ⟨U, typed, fit⟩ := held_fit_typed d gm gv hr ht
@@ -525,7 +525,8 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
     rintro rfl
     exact ne (covers_antisymm qe tq)
   have typed := typed_above (RowEditAccess.lawful d) typed fit (ov_covers_trans tq qe) apart (entry_present d he)
-  exact filled_of_fit (CallFill.address_of_typed (fun c h => nonconst c (troot.trans h)) typed) fit (by simp)
+  exact filled_of_fit (CallFill.address_of_typed (fun c h => nonconst c (troot.trans h))
+    (RowEdit.typedAt_some (fun c h => nonconst c (troot.trans h)) (by rw [← troot]; exact nf) typed) typed) fit (by simp)
     (ov_covers_trans tq qe) apart (entry_present d he)
 
 /-- The root of a formed place is a slot path's (`slotRootTyped`). -/
@@ -720,7 +721,10 @@ theorem length_traced (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {
     have no := RowHeldFit.word_covers_none word address
     rw [over] at no
     cases no
-  rcases RowHeldFit.placed_position nc now with ⟨t, address⟩ | target
+  have top : (RowKept.startTy d e.root).isSome = true := by
+    obtain ⟨z, ws, t, same, _, address⟩ := wordPos_iff.mp word
+    exact RowEdit.address_some ((ov_covers_iff.mp under).1.trans (congrArg Place.root same)) address
+  rcases RowHeldFit.placed_position nc top now with ⟨t, address⟩ | target
   · exact (above e t address under).elim
   · obtain ⟨z, ws, t, rfl, path, address⟩ := wordPos_iff.mp target
     rcases RowEdit.word_over path address (.inr word) under with over | eq

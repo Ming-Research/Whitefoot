@@ -25,4 +25,28 @@ theorem RowContext.entry_unfrozen (d : RowContext C P Ty) {e : RowEntry} (mem : 
   exact writesNotFrozen d.reached callers [] d.f _ all.2 below d.fn d.j d.b d.point d.body z
     (WriteSource.entry_place mem writes selected)
 
+/-- Neither is a place the row's control writes later: a result goes to a
+binding, and the row covers an update's target for a write. -/
+theorem RowDone.pendingUnfrozen (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) :
+    q.root.isFrozen = false := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  rcases RowOwners.pending_shape acts.2 hq with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, last, _, hit⟩
+  · rw [eq]
+    rfl
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
+  obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
+  have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
+    (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
+  have under := List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 l hl
+  have refs := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1
+  rcases WriteSource.location_source d.toRowRun under (Bool.and_eq_true_iff.mp both).2 (fun name _ => refs name) with
+    ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, _, root, _⟩
+  · rw [ov_frozen_covers cover]
+    exact d.toRowContext.entry_unfrozen mem writes hz
+  · rw [root]
+    rfl
+  · rw [root]
+    rfl
+
 end Kernel

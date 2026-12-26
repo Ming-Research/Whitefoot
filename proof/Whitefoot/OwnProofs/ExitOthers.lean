@@ -229,7 +229,7 @@ theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {f
         have hp2 := hpos
         simp only [pendingPosition, Bool.and_eq_true] at hp2
         exact hp2.1
-      rcases typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) htyped with
+      rcases typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) (pending_unfrozen hpos) htyped with
         ⟨g', hg', n, hroot⟩ | ⟨c, hroot⟩ | ⟨o, hroot⟩
       · rw [hroot]
         exact hframes g' (hsub g' hg') n

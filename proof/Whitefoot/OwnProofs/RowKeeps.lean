@@ -272,8 +272,9 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
     (hp : (p, tp, BindMode.ref) ∈ d.b.params) (row : d.b.inRow p = true) {sel : Sel}
     (hs : rootSel d.m.store d.f.act (.refParam p) = some sel) {v : Ty}
     (hv : RowFormedStep.placeTy d.R.tc tp sel = some v) {l : Place} (hl : l ∈ sel.places)
-    (fit : holdsFitExcept d.R.tc s v l [] = true) (nc : ∀ c, l.root ≠ .constant c) : Whole d s v l := by
-  refine ⟨fit, placeAt_of_typed nc ?_⟩
+    (fit : holdsFitExcept d.R.tc s v l [] = true) (nc : ∀ c, l.root ≠ .constant c)
+    (nf : l.root.isFrozen = false) : Whole d s v l := by
+  refine ⟨fit, placeAt_of_typed nc nf ?_⟩
   obtain ⟨ks, saved⟩ := rootSel_param hs
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i

@@ -196,8 +196,15 @@ private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBound
   obtain ⟨G, inputs⟩ := d.tailComparisonInput tails boundaries events cut
   obtain ⟨t, pi⟩ := entry_param_at d he hi
   obtain ⟨t', pj⟩ := entry_param_at d he' hj
-  obtain ⟨p, v, x, _, hv, sx, memp, ndp, l, hl, lx⟩ := inputs i e t he pi
-  obtain ⟨p', v', y, _, hv', sy, memp', ndp', r, hr, ry⟩ := inputs j e' t' he' pj
+  obtain ⟨p, v, x, _, hv, sx, memp, ndp, wx, atx⟩ := inputs i e t he pi
+  obtain ⟨p', v', y, _, hv', sy, memp', ndp', wy, aty⟩ := inputs j e' t' he' pj
+  by_cases frozen : x.inFrozen = true ∨ y.inFrozen = true
+  · unfold pairApart
+    rw [hv, hv']
+    exact RowComparison.heldApart_frozen wx wy sx sy frozen
+  rw [not_or, Bool.not_eq_true, Bool.not_eq_true] at frozen
+  obtain ⟨l, hl, lx⟩ := atx frozen.1
+  obtain ⟨r, hr, ry⟩ := aty frozen.2
   have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
   have dx := RowComparison.argumentSuffix (c := d.context) good ndp hl
   have dy := RowComparison.argumentSuffix (c := d.context) good ndp' hr

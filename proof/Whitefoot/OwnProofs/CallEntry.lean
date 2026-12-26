@@ -1906,7 +1906,7 @@ private theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgumen
   · obtain ⟨k, root⟩ := const
     exact Or.inl ⟨there, holds, by simp [typedAt, Place.below, root]⟩
   · exact Or.inr ⟨_, rfl, there, holds,
-      wordTyped_of_storage hm.1 h.typed (fun k root => const ⟨k, root⟩)⟩
+      wordTyped_of_storage hm.1 h.typed (fun k root => const ⟨k, root⟩) sorry⟩
 
 /-- No step leaves a descriptor word, whose type has no parts [TYPE-2]. -/
 private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgument c t p)
@@ -3310,14 +3310,14 @@ theorem RowActual.baseOperand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held
     (a : RowActual c val st store act sa b written off e i p v)
     (h : CheckedCall c val st store act sa b args written off)
     (good : Joins.Good (fun _ => True) sa)
-    (shared : targetsShared c.tc val u rt c.body act G sa = true)
+    (shared : targetsShared c.tc val u rt c.body act G sa = true) (wf : rangesWellFormed u = true)
     (formed : resolveFormation c val u act [] p = v.sel?) :
-    ∃ l ∈ resolve sa p, ∃ x, v.sel? = some x ∧ RowComparison.Selected c.tc val u act G l x := by
+    ∃ x, v.sel? = some x ∧ SibsO (some x) ∧
+      (x.inFrozen = false → ∃ l ∈ resolve sa p, RowComparison.Selected c.tc val u act G l x) := by
   obtain ⟨_, _, ht⟩ := a.param
   obtain ⟨nd, valid⟩ := (h.origin a.actual ht a.selection).ready good
   obtain ⟨x, hx, _⟩ := a.selection.walk.concrete
-  obtain ⟨l, hl, sel⟩ := RowComparison.operand (c := c) good shared nd valid (formed.trans hx)
-  exact ⟨l, hl, x, hx, sel⟩
+  exact ⟨x, hx, RowComparison.operand (c := c) good shared wf nd valid (formed.trans hx)⟩
 
 /-- Use one successful formation at the common boundary. The effect
 path extends its location only when the captured selection projects
@@ -3327,12 +3327,13 @@ theorem RowActual.operand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
     (a : RowActual c val st store act sa b written off e i p v)
     (h : CheckedCall c val st store act sa b args written off)
     (good : Joins.Good (fun _ => True) sa)
-    (shared : targetsShared c.tc val u rt c.body act G sa = true)
+    (shared : targetsShared c.tc val u rt c.body act G sa = true) (wf : rangesWellFormed u = true)
     (formed : resolveFormation c val u act [] p = v.sel?)
-    (hq : q ∈ heldRowPlaces e.path (some v)) :
+    (hq : q ∈ heldRowPlaces e.path (some v)) (nf : q.root.isFrozen = false) :
     ∃ l ∈ resolve sa p, ∃ y : Sel, q ∈ y.places ∧
       RowComparison.Selected c.tc val u act G (l.extend (e.path.steps.map RowStep.toStepR)) y := by
-  obtain ⟨l, hl, x, hx, sel⟩ := a.baseOperand h good shared formed
+  obtain ⟨x, hx, sibs, located⟩ := a.baseOperand h good shared wf formed
+  obtain ⟨l, hl, sel⟩ := located ((RowComparison.row_side hx sibs hq).symm.trans nf)
   change q ∈ ((rowSels e.path.steps v.sel?).map Sel.places).getD [] at hq
   rw [hx] at hq
   cases hy : rowSels e.path.steps (some x) with
@@ -3380,8 +3381,14 @@ theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b args writ
     rw [hw] at hs
     simp only [List.zip_cons_cons, List.all_cons, hx, hy, Bool.and_eq_true]
     constructor
-    · obtain ⟨l, hl, x, sx, lx⟩ := hv.baseOperand h good shared (formed _ _ _ _ hv)
-      obtain ⟨r, hr, y, sy, ry⟩ := hv'.baseOperand h good shared (formed _ _ _ _ hv')
+    · have wf := (Bool.and_eq_true_iff.mp facts.held).2
+      obtain ⟨x, sx, wx, atx⟩ := hv.baseOperand h good shared wf (formed _ _ _ _ hv)
+      obtain ⟨y, sy, wy, aty⟩ := hv'.baseOperand h good shared wf (formed _ _ _ _ hv')
+      by_cases frozen : x.inFrozen = true ∨ y.inFrozen = true
+      · exact RowComparison.heldApart_frozen wx wy sx sy frozen
+      rw [not_or, Bool.not_eq_true, Bool.not_eq_true] at frozen
+      obtain ⟨l, hl, lx⟩ := atx frozen.1
+      obtain ⟨r, hr, ry⟩ := aty frozen.2
       obtain ⟨_, _, left⟩ := hv.param
       obtain ⟨_, _, right⟩ := hv'.param
       have dl := RowComparison.argumentSuffix (c := c) good

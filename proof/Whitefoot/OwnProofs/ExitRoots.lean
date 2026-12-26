@@ -230,6 +230,14 @@ private theorem selector_root {l : Loc Ty} {tc : TypeCells Ty} {val : Valuation}
     exact plain.1 hs
   exact selection_root outside resolved holds (Or.inl ⟨q, List.mem_singleton_self q, root⟩) nf
 
+/-- So does a handle the location crosses. -/
+private theorem crossed_root {l : Loc Ty} {tc : TypeCells Ty} {val : Valuation} {r : Root}
+    {q : Place} (outside : passedRefsOutside u act = true) (crossed : selectorCrossed tc val u v act q l = true)
+    (root : q.root = r) (nf : r.isFrozen = false) : RootOK act l.root r := by
+  obtain ⟨k, part, holds⟩ := any_witness crossed
+  have ok := selector_root outside holds root nf
+  rwa [← Joins.known_root k, Loc.handle_root part, Joins.known_root] at ok
+
 end
 
 variable [DecidableEq Ty]
@@ -449,11 +457,15 @@ private theorem from_capture (d : RowWhole C P Ty) {g : Holder Ty} (hg : g ∈ d
     have one := List.all_eq_true.mp covered q hq
     rcases Bool.or_eq_true_iff.mp one with viaTarget | viaDep
     · obtain ⟨t, ht', inh⟩ := List.any_eq_true.mp viaTarget
-      exact .inl ⟨t, ht', inherited_ok outside inh⟩
+      rcases Bool.or_eq_true_iff.mp inh with inh | crossed
+      · exact .inl ⟨t, ht', inherited_ok outside inh⟩
+      · exact .inl ⟨t, ht', crossed_root outside crossed rfl nf⟩
     · obtain ⟨dep, hdep, found⟩ := List.any_eq_true.mp viaDep
-      rcases Bool.or_eq_true_iff.mp found with inh | direct
-      · exact .inr ⟨dep, hdep, inherited_ok outside inh⟩
-      · exact .inr ⟨dep, hdep, selector_root outside direct rfl nf⟩
+      rcases Bool.or_eq_true_iff.mp found with found | crossed
+      · rcases Bool.or_eq_true_iff.mp found with inh | direct
+        · exact .inr ⟨dep, hdep, inherited_ok outside inh⟩
+        · exact .inr ⟨dep, hdep, selector_root outside direct rfl nf⟩
+      · exact .inr ⟨dep, hdep, crossed_root outside crossed rfl nf⟩
 
 /-! ## Selections that were already in the store -/
 

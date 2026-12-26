@@ -661,6 +661,32 @@ entry's selection. A projection from captured elements selects no place,
 and the write still misses every strict ancestor of those elements
 [EFF-5, REF-2]. An ordinary call and a self-tail call compare their
 argument pairs by this one argument. -/
+theorem heldApart_frozen {e e' : RowPath} {v v' : Held} (hx : SibsO (some x)) (hy : SibsO (some y))
+    (sx : v.sel? = some x) (sy : v'.sel? = some y) (frozen : x.inFrozen = true ∨ y.inFrozen = true) :
+    (heldRowPlaces e (some v)).all (fun w => rowApartFrom w (some v') e') = true := by
+  refine List.all_eq_true.mpr fun w hw => ?_
+  cases nf : w.root.isFrozen with
+  | true => simp [rowApartFrom, nf]
+  | false =>
+    have side := frozen.resolve_left (by rw [← row_side sx hx hw, nf]; intro h; cases h)
+    have far : ∀ z : Place, z.root.isFrozen = true → w.root ≠ z.root := fun z hz e => by
+      rw [e, hz] at nf
+      cases nf
+    have apart : (heldRowPlaces e' (some v')).all (fun z => !w.overlaps z) = true :=
+      List.all_eq_true.mpr fun z hz => by
+        rw [ov_overlaps_of_root (far z ((row_side sy hy hz).trans side))]
+        rfl
+    unfold rowApartFrom
+    rw [nf, Bool.false_or]
+    split
+    · rename_i eq _
+      cases eq
+      refine List.all_eq_true.mpr fun z hz => ?_
+      cases sy
+      have ne := far z ((ov_place_frozen hy hz).trans side)
+      simp [machineRel, ne]
+    · exact apart
+
 theorem heldApart {e e' : RowPath} {v v' : Held}
     (f : Facts c.tc c.proves val entry now act)
     (roots : ∀ a, rootSel now act (.refParam a) = rootSel entry act (.refParam a))

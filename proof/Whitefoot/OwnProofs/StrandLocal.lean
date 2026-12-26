@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReachRoots
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
@@ -467,10 +468,10 @@ theorem typedAt_root (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Opti
     {q : Place} {r : Root} (hz : Z r) :
     (match rt r with
      | some t => typeUnder tc s' t ⟨r, []⟩ q == some want
-     | none => false) =
+     | none => r.isFrozen) =
     (match rt r with
      | some t => typeUnder tc s t ⟨r, []⟩ q == some want
-     | none => false) := by
+     | none => r.isFrozen) := by
   cases hrt : rt r with
   | none => rfl
   | some t => simp only [typeUnder_congr h (a := ⟨r, []⟩) hz]
@@ -484,8 +485,10 @@ theorem typedAt_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Opt
   · rw [hr] at hq
     exact typedAt_root h hq
   · rfl
-  · rw [hr] at hq
-    exact typedAt_root h hq
+  · first
+    | rfl
+    | (rw [hr] at hq
+       exact typedAt_root h hq)
   · rw [hr] at hq
     exact typedAt_root h hq
 

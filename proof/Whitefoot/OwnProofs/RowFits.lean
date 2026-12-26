@@ -45,6 +45,15 @@ theorem entry_end (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.ac
   rw [EntriesTyped.placeTyped_root (EntriesTyped.rootTy_kept d.toRowContext d.finalBoundary row saved hz)] at typed
   exact typed
 
+/-- A row changes no frozen value. -/
+theorem frozen_value (d : RowWhole C P Ty) {z : Place} (frozen : z.root.isFrozen = true) :
+    d.store.get? z = d.m.store.get? z := by
+  have same := RowEdit.frozen_root (execRow_frozen d.result)
+  refine RowTail.get_congr ?_
+  cases root : z.root with
+  | frozen o => exact same o
+  | _ => rw [root] at frozen; cases frozen
+
 /-- An entry target counted as a filled slot when the row starts is one when
 it ends. -/
 theorem entry_filled (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
@@ -90,7 +99,15 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
     exact fit
   have nc : ∀ c, z.root ≠ .constant c := fun c root => const ⟨c, root⟩
   have chain := final_chain respects
-  have startTyped := CallFill.address_of_typed nc typed
+  cases frozen : z.root.isFrozen with
+  | true =>
+    refine holdsFit_mono (L := L) (fun h mem => List.mem_append_right _ mem) ?_
+    unfold holdsFitExcept at fit ⊢
+    rw [frozen_value d.toRowWhole frozen]
+    exact fit
+  | false =>
+  have top := RowEdit.typedAt_some nc frozen typed
+  have startTyped := CallFill.address_of_typed nc top typed
   have endTyped := (chain.address kept).trans startTyped
   have toEnd : ∀ {t : Ty} {q : Place}, holdsFitExcept d.R.tc d.store t q d.ctl.pendingDest = true →
       holdsFitExcept d.R.tc d.store t q (d.ctl.pendingDest ++ L) = true := fun f =>
@@ -105,7 +122,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
       obtain rfl := Option.some.inj (endTyped.symm.trans addressE)
       exact toEnd fitE
     · obtain ⟨T, typedS, fitS⟩ := EntryOccupancy.entry_above d.toRowContext mem cover same ⟨v, value⟩
-      have filled := EntryOccupancy.filled_of_fit (CallFill.address_of_typed ncE typedS) fitS (by simp) cover same
+      have filled := EntryOccupancy.filled_of_fit (CallFill.address_of_typed ncE (RowEdit.address_some (ov_covers_iff.mp cover).1.symm startTyped) typedS) fitS (by simp) cover same
         ⟨v, value⟩
       refine toEnd (project law fitE addressE endTyped cover (fun n lt => ?_)
         (.inr ((chain.filled kept).trans filled)))
@@ -148,7 +165,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
           rw [eq]
           exact sameRoot (q := c) cover
         rcases Bool.or_eq_true_iff.mp typedX with typedX | word
-        · exact (no_slots eq address el (CallFill.address_of_typed fixed typedX)).elim
+        · exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (congrArg Place.root eq) address) typedX)).elim
         · exact (word_slots fixed eq address el word).elim
     · intro h mem c t e cover eq address el w held
       rcases List.mem_append.mp mem with pending | old
@@ -162,7 +179,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
         have fixed : ∀ k, h.root ≠ .constant k := by
           rw [eq]
           exact sameRoot (q := c) cover
-        exact (no_slots eq address el (CallFill.address_of_typed fixed typedH)).elim
+        exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (congrArg Place.root eq) address) typedH)).elim
     · intro h mem
       rcases List.mem_append.mp mem with entry | old
       · exact List.mem_append_right _ entry
@@ -205,7 +222,7 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
     have addressC : RowEdit.addressTy d.R.tc d.store (startTy d.toRowContext) c = some T :=
       (chain.part (i := i) (l := rest) (by rw [← eq]; exact kept)).trans start
     refine holdsFit_mono (L := d.ctl.pendingDest) (fun h mem => List.mem_append_left _ mem) ?_
-    rcases RowEdit.word_over path addressC (placed_position ncE typedE) cover with over | rfl
+    rcases RowEdit.word_over path addressC (placed_position ncE (RowEdit.address_some (ov_covers_iff.mp cover).1.symm addressC) typedE) cover with over | rfl
     · have holds : ∀ q : Place, q.covers c = true → d.store.holds q = true := by
         intro q up
         have upper := ov_covers_trans up (ov_covers_below c ws)
@@ -217,7 +234,7 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
       exact word_fit law path (project law fitE (address_of_placed ncE typedE addressC over) addressC over
         (fun n _ => holds _ (ov_covers_iff.mpr ⟨rfl, List.take_prefix _ _⟩)) (.inl (holds c (ov_covers_refl c))))
     · rcases Bool.or_eq_true_iff.mp typedE with typed | wordE
-      · have address := CallFill.address_of_typed ncE typed
+      · have address := CallFill.address_of_typed ncE (RowEdit.address_some rfl addressC) typed
         rw [RowEdit.word_untyped path addressC] at address
         cases address
       · obtain rfl := wordTyped_ty wordE

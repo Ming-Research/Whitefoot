@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.ReachRoots
 
 /-!
 # References that select a descriptor word
@@ -282,19 +283,9 @@ theorem wordTyped_ty (h : wordTyped tc s rt want q = true) : want = tc.word := b
 
 /-- A typed position has its words. -/
 theorem wordTyped_of_storage {z : Place} {ws : Path} {t : Ty} (word : wordPath tc t ws = true)
-    (typed : typedAt tc s rt t z = true) (nc : ∀ c, z.root ≠ .constant c) :
+    (typed : typedAt tc s rt t z = true) (nc : ∀ c, z.root ≠ .constant c) (top : (rt z.root).isSome = true) :
     wordTyped tc s rt tc.word (z.below ws) = true := by
-  have here : ∃ T, rt z.root = some T ∧ typeUnder tc s T ⟨z.root, []⟩ z = some t := by
-    unfold typedAt at typed
-    cases r : z.root with
-    | constant c => exact absurd r (nc c)
-    | _ =>
-      rw [r] at typed
-      simp only at typed
-      split at typed
-      · exact ⟨_, by assumption, by simpa using typed⟩
-      · cases typed
-  obtain ⟨T, root, under⟩ := here
+  obtain ⟨T, root, under⟩ := RowEdit.typedAt_type nc top typed
   exact wordTyped_iff.mpr ⟨z, ws, T, t, rfl, word, rfl, root, under⟩
 
 /-- Where a word lies depends on its root's type and value only. -/

@@ -30,13 +30,14 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root
 /-- A part of a map that lies in a whole value has an entry's type, and the map
 is no table of numbers. -/
 theorem below_entry {q W : Place} {T u : Ty} {m : Sparse} (fixed : ∀ c, W.root ≠ .constant c)
+    (top : (rt W.root).isSome = true)
     (typed : typedAt tc s rt T q = true) (fit : holdsFitExcept tc s T q [] = true)
     (part : typedAt tc s rt u W = true) (above : q.covers W = true) (ne : q ≠ W)
     (parent : s.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) :
     m.numbers = false ∧ ReturnWrites.Entry tc u := by
   obtain ⟨same, l, path⟩ := ov_covers_iff.mp above
-  obtain ⟨U, declared, walkW⟩ := RowKept.typed_walk part fixed
-  obtain ⟨U', declared', walkq⟩ := RowKept.typed_walk typed fun c eq => fixed c (same.trans eq)
+  obtain ⟨U, declared, walkW⟩ := RowKept.typed_walk part fixed top
+  obtain ⟨U', declared', walkq⟩ := RowKept.typed_walk typed (fun c eq => fixed c (same.trans eq)) (by rw [← same]; exact top)
   rw [same, declared'] at declared
   obtain rfl := Option.some.inj declared
   rcases rel_nil_or_snoc l with rfl | ⟨l, i, rfl⟩
@@ -59,7 +60,7 @@ theorem root_entry {W : Place} {T u : Ty} {m : Sparse} (fixed : ∀ c, W.root �
     (part : typedAt tc s rt u W = true) (deep : W.path ≠ [])
     (parent : s.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) :
     m.numbers = false ∧ ReturnWrites.Entry tc u := by
-  refine below_entry (q := ⟨W.root, []⟩) fixed ?_ fit part (ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩) (fun eq => ?_)
+  refine below_entry (q := ⟨W.root, []⟩) fixed (by rw [top]; rfl) ?_ fit part (ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩) (fun eq => ?_)
     parent
   · exact EntriesTyped.typed_of_address (by simp [RowEdit.addressTy, top, RowEdit.route]) (EntriesTyped.occupied fit)
   · exact deep (congrArg Place.path eq).symm
@@ -147,7 +148,7 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
     · have now : typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t ⟨r, q ++ [i]⟩ = true := by
         rw [rooted]
         exact (CallFill.typed_root same).symm.trans (types typed)
-      exact ⟨typed, Option.some.inj ((CallFill.address_of_typed fixed now).symm.trans address)⟩
+      exact ⟨typed, Option.some.inj ((CallFill.address_of_typed fixed (RowEdit.address_some rfl address) now).symm.trans address)⟩
     · have now : wordTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t ⟨r, q ++ [i]⟩ = true := by
         rw [rooted]
         exact (wordTyped_congr rfl (RowTail.get_congr (p := ⟨r, []⟩) same)).symm.trans (words word)
@@ -155,12 +156,15 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
   obtain ⟨typed, rfl⟩ := typed
   -- the value of a caller it is a part of
   obtain ⟨m0, keyed, num⟩ := back ⟨m, (RowTail.get_congr (p := ⟨r, q⟩) same).trans parent, rfl⟩
-  obtain ⟨T, top, walk⟩ := RowKept.typed_walk typed fixed
+  have some_ : (RowKept.startTy S.row (⟨r, q ++ [i]⟩ : Place).root).isSome = true := by
+    rw [← rooted]
+    exact RowEdit.address_some rfl address
+  obtain ⟨T, top, walk⟩ := RowKept.typed_walk typed fixed some_
   have parts : d.R.tc.primitive T = false := by
     cases prim : d.R.tc.primitive T with
     | false => rfl
     | true =>
-      obtain ⟨T', top', route⟩ := Option.bind_eq_some_iff.mp (CallFill.address_of_typed fixed typed)
+      obtain ⟨T', top', route⟩ := Option.bind_eq_some_iff.mp (CallFill.address_of_typed fixed some_ typed)
       obtain rfl := Option.some.inj (top.symm.trans top')
       have nil := RowEdit.primitive_leaf prim route
       simp at nil
@@ -229,7 +233,7 @@ theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {now : Stor
       exact target_entry S hole write cover address deep parent
     · obtain ⟨T, fit, placed⟩ := S.entry_at hole
       rcases Bool.or_eq_true_iff.mp placed with typed | word
-      · exact below_entry fixed typed fit part above eq parent
+      · exact below_entry fixed (RowEdit.address_some rfl address) typed fit part above eq parent
       · exact (RowKept.word_apart (fun c h => fixed c ((ov_covers_iff.mp above).1.trans h)) word part above).elim
   · obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
     have own := CutRow.own_of_type (d := d) (root ▸ top)

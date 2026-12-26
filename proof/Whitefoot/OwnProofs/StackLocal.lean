@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReachRoots
 import Whitefoot.OwnProofs.StrandLocal
 import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.StackOrder
@@ -280,7 +281,7 @@ omit [Code C P] in
 stack's activations, a constant or a state. -/
 theorem typedAt_stack_root {tc : TypeCells Ty} {s : Store} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {t : Ty} {d : Place}
-    (h : typedAt tc s (stackRootTy prog nodeOf frames s) t d = true) :
+    (nf : d.root.isFrozen = false) (h : typedAt tc s (stackRootTy prog nodeOf frames s) t d = true) :
     (∃ g ∈ frames, ∃ n, d.root = .binding g.act n) ∨ (∃ c, d.root = .constant c) ∨
       ∃ o, d.root = .state o := by
   cases hr : d.root with
@@ -292,7 +293,7 @@ theorem typedAt_stack_root {tc : TypeCells Ty} {s : Store} {prog : OwnProgram Ty
       exact .inl ⟨g, List.mem_of_find?_eq_some hf, n, by rw [he]⟩
   | constant c => exact .inr (.inl ⟨c, rfl⟩)
   | state o => exact .inr (.inr ⟨o, rfl⟩)
-  | frozen o => simp [typedAt, hr, stackRootTy] at h
+  | frozen o => rw [hr] at nf; cases nf
   | word o => simp [typedAt, hr, stackRootTy] at h
 
 omit [Code C P] in

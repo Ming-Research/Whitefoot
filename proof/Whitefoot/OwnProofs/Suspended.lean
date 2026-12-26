@@ -113,7 +113,7 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
       rcases List.mem_append.mp hq with hole | saved
       · exact left q hole
       · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.2 q saved
-        exact here.dest_left saved (Bool.and_eq_true_iff.mp position).1
+        exact here.dest_left saved (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1
     refine ⟨?_, ?_, here.pending targets pending, ?_⟩
     · refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
       rw [Machine.afterRow_store, List.append_assoc]
@@ -288,7 +288,7 @@ theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f
         · exact hg
         · exact hrest k hk
       have named : Older f.act q.root := by
-        rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with ⟨k, hk, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
+        rcases typedAt_stack_root (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1 with ⟨k, hk, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
         · rw [root]
           exact older k (low k hk) n
         · rw [root]

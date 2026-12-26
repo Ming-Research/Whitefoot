@@ -22,15 +22,6 @@ section
 variable {Ty : Type} [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
-theorem beforeContent_at : ∀ {ss rest : List (StepR Ty)}, .content ∉ ss →
-    beforeContent (ss ++ .content :: rest) = some ss
-  | [], _, _ => rfl
-  | a :: ss, rest, no => by
-    have more : beforeContent (ss ++ .content :: rest) = some ss :=
-      beforeContent_at fun m => no (List.mem_cons_of_mem _ m)
-    cases a <;> first | exact absurd List.mem_cons_self no | simp [beforeContent, more]
-
-omit [DecidableEq Ty] in
 theorem beforeContent_more : ∀ {ss front : List (StepR Ty)} (more : List (StepR Ty)),
     beforeContent ss = some front → beforeContent (ss ++ more) = some front
   | [], _, _, h => by cases h
@@ -99,24 +90,6 @@ theorem known_extend (l : Loc Ty) (ss : List (StepR Ty)) : (l.extend ss).known.r
   cases l <;> rfl
 
 omit [DecidableEq Ty] in
-/-- A location up to its handle starts where the location does. -/
-theorem handle_root {l k : Loc Ty} (h : l.handlePart = some k) : k.known.root = l.known.root := by
-  cases l with
-  | path p =>
-    obtain ⟨front, _, rfl⟩ := Option.map_eq_some_iff.mp (show (beforeContent p.steps).map _ = some k from h)
-    rfl
-  | cover a t suf crossed =>
-    simp only [Loc.handlePart] at h
-    split at h
-    · cases h
-      rfl
-    · split at h
-      · cases h
-        rfl
-      · obtain ⟨front, _, rfl⟩ := Option.map_eq_some_iff.mp h
-        rfl
-
-omit [DecidableEq Ty] in
 theorem resolve_extend (a : AState Ty) (p : RPlace Ty) {ss : List (StepR Ty)} (nd : .deref ∉ ss) :
     resolve a (p.extend ss) = (resolve a p).map (·.extend ss) := by
   rcases p with ⟨root, steps⟩
@@ -152,7 +125,7 @@ theorem placed_of {steps : List (StepR Ty)} (nd : .deref ∉ steps) (parts : Par
 variable {tc : TypeCells Ty} {val : Valuation} {s : Store} {act : ActId} {rt rt' : Root → Option Ty} {G : TargetMap}
 
 /-- A location holds what further steps select from what it holds. -/
-theorem holds_extend {l : Loc Ty} {x y : Sel} {ss : List (StepR Ty)} (resolved : Resolved l)
+theorem holds_extend {l : Loc Ty} {x y : Sel} {ss : List (StepR Ty)} (resolved : Joins.Resolved l)
     (holds : locHolds tc val s act l x.places x.base? = true) (nd : .deref ∉ ss)
     (steps : stepsFrom tc val s x ss = some y) : locHolds tc val s act (l.extend ss) y.places y.base? = true := by
   cases l with
@@ -180,12 +153,13 @@ theorem handle_key {l : Loc Ty} {q : Place} {rest : List (StepR Ty)}
     Joins.no_content (fun x hx => w.selection.resolved x hx) outer (.inl (List.mem_singleton_self q)) nf
   cases l with
   | path p =>
-    refine ⟨.path p, ?_, placed, fun _ _ _ _ eq => by cases eq, holds, w.known, rfl, typed⟩
+    refine ⟨.path p, ?_, placed, (fun _ _ _ _ eq => nomatch eq), holds, w.known, rfl, typed⟩
+    have free : .content ∉ p.steps := free
     show (beforeContent (p.steps ++ .content :: rest)).map _ = _
     rw [beforeContent_at free]
     rfl
   | cover b id ss cr =>
-    have none : beforeContent b.steps = none := beforeContent_none free
+    have bare : beforeContent b.steps = none := beforeContent_none free
     by_cases hc : cr.content = true
     · have name : machineName ("$handle" ++ id.2) = true := by
         have h : ("$handle" ++ id.2).startsWith "$" = true := by
@@ -194,7 +168,7 @@ theorem handle_key {l : Loc Ty} {q : Place} {rest : List (StepR Ty)}
         unfold machineName
         exact Bool.or_eq_true_iff.mpr (Or.inl h)
       refine ⟨.cover b (id.1, "$handle" ++ id.2) [] {}, ?_, placed, ?_, holds, w.known, own_below name, typed⟩
-      · simp only [Loc.extend, Loc.handlePart, none, hc, ite_true]
+      · simp only [Loc.extend, Loc.handlePart, bare, hc, ite_true]
       · rintro _ _ _ _ eq
         cases eq
         rfl
@@ -208,19 +182,21 @@ theorem handle_key {l : Loc Ty} {q : Place} {rest : List (StepR Ty)}
       have raw : ss.foldl (ovStep tc val s) (some start) = some (.one q) := by
         rw [← one]
         exact formation_raw ss (some start) run
+      have reached : Encloses (ss.foldl (ovStep tc val s) (some start)) [q] none := by
+        rw [raw]
+        exact (RowComparison.encloses_self (st := s) (.one q)).outside
       have inner : .content ∉ ss := Joins.no_content (tc := tc) (v := val) (st := s) (o := some start)
-        (ts := [q]) (base := Option.none) (fun x hx eq => w.resolved (eq ▸ hx))
-        (by rw [raw]; exact (RowComparison.encloses_self (.one q)).outside) (.inl (List.mem_singleton_self q)) nf
+        (ts := [q]) (base := none) (fun x hx eq => w.resolved (eq ▸ hx)) reached (.inl (List.mem_singleton_self q)) nf
       have suffix := placed_of w.resolved partsBelow
       refine ⟨.cover b id ss cr, ?_, placed, ?_, holds, w.known, ?_, typed⟩
-      · simp only [Loc.extend, Loc.handlePart, none, hc, Bool.false_eq_true, ite_false, beforeContent_at inner,
+      · simp only [Loc.extend, Loc.handlePart, bare, hc, Bool.false_eq_true, ite_false, beforeContent_at inner,
           Option.map_some]
       · rintro _ _ _ _ eq
         cases eq
         exact suffix
       · have mapped : G.atKey q id = some start := (atKey_other (plain b id ss cr rfl)).trans map
         have capture' : walk.matchesCapture ss [q] none = true := capture
-        have below := w.suffix
+        have below : basesTyped tc val s rt (G id) ss = true := w.suffix
         rw [map] at below
         simp [Loc.typedBelow, Loc.readsBelow, mapped, wf, run, Held.targets, Held.base, capture', below]
 
@@ -262,34 +238,7 @@ theorem cut_fresh {r : SRoot} {front rest : List (StepR Ty)}
       ((RowEdit.addressTy c.tc s rt' q).any fun t => c.tc.handle t && (stepTy c.tc t (.content : StepR Ty)).isSome) = true ∧
       stepsFrom c.tc val s (.one q) (.content :: rest) = some sel ∧
       stepsFrom c.tc val s (.one ⟨.frozen o, []⟩) rest = some sel := by
-  have tail : .deref ∉ (.content :: rest : List (StepR Ty)) := by
-    intro m
-    refine nd ?_
-    unfold writtenSteps
-    split
-    · rename_i head tail _ eq
-      have eq' : front ++ .content :: rest = head :: tail := eq
-      cases front with
-      | nil =>
-        have eq'' := (List.cons.inj eq').2
-        rw [← eq'']
-        exact (List.mem_cons.mp m).resolve_left (by simp)
-      | cons b front =>
-        rw [← (List.cons.inj eq').2]
-        exact List.mem_append_right _ m
-    · exact List.mem_append_right _ m
-  have holder : holderOf c ⟨r, front ++ .content :: rest⟩ = holderOf c ⟨r, front⟩ :=
-    FirstEvent.holder_extend c ⟨r, front⟩ _ tail
-  have steps : (writtenSteps c ⟨r, front ++ .content :: rest⟩).2 =
-      (writtenSteps c ⟨r, front⟩).2 ++ .content :: rest := by
-    unfold writtenSteps
-    rw [holder]
-    cases hh : holderOf c ⟨r, front⟩ with
-    | none => rfl
-    | some x =>
-      obtain ⟨more, eq, _⟩ := holder_shape hh
-      cases eq
-      rfl
+  obtain ⟨tail, holder, steps⟩ := cut_steps nd
   refine ⟨tail, holder, steps, ?_⟩
   have start : startSel c (formationStore entry s act r) act refs ⟨r, front ++ .content :: rest⟩ =
       startSel c (formationStore entry s act r) act refs ⟨r, front⟩ := by
@@ -363,6 +312,35 @@ theorem enters_from {st : Store} {q : Place} {o : ObjId} (get : st.get? q = some
     exact base.under cover
   · rw [ov_reach_one.mp hr] at inner
     exact base.trans inner
+
+/-- The handle a checked place crosses names a frozen object and has the type
+of a handle that enters its value. -/
+theorem crossed_typed {p : RPlace Ty} (nd : .deref ∉ (writtenSteps c p).2)
+    (saved : ∀ name, p.root = .refParam name →
+      rootSel entry act (.refParam name) = rootSel s act (.refParam name))
+    (fresh : RowEdit.fresh c val entry s rt' act refs p = some sel) {q : Place}
+    (cross : q ∈ crossedHandle c.tc c.body val s s act refs p) :
+    q.root.isFrozen = false ∧ (∃ o, s.get? q = some (.owned (.handle o))) ∧
+      ∃ t, RowEdit.addressTy c.tc s rt' q = some t ∧ c.tc.selects t = true := by
+  rcases p with ⟨r, steps⟩
+  unfold crossedHandle at cross
+  cases cut : beforeContent steps with
+  | none => simp [cut] at cross
+  | some front =>
+    obtain ⟨rest, rfl⟩ := beforeContent_split cut
+    obtain ⟨_, _, _, q', o, _, raw, get, slot, _⟩ := cut_fresh nd saved fresh
+    simp only [cut, Option.bind_some, raw] at cross
+    split at cross
+    · cases cross
+    rename_i nf
+    obtain rfl := List.mem_singleton.mp cross
+    refine ⟨Bool.eq_false_iff.mpr nf, ⟨o, get⟩, ?_⟩
+    cases typed : RowEdit.addressTy c.tc s rt' q with
+    | none => simp [typed] at slot
+    | some t =>
+      rw [typed] at slot
+      obtain ⟨handle, enters⟩ := Bool.and_eq_true_iff.mp slot
+      exact ⟨t, rfl, content_selects handle enters⟩
 
 /-- The handle a written place crosses is selected by the part of one of its
 locations that leads to it, and the places the location selects lie in the
@@ -550,7 +528,7 @@ theorem source_crosses {p : RPlace Ty}
     have written : (writtenSteps c p).2 = p.steps := by simp [writtenSteps, hh]
     rw [start, written] at fresh
     have concrete := RowComparison.direct (G := G) hd (RowEdit.fresh_fold _ _ fresh)
-    refine ⟨.path p, by simp [direct_location hd], concrete.holds, .inl ?_⟩
+    refine ⟨.path p, by simp [RowComparison.direct_location hd], concrete.holds, .inl ?_⟩
     cases root : rootSel s act p.root with
     | none =>
       rw [root, RowEdit.freshFold_none] at fresh
@@ -563,7 +541,7 @@ theorem source_crosses {p : RPlace Ty}
     have named : g.name = name := by simpa using List.find?_some found
     have member := List.mem_of_find?_eq_some found
     obtain ⟨steps, rfl, ref⟩ := holder_shape hh
-    obtain ⟨z, ks, stored⟩ : ∃ z ks, s.root? (.binding act name) = some (z.capture ks) := by
+    obtain ⟨z, ks, stored⟩ : ∃ (z : Sel) (ks : List Place), s.root? (.binding act name) = some (z.capture ks) := by
       rcases typed_holder good shared member valid with ⟨held, stored, frozen, _⟩ | ⟨_, _, z, ks, stored, _⟩
       · obtain ⟨z, eq, _⟩ := frozen_start frozen
         rw [named, eq] at stored
