@@ -265,7 +265,7 @@ def headersPass {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obl
     match x.2 with
     | .header e eacts h =>
       match stateAt c derives e with
-      | some est => (headerRejection derives h (SymCode.formed c x.1) (est.applyAll eacts)
+      | some est => (headerRejection derives h (est.applyAll eacts)
           ((SymCode.nextInputs c x.1).filterMap fun (p, acts) =>
             (stateAt c derives p).map (·.applyAll acts))).isNone
       | none => true
