@@ -27,8 +27,6 @@ use super::super::state::values::{Condition, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::operations::{DomainCell, cell_decides, constant_domain_value, constant_operand, domain_cell, within_range};
 use super::{Claim, Goal};
-#[cfg(test)]
-use crate::semantic::model::CheckedType;
 
 /// One goal judged: its outcome and what remains of it [DIAG-1], as the one
 /// derivation's judgment holds them.

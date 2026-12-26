@@ -3,7 +3,9 @@
 //! conditions of the joins that guard it, at most 256 times for one fact,
 //! and never by the basis.
 
-use super::super::super::derive::instances::Ceiling;
+use super::super::super::derive::instances::{Ceiling, Reads};
+use super::super::super::derive::literal::{Lin, Rel};
+use super::super::super::derive::problem::Former;
 use super::super::super::derive::{self, Outcome, Shortcuts};
 use super::super::super::number::Num;
 use super::super::super::relation::{
@@ -289,6 +291,58 @@ fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_
     });
     let answer = one().judge(state, at, &goal).expect("judgment");
     assert!(answer.is_none(), "{answer:?}");
+}
+
+/// [DER-1] An instance of a clause and the same relations written over the
+/// element are the same literals over the same atoms: one truth value for a
+/// combination, one parity for an exclusive or, one atom for a domain
+/// query, and the value of a query over literals.
+#[test]
+fn a_relation_of_an_instance_is_the_plain_relation_s_literal() {
+    let items = "fn inner(v: &[u64], b: u64) -> r: unit pure contract {
+  requires forall each(k in 0_u64..v^.len): bxor(v^[k] <= 4_u64, b <= 4_u64), bor(v^[k] <= 4_u64, v^[k] == b), v^[k] +defined b, bor(250_u8 +defined 6_u8, v^[k] <= 7_u64);
+} {
+  return unit;
+}
+";
+    with_sources_of(items, "inner", &mut one(), |kept, state, _| {
+        let (at, roots) = (point(0, 0), Vec::new());
+        let clause = range_requirement(kept);
+        let first = state.constant(IntegerType::U64, 1).expect("constant").expect("a u64");
+        let written = clause
+            .conclusions
+            .iter()
+            .map(|conclusion| {
+                conclusion.map_keys(&mut |read| {
+                    Linear::term(state.clause_value(at, &roots, &[first], read).expect("read").expect("a value"))
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let mut former = Former::new(state, at);
+        let plain = written.iter().flat_map(|relation| former.literals(relation, true).expect("literals")).collect::<Vec<_>>();
+        assert_eq!(plain.len(), 4, "{plain:?}");
+        let named = former.problem.named.len();
+        // The two sides of the exclusive or, itself and the disjunction. The
+        // query over literals is false, so its disjunction is its other
+        // member.
+        assert_eq!(named, 4, "{:?}", former.problem.named);
+
+        let formed = former.clause(&clause, at, &roots).expect("forms").expect("each read has a value");
+        let rules = former.instance(&formed, &[Lin::constant(Num::ONE)]).expect("an instance");
+        let stated = rules.iter().flat_map(|(_, rule)| rule.conclusions.clone()).collect::<Vec<_>>();
+        assert_eq!(stated, plain);
+        assert_eq!(former.problem.named.len(), named, "{:?}", former.problem.named);
+
+        former.open_values().expect("the values open");
+        let parities = former
+            .problem
+            .given
+            .iter()
+            .filter(|given| given.literal.rel == Rel::Eq && given.literal.lin.terms.len() == 4)
+            .count();
+        assert_eq!(parities, 1, "{:?}", former.problem.given);
+    });
 }
 
 /// [DER-1, STATE-4] the walk gives the index its bound. Add the range

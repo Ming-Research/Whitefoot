@@ -9,6 +9,7 @@
 use super::{MAIN, judge};
 use crate::RuleSet;
 use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 /// Judges each `(name, items, rule)` under the draft's rules, `rule` being
 /// the one a rejection cites, and fails with every program whose verdict or
@@ -161,6 +162,8 @@ fn a_domain_query_is_derived_from_the_elements_bounds() {
         // The facts at the call fix the operand, so the row's value there is
         // the query's.
         ("a remainder by a value the facts fix", called(WORDS, &fixed, &each("v^[k] %defined b")), None),
+        ("a remainder by a value the facts fix at zero", called(WORDS, &requires("b == 0_u64"), &each("bnot(v^[k] %defined b)")), None),
+        ("a remainder by an unknown value, denied", called(WORDS, "", &each("bnot(v^[k] %defined b)")), REFUSED),
         ("a remainder by an unknown value", called(WORDS, "", &each("v^[k] %defined b")), REFUSED),
     ]);
 }
@@ -540,4 +543,45 @@ fn a_disjunction_separates_two_iterations() {
         ("a place that names its iteration", program("k + 100_u64"), None),
         ("a place the next iteration shares", program("k + 1_u64"), Some("PAR-3")),
     ]);
+}
+
+/// [DER-1] Each further combination or query of a clause adds a constant
+/// number of steps to judging a call that holds the clause and owes it.
+#[test]
+fn each_relation_of_a_clause_adds_a_constant_step() {
+    let work = |head: &str, clause: &str| {
+        let source = format!("{}{MAIN}", called(head, &requires(clause), &requires(clause)));
+        let counting = Counting::start();
+        let verdict = judge(&source, RuleSet::Draft);
+        assert!(verdict.is_ok(), "{verdict:?}\n{source}");
+        counting.of(Tally::Term)
+    };
+    let either = |number: usize| format!("bor(v^[k] == b, v^[k] <= {number}_u64)");
+    let listed = |count: usize, part: &dyn Fn(usize) -> String| (1..=count).map(part).collect::<Vec<_>>().join(", ");
+    let nested = |count: usize, rows: [&str; 2], part: &dyn Fn(usize) -> String| {
+        (2..=count).fold(part(1), |inner, number| format!("{}({}, {inner})", rows[number % 2], part(number)))
+    };
+    let least = |number: usize| format!("v^[k] <= {number}_u64");
+    let shapes: [(&str, &dyn Fn(usize) -> (String, String)); 6] = [
+        ("conclusions", &|count| (WORDS.to_owned(), format!("{EACH}: {}", listed(count, &either)))),
+        ("guards", &|count| (WORDS.to_owned(), format!("{EACH} when {}: v^[k] <= b", nested(count, ["band", "band"], &either)))),
+        ("members", &|count| (WORDS.to_owned(), format!("{EACH}: {}", nested(count, ["bor", "bor"], &least)))),
+        ("nesting", &|count| (WORDS.to_owned(), format!("{EACH}: {}", nested(count, ["bor", "band"], &least)))),
+        ("queries of constants", &|count| {
+            (WORDS.to_owned(), format!("{EACH}: {}", listed(count, &|number| format!("v^[k] +defined {number}_u64"))))
+        }),
+        ("queries of values", &|count| {
+            let head = format!("v: &[u64], {}", listed(count, &|number| format!("b{number}: u64")));
+            (head, format!("{EACH}: {}", listed(count, &|number| format!("v^[k] +defined b{number}"))))
+        }),
+    ];
+    for (name, shape) in shapes {
+        let counts = [4, 8, 16].map(|count| {
+            let (head, clause) = shape(count);
+            work(&head, &clause)
+        });
+        let [first, second] = [counts[1].saturating_sub(counts[0]), counts[2].saturating_sub(counts[1])];
+        // Twice as many more take twice the steps, or a tenth beyond.
+        assert!(first > 0 && 10 * second <= 21 * first, "{name}: {counts:?}");
+    }
 }

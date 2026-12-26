@@ -13,6 +13,7 @@
 //! equal are one value.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use super::super::number::Num;
 use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared, WholeAtom};
@@ -187,7 +188,7 @@ pub(crate) struct Forming<S> {
     clause_applications: Evaluated,
     /// The clauses' reads of a row's result over a bound variable, by the
     /// number a clause's [`super::instances::Key::Apply`] gives one.
-    applied_reads: Vec<Shared<clauses::AppliedRead>>,
+    applied_reads: Vec<Arc<clauses::AppliedRead>>,
     /// The number of each row a domain atom names.
     domain_rows: HashMap<SelectedRow, u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
@@ -304,6 +305,9 @@ impl<'s, 'f> Former<'s, 'f> {
             clause_reads: Vec::new(),
             clause_read_places: HashMap::new(),
             clause_offsets: HashMap::new(),
+            clause_operands: HashMap::new(),
+            clause_applications: Evaluated::default(),
+            applied_reads: Vec::new(),
             domain_rows: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),

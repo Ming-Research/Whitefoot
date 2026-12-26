@@ -34,6 +34,7 @@
 //! instances out of the structural ceilings.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use super::super::super::number::Num;
 use super::super::super::relation::{
@@ -665,7 +666,7 @@ impl Former<'_, '_> {
         }
         let applied = u32::try_from(self.applied_reads.len()).map_err(|_| StateFailure("too many applications".to_owned()))?;
         let copy = self.varies(value).then_some(self.copy);
-        self.applied_reads.push(Shared::new(AppliedRead {
+        self.applied_reads.push(Arc::new(AppliedRead {
             read: read.clone(),
             at,
             roots: roots.clone(),
