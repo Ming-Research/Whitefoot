@@ -119,11 +119,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   objects atomic statements hold live, and that a statement begins where its
   strand holds nothing and names no state, are no fields:
   `reached_of_realizes` proves them with the count of handles, from the
-  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks`,
-  `starts`, `waits` and `contents`. In `CutEntriesApart`, #814 owes that the compared paths' places do
-  not overlap, and #1891 that both select and neither covers the other's range
-  base. The relation admits no overlapped run, self-tail transfer, host call,
-  host input or end of the execution (#1888), and no closing of a shared
+  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `quiet`,
+  `walks`, `starts`, `waits` and `contents`. In `CutEntriesApart`, #814 owes
+  that the compared paths' places
+  do not overlap, and #1891 that both select and neither covers the other's
+  range base. The relation admits no overlapped run (#1890), self-tail transfer
+  (#1889) or start of a host function (#1896), and no closing of a shared
   handle and no creation of a frozen object or a one-word cell (#1899), so it
   is false of a program that reaches one. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
@@ -164,6 +165,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `copies`: what a return leaves in a binding of a copied type owns nothing
   (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
   live at a return, since a returned copy is read and not moved.
+- `quiet`: no value that passes between the program and the host holds a
+  handle (`HostValuesHoldNoHandle`). It is false of a program that calls a
+  cancellation function of `std::time`, so the theorem says nothing yet of
+  one.
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
@@ -197,6 +202,7 @@ structure OwnershipPremises : Prop where
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
   copies : RaceFreeRuns (R.code src) env → ReturnedCopiesOwnNothing (w.realized src env)
   handles : RaceFreeRuns (R.code src) env → RowsKeepHandles (w.realized src env)
+  quiet : RaceFreeRuns (R.code src) env → HostValuesHoldNoHandle (w.realized src env)
   walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)
   starts : RaceFreeRuns (R.code src) env → StartsWalkTheirType (w.realized src env)
   edges : RaceFreeRuns (R.code src) env → EdgeInputs (w.realized src env)

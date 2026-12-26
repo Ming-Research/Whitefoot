@@ -264,7 +264,7 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
   | join =>
     simp only [evAccesses]
     exact .nil
-  | joinOne x =>
+  | joinOne | input =>
     simp only [evAccesses]
     exact .nil
   | handle x h =>
