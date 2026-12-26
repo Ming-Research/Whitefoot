@@ -155,17 +155,15 @@ end Steps
 
 section Rows
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {prior : List (Machine SourcePt)}
 
 /-- The end a walk of a strand's row has is what `WalkTaken` asks of the one a
 statement names. -/
-theorem Evaluated.walkTaken {h : DescribePremises w permits src env start received}
-    {free : RaceFreeRuns (R.started src start received) env}
-    {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m} {ready : Ready m s f}
-    {found : m.strand? s = some strand} {plain : strand.reach.redirect = []} {writes : WritesTake R src env start m prior}
+theorem Evaluated.walkTaken {h : DescribePremises w permits src env} {free : RaceFreeRuns (R.code src) env}
+    {reach : Reaches (R.code src) env (Machine.start (R.code src)) m} {ready : Ready m s f}
+    {found : m.strand? s = some strand} {plain : strand.reach.redirect = []} {writes : WritesTake R src env m prior}
     {W : (α → Row SourcePt) → Row SourcePt} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {k : α → Row SourcePt} {acts : List (Act (R.setting src))} {says : Says (R.setting src) α} {like : α → α → Prop}
     {target : List ActPath}

@@ -464,7 +464,8 @@ theorem waitingHeader_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} 
     (waits : x.mode = .atomic o h seen next) :
     ∃ f rest, x.frames = f :: rest ∧ h = hdr f.point f.act := by
   have all := MachineKey.reaches rows path (by
-    constructor <;> simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk])
+    refine ⟨fun _ _ => True.intro, ?_, ?_, ?_⟩ <;>
+      simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk])
   have header := all.headers x mem
   rw [waits] at header
   exact header
