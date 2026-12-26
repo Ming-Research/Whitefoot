@@ -535,7 +535,9 @@ integer's, a value that is a read, a join's among them, or a row's result of
 which `whole` does not say that all the operation table says of it is there. A
 value bears on the comparison where it is an offset or a fact names it, whatever
 the offsets, since facts that contradict each other separate any two places
-[DER-1], or where the result of a row that bears on it has it as its operand. -/
+[DER-1], or where the result of a row that bears on it has it as its operand.
+The facts of a value's type do not count: every value has them, and they
+contradict nothing by themselves. -/
 def omits {σ : StateSetting} (whole : SNode σ → Bool) (shared : String → Bool) (launch here : State σ)
     (offsets : List String) : Bool :=
   let names := fun (f : Fact) => f.stated.names.map here.canon
@@ -550,8 +552,9 @@ def omits {σ : StateSetting} (whole : SNode σ → Bool) (shared : String → B
     | n + 1, xs =>
       let ys := (xs ++ step xs).eraseDups
       if ys.length == xs.length then xs else closure n ys
-  let related := closure here.nodes.length (offsets.map here.canon ++ here.facts.flatMap names).eraseDups
-  (here.facts.any fun f =>
+  let facts := here.facts.filter (·.source != .type)
+  let related := closure here.nodes.length (offsets.map here.canon ++ facts.flatMap names).eraseDups
+  (facts.any fun f =>
     !(launch.facts.any (·.id == f.id) && (names f).all shared) &&
       match f.stated with
       | .rel _ => !(f.plain && (names f).all kept)
@@ -621,7 +624,7 @@ def knowsMore (states : List (SPt × State (siteStateSetting src))) (p : SPos) (
 /-- Whether what two iterations are compared with contradicts itself, as where
 the range leaves the binder one value. The draft then separates any two places
 of theirs, and OWN-7's judgment asks nothing of two places that are one whole
-binding or one constant element. -/
+binding. -/
 def contradicts (p q : SitePlace) : Bool :=
   (pairState prm src true p q false).any fun st =>
     siteDerives src st (.entails [] (.rel (.cmp .le (tK 1) (tK 0))))
@@ -642,12 +645,14 @@ def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
   let c := MemberCtx.of prm src l.f l.outer (.iteration l.loop)
   let accesses := (c.member.positions l.f).flatMap fun at_ => ((c.accessesAt at_).filter (!·.own)).map (at_, ·)
   let states := SitePair.states prm src { f := l.f, first := l.path, second := l.path } false
+  -- A place without offsets does not say whose member it is of.
+  let mine := fun (x : SitePlace) => if x.offsets.isEmpty then { x with fn := l.f.name, path := l.path } else x
   named || accesses.any fun (at_, a) => accesses.any fun (at', b) =>
     (a.use.writes || b.use.writes) &&
       match a.place, b.place with
       | some p, some q => !separated p q &&
           (([(a, p), (b, q)].filter (·.1.use.writes)).all (fun x => l.mayAccumulate prm src x.2) ||
-            pairPartial prm src p q || contradicts prm src p q ||
+            pairPartial prm src (mine p) (mine q) || contradicts prm src (mine p) (mine q) ||
             l.knowsMore src states at_ p || l.knowsMore src states at' q)
       | _, _ => true
 

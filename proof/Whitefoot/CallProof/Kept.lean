@@ -252,7 +252,6 @@ theorem _root_.Kernel.ReferencesKept.before (h : ReferencesKept c env prog r ms 
   members j s st g act gn k gf gb x u begins lt :=
     h.members j s st g act gn k gf gb x u begins (Nat.lt_of_lt_of_le lt le)
 
-omit [TypeSys T] in
 theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : Nat} (le : q ≤ p) :
     RunsRead c env prog r J R ms q where
   viewed j lt := h.viewed j (Nat.lt_of_lt_of_le lt le)
