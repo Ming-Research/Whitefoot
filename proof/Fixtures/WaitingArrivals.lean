@@ -137,7 +137,7 @@ def waitsOf (prm : RowParams) (text : String) (order : List StrandId) (s : Stran
       let last ← ks[j - 1]?
       let way := fun (c : SrcCode σ) (k : FactsCarry) (alter : Store → Store) (t : Machine SourcePt) => do
         let a0 := read k g
-        let (b, _, seen) ← (walk recorded c derives (t.store, t.trace) (value m f) (read m f).took (SPt.of g.point)
+        let (b, _, seen) ← (walk id recorded c derives (t.store, t.trace) (value m f) (read m f).took (SPt.of g.point)
           { a0 with store := alter a0.store } (value k g) 8 (SPt.of f.point)).toOption
         let there ← stateAt sym derives (SPt.of f.point)
         let agrees ← seen.mapM fun (q, x) => (stateAt sym derives q).map fun st =>
