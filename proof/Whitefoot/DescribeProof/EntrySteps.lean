@@ -421,7 +421,7 @@ end Steps
 
 /-- The row of a self-tail transfer realizes no node. -/
 theorem tail_unrealized {Ty : Type} [DecidableEq Ty] {P : Type} {tc : TypeCells Ty} {val : Valuation}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
     {st : Store} {act : ActId} {before : Nat → Option Store} {frames : List (Frame P)} {store : Store}
     {events : List RowEvent} {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames

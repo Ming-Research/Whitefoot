@@ -178,7 +178,7 @@ structure Bound (m : Machine SourcePt) (store : Store) (act : ActId) (args : Lis
 
 /-- A row that enters a function binds each of its body's names once. -/
 theorem entering_distinct {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
-    {prog : OwnProgram Ty} {nodeOf : SourcePt → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
     {st : Store} {act : ActId} {before : Nat → Option Store} {frames : List (Frame SourcePt)} {store : Store}
     {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)}
     (named : namesFormed prog = true) (enters : Entering c entry args)
