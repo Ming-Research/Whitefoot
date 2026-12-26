@@ -436,11 +436,11 @@ theorem judgeSteps_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) :
     simp only [judgeSteps] at h
     obtain ⟨ha, fas⟩ := fa.cons
     obtain ⟨hb, fbs⟩ := fb.cons
-    rcases ea.head with ⟨as₁, rfl, ea⟩ | ⟨rfl, rfl, rfl⟩
-    · rcases eb.head with ⟨bs₁, rfl, eb⟩ | ⟨rfl, rfl, rfl⟩
+    rcases ea.head with ⟨as₁, rfl, ea'⟩ | ⟨rfl, rfl, rfl⟩
+    · rcases eb.head with ⟨bs₁, rfl, eb'⟩ | ⟨rfl, rfl, rfl⟩
       · have rest : ∀ same same', judgeSteps tc pr (base.extend [a]) as bs same = .disjoint →
             judgeSteps tc pr' (base.extend [a]) as₁ bs₁ same' = .disjoint := fun same same' =>
-          judgeSteps_ended K W as bs as₁ bs₁ (base.extend [a]) same same' ea eb
+          judgeSteps_ended K W as bs as₁ bs₁ (base.extend [a]) same same' ea' eb'
             (one.imp (fun e => (List.cons.inj e).2) fun e => (List.cons.inj e).2) fas fbs (fresh.snoc ha)
         have strong := stepJudge_keeps (tc := tc) K ha hb fresh
         simp only [judgeSteps]
@@ -623,7 +623,7 @@ theorem judgeLoc_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) (silent 
             refine judgeSteps_ended K W _ _ _ _ _ _ _ es ez ?_ (sl _ _ _ _ rfl) (sr _ _ _ _ rfl) kl h
             exact one.imp (fun e => by cases e; rfl) fun e => by cases e; rfl
           · rw [ite_eq_right eq] at h ⊢
-            exact ite_eq_left (separatedBefore_ended K W silent rfl rfl (.refl _) (.refl _) (.inl rfl) kl kr
+            exact ite_eq_left (separatedBefore_ended (t := t) K W silent rfl rfl (.refl _) (.refl _) (.inl rfl) kl kr
               (before_verdict h))
 
 end CallProof
