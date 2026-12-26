@@ -18,8 +18,10 @@ enum Expect {
 use Expect::{Accept, NotAccepted, Reject};
 
 const REL5: Expect = Reject(&["REL-5"]);
-/// What a name that is not declared there, or not free there, breaks.
-const NAMES: &[&str] = &["GRAM-8", "REL-3", "REL-5"];
+/// What a name that is not declared there [TYPE-5], or not free there
+/// [REL-5], breaks; a route's conditions are still cited by the active rule
+/// that REL-5 took them from, FN-9.
+const NAMES: &[&str] = &["TYPE-5", "REL-5", "FN-9"];
 const REL6: Expect = Reject(&["REL-6"]);
 
 fn program(items: &str) -> String {
@@ -595,8 +597,45 @@ fn a_route_binds_each_name_to_the_field_beside_it() {
             NotAccepted(NAMES),
         ),
         (
-            "a function's binder",
-            made("Range(low: x, high: r)", "x < r", "lo == lo"),
+            // [REL-3] the fields' names are roots in place of the routed
+            // result's, which is then free, as `fn9-pos-ok-selected-receiver`
+            // of the conformance cases writes it.
+            "the routed result's own name",
+            made("Range(low: x, high: r)", "x < r", "lo < hi"),
+            Accept,
+        ),
+    ]);
+}
+
+/// [REL-5] condition 3, [TYPE-6, REL-3]: every result but the routed one is a
+/// root of the clause, visible in all its signature's postconditions, so a
+/// route's name that is another result's is not fresh.
+#[test]
+fn a_route_s_name_is_not_another_result_s() {
+    let made = |route: &str, relation: &str| {
+        format!(
+            "{SPAN}fn cut(n: u64) -> (kept: Span, spare: u64) pure contract {{\n  requires n <= 9_u64;\n  ensures when {route}: {relation};\n}} {{\n  return Span::Range(low: 1_u64, high: n, mark: 0_u64), 5_u64;\n}}\n"
+        )
+    };
+    hold(vec![
+        (
+            "the control",
+            made("kept is Range(low: x)", "x == 1_u64"),
+            Accept,
+        ),
+        (
+            "one field",
+            made("kept is Range(low: spare)", "spare == 1_u64"),
+            NotAccepted(NAMES),
+        ),
+        (
+            "the second field",
+            made("kept is Range(high: x, low: spare)", "spare == 1_u64"),
+            NotAccepted(NAMES),
+        ),
+        (
+            "the result left out",
+            made("Range(low: spare)", "spare == 1_u64"),
             NotAccepted(NAMES),
         ),
     ]);
