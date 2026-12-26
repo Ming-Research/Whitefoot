@@ -1,4 +1,3 @@
-import Whitefoot.MemberRows
 import Whitefoot.OwnProofs.Store
 
 /-!
@@ -244,44 +243,46 @@ end Names
 /-- Row `r'` makes the accesses of row `r` at the places `g` names, in the
 same order, goes on from the same values, each reference among them under the
 other names, and ends with a control that `C` relates to that of `r`. `ok`
-bounds the values `r` may meet. A member's self-tail transfer has no row
-[FN-10], and nothing is said of what stands beside it. -/
-inductive RowAlong {P : Type} (g : Root → Root) (ok : Held → Prop) (C : Control P → Control P → Prop) :
-    Row P → Row P → Prop
-  | read (p : Place) {k l : Held → Row P} (h : ∀ v, ok v → RowAlong g ok C (k v) (l (v.renamed g))) :
-      RowAlong g ok C (.read p k) (.read (p.renamed g) l)
+bounds the values `r` may meet. Where `D` relates a reason to the control of
+`r'`, `r` has no step for that reason instead: a member makes no self-tail
+transfer [FN-10]. -/
+inductive RowAlong {P : Type} (g : Root → Root) (ok : Held → Prop) (D : String → Control P → Prop)
+    (C : Control P → Control P → Prop) : Row P → Row P → Prop
+  | read (p : Place) {k l : Held → Row P} (h : ∀ v, ok v → RowAlong g ok D C (k v) (l (v.renamed g))) :
+      RowAlong g ok D C (.read p k) (.read (p.renamed g) l)
   | consume (p : Place) (mark : Bool) {k l : Held → Row P}
-      (h : ∀ v, ok v → RowAlong g ok C (k v) (l (v.renamed g))) :
-      RowAlong g ok C (.consume p k mark) (.consume (p.renamed g) l mark)
-  | write (p : Place) (v : Held) {n n' : Row P} (hv : ok v) (h : RowAlong g ok C n n') :
-      RowAlong g ok C (.write p v n) (.write (p.renamed g) (v.renamed g) n')
+      (h : ∀ v, ok v → RowAlong g ok D C (k v) (l (v.renamed g))) :
+      RowAlong g ok D C (.consume p k mark) (.consume (p.renamed g) l mark)
+  | write (p : Place) (v : Held) {n n' : Row P} (hv : ok v) (h : RowAlong g ok D C n n') :
+      RowAlong g ok D C (.write p v n) (.write (p.renamed g) (v.renamed g) n')
   | claim (p : Place) {u u' : Held → Option Held} {k l : Held → Row P}
       (hu : ∀ v, ok v → u' (v.renamed g) = (u v).map (Held.renamed g))
       (ho : ∀ v w, ok v → u v = some w → ok w)
-      (h : ∀ v, ok v → RowAlong g ok C (k v) (l (v.renamed g))) :
-      RowAlong g ok C (.claim p u k) (.claim (p.renamed g) u' l)
-  | outside (why : String) : RowAlong g ok C (.outside why) (.outside why)
-  | tail (r : Row P) : RowAlong g ok C (.outside MemberAt.whyTail) r
-  | finish {c c' : Control P} (h : C c c') : RowAlong g ok C (.finish c) (.finish c')
+      (h : ∀ v, ok v → RowAlong g ok D C (k v) (l (v.renamed g))) :
+      RowAlong g ok D C (.claim p u k) (.claim (p.renamed g) u' l)
+  | outside (why : String) : RowAlong g ok D C (.outside why) (.outside why)
+  | refused {why : String} {c : Control P} (h : D why c) : RowAlong g ok D C (.outside why) (.finish c)
+  | finish {c c' : Control P} (h : C c c') : RowAlong g ok D C (.finish c) (.finish c')
 
 /-- The results of two such rows: the same store and records under the two
 namings, with related controls, or no step for the same reason. -/
-inductive ResultAlong {P : Type} (g : Root → Root) (ok : Held → Prop) (C : Control P → Control P → Prop) :
-    RowResult P → RowResult P → Prop
-  | stuck (why : String) : ResultAlong g ok C (.stuck why) (.stuck why)
-  | tail (x : RowResult P) : ResultAlong g ok C (.stuck MemberAt.whyTail) x
+inductive ResultAlong {P : Type} (g : Root → Root) (ok : Held → Prop) (D : String → Control P → Prop)
+    (C : Control P → Control P → Prop) : RowResult P → RowResult P → Prop
+  | stuck (why : String) : ResultAlong g ok D C (.stuck why) (.stuck why)
+  | refused {why : String} {t : Store} {es : List RowEvent} {c : Control P} (h : D why c) :
+      ResultAlong g ok D C (.stuck why) (.ok t es c)
   | ok {s t : Store} (es : List RowEvent) {c c' : Control P} (stores : NamedAs g ok s t) (ends : C c c') :
-      ResultAlong g ok C (.ok s es c) (.ok t (es.map (RowEvent.renamed g)) c')
+      ResultAlong g ok D C (.ok s es c) (.ok t (es.map (RowEvent.renamed g)) c')
 
 private theorem redirectBy_nil (p : Place) : p.redirectBy [] = p := rfl
 
 /-- From two stores that hold the same under two namings, two such rows run
 the same way. The strand accumulates into no copy. -/
-theorem RowAlong.run {P : Type} {g : Root → Root} {ok : Held → Prop} {C : Control P → Control P → Prop}
-    (m : RootMap g) (inj : ∀ a b, g a = g b → a = b) (owned : ∀ v, ok (.owned v)) {R : StrandReach}
-    (none : R.redirect = []) {r r' : Row P} (along : RowAlong g ok C r r') :
+theorem RowAlong.run {P : Type} {g : Root → Root} {ok : Held → Prop} {D : String → Control P → Prop}
+    {C : Control P → Control P → Prop} (m : RootMap g) (inj : ∀ a b, g a = g b → a = b) (owned : ∀ v, ok (.owned v)) {R : StrandReach}
+    (none : R.redirect = []) {r r' : Row P} (along : RowAlong g ok D C r r') :
     ∀ {s t : Store} (acc : List RowEvent), NamedAs g ok s t →
-      ResultAlong g ok C (execRow R r s acc) (execRow R r' t (acc.map (RowEvent.renamed g))) := by
+      ResultAlong g ok D C (execRow R r s acc) (execRow R r' t (acc.map (RowEvent.renamed g))) := by
   induction along with
   | read p h ih =>
     intro s t acc seen
@@ -377,9 +378,9 @@ theorem RowAlong.run {P : Type} {g : Root → Root} {ok : Held → Prop} {C : Co
   | outside why =>
     intro s t acc _
     exact .stuck why
-  | tail r =>
+  | refused h =>
     intro s t acc _
-    exact .tail _
+    exact .refused h
   | finish h =>
     intro s t acc seen
     exact .ok acc seen h

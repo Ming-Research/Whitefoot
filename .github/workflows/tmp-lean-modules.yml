@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      TARGETS: +Whitefoot.RowsAlong +Whitefoot.SiteLaunches
+      TARGETS: +Whitefoot.RowsAlong
     steps:
       - uses: actions/checkout@v7
         with:

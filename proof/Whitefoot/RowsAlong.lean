@@ -1,5 +1,5 @@
+import Whitefoot.MemberRows
 import Whitefoot.RootNames
-import Whitefoot.Rows
 
 /-!
 # A statement's row in two activations
@@ -18,7 +18,7 @@ variable {P : Type} {f : Root → Root} {C : Control P → Control P → Prop}
 
 /-- Two rows along one change of names, whatever values they meet. -/
 abbrev Along (f : Root → Root) (C : Control P → Control P → Prop) (r r' : Row P) : Prop :=
-  RowAlong f (fun _ => True) C r r'
+  RowAlong f (fun _ => True) (fun _ _ => False) C r r'
 
 theorem fromResult_along {r : Except String Owned} {k l : Held → Row P}
     (hk : ∀ h, Along f C (k h) (l (h.renamed f))) : Along f C (fromResult r k) (fromResult r l) := by
@@ -251,7 +251,7 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
                   | owned _ => exact .outside _
                   | ref _ _ => exact .outside _
                   | range b es ks =>
-                    simp only [Held.renamed, derefStep, List.getElem?_map]
+                    simp only [derefStep, List.getElem?_map]
                     cases es[n.toNat]? with
                     | none => exact .outside _
                     | some q => exact steps q _ _ _ hk
@@ -415,6 +415,489 @@ theorem callRow_along {mk : SourcePt → List Passed → P} (g : SourceFn) (as :
 
 end Operands
 
+/-! ## The controls -/
+
+/-- A guard's test, its places under their other names. -/
+inductive TestAlong (f : Root → Root) : Test → Test → Prop
+  | read (p : Place) {k l : Held → Test} (h : ∀ v, TestAlong f (k v) (l (v.renamed f))) :
+      TestAlong f (.read p k) (.read (p.renamed f) l)
+  | result (b : Bool) : TestAlong f (.result b) (.result b)
+  | outside (why : String) : TestAlong f (.outside why) (.outside why)
+
+/-- An atomic statement's header, its places under their other names. -/
+structure HeaderAlong (f : Root → Root) (h h' : Atomic) : Prop where
+  readOnly : h'.readOnly = h.readOnly
+  words : h'.words = h.words.map (Place.renamed f)
+  test : ∀ seen, TestAlong f (h.test seen) (h'.test (seen.map (Held.renamed f)))
+
+/-- Named arguments under their other names. -/
+def argsRenamed (f : Root → Root) (args : List (String × Held)) : List (String × Held) :=
+  args.map fun a => (a.1, a.2.renamed f)
+
+/-- Releases under their places' other names. -/
+def releasesRenamed (f : Root → Root) (rel : List (Place × (Owned → List ObjId))) :
+    List (Place × (Owned → List ObjId)) :=
+  rel.map fun e => (e.1.renamed f, e.2)
+
+/-- One control of the construct table in two activations: the same points,
+values, names and walks, and each place under its other name. No row of the
+table launches a site. -/
+inductive ControlAlong (f : Root → Root) : Control P → Control P → Prop
+  | goto (q : P) : ControlAlong f (.goto q) (.goto q)
+  | call (e : P) (args : List (String × Held)) (dests : List Place) (r : P) :
+      ControlAlong f (.call e args dests r) (.call e (argsRenamed f args) (dests.map (Place.renamed f)) r)
+  | ret (vs : List Owned) : ControlAlong f (.ret vs) (.ret vs)
+  | tail (e : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))) :
+      ControlAlong f (.tail e args rel) (.tail e (argsRenamed f args) (releasesRenamed f rel))
+  | start (e : P) (args : List (String × Held)) (dest : Option Place) (q : P)
+      (walk : Option (Owned → List ObjId)) :
+      ControlAlong f (.start e args dest q walk) (.start e (argsRenamed f args) (dest.map (Place.renamed f)) q walk)
+  | join (q : P) : ControlAlong f (.join q) (.join q)
+  | joinOne (dest : Place) (q : P) : ControlAlong f (.joinOne dest q) (.joinOne (dest.renamed f) q)
+  | create (kind : ObjKind) (walk : Owned → List ObjId) (v : Owned) (dest : Place) (q : P) :
+      ControlAlong f (.create kind walk v dest q) (.create kind walk v (dest.renamed f) q)
+  | share (o : ObjId) (dest : Place) (q : P) : ControlAlong f (.share o dest q) (.share o (dest.renamed f) q)
+  | scopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) (q : P) :
+      ControlAlong f (.scopeExit ends rel q) (.scopeExit ends (releasesRenamed f rel) q)
+  | atomicBegin (o : ObjId) {h h' : Atomic} (q : P) (header : HeaderAlong f h h') :
+      ControlAlong f (.atomicBegin o h q) (.atomicBegin o h' q)
+  | atomicEnd (q : P) : ControlAlong f (.atomicEnd q) (.atomicEnd q)
+  | host (fn : HostFn) (vs : List Owned) (waits : Bool) (dest : Place) (writes : List Place) (q : P) :
+      ControlAlong f (.host fn vs waits dest writes q)
+        (.host fn vs waits (dest.renamed f) (writes.map (Place.renamed f)) q)
+  | endExecution (fn : HostFn) (vs : List Owned) (status : Held) (dest : Option Place) :
+      ControlAlong f (.endExecution fn vs status dest)
+        (.endExecution fn vs (status.renamed f) (dest.map (Place.renamed f)))
+
+/-- Two rows of the construct table along one change of names. -/
+abbrev Follows (f : Root → Root) (r r' : Row P) : Prop := Along f (ControlAlong f) r r'
+
+theorem rowTest_along {r r' : Row Bool} (h : Follows f r r') : TestAlong f (rowTest r) (rowTest r') := by
+  induction h with
+  | read p h ih => exact .read p fun v => ih v trivial
+  | consume _ _ _ _ => exact .outside _
+  | write _ _ _ _ _ => exact .outside _
+  | claim _ _ _ _ _ => exact .outside _
+  | outside why => exact .outside why
+  | refused h => exact h.elim
+  | finish h => cases h <;> first | exact .result _ | exact .outside _
+
+/-- What the later parts give the rows names the activation only as the
+owner of its bindings: a change of names that takes one activation's bindings
+to another's takes the releases of the one to those of the other. -/
+structure ReaderFollows (prm : RowParams) : Prop where
+  release : ∀ {f : Root → Root} {a a' : ActId}, (∀ n, f (.binding a n) = .binding a' n) → ∀ pt gone,
+    prm.release pt a' gone = releasesRenamed f (prm.release pt a gone)
+  remaining : ∀ {f : Root → Root} {a a' : ActId}, (∀ n, f (.binding a n) = .binding a' n) → ∀ pt gone,
+    prm.remaining pt a' gone = (prm.remaining pt a gone).map (releasesRenamed f)
+  displaced : ∀ src pt a a', prm.displaced src pt a' = prm.displaced src pt a
+
+/-! ## The statements' rows -/
+
+theorem writeAll_along {ws ws' : List (Place × Held)} {n n' : Row P}
+    (hw : ws' = ws.map fun w => (w.1.renamed f, w.2.renamed f)) (h : Along f C n n') :
+    Along f C (writeAll ws n) (writeAll ws' n') := by
+  subst hw
+  induction ws with
+  | nil => exact h
+  | cons w ws ih => exact .write w.1 w.2 trivial ih
+
+theorem takeOne_along (p : Place) (copy : Option Bool) {k l : Held → Row P}
+    (hk : ∀ h, Along f C (k h) (l (h.renamed f))) : Along f C (takeOne p copy k) (takeOne (p.renamed f) copy l) := by
+  cases copy with
+  | none => exact .outside _
+  | some b =>
+    cases b with
+    | true => exact .read p fun v _ => hk v
+    | false => exact .consume p false fun v _ => hk v
+
+theorem takeHeld_along {ps ps' : List (Place × Option Bool)} {k l : List Held → Row P}
+    (hp : ps' = ps.map fun e => (e.1.renamed f, e.2))
+    (hk : ∀ hs, Along f C (k hs) (l (hs.map (Held.renamed f)))) : Along f C (takeHeld ps k) (takeHeld ps' l) := by
+  subst hp
+  induction ps generalizing k l with
+  | nil => exact hk []
+  | cons e ps ih => exact takeOne_along e.1 e.2 fun h => ih fun hs => hk (h :: hs)
+
+theorem propagate_along (outcome : Owned → Except String (Bool × Owned)) {ok ok' : Owned → Row P}
+    {err err' : Held → Row P} (good : ∀ x, Along f C (ok x) (ok' x))
+    (bad : ∀ x, Along f C (err (.owned x)) (err' (.owned x))) (h : Held) :
+    Along f C (propagateCont outcome ok err h) (propagateCont outcome ok' err' (h.renamed f)) := by
+  cases h with
+  | owned v =>
+    simp only [propagateCont, Held.renamed]
+    split
+    · exact good _
+    · exact bad _
+    · exact .outside _
+  | ref _ _ => exact .outside _
+  | range _ _ _ => exact .outside _
+
+theorem ite_along {c : Prop} [Decidable c] {a b a' b' : Row P} (yes : Along f C a a') (no : Along f C b b') :
+    Along f C (if c then a else b) (if c then a' else b') := by
+  split
+  · exact yes
+  · exact no
+
+theorem iteTo_along {α : Type} {c : Prop} [Decidable c] {F G F' G' : α → Row P} {x : α}
+    (yes : Along f C (F x) (F' x)) (no : Along f C (G x) (G' x)) :
+    Along f C ((if c then F else G) x) ((if c then F' else G') x) := by
+  split
+  · exact yes
+  · exact no
+
+theorem take_along {c : Prop} [Decidable c] (q : Place) {k l : Held → Row P}
+    (hk : ∀ h, Along f C (k h) (l (h.renamed f))) :
+    Along f C ((if c then (fun p k => Row.consume p k) else Row.read) q k)
+      ((if c then (fun p k => Row.consume p k) else Row.read) (q.renamed f) l) := by
+  split
+  · exact .consume q false fun v _ => hk v
+  · exact .read q fun v _ => hk v
+
+theorem apply_along (op : ObjectOp) (h : Held) (dest : Place) (next : P) :
+    Follows f (op.apply h dest next) (op.apply (h.renamed f) (dest.renamed f) next) := by
+  cases op with
+  | create kind walk =>
+    cases h with
+    | owned v => exact .finish (.create kind walk v dest next)
+    | ref _ _ => exact .outside _
+    | range _ _ _ => exact .outside _
+  | share =>
+    cases h with
+    | owned _ => exact .outside _
+    | range _ _ _ => exact .outside _
+    | ref q _ =>
+      refine .read q fun x _ => ?_
+      cases x with
+      | owned v => cases v <;> first | exact .finish (.share _ dest next) | exact .outside _
+      | ref _ _ => exact .outside _
+      | range _ _ _ => exact .outside _
+
+private theorem passArgs_renamed (ps : List (String × PassMode)) (hs : List Held) :
+    passArgs ps (hs.map (Held.renamed f)) = (passArgs ps hs).map (argsRenamed f) := by
+  induction ps generalizing hs with
+  | nil => cases hs <;> rfl
+  | cons p ps ih =>
+    obtain ⟨x, mode⟩ := p
+    cases hs with
+    | nil => rfl
+    | cons h hs =>
+      simp only [List.map_cons, passArgs, ih]
+      cases passArgs ps hs with
+      | error why => rfl
+      | ok args => cases mode <;> cases h <;> rfl
+
+theorem passed_along (ps : List (String × PassMode)) (hs : List Held) {k l : List (String × Held) → Row P}
+    (hk : ∀ args, Along f C (k args) (l (argsRenamed f args))) :
+    Along f C (withPassed ps hs k) (withPassed ps (hs.map (Held.renamed f)) l) := by
+  unfold withPassed
+  rw [passArgs_renamed]
+  cases passArgs ps hs with
+  | error why => exact .outside why
+  | ok args =>
+    show Along f C (k (boundArgs (referencesOf ps) args)) (l (boundArgs (referencesOf ps) (argsRenamed f args)))
+    rw [argsRenamed, boundArgs_renamed]
+    exact hk _
+
+private theorem values_renamed (hs : List Held) :
+    ((hs.map (Held.renamed f)).filterMap fun
+      | .owned v => some v
+      | _ => none) = hs.filterMap fun
+      | .owned v => some v
+      | _ => none := by
+  rw [List.filterMap_map]
+  refine congrArg (fun F => List.filterMap F hs) (funext fun h => ?_)
+  cases h <;> rfl
+
+private theorem targets_renamed (args : List (String × Held)) (x : String) :
+    (((argsRenamed f args).lookup x).bind (·.targets)).getD [] =
+      (((args.lookup x).bind (·.targets)).getD []).map (Place.renamed f) := by
+  induction args with
+  | nil => rfl
+  | cons a args ih =>
+    obtain ⟨y, h⟩ := a
+    simp only [argsRenamed, List.map_cons, List.lookup_cons] at ih ⊢
+    cases x == y with
+    | false => exact ih
+    | true => cases h <;> rfl
+
+theorem enterTarget_along (mk : SourcePt → List Passed → P) (t : CallTarget) (hs : List Held) (dest : Place)
+    (resume : Option P) :
+    Follows f (enterTarget mk t hs dest resume)
+      (enterTarget mk t (hs.map (Held.renamed f)) (dest.renamed f) resume) := by
+  unfold enterTarget
+  refine passed_along _ _ fun args => ?_
+  cases resume with
+  | none => exact .outside _
+  | some r =>
+    dsimp only
+    cases t.kind with
+    | supplied entry => exact .finish (.call _ args [dest] r)
+    | host fn writes ends =>
+      dsimp only
+      rw [values_renamed]
+      refine ite_along ?_ ?_
+      · split
+        · exact .finish (.endExecution fn _ (.owned _) (some dest))
+        · exact .outside _
+      · have to : (writes.flatMap fun x => (((argsRenamed f args).lookup x).bind (·.targets)).getD []) =
+            (writes.flatMap fun x => ((args.lookup x).bind (·.targets)).getD []).map (Place.renamed f) := by
+          rw [List.map_flatMap]
+          exact congrArg (fun F => List.flatMap F writes) (funext fun x => targets_renamed args x)
+        rw [to]
+        exact .finish (.host fn _ _ dest _ r)
+
+theorem ownedAll_args (args : List (String × Held)) :
+    ownedAll ((argsRenamed f args).map (·.2)) = ownedAll (args.map (·.2)) := by
+  rw [← ownedAll_renamed (f := f) (args.map (·.2))]
+  simp only [argsRenamed, List.map_map]
+  rfl
+
+theorem header_along {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n) (prm : RowParams)
+    (src : Source) (pt : SourcePt) (pi : PosInfo) (x : String) (readOnly : Bool) :
+    HeaderAlong f (atomicHeader prm src pt act pi x readOnly) (atomicHeader prm src pt act' pi x readOnly) where
+  readOnly := rfl
+  words := rfl
+  test _ := by
+    simp only [atomicHeader]
+    split
+    · refine rowTest_along (expr_along names _ fun h => ?_)
+      cases h with
+      | ref _ _ => exact .outside _
+      | range _ _ _ => exact .outside _
+      | owned v =>
+        simp only [Held.renamed]
+        split
+        · exact .finish (.goto _)
+        · exact .finish (.goto _)
+        · exact .outside _
+    · exact .result true
+
+section Statements
+
+variable {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n)
+  {prm : RowParams} (rd : ReaderFollows prm) {src : Source} {scope : List (String × String)} {fuel : Nat}
+  {mk : SourcePt → List Passed → P} {info : PosLookup}
+
+include names in
+theorem call_along (g : SourceFn) (as : List (String × Tree)) (resume : Option P) {dests dests' : List Place}
+    (hd : dests' = dests.map (Place.renamed f)) :
+    Follows f (callRow mk prm src act scope fuel g as dests resume)
+      (callRow mk prm src act' scope fuel g as dests' resume) := by
+  subst hd
+  exact callRow_along names g as dests resume fun e args r => .call e args dests r
+
+include names in
+theorem target_along (t : CallTarget) (as : List Tree) (dest : Place) (resume : Option P) :
+    Follows f (targetRow mk prm src act scope fuel t as dest resume)
+      (targetRow mk prm src act' scope fuel t as (dest.renamed f) resume) :=
+  atoms_along names as fun hs => enterTarget_along mk t hs dest resume
+
+include names in
+theorem startTarget_along (t : CallTarget) (as : List Tree) (resume : Option P) {dest dest' : Option Place}
+    (hd : dest' = dest.map (Place.renamed f)) :
+    Follows f (startTargetRow mk prm src act scope fuel t as dest resume)
+      (startTargetRow mk prm src act' scope fuel t as dest' resume) := by
+  subst hd
+  unfold startTargetRow
+  refine atoms_along names as fun hs => passed_along _ hs fun args => ?_
+  rw [ownedAll_args, Option.isNone_map]
+  split
+  · exact .outside _
+  · split
+    · exact .finish (.start _ args dest _ _)
+    · exact .outside _
+    · exact .outside _
+
+include names in
+theorem takeUpdated_along (place : Tree) (moves : Bool) {k l : Place → Held → Row P}
+    (hk : ∀ q h, Along f C (k q h) (l (q.renamed f) (h.renamed f))) :
+    Along f C (takeUpdated prm src act scope fuel place moves k) (takeUpdated prm src act' scope fuel place moves l) := by
+  unfold takeUpdated
+  refine (operands_along names prm src scope fuel).2.1 _ _ _ fun q => ite_along ?_ ?_
+  · exact .consume q true fun v _ => hk q v
+  · exact .read q fun v _ => hk q v
+
+include names in
+theorem update_along (u : UpdateCall) (resume : Option P) :
+    Follows f (updateRow mk prm src act scope fuel u resume) (updateRow mk prm src act' scope fuel u resume) := by
+  unfold updateRow
+  refine takeUpdated_along names _ _ fun q v => args_along names _ fun args => ?_
+  cases resume with
+  | none => exact .outside _
+  | some r =>
+    dsimp only
+    rw [show ((u.param, v.renamed f) :: args.map fun a => (a.1, a.2.renamed f)) =
+      ((u.param, v) :: args).map fun a => (a.1, a.2.renamed f) from rfl, boundArgs_renamed]
+    exact .finish (.call _ _ [q] r)
+
+include names in
+theorem targetUpdate_along (u : TargetUpdate) (resume : Option P) :
+    Follows f (targetUpdateRow mk prm src act scope fuel u resume)
+      (targetUpdateRow mk prm src act' scope fuel u resume) := by
+  unfold targetUpdateRow
+  exact takeUpdated_along names _ _ fun q v => atoms_along names _ fun hs =>
+    enterTarget_along mk u.target (v :: hs) q resume
+
+include names rd in
+theorem tail_along (pt : SourcePt) (fn : SourceFn) (as : List Tree) :
+    Follows f (tailRow mk prm src info pt act scope fuel fn as) (tailRow mk prm src info pt act' scope fuel fn as) := by
+  unfold tailRow
+  refine atoms_along names as fun hs => passed_along _ hs fun args => ?_
+  rw [rd.release names]
+  exact .finish (.tail _ args _)
+
+include names rd in
+theorem edge_along (fn : SourceFn) (from_ : SPos) (phase : Nat) (made : List String) (target : Option Arrival)
+    (own : List String) {first first' : List (Place × (Owned → List ObjId))}
+    (hr : first' = releasesRenamed f first) :
+    Follows f (edge mk prm info fn act from_ phase made target first own)
+      (edge mk prm info fn act' from_ phase made target first' own) := by
+  subst hr
+  unfold edge
+  split
+  · exact .outside _
+  · dsimp only
+    rw [rd.release names, releasesRenamed, releasesRenamed, ← List.map_append]
+    generalize own ++ _ = ends
+    generalize first ++ _ = rel
+    cases ends <;> cases rel <;> first
+      | exact .finish (.goto _)
+      | exact .finish (.scopeExit _ _ _)
+
+/-! The lists a statement's row writes, takes and releases, under their
+places' other names. -/
+
+private theorem zip_held {α : Type} (l : List α) (g : α → Place) (hs : List Held) :
+    (l.map fun x => (g x).renamed f).zip (hs.map (Held.renamed f)) =
+      ((l.map g).zip hs).map fun w => (w.1.renamed f, w.2.renamed f) := by
+  induction l generalizing hs with
+  | nil => rfl
+  | cons x l ih =>
+    cases hs with
+    | nil => rfl
+    | cons h hs => simp only [List.map_cons, List.zip_cons_cons, ih]
+
+private theorem zip_one {α : Type} (l : List α) (g : α → Place) (h : Held) :
+    (l.map fun x => (g x).renamed f).zip [h.renamed f] =
+      ((l.map g).zip [h]).map fun w => (w.1.renamed f, w.2.renamed f) := zip_held l g [h]
+
+private theorem zip_value {α : Type} (l : List α) (g : α → Place) (v : Owned) :
+    (l.map fun x => (g x).renamed f).zip [Held.owned v] =
+      ((l.map g).zip [Held.owned v]).map fun w => (w.1.renamed f, w.2.renamed f) := zip_held l g [.owned v]
+
+private theorem zip_values {α : Type} (l : List α) (g : α → Place) (vs : List Owned) :
+    (l.map fun x => (g x).renamed f).zip (vs.map Held.owned) =
+      ((l.map g).zip (vs.map Held.owned)).map fun w => (w.1.renamed f, w.2.renamed f) := by
+  rw [← zip_held, List.map_map]
+  rfl
+
+private theorem zip_taken {α : Type} (l : List α) (g : α → Place) (is : List Nat) (copy : Nat → Option Bool) :
+    (((l.map fun x => (g x).renamed f).zip is).map fun (p, i) => (p, copy i)) =
+      (((l.map g).zip is).map fun (p, i) => (p, copy i)).map fun e => (e.1.renamed f, e.2) := by
+  induction l generalizing is with
+  | nil => rfl
+  | cons x l ih =>
+    cases is with
+    | nil => rfl
+    | cons i is => simp only [List.map_cons, List.zip_cons_cons, ih]
+
+private theorem zip_walks {α : Type} (l : List α) (g : α → Place) (walks : List (Owned → List ObjId)) :
+    (l.map fun x => (g x).renamed f).zip walks = releasesRenamed f ((l.map g).zip walks) := by
+  induction l generalizing walks with
+  | nil => rfl
+  | cons x l ih =>
+    cases walks with
+    | nil => rfl
+    | cons w walks => simp only [List.map_cons, List.zip_cons_cons, ih, releasesRenamed]
+
+private theorem ownedAll_one (h : Held) : ownedAll [h.renamed f] = ownedAll [h] := ownedAll_renamed (f := f) [h]
+
+private theorem releases_isEmpty (rel : List (Place × (Owned → List ObjId))) :
+    (releasesRenamed f rel).isEmpty = rel.isEmpty := by
+  cases rel <;> rfl
+
+private theorem write_state (map : RootMap f) (p : Place) (o : ObjId) {n n' : Row P} (h : Along f C n n') :
+    Along f C (.write p (.ref ⟨.state o, []⟩) n) (.write (p.renamed f) (.ref ⟨.state o, []⟩) n') := by
+  have at_ : (Held.ref ⟨.state o, []⟩).renamed f = .ref ⟨.state o, []⟩ := by
+    simp only [Held.renamed, Place.renamed, map.state, List.map_nil]
+  have w := RowAlong.write (D := fun _ _ => False) p (.ref ⟨.state o, []⟩) (ok := fun _ => True) trivial h
+  rw [at_] at w
+  exact w
+
+/-- Close that a list of a statement's row is that of the other activation's
+row under its places' other names. -/
+local macro "listed" : tactic => `(tactic|
+  first
+    | with_reducible rfl
+    | exact zip_held _ _ _
+    | exact zip_one _ _ _
+    | exact zip_value _ _ _
+    | exact zip_values _ _ _
+    | exact zip_taken _ _ _ _
+    | exact zip_walks _ _ _
+    | rfl
+    | (simp only [List.map_map]; rfl)
+    | (repeat' split
+       all_goals first
+         | rfl
+         | (rw [List.map_filterMap]
+            refine congrArg (fun F => List.filterMap F _) (funext fun x => ?_)
+            simp only [Option.map_bind, Option.map_map, Function.comp_def]
+            rfl)))
+
+set_option maxHeartbeats 16000000 in
+include names rd in
+theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosInfo) :
+    Follows f (stmtRow mk prm src info pt act fn pi) (stmtRow mk prm src info pt act' fn pi) := by
+  have own : Place.binding act' = fun n => (Place.binding act n).renamed f := by
+    funext n
+    simp only [Place.binding, Place.renamed, names]
+  have slot : ∀ i, listSlot act' i = (listSlot act i).renamed f := by
+    intro i
+    simp only [listSlot, own]
+  simp only [stmtRow, own, slot, rd.release names, rd.displaced src pt act act', releases_isEmpty, List.length_map]
+  repeat' first
+    | with_reducible exact .outside _
+    | with_reducible exact .finish (.goto _)
+    | with_reducible exact .finish (.ret _)
+    | with_reducible exact .finish (.join _)
+    | with_reducible exact .finish (.joinOne _ _)
+    | with_reducible exact .finish (.atomicEnd _)
+    | with_reducible exact .finish (.scopeExit _ _ _)
+    | with_reducible exact .finish (.atomicBegin _ _ (header_along names _ _ _ _ _ _))
+    | exact .finish (.scopeExit _ [(_, _)] _)
+    | (with_reducible refine edge_along names rd _ _ _ _ _ _ ?_; listed)
+    | (with_reducible refine call_along names _ _ _ ?_; listed)
+    | with_reducible exact target_along names _ _ _ _
+    | (with_reducible refine startTarget_along names _ _ _ ?_; rfl)
+    | with_reducible exact update_along names _ _
+    | with_reducible exact targetUpdate_along names _ _
+    | with_reducible exact tail_along names rd _ _ _
+    | with_reducible exact apply_along _ _ _ _
+    | (with_reducible refine propagate_along _ ?_ ?_ _ <;> intro _)
+    | (with_reducible refine writeAll_along ?_ ?_
+       · listed)
+    | with_reducible refine write_state map _ _ ?_
+    | with_reducible refine .write _ _ trivial ?_
+    | (with_reducible refine takeHeld_along ?_ fun hs => ?_
+       · listed)
+    | with_reducible refine takeOne_along _ _ fun h => ?_
+    | with_reducible refine take_along _ fun h => ?_
+    | with_reducible refine .read _ fun h _ => ?_
+    | with_reducible refine args_along names _ fun args => ?_
+    | with_reducible refine (operands_along names _ _ _ _).2.1 _ _ _ fun q => ?_
+    | with_reducible refine (operands_along names _ _ _ _).1 _ _ _ fun h => ?_
+    | with_reducible refine expr_along names _ fun h => ?_
+    | with_reducible refine exprs_along names _ fun hs => ?_
+    | with_reducible refine ite_along ?_ ?_
+    | with_reducible refine iteTo_along ?_ ?_
+    | simp only [ownedAll_one, ownedAll_renamed, List.length_map, List.length_cons, List.length_nil]
+    | (cases ‹Held› <;> simp only [Held.renamed])
+    | split
+
+end Statements
+
 end RowsAlong
 
 /-! ## The rows of a member -/
@@ -436,7 +919,7 @@ binding the member names is exchanged with that activation's of its name. -/
 def exchange : Root → Root := swapOwner base (w.home own)
 
 theorem inBase_own (n : String) : w.inBase own base (.binding own n) = .binding base n := by
-  simp only [inBase, true_or, if_true]
+  simp only [inBase, true_or, ite_true]
 
 /-- The place the member's row names is, in the exchanged store, the place
 the source's row names. -/
@@ -453,7 +936,7 @@ theorem exchange_place (p : Place) :
         · subst b
           simp [place, Place.renamed, exchange, swapOwner, inBase, h, ← e]
         · simp [place, Place.renamed, exchange, swapOwner, inBase, h, ← e, b]
-      · simp only [place, Place.renamed, exchange, swapOwner, inBase, h, e, if_false, or_self]
+      · simp only [place, Place.renamed, exchange, swapOwner, inBase, h, e, ite_false, or_self]
   | _ => rfl
 
 theorem inBase_place (p : Place) :
@@ -464,7 +947,7 @@ theorem inBase_place (p : Place) :
     by_cases h : a = own
     · subst h
       simp [place, Place.renamed, inBase]
-    · simp only [place, h, if_false]
+    · simp only [place, h, ite_false]
   | _ => rfl
 
 private theorem held_renamed {g f : Root → Root} (to : ∀ p, (w.place own p).renamed g = p.renamed f) (h : Held) :
@@ -490,11 +973,16 @@ row, in the activation that reached the site, ends with under `C`. -/
 def Ends (C : Control SourcePt → Control SourcePt → Prop) (c c' : Control SourcePt) : Prop :=
   ∃ d, c = w.control own d ∧ C d c'
 
+/-- Why the member has no step where the source's row makes a self-tail
+transfer [FN-10]. -/
+def Refused (C : Control SourcePt → Control SourcePt → Prop) (why : String) (c' : Control SourcePt) : Prop :=
+  why = whyTail ∧ ∃ e args rel, C (.tail e args rel) c'
+
 /-- A row of the member makes the accesses of the row it is made of, which
 runs in the activation that reached the site [PAR-1]. -/
 theorem row_along {C : Control SourcePt → Control SourcePt → Prop} {r r' : Row SourcePt}
     (along : RowsAlong.Along (w.inBase own base) C r r') :
-    RowAlong (w.exchange own base) (w.Sound own base) (w.Ends own C) (w.row own r) r' := by
+    RowAlong (w.exchange own base) (w.Sound own base) (Refused C) (w.Ends own C) (w.row own r) r' := by
   have to := w.exchange_place own base
   have into := w.held_renamed own to
   have sound : ∀ h, w.Sound own base (w.held own h) := fun h =>
@@ -520,11 +1008,11 @@ theorem row_along {C : Control SourcePt → Control SourcePt → Prop} {r r' : R
     · obtain ⟨y, _, rfl⟩ := Option.map_eq_some_iff.mp e
       exact sound y
   | outside why => exact .outside why
-  | tail r => exact .tail r
+  | refused h => exact h.elim
   | finish h =>
     rename_i c c'
     cases c <;> first
-      | exact .tail _
+      | exact .refused ⟨rfl, _, _, _, h⟩
       | exact .finish ⟨_, rfl, h⟩
 
 /-- The step of a member is the step of the source's row in the activation
@@ -532,7 +1020,7 @@ that reached the site, from the exchanged store. -/
 theorem row_run {C : Control SourcePt → Control SourcePt → Prop} {r r' : Row SourcePt}
     (along : RowsAlong.Along (w.inBase own base) C r r') {R : StrandReach} (inOrder : R.redirect = [])
     {s t : Store} (acc : List RowEvent) (seen : NamedAs (w.exchange own base) (w.Sound own base) s t) :
-    ResultAlong (w.exchange own base) (w.Sound own base) (w.Ends own C) (execRow R (w.row own r) s acc)
+    ResultAlong (w.exchange own base) (w.Sound own base) (Refused C) (w.Ends own C) (execRow R (w.row own r) s acc)
       (execRow R r' t (acc.map (RowEvent.renamed (w.exchange own base)))) :=
   (w.row_along own base along).run (swapOwner_rootMap _ _) (fun _ _ => swapOwner_injective _ _) (fun _ => rfl)
     inOrder acc seen
