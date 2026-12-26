@@ -167,12 +167,12 @@ views of chapters 7 and 9 at the store `s` of the machine that runs the row.
 - `fit`, `comes`: the values there fit their types in `s`, and what the row wrote
   since left them their types.
 - `typed`: the parts the state observes of it are typed at the arrival. -/
-structure FormalAt (σ : StateSetting) (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (self : Boundary T K)
+structure FormalAt (σ : StateSetting) (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (own : Boundary T K)
     (o : OverlapAt T) (s : Store) (act : ActId) (S : State σ) (a : ArrivalAt σ) (d : FormalReads) (ty : σ.Ty) (t u : T)
     (h : Held) (x : Sel) : Prop where
-  param : d.parameter ∈ self.refParams
-  listed : ParameterListed σ tc self o d ty t
-  read : CoversRead self o (positionTerms σ d) (frozenIndex S a.entry (a.inputs d) d) val
+  param : d.parameter ∈ own.refParams
+  listed : ParameterListed σ tc own o d ty t
+  read : CoversRead own o (positionTerms σ d) (frozenIndex S a.entry (a.inputs d) d) val
   held : a.capture d = some h
   sel : h.sel? = some x
   root : rootSel s act (.refParam d.parameter) = some x

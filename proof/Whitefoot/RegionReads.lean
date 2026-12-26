@@ -245,7 +245,7 @@ def Whole (val : Valuation) (o : ObservationPath) (ts : List (StepR T)) : Prop :
     ∀ (i : Nat) (z : Int) (b : T) (s : Sym), o[i]? = some (.index z) → ts[i]? = some (.index b s) →
       z = ((val s : Nat) : Int)
 
-/-- The regions of the parameter `d` are the compared paths of `self` at it, where `ty`
+/-- The regions of the parameter `d` are the compared paths of `own` at it, where `ty`
 is the state's type for what it refers to and `t` chapter 7's type of the parameter.
 
 - `read`: each region goes the way of a compared path. The length of a range is in no
@@ -254,17 +254,17 @@ is the state's type for what it refers to and `t` chapter 7's type of the parame
 - `counted`: each written path is the way of a region counted as written, the whole of
   it where that is no measure (`Whole`), and is that of a measure where the region
   is. -/
-structure ParameterListed [ContractReads K] (σ : StateSetting) (tc : TypeCells T) (self : Boundary T K)
+structure ParameterListed [ContractReads K] (σ : StateSetting) (tc : TypeCells T) (own : Boundary T K)
     (o : OverlapAt T) (d : FormalReads) (ty : σ.Ty) (t : T) : Prop where
-  read : ∀ eval val, CoversRead self o (positionTerms σ d) eval val → ∀ r ∈ d.regions σ eval false,
+  read : ∀ eval val, CoversRead own o (positionTerms σ d) eval val → ∀ r ∈ d.regions σ eval false,
     (d.mode.isSome = true ∧ ∃ m rest, r = .measure m :: rest) ∨
-      ∃ w c ts, (w, c) ∈ comparedCovers self ∧ o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) ∧
+      ∃ w c ts, (w, c) ∈ comparedCovers own ∧ o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) ∧
         Goes σ tc d (fun x => eval (.name x)) val ty t r ts
-  written : ∀ eval val, CoversRead self o (positionTerms σ d) eval val → ∀ row ∈ d.writes,
-    ∃ c ts, (true, c) ∈ comparedCovers self ∧ o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) ∧
+  written : ∀ eval val, CoversRead own o (positionTerms σ d) eval val → ∀ row ∈ d.writes,
+    ∃ c ts, (true, c) ∈ comparedCovers own ∧ o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) ∧
       Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts
-  counted : ∀ eval val, CoversRead self o (positionTerms σ d) eval val →
-    ∀ c ts, (true, c) ∈ comparedCovers self → o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) →
+  counted : ∀ eval val, CoversRead own o (positionTerms σ d) eval val →
+    ∀ c ts, (true, c) ∈ comparedCovers own → o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) →
       ∃ row ∈ d.writes, Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts ∧
         (row.measured = false → Whole val (row.region eval) ts) ∧
         (row.measured = true → ∃ m, StepR.measure m ∈ ts)
