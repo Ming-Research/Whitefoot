@@ -91,6 +91,7 @@ pub(super) fn check_declaration_inventory(
     prelude_origins: &[super::super::PreludeDeclarationId],
     alias_issues: &[(usize, ResolutionIssue)],
     modules: &[crate::ModuleRecord],
+    rules: crate::RuleSet,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     check_inventory(
         topology,
@@ -103,6 +104,7 @@ pub(super) fn check_declaration_inventory(
         prelude_origins,
         alias_issues,
         modules,
+        rules,
         |_| true,
     )
 }
@@ -119,6 +121,7 @@ fn check_inventory(
     prelude_origins: &[super::super::PreludeDeclarationId],
     alias_issues: &[(usize, ResolutionIssue)],
     modules: &[crate::ModuleRecord],
+    rules: crate::RuleSet,
     include: impl Fn(&ClassifiedRole) -> bool,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     if declarations.len() != metas.len()
@@ -166,7 +169,7 @@ fn check_inventory(
         if let Some((reserved_role, checked_spelling)) = reserved_role(topology, role)
             && let Some((class, inventory_ordinal)) = reserved_name(checked_spelling)
         {
-            let mechanical_fix = reserved_name_fix(checked_spelling, |candidate| {
+            let mechanical_fix = reserved_name_fix(rules, checked_spelling, |candidate| {
                 !index.with_spelling(candidate).is_empty()
             });
             return Ok(Some(ResolutionIssue {
