@@ -2,6 +2,7 @@ import Whitefoot.CallProof.Standing
 import Whitefoot.DescribeProof.Others.Holds
 import Whitefoot.OwnProofs.CutRow
 import Whitefoot.OwnProofs.EntryKeySets
+import Whitefoot.OwnProofs.StartStore
 
 /-!
 # Where a reference parameter pointed as its activation began (part L8, #2021)
@@ -12,11 +13,12 @@ each running execution, for each frame of each strand, that place is one the
 activation reaches and no binding of the activation, and it holds no reference
 (`given`): it is in the state of an object the strand holds while an atomic
 statement is open in a frame below, in a binding that a frame below declares as a
-value, or in a constant (`Pointed`). The call that began the activation passed the
-reference, and the reference selects what the parameter may receive
-(`rowCallArguments`), from the statement open in the caller or from a parameter of
-the caller (`row_leaves`). A frame below stays where it is, so its statement stays
-open and the strand holds the object until the activation has ended.
+value or that the entry's caller lent, or in a constant (`Pointed`). The call that
+began the activation passed the reference, and the reference selects what the
+parameter may receive (`rowCallArguments`), from the statement open in the caller or
+from a parameter of the caller (`row_leaves`); the entry's references are those of
+the start [PROG-3] (`start_pointed`). A frame below stays where it is, so its
+statement stays open and the strand holds the object until the activation has ended.
 
 The facts are of the activation a frame runs, not of the one it is read in: a call
 gives a member's callee its references as it gives any other activation.
@@ -236,18 +238,21 @@ structure Pointed (R : Realized C P Ty) (held : List ObjId) (act : ActId) (rest 
   reaches : ExitFacts.accessible act p.root
   away : ∀ y, p.root ≠ .binding act y
   states : ∀ o, p.root = .state o → o ∈ held ∧ ∃ k ∈ rest, StateHeld.Opened R k
-  bindings : ∀ a x, p.root = .binding a x → ∃ k ∈ rest, k.act = a ∧ ValueAt R k x
+  bindings : ∀ a x, p.root = .binding a x → CallerAct R a ∨ ∃ k ∈ rest, k.act = a ∧ ValueAt R k x
   constants : ∀ c, p.root = .constant c → ∃ u t, R.rootTy [] u (.constant c) = some t
 
-/-- A binding of a stack's frame with a type is one its function declares as a value. -/
-theorem typed_value {frames : List (Frame P)} {t : Store} {a : ActId} {x : String} {T : Ty}
-    (ty : R.rootTy frames t (.binding a x) = some T) : ∃ g ∈ frames, g.act = a ∧ ValueAt R g x := by
+/-- A binding with a type is one that the function of a frame of the stack declares as
+a value, or one of the entry's caller. -/
+theorem typed_value (reach : R.Reached m) {frames : List (Frame P)} {t : Store} {a : ActId} {x : String} {T : Ty}
+    (ty : R.rootTy frames t (.binding a x) = some T) : CallerAct R a ∨ ∃ g ∈ frames, g.act = a ∧ ValueAt R g x := by
   simp only [Realized.rootTy, stackRootTy] at ty
   cases found : frames.find? (·.act == a) with
-  | none => simp [found] at ty
+  | none =>
+    simp only [found] at ty
+    exact .inl (StackOrder.callerAct_of_typed reach ty)
   | some g =>
     simp only [found] at ty
-    refine ⟨g, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, ?_⟩
+    refine .inr ⟨g, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, ?_⟩
     cases point : R.nodeOf g.point with
     | none => simp [point] at ty
     | some at_ =>
@@ -273,7 +278,8 @@ theorem pointed_owned (reach : R.Reached m) (run : RunningFrame R.code R.env m s
   | nil =>
     cases root with
     | binding a x =>
-      obtain ⟨k, mem, rfl, fn, j, b, t, point, body, decl⟩ := pt.bindings a x rfl
+      rcases pt.bindings a x rfl with caller | ⟨k, mem, rfl, fn, j, b, t, point, body, decl⟩
+      · exact FrameSteps.caller_owned reach caller (by rw [← Store.get?_root]; exact get)
       obtain ⟨above, below, frames⟩ := List.append_of_mem mem
       cases targets : v.targets with
       | none => rfl
@@ -422,7 +428,9 @@ theorem called_given (reach : R.Reached m) (agreed : R.AgreedRun m) (run : Runni
       obtain ⟨held, k, below, opened⟩ := (show StateHeld.NamesHeld R _ _ _ _ from frames.1.2.2) o named
       exact ⟨held, k, List.mem_cons_of_mem _ below, opened⟩
   · rw [root] at typed
-    obtain ⟨k, inside, act, value⟩ := typed_value typed
+    rcases typed_value reach typed with caller | ⟨k, inside, act, value⟩
+    · exact .inl caller
+    refine .inr ?_
     rw [stack] at inside
     rcases List.mem_cons.1 inside with rfl | below
     · obtain ⟨fn, _, _, _, _, here, next, _⟩ := call_row reach agreed run stack res
@@ -433,6 +441,46 @@ theorem called_given (reach : R.Reached m) (agreed : R.AgreedRun m) (run : Runni
     · exact ⟨k, List.mem_cons_of_mem _ below, act, value⟩
   · rw [root] at typed
     exact ⟨u, T, typed⟩
+
+/-- What a reference that the entry received points to, and that nothing there holds a
+reference as the execution starts [PROG-3]. -/
+theorem start_pointed (reach : R.Reached (Machine.start R.code)) {held : List ObjId} {x : String} {p : Place}
+    (h : PointsTo (Machine.start R.code : Machine P).store (Code.entryStart (P := P) R.code).act x p) :
+    Pointed R held (Code.entryStart (P := P) R.code).act [] p ∧
+      ∀ v, (Machine.start R.code : Machine P).store.get? p = some v → v.targets = none := by
+  obtain ⟨v, ts, bound, targets, place⟩ := h
+  have reaches := StackOrder.targetsAt reach bound targets
+  obtain ⟨_, arg, admits⟩ := StartState.reference bound targets
+  have admits := admits p (points_place place)
+  have pointed : Pointed R held (Code.entryStart (P := P) R.code).act [] p := by
+    refine ⟨?_, fun y => ?_, fun o root => ?_, fun a y root => ?_, fun c root => ?_⟩
+    · rcases points_place place with here | here
+      · exact reaches.1 p here
+      · exact reaches.2 p here
+    · exact StartState.outside R.code arg (by rw [targets]; exact points_place place) y
+    · exact absurd root (StartState.no_state bound targets (points_place place) o)
+    · obtain ⟨act, lent⟩ := EntryStart.admits_binding admits root
+      refine .inl ⟨act, fun none_ => ?_⟩
+      rw [none_] at lent
+      cases lent
+    · have real := reach.1
+      obtain ⟨b, body, _⟩ := StartState.entry_body real
+      have args := (StartState.realized real).args b body
+      obtain ⟨y, t, param, is⟩ := StartState.reference_names real body arg (by rw [targets]; rfl)
+      obtain ⟨w, one, two, _⟩ := entry_pair args.names args.copies param
+      have nd := (Code.entryStart_formed (P := P) R.code).args
+      obtain rfl : v = w := by
+        have found := EntryStart.lookup_of_mem nd arg
+        rcases is with eq | eq
+        · rw [eq, EntryStart.lookup_of_mem nd one] at found
+          exact (Option.some.inj found).symm
+        · rw [eq, EntryStart.lookup_of_mem nd two] at found
+          exact (Option.some.inj found).symm
+      obtain ⟨z, sel, typed⟩ := args.selections y t param v one
+      obtain ⟨T, ty⟩ := SharesKept.selects_typed targets sel (SharesKept.arg_placed typed) (points_selects place)
+      rw [root] at ty
+      exact ⟨_, T, ty⟩
+  exact ⟨pointed, fun v get => pointed_owned reach (StartState.running R) rfl pointed get⟩
 
 /-- A strand's holding is as it was after a step, or was empty, or is. -/
 theorem step_holding (reach : R.Reached m) {n : Machine P} (after : R.Reached n) {src : StepSource}
@@ -525,7 +573,7 @@ end Entries
 
 section Execution
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
 /-- A record keeps its entry store. -/
 theorem record_kept (m m0 : Machine SourcePt) (before : List (Machine SourcePt)) {s : StrandId} {act : ActId}
@@ -599,13 +647,13 @@ def Given (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) {C T
 variable {w : Witness R} {permits : HostPermits}
 
 /-- An activation the newest step began has that machine's store as its entry. -/
-theorem born_given (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior))
+theorem born_given (h : DescribePremises w permits src env entryStart received) (free : RaceFreeRuns (R.started src entryStart received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env (m :: prior))
     {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (fresh : ∀ m0 before, prior = m0 :: before → ¬ FrameStep.Allocated m0 g.act)
     {held : List ObjId} {rest : List (Frame SourcePt)}
-    (facts : ∀ x p, PointsTo m.store g.act x p → Pointed (w.realized src env) held g.act rest p ∧
-      ∀ v, m.store.get? p = some v → v.targets = none) : Given R src (m :: prior) (w.realized src env) held g rest := by
+    (facts : ∀ x p, PointsTo m.store g.act x p → Pointed (w.realized src env entryStart received) held g.act rest p ∧
+      ∀ v, m.store.get? p = some v → v.targets = none) : Given R src (m :: prior) (w.realized src env entryStart received) held g rest := by
   have reach := newest_reached ex
   have own := Began.ready_id h free reach ready
   have some_ := ready_recorded ex ready
@@ -620,7 +668,7 @@ theorem born_given (h : DescribePremises w permits src env) (free : RaceFreeRuns
     | some r0 =>
       obtain ⟨made, later, f', left, _⟩ := left_from (joinOf := (R.symbolic src).joinOf)
         (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) before m0 earlier s g.act r0 found
-      have reachMade : Reaches (R.code src) env (Machine.start (R.code src)) made :=
+      have reachMade : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) made :=
         newest_reached (execution_suffix _ _ _ earlier left.1)
       have act : f'.act = g.act := by rw [← (ready_home h free reachMade left.2.1).1, left.2.2.1]
       refine absurd ?_ (unallocated before m0 earlier (fresh m0 before rfl) made later left.1)
@@ -635,15 +683,15 @@ theorem born_given (h : DescribePremises w permits src env) (free : RaceFreeRuns
 
 /-- In a running execution, each activation of a strand was given references only to
 what `Pointed` says, and nothing there held a reference as the activation began. -/
-theorem given (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env) :
-    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), Execution (R.code src) env (m :: prior) →
+theorem given (h : DescribePremises w permits src env entryStart received) (free : RaceFreeRuns (R.started src entryStart received) env) :
+    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), Execution (R.started src entryStart received) env (m :: prior) →
       m.ended = none → ∀ y ∈ m.strands, ∀ g rest, (g :: rest) <:+ y.frames →
-        Given R src (m :: prior) (w.realized src env) y.holding g rest := by
+        Given R src (m :: prior) (w.realized src env entryStart received) y.holding g rest := by
   intro prior
   induction prior with
   | nil =>
     intro m ex live y mem g rest sub
-    have start : m = Machine.start (R.code src) := ex
+    have start : m = Machine.start (R.started src entryStart received) := ex
     have reach := (owned_reached h free (newest_reached ex)).1
     subst start
     obtain rfl := List.mem_singleton.1 mem
@@ -653,21 +701,17 @@ theorem given (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.c
       simp at this
     cases eq
     refine born_given h free ex (s := []) ⟨rfl, _, rfl, rfl, rfl, rfl, [], rfl⟩ (fun _ _ eq => nomatch eq) ?_
-    intro x p at_
-    obtain ⟨v, ts, bound, targets, _⟩ := at_
-    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reach _ v ts bound targets
-    rw [FrameSteps.start_unrecorded] at last
-    cases last
+    exact fun x p at_ => start_pointed (R := w.realized src env entryStart received) reach at_
   | cons m0 before ih =>
     intro m ex live y mem g rest sub
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have live0 := running_of_stepAt step
     obtain ⟨reach0, agreed0⟩ := owned_reached h free (newest_reached earlier)
     have reach := (owned_reached h free (newest_reached ex)).1
-    have step' : stepAt (w.realized src env).code (w.realized src env).env m0 from_ = some m := step
+    have step' : stepAt (w.realized src env entryStart received).code (w.realized src env entryStart received).env m0 from_ = some m := step
     -- The frames a strand had keep what they were given.
     have stays : ∀ x ∈ m0.strands, (∃ k, (k :: rest) <:+ x.frames ∧ k.act = g.act) →
-        Given R src (m :: m0 :: before) (w.realized src env) y.holding g rest := by
+        Given R src (m :: m0 :: before) (w.realized src env entryStart received) y.holding g rest := by
       rintro x hx ⟨k, below, act⟩
       obtain ⟨r, record, facts, objects⟩ := ih m0 earlier live0 x hx k rest below
       rw [act] at record facts
@@ -685,13 +729,13 @@ theorem given (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.c
         exact held
       · rw [none_] at held
         cases held
-      · have stack := (atomicStackHolds _ _ _ (w.realized src env) m y.id y reach live
-          (strand_listed (R := w.realized src env) reach.2.2.1 mem rfl)).1
+      · have stack := (atomicStackHolds _ _ _ (w.realized src env entryStart received) m y.id y reach live
+          (strand_listed (R := w.realized src env entryStart received) reach.2.2.1 mem rfl)).1
         rw [none_] at stack
         exact absurd opened (StateHeld.closed_opened
           (StateRuns.closed_stack _ stack q (sub.subset (List.mem_cons_of_mem _ qmem))))
     have kept : ∀ x ∈ m0.strands, Kept x.frames y.frames →
-        Given R src (m :: m0 :: before) (w.realized src env) y.holding g rest :=
+        Given R src (m :: m0 :: before) (w.realized src env entryStart received) y.holding g rest :=
       fun x hx same => stays x hx (same g rest sub)
     by_cases row : ∃ t z, from_ = .strand t ∧ m0.strand? t = some z ∧ z.pending = [] ∧ z.mode = .run
     rotate_left
@@ -721,9 +765,9 @@ theorem given (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.c
       cases raw
     | cons f fs =>
       obtain ⟨store, evs, ctl, exec, control⟩ := ReplaySteps.rowRaw raw hz owes mode frames
-      have running : RunningFrame (w.realized src env).code (w.realized src env).env m0 t z f :=
+      have running : RunningFrame (w.realized src env entryStart received).code (w.realized src env entryStart received).env m0 t z f :=
         ⟨reach0.2.2.1, live0, hz, owes, mode, fs, frames⟩
-      have res : (w.realized src env).result m0 z f = .ok store evs ctl := exec
+      have res : (w.realized src env entryStart received).result m0 z f = .ok store evs ctl := exec
       have counts : ∀ o, (ReplaySteps.rowMachine m0 z.id store evs).counts o = m0.counts o :=
         ReplaySteps.rowMachine_counts _ _ _ _
       have stores : m.store = u.store := by
@@ -731,7 +775,7 @@ theorem given (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.c
         rfl
       obtain ⟨_, ⟨z', here, going⟩, _⟩ := stepStrand_next_shape raw
       obtain rfl := Option.some.inj (hz.symm.trans here)
-      have look := strand_listed (R := w.realized src env) reach.2.2.1 mem rfl
+      have look := strand_listed (R := w.realized src env entryStart received) reach.2.2.1 mem rfl
       rcases row_after (st := { z with steps := z.steps + 1 }) frames (row_passes reach0 running res).2 control y hy with
         old | after
       · rw [ReplaySteps.rowMachine_strands] at old
@@ -754,7 +798,7 @@ theorem given (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.c
           have mode' : y.mode = .run := by rw [eqy]; exact mode
           have ready : Ready m y.id { point := entry, act := (f.origin, (m0.counts f.origin).acts), dests, origin := f.origin } :=
             ⟨live, y, look, by rw [eqy]; exact going, owes', mode', _, framed_⟩
-          have running' : RunningFrame (w.realized src env).code (w.realized src env).env m y.id y
+          have running' : RunningFrame (w.realized src env entryStart received).code (w.realized src env entryStart received).env m y.id y
               { point := entry, act := (f.origin, (m0.counts f.origin).acts), dests, origin := f.origin } :=
             ⟨reach.2.2.1, live, look, owes', mode', _, framed_⟩
           refine born_given h free ex ready (fun m1 before' e => ?_) fun x p at_ => ?_

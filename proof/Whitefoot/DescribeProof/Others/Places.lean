@@ -113,7 +113,7 @@ theorem all_named (named : ∀ p, ∀ e ∈ opens p, ∃ c y, e = Opening.opened
 
 end Records
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
 theorem opens_named (reads : R.Reads src) (p : SourcePt) :
     ∀ e ∈ (R.symbolic src).opens p, ∃ c y, e = Opening.openedAt c y := by
@@ -161,15 +161,15 @@ theorem rooted {β : Type} : ∀ {l : List (String × β)} {x : String × β}, x
 variable {w : Witness R} {permits : HostPermits}
 
 /-- `given` at any machine: the step that ends an execution keeps the strands. -/
-theorem given_here (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior))
+theorem given_here (h : DescribePremises w permits src env entryStart received) (free : RaceFreeRuns (R.started src entryStart received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env (m :: prior))
     {y : Strand SourcePt} (mem : y ∈ m.strands) {g : Frame SourcePt} {rest : List (Frame SourcePt)}
-    (sub : (g :: rest) <:+ y.frames) : Given R src (m :: prior) (w.realized src env) y.holding g rest := by
+    (sub : (g :: rest) <:+ y.frames) : Given R src (m :: prior) (w.realized src env entryStart received) y.holding g rest := by
   by_cases live : m.ended = none
   · exact given h free prior m ex live y mem g rest sub
   cases prior with
   | nil =>
-    have start : m = Machine.start (R.code src) := ex
+    have start : m = Machine.start (R.started src entryStart received) := ex
     rw [start] at live
     exact absurd rfl live
   | cons m0 before =>
@@ -194,11 +194,11 @@ structure PlacedAt (R : Reader) (src : SourceProgram) {C Ty : Type} [Code C Sour
     (R.reading src m prior s f).place x.1 = some p →
       p = Place.binding f.readAct x.1 ∨ (∃ o, holding = [o] ∧ p = ⟨.state o, []⟩) ∨ ∃ z, PointsTo q.entry f.readAct z p
 
-theorem placed_at (h : DescribePremises w permits src env) (covered : StepStaysCovered)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env m prior) {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
+theorem placed_at (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
     {f : Frame SourcePt} {rest : List (Frame SourcePt)} (frames : y.frames = f :: rest) :
-    ∃ q, PlacedAt R src (w.realized src env) m prior s y.holding f rest q := by
+    ∃ q, PlacedAt R src (w.realized src env entryStart received) m prior s y.holding f rest q := by
   have mem := List.mem_of_find?_eq_some look
   have top : f ∈ y.frames := by rw [frames]; exact List.mem_cons_self
   obtain ⟨own, plain⟩ := at_home h free (newest_reached so.execution) look top
@@ -331,7 +331,7 @@ end Facts
 
 /-- A root's binding is a source name or a binder's key, so no root is its referent's
 referent. -/
-theorem binding_plain (h : DescribePremises w permits src env) {pt : SourcePt} (plain : pt.caller = none)
+theorem binding_plain (h : DescribePremises w permits src env entryStart received) {pt : SourcePt} (plain : pt.caller = none)
     {state : State (R.setting src)} (state_ : R.stateAt src (SPt.of pt) = some state) :
     ∀ x ∈ state.roots, ∀ y, referentBinding x.1 = some y → referentBinding y = none := by
   intro x mem y ref

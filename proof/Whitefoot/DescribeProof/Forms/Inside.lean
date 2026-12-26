@@ -69,12 +69,12 @@ theorem not_begin {c pos : SPos} {phase : Nat} (inside : Inside c (pos, phase)) 
 
 section Execution
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
 /-- The activation a strand executes a row of next has its origin. -/
-theorem ready_id {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
+theorem ready_id {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.act.1 = s := by
   obtain ⟨live, z, hz, _, _, _, callers, frames⟩ := id ready
   rw [ExitHistory.frame_ids (owned_reached h free reach).1 live (List.mem_of_find?_eq_some hz) f
@@ -83,12 +83,12 @@ theorem ready_id {w : Witness R} {permits : HostPermits} (h : DescribePremises w
 /-- At the first point of a statement's block, the store of the newest machine
 holds the reference the statement's row bound to the state of the object it began
 the statement on. -/
-theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) (live : m.ended = none) {s : StrandId} {act : ActId}
+theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) (live : m.ended = none) {s : StrandId} {act : ActId}
     {made n1 : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
     (left : LeftFrom prior s act made earlier g) (sub : (n1 :: made :: earlier) <:+ (m :: prior))
-    (step : stepBy (R.code src) env made s = some n1) {strand : Strand SourcePt}
+    (step : stepBy (R.started src entryStart received) env made s = some n1) {strand : Strand SourcePt}
     (running : made.strand? s = some strand)
     (plain : strand.reach.redirect = []) {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (row : execRow strand.reach (sourceRowOf (R.params src) (R.source src) posInfo g.point g.act) made.store [] =
@@ -100,8 +100,8 @@ theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremi
     {x : String} {target : Tree} (targets : atomicTargets t.stmt = [(x, target)]) :
     ∃ o hd n, ctl = .atomicBegin o hd n ∧
       referredPlace m.store g.act (openedAt g.point.pos x).2 = some ⟨.state o, []⟩ := by
-  have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
-      (w.realized src env).Reached n ∧ (w.realized src env).AgreedRun n := fun n reach => owned_reached h free reach
+  have good : ∀ n, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
+      (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n := fun n reach => owned_reached h free reach
   have made_ := newest_reached (execution_suffix (m :: prior) made earlier ex (left.1.trans (List.suffix_cons m prior)))
   obtain ⟨p, v, ⟨x', target', targets', rfl, o, hd, n, rfl, rfl⟩, s1, put⟩ :=
     binds_ran plain (atomicRow_binds found caller stands kind phase) row
@@ -114,7 +114,7 @@ theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremi
     rw [ids, ExitOthers.strand_id hz]
   rw [← code] at row
   obtain ⟨stored, st1, callers, found1, going1, pend1, mode1, frames1⟩ := begins_after left.2.1 running row step
-  have kept := (begin_since (R := w.realized src env) good found1 going1 pend1 mode1 frames1 prior m ex sub live
+  have kept := (begin_since (R := w.realized src env entryStart received) good found1 going1 pend1 mode1 frames1 prior m ex sub live
     fun n rest sub' size k same there => left.2.2.2 n rest sub' (by simp only [List.length_cons] at size; omega) k
       (by
         have reach := newest_reached (execution_suffix (m :: prior) n rest ex (sub'.trans (List.suffix_cons _ _)))
@@ -130,9 +130,9 @@ theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremi
 
 /-- An activation at a point inside the block of an atomic statement has a record:
 it executed a row before, since none begins inside a block. -/
-theorem recorded_inside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior)
+theorem recorded_inside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {c : SPos} {t : Tree}
     (found : (R.source src).fn? f.point.fn = some fn)
     (stands : stmtAt fn.body c = some t) (kind : t.stmt.prod = "atomic_stmt")
@@ -168,10 +168,10 @@ theorem recorded_inside {w : Witness R} {permits : HostPermits} (h : DescribePre
 /-- Inside the block of an atomic statement the activation's record places the
 root of the statement's object at the state of the object the activation last began
 the statement on. -/
-theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) :
+theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) :
     ∀ (N : Nat) (prior : List (Machine SourcePt)) (m : Machine SourcePt), prior.length ≤ N →
-      DescribedSoFar (R := R) src env m prior →
+      DescribedSoFar (R := R) src env entryStart received m prior →
       ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → ∀ (fn : SourceFn) (c : SPos) (t : Tree) (x : String)
         (target : Tree), (R.source src).fn? f.point.fn = some fn → stmtAt fn.body c = some t →
           t.stmt.prod = "atomic_stmt" → atomicTargets t.stmt = [(x, target)] → Inside c (f.point.pos, f.point.phase) →
@@ -329,9 +329,9 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
 /-- Inside the block of an atomic statement the reading places the root of the
 statement's object at the state of the object the activation last began the
 statement on. -/
-theorem placed_inside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior)
+theorem placed_inside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {c : SPos} {t : Tree} {x : String} {target : Tree}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body c = some t)
     (kind : t.stmt.prod = "atomic_stmt") (targets : atomicTargets t.stmt = [(x, target)])

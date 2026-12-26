@@ -572,7 +572,7 @@ end Step
 
 section Execution
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
 /-- An activation is not at the first row of a statement that is open where it goes
 on. -/
@@ -596,10 +596,10 @@ theorem open_away {m : Machine SourcePt} {z : Strand SourcePt} {x : ActId × Sou
   · exact absurd (phase.symm.trans seven) (by decide)
 
 /-- Where the controls of the row a strand executes next lead. -/
-theorem ready_turns {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior)
-    (described : R.Described src env (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
+theorem ready_turns {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (staged : Staged (R.source src) g.point) (ctl : Control SourcePt) (ends : Ends (R.code src) g ctl) :
     Turns (R.source src) g.point ctl := by
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready
@@ -648,15 +648,15 @@ theorem LeftOpen.more {S : Source} {ms : List (Machine SourcePt)} {m : Machine S
   · exact later n' rest' shorter longer
 
 /-- What a strand of a described execution keeps. -/
-theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) : ∀ (prior : List (Machine SourcePt))
-    (m : Machine SourcePt), DescribedSoFar (R := R) src env m prior → ∀ y ∈ m.strands,
+theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) : ∀ (prior : List (Machine SourcePt))
+    (m : Machine SourcePt), DescribedSoFar (R := R) src env entryStart received m prior → ∀ y ∈ m.strands,
       Keeps (R.source src) (LastBegan (R.code src) prior) (LeftOpen (R.source src) prior) (m.ended = none) y := by
   intro prior
   induction prior with
   | nil =>
     intro m so y mem
-    have start : m = Machine.start (R.code src) := so.execution
+    have start : m = Machine.start (R.started src entryStart received) := so.execution
     rw [start] at mem
     obtain rfl := List.mem_singleton.1 mem
     refine keeps_running rfl ?_ fun g rest b eq o => ?_
@@ -670,14 +670,14 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
   | cons m0 before ih =>
     intro m so y mem
     have so0 := soFar_before so (List.suffix_refl _)
-    have described0 : R.Described src env (m0 :: before) := so.before _ (List.suffix_refl _)
+    have described0 : R.Described src env entryStart (m0 :: before) := so.before _ (List.suffix_refl _)
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail so.execution
     have live0 := running_of_stepAt step
     have reached := newest_reached earlier
     have reach0 := (owned_reached h free reached).1
     have structs := FrameReach.struct_reaches reached
     have named : ∀ z ∈ m0.strands, ∀ k ∈ z.frames, m0.strand? k.act.1 = some z := fun z zmem k kmem =>
-      strand_listed (R := w.realized src env) reach0.2.2.1 zmem (ExitHistory.frame_ids reach0 live0 zmem k kmem).symm
+      strand_listed (R := w.realized src env entryStart received) reach0.2.2.1 zmem (ExitHistory.frame_ids reach0 live0 zmem k kmem).symm
     -- An activation of the top frame of a strand in a statement was at its last row in it.
     have linked : ∀ z ∈ m0.strands, ∀ g rest b, z.frames = g :: rest → OpenAt (R.source src) b g.point →
         LeftOpen (R.source src) (m0 :: before) g.act g.point.fn b := by
@@ -760,23 +760,23 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
           exact ready
         · rw [own]
           exact hz
-      rcases strand_keeps (c := R.code src) hz live (old z zmem) (linked z zmem)
+      rcases strand_keeps (c := R.started src entryStart received) hz live (old z zmem) (linked z zmem)
           (fun g ready ctl ends => ready_turns h covered free so0 described0 ready (start g ready) ctl ends)
           began raw y hy with same | keeps
       · exact old y same
       · exact keeps
 
 /-- A strand's frames are of activations of its own origin. -/
-theorem act_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env m prior) {y : Strand SourcePt} (mem : y ∈ m.strands) :
+theorem act_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) {y : Strand SourcePt} (mem : y ∈ m.strands) :
     ∀ k ∈ y.frames, k.act.1 = y.id := by
   intro k kmem
   by_cases live : m.ended = none
   · exact ExitHistory.frame_ids (owned_reached h free (newest_reached so.execution)).1 live mem k kmem
   cases prior with
   | nil =>
-    have start : m = Machine.start (R.code src) := so.execution
+    have start : m = Machine.start (R.started src entryStart received) := so.execution
     rw [start] at live
     exact absurd rfl live
   | cons m0 before =>
@@ -787,9 +787,9 @@ theorem act_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
 
 /-- Where a strand's top frame is in the statement at `b`, the strand holds one
 object, and the activation's record places the statement's root at its state. -/
-theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior)
+theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
     {f : Frame SourcePt} {rest : List (Frame SourcePt)} (frames : y.frames = f :: rest) {fn : SourceFn}
     (found : (R.source src).fn? f.point.fn = some fn) {s0 : Tree} (at_ : stmtAt fn.body f.point.pos = some s0)
@@ -835,7 +835,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     rintro n later g sub ready ⟨fn', found', o'⟩ same ⟨s1, at'⟩
     rw [same, found] at found'
     obtain rfl := Option.some.inj found'
-    have soN : DescribedSoFar (R := R) src env n later := by
+    have soN : DescribedSoFar (R := R) src env entryStart received n later := by
       rcases List.suffix_cons_iff.1 sub with eq | shorter
       · cases eq
         exact so
@@ -860,7 +860,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   simp only [own] at later
   have sub' := sub.trans (List.suffix_cons m prior)
   have reachAt : ∀ {n later}, (n :: later) <:+ (m :: prior) →
-      Reaches (R.code src) env (Machine.start (R.code src)) n := fun sub =>
+      Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n := fun sub =>
     newest_reached (execution_suffix _ _ _ so.execution sub)
   -- The activation executed no row after `made`.
   have none_ : ∀ n' rest', (n' :: rest') <:+ (m :: prior) → earlier.length < rest'.length → ∀ k, k.act = f.act →
