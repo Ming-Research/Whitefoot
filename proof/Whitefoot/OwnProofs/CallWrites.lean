@@ -1027,7 +1027,8 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
         · cases control
       have un := control_unread at' h pending mode stack res fun r eq => returns ⟨r, eq⟩
       obtain ⟨new, after, apart⟩ := (quiet.control
-        (st := { st with steps := st.steps + 1, frames := f :: callers }) kind shape.redirect un (fun next eq => (completes ⟨next, eq⟩).elim) control).events
+        (st := { st with steps := st.steps + 1, frames := f :: callers }) kind shape.redirect un
+        (fun next eq => (completes ⟨next, eq⟩).elim) control).events
       exact ⟨new, after, fun e he => .of_apart (apart e he).1⟩
   · refine calm (OtherStrands.joining_apart reach found join pending joins ?_ ?_ taken)
     · intro x source
