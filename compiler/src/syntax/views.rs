@@ -33,6 +33,72 @@ pub(crate) enum MatchArmHeader {
     Else,
 }
 
+/// One relation as written [REL-1]: a contract clause's, a definition's, a
+/// range clause's part, an invariant's or a certificate step's comparison.
+/// The active rules give each of these places a production of its own, and
+/// the draft's give them one.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum RelationForm {
+    /// One `affine_expr` alone.
+    Affine(NodeId),
+    /// Two `affine_expr`s around a `compare_op`, the node of its operator.
+    Comparison {
+        left: NodeId,
+        operator: NodeId,
+        right: NodeId,
+    },
+    /// Two `affine_expr`s around a domain query's `clause_op`.
+    Domain {
+        left: NodeId,
+        operator: NodeId,
+        right: NodeId,
+    },
+    /// `e is V` or `e is not V`; `named` directly owns V's TYPEID.
+    Variant {
+        operand: NodeId,
+        named: NodeId,
+        negated: bool,
+    },
+    /// `P unchanged`.
+    Unchanged(NodeId),
+    /// A truth operation over relations.
+    Truth {
+        operation: TruthOperation,
+        operands: Vec<NodeId>,
+    },
+}
+
+/// The four operations of `truth_row` [REL-1].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TruthOperation {
+    And,
+    Or,
+    ExclusiveOr,
+    Not,
+}
+
+impl TruthOperation {
+    pub(crate) const ALL: [Self; 4] = [Self::And, Self::Or, Self::ExclusiveOr, Self::Not];
+
+    pub(crate) const fn spelling(self) -> &'static str {
+        match self {
+            Self::And => "band",
+            Self::Or => "bor",
+            Self::ExclusiveOr => "bxor",
+            Self::Not => "bnot",
+        }
+    }
+
+    /// How many operands the operation takes. The grammar admits one or two
+    /// after each spelling, and the count is the checker's to judge.
+    pub(crate) const fn operand_count(self) -> usize {
+        match self {
+            Self::Not => 1,
+            Self::And | Self::Or | Self::ExclusiveOr => 2,
+        }
+    }
+}
+
 pub(crate) struct SyntaxView<'unit> {
     syntax: &'unit CanonicalSyntaxUnit,
     paths: OnceLock<Result<Vec<NodePath>, SyntaxViewFailure>>,
@@ -172,11 +238,12 @@ impl<'unit> SyntaxView<'unit> {
     /// The one child holding an `expr`'s complete written content, or `None`
     /// when the expression is the infix shape.
     ///
-    /// [GRAM-5] `expr := atom infix_tail? | call | construct`. Three of those
-    /// alternatives are a single child that names what the expression is
-    /// written as; the infix one is two children producing a fresh operation
-    /// result that is no written atom, call, or construct. A structural query
-    /// asking which of the three shapes an expression has therefore has no
+    /// [GRAM-5] `expr := atom infix_tail? | call | truth_apply`, the last the
+    /// draft's alone. All but the infix form are a single child that names
+    /// what the expression is written as; the infix one is two children
+    /// producing a fresh operation result that is no written atom, call, or
+    /// construct. A structural query asking which shape an expression has
+    /// therefore has no
     /// answer for infix and must answer `None` — never fail the tree, which
     /// would turn a legal expression into an internal compiler failure.
     pub(crate) fn sole_expression_child(
@@ -203,6 +270,152 @@ impl<'unit> SyntaxView<'unit> {
             }
         }
         Ok(None)
+    }
+
+    /// The node that writes the relation of the clause, definition, range
+    /// clause part, invariant or certificate step at `node`, read with
+    /// [`Self::relation_form`]; `None` where it writes none, as one that
+    /// writes a range clause or a named step.
+    ///
+    /// An active invariant and an active step own their comparison's parts
+    /// directly, and so does a draft step, so the node is then itself.
+    pub(crate) fn relation(&self, node: NodeId) -> Result<Option<NodeId>, SyntaxViewFailure> {
+        let mut direct = false;
+        for &child in self.children(node)? {
+            match self.production(child)? {
+                Production::ClauseExpr | Production::Relation => return Ok(Some(child)),
+                Production::AffineExpr => direct = true,
+                _ => {}
+            }
+        }
+        Ok(direct.then_some(node))
+    }
+
+    /// What the relation at `node`, one [`Self::relation`] or
+    /// [`Self::range_relations`] gives, is written as.
+    pub(crate) fn relation_form(&self, node: NodeId) -> Result<RelationForm, SyntaxViewFailure> {
+        if let Some(call) = self.first_child_with(node, Production::TruthCall)? {
+            let operation = self.truth_operation(call)?;
+            let operands = self.children_with(call, Production::Relation)?;
+            return Ok(RelationForm::Truth {
+                operation,
+                operands,
+            });
+        }
+        let expressions = self.children_with(node, Production::AffineExpr)?;
+        let named = match self.first_child_with(node, Production::RangeVariant)? {
+            Some(variant) => Some(variant),
+            None if self.production(node)? == Production::Relation
+                && self.has_fixed(node, crate::FixedTerminal::Is)? =>
+            {
+                Some(node)
+            }
+            None => None,
+        };
+        match (expressions.as_slice(), named) {
+            ([operand], Some(named)) => Ok(RelationForm::Variant {
+                operand: *operand,
+                named,
+                negated: self.has_fixed(named, crate::FixedTerminal::Not)?,
+            }),
+            ([operand], None) if self.has_fixed(node, crate::FixedTerminal::Unchanged)? => {
+                Ok(RelationForm::Unchanged(*operand))
+            }
+            ([expression], None) => Ok(RelationForm::Affine(*expression)),
+            ([left, right], None) => {
+                let (left, right) = (*left, *right);
+                let clause = self.first_child_with(node, Production::ClauseOp)?;
+                match self.first_child_with(clause.unwrap_or(node), Production::CompareOp)? {
+                    Some(operator) => Ok(RelationForm::Comparison {
+                        left,
+                        operator,
+                        right,
+                    }),
+                    None => Ok(RelationForm::Domain {
+                        left,
+                        operator: clause.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?,
+                        right,
+                    }),
+                }
+            }
+            _ => Err(SyntaxViewFailure::InvalidCanonicalTree),
+        }
+    }
+
+    /// The place the `affine_expr` at `expression` is, where it is one alone.
+    pub(crate) fn sole_place(
+        &self,
+        expression: NodeId,
+    ) -> Result<Option<NodeId>, SyntaxViewFailure> {
+        let mut selected = expression;
+        for production in [
+            Production::AffineTerm,
+            Production::AffineFactor,
+            Production::Atom,
+            Production::Place,
+        ] {
+            let &[child] = self.children(selected)? else {
+                return Ok(None);
+            };
+            if self.production(child)? != production {
+                return Ok(None);
+            }
+            selected = child;
+        }
+        Ok(Some(selected))
+    }
+
+    /// The relations a `range_clause` writes, its guards and conclusions, in
+    /// source order.
+    pub(crate) fn range_relations(&self, clause: NodeId) -> Result<Vec<NodeId>, SyntaxViewFailure> {
+        let mut relations = self.children_with(clause, Production::RangeRelation)?;
+        relations.extend(self.children_with(clause, Production::Relation)?);
+        Ok(relations)
+    }
+
+    /// The two ends of a `range_binder`: an `atom` each under the active
+    /// rules, an `affine_expr` each under the draft's.
+    pub(crate) fn range_ends(&self, binder: NodeId) -> Result<[NodeId; 2], SyntaxViewFailure> {
+        let &[start, end] = self.children(binder)? else {
+            return Err(SyntaxViewFailure::InvalidCanonicalTree);
+        };
+        Ok([start, end])
+    }
+
+    /// The node that writes a `contract_define`'s value: an `expr` under the
+    /// active rules, a `relation` under the draft's.
+    pub(crate) fn definition(&self, define: NodeId) -> Result<NodeId, SyntaxViewFailure> {
+        self.only_child(define)
+    }
+
+    /// The node that writes a `proof_use`'s premise, whose direct IDENT names
+    /// the cited fact and whose `atom_list` holds its instance: a
+    /// `use_premise` under the active rules, the step itself under the
+    /// draft's.
+    pub(crate) fn step_premise(&self, step: NodeId) -> Result<NodeId, SyntaxViewFailure> {
+        Ok(self
+            .first_child_with(step, Production::UsePremise)?
+            .unwrap_or(step))
+    }
+
+    /// The operation a `truth_call` or a `truth_apply` names.
+    pub(crate) fn truth_operation(
+        &self,
+        node: NodeId,
+    ) -> Result<TruthOperation, SyntaxViewFailure> {
+        let row = self
+            .first_child_with(node, Production::TruthRow)?
+            .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+        let &[token] = self.direct_token_indices(row)? else {
+            return Err(SyntaxViewFailure::InvalidCanonicalTree);
+        };
+        match self.token_bytes(token)? {
+            b"band" => Ok(TruthOperation::And),
+            b"bor" => Ok(TruthOperation::Or),
+            b"bxor" => Ok(TruthOperation::ExclusiveOr),
+            b"bnot" => Ok(TruthOperation::Not),
+            _ => Err(SyntaxViewFailure::InvalidCanonicalTree),
+        }
     }
 
     /// Whether a callable node writes no body: a function-kind formal's
@@ -353,7 +566,7 @@ impl<'unit> SyntaxView<'unit> {
     fn build_descendants(&self) -> Result<DescendantIndex, SyntaxViewFailure> {
         let mut index = DescendantIndex {
             intervals: vec![0..0; self.topology().nodes.len()],
-            by_production: vec![Vec::new(); crate::syntax::grammar::productions().len()],
+            by_production: vec![Vec::new(); Production::COUNT],
         };
         let mut position = 0;
         let mut pending = vec![(self.root(), false)];
@@ -1188,7 +1401,7 @@ mod tests {
                 assert!(view.descendants.get().is_some());
                 assert!(view.paths.get().is_none());
                 assert!(view.by_path.get().is_none());
-                for &production in crate::syntax::grammar::productions() {
+                for &production in crate::syntax::grammar::productions(crate::RuleSet::Active) {
                     let mut expected = Vec::new();
                     walked_descendants(topology, node, production, &mut expected);
                     saw_empty |= expected.is_empty();

@@ -566,6 +566,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
             &prelude.builtins,
             &alias_issues,
             bundle.modules(),
+            bundle.rule_set(),
         )? {
             return Err(BuildStop::Issue(Box::new(issue)));
         }

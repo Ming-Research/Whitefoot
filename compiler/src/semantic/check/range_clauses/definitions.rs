@@ -24,9 +24,7 @@ impl Checker<'_, '_> {
         if tree.production(node)? != Production::ContractDefine {
             return Ok(None);
         }
-        tree.first_child_with(node, Production::Expr)?
-            .map(Some)
-            .ok_or_else(|| SemanticCompilerFailure::InvalidCanonicalTree.into())
+        Ok(Some(tree.definition(node)?))
     }
 
     pub(super) fn range_definition_expression(
@@ -38,6 +36,16 @@ impl Checker<'_, '_> {
         names: &RangeNames,
     ) -> Result<RangeOperand, CheckStop> {
         let tree = &self.types.declarations.tree;
+        if tree.production(expression)? == Production::Relation
+            && let RelationForm::Affine(value) = tree.relation_form(expression)?
+        {
+            if suffixes.is_empty() {
+                return self.range_expression(context, value, bindings, names);
+            }
+            if let Some(place) = tree.sole_place(value)? {
+                return self.range_place_with_suffixes(context, place, suffixes, bindings, names);
+            }
+        }
         let atom = tree.first_child_with(expression, Production::Atom)?;
         let tail = tree.first_child_with(expression, Production::InfixTail)?;
         if let Some(atom) = atom {
