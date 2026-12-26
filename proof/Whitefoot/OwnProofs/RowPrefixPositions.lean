@@ -230,7 +230,7 @@ theorem RowRun.preparation_positions (d : RowRun C P Ty)
     (checked : (!d.node.evs.any Ev.checksSavedSelections ||
       eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
         d.input 0 0 d.node.evs) = true) (pre : List (Ev Ty))
-    (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
+    (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : List String)
     (post : List (Ev Ty)) (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
     d.preparedAt pre fn args writes dest := by
   let a := d.captures pre
