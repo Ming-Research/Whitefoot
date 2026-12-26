@@ -47,8 +47,8 @@ callee resolves to, a function of the source or a function a declaration
 names that the rows carry out as an operation [CALL-6] (L6, L13); the type of
 a literal's value, of an expression at a position, of a reference to a value
 of a type, and of the state of the object a handle of a type names [SHARE-1]
-(L3); and each loop's header invariants and each invariant statement, their
-measures read (L7); and what OP-17 judges of an operation (L5). -/
+(L3); each loop's header invariants, each invariant statement and each counted
+loop's separation certificate, their measures read (L7); and what OP-17 judges of an operation (L5). -/
 structure SourceStateParams (σ : StateSetting) where
   entry : SourceFn → Option (EntrySig σ)
   declared : String → Option (DeclaredFn σ)
@@ -58,6 +58,7 @@ structure SourceStateParams (σ : StateSetting) where
   stateOf : σ.Ty → Option σ.Ty
   headerInvariants : SourceFn → SPos → List HeaderInvariant
   localInvariant : SourceFn → SPos → Option LocalInvariant
+  separation : SourceFn → SPos → Option SeparationCertificate
   /-- What the operation table says of a row's act in the state before it, by
   the act's row and operands. Acceptance refuses an act it does not read. -/
   rowReading : State σ → String → List String → Option RowReading

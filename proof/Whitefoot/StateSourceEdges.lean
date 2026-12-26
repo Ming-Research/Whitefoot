@@ -591,7 +591,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
         | some (acts, _) => edge 0 next acts none []
         | none => []
     | [] => []
-  | "expr_stmt", 1 | "expr_stmt", 3 => edge 0 next [] none []
+  | "expr_stmt", 1 => edge 0 next [] none []
+  | "expr_stmt", 3 => edge 0 resume [] none []
   | "expr_stmt", 15 => edge 0 again [] none []
   | "return_stmt", 0 =>
     match s.kids.filter (·.prod == "expr") with
