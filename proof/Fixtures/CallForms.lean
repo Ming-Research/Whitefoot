@@ -237,8 +237,9 @@ def checkEnd (text : String) (picks : List Pick) (status : Int) (handles : List 
   check ((link text picks handles env).map (·.code)) env status [endCall status]
 
 /-- Why the running contexts of a program stop. -/
-def stops (text : String) (picks : List Pick := []) (handles : List (String × String) := []) : List String :=
-  match link text picks handles with
+def stops (text : String) (picks : List Pick := []) (handles : List (String × String) := [])
+    (owners : List (String × String × Ty) := cancellationOwners) : List String :=
+  match link text picks handles (owners := owners) with
   | none => ["the program does not link"]
   | some l =>
     match Kernel.run l.code (answering []) 4000 with

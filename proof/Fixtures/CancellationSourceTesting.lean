@@ -62,9 +62,12 @@ private def expectEnd (what : String) (found expected : Option Int × Nat × Nat
 #eval expectNone "a program that is cancelled" (checkEnd program [] 7 handles)
 #eval expectNone "why its contexts stop" (stops program [] handles)
 #eval expectEnd "its one object ends" (ending program handles 7) (some 7, 1, 0)
--- A close whose body's scope releases nothing keeps the object live.
-#eval expectEnd "a close that ends no handle"
-  (ending program handles 7 (cancellationOwners.filter (·.1 != "std::time::close_cancel_watch"))) (some 7, 1, 1)
+-- A close whose body's scope releases nothing cannot return, and its object
+-- stays live.
+private def noRelease : List (String × String × Ty) :=
+  cancellationOwners.filter (·.1 != "std::time::close_cancel_watch")
+#eval expectEnd "a close that ends no handle" (ending program handles 7 noRelease) (none, 1, 1)
+#guard stops program [] handles noRelease == [whyReturnReleaseWork]
 -- Without a firing the guard is never enabled, though every source is closed,
 -- and no context is stuck.
 #eval expectEnd "a close fires nothing" (ending (program false) handles 7) (none, 1, 1)
