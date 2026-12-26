@@ -18,7 +18,7 @@ const NOT_FORMED: &[Row] = &[
     ("cases/fn8-neg-requires-noncopy-local", Some("FN-8"), "Requirement", 1),
     ("cases/fn8-neg-requires-user-call", Some("FN-8"), "Requirement", 1),
     // A clause's own form.
-    ("cases/fn8-neg-requires-non-bool-check", Some("FN-8"), "Requirement", 1),
+    ("cases/fn8-neg-requires-non-bool-check", Some("OP-5"), "Requirement", 1),
     ("cases/type11-neg-clause-judged-as-requirement", Some("FN-8"), "TypeInvariant", 1),
     // A range clause's bound variable as an operand of an operation table row.
     ("next/cases/rel5-neg-range-bound-variable-conversion-operand", Some("RANGE-1"), "Requirement", 1),
@@ -30,10 +30,10 @@ const NOT_FORMED: &[Row] = &[
     ("cases/fn9-neg-enum-foreign-variant", Some("FN-9"), "Postcondition", 3),
     ("cases/fn9-neg-enum-missing-field", Some("FN-9"), "Postcondition", 3),
     ("cases/fn9-neg-none-route", Some("FN-9"), "Postcondition", 3),
-    ("next/cases/rel5-neg-a-route-binds-an-undeclared-second-field", Some("FN-9"), "Postcondition", 3),
+    ("next/cases/rel5-neg-a-route-binds-an-undeclared-second-field", Some("GRAM-2"), "Postcondition", 3),
     ("next/cases/rel5-neg-a-route-binds-another-results-name", None, "Postcondition", 3),
-    ("next/cases/rel5-neg-a-route-binds-one-field-twice", Some("FN-9"), "Postcondition", 3),
-    ("next/cases/rel5-neg-a-route-binds-two-fields-to-one-name", Some("FN-9"), "Postcondition", 3),
+    ("next/cases/rel5-neg-a-route-binds-one-field-twice", Some("GRAM-2"), "Postcondition", 3),
+    ("next/cases/rel5-neg-a-route-binds-two-fields-to-one-name", Some("GRAM-2"), "Postcondition", 3),
     // The type that declares an invariant, and the invariant's name.
     ("cases/type11-neg-opaque-struct", Some("TYPE-11"), "TypeInvariant", 4),
     ("cases/type11-neg-repeated-name", Some("TYPE-11"), "TypeInvariant", 4),
