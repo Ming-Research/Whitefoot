@@ -9,8 +9,8 @@ exchanges the two handles there. The step hands on the same handles, each of
 the shape its place asks for, so it realizes its node and meets
 `RowsKeepHandles`; the first check it fails is the begin that follows, whose
 object was created at another type than the handle's. What each argument,
-returned value and operation result is made from is therefore a premise on the
-rows, beside those two.
+returned value and operation result is made from, and that no literal is a
+handle, are therefore premises on the rows, beside those two.
 -/
 
 namespace OwnCounter.HandleTypes
@@ -112,11 +112,31 @@ def throughAggregate (bad : Bool) : Lowered :=
       nodes := creations ++ [
         nd [.init "p" (.agg false 0 [mv (B "h"), mv (B "g")])] [3]] ++ beginsPart 3 }] }
 
+/-- An operation takes the first object's handle and gives a number, and the
+same node writes a literal handle to that object at the second handle type.
+The row hands on the same handles, so no premise on counts refuses it. -/
+def throughLiteral : Lowered :=
+  { prog := [
+      { locals := [("h", "Shared", .own), ("n", "u64", .own), ("k", "Shared<u8>", .own), ("w", "u8", .ref)]
+        nodes := [
+          nd [.share "h" (.leaf (lit (u 7))) "u64"] [1],
+          nd [.init "n" (.op "u64" [mv (B "h")]), .init "k" (.leaf (lit (.handle ([], 0))))] [2],
+          nd [.atomicBegin "w" (B "k") []] [3],
+          nd [.atomicEnd "w"] [4],
+          nd [.scopeExit [["w"]]] [5],
+          nd [.scopeExit [["h", "n", "k"]]] [6],
+          nd [retStatus 0] []] }],
+    patch := [((0, 1), patchRow (fun _ v =>
+      match v with
+      | .owned (.agg ..) => .owned (u 0)
+      | v => v) id)] }
+
 /-- Whether the program meets the premises on it, and what the run finds
-against the realization and the row premises. -/
+against the realization and the row premises, each finding once: a run checks
+a strand again after every step of another. -/
 private def report (l : Lowered) : Bool × Option Int × List String × List String :=
   let r := checkRun l
-  (premisesHold l, r.exit, r.of "realizes",
+  (premisesHold l, r.exit, (r.of "realizes").eraseDups,
     r.of "RowsKeepHandles" ++ r.of "ExitsWalkTheirType" ++ r.of "StartsWalkTheirType")
 
 #eval expectEq "handles passed on in their order"
@@ -129,6 +149,9 @@ private def report (l : Lowered) : Bool × Option Int × List String × List Str
    (true, some 0, ["function 1 node 0: creation type"], []),
    (true, some 0, ["function 0 node 4: creation type"], []),
    (true, some 0, ["function 0 node 4: creation type"], [])]
+
+#eval expectEq "a literal handle is found where a statement begins"
+  (report throughLiteral) (true, some 0, ["function 0 node 2: creation type"], [])
 
 #eval expectEq "an aggregate's exchanged parts are found at its write"
   ((report (throughAggregate true)).2.2.1.head?) (some "function 0 node 2: what it leaves")
