@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.StateProof.DomainAtom
 
 /-!
 # The first row of a statement that moves a part (part L8, #2122)
@@ -58,8 +59,10 @@ theorem placeActs_rooted {rd : ActReads σ} {name : String} {fuel : Nat} {x : To
       have none_ : isReferentStep s = false := by
         rw [List.any_cons, Bool.or_eq_false_iff] at owned
         exact owned.1
+      have kids : (Tree.node "place" (.node "pbase" [.leaf x] :: s :: rest)).kids =
+          .node "pbase" [.leaf x] :: s :: rest := rfl
       unfold placeActs at gives
-      simp only [Tree.kids] at gives
+      simp only [kids] at gives
       obtain ⟨root, look, gives⟩ := Option.bind_eq_some_iff.1 gives
       simp only [all, List.drop_length, none_, Bool.false_eq_true, ↓reduceIte] at gives
       obtain ⟨⟨as, path⟩, below, eq⟩ := Option.map_eq_some_iff.1 gives
@@ -79,7 +82,16 @@ theorem atomActs_place {rd : ActReads σ} {name v : String} {fuel : Nat} {ap : S
         (do
           let (as, q) ← placeActs rd name n (.node "place" ks)
           return (as ++ [← q.reading name], name)) := by
-      simp only [atomActs, Tree.kids, measure]
+      have kids : (Tree.node ap [.node "place" ks]).kids = [.node "place" ks] := rfl
+      unfold atomActs
+      rw [kids]
+      split
+      all_goals first
+        | (exfalso; simp_all; done)
+        | skip
+      simp only [List.cons.injEq, and_true] at *
+      subst_vars
+      rw [measure]
     rw [eq] at gives
     obtain ⟨⟨as, q⟩, place, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨act, reading, gives⟩ := Option.bind_eq_some_iff.1 gives
@@ -103,6 +115,11 @@ theorem partMoveActs_some {rd : ActReads σ} {fuel : Nat} {pos : SPos} {move : P
   cases gives
   exact ⟨holds, held, rfl⟩
 
+theorem guard_some {b : Bool} {u : Unit} (holds : (guard (b = true) : Option Unit) = some u) : b = true := by
+  cases b with
+  | false => simp [guard] at holds
+  | true => rfl
+
 theorem heldActs_some {rd : ActReads σ} {fuel : Nat} {pos : SPos} {nm : String → String} {x : String} {a : Tree}
     {acts : List (Act σ)} (gives : heldActs rd fuel pos nm (x, a) = some acts) :
     ∃ as v, atomActs rd (nm x) fuel (if (movedPart? a).isSome then Tree.node a.prod (a.kids.drop 1) else a) =
@@ -114,13 +131,12 @@ theorem heldActs_some {rd : ActReads σ} {fuel : Nat} {pos : SPos} {nm : String 
   obtain ⟨⟨as, v⟩, atom, gives⟩ := Option.bind_eq_some_iff.1 gives
   cases gives
   refine ⟨as, v, atom, rfl, fun part p mem => ?_⟩
-  unfold guard at plain
-  split at plain
-  · rename_i no
-    rw [part] at no
-    simp only [↓reduceIte, Bool.true_and, Bool.not_eq_true', List.any_eq_false, Tree.kids] at no
-    simpa using no p mem
-  · cases plain
+  have none_ : (!(true && (a.kids.drop 1).any fun p => (rd.measure p).isSome)) = true := by
+    have holds := guard_some plain
+    rw [part] at holds
+    exact holds
+  rw [Bool.true_and, Bool.not_eq_true'] at none_
+  exact Option.not_isSome_iff_eq_none.1 (List.any_eq_false.1 none_ p mem)
 
 end Acts
 
@@ -387,7 +403,7 @@ theorem hold_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fue
   exfalso
   rcases List.eq_nil_or_concat move.ended with none_ | ⟨init, c, split_⟩
   · exact some_ none_
-  · rw [split_, List.map_append, ← List.append_assoc] at eq
+  · rw [split_, List.concat_eq_append, List.map_append, ← List.append_assoc] at eq
     simp at eq
 
 end Holding
