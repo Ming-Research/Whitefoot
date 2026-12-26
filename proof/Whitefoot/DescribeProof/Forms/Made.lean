@@ -159,7 +159,7 @@ theorem valid_same (reads : ReadsTrace (R.setting src) (R.history src)) {st : St
   exact (reads _ _).1
 
 /-- The arrival after the two acts of a creation's edge. It has the machine's
-history, and its store but for the state of the object the row made. -/
+history, and the store of the arrival before with the handle. -/
 theorem arrives_created (writes : WritesTake R src env m prior) (ready : Ready m s f) {strand : Strand SourcePt}
     (at_ : m.strand? s = some strand) (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.own name ty, .declare y root name ver]))
@@ -170,11 +170,10 @@ theorem arrives_created (writes : WritesTake R src env m prior) (ready : Ready m
     (refs : RefsLast (st0.applyAll done) f.readAct (m.emit s (evs.map RowEvent.toEvKind)).trace a)
     (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
       ExitFacts.rootsOf ts v.support (· ≠ .state o)) {d : Place} (place : a.place root = some d) {after : Store}
-    (put : a.store.put d (some (.owned (.handle o))) = some after) (kept : SameOn (· ≠ .state o) after m'.store)
-    {g : StrandId}
+    (put : a.store.put d (some (.owned (.handle o))) = some after) {g : StrandId}
     (trace : m'.trace = Creation.createdTrace (m.emit s (evs.map RowEvent.toEvKind)).trace s g o d) :
     ∃ a1 out, Along R src m prior s f st0 inputs (done ++ [.own name ty, .declare y root name ver]) a1 out ∧
-      a1.place = a.place ∧ a1.history = R.history src m'.trace ∧ SameOn (· ≠ .state o) a1.store m'.store := by
+      a1.place = a.place ∧ a1.history = R.history src m'.trace ∧ a1.store = after := by
   have tied : BoundLast (st0.applyAll done)
       { a with history := R.history src (m.emit s (evs.map RowEvent.toEvKind)).trace }
       (m.emit s (evs.map RowEvent.toEvKind)).trace :=
@@ -184,7 +183,7 @@ theorem arrives_created (writes : WritesTake R src env m prior) (ready : Ready m
       historyAfter_same (b := { a with history := R.history src (m.emit s (evs.map RowEvent.toEvKind)).trace })
         rfl rfl (valid_same reads valid refs rfl)
         (historyAfter_create reads rfl tied unnamed (.handle o) (now.trans (by rw [trace])))
-  exact ⟨a1, out, along1, places, hist, by rw [stored]; exact kept⟩
+  exact ⟨a1, out, along1, places, hist, stored⟩
 
 /-- The arrival after the two acts of a share's edge has the machine's history
 and its store. -/
@@ -234,11 +233,13 @@ theorem apart_placed (apart : storeRootApart st a (.state o) = true) :
 where the new root is placed at a binding and so are the named constants. -/
 theorem made_placed {done : List (Act σ)} (rootless : DescribeProof.Formed.Rootless done)
     (before : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ .state o)
-    (constants : ∀ c p, a.place (State.constRootName c) = some p → p.root ≠ .state o) {name y root ver : String}
-    {ty : σ.Ty} {act : ActId} {x : String} (place : a.place root = some (Place.binding act x)) :
+    {name y root ver : String} {ty : σ.Ty}
+    (constants : ∀ r ∈ (st.applyAll (done ++ [.own name ty, .declare y root name ver])).roots, ∀ c,
+      r.1 = State.constRootName c → ∀ p, a.place r.1 = some p → p.root ≠ .state o) {act : ActId} {x : String} (place : a.place root = some (Place.binding act x)) :
     ∀ r ∈ (st.applyAll (done ++ [.own name ty, .declare y root name ver])).roots, ∀ p, a.place r.1 = some p →
       p.root ≠ .state o := by
-  intro r mem p at_
+  intro r there p at_
+  have mem := there
   rw [State.applyAll_append] at mem
   rcases declare_roots ((st.applyAll done).perform (.own name ty)) y root name ver r mem with eq | mem
   · rw [eq, place] at at_
@@ -247,16 +248,16 @@ theorem made_placed {done : List (Act σ)} (rootless : DescribeProof.Formed.Root
   · rw [own_roots] at mem
     rcases rootless_roots rootless st r mem with ⟨r', mem', eq⟩ | ⟨c, eq⟩
     · exact before r' mem' p (by rw [eq]; exact at_)
-    · exact constants c p (by rw [← eq]; exact at_)
+    · exact constants r there c eq p at_
 
-/-- What a state reads whose roots are placed off an object's state is the same
-in a store that differs there alone, and its versions follow both stores alike. -/
-theorem made_reads {store : Store} {v : SValuation} (cover : CoversUnder σ st a v)
-    (kept : SameOn (· ≠ .state o) a.store store)
-    (placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ .state o) :
+/-- What a state reads whose roots are placed where two stores agree is the same
+in both, and its versions follow both alike. -/
+theorem made_reads {Z : Root → Prop} {store : Store} {v : SValuation} (cover : CoversUnder σ st a v)
+    (kept : SameOn Z a.store store) (constants : ∀ x, Z (.constant x))
+    (placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → Z p.root) :
     Untouched σ st v a { a with store } ∧ versionsFollow σ st v { a with store } = versionsFollow σ st v a :=
   ⟨Others.untouched_of_kept (a' := { a with store }) kept
-    (fun x _ _ _ => (kept.root (.constant x) fun e => nomatch e).symm) cover placed,
+    (fun x _ _ _ => (kept.root (.constant x) (constants x)).symm) cover placed,
     Others.versionsFollow_same (a' := { a with store }) rfl rfl kept cover placed⟩
 
 /-- A store that gets an owned value at a binding holds no reference that it did
@@ -275,12 +276,12 @@ theorem unnamed_put {Z : Root → Prop} {s t : Store} {act : ActId} {x : String}
   · rw [Store.root?_setRoot_other _ _ here] at look
     exact unnamed r v ts look targets
 
-/-- The arrival has at each ordinary root what the store holds that differs from
-its own at the state of an object no reference names. -/
-theorem made_holds {store : Store} (kept : SameOn (· ≠ .state o) a.store store)
-    (placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ .state o)
-    (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
-      ExitFacts.rootsOf ts v.support (· ≠ .state o)) : Reader.holdsAt st store a = true := by
+/-- The arrival has at each ordinary root what the store holds that agrees with
+its own where its references name places. -/
+theorem made_holds {Z : Root → Prop} {store : Store} (kept : SameOn Z a.store store)
+    (placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → Z p.root)
+    (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts → ExitFacts.rootsOf ts v.support Z) :
+    Reader.holdsAt st store a = true := by
   have self : ∀ h : Option Held, sameHeld h h = true := fun h => by
     cases h with
     | none => rfl
@@ -290,7 +291,7 @@ theorem made_holds {store : Store} (kept : SameOn (· ≠ .state o) a.store stor
   refine .inr fun p at_ h found => ?_
   have there : a.store.get? p = some h := (kept.get? p.path (placed r mem p at_)).symm.trans found
   refine ⟨by rw [there]; exact self _, .inr fun q sel => ?_⟩
-  have away : q.root ≠ .state o := by
+  have away : Z q.root := by
     obtain ⟨root, path⟩ := p
     cases path with
     | nil =>

@@ -49,6 +49,17 @@ theorem taken_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : S
     ActsTaken σ st [act] a b prior (FromAct st act a b prior) :=
   .cons st act [] a b b prior _ here (.nil _ b _)
 
+/-- What is admitted after one act is admitted by the act. -/
+theorem from_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (h : ActsTaken σ st [act] a b prior out) : ∀ w, out w → FromAct st act a b prior w := by
+  cases h with
+  | cons _ _ _ _ _ _ _ _ _ rest =>
+    cases rest
+    exact fun _ admitted => admitted
+  | known _ _ _ _ _ _ _ _ _ _ _ _ rest =>
+    cases rest
+    exact fun _ admitted => admitted.1
+
 end Acts
 
 /-! ## Part of the way along an edge -/

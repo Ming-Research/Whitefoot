@@ -255,37 +255,34 @@ private theorem more_follow (laws : StateLaws (R.setting src)) (writes : WritesT
     rw [List.append_nil]
     exact now
   | act :: todo, before, b, mid, first, now, rest, edge, each => by
-    cases rest with
-    | cons _ _ _ _ b' _ _ _ taken rest =>
-      have one : ActsTaken (R.setting src) (st0.applyAll before) [act] b b' mid
-          (FromAct (st0.applyAll before) act b b' mid) := .cons _ _ _ _ _ _ _ _ taken (.nil _ _ _)
-      have eq : st0.applyAll (before ++ [act]) = (st0.applyAll before).perform act := by
-        rw [State.applyAll_append]
-        rfl
-      obtain ⟨after, mem⟩ := edge
-      have next : ∀ v, FromAct (st0.applyAll before) act b b' mid v →
-          CoversUnder (R.setting src) (st0.applyAll (before ++ [act])) b' v →
-            versionsFollow (R.setting src) (st0.applyAll (before ++ [act])) v b' = true := by
-        rw [eq]
-        cases changes : act.changesStore with
-        | true =>
-          exact writes.follows s f ready act changes _ _ _
-            ⟨st0, before, todo ++ after, inputs, by simpa using mem, state, rfl, stands, first⟩ _ _ one now
-        | false =>
-          have rootless : Formed.rooting act = false := by
-            rcases each act List.mem_cons_self with changed | rootless
-            · rw [changes] at changed
-              cases changed
-            · exact rootless
-          have all := formed _ mem
-          rw [List.append_assoc, actsFormed_append, Bool.and_eq_true] at all
-          have here := all.2
-          simp only [List.cons_append, State.actsFormed, Bool.and_eq_true] at here
-          exact act_follows laws (acts_wellFormed laws wf all.1) here.1 changes rootless now
-      have go := more_follow laws writes ready state wf formed stands todo (before ++ [act]) (first.append one) next
-        (by rw [eq]; exact rest) ⟨after, by simpa using mem⟩ fun x hx => each x (List.mem_cons_of_mem act hx)
-      rw [List.append_assoc] at go
-      exact go
+    obtain ⟨b', mid', one, rest⟩ := taken_split [act] rest
+    have eq : st0.applyAll (before ++ [act]) = (st0.applyAll before).perform act := by
+      rw [State.applyAll_append]
+      rfl
+    obtain ⟨after, mem⟩ := edge
+    have next : ∀ v, mid' v → CoversUnder (R.setting src) (st0.applyAll (before ++ [act])) b' v →
+        versionsFollow (R.setting src) (st0.applyAll (before ++ [act])) v b' = true := by
+      rw [eq]
+      cases changes : act.changesStore with
+      | true =>
+        exact writes.follows s f ready act changes _ _ _
+          ⟨st0, before, todo ++ after, inputs, by simpa using mem, state, rfl, stands, first⟩ _ _ one now
+      | false =>
+        have rootless : Formed.rooting act = false := by
+          rcases each act List.mem_cons_self with changed | rootless
+          · rw [changes] at changed
+            cases changed
+          · exact rootless
+        have all := formed _ mem
+        rw [List.append_assoc, actsFormed_append, Bool.and_eq_true] at all
+        have here := all.2
+        simp only [List.cons_append, State.actsFormed, Bool.and_eq_true] at here
+        exact fun v out => act_follows laws (acts_wellFormed laws wf all.1) here.1 changes rootless now v
+          (from_one one v out)
+    have go := more_follow laws writes ready state wf formed stands todo (before ++ [act]) (first.append one) next
+      (by rw [eq]; exact rest) ⟨after, by simpa using mem⟩ fun x hx => each x (List.mem_cons_of_mem act hx)
+    rw [List.append_assoc] at go
+    exact go
 
 /-- After the acts a row has taken of its edge, none of which places a root but
 by a declaration, the versions follow the arrival's store. -/

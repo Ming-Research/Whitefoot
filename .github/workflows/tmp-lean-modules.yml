@@ -13,9 +13,10 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.DescribeProof.Forms.Made Whitefoot.DescribeProof.Forms.Plain
+        Whitefoot.DescribeProof.Forms.ObjectEnd Whitefoot.DescribeProof.Forms.Plain
         Whitefoot.DescribeProof.Forms.Writing Whitefoot.DescribeProof.Forms.Entering
-        Whitefoot.DescribeProof.Forms.Scopes Fixtures.ObjectEdges
+        Whitefoot.DescribeProof.Forms.Scopes Whitefoot.DescribeProof.Forms.Following
+        Fixtures.ObjectEdges
     steps:
       - uses: actions/checkout@v7
         with:
