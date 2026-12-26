@@ -576,7 +576,8 @@ theorem owned_reached {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (w.realized src env).Reached m ∧ (w.realized src env).AgreedRun m := by
   have all := reached_of_realizes (R := w.realized src env) (codeRealizes h.accepts h.ownership free)
     (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.walks free)
-    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) m reach
+    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) (h.ownership.types free)
+    h.ownership.literals m reach
   exact ⟨all.1, all.2.2.1⟩
 
 /-- No row of an execution begins an overlap site where the program realizes its
