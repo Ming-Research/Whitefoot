@@ -598,7 +598,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
                   (resolveAccesses d.widths d.context (d.after pre) q).length) = some v := by
               rw [← value]
               exact gives
-            obtain ⟨w, rfl, fit⟩ := found_fit (p := q) (kind := kind) (mark := false) (key := none) I
+            obtain ⟨w, rfl, fit⟩ := found_fit (p := q) (kind := kind) (mark := false) I
               (n := (resolveAccesses d.widths d.context (d.after pre) q).length) (v := v) (by
                 rw [count, before]
                 simp only [Src.leaves, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.length_append, length]

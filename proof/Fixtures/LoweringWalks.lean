@@ -295,6 +295,30 @@ theorem fin_decisionRow (act : ActId) (h : RPlace T) (s : Src T) :
   · exact .read _ _ fun _ => returns _ _
   · exact .outside _
 
+/-- Two or more events are run as the read or claim of a cell's word that a
+return follows, or as their first event and then the rest. -/
+theorem evsRow_two (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
+    (rel : List (Place × (Owned → List ObjId))) (ends : List String) (k : Nat) (st : AState T) (e e' : Ev T)
+    (es : List (Ev T)) :
+    (∃ h s, evsRow L c b fn act node rel ends k st (e :: e' :: es) = decisionRow act h s) ∨
+      evsRow L c b fn act node rel ends k st (e :: e' :: es) =
+        evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 (e' :: es)) := by
+  cases e with
+  | decide h claim =>
+    cases es with
+    | nil =>
+      cases e' with
+      | ret s _ =>
+        cases s with
+        | none => exact .inr (evsRow.eq_def ..)
+        | some s => exact .inl ⟨h, s, evsRow.eq_def ..⟩
+      | _ => exact .inr (evsRow.eq_def ..)
+    | cons _ _ =>
+      cases e' with
+      | ret s _ => cases s <;> exact .inr (evsRow.eq_def ..)
+      | _ => exact .inr (evsRow.eq_def ..)
+  | _ => exact .inr (evsRow.eq_def ..)
+
 /-- A node's events create only at their last, a `share` event, with the
 derived walk of the type it names. -/
 theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
@@ -308,10 +332,8 @@ theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActI
         let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
         ⟨x, s, t, by simp [he], hw⟩, hc.2⟩
   | i, st, e :: e' :: es => by
-    rw [evsRow.eq_def]
-    dsimp only
-    split
-    · refine (fin_decisionRow act _ _).mono fun _ hc => ?_
+    rcases evsRow_two L c b fn act node rel ends i st e e' es with ⟨h, s, eq⟩ | eq <;> rw [eq]
+    · refine (fin_decisionRow act h s).mono fun _ hc => ?_
       obtain ⟨_, rfl⟩ := hc
       exact ⟨fun _ _ _ _ _ h => (by cases h), True.intro⟩
     · exact fin_evRow ((fin_evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)).mono

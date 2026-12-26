@@ -27,6 +27,15 @@ theorem Kept.present {o : ObjId} {s t : Store} (h : Kept o s t) (there : (t.root
     exact there
   · exact was
 
+/-- A claim finds a value where it writes. -/
+theorem claim_found {P : Type} {r : StrandReach} {row next : Row P} {s t : Store} {a : Access} {added : List RowEvent}
+    (move : RowAdvance r row s a added next t) (claim : a.claim = true) : ∃ old, s.get? a.place = some old := by
+  cases move with
+  | read ha => rw [ha] at claim; cases claim
+  | consume ha => rw [ha] at claim; cases claim
+  | write ha => rw [ha] at claim; cases claim
+  | claim _ _ hg => exact ⟨_, hg⟩
+
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A write of a cell's word is a claim: it finds a value and leaves one that
@@ -57,16 +66,7 @@ theorem claim_leaves {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.ac
     exact Root.word.inj root
   subst same
   constructor
-  · have found : ∃ old, x.before.get? x.access.place = some old := by
-      have move := x.advance
-      generalize x.row = row at move
-      generalize x.next = next at move
-      cases move with
-      | read ha => rw [ha] at claim; cases claim
-      | consume ha => rw [ha] at claim; cases claim
-      | write ha => rw [ha] at claim; cases claim
-      | claim _ _ hg => exact ⟨_, hg⟩
-    obtain ⟨old, found⟩ := found
+  · obtain ⟨old, found⟩ := claim_found x.advance claim
     rw [place, Store.get?_root] at found
     rw [found]
     rfl

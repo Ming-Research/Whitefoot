@@ -206,7 +206,8 @@ theorem word_goes {kind : AccessKind} {h : RPlace Ty} {claim : Bool}
   | read p k =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
     obtain ⟨rfl, _⟩ := starts
-    exact ⟨_, _, _, .read rfl (by simp [Access.defined, exist, Store.holds, found, Access.admitted, place]) found⟩
+    have root : (p.redirectBy d.st.reach.redirect).root = .word o := congrArg Place.root place
+    exact ⟨_, _, _, .read rfl (by simp [Access.defined, exist, Store.holds, found, Access.admitted, root]) found⟩
   | consume p k mark =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
     obtain ⟨rfl, _⟩ := starts
@@ -218,16 +219,19 @@ theorem word_goes {kind : AccessKind} {h : RPlace Ty} {claim : Bool}
   | claim p u k =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
     obtain ⟨rfl, _⟩ := starts
+    have root : (p.redirectBy d.st.reach.redirect).root = .word o := congrArg Place.root place
     have defined : ({ kind := .write, place := p.redirectBy d.st.reach.redirect, claim := true } : Access).defined d.store
         d.st.reach.writeHolding = true := by
-      simp [Access.defined, exist, Access.admitted, place]
+      simp [Access.defined, exist, Access.admitted, root]
     cases new : u v with
     | none => exact ⟨_, _, _, .claim rfl defined found new rfl⟩
     | some w =>
-      refine ⟨_, _, _, .claim rfl defined found new (?_ : d.store.put _ (some w) = some _)⟩
-      · exact d.store.setRoot (.word o) (some w)
-      · rw [place]
+      have put : d.store.put
+          ({ kind := .write, place := p.redirectBy d.st.reach.redirect, claim := true } : Access).place (some w) =
+            some (d.store.setRoot (.word o) (some w)) := by
+        rw [place]
         exact Store.put_root _ _ _
+      exact ⟨_, _, _, .claim rfl defined found new put⟩
   | outside why => cases starts
   | finish c => cases starts
 

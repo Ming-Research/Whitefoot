@@ -273,7 +273,7 @@ theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written
   have key : ∀ j, j = i → s = .key j → ∃ sa ∈ keyAccesses kw c.body a j, sa.kind = .read ∧
       bindingLoc x.2 ∈ sa.locs := by
     rintro j rfl _
-    refine ⟨⟨.read, [bindingLoc x.2], false, none, some ⟨x.2, j, none⟩⟩, ?_, rfl, List.mem_singleton_self _⟩
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, some (.key ⟨x.2, j, none⟩)⟩, ?_, rfl, List.mem_singleton_self _⟩
     simp [keyAccesses, Body.keyVar?, found]
   cases s <;> simp only [StepR.syms, List.mem_cons, List.not_mem_nil, or_false] at hi
   case keys k => exact absurd rfl (written k)

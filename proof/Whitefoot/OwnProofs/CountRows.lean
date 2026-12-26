@@ -249,11 +249,17 @@ theorem creation_visits {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d 
   generalize nodeReleases _ a node.evs = pair at hc
   obtain ⟨rels, ends⟩ := pair
   have hk := (Bool.and_eq_true_iff.mp hc).2
-  split at hk
-  · simp only [Bool.and_eq_true, beq_iff_eq] at hk
-    rw [hk.1.1.1.2]
-    exact ⟨ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2, fun u none_ => ReleaseWalks.releaseWalk_bare none_⟩
-  · contradiction
+  refine ⟨?_, fun u none_ => ?_⟩
+  · split at hk
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hk
+      rw [hk.1.1.1.2]
+      exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
+    · contradiction
+  · have creates : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := reach.1
+      exact h.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩ := creates m s st f store evs k w v d n running res
+    exact ReleaseWalks.releaseWalk_bare none_
 
 /-- The places a row leaves to its control to write own nothing, where they
 are bindings of the running activation. -/

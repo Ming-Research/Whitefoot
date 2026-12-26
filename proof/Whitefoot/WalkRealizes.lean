@@ -636,6 +636,7 @@ theorem realizes_of_walk_under {env : Env} {node : Machine P → Bool} {carry : 
     (fun m reach _ => (hnode m (walk_reaches hw reach)).1) (fun m reach _ => hground m (walk_reaches hw reach))
     (hostValuesFit_of_tested fun m reach _ => (hnode m (walk_reaches hw reach)).2)
 
+omit [DecidableEq Ty] in
 /-- Where no type is a one-word cell's handle type, no handle names a cell. -/
 theorem wordsThere_of_wordless (wordless : ∀ t, tc.namesWord t = false) (m : Machine P) :
     WordsThere tc prog nodeOf m := by

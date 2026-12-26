@@ -24,6 +24,7 @@ open RootChanges (KindIs)
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {H : List (ObjId × ObjKind × Ty)}
 
+omit [DecidableEq Ty] in
 /-- The object a step creates has the kind its row names. -/
 theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List RowEvent} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (run : RunningFrame R.code R.env m s st f)

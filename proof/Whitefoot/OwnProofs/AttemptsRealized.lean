@@ -1129,15 +1129,6 @@ theorem pass_names {i : Nat} {sa : SAccess Ty} (h : sa ∈ passAccesses c i) :
       · exact .inr (.inr ⟨x, t, _, rfl, x, .inl rfl, rfl⟩)
       · exact .inr (.inr ⟨x, t, _, rfl, entryName x, .inr rfl, rfl⟩)
 
-/-- None of them is of a cell's word. -/
-theorem pass_plain {i : Nat} : OffWord (passAccesses c i) := by
-  unfold passAccesses
-  refine .cons rfl ?_
-  split
-  · exact .cons rfl (.cons rfl .nil)
-  · exact .cons rfl .nil
-  · exact .cons rfl .nil
-
 /-- A transfer writes each binding once and consumes no binding it wrote. -/
 theorem passes_apart (names : ∀ p ∈ c.body.params, machineName p.1 = false) (distinct : c.body.boundNames.Nodup)
     (n : Nat) : ((List.range n).flatMap (passAccesses c)).Pairwise Apart := by
@@ -1272,7 +1263,7 @@ theorem transfer_stored {P : Type} {r : StrandReach} {start : Row P} {initial fi
         · exact .inr ⟨z, eq⟩
       rcases named with eq | ⟨z, eq⟩
       · obtain ⟨j, _, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? at_)
-        have found := matched_storage fits (pass_plain sb mem)
+        have found := matched_storage fits (pass_plain mem)
         rw [eq] at found
         cases found
       · rw [binding_place eq fits] at root
