@@ -66,7 +66,7 @@ fn permission_of(source: &[u8]) -> Table {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("loop permission fixture must check: {outcome:?}");
         };
-        Table::of(program)
+        Table::of(&program)
     })
 }
 
@@ -75,7 +75,7 @@ fn dark_permission_of(source: &[u8]) -> Table {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("dark loop permission fixture must check: {outcome:?}");
         };
-        Table::of(program)
+        Table::of(&program)
     })
 }
 
@@ -366,7 +366,7 @@ fn runtime_preheader_products_expand_transparent_stride_handles() {
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("runtime partition must check: {outcome:?}");
             };
-            let table = Table::of(program);
+            let table = Table::of(&program);
             let judged = only_loop(&table, "partition");
             assert_eq!(judged.verdict, LoopVerdict::PermittedEligible);
             assert_eq!(
@@ -3331,7 +3331,7 @@ fn indexed_histogram_and_extrema_carry_private_root_contracts() {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the indexed program must check: {outcome:?}");
         };
-        Table::of(program)
+        Table::of(&program)
     });
     for name in ["histogram", "extrema"] {
         let judged = only_loop(&table, name);
@@ -3690,7 +3690,7 @@ fn indexed_calls_retain_family_substitutions_and_ledger_wording() {
             ("composed", "forward"),
             ("nested_owner", "mark"),
         ] {
-            let table = Table::of(program);
+            let table = Table::of(&program);
             let judged = only_loop(&table, function);
             assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
             assert_eq!(judged.combines, vec!["ior"]);
@@ -3724,7 +3724,7 @@ fn indexed_calls_retain_family_substitutions_and_ledger_wording() {
                 vec![mapped]
             );
         }
-        let table = Table::of(program);
+        let table = Table::of(&program);
         let paired = only_loop(&table, "two_roots");
         assert_eq!(paired.verdict, LoopVerdict::PermittedEligible, "{paired:?}");
         assert_eq!(paired.indexed.len(), 2);

@@ -25,9 +25,10 @@ use crate::{SemanticOutcome, SemanticRule};
 
 use super::super::entailment::{DerivationNode, RangeSeparationOrdering};
 use super::super::permission::{
-    ConflictKind, Denial, ExitKind, FootprintHalf, FunctionPermissions, PairSide,
+    ConflictKind, Denial, ExitKind, FootprintHalf, FunctionPermissions,
     PermissionMetadata, PermissionPair, PermissionRun, PermissionVerdict,
 };
+use super::super::overlap::storage::PairSide;
 use super::super::places::ResolvedPlace;
 use super::{assert_rule_kind, with_semantics};
 
@@ -404,7 +405,7 @@ fn main() -> status: std::process::ExitStatus pure {
             *scrutinee = guard;
             let signatures = signatures_of(functions);
             // No loop here is certified, so nothing is asked.
-            let table = analyze_permission(
+            let (table, _) = analyze_permission(
                 functions,
                 &signatures,
                 &NoHandles,

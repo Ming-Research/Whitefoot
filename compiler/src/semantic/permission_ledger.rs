@@ -42,8 +42,6 @@
 //! text, renders text, and returns it to the caller to print on the developer
 //! channel.
 
-use crate::NodePath;
-
 use super::loop_permission::{
     IterationProof, LoopDenial, LoopPermission, LoopVerdict, SplitAdvice,
 };

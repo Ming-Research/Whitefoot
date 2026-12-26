@@ -11,16 +11,18 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+        with:
+          show-progress: false
       - name: toolchain
         run: |
           sh .github/host-toolchain.sh start
           cargo fetch --locked --manifest-path compiler/Cargo.toml
-          sh .github/host-toolchain.sh wait
+          sh .github/host-toolchain.sh wait > /dev/null
       - name: clippy
         run: |
           status=0
           perl .github/run-check.pl tmp-clippy cargo clippy --manifest-path compiler/Cargo.toml --all-targets --keep-going --locked --offline -- -D warnings > "$RUNNER_TEMP/log" 2>&1 || status=$?
-          grep -aE '^(error|warning)' -A9 "$RUNNER_TEMP/log" | cut -c1-220 | head -700 || true
+          grep -aE '^(error|warning)' -A6 "$RUNNER_TEMP/log" | cut -c1-200 | head -250 || true
           tail -5 "$RUNNER_TEMP/log"
           exit $status
   tests:
@@ -40,12 +42,14 @@ jobs:
       WHITEFOOT_CHECK_TIMEOUT: '3300'
     steps:
       - uses: actions/checkout@v7
+        with:
+          show-progress: false
       - name: toolchain
         run: |
           sh .github/host-toolchain.sh start
           sudo sysctl -w kernel.core_pattern=core
           cargo fetch --locked --manifest-path compiler/Cargo.toml
-          sh .github/host-toolchain.sh wait
+          sh .github/host-toolchain.sh wait > /dev/null
       - name: run
         run: |
           status=0

@@ -133,7 +133,7 @@ use super::model::{
     BindingId, CheckedArrayRoot, CheckedEnumType, CheckedExpression, CheckedFunction,
     CheckedMatchArm, CheckedMatchType, CheckedMeasure, CheckedMode, CheckedPlaceStep,
     CheckedRangeSource, CheckedSegmentSource, CheckedSetTarget, CheckedStatement, CheckedType,
-    FunctionId, expression_children,
+    expression_children,
 };
 use super::overlap::recognize::{
     CallProjection, argument_places, call_projection, collect_introduced, container_steps,
@@ -458,7 +458,7 @@ impl FunctionPermissions {
     }
 }
 
-/// The whole-program permission table, dense by [`FunctionId`].
+/// The whole-program permission table, dense by function identity.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct PermissionMetadata {
     pub(crate) functions: Vec<FunctionPermissions>,
@@ -1224,7 +1224,7 @@ impl<'check> Program<'check> {
         });
         Classified {
             site,
-            footprint: self.footprint(places, statement),
+            footprint: self.statement_footprint(places, statement),
         }
     }
 
@@ -1234,7 +1234,7 @@ impl<'check> Program<'check> {
     /// not classify would contribute an empty footprint and *widen*
     /// permission. Every form is either given a footprint here or refused
     /// here.
-    fn footprint(
+    fn statement_footprint(
         &self,
         places: &PlaceMap,
         statement: &'check CheckedStatement,
@@ -1348,7 +1348,7 @@ impl<'check> Program<'check> {
         let mut footprint = self.value_footprint(places, value, node);
         let mut refused = None;
         for statement in children {
-            match self.footprint(places, statement) {
+            match self.statement_footprint(places, statement) {
                 Ok(child) => footprint.absorb(&child),
                 Err(refusal) => refused = Some(refusal),
             }

@@ -48,7 +48,7 @@ impl Table {
                             .map(|permitted| &permitted.split);
                         assert_eq!(split.is_some(), judged.verdict.is_permitted());
                         Judged {
-                            pub(super) permission: judged.clone(),
+                            permission: judged.clone(),
                             actualization: split.and_then(|split| split.actualization()),
                             indexed: split.map_or_else(Vec::new, |split| split.indexed().to_vec()),
                         }

@@ -247,7 +247,7 @@ fn proved_disjoint_owning_ranges_keep_recursive_overlap_and_lane_emission() {
                 )
                 .is_some()
         );
-        let boundary = storage_of(checked, permissions)
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -310,7 +310,7 @@ fn overlapping_owning_ranges_do_not_form_a_recursive_overlap_group() {
             !pair.verdict.is_eligible(),
             "overlapping writes deny PAR-1: {pair:?}"
         );
-        let boundary = storage_of(checked, permissions)
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -368,7 +368,7 @@ fn nonadjacent_owning_range_members_use_their_own_pair_proofs() {
             .collect::<Vec<_>>();
         let first = &calls[0].statement;
         let third = &calls[2].statement;
-        let boundary = storage_of(checked, permissions)
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|pair| pair.first == *first && pair.second == *third)
             .expect("nonadjacent storage pair");
@@ -595,7 +595,7 @@ fn assert_call_rooted_match_storage_boundary(
                 .is_some(),
             "arm effects must survive even when proof separates them: {pair:?}"
         );
-        let boundary = storage_of(checked, permissions)
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -780,7 +780,7 @@ fn assert_conditional_storage_boundary(source: &[u8], next: &str, conflict_suffi
                 .is_some(),
             "the guarded call must retain its storage effects even when proof separates them: {pair:?}"
         );
-        let boundary = storage_of(checked, permissions)
+        let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -963,7 +963,7 @@ fn noncall_members_keep_pair_local_release_borrow_boundaries() {
                         && run.sites[2].callee_name == "ignore"
                 })
                 .expect("release, non-call set and final call are source-independent");
-            let boundary = storage_of(checked, permissions)
+            let boundary = storage_of(&checked, permissions)
                 .iter()
                 .find(|pair| {
                     pair.first == run.sites[0].statement && pair.second == run.sites[1].statement
@@ -1046,7 +1046,7 @@ fn pair_scalar(value: &u64, fresh: u64, seed: u64) -> result: u64 writes(value) 
                 permissions.runs.iter().any(|run| run.sites.len() == 3),
                 "all three statements remain source-independent: {name}"
             );
-            let boundary = storage_of(checked, permissions)
+            let boundary = storage_of(&checked, permissions)
                 .iter()
                 .find(|pair| pair.second_name == "a set statement")
                 .expect("the borrow/replacement pair has storage evidence");
