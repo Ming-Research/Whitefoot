@@ -764,8 +764,9 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
     · split at h
       · cases h
       · cases h
-        exact set (keep hm ((Machine.emit_strands _ _ _).trans rfl))
-          (hst.top fr rfl rfl rfl rfl (.plain hk rest) rfl hk)
+        refine set (keep hm ?_) ?_
+        · exact (Machine.emit_strands _ _ _).trans rfl
+        · exact hst.top (g := { f with point := next }) fr rfl rfl rfl rfl (.plain hk rest) rfl hk
     · split at h
       · cases h
       · rename_i wrote
