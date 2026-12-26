@@ -1259,10 +1259,13 @@ import Whitefoot.ViewsProof.Pairs
 import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Consumed
 import Whitefoot.ViewsProof.Constants
+import Whitefoot.ViewsProof.Positions
 import Whitefoot.ViewsProof.Covered
 import Whitefoot.ViewsTyped
+import Whitefoot.ViewsProof.Formed
 import Whitefoot.ViewsProof.Typed
 import Whitefoot.ViewsProof.Written
+import Whitefoot.ViewsProof.Guarded
 import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
