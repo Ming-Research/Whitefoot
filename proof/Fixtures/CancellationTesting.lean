@@ -28,17 +28,17 @@ def held (r : String) : RPlace T := via r [.field 0]
 
 /-- A function that returns another handle of the state, in `wrap` or bare. -/
 def further (param handle result : T) (wrap : Bool) : Body T :=
-  { params := [("from", param, .ref)], locals := [("one", handle, .own)], result := some result,
+  { params := [("from", param, .ref)], locals := [("one", handle, .own)], results := [result],
     row := [rowReads "from"],
     nodes := [
       nd [.handle "one" (held "from")] [1],
-      nd [.ret (some (if wrap then .agg false 0 [mv (B "one")] else .leaf (mv (B "one")))) none] []] }
+      nd [.ret [if wrap then .agg false 0 [mv (B "one")] else .leaf (mv (B "one"))] none] []] }
 
 def cancelSource : Body T :=
-  { locals := [("one", "Shared<CancelState>", .own)], result := some "CancelSource",
+  { locals := [("one", "Shared<CancelState>", .own)], results := ["CancelSource"],
     nodes := [
       nd [.share "one" (state false) "CancelState"] [1],
-      nd [.ret (some (.agg false 0 [mv (B "one")])) none] []] }
+      nd [.ret [.agg false 0 [mv (B "one")]] none] []] }
 
 def cancelShare := further "CancelSource" "Shared<CancelState>" "CancelSource" true
 def cancelWatch := further "CancelSource" "SharedRead<CancelState>" "CancelWatch" true
@@ -61,19 +61,19 @@ def close (param : T) (drops : Bool := true) : Body T :=
 
 /-- `cancel_never`: a source, a watch of it and the end of the source. -/
 def cancelNever : Body T :=
-  { locals := [("source", "CancelSource", .own), ("watch", "CancelWatch", .own)], result := some "CancelWatch",
+  { locals := [("source", "CancelSource", .own), ("watch", "CancelWatch", .own)], results := ["CancelWatch"],
     nodes := [
-      nd [.call 1 [] [] (some "source") false] [1],
-      nd [.call 3 [.ref (B "source")] [] (some "watch") false] [2],
+      nd [.call 1 [] [] ["source"] false] [1],
+      nd [.call 3 [.ref (B "source")] [] ["watch"] false] [2],
       nd [.scopeExit [["source"]]] [3],
-      nd [.ret (some (.leaf (mv (B "watch")))) none] []] }
+      nd [.ret [.leaf (mv (B "watch"))] none] []] }
 
 /-- The started context: it fires, if `fires`, and closes its source. -/
 def firing (fires : Bool := true) : Body T :=
   { params := [("source", "CancelSource", .own)],
     nodes := [
-      nd (if fires then [.call 5 [.ref (B "source")] [B "source"] none false] else []) [1],
-      nd [.call 6 [.own (mv (B "source"))] [] none false] [2],
+      nd (if fires then [.call 5 [.ref (B "source")] [B "source"] [] false] else []) [1],
+      nd [.call 6 [.own (mv (B "source"))] [] [] false] [2],
       nd [retUnit] []] }
 
 /-- The row of a statement whose handle is read-only. -/
@@ -86,21 +86,21 @@ def readOnlyBegin (node : Nat) : Pt × (Row Pt → Row Pt) :=
 fires with the second, and waits for the state through a view of the watch. -/
 def waits (fires : Bool := true) (closeWatch := close "CancelWatch") : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("source", "CancelSource", .own), ("other", "CancelSource", .own), ("watch", "CancelWatch", .own),
           ("view", "SharedRead<CancelState>", .own), ("s", "CancelState", .ref)],
         nodes := [
-          nd [.call 1 [] [] (some "source") false] [1],
-          nd [.call 2 [.ref (B "source")] [] (some "other") false] [2],
-          nd [.call 3 [.ref (B "source")] [] (some "watch") false] [3],
-          nd [.call 6 [.own (mv (B "source"))] [] none false] [4],
+          nd [.call 1 [] [] ["source"] false] [1],
+          nd [.call 2 [.ref (B "source")] [] ["other"] false] [2],
+          nd [.call 3 [.ref (B "source")] [] ["watch"] false] [3],
+          nd [.call 6 [.own (mv (B "source"))] [] [] false] [4],
           nd [.start 8 [mv (B "other")] none] [5],
-          nd [.call 4 [.ref (B "watch")] [] (some "view") false] [6],
+          nd [.call 4 [.ref (B "watch")] [] ["view"] false] [6],
           nd [.atomicBegin "s" (B "view") [via "s" [.field 0]]] [7],
           nd [.atomicEnd "s"] [8],
           nd [.scopeExit [["s"]]] [9],
           nd [.join] [10],
-          nd [.call 7 [.own (mv (B "watch"))] [] none false] [11],
+          nd [.call 7 [.own (mv (B "watch"))] [] [] false] [11],
           nd [.scopeExit [["view"]]] [12],
           nd [retStatus 0] []] },
       cancelSource, cancelShare, cancelWatch, cancelState, cancelFire, close "CancelSource", closeWatch, firing fires]
@@ -111,12 +111,12 @@ def waits (fires : Bool := true) (closeWatch := close "CancelWatch") : Lowered :
 view of it until the state's `fired` is `fired`. -/
 def never (fired : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("watch", "CancelWatch", .own), ("view", "SharedRead<CancelState>", .own), ("s", "CancelState", .ref)],
         nodes := [
-          nd [.call 8 [] [] (some "watch") false] [1],
-          nd [.call 4 [.ref (B "watch")] [] (some "view") false] [2],
-          nd [.call 7 [.own (mv (B "watch"))] [] none false] [3],
+          nd [.call 8 [] [] ["watch"] false] [1],
+          nd [.call 4 [.ref (B "watch")] [] ["view"] false] [2],
+          nd [.call 7 [.own (mv (B "watch"))] [] [] false] [3],
           nd [.atomicBegin "s" (B "view") [via "s" [.field 0]]] [4],
           nd [.atomicEnd "s"] [5],
           nd [.scopeExit [["s"]]] [6],
@@ -131,14 +131,14 @@ def never (fired : Bool) : Lowered :=
 of `param`'s type, and closes both. -/
 def firesThrough (param : T) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("source", "CancelSource", .own), ("watch", "CancelWatch", .own)],
         nodes := [
-          nd [.call 1 [] [] (some "source") false] [1],
-          nd [.call 3 [.ref (B "source")] [] (some "watch") false] [2],
-          nd [.call 5 [.ref (B (if param == "CancelSource" then "source" else "watch"))] [] none false] [3],
-          nd [.call 6 [.own (mv (B "source"))] [] none false] [4],
-          nd [.call 7 [.own (mv (B "watch"))] [] none false] [5],
+          nd [.call 1 [] [] ["source"] false] [1],
+          nd [.call 3 [.ref (B "source")] [] ["watch"] false] [2],
+          nd [.call 5 [.ref (B (if param == "CancelSource" then "source" else "watch"))] [] [] false] [3],
+          nd [.call 6 [.own (mv (B "source"))] [] [] false] [4],
+          nd [.call 7 [.own (mv (B "watch"))] [] [] false] [5],
           nd [retStatus 0] []] },
       cancelSource, cancelShare, cancelWatch, cancelState, cancelFire param, close "CancelSource",
       close "CancelWatch"] }

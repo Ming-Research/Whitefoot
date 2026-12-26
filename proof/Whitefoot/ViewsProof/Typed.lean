@@ -87,9 +87,9 @@ theorem args_typed {b cb : Body T} {args : List (Arg T)} {off : Nat} (len : args
 /-! ## A call's result -/
 
 omit [DecidableEq T] in
-theorem bound_result {ty : Ty → T} {b : Body T} {d : String} {result : Option T} (h : BoundResult ty b d result) :
-    ∃ r, result = some r ∧ b.decl? d = some (r, .own) := by
-  obtain ⟨m, r, t, mode, isResult, ⟨_, made⟩, decl, ⟨_, bound⟩⟩ := h
+theorem bound_result {ty : Ty → T} {b : Body T} {d : String} {r : T} (h : BoundResult ty b d r) :
+    b.decl? d = some (r, .own) := by
+  obtain ⟨m, t, mode, ⟨_, made⟩, decl, ⟨_, bound⟩⟩ := h
   cases m with
   | unread _ => exact made.elim
   | ref k => cases k <;> exact made.elim
@@ -99,12 +99,27 @@ theorem bound_result {ty : Ty → T} {b : Body T} {d : String} {result : Option 
     | own =>
       have made : r = ty u := made
       have bound : t = ty u := bound
-      exact ⟨r, isResult, by rw [decl, bound, made]⟩
+      rw [decl, bound, made]
+
+theorem bound_results {ty : Ty → T} {b : Body T} {ds : List String} {results : List T}
+    (h : BoundResults ty b ds results) : resultsTyped b ds results = true := by
+  obtain ⟨distinct, length, all⟩ := h
+  refine Bool.and_eq_true_iff.mpr ⟨decide_eq_true distinct, decide_eq_true (List.ext_getElem? fun i => ?_)⟩
+  rw [List.getElem?_map, List.getElem?_map]
+  cases hd : ds[i]? with
+  | none =>
+    have past : results.length ≤ i := by rw [← length]; exact List.getElem?_eq_none_iff.mp hd
+    rw [List.getElem?_eq_none_iff.mpr past]
+    rfl
+  | some d =>
+    have lt : i < results.length := by rw [← length]; exact (List.getElem?_eq_some_iff.mp hd).1
+    have hr : results[i]? = some results[i] := List.getElem?_eq_getElem lt
+    rw [hr, Option.map_some, Option.map_some, bound_result (all i d _ hd hr)]
 
 omit [DecidableEq T] in
-theorem updated_result {ty : Ty → T} {b : Body T} {p : RPlace T} {result : Option T}
-    (h : UpdatesInPlace ty tc b p result) : ∃ t, b.placeTy tc p = some t ∧ result = some t := by
-  obtain ⟨u, exits, place, results⟩ := h
+theorem updated_result {ty : Ty → T} {b : Body T} {p : RPlace T} {result : List T}
+    (h : UpdatesInPlace ty tc b p result) : ∃ t, b.placeTy tc p = some t ∧ result = [t] := by
+  obtain ⟨single, u, exits, place, results⟩ := h
   refine ⟨_, place, ?_⟩
   unfold InPlace.noFailureExit at exits
   obtain ⟨both, _⟩ := Bool.and_eq_true_iff.mp exits
@@ -114,16 +129,14 @@ theorem updated_result {ty : Ty → T} {b : Body T} {p : RPlace T} {result : Opt
   | cons r rest =>
     rw [hr] at all results
     have first : r = u.ty := (Ty.beq_iff r u.ty).mp (List.all_eq_true.mp all r (.head _))
-    cases result with
-    | none => cases results
-    | some t =>
-      have same : ty r :: rest.map ty = [t] := results
-      rw [← first, (List.cons.inj same).1]
+    obtain ⟨t, rfl⟩ := List.length_eq_one_iff.mp single
+    have same : ty r :: rest.map ty = [t] := results
+    rw [← first, (List.cons.inj same).1]
 
 omit [DecidableEq T] in
-theorem discarded_drops {result : Option T} (h : StartsStrand tc none result) {r : T} (hr : result = some r) :
+theorem discarded_drops {results : List T} (h : StartsStrand tc none results) {r : T} (hr : r ∈ results) :
     tc.drop r = true := by
-  obtain ⟨s, accepted, place, drops⟩ := h
+  obtain ⟨_, s, accepted, place, drops⟩ := h
   rw [← drops r hr]
   cases hd : s.resultDrops with
   | true => rfl
@@ -139,10 +152,10 @@ theorem discarded_drops {result : Option T} (h : StartsStrand tc none result) {r
 
 /-! ## The function an event stands in -/
 
-variable [ContractReads K] {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {prog : Prog T K}
+variable [TypeSys T] [ContractReads K] {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {prog : Prog T K}
   {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem name_inj (h : functionsAgree bodies prog vm = true) {f g : Nat} (hf : f < bodies.length)
     (hg : g < bodies.length) (same : vm.name f = vm.name g) : f = g := by
   unfold functionsAgree at h
@@ -157,7 +170,7 @@ theorem name_inj (h : functionsAgree bodies prog vm = true) {f g : Nat} (hf : f 
     exact hf
   exact (List.Nodup.getElem?_inj lt nodup).mp (by rw [at' f hf, at' g hg, same])
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Each node of chapter 7's program is one of chapter 9's. -/
 theorem view_exists (functions : functionsAgree bodies prog vm = true)
     (numbered : bodiesAgree bodies prog states vm = true) {fn j : Nat} {b : Body T} {node : Node T}
@@ -181,8 +194,6 @@ theorem view_exists (functions : functionsAgree bodies prog vm = true)
     rw [hv] at num
     have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp num).2 j (List.mem_range.mpr hj)
     exact ⟨f, v, hf, hv, of_decide_eq_true (Bool.and_eq_true_iff.mp here).1⟩
-
-variable [TypeSys T]
 
 /-- The conditions of `evTyped` on a call and a return, from the judgments of
 the written calls [GRAM-8, TYPE-5, OP-12, WAIT-3] and chapter 9's of returns
@@ -263,9 +274,8 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
           | call site dests => rw [hx] at same; cases same
           | _ => rw [hx] at same; cases same
       · cases dest with
-        | none => rfl
-        | some d =>
-          obtain ⟨r, isResult, decl⟩ := bound_result (dest' d rfl)
+        | nil => rfl
+        | cons d ds =>
           cases tail with
           | true =>
             cases hx : v.node (vm.node fn j) with
@@ -276,9 +286,8 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
             | call site dests => rw [hx] at same; cases same
             | _ => rw [hx] at same; cases same
           | false =>
-            dsimp only
-            rw [decl, isResult]
-            simp
+            rw [bound_results (dest' (List.cons_ne_nil _ _))]
+            rfl
     | update p g args ws =>
       have hg : g < bodies.length := by simpa [Ev.callee?] using callee
       have hcb : bodies[g]? = some bodies[g] := List.getElem?_eq_getElem hg
@@ -326,15 +335,17 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
         | ref => exact fun no => no.elim
       · cases dest with
         | some d =>
-          obtain ⟨r, isResult, decl⟩ := bound_result (dest' d rfl)
+          obtain ⟨r, isResult, bound⟩ := dest' d rfl
           rw [isResult]
           dsimp only
-          rw [decl]
+          rw [bound_result bound]
           simp
         | none =>
-          cases hr : bodies[g].result with
-          | none => rfl
-          | some r => exact discarded_drops starts hr
+          have few := starts.1
+          match hr : bodies[g].results with
+          | [] => rfl
+          | [r] => exact discarded_drops starts (by rw [hr]; exact List.mem_singleton_self r)
+          | _ :: _ :: _ => rw [hr] at few; simp at few
     | transfer g n =>
       have hg : g < bodies.length := by simpa [Ev.callee?] using callee
       have hcb : bodies[g]? = some bodies[g] := List.getElem?_eq_getElem hg
@@ -355,35 +366,57 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
         rw [count, body, eq]
         simp
       | _ => rw [hx] at same; cases same
-    | ret s r =>
+    | ret ss r =>
       have sig := functionsAll_at signatures hb hf
       try dsimp only at sig
-      have results : f.boundary.results = b.result.toList :=
+      have results : f.boundary.results = b.results :=
         of_decide_eq_true (Bool.and_eq_true_iff.mp sig).2
+      have values : ((ss.zip b.results).all fun (s, t) => srcTyped tc b t s) = true := typed
       unfold sameNode at same
       dsimp only at same
       unfold evTyped
       dsimp only
-      cases hr : b.result with
-      | none => rfl
-      | some t =>
-        rw [Option.isNone_some, Bool.false_or]
-        cases hx : v.node (vm.node fn j) with
-        | ret written =>
-          rw [hx] at same judged
-          have fn1 : returnCheck (vm.node fn j) f.boundary.results written = none := by
-            unfold nodeCheck at judged
-            exact Option.map_eq_none_iff.mp judged
+      rw [values, Bool.and_true]
+      cases hx : v.node (vm.node fn j) with
+      | ret written =>
+        rw [hx] at same judged
+        have fn1 : returnCheck (vm.node fn j) f.boundary.results written = none := by
+          unfold nodeCheck at judged
+          exact Option.map_eq_none_iff.mp judged
+        have count : written.length = b.results.length := by
           unfold returnCheck at fn1
           split at fn1
           · cases fn1
           · rename_i len
-            rw [results, hr] at len
-            cases written with
-            | nil => exact absurd (by simp) len
-            | cons w rest => simpa using same
-        | propagate _ _ => rw [hx] at same; exact same
-        | _ => rw [hx] at same; cases same
+            rw [results] at len
+            simpa using len
+        rcases Bool.or_eq_true_iff.mp same with none_ | len
+        · obtain ⟨empty, few⟩ := Bool.and_eq_true_iff.mp none_
+          rw [List.isEmpty_iff.mp empty] at count
+          rw [List.length_eq_zero_iff.mp count.symm, few]
+          rfl
+        · rw [← count, len, Bool.or_true]
+      | propagate mode t =>
+        rw [hx] at same judged
+        have err3 : err3Check f.boundary mode t = none := by
+          unfold nodeCheck at judged
+          exact Option.map_eq_none_iff.mp judged
+        have one : b.results.length = 1 := by
+          rw [← results]
+          unfold err3Check at err3
+          cases hr : f.boundary.results with
+          | nil =>
+            rw [hr] at err3
+            rcases hp : TypeSys.resultParts t with _ | ⟨_, _⟩ <;> cases mode <;> simp [hp] at err3
+          | cons _ rest =>
+            cases rest with
+            | nil => rfl
+            | cons _ _ =>
+              rw [hr] at err3
+              rcases hp : TypeSys.resultParts t with _ | ⟨_, _⟩ <;> cases mode <;> simp [hp] at err3
+        have same : (ss.length == 1) = true := same
+        rw [one, same, Bool.or_true]
+      | _ => rw [hx] at same; cases same
     | formRef r p => exact formation_typed cells' formation typed
     | formRange r base lo hi => exact range_typed cells' formation typed
     | selectRef p w bs => exact selection_typed formation typed

@@ -90,7 +90,7 @@ end
 
 /-- A state's answer with a row's beside it is the state's own, but for whether
 two places are apart. -/
-theorem own_answer [DecidableEq T] [ContractReads K] {o : OverlapAt T} {self : Boundary T K} {q : Query T}
+theorem own_answer [DecidableEq T] [TypeSys T] [ContractReads K] {o : OverlapAt T} {self : Boundary T K} {q : Query T}
     (no : q.isApart = false) (h : (o.withRow self).pr q = true) : o.pr q = true := by
   cases q <;> first
     | exact h
@@ -98,7 +98,7 @@ theorem own_answer [DecidableEq T] [ContractReads K] {o : OverlapAt T} {self : B
 
 /-- Where every answer of the states is true, those that separate a call's
 arguments are. -/
-theorem callsJudgedTruly [DecidableEq T] [ContractReads K] [Code C P] {c : C} {env : Env} {prog : Prog T K}
+theorem callsJudgedTruly [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {c : C} {env : Env} {prog : Prog T K}
     {r : Realization T P} {m : Machine P} (answers : AnswersHoldAt c env r m) : CallsJudgedTrulyAt c env prog r m :=
   fun s st fr fn i f _ _ _ _ _ _ _ run at_ _ _ _ _ _ _ sep =>
     ⟨((r.states fn i).withRow f.boundary).pr,
