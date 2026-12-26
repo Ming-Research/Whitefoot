@@ -2618,7 +2618,7 @@ names and leaves `X` open (section 8).
 | R2b | 1932 | `ConcurrencyProof/StateOrder.lean`, `StateAccesses.lean` | `StatementUsesOrdered`, `StatesOrdered`, both proved. `StateOrder.lean` orders the uses in the statements on one object from what a trace says of them; `StateAccesses.lean` proves that of every execution and says which statement, creation or cleanup each access to a state belongs to | nothing; it uses `strandsOrdered`, `permissionSeparates` and `atomicExclusive`, and `StepUses.lean` for the source of each access; `StatesOrdered` is the first half of `StatementUsesOrdered` (`statesOrdered_of_statementUses`) | the completion and the point of a statement, in `StateAccesses.lean`; the rest in `StepUses.lean` |
 | R2c | 1931 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/HandleOrder.lean`, `HandleWitness.lean`, `HandlePlaces.lean`, `StepHistory.lean`, `StepUses.lean` | the statements `StatementUsesOrdered`, `HandlesMove` and `HoldersKeepOrder`; `HandlesOrdered` and `FrozenWordsOrdered` as `handlesOrdered_of` and `frozenWordsOrdered_of`. `StepUses.lean` gives each use of an object in a step its source | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder`; `HandlesOrdered` for the second; it uses the first two theorems of R2a | yes, in `StepUses.lean` |
 | R2d | 1949 | `ConcurrencyProof/HandleMoves.lean` | `HandlesMove` | nothing | through `StepWalk.lean` (inferred) |
-| R2e | 1950 | `ConcurrencyProof/HolderOrder.lean` | `HoldersKeepOrder` | `StatementUsesOrdered`, `HandlesMove`; it uses the theorems of R1 and R2a | no (inferred) |
+| R2e | 1950 | `ConcurrencyProof/HolderOrder.lean` | `HoldersKeepOrder`, proved | nothing; it uses the theorems of R1, R2a, R2b and R2d | no (inferred) |
 | E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, in `FrameSample.lean`, two steps built side by side (`Pair`), on which F1 and F3 build, the whole conclusion of `FrameRepeatsFor` for a start, which F3 uses, and, as a trial, that for a share, which F2 deletes where it does not use it | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
 | X | 832 | `ConcurrencyProof/Exchange.lean`, `IndependentReads.lean`, `StepKeeps.lean`, `WordAccess.lean`, `StepOrders.lean`, `StepCounts.lean` | `OrdersReadBack`, proved; `StepsExchange` and `StepsExchangeDiamond` as `stepsExchange_of` and `stepsExchangeDiamond_of`; the clause of `StepLabel.Independent` on the words a step claims | for the two exchanges alone, `FrameRepeats` and `EventsStayWithTheirStrand`; it uses the theorems of E, I and W and `FrameFromEvents` | yes, in `StepKeeps.lean` for what a strand's record keeps, in `WordAccess.lean` for the accesses at an empty word, and in `StepCounts.lean` for the ordered effects, the split E shares |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
@@ -2734,7 +2734,9 @@ and the next statement on the object is ordered after the first alone. The
 form without the restriction is false of `frozenThroughState`
 (`Fixtures/RacePartCases.lean`).
 
-What follows is a proposal for the two open statements; sizes are guesses.
+What follows is the proposal made for the two statements before their proofs;
+sizes are guesses. How the proofs go is in [1949.md](LEAN-L12/1949.md) and
+[1950.md](LEAN-L12/1950.md).
 
 `HandlesMove` (#1949, 900 to 1,300 lines) takes no premise.
 
