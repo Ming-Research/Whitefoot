@@ -795,11 +795,35 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
+/-- The places a reference with a target in the root `root` is taken from, each with its
+type: that of the root, where no parameter's reference gives it, and each that a root with
+a valid binding refers to, where its version has a known place and selects a target in
+`root` too. -/
+def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String) :
+    List (Place × σ.Ty) :=
+  let memo := evalAll σ v st
+  (match st.formal? root, a.place root, (st.rootVer root).bind st.tyOf with
+    | none, some p, some ty => [(p, ty)]
+    | _, _, _ => []) ++
+  st.roots.flatMap fun (r, ver) =>
+    match contentIn memo ver, (st.tyOf ver).bind σ.referent,
+        (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
+    | some h, some ty, [t] =>
+      if ((a.place r).any fun p => σ.refValid a.history p.root) && st.placesKnown ver && t.root == root
+      then h.typedPlaces ty else []
+    | _, _, _ => []
+
 /-- A reference value that no binding of the state holds resolves in the store as one of
-a binding does (`SelectedSource`). -/
-def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) : Prop :=
+a binding does (`SelectedSource`), and steps of types lead to each place it holds from
+one it is taken from (`rootSpots`). The target of a reference that a loop's header saved
+says only that it lies somewhere below, so without the steps a write could pass that
+follows one of a whole variant above the place. -/
+def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Prop :=
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
-    st.tyOf (st.canon ref) = some t → σ.referent t = some ty → SelectedSource σ st v s ref h ty
+    st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
+    ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+      targetAt σ st v a.store t h ty = true ∧
+      ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -813,9 +837,9 @@ store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
 version gives. The elements a run is formed of are slots of what it is taken of
 (`TakesSlots`). A write through a reference no binding holds, such as one of the
-run of an element's place, asks that it resolves still (`TemporaryResolves`):
-`referenceValid` asks of it only that it has a content, whatever was written since
-it was formed. A branch edge is taken where the
+run of an element's place, asks that it resolves still and that steps of types lead to
+it still (`TemporaryResolves`): `referenceValid` asks of it only that it has a content,
+whatever was written since it was formed. A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
@@ -849,7 +873,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
-      TemporaryResolves σ st v a.store ref
+      TemporaryResolves σ st v a ref
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧

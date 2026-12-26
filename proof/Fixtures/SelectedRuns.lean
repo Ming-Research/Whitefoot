@@ -145,6 +145,14 @@ private def programs : List (String × String) := [
   ("an exchange of an element of a part with one of a run", program rowDecl
     ["  let s = make_row(first: 1_u64);", "  let r = &s.cells;", threes, "  let i = 1_u64;",
      "  swap(first: &r^[i], second: &v[1_u64..3_u64][0_u64]);", "  let e = r^[1_u64];", "  let g = e;"]),
+  ("an exchange with a field of a reference a loop binds again", program pairDecl
+    ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let t = Pair(left: 3_u64, right: 4_u64);", "  let k = 5_u64;",
+     "  let p = &k;", "  let r = &s;", "  for (i in 0_u64..2_u64) {", "    swap(first: p, second: &r^.right);", "    set r = &t;",
+     "  }", "  let e = r^.right;", "  let g = e;"]),
+  ("an element of a run of a reference a loop binds again updated in place", program bumpedDecl
+    [threes, "  let w = array_filled::<u64, 3>(value: 2_u64);", "  let r = &v;", "  for (i in 0_u64..2_u64) {",
+     "    set r^[1_u64..3_u64][0_u64] = bumped(current: r^[1_u64..3_u64][0_u64]);", "    set r = &w;", "  }",
+     "  let e = r^[1_u64];", "  let g = e;"]),
   ("an element of a run updated in place", program bumpedDecl
     [threes, "  let p = &v[1_u64];", "  set v[1_u64..3_u64][0_u64] = bumped(current: v[1_u64..3_u64][0_u64]);", "  let e = p^;",
      "  let g = e;"]),

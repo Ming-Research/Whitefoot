@@ -384,5 +384,6 @@ import Fixtures.SelectedRuns
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.EndedTemporaries
+import Fixtures.TemporaryWays
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays

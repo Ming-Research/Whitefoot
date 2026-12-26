@@ -1387,13 +1387,6 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
     | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
     | _ => False
 
-/-- The places a reference to the type `ty` selects, each with the type of what
-it holds. -/
-def Held.typedPlaces {σ : StateSetting} (ty : σ.Ty) : Held → List (Place × σ.Ty)
-  | .owned _ => []
-  | .ref p _ => [(p, ty)]
-  | .range _ es _ => (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el)
-
 /-- The places an activation begins with are ones that steps of types lead to: with a
 type for each root of the store, each parameter's binding has a root to itself, of the
 parameter's type, and what is passed for a reference parameter `x` refers to places
