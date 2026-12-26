@@ -109,6 +109,7 @@ theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
       whole := fun e => absurd e first }⟩
     · unfold sourceRowOf sourceRowWith
       simp only [caller, fn_, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
+      rfl
     · unfold symEdgesOf
       simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
       rfl

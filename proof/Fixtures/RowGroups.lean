@@ -15,10 +15,11 @@ namespace RowGroups
 open Kernel Fixture DeclaredPlaces
 
 /-- The groups of these points of a function. -/
-def groupsOf (text : String) (fn : String) (points : List (SPos × Nat)) : List RowGroup :=
+def groupsOf (text : String) (fn : String) (points : List (SPos × Nat)) (prm : RowParams := DeclaredPlaces.params) :
+    List RowGroup :=
   (treeOf text).toList.flatMap fun tree =>
     points.map fun (pos, phase) =>
-      pointGroup DeclaredPlaces.params (declaredParams tree none) (readSource tree) { fn, pos, phase }
+      pointGroup prm (declaredParams tree none) (readSource tree) { fn, pos, phase }
 
 -- A call; both rows of a part's move; an expression of its own.
 #guard groupsOf ArrivalMoments.parted "main" [([0], 0), ([0], 1), ([1], 0), ([2], 0), ([2], 11), ([3], 0)] ==
@@ -39,7 +40,8 @@ def groupsOf (text : String) (fn : String) (points : List (SPos × Nat)) : List 
 #guard groupsOf ArrivalMoments.partPropagated "go" [([4], 0), ([4], 11)] == [.taking, .returning]
 -- A returned list whose first expression is a value and whose second makes an
 -- object: the first expression's row and the return of them all.
-#guard groupsOf FunctionEnds.madeText "go" [([0], 0), ([0], 22), ([0], 17)] == [.returning, .taking, .returning]
+#guard groupsOf FunctionEnds.madeText "go" [([0], 0), ([0], 22), ([0], 17)] (LeavingAtomic.withVariants []) ==
+  [.returning, .taking, .returning]
 
 /-- The groups of these points of the first case's `main`: an object's
 creation, a start, an atomic statement's entry, end and completion. -/
