@@ -92,16 +92,15 @@ def follows (at_ : Place) (now : Owned) : Bool × Bool :=
       sameHeld (w.own "H w^") (rootContent entering (arrival at_ now) "w^"),
     versionsFollow nodes atHeader w (arrival at_ now))
 
-#eval (entering.WellFormed, loop.formedIn entering [input], atHeader.actsFormed body, input.WellFormed,
-  entering.locations (fun _ => none) "e", repr loop.writes)
-#eval (problems input (kid root) (content 1 9 3) (valued (kid root) before),
-  problems atHeader (kid root) (content 1 9 3) (valued (kid root) (content 1 9 3)))
-#eval (problems input (kid (kid root)) (content 1 2 9) (valued (kid (kid root)) before),
-  problems atHeader (kid (kid root)) (content 1 2 9) (valued (kid (kid root)) (content 1 2 9)))
--- The saved reference is an element of the run's storage.
-#eval follows (kid root) (content 1 9 3)
--- The saved reference is an element of that element's own array.
-#eval follows (kid (kid root)) (content 1 2 9)
+#guard entering.WellFormed && loop.formedIn entering [input] && atHeader.actsFormed body && input.WellFormed &&
+  entering.locations (fun _ => none) "e" == [element] &&
+  loop.writes.contains ("w^", { path := [.field "kids", .index "*", .field "f"] })
+-- The saved reference is an element of the run's storage: the header's
+-- version follows the store.
+#guard follows (kid root) (content 1 9 3) == (true, true)
+-- The saved reference is an element of that element's own array: all that is
+-- asked holds, and the header's version does not follow the store.
+#guard follows (kid (kid root)) (content 1 2 9) == (true, false)
 
 end HeaderPartsSaved
 
