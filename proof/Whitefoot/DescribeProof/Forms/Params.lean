@@ -310,8 +310,11 @@ theorem params_own {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
   | some pl =>
     rw [found] at mem
     obtain ⟨mem, named⟩ := List.mem_filter.1 mem
-    obtain ⟨pks, rfl⟩ := node_of_prod (by decide) (eq_of_beq (List.find?_some found))
-    obtain ⟨ks, rfl⟩ := node_of_prod (by decide) (eq_of_beq named)
+    have list : (pl.prod == "param_list") = true := List.find?_some (p := fun k : Tree => k.prod == "param_list") found
+    have list : pl.prod = "param_list" := eq_of_beq list
+    have named : node.prod = "param" := eq_of_beq named
+    obtain ⟨pks, rfl⟩ := node_of_prod (by decide) list
+    obtain ⟨ks, rfl⟩ := node_of_prod (by decide) named
     have inside := List.mem_of_find?_eq_some found
     obtain ⟨t, rest, rfl, ident⟩ := param_ident (shapes_kid (shapes_kid declShapes inside) mem)
     have eq : t.text = p := Option.some.inj eq
