@@ -11,8 +11,8 @@ the two orders form by form, and `LEAN-L8/1911.md` says how each part is to be
 proved.
 
 - `ExpressionsTakeActs`: one walk, from an arrival part of the way along an edge
-  (#2153), and the walk of a call's arguments (#2154).
-- `ReferencesSelect` (`DescribeStatements.lean`, #2096): one reference.
+  (#2181, #2182), and the walk of a call's arguments (#2154).
+- `ReferencesSelect` (`DescribeStatements.lean`, #2161): one reference.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
   versions still follow the store after an act that changes it.
 - `FormsTakeActs`: each form of a statement, from those before it. It is cut
@@ -282,7 +282,7 @@ structure KeepsComplete (s t : Store) : Prop where
   references : ∀ r h, t.root? r = some h → h.targets.isNone = false → s.root? r = some h
   leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
 
-/-! ## Evaluation (#2153, #2154) -/
+/-! ## Evaluation (#2181, #2182, #2154) -/
 
 /-- Each walk takes its acts. A walk of a strand's row is one the row came to
 stand before, with the records `acc` (`RowPrefix`), and the complete values the

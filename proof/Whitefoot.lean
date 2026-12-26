@@ -1362,6 +1362,7 @@ import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Consumed
 import Whitefoot.ViewsProof.Constants
 import Whitefoot.ViewsProof.Positions
+import Whitefoot.ViewsProof.PositionWords
 import Whitefoot.ViewsProof.Covered
 import Whitefoot.ViewsTyped
 import Whitefoot.ViewsProof.Formed
@@ -1474,7 +1475,6 @@ import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.RootTypes.Kept
 import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.DescribeProof.RootTypes.Code

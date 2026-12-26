@@ -21,15 +21,16 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
 
 1. `AcceptedCodeFormed` (#1910): the symbolic code of an accepted program is
    formed. `DescribeProof/Formed.lean` proves it.
-2. `RowTakesActs`, `WaysKept` (#2136), `ReferencesSelect`, `ClauseReadsAvailable` and
-   `AcceptedOperationsDefined`: a row executed is a symbolic run over the acts
-   of its edge, a stop for a reason of an operation's is a run up to a site
+2. `RowTakesActs`, `WaysKept` (#2136), `ReferencesSelect`, `ReferentsTyped`,
+   `ClauseReadsAvailable` and `AcceptedOperationsDefined`: a row executed is a
+   symbolic run over the acts of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, an activation's beginning and
    its calls keep the ways to what its references select, each live reference has
-   one selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first into parts (#2096, #2010, #2025, #2026, #2033, #2153 and #2154),
-   `ClauseReadStatements.lean` the third (#2028 to #2030), and the last is
-   #2002, proved in `DescribeProof/Operations.lean`.
+   one selected target and refers to values of its type, and what the clauses read is
+   there. `RowActsStatements.lean` divides `RowTakesActs` into parts (#2161, #2010,
+   #2025, #2026, #2154, #2181 and #2182),
+   `ClauseReadStatements.lean` divides `ClauseReadsAvailable` (#2028 to #2030), and
+   `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
    the entry and the continuation say. `EntryReturnStatements.lean` divides it
    into four parts (#1992 to #1995), three of which take that a call's writes
@@ -1086,10 +1087,10 @@ permission. `apart` says that the function's row and contract hold two places
 apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
 they do for the elements a range still has where its window lost others
 (`RowRangesApartHoldsAt`). `writes` says that chapters 7 and 9 list each write the acts make
-through a reference (`WriteActsListed`; #2081), without which neither the validity
+through a reference (`WriteActsListed`; #2170), without which neither the validity
 of that reference nor the row's entry for the write says anything of the act.
 `regions` says that the regions a state reads of a parameter are the paths
-chapter 9 compares (`RegionsListed`; #2081), and `ends` that none goes on after a
+chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
 (`AllSelectionsEnd`; #2090 takes the condition away). `runs` says that a point is
 one node in the views of chapters 7 and 9, which read one value for a symbol there
@@ -1392,8 +1393,9 @@ the arrival `a0` in the state `st` to `a`, under a valuation they admit.
 - `held`: a valid binding of the state holds it (`heldReferenceValid`, `State.holdersOf`).
 - `made`: one of the acts gave it its name (`Act.givesReference`), and no act
   since ends it. An act that takes a part or a run of a reference takes it of one
-  that is live there. That is asked here because an act reads an unheld
-  reference's validity of the history alone, which no act constrains for it.
+  that is live there. That is asked here because `refPart` and `sliceAt` count an
+  unheld reference whatever has happened since it was formed (`referenceValid`), and
+  `rangeAt` reads its validity of the history alone, which no act constrains for it.
 
 A reference that an act of the edge made and a later one ended is not live: a
 block whose last statement puts a reference to its own binding into an outer one
@@ -1530,7 +1532,7 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine 
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty
 
-/-- #2096. It is to be proved from what an act leaves of the history
+/-- #2161. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelect : Prop :=
@@ -1555,7 +1557,7 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine Sou
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
-/-- #2096. It takes from `ReferencesSelect` where a reference refers to, and from
+/-- #2161. It takes from `ReferencesSelect` where a reference refers to, and from
 `SourceRootsTyped` that an argument is of the type of the part it refers to. -/
 def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →

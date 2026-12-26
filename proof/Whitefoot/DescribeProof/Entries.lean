@@ -8,7 +8,8 @@ import Whitefoot.DescribeProof.StartedCalls
 
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
-take, `ReferencesSelect`, `ReturnedReferencesValid` and `StartedCallsPrecede`. The first arrival
+take, `WaysKept`, `ReferencesSelect`, `ReturnedReferencesValid` and
+`StartedCallsPrecede`. The first arrival
 of an activation reads the machine it arrives in (`first_reading`). An
 activation that arrives again after a point that makes a call left that point
 by a row (`left_from`, `left_row`), and the row's control says which part
