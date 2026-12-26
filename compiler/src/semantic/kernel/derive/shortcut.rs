@@ -156,6 +156,7 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
         rules: Vec::new(),
         conditions: Vec::new(),
         named: Vec::new(),
+        unlisted: false,
     })
 }
 
