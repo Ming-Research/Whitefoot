@@ -319,6 +319,25 @@ fn a_clause_the_compiler_does_not_judge_stops_as_unsupported() {
     stops("product no clause reads", &generic(&format!("{product}  requires x <= 9_u64;\n"), ""));
 }
 
+/// [REL-3, REL-6] a type's invariant that the new checker has no form of stops
+/// the declaration there, before a later one is judged without its fact: one
+/// neither formation forms, at the generic struct's symbolic instance, and one
+/// the active formation forms.
+#[test]
+fn a_type_s_unformed_invariant_stops_before_a_later_read_is_judged() {
+    let product = format!(
+        "struct Row<const n: u64> {{\n  cells: Array<u64, n>;\n  at: u64;\n  invariant scaled(v): n * v.at < n;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}}\n\n{}",
+        unit_fn("keep", "row: Row<4>", "", "")
+    );
+    let equality = "struct Held {\n  rows: Array<Array<u32, 5000>, 4>;\n  row: Array<u32, 5000>;\n  cells: Array<u64, 4>;\n  at: u64;\n  invariant(v): forall zero(k in 0_u64..4_u64) when v^.rows[k] == v^.row: v^.cells[k] == 0_u64;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}\n".to_owned();
+    for (stated, items) in [("invariant scaled(v)", product), ("invariant(v): forall zero", equality)] {
+        stops(stated, &items);
+        let source = program(&items);
+        let failure = judge(&source, RuleSet::Draft).expect_err(stated);
+        assert!(source[super::span(&failure)].starts_with(stated), "{failure}");
+    }
+}
+
 /// [FN-4] a binding whose formal or actual states a form only the new
 /// formation forms, or whose formal states a range clause, stops as
 /// unsupported: the implication between the two contracts is not judged yet.
