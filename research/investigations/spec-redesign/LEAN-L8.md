@@ -4272,10 +4272,9 @@ A payload step in a changed place names a part only where the value holds the
 step's variant, for a known place and below a tail alike: a write through one
 variant leaves what is read through another variant unchanged. The value holds
 the written variant when the write is made, and a change of the variant is a
-write of the whole enum, a changed place of its own. The draft does not state
-this reading yet. OWN-7 calls the payloads of two variants overlapping, and
-STATE-3 says what a read after a write gives only at or below the written
-place, above it, or disjoint from it.
+write of the whole enum, a changed place of its own. STATE-3 states this
+reading, and OWN-7 still has the payloads of two variants overlap, for
+validity and for permission.
 
 `Arrive.passes` gives the header an edge passes, the state that enters its
 loop and the state the edge brings there, each a point with its acts.

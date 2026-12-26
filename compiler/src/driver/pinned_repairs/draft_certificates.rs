@@ -2,8 +2,9 @@
 //! answers print under the draft's rules [`crate::RuleSet::Draft`] [PAR-3,
 //! PRF-1]: a pair of accesses refuted, with its one repair carried out as
 //! written; one not proved apart, which offers none (decision
-//! `separation-repairs-only-for-refuted-pairs`); and steps the target does not
-//! need. PAR-3 is cited by its active id.
+//! `separation-repairs-only-for-refuted-pairs`); steps the target does not
+//! need; and a step whose product with an iteration's number the loop's body
+//! does not form where it begins. PAR-3 is cited by its active id.
 
 use super::RepairPair;
 
@@ -74,7 +75,10 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "RANGE-5",
         sentences: &[
             "]: UndischargedApart\n",
-            "\n  pair: the read `cells^.inner[0_u64]` (line 8) and the write `set cells^.inner[k] = cells^.inner[0_u64];` (line 8) of another iteration\n",
+            // The first access is the lower iteration's: a read of element 0
+            // there is apart from each later write, a write there is not
+            // from a later read.
+            "\n  pair: the write `set cells^.inner[k] = cells^.inner[0_u64];` (line 8) and the read `cells^.inner[0_u64]` (line 8) of another iteration\n",
             "\n  disposition: Unproved\n",
         ],
         // A control: the same loop reading its own element.
@@ -133,6 +137,63 @@ fn main() -> status: std::process::ExitStatus pure {
     }
   ) {
     set out^[k] = k;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-certificate-product-of-an-iteration.wf",
+        rejected: br#"fn mark(bits: &[u64], words: u64, count: u64) -> result: unit writes(bits) contract {
+  requires 1_u64 <= words;
+} {
+  for (
+    i in 0_u64..count,
+    apart(a, b) {
+      use words times (a + 1_u64 <= b);
+    }
+  ) {
+    if words <= 1000_u64 {
+      if i <= 1000_u64 {
+        let start = words * i;
+        if start < bits^.len {
+          set bits^[start] = i;
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "PRF-1",
+        sentences: &[
+            "]: RejectedCertificate\n",
+            "\n  condition: the product of the multiplicity with the step's term 1 is the result of no exact multiplication of the multiplicity and the loop's binder in the loop's body with its domain derived where the body begins\n",
+            "\n  mechanical_fix: compute the product of `words` with the loop's binder in a `let` of the loop's body, with both bounded before the loop or in its header so that the product is proved within its type where the body begins\n",
+        ],
+        repaired: &[br#"fn mark(bits: &[u64], words: u64, count: u64) -> result: unit writes(bits) contract {
+  requires 1_u64 <= words;
+  requires words <= 1000_u64;
+  requires count <= 1000_u64;
+} {
+  for (
+    i in 0_u64..count,
+    apart(a, b) {
+      use words times (a + 1_u64 <= b);
+    }
+  ) {
+    let start = words * i;
+    if start < bits^.len {
+      set bits^[start] = i;
+    }
   }
   return unit;
 }

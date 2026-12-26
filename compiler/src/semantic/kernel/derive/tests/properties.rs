@@ -354,6 +354,60 @@ fn sorted(verdict: Verdict) -> Verdict {
     }
 }
 
+/// `problem` with its literals, choices, alternatives and rules in other
+/// orders and its atoms under other names.
+fn reordered(stream: &mut Stream, problem: &Problem) -> Problem {
+    let renaming = Renaming::shuffled(stream, problem.atoms.len());
+    let mut other = Problem {
+        conditions: Vec::new(),
+        atoms: renaming.atoms(&problem.atoms),
+        given: problem
+            .given
+            .iter()
+            .map(|given| Given {
+                literal: renaming.literal(&given.literal),
+                reaches: given.reaches,
+            })
+            .collect(),
+        choices: problem
+            .choices
+            .iter()
+            .map(|choice| Choice {
+                alternatives: choice
+                    .alternatives
+                    .iter()
+                    .map(|alternative| alternative.iter().map(|literal| renaming.literal(literal)).collect())
+                    .collect(),
+                join: choice.join.as_ref().map(|join| JoinChoice {
+                    join: join.join,
+                    order: join.order,
+                    names: join.names.iter().map(|atom| renaming.to[*atom as usize]).collect(),
+                }),
+            })
+            .collect(),
+        rules: problem
+            .rules
+            .iter()
+            .map(|rule| Rule {
+                condition: rule.condition.clone(),
+                under: rule.under,
+                guards: rule.guards.iter().map(|literal| renaming.literal(literal)).collect(),
+                conclusions: rule.conclusions.iter().map(|literal| renaming.literal(literal)).collect(),
+            })
+            .collect(),
+        named: Vec::new(),
+    };
+    shuffle(stream, &mut other.given);
+    shuffle(stream, &mut other.choices);
+    shuffle(stream, &mut other.rules);
+    for choice in &mut other.choices {
+        if choice.join.is_none() {
+            shuffle(stream, &mut choice.alternatives);
+        }
+    }
+    other
+}
+
 /// [DER-1] step 4: "the order of steps, items and cases does not change the
 /// outcome", and the joins an open
 /// outcome names are those undecided once the root is probed. The decision
@@ -370,58 +424,68 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
         contradictory += usize::from(verdict == Verdict::Contradictory);
         named += usize::from(matches!(&verdict, Verdict::Open { undecided } if !undecided.is_empty()));
         for _ in 0..2 {
-            let renaming = Renaming::shuffled(&mut stream, problem.atoms.len());
-            let mut other = Problem {
-                conditions: Vec::new(),
-                atoms: renaming.atoms(&problem.atoms),
-                given: problem
-                    .given
-                    .iter()
-                    .map(|given| Given {
-                        literal: renaming.literal(&given.literal),
-                        reaches: given.reaches,
-                    })
-                    .collect(),
-                choices: problem
-                    .choices
-                    .iter()
-                    .map(|choice| Choice {
-                        alternatives: choice
-                            .alternatives
-                            .iter()
-                            .map(|alternative| alternative.iter().map(|literal| renaming.literal(literal)).collect())
-                            .collect(),
-                        join: choice.join.as_ref().map(|join| JoinChoice {
-                            join: join.join,
-                            order: join.order,
-                            names: join.names.iter().map(|atom| renaming.to[*atom as usize]).collect(),
-                        }),
-                    })
-                    .collect(),
-                rules: problem
-                    .rules
-                    .iter()
-                    .map(|rule| Rule {
-                        condition: rule.condition.clone(),
-                        under: rule.under,
-                        guards: rule.guards.iter().map(|literal| renaming.literal(literal)).collect(),
-                        conclusions: rule.conclusions.iter().map(|literal| renaming.literal(literal)).collect(),
-                    })
-                    .collect(),
-                named: Vec::new(),
-            };
-            shuffle(&mut stream, &mut other.given);
-            shuffle(&mut stream, &mut other.choices);
-            shuffle(&mut stream, &mut other.rules);
-            for choice in &mut other.choices {
-                if choice.join.is_none() {
-                    shuffle(&mut stream, &mut choice.alternatives);
-                }
-            }
+            let other = reordered(&mut stream, &problem);
             assert_eq!(sorted(other.decide().0), verdict, "{problem:#?}\nreordered {other:#?}");
         }
     }
     assert!(contradictory > 200 && named > 100, "{contradictory} contradictory, {named} naming joins");
+}
+
+/// [DER-1] step 4: a value read from two versions, as in the Lean model's
+/// `dupRead`, has one outcome in every order. The join's choice is refuted
+/// where a comparison names `t`, a value its inputs name, and stays undecided
+/// where none does: the pair of reads of the version 20 names `i` and `j`,
+/// never the `t` that the other read of that value is at.
+#[test]
+fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
+    let [chosen, i, j, m, g, y, first_passed, second_passed] = [0, 1, 2, 3, 4, 5, 6, 7];
+    let [t, p, at_t, at_i] = [8, 9, 10, 11];
+    let read = |base: u32, subscript: AtomId| AtomKind::Read { base, subscripts: vec![x(subscript)] };
+    let mut atoms = plain(8);
+    atoms.extend([read(30, m), read(31, m), read(40, t), read(20, i), read(20, j)]);
+    let within = |atom: AtomId| [Literal::at_most(&c(0), &x(atom)), Literal::at_most(&x(atom), &c(10))];
+    // The join's bound, what the two reads of one value say, and the ranges
+    // reach nothing; the goal's negation does.
+    let mut unreached = vec![Literal::at_most(&x(chosen), &c(-1)), Literal::equal(&x(at_t), &x(at_i))];
+    unreached.extend(within(first_passed));
+    unreached.extend(within(second_passed));
+    let problem = Problem {
+        conditions: Vec::new(),
+        atoms,
+        given: std::iter::once(Given { literal: Literal::at_most(&c(1), &x(g)), reaches: true })
+            .chain(unreached.into_iter().map(|literal| Given { literal, reaches: false }))
+            .collect(),
+        choices: vec![
+            Choice {
+                alternatives: vec![vec![Literal::equal(&x(t), &x(p))], vec![Literal::at_most(&c(1), &c(0))]],
+                join: None,
+            },
+            Choice {
+                alternatives: vec![
+                    vec![Literal::equal(&x(chosen), &x(first_passed))],
+                    vec![Literal::equal(&x(chosen), &x(second_passed))],
+                ],
+                join: Some(JoinChoice { join: 7, order: 0, names: vec![t] }),
+            },
+        ],
+        rules: vec![Rule {
+            condition: Vec::new(),
+            under: None,
+            guards: vec![Literal::at_most(&x(y), &c(0))],
+            conclusions: vec![Literal::at_most(&x(chosen), &x(y))],
+        }],
+        named: Vec::new(),
+    };
+    let mut unnamed = problem.clone();
+    unnamed.choices.remove(0);
+    let mut stream = Stream(0x0470_d0b1);
+    for (problem, expected) in [(problem, Verdict::Contradictory), (unnamed, Verdict::Open { undecided: vec![7] })] {
+        assert_eq!(sorted(problem.decide().0), expected);
+        for _ in 0..200 {
+            let other = reordered(&mut stream, &problem);
+            assert_eq!(sorted(other.decide().0), expected, "{problem:#?}\nreordered {other:#?}");
+        }
+    }
 }
 
 /// [DER-1, STATE-1] the decision finds a problem contradictory only where
