@@ -415,7 +415,8 @@ carried by a control came from, before considering any particular program.
 A self-tail transfer goes to the entry of the function that holds it and owes
 the releases of a return there [FN-10]. A start of a supplied function takes
 the walk of the instance its call names. No row of the construct table
-launches a site. -/
+launches a site. An atomic statement's header is read at a statement of that
+form. -/
 def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
   | .start entry args dest _ walk =>
@@ -424,7 +425,8 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (
           walk = if dest.isNone then prm.resultRelease q f else none) ∨
         ∃ caller at_ t e, prm.target caller at_ = some t ∧ entry = mk e [] ∧
           walk = if dest.isNone then some t.release else none)
-  | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
+  | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act ∧
+      ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧ pi.stmt.prod = "atomic_stmt"
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail entry _ rel => ∃ f, src.fn? pt.fn = some f ∧ entry = mk (entryWith f).1 (entryWith f).2 ∧
@@ -472,7 +474,8 @@ private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P
     (fn : src.fn? pt.fn = some f)
     (header : ∀ x target ro, pi.stmt.prod = "atomic_stmt" → atomicTargets pi.stmt = [(x, target)] →
       prm.readOnlyTarget src at_ 0 = some ro →
-      atomicHeader prm src at_ act pi x ro = atomicHeaderBy info prm src pt act)
+      atomicHeader prm src at_ act pi x ro = atomicHeaderBy info prm src pt act ∧
+        ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧ pi.stmt.prod = "atomic_stmt")
     (h : Control.FromStmt mk prm src at_ act f pi c) : Control.FromSource mk prm src info pt act c := by
   cases c
   case start =>
@@ -481,7 +484,8 @@ private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P
     · exact ⟨owned, Or.inr supplied⟩
   case atomicBegin =>
     obtain ⟨x, target, ro, kind, targets, access, eq⟩ := h
-    exact eq.trans (header x target ro kind targets access)
+    obtain ⟨same, stands⟩ := header x target ro kind targets access
+    exact ⟨eq.trans same, stands⟩
   case tail => exact ⟨f, fn, h⟩
   all_goals exact h
 
@@ -691,7 +695,8 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
         rw [row]
         apply (stmtRow_origin_and_joins mk prm src info pt act f pi).mono
         rintro c ⟨origin, joins⟩
-        refine ⟨origin.fromSource hf fun _ _ _ _ targets access => header_eq hf hi targets access, ?_⟩
+        refine ⟨origin.fromSource hf fun _ _ _ kind targets access =>
+          ⟨header_eq hf hi targets access, f, pi, hf, hi, kind⟩, ?_⟩
         cases c
         case join => exact ⟨f, hf, joins⟩
         case joinOne =>
@@ -765,7 +770,7 @@ theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : R
   intro ctl h
   cases ctl
   case atomicBegin =>
-    have eq : _ = atomicHeaderBy info prm src pt act := h
+    have eq : _ = atomicHeaderBy info prm src pt act := h.1
     show _ = []
     rw [eq]
     exact atomicHeaderBy_words info prm src pt act

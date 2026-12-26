@@ -1,13 +1,13 @@
-import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.Realizes
 
 /-!
 # No strand of a realized program stands at a member's point
 
 A row that begins an overlap site realizes no node (`controlMatches`), so an
-execution of a program whose rows realize its bodies (`RealizesProgram`) begins
-no site, and each frame of it stands at a point of the source with no caller,
-or at the point where a counted loop would launch its iterations
+execution of an accepted program whose rows realize its bodies
+(`RealizesProgram`) begins no site, and each frame of it stands at a point of
+the source with no caller, or at the point where a site would be launched
 (`RowReasons.Bare`). There a frame's statement is read in the frame's own
 activation (`plainPoints`). It holds only while no body has a node for a site.
 -/
@@ -16,7 +16,7 @@ namespace Kernel
 
 namespace PlainPoints
 
-variable {Ty : Type} [DecidableEq Ty]
+variable {Ty : Type} [DecidableEq Ty] {ty : SourceTyping}
 
 /-- The row that begins an overlap site realizes no node. -/
 theorem overlap_unrealized {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
@@ -39,15 +39,21 @@ theorem overlap_unrealized {P : Type} {tc : TypeCells Ty} {val : Valuation} {pro
     have never : false = true := control
     cases never
 
-/-- Each row a strand of a realized program runs at such a point goes on at
-such points. -/
-theorem rows_plain {c : SiteCode} {env : Env} (texts : ReaderTexts c.base.params c.base.source) {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : SourcePt → Option (Nat × Nat)}
+/-- Each row a strand of an accepted and realized program runs at such a point
+goes on at such points. -/
+theorem rows_plain {c : SiteCode} {env : Env} (accepts : sourceRejections c.base.params c.base.source ty = [])
+    (formed : SitesFormed c) (follow : SitesFollow c) (texts : ReaderTexts c.base.params c.base.source)
+    {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+    {nodeOf : SourcePt → Option (Nat × Nat)}
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val) :
     SourceStops.RowsRunSettled c env (RowReasons.Bare c) := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
   intro m s st f store events k run point row
   obtain ⟨fn, j, _, step, _⟩ := steps m s st f run
+  have good : c.Good f.point := by
+    obtain ⟨reach, _, found, _, _, _, frames⟩ := run
+    exact (SourceStops.settled (siteCode_rowsSettle accepts formed follow texts) reach st
+      (List.mem_of_find?_eq_some found)).1 f (by rw [frames]; exact List.mem_cons_self)
   rw [row] at step
   cases site : c.siteAt f.point with
   | none =>
@@ -56,10 +62,11 @@ theorem rows_plain {c : SiteCode} {env : Env} (texts : ReaderTexts c.base.params
       · exact plain
       · rw [site] at launched
         cases launched
-    have ends : RowEnds (Control.Settled (RowReasons.Bare c)) Fine (Code.rowAt c f.point f.act) := by
-      show RowEnds (Control.Settled (RowReasons.Bare c)) Fine (c.rowAt f.point f.act)
+    have ends : RowEnds (Control.Settled (RowReasons.Bare c)) RowFine (Code.rowAt c f.point f.act) := by
+      show RowEnds (Control.Settled (RowReasons.Bare c)) RowFine (c.rowAt f.point f.act)
       simp only [SiteCode.rowAt, site, plain]
-      exact RowReasons.plainRow_ends texts plain f.act
+      exact RowReasons.plainRow_ends texts plain (fun _ _ _ fn info rows =>
+        SourceJoins.rows_stand accepts texts (SourceJoins.good_steady good plain) fn info rows) f.act
     exact ends.exec row
   | some at_ =>
     have begins : (Code.rowAt c f.point f.act : Row SourcePt) =
@@ -67,18 +74,23 @@ theorem rows_plain {c : SiteCode} {env : Env} (texts : ReaderTexts c.base.params
       show c.rowAt f.point f.act = _
       simp only [SiteCode.rowAt, site]
     rw [begins] at row
-    unfold siteRow at row
-    repeat' split at row
-    all_goals simp only [execRow] at row
-    all_goals cases row
-    all_goals exact (overlap_unrealized step).elim
+    rcases own_execRow_finishes _ (RowReasons.siteRow_controls site f.act) row with ⟨_, _, _, rfl⟩ | ⟨refs, rfl, there⟩
+    · exact (overlap_unrealized step).elim
+    · have outside : f.point.inside = none := by
+        rcases point with plain | ⟨_, _, role, _⟩
+        · simp only [SourcePt.inside, plain]
+        · simp only [SourcePt.inside, role]
+      rw [outside] at there ⊢
+      show RowReasons.Bare c _
+      exact Or.inr ⟨_, refs, rfl, there⟩
 
 end PlainPoints
 
-/-- Every frame of a machine of an execution of a realized program stands at a
-point that is no member's call, so that its statement is read in the frame's
-own activation. -/
-theorem plainPoints {Ty : Type} [DecidableEq Ty] {c : SiteCode} {env : Env}
+/-- Every frame of a machine of an execution of an accepted and realized program
+stands at a point that is no member's call, so that its statement is read in the
+frame's own activation. -/
+theorem plainPoints {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : SiteCode} {env : Env}
+    (accepts : sourceRejections c.base.params c.base.source ty = []) (formed : SitesFormed c) (follow : SitesFollow c)
     (texts : ReaderTexts c.base.params c.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : OwnProgram Ty} {nodeOf : SourcePt → Option (Nat × Nat)}
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val)
@@ -86,7 +98,8 @@ theorem plainPoints {Ty : Type} [DecidableEq Ty] {c : SiteCode} {env : Env}
     ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.readAct = f.act := by
   intro st mem f frame
   have entry : RowReasons.Bare c (Code.entry c) := .inl c.entry_caller
-  have point := (SourceStops.settled_of_run entry (PlainPoints.rows_plain texts real) reach st mem).1 f frame
+  have rows := PlainPoints.rows_plain accepts formed follow texts real
+  have point := (SourceStops.settled_of_run entry rows reach st mem).1 f frame
   show (f.point.callAct?).getD f.act = f.act
   rcases point with plain | ⟨_, _, launched, _⟩
   · simp only [SourcePt.callAct?, plain, Option.getD_none]

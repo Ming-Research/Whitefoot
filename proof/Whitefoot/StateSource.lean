@@ -599,7 +599,7 @@ def updateActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : Declare
 /-- The statement positions of a function's body, each before the positions
 in its own blocks. -/
 def fnPositions (f : SourceFn) : List SPos :=
-  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
+  bodyPositions f.body
 
 /-- Where the reference binding `r` gets its reference, and the place that
 refers to, with the payload step below it an arm's binder takes. A `let`
