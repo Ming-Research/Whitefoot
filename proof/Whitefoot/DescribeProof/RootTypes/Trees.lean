@@ -40,12 +40,13 @@ theorem Each.leaf {P : Tree → Prop} {t : Tok} (here : P (.leaf t)) : Each P (.
   exact here
 
 /-- What the lexer and the grammar give a node: a word does not start with
-`#`, a node with a range tail writes a bracket and an atom before it, and only
-a place has a base. -/
+`#`, a node with a range tail is a place's step, which writes a bracket and an
+atom before it, only a place has a base, and what follows it there are steps. -/
 def Fit : Tree → Prop
   | .leaf t => t.text.toList.head? ≠ some '#'
   | .node p ks => (hasNode ks "range_tail" = true →
-      ∃ o a more, ks = .leaf o :: .node "atom" a :: more ∧ o.text = "[") ∧ (hasNode ks "pbase" = true → p = "place")
+      p = "psuffix" ∧ ∃ o a more, ks = .leaf o :: .node "atom" a :: more ∧ o.text = "[") ∧ (hasNode ks "pbase" = true → p = "place") ∧
+        (p = "place" → ∀ k ∈ ks.drop 1, k.prod = "psuffix")
 
 /-! ## Words -/
 
@@ -122,6 +123,37 @@ theorem suffix_shape {p : Production} (h : production? "psuffix" = some p) {ks :
     · obtain ⟨_, rfl, _⟩ := leaf shape
       simp [hasNode, Tree.prod] at range
 
+theorem star_prod {x : Ebnf} {ks : List Tree} (shape : Shapes x ks) : ∀ {q : String}, x = .star (.r q) →
+    ∀ k ∈ ks, k.prod = q := by
+  induction shape with
+  | starNil => intro _ _ k hk; cases hk
+  | starCons one _ _ more =>
+    intro q e k hk
+    cases e
+    rcases List.mem_append.1 hk with hk | hk
+    · cases one with
+      | ref _ _ =>
+        cases List.mem_singleton.1 hk
+        rfl
+    · exact more rfl k hk
+  | _ => intro _ e; cases e
+
+theorem place_steps {p : Production} (h : production? "place" = some p) {ks : List Tree} (shape : Shapes p.rhs ks) :
+    ∀ k ∈ ks.drop 1, k.prod = "psuffix" := by
+  have rhs : p.rhs = .seq [.r "pbase", .star (.r "psuffix")] :=
+    DeliveryProof.rhs_of (n := "place") (by decide +kernel) h
+  rw [rhs] at shape
+  cases shape with
+  | seqCons one more =>
+    cases one with
+    | ref _ _ =>
+      cases more with
+      | seqCons steps none_ =>
+        cases none_
+        intro k hk
+        rw [List.append_nil] at hk
+        exact star_prod steps rfl k hk
+
 /-- A tree is one the grammar derives: a shaped word, or a node over the
 children its production writes. -/
 def Derived : Tree → Prop
@@ -177,15 +209,17 @@ theorem Derived.fit {t : Tree} (h : Derived t) : Fit t := by
   | node p ks =>
     obtain ⟨pr, hp, hs⟩ := h
     have hm := production_mem hp
-    refine ⟨fun range => ?_, fun base => ?_⟩
+    refine ⟨fun range => ?_, fun base => ?_, fun is => ?_⟩
     · obtain ⟨l, hr⟩ := named_kid range (by decide)
       have named := range_production pr hm.1 (kid_ref hs hr)
       rw [hm.2] at named
       cases named
-      exact suffix_shape hp hs range
+      exact ⟨rfl, suffix_shape hp hs range⟩
     · obtain ⟨l, hr⟩ := named_kid base (by decide)
       have named := base_production pr hm.1 (kid_ref hs hr)
       rwa [hm.2] at named
+    · subst is
+      exact place_steps hp hs
 
 theorem Each.imp {P Q : Tree → Prop} {t : Tree} (h : Each P t) (to : ∀ u, P u → Q u) : Each Q t := fun u d => to u (h u d)
 
@@ -297,8 +331,12 @@ theorem Fit.prefix {p : String} {ks more : List Tree} (h : Fit (.node p (ks ++ m
     unfold hasNode at h ⊢
     rw [List.any_append, h]
     rfl
-  refine ⟨fun range => ?_, fun base => h.2 (wider base)⟩
-  obtain ⟨o, a, l, e, ho⟩ := h.1 (wider range)
+  refine ⟨fun range => ?_, fun base => h.2.1 (wider base), fun is k hk => h.2.2 is k ?_⟩
+  rotate_left
+  · cases ks with
+    | nil => cases hk
+    | cons _ _ => exact List.mem_append_left _ hk
+  obtain ⟨is, o, a, l, e, ho⟩ := h.1 (wider range)
   cases ks with
   | nil => cases range
   | cons x ks =>
@@ -308,13 +346,13 @@ theorem Fit.prefix {p : String} {ks more : List Tree} (h : Fit (.node p (ks ++ m
       simp [hasNode, Tree.prod] at range
     | cons y ks =>
       cases e
-      exact ⟨o, a, ks, rfl, ho⟩
+      exact ⟨is, o, a, ks, rfl, ho⟩
 
 theorem each_prefix {p : String} {ks more : List Tree} (h : Each Fit (.node p (ks ++ more))) : Each Fit (.node p ks) :=
   .node h.self.prefix fun _ hk => h.kid (List.mem_append_left _ hk)
 
 theorem fit_nil (p : String) : Each Fit (.node p []) :=
-  .node ⟨fun range => (by cases range), fun base => (by cases base)⟩ fun _ hk => by cases hk
+  .node ⟨fun range => (by cases range), fun base => (by cases base), fun _ _ hk => (by cases hk)⟩ fun _ hk => by cases hk
 
 theorem fit_take {p : Tree} (n : Nat) (h : Each Fit p) : Each Fit (.node p.prod (p.kids.take n)) := by
   cases p with
@@ -330,16 +368,18 @@ theorem fit_take {p : Tree} (n : Nat) (h : Each Fit p) : Each Fit (.node p.prod 
 
 theorem fit_single {p : String} {k : Tree} (h : Each Fit k) (range : k.prod ≠ "range_tail") (base : k.prod ≠ "pbase") :
     Each Fit (.node p [k]) :=
-  .node ⟨fun h => absurd (by simpa [hasNode] using h) range, fun h => absurd (by simpa [hasNode] using h) base⟩
+  .node ⟨fun h => absurd (by simpa [hasNode] using h) range, fun h => absurd (by simpa [hasNode] using h) base,
+    fun _ _ hk => (by cases hk)⟩
     fun _ hk => by
       cases List.mem_singleton.1 hk
       exact h
 
 theorem fit_borrow {p : Tree} (h : Each Fit p) (range : p.prod ≠ "range_tail") (base : p.prod ≠ "pbase") :
     Each Fit (borrowOf p) := by
-  refine fit_single (fit_single (.node ⟨fun h => ?_, fun h => ?_⟩ fun k hk => ?_) ?_ ?_) ?_ ?_
+  refine fit_single (fit_single (.node ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩ fun k hk => ?_) ?_ ?_) ?_ ?_
   · exact absurd (by simpa [hasNode, wordLeaf, Tree.prod] using h) range
   · exact absurd (by simpa [hasNode, wordLeaf, Tree.prod] using h) base
+  · exact absurd h (by decide)
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     rcases hk with rfl | rfl
     · refine .leaf ?_
@@ -398,11 +438,11 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
           List.mem_cons_self
       have fp : Each Fit p := fb.kid (List.mem_cons_of_mem _ List.mem_cons_self)
       have range : p.prod ≠ "range_tail" := fun is => by
-        obtain ⟨o, b, more, e, _⟩ := fb.self.1 (by simp [hasNode, is])
+        obtain ⟨_, o, b, more, e, _⟩ := fb.self.1 (by simp [hasNode, is])
         cases e
         exact absurd is (by simp [Tree.prod])
       have base : p.prod ≠ "pbase" := fun is => by
-        exact absurd (fb.self.2 (by simp [hasNode, is])) (by decide)
+        exact absurd (fb.self.2.1 (by simp [hasNode, is])) (by decide)
       rw [run_base hr, List.dropLast_eq_take]
       refine fit_single (fit_single (fit_take _ fp) range base) ?_ ?_
       all_goals simp [Tree.prod]
@@ -485,7 +525,7 @@ theorem atom_place {s p : Tree} {x : Tok} {steps ks : List Tree} (fit : Each Fit
     | leaf _ => cases hk
     | node q l =>
       cases hk
-      exact fp.self.2 (has_kid List.mem_cons_self rfl)
+      exact fp.self.2.1 (has_kid List.mem_cons_self rfl)
   exact List.mem_filter.2 ⟨own_child le own hp (live_of (.inl is)) (apart_of (.inl is)), by simp [is]⟩
 
 theorem first_index {P : Nat → Bool} {n k : Nat} (h : (List.range n).find? P = some k) :
@@ -600,7 +640,7 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
       have is : q.prod = "place" := by
         cases q with
         | leaf _ => cases mem
-        | node _ l => exact fq.self.2 (has_kid mem rfl)
+        | node _ l => exact fq.self.2.1 (has_kid mem rfl)
       exact of_own (List.mem_filter.2 ⟨own_child le own (List.mem_cons_of_mem _ List.mem_cons_self) (live_of (.inl is)) (apart_of (.inl is)), by simp [is]⟩) same
     · obtain ⟨w', hw', rfl⟩ := List.mem_map.1 ha
       cases hka

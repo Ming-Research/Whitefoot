@@ -415,16 +415,28 @@ def partMoveActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (pos : SPos
     return acts ++ [Act.declare x (binderName x pos) v (nm s!"{x} version")]
   return holds.flatten ++ m.ended.map fun r => .write r [] .consumed (nm s!"{r} ended")
 
+/-- The binding a node moves whole, where it is an atom that does. -/
+def movedWhole? (p : String) (kids : List Tree) : Option String :=
+  match p, kids with
+  | "atom", [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => some x.text
+  | _, _ => none
+
+mutual
 /-- A tree of the second row of a statement that moves a part, with the atoms
 the first row evaluated in place of the moves of their values: the source's
-own tree, which part L3 types. -/
-def PartMove.written (m : PartMove) : Nat → Tree → Tree
-  | 0, t => t
-  | _ + 1, .leaf t => .leaf t
-  | fuel + 1, .node p kids =>
-    match kids with
-    | [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => (m.held.lookup x.text).getD (.node p kids)
-    | _ => .node p (kids.map (m.written fuel))
+own tree, which part L3 types. A callee holds no operand. -/
+def PartMove.written (m : PartMove) : Tree → Tree
+  | .leaf t => .leaf t
+  | .node p kids =>
+    match movedWhole? p kids with
+    | some x => (m.held.lookup x).getD (.node p kids)
+    | none => if p == "callee" then .node p kids else .node p (m.writtenAll kids)
+
+/-- The same of a list of trees. -/
+def PartMove.writtenAll (m : PartMove) : List Tree → List Tree
+  | [] => []
+  | k :: ks => m.written k :: m.writtenAll ks
+end
 
 /-- The step that selects a field of a value a construction makes: a
 struct's field, or the payload field of the variant the callee names. -/

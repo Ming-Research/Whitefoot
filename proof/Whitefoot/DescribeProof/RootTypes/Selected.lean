@@ -35,6 +35,11 @@ def StepsAs : List Tree → SPath → Prop
   | s :: ss, st :: path => StepAs s st ∧ StepsAs ss path
   | _, _ => False
 
+/-- The acts' path is the steps of a place below its base, or below the referent
+its first step selects where `held` says that one does. -/
+def Below (steps : List Tree) (held : Bool) (path : SPath) : Prop :=
+  (steps.take 1).any isReferentStep = held ∧ StepsAs (if held = true then steps.drop 1 else steps) path
+
 theorem StepAs.wild {s : Tree} {st : SStep} (h : StepAs s st) : ∃ st', anyOffset [st] = [st'] ∧ wildStep s = some st' := by
   cases st with
   | field f => exact ⟨_, rfl, h.2.2⟩

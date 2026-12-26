@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.RootTypes.Selected
+import Whitefoot.DescribeProof.RootTypes.Written
 import Whitefoot.DescribeProof.RootTypes.Values
 
 /-!
@@ -173,27 +173,20 @@ theorem Rooted.along (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opti
   ⟨fun ty ht => (h x r hx).1 ty (rootAt_back hl w hf still ht),
     fun u hu ty ht => (h x r hx).2 u hu ty (rootAt_back hl w hf still ht)⟩
 
-/-- The place `p` with its steps up to the first range step, `s`. -/
-def runPlace (p : Tree) (above : List Tree) (s : Tree) : Tree :=
-  .node p.prod (p.kids.take (above.length + 1) ++ [s])
-
-/-- The steps of a place before its first range step. -/
-def stepsAbove (steps : List Tree) : List Tree := steps.takeWhile fun s => !hasNode s.kids "range_tail"
-
-/-- The type `o` is the one the place's path reaches: from its name's type,
-from what that refers to, or from the elements of the run its first range step
-forms. -/
+/-- The type `o` is the one the place's path reaches: from its name's type, or
+from what that refers to; or from the elements of the run its first range step
+`s` forms of the place that the steps `above` it reach. -/
 structure PlaceTyped (rd : ActReads σ) (B : String → Option σ.Ty) (p : Tree) (o : Option σ.Ty) : Prop where
-  plain : ∀ x steps path t u, p.kids = .node "pbase" [.leaf x] :: steps →
-    (steps.take 1).any isReferentStep = false → StepsAs steps path → B x.text = some t → pathTy σ t path = some u →
-    o = some u
-  held : ∀ x s rest path t u, p.kids = .node "pbase" [.leaf x] :: s :: rest → isReferentStep s = true →
-    StepsAs rest path → (B x.text).bind σ.referent = some t → pathTy σ t path = some u → o = some u
-  run : ∀ x steps s rest path run ty t u, p.kids = .node "pbase" [.leaf x] :: steps →
-    steps.drop (stepsAbove steps).length = s :: rest → runBorrow? (runPlace p (stepsAbove steps) s) = some run →
-    StepsAs rest path → State.startsAtOffset path = true →
-    rd.exprTy (borrowOf (runPlace p (stepsAbove steps) s)) = some ty → σ.referent ty = some t →
-    pathTy σ t path = some u → o = some u
+  below : ∀ x steps held path t u, p.kids = .node "pbase" [.leaf x] :: steps → Below steps held path →
+    startTy (B x.text) held = some t → pathTy σ t path = some u → o = some u
+  run : ∀ x above s rest held path run path' ty t u,
+    p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest) →
+    (∀ a ∈ above, hasNode a.kids "range_tail" = false) → hasNode s.kids "range_tail" = true →
+    Below above held path → (rd.names.lookup x.text).isSome = true →
+    runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run →
+    StepsAs rest path' → State.startsAtOffset path' = true →
+    rd.exprTy (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty →
+    σ.referent ty = some t → pathTy σ t path' = some u → o = some u
 
 /-- The type the reading gives an atom is its act's: a literal's, a measure's
 or a place's. A borrow's act states the reading's. -/
@@ -421,6 +414,91 @@ theorem run_value (hl : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {name : St
 
 /-! ## A place's read -/
 
+theorem take_own {α : Type} : ∀ l r : List α, (l ++ r).take l.length = l
+  | [], _ => rfl
+  | a :: l, r => congrArg (a :: ·) (take_own l r)
+
+/-- A list from its first member that a property fails of on. -/
+theorem cut_first (P : Tree → Bool) : ∀ (l : List Tree) {s : Tree} {rest : List Tree},
+    l.drop (l.takeWhile P).length = s :: rest → l = l.takeWhile P ++ s :: rest ∧ P s = false
+  | [], _, _, h => by simp at h
+  | a :: l, s, rest, h => by
+    cases ha : P a with
+    | true =>
+      rw [List.takeWhile_cons_of_pos ha] at h ⊢
+      obtain ⟨e, no⟩ := cut_first P l h
+      exact ⟨congrArg (a :: ·) e, no⟩
+    | false =>
+      rw [List.takeWhile_cons_of_neg (by rw [ha]; decide)] at h ⊢
+      cases h
+      exact ⟨rfl, ha⟩
+
+theorem before_first {P : Tree → Bool} : ∀ {l : List Tree}, ∀ a ∈ l.takeWhile P, P a = true
+  | [], _, h => by cases h
+  | b :: l, a, h => by
+    cases hb : P b with
+    | true =>
+      rw [List.takeWhile_cons_of_pos hb] at h
+      rcases List.mem_cons.1 h with rfl | h
+      · exact hb
+      · exact before_first a h
+    | false =>
+      rw [List.takeWhile_cons_of_neg (by rw [hb]; decide)] at h
+      cases h
+
+/-- The steps of the place a run is taken of are those the acts read. -/
+theorem run_below {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorrow} {e : Tree}
+    {r : List (Act σ) × RunSource} (h : runActs rd name fuel run e = some r) {q : String} {x : Tok}
+    {above : List Tree} (base : run.base = .node q (.node "pbase" [.leaf x] :: above))
+    (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false) : ∃ held path, Below above held path := by
+  cases fuel with
+  | zero =>
+    unfold runActs at h
+    cases h
+  | succ fuel =>
+    unfold runActs at h
+    obtain ⟨⟨as, at_⟩, h, _⟩ := Option.bind_eq_some_iff.1 h
+    rw [base] at h
+    cases fuel with
+    | zero =>
+      unfold placeActs at h
+      cases h
+    | succ fuel =>
+      unfold placeActs at h
+      split at h
+      · next x' steps hk =>
+        have hk : (Tree.node "pbase" [.leaf x] :: above : List Tree) = .node "pbase" [.leaf x'] :: steps := hk
+        have same : steps = above := (List.cons.inj hk).2.symm
+        rw [same] at h
+        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+        dsimp only at h
+        split at h
+        · next s rest hd =>
+          obtain ⟨e, ranged⟩ := cut_first _ _ hd
+          have mem : s ∈ above := by
+            rw [e]
+            exact List.mem_append_right _ List.mem_cons_self
+          rw [no s mem] at ranged
+          cases ranged
+        · cases above with
+          | nil => exact ⟨false, [], rfl, trivial⟩
+          | cons s rest =>
+            dsimp only at h
+            split at h
+            · next hs =>
+              obtain ⟨⟨_, path⟩, hsteps, _⟩ := Option.map_eq_some_iff.1 h
+              refine ⟨true, path, ?_, steps_as _ _ _ _ _ hsteps⟩
+              show (isReferentStep s || false) = true
+              rw [hs]
+              rfl
+            · next hs =>
+              obtain ⟨⟨_, path⟩, hsteps, _⟩ := Option.map_eq_some_iff.1 h
+              refine ⟨false, path, ?_, steps_as _ _ _ _ _ hsteps⟩
+              show (isReferentStep s || false) = false
+              rw [Bool.eq_false_iff.2 hs]
+              rfl
+      · cases h
+
 theorem pathTy_nil (t : σ.Ty) : pathTy σ t [] = some t := rfl
 
 /-- The act that reads the place `placeActs` finds gives a value of the type
@@ -463,7 +541,27 @@ theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
         obtain ⟨t, ht, hu⟩ := Option.bind_eq_some_iff.1 hu
         simp only [Act.formedIn, Bool.and_eq_true] at f
         obtain ⟨found, hfound⟩ := Option.isSome_iff_exists.1 f.1.2
-        exact ⟨u, value, typed.run x steps s rest path rb ty t u hk hd hb (steps_as _ _ _ _ _ hsteps)
+        obtain ⟨cut, ranged⟩ := cut_first _ _ hd
+        have no : ∀ a ∈ steps.takeWhile fun s => !hasNode s.kids "range_tail", hasNode a.kids "range_tail" = false :=
+          fun a ha => by simpa using before_first a ha
+        have formed_ : Tree.node p.prod (p.kids.take ((steps.takeWhile fun s =>
+            !hasNode s.kids "range_tail").length + 1) ++ [s]) =
+            .node p.prod (.node "pbase" [.leaf x] :: ((steps.takeWhile fun s => !hasNode s.kids "range_tail") ++ [s])) := by
+          have own : steps.take (steps.takeWhile fun s => !hasNode s.kids "range_tail").length =
+              steps.takeWhile fun s => !hasNode s.kids "range_tail" :=
+            (congrArg (List.take (steps.takeWhile fun s => !hasNode s.kids "range_tail").length) cut).trans
+              (take_own _ _)
+          rw [hk, List.take_succ_cons, own] <;> rfl
+        rw [formed_] at hb hrun hty
+        have base : rb.base =
+            .node p.prod (.node "pbase" [.leaf x] :: steps.takeWhile fun s => !hasNode s.kids "range_tail") := by
+          rw [run_base hb]
+          show Tree.node p.prod ((Tree.node "pbase" [.leaf x] :: (steps.takeWhile fun s =>
+            !hasNode s.kids "range_tail")) ++ [s]).dropLast = _
+          rw [List.dropLast_concat]
+        obtain ⟨held, above, reach⟩ := run_below hrun base no
+        exact ⟨u, value, typed.run x _ s rest held above rb path ty t u (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no
+          (by simpa using ranged) reach (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps)
           (run_offset w' node ne runs hfound) hty ht hu⟩
       · cases steps with
         | cons s rest =>
@@ -473,38 +571,45 @@ theorem place_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
             obtain ⟨⟨as, path⟩, hsteps, h⟩ := Option.map_eq_some_iff.1 h
             cases h
             have as_ := steps_as _ _ _ _ _ hsteps
+            have first : ((s :: rest).take 1).any isReferentStep = true := by
+              show (isReferentStep s || false) = true
+              rw [hs]
+              rfl
             unfold PlaceAt.reading at read
             dsimp only at read
             split at read
             · next u' hu' =>
               cases read
               obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
-              exact ⟨u, value, typed.held x s rest path t u hk hs as_ ((rooted' x.text r hr).2 u' hu' t ht) hu⟩
+              exact ⟨u, value, typed.below x (s :: rest) true path t u hk ⟨first, as_⟩
+                ((rooted' x.text r hr).2 u' hu' t ht) hu⟩
             · cases read
-              have first : ((Act.read (name ++ " reference") r [] : Act σ).formedIn st &&
+              have started : ((Act.read (name ++ " reference") r [] : Act σ).formedIn st &&
                 (st.perform (.read (name ++ " reference") r [])).actsFormed as) = true := formed
-              rw [Bool.and_eq_true] at first
-              obtain ⟨t, u0, ht, hu0, val⟩ := value_read hl w first.1
+              rw [Bool.and_eq_true] at started
+              obtain ⟨t, u0, ht, hu0, val⟩ := value_read hl w started.1
               cases hu0
               have val : valueTy (st.applyAll (.read (name ++ " reference") r [] :: as)) (name ++ " reference") =
-                  some t := (keeps_acts hl (perform_wf hl w first.1) first.2).value val
+                  some t := (keeps_acts hl (perform_wf hl w started.1) started.2).value val
               obtain ⟨u, hu, value⟩ := value_readThrough hl w' f
               rw [val, ← (rooted x.text r hr).1 t ht] at hu
               obtain ⟨t', ht', hu⟩ := Option.bind_eq_some_iff.1 hu
-              exact ⟨u, value, typed.held x s rest path t' u hk hs as_ ht' hu⟩
+              exact ⟨u, value, typed.below x (s :: rest) true path t' u hk ⟨first, as_⟩ ht' hu⟩
           · next hs =>
             obtain ⟨⟨as, path⟩, hsteps, h⟩ := Option.map_eq_some_iff.1 h
             cases h
             cases read
             obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
-            refine ⟨u, value, typed.plain x _ path t u hk ?_ (steps_as _ _ _ _ _ hsteps)
+            refine ⟨u, value, typed.below x (s :: rest) false path t u hk ⟨?_, steps_as _ _ _ _ _ hsteps⟩
               ((rooted' x.text r hr).1 t ht) hu⟩
-            simpa using hs
+            show (isReferentStep s || false) = false
+            rw [Bool.eq_false_iff.2 hs]
+            rfl
         | nil =>
           cases h
           cases read
           obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
-          exact ⟨u, value, typed.plain x [] [] t u hk rfl trivial ((rooted' x.text r hr).1 t ht) hu⟩
+          exact ⟨u, value, typed.below x [] false [] t u hk ⟨rfl, trivial⟩ ((rooted' x.text r hr).1 t ht) hu⟩
     · cases h
 
 /-! ## Atoms and expressions -/

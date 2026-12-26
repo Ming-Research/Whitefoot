@@ -123,8 +123,8 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
         litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos pt.phase).map fun m =>
-        (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written fuel e) },
-          fuel, pt.pos, m.written fuel)) ++
+        (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
+          fuel, pt.pos, m.written)) ++
       (atomicTargets s).map fun (x, _) =>
         let binder := binderName x (pt.pos ++ [0])
         let state := referentName binder

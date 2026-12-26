@@ -756,7 +756,7 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
           · have inner := stmtEdges_fine (f := f) (pt := { pt with phase := 0 }) prm sp src m.stmt
               { names := m.names pt.pos ++ scopeAt f pt.pos, referent := referentAt f pt.pos,
                 place := referentPlaceAt f pt.pos, litTy := sp.litTy,
-                exprTy := fun e => sp.exprTy f pt.pos (m.written (s0.stmt.tokens.length * 4 + 8) e),
+                exprTy := fun e => sp.exprTy f pt.pos (m.written e),
                 measure := measured? prm src }
               (s0.stmt.tokens.length * 4 + 8) (same ▸ prod)
             refine ⟨?_, ?_, ?_⟩

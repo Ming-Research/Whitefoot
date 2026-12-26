@@ -1850,6 +1850,9 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- An integer type, a range clause's bound variable's among them, has no
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
+  /-- Nor has it elements, so a measure, which is a `u64`, is no place a run
+  is taken of [OP-15, REF-4] (L3). -/
+  int_no_element : ∀ (b : Nat) (s : Bool), σ.element (σ.int b s) = none
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true
