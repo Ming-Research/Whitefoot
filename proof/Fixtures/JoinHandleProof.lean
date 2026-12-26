@@ -545,15 +545,13 @@ theorem soloRunsCounted (y : StrandId) (k : MemberKey) (start : Machine Pt)
   exact ⟨(Replay.storedLive_iff n).mp hlive, handlesCounted_of_handlesCountedAt hcount⟩
 
 theorem siteFacts (b : MemberSite Pt) (hocc : b.Occurs prog takeEnv (mach readyS)) :
-    b.Targets caseViews casePlaces anyValue ∧ b.Contributions prog takeEnv anyValue := by
+    b.Targets prog takeEnv caseViews casePlaces anyValue ∧ b.Contributions prog takeEnv anyValue := by
   obtain ⟨hreach, hpresent, hrun, hpend, ⟨fs, hframes⟩, ⟨evs, hrow⟩, _, hstep, hrest⟩ := hocc
   have parts := node_parts (passes ⟨hreach, .step _ _ _ (.strand b.starter.id) hstep hrest⟩)
   have hnil : b.cells = [] :=
     cells_nil_of_noCellsAt parts.2.2.2.1 (mem_of_strand? hpresent) hrun hpend hframes hrow
   refine ⟨?_, ?_⟩
-  · unfold MemberSite.Targets
-    rw [hnil]
-    exact ⟨List.Pairwise.nil, fun cl hcl => by cases hcl⟩
+  · exact MemberSite.targets_none hnil
   · intro y k hmem hfresh
     have solo := launch_solo parts.2.2.2.2.2.2.2.2.1 hstep hmem hfresh
     have hcopy : ∀ s, b.CopyStarts anyValue y s → s = b.start.store := by
@@ -563,10 +561,10 @@ theorem siteFacts (b : MemberSite Pt) (hocc : b.Occurs prog takeEnv (mach readyS
       rcases hs.1 with h | ⟨_, h⟩
       · exact h
       · exact h.trans rfl
-    refine ⟨fun i cl hcl => by simp [hnil] at hcl, ?_, ?_⟩
+    refine ⟨fun x hcl => by simp [hnil] at hcl, ?_, ?_⟩
     · unfold MemberSite.CopyStarts
       rw [hnil]
-      exact ⟨Or.inl rfl, fun i cl hcl => by simp at hcl⟩
+      exact ⟨Or.inl rfl, fun x hcl => by simp at hcl⟩
     · intro s t hs ht u hu
       have es := hcopy s hs
       have et := hcopy t ht
@@ -574,8 +572,9 @@ theorem siteFacts (b : MemberSite Pt) (hocc : b.Occurs prog takeEnv (mach readyS
       have hu' : StepsAlone prog takeEnv.solo y (fun _ => True) b.start u := hu
       have hnode := soloWalk_alone hu' solo
       refine ⟨⟨copyNamesApart_of_copyNamesAt (soloNode_parts hnode).2.1 y, (soloRow_node hnode).endsNoStatement⟩,
-        u, hu, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl, fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
-        fun _ _ _ i cl hcl => by simp [hnil] at hcl⟩
+        u, hu, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl, fun _ _ => rfl, fun _ _ _ _ =>
+          ⟨fun x hcl => by simp [hnil] at hcl, fun i hi => by simp [hnil] at hi⟩,
+        fun _ _ _ x hcl => by simp [hnil] at hcl⟩
 
 theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyValue (mach readyS) where
   separation := separation
@@ -596,7 +595,7 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   lawful := by
     intro m₀ st f callers s' accs members cells next cl pass hst hmode hpend hf hrow hcl
     rw [cells_nil_of_noCellsAt (node_parts (passes pass)).2.2.2.1 hst hmode hpend hf hrow] at hcl
-    cases hcl
+    exact ((CellPart.in_nil _).mp hcl).elim
   sites := siteFacts
   resources := fun _ pass _ hst _ => resources_of (node_parts (passes pass)).2.2.2.2.2.2.2.1 hst
   soloHandles := soloRunsCounted

@@ -128,11 +128,7 @@ theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
       ∃ a2 params result, a2 = { a1 with history := R.history src (made.afterRow s a1.store own).trace } ∧
         StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
           (made.afterRow s a1.store own) ∧
-        result.held = .owned r ∧ ResultEntry (R.setting src) info result ∧
-        PostconditionsAtReturn (R.setting src) info
-          (returnFrame (R.setting src) params result a1.store a2.store a2.history) ∧
-        InvariantsAtReturn (R.setting src) info
-          (returnFrame (R.setting src) params result a1.store a2.store a2.history) := by
+        result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   obtain ⟨five, _, noStart⟩ := row_in_place h covered free so row noJoin ⟨start, before, info, after, at_.into⟩
   obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five

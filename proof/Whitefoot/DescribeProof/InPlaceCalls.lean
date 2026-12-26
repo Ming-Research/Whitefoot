@@ -21,7 +21,7 @@ call that enters a body (`EntryFrame.handed_holds`), so the postconditions and
 the invariants hold in the frame of the return (`supplied_holds`).
 
 `kept` puts the two together at the row: the caller has an arrival after the
-call that is `StoreKept`, with what the call guarantees.
+call that is `StoreKept`, with what the call guarantees (`ResultGiven`).
 -/
 
 namespace Kernel.DescribeProof.InPlaceCalls
@@ -585,11 +585,7 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
     ∃ params result,
       StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
         (made.afterRow s a1.store own) ∧
-      result.held = .owned r ∧ ResultEntry (R.setting src) info result ∧
-      PostconditionsAtReturn (R.setting src) info
-        (returnFrame (R.setting src) params result a1.store a2.store a2.history) ∧
-      InvariantsAtReturn (R.setting src) info
-        (returnFrame (R.setting src) params result a1.store a2.store a2.history) := by
+      result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   intro a2
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans within))
   have transfer := EntryRows.owed_transfer h.reads owed at_.state
@@ -635,13 +631,13 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
       executed reads
     ended := .inPlace c info.callee targs a1.store own r noCall noJoin here (here.first row.running row.row) rfl owned
     history := by rw [goes_on noJoin]
-    reads := fun e he p hp => by
+    reads := fun e he _ p hp => by
       obtain ⟨w, held⟩ := owned e he
       rw [held] at hp
       cases hp
     written := fun u _ _ x hx => by
       rw [places_none refs] at hx
-      cases hx }, rfl, entry, posts, invariants⟩
+      cases hx }, rfl, ⟨entry, posts, invariants⟩⟩
 
 end Source
 

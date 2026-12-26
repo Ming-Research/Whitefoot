@@ -1,6 +1,7 @@
 import Whitefoot.Value
 import Whitefoot.Scalars
 import Whitefoot.Sparse
+import Whitefoot.ElementKeys
 import Whitefoot.Prelude.Maps
 import Whitefoot.Prelude.MapRows
 import Whitefoot.Store
@@ -515,6 +516,10 @@ import Whitefoot.ConcurrencyProof.JoinFrozen
 import Whitefoot.ConcurrencyProof.JoinWords
 import Whitefoot.ConcurrencyProof.JoinSegments
 import Whitefoot.ConcurrencyProof.JoinStorage
+import Whitefoot.ConcurrencyProof.JoinCopies
+import Whitefoot.ConcurrencyProof.CopyEntries
+import Whitefoot.ConcurrencyProof.OneCell
+import Whitefoot.ConcurrencyProof.ElementJoin
 import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.StepWalk
@@ -1438,6 +1443,7 @@ import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
+import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads

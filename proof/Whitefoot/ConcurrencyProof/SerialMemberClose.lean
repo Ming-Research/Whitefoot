@@ -57,12 +57,12 @@ theorem like_running (faithful : ChoiceFaithful (P := P) c env J T)
   exact {
     recordL := (FrameStep.inv_reaches run.pair.inside.reaches (FrameStep.inv_start c)).record
     recordR := (FrameStep.inv_reaches run.pair.outside.reaches (FrameStep.inv_start c)).record
-    ended := run.pair.related.1.ended
-    taken := run.pair.related.1.taken
-    objects := run.pair.related.1.objects
-    walks := run.pair.related.1.walks
-    counts := run.pair.related.1.counts
-    history := run.pair.related.1.history
+    ended := run.pair.related.shared.ended
+    taken := run.pair.related.shared.taken
+    objects := run.pair.related.shared.objects
+    walks := run.pair.related.shared.walks
+    counts := run.pair.related.shared.counts
+    history := run.pair.related.shared.history
     roots := fun _ no => no.elim
     live := fun _ no => no.elim
     strands := fun _ no => no.elim
@@ -113,12 +113,14 @@ theorem member_turn (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runn
 
 /-- A step of the running member that leaves it not completed is its starter's
 step below, given that step and what `MemberLevelRebuilt` asks of the machines
-after the two. The stores are compared at whatever machine the run
+after the two. The machines after it are compared at the places `ps`, the ones
+the step reached among them. The stores are compared at whatever machine the run
 `LevelSite.varied` goes on to beside the step. -/
 theorem member_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
     (early : ¬ AfterIncomplete n (n.originOf x.id))
     (step : stepBy c (env.below (L + 1)) n x.id = some (commit n₁ e))
     (raw : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
+    {ps : List Place} (held : ∀ q ∈ os, q.Holds c env ps) (sub : ∀ p ∈ n₁.touches, p ∈ ps)
     (below : stepStrand c (env.below L) m o.site.starter.id = .next m₁ e)
     (shared : (commit m₁ e).LevelShared (commit n₁ e))
     (members : ∀ z, z ∈ m₁.members ↔
@@ -127,7 +129,7 @@ theorem member_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     (beside : ∀ varied₁, (n.OwesCleanup x.id ∧ varied₁ = o.varied) ∨
         (¬ n.OwesCleanup x.id ∧ stepBy c env.solo o.varied x.id = some varied₁) →
       ∃ log, (∀ a, a ∈ log ↔ ∃ ev ∈ stepEvents o.varied varied₁, ev.kind = .access a) ∧
-        o.site.Beside x.id m.store (fun a => a ∈ x.activations ∨ a ∈ x'.activations) log (n.Frees x)
+        o.site.Beside o.parts x.id m.store (fun a => a ∈ x.activations ∨ a ∈ x'.activations) log (n.Frees x)
           m₁.store varied₁.store)
     (freed : ∀ r, n.Frees x r → m₁.store.root? r = n₁.store.root? r ∧ ∀ q ∈ os, ¬ q.region r)
     (starter : m₁.strand? o.site.starter.id = some y')
@@ -137,14 +139,15 @@ theorem member_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     (others : ∀ s, s ≠ o.site.starter.id → m₁.strand? s = m.strand? s) :
     ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand x.id)).concerns) ∧
       ∃ m', stepAt c (env.below L) m (StepSource.under L n (.strand x.id)) = some m' ∧
-        LevelRelated c env T L m' (commit n₁ e) := by
+        LevelRelatedAt c env T L ps m' (commit n₁ e) := by
   obtain ⟨kept, low⟩ := member_turn faithful run early step raw below
   obtain ⟨_, a₁, v₁, a, v, _, goes, _, _⟩ :=
     memberRunsExtend C P Q c env J T L m n _ os o x later y faithful run step
   obtain ⟨log, logs, beside⟩ := beside v₁ (goes.matched.imp (fun h => ⟨h.1, h.2.2⟩) fun h => ⟨h.1, h.2.2⟩)
   obtain ⟨sites, holds⟩ := memberLevelRebuilt C P Q c env J T L m n (commit m₁ e) (commit n₁ e) os o x x' later y y'
-    a₁ v₁ a v log faithful run step now active goes logs beside freed starter bare others members
+    a₁ v₁ a v log faithful run step ((held o run.listed).mono sub) now active goes logs beside freed starter bare others members
   exact ⟨kept, _, low,
-    related_of ⟨faithful, serial_tail (src := .strand x.id) run.pair.outside early step⟩ shared sites holds⟩
+    related_of ⟨faithful, serial_tail (src := .strand x.id) run.pair.outside early step⟩ shared sites holds
+      (SerialMemberRebuilt.went_holds held run.listed)⟩
 
 end Kernel.SerialMemberClose
