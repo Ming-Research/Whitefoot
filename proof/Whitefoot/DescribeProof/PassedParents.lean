@@ -51,7 +51,8 @@ theorem kept_split : ∀ (first : List (Act σ)) {rest : List (Act σ)} {st : St
             simp at new
           | some name =>
             rw [makes] at new
-            exact .inr ⟨[], act, first, name, rfl, makes, quiet, (by simpa using new : x = _).symm⟩
+            have is : x = (st.perform act).canon name := by simpa using new
+            exact .inr ⟨[], act, first, name, rfl, makes, quiet, is.symm⟩
         · refine .inl ⟨old, fun s mem => ?_⟩
           rcases List.mem_cons.1 mem with rfl | mem
           · exact ends
@@ -139,7 +140,7 @@ theorem rangeAt_parent {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name
   dsimp only [Id.run, pure, bind] at h
   iterate 7
     split at h
-    swap
+    rotate_left
     · cases h
   split at h
   · cases h
@@ -360,18 +361,21 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
       apply byHolder
       obtain ⟨_, _, nodes, canon⟩ := operands_keep laws w2 formed3 evalsSince
       cases path with
-      | cons step path =>
+      | cons one_ path =>
         exfalso
-        refine whole.parts before (since ++ act :: rest) name root step path (by simp) ?_
+        refine whole.parts before (since ++ act :: rest) name root one_ path (by simp) ?_
         obtain ⟨k, mem, called⟩ := node
         -- the value is a node there already
+        cases step' with
+        | cons _ _ _ _ _ _ _ _ _ nil_ =>
+        cases nil_
         obtain ⟨v1, v0, batch1, _, _, _, took1, _⟩ := taken_from taken3 ⟨u, holds⟩
         obtain ⟨h1, content1⟩ := Option.isSome_iff_exists.1 took1.2.2.2.2.2
         obtain ⟨k1, mem1, called1⟩ := node_of_content content1
         have there1 := nodes k1 mem1
-        have type1 : ((st.applyAll before).perform (.read name root (step :: path))).tyOf k1.name = some k1.ty :=
+        have type1 : ((st.applyAll before).perform (.read name root (one_ :: path))).tyOf k1.name = some k1.ty :=
           tyOf_of_mem (wf_parts w2.wellFormed).1 mem1
-        have type2 : (st.applyAll (before ++ .read name root (step :: path) :: since)).tyOf k1.name = some k1.ty := by
+        have type2 : (st.applyAll (before ++ .read name root (one_ :: path) :: since)).tyOf k1.name = some k1.ty := by
           rw [later]
           exact tyOf_of_mem (wf_parts (applyAll_wf laws w2 formed3).wellFormed).1 there1
         unfold Refers at refers ⊢
