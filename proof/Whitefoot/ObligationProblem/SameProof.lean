@@ -43,38 +43,69 @@ theorem same_parts : ∀ (p q : Parts) (i : Nat), Parts.same p q = true →
   | .vacant _, .nil, _, h => by simp [Parts.same] at h
   | .vacant _, .full .., _, h => by simp [Parts.same] at h
 
-theorem same_entry : ∀ (a b : Sparse) (i : Nat), Sparse.same a b = true → OptSame (a.get i) (b.get i)
-  | .nil, .nil, _, _ => by
-    show (Owned.agg false 0 .nil).same (.agg false 0 .nil) = true
-    exact same_refl _
+theorem same_numbers : ∀ a b : Sparse, Sparse.same a b = true → a.numbers = b.numbers
+  | .nil _, .nil _, h => by simpa [Sparse.same, Sparse.numbers] using h
+  | .cell _ _ r, .cell _ _ r', h => by
+    simp only [Sparse.same, Bool.and_eq_true] at h
+    exact same_numbers r r' h.2
+  | .nil _, .cell .., h => by simp [Sparse.same] at h
+  | .cell .., .nil _, h => by simp [Sparse.same] at h
+
+/-- Two stored entries that are both absent, or present and the same. -/
+def PartsSame : Option Parts → Option Parts → Prop
+  | some p, some q => Parts.same p q = true
+  | none, none => True
+  | _, _ => False
+
+theorem same_find : ∀ (a b : Sparse) (i : Nat), Sparse.same a b = true → PartsSame (a.find? i) (b.find? i)
+  | .nil _, .nil _, _, _ => trivial
   | .cell g p r, .cell g' p' r', i, h => by
     simp only [Sparse.same, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨rfl, hp⟩, hr⟩ := h
-    have ih := same_entry r r' (i - (g + 1)) hr
-    simp only [Sparse.get, Sparse.find?] at ih ⊢
+    simp only [Sparse.find?]
     by_cases h1 : i < g
     · simp only [h1, ↓reduceIte]
-      exact same_refl (.agg false 0 .nil)
+      trivial
     · simp only [h1, ↓reduceIte]
       by_cases h2 : i = g
       · simp only [h2, ↓reduceIte]
-        cases p with
-        | nil =>
-          cases p' with
-          | nil => trivial
-          | _ => simp [Parts.same] at hp
-        | vacant q =>
-          cases p' with
-          | vacant q' => simpa [Sparse.unpack, OptSame, Owned.same] using hp
-          | _ => simp [Parts.same] at hp
-        | full v q =>
-          cases p' with
-          | full v' q' => simpa [Sparse.unpack, OptSame, Owned.same] using hp
-          | _ => simp [Parts.same] at hp
+        exact hp
       · simp only [h2, ↓reduceIte]
-        exact ih
-  | .nil, .cell .., _, h => by simp [Sparse.same] at h
-  | .cell .., .nil, _, h => by simp [Sparse.same] at h
+        exact same_find r r' _ hr
+  | .nil _, .cell .., _, h => by simp [Sparse.same] at h
+  | .cell .., .nil _, _, h => by simp [Sparse.same] at h
+
+theorem same_entry (a b : Sparse) (i : Nat) (h : Sparse.same a b = true) : OptSame (a.get i) (b.get i) := by
+  have found := same_find a b i h
+  simp only [Sparse.get, same_numbers a b h]
+  cases ha : a.find? i with
+  | none =>
+    cases hb : b.find? i with
+    | none => exact same_refl (Sparse.absent b.numbers i)
+    | some q =>
+      rw [ha, hb] at found
+      exact found.elim
+  | some p =>
+    cases hb : b.find? i with
+    | none =>
+      rw [ha, hb] at found
+      exact found.elim
+    | some q =>
+      rw [ha, hb] at found
+      have found : Parts.same p q = true := found
+      cases p with
+      | nil =>
+        cases q with
+        | nil => trivial
+        | _ => simp [Parts.same] at found
+      | vacant p =>
+        cases q with
+        | vacant q => simpa [Sparse.unpack, OptSame, Owned.same] using found
+        | _ => simp [Parts.same] at found
+      | full v p =>
+        cases q with
+        | full v' q => simpa [Sparse.unpack, OptSame, Owned.same] using found
+        | _ => simp [Parts.same] at found
 
 theorem at_part (h : Bool) (t : Nat) (ps : Parts) (i : Nat) : (Owned.agg h t ps).at? [i] = (ps.get? i).join := by
   simp only [Owned.at?]

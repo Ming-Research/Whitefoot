@@ -594,7 +594,7 @@ theorem shell_at {V : Owned} (plain : ∀ m, V ≠ .keyed m) {n : Nat} (hn : V.p
     exact h
 
 theorem contents_self {src : RangeSource} {c : String} (hs : src.projection = some c) (base : Option Place)
-    {b : Place} {es ks : List Place} (ha : placesApart es = true) (V : Owned) :
+    {b : RunBase} {es ks : List Place} (ha : placesApart es = true) (V : Owned) :
     src.contents base (some (.range b es ks)) (some (.range b es ks)) (some V) =
       some (.agg false 0 (shell V es.length)) := by
   obtain ⟨ps, h1, h2⟩ := mapM_some (f := fun i => do

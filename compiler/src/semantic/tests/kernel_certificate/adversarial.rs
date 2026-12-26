@@ -281,6 +281,7 @@ fn a_bool_equality_step_repeats_with_its_sides_swapped() {
                         shape: Some(WrittenComparison { written: Written::Equal, bound: None }),
                         multiplicity: None,
                         subscripts: Vec::new(),
+                        payloads: Vec::new(),
                     },
                     ..named_step(found, true, false, 0)
                 }),
@@ -324,6 +325,7 @@ fn a_nominal_equality_step_repeats_with_its_sides_swapped() {
                             shape: Some(WrittenComparison { written: Written::Equal, bound: None }),
                             multiplicity: None,
                             subscripts: Vec::new(),
+                            payloads: Vec::new(),
                         },
                         ..named_step(found, true, false, 0)
                     }),

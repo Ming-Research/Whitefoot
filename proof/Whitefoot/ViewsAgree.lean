@@ -545,9 +545,10 @@ def CutEntriesApart {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
       ((∃ k, p.root = .constant k) → EntriesApartAt tc (pr fn j) b (val m f) m.store f.act q p)
 
 /-- A location a node writes, or where `write` is false reads, selects, in the
-store the step forms it in, a place under what each of its prefixes selects in the store before the step: no
-earlier write of the same row moves a descriptor word one of its positions
-reads [OP-4, WIN-1]. #508 owes it with the read half of `RowCoverHyp`, whose
+store the step forms it in, a place under what each of its prefixes selects in
+the store before the step, a read also under the number of the entries a
+prefix selects (`Sel.reach`): no earlier write of the same row moves a
+descriptor word one of its positions reads [OP-4, WIN-1]. #508 owes it with the read half of `RowCoverHyp`, whose
 places are those of the store before the step. -/
 def FormedBefore {C P : Type} [Code C P] (write : Bool) (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
@@ -558,6 +559,7 @@ def FormedBefore {C P : Type} [Code C P] (write : Bool) (c : C) (env : Env) (tc 
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     ∀ a ∈ RowEvent.accesses evs, a.writes = write → ∀ w ∈ nodeAccesses (keyWidths (val m f)) x st0 node.evs, a.kind = w.kind → ∀ l ∈ w.locs,
       ∀ now, concretizesB tc (val m f) (formationStore m.store now f.act l.known.root) f.act l a.place = true →
-      ∀ k, ∃ q ∈ selPlaces tc (val m f) m.store f.act (l.known.take k), q.covers a.place = true
+      ∀ k, ∃ q ∈ ((concretize tc (val m f) m.store f.act (l.known.take k)).map
+        (match write with | true => Sel.places | false => Sel.reach)).getD [], q.covers a.place = true
 
 end Kernel
