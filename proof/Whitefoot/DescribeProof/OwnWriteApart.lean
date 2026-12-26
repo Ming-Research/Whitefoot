@@ -46,7 +46,7 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
     (i j : Nat) (body : Body R.BodyTy) (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat)
     (o : OverlapAt R.BodyTy) : Prop where
   node : w.nodeOf f.point = some (i, j)
-  body : (R.bodies src)[i]? = some body
+  code : (R.bodies src)[i]? = some body
   view : viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o)
   cells : o.tc = R.cells src
   lawful : LawfulCells (R.cells src)
@@ -175,19 +175,17 @@ theorem formal_at (K : RowFacts R w permits src env m prior s f i j body fn b n 
         (R.symbolic src).transfers (R.derives src) := by
       rw [← List.append_assoc]
       exact edge
-    exact K.premises.regions _ st0 before _ edge f.point rfl i j K.node.node body fn b n o K.node.body K.node.view
+    exact K.premises.regions _ st0 before _ edge f.point rfl i j K.node.node body fn b n o K.node.code K.node.view
       r ver d ty mem hd F.verTy (K.premises.ends _ st0 before _ edge r d hd)
   have mode : heldRange c = d.mode.isSome := by
     have mode := Writes.capture_mode F.held
     cases c <;> exact mode
   obtain ⟨x, sel, root⟩ : ∃ x, c.sel? = some x ∧ rootSel m.store f.act (.refParam d.parameter) = some x := by
     have held := F.held
-    unfold rootSel
-    rw [entry]
     cases c with
     | owned => cases held
-    | ref q ks => exact ⟨_, rfl, rfl⟩
-    | range b es ks => exact ⟨_, rfl, rfl⟩
+    | ref q ks => exact ⟨_, rfl, by simp only [rootSel, entry]⟩
+    | range b es ks => exact ⟨_, rfl, by simp only [rootSel, entry]⟩
   obtain ⟨u, shape, places⟩ := K.reach.referents d.parameter t' param x root
   refine ⟨ty, t', u, c, x, F.verTy, ⟨refParam_of (by rw [← K.node.params]; exact param), listed, read, cap, sel, root,
     mode, ?_, ?_, fun q hq => (places q hq).2, fun q hq => ?_, fun y hy => ?_⟩, content, fun e he q' hq' => ?_⟩
@@ -195,11 +193,11 @@ theorem formal_at (K : RowFacts R w permits src env m prior s f i j body fn b n 
     | owned => cases sel
     | ref q ks =>
       cases sel
-      rw [← mode, if_neg (show ¬ heldRange (.ref q ks) = true from Bool.false_ne_true)]
+      rw [← mode, ite_eq_right (show ¬ heldRange (.ref q ks) = true from Bool.false_ne_true)]
       exact shape
     | range b es ks =>
       cases sel
-      rw [← mode, if_pos (show heldRange (.range b es ks) = true from rfl)]
+      rw [← mode, ite_eq_left (show heldRange (.range b es ks) = true from rfl)]
       exact shape.1
   · rintro b es ks rfl
     cases sel
@@ -389,14 +387,14 @@ theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
   | write root place wk ver =>
     obtain ⟨p, c, _, goes, gives, put, _, attributed, _⟩ := one
     rw [same] at gives
-    exact ⟨root, p, c, rfl, ⟨(Writes.placeAtPath_val rfl same root _).symm.trans goes, gives⟩, put, attributed⟩
+    exact ⟨root, p, c, rfl, ⟨(Writes.placeAtPath_val (u := v) (v := v.supply batch) rfl same.symm root _).trans goes, gives⟩, put, attributed⟩
   | through ref place wk ver =>
     obtain ⟨t, p, c, _, _, only, _, goes, gives, put, _, attributed, _⟩ := one
     rw [same] at gives only
     have alike : RefTarget.selected (v.supply batch) (evalAll σ v S) = RefTarget.selected v (evalAll σ v S) :=
       funext (selected_val rfl _)
     rw [alike] at only
-    rw [throughPlace_val rfl rfl same] at goes
+    rw [throughPlace_val (u := v.supply batch) (v := v) rfl rfl same] at goes
     exact ⟨t.root, p, c, ⟨t, only, rfl⟩, ⟨⟨t, only, goes⟩, gives⟩, put, attributed⟩
   | _ => cases own
 
@@ -704,7 +702,7 @@ theorem state_place (reach : ParametersReach R w src m prior s f body fn b n o r
         | none => simp [hw, hr] at found
         | some record =>
           simp only [hw, hr, Option.bind_some, Option.map_some, Option.getD_some] at found
-          obtain ⟨o, eq⟩ := reach.opened records hw record hr r p found
+          obtain ⟨o, eq⟩ := reach.opened records hw record hr r q found
           exact .inl ⟨o, by rw [eq]⟩
     · split at hq
       · cases hq
@@ -714,7 +712,7 @@ theorem state_place (reach : ParametersReach R w src m prior s f body fn b n o r
         split at hq
         · rename_i q0 ks get
           cases hq
-          exact List.all_eq_true.1 (outside x _ [q0] get rfl).1 q0 List.mem_cons_self
+          exact List.all_eq_true.1 (outside x _ [q] get rfl).1 q List.mem_cons_self
         · rename_i c es ks get
           cases hq
           exact List.all_eq_true.1 (outside x _ es get rfl).2 c.toPlace
