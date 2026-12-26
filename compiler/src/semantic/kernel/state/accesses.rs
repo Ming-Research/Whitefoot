@@ -4,7 +4,8 @@
 //! a place also reads what selects it: the reference variable it is reached
 //! through [REF-1], the length a page takes its extent from [REF-4] and what
 //! a shared map's key names [OP-4]; forming a reference to a segment or to
-//! `all` reads the length it captures [REF-4], and naming a reference reads
+//! `all` reads the length it captures [REF-4], and one through a subscript
+//! of a ring reads the place it names [REF-1]; naming a reference reads
 //! each key set it depends on [PAR-1, SHARE-2]. A loop's write set [STATE-5]
 //! and the overlap permission [PAR-1] read this one list.
 //! An access through a reference that may name several places is one access of
@@ -151,10 +152,15 @@ impl State<'_> {
                 });
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
-            // Naming a referent reads and writes none of it [REF-1], only
-            // what selects it and the length a segment reference captures.
-            IrAnalysisInstruction::Borrow { place, .. } => {
-                self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
+            // Forming a reference reads what selects its referent and the
+            // length a segment reference captures [REF-4], and the referent
+            // where a ring's `head` decides its slot [REF-1].
+            IrAnalysisInstruction::Borrow { place, reads_place, .. } => {
+                if *reads_place {
+                    self.place_accesses(AccessKind::Read, *place, point, subscripts, &[], &mut accesses)?;
+                } else {
+                    self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
+                }
                 self.captured_length(*place, point, subscripts, &mut accesses)?;
             }
             // A compiler-derived release is no access of the construct table
