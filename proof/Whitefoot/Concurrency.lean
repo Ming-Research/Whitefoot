@@ -169,10 +169,11 @@ derivation proves apart, as `SeparationSound` does, where the second is one
 its member's view writes; what a certificate's relations separate, they
 separate in both orders. The second speaks of one place: what a reading of it
 finds overlaps none of the words it was found through, which is what two uses
-of one accumulated cell that is one place need, whose places are not separated
-[PAR-4]; for a cell that takes elements the site says it (`Cell.NamedBy`).
-`word_of_pair` (`ConcurrencyProof/Judgments.lean`) joins them over the pairs the
-judgment permits. -/
+of one accumulated cell that is one place need, whose places are not
+separated [PAR-4]; for a cell that takes elements the site says it
+(`Cell.NamedBy`). `word_of_pair`
+(`ConcurrencyProof/Judgments.lean`) joins them over the pairs the judgment
+permits. -/
 def PositionReadsApart {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
   (∀ o n k k' p q w y, k ≠ k' → (den o n).words k p w → den o n k' q y →
     (∃ v ∈ ((V o n).member k').accesses, v.own = false ∧ v.place = some q ∧ v.use.writes = true) →
@@ -199,7 +200,7 @@ for a place that covers `a`'s, or `a` only reads and is of a word that says
 where that place is [EXEC-5]. A row that names `r[i]` says nothing of the
 ring's `head`, which finding the element reads [EFF-2]; a write of `head`,
 and a read of `len`, are no such reads. A use of an accumulated cell counts a
-word only where a place it stands for was found through it. -/
+word only where a reading found a place of the cell through it. -/
 def FootAccess.Covers {Q : Type} (u : FootAccess Q) (R : PlaceReading Q) (k : Nat) (a : Access) : Prop :=
   u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
     (u.place = none ∨ (∃ q x, u.place = some q ∧ R k q x ∧ x.covers a.place = true) ∨
@@ -389,10 +390,10 @@ def wordCallsIn {P Q : Type} (J : Judges Q) (V : Views Q) (m : Machine P) : Bool
     | _ => true
 
 /-- What a use of a cell in a member's view says of place `q`, which it names
-[PAR-4]: `q` stands only for places the cell takes, and no word that one of
-them was found through (`PlaceReading.found`) lies in a place the cell takes.
-Two members' uses of one cell are not separated, so nothing else keeps a word
-that one of them reads apart from what the other writes. For a cell that is one place the
+[PAR-4]: `q` stands only for places the cell takes, and no word that a reading
+of it found one through lies in a place the cell takes. Two members'
+uses of one cell are not separated, so nothing else keeps a word that one of
+them reads apart from what the other writes. For a cell that is one place the
 second part is part of `PositionReadsApart` (`Cell.namedBy_one`). -/
 structure Cell.NamedBy {Q : Type} (cl : Cell) (R : PlaceReading Q) (k : Nat) (q : Q) : Prop where
   parts : ∀ x, R k q x → ∃ sub, cl.places.Part x sub
