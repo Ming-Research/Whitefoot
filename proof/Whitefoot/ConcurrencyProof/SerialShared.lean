@@ -340,13 +340,13 @@ only after a whole step (`carriedOver`, `Fixtures/SerialShared.lean`). The site
 is compared at what the row accesses. -/
 def MemberRowLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
-    (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
+    (m n n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
     (y : Strand P) (f : Frame P) (fs : List (Frame P)) (above : Store) (evs : List RowEvent)
-    (ctl : Control P),
+    (ctl : Control P) (e : List Effect),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
     x.pending = [] → x.mode = .run → x.frames = f :: fs →
     execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl →
-    o.Holds c env ((RowEvent.accesses evs).map (·.place)) →
+    stepStrand c (env.below (L + 1)) n x.id = .next n' e → o.Holds c env n'.touches →
       ∃ (v : Strand P) (alone below : Store) (evs' : List RowEvent) (ctl' : Control P),
         o.varied.strand? x.id = some v ∧ v.pending = [] ∧ v.frames = x.frames ∧ v.reach = x.reach ∧
         execRow v.reach (Code.rowAt c f.point f.act) o.varied.store [] = .ok alone evs' ctl' ∧
@@ -362,11 +362,11 @@ the run's. For a drop the starter's activation has the run's bindings, the
 copies aside. -/
 def MemberPendingLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
-    (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
-    (y : Strand P) (owed : Pending) (rest : List Pending),
+    (m n n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
+    (y : Strand P) (owed : Pending) (rest : List Pending) (e : List Effect),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
     x.pending = owed :: rest → owed.programPlace n = true →
-    (∀ p walk, owed = .release p walk → o.Holds c env [p]) →
+    stepStrand c (env.below (L + 1)) n x.id = .next n' e → o.Holds c env n'.touches →
       (∃ v tail, o.varied.strand? x.id = some v ∧ v.pending = owed :: tail) ∧
       (∀ p walk, owed = .release p walk →
         m.cleanupObject? (o.site.onStack x.id p) = none ∧
@@ -435,7 +435,8 @@ def MemberLevelRebuilt : Prop :=
     (later : List (Strand P)) (y y' : Strand P) (actual₁ varied₁ actual varied : Machine P)
     (log : List Access),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
-    stepBy c (env.below (L + 1)) n x.id = some n' → n'.strand? x.id = some x' → x'.completed = false →
+    stepBy c (env.below (L + 1)) n x.id = some n' → o.Holds c env n'.touches →
+    n'.strand? x.id = some x' → x'.completed = false →
     o.GoesOn c env x.id n actual₁ varied₁ actual varied →
     (∀ a, a ∈ log ↔ ∃ e ∈ stepEvents o.varied varied₁, e.kind = .access a) →
     o.site.Beside o.parts x.id m.store (fun a => a ∈ x.activations ∨ a ∈ x'.activations) log (n.Frees x)

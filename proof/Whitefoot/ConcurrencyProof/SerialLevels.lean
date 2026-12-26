@@ -174,6 +174,28 @@ def Machine.touches (n : Machine P) : List Place :=
     | _ => none) ++
   n.store.roots.flatMap fun (r, _) => (n.store.storedKeys ⟨r, []⟩).map fun k => ⟨r, [k, 0]⟩
 
+theorem Machine.touches_access {n : Machine P} {e : Event} (he : e ∈ n.trace.toList) {a : Access}
+    (kind : e.kind = .access a) : a.place ∈ n.touches :=
+  List.mem_append_left _ (List.mem_filterMap.mpr ⟨e, he, by rw [kind]⟩)
+
+theorem Machine.touches_key {n : Machine P} {r : Root} {k : Nat} (hk : k ∈ n.store.storedKeys ⟨r, []⟩) :
+    (⟨r, [k, 0]⟩ : Place) ∈ n.touches := by
+  refine List.mem_append_right _ (List.mem_flatMap.mpr ?_)
+  cases found : n.store.roots.find? (·.1 == r) with
+  | none =>
+    have empty : n.store.get? ⟨r, []⟩ = none := by
+      rw [Store.get?_root]
+      unfold Store.root?
+      rw [found]
+      rfl
+    simp [Store.storedKeys, empty] at hk
+  | some e =>
+    have eq : e.1 = r := beq_iff_eq.mp (List.find?_some found)
+    refine ⟨e, List.mem_of_find?_eq_some found, List.mem_map.mpr ⟨k, ?_, ?_⟩⟩
+    · rw [eq]
+      exact hk
+    · rw [eq]
+
 section
 variable [Code C P]
 

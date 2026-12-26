@@ -1109,4 +1109,21 @@ theorem relatedByRegion : RelatedByRegion := by
       · have off : ∀ o ∈ os, o.site.starter.id ≠ s := fun o ho e => here ⟨o, ho, e⟩
         exact (strandOff s off _).mpr (h.strands s hs off)
 
+namespace SerialSites
+
+section
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+  {m n : Machine P}
+
+/-- The sites `LevelRelated` gives, with the relation read site by site. -/
+theorem sites_of (above : LevelAbove c env J T L n) (related : LevelRelated c env T L m n)
+    (ps : List Place) : ∃ os, n.LevelSites c env T L os ∧ m.LevelAt L n os ∧ ∀ o ∈ os, o.Holds c env ps := by
+  obtain ⟨_, os, distinct, opens, cover, defined, together, held⟩ := related ps
+  have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
+  exact ⟨os, sites, (relatedByRegion C P Q c env J T L m n os above sites).mp ⟨defined, together⟩, held⟩
+
+end
+
+end SerialSites
+
 end Kernel

@@ -124,13 +124,6 @@ theorem related_of (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
   exact ⟨shared, os, sites.distinct, fun o ho => ⟨(sites.sites o ho).level, (sites.sites o ho).isOpen⟩,
     sites.covers, defined, together, held⟩
 
-/-- The sites `LevelRelated` gives, with the relation read site by site. -/
-theorem sites_of (above : LevelAbove c env J T L n) (related : LevelRelated c env T L m n)
-    (ps : List Place) : ∃ os, n.LevelSites c env T L os ∧ m.LevelAt L n os ∧ ∀ o ∈ os, o.Holds c env ps := by
-  obtain ⟨_, os, distinct, opens, cover, defined, together, held⟩ := related ps
-  have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
-  exact ⟨os, sites, (relatedByRegion C P Q c env J T L m n os above sites).mp ⟨defined, together⟩, held⟩
-
 /-- A step of a source outside every open site, which is no member of a site of
 the level, launches none and is not the host's termination, is its step below. -/
 theorem source_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n)

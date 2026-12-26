@@ -165,17 +165,24 @@ def CopyAccesses (b : MemberSite P) (z : StrandId) (a : Machine P) : Prop :=
   ∀ e ∈ a.trace.toList.drop b.start.trace.size, ∀ x, e.kind = .access x →
     ReplayKeep.OnSite b (·.In b.cells) z x.place
 
-/-- An access of a member's run alone that is at one of the places a site is
-compared at keeps to the parts the site is compared at. -/
-theorem CopyAccesses.held {o : LevelSite P} (all : CopyAccesses o.site z a) {ps : List Place}
-    (held : o.Holds c env ps) (listed : z ∈ o.ids) (starts : o.site.Starts z k)
-    (path : StepsAlone c env.solo z (fun _ => True) o.site.start a) {e : Event}
-    (he : e ∈ a.trace.toList.drop o.site.start.trace.size) {x : Access} (kind : e.kind = .access x)
-    (mem : x.place ∈ ps) : ReplayKeep.OnSite o.site (· ∈ o.parts) z x.place := by
+/-- An access of a member's run alone under its copy of a cell is under that of
+a part the site's join may combine. -/
+theorem CopyAccesses.used (all : CopyAccesses b z a) (starts : b.Starts z k)
+    (path : StepsAlone c env.solo z (fun _ => True) b.start a) {e : Event}
+    (he : e ∈ a.trace.toList.drop b.start.trace.size) {x : Access} (kind : e.kind = .access x) :
+    ReplayKeep.OnSite b (b.Uses c env) z x.place := by
   refine ⟨(all e he x kind).1, fun i lt root => ?_⟩
   obtain ⟨X, inside, index, cover⟩ := (all e he x kind).2 i lt root
-  exact ⟨X, held X ⟨inside, .inr ⟨z, k, a, starts.2.2.2.2.2.2, starts.2.2.2.2.2.1, path, e, he, x, kind, cover⟩⟩ z
-    listed _ mem cover, index, cover⟩
+  exact ⟨X, ⟨inside, .inr ⟨z, k, a, starts.2.2.2.2.2.2, starts.2.2.2.2.2.1, path, e, he, x, kind, cover⟩⟩, index,
+    cover⟩
+
+/-- Such a place, where it is among those a site is compared at, is under the
+copy of a part the site is compared at. -/
+theorem held_onSite {o : LevelSite P} {p : Place} (on : ReplayKeep.OnSite o.site (o.site.Uses c env) z p)
+    (listed : z ∈ o.ids) (held : o.Holds c env [p]) : ReplayKeep.OnSite o.site (· ∈ o.parts) z p := by
+  refine ⟨on.1, fun i lt root => ?_⟩
+  obtain ⟨X, used, index, cover⟩ := on.2 i lt root
+  exact ⟨X, held X used z listed p (List.mem_singleton_self p) cover, index, cover⟩
 
 theorem partner (sound : b.Contributions c env T) (starts : b.Starts z k) (legal : b.CopyStarts T z s)
     (path : StepsAlone c env.solo z (fun _ => True) b.start a) :
