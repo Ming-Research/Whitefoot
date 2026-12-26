@@ -44,6 +44,14 @@ def Held.renamed (g : Root → Root) : Held → Held
 def Store.renamed (g : Root → Root) (s : Store) : Store :=
   { s with roots := s.roots.map fun x => (g x.1, x.2.renamed g) }
 
+theorem Place.renamed_id (p : Place) : p.renamed id = p := rfl
+
+theorem Held.renamed_id (h : Held) : h.renamed id = h := by
+  cases h <;> simp only [Held.renamed, Place.renamed_id, List.map_id']
+
+theorem Store.renamed_id (s : Store) : s.renamed id = s := by
+  simp only [Store.renamed, Held.renamed_id, id, Prod.mk.eta, List.map_id']
+
 theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r) {x y : Place}
     (h : (x.renamed g).overlaps (y.renamed g) = true) : x.overlaps y = true := by
   have same : ∀ {a b : Place}, (a.renamed g).covers (b.renamed g) = true → a.covers b = true := by
@@ -67,6 +75,23 @@ structure RootMap (g : Root → Root) : Prop where
   constant : ∀ x, g (.constant x) = .constant x
   frozen : ∀ o, g (.frozen o) = .frozen o
   word : ∀ o, g (.word o) = .word o
+
+theorem RootMap.id : RootMap id where
+  binding a _ := ⟨a, rfl⟩
+  state _ := rfl
+  constant _ := rfl
+  frozen _ := rfl
+  word _ := rfl
+
+theorem RootMap.comp {h g : Root → Root} (outer : RootMap h) (inner : RootMap g) : RootMap (h ∘ g) where
+  binding a n := by
+    obtain ⟨b, e⟩ := inner.binding a n
+    obtain ⟨c, e'⟩ := outer.binding b n
+    exact ⟨c, by rw [Function.comp, e, e']⟩
+  state o := by rw [Function.comp, inner.state, outer.state]
+  constant x := by rw [Function.comp, inner.constant, outer.constant]
+  frozen o := by rw [Function.comp, inner.frozen, outer.frozen]
+  word o := by rw [Function.comp, inner.word, outer.word]
 
 theorem swapOwner_rootMap (act : ActId) (owner : String → ActId) : RootMap (swapOwner act owner) where
   binding a n := by

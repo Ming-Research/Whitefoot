@@ -31,9 +31,14 @@ def isOuter (n : String) : Bool := (w.outer.lookup n).isSome
 /-- The activation a binding named by a row of the member belongs to. -/
 def owner (n : String) : ActId := (w.outer.lookup n).getD own
 
-/-- The activation whose binding a row of the member reads under a name: its
-own for a reference variable the launch gave it the value of. -/
-def home (n : String) : ActId := if w.given.contains n then own else w.owner own n
+/-- The activation whose binding a name stands for in the member's rows and
+in what is read of it: its own for a reference variable the launch gave it the
+value of; the one a binding declared outside belongs to, and for what a
+reference parameter among those was passed on entry (`entryName`) the same;
+its own for every other. -/
+def home (n : String) : ActId :=
+  if w.given.contains n then own
+  else ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD own
 
 /-- The place a row of the member names. -/
 def place (p : Place) : Place :=
@@ -127,6 +132,15 @@ end MemberAt
 names in the member it runs in, or outside any. -/
 def outerNames (inside : Option MemberAt) (act : ActId) (names : List String) : List (String × ActId) :=
   names.map fun n => (n, (inside.map fun w => w.owner act n).getD act)
+
+/-- The activation whose statement a site launched by activation `act` is:
+the one that reached the outermost site it stands in. -/
+def reaching (inside : Option MemberAt) (act : ActId) : ActId := (inside.map (·.base)).getD act
+
+/-- The activation a name stands for in a frame of activation `act`, in the
+member it stands in or outside any (`MemberAt.home`). -/
+def homeIn (inside : Option MemberAt) (act : ActId) (n : String) : ActId :=
+  (inside.map fun w => w.home act n).getD act
 
 /-- A point of the member a launch stands in, or of no member. -/
 def backTo (inside : Option MemberAt) (q : SourcePt) : SourcePt :=

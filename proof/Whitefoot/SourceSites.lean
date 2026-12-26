@@ -268,7 +268,7 @@ statement, with what it declares itself: a statement after the site names
 them. `refs` are the reference variables it is given the values of. -/
 def runMember (fn : String) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
-  ⟨fn, p, outerNames inside act pi.here, refs⟩
+  ⟨fn, p, reaching inside act, outerNames inside act pi.here, refs⟩
 
 /-- The entry a site makes of one of its statements. A call launched outside
 any member evaluates its operands in the launching activation
@@ -293,14 +293,7 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) 
 own; the bindings outside it are the others in scope at the loop's header. -/
 def loopMember (fn : String) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
-  ⟨fn, q ++ [0], outerNames inside act (pi.header.filter (· != loopBinder pi.stmt q)), refs⟩
-
-/-- The member a launching point stands in. -/
-def SourcePt.inside (pt : SourcePt) : Option MemberAt :=
-  match pt.caller with
-  | some (.member w) => some w
-  | some (.launch _ _ w) => w
-  | _ => none
+  ⟨fn, q ++ [0], reaching inside act, outerNames inside act (pi.header.filter (· != loopBinder pi.stmt q)), refs⟩
 
 /-- Whether a site's members can be launched at a point: the point holds what
 they are given, or a run's members name no reference variable declared outside
@@ -336,7 +329,7 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
             let phase := if next.1 == (last, 1) && !called then runLeavePhase else next.1.2
             .finish (.overlap ms [] (backTo pt.inside { fn := s.fn, pos := next.1.1, phase }))
       else
-        readRefs (fun n => (pt.inside.map fun w => w.home act n).getD act) (usedRefs f s.positions) [] fun refs =>
+        readRefs (homeIn pt.inside act) (usedRefs f s.positions) [] fun refs =>
           .finish (.goto { pt with caller := some (.launch none refs pt.inside) })
     | _ =>
       match posInfo f s.first, enterWith f.body s.first 0, pt.caller with

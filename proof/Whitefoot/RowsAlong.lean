@@ -1005,43 +1005,40 @@ end RowsAlong
 
 namespace MemberAt
 
-variable (w : MemberAt) (own base : ActId)
+variable (w : MemberAt) (own : ActId)
 
 /-- The name in the activation that reached the site of each binding a row of
-the member names: `own` runs the member, `base` reached the site. -/
+the member names: `own` runs the member. -/
 def inBase : Root → Root
   | .binding a n =>
-    if a = own ∨ a = w.home own n then .binding base n
-    else if a = base then .binding (w.home own n) n else .binding a n
+    if a = own ∨ a = w.home own n then .binding w.base n
+    else if a = w.base then .binding (w.home own n) n else .binding a n
   | r => r
 
 /-- The names a store has as the activation that reached the site: each
 binding the member names is exchanged with that activation's of its name. -/
-def exchange : Root → Root := swapOwner base (w.home own)
+def exchange : Root → Root := swapOwner w.base (w.home own)
 
-theorem inBase_own (n : String) : w.inBase own base (.binding own n) = .binding base n := by
+theorem inBase_own (n : String) : w.inBase own (.binding own n) = .binding w.base n := by
   simp only [inBase, true_or, ite_true]
 
 /-- The place the member's row names is, in the exchanged store, the place
 the source's row names. -/
-theorem exchange_place (p : Place) :
-    (w.place own p).renamed (w.exchange own base) = p.renamed (w.inBase own base) := by
+theorem exchange_place (p : Place) : (w.place own p).renamed (w.exchange own) = p.renamed (w.inBase own) := by
   obtain ⟨r, path⟩ := p
   cases r with
   | binding a n =>
     by_cases h : a = own
     · subst h
-      by_cases e : w.home a n = base <;> simp [place, Place.renamed, exchange, swapOwner, inBase, e]
+      by_cases e : w.home a n = w.base <;> simp [place, Place.renamed, exchange, swapOwner, inBase, e]
     · by_cases e : a = w.home own n
-      · by_cases b : a = base
-        · subst b
-          simp [place, Place.renamed, exchange, swapOwner, inBase, h, ← e]
+      · by_cases b : a = w.base
+        · simp [place, Place.renamed, exchange, swapOwner, inBase, h, ← e, ← b]
         · simp [place, Place.renamed, exchange, swapOwner, inBase, h, ← e, b]
       · simp only [place, Place.renamed, exchange, swapOwner, inBase, h, e, ite_false, or_self]
   | _ => rfl
 
-theorem inBase_place (p : Place) :
-    (w.place own p).renamed (w.inBase own base) = p.renamed (w.inBase own base) := by
+theorem inBase_place (p : Place) : (w.place own p).renamed (w.inBase own) = p.renamed (w.inBase own) := by
   obtain ⟨r, path⟩ := p
   cases r with
   | binding a n =>
@@ -1065,9 +1062,24 @@ private theorem held_renamed {g f : Root → Root} (to : ∀ p, (w.place own p).
     · exact List.map_congr_left fun p _ => to p
     · exact List.map_congr_left fun p _ => to p
 
-/-- A value the store holds names a binding of the member's activation only
-where the member's own rows do: under the two names a reference of it is one. -/
-def Sound (h : Held) : Prop := h.renamed (w.exchange own base) = h.renamed (w.inBase own base)
+/-- `g` names a store as the source's rows see it where the member runs, and
+`f` takes the names the source's rows have in the member's activation to those
+they have in the one that reached the site. The two agree at every place a row
+of the member names. -/
+structure Reads (g f : Root → Root) : Prop where
+  place : ∀ p, (w.place own p).renamed g = p.renamed f
+  again : ∀ p, (w.place own p).renamed f = p.renamed f
+
+/-- The names the exchange gives, seen through a further change `h` of names,
+as the exchanges of other members running are. -/
+theorem reads (h : Root → Root) : w.Reads own (h ∘ w.exchange own) (h ∘ w.inBase own) where
+  place p := congrArg (Place.renamed h) (w.exchange_place own p)
+  again p := congrArg (Place.renamed h) (w.inBase_place own p)
+
+/-- A value names no binding as the member's own that is declared outside it:
+the two changes of names agree on it. The member's rows write such values
+alone. -/
+def Sound (g f : Root → Root) (h : Held) : Prop := h.renamed g = h.renamed f
 
 /-- The control a row of the member ends with is made of one that the source's
 row, in the activation that reached the site, ends with under `C`. -/
@@ -1081,13 +1093,12 @@ def Refused (C : Control SourcePt → Control SourcePt → Prop) (why : String) 
 
 /-- A row of the member makes the accesses of the row it is made of, which
 runs in the activation that reached the site [PAR-1]. -/
-theorem row_along {C : Control SourcePt → Control SourcePt → Prop} {r r' : Row SourcePt}
-    (along : RowsAlong.Along (w.inBase own base) C r r') :
-    RowAlong (w.exchange own base) (w.Sound own base) (Refused C) (w.Ends own C) (w.row own r) r' := by
-  have to := w.exchange_place own base
+theorem row_along {g f : Root → Root} (names : w.Reads own g f) {C : Control SourcePt → Control SourcePt → Prop}
+    {r r' : Row SourcePt} (along : RowsAlong.Along f C r r') :
+    RowAlong g (Sound g f) (Refused C) (w.Ends own C) (w.row own r) r' := by
+  have to := names.place
   have into := w.held_renamed own to
-  have sound : ∀ h, w.Sound own base (w.held own h) := fun h =>
-    (into h).trans (w.held_renamed own (w.inBase_place own base) h).symm
+  have sound : ∀ h, Sound g f (w.held own h) := fun h => (into h).trans (w.held_renamed own names.again h).symm
   induction along with
   | read p h ih =>
     rw [← to p]
@@ -1116,7 +1127,7 @@ theorem row_along {C : Control SourcePt → Control SourcePt → Prop} {r r' : R
       | exact .refused ⟨rfl, _, _, _, h⟩
       | exact .finish ⟨_, rfl, h⟩
 
-theorem inBase_rootMap : RootMap (w.inBase own base) where
+theorem inBase_rootMap : RootMap (w.inBase own) where
   binding a n := by
     simp only [inBase]
     split
@@ -1127,32 +1138,29 @@ theorem inBase_rootMap : RootMap (w.inBase own base) where
   frozen _ := rfl
   word _ := rfl
 
-/-- The step of a member is the step of the source's row in the activation
-that reached the site, from the exchanged store. -/
-theorem row_run {C : Control SourcePt → Control SourcePt → Prop} {r r' : Row SourcePt}
-    (along : RowsAlong.Along (w.inBase own base) C r r') {R : StrandReach} (inOrder : R.redirect = [])
-    {s t : Store} (acc : List RowEvent) (seen : NamedAs (w.exchange own base) (w.Sound own base) s t) :
-    ResultAlong (w.exchange own base) (w.Sound own base) (Refused C) (w.Ends own C) (execRow R (w.row own r) s acc)
-      (execRow R r' t (acc.map (RowEvent.renamed (w.exchange own base)))) :=
-  (w.row_along own base along).run (swapOwner_rootMap _ _) (fun _ _ => swapOwner_injective _ _) (fun _ => rfl)
-    inOrder acc seen
-
 /-- The step a member's own row makes at a point is, from the exchanged
 store, the step the source's row makes there in the activation that reached
 the site: the same accesses and records, the same store and the same control,
 under that activation's names. This holds of every construct of the table. A
 transfer out of the member's region and the end of a scope declared outside it
 are left to the starter by `control` alone, and a self-tail transfer has no
-step [PAR-1, PAR-2, FN-10]. -/
-theorem sourceRow_run {prm : RowParams} (rd : RowsAlong.ReaderFollows prm) (src : Source) (info : PosLookup)
-    (pt : SourcePt) {R : StrandReach} (inOrder : R.redirect = []) {s t : Store} (acc : List RowEvent)
-    (seen : NamedAs (w.exchange own base) (w.Sound own base) s t) :
-    ResultAlong (w.exchange own base) (w.Sound own base) (Refused (RowsAlong.ControlAlong (w.inBase own base)))
-      (w.Ends own (RowsAlong.ControlAlong (w.inBase own base)))
+step [PAR-1, PAR-2, FN-10]. `h` is what the other members running, of other
+activations, change of names; it moves none of this activation's. -/
+theorem sourceRow_run {h : Root → Root} (m : RootMap h) (inj : ∀ a b, h a = h b → a = b)
+    (still : ∀ n, h (.binding w.base n) = .binding w.base n) {prm : RowParams} (rd : RowsAlong.ReaderFollows prm)
+    (src : Source) (info : PosLookup) (pt : SourcePt) {R : StrandReach} (inOrder : R.redirect = []) {s t : Store}
+    (acc : List RowEvent)
+    (seen : NamedAs (h ∘ w.exchange own) (Sound (h ∘ w.exchange own) (h ∘ w.inBase own)) s t) :
+    ResultAlong (h ∘ w.exchange own) (Sound (h ∘ w.exchange own) (h ∘ w.inBase own))
+      (Refused (RowsAlong.ControlAlong (h ∘ w.inBase own))) (w.Ends own (RowsAlong.ControlAlong (h ∘ w.inBase own)))
       (execRow R (w.row own (sourceRowOf prm src info pt own)) s acc)
-      (execRow R (sourceRowOf prm src info pt base) t (acc.map (RowEvent.renamed (w.exchange own base)))) :=
-  w.row_run own base
-    (RowsAlong.sourceRow_along (w.inBase_own own base) rd (w.inBase_rootMap own base) pt) inOrder acc seen
+      (execRow R (sourceRowOf prm src info pt w.base) t (acc.map (RowEvent.renamed (h ∘ w.exchange own)))) := by
+  have names : ∀ n, (h ∘ w.inBase own) (.binding own n) = .binding w.base n := fun n =>
+    (congrArg h (w.inBase_own own n)).trans (still n)
+  exact (w.row_along own (w.reads own h)
+    (RowsAlong.sourceRow_along names rd (m.comp (w.inBase_rootMap own)) pt)).run
+      (m.comp (swapOwner_rootMap _ _)) (fun _ _ e => swapOwner_injective _ _ (inj _ _ e)) (fun _ => rfl) inOrder acc
+      seen
 
 end MemberAt
 
