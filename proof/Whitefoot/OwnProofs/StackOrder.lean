@@ -1,4 +1,3 @@
-import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowPrefixBindings
@@ -2001,17 +2000,32 @@ private theorem begun_recorded {env : Env} {m u : Machine P} {x : Strand P} {f :
   simp only [applyControl, beginStatement, absent] at hc
   split at hc <;> cases hc
 
+/-- Counting the claims of one-word cells gives no object a record. -/
+private theorem claims_unrecorded : ∀ (accs : List Access) (m : Machine P) {o : ObjId}, m.obj? o = none →
+    (m.noteClaims accs).obj? o = none
+  | [], _, _, absent => absent
+  | a :: as, m, o, absent => by
+    have ih := fun n => claims_unrecorded as n (o := o)
+    unfold Machine.noteClaims at ih ⊢
+    rw [List.foldl_cons]
+    refine ih _ ?_
+    split
+    · split
+      · rename_i found
+        rw [FrameStep.obj?_setObj_other m _ (fun same => by rw [same, found] at absent; cases absent)]
+        exact absent
+      · exact absent
+    · exact absent
+
 /-- Noting a row's claims gives no object a record. -/
 private theorem noted_recorded {m : Machine P} {t : Store} {y : StrandId} {ks : List EvKind}
     {accs : List Access} {o : ObjId}
     (h : ((({ m with store := t } : Machine P).emit y ks).noteClaims accs).obj? o ≠ none) :
     m.obj? o ≠ none := by
   intro absent
-  have same := FrameSample.noteClaims_keeps (fun _ : Obj => ()) (fun _ _ => rfl) accs
-    (({ m with store := t } : Machine P).emit y ks) o
-  have empty : ({ m with store := t } : Machine P).obj? o = none := absent
-  rw [HeldLive.obj?_emit, empty] at same
-  exact h (Option.map_eq_none_iff.mp same)
+  refine h (claims_unrecorded accs _ ?_)
+  unfold Machine.emit
+  split <;> exact absent
 
 /-- A step of one strand keeps the invariant; the other strands keep their
 frames while their origins' counts grow. -/
