@@ -218,6 +218,19 @@ def withoutWrite (x : String) : Row Pt → Row Pt
     let r := checkWalk { cancelled with patch := [((0, 2), withoutWrite x)] }
     problem ((r.of "realizes").any (at_node 0 2)) s!"no finding without the write of {x}: {r.text}")
 
+/-- How many values the begin at node `j` says it writes (`evWrites`), and how
+many of its accesses write. -/
+def beginWrites (L : Lowered) (j : Nat) : Option (Nat × Nat) := do
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
+  let e ← node.evs.getLast?
+  return ((evWrites oneRead c a (fun _ => none) [] 0 0 e).length,
+    ((evAccesses oneRead c a 0 e).filter (·.kind == .write)).length)
+
+-- One for each binding, whether or not two name one object.
+#guard beginWrites cancelled 2 == some (2, 2)
+#guard beginWrites inOrder 3 == some (3, 3)
+#guard beginWrites twice 2 == some (3, 3)
+
 /-! ## Every state fits its type -/
 
 /-- A store in which object `o`'s state is no value of the fixtures' state
