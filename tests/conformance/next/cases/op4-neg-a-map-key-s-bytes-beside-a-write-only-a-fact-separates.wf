@@ -1,0 +1,33 @@
+struct Root {
+  near: ConcurrentHashMap<u64>;
+}
+
+fn f(root: &Root, bytes: &Array<u8, 4>, i: u64) -> r: u64 reads(root), writes(bytes) contract {
+  requires 2_u64 <= i;
+  requires i < 4_u64;
+} {
+  doc "Only the requirement says that the byte written is not the key's.";
+  match root^.near[&bytes^[0_u64..2_u64]] {
+    Some(value: first) => {
+      if first^ != 2_u64 {
+        return 0_u64;
+      }
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+  set bytes^[i] = 7_u8;
+  match root^.near[&bytes^[0_u64..2_u64]] {
+    Some(value: found) => {
+      return 10_u64 / found^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

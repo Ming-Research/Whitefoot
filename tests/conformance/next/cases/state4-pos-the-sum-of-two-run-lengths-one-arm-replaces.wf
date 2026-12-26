@@ -1,0 +1,22 @@
+fn f(ys: &[u64], ps: &[u64], c: Bool, d: Bool) -> r: unit reads(ys), reads(ps) contract {
+  requires ys^.len <= ps^.len;
+} {
+  doc "The arm not taken keeps ys.";
+  let a = ys;
+  if c {
+    set a = ps;
+  }
+  let b = ys;
+  if d {
+    set b = ps;
+  }
+  let one = a^.len;
+  let two = b^.len;
+  let least = ys^.len;
+  invariant both: least + least <= one + two;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

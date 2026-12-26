@@ -42,30 +42,69 @@ def addValue (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) : State σ 
   if st.has name then st
   else (st.addNode name (.val v) ty).addTypeFacts name name ty
 
+/-- The older value that holds the read of the version `ver` along `path` by
+its own name: the value written to the whole version, or a read of the same
+version along the same path. -/
+def olderAt (st : State σ) (ver : String) (path : SPath) (ty : σ.Ty) : Option String :=
+  (match path, st.node? ver with
+    | [], some ⟨_, .ver (.value x), _⟩ => if (st.tyOf x).any (σ.sameTy ty) then some x else none
+    | _, _ => none) <|> (st.nodes.find? fun m =>
+      match m.kind with
+      | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
+      | _ => false).map (·.name)
+
+/-- Whether a join finds the read of a path at a type by the version and the
+path it names [STATE-4]: a part of the version along fields alone
+(`partsOfVer`), or a value that has a measure (`measuresOfVer`). -/
+def joinReads (σ : StateSetting) (ty : σ.Ty) (path : SPath) : Bool :=
+  path.all (fun | .field _ => true | _ => false) || !(σ.partMeasures ty).isEmpty
+
+-- spec STATE-3 615ddf22e2e33a95
+/-- `olderAt`, through the writes whose case the steps alone settle
+[STATE-3]: along a path a write leaves, the older version's; at or below the
+place it wrote, the written value, or the read the written value is, along
+the rest of the path. A write of a call's row, one through an element of a
+run and the parts of a value written to a whole root are not followed, nor
+is any write for a read that a join looks for by its version and path
+(`joinReads`), whose bounds would be lost under the older name. So a state
+may keep two names for a value that `State.oneValue` says is one. -/
+def olderRead (st : State σ) (ty : σ.Ty) : Nat → String → SPath → Option String
+  | 0, ver, path => st.olderAt ver path ty
+  | n + 1, ver, path =>
+    st.olderAt ver path ty <|>
+      if joinReads σ ty path then none
+      else match st.unwritten ver path with
+        | some old => st.olderRead ty n old path
+        | none =>
+          match st.writtenAt ver path with
+          | none => none
+          | some (x, rest) =>
+            match st.node? x with
+            | some ⟨_, .val sv, t⟩ =>
+              if rest.isEmpty then (if σ.sameTy ty t then some x else none)
+              else match sv with
+                | .read u q => st.olderRead ty n u (q ++ rest)
+                | _ => none
+            | _ => none
+
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 488362a04e61e213
+-- spec STATE-3 615ddf22e2e33a95
 /-- The read of a version along a path, named `name`. The read of a whole
-version that holds a written value is that value, and the read of one
-version along one path is one value, so `name` then names the older value
-again. Each read publishes its type's facts [STATE-2]. -/
+version that holds a written value is that value, the read of one version
+along one path is one value, and so is the read of a written version and the
+value its case gives where the steps of the two paths settle the case, so
+`name` then names the older value again. Each read publishes its type's facts
+[STATE-2]. -/
 def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
   let path := path.canonical st.canon
   match (st.tyOf ver).bind (fun t => pathTy σ t path) with
   | none => st
   | some ty =>
-    let whole := match path, st.node? ver with
-      | [], some ⟨_, .ver (.value x), _⟩ =>
-        if (st.tyOf x).any (σ.sameTy ty) then some x else none
-      | _, _ => none
-    let older := whole <|> (st.nodes.find? fun m =>
-      match m.kind with
-      | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
-      | _ => false).map (·.name)
-    match older with
+    match st.olderRead ty st.nodes.length ver path with
     | some x => (st.alias name x).addTypeFacts name x ty
     | none => st.addValue name (.read ver path) ty
 
--- spec STATE-3 488362a04e61e213
+-- spec STATE-3 615ddf22e2e33a95
 /-- A value that its operands determine, named `name`: where an older node has
 the same definition and type the two are one value, so `name` then names the
 older one again, with its type's facts. -/
@@ -89,7 +128,7 @@ def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
   | none => st
 
 -- spec STATE-2 b9a36ec5455ea8a4
--- spec STATE-3 488362a04e61e213
+-- spec STATE-3 615ddf22e2e33a95
 /-- An application of an operation table row, its result named `name`, at
 the step that applies it: the row's result facts at its operands. The
 result of one row at operands that are one, which for the exact
@@ -121,7 +160,7 @@ def measureRead (st : State σ) (name x m : String) : State σ :=
   | none => st
 
 -- spec STATE-2 d7ebf074b0e86428
--- spec STATE-3 488362a04e61e213
+-- spec STATE-3 615ddf22e2e33a95
 /-- A program's read of a measure of the value `x`, named `name`: one value
 with an older read of that measure, with what the measure's Measures cell
 states of it. -/
