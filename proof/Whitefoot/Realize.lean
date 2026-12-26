@@ -804,7 +804,9 @@ past its base's length may select, through a ring's slot map, the slot of
 another offset, so the verdict says nothing of a path without them. The
 node's whole answer is the state's with the function's row and requirements
 answering whether two different roots are apart (`(r.states fn i).withRow`,
-`rowApart`), which is true by this together with part L6's `RowApartSound`.
+`rowApart`). Part L6's `RowApartSound` gives the truth of that addition of
+every parameter where no parallel group's permission was taken, and of the
+parameters the row names otherwise.
 
 `resolvedOverlapAt` (`ViewsProof/Overlap.lean`) proves it of each machine at
 which the type cells are lawful, the state's answers are true

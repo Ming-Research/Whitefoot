@@ -193,7 +193,7 @@ theorem invariant_formed {w : Witness R} {permits : HostPermits} (h : DescribePr
 theorem invariant_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
-    (selects : SelectsReferences R src env start m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (selects : TypesReferents R src env start m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {q p : SPt} {acts : List (Act (R.setting src))} {inv : LocalInvariant}
     {site : String} {st : State (R.setting src)} {a a' : ArrivalAt (R.setting src)} {inputs out after : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .invariant p acts inv site) (state : R.stateAt src p = some st)
@@ -286,7 +286,7 @@ counter takes its next value from. -/
 theorem header_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
-    (selects : SelectsReferences R src env start m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (selects : TypesReferents R src env start m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {q p e : SPt} {acts eacts : List (Act (R.setting src))} {i : HeaderInfo}
     {st est : State (R.setting src)} {a a' : ArrivalAt (R.setting src)} {inputs out after : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i)
@@ -400,8 +400,8 @@ end DescribeProof.RootsLive
 open DescribeProof.RootsLive in
 /-- The roots the invariants of a program read are live where they are read. -/
 theorem invariantRootsLive : InvariantRootsLive := by
-  intro covered formed _ _ _ references calls R w permits src env start received h free m prior so
-  have selects := references covered formed R w permits src env start received h free m prior so
+  intro covered formed typed _ _ ways references referents calls R w permits src env start received h free m prior so
+  have selects := referents covered formed typed ways references R w permits src env start received h free m prior so
   refine ⟨?_, ?_, ?_⟩
   · intro s f ready arrives q p acts i st a a' inputs out into state taken way
     obtain ⟨uses, ends, _⟩ := header_live covered calls h free so.execution selects ready arrives into (.inl rfl)

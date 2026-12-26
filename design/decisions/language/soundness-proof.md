@@ -98,6 +98,10 @@ A Lean call comparison takes of the length an element or a segment is looked up 
 - replaced: a limit that left out rows naming a window part, page or segment, or an element beside another written measure, was on main; the owner changed it, because refusing at the declaration entries no function performs gives the limit from acceptance, with the states' versions kept.
 - replaced: comparing the length as a word of an element's lookup, with a limit leaving those calls out, was on main; the architect changed it for the owner, because the specification holds a length and an element apart and accepts such calls [WIN-2].
 
+### decision l8-a-called-functions-window-parts-are-every-slot-it-reaches
+In the Lean state a call that runs a body reads its row's `last` as every filled slot and `next` as every free one, as the caller's row that covers it; an operation table row's part is one slot.
+- rejected: an agent proposed widening the two parts in chapters 7 and 9 as well; the architect rejected it for the owner, because those chapters judge each access at the length it is made at, which is right, and would lose exact answers and need merged proofs redone.
+
 ### decision l8-header-and-call-inputs-equal-the-store
 After a loop's header and after a call, the Lean state's own inputs equal what the store holds of each root, the parts no observation reads included.
 - rejected: a reviewer agent proposed that a call's version take newly shown parts from the returned store, sparing the premise `shownAlike`; the architect rejected it for the owner, because STATE-3 reads the old version apart from the written place, and versions would need formals' observations.
@@ -929,10 +933,14 @@ The Lean build of the proof check fails on any warning, a module not rebuilt inc
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
 
 ### decision lean-callee-paths-are-judged-in-the-present-store
-The Lean proof that two reference parameters stay apart applies the call's judgment to the present store, through the argument paths, which still select what was passed.
+The Lean proof that two reference parameters stay apart applies the call's judgment to the present store, where argument paths still select what was passed; after an overlap, those the row names do.
 - rejected: an agent proposed an invariant that parameters stay apart, kept by every step; the architect rejected it for the owner, because each kind of step would need its own proof.
 - rejected: an agent proposed one statement that paths apart at a call select apart places throughout it; the architect rejected it for the owner, because it largely repeats what the ownership chapter has proved.
 - replaced: a premise that a callee's path selects the places it selected at the call was on main; the architect changed it for the owner, because it is false of a correct function that appends to a window twice.
+
+### decision lean-overlapped-arguments-follow-the-row
+Where an execution overlapped members, the Lean statements on arguments speak only of parameters the callee's row names; in any other execution, of every parameter.
+- rejected: an agent proposed still proving, where members overlap, that a parameter only a contract reads stays apart from the others; the architect rejected it for the owner, because the owner had decided that the facts a state records need not hold while members overlap.
 
 ### decision l4-host-calls-are-ordinary-calls
 Chapter 7's Lean model describes a host call as the call of a body with no node, which carries the host function's name and whether it waits.
@@ -949,6 +957,21 @@ In the Lean model `refValid` ends a reference into an atomic statement's state w
 ### decision lean-read-of-a-reference-takes-a-valid-holder
 In the Lean model a symbolic step that reads a reference out of a variable asks that the variable's binding is valid there.
 - rejected: an agent proposed leaving the step as it was and taking the validity from the checker's conclusions in the proof of `ReferencesSelect`; the architect rejected it for the owner, because steps through references would differ and each proof would show it again.
+
+### decision lean-unheld-references-are-checked-where-bound-or-divided
+The Lean model's acceptance refuses to bind a reference, or divide one no variable holds, after an act that may end it; that a write through one still has its target is a condition of the step taken.
+- rejected: an agent proposed conditions of the steps for every such use; the architect rejected it for the owner, because the two proofs that steps are taken would each have one more fact to show.
+- rejected: an agent proposed that acceptance judge the write too; the architect rejected it for the owner, because the state has no judgment of computed places as apart, and exchanges the language accepts would get no verdict.
+
+### decision lean-ways-to-references-are-kept-by-a-premise-on-the-machine
+The Lean proof that a live reference selects one target takes as a premise that an activation's entry and its calls keep the ways to such targets, which chapter 7's typing of the store is to give.
+- rejected: an agent proposed proving that fact in the same work; the architect rejected it for the owner, because the results on ownership would first have to be connected to the layouts, which makes the work much larger.
+- rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
+
+### decision lean-a-replaced-part-keeps-the-type
+The Lean model's type laws include that a value with a part replaced by a value of the part's type keeps its type, which each setting proves of its own types.
+- rejected: an agent proposed saying the type only of the parts a function's row observes; the architect rejected it for the owner, because an invariant's read needs the whole value typed.
+- rejected: an agent proposed saying it only at the points used today; the architect rejected it for the owner, because a later use at another point would have no ground.
 
 ### decision lean-invariant-formation-is-judged-by-acceptance
 The Lean model's acceptance judges that the relation of each loop invariant and invariant statement is formed in the state it is read in.

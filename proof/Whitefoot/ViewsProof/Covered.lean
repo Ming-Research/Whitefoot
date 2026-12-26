@@ -118,9 +118,9 @@ theorem structural_row {pr : Query T → Bool} {b : Body T} {l : Loc T} (h : und
   | binding y => unfold underRow; rw [resolved, hr]; rfl
   | state y => unfold underRow; rw [resolved, hr]; rfl
 
-variable [ContractReads K] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+variable [TypeSys T] [ContractReads K] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 theorem stepwise_at {o : OverlapAt T} {a : CodePath} (h : o.stepwise a = true) {l : Loc T}
     (hl : o.resolve a = some l) :
     l.root = a.root ∧ l.known.hasDeref = false ∧ ∀ k ≤ (anchorSteps a.steps).length,
@@ -134,7 +134,7 @@ theorem stepwise_at {o : OverlapAt T} {a : CodePath} (h : o.stepwise a = true) {
     rw [hl] at h
     exact beq_iff_eq.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 k (List.mem_range.mpr (by omega)))
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- What a node contributes is exhibited, projected. -/
 theorem contributes_exhibited {self : Boundary T K} {v : BodyView T} {n : Nat} (hn : n < v.nodes.length)
     {a a' : PathAccess} (ha : a ∈ nodeContributes prog v n) (hp : project self.valueParams a = some a') :
@@ -194,6 +194,7 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
       rw [← List.prefix_iff_eq_take.mp whole, root, eroot]
     exact (congrArg (states (vm.name fn) (vm.node fn j)).resolve path).trans res
 
+omit [TypeSys T] in
 /-- A location of chapter 7's is under an entry of the row, given the entry over the
 access's path. -/
 theorem under_of {pr : Query T → Bool} {b : Body T} {e : RowEntry} (he : e ∈ b.row) {x : String}
@@ -205,11 +206,12 @@ theorem under_of {pr : Query T → Bool} {b : Body T} {e : RowEntry} (he : e ∈
   · rw [place]
     exact List.take_prefix _ _
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem lengthBeside_cap (r : SRoot) (s : List (StepR T)) :
     RPlace.lengthBeside (⟨r, s ++ [.measure Layout.cap]⟩ : RPlace T) = some ⟨r, s ++ [.measure Layout.len]⟩ := by
   simp [RPlace.lengthBeside]
 
+omit [TypeSys T] in
 /-- A word that a position of a location reads is under an entry of the row,
 given one over the location: a row's entry ends before a position, so it is
 over the storage the word is of. Where the location is a length, the word is
@@ -260,6 +262,7 @@ theorem position_under {pr : Query T → Bool} {b : Body T} {e : RowEntry} (he :
 
 /-! ## The premise -/
 
+omit [TypeSys T] in
 /-- A guard only reads. -/
 theorem guardAccesses_read {kw : ReadWidths} {c : Ctx T} {st : AState T} {e : Ev T} {a : SAccess T}
     (h : a ∈ e.guardAccesses kw c st) : a.kind = .read := by
@@ -272,7 +275,7 @@ theorem guardAccesses_read {kw : ReadWidths} {c : Ctx T} {st : AState T} {e : Ev
   | _ => simp [Ev.guardAccesses] at h
 
 /-- What chapter 9's judgments give of the locations one event reaches. -/
-theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
+theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
     (constArgs : ConstArgsUnwritten prog) {fn j : Nat} {b : Body T} {node : Node T} {e : Ev T} {st : AState T}
     (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node) (he : e ∈ node.evs)
     (acc : accessesAt prog states vm fn (ctxAt tc (pr fn) b j) st e = true)
@@ -525,7 +528,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
 /-- EFF-2's judgment of chapter 9's view, with CONST-2's of a call's constants
 and what typing gives of a write, gives chapter 7's premise that a body stays
 within its row. -/
-theorem rowsCover_of_views [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
+theorem rowsCover_of_views (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
     (constArgs : ConstArgsUnwritten prog) (typed : callsTyped tc bodies = true)
     (parts : writtenStructural tc pr bodies = true) (constants : constantsUnwritten tc pr bodies = true) :
     rowsCover tc pr bodies = true := by

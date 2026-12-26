@@ -171,7 +171,7 @@ def segmentsValue (v : Owned) : Bool :=
 #guard segmentsValue (L3.segmentsMake [2, 0, 3] (u 5))
 #guard segmentsValue (segmentRunOf 1 [0, 2] [u 5, u 6])
 
-/-- Whether the shape alone admits the value and the start's typing refuses
+/-- Whether the fit admits the value and the start's typing refuses
 it, in its cell too. -/
 def refusedSegments (v : Owned) : Bool :=
   fitsTy actual segments v && !value segments v && !value (.prelude "Box" [segments]) (boxed v)
@@ -244,7 +244,7 @@ def readsAt (i : Nat) : Lowered :=
       params := [("r", "Range<u8>", .ref)], locals := [("y", "u8", .own)], row := [rowReads "r"],
       nodes := [
         nd [.init "y" (.leaf (bare (via "r" [.index "Range<u8>" i])))] [1],
-        nd [.ret (some (.agg false 0 [bare (B "y")])) none] []] }] }
+        nd [.ret [.agg false 0 [bare (B "y")]] none] []] }] }
 
 /-- Slot `i` of the caller's binding `k`. -/
 def slotOf (i : Nat) : Place := (lent "k").below [Layout.slots, i]

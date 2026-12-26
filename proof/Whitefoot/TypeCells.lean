@@ -67,8 +67,8 @@ state type of a shared object a handle of the type names, and `none` for a
 type that names no shared object [SHARE-1]: the type of the place an atomic
 statement's binding names [SHARE-2]. `content` is, for a handle of a frozen
 object or a one-word cell, the kind of that object and the type of what it
-holds. What the entry receives is judged by it and by `scalar`
-(`StartTyped`), and cells that leave it out admit no such object there. `size` is the const argument that a
+holds. What the entry receives is judged by it (`StartTyped`), and cells that
+leave it out admit no such object there. `size` is the const argument that a
 type's constant `len` or `cap` equals in every state [TYPE-12], and `none` for
 a type whose storage has no constant measure. `noValue` says whether the type
 is an enum that declares no variant, which has no value: its `fields` and

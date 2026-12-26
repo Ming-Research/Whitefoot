@@ -431,7 +431,7 @@ theorem no_summary : ∀ f ∈ prog, f.boundary.NamesNoSummary := by
   intro f mem
   unfold prog at mem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl <;> exact ⟨by decide +kernel, fun k mem => by cases mem⟩
+  rcases mem with rfl | rfl <;> exact ⟨by decide +kernel, by decide +kernel⟩
 
 theorem values (twice : Bool) : StartArgsAreValues (P := Pt) (code twice) := by
   intro pt act r s s' accs entry xs dest next walk h
@@ -586,10 +586,48 @@ theorem references (twice : Bool) : ReferencesKept (code twice) {} prog real (ms
 theorem no_members (twice : Bool) : ∀ q < 4, (ms twice q).members.isEmpty = true := by
   cases twice <;> decide +kernel
 
-theorem siblings (twice : Bool) : SiblingsKeepArguments (code twice) {} prog real (ms twice) 3 := by
-  intro q src y z key key' act lt _ hv
-  rw [List.isEmpty_iff.mp (no_members twice (q + 1) (by omega))] at hv
-  cases hv
+theorem in_order (twice : Bool) : NoneTaken (ms twice 3) := by
+  intro y hy
+  rw [List.isEmpty_iff.mp (no_members twice 3 (by decide))] at hy
+  cases hy
+
+/-- A judge and a reading of the program's sites. It has none. -/
+def judge : Judges Unit where
+  separate := fun _ _ => .unproved
+  obligations := fun _ => .unproved
+  separateWith := fun _ _ _ => .unproved
+  steps := fun _ => { form := fun _ => .ok [], derive := fun _ => .ok [] }
+  basis := fun _ _ => false
+  identity := fun _ _ => false
+  body := fun _ => []
+  callees := []
+  next := fun _ => []
+  oneWord := fun _ => false
+  nodes := []
+  holdsHandle := fun _ => false
+
+def reading : LaunchReading Pt Unit FTy where
+  views := fun _ => .run []
+  states := fun _ => real.states "main" 0
+  loc := fun _ _ => none
+  val := real.val
+  targets := fun _ _ _ => none
+
+theorem no_launch {twice : Bool} {j : Nat} {s : StrandId} {st : Strand Pt} {g : Frame Pt} {y : StrandId}
+    {key : MemberKey} (h : MemberBegins (code twice) {} (ms twice) 3 j s st g y key) : False := by
+  have mem := h.listed
+  have lt := h.lt
+  rw [List.isEmpty_iff.mp (no_members twice (j + 1) (by omega))] at mem
+  cases mem
+
+/-- The execution takes no permission, so it says nothing of a run. -/
+theorem runs_read (twice : Bool) : RunsRead (code twice) {} prog real judge reading (ms twice) 3 where
+  viewed _ _ _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
+  separates _ _ _ _ _ _ _ _ _ _ taken := by cases taken
+  judged _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
+  listed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  calls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  opened _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
 
 theorem states_held (twice : Bool) : ∀ q, q ≤ 3 → PassedStatesHeldAt (code twice) {} real (ms twice) q := by
   intro p hp q act x u le _ hu y _ h _ _
@@ -660,7 +698,7 @@ theorem passed_stand (twice : Bool) : PassedPathsStandAt (code twice) {} prog re
     obtain ⟨u, sel, root, _⟩ := formed twice hx
     exact ⟨List.mem_singleton.mpr rfl, u, u, sel, root, Sel.IsPrefix.refl _⟩
   · obtain ⟨_, _, root, still⟩ := formed twice (argument_at arg).1
-    exact ⟨_, root, still⟩
+    exact ⟨_, root, fun _ => still⟩
   · obtain ⟨held, root, _⟩ := CallProof.referent_held hu
     have one : ((([], 1) : ActId) != ([], 1) || !isEntryName (entryName x) || entryName x == entryName "v" ||
         entryName x == entryName "w") = true :=
@@ -792,7 +830,7 @@ theorem positions_kept (twice : Bool) (n : Machine Pt) : CoverPositionsKeptAt (c
       obtain rfl := List.append_cancel_left both
       subst eq
       exact Entry.positions e mem
-    | read k _ _ mem _ _ _ => cases (show k ∈ ([] : List Clause) from mem)
+    | read rd _ mem _ _ => exact absurd mem (no_contract_read rd)
   · intro m₀ s₀ st₀ g m₁ k w cv x ts us begins _ at₀ node
     obtain ⟨_, _, _, rfl⟩ := begins_at begins
     cases (calls at₀ (head_call twice)).symm.trans node
@@ -831,12 +869,13 @@ theorem frames_held (twice : Bool) : ∀ q < 4, ∀ y ∈ (ms twice q).strands, 
 one node: no premise is left. -/
 theorem kept (twice : Bool) :
     ArgumentsStillSelectAt (code twice) {} prog real entryCall (ms twice) 3 :=
-  CallProof.argumentsStillSelect FTy Clause Rows Pt prog (code twice) real {} entryCall (ms twice) 3 accepted
-    (realizes twice) (structural twice) (members twice) (supplied twice) consts resolved
+  CallProof.argumentsStillSelect FTy Clause Rows Pt Unit prog (code twice) real {} entryCall judge reading (ms twice) 3
+    accepted (realizes twice) (structural twice) (members twice) (supplied twice) consts resolved
     (fun _ _ => lawful) no_summary (values twice) (made twice) (run_to twice) (stay_local twice) (references twice)
-    (siblings twice) (passed_stand twice) (states_held twice) (changes twice)
+    (fun _ _ taken => by cases taken) (runs_read twice) (passed_stand twice) (states_held twice) (changes twice)
     (fun q le => frames_held twice q (Nat.lt_succ_of_le le))
-    (fun n _ => ⟨positions_kept twice n, states_missed twice n⟩) (fun n _ _ _ _ => answers twice n)
+    (fun n _ => ⟨positions_kept twice n, states_missed twice n⟩)
+    (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers twice n))
 
 /-- Whether the head frame of the one strand runs a row. -/
 def live (m : Machine Pt) : Bool := m.ended.isNone && match m.strand? [] with
@@ -902,6 +941,6 @@ theorem element_kept (twice : Bool) : ∃ ch,
     (Nat.le_refl _) run rfl at_).1 1 [] st₁ (head (ms twice 1)) "main" 1 mainFn mainBody callsDirect begins
       (by decide) at₀ rfl rfl
   rw [act] at named still
-  exact ⟨ch, named, refers, (still false (par "v") "v" _ (by decide +kernel) rfl refers).2.2⟩
+  exact ⟨ch, named, refers, (still false (par "v") "v" _ (by decide +kernel) rfl refers).2.2 (.inr (in_order twice))⟩
 
 end ArgumentPathCases.Applied

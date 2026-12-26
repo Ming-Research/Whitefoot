@@ -81,7 +81,7 @@ the one the trusted base owes among the trusted base's conditions.
 | `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`); `constArgs_of_const2` gives it from CONST-2's judgment of a const program that lists `constWritesOf` of the calls, which #762's reading fills |
 | `PathsResolveByStep` | #762's reading; REF-1, EFF-1, FN-6 | place resolution takes a path step by step: the points read one table of cells, a path keeps its root, holds no referent step and is cut short as it is written, a cover of a function resolves alike at each of its nodes, and the path a call compares for it goes on from the argument's location with steps of the same shapes. A step from a range may name the range's own base type (`SameFrom`) |
 | `CoverPositionsKeptAt` | #762's valuation and L4's; EFF-1, STATE-6 | at a running frame, each position of a cover of its function has the value it had where the activation began: the caller's for the position the call put for it, the starter's for an overlapped member, the entry node's in the entry's first activation |
-| `ArgumentsStillSelectAt` | `ArgumentsStillSelect` ([S5-PREMISES/2064.md](S5-PREMISES/2064.md)); EFF-5, REF-1, WAIT-3 | the path of each reference argument, those of the call that starts the execution included, still selects what was passed, while the activation or one it began has a frame |
+| `ArgumentsStillSelectAt` | `ArgumentsStillSelect` ([S5-PREMISES/2064.md](S5-PREMISES/2064.md)); EFF-5, REF-1, WAIT-3 | the path of each reference argument, those of the call that starts the execution included, still selects what was passed, while the activation or one it began has a frame. In an execution that overlapped members it speaks of the parameters the callee's row names (`ParamKept`; [S5-PREMISES/2095.md](S5-PREMISES/2095.md)) |
 | `EntryCallMade` | the trusted base that starts the entry with its invocation inputs [PROG-3] | the start is an ordinary call: EFF-5 accepts it of the paths of its caller, those paths select what the entry was passed, and it writes no named constant (`EntryCall.Made`). `entry_apart` proves from it, and from the paths still selecting (`EntryCallKeptAt`, in `ArgumentsStillSelectAt`), what the call of any other activation gives (`CoversApart`) |
 | `ParametersMissOpenedStatesAt` | #1225, from #762's reading and L4 (`ParameterStateApart`); SHARE-2, WAIT-1 | at a running frame, what a reference parameter of its function refers to has other roots than the state one of the function's atomic statements opens (`besideOpened`) |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
@@ -153,7 +153,10 @@ with no boundary in reach. `ViewsAgree` asks that chapter 7's answers at a
 node be `(r.states fn i).withRow` of its function, which #762 gives when it
 reads a node's answers. The answer is true by
 `RowApartSound`, an induction over activations whose base is the entry's call
-(`EntryCallMade`): the start is one more call, judged as the others are.
+(`EntryCallMade`): the start is one more call, judged as the others are. It is
+true of every parameter where no parallel group's permission was taken in the
+execution, and of those the function's row names otherwise
+([S5-PREMISES/2095.md](S5-PREMISES/2095.md)).
 
 A callee may move what a step of its cover reads: `two(v: &Slots<u8, 4>)` with
 the row `writes(v.len), writes(v.next)` calls `place_back` twice, and at the
@@ -164,7 +167,8 @@ one machine `m` and applies each call's judgment to that store:
 - the paths the caller passed still select there what was passed, under the
   caller's values at the call and with its references as they were
   (`ArgumentsStillSelectAt`, `Store.recall`), as long as the activation, or
-  one it began, has a frame (`InUse`);
+  one it began, has a frame (`InUse`), for the parameters the callee's row
+  names where members overlapped (`ParamKept`);
 - a cover of the callee goes on from its parameter as the compared path goes
   on from the argument (`PathsResolveByStep`), with the same positions
   (`CoverPositionsKeptAt`).
@@ -237,12 +241,17 @@ start and makes no shared access gives no step taken there one.
     of a range-reference parameter becomes a value of its argument and no read
     of the argument's path (`Boundary.capturedLength`): two references to one
     page may have captured two lengths [REF-4].
+    In a read of an invariant a parameter's type carries, only that
+    parameter's referent is replaced (`typePositionAtCall`): every other name
+    is the declaring type's.
   - `Boundary.toPlaceCtx` gives L7's `PlaceCtx` the parameters with their
     types, the reference parameters whose row writes the referent, the
     result binders and whether the build supplies the definition.
   L6 needs no derivation of its own: whether two positions are proved apart
   is asked of the state by OWN-7's judgment. The invariants a parameter's
-  type carries are part L11's, which L7's setting gives.
+  type carries are part L11's. `TypeSys.invariantReads` gives L6 what they
+  read through a parameter [EFF-5], and `carriedReads` is its meaning over
+  L7's setting ([LEAN-L4/1891.md](LEAN-L4/1891.md)).
 - **L12, concurrency and overlap permission (item 500).** The owner decided
   that whichever of L6 and item 500 merges later aligns the machine. L12
   merged first, and this part aligned at the places `LEAN-L12.md` lists:
@@ -315,8 +324,8 @@ start and makes no shared access gives no step taken there one.
   L6's view for the same reason. The machine's return and call now carry
   result lists: a return carries one value per declared result, a value and
   never a reference as L4's correction made it [REF-3] (`Control.ret` of
-  owned values), which L4's `RealizesProgram`, `retFits` and its lowering
-  fixture read as one result or none, and `Control.pendingDest` gives a
+  owned values), which L4's `RealizesProgram` and `retFits` compare with the
+  results a body declares, in order, and `Control.pendingDest` gives a
   call's destinations. L4 also keeps each reference parameter's entry target
   (`entryName`), through which `rootSel` selects a path rooted at the
   parameter; L6's `RefArgsRealized` asks that a call bind each reference

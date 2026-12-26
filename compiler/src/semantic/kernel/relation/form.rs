@@ -9,7 +9,7 @@
 //! refusal names how the form fails a condition of [REL-5], at the smallest
 //! node that fails it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
@@ -24,8 +24,8 @@ use super::super::state::truth_tag;
 #[cfg(test)]
 use super::super::tallies::{self, Tally};
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, FormationFailure, Formed, Limit,
-    Linear, Meaning, NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, FormationFailure, Formed,
+    Linear, Meaning, NoEquality, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, ReadWhole,
     Refusal, Relation, Root, SelectedRow, Shared, Step, Sum, Version, Written, WrittenComparison,
     bound, compare, equality_parts,
 };
@@ -33,6 +33,27 @@ use super::{
 /// The expression nodes a relation, or one part of a range clause, is formed
 /// over at most, its definitions substituted [REL-2].
 pub(super) const NODES: usize = 4096;
+
+/// What of a relation is over [`NODES`], which decides the source change
+/// that brings it within them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Oversized {
+    /// The values an atom reads, or an end of a range.
+    Value,
+    /// A conjunction, each of whose conjuncts is within the count by itself.
+    Conjunction(Conjoined),
+    /// Another truth combination.
+    Truth,
+}
+
+/// Where a conjunction stands, which decides how its conjuncts are split.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Conjoined {
+    /// The whole relation of a clause or an invariant.
+    Relation,
+    Guard,
+    Conclusion,
+}
 
 /// What a site supplies to formation.
 pub(crate) trait Env {
@@ -221,6 +242,8 @@ pub(crate) struct WrittenText {
     pub(crate) subscripts: Vec<Subscript>,
     /// Each payload selection the relation's reads write, the same.
     pub(crate) payloads: Vec<PayloadRead>,
+    /// What is over the count of nodes, where the formation is refused for it.
+    pub(crate) oversized: Option<Oversized>,
 }
 
 /// One subscript of a relation's read, which owes its bound [REL-4] even
@@ -300,9 +323,10 @@ pub(crate) fn form_with_text(
     text: &mut WrittenText,
 ) -> Result<Formed<Read>, FormationFailure> {
     let mut former = Former::new(env);
-    let formed = former
-        .formed(node)
-        .map_err(|failure| failure.at(env.tree(), node))?;
+    let formed = former.formed(node).map_err(|failure| {
+        text.oversized = former.oversized;
+        failure.at(env.tree(), node)
+    })?;
     // [REL-5] condition 4: a type invariant's relation reads its binder, as
     // written: a read multiplied by zero is still read.
     if former.binder.is_some() && !former.binder_read {
@@ -317,6 +341,7 @@ pub(crate) fn form_with_text(
         names: former.names,
         subscripts: former.subscripts,
         payloads: former.payloads,
+        oversized: None,
     };
     Ok(formed)
 }
@@ -377,7 +402,7 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
 pub(crate) fn value_failure(node: NodeId, env: &dyn Env) -> Option<FormationFailure> {
     let mut former = Former::new(env);
     let failure = former.define(node, &[], false).err()?;
-    if matches!(failure.kind, FailureKind::Preceded(_)) && former.stands_for(node, failure.node).unwrap_or(false) {
+    if matches!(failure.kind, FailureKind::Preceded { .. }) && former.stands_for(node, failure.node).unwrap_or(false) {
         return None;
     }
     Some(failure.at(env.tree(), node))
@@ -402,10 +427,9 @@ struct Failure {
 enum FailureKind {
     Pending(Box<super::PendingRead>),
     Refused(Refusal),
-    Preceded(&'static str),
+    Preceded { rule: &'static str, whole: ReadWhole },
     Untyped(Option<(CheckedType, CheckedType)>),
     Rangeless(CheckedType),
-    Unsupported(Limit),
     Malformed,
 }
 
@@ -416,16 +440,10 @@ impl Failure {
             kind: FailureKind::Refused(reason),
         }
     }
-    fn preceded(node: NodeId, rule: &'static str) -> Self {
+    fn preceded(node: NodeId, rule: &'static str, whole: ReadWhole) -> Self {
         Self {
             node: Some(node),
-            kind: FailureKind::Preceded(rule),
-        }
-    }
-    fn unsupported(node: NodeId, limit: Limit) -> Self {
-        Self {
-            node: Some(node),
-            kind: FailureKind::Unsupported(limit),
+            kind: FailureKind::Preceded { rule, whole },
         }
     }
     fn malformed(node: NodeId) -> Self {
@@ -434,13 +452,17 @@ impl Failure {
             kind: FailureKind::Malformed,
         }
     }
+    /// Whether the form is refused for its count of nodes.
+    fn over_the_count(&self) -> bool {
+        matches!(self.kind, FailureKind::Refused(Refusal::TooManyNodes))
+    }
     /// The environment's answer at `node` that gave no value.
     fn unanswered(node: NodeId, answer: Unanswered) -> Self {
         Self {
             node: Some(node),
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
-                Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
+                Unanswered::Preceded(rule) => FailureKind::Preceded { rule, whole: ReadWhole::Reference },
                 Unanswered::Untyped(Untyped::Operand { expected, found, .. }) => {
                     FailureKind::Untyped(Some((expected, found)))
                 }
@@ -471,10 +493,9 @@ impl Failure {
         match self.kind {
             FailureKind::Pending(read) => FormationFailure::Pending(read),
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
-            FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
+            FailureKind::Preceded { rule, whole } => FormationFailure::Preceded { node, rule, whole },
             FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
             FailureKind::Rangeless(base) => FormationFailure::Rangeless { node, base },
-            FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
     }
@@ -583,10 +604,6 @@ struct Former<'env> {
     in_operand: bool,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
-    /// Whether what is formed is a conclusion itself, and no part of one.
-    in_conclusion: bool,
-    /// Whether an operand of a truth operation is being formed.
-    in_truth: bool,
     range_reads: Vec<Read>,
     /// Collect the obligations of a range endpoint or named arguments
     /// while the selections and their source spellings are available.
@@ -609,6 +626,8 @@ struct Former<'env> {
     /// The expression nodes formed so far of the relation or the part of a
     /// range clause being formed, where they are limited [REL-2].
     nodes: Option<usize>,
+    /// What went over that count.
+    oversized: Option<Oversized>,
 }
 
 impl<'env> Former<'env> {
@@ -622,8 +641,6 @@ impl<'env> Former<'env> {
             defined: HashMap::new(),
             in_operand: false,
             in_range_relation: false,
-            in_conclusion: false,
-            in_truth: false,
             range_reads: Vec::new(),
             read_checks: None,
             variants: Variants::default(),
@@ -635,6 +652,7 @@ impl<'env> Former<'env> {
             subscripts: Vec::new(),
             payloads: Vec::new(),
             nodes: env.limits_nodes().then_some(0),
+            oversized: None,
         }
     }
 
@@ -727,7 +745,64 @@ impl Former<'_> {
             // step's comparison.
             _ => return Err(Failure::malformed(node)),
         };
-        Ok(Formed::Plain(self.clause(relation)?))
+        let formed = self.clause(relation);
+        Ok(Formed::Plain(self.sized(formed, relation, Conjoined::Relation)?))
+    }
+
+    /// `formed`, the formation of the relation at `node`, keeping what of it
+    /// is over the count of nodes where it is refused for that.
+    fn sized<T>(&mut self, formed: Formation<T>, node: NodeId, place: Conjoined) -> Formation<T> {
+        if formed.as_ref().is_err_and(Failure::over_the_count) {
+            self.oversized = Some(self.oversized_relation(node, place)?);
+        }
+        formed
+    }
+
+    /// What of the relation at `node`, which is over the count, is over it: a
+    /// conjunction where each conjunct is within the count by itself, else
+    /// the first conjunct that is not.
+    fn oversized_relation(&self, node: NodeId, place: Conjoined) -> Formation<Oversized> {
+        let (mut met, mut pending) = (HashSet::new(), vec![node]);
+        let mut conjoined = false;
+        while let Some(node) = pending.pop() {
+            let node = self.named_relation(node)?;
+            // A definition named twice is one conjunct.
+            if !met.insert(node) {
+                continue;
+            }
+            let form = self.tree().relation_form(node)?;
+            if let RelationForm::Truth { operation: TruthOperation::And, operands } = form {
+                conjoined = true;
+                pending.extend(operands.into_iter().rev());
+                continue;
+            }
+            let mut alone = Former::new(self.env);
+            alone.binders = self.binders.clone();
+            alone.domain = self.domain;
+            if !alone.clause(node).is_err_and(|failure| failure.over_the_count()) {
+                continue;
+            }
+            return Ok(match form {
+                RelationForm::Truth { .. } => Oversized::Truth,
+                _ => Oversized::Value,
+            });
+        }
+        // A relation that is one conjunct was refused as a whole above.
+        Ok(if conjoined { Oversized::Conjunction(place) } else { Oversized::Value })
+    }
+
+    /// The relation at `node`, or the one it stands for where it is a
+    /// definition's name alone.
+    fn named_relation(&self, mut node: NodeId) -> Formation<NodeId> {
+        while let RelationForm::Affine(expression) = self.tree().relation_form(node)?
+            && let Some(place) = self.tree().sole_place(expression)?
+            && let &[pbase] = self.tree().children(place)?
+            && let Ok(Name::Define(relation)) = self.env.name(place, pbase)
+            && self.tree().production(relation)? == Production::Relation
+        {
+            node = relation;
+        }
+        Ok(node)
     }
 
     /// `left operator right`, the comparison written at `node`.
@@ -831,13 +906,10 @@ impl Former<'_> {
                         kind: FailureKind::Untyped(None),
                     });
                 }
-                let outer = (self.in_truth, self.in_conclusion);
-                (self.in_truth, self.in_conclusion) = (true, false);
                 let formed = operands
                     .iter()
                     .map(|operand| self.clause(*operand))
                     .collect::<Formation<Vec<_>>>();
-                (self.in_truth, self.in_conclusion) = outer;
                 // An operand's comparison is not the relation's.
                 self.written_bound = None;
                 let formed = formed?;
@@ -997,9 +1069,13 @@ impl Former<'_> {
         self.defined.clear();
         self.read_checks = Some(Vec::new());
         let value = match self.tree().production(node)? {
-            Production::Atom => self.atom(node)?,
-            _ => self.expression(node)?,
+            Production::Atom => self.atom(node),
+            _ => self.expression(node),
         };
+        if value.as_ref().is_err_and(Failure::over_the_count) {
+            self.oversized = Some(Oversized::Value);
+        }
+        let value = value?;
         let checks = self.read_checks.take().expect("an endpoint cannot contain a range clause");
         let reads = std::mem::take(&mut self.range_reads);
         if !reads.is_empty() {
@@ -1019,11 +1095,11 @@ impl Former<'_> {
         self.count_afresh();
         self.defined.clear();
         self.in_range_relation = true;
-        self.in_conclusion = !is_guard;
         self.variants = Variants::default();
+        let place = if is_guard { Conjoined::Guard } else { Conjoined::Conclusion };
         let formed = self.range_relation_parts(node, is_guard);
+        let formed = self.sized(formed, node, place);
         self.in_range_relation = false;
-        self.in_conclusion = false;
         let variants = std::mem::take(&mut self.variants);
         Ok((formed?, variants))
     }
@@ -1144,28 +1220,18 @@ impl Former<'_> {
                         if self.in_range_relation && written == Written::NotEqual && self.env.argument(ty) {
                             return Err(Failure::refused(node, Refusal::NotAnInteger));
                         }
-                        self.equality(node, left, right, ty, self.in_conclusion && written == Written::Equal)?
+                        self.equality(node, left, right, ty)?
                     }
                     // Two integers compared above.
                     _ => return Err(Failure::malformed(node)),
                 };
-                if written == Written::Equal && !self.in_truth {
-                    return Ok(parts);
-                }
-                // A range conclusion holds where the reads it depends on are
-                // defined [REL-4], and a payload part's reads, inside the
-                // equality `!=` or a truth operation is over, are not among
-                // them; this formation's payload reads carry their own
-                // definedness, so it states such a form in a plain relation
-                // alone.
-                if self.in_range_relation && parts.iter().any(|part| !part.guards.is_empty()) {
-                    return Err(Failure::unsupported(node, Limit::RangePayloadDisequality));
-                }
                 if written == Written::Equal {
                     return Ok(parts);
                 }
-                // In a plain relation `!=` is the exact complement of the
-                // whole equality, one relation however many parts it has.
+                // `!=` is the exact complement of the whole equality, one
+                // relation however many parts it has. A payload part's reads
+                // are inside it, so the relation holds or not whatever variant
+                // either value holds, and says of neither which.
                 Ok(vec![Part {
                     relation: Relation::Not(Box::new(self.joined(parts))),
                     guards: Vec::new(),
@@ -1174,18 +1240,13 @@ impl Former<'_> {
         }
     }
 
-    /// The parts of `left == right` at type `ty`. Those of an equality of more
-    /// parts than a problem holds atoms are cut to one more than that where it
-    /// is a range clause's `conclusion`: a problem an instance of the clause
-    /// enters is over the ceiling, and the clause as a goal is
-    /// [`super::super::derive`]'s to judge so [DER-2].
+    /// The parts of `left == right` at type `ty`.
     fn equality(
         &self,
         node: NodeId,
         left: Value,
         right: Value,
         ty: CheckedType,
-        conclusion: bool,
     ) -> Formation<Vec<Part>> {
         if matches!(self.env.parts(ty), Parts::Integer) {
             return Ok(vec![Part {
@@ -1194,11 +1255,8 @@ impl Former<'_> {
             }]);
         }
         let (left, right) = (self.place_read(node, &left)?, self.place_read(node, &right)?);
-        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty)).or_else(|none| match none {
-            NoParts::Past(parts) if conclusion => Ok(parts),
-            NoParts::Past(_) | NoParts::Unlisted => Err(Failure::unsupported(node, Limit::EqualityParts)),
-            NoParts::Opaque => Err(Failure::refused(node, Refusal::NotAnEqualityType)),
-        })
+        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty))
+            .map_err(|NoEquality| Failure::refused(node, Refusal::NotAnEqualityType))
     }
 
     /// An integer part of a value equality's side; a truth value there
@@ -1261,14 +1319,33 @@ impl Former<'_> {
         left
     }
 
-    /// `left * right` at the type `ty`, as [`product`] admits it; an
-    /// operand's was admitted when the relation's own value was formed, where
-    /// a constant a `define` computes is still one.
-    fn multiplied(&self, node: NodeId, left: &Sum<Read>, right: &Sum<Read>, ty: CheckedType) -> Formation<Sum<Read>> {
+    /// `left * right` at `node`, of the type `ty` [REL-2]: a factor that is a
+    /// constant scales the other. A constant expression that names a const
+    /// generic this instance does not fix is a constant [MSR-6] whose value
+    /// no integer states, so a product by it is one term, which
+    /// [`super::super::state::State::product`] reads. A product of two factors
+    /// neither of which is a constant expression fails [REL-5] condition 1.
+    /// An operand's was admitted when the relation's own value was formed,
+    /// where a constant a `define` computes is still one.
+    fn multiplied(&mut self, node: NodeId, left: &Sum<Read>, right: &Sum<Read>, ty: CheckedType) -> Formation<Sum<Read>> {
         if self.in_operand {
             return Ok(applied_row("*", vec![ty], &[left, right]));
         }
-        product(node, left, right)
+        match (left.as_constant(), right.as_constant()) {
+            (Some(scale), _) => Ok(right.scaled(scale)),
+            (_, Some(scale)) => Ok(left.scaled(scale)),
+            (None, None) if left.names_only_const_generics() || right.names_only_const_generics() => {
+                #[cfg(test)]
+                tallies::add(Tally::Application);
+                let product = Shared::new(Application {
+                    row: SelectedRow::product(),
+                    operands: vec![left.linear(), right.linear()],
+                });
+                self.applications.insert(product.address(), (product.clone(), node));
+                Ok(Sum::term(computed(Root::Apply(product))))
+            }
+            (None, None) => Err(Failure::refused(node, Refusal::Product)),
+        }
     }
 
     fn integer_value(
@@ -1359,10 +1436,8 @@ impl Former<'_> {
             operands.push(self.atom(*atom)?);
         }
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
-        let form = self
-            .env
-            .call(node, &types)
-            .map_err(|answer| Failure::unselected(node, &atoms, answer))?;
+        let form = self.env.call(node, &types);
+        let form = self.selected(node, &atoms, form)?;
         let operands = self.row_operands(&form, &atoms, operands)?;
         self.applied(node, form, &atoms, operands)
     }
@@ -1377,10 +1452,8 @@ impl Former<'_> {
         operands: Vec<Value>,
     ) -> Formation<Value> {
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
-        let form = self
-            .env
-            .infix(operator, &types)
-            .map_err(|answer| Failure::unselected(node, written, answer))?;
+        let form = self.env.infix(operator, &types);
+        let form = self.selected(node, written, form)?;
         // The grammar of a relation writes no infix operator but the exact
         // arithmetic, the comparisons and the domain queries [REL-1].
         if matches!(form, CallForm::Apply { .. }) {
@@ -1388,6 +1461,45 @@ impl Former<'_> {
         }
         let operands = self.row_operands(&form, written, operands)?;
         self.applied(node, form, written, operands)
+    }
+
+    /// The form the operation at `node` over the operands `written` has, by
+    /// the environment's answer. A row's operand that is a range binder or an
+    /// affine expression over one is refused, whichever type a row of the
+    /// family takes there: it has none [REL-3].
+    fn selected(&self, node: NodeId, written: &[NodeId], answer: Result<CallForm, Unanswered>) -> Formation<CallForm> {
+        if !matches!(answer, Ok(CallForm::Connective(_)) | Err(Unanswered::Refused(_) | Unanswered::Preceded(_))) {
+            for operand in written {
+                if self.is_over_binder(*operand)? {
+                    return Err(Failure::refused(*operand, Refusal::BinderOperand));
+                }
+            }
+        }
+        answer.map_err(|answer| Failure::unselected(node, written, answer))
+    }
+
+    /// Whether the value written at `node` is a range binder or an affine
+    /// expression with one among its terms.
+    fn is_over_binder(&self, node: NodeId) -> Formation<bool> {
+        if self.binders.is_empty() {
+            return Ok(false);
+        }
+        Ok(match self.tree().production(node)? {
+            Production::Place => {
+                let base = self.tree().first_child_with(node, Production::Pbase)?;
+                base.and_then(|base| self.env.used_declaration(base))
+                    .is_some_and(|declaration| self.binders.contains_key(&declaration))
+            }
+            Production::AffineExpr | Production::AffineTerm | Production::AffineFactor | Production::Atom => {
+                for child in self.tree().children(node)? {
+                    if self.is_over_binder(*child)? {
+                        return Ok(true);
+                    }
+                }
+                false
+            }
+            _ => false,
+        })
     }
 
     /// The operands `form` takes: `operands`, or for a row's application, a
@@ -1596,7 +1708,7 @@ impl Former<'_> {
                 // The nodes a definition stands for are past the count where
                 // the relation names it.
                 let value = value.map_err(|mut failure| {
-                    if matches!(failure.kind, FailureKind::Refused(Refusal::TooManyNodes)) {
+                    if failure.over_the_count() {
                         failure.node = Some(place);
                     }
                     // What has no value at entry is refused at the former.
@@ -1920,9 +2032,10 @@ impl Former<'_> {
                 _ => Ok(Value::Place(read, ty)),
             },
             // [TYPE-7] a reference not followed by `^`, or a run read whole.
-            Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {
-                Err(Failure::preceded(place, "TYPE-7"))
-            }
+            Selected::Holder { range: false, .. } => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Reference)),
+            Selected::Holder { range: true, .. } => Err(Failure::preceded(place, "TYPE-7", ReadWhole::RangeReference)),
+            Selected::Run(_) => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Run)),
+            Selected::Pages(_) => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Pages)),
         }
     }
 
@@ -2083,6 +2196,9 @@ fn relation_terms<'r>(relation: &'r Relation<Read>, terms: &mut Vec<&'r Read>) {
         Relation::Atom(Atom::Domain(domain)) => {
             terms.extend(domain.operands.iter().flat_map(|operand| &operand.terms).map(|(read, _)| read));
         }
+        Relation::Atom(Atom::Whole(whole)) => {
+            terms.extend(whole.operands().iter().flat_map(|operand| &operand.terms).map(|(read, _)| read));
+        }
         Relation::Not(inner) => relation_terms(inner, terms),
         Relation::And(parts) | Relation::Or(parts) => {
             for part in parts {
@@ -2107,30 +2223,22 @@ fn applied_row(family: &'static str, types: Vec<CheckedType>, operands: &[&Sum<R
     }))))
 }
 
-/// `left * right` at `node` [REL-2]: a factor that is a constant scales the
-/// other. A constant expression that names a const generic this instance
-/// does not fix is a constant [MSR-6] whose value no integer coefficient
-/// states, so a product by it stops at a compiler limit; a product of two
-/// factors neither of which is a constant expression fails [REL-5]
-/// condition 1.
-fn product(node: NodeId, left: &Sum<Read>, right: &Sum<Read>) -> Formation<Sum<Read>> {
-    match (left.as_constant(), right.as_constant()) {
-        (Some(scale), _) => Ok(right.scaled(scale)),
-        (_, Some(scale)) => Ok(left.scaled(scale)),
-        (None, None) if left.names_only_const_generics() || right.names_only_const_generics() => {
-            Err(Failure::unsupported(node, Limit::SymbolicFactor))
-        }
-        (None, None) => Err(Failure::refused(node, Refusal::Product)),
-    }
-}
-
 impl Sum<Read> {
     /// Whether every term of the sum is a const generic the instance does not
     /// fix or a const expression over such, so that the sum is a constant expression [REL-2].
     fn names_only_const_generics(&self) -> bool {
         self.terms
             .keys()
-            .all(|read| matches!(read.root, Root::ConstGeneric(..) | Root::DerivedConst(..)) && read.steps.is_empty())
+            .all(|read| {
+                read.steps.is_empty()
+                    && match &read.root {
+                        Root::ConstGeneric(..) | Root::DerivedConst(..) => true,
+                        Root::Apply(application) => {
+                            application.row.is_product() && application.operands.iter().all(|side| side.sum().names_only_const_generics())
+                        }
+                        _ => false,
+                    }
+            })
     }
 }
 
@@ -2141,7 +2249,7 @@ fn true_tag() -> Sum<Read> {
 
 /// The read of a computed value: it names no state, so it is read at the
 /// point and is defined wherever its operands are.
-const fn computed(root: Root) -> Read {
+pub(crate) const fn computed(root: Root) -> Read {
     Read {
         root,
         steps: Vec::new(),

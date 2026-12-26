@@ -134,6 +134,12 @@ def twiceBody : BodyView FTy :=
 def twiceFn : Fn FTy Clause :=
   { name := "f", boundary := bnd [refP "v", refP "w"] (ent .reads "v" [] :: appends "w"), body := some twiceBody }
 
+/-- `f` has no clause, and no type of the fixture carries an invariant. -/
+theorem no_contract_read (rd : ContractRead) : rd ∉ twiceFn.boundary.contractReads := by
+  have none_ : twiceFn.boundary.contractReads = [] := List.isEmpty_iff.mp (by decide +kernel)
+  rw [none_]
+  exact List.not_mem_nil
+
 def site (window : CodePath) : CallSite :=
   { callee := "f", args := [.ref [{ window with steps := window.steps ++ [.index "i"] }], .ref [window]] }
 
@@ -358,11 +364,11 @@ theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (plain
       refine joined h' ?_
       rw [show ts = e.steps.map placed from steps_of h]
       exact subst_shapes _ _ _
-    | read c rd own _ _ _ _ =>
+    | read rd own _ _ _ =>
       cases root
       refine joined h' ?_
       rw [show ts = (rd.stepsAt true f.boundary (selfArgs f.boundary)
-        ((rd.param, ⟨.refParam rd.param, []⟩) :: own)).map placed from steps_of h]
+        ((rd.read.param, ⟨.refParam rd.read.param, []⟩) :: own)).map placed from steps_of h]
       exact kept_shapes _ _ _
   called gn g gb k site f b i paths a e l l' _ _ _ _ _ _ _ _ _ _ h h' := by
     refine ⟨_, exact_of (p := { a with steps := a.steps ++ e.steps.map (substStep f.boundary site.args) }) ?_⟩
@@ -783,26 +789,26 @@ theorem window_passed : rootSel (storeOf 4) entered (.refParam "w") = some (.one
 
 /-- The two paths still select what was passed after the callee appended
 twice. -/
-theorem selects {n : Nat} (h : n = 4 ∨ n = 6) :
-    call.Selects twiceFn.boundary (storeOf 4) entered (storeOf n) := by
+theorem selects {ok : String → Prop} {n : Nat} (h : n = 4 ∨ n = 6) :
+    call.Selects ok twiceFn.boundary (storeOf 4) entered (storeOf n) := by
   rcases h with rfl | rfl <;> refine ⟨by decide +kernel, fun w cv x u mem root hu => ?_⟩ <;>
     rcases parameters mem root with rfl | rfl
   · cases hu.symm.trans element_passed
-    exact ⟨⟨[chosen "v"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (slot 3),
+    exact ⟨⟨[chosen "v"], by decide +kernel⟩, one_miss (by decide +kernel), fun _ => ⟨_, .one (slot 3),
       exact_of (p := chosen "v") (by decide +kernel), by decide +kernel, by decide +kernel,
-      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩⟩
   · cases hu.symm.trans window_passed
-    exact ⟨⟨[chosen "w"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (v caller "a"),
+    exact ⟨⟨[chosen "w"], by decide +kernel⟩, one_miss (by decide +kernel), fun _ => ⟨_, .one (v caller "a"),
       exact_of (p := chosen "w") (by decide +kernel), by decide +kernel, by decide +kernel,
-      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩⟩
   · cases hu.symm.trans element_passed
-    exact ⟨⟨[chosen "v"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (slot 3),
+    exact ⟨⟨[chosen "v"], by decide +kernel⟩, one_miss (by decide +kernel), fun _ => ⟨_, .one (slot 3),
       exact_of (p := chosen "v") (by decide +kernel), by decide +kernel, by decide +kernel,
-      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩⟩
   · cases hu.symm.trans window_passed
-    exact ⟨⟨[chosen "w"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (v caller "a"),
+    exact ⟨⟨[chosen "w"], by decide +kernel⟩, one_miss (by decide +kernel), fun _ => ⟨_, .one (v caller "a"),
       exact_of (p := chosen "w") (by decide +kernel), by decide +kernel, by decide +kernel,
-      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩⟩
 
 theorem positions : ∀ e ∈ twiceFn.boundary.row,
     (e.steps.map placed).map (fun s => s.syms.map fun _ => (3 : Nat)) =
@@ -865,12 +871,12 @@ theorem made : call.Made twiceFn.boundary (usual.states "f" 0) (fun _ => 3) (sto
       · have passed : call.passed e.root = chosen e.root := rfl
         rw [at_]
         simp [passed, Loc.extend, RPlace.extend]
-    | read k _ _ mem _ _ _ => cases (show k ∈ ([] : List Clause) from mem)
+    | read rd _ mem _ _ => exact absurd mem (no_contract_read rd)
 
 /-- So what `f`'s row names is apart once it has appended twice. -/
 example (lawful : LawfulCells callCells) :
-    CoversApart twiceFn.boundary (usual.states "f" 0) (fun _ => 3) ((storeOf 4).recall (storeOf 6) entered) entered :=
-  CallProof.entry_apart made lawful (selects (.inr rfl))
+    CoversApart (fun _ => True) twiceFn.boundary (usual.states "f" 0) (fun _ => 3) ((storeOf 4).recall (storeOf 6) entered) entered :=
+  CallProof.entry_apart made lawful (selects (.inr rfl)) fun _ _ => trivial
 
 -- A start that passes a range of the window, an empty one included, beside
 -- the window, for a row that writes the window, is no call EFF-5 accepts.

@@ -587,9 +587,10 @@ def SiteCode.views (c : SiteCode) : Views SitePlace := fun o n =>
 
 /-- The place a view's place stands for at a site the root context reaches in
 the entry's activation `act` (`EntryStart.act`): the binding of that
-activation it names. -/
-def siteDenotesIn (act : ActId) : Denotes SitePlace := fun o _ _ q x =>
-  o = [] ∧ ∃ r, q = ⟨.binding r, []⟩ ∧ x = Place.binding act r
+activation it names. A binding is found through no word. -/
+def siteDenotesIn (act : ActId) : Denotes SitePlace := fun o _ =>
+  { place := fun _ q x => o = [] ∧ ∃ r, q = ⟨.binding r, []⟩ ∧ x = Place.binding act r
+    words := fun _ _ _ => False }
 
 /-- `siteDenotesIn` as a function: the place a view's place stands for, if
 any (`sitePlaceIn_eq_some_iff`). -/

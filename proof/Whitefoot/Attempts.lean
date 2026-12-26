@@ -312,6 +312,20 @@ def Ev.captures (e : Ev Ty) : List Sym :=
     | .formRange _ _ lo hi => [lo, hi]
     | _ => []
 
+/-- The captured values a step takes as offsets or endpoints: all but the
+reference a map's key is read through [OP-4]. -/
+def StepR.offsets : StepR Ty → List Sym
+  | .key _ => []
+  | s => s.syms
+
+/-- The captured values an event's places take as offsets or endpoints, those
+its guard reads included. -/
+def Ev.offsets (e : Ev Ty) : List Sym :=
+  ((e.places ++ e.guardPlaces).flatMap (·.steps.flatMap StepR.offsets)) ++
+    match e with
+    | .formRange _ _ lo hi => [lo, hi]
+    | _ => []
+
 variable [DecidableEq Ty]
 
 /-- Whether none of the accesses reads one of the bindings `xs` after an
@@ -332,9 +346,13 @@ def AState.readable (st : AState Ty) (x : String) : Bool :=
 is rooted at a binding or a named constant, and each captured value it is
 resolved with is read from a binding that holds one then: a live binding or a
 valid reference variable before the event (`AState.readable`), consumed by no
-earlier access of it [OWN-17, REF-2]. Chapter 7's analysis judges a place's
-own root and the reference a map's key is read through, not the binding a
-subscript's value is read from. That no write is of a constant [CONST-2] is
+earlier access of it [OWN-17, REF-2]. An offset or endpoint is the value of an
+integer binding, never a reference variable's, so a subscript read through a
+reference, `xs[r^]`, is a read of `r^` before the event and its symbol has no
+binding: a consumption that ends `r` leaves `r` itself, which the other two
+conditions do not see. Chapter 7's analysis judges a place's own root and the
+reference a map's key is read through, not the binding a subscript's value is
+read from. That no write is of a constant [CONST-2] is
 `rowsCover`'s. Part L2's construct table gives a program this form once #762
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
@@ -343,6 +361,7 @@ def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
       | .binding _ | .constant _ => true
       | _ => false) &&
     (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
+    (e.offsets.all fun i => (b.syms.find? (·.1 == i)).all fun s => !b.isRef s.2) &&
     readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
 
 /-- Whether no reached event writes or consumes a part of the state of a
@@ -365,19 +384,20 @@ def readOnlyStatesKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
      | .update p .. => (resolve st p).all kept
      | _ => true)
 
-/-- Whether each call whose result no binding receives is of a function that
-declares none or one of a primitive type, whose values own nothing; and
+/-- Whether each call whose results no binding receives is of a function whose
+results, if any, are each of a primitive type, whose values own nothing; and
 whether a function that declares no result returns none. An expression
 statement releases its call's results [STOR-3], so the construct table has to
 give a result of another type a binding and its release. The `expr_stmt` row
 of `Rows.lean` gives the call no destination whatever its result's type, so
 this is false of a program that drops such a result there. A return gives
 what the signature declares [FN-1], from which a caller or a start knows what
-it receives. `callsTyped` compares a result only where a binding receives it. -/
+it receives. `callsTyped` compares the results only where bindings receive
+them. -/
 def resultsReceived (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun
-    | .call f _ _ none false => ((prog[f]?).bind Body.result).all tc.primitive
-    | .ret (some _) _ => b.result.isSome
+    | .call f _ _ [] false => (prog[f]?).all fun cb => cb.results.all tc.primitive
+    | .ret ss _ => ss.isEmpty || !b.results.isEmpty
     | _ => true
 
 end

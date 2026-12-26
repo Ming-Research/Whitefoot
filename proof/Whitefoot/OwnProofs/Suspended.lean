@@ -112,7 +112,7 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
       intro q hq
       rcases List.mem_append.mp hq with hole | saved
       · exact left q hole
-      · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.2 q saved
+      · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready q saved
         exact here.dest_left saved (Bool.and_eq_true_iff.mp position).1
     refine ⟨?_, ?_, here.pending targets pending, ?_⟩
     · refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
@@ -276,11 +276,11 @@ theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f
     exact waitsAt_kept reach run res habove (fun n _ => sameRow.root _ (older g hg n)) nd'
       (fun _ _ _ _ _ z _ _ => sameRow.root _ (older g hg z.name)) waiting
   · intro g hg above habove rest holes hrest pending
-    obtain ⟨⟨fn', j', b', a', hn, hb, hs, free⟩, ready⟩ := pending
-    refine ⟨⟨fn', j', b', a', hn, hb, hs, fun z hz valid x hx => ?_⟩, fun q hq => ?_⟩
+    obtain ⟨⟨fn', j', b', a', hn, hb, hs, free⟩, ready, distinct⟩ := pending
+    refine ⟨⟨fn', j', b', a', hn, hb, hs, fun z hz valid x hx => ?_⟩, fun i q hq => ?_, distinct⟩
     · rw [same.root _ (older g hg z.name)] at hx
       exact free z hz valid x hx
-    · obtain ⟨fa, ja, ba, t, h1, h2, h3, position⟩ := ready q hq
+    · obtain ⟨fa, ja, ba, t, h1, h2, h3, position⟩ := ready i q hq
       refine ⟨fa, ja, ba, t, h1, h2, h3, ?_⟩
       have low : ∀ k ∈ g :: rest, k ∈ callers := by
         intro k hk
@@ -296,7 +296,7 @@ theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f
           exact True.intro
         · rw [root]
           exact True.intro
-        · have near := (StackOrder.destsBelow reach mem above habove q hq).1
+        · have near := (StackOrder.destsBelow reach mem above habove q (List.mem_of_getElem? hq)).1
           have top : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
           have ids := ExitHistory.frame_ids reach run.2.1 mem
           rw [root] at near ⊢

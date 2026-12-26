@@ -794,18 +794,18 @@ theorem placeAtPath_root {st : State σ} {u : SValuation} {root : String} {path 
   | some old => exact ⟨old, rfl⟩
   | none => cases h1 : u.place root <;> simp [placeAtPath, hr, h1] at h
 
-theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {ref ver : String} {place : SPath}
-    {w : WriteKind} (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
-    (hf : (Act.through ref place w ver).formedIn st = true)
-    (hact : ActTaken σ st v a a' (.through ref place w ver)) :
-    ∃ u, CoversUnder σ (st.perform (.through ref place w ver)) a' u ∧
-      ActOutput st (.through ref place w ver) v u := by
-  have wf := wellFormed_iff.1 hw
-  obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
+/-- What the formation of a write through a reference gives of its targets. -/
+theorem through_formed {st : State σ} (wf : WF st) {ref ver : String} {place : SPath} {w : WriteKind}
+    (hf : (Act.through ref place w ver).formedIn st = true) :
+    ThroughFormed st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver none := by
   simp only [Act.formedIn, Bool.and_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, hrooted⟩, _⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, _⟩, _⟩ := hf
   have hrefh : st.has (st.canon ref) = true := has_of_isVal h1
   have hplace : ∀ i ∈ (place.canonical st.canon).subscripts, st.has i = true := by
+    obtain ⟨t, htm⟩ : ∃ t, t ∈ st.targetsOf st.nodes.length ref := by
+      cases hts : st.targetsOf st.nodes.length ref with
+      | nil => simp [hts] at h2
+      | cons t _ => exact ⟨t, List.mem_cons_self⟩
     have h6 := List.all_eq_true.1 h4 t htm
     rw [Bool.and_eq_true] at h6
     refine subscripts_has ?_
@@ -816,16 +816,28 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
       exact h8.2
     · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
       exact h7.1.2.2
-  have F : ThroughFormed st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver
-      none := by
-    refine ⟨targetsOf_ok wf _ ref, fun i hi => ?_, fun i hi x => ?_, fun _ => hrefh,
-      ⟨hplace, fun x hx => has_of_isVal (canonWrite_reads h3 x hx)⟩, fun _ h => nomatch h⟩
-    · have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
-      rw [Bool.and_eq_true] at h6
-      exact ⟨fresh_name h6.1, fresh_name h6.2⟩
-    · have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
-      rw [Bool.and_eq_true] at h6
-      exact ⟨fresh_ne_entry h6.1 x, fresh_ne_entry h6.2 x⟩
+  refine ⟨targetsOf_ok wf _ ref, fun i hi => ?_, fun i hi x => ?_, fun _ => hrefh,
+    ⟨hplace, fun x hx => has_of_isVal (canonWrite_reads h3 x hx)⟩, fun _ h => nomatch h⟩
+  · have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
+    rw [Bool.and_eq_true] at h6
+    exact ⟨fresh_name h6.1, fresh_name h6.2⟩
+  · have h6 := List.all_eq_true.1 h5 i (List.mem_range.2 hi)
+    rw [Bool.and_eq_true] at h6
+    exact ⟨fresh_ne_entry h6.1 x, fresh_ne_entry h6.2 x⟩
+
+theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {ref ver : String} {place : SPath}
+    {w : WriteKind} (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
+    (hf : (Act.through ref place w ver).formedIn st = true)
+    (hact : ActTaken σ st v a a' (.through ref place w ver)) :
+    ∃ u, CoversUnder σ (st.perform (.through ref place w ver)) a' u ∧
+      ActOutput st (.through ref place w ver) v u := by
+  have wf := wellFormed_iff.1 hw
+  obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
+  have F := through_formed wf hf
+  have hplace := F.reads.1
+  simp only [Act.formedIn, Bool.and_eq_true] at hf
+  obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, hrooted⟩, _⟩ := hf
+  have hrefh : st.has (st.canon ref) = true := has_of_isVal h1
   obtain ⟨pre, post, hts, hpre, _, hpost⟩ := List.filter_eq_cons_iff.1 hone
   have hpost' := List.filter_eq_nil_iff.1 hpost
   have hlt : pre.length < (st.targetsOf st.nodes.length ref).length := by

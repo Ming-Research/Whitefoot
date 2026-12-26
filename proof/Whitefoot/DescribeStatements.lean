@@ -4,6 +4,7 @@ import Whitefoot.ComparedCalls
 import Whitefoot.RowPrefix
 import Whitefoot.SourceRootTypes
 import Whitefoot.ViewsProof.Targets
+import Whitefoot.LedPlaces
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -19,18 +20,20 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
 
 1. `AcceptedCodeFormed` (#1910): the symbolic code of an accepted program is
    formed. `DescribeProof/Formed.lean` proves it.
-2. `RowTakesActs`, `ReferencesSelect`, `ClauseReadsAvailable` and
-   `AcceptedOperationsDefined`: a row executed is a symbolic run over the acts
-   of its edge, a stop for a reason of an operation's is a run up to a site
-   that is undefined, which acceptance excludes, each live reference has one
-   selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first into parts (#2096, #2010, #2025, #2026 and #2033),
-   `ClauseReadStatements.lean` the third (#2028 to #2030), and the last is
-   #2002, proved in `DescribeProof/Operations.lean`.
+2. `RowTakesActs`, `WaysKept` (#2136), `ReferencesSelect`, `ReferentsTyped`,
+   `ClauseReadsAvailable` and `AcceptedOperationsDefined`: a row executed is a
+   symbolic run over the acts of its edge, a stop for a reason of an operation's is a run up to a site
+   that is undefined, which acceptance excludes, an activation's beginning and
+   its calls keep the ways to what its references select, each live reference has
+   one selected target and refers to values of its type, and what the clauses read is
+   there. `RowActsStatements.lean` divides `RowTakesActs` into parts (#2161, #2010,
+   #2025, #2026, #2181, #2182 and #2154),
+   `ClauseReadStatements.lean` divides `ClauseReadsAvailable` (#2028 to #2030), and
+   `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
    the entry and the continuation say. `EntryReturnStatements.lean` divides it
-   into four parts (#1992 to #1995), three of which take that a call's writes
-   are apart from what other roots read (#1993), and
+   into four parts (#1992, #2179, #2180 and #1995), three of which take that a
+   call's writes are apart from what other roots read (#2178), and
    `DescribeProof/Entries.lean` proves it from them.
 4. `JoinsAndHeaders` (#2020): the machine's record keeps the edge a join took,
    and a loop's header is reached as its invariants' batches assume.
@@ -468,6 +471,18 @@ def AtMachine (src : SourceProgram) (ms : List (Machine SourcePt)) (act : ActId)
   ∃ n ∈ ms, a.store = n.store ∧ a.history = R.history src n.trace ∧
     a.place = placesAt a.entry [] act referentBinding
 
+/-- Activation `act` of strand `s` begins at the point `p` in one of the
+machines: `a` is its first reading, and transfers lead from `p` to the point the
+frame stands at there. An arrival that merely meets what an entry asks can be
+a later machine's, in which the body gave a parameter another reference: one to
+a word of a layout for a parameter the function writes through, which no caller
+passes [TYPE-2]. -/
+def BeginsAt (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p : SPt)
+    (a : ArrivalAt (R.setting src)) : Prop :=
+  ∃ m prior f last to_, (m :: prior) <:+ ms ∧ Ready m s f ∧ Reader.Arrives (m :: prior) s f ∧
+    R.lastPoint src prior s f = none ∧ f.readAct = act ∧ a = R.reading src m prior s f ∧
+    R.StepWay src (fun _ _ => True) p a (fun _ => True) (SPt.of f.point) last to_
+
 end Reader
 
 /-! ### What a strand owes after its row -/
@@ -562,8 +577,8 @@ def ParametersAtEntry {σ : RelSetting} (act : ActId) (params : List (RootEntry 
   ∀ e ∈ params, (∀ w, e.held ≠ .owned w) → e.root = .binding act (entryName e.name)
 
 /-- `atEnd` is the machine in which the call that a row ended with control `c`
-made has ended, whose history the return has and whose store its clauses read
-through the parameters `params`.
+made has ended, whose store the return's clauses read through the parameters
+`params`. The history the return has is that of `Control.goesOnFrom`.
 
 - `body`: the callee ran in the caller's strand, and its last row was executed.
 - `joined`: the call was started [WAIT-3], and the row joins it by its
@@ -589,17 +604,28 @@ inductive CallEnds (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
       atEnd = made.afterRow s store events → (∀ e ∈ params, ∃ w, e.held = .owned w) →
       CallEnds R src prior s made earlier g store events params atEnd c
 
+/-- The machine whose history the arrival after a call has, of the machine
+`made` whose row ended with this control and the one in which the call ended
+(`CallEnds`). A started call can have ended long before the row that joins it
+[WAIT-3], and its caller can have bound a reference since then. It was passed
+no reference and ends none of its caller's, so the caller goes on from what the
+join's own machine counts as valid (`Fixtures/JoinHistories.lean`). -/
+def Control.goesOnFrom {P : Type} (made atEnd : Machine P) : Control P → Machine P
+  | .joinOne _ _ => made
+  | _ => atEnd
+
 namespace Reader
 
 variable (R : Reader)
 
 /-- The arrival `a2` a call at the point `p` leaves, on the way to `q`, has the
-history of the machine `atEnd` in which the call ended, and what that machine
-holds at each place the call writes (`callPlaces`). Its arguments are evaluated
-at `a1`, under the valuations `args`. -/
-abbrev CallLeaves (src : SourceProgram) (atEnd : Machine SourcePt) (p q : SPt) (a1 : ArrivalAt (R.setting src))
-    (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
-  a2.history = R.history src atEnd.trace ∧
+history of the machine `from_` it goes on from (`Control.goesOnFrom`), and at
+each place the call writes (`callPlaces`) what the machine `atEnd` in which the
+call ended holds. Its arguments are evaluated at `a1`, under the valuations
+`args`. -/
+abbrev CallLeaves (src : SourceProgram) (from_ atEnd : Machine SourcePt) (p q : SPt)
+    (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
+  a2.history = R.history src from_.trace ∧
     ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
       R.stateAt src p = some st →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -611,13 +637,15 @@ goes on at `q`, ended. The arrival `a` before it is the reading of the machine
 that made it: the activation can have made other calls there, in other passages
 of a loop, and the history one of those ended with counts other references as
 valid. The arrival `a2` after it has what the machine in which it ended
-(`CallEnds`) gives it (`CallLeaves`). -/
+(`CallEnds`) and the one it goes on from (`Control.goesOnFrom`) give it
+(`CallLeaves`). -/
 def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p q : SPt)
     (a a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
   ∃ prior made earlier g strand store events c atEnd,
     prior <:+ ms ∧ CallRow R src prior s act made earlier g strand store events c ∧ SPt.of g.point = p ∧
     a = R.reading src made earlier s g ∧
-    CallEnds R src prior s made earlier g store events [] atEnd c ∧ R.CallLeaves src atEnd p q a1 args a2
+    CallEnds R src prior s made earlier g store events [] atEnd c ∧
+    R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2
 
 /-- Each reference of the roots of the state at `p` that is valid at `a'` was
 valid at `a`, an earlier arrival of activation `act` there. What other sources
@@ -628,7 +656,7 @@ def ValidFrom (src : SourceProgram) (act : ActId) (p : SPt) (a a' : ArrivalAt (R
     (R.setting src).refValid a.history (.binding act r.1) = true
 
 /-- A symbolic run of activation `act` of strand `s` that reads the execution
-`ms`: it begins at an activation's entry in one of its machines, goes on by
+`ms`: it begins at the activation's entry in one of its machines (`BeginsAt`), goes on by
 transfers and returns (`CallEnded`), each reaching a run (`Run`), and changes by other
 sources (`SymRun.others`) only to the reading of a machine at which the strand
 executes the activation's row next, whose valid references the arrival had
@@ -640,7 +668,7 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
     List (Machine SourcePt) → SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
   | entry (ms : List (Machine SourcePt)) (p : SPt) (sig : EntrySig (R.setting src)) (a : ArrivalAt (R.setting src)) :
       SymCode.into (R.symbolic src) p = .entry sig → EntryArrival (R.setting src) sig a → R.AtMachine src ms act a →
-      Traced src s act ms p a (fun _ => True)
+      R.BeginsAt src s act ms p a → Traced src s act ms p a (fun _ => True)
   | along (ms : List (Machine SourcePt)) (p q : SPt) (a b : ArrivalAt (R.setting src))
       (before after : SValuation → Prop) :
       Traced src s act ms p a before → SymStep (R.symbolic src) (R.derives src) p a before q b after →
@@ -914,7 +942,8 @@ there.
   reading of the machine that ran it, the row `Moment` names.
 - `returned`: after a call, at its continuation, where the return leads from
   the reading of the machine that made the call, with what the machine in
-  which that call ended gives the arrival after it (`CallEnds`, `CallLeaves`).
+  which that call ended and the one it goes on from give the arrival after it
+  (`CallEnds`, `Control.goesOnFrom`, `CallLeaves`).
 
 An arrival of an earlier passage of a loop is a run's too (`Traced`), and what
 chapter 7 judges at the row's node says nothing of it. -/
@@ -936,7 +965,7 @@ inductive Begins (src : SourceProgram) (m : Machine SourcePt) (prior : List (Mac
       R.Traced src s f.readAct (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) before →
       SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) before
         a1 args a2 start b after →
-      R.CallLeaves src atEnd (SPt.of g.point) start a1 args a2 →
+      R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 →
       Begins src m prior s f start b after
 
 /-- A run of the activation stands at `p` on the way to a machine's arrival:
@@ -1041,7 +1070,8 @@ variable {R : Reader}
 a start, over the node of chapter 9's view the point stands at.
 `comparedCallsApart` (`DescribeProof/ComparedCalls.lean`) proves it at one
 machine from the answers of the states there and of the function's row
-(`RowApartHoldsAt`); #1967 takes it of the machines so far, in the induction
+(`RowApartHoldsAt`, which `RowApartSound` gives where no parallel group's
+permission was taken); #1967 takes it of the machines so far, in the induction
 that gives those answers. The start of an execution is no step: what its
 arguments meet is the trusted base's. -/
 def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
@@ -1054,7 +1084,7 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start 
     boundaryOf (R.functions src) site.callee = some callee →
     execRow st.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] = .ok store evs ctl →
     ctl.passed = some args →
-    ArgumentsApart (w.realization src) m fr fn i site callee args
+    letI := R.bodyTypes src; ArgumentsApart (w.realization src) m fr fn i site callee args
 
 /-- Chapter 7's callees are the functions the symbolic code names. Each node a
 point of the code stands at is of the point's function, which the source
@@ -1098,10 +1128,10 @@ def PassedProper (w : Witness R) (src : SourceProgram) (prior : List (Machine So
 has it of a call: no place the row writes lies strictly above what a passed
 reference the contract reads through selects, or at or above its range's base
 or a key set it depends on. -/
-def ReadsKeptApart {T K : Type} [ContractReads K] (callee : Boundary T K) (b : Body T) (args : List (String × Held))
-    (store : Store) (act : ActId) : Prop :=
-  ∀ k ∈ callee.requires ++ callee.ensures, ∀ rd ∈ ContractReads.reads k, ∀ v ts,
-    (entryName rd.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
+def ReadsKeptApart {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
+    (args : List (String × Held)) (store : Store) (act : ActId) : Prop :=
+  ∀ rd ∈ callee.contractReads, ∀ v ts,
+    (entryName rd.read.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
       (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
 
 /-- What the implementation passes the entry function keeps the entry's contract
@@ -1109,6 +1139,7 @@ reads apart from its writes (`ReadsKeptApart`). The row is chapter 7's, each
 path cut before its first position or window part, as the calls' are
 (`cutCallOk`). -/
 def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed) : Prop :=
+  letI := R.bodyTypes src
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
@@ -1163,12 +1194,12 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   calls : CallPremises w src env start received
   contexts : ContextPremises w src env start received
   rows : RowPremises w src env start received
-  callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
+  callsRead : letI := R.bodyTypes src; ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     ComparedCallsApart w src env start received m
-  paths : PathsResolveByStep (R.functions src) (w.realization src)
-  summaries : ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
+  paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
+  summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   tails : ∀ b ∈ R.bodies src, ∀ node ∈ b.nodes, node.transfers = false
   callees : CalleesNamed w src
   typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
@@ -1434,9 +1465,9 @@ def Act.givesReference : Act σ → Bool
   | .form .. | .formRange .. | .refPart .. | .slice .. | .atomic .. | .read .. => true
   | _ => false
 
-/-- The reference to a run that an act takes another run of. -/
-def Act.parentRun? : Act σ → Option String
-  | .slice _ _ ref .. => some ref
+/-- The reference that an act takes a part of, or another run of. -/
+def Act.parent? : Act σ → Option String
+  | .slice _ _ ref .. | .refPart _ ref .. => some ref
   | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
   | _ => none
 
@@ -1453,11 +1484,12 @@ inductive TakenSparing (h : Held) :
 /-- The reference value `ref` is live after some acts of an edge, which lead from
 the arrival `a0` in the state `st` to `a`, under a valuation they admit.
 
-- `held`: a valid binding holds it (`referenceValid`).
+- `held`: a valid binding of the state holds it (`heldReferenceValid`, `State.holdersOf`).
 - `made`: one of the acts gave it its name (`Act.givesReference`), and no act
-  since ends it. An act that takes a run of a reference takes it of one that is
-  live there. That is asked here because `sliceAt` and `rangeAt` read an unheld
-  reference's validity of the history alone, which no act constrains for it.
+  since ends it. An act that takes a part or a run of a reference takes it of one
+  that is live there. That is asked here because `refPart` and `sliceAt` count an
+  unheld reference whatever has happened since it was formed (`referenceValid`), and
+  `rangeAt` reads its validity of the history alone, which no act constrains for it.
 
 A reference that an act of the edge made and a later one ended is not live: a
 block whose last statement puts a reference to its own binding into an outer one
@@ -1465,14 +1497,15 @@ makes it and ends it on one edge. -/
 inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation → Prop) :
     List (Act σ) → ArrivalAt σ → (SValuation → Prop) → SValuation → String → Prop
   | held (acts : List (Act σ)) (a : ArrivalAt σ) (out : SValuation → Prop) (v : SValuation) (ref : String) :
-      referenceValid (st.applyAll acts) a v ref = true → LiveReference st a0 inputs acts a out v ref
+      heldReferenceValid (st.applyAll acts) a v ref = true →
+      (st.applyAll acts).holdersOf ref ≠ [] → LiveReference st a0 inputs acts a out v ref
   | made (before since : List (Act σ)) (act : Act σ) (b c a : ArrivalAt σ) (there after out : SValuation → Prop)
       (v : SValuation) (ref : String) (h : Held) :
       ActsTaken σ st before a0 b inputs there → ActsTaken σ (st.applyAll before) [act] b c there after →
       act.givesReference = true →
       (st.applyAll before).has ((st.applyAll (before ++ act :: since)).canon ref) = false →
       ((st.applyAll before).perform act).has ((st.applyAll (before ++ act :: since)).canon ref) = true →
-      (∀ parent, act.parentRun? = some parent → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
+      (∀ parent, act.parent? = some parent → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
         LiveReference st a0 inputs before b there u parent) →
       contentIn (evalAll σ v (st.applyAll (before ++ act :: since)))
         ((st.applyAll (before ++ act :: since)).canon ref) = some h →
@@ -1490,6 +1523,75 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
     | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
     | _ => False
 
+/-- The places a reference to the type `ty` selects, each with the type of what
+it holds. -/
+def Held.typedPlaces {σ : StateSetting} (ty : σ.Ty) : Held → List (Place × σ.Ty)
+  | .owned _ => []
+  | .ref p _ => [(p, ty)]
+  | .range _ es _ => (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el)
+
+/-- The places an activation begins with are ones that steps of types lead to: with a
+type for each root of the store, each parameter's binding has a root to itself, of the
+parameter's type, and what is passed for a reference parameter `x` refers to places
+that steps lead to from the types of their roots (`PlaceLed`). A write below such a
+place is then of no word of a layout. A parameter the row does not write through may
+refer to the word of a measure [TYPE-2]. -/
+def ArgumentsLed (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  ∃ T : Root → Option σ.Ty,
+    (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) ∧
+    ∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
+      σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1
+
+/-- What the acts of an activation leave open of the ways to what its
+references select, since the machine did it in another activation.
+
+- `enters`: the references an activation begins with (`ArgumentsLed`).
+- `returns`: a call leaves each reference that was valid before it and is valid
+  after it its way: a target that resolved to the place it holds does so still
+  (`targetAt`), and where it referred to values of its type it does so still
+  (`ReferentThere`). An event that changes a word above such a place ends the
+  reference: the rows that move a window's start or remove an element write
+  the whole window or consume the slot, and those that keep the references into
+  it lower no length below a slot that stays [OP-10]. An in-place update's
+  target holds its old value at both arrivals: the acts read it and take
+  nothing out, and the callee's row writes no prefix of the target [OP-12]. So a
+  reference to a value the target is part of refers to a whole value before the
+  call and after it, until the act that writes the result.
+  Nor does the call change the tag of a value above a place the reference holds
+  (`tagAt`), for a write of a whole variant ends what refers into it. So steps lead
+  still to the place, and to each place above it.
+
+Between a strand's own rows the state's reads say it: `Untouched` compares the
+whole content of each root and of each formal's referent. -/
+structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop where
+  enters : ∀ s act p sig a, SymCode.into (R.symbolic src) p = .entry sig → EntryArrival (R.setting src) sig a →
+    R.BeginsAt src s act (m :: prior) p a → ArgumentsLed (R.setting src) sig a
+  returns : ∀ s act p q (a a1 a2 b : ArrivalAt (R.setting src)) inputs args out,
+    R.Traced src s act (m :: prior) p a inputs →
+    SymReturn (R.symbolic src) (R.derives src) p a inputs a1 args a2 q b out →
+    R.CallEnded src s act (m :: prior) p q a a1 args a2 →
+    ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+      R.stateAt src p = some st →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ root ver at_ h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some at_ →
+      (R.setting src).refValid a1.history at_.root = true → (R.setting src).refValid a2.history at_.root = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
+      (∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
+        t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
+        ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
+          targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
+      (∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
+        ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d
+
+/-- #2136. It is to be proved of the machine's own steps, from chapter 7's typing
+of the store, and so takes no statement of what a row's acts are: those rest on
+`ReferencesSelect`, which takes this. -/
+def WaysKept : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
+
 /-- Along a run of an activation, each live reference whose target the state
 reads has exactly one selected target, and it resolves to the place the
 reference holds (`SelectedSource`): at a point, and after some of the acts of
@@ -1503,11 +1605,8 @@ reference asks this of it already.
 - The second is of the version a root has there, which no binding holds as a
   value, so `referenceValid` never counts it: where the root's binding is
   valid.
-- The third is of that version too, and says that the store has values of the
-  referent's type there (`ReferentThere`). The selected target does not say it: a
-  place a loop's header saved for a reference is known only to lie below the
-  target (`targetAt`). It is also of a reference whose paths are not all of one
-  kind, whose target the state does not read. -/
+
+What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
@@ -1524,15 +1623,39 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).placesKnown ver = true →
-      ((st.applyAll pre).readsTarget ver = true →
-        SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
-      ReferentThere (R.setting src) a1.store ty h
+      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty
 
-/-- #2096. It is to be proved from what an act leaves of the history
-(`historyAfter`) and `DescribePremises.validity`. -/
+/-- #2161. It is to be proved from what an act leaves of the history
+(`historyAfter`) and `DescribePremises.validity`. What other activations leave
+of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelect : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed SelectsReferences
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsReferences
+
+/-- At each arrival the second clause of `SelectsReferences` speaks of, the
+store has values of the referent's type where a root's valid reference refers
+to (`ReferentThere`). The selected target does not say it: a place a loop's
+header saved for a reference is known only to lie below the target
+(`targetAt`). It is also of a reference whose paths are not all of one kind,
+whose target the state does not read. -/
+def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
+    ∀ st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      R.stateAt src p = some st → acts = pre ++ post →
+    ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+    ∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+      (R.setting src).refValid a1.history p.root = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
+      (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
+      (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
+
+/-- #2161. It takes from `ReferencesSelect` where a reference refers to, and from
+`SourceRootsTyped` that an argument is of the type of the part it refers to. -/
+def ReferentsTyped : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    EveryDescribed TypesReferents
 
 /-- The states of the objects no strand holds satisfy their invariants still:
 each object is made with a value that does, and each atomic statement leaves
@@ -1566,7 +1689,9 @@ structure EntryReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ∀ u ∈ entryUses (R.setting src) sig, u.available (R.setting src) (entryFrame (R.setting src) sig a)
 
 /-- At a call's return what the clauses its continuation adds read is
-available, in the machine in which the call ended (`CallEnds`). At another the
+available, in the store of the machine in which the call ended (`CallEnds`) and
+the history of the one it goes on from (`Control.goesOnFrom`): the same but at
+a join, where no clause reads through a reference. At another machine the
 reference a clause reads through may be no longer valid, or not yet made. The
 values the call was given are those the row gave it (`ArgumentsGiven`), where
 the row evaluated them: a join of a started call does not. -/
@@ -1586,7 +1711,7 @@ structure ReturnReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ReturnArgs (R.setting src) (st.applyAll before) info v params → ResultEntry (R.setting src) info result →
     ConstantsKept (R.setting src).toRelSetting a1.store a2.store →
     (∃ atEnd, CallEnds R src prior s made earlier g store events params atEnd c ∧
-      a2.history = R.history src atEnd.trace ∧
+      a2.history = R.history src (c.goesOnFrom made atEnd).trace ∧
       ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
     PostconditionsAtReturn (R.setting src) info
       (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
@@ -1864,7 +1989,8 @@ structure StartsPrecede (src : SourceProgram) : Prop where
 end Reader
 
 /-- `Reader.StartsPrecede` of every accepted program, by the shape of the code
-that `srcCode` builds of its blocks. #2063 is to prove it. -/
+that `srcCode` builds of its blocks. `DescribeProof/StartsPrecede.lean` proves
+it. -/
 def StartedCallsPrecede : Prop :=
   AcceptedCodeFormed → ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     StateLaws (R.setting src) → R.StartsPrecede src

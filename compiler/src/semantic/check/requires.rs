@@ -777,9 +777,9 @@ impl<'unit> Checker<'_, 'unit> {
     /// active formation gave `formed`. Under the draft's rules one the new
     /// formation has a value of, in a requirement or in a postcondition, joins
     /// `stopped` where the active one refuses or stops at it, and so does one
-    /// it stops at as a compiler limit or that a concrete instance's types do
-    /// not admit. Any other refusal both give stands, and a stop is kept for
-    /// the end of the contract, whose clauses may be refused.
+    /// that a concrete instance's types do not admit. Any other refusal both
+    /// give stands, and a stop is kept for the end of the contract, whose
+    /// clauses may be refused.
     pub(super) fn settle_definition(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -1405,7 +1405,7 @@ impl<'unit> DeclarationInventory<'unit> {
         clause: ClauseKind<'_>,
         node: NodeId,
     ) -> Result<T, CheckStop> {
-        match clause {
+        let refused = match clause {
             ClauseKind::Requires => {
                 self.issue_node(SemanticRule::Fn8, node, SemanticIssueKind::InvalidRequires)
             }
@@ -1414,7 +1414,8 @@ impl<'unit> DeclarationInventory<'unit> {
                 node,
                 SemanticIssueKind::InvalidPostconditionClause,
             ),
-        }
+        };
+        self.formed(refused, 1)
     }
 }
 

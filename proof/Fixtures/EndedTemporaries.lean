@@ -1,0 +1,167 @@
+import Fixtures.StateCounterexamples
+import Fixtures.StatementInstances
+
+/-!
+# A reference that ends before a binding holds it
+
+An act of an edge can make a reference that a later act of the same edge uses, before a
+binding holds it. Of such a one `referenceValid` asks only that it has a content, which
+a write between the two acts leaves, so without a condition of their own the acts could
+use a reference that the write ended.
+
+Here `f(x: &Array)` is entered with an array of two elements, and the acts make a
+reference into it or to it, replace the array (`set x^ = z;`) and use the reference.
+`State.temporariesKept`, which acceptance has (`SymCode.formedAt`), refuses to bind it
+and to take a part or a run of it. Of a write through it `ActTaken` asks that it
+resolves still (`TemporaryResolves`), which fails where `z` has no such element. Each
+use without that write, or before it, is accepted.
+
+Two more checks of acceptance are shown on the same function. Once `x` is given another
+reference, no act writes or refers below `x^` (`State.passedKept`). No act puts a
+reference in an element or in what another refers to (`State.bindsWhole`).
+-/
+
+namespace EndedTemporaries
+
+open Kernel RelProbe StateProbe StateCounter StatementInstances
+
+/-- Whether a write through a reference is refused for the reference alone: no binding
+holds it, it has a content and refers to a type, and it does not resolve. -/
+def refusesB {σ : StateSetting} (st : State σ) (v : SValuation) (s : Store) (ref : String) : Bool :=
+  (st.holdersOf ref).isEmpty && (contentIn (evalAll σ v st) (st.canon ref)).isSome &&
+    ((st.tyOf (st.canon ref)).bind σ.referent).isSome && !resolvesB st v s ref
+
+theorem refusesB_sound {σ : StateSetting} {st : State σ} {v : SValuation} {s : Store} {ref : String}
+    (refused : refusesB st v s ref = true) : ¬ TemporaryResolves σ st v s ref := by
+  intro holds
+  simp only [refusesB, Bool.and_eq_true, Bool.not_eq_true'] at refused
+  obtain ⟨⟨⟨none_, content⟩, type⟩, no⟩ := refused
+  obtain ⟨h, content⟩ := Option.isSome_iff_exists.1 content
+  obtain ⟨ty, type⟩ := Option.isSome_iff_exists.1 type
+  obtain ⟨t, type, referent⟩ := Option.bind_eq_some_iff.1 type
+  obtain ⟨target, one, leads⟩ := holds (List.isEmpty_iff.1 none_) h t ty content type referent
+  have yes : resolvesB st v s ref = true := by
+    unfold resolvesB
+    rw [content, type, Option.bind_some, referent, one]
+    show (_ || targetAt σ st v s target h ty) = true
+    rw [leads, Bool.or_true]
+  rw [yes] at no
+  cases no
+
+def σ : StateSetting := { cx with rowWrites := fun _ => [("x", { path := [] })] }
+
+instance : DecidableEq σ.Ty := inferInstanceAs (DecidableEq T)
+
+def arrTy : T := T.ref (T.arr u64)
+
+def sig : EntrySig σ :=
+  { fn := "f", params := ([("x", arrTy, true)] : List (String × T × Bool)),
+    ctx := { params := ([("x", arrTy)] : List (String × T)) },
+    contract := { params := ["x"], result := "result", requires := [], ensures := [] } }
+
+/-- The place of `b` has the reference that the acts make under that name, as chapter 7
+places a temporary, so a write through `b` passes `referenceValid`. No act writes `b`. -/
+def entered : ArrivalAt σ :=
+  let s := storeOf [("x", .ref (pl "obj")), ("obj", .owned (arrV [1, 2])),
+    ("b", .ref ((pl "obj").below (σ.toRelSetting.slotPath (T.arr u64) 0)))]
+  { store := s, entry := s, history := ([rootOf "x", rootOf "b"] : List Root), took := fun _ => none,
+    place := fun y => some (if y == "x^" then pl "obj" else pl y) }
+
+def values (zs : List Int) : SValuation :=
+  { base := fun y => ([("entry x^", arrV [1, 2]), ("z", arrV zs), ("i", u 0), ("j", u 1), ("w", u 9)] :
+      List (String × Owned)).lookup y,
+    own := fun _ => none, took := entered.took, place := entered.place }
+
+def start : State σ := stateAtEntry σ sig
+
+def literals (zs : List Int) : List (Act σ) :=
+  [.lit "z" (arrV zs) (T.arr u64), .lit "i" (u 0) u64, .lit "j" (u 1) u64, .lit "w" (u 9) u64]
+
+/-- `set x^ = z;` -/
+def replaced : Act σ := .write "x^" [] (.value "z") "x1"
+
+/-- `&x^[0]`, `&x^` and a run of the first element of `x^`. -/
+def element : Act σ := .form "b" "x^" [.index "i"] (T.ref u64) none
+def whole : Act σ := .form "a" "x^" [] arrTy none
+def run : Act σ := .formRange "run" "size" "x^" [] arrTy (.interval .contiguous "i" "j" none) (lit 1)
+
+def bound : Act σ := .declare "q" "q" "b" "q1"
+/-- A second binding `q` of the reference that `r` holds, by the name it was made under or
+read out of `r` again. -/
+def kept : Act σ := .declare "r" "r" "b" "r1"
+def copied : List (Act σ) := [.read "c" "r" [], .declare "q" "q" "c" "q1"]
+def part : Act σ := .refPart "p" "a" [.index "i"] (T.ref u64)
+def ofRun : Act σ := .slice "s" "count" "run" .contiguous "i" "j" arrTy (lit 1)
+def nested : Act σ :=
+  .formRange "s" "count" "x^" [] arrTy (.interval .contiguous "i" "j" (some "run")) (lit 1)
+
+/-- Whether the acts are formed, and whether they use no reference one of them could have ended. -/
+def judged (acts : List (Act σ)) : Bool × Bool :=
+  (start.actsFormed (literals [5, 6] ++ acts), start.temporariesKept [] (literals [5, 6] ++ acts))
+
+-- With the write between, each use is refused for the reference alone: the acts are formed.
+#guard judged [element, replaced, bound] == (true, false)
+#guard judged [whole, replaced, part] == (true, false)
+#guard judged [run, replaced, ofRun] == (true, false)
+#guard judged [run, replaced, nested] == (true, false)
+-- So is a second binding of one that another binding holds: `r` has ended with it.
+#guard judged [element, kept, replaced, bound] == (true, false)
+#guard judged [element, kept, bound] == (true, true)
+-- Reading it out of `r` again is left to `ActTaken`, which asks that `r` is valid (`holderValid`).
+#guard judged ([element, kept, replaced] ++ copied) == (true, true)
+-- Without it, and with it after the use, each is accepted.
+#guard judged [element, bound] == (true, true) && judged [element, bound, replaced] == (true, true)
+#guard judged [whole, part] == (true, true) && judged [whole, part, replaced] == (true, true)
+#guard judged [run, ofRun] == (true, true) && judged [run, ofRun, replaced] == (true, true)
+#guard judged [run, nested] == (true, true) && judged [run, nested, replaced] == (true, true)
+
+/-- `set x = a;`, with `a` a reference of the same type. -/
+def reassigned : Act σ := .write "x" [] (.value "a") "x2"
+
+/-- Whether each act that names a place below `x^` is formed after these. -/
+def belowReferent (acts : List (Act σ)) : List Bool :=
+  [replaced, element, run].map fun act => start.actsFormed (literals [5, 6] ++ acts ++ [act])
+
+-- After `x` has another reference none is, and all else the acts ask is as before: the
+-- parameters are roots still, and the root, its path and the names are there.
+#guard belowReferent [whole] == [true, true, true]
+#guard belowReferent [whole, reassigned] == [false, false, false]
+#guard judged [whole, reassigned] == (true, true)
+#guard
+  let st := start.applyAll (literals [5, 6] ++ [whole, reassigned])
+  st.formalsRooted && st.fresh "b" && st.fresh "x1" && st.referencePath "x^" [.index "i"] (T.ref u64) &&
+    st.referenceRange "x^" [] arrTy && st.capturePath "x^" [] && !st.passedKept "x^"
+
+-- A reference just made is put in an element of the array, or in what `b` refers to. The
+-- acts are formed, and the reference is one that is there: only where it goes is refused.
+#guard judged [element, .write "x^" [.index "i"] (.value "b") "x2"] == (true, false)
+#guard judged [element, .write "x^" [.index "i"] (.value "w") "x2"] == (true, true)
+#guard judged [whole, element, .through "b" [] (.value "a") "x2"] == (true, false)
+#guard judged [whole, element, .through "b" [] (.value "w") "x2"] == (true, true)
+
+/-- `&x^[0]`, with the array replaced after it or not, up to the write through it. -/
+def before (again : Bool) (zs : List Int) : List (Act σ) :=
+  literals zs ++ element :: if again then [replaced] else []
+
+/-- Of the reference after those acts: whether `referenceValid` passes it, whether it
+resolves, and whether a write through it is refused for it alone (`refusesB_sound`).
+None where an act is not taken. -/
+def resolved (again : Bool) (zs : List Int) : Option (Bool × Bool × Bool) :=
+  (takeActs (values zs) start (before again zs) entered (values zs)).map fun (a, v) =>
+    let st := start.applyAll (before again zs)
+    (referenceValid st a v "b", resolvesB st v a.store "b", refusesB st v a.store "b")
+
+/-- `set b^ = w;` after them. -/
+def through (again : Bool) (zs : List Int) : Bool :=
+  (takeActs (values zs) start (before again zs ++ [.through "b" [] (.value "w") "x2"]) entered (values zs)).isSome
+
+-- An empty array has no element for it: `referenceValid` passes it, and the write through
+-- it is refused.
+#guard resolved true [] == some (true, false, true)
+#guard !through true []
+-- The target is there: nothing was written, or the new array has the element.
+#guard resolved false [] == some (true, true, false)
+#guard resolved true [5] == some (true, true, false)
+#guard through false []
+
+end EndedTemporaries

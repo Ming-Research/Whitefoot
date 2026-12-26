@@ -148,12 +148,12 @@ def loopCtx : PlaceCtx setting := { live := [("i", u64)], consts := ["N"] }
                 binders := [{ var := "x", lo := .field (n "w") "lo", hi := .field (n "w") "hi" }],
                 guards := [], concl := [.cmp .ge (n "x") (lit 0)] })).isNone
 
-/-! ## A binding's frame discharge [REL-6] -/
+/-! ## What a binding owes [REL-6] -/
 
--- REL-6, third bullet: a formal's postcondition that an integer read ends
--- equal to its entry value is derived from the actual's row writing nothing
--- that overlaps that read, a routed one included, and one that states the
--- equality as `unchanged` [MSR-3] included.
+-- REL-6, third bullet: a formal's postcondition is owed at the exit of the
+-- one call whatever it states, an equality of a read and its entry value, a
+-- routed one and an `unchanged` included; the state after the call holds what
+-- the actual's row does not write.
 def routedKeep : Contract :=
   { params := ["x"], result := "res", requires := [],
     ensures := [{ route := some (route "Branch" [{ field := "c", bound := "cc" }]),
@@ -162,8 +162,8 @@ def unchangedKeep : Contract :=
   { params := ["x"], result := "res", requires := [],
     ensures := [{ route := none, body := .rel (.unchanged (len (deref "x"))) }] }
 def quietActual : Contract := { params := ["y"], result := "out", requires := [], ensures := [] }
-#guard (bindingOwed routedKeep quietActual fun _ => true).isEmpty
-#guard (bindingOwed unchangedKeep quietActual fun _ => true).isEmpty
+#guard (bindingOwed routedKeep quietActual).2.map (·.1) == [some "Branch"]
+#guard (bindingOwed unchangedKeep quietActual).2.map (·.1) == [none]
 
 /-! ## Meaning at the corners [REL-1, REL-4, MSR-3] -/
 

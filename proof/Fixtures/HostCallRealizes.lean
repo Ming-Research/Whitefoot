@@ -19,11 +19,11 @@ namespace OwnHost
 open Kernel OwnFixture
 
 def waitingBodies : OwnProgram T := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("out", "u64", .own), ("got", "u64", .own)],
     nodes := [
       nd [.init "out" (.leaf (lit (u 0)))] [1],
-      nd [.call 1 [.ref (B "out")] [B "out"] (some "got") false] [2],
+      nd [.call 1 [.ref (B "out")] [B "out"] ["got"] false] [2],
       nd [.scopeExit [["out", "got"]]] [3],
       nd [retStatus 0] []] },
   reads true]

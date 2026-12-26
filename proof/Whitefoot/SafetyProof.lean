@@ -30,9 +30,8 @@ records (#762). Two things stand between them.
    program (`firstCase_realizes`) and not of every program (#1225). The
    relation itself admits no overlapped run (#1890), no self-tail transfer
    (#1889), and no closing of a shared handle and no creation of a frozen
-   object or a one-word cell (#1899). The
-   witness takes only a program within the limit of `ViewPremises`
-   (#2018, #2090 and #1891).
+   object or a one-word cell (#1899). The witness takes only a program within
+   the limit of `ViewPremises` (#2018, #2090 and #2047).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
    item that owes each. One of them stands at every call of a
    function whose definition the build supplies: the rows enter the definition
@@ -94,7 +93,10 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     AfterRaceFree (R.started src start received) env fun m =>
       StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
         (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m :=
-  .of_parts h.covered (siteCode_launchesFit (c := R.started src start received) h.sites h.views
+  .of_parts h.covered
+    (launchWordsApart (c := R.started src start received) (r := w.launchReading src) h.views h.own7 h.facts h.apart
+      h.spared)
+    (siteCode_launchesFit (c := R.started src start received) h.sites h.views
       (launchDenotes (w.launchReading src))) h.waits h.places h.counted
     (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed (c := R.started src start received) h.names plain h.places)
 
@@ -230,10 +232,9 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
 
 /-- Each read of the code gives a value of its place's kind: the ownership
 premises give what chapter 7's statement of one event's reads asks. -/
-theorem readsOfRuns (eventReads : EventReadsTyped) (accepts : R.Accepts src)
-    (h : ChapterPremises w src env start received) (free : RaceFreeRuns (R.started src start received) env) :
-    ReadsTyped (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf.node
-      w.types.runs :=
+theorem readsOfRuns (eventReads : EventReadsTyped) (accepts : R.Accepts src) (h : ChapterPremises w src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) :
+    ReadsTyped (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.types.runs :=
   readsTyped_of (R := w.realized src env start received) eventReads partBoundariesHold
     (fun m reach => (reached_of_realizes (R := w.realized src env start received)
       (codeRealizes accepts h.ownership free) (h.ownership.holds free) h.ownership.constants

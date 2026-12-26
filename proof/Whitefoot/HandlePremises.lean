@@ -114,7 +114,8 @@ structure CreationsListHandles (c : C) (env : Env) (m : Machine P) : Prop where
 
 /-- Whether access `u` of member `k`'s view covers a write or consumption `a`
 of the machine: the view has it as a write outside the member's own storage,
-at a place that is not resolved or that covers `a`'s (`AccessCovered`). -/
+at a place that is not resolved or that covers `a`'s, as `AccessCovered` asks
+of a write (`AccessCovered.ofWrite`). -/
 def CoversWrite (den : Denotes Q) (k : MemberKey) (u : FootAccess Q) (a : Access) : Prop :=
   u.own = false ∧ u.use.writes = true ∧
     (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧ x.covers a.place = true)

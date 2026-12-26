@@ -257,8 +257,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
       obtain rfl := ready_frame ready0 there
       obtain ⟨z, store, events, entry', dest, next', rel, running, ran⟩ := ran
       obtain rfl : x = z := Option.some.inj (at_.running.symm.trans running)
-      have both := at_.row.symm.trans ran
-      cases both
+      cases at_.row.symm.trans ran
     · exact shorter
 
 end SiteSteps

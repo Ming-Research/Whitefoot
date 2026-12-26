@@ -279,6 +279,7 @@ impl State<'_> {
                 defined(*content) || self.path_varies_within(inside, path, seen)
             }
             Node::Sum { terms, .. } => terms.iter().any(|(value, _)| self.varies_within(inside, *value, seen)),
+            Node::Product(factors) => factors.iter().any(|factor| self.varies_within(inside, *factor, seen)),
             // The binder of one iteration is another value in the other.
             Node::Iteration(_) => true,
             // One iteration's value is one value in both, and so is an

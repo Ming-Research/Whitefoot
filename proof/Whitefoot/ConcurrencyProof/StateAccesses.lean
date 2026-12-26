@@ -855,7 +855,8 @@ theorem no_members (T : Turn c env J V den m n src) (hi : n.trace[i]? = some e) 
     (one : InStatement n o t i z e) (two : InStatement n o t' j z' e') : ¬ Apart n e.origin e'.origin := by
   intro apart
   have story := history T o
-  have none := permissionSeparates C P Q c env J V den n T.sound T.permitted T.next T.faithful.covered
+  have none := permissionSeparates C P Q c env J V den n T.sound T.faithful.positions T.permitted T.next
+    T.faithful.covered
     T.faithful.sites T.faithful.names i j e e' hi hj apart (one.no_release story ki root)
     (two.no_release story kj root')
   rw [clash] at none

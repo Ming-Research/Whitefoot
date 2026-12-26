@@ -763,19 +763,18 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
 
 /// A loop with the header invariant `own` and with `body` in it, in a function
 /// that makes `before` first. `Make::make` is a function-kind formal, whose
-/// requirement the walk cannot form [CALL-6].
+/// requirement a call of it owes [CALL-6].
 fn beside_formal(before: &str, own: &str, body: &str) -> String {
     format!(
         "interface Make {{\n  fn make(value: u64) -> result: u64 pure contract {{\n    requires value <= 1_u64;\n  }};\n}}\n\nfn same(value: u64) -> result: u64 pure contract {{\n  requires value <= 1_u64;\n}} {{\n  return value;\n}}\n\nbinding Same : Make {{\n  make = same;\n}}\n\nfn relay<interface Make>(limit: u64) -> result: u64 pure {{\n{before}  for (\n    i in 0_u64..2_u64,\n    invariant {own}\n  ) {{\n{body}  }}\n  return 0_u64;\n}}\n\nfn use_relay() -> result: u64 pure {{\n  return relay::<Same>(limit: 1_u64);\n}}\n"
     )
 }
 
-/// [PAR-1] what the walk cannot form outside a loop is no obligation of its
-/// body and only leaves the iteration with fewer facts, so the loop is
-/// permitted. An obligation of the body that the walk cannot form is not
-/// derived, so the loop is not; the loop inside, whose body owes nothing, is.
+/// [PAR-1, CALL-6] a call through a function parameter owes the formal's
+/// requirement as any call does its callee's: derived in the loop's body or
+/// before the loop, it denies no permission.
 #[test]
-fn what_cannot_be_formed_denies_only_where_the_body_owes_it() {
+fn a_call_through_a_function_parameter_denies_no_permission() {
     let single = "nonnegative: 0_u64 <= limit";
     let range = "forall nonnegative(q in 0_u64..limit): 0_u64 <= q";
     for own in [single, range] {
@@ -786,7 +785,7 @@ fn what_cannot_be_formed_denies_only_where_the_body_owes_it() {
             let within = format!("    for (\n      j in 0_u64..2_u64,\n      invariant {inner}\n    ) {{\n      let count = j;\n    }}\n");
             assert_granted(&beside_formal("", own, &within), "relay", &[true, true]);
             let owed = format!("    let made = Make::make(value: i);\n{within}");
-            assert_granted(&beside_formal("", own, &owed), "relay", &[false, true]);
+            assert_granted(&beside_formal("", own, &owed), "relay", &[true, true]);
         }
     }
 }
