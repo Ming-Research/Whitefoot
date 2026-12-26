@@ -181,8 +181,8 @@ raise the part's wall time from 55.5 to 70.9 s (53.0 s at `db42f3478`). Of the
 - 1.9 s is `a_periodic_sleeping_reader_progresses_beside_one_busy_writer`,
   rewritten after `db42f3478` from two runs to 24 runs that each wait for a
   late byte (`7f821f0f8`, PR1526): more checked, on purpose.
-- 1.3 s is the canonical corpus re-rendering, whose `.wf` files under `tests`,
-  `lib` and `docs` went from 4,258 to 5,938.
+- 1.3 s is the canonical corpus re-rendering, whose conformance case and
+  program source files went from 3,990 to 4,833.
 - 0.6 s is the documentation examples, whose marked blocks went from 349 to
   369.
 - The other 6.1 s is about 3% of the remaining tests, the size of the change
