@@ -14,7 +14,8 @@ program describes the step that makes it (`contents_unnamed`): every root of a
 chapter 7 path (`SRoot`) selects a binding, a constant or a shared object's
 state, or what a reference parameter was passed (`selected_frozen`), no step
 crosses from a handle into the object it names, and no event reads a frozen
-value as `Ev.decide` reads a cell's word.
+value as `Ev.decide` reads a cell's word. Describing such a
+read is #2121's.
 -/
 
 namespace Probe.ObjectContents

@@ -12480,8 +12480,10 @@ consumes the object's root: it is outside these statements, and
 * `ReleaseOfObjectKeepsFrames` for the state of a shared object reads that no
   strand holds the object. That follows from `pendingObjectsEnded` and the
   liveness `Reached` carries (a strand holding it keeps it alive).
-  For a frozen object's value and a one-word cell's word, no frame reads
-  them: neither root is `accessible`.
+  For a frozen object's value and a one-word cell's word, no path of a frame
+  reaches them: neither root is `accessible`. A row reads or claims a cell's
+  word through a handle ([2120.md](LEAN-L4/2120.md)), and the release comes
+  after the last handle has ended.
 * The third case of `PendingHeadOrigin` (the discarded result) is not covered
   by a corollary; `OwedDiscardAgrees` (#1630) proves it.
 
@@ -16231,7 +16233,7 @@ an attempt is defined.
 without the fault, which meet every premise and stop nowhere.
 
 **How far the first is checked.** It is not too strict: a completed row that
-makes no claim and realizes its node meets it (`attempts_of_realized`,
+claims nothing but cells' words and realizes its node meets it (`attempts_of_realized`,
 transfers included), in an execution whose derived facts and constants hold
 (`Realized.Reached`), which chapter 7's premises give. It is
 strong enough for the first access of every row (`firstAccessesDefined`, from

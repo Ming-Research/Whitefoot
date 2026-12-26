@@ -63,7 +63,7 @@ jobs:
             rm "$RUNNER_TEMP/$1.zip"
           }
           for part in own others users fixtures; do
-            take "$part" "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w2120-$part&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')" &
+            take "$part" "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w2120-$part&per_page=10" --jq '[.artifacts[]|select((.expired|not) and .size_in_bytes>30000000)]|sort_by(.created_at)|last|.id // empty')" &
           done
           wait
           du -sh "$RUNNER_TEMP/earlier"
@@ -135,7 +135,7 @@ jobs:
             rm "$RUNNER_TEMP/$1.zip"
           }
           for part in own others users fixtures; do
-            take "$part" "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w2120-$part&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')" &
+            take "$part" "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w2120-$part&per_page=10" --jq '[.artifacts[]|select((.expired|not) and .size_in_bytes>30000000)]|sort_by(.created_at)|last|.id // empty')" &
           done
           wait
           du -sh "$RUNNER_TEMP/earlier"
@@ -207,7 +207,7 @@ jobs:
             rm "$RUNNER_TEMP/$1.zip"
           }
           for part in own others users fixtures; do
-            take "$part" "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w2120-$part&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')" &
+            take "$part" "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w2120-$part&per_page=10" --jq '[.artifacts[]|select((.expired|not) and .size_in_bytes>30000000)]|sort_by(.created_at)|last|.id // empty')" &
           done
           wait
           du -sh "$RUNNER_TEMP/earlier"
