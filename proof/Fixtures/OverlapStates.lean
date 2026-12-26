@@ -142,6 +142,11 @@ def memberEnd? (pt : SourcePt) : Option MemberAt :=
   | some (.member w) => if pt.phase == memberReturnPhase then some w else none
   | _ => none
 
+/-- Whether a point is where a member that is no call has ended, or where the
+starting strand goes on once a site's last member has. -/
+def betweenStatements (pt : SourcePt) : Bool :=
+  (memberEnd? pt).isSome || pt.sourcePhase == runLeavePhase || pt.sourcePhase == loopLaunchPhase
+
 /-- A code with sites, and the symbolic code of its source, with its states,
 and how a machine of the run is read. -/
 structure Subject (σ : StateSetting) where
@@ -149,7 +154,7 @@ structure Subject (σ : StateSetting) where
   view : Machine SourcePt → Machine SourcePt := Machine.view
   /-- The points at which a strand stands between two statements of the source,
   where no arrival is read. -/
-  between : SourcePt → Bool := fun pt => (memberEnd? pt).isSome || pt.phase == runLeavePhase
+  between : SourcePt → Bool := betweenStatements
   F : FactsSpec σ
   states : List (SPt × State σ)
 
@@ -250,7 +255,7 @@ def Subject.passes (S : Subject σ) (prev : Option (Machine SourcePt)) (m : Mach
             frame := { f with point := { fn := w.fn, pos := w.region.dropLast, phase, caller := some (.member w) } }
             how := .transfer, stepped := none } : StepArrival SourcePt)
       let k := S.arrive prev k (at_ f 3)
-      if S.between a.frame.point || a.frame.point.pos == w.region.dropLast && a.frame.point.phase == 2 then k
+      if S.between a.frame.point then k
       else S.arrive m k (at_ a.frame 2)
     | _, _ => k
   if S.between a.frame.point then k else S.arrive m k a
@@ -393,13 +398,17 @@ def anywhere : Option Held → Option Held :=
     | .binding _ n => .binding ([], 0) n
     | r => r
 
-/-- Where two arrivals differ at the bindings the source's activation has. -/
-def Visit.against (x source : Visit) : List Differs :=
+/-- Where two arrivals differ at the bindings in scope, and at what the
+parameters were passed on entry. A binding whose scope has ended holds what
+it held last in the source's store, and no statement names it. -/
+def Visit.against (src : Source) (x source : Visit) : List Differs :=
   let mine := ValidityDigest.ofTrace x.m.trace
   let theirs := ValidityDigest.ofTrace source.m.trace
   let of_ := fun (y : Visit) (n : String) => Root.binding y.frame.readAct n
+  let pt := source.frame.point
+  let scope := ((src.fn? pt.fn).map fun f => pointScopeBy posInfo f pt.pos pt.phase ++ f.refParams.map entryName).getD []
   let names := source.m.store.roots.filterMap fun
-    | (.binding a n, _) => if a == source.frame.readAct then some n else none
+    | (.binding a n, _) => if a == source.frame.readAct && scope.contains n then some n else none
     | _ => none
   names.flatMap fun n =>
     (if sameHeld (anywhere (x.m.store.get? ⟨of_ x n, []⟩)) (anywhere (source.m.store.get? ⟨of_ source n, []⟩)) then []
@@ -417,7 +426,7 @@ def Subject.differs (S : Subject σ) : List Differs :=
     let n := if x.launch then n else n + 1
     let here := PointReading.statement x.frame.point
     (n, found ++ match plain[n - 1]? with
-      | some y => if y.frame.point == here then x.against y else [{ what := "path", at_ := label x }]
+      | some y => if y.frame.point == here then x.against S.F.src y else [{ what := "path", at_ := label x }]
       | none => [{ what := "path", at_ := label x }])
   found ++ if n == plain.size then [] else [{ what := "path", at_ := s!"{n} of {plain.size} arrivals" }]
 
@@ -620,6 +629,28 @@ def exchanging (home : MemberAt → ActId → String → ActId) (m : Machine Sou
   { m.view with
     store := m.store.renamed fun r => m.running.foldr (fun x r => swapOwner x.2.base (home x.2 x.1) r) r }
 
+/-- A loop of three iterations. -/
+def loopOfThree : String := text [] (DerivedSites.array "a" 3 :: DerivedSites.times 3 ["    set a[i] = i;"])
+
+/-- The machines of that loop, the starting strand's binder left at the lower
+endpoint once the iterations have run. -/
+def keepsLower (m : Machine SourcePt) : Machine SourcePt :=
+  if m.members.isEmpty || !m.running.isEmpty then m.view else
+    let held := fun (a : ActId) (h : Held) => (m.store.get? (Place.binding a (hiddenName "lower" [1]))).getD h
+    { m with store := { m.store with roots := m.store.roots.map fun (r, h) =>
+        (r, match r with
+          | .binding a n => if n == binderName "i" [1, 0] then held a h else h
+          | _ => h) } }
+
+/-- The points at which the edges of the source do not lead on, in a reading of
+that loop's run, and where none lead there. -/
+def loopRefused (view : Machine SourcePt → Machine SourcePt) (between : SourcePt → Bool) : List Nat × Nat :=
+  match DeclaredPlaces.treeOf loopOfThree with
+  | none => ([], 0)
+  | some tree =>
+    let S := { subject tree with view, between }
+    ((S.steps.filter (·.value.isNone)).map (·.here.frame.point.phase), S.run.problems.length)
+
 /-- Whether a reading of a program's run differs from the source, each time in
 one way at one of the bindings `names`, by their names in the source. -/
 def refusedFor (source what : String) (names : List String) (view : Machine SourcePt → Machine SourcePt) : List String :=
@@ -643,7 +674,13 @@ def refusedFor (source what : String) (names : List String) (view : Machine Sour
     refusedFor localText "valid" ["r"] (fun m => { m.view with trace := m.trace }) ++
     refusedFor localText "holds" ["x", "y"] (exchanging fun _ own _ => own) ++
     refusedFor throughText "holds" [entryName "r"] (exchanging fun w own n =>
-      if (w.outer.any fun e => entryName e.1 == n) then own else w.home own n)
+      if (w.outer.any fun e => entryName e.1 == n) then own else w.home own n) ++
+    refusedFor loopOfThree "holds" ["i"] keepsLower ++
+    (if loopRefused Machine.view betweenStatements == ([], 0) then [] else ["the loop is refused as it is read"]) ++
+    (if (loopRefused keepsLower betweenStatements).1.contains (leavePhase 1) then []
+      else ["a loop left with its binder at the lower endpoint is not refused"]) ++
+    if (loopRefused Machine.view fun _ => false).2 == 0 then ["a member's end read at its statement is not refused"]
+    else []
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## The second member's entry, and the controls -/

@@ -101,7 +101,7 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
             ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).next { fn := s.fn, pos := first.1.1, phase := first.1.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) ::
                 ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)),
-            backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }, ⟨f, fn, ?_⟩, ?_⟩
+            backTo pt.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }, ⟨f, fn, ?_⟩, ?_⟩
           · cases kind : s.form with
             | run => exact absurd kind form
             | loop | certified =>

@@ -181,7 +181,8 @@ rows use neither this phase nor the next. -/
 def runLeavePhase : Nat := 18
 
 /-- Phase of the point that launches a counted loop's iterations, reached from
-the loop's header with the range they run over. -/
+the loop's header with the range they run over, and of the one the starting
+strand goes on at when they have all ended, which holds no range. -/
 def loopLaunchPhase : Nat := 19
 
 /-- The expressions whose value a binding statement binds: its own, or those
@@ -338,7 +339,7 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
         .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
             (w.next { fn := s.fn, pos := first.1, phase := first.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs))) []
-          (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+          (backTo pt.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }))
       | _, _, _ => .outside whyNormalExit
 
 /-- Evaluate a member's call in the saved caller's activation. Its
@@ -379,6 +380,21 @@ def loopHeaderRow (f : SourceFn) (pt : SourcePt) (act : ActId) : Row SourcePt :=
           else .finish (.goto { pt with phase := leavePhase 1 })
         | _, _ => .outside "a counted loop binder that is no u64"
 
+/-- After the iterations of a counted loop that is a site: each had a binder of
+its own, so the starting strand gives the loop's binder the value the last
+update gives it, the upper endpoint, and goes back to the header, whose test
+leaves the loop. -/
+def loopEndRow (f : SourceFn) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+  match posInfo f pt.pos with
+  | none => .outside whyNormalExit
+  | some pi =>
+    .read (Place.binding act (hiddenName "upper" pt.pos)) fun u =>
+      match u with
+      | .owned (.int 64 false upper) =>
+        .write (Place.binding act (loopBinder pi.stmt pt.pos)) (.owned (.int 64 false upper))
+          (.finish (.goto { pt with phase := 2 }))
+      | _ => .outside "a counted loop binder that is no u64"
+
 /-- A source's code, `base`, with runs of its statements, and counted loops of
 it, made overlap sites. -/
 structure SiteCode where
@@ -412,13 +428,14 @@ def SiteCode.hasMember (c : SiteCode) (w : MemberAt) : Bool :=
   c.inRun w.fn w.region || (w.region.getLast? == some 0 && c.isLoop w.fn w.region.dropLast)
 
 /-- The row at a point of the source outside any member: the construct
-table's, but at the header of a counted loop that is a site, and at the edge
-out of a run. -/
+table's, but at the header of a counted loop that is a site, after its
+iterations, and at the edge out of a run. -/
 def SiteCode.plainRow (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match c.base.source.fn? pt.fn with
   | none => sourceRowOf c.base.params c.base.source posInfo pt act
   | some f =>
     if pt.phase == 2 && c.isLoop pt.fn pt.pos then loopHeaderRow f pt act
+    else if pt.phase == loopLaunchPhase && c.isLoop pt.fn pt.pos then loopEndRow f pt act
     else if pt.phase == runLeavePhase && c.inRun pt.fn pt.pos then
       edge (fun q _ => q) c.base.params posInfo f act pt.pos 0 [] (followingWith f.body pt.pos)
     else sourceRowOf c.base.params c.base.source posInfo pt act

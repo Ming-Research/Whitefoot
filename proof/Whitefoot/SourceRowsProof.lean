@@ -795,6 +795,17 @@ theorem loopHeaderRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q 
       · exact .finish _ (goes _)
     · exact .outside _
 
+/-- The step after a loop's iterations only goes on. -/
+theorem loopEndRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q (.goto q)) (f : SourceFn)
+    (pt : SourcePt) (act : ActId) : RowFinishes Q (loopEndRow f pt act) := by
+  unfold loopEndRow
+  split
+  · exact .outside _
+  · refine .read _ _ fun _ => ?_
+    split
+    · exact .write _ _ _ (.finish _ (goes _))
+    · exact .outside _
+
 /-- An edge that owes nothing of its own goes on, or ends scopes with the
 releases the reader gives. -/
 theorem edge_finishes {Q : Control SourcePt → Prop} {prm : RowParams} {f : SourceFn} {act : ActId} {pos : SPos}
@@ -822,8 +833,10 @@ theorem SiteCode.plainRow_finishes {Q : Control SourcePt → Prop} (c : SiteCode
   · split
     · exact loopHeaderRow_finishes goes _ _ _
     · split
-      · exact edge_finishes goes exits
-      · exact source
+      · exact loopEndRow_finishes goes _ _ _
+      · split
+        · exact edge_finishes goes exits
+        · exact source
 
 theorem siteRow_finishes (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.Plain (siteRow prm src s pt act) := by

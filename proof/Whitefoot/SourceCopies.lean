@@ -1300,8 +1300,18 @@ private theorem plainRow_plain {c : SiteCode} (rd : ReaderNames c.base.params c.
           · exact .finish rfl rfl
         · exact .outside _
     · split
-      · exact plain_edge hf rd noNames fun _ no => nomatch no
-      · exact sourceRowWith_plain rd pt act
+      · unfold loopEndRow
+        split
+        · exact .outside _
+        · rename_i pi info
+          refine .read (binding_plain (hidden _ _)) fun _ _ => ?_
+          split
+          · exact .write (binding_plain (binder_plain (binder (posInfo_plain hf info).stmt 0) _)) (owned_plain _)
+              (.finish rfl rfl)
+          · exact .outside _
+      · split
+        · exact plain_edge hf rd noNames fun _ no => nomatch no
+        · exact sourceRowWith_plain rd pt act
 
 private theorem memberCallRow_plain (rd : ReaderNames prm src) (pt : SourcePt) (caller : ActId) :
     RowPlain (memberCallRow prm src pt caller) := by
