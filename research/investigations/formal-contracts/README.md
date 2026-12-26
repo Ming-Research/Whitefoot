@@ -103,18 +103,21 @@ What the change does: `judge_supplied` (`check/behavior/supplied.rs`) judges a
 body with the formal's signature, requirements and postconditions that calls
 the actual once with its own parameters. It owes the actual's requirements at
 the call and the formal's postconditions, with their reads, at the exit. Range
-clauses enter as in any call. A failure is REL-6 at the binding's entry, the
-interface member or the argument.
+clauses enter as in any call, and what a promise's ranges read is owed before
+what it concludes. A failure is REL-6 at the binding's entry, the interface
+member or the argument.
 
-- The draft's ledger: 4594 entries judged, 0 failed, 0 unsupported (run
-  51902610785 on 7bbcf6afc). Before the change, a binding with a range clause
-  in either contract was unsupported.
+The counts are of run 51932308742, on c5a89e319 with a temporary workflow and
+probe. The same programs gave the same counts on 7bbcf6afc (run 51902610785).
+
+- The draft's ledger: 4713 entries judged, 0 failed, 0 unsupported. Before the
+  change, a binding with a range clause in either contract was unsupported.
 - Halo at the pinned commit 555dac4f9, with the effect rows of 5 files put in
-  the draft's order (the same run): 881 function instances are decided, 880
-  accepted, `prepare_inner` among them. The one rejected is `move_results`, as
-  before the change, and no binding is.
-- Firn at the pinned commit, by the study under the active rules (the same
-  run): both checkers answer 19019 records and the new checker leaves none
+  the draft's order: 881 function instances are decided, 880 accepted,
+  `prepare_inner` among them. The one rejected is `move_results`, as before
+  the change, and no binding is.
+- Firn at the pinned commit, by the study under the active rules: both
+  checkers answer 19019 records and the new checker leaves none
   unanswered. The postconditions of `answer_call` and `answer_call_entries`,
   the two that rested on a function parameter, are proved. What it does not
   prove is listed in `../downstream-gaps/README.md` and calls no function
@@ -124,6 +127,15 @@ interface member or the argument.
   judged in place. The compiler test
   `function_parameters::a_function_that_writes_many_places_keeps_the_lengths_it_promises`
   copies the two members' contracts and rows and is accepted.
+
+One form of range clause still stops a binding as unsupported: one whose guard
+or conclusion is a disjunction or a domain query, such as `forall room(k in
+0_u64..2_u64): a^[k] +defined 1_u64`. The derivation has no form for it
+anywhere, so it is no gap of bindings, and item 2126 is to give it one. In a
+parameter's or a member's contract the program stops at the declaration, bound
+or not; in the supplied function's requirement it stops at the binding. It is
+never accepted
+(`function_parameters::a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted`).
 
 `grow_vector_truncate` and `priority_queue_sift_sink_indexed` are accepted as
 `lib/std` writes them since item 2101, with no `use` step in either.

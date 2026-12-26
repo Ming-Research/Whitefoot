@@ -229,17 +229,24 @@ fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
             &format!("fn keep{cells} pure contract {{ {requirement} }} {{ return unit; }}"),
         )
     };
+    let unbound = |conclusion: &str| format!("interface Make {{ fn make{cells} reads(a) contract {{ ensures {} }}; }}\n", clause(conclusion));
     // The layout is made by the active grammar, which has neither conclusion.
     let place = "a^[k] <= 7_u64";
     let verdict = |items: String, conclusion: &str| judge(&format!("{}{MAIN}", laid_out(&items).replace(place, conclusion)), RuleSet::Draft);
+    // A member's own clause stops at its declaration, bound or not, and the
+    // supplied function's at the binding.
+    let mut stops = Vec::new();
     for conclusion in ["a^[k] +defined 1_u64", "bor(a^[k] <= 9_u64, a^[k] >= 9_u64)"] {
-        for (side, items) in [("promised", promised(place)), ("required", required(place))] {
+        for (side, items) in [("unbound", unbound(place)), ("promised", promised(place)), ("required", required(place))] {
             let failure = verdict(items, conclusion).expect_err(side);
             assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{side}: {conclusion}: {failure}");
-            assert_eq!(failure.kind_name(), Some("UnjudgedBinding"), "{side}: {conclusion}: {failure}");
+            stops.push((side, failure.kind_name()));
         }
     }
+    let expected = [("unbound", Some("RelationForm")), ("promised", Some("RelationForm")), ("required", Some("UnjudgedBinding"))];
+    assert_eq!(stops, [expected, expected].concat());
     assert_programs(vec![
+        ("a comparison promised, unbound", format!("{}\nfn probe() -> r: unit pure {{ return unit; }}\n", unbound("a^[k] <= 9_u64")), Accepted),
         ("a comparison promised", promised("a^[k] >= 0_u64"), Accepted),
         ("a comparison promised that need not hold", promised("a^[k] <= 9_u64"), Rejected("REL-6", "make = keep;")),
         ("a comparison required", required("a^[k] <= 10_u64"), Accepted),

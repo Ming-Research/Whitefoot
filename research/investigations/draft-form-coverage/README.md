@@ -182,7 +182,11 @@ that one case and no other (run 51883175084, commit 2148876e0).
 **Item 1955** took over a call through a function given as a parameter, a
 binding [FN-4] where either contract has a form only the draft forms or the
 formal's has a range clause, the seven ready lines that waited for them, and
-the three limits above. None is left (`../formal-contracts/README.md`).
+the three limits above. All of these are done (`../formal-contracts/README.md`).
+
+**Item 2126**: a range clause whose guard or conclusion is a disjunction or a
+domain query, which the derivation has no form for. It stops as unsupported
+wherever it stands, a binding's two contracts included.
 
 ## A read of an enum constant by its name
 
