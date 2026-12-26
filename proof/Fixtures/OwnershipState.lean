@@ -19,7 +19,7 @@ def stateAtBinding (v : Owned) : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.assign (via "v") (.leaf (lit v)), .formRef "r" (via "v"),
           .assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [3],
       nd [.scopeExit [["r"]]] [4],
@@ -92,7 +92,7 @@ def stateBegin (ring : Bool) : Lowered :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "k" (.leaf (mv (B "h")))] [2],
-      nd [.atomicBegin "v" (B "k") []] [3],
+      nd [.atomicBegin "v" (B "k") {}] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h", "k"]]] [6],
@@ -105,7 +105,7 @@ def stateTake : Lowered :=
   { prog := [{ b with
     locals := ("v", "Ring<Shared>", .ref) :: ("taken", "Shared", .own) :: b.locals
     nodes := b.nodes.take 5 ++ [
-      nd [.atomicBegin "v" (B "holder") []] [6],
+      nd [.atomicBegin "v" (B "holder") {}] [6],
       nd [.pop (via "v") "taken"] [7],
       nd [.scopeExit [["taken"]]] [8],
       nd [.atomicEnd "v"] [9],
@@ -194,12 +194,12 @@ private def stateReopen (ring : Bool) : Lowered :=
       locals := ("earlier", "u64", .ref) :: b.locals
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "earlier" (B "h") []] [2],
+        nd [.atomicBegin "earlier" (B "h") {}] [2],
         nd [.read (via "earlier")] [3],
         nd [.atomicEnd "earlier"] [4],
         nd [.scopeExit [["earlier"]]] [5],
         nd [.init "k" (.leaf (mv (B "h")))] [6],
-        nd [.atomicBegin "v" (B "k") []] [7],
+        nd [.atomicBegin "v" (B "k") {}] [7],
         nd [.atomicEnd "v"] [8],
         nd [.scopeExit [["v"]]] [9],
         nd [.scopeExit [["h", "k"]]] [10],
@@ -261,7 +261,7 @@ def stateDuringUpdate : Lowered :=
     nodes := b.nodes.take 5 ++ [
       nd [.handle "k" (B "holder")] [6],
       nd [.start 1 [mv (B "k")] (some "pending")] [7],
-      nd [.atomicBegin "v" (B "holder") []] [8],
+      nd [.atomicBegin "v" (B "holder") {}] [8],
       nd [.update (via "v") 2 [] []] [9],
       nd [.atomicEnd "v"] [10],
       nd [.scopeExit [["v"]]] [11],
@@ -270,7 +270,7 @@ def stateDuringUpdate : Lowered :=
       nd [retStatus 0] []] },
     { params := [("h", t, .own)], locals := [("w", s, .ref)], result := some "unit",
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.read (via "w")] [2],
         nd [.atomicEnd "w"] [3],
         nd [.scopeExit [["w"]]] [4],
@@ -328,7 +328,7 @@ private def handleAtCall (asWindow : Bool) : Lowered :=
         nd [retStatus 0] []] },
     { params := [("h", handle, .own)], locals := [("w", ty, .ref)],
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["h"]]] [4],
@@ -437,7 +437,7 @@ private def fieldUpdate : Lowered :=
     { locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)]
       nodes := [
         nd [.share "h" (.leaf (lit init)) "Outer"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.update (via "v" [.field 0]) 1 [] []] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -485,7 +485,7 @@ def stateOverSlot : Lowered :=
     { locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.ref (via "v"), .ref slot] [slot] none false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -577,7 +577,7 @@ private def deadBinder : Lowered :=
       row := [rowReads "p", rowWrites "q", rowReads "go"],
       locals := [("v", "Shelves", .ref), ("r", "Box<u64>", .ref), ("r2", "Box<u64>", .ref)],
       nodes := [
-        nd [.atomicBegin "v" (via "p") []] [1],
+        nd [.atomicBegin "v" (via "p") {}] [1],
         nd [.formRef "r" (slot 0)] [2],
         nd [.branch (via "go")] [3, 6],
         nd [.formRef "r" (slot 1)] [4],

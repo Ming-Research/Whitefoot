@@ -209,8 +209,8 @@ structure Before (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop
   consts : ConstantsKept.ConstsSame d.m.store s
   live : liveFit d.R.tc s d.b d.f.act [] (d.captures pre).input = true
   entries : entryTargetsFit d.R.tc s d.b d.f.act [] = true
-  opened : ∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
-    d.b.openState d.j d.m.store d.f.act = some q → holdsFitExcept d.R.tc s t q [] = true
+  opened : ∀ x t q, x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) →
+    boundState d.m.store d.f.act x = some q → holdsFitExcept d.R.tc s t q [] = true
 
 theorem advance_roots {r : StrandReach} {row next : Row P} {s t : Store} {a : Access} {added : List RowEvent}
     (adv : RowAdvance r row s a added next t) (hs : RootsExist s) : RootsExist t := by

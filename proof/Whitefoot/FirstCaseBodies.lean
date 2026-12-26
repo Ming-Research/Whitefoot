@@ -63,7 +63,7 @@ def main : Body String where
     { evs := [.read (whole index), .branch (whole upper)], succ := [3, 11], counted := some index },
     { evs := [.handle handle (whole cell)], succ := [4] },
     { evs := [.start 1 [.use (whole handle) .move] (some pending)], succ := [5] },
-    { evs := [.atomicBegin value (whole cell) []], succ := [6] },
+    { evs := [.atomicBegin value (whole cell) {}], succ := [6] },
     { evs := [.assign (through value) (literal (u64 1)), scopes []], succ := [7] },
     { evs := [.atomicEnd value], succ := [8] },
     { evs := [scopes [value]], succ := [9] },
@@ -81,7 +81,7 @@ def waitUntilSet : Body String where
   locals := [(waitValue, "u64", .ref), (waitResult, "unit", .own)]
   result := some "unit"
   nodes := [
-    { evs := [.atomicBegin waitValue (whole "cell") [through waitValue]], succ := [1] },
+    { evs := [.atomicBegin waitValue (whole "cell") { guard := [through waitValue] }], succ := [1] },
     { evs := [.assign (through waitValue) (literal (u64 2)), scopes []], succ := [2] },
     { evs := [.atomicEnd waitValue], succ := [3] },
     { evs := [scopes [waitValue]], succ := [4] },

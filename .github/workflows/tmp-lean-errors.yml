@@ -1,4 +1,4 @@
-# Temporary (W1980): lists the Lean errors of every module in one run, going on
+# Temporary (W2125): lists the Lean errors of every module in one run, going on
 # past modules that have errors. Removed before the work is handed in.
 name: tmp-lean-errors
 on:
@@ -50,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/state"
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w1980&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-errors-w2125&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
           if [ -n "$id" ]; then
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/state.zip"
             unzip -q "$RUNNER_TEMP/state.zip" -d "$RUNNER_TEMP/state"
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: lean-errors-w1980
+          name: lean-errors-w2125
           path: ${{ runner.temp }}/state
           compression-level: 1
           retention-days: 4

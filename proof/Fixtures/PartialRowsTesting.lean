@@ -117,11 +117,9 @@ def boundary (x : Site) (n : Nat) (s : Store) (acc : List RowEvent) : Bool :=
   let a := (x.node.evs.take n).foldl (fun st e => (evStep x.ctx st e).1) x.input
   let rt := stackRootTy x.low.prog (fun p => some p) x.strand.frames s
   let trace := (x.machine.afterRow x.strand.id s acc).trace
-  let opened := match b.openBinder j, b.openState j entry act with
-    | some y, some q =>
-      match b.decl? y with
-      | some (t, .ref) => holdsFitExcept cells s t q []
-      | _ => true
+  let opened := (b.openBinders j).all fun y =>
+    match b.decl? y, boundState entry act y with
+    | some (t, .ref), some q => holdsFitExcept cells s t q []
     | _, _ => true
   let held := a.holders.all fun h => h.invalid.isSome ||
     match s.root? (.binding act h.name) with
@@ -412,7 +410,7 @@ def beginsWithin (inner : Bool) : Lowered :=
         nodes := [
           nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
           nd [.handle "k" (B "h")] [2],
-          nd [.atomicBegin "v" (B "h") []] [3],
+          nd [.atomicBegin "v" (B "h") {}] [3],
           nd [.call 1 [.ref (via "v"), .own (mv (B "k"))] [via "v"] none false] [4],
           nd [.atomicEnd "v"] [5],
           nd [.scopeExit [["v"]]] [6],
@@ -421,7 +419,7 @@ def beginsWithin (inner : Bool) : Lowered :=
       { params := [("p", "u64", .ref), ("k", "Shared", .own)], locals := [("y", "u64", .ref)], row := [rowWrites "p"],
         result := some "unit",
         nodes := (if inner then
-            [nd [.atomicBegin "y" (B "k") []] [1], nd [.atomicEnd "y"] [2], nd [.scopeExit [["y"]]] [3]]
+            [nd [.atomicBegin "y" (B "k") {}] [1], nd [.atomicEnd "y"] [2], nd [.scopeExit [["y"]]] [3]]
           else [nd [.scopeExit []] [1], nd [.scopeExit []] [2], nd [.scopeExit []] [3]]) ++
           [nd [.assign (via "p") (.leaf (lit (u 2))), .scopeExit []] [4],
            nd [.scopeExit [["p", "k"]]] [5],
@@ -467,7 +465,7 @@ def guardLocal (live : Bool) : Lowered :=
       nodes := [
         nd [.init (if live then "w" else "x") (.leaf (lit (u 1)))] [1],
         nd [.share "h" (.leaf (lit (u 1))) "u64"] [2],
-        nd [.atomicBegin "v" (B "h") [B "w"]] [3],
+        nd [.atomicBegin "v" (B "h") { guard := [B "w"] }] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h", "w", "x"]]] [6],
@@ -488,7 +486,7 @@ def guardPayload : Lowered :=
       locals := [("h", "Shared<Link>", .own), ("v", "Link", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (.agg false 0 .nil))) "Link"] [1],
-        nd [.atomicBegin "v" (B "h") [via "v" [.payload 1 0]]] [2],
+        nd [.atomicBegin "v" (B "h") { guard := [via "v" [.payload 1 0]] }] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"]]] [4],
         nd [.scopeExit [["h"]]] [5],

@@ -1640,7 +1640,7 @@ private def comparedCuts : List Bool :=
   let reads := [rowReads "p" [.field 0], rowReads "q" [.field 1]]
   let test := fun (r : List RowEntry) => apartGround cells (fun _ => false)
     { params := [("p", "u64", .ref), ("q", "u64", .ref), ("o", "u64", .own)], row := r,
-      nodes := [nd [.atomicBegin "s" (B "h") []] []] } Sym.own st act
+      nodes := [nd [.atomicBegin "s" (B "h") {}] []] } Sym.own st act
   [test row w q, test row q w, test row p q, test row (p.extend [.field 1]) q,
    test reads w q, test row w k, test row k w, test reads k w,
    test row w ⟨.state "s", []⟩, test [] w ⟨.state "s", []⟩, test [] ⟨.state "s", []⟩ w,

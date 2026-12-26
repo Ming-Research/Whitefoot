@@ -227,7 +227,7 @@ private def guarded (syms : List (Sym × String)) (between : List (Ev T) := []) 
         nd [.formRange "k" (B "bytes") 1 3] [3],
         nd (between ++ [.scopeExit []]) [4],
         nd [.share "h" (.leaf (lit (u 1))) "u64"] [5],
-        nd [.atomicBegin "v" (B "h") [entry]] [6],
+        nd [.atomicBegin "v" (B "h") { guard := [entry] }] [6],
         nd [.atomicEnd "v"] [7],
         nd [.scopeExit [["v"]]] [8],
         nd [.scopeExit [["table", "bytes", "k", "h"]]] [9],

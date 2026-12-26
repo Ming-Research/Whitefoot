@@ -239,7 +239,7 @@ def openedBelow : Lowered :=
       locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.ref (via "v" [.field 0])] [via "v" [.field 0]] none false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -292,7 +292,7 @@ def openedUpdate : Lowered :=
       locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.update (via "v" [.field 0]) 1 [.ref (via "v" [.field 1])] [via "v" [.field 1]]] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],

@@ -117,7 +117,9 @@ to its value at the call. A reference parameter written beside a named
 constant is apart since no call passes a constant to a parameter its callee
 writes (`ConstArgsUnwritten`, CONST-2). One beside the state an atomic
 statement of the function opens is apart since the statement begins only
-where its strand holds no state (`ParametersMissOpenedStates`). Each cover selects, at every frame
+where its strand holds no state (`ParametersMissOpenedStates`). Two states of
+different types that its statements open are apart since an object keeps the
+type it was created with (`OpenedStatesApart`). Each cover selects, at every frame
 of an activation, within the places its caller compared for it
 (`CoversSelectCallPlaces`). The entry's first activation is the base: at its
 entry node by `EntryReferentsApart`, at its other nodes by the second clause
@@ -147,7 +149,7 @@ def RowApartSound : Prop :=
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r → ResolvedOverlapSound c env r →
     ConstArgsUnwritten prog → CoversSelectCallPlaces c env prog r → EntryReferentsApart c env prog r →
-    ParametersMissOpenedStates c env prog r → RowApartHolds c env prog r
+    ParametersMissOpenedStates c env prog r → OpenedStatesApart c env prog r → RowApartHolds c env prog r
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere.
 Given that OWN-7's `disjoint` verdicts over the state's answers are true

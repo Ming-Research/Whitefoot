@@ -124,7 +124,7 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
     rw [hv] at num
     have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp num).2 j
       (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
-    have binders := of_decide_eq_true (Bool.and_eq_true_iff.mp here).2
+    have binders := of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2).1
     rw [binders] at isOpened
     refine Bool.and_eq_true_iff.mpr ⟨?_, isOpened⟩
     have sig := functionsAll_at cl.signatures hb hf
@@ -142,6 +142,33 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
     dsimp only
     rw [mode, named]
     simp
+  have twoStates : ∀ s u, statesApart (states (vm.name fn) (vm.node fn j)) ⟨.state s, []⟩ ⟨.state u, []⟩ = true →
+      (b.atomicBinders.contains s && b.atomicBinders.contains u && b.decl? s != b.decl? u) = true := by
+    intro s u h
+    unfold statesApart at h
+    dsimp only at h
+    have num := functionsAll_at cl.numbered hb hf
+    try dsimp only at num
+    rw [hv] at num
+    have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp num).2 j
+      (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
+    obtain ⟨names, types⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2
+    have binders := of_decide_eq_true names
+    obtain ⟨⟨x, t⟩, memS, h⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp h).2
+    obtain ⟨atS, h⟩ := Bool.and_eq_true_iff.mp h
+    obtain ⟨⟨y, t'⟩, memU, h⟩ := List.any_eq_true.mp h
+    obtain ⟨atU, differ⟩ := Bool.and_eq_true_iff.mp h
+    obtain rfl : x = s := beq_iff_eq.mp atS
+    obtain rfl : y = u := beq_iff_eq.mp atU
+    have typeS := of_decide_eq_true (List.all_eq_true.mp types _ memS)
+    have typeU := of_decide_eq_true (List.all_eq_true.mp types _ memU)
+    dsimp only at typeS typeU
+    rw [typeS, typeU, ← binders]
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+      ⟨List.contains_iff_mem.mpr (List.mem_map.mpr ⟨_, memS, rfl⟩),
+        List.contains_iff_mem.mpr (List.mem_map.mpr ⟨_, memU, rfl⟩)⟩, ?_⟩
+    have ne : t ≠ t' := bne_iff_ne.mp differ
+    exact bne_iff_ne.mpr fun eq => ne (Prod.mk.inj (Option.some.inj eq)).1
   cases hp : p.root with
   | refParam x =>
     cases hq : q.root with
@@ -197,6 +224,13 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
       dsimp only at row ⊢
       refine opened y s ?_
       unfold besideOpened at row ⊢
+      rw [hp, hq] at row
+      exact Bool.and_eq_true_iff.mpr ⟨rfl, (Bool.and_eq_true_iff.mp row).2⟩
+    | state u =>
+      rw [hp, hq] at row
+      dsimp only at row ⊢
+      refine twoStates s u ?_
+      unfold statesApart at row ⊢
       rw [hp, hq] at row
       exact Bool.and_eq_true_iff.mpr ⟨rfl, (Bool.and_eq_true_iff.mp row).2⟩
     | _ => rw [hp, hq] at row; cases row

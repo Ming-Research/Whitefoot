@@ -641,7 +641,7 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       .read q fun hv =>
         match hv with
         | .owned (.handle o) =>
-          match g.mapM (guardPlace x o) with
+          match g.guard.mapM (guardPlace x o) with
           | some ps =>
             .write (Place.binding act x) (.ref ⟨.state o, []⟩)
               (.finish (.atomicBegin o { test := fun _ => guardTest ps (L.guardOf fn x) } next))
@@ -1175,12 +1175,10 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
           let a := pre.foldl (fun x e => (evStep c x e).1) input
           let rt := stackRootTy L.prog (fun p => some p) st.frames s
           let openFits : Bool :=
-            match b.openBinder j with
-            | some x =>
-              match b.decl? x, b.openState j m.store f.act with
+            (b.openBinders j).all fun x =>
+              match b.decl? x, boundState m.store f.act x with
               | some (t, .ref), some q => holdsFitExcept cells s t q holes
               | _, _ => true
-            | none => true
           let entryKeys := b.params.all fun p =>
             (s.root? (.binding f.act (entryName p.1))).all (keySetsHeld b f.act s)
           let shaped := liveFit cells s b f.act holes a && entryTargetsFit cells s b f.act holes && openFits
@@ -1195,7 +1193,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
             | some v => keySetsHeld b f.act s v &&
               (!((v.targets.getD []).all (outsideAct f.act) && v.base.all (outsideAct f.act)) ||
                 heldFits cells s (rowHoles m.store b f.act holes ++
-                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act).toList) b h.name v)
+                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act)) b h.name v)
             | none => false
           let kept := entered.all fun t =>
             !(outsideAct f.act t &&
@@ -1394,7 +1392,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let here := s!"function {fn} node {j}"
     let beginFindings : List Finding :=
       match res with
-      | .ok store _ (.atomicBegin o ..) =>
+      | .ok store _ (.atomicBegin target hd _) => (hd.held target).flatMap fun o =>
         let types := (created.filter (·.1 == o)).map Prod.snd
         (if m.walks.any (·.1 == o) then [] else [("realizes", s!"{here}: creation record")]) ++
         (if !types.isEmpty && types.all (beginAtType cells L.prog some st.frames f store o)

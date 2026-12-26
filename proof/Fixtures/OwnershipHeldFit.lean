@@ -22,7 +22,7 @@ def stateOverField (n : Nat) (asWindow : Bool) : Lowered :=
     { locals := [("h", "Shared<WindowRecord>", .own), ("v", "WindowRecord", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (storage n 1 0 [some (u 7)]))) "WindowRecord"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.ref (via "v" [.field Layout.slots, .field 0]), .own (mv (B "h"))] [] none false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -31,7 +31,7 @@ def stateOverField (n : Nat) (asWindow : Bool) : Lowered :=
     { params := [("p", "u64", .ref), ("h", handle, .own)], row := [rowReads "p"],
       locals := [("w", ty, .ref)],
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.read (via "p")] [2],
         nd [.atomicEnd "w"] [3],
         nd [.scopeExit [["w"]]] [4],
@@ -107,7 +107,7 @@ def stateOverSlot : Lowered :=
     { locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.ref (via "v"), .ref slot] [slot] none false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -146,7 +146,7 @@ def stateBegin (ring : Bool) : Lowered :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "k" (.leaf (mv (B "h")))] [2],
-      nd [.atomicBegin "v" (B "k") []] [3],
+      nd [.atomicBegin "v" (B "k") {}] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h", "k"]]] [6],
@@ -160,12 +160,12 @@ def stateReopen (ring : Bool) : Lowered :=
       locals := ("earlier", "u64", .ref) :: b.locals
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "earlier" (B "h") []] [2],
+        nd [.atomicBegin "earlier" (B "h") {}] [2],
         nd [.read (via "earlier")] [3],
         nd [.atomicEnd "earlier"] [4],
         nd [.scopeExit [["earlier"]]] [5],
         nd [.init "k" (.leaf (mv (B "h")))] [6],
-        nd [.atomicBegin "v" (B "k") []] [7],
+        nd [.atomicBegin "v" (B "k") {}] [7],
         nd [.atomicEnd "v"] [8],
         nd [.scopeExit [["v"]]] [9],
         nd [.scopeExit [["h", "k"]]] [10],
@@ -320,8 +320,8 @@ private def rangeOrigins : List Bool :=
   let body : Body T := {
     params := [("p", "Range<u64>", .ref), ("r", "Range<u64>", .ref)]
     row := [rowReads "p", rowWrites "r"]
-    nodes := [node, nd [.atomicBegin "x" (B "h") []] [2], nd [.atomicEnd "x"] [3],
-      nd [.atomicBegin "y" (B "k") []] [4], nd [.atomicEnd "y"] []] }
+    nodes := [node, nd [.atomicBegin "x" (B "h") {}] [2], nd [.atomicEnd "x"] [3],
+      nd [.atomicBegin "y" (B "k") {}] [4], nd [.atomicEnd "y"] []] }
   let c : Ctx T := { tc := cells, pr := fun _ _ => false, body, node := 0 }
   let base := Place.binding ([], 0) "buffer"
   let first : Place := ⟨.state ([], 0), []⟩
@@ -386,7 +386,7 @@ include mem valid sel fit target
 
 -- In an open statement a missing value leaves the descriptor obligation.
 example (occupied : RowSelectedOccupied) (t : Place)
-    (opened : d.b.openState d.j d.m.store d.f.act = some t) (under : t.covers q = true) (strict : t ≠ q)
+    (opened : t ∈ d.b.openState d.j d.m.store d.f.act) (under : t.covers q = true) (strict : t ≠ q)
     (other : q ∉ rowEntryTargets d.m.store d.b d.f.act d.j)
     (clear : ∀ p ∈ d.ctl.pendingDest, p.covers q = false) (absent : d.store.holds q = false) :
     slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true :=
@@ -424,7 +424,7 @@ def deeperShadow (mismatch : Bool) : Lowered :=
     { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -440,7 +440,7 @@ def deeperShadow (mismatch : Bool) : Lowered :=
     { params := [("cell", handle, .own)],
       locals := [("w", state, .ref)],
       nodes := [
-        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicBegin "w" (B "cell") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["cell"]]] [4],
@@ -492,7 +492,7 @@ def statementsInTurn : Lowered :=
     locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
       nd [.call 2 [.own (mv (B "h"))] [] none false] [5],
@@ -839,7 +839,7 @@ def stateFieldMoved : Lowered :=
       locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref), ("x", "Inner", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.init "x" (.leaf (mv (via "v" [.field 0]))), .scopeExit [["x"]]] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -876,7 +876,7 @@ def stateRewrittenWith (written : Owned) : Lowered :=
       locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref), ("y", "Inner", .ref), ("seen", "u64", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.assign (via "v" [.field 0]) (.leaf (lit written)), .formRef "y" (via "v" [.field 0]),
             .assign (via "v" [.field 0]) (.leaf (lit (strct [u 3]))), .scopeExit []] [3],
         nd [.init "seen" (.leaf (bare (via "y" [.field 0]))), .scopeExit [["y", "seen"]]] [4],
