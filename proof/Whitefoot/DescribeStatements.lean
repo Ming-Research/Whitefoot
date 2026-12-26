@@ -1509,7 +1509,18 @@ def RunInSlots (σ : StateSetting) (st : State σ) (v : SValuation) (ref : Strin
   ∀ b es ks, h = .range b es ks →
     ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), ∀ q ∈ es,
       t.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root) (t.projection.bind (contentIn (evalAll σ v st)))
-        (st.tyOf t.ver) q = true
+        ((st.rootVer t.root).bind st.tyOf) q = true
+
+/-- Each subscript on the path of the target that leads to what a reference
+holds is a value of `u64` [OP-4]. The key of a map's entry is no such subscript:
+a map has no elements (`StateSetting.element`), so no path through a key leads
+to a place. -/
+def SubscriptsCounted (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) (h : Held)
+    (ty : σ.Ty) : Prop :=
+  ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
+    targetAt σ st v s t h ty = true → ∀ x ∈ t.path.subscripts, ∃ z,
+      contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
+      typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
 
 /-- Along a run of an activation, each live reference whose target the state
 reads has exactly one selected target, and it resolves to the place the
@@ -1529,6 +1540,14 @@ reference asks this of it already.
   storage has elements (`RefTarget.inSlot`). The selected target does not say it:
   `targetAt` asks only that each element lies below that place. A loop's header
   that saves the run takes it from here (`SummaryInputs`).
+- The fourth is of the subscripts on that target's path: each is a value of
+  `u64`. The state gives a subscript no type, and the selected target says only
+  that it selects a slot. A header that saves the reference gives its own
+  subscripts these values.
+- The fifth is of each root whose version's places are known, also one whose use
+  has ended [REF-2]: it holds a value. A use of a reference copies it, so its
+  binding keeps it until its scope ends. A header takes the reference of
+  each root it summarizes from here, ended or not.
 
 What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
@@ -1549,12 +1568,20 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
-    ∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+    (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
-      RunInSlots (R.setting src) (st.applyAll pre) v ver h
+      RunInSlots (R.setting src) (st.applyAll pre) v ver h) ∧
+    (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+      (R.setting src).refValid a1.history p.root = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
+      (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
+      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
+    ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
+      ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
 
 /-- #2161. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. What other activations leave
