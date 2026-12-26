@@ -65,12 +65,6 @@ reaches. -/
 def Receives (u : Machine P) : Prop :=
   ∀ x ∈ u.strands, ∀ i p, Pending.endOfLife i (some p) ∈ x.pending → ∀ o, p.root = .state o → o ∈ x.reach.holding
 
-theorem index (he : e ∈ stepEvents u n) : ∃ j, u.trace.size ≤ j ∧ n.trace[j]? = some e := by
-  obtain ⟨i, hi⟩ := List.getElem?_of_mem he
-  unfold stepEvents at hi
-  rw [List.getElem?_drop, Array.getElem?_toList] at hi
-  exact ⟨_, Nat.le_add_right _ _, hi⟩
-
 /-- Every read of a guard's test is one the statement's object admits. -/
 theorem test_admitted {hs : List ObjId} (T : Test) : ∀ {s : Store} {acc : List Access} {b : Bool}
     {reads : List Access}, evalTest hs T s acc = .ok (b, reads) → (∀ x ∈ acc, x.admitted hs = true) →
@@ -128,7 +122,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
   have named {k : ObjKind} {i : ObjId} (h : k.root i = .state o) : k = .shared ∧ i = o := by
     cases k <;> simp [ObjKind.root] at h
     exact ⟨rfl, h⟩
-  obtain ⟨j, low, hj⟩ := index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   rcases sources reach step with ⟨s, x, rfl, look, path⟩ | ⟨hs, owner, es, tr, each⟩
   · obtain ⟨before, here, seen, _, _⟩ := eventAt path low hj
     have mem := List.mem_of_find?_eq_some look
@@ -200,7 +194,7 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
     (step : stepAt c env u src = some n) (local' : RowsStayLocalIn c env n) (counted : HandlesCountedIn u)
     (counted' : HandlesCountedIn n) (all : All u) (he : e ∈ stepEvents u n) {b : Bool}
     (use : e.kind.objectUse = some (o, b)) : ObjectUse u n src o e.kind := by
-  obtain ⟨j, low, hj⟩ := index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   have runs : u.ended = none := by
     cases h : u.ended with
     | none => rfl
