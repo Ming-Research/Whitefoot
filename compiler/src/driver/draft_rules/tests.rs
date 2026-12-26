@@ -21,6 +21,7 @@ mod expansion;
 mod given_and_ranged;
 mod join_part_places;
 mod join_parts;
+mod item_2036_probe;
 mod joined_references;
 mod lock_units;
 mod map_overlap;

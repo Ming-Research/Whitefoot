@@ -1,0 +1,50 @@
+# Item 2036, point 6: the library's tests and the whole verdict ledger
+# on a trial commit. Removed before the merge.
+name: tmp-joins
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [library, ledger]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up the host
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start sanitizers
+          sh .github/host-toolchain.sh wait sanitizers
+          sudo sysctl -w kernel.core_pattern=core
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: The library's tests
+        if: matrix.part == 'library'
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: >-
+          perl .github/run-check.pl compiler/test-unit
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --lib --locked --offline --
+          kernel draft_rules --skip item_2036
+      - name: The probe
+        if: matrix.part == 'library'
+        run: >-
+          perl .github/run-check.pl compiler/test-unit
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --lib --locked --offline --
+          item_2036 || true
+      - name: The whole verdict ledger
+        if: matrix.part == 'ledger'
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: >-
+          perl .github/run-check.pl compiler/test-corpus
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --test corpus --locked --offline --
+          the_ledger_reaches_its_target_under_the_draft_rules --nocapture

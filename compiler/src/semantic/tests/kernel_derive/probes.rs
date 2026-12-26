@@ -1711,3 +1711,127 @@ fn a_condition_of_shared_truth_rows_grows_at_most_five_fold_when_it_doubles() {
 fn a_condition_over_an_enum_s_equality_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("enum-equality", enum_equality);
 }
+
+/// A probe of item 2036's point 6, removed once it is answered: a struct whose
+/// field, or whose two fields, `k` joins choose from lengths and capacities
+/// the program reads. It fails always, with each chain's outcome and counts.
+fn measure_choice(k: usize, both: bool, windows: bool, before: bool) -> String {
+    let parameters = (0..if windows { k } else { 1 }).map(|i| format!("a{i}: &Slots<u64>")).collect::<Vec<_>>().join(", ");
+    let effects = (0..if windows { k } else { 1 }).flat_map(|i| [format!("reads(a{i}.cap)"), format!("reads(a{i}.len)")]).collect::<Vec<_>>().join(", ");
+    let mut probe = Probe::new(&parameters, &[]);
+    if both {
+        probe.line(1, "let s0 = Both(n: 0_u64, most: 0_u64);");
+    } else {
+        probe.line(1, "let c = a0^.cap;");
+        probe.line(1, "let s0 = Count(n: c);");
+    }
+    for i in 1..=k {
+        let a = if windows { i - 1 } else { 0 };
+        let last = i - 1;
+        let value = if both { format!("Both(n: m{i}, most: k{i})") } else { format!("Count(n: m{i})") };
+        if before {
+            probe.line(1, &format!("let m{i} = a{a}^.len;"));
+            if both {
+                probe.line(1, &format!("let k{i} = a{a}^.cap;"));
+            }
+        }
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        if !before {
+            probe.line(2, &format!("let m{i} = a{a}^.len;"));
+            if both {
+                probe.line(2, &format!("let k{i} = a{a}^.cap;"));
+            }
+        }
+        probe.line(2, &format!("give {value};"));
+        probe.line(1, "} else {");
+        probe.line(2, &format!("give s{last};"));
+        probe.line(1, "}");
+        probe.goal(1, &if both { format!("s{i}.n <= s{i}.most") } else { format!("s{i}.n <= c") });
+    }
+    let (text, _) = probe.finish();
+    let text = text.replacen(&format!("fn probe({parameters}) -> result: unit pure"), &format!("fn probe({parameters}) -> result: unit {effects}"), 1);
+    let kind = if both { "struct Both {\n  n: u64;\n  most: u64;\n}\n\n" } else { "struct Count {\n  n: u64;\n}\n\n" };
+    format!("{kind}{text}")
+}
+
+#[test]
+fn item_2036_measure_choice_work() {
+    let mut table = String::new();
+    for (name, both, windows, before) in [
+        ("field, one window, read in the arm", false, false, false),
+        ("field, one window, read before", false, false, true),
+        ("pair, one window, read in the arm", true, false, false),
+        ("pair, one window, read before", true, false, true),
+        ("pair, a window each, read in the arm", true, true, false),
+        ("pair, a window each, read before", true, true, true),
+    ] {
+        for k in [8, 16, 32, 64] {
+            let walked = judged(&measure_choice(k, both, windows, before), Shortcuts::Off);
+            let proved = walked.invariants.iter().filter(|(_, outcome)| *outcome == Outcome::Proved).count();
+            let _ = writeln!(table, "== {name} | {k} | proved {proved} of {} | {:?} | joins {:?}", walked.invariants.len(), counts(&walked.work), counts(&walked.joins));
+        }
+    }
+    panic!("\n{table}");
+}
+
+/// Chains of `k` joins whose lengths only relations read.
+fn related(kind: &str, k: usize) -> String {
+    let windows = if kind == "one window" { 1 } else { k + 1 };
+    let parameters = (0..windows).map(|i| format!("a{i}: &Slots<u64>")).collect::<Vec<_>>().join(", ");
+    let mut probe = Probe::new(&parameters, &[]);
+    if kind == "chosen" {
+        probe.line(1, "let w = a0;");
+    }
+    for i in 1..=k {
+        let place = match kind {
+            "one window" => "a0".to_owned(),
+            "chosen" => "w".to_owned(),
+            _ => format!("a{i}"),
+        };
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        if kind == "chosen" {
+            probe.line(2, &format!("set w = a{i};"));
+        }
+        probe.line(2, &format!("invariant seen{i}: 0_u64 <= {place}^.len;"));
+        probe.line(1, "}");
+        probe.goal(1, &format!("{place}^.len <= {place}^.cap"));
+    }
+    probe.finish().0
+}
+
+#[test]
+fn item_2036_relation_reads_work() {
+    let mut table = String::new();
+    let inner = |k: usize| {
+        let mut out = String::new();
+        let mut step = 0;
+        for line in box_steps(k).0.lines() {
+            out.push_str(line);
+            out.push('\n');
+            if line.trim() == "step(window: &x);" {
+                step += 1;
+                let _ = writeln!(out, "    invariant seen{step}: 0_u64 <= x.inner.len;");
+            }
+        }
+        out
+    };
+    let chains: [(&str, &dyn Fn(usize) -> String); 9] = [
+        ("one window", &|k| related("one window", k)),
+        ("a window each", &|k| related("a window each", k)),
+        ("chosen", &|k| related("chosen", k)),
+        ("box steps", &|k| box_steps(k).0),
+        ("box steps, read in the arm", &inner),
+        ("box reads", &|k| box_reads(k).0),
+        ("own steps", &|k| own_steps(k).0),
+        ("own ladder", &|k| own_ladder(k).0),
+        ("joined lengths", &|k| joined_lengths(k).0),
+    ];
+    for (name, chain) in chains {
+        for k in [8, 16, 32, 64] {
+            let walked = judged(&chain(k), Shortcuts::Off);
+            let proved = walked.invariants.iter().filter(|(_, outcome)| *outcome == Outcome::Proved).count();
+            let _ = writeln!(table, "== {name} | {k} | proved {proved} of {} | {:?} | joins {:?}", walked.invariants.len(), counts(&walked.work), counts(&walked.joins));
+        }
+    }
+    panic!("\n{table}");
+}
