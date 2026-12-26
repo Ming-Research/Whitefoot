@@ -16,19 +16,30 @@ namespace DescribeProof
 open StateProof StateProof.Growing StateProof.ValueActs
 
 variable {σ : StateSetting} {Q : Type} {act : ActId} {E : Prop} {K : Walking σ Q act E} {st : State σ} {a : ArrivalAt σ}
-  {held : SValuation → Prop} {acc : List RowEvent} {rd : ActReads σ} {fuel : Nat} {name : String} {k : Held → Row Q}
-  {acts : List (Act σ)} {x : String} {prm : RowParams} {source : Source}
+  {held : SValuation → Prop} {acc : List RowEvent} {rd : ActReads σ} {fuel fuel' : Nat} {name : String}
+  {k : Held → Row Q} {acts : List (Act σ)} {x : String} {prm : RowParams} {source : Source}
 
-/-- An evaluated atom's value: its name stands for it. -/
-def NameSays (σ : StateSetting) (x : String) : Says σ Held := fun st _ v h =>
-  contentIn (evalAll σ v st) (st.canon x) = some h
+/-- An evaluated atom's value: its name stands for it, and it is of the type
+the reading gives the atom. -/
+abbrev AtomSays (rd : ActReads σ) (n : Tree) (x : String) : Says σ Held := fun st _ v h =>
+  StandsFor rd st (atomExpr n) x v h
+
+/-- A value of the type of its name's node is one of the type the reading gives
+the expression, where the acts give the node that type. -/
+theorem stands_for {e : Tree} (typed : TypedAfter rd st acts e x) {v : SValuation} {h : Held}
+    (content : contentIn (evalAll σ v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h)
+    (holds : TypeHolds (st.applyAll acts) x h) : StandsFor rd (st.applyAll acts) e x v h := by
+  refine ⟨content, fun t given => ?_⟩
+  obtain ⟨ty, is, holds⟩ := holds
+  cases (typed t given).symm.trans is
+  exact holds
 
 theorem literal_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tree} {t : Tok}
-    (kids : n.kids = [.leaf t]) (typed : ∀ v ty, literalValue t = .ok v → rd.litTy v = some ty →
-      typedHeld σ (.owned v) ty = true)
-    (gives : atomActs rd name (fuel + 1) n = some (acts, x)) (formed : st.actsFormed acts = true)
+    (kids : n.kids = [.leaf t]) (type : TypedAfter rd st acts (atomExpr n) x)
+    (typed : ∀ v ty, literalValue t = .ok v → rd.litTy v = some ty → typedHeld σ (.owned v) ty = true)
+    (gives : atomActs rd name (fuel' + 1) n = some (acts, x)) (formed : st.actsFormed acts = true)
     (row : K.Stands (withAtom prm source act rd.names (fuel + 1) n k) acc st a) :
-    Evaluated K (withAtom prm source act rd.names (fuel + 1) n) k acts (NameSays σ x) (Alike E) [] acc st a held := by
+    Evaluated K (withAtom prm source act rd.names (fuel + 1) n) k acts (AtomSays rd n x) (Alike E) [] acc st a held := by
   rw [atomActs, kids] at gives
   dsimp only at gives
   cases value : literalValue t with
@@ -38,7 +49,7 @@ theorem literal_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n :
   | ok v =>
     rw [value] at gives
     dsimp only at gives
-    obtain ⟨ty, type, eq⟩ := Option.map_eq_some_iff.1 gives
+    obtain ⟨ty, given, eq⟩ := Option.map_eq_some_iff.1 gives
     cases eq
     have walk : (withAtom prm source act rd.names (fuel + 1) n : (Held → Row Q) → Row Q) = fun k => k (.owned v) := by
       funext k
@@ -50,15 +61,16 @@ theorem literal_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n :
       simp only [State.actsFormed, Bool.and_eq_true] at formed
       exact formed.1
     obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ _ =>
-      lit_named laws wf formed (typed v ty value type) a u
-    exact .here row (.refl _) taken (addValue_roots st name (.lit v) ty) fun u out _ => holds u out
+      lit_named laws wf formed (typed v ty value given) a u
+    exact .here row (.refl _) taken (addValue_roots st name (.lit v) ty) fun u out _ =>
+      stands_for type (holds u out).1 (holds u out).2
 
 /-! ## An atom of one place -/
 
 private theorem kids_node (p : String) (ks : List Tree) : (Tree.node p ks).kids = ks := rfl
 
 section Forms
-variable {names : List (String × String)} {n : Tree} {ps : List Tree}
+variable {names : List (String × String)} {n : Tree} {ps : List Tree} {pr : String}
 
 /-- An atom that is a place, and no measure of one, reads it. -/
 theorem withAtom_place (kids : n.kids = [.node "place" ps])
@@ -113,13 +125,13 @@ theorem withAtom_move {o : Tok} {p : Tree} (kids : n.kids = [.leaf o, p]) (k : H
 
 /-- A place that is a binding's name is where the binding is. -/
 theorem withPlace_name {t : Tok} {r : String} (scope : List.lookup t.text names = some r) (k : Place → Row Q) :
-    withPlace prm source act names (fuel + 2) (.node "place" [.node "pbase" [.leaf t]]) k =
+    withPlace prm source act names (fuel + 2) (.node pr [.node "pbase" [.leaf t]]) k =
       k (Place.binding act r) := by
   simp only [withPlace, kids_node, scope, withSteps]
 
 /-- Its name takes no act to find. -/
 theorem placeActs_name {t : Tok} {r : String} (scope : List.lookup t.text rd.names = some r) :
-    placeActs rd name (fuel + 1) (.node "place" [.node "pbase" [.leaf t]]) =
+    placeActs rd name (fuel + 1) (.node pr [.node "pbase" [.leaf t]]) =
       some ([], { root := some r, path := [] }) := by
   simp [placeActs, kids_node, scope]
 
@@ -140,11 +152,11 @@ theorem name_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true)
     (scope : List.lookup t.text rd.names = some r)
     (measure : measured? prm source (.node "place" [.node "pbase" [.leaf t]]) = none)
     (measure' : rd.measure (.node "place" [.node "pbase" [.leaf t]]) = none)
-    (gives : atomActs rd name (fuel + 3) n = some (acts, x))
-    (formed : st.actsFormed acts = true) (own : st.formal? r = none)
-    (place : a.place r = some (Place.binding act r))
+    (gives : atomActs rd name (fuel' + 2) n = some (acts, x))
+    (formed : st.actsFormed acts = true) (type : TypedAfter rd st acts (atomExpr n) x) (own : st.formal? r = none)
+    (place : ∀ v, held v → CoversUnder σ st a v → a.place r = some (Place.binding act r))
     (row : K.Stands (withAtom prm source act rd.names (fuel + 3) n k) acc st a) :
-    Evaluated K (withAtom prm source act rd.names (fuel + 3) n) k acts (NameSays σ x) (Alike E) [] acc st a held := by
+    Evaluated K (withAtom prm source act rd.names (fuel + 3) n) k acts (AtomSays rd n x) (Alike E) [] acc st a held := by
   have walk : (withAtom prm source act rd.names (fuel + 3) n : (Held → Row Q) → Row Q) =
       fun k => .read (Place.binding act r) k := by
     funext k
@@ -168,22 +180,24 @@ theorem name_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true)
   refine .read row ?_ fun old there valid => ?_
   · exact (readPlace_named laws (readable_of_wf wf) new (Option.isNone_iff_eq_none.mp alias_)
       (ne_entry_of_made made) r []).spec.kept.roots
-  · have valid : holderValid a r = true := valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ place
-    rw [K.own r] at there
-    obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ covers =>
-      whole_named laws wf formed own at_ covers place there valid
-    exact ⟨_, taken, fun u out _ => holds u out⟩
+  · rw [K.own r] at there
+    obtain ⟨taken, holds⟩ := named_after (prior := held) fun u ⟨v, before, first, _⟩ covers =>
+      whole_named laws wf formed own at_ covers (place v before first) there
+        (valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ (place v before first))
+    exact ⟨_, taken, fun u out _ => stands_for type (holds u out).1 (holds u out).2⟩
 
 /-- A `move` of a binding of the function's own, which is taken whole. The
 acts read it and then consume it. -/
 theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tree} {o t : Tok} {r : String}
-    (kids : n.kids = [.leaf o, .node "place" [.node "pbase" [.leaf t]]]) (scope : List.lookup t.text rd.names = some r)
-    (gives : atomActs rd name (fuel + 3) n = some (acts, x)) {later : List (Act σ)}
+    {pr : String} (kids : n.kids = [.leaf o, .node pr [.node "pbase" [.leaf t]]])
+    (scope : List.lookup t.text rd.names = some r)
+    (gives : atomActs rd name (fuel' + 2) n = some (acts, x)) {later : List (Act σ)}
     (edge : K.Edge (acts ++ later) st a held) (formed : st.actsFormed acts = true)
-    (own : st.formal? r = none) (temporary : ∀ i, r ≠ tempName "arg" i)
-    (place : a.place r = some (Place.binding act r))
+    (type : TypedAfter rd st acts (atomExpr n) x) (own : st.formal? r = none)
+    (named : referentBinding r = none) (temporary : ∀ i, r ≠ tempName "arg" i)
+    (place : ∀ v, held v → CoversUnder σ st a v → a.place r = some (Place.binding act r))
     (row : K.Stands (withAtom prm source act rd.names (fuel + 3) n k) acc st a) :
-    Evaluated K (withAtom prm source act rd.names (fuel + 3) n) k acts (NameSays σ x) (Alike E) [] acc st a held := by
+    Evaluated K (withAtom prm source act rd.names (fuel + 3) n) k acts (AtomSays rd n x) (Alike E) [] acc st a held := by
   have walk : (withAtom prm source act rd.names (fuel + 3) n : (Held → Row Q) → Row Q) =
       fun k => .consume (Place.binding act r) k := by
     funext k
@@ -202,26 +216,28 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
   obtain ⟨ver, at_⟩ := version_of_captured fresh.2
   rcases K.consume row with ⟨why, owner, walk⟩ | ⟨evs, z, y, t', here, walk, alike, valid, makes⟩
   · exact .stops why walk fun operation => absurd operation owner
-  have valid : holderValid a r = true :=
-    valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ temporary place
   rw [K.own r] at here
   -- the read
   obtain ⟨new, alias_, made, _⟩ := fresh_parts fresh.1
   have kept : Kept st (st.perform (.read x r [])) := (readPlace_named laws (readable_of_wf wf) new
     (Option.isNone_iff_eq_none.mp alias_) (ne_entry_of_made made) r []).spec.kept
-  obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ covers =>
-    whole_named laws wf reads own at_ covers place here valid
+  obtain ⟨taken, holds⟩ := named_after (prior := held) fun u ⟨v, before, first, _⟩ covers =>
+    whole_named laws wf reads own at_ covers (place v before first) here
+      (valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ temporary (place v before first))
   have wf' := (perform_wf transfersExtend laws wf reads).2
   have edge' : K.Edge [.write r [] .consumed (x ++ " consumed")] (st.perform (.read x r [])) a _ :=
-    K.edge_first (ys := later) (K.edge_after (xs := [.read x r []]) edge taken)
+    K.edge_first (ys := later) (K.edge_after (xs := [.read x r []]) (DescribeProof.Formed.rootless_one rfl) edge taken)
   -- the consumption
   have written : ∀ v, FromAct st (.read x r []) a a held v →
       CoversUnder σ (st.perform (.read x r [])) a v →
       WrittenAt (st.perform (.read x r [])) v a (K.where_ (Place.binding act r)) none
-        (.write r [] .consumed (x ++ " consumed")) := by
-    intro v _ covers
+        (.write r [] .consumed (x ++ " consumed")) ∧
+        WriteStands (st.perform (.read x r [])) v a (.write r [] .consumed (x ++ " consumed")) := by
+    intro v from_ covers
+    obtain ⟨u, before, first, _⟩ := FormsProof.fromAct_keeps from_
+    have place := place u before first
     rw [K.own r]
-    refine ⟨?_, rfl⟩
+    refine ⟨⟨?_, rfl⟩, named, fun _ => rfl⟩
     have version : (st.perform (.read x r [])).rootVer r = some ver := by
       unfold State.rootVer
       rw [kept.roots]
@@ -237,11 +253,21 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
   obtain ⟨b, out, taken', store, left, stands⟩ := makes _ _ _ kept.roots edge' trivial written
   refine .gives evs z y b out (by rw [store]; exact walk) (taken.append taken')
     (K.left_after (evs := []) (K.left_kept row kept.roots) (by rw [List.append_nil]; exact left)) ?_ alike stands
-  refine FormsProof.rootless_kept laws taken' wf' ?_ (fun act mem => ?_) fun v o _ => holds v o
-  · simp [State.actsFormed, consumes]
-  · rw [List.mem_singleton] at mem
+  have last : (st.perform (.read x r [])).actsFormed [.write r [] .consumed (x ++ " consumed")] = true := by
+    simp [State.actsFormed, consumes]
+  have still : DescribeProof.Formed.Rootless [(.write r [] .consumed (x ++ " consumed") : Act σ)] := fun act mem => by
+    rw [List.mem_singleton] at mem
     subst mem
     rfl
+  intro v o covers
+  refine stands_for type (FormsProof.rootless_kept laws taken' wf' last still (fun v o _ => (holds v o).1)
+    v o covers) ?_
+  have back : ∃ u, FromAct st (.read x r []) a a held u := by
+    obtain ⟨⟨u, before, _⟩, _⟩ := FormsProof.acts_back taken' ⟨v, o, covers⟩
+    exact ⟨u, before⟩
+  obtain ⟨u, before⟩ := back
+  obtain ⟨ty, is, typed⟩ := (holds u before).2
+  exact ⟨ty, FormsProof.type_kept laws wf' last still is, typed⟩
 
 end DescribeProof
 end Kernel

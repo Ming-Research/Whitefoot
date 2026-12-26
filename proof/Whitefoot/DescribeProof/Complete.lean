@@ -210,11 +210,66 @@ theorem consumed_parts {v v' : Owned} {i : Nat} {rest : Path} (h : v.setAt (i ::
       · cases h
   | _ => simp [Owned.setAt] at h
 
+/-- A root that holds a reference is not one a change below it is made at. -/
+theorem reference_apart {s t : Store} {p : Place} {w : Option Held} (h : s.put p w = some t) {r : Root} {x : Held}
+    (there : s.root? r = some x) (is : x.targets.isNone = false) :
+    t.root? r = some x ∨ p = ⟨r, []⟩ := by
+  obtain ⟨r', path⟩ := p
+  by_cases same : r = r'
+  · subst same
+    cases path with
+    | nil => exact .inr rfl
+    | cons i rest =>
+      obtain ⟨_, v, _, _, root, _⟩ := StateProof.put_part h
+      rw [there] at root
+      cases root
+      cases is
+  · refine .inl ?_
+    cases path with
+    | nil =>
+      obtain rfl := Option.some.inj (show some (s.setRoot r' w) = some t from h)
+      rw [Store.root?_setRoot_other _ _ same, there]
+    | cons i rest =>
+      obtain ⟨_, _, _, _, _, _, rfl⟩ := StateProof.put_part h
+      rw [Store.root?_setRoot_other _ _ same, there]
+
+/-- A root that holds a reference after a change held it before, or the change
+put it there. -/
+theorem reference_before {s t : Store} {p : Place} {w : Option Held} (h : s.put p w = some t) {r : Root} {x : Held}
+    (there : t.root? r = some x) (is : x.targets.isNone = false) :
+    s.root? r = some x ∨ p = ⟨r, []⟩ ∧ w = some x := by
+  obtain ⟨r', path⟩ := p
+  by_cases same : r = r'
+  · subst same
+    cases path with
+    | nil =>
+      obtain rfl := Option.some.inj (show some (s.setRoot r w) = some t from h)
+      rw [Store.root?_setRoot_self] at there
+      exact .inr ⟨rfl, there⟩
+    | cons i rest =>
+      obtain ⟨_, _, v', _, _, _, rfl⟩ := StateProof.put_part h
+      rw [Store.root?_setRoot_self] at there
+      cases there
+      cases is
+  · refine .inl ?_
+    cases path with
+    | nil =>
+      obtain rfl := Option.some.inj (show some (s.setRoot r' w) = some t from h)
+      rwa [Store.root?_setRoot_other _ _ same] at there
+    | cons i rest =>
+      obtain ⟨_, _, _, _, _, _, rfl⟩ := StateProof.put_part h
+      rwa [Store.root?_setRoot_other _ _ same] at there
+
 /-- Every complete value that is there after a consumption was there before
-it. -/
-theorem _root_.Kernel.KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t) :
-    KeepsComplete t s := by
-  constructor
+it, and every reference before it is there after, the consumption being of an
+owned value. -/
+theorem _root_.Kernel.KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t)
+    (owned : ∀ x, s.get? p = some x → x.targets = none) : KeepsComplete t s := by
+  refine ⟨?_, fun r x there is => (reference_apart h there is).elim id fun same => ?_, ?_⟩
+  rotate_left
+  · rw [owned x (by rw [same, Store.get?_root]; exact there)] at is
+    cases is
+  rotate_left
   · intro q x got whole
     rcases at_consumed h got with apart | ⟨i, rest, v, v', _, rfl, set⟩
     · rw [← StateProof.get?_put_apart h apart]
@@ -233,7 +288,17 @@ theorem _root_.Kernel.KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.
 the row's store. -/
 theorem _root_.Kernel.KeepsComplete.consume {s t s' t' : Store} {p : Place} (keeps : KeepsComplete s t)
     (one : s.put p none = some s') (two : t.put p none = some t') : KeepsComplete s' t' := by
-  constructor
+  refine ⟨?_, fun r x there is => ?_, ?_⟩
+  rotate_left
+  · rcases reference_before two there is with before | ⟨_, none_⟩
+    · rcases reference_apart one (keeps.references r x before is) is with after | same
+      · exact after
+      · subst same
+        obtain rfl := Option.some.inj (show some (t.setRoot r none) = some t' from two)
+        rw [Store.root?_setRoot_self] at there
+        cases there
+    · cases none_
+  rotate_left
   · intro q x got whole
     rcases at_consumed one got with apart | ⟨i, rest, v, v', _, rfl, set⟩
     · rw [StateProof.get?_put_apart one apart] at got

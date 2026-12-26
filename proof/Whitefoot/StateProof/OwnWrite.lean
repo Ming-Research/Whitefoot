@@ -457,24 +457,17 @@ def InsideAPart (a : ArrivalAt σ) (d : FormalReads) (ty : σ.Ty) (h : Held) (p 
     physicalObservation h at_ = some base → base.covers p = true → p ≠ base →
     ∃ s el, PartAt σ b u s el ∧ (base.below s).covers p = true
 
-/-- A step's write overlaps no word a lookup of another parameter reads. The
-comparison of the arguments at entry gives it, so a row that writes an
-element through one parameter and looks one up through another needs no
-declared read of the length for it.
-
-`p` is the place written, under the declared place `q` of `writer`. -/
-theorem ownWrite_words (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {parts : List ComparedPart}
-    {writer : String} {d : FormalReads} {ty : σ.Ty} {h : Held} {p q : Place}
-    (hsep : ComparedPart.separated parts = true) (hne : writer ≠ d.parameter)
-    (hstill : stillCompared st a parts writer q d ty h = true) (hq : q.covers p = true)
-    (hmode : heldRange h = d.mode.isSome) (hin : InsideAPart a d ty h p) :
+/-- A step's write overlaps no word a lookup of another parameter reads, where
+the place `q` it lies under covers no other part an observation of that
+parameter has. -/
+theorem word_apart (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {d : FormalReads} {ty : σ.Ty} {h : Held}
+    {p q : Place}
+    (hrest : ∀ y ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h), y.descriptor = false →
+      ∀ z, physicalObservation h y = some z → q.covers z = false)
+    (hq : q.covers p = true) (hmode : heldRange h = d.mode.isSome) (hin : InsideAPart a d ty h p) :
     ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h), part.descriptor = true →
       ∀ z, physicalObservation h part = some z → z.overlaps p = false := by
   intro part hpart hd z hz
-  obtain ⟨hw, hread⟩ := Bool.and_eq_true_iff.1 hstill
-  obtain ⟨e, he, hew⟩ := List.any_eq_true.1 hw
-  simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hew
-  obtain ⟨⟨⟨⟨hea, hewr⟩, hed⟩, hes⟩, heq⟩ := hew
   obtain ⟨L, hL, hx⟩ := List.mem_flatten.1 (show part ∈ (observedEach st d (a.inputs d) a.entry ty
     (captureContents a.store h)).flatten from hpart)
   obtain ⟨o, ho, hLe⟩ := List.mem_map.1 hL
@@ -488,37 +481,20 @@ theorem ownWrite_words (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} 
     rw [hh] at hpass
     exact passes_ne_nil hpass
   obtain ⟨base, hzb, hbelow⟩ := physical_below hr hpath hz
-  -- The value the lookup is made in is not covered by the declared place.
+  -- The value the lookup is made in is not covered by the place `q`.
   have hfree : q.covers base = false := by
     cases hc : q.covers base with
     | false => rfl
     | true =>
       exfalso
       obtain ⟨s, hs⟩ := hypre
-      have hyz := hbelow y s hs.symm
       have hymem : y ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h) := by
         refine List.mem_flatten.2 ⟨L, hL, ?_⟩
         rw [← hLe]
         exact hy
-      have h1 := List.all_eq_true.1 hread y hymem
-      rw [hyd, Bool.false_or, hyz] at h1
-      obtain ⟨f, hf, hfy⟩ := List.any_eq_true.1 (show parts.any (fun e => e.argument == d.parameter &&
-        !e.descriptor && e.place == base.below s && e.support == y.support) = true from h1)
-      simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hfy
-      obtain ⟨⟨⟨hfa, hfd⟩, hfp⟩, hfs⟩ := hfy
-      obtain ⟨h2, h3⟩ := compared_write hsep he hf (by rw [hea, hfa]; exact hne) hewr hed hes hfd
-      have hcov : e.place.covers (base.below s) = true :=
-        ov_covers_trans (ov_covers_trans heq hc) (ov_covers_below base s)
-      cases hsup : y.support with
-      | true =>
-        have h4 := h2 (hfs.trans hsup)
-        rw [hfp, hcov] at h4
-        cases h4
-      | false =>
-        have h4 := h3 (hfs.trans hsup)
-        unfold Place.overlaps at h4
-        rw [hfp, hcov, Bool.true_or] at h4
-        cases h4
+      have h1 := hrest y hymem hyd _ (hbelow y s hs.symm)
+      rw [ov_covers_trans hc (ov_covers_below base s)] at h1
+      cases h1
   have hword : ∀ s el, PartAt σ b u s el → (base.below s).covers p = true →
       ¬ (z.covers p = true ∨ p.covers z = true) := by
     intro s el hs hsp hov
@@ -565,6 +541,48 @@ theorem ownWrite_words (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} 
     rw [hnil] at hself
     obtain ⟨s, el, hs, hsp⟩ := hin r b u { path := r } base hpass rfl hself hbp hnb
     exact hword s el hs hsp hov'
+
+/-- A step's write overlaps no word a lookup of another parameter reads. The
+comparison of the arguments at entry gives it, so a row that writes an
+element through one parameter and looks one up through another needs no
+declared read of the length for it.
+
+`p` is the place written, under the declared place `q` of `writer`. -/
+theorem ownWrite_words (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {parts : List ComparedPart}
+    {writer : String} {d : FormalReads} {ty : σ.Ty} {h : Held} {p q : Place}
+    (hsep : ComparedPart.separated parts = true) (hne : writer ≠ d.parameter)
+    (hstill : stillCompared st a parts writer q d ty h = true) (hq : q.covers p = true)
+    (hmode : heldRange h = d.mode.isSome) (hin : InsideAPart a d ty h p) :
+    ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h), part.descriptor = true →
+      ∀ z, physicalObservation h part = some z → z.overlaps p = false := by
+  obtain ⟨hw, hread⟩ := Bool.and_eq_true_iff.1 hstill
+  obtain ⟨e, he, hew⟩ := List.any_eq_true.1 hw
+  simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hew
+  obtain ⟨⟨⟨⟨hea, hewr⟩, hed⟩, hes⟩, heq⟩ := hew
+  refine word_apart laws ?_ hq hmode hin
+  intro y hymem hyd z hyz
+  cases hc : q.covers z with
+  | false => rfl
+  | true =>
+    exfalso
+    have h1 := List.all_eq_true.1 hread y hymem
+    rw [hyd, Bool.false_or, hyz] at h1
+    obtain ⟨f, hf, hfy⟩ := List.any_eq_true.1 (show parts.any (fun e => e.argument == d.parameter &&
+      !e.descriptor && e.place == z && e.support == y.support) = true from h1)
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hfy
+    obtain ⟨⟨⟨hfa, hfd⟩, hfp⟩, hfs⟩ := hfy
+    obtain ⟨h2, h3⟩ := compared_write hsep he hf (by rw [hea, hfa]; exact hne) hewr hed hes hfd
+    have hcov : e.place.covers z = true := ov_covers_trans heq hc
+    cases hsup : y.support with
+    | true =>
+      have h4 := h2 (hfs.trans hsup)
+      rw [hfp, hcov] at h4
+      cases h4
+    | false =>
+      have h4 := h3 (hfs.trans hsup)
+      unfold Place.overlaps at h4
+      rw [hfp, hcov, Bool.true_or] at h4
+      cases h4
 
 end OwnWrite
 end StateProof

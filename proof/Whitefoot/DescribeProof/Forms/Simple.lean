@@ -183,10 +183,11 @@ theorem declares {done : List (Act (R.setting src))} (along : Along R src m prio
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h) :
     ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) := by
+      WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) ∧
+        WriteStands (st0.applyAll done) w a (.declare x root v ver) := by
   intro w holds covers
   obtain ⟨_, _, _, place⟩ := acts_back along.taken ⟨w, holds, covers⟩
-  exact ⟨(place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).symm⟩
+  exact ⟨⟨own, (place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).symm, rfl⟩, trivial⟩
 
 theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none)

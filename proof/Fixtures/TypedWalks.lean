@@ -230,7 +230,7 @@ every bare place, `ExpressionsTake.places` would be false of `x`. -/
 theorem nowhere (named : q.root = some r) (gone : st.rootVer r = none) (a : ArrivalAt σ) (v : SValuation) (p : Place) :
     ¬ q.Is st a v p := by
   intro is
-  have found := is.1 r named
+  have found := (is.1 r named).1
   cases place : v.place r <;> simp [placeUnder, placeAtPath, place, gone] at found
 
 /-- The statement leaves it out. -/

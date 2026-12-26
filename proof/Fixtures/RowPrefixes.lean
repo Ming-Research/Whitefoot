@@ -266,7 +266,19 @@ def moved : Option Store := (holding 5).put { place "x" with path := [0] } none
 
 /-- A row that consumed first has a store that meets the condition. -/
 theorem moved_keeps {s : Store} (h : moved = some s) : KeepsComplete s (holding 5) :=
-  KeepsComplete.of_consume h
+  KeepsComplete.of_consume h fun x there => by
+    have value : (holding 5).get? { place "x" with path := [0] } = some (.owned (u64V 1)) := by decide +kernel
+    rw [value] at there
+    cases there
+    rfl
+
+/-- A row's store that lacks a reference of the arrival's is refused: the acts
+could not tell whether what ends it has been made. -/
+theorem missing_reference_refused : ¬ KeepsComplete {}
+    (({} : Store).setRoot (place "x").root (some (.ref (place "i") []))) := by
+  intro keeps
+  have there := keeps.references _ _ (Store.root?_setRoot_self _ _ _) rfl
+  cases there
 
 #guard moved.isSome
 -- What is left of `x` is not complete, and is not what `x` was; its other part is.
