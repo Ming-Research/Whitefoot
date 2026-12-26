@@ -49,7 +49,9 @@
 # execution that the trusted base constrains [HOST-3, SCOPE-3]: the safety
 # statement's condition takes the permitted histories (`HostPermits`), and no
 # other statement of the model depends on them, so each such line is listed
-# outside with that reason. Every rule or table row a chapter adds needs its
+# outside with that reason. The cancellation functions of `std::time` have
+# bodies there and are no host functions: their lines are marked at the text of
+# those bodies (`Prelude/Cancellation.lean`). Every rule or table row a chapter adds needs its
 # entry here in the same change (spec/next/README.md).
 # Lines starting with `#` are comments.
 
@@ -571,7 +573,7 @@ outside DIAG-3 3450b87d09c5f7ed compiler: a request of the toolchain that rewrit
 outside DIAG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # BUILD-1's lines.
-outside BUILD-1 ebc09bf7c763400d a supplied definition is SCOPE-3's (part L14), the entry a build selects PROG-3's and MOD-9's (part L13), and what the build does with the returned value is outside the execution
+outside BUILD-1 d3bc56c7a723bb4a a supplied definition is SCOPE-3's (part L14), the entry a build selects PROG-3's and MOD-9's (part L13), and what the build does with the returned value is outside the execution
 outside BUILD-1 9384e41c36ba63ea compiler: a request that rewrites sources, outside acceptance; the rendering is FORM-2's (part L2)
 outside BUILD-1 53e87809fe712882 Rejection: none. states no behavior of the machine
 
@@ -670,7 +672,7 @@ outside PRE-2 c8915b7b6c73d758 declaration text of a host module's interface rec
 outside PRE-2 9bff5f34e929d49b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 793e169a029e4baf declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 f8150e3853c9de2b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 ddef3205d6d61073 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 537c591b91b729f4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 309ae18c98e0f6dd declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 722dad0f56baa1a9 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 93d3846a72cb143f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -682,7 +684,7 @@ outside PRE-2 f78eefff5b67824b what the host produces or the histories it permit
 outside PRE-2 cf440961b313fb64 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 a526fb47856eb065 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 a0ed50b053555ae1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
-outside PRE-2 ba11b9409659ac4d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
+outside PRE-2 7792a74274973ea2 which structs hold a cancellation state's handles, declared in the module's record above, and their release, part L4's by the derived walk of their type [PROV-6, STOR-3]
 outside PRE-2 08706167eae2a90a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 05ca23cb4f98ac5f the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3; and what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3]; owner's pre2-coverage, option 1
 outside PRE-2 8f6ded6704cdba69 the Changes by itself and Settles once cells of the type property table [TYPE-12], part L3
