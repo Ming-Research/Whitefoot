@@ -293,10 +293,10 @@ def siblingMoved (moved : String) := program (purseDecl ++ ignoreDecl) ["  let s
   "  let o = make_purse(first: 7_u64);", s!"  let a = drop_one(slot: &s.count, token: move {moved}.token);",
   "  let e = a;"]
 
--- As it runs, the owner's other fields end with the move: the reference is ended
--- and its place holds nothing.
-#eval expectPassed "a sibling moved, as it runs"
-  [("drop_one", [{ made "slot" with made := false, typed := false }])] (here (siblingMoved "s"))
+-- As it runs, the first row ends the owner, so the act that then forms the
+-- reference to its other field is not taken: that place holds nothing.
+#eval expectRun "a sibling moved, as it runs" (· == "main [2] 11: act (some 0) of 3 is not taken")
+  (match here (siblingMoved "s") with | .error e => .ok e | .ok found => .error s!"{repr found}")
 #eval expectPassed "another's part moved, of the same callee" [("drop_one", [made "slot"])] (here (siblingMoved "o"))
 
 /-! ## References to the entries of a map
