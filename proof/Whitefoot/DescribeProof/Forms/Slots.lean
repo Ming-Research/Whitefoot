@@ -147,6 +147,7 @@ theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x r
   apart := fun y mem => .inr (by
     rw [List.mem_singleton.1 mem]
     exact ⟨reserved, unnamed⟩)
+  owned := fun _ _ no => by cases no
 
 /-- No root leaves scope where a test's row goes on, the bindings `established`
 of its own among them or not. -/
@@ -196,6 +197,7 @@ theorem past_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
     refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], [], [], [x], a, held, {
       acts, along, places
       early := fun _ mem => (within.leaves mem).elim
+      leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       extras := fun _ h => by cases h
       bound := fun _ h => by simp at h
       leads := .inl ⟨.inl rfl, rfl⟩

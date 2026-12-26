@@ -200,6 +200,7 @@ theorem joining_takes {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (kind 
       along := begun.along
       places := fun r => by rw [begun.along.begins]
       early := fun _ mem => by cases mem
+      leaves := fun _ _ _ eq => by simp at eq
       extras := fun _ h => by cases h
       bound := fun _ h => by cases h
       leads := .inl ⟨.inr rfl, rfl⟩

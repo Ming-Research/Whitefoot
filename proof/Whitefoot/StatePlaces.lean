@@ -55,12 +55,14 @@ def SubscriptSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : �
     if hasNode s.kids "range_tail" = true then ∃ tc, σ.rangeCells = some tc ∧ tc.subscript t = sub else SlotSelects σ t sub
 
 /-- The setting takes a place's step from a base of the type `t` as the rows
-do. A name is a measure only as a place's last step (`measured?`). -/
+do. A name is a measure only as a place's last step (`measured?`), and one the
+rows read as a measure is no field of the type [MSR-1], so a place that ends in
+one has no part a write could go to. -/
 def StepSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : σ.Ty) (last : Bool) (s : Tree) : Prop :=
   match s.kids with
   | [.leaf _, .leaf f] =>
     match (if last then prm.measure src s else none) with
-    | some how => MeasureSelects σ t f.text how
+    | some how => σ.field t f.text = none ∧ MeasureSelects σ t f.text how
     | none => ∀ i, prm.step src s = some i → (σ.field t f.text).map (·.1) = some i
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
     ∀ i, prm.step src s = some i → (σ.payloadField t v.text f.text).map (·.1) = some i

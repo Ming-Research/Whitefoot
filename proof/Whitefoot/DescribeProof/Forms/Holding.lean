@@ -423,6 +423,10 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
   refine ⟨e, mem, call, exit, opens, _, [], [], [], [], b', out', {
     acts := by rw [acts_]; simp
     early := fun _ mem => (within.leaves (by simpa using mem)).elim
+    leaves := fun _ root _ eq => (within.leaves (root := root) (by
+      have mem : Act.leave root ∈ _ ++ Act.leave root :: _ := List.mem_append_right _ List.mem_cons_self
+      rw [← eq] at mem
+      simpa using mem)).elim
     extras := fun _ no => nomatch no
     bound := fun _ no => nomatch no
     leads := .inr ⟨left, by rw [dst]; rfl⟩
@@ -434,7 +438,8 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
       beside := by
         rw [owes, emptied_ended]
         exact ⟨fun r _ => (holed.alike.root r trivial).symm, fun x n _ => (holed.alike.act x n trivial).symm⟩
-      apart := fun _ no => nomatch no } }⟩
+      apart := fun _ no => nomatch no
+      owned := fun _ no => nomatch no } }⟩
 
 end Holding
 

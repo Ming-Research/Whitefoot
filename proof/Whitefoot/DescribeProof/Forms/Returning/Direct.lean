@@ -205,11 +205,13 @@ and they leave every root where the reading before the row has it.
 
 - `early`: a root that left among them is in scope before no statement. A
   failed propagation ends the root of its outcome.
+- `leaves`: nor is it a reference parameter's referent.
 - `params`: they place no parameter of the function anew, and the state after
   them has each. -/
 structure Made (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) : Prop where
   edge : OnEdge R src f st0 done
   early : ∀ root, .leave root ∈ done → ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ pos, root ∉ rootsBefore fn pos
+  leaves : ∀ pre root post, done = pre ++ .leave root :: post → (st0.applyAll pre).formal? root = none
   unopened : ∀ act ∈ done, DescribeProof.Formed.opening act = false
   places : ∀ r, a.place r = (R.reading src m prior s f).place r
   params : ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = f.point.fn →
@@ -229,6 +231,7 @@ theorem Made.rootless (laws : StateLaws (R.setting src)) (wf : st0.WellFormed = 
   exact {
     edge
     early := fun _ mem => (rootless.within.leaves mem).elim
+    leaves := fun _ root _ eq => (rootless.within.leaves (root := root) (by rw [eq]; simp)).elim
     unopened := rootless.within.unopened
     places := fun r => (acts_keep laws along.taken wf fits along.admits).2.2 r (unplaced rootless r)
     params := fun start sig begins same x param =>
@@ -368,7 +371,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       ValidAs m s f.readAct (acc ++ more) (st0.applyAll done) a →
       RowLeaves m s f.readAct (acc ++ more) t2 (st0.applyAll done) a [] aside [] :=
     fun t2 more beside valid => ⟨by rw [List.append_nil]; exact valid, total beside, fun x mem =>
-      .inr ⟨reserved x (List.mem_append_left _ mem), fun r there is => off x (List.mem_append_left _ mem) ⟨r, there, is⟩⟩⟩
+      .inr ⟨reserved x (List.mem_append_left _ mem), fun r there is => off x (List.mem_append_left _ mem) ⟨r, there, is⟩⟩, fun _ _ no => by cases no⟩
   refine Does.weaken (Post := Reached R src m prior s f st0 inputs strand.reach
     (returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k)) ?_
     fun _ _ _ went => went.imp (went_among edges) id
@@ -401,8 +404,8 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     refine does_edge_past (pt := ⟨name, pos, phase, none⟩) (k := k) (owns := []) (hidden := hidden) (established := [])
       (extra := []) (first := []) (aside := aside) row.named rfl row.released (fun x mem => ?_)
       (fun _ h => by cases h)
-      (fun q ph x mem => (row.bindings q ph x mem).1) (fun _ h => by cases h) made.early made.unopened places along
-      (left t more beside (valid' more same)) fun e mem => by
+      (fun q ph x mem => (row.bindings q ph x mem).1) (fun _ h => by cases h) made.early made.leaves made.unopened places
+      along (left t more beside (valid' more same)) fun e mem => by
         rw [List.map_nil, List.append_nil] at mem
         exact mem
     suffices inside : x ∈ takenNames (R.params src) (R.source src) name pi.stmt pos from
@@ -433,6 +436,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       DescribeProof.Formed.opens_none made.unopened, done, [], [], [], aside, a, held, {
         acts := (List.append_nil _).symm
         early := made.early
+        leaves := made.leaves
         extras := fun _ h => by cases h
         bound := fun _ mem => by cases mem
         leads := .inl ⟨.inr rfl, rfl⟩
@@ -544,7 +548,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
         rfl
     obtain ⟨b, out, going⟩ := releases_go (aside := aside) (ver := ver) row.writes row.ready row.at_
       row.plain row.formed each rfl isRs ran acts_ (by rw [isE]) first
-      made.early along places (valid' more same) (total beside) (fun x mem => off x (List.mem_append_left _ mem))
+      made.early made.leaves along places (valid' more same) (total beside) (fun x mem => off x (List.mem_append_left _ mem))
       (fun x mem => off x (List.mem_append_right _ (within_slots x mem)))
       (fun x mem => reserved x ((List.mem_append.1 mem).elim (List.mem_append_left _) fun mem =>
         List.mem_append_right _ (within_slots x mem))) inScope

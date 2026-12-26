@@ -124,18 +124,21 @@ arrival `a` in the state `st`, once its strand has made the consumptions `owed`.
   emptied, but at the bindings `aside`.
 - `apart`: a binding of `aside` has a name the construct table keeps for itself
   (`OpenName`) and is no root of the state, or is one that only acts have and
-  that is among the roots `extra`, which the edge lets leave. -/
+  that is among the roots `extra`, which the edge lets leave.
+- `owned`: at a root only acts have the arrival's store holds an owned value: the
+  outcome a construct tests or the value it takes apart. -/
 structure RowLeaves {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act : ActId) (acc : List RowEvent)
     (t : Store) (st : State σ) (a : ArrivalAt σ) (extra aside : List String) (owed : List RowEvent) : Prop where
   valid : ValidAs m s act (acc ++ owed) st a
   beside : Beside act aside a.store (t.emptied ((RowEvent.accesses owed).map (·.place)))
   apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ¬ OpenName x ∧ ∀ r ∈ st.roots, r.1 ≠ x
+  owned : ∀ x ∈ aside, x ∈ extra → ∀ h, a.store.root? (.binding act x) = some h → h.targets.isNone = true
 
 /-- A row whose store is the arrival's and that owes nothing. -/
 theorem RowLeaves.same {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {act : ActId} {acc : List RowEvent}
     {st : State σ} {a : ArrivalAt σ} (valid : ValidAs m s act acc st a) (extra : List String) :
     RowLeaves m s act acc a.store st a extra [] [] :=
-  ⟨by rw [List.append_nil]; exact valid, .refl _, fun _ h => by cases h⟩
+  ⟨by rw [List.append_nil]; exact valid, .refl _, fun _ h => by cases h, fun _ h => by cases h⟩
 
 /-- Of the releases a row leaves, those of roots that leave scope with the edge
 are not owed. -/
@@ -247,12 +250,14 @@ roots its inputs share.
 A root can leave among `made`: a failed propagation ends the root that holds its
 outcome before it constructs what it returns, and the completion of an atomic
 statement ends the root at the object's state. Neither is in scope before any
-statement (`early`), and no root after them is at an object's state (`bound`). -/
+statement (`early`), and none is a reference parameter's referent (`leaves`). No
+root after them is at an object's state (`bound`). -/
 structure Going (r : StrandReach) (e : SymEdge (R.setting src)) (t : Store) (events : List RowEvent)
     (c : Control SourcePt) (made : List (Act (R.setting src))) (own extra roots aside : List String)
     (a : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   acts : e.acts = made ++ (extra ++ roots).map Act.leave
   early : ∀ root, .leave root ∈ made → ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ pos, root ∉ rootsBefore fn pos
+  leaves : ∀ pre root post, made = pre ++ .leave root :: post → (st0.applyAll pre).formal? root = none
   bound : ∀ root ∈ extra ++ roots, referentBinding root = none
   extras : ∀ x ∈ extra, ActsOnly x
   leads : Leads own roots e.dst c
@@ -302,7 +307,8 @@ theorem leaving_append (fn : SourceFn) (pos : SPos) (phase : Nat) (pos' : SPos) 
 acts taken and the leaving of the roots `extra`. `first` are the releases the
 statement itself owes, of owners that do not leave scope (`away`), and `left`
 says what the row leaves once they are done. A root the acts taken let leave is
-in scope before no statement (`early`). -/
+in scope before no statement (`early`) and no parameter's referent
+(`leaves`). -/
 theorem does_edge_past {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : SourceFn} {pt : SourcePt} {act : ActId}
     {hidden established extra aside : List String} {k : Nat} {target : Option Arrival} {owns : List (String × String)}
     {es : List (SymEdge (R.setting src))} {t : Store} {first : List (Place × (Owned → List ObjId))}
@@ -314,6 +320,7 @@ theorem does_edge_past {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : S
     (bound : ∀ q ph, ∀ x ∈ leavingRootsBy posInfo fn pt.pos pt.phase q ph established, referentBinding x = none)
     (only : ∀ x ∈ extra, ActsOnly x)
     (early : ∀ root, .leave root ∈ done → ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ pos, root ∉ rootsBefore fn pos)
+    (leaves : ∀ pre root post, done = pre ++ .leave root :: post → (st0.applyAll pre).formal? root = none)
     (unopened : ∀ act ∈ done, DescribeProof.Formed.opening act = false)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (along : Along R src m prior s f st0 inputs done a held)
@@ -364,7 +371,7 @@ theorem does_edge_past {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : S
       intro c leads same
       refine ⟨e, mem, by rw [he], by rw [he], DescribeProof.Formed.opens_leaves unopened acts, done, mine, extra, gone,
         aside, a, held, {
-        acts, early, along, places
+        acts, early, leaves, along, places
         extras := only
         bound := fun root mem => ?_
         leads := ?_
@@ -404,7 +411,8 @@ theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : Source
     (made : ∀ e ∈ mkEdge fn pt established k target (done ++ extra.map Act.leave) none owns, e ∈ es) :
     Does r (Went R src m prior s f st0 inputs r es) Site
       (edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (hidden ++ established) target first) t acc :=
-  does_edge_past named here released own away bound only (fun _ mem => (within.leaves mem).elim) within.unopened places
+  does_edge_past named here released own away bound only (fun _ mem => (within.leaves mem).elim)
+    (fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim) within.unopened places
     along left made
 
 /-- A test's row goes on by the edge it chose. -/
@@ -434,6 +442,7 @@ theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
     refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], [], [], [], a, held, {
       acts, along, places
       early := fun _ mem => (within.leaves mem).elim
+      leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       bound := fun _ h => by simp at h
       extras := fun _ h => by cases h
       leads := .inl ⟨.inl rfl, rfl⟩

@@ -442,6 +442,38 @@ theorem beside_emptied {act : ActId} {aside : List String} : ∀ (ps : List Plac
   | [], _, _, h => h
   | p :: ps, _, _, h => beside_emptied ps (sameOn_empty h p)
 
+/-- A root that leaves before acts of which none lets one leave does so among
+the acts before those. -/
+theorem leave_before {σ : StateSetting} {xs ys pre post : List (Act σ)} {root : String}
+    (none_ : ∀ act ∈ ys, ∀ root, act = .leave root → False) (eq : xs ++ ys = pre ++ .leave root :: post) :
+    ∃ post', xs = pre ++ .leave root :: post' := by
+  rcases List.append_eq_append_iff.1 eq with ⟨as, _, h⟩ | ⟨cs, h, h'⟩
+  · exact (none_ (.leave root) (by rw [h]; exact List.mem_append_right _ List.mem_cons_self) root rfl).elim
+  · cases cs with
+    | nil => exact (none_ (.leave root) (by rw [← show Act.leave root :: post = ys from h']; exact List.mem_cons_self)
+        root rfl).elim
+    | cons c cs =>
+      obtain ⟨rfl, _⟩ := List.cons.inj h'
+      exact ⟨cs, h⟩
+
+/-- Of acts of which one lets a root leave, that is the one. -/
+theorem leave_only {σ : StateSetting} {xs zs pre post : List (Act σ)} {o root : String}
+    (before : ∀ act ∈ xs, ∀ root, act = .leave root → False) (after : ∀ act ∈ zs, ∀ root, act = .leave root → False)
+    (eq : xs ++ .leave o :: zs = pre ++ .leave root :: post) : pre = xs ∧ root = o := by
+  rcases List.append_eq_append_iff.1 eq with ⟨as, h, h'⟩ | ⟨cs, h, h'⟩
+  · cases as with
+    | nil => exact ⟨h.trans (List.append_nil _), (Act.leave.inj (List.cons.inj h').1).symm⟩
+    | cons c as =>
+      have mem : Act.leave root ∈ zs := by
+        rw [(List.cons.inj h').2]
+        exact List.mem_append_right _ List.mem_cons_self
+      exact (after _ mem root rfl).elim
+  · cases cs with
+    | nil => exact ⟨(h.trans (List.append_nil _)).symm, Act.leave.inj (List.cons.inj h').1⟩
+    | cons c cs =>
+      obtain ⟨rfl, _⟩ := List.cons.inj h'
+      exact (before (.leave root) (by rw [h]; exact List.mem_append_right _ List.mem_cons_self) root rfl).elim
+
 /-- A row that ends the scope of a return went on by its edge `e`, whose acts
 are those taken before, `done`, and the releases. The scope is `slots`, the
 binding a returned value came through, which the state has not (`gone`) and
@@ -468,6 +500,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     (edge : OnEdge R src f st0 (done ++ rs.map fun r => Act.write r [] .consumed (ver r)))
     (early : ∀ root, .leave root ∈ done → ∀ fn, (R.source src).fn? f.point.fn = some fn →
       ∀ pos, root ∉ rootsBefore fn pos)
+    (leaves : ∀ pre root post, done = pre ++ .leave root :: post → (st0.applyAll pre).formal? root = none)
     (along : Along R src m prior s f st0 inputs done a held)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) (beside : Beside f.readAct aside a.store t)
@@ -542,6 +575,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
   refine ⟨b, out, {
     acts := by rw [acts]; exact (List.append_nil _).symm
     early := fun root mem => ?_
+    leaves := fun pre root post eq => ?_
     extras := fun _ h => by cases h
     bound := fun _ h => by cases h
     leads := .inr ⟨rel, by rw [dst, List.append_nil]⟩
@@ -553,6 +587,11 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     · exact early root mem
     · obtain ⟨r, _, eq⟩ := List.mem_map.1 mem
       cases eq
+  · obtain ⟨post', is⟩ := leave_before (fun act mem root is => by
+      obtain ⟨r, _, eq⟩ := List.mem_map.1 mem
+      rw [← eq] at is
+      cases is) eq
+    exact leaves pre root post' is
   · rw [acts, dst, state]
     by_cases there : HasRoot (st0.applyAll done) x
     · refine .inr ⟨(consumes_roots ver x rs (st0.applyAll done)).2 there, ?_⟩
@@ -564,7 +603,8 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
           there ((consumes_roots ver x rs (st0.applyAll done)).1 ⟨y, hy, is⟩)⟩
       · exact absurd (present x mem) there
   · rw [owed]
-    refine ⟨fun r mem => ?_, ?_, fun x mem => .inr ⟨reserved x (List.mem_append_left _ mem), fun y hy is => ?_⟩⟩
+    refine ⟨fun r mem => ?_, ?_, fun x mem => .inr ⟨reserved x (List.mem_append_left _ mem), fun y hy is => ?_⟩,
+      fun _ _ no => by cases no⟩
     · have whole := valid' r mem
       rw [all_, valid_slots accesses first away] at whole
       exact whole
@@ -656,7 +696,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
   obtain ⟨b, out, going⟩ := releases_go (done := []) (aside := []) row.writes row.ready row.at_ row.plain row.formed each
     isRel isRs ran made (by rw [isE])
     (releases_listed (row.listed e (by rw [edges]; exact List.mem_singleton.2 rfl)) DescribeProof.Formed.within_nil made)
-    (fun _ h => by cases h) begun.along (fun r => by rw [begun.along.begins]) begun.stood.valid (.refl _)
+    (fun _ h => by cases h) (fun _ _ _ eq => by simp at eq) begun.along (fun r => by rw [begun.along.begins]) begun.stood.valid (.refl _)
     (fun _ h => by cases h) gone reserved inScope apart names stays (owned _ _ _ ran)
   unfold Takes
   rw [steps, edges]

@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.DescribeProof.Forms.Returning.Stages Whitefoot.DescribeProof.Forms.Landing Whitefoot.DescribeProof.Forms.PlainRows Whitefoot.DescribeProof.Forms.PartMoves Whitefoot.DescribeProof.Forms.Returning.After Whitefoot.DescribeProof.Forms.Resumed Whitefoot.DescribeProof.SitePlaces Fixtures.StatePlacesTesting Fixtures.ReturnScopes Fixtures.WaitingArrivals Whitefoot.DescribeProof.Forms.Opening Whitefoot.DescribeProof.Rows Whitefoot.DescribeProof.EdgeArrivals
+        Whitefoot.DescribeProof.Forms.EdgeEnd Whitefoot.DescribeProof.Forms.PlainRows Whitefoot.DescribeProof.Forms.Returning.Stages Whitefoot.DescribeProof.Forms.Returning.After Whitefoot.DescribeProof.Forms.Returning.Quiet Whitefoot.DescribeProof.Forms.Landing Whitefoot.DescribeProof.Forms.PartMoves Whitefoot.DescribeProof.Forms.Resumed Whitefoot.DescribeProof.SitePlaces Fixtures.StatePlacesTesting Whitefoot.DescribeProof.EdgeArrivals Whitefoot.DescribeProof.ArrivalReads Whitefoot.DescribeProof.StartsPrecede
     steps:
       - uses: actions/checkout@v7
         with:

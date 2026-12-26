@@ -1171,12 +1171,14 @@ def AcceptedCodeFormed : Prop :=
   to the state at the block's entry, and `ObjectStatesHold` speaks of the type
   the object was made with.
 - `placed`: a root of the state at a ready strand's point that is placed in a
-  binding of the activation the point is read in is that whole binding, and has
-  its name. So no two names of the state are of one place there, and a row that
-  writes one of its bindings changes no other root. Of a reference parameter's
-  referent and of an atomic statement's state it says that they are placed
-  outside the activation: the parameter's reference is the caller's, whatever
-  the body assigns to the parameter later. -/
+  binding of the activation the point is read in, or where the store holds a
+  reference, is that whole binding, and has its name. So no two names of the
+  state are of one place there, and a row that writes one of its bindings changes
+  no other root. Of a reference parameter's referent and of an atomic
+  statement's state it says that they are placed outside the activation, as the
+  parameter's reference is the caller's, whatever the body assigns to the
+  parameter later; and that they hold no reference, as no reference refers to
+  one. -/
 structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   others : ∀ m0 before, prior = m0 :: before → ∀ s f, Ready m s f → m.strand? s = m0.strand? s →
@@ -1213,8 +1215,10 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
             { entry := m.store, now := m.store, history := R.history src m.trace,
               roots := [{ name := ((R.setting src).carriedClause k).1, root := .state o, held := .owned w, ty }] }
             ((R.setting src).carriedClause k).2
-  placed : ∀ s f, Ready m s f → ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ r ∈ state.roots, ∀ p x,
-    (R.reading src m prior s f).place r.1 = some p → p.root = .binding f.readAct x → p = Place.binding f.readAct r.1
+  placed : ∀ s f, Ready m s f → ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ r ∈ state.roots, ∀ p,
+    (R.reading src m prior s f).place r.1 = some p →
+      (∃ x, p.root = .binding f.readAct x) ∨ (∃ h, m.store.get? p = some h ∧ h.targets.isNone = false) →
+      p = Place.binding f.readAct r.1
 
 /-- Of every ready strand of an execution in which no overlap site's permission
 is taken, one that ran a site's members in order among them. A member reads the

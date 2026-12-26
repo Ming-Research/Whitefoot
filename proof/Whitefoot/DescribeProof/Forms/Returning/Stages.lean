@@ -153,6 +153,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       [s!"#list{0}"], b, out, {
         acts := (List.append_nil _).symm
         early := fun _ mem => (rootless.within.leaves mem).elim
+        leaves := fun _ root _ eq => (rootless.within.leaves (root := root) (by rw [eq]; simp)).elim
         extras := fun _ h => by cases h
         bound := fun _ mem => by cases mem
         leads := .inl ⟨.inl rfl, rfl⟩
@@ -162,7 +163,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
           (unplaced rootless r)
         left := ⟨?_, beside, fun x mem => .inr (by
           rw [List.mem_singleton.1 mem]
-          exact ⟨list_reserved 0, absent⟩)⟩ }⟩
+          exact ⟨list_reserved 0, absent⟩), fun _ _ no => by cases no⟩ }⟩
     intro r mem
     exact ((stood.valid r mem).trans (same (.binding f.readAct r.1) fun x inside is => absent r mem (by
       rw [(Root.binding.inj is).2]

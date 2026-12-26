@@ -251,6 +251,7 @@ theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control S
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
     (rest : ∀ b out t' acc', Along R src m prior s f st0 inputs (done ++ [.declare x root v ver]) b out →
       Beside f.readAct aside b.store t' → b.place = a.place →
+      b.store = a.store.setRoot (.binding f.readAct root) (some (.owned w)) →
       ValidAs m s f.readAct acc' (st0.applyAll (done ++ [.declare x root v ver])) b →
       Does strand.reach Post (R.SiteReached src) next t' acc') :
     Does strand.reach Post (R.SiteReached src) (.write (Place.binding f.readAct root) (.owned w) next) t acc := by
@@ -298,11 +299,28 @@ theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control S
         exact inside mem
     have valid' := left _ _ (Or.inl ⟨_, _, _, _, path, move, by simp, rfl⟩) keeps
     have rest := rest b out _ (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
-      (Place.binding f.readAct root) (.owned w)) (along.step taken) (by rw [store]; exact beside') placed
+      (Place.binding f.readAct root) (.owned w)) (along.step taken) (by rw [store]; exact beside') placed store
       (by rw [State.applyAll_append]; exact valid'.2.1 valid)
     refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
     · exact rest.1 t' events c eq
     · exact rest.2 why eq
+
+/-- The read of a binding of the function's own leaves it one. -/
+theorem read_own {stmt : Tree} (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+    {pay o : String} {path : SPath} (edge : OnEdge R src f st0 (done ++ [.read pay o path])) {x : String}
+    (plain : (st0.applyAll done).formal? x = none) :
+    (st0.applyAll (done ++ [.read pay o path])).formal? x = none := by
+  have formed : st0.actsFormed (done ++ [.read pay o path]) = true := by
+    obtain ⟨after, there⟩ := edge
+    exact row.formed _ after there
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have wf := acts_wellFormed row.laws row.wellFormed formed.1
+  have reads : (Act.read pay o path : Act (R.setting src)).formedIn (st0.applyAll done) = true := by
+    have reads := formed.2
+    unfold State.actsFormed at reads
+    exact (Bool.and_eq_true_iff.1 reads).1
+  rw [State.applyAll_append]
+  exact ((Extend.perform_quiet row.laws (Extend.wellFormed_iff.1 wf) _ reads rfl).1.formal? x).trans plain
 
 /-! ## The edges of a failure -/
 
@@ -525,7 +543,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         rw [placed]
         exact (row.places along edge rootless _).trans (reading_place (binder_own _ _))
       refine does_declare row.atReads along1 edge4 own says path beside1 vacant
-        (valid_of_trace h.history past f.readAct _).1 fun c out' t' acc' along2 beside2 placed2 valid2 => ?_
+        (valid_of_trace h.history past f.readAct _).1 fun c out' t' acc' along2 beside2 placed2 store2 valid2 => ?_
       -- No binding the outcome was taken from is a root after these acts.
       have off : ∀ z ∈ takenNames (R.params src) (R.source src) name pi.stmt pos, ∀ r ∈
           (st0.applyAll (done ++ [.arm v [.variant "Ok", .variant "Err"] 0 s!"{pos}.{phase} {"success"}"] ++
@@ -557,8 +575,19 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         (fun q ph z mem => (row.bindings q ph z mem).1)
         (fun z mem => ⟨pos, .inr (.inl (List.mem_singleton.1 mem))⟩) within
         (fun r => by rw [placed2, placed]; exact row.places along edge rootless r) along2
-        ⟨show ValidAs m s f.readAct (acc' ++ []) _ _ by rw [List.append_nil]; exact valid2, beside2, fun z mem => ?_⟩
+        ⟨show ValidAs m s f.readAct (acc' ++ []) _ _ by rw [List.append_nil]; exact valid2, beside2, fun z mem => ?_,
+          fun z _ mem held at_ => ?_⟩
         fun e mem => List.mem_append_left _ mem
+      swap
+      · -- The binding only the acts have holds the outcome, or the payload if it were the one bound.
+        rw [List.mem_singleton.1 mem, store2] at at_
+        by_cases is : Root.binding f.readAct (outcomeName pos) = .binding f.readAct (binderName x pos)
+        · rw [is, Store.root?_setRoot_self] at at_
+          cases at_
+          rfl
+        · rw [Store.root?_setRoot_other _ _ is, store, Store.root?_setRoot_self] at at_
+          cases at_
+          rfl
       rcases List.mem_cons.1 mem with is | mem
       · exact .inl ⟨⟨pos, .inr (.inl is)⟩, List.mem_singleton.2 is⟩
       · exact .inr ⟨(kept_own (List.mem_append_right (slotNames fn pos) (among z mem))).reserved, off z (among z mem)⟩
@@ -636,7 +665,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
       h.here row h.accepts h.reads h.history h.stands h.kind low h.each
       (by rw [h.listed, edges, failure, exits]) listed (fun e mem => List.mem_append_right _ mem) returningEdges_some
-      ⟨edge5, fun root mem fn' _ pos' => ?_, fun act mem => (stayed act mem).2.1, fun r => ?_,
+      ⟨edge5, fun root mem fn' _ pos' => ?_, fun pre root post eq => ?_, fun act mem => (stayed act mem).2.1, fun r => ?_,
         fun start sig begins same z param => ?_⟩
       (fun z mem => List.mem_cons_of_mem _ (List.mem_append_left _ mem)) h.apart (fun z mem has => ?_)
       (fun z mem => (among' z mem).reserved)
@@ -646,6 +675,22 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       fun z rs isExit same u holds _ => ?_
     · rw [(stayed _ mem).1 root rfl]
       exact late fn' pos'
+    · -- The binding only the acts have was declared, so it is the function's own.
+      obtain ⟨_, _, _, _, _, _, _, plain, _, _⟩ := outcome_held row.atReads h.history (heap := false)
+        edge5'.before.before.before along rfl typed variants index value at_ spares valid
+      rw [split_, List.append_assoc] at eq
+      obtain ⟨rfl, rfl⟩ := leave_only (fun act mem root is => by
+        subst is
+        rcases List.mem_append.1 mem with mem | mem
+        · rcases List.mem_append.1 mem with mem | mem
+          · rcases List.mem_append.1 mem with mem | mem
+            · exact (rootless.within.leaves mem).elim
+            · cases List.mem_singleton.1 mem
+          · cases List.mem_singleton.1 mem
+        · cases List.mem_singleton.1 mem) (fun act mem root is => by
+        subst is
+        cases List.mem_singleton.1 mem) eq
+      exact read_own row.atReads edge5'.before.before plain
     · rw [placed]
       exact row.places along edge rootless r
     · have ne : z ≠ outcomeName pos := fun is => by

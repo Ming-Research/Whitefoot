@@ -1548,6 +1548,7 @@ import Whitefoot.DescribeProof.RootTypes.Edges
 import Whitefoot.DescribeProof.RootTypes.Stmt
 import Whitefoot.DescribeProof.RootTypes.Edged
 import Whitefoot.DescribeProof.RootTypes.Slots
+import Whitefoot.DescribeProof.RootTypes.Assigned
 import Whitefoot.DescribeProof.RootTypes.Taken
 import Whitefoot.DescribeProof.RootTypes.Rowed
 import Whitefoot.DescribeProof.RootTypes.Proved
