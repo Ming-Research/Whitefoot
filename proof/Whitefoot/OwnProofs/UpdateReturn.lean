@@ -234,7 +234,7 @@ theorem word_fits {u : Ty} {L : List Place} (kept : Protected q z) (word : wordT
       cases cover
     · rw [RowKept.exempt mem cover] at ended
       cases ended
-  obtain ⟨_, _, _, _, _, _, rfl, _⟩ := wordTyped_iff.mp word
+  obtain rfl := wordTyped_ty word
   obtain ⟨w, value, leaf⟩ := RowHeldFit.word_head_same h.law old open'
   have head := RowKept.Edit.head (.inr ⟨_, h.put⟩) (q := z) (by rw [off]; simp)
   rw [value] at head
@@ -265,7 +265,8 @@ theorem valid {r : Root} {w : Held} {ts : List Place} (held : s.root? r = some w
     refine List.any_eq_false.mpr fun o ho hit => ?_
     have no : q.covers o = false := by
       rcases List.mem_append.mp ho with range | key
-      · exact base o (Option.mem_toList.mp range)
+      · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp range
+        exact base b (Option.mem_toList.mp hb)
       · exact keys o key
     have off : rangePathEnds (.write q : InvEv Place Root) o = false := by
       simpa [rangePathEnds, invalidates, rangePathRel] using no
@@ -351,7 +352,8 @@ theorem callers_here (stack : d.st.frames = d.f :: callers)
   let ⟨fn, r, b, a, here, share, agree⟩ :=
     Suspended.here_at d stack callers [] d.f (by rw [stack]; exact List.suffix_refl _)
       (fun _ entry => .inl (entry_writes (view := id) entry))
-      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) before (by rw [← stack]; exact suffix)
+      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (entry_not_constant d stack before)
+      before (by rw [← stack]; exact suffix)
   ⟨fn, r, b, a, here, share.imp fun _ held => held.1, agree⟩
 
 /-! ### The place before the write -/
@@ -558,7 +560,8 @@ theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
     refine k.types (h.outside (foot x.root ?_))
     rcases hx with target | base
     · exact .inl ⟨x, target, rfl⟩
-    · exact .inr ⟨x, base, rfl⟩
+    · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp base
+      exact .inr ⟨b, hb, rfl⟩
   · intro x typed
     refine k.root fun n eq => ?_
     rw [eq, k.untyped n] at typed

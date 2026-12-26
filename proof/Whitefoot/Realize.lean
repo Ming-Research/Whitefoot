@@ -64,6 +64,15 @@ def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (
     (i : Nat) (a : CodePath) : List Place :=
   (r.states fn i).places (r.val m fr) m.store fr.act (r.targets m fr) a
 
+/-- The places an access through path `a` may lie under at frame `fr` of
+machine `m`: a write under those the path selects, and a read also under the
+number of the entries it selects (`OverlapAt.readPlaces`). -/
+def Realization.accessPlaces [DecidableEq T] (r : Realization T P) (write : Bool) (m : Machine P) (fr : Frame P)
+    (fn : String) (i : Nat) (a : CodePath) : List Place :=
+  match write with
+  | true => r.placesAt m fr fn i a
+  | false => (r.states fn i).readPlaces (r.val m fr) m.store fr.act (r.targets m fr) a
+
 /-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
 function `fn`, the conditions under which OWN-7's judgment speaks of its
 places: it resolves, its subscripts, ranges and shapes are within bounds in
@@ -697,6 +706,19 @@ def ReferencesHeldAt [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P), RunningFrame c env m s st fr →
     heldWellFormed m.store fr.act = true
 
+/-- A range's element count is a `u64` [REF-4, MSR-1]. -/
+def Held.counted : Held → Prop
+  | .range _ es _ => es.length < 2 ^ 64
+  | _ => True
+
+/-- Owed by part L4 (#814): every range that a machine of the code's executions
+holds has a count that is a `u64`. It is of every machine reached, one that has
+ended and one where every strand waits or owes releases among them, at which
+`ReferencesHeldAt` says nothing. A range takes its count from the words of a
+storage, so it rests on those being values of `u64` (#1879). -/
+def RangesCounted [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → ∀ p h, m.store.get? p = some h → h.counted
+
 /-- Owed by part L4's frame invariant (#814): each loop-header summary that a
 running frame's node names (`BodyView.pathsAt`) has its current target under
 its known prefix (`Loc.targetHeld`), as part L4's `targetsShared` says of the
@@ -724,7 +746,7 @@ def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env)
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     ∀ a ∈ RowEvent.accesses evs, a.writes = write → OutsideActivation fr.act a.place →
       ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
-        ∃ q ∈ r.placesAt m fr fn i e.path, q.covers a.place = true
+        ∃ q ∈ r.accessPlaces write m fr fn i e.path, q.covers a.place = true
 
 /-- The write half of the effect-cover lemma [EFF-2] over chapter 9's view
 (`RowKindCovered`). `rowWrites_of_views` (`ViewsProof/Written.lean`) proves it

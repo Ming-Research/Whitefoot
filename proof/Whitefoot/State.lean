@@ -377,7 +377,7 @@ def Owned.takePart (post : Owned) (q : Path) (w : Owned) : Option Owned :=
 
 /-- The keys of a map's stored entries. -/
 def Sparse.keys : Sparse → List Nat
-  | .nil => []
+  | .nil _ => []
   | .cell gap _ tail => gap :: tail.keys.map (· + gap + 1)
 
 /-- The numbers of an aggregate's parts, or the keys of a map's stored entries. -/
@@ -516,27 +516,16 @@ def headerOverlay (σ : StateSetting) (projected : Bool) (o h : Owned) (ty : σ.
 /-- Each captured physical place has one path in the backing
 version. A formal's projected slots use logical offsets even when
 the storage is paged. The slot list of a subrange can start anywhere
-within that projection. -/
-def RangeSource.relative (src : RangeSource) (base : Option Place)
+within that projection, and a place can lie below one of the enclosing
+capture's slots: a part of an element, or an element of a run taken of the
+array an element is [REF-4]. -/
+def RangeSource.versionPath (src : RangeSource) (base : Option Place)
     (parent : Option Held) (p : Place) : Option Path := do
   match src.projection with
   | none =>
     let b ← base
     guard (b.covers p)
     return p.path.drop b.path.length
-  | some _ =>
-    let some (.range _ es _) := parent | none
-    let i := es.idxOf p
-    guard (i < es.length)
-    return [i]
-
-/-- Translate a selected physical descendant back to version coordinates.
-A plain reference forwarded from within a range can itself point below
-one of the enclosing capture's slots. -/
-def RangeSource.versionPath (src : RangeSource) (base : Option Place)
-    (parent : Option Held) (p : Place) : Option Path := do
-  match src.projection with
-  | none => src.relative base parent p
   | some _ =>
     let some (.range _ es _) := parent | none
     let q ← es.find? fun q => q.covers p
@@ -554,7 +543,7 @@ def RangeSource.elementAddress (src : RangeSource) (σ : StateSetting) (idx : St
   guard (0 ≤ z)
   let h ← capture
   let some (.inl p) := derefStep h (.index z.toNat) | none
-  let q ← src.relative base parent p
+  let q ← src.versionPath base parent p
   let el ← (ty.bind σ.referent).bind σ.element
   let w ← version
   if rest.isEmpty then
@@ -597,7 +586,7 @@ def RangeSource.contents (src : RangeSource) (base : Option Place)
   let w ← version
   let paths ← (List.range n).mapM fun i => do
     let some (.inl p) := derefStep h (.index i) | none
-    src.relative base parent p
+    src.versionPath base parent p
   return .agg false 0 (Parts.ofList (paths.map fun p => w.at? p))
 
 /-- A node's content in the contents `evalAll` gives. -/
@@ -1460,8 +1449,8 @@ def frameReads (σ : StateSetting) (f : RelFrame σ.toRelSetting) (ts : List Ter
 /-- What the reads of a list reach holds values at an arrival: in the point
 frame of every valuation that covers it, each read reaches what the frame
 holds. A consumed place is read nowhere [OWN-17], and a reference that is
-read is valid, which part L4 gives (its `NoHoleObserved` is the statement
-nearest to it). -/
+read is valid [REF-2]: `InvariantRootsLive` says it of what the invariants
+read, from chapter 7's judgment of those reads. -/
 def ReadsHeld (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ts : List Term) : Prop :=
   ∀ v, CoversUnder σ st a v → frameReads σ (pointFrame σ st v a) ts = true
 

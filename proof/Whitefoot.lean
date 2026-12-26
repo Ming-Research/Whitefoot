@@ -249,6 +249,7 @@ import Whitefoot.RowReasons
 import Whitefoot.CopyNames
 import Whitefoot.SourceNames
 import Whitefoot.SourceViews
+import Whitefoot.PointReading
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateWitness
@@ -406,6 +407,7 @@ import Whitefoot.ConcurrencyProof.ReorderOrders
 import Whitefoot.ConcurrencyProof.ReorderRuns
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
+import Whitefoot.ConcurrencyProof.HostTermination
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.MemberLineage.Locality
@@ -513,6 +515,7 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
@@ -756,6 +759,7 @@ import Whitefoot.OwnProofs.CallPosition
 import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.CallReplay
 import Whitefoot.OwnProofs.CallEntry
+import Whitefoot.OwnProofs.StackCalls
 import Whitefoot.OwnProofs.CallHistory
 import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.CallReturn
@@ -779,6 +783,7 @@ import Whitefoot.OwnProofs.RowEdits
 import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation
+import Whitefoot.OwnProofs.CopiedTarget
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.RowDests
@@ -1040,6 +1045,7 @@ import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.EntryReports
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.TypeProof.Composition
+import Whitefoot.TypeProof.CopiedValues
 import Whitefoot.TypeProof.ScopeCongruence
 import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
@@ -1227,6 +1233,7 @@ import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
+import Whitefoot.InvariantReads
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.ViewsProof.DuringCall
@@ -1255,6 +1262,7 @@ import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
@@ -1263,6 +1271,10 @@ import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.ExitReads
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.ClauseReads.InPlace
+import Whitefoot.DescribeProof.ClauseReads.Shape
+import Whitefoot.DescribeProof.ClauseReads.Uses
+import Whitefoot.DescribeProof.ClauseReads.Entry
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing

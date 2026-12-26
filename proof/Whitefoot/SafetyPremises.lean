@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.InvariantReads
 import Whitefoot.LaunchPlaces
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
@@ -24,8 +25,10 @@ Each field also names the item that owes it.
 `research/investigations/spec-redesign/S5-PREMISES.md` lists them conjunct by
 conjunct, with the statement that gives each where there is one. Beside it,
 `S5-PREMISES/1882.md` lists those of `ContextPremises`, `S5-PREMISES/2067.md`
-those about what its judges separate, and `S5-PREMISES/1205.md` the rows #1205 changed. #762 owes every view the reader
-gives.
+those about what its judges separate, `S5-PREMISES/1205.md` the rows #1205
+changed, and `S5-PREMISES/1915.md` those of `StatePremises` that parallel groups
+concern; each holds where it differs from the list. #762 owes every view the
+reader gives.
 
 These are conditions of the proof and none of acceptance: a program that
 meets no premise here is accepted all the same, and its safety is then not
@@ -141,6 +144,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads; #1880 owes its premises).
+- `counted`: each range a machine holds has a count that is a `u64`, whether
+  or not a frame runs there (`RangesCounted`; part L4, #814).
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `attempts`: each access a row attempts, whether or not it completes, is its
@@ -161,6 +166,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   of a call statement's results: the table's `expr_stmt` row gives them
   bindings and releases only where its parameters give the releases
   (`RowParams.discarded`; #1872 for releases that do work).
+- `invariantReads`: the bodies list what the loops' invariants and the local
+  invariants read, their certificates' steps included, which chapter 7 judges
+  there (`InvariantReadsListed`; #762).
+- `copies`: what a return leaves in a binding of a copied type owns nothing
+  (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
+  live at a return, since a returned copy is read and not moved.
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
@@ -183,15 +194,18 @@ structure OwnershipPremises : Prop where
     RealizesRest (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.code src) env →
     ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  counted : RaceFreeRuns (R.code src) env → RangesCounted (P := SourcePt) (R.code src) env
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.code src) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.code src) env → RowsAttemptTheirNode (w.realized src env)
   headers : RaceFreeRuns (R.code src) env → HeadersMatchTheirStatements (w.realized src env)
   transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
+  invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
+  copies : RaceFreeRuns (R.code src) env → ReturnedCopiesOwnNothing (w.realized src env)
   handles : RaceFreeRuns (R.code src) env → RowsKeepHandles (w.realized src env)
   walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)
   starts : RaceFreeRuns (R.code src) env → StartsWalkTheirType (w.realized src env)
@@ -226,30 +240,24 @@ structure CallPremises : Prop where
 
 /-! ## Chapters 8, 10 and 11 -/
 
-/-- No strand of the machine reached a parallel group [PAR-1]. A machine keeps
-every member its execution began, so this says it of the execution up to the
-machine, as do the two kinds below. -/
-def NoMember {P : Type} (m : Machine P) : Prop := m.members = []
-
-/-- An execution up to the machine reached a parallel group, and no group's
-permission was taken: each member ran in order on the strand that reached
-it. -/
-def MembersInOrder {P : Type} (m : Machine P) : Prop := m.members ≠ [] ∧ ∀ x ∈ m.members, x.2.taken = false
+/-- No parallel group's permission was taken in the execution up to the
+machine: each member ran in order on the strand that reached its group, or no
+group was reached [PAR-1]. A machine keeps every member its execution began,
+so this says it of the whole execution so far, as does the kind below. -/
+def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
 
 /-- An execution up to the machine took a group's permission, whose members
 are strands of their own. -/
 def MembersOverlapped {P : Type} (m : Machine P) : Prop := ∃ x ∈ m.members, x.2.taken = true
 
-/-- Each machine is of one of the three kinds. -/
-theorem memberKinds {P : Type} (m : Machine P) : NoMember m ∨ MembersInOrder m ∨ MembersOverlapped m := by
-  by_cases none : m.members = []
-  · exact .inl none
-  · by_cases taken : ∃ x ∈ m.members, x.2.taken = true
-    · exact .inr (.inr taken)
-    · refine .inr (.inl ⟨none, fun x hx => ?_⟩)
-      cases h : x.2.taken with
-      | false => rfl
-      | true => exact absurd ⟨x, hx, h⟩ taken
+/-- Each machine is of one of the two kinds. -/
+theorem memberKinds {P : Type} (m : Machine P) : NoneTaken m ∨ MembersOverlapped m := by
+  by_cases taken : ∃ x ∈ m.members, x.2.taken = true
+  · exact .inr taken
+  · refine .inl fun x hx => ?_
+    cases h : x.2.taken with
+    | false => rfl
+    | true => exact absurd ⟨x, hx, h⟩ taken
 
 /-- What the states give of the executions whose newest machine is of kind
 `K`.
@@ -285,30 +293,29 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   constants as the setting folds them: `storesFold_of_run` gives it along a
   run. Each reference an obligation reads through points where the state
   records (`FrameSources`): #1880 owes it at the frames of a run, and
-  `noMember` says who owes it elsewhere.
+  `inOrder` says who owes it elsewhere.
 - `ordered`: the symbolic code read from the source lists its points in an
-  order (part L8, #1881 from the statements of its five pieces, #1910 to
-  #1912, #2020, #2021 and #2011). That each of its steps is formed is a condition
+  order (part L8, #1881 from the statements of its pieces, #1910 to #1912,
+  #2020, #2021, #2011 and #2024). That each of its steps is formed is a condition
   of acceptance (`unformedSteps`).
-- `noMember`: the executions that reach no parallel group (#1881, from the
-  same statements). What a sound derivation asks of an arrival is among them:
-  that each reference the clauses of a loop's header or of an invariant
-  statement read through points where the state records (`ReadSources`,
-  `ClauseReadsAvailable`, #2001), and each that an exit's clauses read through
-  (`ExitSources`, #2063); that each write leaves a value (`WriteGives`, #2033
-  and #2025 for a row's writes, #2063 and #1995 about a call); and that each
-  value whose measure a relation of the state reads has its type
-  (`MeasuresTyped`, #1967).
-- `inOrder`: those that reach one and take no permission, whose members run
-  in activations of their own at points whose states are the caller's
-  (#1915).
-- `overlapped`: those that take a permission (#893). -/
+- `inOrder`: the executions that take no parallel group's permission, whose
+  members, if any, are read as the statements they are of the activation that
+  reached them (`PointReading`; #1881, from the same statements). What a sound
+  derivation asks of an arrival is among them: that each reference the clauses
+  of a loop's header or of an invariant statement read through points where the
+  state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
+  exit's clauses read through (`ExitSources`, #2063); that each write leaves a
+  value (`WriteGives`, #2033 and #2025 for a row's writes, #2063 and #1995 about
+  a call); and that each value whose measure a relation of the state reads has
+  its type (`MeasuresTyped`, #1967).
+- `overlapped`: those that take a permission (#893). Such a member is read in
+  that activation too, but its strand has no record of the activation's entry
+  and joins; its reading is settled with what SAFE-2 says of it. -/
 structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
   ordered : SymCode.Ordered (R.symbolic src)
-  noMember : DescribedKind (R := R) src env NoMember
-  inOrder : DescribedKind (R := R) src env MembersInOrder
+  inOrder : DescribedKind (R := R) src env NoneTaken
   overlapped : DescribedKind (R := R) src env MembersOverlapped
 
 /-! ## Chapter 12 -/

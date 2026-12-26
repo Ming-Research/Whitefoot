@@ -410,8 +410,14 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {t : Array Event} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) {a : ArrivalAt (R.setting src)}
-    (valid : R.ValidIn src f.act t ends (SPt.of f.point) a) :
-    R.ValidFrom src f.act (SPt.of f.point) a (R.reading src m prior s f) := by
+    (valid : R.ValidIn src f.readAct t ends (SPt.of f.point) a) :
+    R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f) := by
+  have reads := read_ready h free (newest_reached ex) ready
+  -- A machine at which the activation comes to a row of its own is one at which it comes to a row it is read in.
+  have rows : ∀ n rest, (n :: rest) <:+ (m :: prior) → ∀ g, Ready n s g → (g.readAct = f.readAct ↔ g.act = f.act) :=
+    fun n rest sub g there => by
+      rw [reads, read_ready h free (newest_reached (execution_suffix (m :: prior) n rest ex sub)) there]
+  rw [reads] at valid ⊢
   intro state at_ x hx now
   have here : (R.setting src).refValid a.history (.binding f.act x.1) =
       Kernel.refValid (t.push ⟨[], .scopeEnd (endedIn state f.act ends), [], false⟩) (.binding f.act x.1) :=
@@ -439,8 +445,9 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
   · obtain ⟨names, rel, next, rfl⟩ := exits
     obtain ⟨rfl, rfl⟩ := what
     obtain ⟨n1, from_, sub, step, live1, changed⟩ :=
-      left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ arrives ready.1
+      left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
     have sub0 := row.before.trans (List.suffix_cons m prior)
+    have own := (rows n earlier sub0 g row.ready).mp row.own
     have reach := newest_reached (execution_suffix (m :: prior) n earlier ex sub0)
     have owned := (good n reach).1
     have record := ExitHistory.recording owned
@@ -462,8 +469,9 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain ⟨st1, callers, found1, mode1, frames1, owes, scopes, trace1, quiet1, scopeEnds⟩ :=
       exit_step record row.ready row.running row.row mine
     obtain ⟨st2, found2, _, _, new, trace2, quiet2, owed⟩ :=
-      runs_since (R := w.realized src env) (act := f.act) good found1 mode1 frames1 row.own prior m ex sub ready.1
-        fun n2 rest sub2 size => row.last n2 rest sub2 (by simp only [List.length_cons] at size; omega)
+      runs_since (R := w.realized src env) (act := f.act) good found1 mode1 frames1 own prior m ex sub ready.1
+        fun n2 rest sub2 size g2 own2 ready2 => row.last n2 rest sub2 (by simp only [List.length_cons] at size; omega)
+          g2 ((rows n2 rest (sub2.trans (List.suffix_cons _ _)) g2 ready2).mpr own2) ready2
     have nothing : st2.pending = [] := by
       obtain ⟨_, z, hz, _, pending, _⟩ := ready
       obtain rfl := Option.some.inj (found2.symm.trans hz)
@@ -514,19 +522,23 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
         · obtain ⟨e', he', kind⟩ := scopeEnds some_
           refine spares_scopes kind rfl (fun y hy => ?_)
             (spared e' (List.mem_append_left _ he') (quiet1 e' he')).1
-          rw [row.own]
+          rw [own]
           exact (List.mem_filter.mp hy).1
   · have what : ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧
-        Reader.RunsIn n' s f.act ∧
+        Reader.RunsIn n' s f.readAct ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
-          between.length < later.length → ¬ Reader.RunsIn x s f.act) ∧ t = n'.trace := by
+          between.length < later.length → ¬ Reader.RunsIn x s f.readAct) ∧ t = n'.trace := by
       split at what
       · exact absurd ⟨_, _, _, rfl⟩ exits
       · exact what
     obtain ⟨rfl, n', later, sub, after, ⟨st, g', callers, found, mode, frames, own⟩, _, rfl⟩ := what
+    have own : g'.act = f.act := by
+      have there := newest_reached (execution_suffix (m :: prior) n' later ex sub)
+      rw [← read_own h free there found (by rw [frames]; exact List.mem_cons_self), own, reads]
     obtain ⟨_, _, _, _, new, trace, quiet, _⟩ :=
       runs_since (R := w.realized src env) (act := f.act) good found mode frames own prior m ex sub ready.1
-        fun n2 rest sub2 size => row.last n2 rest sub2 (by omega)
+        fun n2 rest sub2 size g2 own2 ready2 => row.last n2 rest sub2 (by omega) g2
+          ((rows n2 rest (sub2.trans (List.suffix_cons _ _)) g2 ready2).mpr own2) ready2
     exact plain n'.trace new trace quiet
 
 end DescribeProof

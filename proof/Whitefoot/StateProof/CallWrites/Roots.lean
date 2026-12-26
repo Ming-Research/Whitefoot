@@ -33,17 +33,13 @@ structure Captured (st : State σ) (u : SValuation) (a a' : ArrivalAt σ) (r : S
 
 theorem path_plain {src : RangeSource} {b z : Place} {ks : List Place} {parent : Option Held} {q : Path} (hs : src.projection = none)
     (h : src.versionPath (some b) parent z = some q) : placeOf (.ref b ks) q = some z := by
-  have h' : src.relative (some b) parent z = some q := by
-    unfold RangeSource.versionPath at h
-    rw [hs] at h
-    exact h
-  have h1 := relative_spec h'
+  have h1 := versionPath_lands h
   rw [hs] at h1
   obtain ⟨b', hb, hz⟩ := h1
   cases hb
   exact congrArg some hz.symm
 
-theorem path_range {src : RangeSource} {b z : Place} {es ks : List Place} {c : String} {base : Option Place} {q : Path}
+theorem path_range {src : RangeSource} {z : Place} {b : RunBase} {es ks : List Place} {c : String} {base : Option Place} {q : Path}
     (hs : src.projection = some c) (h : src.versionPath base (some (.range b es ks)) z = some q) :
     placeOf (.range b es ks) q = some z := by
   unfold RangeSource.versionPath at h
