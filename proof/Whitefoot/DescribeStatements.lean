@@ -251,11 +251,12 @@ row at the point takes first; the values a return or a passed-on failure
 returns, from the row that knows them to the one that ends the activation; and
 the values of a result list whose expressions have a row each, those before the
 point's. A function of several results has a slot for each, and the end names
-all of them by one value (`SrcCode.exits`), so such a slot comes with its
-ordinal: it holds that part of the value. No state has a hidden slot as a root,
-so covering an arrival says nothing of one. -/
+all of them by one value (`SrcCode.exits`), the list of them (`packResults`).
+So such a slot comes with its ordinal and the number of results: it holds that
+part of the value, which has that many. No state has a hidden slot as a root, so
+covering an arrival says nothing of one. -/
 def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ) (row : Row SourcePt)
-    (pt : SourcePt) (act : ActId) : List (String × String × Option Nat) :=
+    (pt : SourcePt) (act : ActId) : List (String × String × Option (Nat × Nat)) :=
   let taken := fun (p : Place) =>
     let slot := hiddenName "result" pt.pos
     if p = Place.binding act slot then [(slot, s!"{pt.pos}.0 result", none)] else []
@@ -268,7 +269,7 @@ def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCod
       let results := ((src.fn? pt.fn).map (·.results.length)).getD 0
       (c.exits.filter fun x => x.point.fn == pt.fn && x.point.pos == pt.pos).flatMap fun x =>
         (List.range results).map fun i =>
-          (hiddenName s!"ret{i}" pt.pos, x.value, if results = 1 then none else some i)
+          (hiddenName s!"ret{i}" pt.pos, x.value, if results = 1 then none else some (i, results))
     else []
   let listed := match (src.fn? pt.fn).bind fun f => (stmtAt f.body pt.pos).map fun s => (f, s.stmt) with
     | some (f, s) =>
@@ -281,16 +282,20 @@ def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCod
   result ++ returned ++ listed
 
 /-- Whether each of these slots of an activation that holds something holds the
-content of its name, or the part of it the slot comes with. -/
+content of its name, or the part of it the slot comes with, where that content
+is a list of as many values as the slot says. -/
 def slotsAgree (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (act : ActId)
-    (slots : List (String × String × Option Nat)) : Bool :=
+    (slots : List (String × String × Option (Nat × Nat))) : Bool :=
   let memo := evalAll σ v st
   slots.all fun (slot, x, part) =>
     match a.store.get? (Place.binding act slot) with
     | none => true
     | some h => sameHeld (some h) (match part with
       | none => contentIn memo (st.canon x)
-      | some i => (contentValue memo (st.canon x)).bind fun w => ((partsOf w)[i]?.join).map Held.owned)
+      | some (i, n) => (contentValue memo (st.canon x)).bind fun w =>
+        match w with
+        | .agg false 0 _ => if (partsOf w).length = n then ((partsOf w)[i]?.join).map Held.owned else none
+        | _ => none)
 
 /-! ## A site of an operation that is undefined -/
 

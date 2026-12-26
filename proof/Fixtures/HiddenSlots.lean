@@ -16,20 +16,21 @@ namespace HiddenSlots
 open Kernel Fixture DeclaredPlaces
 
 /-- What a machine's point has in hidden slots: the slots with their names and
-the part of the value each holds, those that hold something, whether the state covers the arrival, and whether
-each slot holds the content of its name. -/
+the part of the value each holds, those that hold something, whether the state
+covers the arrival, and whether each slot holds the content of its name. -/
 structure Found where
   pos : SPos
   phase : Nat
-  slots : List (String × String × Option Nat)
+  slots : List (String × String × Option (Nat × Nat))
   full : List String
   covered : Bool
   agree : Bool
   deriving BEq, Repr
 
 /-- The machines of a run whose point has hidden slots, with the content of
-each slot as `change` gives it. -/
-def found (prm : RowParams) (text : String) (change : Held → Held) : List Found :=
+each slot as `change` gives it, and the number of results a slot comes with as
+`count` gives it. -/
+def found (prm : RowParams) (text : String) (change : Held → Held) (count : Nat → Nat := id) : List Found :=
   (treeOf text).toList.flatMap fun tree =>
     let c := symOf tree none prm
     let code : SourceCode := { source := readSource tree, params := prm }
@@ -37,7 +38,8 @@ def found (prm : RowParams) (text : String) (change : Held → Held) : List Foun
       { src := readSource tree, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
     (RowActsInstances.Destructuring.carried code F).filterMap fun k => do
       let f ← StatementInstances.atPoint k.prev
-      let slots := hiddenSlots prm (readSource tree) c (Code.rowAt code f.point f.act) f.point f.act
+      let slots := (hiddenSlots prm (readSource tree) c (Code.rowAt code f.point f.act) f.point f.act).map
+        fun (slot, x, part) => (slot, x, part.map fun (i, n) => (i, count n))
       guard (!slots.isEmpty)
       let st ← stateAt c srcDerives (SPt.of f.point)
       let a := arrivalRead (sourceStateSettingOf (typeDeclsOf tree)) F.hist F.referent (some k.records) [] f k.prev
@@ -86,13 +88,16 @@ def listed : String := program (purseDecl ++ "fn read_purse(first: u64) -> (a: u
   "  let s = make_purse(first: first);\n  return s.count, first;\n}\n\n")
   ["  let (x, y) = read_purse(first: 6_u64);"]
 
-def listedAt (agree : Bool) : Found :=
+def listedAt (agree : Bool) (n : Nat := 2) : Found :=
   { pos := [1], phase := 4
-    slots := [(hiddenName "ret0" [1], "[1].0 values", some 0), (hiddenName "ret1" [1], "[1].0 values", some 1)]
+    slots := [(hiddenName "ret0" [1], "[1].0 values", some (0, n)),
+      (hiddenName "ret1" [1], "[1].0 values", some (1, n))]
     full := [hiddenName "ret0" [1], hiddenName "ret1" [1]], covered := true, agree }
 
 #guard found (releasing ["s"]) listed id == [listedAt true]
 -- The first value in both slots is refused.
 #guard found (releasing ["s"]) listed (fun _ => .owned (.int 64 false 8)) == [listedAt false]
+-- So is a list of the two values where the return has three results.
+#guard found (releasing ["s"]) listed id (fun _ => 3) == [listedAt false 3]
 
 end HiddenSlots
