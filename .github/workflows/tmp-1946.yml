@@ -1,0 +1,64 @@
+name: tmp-1946
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  driver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          show-progress: false
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: sh .github/host-toolchain.sh start
+      - run: cargo fetch --quiet --locked --manifest-path compiler/Cargo.toml
+      - name: Tests
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2700
+        run: |
+          sh .github/host-toolchain.sh wait
+          clang --version | head -1
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- driver:: > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|^  *-->' -A14 "$RUNNER_TEMP/out.txt" | head -60; grep -A2000 '^failures:' "$RUNNER_TEMP/out.txt" | cut -c1-900 | head -400; tail -40 "$RUNNER_TEMP/out.txt" | cut -c1-300; exit 1; }
+          grep -E '^test .*(pinned_repairs::each|relation_formation|every_rejection)|^test result|^zz' "$RUNNER_TEMP/out.txt" | cut -c1-400
+  other:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          show-progress: false
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: sh .github/host-toolchain.sh start
+      - run: cargo fetch --quiet --locked --manifest-path compiler/Cargo.toml
+      - name: Tests
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2700
+        run: |
+          sh .github/host-toolchain.sh wait
+          clang --version | head -1
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --skip driver:: > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|^  *-->' -A14 "$RUNNER_TEMP/out.txt" | head -60; grep -A2000 '^failures:' "$RUNNER_TEMP/out.txt" | cut -c1-900 | head -400; tail -40 "$RUNNER_TEMP/out.txt" | cut -c1-300; exit 1; }
+          grep -E '^test .*(pinned_repairs::each|relation_formation|every_rejection)|^test result|^zz' "$RUNNER_TEMP/out.txt" | cut -c1-400
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          show-progress: false
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: sh .github/host-toolchain.sh start
+      - run: cargo fetch --quiet --locked --manifest-path compiler/Cargo.toml
+      - name: Tests
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2700
+        run: |
+          sh .github/host-toolchain.sh wait
+          clang --version | head -1
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus conformance::adapter -- --nocapture > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|^  *-->' -A14 "$RUNNER_TEMP/out.txt" | head -60; grep -A2000 '^failures:' "$RUNNER_TEMP/out.txt" | cut -c1-900 | head -400; tail -40 "$RUNNER_TEMP/out.txt" | cut -c1-300; exit 1; }
+          grep -E '^test .*(pinned_repairs::each|relation_formation|every_rejection)|^test result|judged|reached|unsupported' "$RUNNER_TEMP/out.txt" | cut -c1-400
