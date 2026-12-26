@@ -129,7 +129,7 @@ impl TypeContext<'_> {
         if self.declarations.rule_set() != RuleSet::Draft {
             return;
         }
-        if !taken.ensures.is_empty() {
+        if !taken.ensures.is_empty() || moved.is_some() {
             self.member_contracts.push(MemberContract {
                 signature: signature.clone(),
                 requirements,
