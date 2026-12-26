@@ -57,8 +57,10 @@ theorem start_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q
   · obtain ⟨new, trace, kinds⟩ := ExitSeparate.emit_new
       ((({ m.afterRow s store evs with
           store := bindArgs (m.afterRow s store evs).store (childOf m f, 0) args
-          strands := (m.afterRow s store evs).strands ++ [{ id := childOf m f,
-            frames := [{ point := entry, act := (childOf m f, 0), origin := childOf m f }], resultTo := dest,
+          strands := (m.afterRow s store evs).strands ++ [{
+            id := childOf m f
+            frames := [{ point := entry, act := (childOf m f, 0), origin := childOf m f }]
+            resultTo := dest
             resultRelease := walk }] } : Machine P).setCounts f.origin
           { m.counts f.origin with started := (m.counts f.origin).started + 1 })) st.id
       (.start (childOf m f) :: bindEvents (childOf m f, 0) args)

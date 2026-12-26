@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.OwedJoins
 import Whitefoot.DescribeProof.RootTypes.Roots
 import Whitefoot.DescribeProof.SiteResume
+import Whitefoot.SourceStarts
 
 /-!
 # A binding that starts a call leaves no scope (part L8, #2123)
@@ -58,9 +59,9 @@ private theorem digits_split : ∀ {a b r s : List Char}, (∀ c ∈ a, c.isDigi
     cases no
   | x :: a, y :: b, r, s, left, right, plain, plain', eq => by
     have eq : x :: (a ++ r) = y :: (b ++ s) := eq
-    obtain ⟨rfl, eq⟩ := List.cons.inj eq
+    obtain ⟨rfl, tail⟩ := List.cons.inj eq
     obtain ⟨rfl, rfl⟩ := digits_split (fun c h => left c (List.mem_cons_of_mem _ h))
-      (fun c h => right c (List.mem_cons_of_mem _ h)) plain plain' eq
+      (fun c h => right c (List.mem_cons_of_mem _ h)) plain plain' tail
     exact ⟨rfl, rfl⟩
 
 private theorem rest_plain (l : List Nat) : ∀ c, ((l.flatMap fun r => ',' :: ' ' :: (toString r).toList) ++
@@ -229,7 +230,7 @@ private theorem scope_add (keeps : Tree → SPos → List (String × String)) : 
         have := scope_add keeps rest ss' (b ++ [h, k]) i (boundIn s' k (b ++ [h, k]) ++
           (keeps s' (b ++ [h]) ++ letsBefore ss b 0 h env)) even at_ x mem
         rw [List.append_assoc] at this
-        simp only [there, block]
+        simp only [block]
         exact this
 
 section Scope
@@ -284,9 +285,9 @@ theorem roots_apart (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns
     have := (List.cons.inj (List.append_cancel_left e)).1
     omega
   · unfold rootsBefore at mem
-    obtain ⟨e, mem, rfl⟩ := List.mem_map.1 mem
-    rcases scope_where (fun s q e mem => ?_) b fn.body [] i _ even e mem with mem | ⟨z, h, t, eq, apart⟩
-    · obtain ⟨p, param, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨e, inner, rfl⟩ := List.mem_map.1 mem
+    rcases scope_where (fun s q e mem => ?_) b fn.body [] i _ even e inner with outer | ⟨z, h, t, eq, apart⟩
+    · obtain ⟨p, param, rfl⟩ := List.mem_map.1 outer
       exact param_binder reads hf (List.mem_reverse.1 param) _ _ same
     · exact other z h t eq (apart j (Nat.le_of_lt lt))
     · dsimp only at mem
@@ -393,7 +394,9 @@ theorem started_quiet (reads : StateReading src prm sp bound) (hf : fn ∈ src.f
       | none => rootsBefore fn a.1.1
     else pointScopeBy posInfo fn a.1.1 a.1.2) by
     have has := List.contains_iff_mem.2 this
-    simpa using has
+    intro no
+    rw [Bool.not_eq_true'] at no
+    exact Bool.noConfusion (has.symm.trans no)
   rcases goes with ⟨j, lt, eq⟩ | ⟨k, t, y, ck', eq, there, spawn, site⟩
   · rw [eq]
     simp only [BEq.rfl, ↓reduceIte]
@@ -415,7 +418,15 @@ theorem started_quiet (reads : StateReading src prm sp bound) (hf : fn ∈ src.f
       rw [Formed.stmtAt_snoc b fn.body k even, block]
       exact there
     have point : pointScopeBy posInfo fn (b ++ [k]) 5 = siteScope fn (b ++ [k]) y := by
-      simp [pointScopeBy, posInfo, at', spawn, leavePhase]
+      have again : spawnBinding? t.stmt = some (y, ck') := by
+        obtain ⟨_, _, _, _, shape, _⟩ := SourceStarts.binding_shape spawn
+        have same : t.stmt.stmt = t.stmt := by
+          rw [shape]
+          rfl
+        rw [← spawn]
+        unfold spawnBinding?
+        rw [same]
+      simp [pointScopeBy, posInfo, at', again, leavePhase]
     simp only [show ((5 : Nat) == 0) = false by decide, Bool.false_eq_true, ↓reduceIte, point]
     unfold siteScope
     rw [List.dropLast_concat, List.getLast?_concat, Option.getD_some]

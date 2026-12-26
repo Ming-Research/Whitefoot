@@ -41,7 +41,7 @@ theorem call_operands {σ : StateSetting} {src : Source} {prm : RowParams} {sp :
     unfold operandsOf
     rw [kids]
     rfl
-  have own := S.own _ (by rw [kids]; exact List.mem_cons_self) (show "call" ∈ exprNames by decide)
+  have own := S.own (.node "call" ck) (by rw [kids]; exact List.mem_cons_self) (show "call" ∈ exprNames by decide)
   refine ⟨own, ?_, fun a ha => ?_⟩
   · rw [shape]
     exact typed (Listed.trees_atom own (.inr rfl))
