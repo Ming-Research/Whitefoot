@@ -73,10 +73,10 @@ theorem Owned.numberAt_admits (w : Owned) (i : Nat) (z : Int) :
     | int b s n =>
       show Option.any (offsetBelow z) (if 0 ≤ n then some n.toNat else none) = decide (0 ≤ z ∧ z < n)
       by_cases h : 0 ≤ n
-      · rw [if_pos h]
+      · rw [ite_eq_left h]
         show decide (0 ≤ z ∧ z.toNat < n.toNat) = _
         exact decide_eq_decide.2 (by omega)
-      · rw [if_neg h]
+      · rw [ite_eq_right h]
         exact (decide_eq_false (by omega)).symm
     | _ => rfl
 
@@ -110,7 +110,7 @@ theorem MeasureCell.read_admits {cells : List MeasureCell} {cap : Option Nat} {p
       !cells.contains .capConstant || decide (z.toNat < m))) (fun n => ?_) (admit _ rfl)
     show offsetBelow z (if cells.contains .capConstant = true then (cap.map (min n)).getD n else n) = _
     by_cases const : cells.contains .capConstant = true
-    · rw [if_pos const, const]
+    · rw [ite_eq_left const, const]
       cases cap with
       | none => exact whole n
       | some m =>
@@ -118,7 +118,7 @@ theorem MeasureCell.read_admits {cells : List MeasureCell} {cap : Option Nat} {p
         apply Bool.eq_iff_iff.2
         simp only [Bool.and_eq_true, decide_eq_true_eq]
         omega
-    · rw [if_neg const, Bool.eq_false_iff.2 const]
+    · rw [ite_eq_right const, Bool.eq_false_iff.2 const]
       cases cap <;> exact whole n
   | _ => exact absurd len (by decide)
 
@@ -399,8 +399,8 @@ theorem slot_below (t : Ty) (w : Owned) (z : Int) : I.slot (.owned t) w z =
     | some n =>
       simp only [Bool.false_eq_true, ↓reduceIte, Option.bind_some, Option.any_some]
       by_cases h : 0 ≤ z ∧ z.toNat < n
-      · rw [if_pos h, if_pos (show offsetBelow z n = true from decide_eq_true h)]
-      · rw [if_neg h, if_neg fun e : offsetBelow z n = true => h (of_decide_eq_true e)]
+      · rw [ite_eq_left h, ite_eq_left (show offsetBelow z n = true from decide_eq_true h)]
+      · rw [ite_eq_right h, ite_eq_right fun e : offsetBelow z n = true => h (of_decide_eq_true e)]
 
 /-- Two values whose lengths admit the same offsets, and whose other words are
 alike, have one slot for an offset [WIN-1]. -/
