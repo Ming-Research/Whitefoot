@@ -178,7 +178,7 @@ def heldType (st : State σ) (us : List ReadUse) (ask : List Stated → Stated �
     (heldType st us ask bs gs t).bind fun ty => (σ.element ty).bind fun el =>
       let ks := ((heldType st us ask bs gs i).map fun e => heldRels σ e i).getD []
       let len := lenBelow σ ty t
-      if ask (knownAt bs gs ks) (inScope bs gs (.cmp .le (.lit 64 false 0) i)) &&
+      if σ.selectsElement ty && ask (knownAt bs gs ks) (inScope bs gs (.cmp .le (.lit 64 false 0) i)) &&
           ask (knownAt bs gs (len.1 ++ ks)) (inScope bs gs (.cmp .lt i len.2)) then some el else none
   | _ => none
 

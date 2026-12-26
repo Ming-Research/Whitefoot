@@ -1034,14 +1034,17 @@ def ranged (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [elem
 #guard !derived (ranged 1) (Elements.every hi 4)
 #guard !derived (ranged 1) (Elements.every lo 5)
 #guard (ranged 2).WellFormed && derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-/-- `bump(p: &ws[i]);` in two branches. -/
+/-- `bump(p: &ws[i]);` in two branches. The type of `ws[i]` carries `lo <= hi`, so
+`lo <= 5` still follows after each call. That relation is lost at the second join
+(`limit`, #2093), and only a bound below the entry's is false. -/
 def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinuation stSetting st
     { call "bump" "p" "ri" .pair with result := s!"b{i}", site := s!"call{i}" }) id st) ((ranged 0).applyAll [.form "ri" "ws" [.index "vi"] (.ref .pair) none])
 #guard derived calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-#guard !derived calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard limit calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard !derived calls (.rel (le (lo (at_ "ws" "i")) (lit 4)))
 #guard derived calls (Elements.every hi 5)
 #guard !derived calls (Elements.every hi 4)
-#guard !derived calls (Elements.every lo 5)
+#guard !derived calls (Elements.every lo 4)
 #guard derived (ranged 2) (Elements.every hi 5)
 #guard !derived (ranged 2) (Elements.every hi 4)
 #guard derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))

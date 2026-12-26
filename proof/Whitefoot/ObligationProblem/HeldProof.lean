@@ -596,7 +596,8 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
     · next hc =>
       have hel : el = ty := Option.some.inj h
       subst hel
-      rw [Bool.and_eq_true] at hc
+      rw [Bool.and_eq_true, Bool.and_eq_true] at hc
+      obtain ⟨⟨whole, hc1⟩, hc2⟩ := hc
       have H := heldType_held laws hm hsrc hask hbs t ty0 h0
       have hks : InScope f bs gs fun g => ∀ r ∈ ((heldType st us ask bs gs i).map fun e => heldRels σ e i).getD [],
           evalRel σ.toRelSetting g r = some true := by
@@ -605,9 +606,9 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
           refine InScope.of_all hbs fun g r hr => ?_
           simp at hr
         | some e => exact (heldType_held laws hm hsrc hask hbs i e hi).mono fun g hg => heldRels_true laws hg
-      have a1 := inScope_true (hask _ _ (knownAt_owed hks) hc.1)
+      have a1 := inScope_true (hask _ _ (knownAt_owed hks) hc1)
       have a2 := inScope_true (hask _ _ (knownAt_owed ((H.and hks).mono fun g hg r hr =>
-        (List.mem_append.1 hr).elim (lenBelow_held laws hg.1 he r) (hg.2 r))) hc.2)
+        (List.mem_append.1 hr).elim (lenBelow_held laws hg.1 he r) (hg.2 r))) hc2)
       refine ((H.and a1).and a2).mono fun g hg => ?_
       obtain ⟨⟨H, a1⟩, a2⟩ := hg
       obtain ⟨z, hz, hz0⟩ := below_int a1
@@ -615,7 +616,7 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
       obtain ⟨n, hn, _⟩ := laws.measure_present ty0 "len" w ht (laws.element_len ty0 el he)
       have hl := lenBelow_val laws hr ho hn
       have hzn : z < n := by simpa [evalRel, hz, hl, Cmp.eval] using a2
-      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty0 el w z n ht he hn hz0 hzn)
+      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty0 el w z n ht he whole hn hz0 hzn)
       have hp : (ObservationStep.index z).part σ w ty0 = some (σ.toRelSetting.slotPath ty0 k, el) := by
         simp only [ObservationStep.part, he, hk]
       obtain ⟨w', ha⟩ := Option.isSome_iff_exists.1 (laws.part_present ty0 el w (.index z) _ ht hp)
