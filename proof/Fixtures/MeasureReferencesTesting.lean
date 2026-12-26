@@ -214,7 +214,7 @@ def ofState (e : Ev T) : Lowered :=
       locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref), ("r", "u64", .ref), ("t", "u64", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.formRef "r" (via "v" [.measure Layout.len])] [3],
         nd [e] [4],
         nd [.pop (via "v") "t"] [5],

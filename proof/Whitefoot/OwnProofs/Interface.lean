@@ -297,20 +297,18 @@ def ownersLive (store : Store) (b : Body Ty) (act : ActId) (holes releasing : Li
 
 /-- The new binder at a begin waits for this object. No other control
 defers a content check past the row. -/
-def Control.waitingBinder {P : Type} (ctl : Control P) (node : Node Ty) : Option (String × Place) :=
+def Control.waitingBinder {P : Type} (ctl : Control P) (node : Node Ty) : List (String × Place) :=
   match ctl with
-  | .atomicBegin o .. =>
+  | .atomicBegin o hd _ =>
     match node.evs with
-    | [.atomicBegin x ..] => some (x, ⟨.state o, []⟩)
-    | _ => none
-  | _ => none
+    | [.atomicBegin x _ g] => (x, ⟨.state o, []⟩) :: (g.beside.zip hd.beside).map fun ((y, _), i) => (y, ⟨.state i, []⟩)
+    | _ => []
+  | _ => []
 
-/-- Only the new binder can defer the fit of the captured object. This
+/-- Only the new binders can defer the fit of the captured objects. This
 list is used for referent contents alone, never ownership or effects. -/
-abbrev referentHoles (waiting : Option (String × Place)) (name : String) (holes : List Place) : List Place :=
-  match waiting with
-  | none => holes
-  | some (x, q) => if x == name then q :: holes else holes
+abbrev referentHoles (waiting : List (String × Place)) (name : String) (holes : List Place) : List Place :=
+  (waiting.filterMap fun (x, q) => if x == name then some q else none) ++ holes
 
 /-- Whether the frame of activation `act` agrees with the analysis's state
 `a` at a node of body `b`, in a store and a trace, but at the places `holes`
@@ -334,7 +332,7 @@ Only a begin's row result supplies `waiting`. A waiting machine checks
 ordinary agreement with the state on entry to the node. -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty)
-    (waiting : Option (String × Place) := none) :
+    (waiting : List (String × Place) := []) :
     Bool :=
   fitsIn tc store b act holes a &&
   ownersLive store b act holes releasing a &&
@@ -2078,6 +2076,9 @@ def CoveringSelection (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : 
 
 /-- One of two roots is a reference parameter's referent and the other the
 state an atomic statement of the body opens. -/
+def StatesBeside (b : Body Ty) (p q : SRoot) : Prop :=
+  ∃ x y, p = .state x ∧ q = .state y ∧ x ∈ b.atomicBinders ∧ y ∈ b.atomicBinders ∧ b.decl? x ≠ b.decl? y
+
 def ParameterBesideState (p q : SRoot) : Prop :=
   (∃ name binder, p = .refParam name ∧ q = .state binder) ∨
     ∃ name binder, p = .state binder ∧ q = .refParam name
@@ -2109,7 +2110,7 @@ def RowComparisons (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : Act
       ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
         CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
         (Query.apart r s).holds c.tc val entry act = true) ∨
-      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root))
+      ((ParameterBesideState p.root q.root ∨ StatesBeside c.body p.root q.root) ∧ RootsBeside entry now act p.root q.root))
 
 def Sel.missesBase (x y : Sel) : Prop :=
   ∀ w ∈ x.places, ∀ b ∈ y.base?, w.covers b = false

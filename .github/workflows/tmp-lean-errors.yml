@@ -1,4 +1,4 @@
-# Temporary (W1980): lists the Lean errors of every module in one run, going on
+# Temporary (W2125 trial): lists the Lean errors of every module in one run, going on
 # past modules that have errors. Removed before the work is handed in.
 name: tmp-lean-errors
 on:
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: lean-errors-w1980
+          name: lean-errors-w2125
           path: ${{ runner.temp }}/state
           compression-level: 1
           retention-days: 4

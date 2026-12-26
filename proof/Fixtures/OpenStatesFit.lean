@@ -72,7 +72,7 @@ def opened (inside : Ev T) (callees : List (Body T)) : Lowered :=
   { prog := { locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)]
               nodes := [
                 nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-                nd [.atomicBegin "v" (B "h") []] [2],
+                nd [.atomicBegin "v" (B "h") {}] [2],
                 nd [inside] [3],
                 nd [.atomicEnd "v"] [4],
                 nd [.scopeExit [["v"]]] [5],

@@ -378,8 +378,9 @@ def evAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty 
   | .join => []
   | .joinOne _ => []
   | .handle _ h => resolveAccesses kw c st h ++ [⟨.read, resolve st h, false, some h, none⟩]
-  | .atomicBegin x h _ =>
-    resolveAccesses kw c st h ++ [⟨.read, resolve st h, false, some h, none⟩, ⟨.write, [bindingLoc x], false, none, none⟩]
+  | .atomicBegin x h g =>
+    ((g.named x h).flatMap fun (_, q) => resolveAccesses kw c st q ++ [⟨.read, resolve st q, false, some q, none⟩]) ++
+      (g.named x h).map fun (y, _) => ⟨.write, [bindingLoc y], false, none, none⟩
   | .atomicEnd _ => []
 
 /-- The accesses of a node's events from the one at index `k` on, each judged
@@ -803,7 +804,7 @@ def Ev.names : Ev Ty → List String
   | .join => []
   | .joinOne x => [x]
   | .handle x h => x :: h.root.name?.toList
-  | .atomicBegin x h g => x :: h.root.name?.toList ++ g.flatMap fun q => q.root.name?.toList
+  | .atomicBegin x h g => ((g.named x h).flatMap fun (y, q) => y :: q.root.name?.toList) ++ g.guard.flatMap fun q => q.root.name?.toList
   | .atomicEnd x => [x]
 
 /-- The reference variables whose loop-head identities (`Sym.header`) the
@@ -1240,10 +1241,11 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
       tc.handle th && (tc.state th).isSome && (tx == th || readOnlyHandleOf tc tx th)
     | _, _ => false
   | .atomicBegin x h g =>
-    match b.decl? x, b.placeTy tc h with
-    | some (tx, .ref), some th =>
-      tc.handle th && tc.state th == some tx && g.all (stepsTyped tc b) && g.all (layoutTyped tc b)
-    | _, _ => false
+    ((g.named x h).all fun (y, q) =>
+      match b.decl? y, b.placeTy tc q with
+      | some (tx, .ref), some th => tc.handle th && tc.state th == some tx
+      | _, _ => false) &&
+      g.guard.all (stepsTyped tc b) && g.guard.all (layoutTyped tc b)
   | .start f args dest =>
     match prog[f]? with
     | some cb =>
@@ -1265,7 +1267,7 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
 
 /-- The places an atomic statement's guard reads, through its binding. -/
 def Ev.guardPlaces : Ev Ty → List (RPlace Ty)
-  | .atomicBegin _ _ g => g
+  | .atomicBegin _ _ g => g.guard
   | _ => []
 
 /-- Whether the symbol of each key step a place writes is captured from a
@@ -1472,9 +1474,9 @@ def Body.isRefParam (b : Body Ty) (x : String) : Bool :=
 
 /-- The bindings of a body's atomic statements. -/
 def Body.atomicBinders (b : Body Ty) : List String :=
-  b.nodes.flatMap fun node => node.evs.filterMap fun
-    | .atomicBegin x _ _ => some x
-    | _ => none
+  b.nodes.flatMap fun node => node.evs.flatMap fun
+    | .atomicBegin x h g => (g.named x h).map (·.1)
+    | _ => []
 
 /-- Whether a node is the end of the atomic statement whose binding is `x`,
 and nothing else. -/
@@ -1582,7 +1584,7 @@ def Body.atomicsFormed (b : Body Ty) : Bool :=
         (match node.evs with
          | [.atomicEnd x] =>
            node.back.isNone && !node.succ.isEmpty &&
-             node.succ.all fun k => ((b.nodes[k]?).map (·.exitsAlone x)).getD false
+             node.succ.all fun k => (b.statementBinders x).all fun y => ((b.nodes[k]?).map (·.exitsAlone y)).getD false
          | _ => true) &&
         binders.all fun x =>
           !node.evs.any (fun e =>
@@ -1590,7 +1592,9 @@ def Body.atomicsFormed (b : Body Ty) : Bool :=
             | .scopeExit scopes => scopes.flatten.contains x
             | _ => false) ||
           (node.exitsAlone x && (backPreds b j).isEmpty &&
-            (preds b j).all fun i => ((b.nodes[i]?).map (·.endsAtomic x)).getD false)
+            (preds b j).all fun i => ((b.nodes[i]?).map fun n => match n.evs with
+              | [.atomicEnd y] => (b.statementBinders y).contains x
+              | _ => false).getD false)
 
 /-- Whether a program has the form part L2's construct table gives it: every
 reached node is formed (`programNodesFormed`), every edge of every body is the
@@ -1694,6 +1698,7 @@ def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (b : Body Ty)
     | .refParam x, .constant c => besideConst x p c
     | .constant c, .refParam y => besideConst y q c
     | .refParam x, .state s | .state s, .refParam x => b.isRefParam x && b.atomicBinders.contains s
+    | .state s, .state u => b.atomicBinders.contains s && b.atomicBinders.contains u && b.decl? s != b.decl? u
     | _, _ => false
 
 /-- Whether a written path is structural: its place's declared type has
@@ -1738,7 +1743,7 @@ They are accesses of the statement and none of the row that begins it, so
 def Ev.guardAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
   | .atomicBegin x h g =>
     let inside := (evStep c st (.atomicBegin x h g)).1
-    g.flatMap fun p => resolveAccesses kw c inside p ++ [⟨.read, resolve inside p, false, some p, none⟩]
+    g.guard.flatMap fun p => resolveAccesses kw c inside p ++ [⟨.read, resolve inside p, false, some p, none⟩]
   | _ => []
 
 /-- Whether every function's effect row covers what its body reaches through
@@ -1997,12 +2002,12 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
      | some (.handle x h) => dest == Place.binding act x && handleNames o h && next n
      | _ => false)
   | .atomicBegin o hd n =>
-    -- An event of this chapter binds one state, so a statement that names a
-    -- state beside its target realizes no node.
-    (rels.isEmpty && hd.beside.isEmpty) &&
+    rels.isEmpty &&
     (match evs.getLast? with
-     | some (.atomicBegin x h _) =>
-       store.root? (.binding act x) == some (.ref ⟨.state o, []⟩) && handleNames o h && next n
+     | some (.atomicBegin x h g) =>
+       (store.root? (.binding act x) == some (.ref ⟨.state o, []⟩) && handleNames o h &&
+         (g.beside.length == hd.beside.length && (g.beside.zip hd.beside).all fun ((y, q), i) =>
+           store.root? (.binding act y) == some (.ref ⟨.state i, []⟩) && handleNames i q)) && next n
      | _ => false)
   | .atomicEnd n =>
     rels.isEmpty &&
@@ -2685,8 +2690,8 @@ compares with the handle the statement read [SHARE-2]. -/
 def atomicBindMatches (act : ActId) (evs : List (Ev Ty)) (r : Root) (ts : List Place) (base : RefSupport) :
     Bool :=
   match evs.getLast? with
-  | some (.atomicBegin x _ _) =>
-    r == .binding act x && base == ⟨none, []⟩ &&
+  | some (.atomicBegin x h g) =>
+    ((g.named x h).any fun (y, _) => r == .binding act y) && base == ⟨none, []⟩ &&
       (match ts with
        | [⟨.state _, []⟩] => true
        | _ => false)
@@ -2697,8 +2702,8 @@ even when the store still holds the same reference from an earlier visit.
 This binding has no written formation path in the source captures. -/
 def atomicBindingRecorded (act : ActId) (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
   match evs with
-  | [.atomicBegin ..] => rows.any fun
-    | .refBind r ts base => atomicBindMatches act evs r ts base
+  | [.atomicBegin x h g] => (g.named x h).all fun (y, _) => rows.any fun
+    | .refBind r ts base => r == .binding act y && atomicBindMatches act evs r ts base
     | .access .. => false
   | _ => true
 

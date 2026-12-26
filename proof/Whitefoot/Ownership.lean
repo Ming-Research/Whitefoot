@@ -53,6 +53,18 @@ inductive Arg (Ty : Type) where
   | ref (p : RPlace Ty)
 
 -- spec WIN-2 0df6d2cbf794f1ef
+/-- What an atomic statement's begin has besides its target: the places its
+guard reads, and the bindings of the states beside the target with the places
+of their handles, `before` of them written before the target [SHARE-2]. -/
+structure AtomicHead (Ty : Type) where
+  guard : List (RPlace Ty) := []
+  beside : List (String × RPlace Ty) := []
+  before : Nat := 0
+
+/-- Every binding of a statement with its handle's place, in written order. -/
+def AtomicHead.named {Ty : Type} (g : AtomicHead Ty) (x : String) (h : RPlace Ty) : List (String × RPlace Ty) :=
+  g.beside.take g.before ++ (x, h) :: g.beside.drop g.before
+
 /-- One event of a node, as chapter 7 judges it.
 
 - `init x s`: an own-mode binding of the enclosing scope is initialized.
@@ -140,7 +152,7 @@ inductive Ev (Ty : Type) where
   | join
   | joinOne (x : String)
   | handle (x : String) (h : RPlace Ty)
-  | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
+  | atomicBegin (x : String) (h : RPlace Ty) (g : AtomicHead Ty)
   | atomicEnd (x : String)
 
 /-- A node of the structural graph: its events, its forward successors, the

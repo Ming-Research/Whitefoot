@@ -28,7 +28,7 @@ def handleCycle (stored : Bool) : Lowered := { prog := [
       nd [.share "h" (.leaf (lit (.agg false 0 .nil))) "Link"] [1],
       nd [.handle "g" (B "h")] [2],
       nd [.init "x" (if stored then .agg false 1 [mv (B "g")] else .leaf (lit (.agg false 0 .nil)))] [3],
-      nd [.atomicBegin "v" (B "h") []] [4],
+      nd [.atomicBegin "v" (B "h") {}] [4],
       nd [.swap (via "v") (B "x")] [5],
       nd [.atomicEnd "v"] [6],
       nd [.scopeExit [["v"]]] [7],

@@ -358,7 +358,7 @@ def inState (late : Bool) : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (.emptyMap 0))) "Map<u8>"] [1],
         nd [.init "keys" (.leaf (lit twoKeys.owned))] [2],
-        nd [.atomicBegin "t" (B "h") []] [3],
+        nd [.atomicBegin "t" (B "h") {}] [3],
         nd [.formEntries "picked" (via "t") (B "keys") 9] [4],
         nd [borrow (lenOf "picked")] [5],
         nd [.assign (entryOf "picked") some7, .scopeExit []] [6]] ++

@@ -603,7 +603,7 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       .read q fun hv =>
         match hv with
         | .owned (.handle o) =>
-          match g.mapM (guardPlace x o) with
+          match g.guard.mapM (guardPlace x o) with
           | some ps =>
             .write (Place.binding act x) (.ref ⟨.state o, []⟩)
               (.finish (.atomicBegin o { test := fun _ => guardTest ps (L.guardOf fn x) } next))

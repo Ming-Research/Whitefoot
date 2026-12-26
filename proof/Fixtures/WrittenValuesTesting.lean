@@ -128,7 +128,7 @@ def exchangedState : Probe where
     locals := [("h", "Shared<Outer>", .own), ("x", "Inner", .own), ("v", "Outer", .ref)],
     nodes := [
       nd [.init "x" (.leaf (lit (strct [u 5]))), .share "h" (.leaf (lit (outer 1 2))) "Outer"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.swap (via "v" [.field 0]) (B "x"), .assign (B "x") (.leaf (lit (strct [u 6]))), .scopeExit []] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
@@ -364,7 +364,7 @@ def readsState : Probe where
       ("n", "u64", .own)],
     nodes := [
       nd [.init "s" (.agg false 0 [lit (full [u 1, u 2])]), .share "h" (.leaf (lit (outer 1 2))) "Outer"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.init "x" (.leaf (bare (via "v" [.field 0, .field 0]))),
         .init "n" (.leaf (bare (at_ "s" [.field 0, .measure Layout.len]))), .scopeExit []] [3],
       nd [.atomicEnd "v"] [4],
