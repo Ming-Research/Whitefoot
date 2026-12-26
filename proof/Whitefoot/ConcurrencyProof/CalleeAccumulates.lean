@@ -48,7 +48,7 @@ theorem Dead.accThrough {left : Bool} {eval : List Owned → Except String Owned
     {k : Held → Row Q} (dead : ∀ h, Dead (k h)) : Dead (accThrough left eval P E k) := by
   unfold Varied.accThrough
   split
-  · exact fun h => Dead.through (k := fun q => .read q fun o => graft (Varied.operated true eval k o) E)
+  · exact fun h => Dead.through (k := fun q => .read q fun o => Operand.graft (Varied.operated true eval k o) E)
       (fun _ o => Dead.graft (fun v => Dead.operated (fun _ => dead _) o v) E) h
   · exact Dead.graft (k := fun h => .read P (Varied.through fun q => .read q fun o => Varied.operated false eval k o h))
       (fun h w => Dead.through (k := fun q => .read q fun o => Varied.operated false eval k o h)
