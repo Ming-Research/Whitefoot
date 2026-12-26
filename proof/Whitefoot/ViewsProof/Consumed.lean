@@ -115,7 +115,7 @@ theorem argPlaces_made (c : Ctx T) (e : Ev T) :
 
 /-! ## The arguments -/
 
-variable [ContractReads K] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+variable [TypeSys T] [ContractReads K] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
 /-- The callee's parameter where chapter 7's event passes a reference. -/
 theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTyped tc bodies = true)
@@ -257,7 +257,7 @@ theorem arguments_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : c
     have at' := node_at va hb hn ca.view
     have whole := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).2
     rw [← at'.answers] at whole
-    unfold wholeCallOk at whole
+    unfold wholeCallOk accessesApart at whole
     have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by
       intro a ha
       rw [at'.cells]
@@ -326,7 +326,7 @@ theorem arguments_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : c
 
 /-! ## The exchanges -/
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 private theorem fold_exchange [Repr T] (c : Ctx T) (copy : Nat → Bool) : ∀ (evs : List (Ev T)) (k : Nat) (a : Bool)
     (st : AState T), a = true → (∀ x ∈ nodeOp11 c copy k st evs, x.2.accepts = true) →
     (evs.foldl (fun (acc : Bool × AState T) e => (acc.1 && exchangeKept c acc.2 e, (evStep c acc.2 e).1))
@@ -342,7 +342,7 @@ private theorem fold_exchange [Repr T] (c : Ctx T) (copy : Nat → Bool) : ∀ (
         (List.mem_append_left _ (List.mem_singleton.mpr rfl)))).2
     | _ => rfl
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- Where OP-11 admits every exchange of a program, each keeps its targets
 equal or disjoint. -/
 theorem exchanges_kept [Repr T] {copyAt : Nat → Nat → Nat → Bool}
