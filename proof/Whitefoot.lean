@@ -1334,6 +1334,7 @@ import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
