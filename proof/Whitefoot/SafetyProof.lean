@@ -166,7 +166,7 @@ theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w s
     (h : ContextPremises w src env) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
     StatementsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
   StatementStops.statementStops_never (R := w.realized src env)
-    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
+    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts)
     (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
     (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
 
@@ -176,7 +176,7 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
     (h : ContextPremises w src env) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
     GuardsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
   StatementStops.guardStops_never (R := w.realized src env)
-    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
+    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts)
     (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
     (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
     own.transfers own.named
@@ -193,7 +193,7 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
-  rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites h.follow texts reach
+  rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts reach
       (noMemberWaits choice h free reach s) stuck owner with statement | guard | reduce
   · exact statementsDefined accepts own h texts free m s why reach stuck statement
   · exact guardsDefined accepts own h texts free m s why reach stuck guard
@@ -220,7 +220,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
-    exact (siteCode_stops (c := R.code src) (sourceJudged accepts) h.contexts.sites h.contexts.follow h.rows.texts reach
+    exact (siteCode_stops (c := R.code src) (sourceJudged accepts) h.contexts.sites
+      (sitesFollow_of_formed h.contexts.sites) h.rows.texts reach
       (noMemberWaits choice h.contexts free reach s) stuck).1 owner
   | some o =>
     cases o with

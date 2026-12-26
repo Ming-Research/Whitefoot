@@ -112,6 +112,12 @@ proved of it and which are open. Every statement that needs one takes
 | `measures` | a measure's facts hold of the value it measures | L3 |
 | `const_bounds` | a named const's bounds hold its folded value | L3 |
 | `parts_distinct` | two steps that name one part of a value are one step, so a write at one offset leaves every other element as it was | L3 |
+| `run_slots` | A type a run is formed of has its slots at the part `Layout.slots`. A type that forms ranges has the slot of an offset at that offset, in every value and in the cell L4 reads (TYPE-12, WIN-1). | L3 |
+| `slots_aligned` | Where two contents hold the same in the words an offset's slot is found from, the offsets that select a slot in both select one slot exactly where they are equal, whatever the two lengths are. | L3 |
+| `support_beside_len` | The words an offset's slot is found from lie apart from the word of the length, which only bounds the offsets. | L3 |
+| `slot_within_both` | An offset below the lengths of two contents that hold the same in the words its slot is found from selects one slot in both (WIN-1). | L3 |
+| `window_parts` | `next` and `free` hold the slot of no offset below the length, and `last` that of the greatest alone (WIN-2). | L3, with L6's selector interpretation |
+| `row_keeps` | An operation table row that does not write a window it is passed whole leaves it an aggregate of its variant and number of parts, with every layout word and every part a step reaches as it was but where its record's effect row writes (OP-17, EFF-1), and an offset below both lengths reaches a part before and after. `rowRefs` says which parameter names which window. | L5, with L6's effect rows |
 | `part_present` | a value of a type holds a value at each part a step reaches | L3 |
 | `slot_inside` | in a value of a type whose subscript selects one element (`selectsElement`), each offset below the measure `len` selects a slot. The `len` of `Segments` counts segments, which may be empty | L3 |
 | `equal_values` | two values of an equality type are equal where the steps into fields and payload fields reach all they hold, no part having elements, and find the same variants and integers | L3 |
@@ -827,6 +833,9 @@ the nearest good instance.
 | `StateLaws.theory_sound` and `sup_holds` ask only of frames with `ConstantsRead` | the laws themselves | `FoldedConst` |
 | `CallInfo.formedIn`: the result is new and no node has a name the continuation gives | `CallContinuationCovered` | `ResultTaken` |
 | `HeaderInfo.formedIn`: no node of the entering state has a name the header gives | `HeaderCoversEveryIteration` | `HeaderNameTaken` |
+| `Into.formedIn` (`HeaderInfo.keptByNexts`): each next-header input has the entering state's nodes, and its version of each formal's referent the loop does not write; and the entering state has each formal's referent root | `SiteStepsTaken` over a loop's back edge | `HeaderInputs` (`Fixtures/HeaderInputsTesting.lean`) |
+| `Into.formedIn` (`State.knownRooted`): each input of a join has each formal's referent root | `SiteStepsTaken` into a join | `JoinInputs` (`Fixtures/HeaderInputsTesting.lean`) |
+| `SymStep.join` and `SymRun.join` admit only a valuation that covers the arrival in the input's state, as a header's do | `SiteStepsTaken` into a join | none: the versions of an input's state follow the store under such a valuation alone |
 | `HeaderInfo.formedIn` requires the entering type at each root of each next-header input | `HeaderCoversEveryIteration` | `HeaderType` keeps the integer entry version and gives only the current version the pair type. Giving both versions that type failed the entry store check before the header in run 48962817370. |
 | `State.WellFormed`, `State.fresh`, `StateLaws.const_names`: no node has a named const's name | `UninhabitedBodyDerivesAll` (`factsHold_of_extends`) | `ConstNamedNode` |
 | `State.WellFormed` (`Stated.scoped`), `State.addRead`: no fact reads a bound variable before its binder | `UninhabitedBodyDerivesAll` (`factsHold_of_extends`) | `UnscopedBinder` |
@@ -1783,7 +1792,7 @@ and passed after the smallest fix, made as a commit of its own.
 | --- | --- | --- | --- | --- |
 | `PairedShapes` | `P unchanged` of an integer and an aggregate: `Owned.same` is false, so `bnot` of it holds in the source, while the `paired` relation of the two values had no truth value | `evalRel`'s `paired` arm (L7, `RelMeaning.lean`) is false of two values of different kinds | [`f8c50f481`](https://github.com/Ming-Research/Whitefoot/actions/runs/50831257604/job/156878798828) | [`d7c054842`](https://github.com/Ming-Research/Whitefoot/actions/runs/50831252215/job/156878779276) |
 | `RangeLength` | the rewrite reads a range's `len` as its captured length, of type `u64`, while the source's read has a type only where the referent's type has the measure `len`; a setting gave `pair` elements and no `len` | the law `element_len`: a type with elements has the measure `len` | [`9f02afa3e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836927335/job/156898598297) | [`0053ba82a`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836926061/job/156898590294) |
-| `RangeHeldElement` | a range element place holding a reference: the source's read through the range is defined with no value, while the projection holds nothing there | `ReadUse.available` and `ReadUse.selectionAgrees` require each element place of a range to hold an owned value or nothing | [`3f4f153f3`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836932305/job/156898615128) | [`a7aa01c1e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836936887/job/156898631238) |
+| `RangeHeldElement` | a range element place holding a reference: the source's read through the range is defined with no value, while the projection holds nothing there | `ReadUse.selectionAgrees` requires each element place of a range to hold an owned value or nothing, and `ReadUse.available` a value of the element type (`ElementsHeld`, #2074) | [`3f4f153f3`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836932305/job/156898615128) | [`a7aa01c1e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836936887/job/156898631238) |
 | `BoundReferent` | a setting gave the integer type a referent, so formation accepted `i^` of a range clause's bound variable `i`, which the map rewrote as a value of the state while the source's bound variable has no referent | the law `int_no_referent` | [`c2756b5e2`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836949638/job/156898676807) | [`381439e25`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836942973/job/156898653938) |
 
 The float case of O3875 (`P unchanged` of a float compared bitwise before
@@ -3170,23 +3179,28 @@ acceptance derived them (`typeInvariantRejections`).
 its own, run in order or overlapped. The language has no such layer: a member
 is a statement of the activation that reached the site. So the entry of a member
 that is a call launched outside any other member is read as that activation's
-arrival at the statement, and its return as the point
-after the statement's call, which the symbolic code has already
+arrival at the statement, and its return as the point after the statement's
+call, or as the release of the call's results where the statement has one
+(`discardPhase`); the symbolic code has both already
 (`PointReading`, `SPt.of`); the record of its arrivals is that activation's
 (`recordKey`). The next such member goes on from what this one left. Its
 entry runs the statement's own row (`SiteCode.member_row`). The steps that only
-a site makes are `SiteStepsTaken` (#2024, open). Any other member runs its own
-rows in its own activation, and how this part reads it is #2117's.
+a site makes are `SiteStepsTaken`, proved in `DescribeProof/SiteReturns.lean`
+(#2024). Of a loop whose back edge follows a site's last member, the proof
+takes `HeaderPartsFollow` (#2128, open), which is of the symbolic code alone.
+Any other member runs its own rows in its own activation, and how this part
+reads it is #2117's.
 
 Members run in order add one fact to what other sources leave alone: whose
 activations a strand's frames read. A strand runs its own origin and that of
 each member it began in order, no other strand runs one of them, and the
 activation that reached a site waits below its members on the same stack
-(`SiteFramesStand`, #2024, open). `OthersAndAtomic` is proved once from it, for
-every execution in which no site's permission is taken (#2021). Two statements,
-one of the executions that reach no site and one of the others, were not kept:
-a machine keeps its members, so the first says nothing of any machine after a
-site, and the second would have proved it all again.
+(`SiteFramesStand`, proved in `DescribeProof/SiteFrames.lean`, #2024).
+`OthersAndAtomic` is proved once from it, for every execution in which no
+site's permission is taken (#2021). Two statements, one of the executions that
+reach no site and one of the others, were not kept: a machine keeps its
+members, so the first says nothing of any machine after a site, and the second
+would have proved it all again.
 
 Each field of the pieces is read at the three points a site adds. "As the
 statement" means that the point, the activation and the state read are those of
@@ -3210,7 +3224,7 @@ the plain statement, so the field asks what it asks of a program with no site.
 | `Reader.StartedHold`, in each field that gives it | as the statement | as the statement: the starts and the points in their reach are those of the activation that reached the site, and a member starts no call whose result a binding takes (`siteMember`) | as at the point after the statement's call, which stands in the same statement |
 | `ReadsThere.entry`, `.returns` | they name no frame, but activations and symbolic points | the same | the same |
 | `ReadsThere.enters`, `.goesOn`, `.invariants`; `JoinsTake.enters`, `.goesOn` | as the statement: the way there passes what lies before it | the first is no arrival; between two members of a site lies no header and no invariant (`runLength`) | says nothing: the way ends at the continuation, which no transfer reaches |
-| `JoinsTake.took` | as the statement | a join is asked of the machine's own point, and a member's takes none, so the record is unchanged | the same |
+| `JoinsTake.took` | as the statement | the first member's: no join is asked, since the activation stood at its statement already and that join's edge is on record. A later one's last point is a member's return, whose edge leads to this member's statement, so the join is asked of that statement (`joinPoint`, `member_record`) | no join is asked: the last point is the member's entry, a point of the same statement (`joinPoint`), or the release, which one edge alone goes to |
 | `JoinsTake.apart` | names no machine | the same | the same |
 | `SelectsReferences` | as the statement | the same: it speaks of a run that stands in the activation that reached the site | the same |
 | `SiteStepsTake.launches` | says nothing: it speaks of the machine after | the first member's: the reading is the one before, the hidden slots hold what they did, and no call is started | says nothing |
@@ -3222,9 +3236,10 @@ member's return as its last point: `FormsTake.arrives` leaves it out,
 way are those of the last statement's edge, of which `ReadsThere` and
 `JoinsTake` speak from the point after the call.
 
-`Fixtures/OverlapStates.lean` checks each step of four programs run in order
-against the acts of the symbolic code, and at every machine the row condition
-of `CallsTake` and `SiteFrames`.
+`Fixtures/OverlapStates.lean` checks each step of six programs run in order,
+with statements that release their results and without, against the acts of the
+symbolic code, and at every machine the row condition of `CallsTake` and
+`SiteFrames`.
 
 `siteRow` (`SourceSites.lean`) alone makes the control `.overlap`, over a
 `SourceSite`, whose members are adjacent statements of one block or the

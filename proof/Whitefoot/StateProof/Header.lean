@@ -443,7 +443,10 @@ theorem summaryAgreement_of_values {entering : State σ} {h : HeaderInfo} {w w' 
   have hnode : ∀ memo tyOf t ty, nodeContent σ w' memo tyOf ⟨h.summaryName r, .val (.ref [t]), ty⟩ =
       nodeContent σ w memo tyOf ⟨h.summaryName r, .val (.ref [t]), ty⟩ := by
     intro memo tyOf t ty
-    simp only [nodeContent, hsel, hown, hp]
+    have hg : ∀ t' : RefTarget, t'.given σ w' memo tyOf (h.summaryName r) =
+        t'.given σ w memo tyOf (h.summaryName r) := fun t' =>
+      given_congr t' (by rw [hp]) hown (fun _ _ => rfl) (fun _ _ => rfl)
+    simp only [nodeContent, hsel, hg]
   simp only [hs, hsel, htarget, hnode]
 
 /-- A valuation that keeps the header's versions and summaries keeps what the
