@@ -28,11 +28,12 @@ structure HeldRun where
   ofReference : Bool
   /-- Whether its path starts at the elements a range parameter captured. -/
   ofParameter : Bool
-  /-- Whether the target's path leads to storage that has elements. That of a
-  run a parameter was given does not: what the callee has of it is no storage. -/
+  /-- Whether the target's path leads to storage that has elements. Of the
+  elements a parameter captured it does not: no step names each of them. -/
   placed : Bool
   inSlots : Bool
-  /-- Whether the words of the length in place of the elements would lie so. -/
+  /-- Whether the path would lead to the words of the length in place of the
+  elements, and they would lie so. -/
   words : Bool
   deriving BEq, Repr
 
@@ -60,7 +61,7 @@ def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
             | _ => false
           ofParameter := t.projection.isSome && t.path.isEmpty
           placed := es.any fun q => (past q).any fun (el, _) => (σ.element el).isSome
-          inSlots := slotted es, words := slotted (es.map wordBeside) }
+          inSlots := slotted es, words := slotted (es.map wordBeside) && es.all fun q => (past (wordBeside q)).isSome }
     found.getD []
 
 /-- `heldRuns` at each point where an activation executes a row next. -/
