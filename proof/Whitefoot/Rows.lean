@@ -281,12 +281,20 @@ def SourcePt.inside (pt : SourcePt) : Option MemberAt :=
   | some (.launch _ _ w) => w
   | _ => none
 
+/-- The phase of the source's rows a point stands at. The point that launches a
+counted loop's iterations holds the range the loop's header read, and is that
+header, whose test chose the first iteration. -/
+def SourcePt.sourcePhase (pt : SourcePt) : Nat :=
+  match pt.caller with
+  | some (.launch (some _) _ _) => 2
+  | _ => pt.phase
+
 /-- The points of a member are statements of the activation that reached its
 site, read there: a call's own statement, and each statement of any other
 member, which runs in an activation of its own. -/
 instance : PointReading SourcePt where
   act pt own := pt.callAct?.getD ((pt.inside.map (·.base)).getD own)
-  statement pt := if pt.callAct?.isSome then { pt with phase := 0, caller := none } else { pt with caller := none }
+  statement pt := if pt.callAct?.isSome then { pt with phase := 0, caller := none } else { pt with phase := pt.sourcePhase, caller := none }
 
 /-- A point that is no member's is read in its frame's own activation, as
 itself. -/
@@ -294,7 +302,8 @@ theorem SourcePt.reading_plain {pt : SourcePt} (h : pt.caller = none) :
     (∀ own, PointReading.act pt own = own) ∧ PointReading.statement pt = pt ∧ pt.returnsMember = false := by
   obtain ⟨fn, pos, phase, caller⟩ := pt
   cases h
-  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, SourcePt.callAct?, SourcePt.inside]
+  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, SourcePt.callAct?, SourcePt.inside,
+    SourcePt.sourcePhase]
 
 /-- What a call of a function with no source body does on the machine: it
 enters the supplied definition at a point, which the code that links the

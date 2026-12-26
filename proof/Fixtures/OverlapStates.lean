@@ -7,6 +7,8 @@ import Whitefoot.ReadyArrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateAnswers
 import Whitefoot.DescribeStatements
+import Whitefoot.MemberView
+import Fixtures.DerivedSites
 
 /-!
 # The states of a program with an overlap site, executed in order
@@ -29,8 +31,13 @@ activation's. The checks here run programs with sites in order to their end:
   origins it runs, and the activation that reached a site waits below its
   members.
 
+- each arrival finds, at every binding of its activation, what the run of the
+  source without sites finds there, and every reference as valid, `differs`.
+
 The programs are the first overlap case, a site at the end of a conditional's
-arm, one that is a loop's body, and one in a function that a member calls.
+arm, one that is a loop's body, one in a function that a member calls, and
+those whose members are no calls: declarations, assignments, conditionals and
+the iterations of counted loops.
 The controls read a member in its own activation, begin the second member in
 the store before the first, alter a state, and count a strand's activations by
 its own number alone: each is refused.
@@ -129,18 +136,31 @@ section Steps
 
 variable {σ : StateSetting}
 
-/-- A code with sites, and the symbolic code of its source, with its states. -/
+/-- The member that ends at a point, where it is none that is a call. -/
+def memberEnd? (pt : SourcePt) : Option MemberAt :=
+  match pt.caller with
+  | some (.member w) => if pt.phase == memberReturnPhase then some w else none
+  | _ => none
+
+/-- A code with sites, and the symbolic code of its source, with its states,
+and how a machine of the run is read. -/
 structure Subject (σ : StateSetting) where
   code : SiteCode
+  view : Machine SourcePt → Machine SourcePt := Machine.view
+  /-- The points at which a strand stands between two statements of the source,
+  where no arrival is read. -/
+  between : SourcePt → Bool := fun pt => (memberEnd? pt).isSome || pt.phase == runLeavePhase
   F : FactsSpec σ
   states : List (SPt × State σ)
 
 def Subject.state (S : Subject σ) (p : SPt) : Option (State σ) := S.states.lookup p
 
-/-- An arrival of the run: its machine, with the records and the activations'
-witnesses there, whether it begins a site, and, where it is a callee's return,
-the store before the return and the value returned. -/
+/-- An arrival of the run: its machine, as it is and as it is read, with the
+records and the activations' witnesses there, whether it begins a site, which
+leaves its activation at the statement it was at, and, where it is a callee's
+return, the store before the return and the value returned. -/
 structure Visit where
+  raw : Machine SourcePt
   m : Machine SourcePt
   records : ArrivalState SourcePt
   strand : StrandId
@@ -175,24 +195,25 @@ def Subject.returned (S : Subject σ) (prev : Machine SourcePt) (a : StepArrival
   let f ← a.stepped
   let st ← prev.strand? a.strand
   match execRow st.reach (Code.rowAt S.code f.point f.act) prev.store [] with
-  | .ok _ _ (.ret [v]) => some (prev.store, v)
+  | .ok _ _ (.ret [v]) => some ((S.view prev).store, v)
   | _ => none
 
-/-- The run after one arrival into `m`, whose records are `records`. The
+/-- The run after one arrival into the machine `raw`. The
 witness of an activation goes along the edges of its statements: a site's
 beginning takes none, and a member's return is on the way along one, which the
 next arrival ends. -/
-def Subject.arrive (S : Subject σ) (records : ArrivalState SourcePt) (m : Machine SourcePt) (k : Carried)
-    (a : StepArrival SourcePt) : Carried :=
+def Subject.arrive (S : Subject σ) (raw : Machine SourcePt) (k : Carried) (a : StepArrival SourcePt) : Carried :=
+  let m := S.view raw
+  let records := arrivalsInto S.F.sym.joinOf S.F.sym.preds S.F.sym.opens k.records [a] m
   let act := a.frame.readAct
   let pt := a.frame.point
   let here := PointReading.statement pt
-  let launch := a.how == .enter && pt.caller.isSome
+  let launch := !pt.returnsMember && (k.wits.lookup act).any (·.last == here)
   let given := k.prev.bind fun prev => S.returned prev a
   let owed := (given.map fun x => (act, x.2)).toList ++ k.owed
   let old := (k.wits.lookup act).getD { last := here }
   let visit := fun (w : Wit) =>
-    ({ m, records, strand := a.strand, frame := a.frame, wit := w, launch, given } : Visit)
+    ({ raw, m, records, strand := a.strand, frame := a.frame, wit := w, launch, given } : Visit)
   let (w, problems) :=
     if launch || pt.returnsMember || (k.wits.lookup act).isNone then (old, [])
     else
@@ -207,10 +228,32 @@ def Subject.arrive (S : Subject σ) (records : ArrivalState SourcePt) (m : Machi
       | es, st => ({ old with last := here },
           [s!"{es.length} edges from {old.last.pos}, {old.last.phase} to {pt.pos}, {pt.phase}, state {st.isSome}"])
   { k with
+    records
     owed := if pt.returnsMember then owed else owed.filter (·.1 != act)
     wits := (act, w) :: k.wits.filter (·.1 != act)
     visits := k.visits ++ [visit w]
     problems := k.problems ++ problems }
+
+/-- The run after one arrival of a step from `prev`. Where the step ends an
+iteration of a counted loop, the source updates the binder and tests the range
+before it goes on, at points where no strand of the machine stands: they are
+read in the machine the iteration ended in and, where the step begins the next
+iteration or leaves the loop, in the machine it leads to. -/
+def Subject.passes (S : Subject σ) (prev : Option (Machine SourcePt)) (m : Machine SourcePt) (k : Carried)
+    (a : StepArrival SourcePt) : Carried :=
+  let ended := a.stepped.bind fun f => (memberEnd? f.point).bind fun w =>
+    if w.region.length % 2 == 0 then some (f, w) else none
+  let k := match ended, prev with
+    | some (f, w), some prev =>
+      let at_ := fun (f : Frame SourcePt) (phase : Nat) =>
+        ({ a with
+            frame := { f with point := { fn := w.fn, pos := w.region.dropLast, phase, caller := some (.member w) } }
+            how := .transfer, stepped := none } : StepArrival SourcePt)
+      let k := S.arrive prev k (at_ f 3)
+      if S.between a.frame.point || a.frame.point.pos == w.region.dropLast && a.frame.point.phase == 2 then k
+      else S.arrive m k (at_ a.frame 2)
+    | _, _ => k
+  if S.between a.frame.point then k else S.arrive m k a
 
 /-- The arrivals of the run in order. -/
 def Subject.run (S : Subject σ) : Carried :=
@@ -218,9 +261,7 @@ def Subject.run (S : Subject σ) : Carried :=
     let as := match k.prev with
       | none => startArrivals m
       | some prev => stepArrivals prev m
-    let records := arrivalsInto S.F.sym.joinOf S.F.sym.preds S.F.sym.opens k.records as m
-    let k := as.foldl (S.arrive records m) k
-    { k with prev := some m, records }
+    { as.foldl (S.passes k.prev m) k with prev := some m }
 
 variable [DecidableEq σ.Ty]
 
@@ -310,8 +351,8 @@ def Subject.steps (S : Subject σ) : List Passed := S.stepsFrom [] S.run.visits
 /-- Whether the row at an arrival that returns a value, by no call of its own,
 is at an end of the symbolic code that names the value; none at another row. -/
 def Subject.ends (S : Subject σ) (x : Visit) : Option Bool := do
-  let st ← x.m.strand? x.strand
-  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt S.code x.frame.point x.frame.act) x.m.store [] | none
+  let st ← x.raw.strand? x.strand
+  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt S.code x.frame.point x.frame.act) x.raw.store [] | none
   let p := SPt.of x.frame.point
   let own := S.value x x.wit
   return S.F.sym.exits.any fun e => { e.point with tag := "" } == p &&
@@ -334,6 +375,52 @@ def Subject.failures (S : Subject σ) : List String :=
       | some j => if ((S.read x).took j).isNone then [s!"{label x} took no edge of its join"] else []
       | none => []
 
+/-! ## Each arrival is the source's -/
+
+/-- What a run's arrival shows that the source's does not: a binding of the
+activation that holds otherwise, or whose reference is otherwise valid. -/
+structure Differs where
+  /-- `holds`, `valid`, or `path` where the two are at two statements. -/
+  what : String
+  name : String := ""
+  at_ : String
+  deriving BEq, Repr
+
+/-- What is held, whatever activation the binding of a place is of: the run
+with sites and the one without number the callees' activations otherwise. -/
+def anywhere : Option Held → Option Held :=
+  Option.map fun h => h.renamed fun
+    | .binding _ n => .binding ([], 0) n
+    | r => r
+
+/-- Where two arrivals differ at the bindings the source's activation has. -/
+def Visit.against (x source : Visit) : List Differs :=
+  let mine := ValidityDigest.ofTrace x.m.trace
+  let theirs := ValidityDigest.ofTrace source.m.trace
+  let of_ := fun (y : Visit) (n : String) => Root.binding y.frame.readAct n
+  let names := source.m.store.roots.filterMap fun
+    | (.binding a n, _) => if a == source.frame.readAct then some n else none
+    | _ => none
+  names.flatMap fun n =>
+    (if sameHeld (anywhere (x.m.store.get? ⟨of_ x n, []⟩)) (anywhere (source.m.store.get? ⟨of_ source n, []⟩)) then []
+      else [{ what := "holds", name := n, at_ := label x }]) ++
+    if mine.valid (of_ x n) == theirs.valid (of_ source n) then []
+    else [{ what := "valid", name := n, at_ := label x }]
+
+/-- Where the run differs from the run of the source without sites, arrival by
+arrival. The beginning of a site is compared with the arrival at its first
+statement, and a call member's return, which the source passes, with none. -/
+def Subject.differs (S : Subject σ) : List Differs :=
+  let plain := ({ S with code := ⟨S.code.base, []⟩ }.run.visits).toArray
+  let (n, found) := S.run.visits.foldl (init := (0, [])) fun (n, found) x =>
+    if x.frame.point.returnsMember then (n, found) else
+    let n := if x.launch then n else n + 1
+    let here := PointReading.statement x.frame.point
+    (n, found ++ match plain[n - 1]? with
+      | some y => if y.frame.point == here then x.against y else [{ what := "path", at_ := label x }]
+      | none => [{ what := "path", at_ := label x }])
+  found ++ if n == plain.size then [] else [{ what := "path", at_ := s!"{n} of {plain.size} arrivals" }]
+
 end Steps
 
 /-! ## The rows of a site, and whose activations the frames are -/
@@ -351,7 +438,7 @@ calls and evaluates them. -/
 def rowFailures (ms : List (Machine SourcePt)) (code : SiteCode) : List String :=
   let at_ := fun (f : Frame SourcePt) => s!"{f.point.fn} {f.point.pos}, {f.point.phase}"
   let entered := ms.flatMap fun m => (readyOf m).filterMap fun (s, f) =>
-    if f.point.caller.isSome && f.point.phase == 0 then
+    if f.point.callAct?.isSome && f.point.phase == 0 then
       match rowControl code m s f with
       | some c@(.call ..) =>
         if c.evaluatesArguments then none else some s!"nothing is said of the arguments at the entry {at_ f}"
@@ -401,22 +488,20 @@ def nestedText : String := text ["fn both(out: &u64, first: u64) -> result: unit
   ["  let one = 0_u64;", "  let two = 0_u64;", "  both(out: &one, first: 1_u64);", "  both(out: &two, first: 2_u64);",
    "  let sum = one +wrap two;"]
 
-/-- A program's code with the sites the judgment derives whose members are all
-call statements, and its symbolic code: a member that is none runs in an
-activation the symbolic code does not read yet (#2117). -/
-def subject (tree : Tree) : Subject (sourceStateSettingOf (typeDeclsOf tree)) :=
+/-- A program's code with the sites the judgment derives, or those written by
+hand, and its symbolic code. -/
+def subject (tree : Tree) (sites : Option (List SourceSite) := none) :
+    Subject (sourceStateSettingOf (typeDeclsOf tree)) :=
   let src := readSource tree
-  let calls := fun (s : SourceSite) => s.form == .run && (src.fn? s.fn).any fun f =>
-    s.positions.all fun p => (posInfo f p).any fun pi => callStatement DeclaredPlaces.params src pi.stmt
   let sym := DeclaredPlaces.symOf tree
-  { code := ⟨{ source := src, params := DeclaredPlaces.params }, (sitesOf DeclaredPlaces.params src).filter calls⟩,
+  { code := ⟨{ source := src, params := DeclaredPlaces.params }, sites.getD (sitesOf DeclaredPlaces.params src)⟩,
     F := { src, sym, derives := srcDerives, hist := fun _ => (), referent := referentBinding },
     states := Kernel.statesOf sym srcDerives }
 
-/-- The arrivals at the members of a program's sites. -/
+/-- The arrivals at the call members of a program's sites. -/
 def membersOf (visits : List Visit) : List (String × SPos × Nat) :=
   visits.filterMap fun x =>
-    if x.frame.point.caller.isSome then some (x.frame.point.fn, x.frame.point.pos, x.frame.point.phase) else none
+    if x.frame.point.callAct?.isSome then some (x.frame.point.fn, x.frame.point.pos, x.frame.point.phase) else none
 
 /-- What a member at a position passes. -/
 def member (fn : String) (p : SPos) : List (String × SPos × Nat) := [(fn, p, 0), (fn, p, memberReturnPhase)]
@@ -426,7 +511,8 @@ def checkOf {σ : StateSetting} [DecidableEq σ.Ty] (what : String) (S : Subject
     (members : List (String × SPos × Nat)) : List String :=
   let got := membersOf S.run.visits
   let ms := inOrder S.code
-  (S.failures ++ rowFailures ms S.code ++ frameFailures ms ++
+  (S.failures ++ S.differs.map (fun d => s!"{d.what} otherwise at {d.at_}: {d.name}") ++
+    rowFailures ms S.code ++ frameFailures ms ++
     if got == members then [] else [s!"the members passed are {got}"]).map (s!"{what}: " ++ ·)
 
 /-- The same, of the program a text spells. -/
@@ -445,6 +531,119 @@ def bothFrom (p : SPos) : List (String × SPos × Nat) :=
     check "a site that is a loop's body" loopText
       (member "main" [2, 0, 0] ++ member "main" [2, 0, 1] ++ member "main" [2, 0, 0] ++ member "main" [2, 0, 1]) ++
     check "a site in a member's callee" nestedText (bothFrom [2] ++ bothFrom [3])
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-! ## Members that are no calls -/
+
+/-- A program whose `main` calls `f` with a reference `r` to its local. -/
+def given (local_ row : String) (body : List String) : String :=
+  text ([s!"fn f(r: {row} \{"] ++ body ++ ["  return unit;", "}", ""]) [local_, "  f(r: &a);"]
+
+/-- A conditional that writes a local of its own through a reference to it,
+beside another conditional. -/
+def localText : String := text [] ["  let x = 0_u64;", "  let y = x;", "  if x == 0_u64 {", "    let k = 5_u64;",
+  "    let r = &k;", "    set r^ = 6_u64;", "    set x = k;", "  }", "  if y == 0_u64 {", "    let k = 7_u64;",
+  "    set y = k;", "  }"]
+
+/-- The same, where the function `store` writes through the reference. -/
+def lentText : String := text [] ["  let x = 0_u64;", "  let y = x;", "  if x == 0_u64 {", "    let k = 5_u64;",
+  "    let r = &k;", "    store(slot: r, value: 6_u64);", "    set x = k;", "  }", "  if y == 0_u64 {",
+  "    let k = 7_u64;", "    set y = k;", "  }"]
+
+/-- Two assignments through a reference parameter. -/
+def throughText : String :=
+  given (DerivedSites.array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+    ["  set r^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]
+
+open DerivedSites in
+/-- The programs, by what each shows. Each has a site. -/
+def programs : List (String × String) := [
+  ("two declarations", text [] ["  let x = 1_u64;", "  let y = 2_u64;"]),
+  ("two assignments", text [] ["  let x = 0_u64;", "  let y = x;", "  set x = 1_u64;", "  set y = 2_u64;"]),
+  ("two elements", text [] [array "a" 3, "  set a[0_u64] = 1_u64;", "  set a[1_u64] = 2_u64;"]),
+  ("two conditionals", text [] ["  let x = 0_u64;", "  let y = x;", "  if x == 0_u64 {", "    let k = 5_u64;",
+    "    set x = k;", "  }", "  if y == 0_u64 {", "    let k = 6_u64;", "    set y = k;", "  }"]),
+  ("a conditional that writes through a reference to its local", localText),
+  ("a conditional that lends its local to a function", lentText),
+  ("two elements through a reference parameter", throughText),
+  ("a run that ends a scope", text [] ["  let x = 0_u64;", "  let y = x;", "  if 0_u64 == 0_u64 {",
+    "    let k = 5_u64;", "    set x = k;", "    set y = k;", "  }"]),
+  ("a loop", text [] (array "a" 3 :: times 3 ["    set a[i] = i;"])),
+  ("a loop with a local", text [] (array "a" 4 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"])),
+  ("a loop over an empty range", text [] [array "a" 3, "  for (i in 2_u64..2_u64) {", "    set a[i] = 1_u64;", "  }",
+    "  let x = 1_u64;", "  let y = 2_u64;"]),
+  ("two loops, each a site inside a member", text []
+    ([array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"])),
+  ("a loop through a reference beside another", given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+    ([array "b" 3] ++ times 3 ["    set r^[i] = i;"] ++ times 3 ["    set b[i] = i;"]))]
+
+/-- What fails of a program, which is to have a site. -/
+def fails (what source : String) : List String :=
+  match DeclaredPlaces.treeOf source with
+  | none => [s!"{what}: the source has no tree"]
+  | some tree =>
+    let S := subject tree
+    if S.code.sites.isEmpty then [s!"{what}: no site"]
+    else checkOf what S (membersOf S.run.visits)
+
+#eval show IO Unit from do
+  let bad := programs.flatMap fun (what, source) => fails what source
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-! ### A reference that ended before the launch -/
+
+/-- Two statements after `r`'s referent is moved away, of which the first names
+`r` and does not use it. -/
+def movedText : String := text [] [DerivedSites.array "a" 3, "  let y = 0_u64;", "  let z = 0_u64;", "  let r = &a;",
+  "  let b = move a;", "  if y == 1_u64 {", "    let v = r^[0_u64];", "  }", "  set z = 3_u64;"]
+
+/-- How a reading of the run differs from the source, its site written by hand:
+the judgment of references refuses the use of `r`, so the states of the
+program are not asked. -/
+def movedDiffers (view : Machine SourcePt → Machine SourcePt) : Option (List Differs) :=
+  (DeclaredPlaces.treeOf movedText).map fun tree =>
+    { subject tree (some [{ fn := "main", first := [5], count := 2 }]) with view }.differs
+
+/-! ### Readings that are refused -/
+
+/-- The trace where the launch's binding of a given reference is the reaching
+activation's too. -/
+def keepsLaunch (m : Machine SourcePt) : Machine SourcePt :=
+  let base := fun (r : Root) => m.running.foldl (fun r x => x.2.asBase x.1 r) r
+  { m.view with
+    trace := m.view.trace.map fun e => { e with kind := match e.kind with
+      | .refBind r ts b => .refBind (base r) ts b
+      | k => k } }
+
+/-- The store under an exchange of other names. -/
+def exchanging (home : MemberAt → ActId → String → ActId) (m : Machine SourcePt) : Machine SourcePt :=
+  { m.view with
+    store := m.store.renamed fun r => m.running.foldr (fun x r => swapOwner x.2.base (home x.2 x.1) r) r }
+
+/-- Whether a reading of a program's run differs from the source, each time in
+one way at one of the bindings `names`, by their names in the source. -/
+def refusedFor (source what : String) (names : List String) (view : Machine SourcePt → Machine SourcePt) : List String :=
+  match DeclaredPlaces.treeOf source with
+  | none => ["a control's source has no tree"]
+  | some tree =>
+    let found := { subject tree with view }.differs
+    if found.isEmpty then [s!"a reading is not refused where {what} of {names} should differ"]
+    else (found.filter fun d => !(d.what == what && names.contains (d.name.takeWhile (· != '@')).toString)).map fun d =>
+      s!"a reading is refused for {repr d}, not for {what} of {names}"
+
+#eval show IO Unit from do
+  let bad :=
+    (if movedDiffers Machine.view == some [] then [] else
+      [s!"a reference that ended before the launch: {repr (movedDiffers Machine.view)}"]) ++
+    (match movedDiffers keepsLaunch with
+      | some (d :: ds) => (d :: ds).filterMap fun d =>
+        if d.what == "valid" && d.name.startsWith "r" then none else some s!"the launch's binding kept: {repr d}"
+      | _ => ["a trace that keeps the launch's binding is not refused"]) ++
+    refusedFor localText "holds" ["k", "r"] (fun m => { m with trace := m.view.trace }) ++
+    refusedFor localText "valid" ["r"] (fun m => { m.view with trace := m.trace }) ++
+    refusedFor localText "holds" ["x", "y"] (exchanging fun _ own _ => own) ++
+    refusedFor throughText "holds" [entryName "r"] (exchanging fun w own n =>
+      if (w.outer.any fun e => entryName e.1 == n) then own else w.home own n)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## The second member's entry, and the controls -/

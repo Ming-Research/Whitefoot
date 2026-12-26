@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      TARGETS: +Whitefoot.MemberView +Whitefoot.SiteLaunches +Whitefoot.RowReasons +Whitefoot.DescribeStatements +Fixtures.MemberProbe +Fixtures.OverlapStates
+      TARGETS: +Whitefoot.MemberView +Whitefoot.SiteLaunches +Whitefoot.RowReasons +Whitefoot.DescribeStatements +Whitefoot.DescribeProof.Complete +Whitefoot.DescribeProof.Compose +Whitefoot.SourceArguments +Fixtures.MemberProbe +Fixtures.OverlapStates
     steps:
       - uses: actions/checkout@v7
         with:
