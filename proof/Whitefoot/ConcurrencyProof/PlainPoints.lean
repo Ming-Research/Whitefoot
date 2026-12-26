@@ -46,7 +46,7 @@ theorem overlap_unrealized {P : Type} {tc : TypeCells Ty} {val : Valuation} {pro
 point goes on at plain points. -/
 theorem rows_plain {c : SiteCode} {env : Env} (accepts : sourceRejections c.base.params c.base.source ty = [])
     (formed : SitesFormed c) (follow : SitesFollow c) (texts : ReaderTexts c.base.params c.base.source) (once : ty.SettlesAsRows c.base.params c.base.source)
-   
+
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {nodeOf : SourcePt → Option (Nat × Nat)}
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val) :
