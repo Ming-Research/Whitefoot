@@ -1497,6 +1497,7 @@ import Whitefoot.ChapterSettingLaws
 import Whitefoot.DescribeProof.WaysKept.Bridge
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.Returned
+import Whitefoot.DescribeProof.WaysKept.Stack
 import Whitefoot.DescribeProof.WaysKept.Waiting
 import Whitefoot.ChapterSettingProof.OwnSteps
 import Whitefoot.WholeCaseSettings
