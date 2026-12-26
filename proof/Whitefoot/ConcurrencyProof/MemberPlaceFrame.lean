@@ -1586,6 +1586,7 @@ theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress
   reduce := fun h ok _ => h.reductions ok
   results := fun h ok _ => h.results ok
   commit := fun h => h.keep rfl rfl rfl rfl
+  note := fun h => h.keep rfl rfl rfl rfl
 
 /-- The invariant is closed under what the host's two steps add. -/
 theorem hostWalk (s : StrandId) : HostWalk s (Progress (P := P)) where

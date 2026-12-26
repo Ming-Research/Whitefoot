@@ -356,7 +356,8 @@ def RowParams.Owes (prm : RowParams) (src : Source) (act : ActId) (e : Place × 
     (∃ q ended rest, prm.remaining q act ended = some rest ∧ e ∈ rest) ∨ e.2 = prm.handleWalk
 
 /-- Besides the start and overlap properties, record where each function
-carried by a control came from, before considering any particular program. -/
+carried by a control came from, before considering any particular program.
+No row of the construct table launches a site or makes a self-tail transfer. -/
 def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
   | .start entry args dest _ walk =>
@@ -367,6 +368,7 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail _ _ _ => False
+  | .overlap _ _ _ => False
   | ctl => ctl.Plain
 
 /-- The same of the row of one statement, whose atomic header is read from
@@ -382,6 +384,7 @@ private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowPar
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail _ _ _ => False
+  | .overlap _ _ _ => False
   | ctl => ctl.Plain
 
 /-- When the row of one statement can join. -/
@@ -632,7 +635,7 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : RowP
     RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) := by
   apply (sourceRowWith_fromSource mk prm src info pt act).mono
   intro ctl h
-  cases ctl <;> first | exact h | exact h.1 | exact True.intro
+  cases ctl <;> first | exact h | exact h.1 | exact True.intro | exact h.elim
 
 /-- The join controls of a construct row, including those in its read and
 consumption continuations, satisfy the source's join conditions. -/
