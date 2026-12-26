@@ -45,10 +45,10 @@ use super::super::model::{
 };
 use super::number::Num;
 
-pub(crate) use equality::{NoParts, Part, Parts, equality_parts};
+pub(crate) use equality::{NoEquality, Part, Parts, equality_parts, in_one_order};
 pub(crate) use form::{
-    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript,
-    Unanswered, WrittenText, form_atoms, form_with_text, written_comparison,
+    Arguments, CallForm, Env, Literal, Name, Operand, PayloadRead, Selected, Selection, StepForm, Subscript,
+    Unanswered, Untyped, WrittenText, computed, form_atoms, form_with_text, selections, value_failure, written_comparison,
 };
 pub(crate) use shared::Shared;
 
@@ -150,11 +150,42 @@ pub(crate) enum Relation<K> {
     Xor(Box<[Relation<K>; 2]>),
 }
 
-/// The two kinds of atom [REL-1].
+/// The three kinds of atom [REL-1].
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Atom<K> {
     Compare(CompareAtom<K>),
     Domain(DomainAtom<K>),
+    /// Boxed, so that a relation takes no more room where it is walked.
+    Whole(Box<WholeAtom<K>>),
+}
+
+/// The equality of two values compared whole, or its negation: of two arrays
+/// that are one part of a value equality, a domain atom whose components are
+/// the two values in either order [REL-1], or of two values whose equality has
+/// more parts than a problem holds atoms [DER-2]. It holds where the two are
+/// one value, and nothing else follows from it. Its fields are private, so
+/// only [`whole`] and [`unlisted`] build one.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct WholeAtom<K> {
+    /// Each one value, the lesser first.
+    operands: [Linear<K>; 2],
+    equal: bool,
+    unlisted: bool,
+}
+
+impl<K> WholeAtom<K> {
+    pub(crate) const fn operands(&self) -> &[Linear<K>; 2] {
+        &self.operands
+    }
+    /// Whether it is the equality, and not its negation.
+    pub(crate) const fn equal(&self) -> bool {
+        self.equal
+    }
+    /// Whether every problem the atom enters is over the atoms' ceiling
+    /// [DER-2].
+    pub(crate) const fn unlisted(&self) -> bool {
+        self.unlisted
+    }
 }
 
 /// The domain predicate of one operation-table row over its operands, kept
@@ -177,8 +208,23 @@ pub(crate) struct SelectedRow {
     pub(crate) types: Vec<CheckedType>,
 }
 
-/// One pure, total row applied to its operands, each an affine integer sum
-/// or a non-integer value as the one term of its read.
+impl SelectedRow {
+    /// `*` of two integers, one of them a constant expression over const
+    /// generics [REL-2]: at no type, since the product is the integer,
+    /// whatever its size, and no value of the program.
+    pub(crate) const fn product() -> Self {
+        Self { family: "*", types: Vec::new() }
+    }
+
+    pub(crate) fn is_product(&self) -> bool {
+        self.family == "*" && self.types.is_empty()
+    }
+}
+
+/// One row applied to its operands: a pure, total one a relation writes, or
+/// an exact sum, product or conversion below one. Each operand is the value
+/// the program computes as written: one term, or a constant or a sum of const
+/// generics.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Application {
     pub(crate) row: SelectedRow,
@@ -364,6 +410,14 @@ pub(crate) struct Bound<K: Ord> {
 }
 
 impl<K: Ord + Clone> Bound<K> {
+    /// Whether two bounds are one comparison: equal, or two equalities or
+    /// two disequalities whose expressions are each the negation of the
+    /// other, as `a == b` and `b == a` are written [PRF-1].
+    pub(crate) fn is_one_with(&self, other: &Self) -> bool {
+        self.op == other.op
+            && (self.sum == other.sum || self.op != CompareOp::Le && self.sum.scaled(&Num::from(-1_i128)) == other.sum)
+    }
+
     fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Bound<L> {
         Bound {
             sum: self.sum.map_keys(map),
@@ -383,6 +437,29 @@ impl<K: Ord + Clone> Bound<K> {
 pub(crate) fn compare<K: Ord + Clone>(left: &Sum<K>, written: Written, right: &Sum<K>) -> Relation<K> {
     let Bound { sum, op } = bound(left, written, right);
     canonical(sum, op)
+}
+
+/// `left == right` of two arrays compared whole [REL-1].
+pub(crate) fn whole<K: Ord>(left: Linear<K>, right: Linear<K>) -> Relation<K> {
+    whole_atom([left, right], true, false)
+}
+
+/// `left == right` of two values whose equality has more parts than a problem
+/// holds atoms [REL-1, DER-2]: it takes the place of its parts and puts every
+/// problem it enters over the atoms' ceiling, of one value twice as of two.
+pub(crate) fn unlisted<K: Ord>(left: Linear<K>, right: Linear<K>) -> Relation<K> {
+    whole_atom([left, right], true, true)
+}
+
+/// The atom of two values compared whole, its operands in one order, or the
+/// constant it is where they are one value and its parts are not past the
+/// ceiling.
+fn whole_atom<K: Ord>(mut operands: [Linear<K>; 2], equal: bool, unlisted: bool) -> Relation<K> {
+    if operands[0] == operands[1] && !unlisted {
+        return if equal { Relation::True } else { Relation::False };
+    }
+    operands.sort_unstable();
+    Relation::Atom(Atom::Whole(Box::new(WholeAtom { operands, equal, unlisted })))
 }
 
 /// `left written right` as [DER-1] writes it: `a < b` as `a - b + 1 <= 0`,
@@ -508,7 +585,8 @@ impl<K: Ord + Clone> Formed<K> {
 
 impl<K: Ord + Clone> Relation<K> {
     /// The relation over other keys, each key standing for an affine value
-    /// over them: every comparison is formed again through [`compare`].
+    /// over them: every comparison is formed again as [`compare`] forms it,
+    /// and every equality of two whole values as [`whole`] or [`unlisted`].
     pub(crate) fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Relation<L> {
         match self {
             Self::True => Relation::True,
@@ -529,7 +607,15 @@ impl<K: Ord + Clone> Relation<K> {
                 operands: atom.operands.iter().map(|operand| operand.map_keys(map)).collect(),
                 positive: atom.positive,
             })),
+            Self::Atom(Atom::Whole(atom)) => atom.map_keys(map),
         }
+    }
+}
+
+impl<K: Ord + Clone> WholeAtom<K> {
+    fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Relation<L> {
+        let [left, right] = &self.operands;
+        whole_atom([left.map_keys(map), right.map_keys(map)], self.equal, self.unlisted)
     }
 }
 
@@ -537,6 +623,31 @@ impl<K> Relation<K> {
     /// Exactly one of `left` and `right` holds.
     pub(crate) fn xor(left: Self, right: Self) -> Self {
         Self::Xor(Box::new([left, right]))
+    }
+}
+
+impl<K> Relation<K> {
+    /// Whether it names a domain atom.
+    pub(crate) fn names_domain(&self) -> bool {
+        match self {
+            Self::True | Self::False | Self::Atom(Atom::Compare(_) | Atom::Whole(_)) => false,
+            Self::Atom(Atom::Domain(_)) => true,
+            Self::Not(inner) => inner.names_domain(),
+            Self::And(parts) | Self::Or(parts) => parts.iter().any(Self::names_domain),
+            Self::Xor(sides) => sides.iter().any(Self::names_domain),
+        }
+    }
+
+    /// Whether it names an equality of more parts than a problem holds atoms
+    /// ([`unlisted`]).
+    pub(crate) fn names_unlisted(&self) -> bool {
+        match self {
+            Self::True | Self::False | Self::Atom(Atom::Compare(_) | Atom::Domain(_)) => false,
+            Self::Atom(Atom::Whole(atom)) => atom.unlisted,
+            Self::Not(inner) => inner.names_unlisted(),
+            Self::And(parts) | Self::Or(parts) => parts.iter().any(Self::names_unlisted),
+            Self::Xor(sides) => sides.iter().any(Self::names_unlisted),
+        }
     }
 }
 
@@ -551,6 +662,10 @@ impl<K: Clone> Relation<K> {
                 op: CompareOp::Ne,
                 ..atom.clone()
             })),
+            Self::Atom(Atom::Whole(atom)) => Self::Atom(Atom::Whole(Box::new(WholeAtom {
+                equal: !atom.equal,
+                ..WholeAtom::clone(atom)
+            }))),
             _ => Self::Not(Box::new(self.clone())),
         }
     }
@@ -565,6 +680,14 @@ pub(crate) enum Root {
     Parameter(u32),
     /// A result of the function, by ordinal, as an `ensures` names it.
     Result(u32),
+    /// A field a routed `ensures` binds: the payload field `field`, of the
+    /// variant whose number is `variant`, of the result at `ordinal` [REL-5].
+    /// The clause is judged only where the result holds that variant.
+    Routed {
+        ordinal: u32,
+        variant: u32,
+        field: u32,
+    },
     /// A binding live where an invariant is written.
     Local(BindingId),
     /// A range clause's bound variable, by position.
@@ -675,31 +798,19 @@ pub(crate) enum FormationFailure {
     /// by an element or a measure, which TYPE-7 rejects at the complete
     /// place.
     Preceded { node: NodePath, rule: &'static str },
-    /// A compiler limit, never a source verdict.
-    Unsupported { node: NodePath, limit: Limit },
+    /// An operation's operands or written type arguments meet no row of its
+    /// family [OP-7]: at the operation, or at the operand whose type is not
+    /// the row's, with the type the row takes there and the operand's.
+    Untyped {
+        node: NodePath,
+        operand: Option<(CheckedType, CheckedType)>,
+    },
+    /// A range step over a base whose type gives no range kind, which REF-4
+    /// rejects at the step and the draft defines before [REL-5].
+    Rangeless { node: NodePath, base: CheckedType },
     /// The canonical tree or the environment broke an invariant: a compiler
     /// failure, never a source verdict.
     Malformed { node: NodePath },
-}
-
-/// The compiler limit a relation stops at.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Limit {
-    /// A value equality expands into more parts than one relation holds,
-    /// over a type its expansion meets again inside itself, or over an array
-    /// whose length is a symbolic const into no listed count.
-    EqualityParts,
-    /// `!=` between two values whose value equality has a payload part,
-    /// written in a range clause. The clause states each conclusion where
-    /// the reads it depends on are defined [REL-4], and the payload reads
-    /// inside the equality this complements are not among them, while this
-    /// formation's payload reads carry their own definedness.
-    RangePayloadDisequality,
-    /// A product whose constant factor names a const generic this instance
-    /// does not fix, such as `n * x` at a generic function's symbolic
-    /// instance: a product [REL-2] admits, which no integer coefficient of
-    /// an affine sum states.
-    SymbolicFactor,
 }
 
 /// How a written form fails a condition of [REL-5]; [`Refusal::condition`]
@@ -754,6 +865,9 @@ pub enum Refusal {
     /// A value equality whose two sides are not of one equality type
     /// [OP-16].
     NotAnEqualityType,
+    /// A range binder, or an affine expression over one, as an operand of a
+    /// row: it has no integer type to select the row by [REL-3].
+    BinderOperand,
     /// A type invariant whose relation does not read its binder.
     BinderUnread,
     /// A range clause with more than two bound variables.
@@ -766,7 +880,7 @@ pub enum Refusal {
 impl Refusal {
     /// Every reason, in declaration order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 16] = [
+    pub(crate) const ALL: [Self; 17] = [
         Self::Product,
         Self::NotAValue,
         Self::NotAnInteger,
@@ -780,6 +894,7 @@ impl Refusal {
         Self::NoTwoVersions,
         Self::NotAVariant,
         Self::NotAnEqualityType,
+        Self::BinderOperand,
         Self::BinderUnread,
         Self::ManyBinders,
         Self::ConflictingVariants,
@@ -797,7 +912,9 @@ impl Refusal {
             | Self::RelationAsValue
             | Self::TooManyNodes
             | Self::NoSuchStep
-            | Self::UnboundRoot | Self::PendingSpawnResult => 1,
+            | Self::UnboundRoot
+            | Self::PendingSpawnResult
+            | Self::BinderOperand => 1,
             Self::NoTwoVersions | Self::NotAVariant | Self::NotAnEqualityType => 2,
             Self::BinderUnread => 4,
             Self::ManyBinders | Self::ConflictingVariants => 5,
@@ -828,6 +945,7 @@ impl Refusal {
             | Self::NoTwoVersions
             | Self::NotAVariant
             | Self::NotAnEqualityType
+            | Self::BinderOperand
             | Self::BinderUnread
             | Self::ManyBinders
             | Self::ConflictingVariants => &[],

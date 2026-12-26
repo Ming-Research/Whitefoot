@@ -145,6 +145,24 @@ the 1,400 modules, and the last job built them in 451 s and passed.
 - [A small change](https://github.com/Ming-Research/Whitefoot/actions/runs/51764577730),
   estimated at 129 s: no part started, and one job checked it in 110 s.
 
+## After a part Lean rejects (item 2073)
+
+The engine starts looking for the failing work only when the whole run has
+ended. In the two divided merge checks that had a failed part by 2026-12-25,
+the last job still ran:
+
+| Run | Parts (s) | First failed part (s) | Last job (s) |
+| --- | --- | ---: | ---: |
+| 51861500979 | 412 to 638 | 588 | 261 |
+| 51863315244 | 430 to 582 | 460 | 265 |
+
+Where Lean rejected the code the run now ends with the parts. Stopping the
+other parts too would save the 50 and 122 s between the first failure and the
+last part. GitHub's `fail-fast` does that on any failure, so a download or
+machine fault would lose what the other parts built. Stopping them only on a
+rejection needs the part to cancel the whole run, with a token that may write,
+in a job that runs the checked code.
+
 ## A module outside the shared library
 
 In [run 51781260619](https://github.com/Ming-Research/Whitefoot/actions/runs/51781260619)

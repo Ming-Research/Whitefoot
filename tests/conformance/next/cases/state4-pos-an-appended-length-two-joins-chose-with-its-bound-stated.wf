@@ -1,0 +1,33 @@
+fn need(n: u64, most: u64) -> result: unit pure contract {
+  requires n <= most;
+} {
+  return unit;
+}
+
+fn probe(a: &Slots<u64>, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads(a.cap), writes(a.len), writes(a.next) contract {
+  requires a^.len < a^.cap;
+} {
+  doc "The invariant states what the length's cell states already, and a relation the program states gives each join its state form.";
+  place_back(window: a, value: 1_u64);
+  let c = a^.cap;
+  let l = a^.len;
+  invariant known: l <= c;
+  let p = l;
+  if f1 {
+    set p = c;
+  }
+  let q = l;
+  if f2 {
+    set q = c;
+  }
+  let t = p;
+  if f3 {
+    set t = q;
+  }
+  need(n: t, most: c);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

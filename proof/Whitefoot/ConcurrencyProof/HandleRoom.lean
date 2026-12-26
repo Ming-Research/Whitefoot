@@ -88,7 +88,7 @@ theorem close_ended {m n : Machine P} {s : StrandId} {hs : List ObjId} {p q : Pl
     (ok : Kernel.close m s hs p q = .ok (n, ps)) : n.ended = m.ended := by
   simp only [Kernel.close] at ok
   split at ok
-  · exact (Settled.endHandle ok).ended.trans (EndOf.emit_ended _ _ _)
+  · exact (Settled.endHandle ok).ended.trans (Machine.ended_of_kept (EndOf.emit_kept _ _ _))
   · cases ok
   · cases ok
 
@@ -197,8 +197,8 @@ theorem ends_shape [Code C P] {c : C} {env : Env} {u k : Machine P} {s : StrandI
                 split at raw
                 · rename_i closed
                   cases raw
-                  exact (close_ended closed).trans ((EndOf.noteClaims_ended _ _).trans
-                    ((EndOf.emit_ended _ _ _).trans hend))
+                  exact (close_ended closed).trans ((Machine.ended_of_kept (EndOf.noteClaims_kept _ _)).trans
+                    ((Machine.ended_of_kept (EndOf.emit_kept _ _ _)).trans hend))
                 · cases raw
               · rw [frames]
                 rfl

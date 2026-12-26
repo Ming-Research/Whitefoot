@@ -209,7 +209,7 @@ impl State<'_> {
         let mut wholes = Vec::new();
         let references = self.parameter_references(join)?;
         for (whole, reference) in self.parameter_values(join)?.into_iter().zip(references) {
-            if !reference {
+            if reference.is_none() {
                 wholes.push(whole);
             }
         }

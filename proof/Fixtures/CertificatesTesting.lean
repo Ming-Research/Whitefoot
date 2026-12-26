@@ -363,6 +363,36 @@ def cappedAt (holds : Bool) (target : Stated) : String :=
 #guard decideStated cs (writtenFrame 3) (rangeInstance cappedBefore [] [v "i"])
 #guard !decideStated cs (writtenFrame 3) (rangeInstance cappedFact [] [v "i"])
 
+-- PRF-1: "Two equalities, or two disequalities, are one where their
+-- expressions are equal or each is the negation of the other": swapped sides
+-- repeat, and an equality beside a disequality, an equality of other values
+-- and two bounds with swapped sides do not.
+def twoSteps (op op' : Cmp) (a b a' b' : Term) (scope : Scope cs := sc) : Case :=
+  { scope, state := {}, target := fitsTarget, steps := [.cmp op a b, .cmp op' a' b'] }
+#guard failsAt (run (twoSteps .eq .eq (v "j") (v "n") (v "n") (v "j"))) "PRF-1" (.step 1) "repeated"
+#guard failsAt (run (twoSteps .eq .eq (v "n") (v "j") (v "j") (v "n"))) "PRF-1" (.step 1) "repeated"
+#guard failsAt (run (twoSteps .ne .ne (v "j") (v "n") (v "n") (v "j"))) "PRF-1" (.step 1) "repeated"
+#guard repeatOf (run (twoSteps .eq .ne (v "j") (v "n") (v "n") (v "j"))) == none
+#guard repeatOf (run (twoSteps .eq .eq (v "j") (v "n") (v "p") (v "j"))) == none
+#guard repeatOf (run (twoSteps .le .le (v "j") (v "n") (v "n") (v "j"))) == none
+-- The same of two `Bool`s. The control's steps form and are no repeat: its
+-- first step is then not derived, in a state that derives nothing.
+def scBools : Scope cs := { ctx := { params := ["ready", "open"].map (fun x => (x, T.bool)) } }
+def twoBoolSteps (op op' : Cmp) : Case :=
+  twoSteps op op' (v "ready") (v "open") (v "open") (v "ready") scBools
+#guard failsAt (run (twoBoolSteps .eq .eq)) "PRF-1" (.step 1) "repeated"
+#guard failsAt (run (twoBoolSteps .ne .ne)) "PRF-1" (.step 1) "repeated"
+#guard failsAt (run (twoBoolSteps .eq .ne)) "PRF-1" (.step 0) "not derived"
+
+/-- `cappedFact`'s range stating a comparison of the element and `i`. -/
+def comparing (op : Cmp) (swapped : Bool) : Stated :=
+  let e := Term.index (v "values") (v "x")
+  .range { cappedFact with concl := [if swapped then .cmp op (v "i") e else .cmp op e (v "i")] }
+#guard (comparing .eq false).sameWritten (comparing .eq true)
+#guard (comparing .ne false).sameWritten (comparing .ne true)
+#guard !(comparing .le false).sameWritten (comparing .le true)
+#guard !(comparing .eq false).sameWritten (comparing .ne true)
+
 /-- The toy's state where it holds each fact named, stating `capped`'s
 instance over the content before the write. -/
 def heldState : Toy := { termState with held := fun _ _ => some (rangeInstance cappedBefore [] [v "i"]) }

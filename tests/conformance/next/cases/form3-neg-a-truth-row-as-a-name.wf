@@ -1,0 +1,8 @@
+fn probe(a: Bool) -> result: Bool pure {
+  let band = a;
+  return band;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

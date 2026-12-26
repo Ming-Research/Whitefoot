@@ -610,17 +610,18 @@ const fn record_name(kind: RecordKind) -> &'static str {
 /// What the obligation of a goal with no record is.
 const fn draft_name(kind: DraftKind) -> &'static str {
     match kind {
-        DraftKind::RequirementReads
-        | DraftKind::PostconditionReads
+        DraftKind::PostconditionReads
         | DraftKind::MovedRequirementReads
-        | DraftKind::MovedPostconditionReads => record_name(RecordKind::Bounds),
+        | DraftKind::MovedPostconditionReads
+        | DraftKind::MovedHeaderReads
+        | DraftKind::MovedLocalReads => record_name(RecordKind::Bounds),
         DraftKind::IntegerDomain | DraftKind::ConversionDomain => record_name(RecordKind::IntegerDomain),
         DraftKind::CallRequirement | DraftKind::RangeRequirement | DraftKind::MovedRequirement => {
             record_name(RecordKind::CallRequirement)
         }
         DraftKind::CarriedInvariant => record_name(RecordKind::Construction),
         DraftKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
-        DraftKind::RangeHeaderInvariant => record_name(RecordKind::HeaderInvariant),
+        DraftKind::RangeHeaderInvariant | DraftKind::MovedHeaderInvariant => record_name(RecordKind::HeaderInvariant),
         DraftKind::RangePostcondition | DraftKind::MovedPostcondition => record_name(RecordKind::Postcondition),
     }
 }

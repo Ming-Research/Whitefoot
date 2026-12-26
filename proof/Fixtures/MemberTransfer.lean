@@ -104,6 +104,7 @@ def launched : M :=
                roots := (H.root, handle) :: refs ++ [(A.root, handle), payload] }
     origins := [([], { creations := 1, started := 2, sites := 1 })]
     strands := [waiting, xStart, yStart]
+    launches := [(([], 0), .launch)]
     members
     trace := shared.trace ++ #[access [] .consume B,
       ⟨[], .start X, [], false⟩, ⟨[], .refBind (R X).root [A] ⟨none, []⟩, [], false⟩,
@@ -579,7 +580,7 @@ theorem mismatch {start n : M} {st t : S}
 
 def view : Views Path' := fun _ _ => .run
   [{ accesses := [{ use := .write, place := none }] }, { accesses := [] }]
-def den : Denotes Path' := fun _ _ _ _ _ => False
+def den : Denotes Path' := fun _ _ => { place := fun _ _ _ => False, words := fun _ _ _ => False }
 def types : Place → Owned → Prop := fun _ _ => True
 
 /-- The only non-private program access by a member is X consuming A.
@@ -1111,7 +1112,7 @@ theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m)
       rw [start] at path
       exact path
     have facts := all_solo mem alone
-    exact ⟨⟨facts.2.2.1, facts.2.1.endsNoStatement⟩, u, path, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl,
+    exact ⟨⟨facts.2.2.1, facts.2.1.endsNoStatement⟩, u, path, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl, fun _ _ => rfl,
       by simp [cells], by simp [cells]⟩
 
 /-- No row of the code ends with a self-tail transfer. -/
@@ -1131,7 +1132,8 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     inexhaustible := fun _ _ => rfl
     reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
       (.step _ launched _ (.strand []) launch_step path))
-    faithful := ⟨cover, sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail, ?_⟩
+    faithful := ⟨cover, ⟨fun _ _ _ _ _ _ _ _ _ word => word.elim, fun _ _ _ _ _ _ _ word => word.elim⟩,
+      sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail, ?_⟩
     lawful := cellsLawful m
     sites := site_facts
     resources := ?_

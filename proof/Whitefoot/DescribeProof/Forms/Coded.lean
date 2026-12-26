@@ -163,7 +163,7 @@ theorem loop_edge (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
   | none => simp
   | some s0 =>
     simp only [at', Option.map_some, Option.some.injEq] at kind
-    have listed : listStage? prm src s0.stmt 0 = none := by
+    have listed : listStage? prm src f.name s0.stmt 0 = none := by
       rcases kind with kind | kind <;> simp [listStage?, kind]
     have moved : partMove? (scopeAt f pos) s0.stmt = none := by
       rcases kind with kind | kind <;> simp [partMove?, endedOwners, rowExprs, kind]
@@ -281,8 +281,7 @@ theorem headerPart_takes {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
           obtain ⟨here0, fn0, caller0⟩ := live_at prm sp src f he1
           have point : e.src = e0.src :=
             of_inj caller caller0 (fn.trans fn0.symm) (by
-              unfold SPt.of
-              rw [fn, fn0, a.1, a.2, b.1, b.2])
+              rw [SPt.of_plain caller, SPt.of_plain caller0, fn, fn0, a.1, a.2, b.1, b.2])
           rw [← point] at here0
           obtain ⟨good, _⟩ := live_arrives prm sp src f e he
           have kind := header_kind (good.1.symm.trans headed)
@@ -362,13 +361,15 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
     {i : Into σ SPt} (mem : (SPt.of p, i) ∈ (buildFn prm sp src f settled).table) :
     p = entryOf f ∨
       (∃ q part, q ∈ fnLoops prm sp src f ∧ fnHeaderPart prm sp src f settled q = some part ∧
-        ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = some q) ∨
+        ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = some q ∧ (SPt.of p, i) ∈ part.1) ∨
       ∃ r, joinedOf prm src f (fnChains prm sp src f) p = some r ∧ r.1 = (SPt.of p, i) ∧
         ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = none := by
   have named := (fn_nodup prm sp src f settled entry).2 _ mem
   have named : p.fn = f.name := named
   obtain ⟨e0fn, e0caller, _⟩ := entry_point f
-  have untagged : tagClass (SPt.of p).tag = 0 := tagClass_empty
+  have untagged : tagClass (SPt.of p).tag = 0 := by
+    rw [SPt.of_plain caller]
+    exact tagClass_empty
   have off : ∀ {x : SPt} {n : Nat}, SPt.of p = x → tagClass x.tag = n → n = 0 := by
     intro x n same tag
     rw [← tag, ← same]
@@ -408,6 +409,7 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
     obtain ⟨new, list, keys, _⟩ :=
       passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := q, tag := "header" } "header"
         rest ({ fn := f.name, pos := q, tag := "header" }, []) 0 []
+    have inPart := mem
     rw [shape, list, List.nil_append] at mem
     rcases List.mem_append.1 mem with mem | mem
     · exfalso
@@ -417,7 +419,7 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
         exact absurd (off eq (tagClass_headerInvariant n)) (by decide)
     · obtain ⟨_, dfn, dcaller, _⟩ := live_arrives prm sp src f e he
       have same := of_inj caller dcaller (named.trans dfn.symm) (Prod.mk.inj (List.mem_singleton.1 mem)).1
-      exact .inr (.inl ⟨q, part, hq, found, e, he, same.symm, headed⟩)
+      exact .inr (.inl ⟨q, part, hq, found, e, he, same.symm, headed, inPart⟩)
   · -- A point that is no header's.
     obtain ⟨r, hr, eq⟩ := List.mem_map.1 mem
     obtain ⟨t, ht, is⟩ := List.mem_filterMap.1 hr
@@ -493,7 +495,7 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
           (live_arrives prm sp src f e' he').1.1
         rw [a, b, same]
       rcases machine_entry prm sp src f settled entry dcaller mem with
-        same | ⟨q, part, hq, found, e', he', dst, headed⟩ | ⟨r, is, eq, e', he', dst, headed⟩
+        same | ⟨q, part, hq, found, e', he', dst, headed, _⟩ | ⟨r, is, eq, e', he', dst, headed⟩
       · exact absurd same (entry_later (g := f) rfl good.2 later)
       · have hp := List.mem_filterMap.2 ⟨q, hq, found⟩
         rcases headerPart_takes prm sp src f settled found he ((alike e' he' dst).trans headed) with

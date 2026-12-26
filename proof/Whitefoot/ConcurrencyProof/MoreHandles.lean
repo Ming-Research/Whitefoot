@@ -378,6 +378,10 @@ theorem setCounts (h : Fewer g T V a b) (s : StrandId) (c : Counts) :
     Fewer g T V (a.setCounts s c) (b.setCounts s c) :=
   ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => m.setCounts s c, h.trace, h.kinds⟩
 
+theorem noteLaunch (h : Fewer g T V a b) (o : StrandId) (site : Nat) (pt : P) :
+    Fewer g T V (a.noteLaunch o site pt) (b.noteLaunch o site pt) :=
+  ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => m.noteLaunch o site pt, h.trace, h.kinds⟩
+
 theorem push (h : Fewer g T V a b) (st : Strand P) :
     Fewer g T V { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } :=
   ⟨h.fits, h.store, h.kept, h.obj, by simp only [List.map_append, h.strands], h.core, h.trace, h.kinds⟩
@@ -1336,12 +1340,12 @@ theorem ctlOverlap (ms : List (P × List (String × Held))) (cs : List Cell) (ne
   simp only [applyControl, h.counts, StepCongr.changeSteps_reach]
   split
   · obtain ⟨hp, hi⟩ := hc.start st.id f.origin c.sites cs st.reach 0 ms
-    apply hp.install
+    apply (hp.noteLaunch _ _ _).install
     rw [hi]
     rfl
   · obtain ⟨hp, hi⟩ := hc.inOrder f.origin c.sites 0 ms
     rw [hi]
-    exact (hp.emit _ _).install rfl
+    exact ((hp.emit _ _).noteLaunch _ _ _).install rfl
 
 theorem ctlCreate (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o)
     (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (next : P) :
@@ -1464,9 +1468,9 @@ theorem ctlInput (d : Place) (next : P) :
   · exact .stops
   · exact (he.setCounts _ _).install rfl
 
-theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status) xs es)
-      (applyControl env b st f fs (.endExecution fn args status) xs es) := by
+theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) (dest : Option Place) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status dest) xs es)
+      (applyControl env b st f fs (.endExecution fn args status dest) xs es) := by
   simp only [applyControl, h.counts]
   split
   · exact .stops
@@ -1493,7 +1497,7 @@ theorem control (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unbo
   | atomicEnd => exact h.ctlAtomicEnd env st k f fs xs es _
   | host => exact h.ctlHost env st k f fs xs es _ _ _ _ _ _
   | input => exact h.ctlInput env st k f fs xs es _ _
-  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _
+  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _ _
 
 end
 

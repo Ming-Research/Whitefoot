@@ -1,0 +1,114 @@
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+fn keep(old: Own, seen: u64) -> result: Own pure {
+  return move old;
+}
+
+fn keep_passed(old: Own, seen: &u64) -> result: Own pure {
+  return move old;
+}
+
+fn keep_reborrow(old: Own, seen: &u64) -> result: Own pure {
+  return move old;
+}
+
+fn keep_endpoint(old: Own, seen: &[u64]) -> result: Own pure {
+  return move old;
+}
+
+fn keep_key(old: Own, seen: Option<u64>) -> result: Own pure {
+  return move old;
+}
+
+fn keep_key_set(old: Own, seen: &Entries<u64>) -> result: Own pure {
+  return move old;
+}
+
+fn copy_in_an_update_that_took_its_owner(start: Own, other: Own) -> result: u64 pure {
+  let w = move start;
+  let o = move other;
+  let r = &o.n;
+  set w = keep(old: move w, seen: r^);
+  return w.n;
+}
+
+fn field_read_in_an_update_that_took_its_owner(start: Own, other: Own) -> result: u64 pure {
+  let w = move start;
+  let o = move other;
+  let p = &o;
+  set w = keep(old: move w, seen: p^.n);
+  return w.n;
+}
+
+fn reference_in_an_update_that_took_its_owner(start: Own, other: Own) -> result: u64 pure {
+  let w = move start;
+  let o = move other;
+  let r = &o.n;
+  set w = keep_passed(old: move w, seen: r);
+  return w.n;
+}
+
+fn field_reference_in_an_update_that_took_its_owner(start: Own, other: Own) -> result: u64 pure {
+  let w = move start;
+  let o = move other;
+  let p = &o;
+  set w = keep_reborrow(old: move w, seen: &p^.n);
+  return w.n;
+}
+
+fn subscript_offset_in_an_update_that_took_its_owner(start: Own, other: Own) -> result: u64 pure {
+  let w = move start;
+  let o = move other;
+  let a = array_filled::<u64, 4>(value: 3_u64);
+  let r = &o.n;
+  if 4_u64 <= r^ {
+    return 0_u64;
+  }
+  set w = keep(old: move w, seen: a[r^]);
+  return w.n;
+}
+
+fn range_endpoint_in_an_update_that_took_its_owner(start: Own, other: Own) -> result: u64 pure {
+  let w = move start;
+  let o = move other;
+  let a = array_filled::<u64, 4>(value: 3_u64);
+  let r = &o.n;
+  if 4_u64 <= r^ {
+    return 0_u64;
+  }
+  set w = keep_endpoint(old: move w, seen: &a[0_u64..r^]);
+  return w.n;
+}
+
+fn map_key_in_an_update_that_took_its_owner(m: &ConcurrentHashMap<u64>, start: Own, other: Own) -> result: u64 reads(m) {
+  let w = move start;
+  let o = move other;
+  let k = &o.bytes[0_u64..2_u64];
+  set w = keep_key(old: move w, seen: m^[k]);
+  return w.n;
+}
+
+fn key_set_in_an_update_that_took_its_owner(m: &ConcurrentHashMap<u64>, start: Own, other: Own) -> result: u64 pure {
+  let w = move start;
+  let o = move other;
+  let s = &o.keys;
+  set w = keep_key_set(old: move w, seen: &m^[s^]);
+  return w.n;
+}
+
+fn box_content_read_in_an_update_that_took_its_owner(start: Own, other: Own) -> result: u64 pure {
+  let w = move start;
+  let o = move other;
+  let c = &o.cell;
+  set w = keep(old: move w, seen: c^.inner);
+  return w.n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

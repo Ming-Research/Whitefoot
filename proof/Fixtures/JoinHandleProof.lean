@@ -574,7 +574,7 @@ theorem siteFacts (b : MemberSite Pt) (hocc : b.Occurs prog takeEnv (mach readyS
       have hu' : StepsAlone prog takeEnv.solo y (fun _ => True) b.start u := hu
       have hnode := soloWalk_alone hu' solo
       refine ⟨⟨copyNamesApart_of_copyNamesAt (soloNode_parts hnode).2.1 y, (soloRow_node hnode).endsNoStatement⟩,
-        u, hu, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
+        u, hu, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl, fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
         fun _ _ _ i cl hcl => by simp [hnil] at hcl⟩
 
 theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyValue (mach readyS) where
@@ -585,7 +585,8 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   inexhaustible := fun _ _ => rfl
   reached := ready_reached
   faithful :=
-    ⟨coveredIn_of_coveredInB (S := views) (by decide +kernel), sitesHold, stayLocal,
+    ⟨coveredIn_of_coveredInB (S := views) (by decide +kernel),
+      views.positionsApart judges, sitesHold, stayLocal,
       fun _ pass => handlesCounted_of_handlesCountedAt (node_parts (passes pass)).2.2.1,
       FirstFrameTailsIn.of_noTail rows_noTail, by
         intro n y took

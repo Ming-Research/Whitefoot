@@ -163,7 +163,8 @@ fn main() -> status: std::process::ExitStatus pure {
         };
         assert_eq!(certificate.writes.len(), 1);
         assert_eq!(certificate.reads.len(), 1);
-        let judged = only_loop(&program.data.permission, "scatter");
+        let table = Table::of(&program);
+        let judged = only_loop(&table, "scatter");
         assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
         assert_eq!(
             judged.actualization,

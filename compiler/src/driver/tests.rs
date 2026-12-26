@@ -3476,7 +3476,10 @@ fn the_carried_library_table_is_the_library_graph() {
         None,
     )
     .expect("the standard library's graph record forms");
-    assert_eq!(formed.modules(), crate::library::modules(0).as_slice());
+    assert_eq!(
+        formed.modules(),
+        crate::library::modules(0, crate::RuleSet::Active).as_slice()
+    );
     assert!(formed.entries().is_empty());
 }
 
