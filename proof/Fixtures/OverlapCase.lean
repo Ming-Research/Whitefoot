@@ -44,14 +44,14 @@ def boundAt (x : String) (i : Nat) : Option SitePlace := some (.binding (binderN
 /-- The views of the case's two calls, each with whether the stand-in
 proves its obligations: a write of `left`, and a write of `right`. -/
 def caseViews : List (List (FootAccess SitePlace) × Bool) :=
-  [([{ use := .write, place := boundAt "left" 0 }], true),
-   ([{ use := .write, place := boundAt "right" 1 }], true)]
+  [([{ use := .write, place := boundAt "left" 0, content := true }], true),
+   ([{ use := .write, place := boundAt "right" 1, content := true }], true)]
 
 /-- The views of the second control's two calls: a write of `right`; and a
 write of `left` with a read of `right`, its value argument. -/
 def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
-  [([{ use := .write, place := boundAt "right" 1 }], true),
-   ([{ use := .write, place := boundAt "left" 0 }, { use := .read, place := boundAt "right" 1 }], true)]
+  [([{ use := .write, place := boundAt "right" 1, content := true }], true),
+   ([{ use := .write, place := boundAt "left" 0, content := true }, { use := .read, place := boundAt "right" 1 }], true)]
 
 -- The views are what each statement reads and writes, with the stand-in
 -- proving their obligations: the case's calls write `left` and `right`
@@ -100,11 +100,11 @@ def passedReference (argument row : String) : Source :=
 
 -- The callee declares no access, so only the read of what the reference may
 -- depend on refuses the overlap [PAR-1]; a borrow of a binding with no step
--- depends on no key set, and its pair is a site. The two `let` statements of
--- words are one too, and the statement that binds a reference is no member.
+-- depends on no key set, and its pair is a site with the `let` of `named`
+-- before it. The two `let` statements of words are one too.
 #guard sitesOf overlapCaseParams (passedReference "named" "pure") == [overlapCaseLets]
 #guard sitesOf overlapCaseParams (passedReference "&right" "pure") ==
-  [overlapCaseLets, { fn := "main", first := [3], count := 2 }]
+  [overlapCaseLets, { fn := "main", first := [2], count := 3 }]
 
 /-! ## A call that writes a shared handle is no member -/
 

@@ -144,7 +144,7 @@ def expected : List (String × Source × List Listed) := [
     mainOf [array "a" 3, "  let q = &a[0_u64];", "  let r = q;", refill], []),
   ("a declaration that may deliver a reference to its own binding",
     mainOf (words ++ ["  let r = if x == 0_u64 {", "    let t = 1_u64;", "    give &t;", "  } else {", "    give &y;",
-      "  };", "  let z = 1_u64;"]), [lets]),
+      "  }", "  let z = 1_u64;"]), [lets]),
   ("a branch that rebinds a reference and then ends it",
     mainOf ["  let x = 0_u64;", array "a" 3, "  let r = &x;", "  if x == 0_u64 {", "    set r = &a[0_u64];", "  " ++ refill,
       "  }", "  let z = 1_u64;"], [lets]),

@@ -374,7 +374,7 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
         StepCounts.terminated (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record step
       refine ⟨⟨_, trace, fun e he => ?_⟩, ?_⟩
       · cases List.mem_singleton.mp he
-        trivial
+        exact .inl (by trivial)
       · unfold terminateStep at step
         split at step <;> try contradiction
         split at step <;> try contradiction

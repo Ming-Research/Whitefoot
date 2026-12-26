@@ -294,7 +294,7 @@ theorem run_statement (formed : SitesFormed c) (follow : SitesFollow c) {fn : St
   obtain ⟨pi, info, _⟩ := siteMember_entry made
   unfold posInfo at info
   obtain ⟨t, at', _⟩ := Option.map_eq_some_iff.mp info
-  have member : c.hasMember ⟨fn, p, [], []⟩ = true := by
+  have member : c.hasMember ⟨fn, p, [], [], []⟩ = true := by
     show (c.inRun fn p || _) = true
     rw [run, Bool.true_or]
   exact ⟨t, at', (follow.startless _ member f hf p t (List.prefix_refl _) at').1⟩
