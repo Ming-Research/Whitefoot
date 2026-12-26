@@ -31,6 +31,7 @@ ledger. This file defines the formats that check holds.
 | `tests/conformance/next/ledger/t1.jsonl` to `t8.jsonl` | the verdict ledger of one T item | that T item |
 | `tests/conformance/next/ready/*.jsonl` | the ready lines, one file per ledger file: the cases whose target the draft front end does not reach yet | the work that adds or answers the case |
 | `tests/conformance/next/cases/` | sources of cases new to the redesigned language | the T items |
+| `tests/conformance/next/annotations.jsonl` | the coverage annotations written for the draft | the work that gives a rule its evidence |
 | `proof/Whitefoot/coverage.txt` | one entry for each rule of the two files and for each of the two table blocks below | the S item that adds the rule or the table's first row, then the L item that models it |
 
 The headings of both files are fixed: the check requires exactly the chapter
@@ -407,11 +408,19 @@ The check holds:
   rejection comes before any obligation exists, and the ready line's `why`
   states the difference.
 
-The ledger test also judges each ready line with a target and lists those whose
-target the draft's rules now reach, failing none. Such a line moves into the
-ledger, or says in `waits` why the verdict is reached for another reason. A
-line counts as reached only where the cited id is the target's own or maps to
-that one id.
+The ledger test also judges each ready line with a target, and fails while the
+draft's rules reach one: such a line moves into the ledger, which then holds its
+target. Where the target is reached for another reason than the rule it is
+about, the entry's `why` says so. A line counts as reached only where the cited
+id is the target's own or maps to that one id.
+
+### The cases without a line
+
+A manifest case with neither an entry nor a ready line keeps its verdict. The
+ledger test judges it with the entries: its target is the manifest's `expect`,
+its position included, with the rejecting rule's one destination. So a draft
+rule that moves the verdict of such a case fails the test until a line states
+the new one.
 
 ### Entries met through the rule map
 
@@ -435,11 +444,23 @@ language, and the switch writes it into the manifest and its annotations into
   mapped list, with repeats removed and the first order kept. A case's `expect`
   is its line's `target`, or else the manifest's.
 - A removed case leaves the manifest, and its replacements enter it.
-- A coverage annotation's `rule` maps the same way; an annotation of a retired
-  rule is dropped.
+- A coverage annotation keeps its `rule` where that id is a destination of the
+  rule, and otherwise takes the rule's one destination. One whose rule has
+  several destinations and no own id among them is an error until
+  `tests/conformance/next/annotations.jsonl` annotates one of them. An
+  annotation of a retired rule is dropped.
+- `tests/conformance/next/annotations.jsonl` holds the annotations written for
+  the draft, in the runner's form. A line there replaces the mapped one of the
+  same rule or adds one.
 
 `.github/check-spec-next.py --overlay FILE` writes this table, one JSON line
 per case, and the Lean model reads it through `proof/Overlay.lean` alone.
+`--annotations FILE` writes the annotations, one JSON line per rule, which the
+table leaves out because Lean reads each of its lines as a case.
+
+The check also counts and names the draft's rules that neither a case nor an
+annotation covers. The count fails nothing before the switch, whose ordinary
+validation needs it to be zero.
 
 The check validates each line's overlaid case with the runner's own
 `expectation_errors`, over the ids defined in the two files or reserved in the
@@ -471,3 +492,7 @@ The self-test of `.github/check-spec-next.py` holds one fixture for each row:
 | entry and ready line, no pair | any | an entry that accepts, or rejects in the semantic stage, beside a ready line | error: must pair the obligation |
 | entry and ready line, lexical or grammar | any | an entry whose rule names no semantic stage, without a pair | the ready line's target |
 | wrong obligation pair | any | a pair with both ends `null`, or a key without a field | error naming the pair or the field |
+
+It also holds one fixture for each outcome of an annotation: kept, split with
+its own id, split without it (settled by a line of the draft, and an error
+otherwise), merged, replaced, added, retired, and a rule that nothing covers.

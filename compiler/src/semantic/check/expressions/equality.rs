@@ -50,7 +50,7 @@ impl TypeContext<'_> {
             }
         }
         if let Some(ty) = selected {
-            self.require_equality_type(context.check_context, node, ty, SemanticRule::Op1)?;
+            self.require_equality_type(context.check_context, node, ty, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))?;
         }
         Ok(())
     }
@@ -155,6 +155,14 @@ impl TypeContext<'_> {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
         let selected = left.expression.ty();
+        if (left.reference_value || right.reference_value)
+            && self.first_non_equality_part(context, selected)?.is_none()
+        {
+            for (operand, value) in operands {
+                self.declarations
+                    .reject_reference_operand(*operand, value, selected)?;
+            }
+        }
         if right.expression.ty() != selected || right.mode != left.mode {
             return self.declarations.issue_node(
                 SemanticRule::Type5,
@@ -167,7 +175,7 @@ impl TypeContext<'_> {
         }
         if left.mode != CheckedMode::Own {
             return self.declarations.issue_node(
-                SemanticRule::Op1,
+                self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                 *left_node,
                 SemanticIssueKind::InvalidEqualityType {
                     mechanical_fix: super::super::repairs::value_equality_repair(
@@ -177,7 +185,7 @@ impl TypeContext<'_> {
                 },
             );
         }
-        self.require_equality_type(context, node, selected, SemanticRule::Op1)
+        self.require_equality_type(context, node, selected, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))
     }
 
     pub(in crate::semantic::check) fn require_equality_type(
