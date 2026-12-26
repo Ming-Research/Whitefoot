@@ -136,7 +136,8 @@ theorem created_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
     valid refs unnamed place put trace
   have apart := apart_placed (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
     along.state)
-  have placed := made_placed (a := a) (o := (f.origin, (m.counts f.origin).creations)) rootless
+  have placed := made_placed (a := a) (o := (f.origin, (m.counts f.origin).creations)) (name := name) (y := y)
+    (ver := ver) (ty := ty) rootless
     (fun r mem p there => apart r mem p ((places r.1).symm.trans there)) place
   refine ⟨a1, out, object_taken (Z := (· ≠ .state (f.origin, (m.counts f.origin).creations)))
     (fun _ _ => by rw [history]; exact (reads _ _).1) along1 (fun r => (congrFun same r).trans (places r))

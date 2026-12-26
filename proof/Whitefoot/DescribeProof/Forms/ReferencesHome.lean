@@ -124,7 +124,7 @@ theorem references_home (H : Here R src m prior s f strand fn s0 st0 inputs) (ot
       held.targets.isNone = false → p = .binding f.readAct r.1 := by
   intro r mem p at_ held got refers
   obtain ⟨r', mem', same⟩ := rootless_roots eaten.rootless st0 r mem
-  have covered := acts_covered laws H.wellFormed formed along.taken along.admits
+  have covered := acts_covered laws along.taken H.wellFormed formed along.admits
   have got : m.store.get? p = some held := eaten_references along.taken eaten covered.2 p held got refers
   rw [(acts_keep laws along.taken H.wellFormed formed along.admits).2.2 r.1 (unplaced eaten.rootless r.1),
     ← same] at at_

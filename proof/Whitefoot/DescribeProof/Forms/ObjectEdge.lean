@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.Forms.Following
 import Whitefoot.DescribeProof.Forms.Inside
 import Whitefoot.DescribeProof.Forms.Names
+import Whitefoot.DescribeProof.Forms.ObjectRoots
 import Whitefoot.DescribeProof.Forms.Plain
 
 /-!
@@ -535,11 +536,6 @@ theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePrem
     obtain ⟨v0, holds0, covers0, same⟩ := keeps v admitted
     exact slots_kept H.wellFormed wf rfl rfl same after slots (H.slots st0 H.state v0 holds0 covers0)
 
-variable (st0) in
-/-- The state's roots for the objects of atomic statements are no reference
-parameter's referent. -/
-def StatesOwn : Prop := ∀ x b, st0.formal? (referentName (binderName x b)) = none
-
 open Began AtomicInside in
 /-- A block's end, and the completion on an edge that leaves a block, took the
 edge of their point. -/
@@ -547,7 +543,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePre
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env)
     (validity : ReadsTrace (R.setting src) (R.history src)) (so : DescribedSoFar (R := R) src env m prior)
     (described : R.Described src env (m :: prior)) (others : OthersKeep R src env m prior)
-    (H : Here R src m prior s f strand fn s0 st0 inputs) (own : StatesOwn st0)
+    (H : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : (f.point.phase = 7 ∧ s0.stmt.prod = "atomic_stmt") ∨ f.point.phase = 12) {t : Store}
     {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
@@ -587,7 +583,8 @@ theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePre
       (.inr ⟨rfl, .inl phase⟩)
     have pos_ : f.point.pos = pos := by rw [eq]
     rw [pos_] at place
-    refine ⟨ends row, completed_edge h free reach validity others H (own _ _) place row mem rfl
+    refine ⟨ends row, completed_edge h free reach validity others H
+      (states_own h.accepts h.reads h.laws H.state _ _) place row mem rfl
       rfl rfl rfl rfl rfl rfl ?_ step found on⟩
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 8 } f.act) := by
       refine unread_coded rfl ?_
@@ -623,7 +620,8 @@ theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePre
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 13 } f.act) :=
       unread_coded rfl (unread_row (sp := R.stateParams src) rfl fn_ stands rfl
         (stated_edges h.accepts h.reads H.mem rfl named stands state))
-    refine ⟨ends row, completed_edge h free reach validity others H (own _ _) place row mem rfl
+    refine ⟨ends row, completed_edge h free reach validity others H
+      (states_own h.accepts h.reads h.laws H.state _ _) place row mem rfl
       rfl rfl rfl rfl rfl rfl ?_ step found on⟩
     rw [row, eq, slots_after (ctl := .atomicEnd { fn := name, pos, phase := 13 }) unread]
     exact fun _ mem => mem

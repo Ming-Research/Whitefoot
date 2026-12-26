@@ -98,6 +98,7 @@ theorem released_takes {s0 : Tree}
   refine does_finish ⟨e, ?_, rfl, rfl, within_nil.opens acts, [], [hiddenName "result" pos], [], [], [], a, held, {
     acts
     early := fun _ mem => by cases mem
+    leaves := fun _ _ _ eq => by simp at eq
     bound := fun _ h => by simp at h
     leads := .inr ⟨_, rfl⟩
     extras := fun _ mem => by cases mem
