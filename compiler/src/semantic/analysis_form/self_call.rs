@@ -1,7 +1,10 @@
-//! [CALL-6] The body by which the new checker judges a declaration's
-//! contract, whether or not the declaration has one of its own: one call of
-//! the declaration on its own parameters, whose result it returns; and the
-//! empty body by which it judges a goal over a constant's value.
+//! The body by which the new checker judges a declaration's contract, whether
+//! or not the declaration has one of its own: one call on its own parameters,
+//! whose result it returns. The call is of the declaration itself where the
+//! question is whether its contract is contradictory [CALL-6], and of the
+//! supplied function where a function parameter's contract is judged at a
+//! binding [REL-6]. And the empty body by which it judges a goal over a
+//! constant's value.
 
 use std::sync::Arc;
 
@@ -50,7 +53,7 @@ pub(crate) fn judge_contract(
     inputs: &ContractInputs<'_>,
 ) -> Result<ContractRun, SemanticCompilerFailure> {
     unnamed(inputs, |inputs| {
-        let calling = calling_itself(function, declaration);
+        let calling = calling(function, function.id, declaration);
         let Ok(form) = build(&calling, inputs) else {
             return Ok(ContractRun::Unbuilt);
         };
@@ -127,7 +130,7 @@ pub(crate) fn judge_entry(
     declaration: &NodePath,
     inputs: &AnalysisInputs<'_>,
 ) -> Result<Option<Sources>, SemanticCompilerFailure> {
-    let mut calling = calling_itself(function, declaration);
+    let mut calling = calling(function, function.id, declaration);
     calling.requirements.retain(|requirement| requirement.subject.is_some());
     let Ok(form) = build(&calling, inputs) else {
         return Ok(None);
@@ -137,8 +140,28 @@ pub(crate) fn judge_entry(
     Ok(judged.ok().map(|(sources, _)| sources))
 }
 
-/// `function` with that body and no obligation.
-fn calling_itself(function: &CheckedFunction, declaration: &NodePath) -> CheckedFunction {
+/// The fact sources of `formal`, a function parameter's declaration, over the
+/// body that calls `supplied` at `binding`: what the supplied function
+/// requires is owed at the call, and what the formal ensures at the exit
+/// [REL-6]. `None` where the call or its state does not form.
+pub(crate) fn judge_supplied(
+    formal: &CheckedFunction,
+    supplied: FunctionId,
+    binding: &NodePath,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<Option<Sources>, SemanticCompilerFailure> {
+    let calling = calling(formal, supplied, binding);
+    let Ok(form) = build(&calling, inputs) else {
+        return Ok(None);
+    };
+    validated(&calling, &form)?;
+    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::DRAFT_VACUITY);
+    Ok(judged.ok().map(|(sources, _)| sources))
+}
+
+/// `function` with that body, whose call at `site` is of `called`, and no
+/// obligation.
+fn calling(function: &CheckedFunction, called: FunctionId, site: &NodePath) -> CheckedFunction {
     let sets = Arc::<PlaceSets>::default();
     let mut reference_origins = Vec::new();
     for parameter in &function.parameters {
@@ -151,11 +174,11 @@ fn calling_itself(function: &CheckedFunction, declaration: &NodePath) -> Checked
         }
     }
     let call = CheckedExpression::UserCall {
-        function: function.id,
+        function: called,
         tail_transfer: false,
         formal_effects: None,
         formal_contract: None,
-        call: declaration.clone(),
+        call: site.clone(),
         argument_nodes: function.parameters.iter().map(|parameter| parameter.node_path.clone()).collect(),
         arguments: function
             .parameters
@@ -178,9 +201,10 @@ fn calling_itself(function: &CheckedFunction, declaration: &NodePath) -> Checked
     CheckedFunction {
         parameters: function.parameters.clone(),
         result_mode: function.result_mode,
+        result_nodes: function.result_nodes.clone(),
         requirements: function.requirements.clone(),
         body: Some(vec![CheckedStatement::Return {
-            node_path: declaration.clone(),
+            node_path: site.clone(),
             value: call,
             drops: Vec::new(),
         }]),
