@@ -47,7 +47,8 @@ act it does not take. The run ends with status 0, so no row stops. -/
 def slicesFrom (edit : (d : TypeDecls) → ArrivalAt (tracedOf d) → ArrivalAt (tracedOf d)) (text : String) :
     Except String (Nat × List SPos) := do
   let r ← followRun DeclaredPlaces.params text
-  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) => do
+  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
+      show Except String (List (Nat × List SPos)) from do
     let some f := atPoint k.prev | return []
     let st ← r.stateOf f
     let some fn := r.src.fn? f.point.fn | .error s!"no function {f.point.fn}"
@@ -93,7 +94,7 @@ private def boundAgain := program
     "  return 1_u64;\n}\n\n")
   ["  let v = array_filled::<u64, 3>(value: 4_u64);", "  let p = Row(used: 1_u64, cells: v);", "  let q = Row(used: 2_u64, cells: v);",
     "  let x = edit(a: &p, b: &q);", "  let y = x;"]
-#eval expectRun "a run below a reference a loop binds again" (fun (n, left) => n == 2 && !left.any (·.length == 2))
+#eval expectRun "a run below a reference a loop binds again" (fun ((n, left) : Nat × List SPos) => n == 2 && !left.any (·.length == 2))
   (slices boundAgain)
 
 /-- A run of a run no variable holds, for which `rangeAt` asks a parent that a
