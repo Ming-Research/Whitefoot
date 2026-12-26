@@ -296,7 +296,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
       rw [Option.some.inj now]
       cases sel <;> rfl
     rw [sels] at hq
-    have noBegin := RowFormedStep.begins_none d.toRowRun he bound
+    have noBegin := RowShares.begins_none d.toRowRun he bound
     have types : d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames s :=
       (boundary_types d noBegin after).trans (boundary_types d noBegin boundary).symm
     have same : ∀ r, (d.R.rootTy d.st.frames s r).isSome = true → u.root? r = s.root? r := by

@@ -35,7 +35,7 @@ use super::super::repairs::REBIND_BEFORE_REUSE;
 use super::super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::super::{
     AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, PlaceAccess,
-    TypedExpression,
+    TypedExpression, selected_places,
 };
 use super::{ControlScope, StatementResult};
 
@@ -60,6 +60,11 @@ pub(in crate::semantic::check) struct CommitReadOut {
     read_out_allowed: bool,
     failed_atomic_read_out: bool,
     read_out: bool,
+    /// The first actual, where it copies the target place itself.
+    copied: Option<NodeId>,
+    /// The declaration the target is written from, a reference's where it is
+    /// a path below one's `^`.
+    base: DeclarationId,
     /// What the read-out means for the call's later arguments; set once it
     /// has happened.
     taken: Option<TakenTarget>,
@@ -122,7 +127,7 @@ impl<'unit> Checker<'_, 'unit> {
         // take ended is refused by that reference's use.
         if spent && !self.body.used_a_reference_the_take_ended() {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
                 node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: REBIND_BEFORE_REUSE,
@@ -208,12 +213,7 @@ impl<'unit> Checker<'_, 'unit> {
         if !target.read_out || target.taken.is_some() || target.call.as_ref() != Some(call) {
             return Ok(());
         }
-        let taken = Places::join(
-            accesses
-                .iter()
-                .filter(|access| access.role == AccessRole::Selected)
-                .map(|access| access.place.clone()),
-        );
+        let taken = selected_places(accesses);
         let mut after = bindings.clone();
         self.types.invalidate_references_with_separation(
             &mut after,
@@ -438,7 +438,7 @@ impl<'unit> Checker<'_, 'unit> {
         if met.iter().any(|meeting| !meeting.admitted()) {
             let (rule, kind) = if value {
                 (
-                    SemanticRule::Own1,
+                    self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
                     SemanticIssueKind::UseAfterMove {
                         mechanical_fix: repair,
                     },
@@ -584,11 +584,13 @@ impl<'unit> Checker<'_, 'unit> {
         // because its carried type agrees.
         let target_type = mutation.target.ty();
         if value.mode != CheckedMode::Own || target_type != value.expression.ty() {
-            if self.types.reads_implicitly_through_holder(
-                value.reference_value,
-                value.expression.ty(),
-                RequiredReferent::Exact(target_type),
-            )? {
+            if !self.types.declarations.is_no_implicit_read(&value)
+                && self.types.reads_implicitly_through_holder(
+                    value.reference_value,
+                    value.expression.ty(),
+                    RequiredReferent::Exact(target_type),
+                )?
+            {
                 return self.types.declarations.issue_node(
                     SemanticRule::Type7,
                     value_node,
@@ -720,6 +722,7 @@ impl<'unit> Checker<'_, 'unit> {
             // [REF-1, OP-12] exact read-out matching uses the unique member
             // where one exists and the holder identity for a true union.
             // After a read-out, liveness ranges over every storage member.
+            base: mutation.declaration,
             place: mutation.place,
             element: mutation.element,
             ty: mutation.target.ty(),
@@ -729,6 +732,7 @@ impl<'unit> Checker<'_, 'unit> {
             read_out_allowed: false,
             failed_atomic_read_out: false,
             read_out: false,
+            copied: None,
             taken: None,
         }];
         let outcome = self.check_expression(context, value_node, bindings, loop_depth);
@@ -761,7 +765,7 @@ impl<'unit> Checker<'_, 'unit> {
             .live;
         if !reinitializes && !root_live {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
                 target_node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: REBIND_BEFORE_REUSE,
@@ -785,7 +789,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(());
         }
         self.types.declarations.issue_node(
-            SemanticRule::Win3,
+            self.types.declarations.cited(SemanticRule::Win3, SemanticRule::Win4),
             target_node,
             SemanticIssueKind::LinearAssignmentTarget {
                 target_type: self.types.checked_type_name(ty)?,
@@ -1056,6 +1060,37 @@ impl BodyChecker {
             target.read_out_allowed = target.atomic_call && target.argument_zero;
         }
     }
+    /// Records that the actual at `node` copies `place`, where it is the
+    /// first of an update's call and `place` is the target itself [OP-12].
+    /// Both are resolved in the statement's entry state, and a place written
+    /// through a joined reference is named by that reference: two that may
+    /// name the same places need not name one.
+    pub(in crate::semantic::check) fn note_commit_copy(
+        &mut self,
+        node: NodeId,
+        place: &ResolvedPlace,
+    ) {
+        for target in &mut self.commit_read_outs {
+            if target.atomic_call
+                && target.argument_zero
+                && target.place.identity.clone().term_identity() == place.clone().term_identity()
+            {
+                target.copied = Some(node);
+            }
+        }
+    }
+    /// [OP-12] the declaration the target of the update being checked is
+    /// written from, where the first argument of `call` took that target, by
+    /// one place or through a joined reference.
+    pub(in crate::semantic::check) fn taken_update_base(
+        &self,
+        call: &crate::NodePath,
+    ) -> Option<DeclarationId> {
+        self.commit_read_outs
+            .iter()
+            .find(|target| target.read_out && target.call.as_ref() == Some(call))
+            .map(|target| target.base)
+    }
     /// [OP-12] the target place of the `set` whose right-hand side is being
     /// checked, when a call whose declared result is `own T` for that
     /// target's own type T stands in that right-hand side.
@@ -1063,25 +1098,25 @@ impl BodyChecker {
     /// "`set p = f(move p, args...);` for an affine place and
     /// `set p = f(p, args...);` for a copy one, where the first argument of
     /// the call is the target place itself, is the atomic in-place update."
-    /// The first-argument condition is the caller's, because only the caller
-    /// holds the actual's resolved path; what this answers is the other half
-    /// — which target this call stands over, and whether the call's result
-    /// condition holds. "A call that fails the result condition is not an
+    /// `first` is that argument, whose check recorded whether it took or
+    /// copied the target. "A call that fails the result condition is not an
     /// atomic update and is judged as an ordinary `set`", so a row returning
     /// anything else yields `None` here and reaches [SET-1]'s ordinary
     /// judgment untouched.
     pub(in crate::semantic::check) fn atomic_update_target(
         &self,
         call: &crate::NodePath,
-    ) -> Option<ResolvedPlace> {
+        first: NodeId,
+    ) -> Option<&ResolvedPlaceSet> {
         let targets = &self.commit_read_outs;
         let [target] = &targets[..] else {
             return None;
         };
-        if !target.atomic_call || target.call.as_ref() != Some(call) {
+        let itself = target.read_out || target.copied == Some(first);
+        if !target.atomic_call || !itself || target.call.as_ref() != Some(call) {
             return None;
         }
-        Some(target.place.identity.clone())
+        Some(&target.place)
     }
 }
 

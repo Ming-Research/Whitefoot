@@ -228,12 +228,14 @@ and compares what `RelRead` gives with L7's tree written by hand.
 | `psuffix` subscript with a range tail | `Fixtures/PartEdges.lean`, runs formed from an array and from another run |
 | `psuffix` subscript of a range step | `Fixtures/MissingStepsTesting.lean`, `v[lo..hi][i]` read, written and borrowed |
 | `expr_stmt`, `return_stmt` result list that makes a handle | `Fixtures/UnboundHandlesTesting.lean` |
+| `return_stmt` result list that holds a call | `Fixtures/CallForms.lean` |
 | `call` of a function | the propagation probe |
+| `call` of a supplied or host function | `Fixtures/CallForms.lean` |
 | `call` of an operation row | the in-place update and array probes |
 | `truth_apply` | the in-place update probe, `band(negated, small)` |
 | `call` construction | the value match probe |
 | `call` exchange | the exchange probe |
-| `call` with `musttail` | part L6, the tail transfer |
+| `call` with `musttail` | `Fixtures/CallForms.lean`, tail calls that exchange parameters, forward a reference and join first |
 | `call` with `spawn` | part L12, the strand start |
 
 A float literal's value waited for part L5, which now encodes the float

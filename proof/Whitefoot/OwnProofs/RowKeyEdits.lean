@@ -19,7 +19,7 @@ and the access's own location names no identity of a key set
 
 namespace Kernel.RowKeyEdits
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 open Joins RowShares KeySets
 
@@ -39,7 +39,7 @@ omit [DecidableEq Ty] in
 theorem covering_vals {p q : RPlace Ty} (hp : concretize tc v s act p = concretize tc val s act p)
     (hq : concretize tc v s act q = concretize tc val s act q) :
     coveringPathsApart tc v s act p q = coveringPathsApart tc val s act p q := by
-  simp only [coveringPathsApart, Query.holds, hp, hq]
+  simp only [coveringPathsApart, clearOfLength, Query.holds, hp, hq]
 
 /-- The covering entries behind an answer name no symbol, so they ground it
 under every valuation. -/
@@ -553,8 +553,8 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
     (reads_selects reads) (part_free reads.known) (suffix_parts reads) test (by
       intro i hi enclosed
       obtain ⟨a, ha, covers⟩ := enclosed.1 q (by simp [Sel.places])
-      obtain rfl := ov_mem_one.mp ha
-      rw [RowEditAccess.word_apart storage hi typed] at covers
+      obtain rfl := ov_cell_one.mp ha
+      rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) typed] at covers
       contradiction)
   exact clear.1 _ (by simp [Sel.places]) q (by simp [Sel.places])
 

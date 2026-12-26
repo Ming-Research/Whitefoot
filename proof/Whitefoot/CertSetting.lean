@@ -7,10 +7,11 @@ Chapter 11's certificates (PRF-1, PRF-2) read the state at a point, the
 derivation's basis and outcome, and the invariants a type declares. The
 state is part L8's, which gives none of these fields yet; the derivation is part L9's,
 which runs on a problem that only L8's map forms from a state and an
-obligation; and a type's declarations are part L3's, whose declarations no
-relation setting is built from yet. So `CertSetting` collects what part L10
-takes from them, over L7's `Derivation`, and `Scope` what a point gives a
-certificate. Each field names the rule that states it and the part that
+obligation; and a type's declarations are part L3's. A relation setting built
+from them (`ChapterInput.relSetting`, `ChapterSetting.lean`) gives a type's
+fields and variants, and `RelSetting` has no field for the invariants a type
+declares. So `CertSetting` collects what part L10 takes from them, over L7's
+`Derivation`, and `Scope` what a point gives a certificate. Each field names the rule that states it and the part that
 fills it. What PRF-1 and PRF-2 state themselves (the lookup of a
 multiplicity and of a named step, the either-order match of a product, the
 order of failures) is computed in `Certificate.lean` and `NamedStep.lean`

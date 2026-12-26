@@ -1150,7 +1150,16 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Place)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)
+        let mut formed = self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)?;
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && formed.expression.formation_reads_place()
+            && let Some(reference) = &formed.reference
+        {
+            for path in self.effect_paths_for_place(&reference.paths, bindings) {
+                formed.effects.add_read(path);
+            }
+        }
+        Ok(formed)
     }
 
     /// The [REF-1, REF-4] judgment of `&place`, for the `place` under
@@ -1870,8 +1879,8 @@ impl<'unit> Checker<'_, 'unit> {
     /// Segment i is named as the `Segments` place extended by an index step,
     /// so two segments with distinct offsets are distinct storage exactly as
     /// two array elements are [OWN-7]. The run of every element is named by
-    /// a range step whose bounds no program states, so it overlaps every
-    /// segment.
+    /// a range step whose bounds no relation names, so it overlaps every
+    /// segment; one formation's run is one run wherever it is used.
     #[allow(clippy::too_many_arguments)]
     fn check_segment_borrow(
         &mut self,
@@ -1912,14 +1921,9 @@ impl<'unit> Checker<'_, 'unit> {
                     crate::semantic::CheckedSegmentSelect::One(index)
                 }
             } else {
-                // Bounds no program states: two unknown values never prove
-                // equality or order, so no range or index is proved apart from
-                // this one [OWN-7].
-                crate::semantic::CheckedSegmentSelect::All(CapturedRange {
-                    start: CapturedValue::unknown(),
-                    end: CapturedValue::unknown(),
-                    all: true,
-                })
+                crate::semantic::CheckedSegmentSelect::All(CapturedRange::every_element(
+                    carrier, suffix,
+                )?)
             };
         let step = segment.place_step();
         let (root, path) = base.place();
@@ -2257,6 +2261,11 @@ impl<'unit> Checker<'_, 'unit> {
                 != CheckedType::Integer(crate::semantic::model::IntegerType::U64)
                 || value.mode != CheckedMode::Own
             {
+                self.types.declarations.reject_reference_operand(
+                    node,
+                    &value,
+                    CheckedType::Integer(crate::semantic::model::IntegerType::U64),
+                )?;
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,
                     node,
@@ -2706,7 +2715,7 @@ impl<'unit> DeclarationInventory<'unit> {
             return Ok(());
         }
         self.issue_node(
-            SemanticRule::Own1,
+            self.cited(SemanticRule::Own1, SemanticRule::Own17),
             node,
             SemanticIssueKind::UseAfterMove {
                 mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
@@ -2991,6 +3000,23 @@ impl<'unit> TypeContext<'unit> {
             return Ok(false);
         };
         self.satisfies_referent_requirement(content.read(), required)
+    }
+    /// [TYPE-5] Rejects a reference written at `node` that is no implicit
+    /// read, where the position requires `expected`.
+    pub(super) fn reject_reference<Checked>(
+        &self,
+        node: NodeId,
+        value: &TypedExpression,
+        expected: &str,
+    ) -> Result<Checked, CheckStop> {
+        self.declarations.issue_node(
+            SemanticRule::Type5,
+            node,
+            SemanticIssueKind::type_mismatch(
+                expected,
+                self.checked_value_name(value.mode, value.expression.ty())?,
+            ),
+        )
     }
     pub(super) fn satisfies_referent_requirement(
         &self,

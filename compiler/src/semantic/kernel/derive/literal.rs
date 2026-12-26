@@ -145,9 +145,17 @@ pub(crate) enum Rel {
     Excluded(Arc<[Num]>),
     /// `e` is one of the members, sorted and distinct.
     Included(Arc<[Num]>),
-    /// A domain atom [REL-1] by its identity in the problem, with its
-    /// polarity; its expression is zero.
-    Domain { key: u32, positive: bool },
+    /// A domain atom [REL-1] with its polarity; its expression is zero.
+    Domain { atom: DomainOf, positive: bool },
+}
+
+/// The components of a domain atom: its row, at its types, by the row's
+/// number in the problem, and the row's operands. Two atoms of one row are one
+/// where their operands agree at every solution [DER-1].
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct DomainOf {
+    pub(crate) row: u32,
+    pub(crate) operands: Arc<[Lin]>,
 }
 
 /// One literal of a problem.
@@ -214,15 +222,26 @@ impl Literal {
         }
     }
 
-    pub(crate) fn domain(key: u32, positive: bool) -> Self {
+    pub(crate) fn domain(row: u32, operands: impl Into<Arc<[Lin]>>, positive: bool) -> Self {
         Self {
             lin: Lin::default(),
-            rel: Rel::Domain { key, positive },
+            rel: Rel::Domain { atom: DomainOf { row, operands: operands.into() }, positive },
         }
     }
 
+    /// The atoms of the expression, a domain atom's operands not among them.
     pub(crate) fn atoms(&self) -> impl Iterator<Item = AtomId> + '_ {
         self.lin.atoms()
+    }
+
+    /// Writes an equality or a disequality over the one of its expression
+    /// and its negation that has a positive first number, so that two that
+    /// swap their sides are one literal [PRF-1].
+    pub(crate) fn orient(&mut self) {
+        let first = self.lin.terms.first().map_or(&self.lin.constant, |(_, coefficient)| coefficient);
+        if matches!(self.rel, Rel::Eq | Rel::Ne) && first.is_negative() {
+            self.lin = self.lin.scaled(&Num::from(-1_i128));
+        }
     }
 
     /// The one literal that holds wherever this does not: an equality's
@@ -250,7 +269,7 @@ impl Literal {
                 lin: self.lin.clone(),
                 rel: Rel::Excluded(set.clone()),
             },
-            Rel::Domain { key, positive } => Self::domain(*key, !positive),
+            Rel::Domain { atom, positive } => Self::domain(atom.row, atom.operands.clone(), !positive),
         }
     }
 

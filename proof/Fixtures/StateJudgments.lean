@@ -8,7 +8,7 @@ import Whitefoot.StateJudgments
 
 For each list `stateRejections` joins, a program whose one missing fact
 refuses exactly that obligation, and the same program with the fact, which
-nothing refuses. A program's lists are compared all seven at once, so a
+nothing refuses. A program's lists are compared all eight at once, so a
 refusal that another judgment gives fails the check too. The derivation is
 the one derivation (`ObligationProblem.derives`).
 
@@ -34,6 +34,7 @@ structure Refusals where
   invariant : Nat := 0
   typeInvariant : Nat := 0
   entry : Nat := 0
+  formation : Nat := 0
   deriving DecidableEq, Repr
 
 /-- A program, the invariants of its types, the handles its scope ends
@@ -65,7 +66,8 @@ def refusalsOf {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) (c
     exit := (exitRejections sp src c derives).length
     invariant := (invariantRejections c derives).length
     typeInvariant := (typeInvariantRejections c derives).length
-    entry := (entryRejections c derives).length }
+    entry := (entryRejections c derives).length
+    formation := (formationRejections src c derives).length }
 
 /-- What differs from what a program names, and each point from which its
 code does not go on. -/
@@ -118,7 +120,40 @@ def resliced (hi : Nat) : String :=
     ["let part = &v^[0_u64..1_u64];", "set part = &v^[1_u64..3_u64];", s!"let sub = &part^[0_u64..{hi}_u64];",
      "return 0_u64;"]
 
+/-- A subscript through the reference of a run, whose length the judgment
+asks as the value the reference carries. `between` stands between the run and
+the subscript. -/
+def throughRun (sig : String) (between : List String) (i : Nat) : String :=
+  fnProgram sig [] (["let part = &v^[1_u64..3_u64];"] ++ between ++ [s!"return part^[{i}_u64];"])
+
+def runPart : String := "pick(v: &Array<u64, 4>) -> r: u64 reads(v)"
+def runPartWritten : String := "pick(v: &Array<u64, 4>) -> r: u64 reads(v), writes(v)"
+
 #guard (treeOf (resliced 2)).any fun tree =>
+  ((symOf tree).transfers srcDerives).any fun (_, _, acts) => acts.any fun
+    | .slice .. => true
+    | _ => false
+
+/-- A loop whose invariant binds the variable `x`, in a function with a
+parameter `k`. -/
+def counted (x : String) : String :=
+  fnProgram "count(k: u64) -> r: u64 pure" []
+    ["for (", "  i in 0_u64..2_u64,", s!"  invariant forall low({x} in 0_u64..2_u64): {x} <= 2_u64", ") {",
+     "  let t = 1_u64;", "}", "return k;"]
+
+/-- A run up to `hi` of the array a reference bound again names, whose place
+the code does not know: formed from the reference's value as `resliced`'s, it
+has the four elements of the array to select among [REF-4]. -/
+def ofRebound (hi : Nat) : String :=
+  fnProgram "part_of(a: &Array<u64, 4>, b: &Array<u64, 4>) -> r: u64 reads(a), reads(b)" []
+    ["let slot = a;", "set slot = b;", s!"let sub = &slot^[0_u64..{hi}_u64];", "return 0_u64;"]
+
+/-- The same of an element of a run the function forms. -/
+def ofElement (hi : Nat) : String :=
+  fnProgram "part_of(v: &Array<Array<u64, 4>, 2>) -> r: u64 reads(v)" []
+    ["let run = &v^[0_u64..2_u64];", s!"let sub = &run^[1_u64][0_u64..{hi}_u64];", "return 0_u64;"]
+
+#guard [ofRebound 4, ofElement 4].all fun text => (treeOf text).any fun tree =>
   ((symOf tree).transfers srcDerives).any fun (_, _, acts) => acts.any fun
     | .slice .. => true
     | _ => false
@@ -138,7 +173,21 @@ def functions : List Judged :=
     ["requires hi >= 1_u64"] ["let part = &v^[1_u64..hi];", "return 0_u64;"] { range := 1 }
     (always := ["requires hi <= 4_u64"]) ++
   [{ what := "a run past a run bound again", text := resliced 3, refused := { range := 1 } },
-   { what := "a run in a run bound again", text := resliced 2 }] ++
+   { what := "a run in a run bound again", text := resliced 2 },
+   { what := "a run past an array a rebound reference names", text := ofRebound 5, refused := { range := 1 } },
+   { what := "a run of an array a rebound reference names", text := ofRebound 4 },
+   { what := "a run past an element", text := ofElement 5, refused := { range := 1 } },
+   { what := "a run of an element", text := ofElement 4 },
+   { what := "a subscript past a local run", text := throughRun runPart [] 2, refused := { subscript := 1 } },
+   { what := "a subscript in a local run", text := throughRun runPart [] 1 },
+   { what := "a subscript past a local run after a write",
+     text := throughRun runPartWritten ["set v^[0_u64] = 1_u64;"] 2, refused := { subscript := 1 } },
+   { what := "a subscript in a local run after a write",
+     text := throughRun runPartWritten ["set v^[0_u64] = 1_u64;"] 1 }] ++
+  withAndWithout "a subscript through a parameter of a run" "pick(v: &[u64], i: u64) -> r: u64 reads(v)"
+    ["requires i <= 1_u64"] ["return v^[i];"] { subscript := 1 } (always := ["requires v^.len >= 2_u64"]) ++
+  withAndWithout "a subscript below the length of a parameter of a run" "pick(v: &[u64], i: u64) -> r: u64 reads(v)"
+    ["requires i < v^.len"] ["return v^[i];"] { subscript := 1 } ++
   withAndWithout "a postcondition" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"] ["return a;"] { exit := 1 }
     (always := ["ensures r <= 3_u64"]) ++
   withAndWithout "an invariant statement" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]
@@ -148,6 +197,26 @@ def functions : List Judged :=
     (decls := pairOnly) (invariants := smallLeft) ++
   withAndWithout "a requirement's read" u64s ["requires i <= 3_u64"] ["return 0_u64;"] { entry := 1 }
     (always := ["requires v^[i] <= 3_u64"]) ++
+  -- Only a postcondition reads a parameter at entry by the former [MSR-3].
+  -- REL-1 admits no product of two names, though this one is derived.
+  [{ what := "a product of two names", refused := { formation := 1 },
+     text := fnProgram "both(a: u64, b: u64) -> r: u64 pure" [] ["invariant same: a * b <= a * b;", "return a;"] },
+   { what := "an invariant statement's entry former", refused := { formation := 1 },
+     text := fnProgram "reset(p: &u64) -> r: u64 writes(p)" ["requires p^ <= 3_u64"]
+      ["invariant kept: entry(p)^ <= 3_u64;", "set p^ = 1_u64;", "return 0_u64;"] },
+   { what := "the same without the former",
+     text := fnProgram "reset(p: &u64) -> r: u64 writes(p)" ["requires p^ <= 3_u64"]
+      ["invariant kept: p^ <= 3_u64;", "set p^ = 1_u64;", "return 0_u64;"] },
+   { what := "a loop's entry former", refused := { formation := 1 },
+     text := fnProgram "reset(p: &u64) -> r: u64 writes(p)" ["requires p^ <= 3_u64"]
+      ["for (", "  i in 0_u64..2_u64,", "  invariant kept: entry(p)^ <= 3_u64", ") {", "  set p^ = 1_u64;", "}", "return 0_u64;"] },
+   { what := "a loop's invariant on its counter and a parameter",
+     text := fnProgram "reset(p: &u64) -> r: u64 writes(p)" ["requires p^ <= 3_u64"]
+      ["for (", "  i in 0_u64..2_u64,", "  invariant low: i <= 2_u64,", "  invariant kept: p^ <= 3_u64", ") {", "  set p^ = 1_u64;", "}",
+       "return 0_u64;"] },
+   -- A bound variable may not have the name of a binding in scope [TYPE-6].
+   { what := "a bound variable with a parameter's name", refused := { formation := 1 }, text := counted "k" },
+   { what := "a bound variable with a name of its own", text := counted "j" }] ++
   -- A requirement after the read does not define it [REL-4].
   [{ what := "a requirement's read before its bound", refused := { entry := 1 },
      text := fnProgram u64s ["requires v^[i] <= 3_u64", "requires i <= 3_u64"] ["return 0_u64;"] }]

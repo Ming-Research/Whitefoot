@@ -282,7 +282,7 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
     Ok((contradictory, work))
 }
 
-#[cfg(test)]
+/// [`contradictory`] with the facts `extra` beside those that hold there.
 pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<bool, StateFailure> {
     Ok(contradictory_from(state, point, extra)?.0)
 }
@@ -296,6 +296,16 @@ fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Re
             census::problem("contradiction", &problems.negation);
             Ok(problems.negation.contradictory())
         }
+    }
+}
+
+/// The problem of the negation of `goal` at `point`, as the derivation
+/// decides it.
+#[cfg(test)]
+pub(crate) fn negated_problem(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Problem, StateFailure> {
+    match form(state, point, None, &[], Some(Posed::Relation(goal)))? {
+        Some(Formed::Problems(problems)) => Ok(problems.negation),
+        _ => Err(StateFailure("the goal has no problem within the ceilings".to_owned())),
     }
 }
 

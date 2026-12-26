@@ -269,7 +269,7 @@ def ofCmp : Cmp → Affine → Affine → Lit
   | .eq, a, b => .eq (a - b)
   | .ne, a, b => .ne (a - b)
 
--- spec DER-1 5e8acc99c4cddf36
+-- spec DER-1 083c747820effb84
 /-- A variant atom: the tag of a value, an integer read whose range is a type
 fact [STATE-2], compared with the variant's number `k`; `e is not V` where
 `pos` is false. -/
@@ -304,12 +304,30 @@ def startsWithin (p : Shape) : Shape → Bool
   | [] => p.isPrefixOf []
   | s :: q => p.isPrefixOf (s :: q) || startsWithin p q
 
-/-- Places a loop may change below a version's root [STATE-5]: those at or
-below `path` from the root, or, with `above`, from any value at or below that
-path. A subscript stands for any offset, so a place is a shape. -/
+/-- That a path's step at the position `position`, counted from the root, is a
+subscript in `lo..hi`, or from `lo` up. -/
+structure SubscriptRange where
+  position : Nat
+  lo : Affine
+  hi : Option Affine := none
+  deriving DecidableEq
+
+/-- What a path's subscript at the position satisfies where it lies in the
+range; nothing where the path has no subscript there. -/
+def SubscriptRange.lits (b : SubscriptRange) (path : List Step) : List Lit :=
+  match path[b.position]? with
+  | some (.sub e) => .le (b.lo - e) :: (b.hi.map fun h => Lit.le (e - h + 1)).toList
+  | _ => []
+
+/-- Places below a version's root that may change: those at or below `path`
+from the root, or, with `above`, from any value at or below that path. A
+subscript stands for any offset, so a place is a shape [STATE-5], but one that
+`ranges` bounds, as a write through a range reference changes the elements of
+its range alone [STATE-3]. -/
 structure ChangedShape where
   above : Option Shape := none
   path : Shape
+  ranges : List SubscriptRange := []
   deriving DecidableEq
 
 /-- Whether a path of the shape `q` leads to or below such a place. -/
@@ -318,14 +336,29 @@ def ChangedShape.covers (c : ChangedShape) (q : Shape) : Bool :=
   | none => c.path.isPrefixOf q
   | some r => r.isPrefixOf q && startsWithin c.path (q.drop r.length)
 
+/-- What a path that leads to or below such a place satisfies: its subscripts
+lie in the place's ranges. -/
+def ChangedShape.reach (c : ChangedShape) (path : List Step) : List Lit := c.ranges.flatMap (·.lits path)
+
+/-- One value a step puts at each of its changed places: along a path that
+leads to or below one, the content of `ver` along `path` and what follows the
+path's first `depth` steps. -/
+structure PutValue where
+  ver : Nat
+  path : List Step
+  depth : Nat
+  deriving DecidableEq
+
 /-- How a version is defined [STATE-3, STATE-4, STATE-5]: written from `old`
 at `place`; joined by the join `join` from the version each of its cases
-passes (`none` for a case that bypasses it); or, for a loop header's, kept
-from `old` but at the places `changed`, of which it says nothing. -/
+passes (`none` for a case that bypasses it); or kept from `old` but at the
+places `changed`, as a loop header's version is and one a write or a call
+through a range leaves. Of those places it says nothing, or, with `put`, that
+each holds what it held or the value put. -/
 inductive VerDef where
   | write (old : Nat) (place : List Step) (val : WVal)
   | joined (join : Nat) (vers : List (Option Nat))
-  | kept (old : Nat) (changed : List ChangedShape)
+  | kept (old : Nat) (changed : List ChangedShape) (put : Option PutValue := none)
 
 /-- A join [STATE-4]. Its selector `sel` equals the number of the case the
 execution took: case `i` holds the conditions `cases[i]`, a taken input's or a
@@ -366,7 +399,7 @@ structure Schema where
   family : Option Atom := none
   cond : List Lit := []
 
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 /-- A truth value that is the result of a comparison row, a domain query row
 or a truth row [OP-17], by its tag, with the relation the value states
 [STATE-2]. -/
@@ -427,6 +460,17 @@ def Step.shape : Step → Option Nat
 def PathVal.shape : PathVal → Option Nat
   | .sel l => some l
   | .sub _ => none
+
+/-- Whether a concrete path's subscript at the position lies in the range,
+true where the path has no subscript there. -/
+def SubscriptRange.within (v : Atom → Int) (b : SubscriptRange) (q : List PathVal) : Bool :=
+  match q[b.position]? with
+  | some (.sub i) => decide (b.lo.eval v ≤ i) && b.hi.all fun h => decide (i < h.eval v)
+  | _ => true
+
+/-- Whether a concrete path leads to or below such a place. -/
+def ChangedShape.touches (v : Atom → Int) (c : ChangedShape) (q : List PathVal) : Bool :=
+  c.covers (q.map PathVal.shape) && c.ranges.all (·.within v q)
 
 /-- The truth of a literal. -/
 def Lit.holds (I : Interp) : Lit → Prop
@@ -496,12 +540,19 @@ def isPrefix : List PathVal → List PathVal → Bool
   | _ :: _, [] => false
   | a :: as, b :: bs => a == b && isPrefix as bs
 
+/-- Whether two concrete paths lead into one place at which a step puts its
+value: they are one path, or share the steps to the place. -/
+def Together (put : Option PutValue) (q r : List PathVal) : Prop :=
+  r = q ∨ ∃ w, put = some w ∧ r.take w.depth = q.take w.depth
+
 /-- What a version's definition says of its content [STATE-3, STATE-4,
 STATE-5]: along a path disjoint from the written place, the old version's
 content; at the place, the written value; below it, the written aggregate's
 content; a joined version's content is that of the version the taken case
-passes; and a header version's is the old version's along each path that no
-changed place covers. -/
+passes; and a kept version's is the old version's, but along a path that leads
+to or below a changed place, where it is the value put there, if one is said.
+A place holds the one or the other whole, so all paths into it agree on
+which. -/
 def VerDef.holds (I : Interp) (v : Nat) (joins : List Join) : VerDef → Prop
   | .write old place w =>
     ∀ q : List PathVal,
@@ -513,8 +564,10 @@ def VerDef.holds (I : Interp) (v : Nat) (joins : List Join) : VerDef → Prop
   | .joined j vers =>
     ∀ jn ∈ joins, jn.id = j → ∀ (i : Nat) (v' : Nat), I.val jn.sel = (i : Int) →
       vers[i]? = some (some v') → ∀ q, I.mem v q = I.mem v' q
-  | .kept old changed =>
-    ∀ q : List PathVal, changed.any (·.covers (q.map PathVal.shape)) = false → I.mem v q = I.mem old q
+  | .kept old changed put =>
+    ∀ q : List PathVal, (∀ r, Together put q r → I.mem v r = I.mem old r) ∨
+      ∃ c ∈ changed, c.touches I.val q = true ∧ ∀ w, put = some w → ∀ r, Together put q r →
+        I.mem v r = I.mem w.ver (w.path.map (Step.val I.val) ++ r.drop w.depth)
 
 /-- A join took one of its cases: its selector is that case's number, that
 case's conditions hold, and each joined value is the one that case passes. -/
@@ -553,7 +606,8 @@ def Schema.atoms (s : Schema) : List Atom :=
     s.reads.foldl (fun acc r => acc ++ r.atoms) [] ++ (s.family.map (fun a => [a])).getD []
 
 /-- The atoms a version's definition names: its written place's subscripts
-and the value written there. -/
+and the value written there, or the bounds of its changed places' ranges and
+the path of the value put there. -/
 def VerDef.atoms : VerDef → List Atom
   | .write _ place w =>
     pathAtoms place ++
@@ -562,7 +616,9 @@ def VerDef.atoms : VerDef → List Atom
       | .read _ path => pathAtoms path
       | .own => [])
   | .joined _ _ => []
-  | .kept _ _ => []
+  | .kept _ changed put => (changed.flatMap fun c =>
+    c.ranges.flatMap fun b => b.lo.atoms ++ (b.hi.map Affine.atoms).getD []) ++
+      (put.map fun w => pathAtoms w.path).getD []
 
 /-- The atoms the problem names as values: everything it names but the
 conditions of its facts, of its range facts and of its joins' cases, its range

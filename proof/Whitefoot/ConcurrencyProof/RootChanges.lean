@@ -540,6 +540,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId)
   reduce := fun h ok _ => h.keep (.reduce ok)
   results := fun h ok _ => h.keep (.results ok)
   commit := fun h => h.keep (.of (fun _ _ => rfl) rfl rfl (Nat.le_refl _) fun _ g => .inl g)
+  note := fun h => h.keep (.of (fun _ _ => rfl) rfl rfl (Nat.le_refl _) fun _ g => .inl g)
 
 /-- Code with the same row at every point: a control walked over it is that
 row's. -/

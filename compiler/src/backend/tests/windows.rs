@@ -1340,7 +1340,7 @@ fn a_reference_parameter_updates_caller_storage_through_one_address_path() {
   count: u64;
 }
 
-fn update(pool: &Pool) -> result: unit writes(pool.left), writes(pool.count) {
+fn update(pool: &Pool) -> result: unit writes(pool.count), writes(pool.left) {
   let spare = pool^.left.inner.len;
   let ok = 1_u64 < spare;
   if ok {
@@ -1350,7 +1350,7 @@ fn update(pool: &Pool) -> result: unit writes(pool.left), writes(pool.count) {
   return unit;
 }
 
-fn observe(pool: &Pool) -> result: u64 reads(pool.left), reads(pool.count) {
+fn observe(pool: &Pool) -> result: u64 reads(pool.count), reads(pool.left) {
   let spare = pool^.left.inner.len;
   let ok = 1_u64 < spare;
   let count = pool^.count;

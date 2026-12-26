@@ -86,9 +86,9 @@ private theorem writeBack (m : Machine P) (y : StrandId) (ks : List EvKind) (hol
       n.strands = m.strands ∧ n.members = m.members ∧ n.origins = m.origins := by
   have live : m.store.placeExists p = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
-  obtain ⟨t, put⟩ := StorePut.putDefined (x := some v) live fun w eq entry => by
+  obtain ⟨t, put⟩ := StorePut.putDefined (x := some v) live fun w eq => by
     cases Option.some.inj eq
-    exact SerialMemberRebuilt.entry_packs read entry
+    exact SerialMemberRebuilt.held_takes read
   change m.store.put p (some (.owned v)) = some t at put
   let mid : Machine P := { m.emit y ks with store := t }
   refine ⟨mid.emit y (EvKind.ofWrite { kind := .write, place := p } p (.owned v)), ?_, ?_, ?_, ?_, ?_⟩

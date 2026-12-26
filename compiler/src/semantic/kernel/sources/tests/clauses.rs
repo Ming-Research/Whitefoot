@@ -15,7 +15,7 @@ use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrTerminator};
 use crate::semantic::kernel::state::facts::{ClauseName, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;
-use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::kernel::state::{Point, State, SumOf};
 use crate::semantic::model::IntegerType;
 
 fn one() -> One {
@@ -343,7 +343,18 @@ fn caller() -> result: u64 pure {
             let Fact::Clause { clause, roots, .. } = &**fact else { return None };
             Some((&**guard, clause, roots))
         }).expect("the range clause is guarded by Some");
-        let [(crate::semantic::kernel::relation::Root::Result(1), _, _)] = roots.as_slice() else {
+        let [
+            (
+                crate::semantic::kernel::relation::Root::Routed {
+                    ordinal: 1,
+                    field: 0,
+                    ..
+                },
+                _,
+                _,
+            ),
+        ] = roots.as_slice()
+        else {
             panic!("the payload of result 1: {roots:?}");
         };
         let mut reads = Vec::new();
@@ -359,7 +370,7 @@ fn caller() -> result: u64 pure {
                 roots,
                 &[zero],
                 &clause.binders[0].1,
-                Some(IntegerType::U64),
+                SumOf::Operand(Some(IntegerType::U64)),
                 &mut Default::default(),
             )
             .expect("upper bound")

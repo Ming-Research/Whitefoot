@@ -759,16 +759,24 @@ impl Input<'_, '_> {
                         .join(", ")
                 )
             }
-            CheckedValue::Struct { ty, fields } => {
-                let Some(CheckedNominalKind::Struct { fields: declared }) = (match ty {
+            CheckedValue::Struct { ty, fields } | CheckedValue::Enum { ty, fields, .. } => {
+                let kind = match ty {
                     CheckedType::Nominal(id) => self
                         .context
                         .nominals
                         .get(id.0 as usize)
                         .map(|nominal| &nominal.kind),
                     _ => None,
-                }) else {
-                    return described("a value with no source spelling");
+                };
+                let (declared, held) = match (kind, value) {
+                    (Some(CheckedNominalKind::Struct { fields }), CheckedValue::Struct { .. }) => (fields, None),
+                    (Some(CheckedNominalKind::Enum { variants }), CheckedValue::Enum { variant, .. }) => {
+                        match variants.iter().find(|declared| declared.tag == *variant) {
+                            Some(declared) => (&declared.fields, Some(declared)),
+                            None => return described("a value with no source spelling"),
+                        }
+                    }
+                    _ => return described("a value with no source spelling"),
                 };
                 let Some(name) = self.context.type_spellings.get(ty) else {
                     return described("a type with no source spelling");
@@ -781,7 +789,17 @@ impl Input<'_, '_> {
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!("{name}({arguments})")
+                match held {
+                    None => format!("{name}({arguments})"),
+                    Some(variant) => match variant.constructor {
+                        CheckedConstructor::Source(_) => format!("{name}::{}({arguments})", variant.name),
+                        // A prelude variant takes its enum's arguments [TYPE-5].
+                        CheckedConstructor::Prelude(_) => {
+                            let written = name.find('<').map_or("", |open| &name[open..]);
+                            format!("{}{written}({arguments})", variant.name)
+                        }
+                    },
+                }
             }
         }
     }
