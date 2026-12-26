@@ -17,7 +17,7 @@ what the judgment says (`after_stands`):
 - after a row that goes on otherwise, at the first machine at which the strand
   runs in the activation again (`left_first`);
 - after a row that makes a call, at the machine the call returned to, which is
-  the premise `CallsKeepReads` (#2030).
+  the premise `CallsKeepReads` (#2135).
 -/
 
 namespace Kernel
