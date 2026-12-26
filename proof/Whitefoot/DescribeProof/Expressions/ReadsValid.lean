@@ -390,6 +390,7 @@ theorem pop_reads {b : RPlace Ty} {y : String} (I : Inside d pre post (.pop b y)
     intro all s hs
     rw [before] at hs
     exact (List.mem_append.mp hs).elim (fun hs => resolveAccesses_read hs) (all s)
+  have mem : sa ∈ accs d pre (.pop b y) := by rw [eq]; simp
   rcases l with _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, l⟩⟩⟩⟩⟩⟩ <;>
     simp only [List.cons_append, List.nil_append, List.cons.injEq] at rest
   · obtain ⟨rfl, _⟩ := rest
@@ -401,7 +402,7 @@ theorem pop_reads {b : RPlace Ty} {y : String} (I : Inside d pre post (.pop b y)
   · obtain ⟨rfl, rfl, rfl, rfl, _⟩ := rest
     -- the element taken is an owned value
     obtain ⟨_, w, get⟩ := last_itself I (bare_usable I eq count (quiet (by simp)) ready parts named)
-      (I.under (by rw [eq]; simp)) T.matched T.held
+      (I.under mem) T.matched T.held
     rw [R.at_, R.holds] at get
     obtain rfl := Option.some.inj get
     exact .inl rfl

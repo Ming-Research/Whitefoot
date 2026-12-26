@@ -58,7 +58,80 @@ theorem literal_evaluated (laws : StateLaws (R.setting src)) (wf : st.WellFormed
       lit_named laws wf formed (typed v ty value type) a u
     exact .here row (.refl _) taken (addValue_roots st name (.lit v) ty) fun u out _ => holds u out
 
+/-! ## An atom of one place -/
+
 private theorem kids_node (p : String) (ks : List Tree) : (Tree.node p ks).kids = ks := rfl
+
+section Forms
+variable {Q : Type} {prm : RowParams} {source : Source} {act : ActId} {names : List (String × String)} {n : Tree}
+  {ps : List Tree}
+
+/-- An atom that is a place, and no measure of one, reads it. -/
+theorem withAtom_place (kids : n.kids = [.node "place" ps])
+    (measure : measured? prm source (.node "place" ps) = none) (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) n k =
+      withPlace prm source act names fuel (.node "place" ps) fun q => .read q k := by
+  rw [withAtom, kids]
+  split
+  · grind
+  · grind
+  · grind
+  · rename_i p same
+    simp only [List.cons.injEq, and_true] at same
+    subst same
+    rw [measure]
+  · grind
+
+/-- The acts of an atom that is a place: the place's, then its read. -/
+theorem atomActs_place (kids : n.kids = [.node "place" ps]) (measure : rd.measure (.node "place" ps) = none)
+    (gives : atomActs rd name (fuel + 1) n = some (acts, x)) :
+    ∃ as q act, placeActs rd name fuel (.node "place" ps) = some (as, q) ∧ q.reading name = some act ∧
+      acts = as ++ [act] ∧ x = name := by
+  have form : atomActs rd name (fuel + 1) n = (do
+      let (as, q) ← placeActs rd name fuel (.node "place" ps)
+      return (as ++ [← q.reading name], name)) := by
+    rw [atomActs, kids]
+    split
+    · grind
+    · grind
+    · grind
+    · grind
+    · rename_i p same
+      simp only [List.cons.injEq, and_true] at same
+      subst same
+      rw [measure]
+    · grind
+  rw [form] at gives
+  cases found : placeActs rd name fuel (.node "place" ps) with
+  | none => simp [found] at gives
+  | some made =>
+    cases read : made.2.reading name with
+    | none => simp [found, read] at gives
+    | some act =>
+      simp only [found, read, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq,
+        Prod.mk.injEq] at gives
+      exact ⟨made.1, made.2, act, rfl, read, gives.1.symm, gives.2.symm⟩
+
+/-- A `move` takes its place. -/
+theorem withAtom_move {o : Tok} {p : Tree} (kids : n.kids = [.leaf o, p]) (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) n k = withPlace prm source act names fuel p fun q => .consume q k := by
+  simp only [withAtom, kids]
+
+/-- A place that is a binding's name is where the binding is. -/
+theorem withPlace_name {t : Tok} {r : String} (scope : List.lookup t.text names = some r) (k : Place → Row Q) :
+    withPlace prm source act names (fuel + 2) (.node "place" [.node "pbase" [.leaf t]]) k =
+      k (Place.binding act r) := by
+  simp only [withPlace, kids_node, scope, withSteps]
+
+/-- Its name takes no act to find. -/
+theorem placeActs_name {t : Tok} {r : String} (scope : List.lookup t.text rd.names = some r) :
+    placeActs rd name (fuel + 1) (.node "place" [.node "pbase" [.leaf t]]) =
+      some ([], { root := some r, path := [] }) := by
+  simp [placeActs, kids_node, scope]
+
+end Forms
+
+/-! ## A name and its move -/
 
 /-- A name of a binding of the function's own, which the row reads whole. -/
 theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
@@ -78,10 +151,13 @@ theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFree
   have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n :
       (Held → Row SourcePt) → Row SourcePt) = fun k => .read (Place.binding f.readAct r) k := by
     funext k
-    simp only [withAtom, kids, measure, withPlace, kids_node, scope, withSteps]
+    rw [withAtom_place kids measure, withPlace_name scope]
   have acts_ : acts = [.read name r []] ∧ x = name := by
-    simp [atomActs, kids, measure', placeActs, kids_node, scope, PlaceAt.reading] at gives
-    exact ⟨gives.1.symm, gives.2.symm⟩
+    obtain ⟨as, q, act, made, read, rfl, rfl⟩ := atomActs_place kids measure' gives
+    rw [placeActs_name scope] at made
+    cases made
+    cases read
+    exact ⟨rfl, rfl⟩
   obtain ⟨rfl, rfl⟩ := acts_
   rw [walk] at row ⊢
   have formed : (Act.read (σ := R.setting src) x r []).formedIn st = true := by
@@ -137,9 +213,10 @@ theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFree
   have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n :
       (Held → Row SourcePt) → Row SourcePt) = fun k => .consume (Place.binding f.readAct r) k := by
     funext k
-    simp only [withAtom, kids, withPlace, kids_node, scope, withSteps]
+    rw [withAtom_move kids, withPlace_name scope]
   have acts_ : acts = [.read name r [], .write r [] .consumed (name ++ " consumed")] ∧ x = name := by
-    simp [atomActs, kids, placeActs, kids_node, scope] at gives
+    rw [atomActs, kids] at gives
+    simp [placeActs_name scope] at gives
     exact ⟨gives.1.symm, gives.2.symm⟩
   obtain ⟨rfl, rfl⟩ := acts_
   rw [walk] at row ⊢
