@@ -9,7 +9,7 @@ use super::super::derive::Outcome;
 use super::obligations::RecordKind;
 use super::operations::{relation, sum};
 use crate::ir::{IrAnalysisCall, IrPlaceId, IrStep, IrValueId};
-use crate::semantic::kernel::relation::{Read, Step as ReadStep, Written};
+use crate::semantic::kernel::relation::{Read, Relation, Root, Step as ReadStep, Written};
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
@@ -47,7 +47,8 @@ pub(crate) fn read(
         // [STATE-2] a value that is no read of its own takes its cell's bound
         // where it is read; the derivation gives it of every other. A
         // relation's reads take it by [`relation_reads`].
-        if let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
+        if state.bound_beside(value)?.is_none()
+            && let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
             && let Some(greater) = measure.bounded_by(measured)
             && let Some(bound) = state.place_measure(point, place, prefix.len(), greater)?
         {
@@ -65,14 +66,18 @@ pub(crate) fn read(
 /// [STATE-2] what its cell states of each measure among `reads`, those a
 /// relation makes, each from the point `at` gives it: what [`read`] gives of
 /// a program's read, where the derivation gives nothing of the value. `value`
-/// gives what a read names.
+/// gives what a read names. A read below a payload is one only where each
+/// value above it holds the payload's variant, and `routed`, a result ordinal
+/// with the value there and the variant its route names, says so of a read of
+/// that result: the bound is stated under those variants.
 pub(crate) fn relation_reads(
     state: &mut State<'_>,
     reads: &[Read],
+    routed: Option<(u32, ValueId, u32)>,
     at: impl Fn(&Read) -> Point,
     mut value: impl FnMut(&mut State<'_>, &Read) -> Result<Option<ValueId>, StateFailure>,
 ) -> Result<(), StateFailure> {
-    for read in reads {
+    'reads: for read in reads {
         let (prefix, measure) = match read.steps.as_slice() {
             [prefix @ .., ReadStep::Pages, ReadStep::Measure(_)] => (prefix, CheckedMeasure::Pages),
             [prefix @ .., ReadStep::Measure(measure)] => (prefix, *measure),
@@ -99,9 +104,44 @@ pub(crate) fn relation_reads(
         let Some(bound) = value(state, &other)? else {
             continue;
         };
+        let mut below = Vec::new();
+        super::contracts::read_reads(read, &mut below);
+        let mut held = Vec::new();
+        for part in &below {
+            for (length, step) in part.steps.iter().enumerate() {
+                if let ReadStep::Payload { variant, .. } = step {
+                    let above = Read { steps: part.steps[..length].to_vec(), ..part.clone() };
+                    held.push((value(state, &above)?, *variant));
+                }
+            }
+            if let Some((ordinal, result, variant)) = routed
+                && part.root == Root::Result(ordinal)
+            {
+                held.push((Some(result), variant));
+            }
+        }
+        let mut premises = Vec::new();
+        for (above, variant) in held {
+            let Some(above) = above else {
+                continue 'reads;
+            };
+            let tag = state.tag(above)?;
+            premises.push(relation(&sum(&[(tag, 1)], 0), Written::Equal, &sum(&[], i128::from(variant))));
+        }
+        let guard = (!premises.is_empty()).then(|| Relation::And(premises));
         let point = at(read);
-        if state.first_bounded(point, measured, bound) {
-            state.add(point, at_most(measured, bound));
+        if state.first_bounded(point, measured, bound, guard.clone()) {
+            let fact = at_most(measured, bound);
+            state.add(
+                point,
+                match guard {
+                    None => fact,
+                    Some(guard) => Fact::When {
+                        guard: Box::new(Fact::Relation(guard)),
+                        fact: Box::new(fact),
+                    },
+                },
+            );
         }
     }
     Ok(())
