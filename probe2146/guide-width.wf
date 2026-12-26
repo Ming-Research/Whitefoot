@@ -1,0 +1,19 @@
+fn row_end(cells: u64, width: u64, height: u64, row: u64) -> end: u64 pure contract {
+  requires width <= 65536_u64;
+  requires height <= 65536_u64;
+  requires row < height;
+  requires cells <= 4294967296_u64;
+  ensures end <= 4294967296_u64;
+} {
+  let total = width * height;
+  let start = width * row;
+  let end = start + width;
+  invariant within: end <= total {
+    use width times (row + 1_u64 <= height);
+  }
+  return end;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

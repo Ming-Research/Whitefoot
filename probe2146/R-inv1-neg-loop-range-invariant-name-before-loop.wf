@@ -1,0 +1,27 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn probe(cells: &Array<u64, 4>, i: u64) -> result: unit reads(cells) contract {
+  requires i < 4_u64;
+  requires forall small(j in 0_u64..4_u64): cells^[j] < 10_u64;
+} {
+  doc "A loop's range invariant name is found only by the steps of that loop: before the loop neither lookup finds `kept`, and the function's own requirement `small` is a different name.";
+  invariant bounded: cells^[i] < 10_u64 {
+    use kept(i);
+  }
+  let count = 0_u64;
+  loop @l (
+    invariant forall kept(j in 0_u64..4_u64): cells^[j] < 10_u64
+  ) {
+    set count = count +wrap 1_u64;
+    if count < 4_u64 {
+    } else {
+      break @l;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
