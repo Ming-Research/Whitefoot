@@ -939,7 +939,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
-      ((∀ r b es ks, (sel.canonical st.canon).parent? = some r → contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
+      ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
+          contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
         TakesSlots σ (st.versionType root path) (some ty) (v.own name))
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧

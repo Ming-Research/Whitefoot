@@ -1397,6 +1397,7 @@ import Whitefoot.DescribeProof.ClauseReads.RootsLive
 import Whitefoot.DescribeProof.HeldReferences.Runs
 import Whitefoot.DescribeProof.HeldReferences.Spots
 import Whitefoot.DescribeProof.HeldReferences.Kept
+import Whitefoot.DescribeProof.HeldReferences.Targets
 import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks
