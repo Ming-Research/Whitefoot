@@ -1714,7 +1714,8 @@ only its operands and its result (L5, L3); the truth type's variants are
 `False` and `True`, numbered as the machine's truth values (L13); a value of
 a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
-value is a value of the part's type, a measure's facts hold of the value it
+value is a value of the part's type, and one replaced by another of that type
+leaves a value of the whole's, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
 measure `len`, outside which a subscript selects no slot, the length lies where
 the type says and bears on a subscript, of an element or a segment, only by
@@ -1769,6 +1770,14 @@ structure StateLaws (σ : StateSetting) : Prop where
   parts : ∀ (idx : String → Option Int) (w : Owned) (ty : σ.Ty) (path : SPath) (q : Path) (ty' : σ.Ty)
       (w' : Owned),
     σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → w.at? q = some w' → σ.typed w' ty' = true
+  /-- A value's type says of each part only that it is of the part's type, so a
+  value with a part replaced by another of that type is of its type still
+  [TYPE-12] (L3). Without it a write through one reference to a part of what
+  another refers to could leave no value of the type there
+  (`Fixtures/ReferentTypes.lean`). -/
+  part_replaced : ∀ (idx : String → Option Int) (w w' w'' : Owned) (ty ty' : σ.Ty) (path : SPath) (q : Path),
+    σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → σ.typed w' ty' = true →
+    w.setAt q (some w') = some w'' → σ.typed w'' ty = true
   measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
     evalVal σ.toRelSetting f y = some (.int z) →
