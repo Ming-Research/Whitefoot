@@ -342,7 +342,11 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
           intro eq
           cases from_ with
           | strand t => exact mine (by rw [show s = t from eq])
-          | host t => exact Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step
+          | host t =>
+            obtain ⟨z, _, _, _, _, _, hz, _, _, _, waiting, _⟩ := HostCalls.produced_strands step
+            rw [show s = t from eq] at found
+            cases found.symm.trans hz
+            cases mode.symm.trans waiting
           | terminate =>
             have ended := terminate_ended step
             rw [live] at ended
@@ -599,7 +603,16 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
           rw [row.running] at gone
           cases gone
       | host z =>
-        exact (Strands.StrandsShape.no_production (reached_strands owned.1 owned.2.2.1) step).elim
+        exfalso
+        by_cases same : s = z
+        · subst same
+          obtain ⟨x, _, _, _, _, _, hx, _, _, _, waiting, _⟩ := HostCalls.produced_strands step
+          obtain ⟨_, y, hy, _, _, run, _⟩ := row.ready
+          cases hx.symm.trans hy
+          cases run.symm.trans waiting
+        · have gone := ((frameRecords _ _ (R.code src) env n n1 (.host z) reach step).1 s same changed).1
+          rw [row.running] at gone
+          cases gone
       | terminate =>
         have ended := terminate_ended step
         rw [live1] at ended
