@@ -1438,6 +1438,7 @@ import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeProof.Expressions.Listed
+import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.HoldersKept
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.DescribeProof.Expressions.UpdateKept

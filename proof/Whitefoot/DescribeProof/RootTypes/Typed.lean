@@ -420,22 +420,51 @@ theorem lookup_names (q : SPos) (x : String) : ∀ l : List (String × Tree),
       rfl
     | false => exact lookup_names q x l
 
-/-- A name no part move holds a value by is looked up in the scope. -/
-theorem WalkReads.scope (w : WalkReads prm sp src f q m rd) {x : String} (h : m.held.lookup x = none) :
-    rd.names.lookup x = (scopeAt f q).lookup x := by
-  rw [w.names, lookup_append]
-  unfold PartMove.names
-  rw [lookup_names, h] <;> rfl
-
 theorem nameTy_scope {x : String} (h : m.held.lookup x = none) :
     nameTy sp f q m rootTy x = ((scopeAt f q).lookup x).bind rootTy := by
   unfold nameTy
   rw [h] <;> rfl
 
+/-- What a walk reads names and types by, where `B` gives the types of its
+names: a held value's, where `B` has one, is that of the atom the source wrote
+for it. -/
+structure WalkTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q : SPos)
+    (m : PartMove) (rd : ActReads σ) (rootTy : String → Option σ.Ty) (B : String → Option σ.Ty) : Prop where
+  names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x
+  exprs : ∀ e, rd.exprTy e = sp.exprTy f q (m.written e)
+  lits : rd.litTy = sp.litTy
+  measure : rd.measure = measured? prm src
+  atoms : HeldAtoms m.held
+  free : ∀ x, m.held.lookup x = none → B x = ((scopeAt f q).lookup x).bind rootTy
+  held : ∀ x a, m.held.lookup x = some a → (q, atomExpr a) ∈ typedExprs f → ∀ t, B x = some t →
+    sp.exprTy f q (atomExpr a) = some t
+
+theorem WalkReads.types (w : WalkReads prm sp src f q m rd) :
+    WalkTypes prm sp src f q m rd rootTy (nameTy sp f q m rootTy) where
+  names := w.names
+  exprs := w.exprs
+  lits := w.lits
+  measure := w.measure
+  atoms := w.atoms
+  free _ h := nameTy_scope h
+  held x a h mem t ht := by
+    unfold nameTy at ht
+    rw [h] at ht
+    exact (w.same x a h mem).trans ht
+
+variable {B : String → Option σ.Ty}
+
+/-- A name no part move holds a value by is looked up in the scope. -/
+theorem WalkTypes.scope (w : WalkTypes prm sp src f q m rd rootTy B) {x : String} (h : m.held.lookup x = none) :
+    rd.names.lookup x = (scopeAt f q).lookup x := by
+  rw [w.names, lookup_append]
+  unfold PartMove.names
+  rw [lookup_names, h] <;> rfl
+
 section Walk
 
 variable (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
-  (map : MapRead prm sp src f rootTy pageTy) (w : WalkReads prm sp src f q m rd)
+  (map : MapRead prm sp src f rootTy pageTy) (w : WalkTypes prm sp src f q m rd rootTy B)
 include reads laws hf map w
 
 /-- A place whose written tree the reading types, in an expression typed as
@@ -444,7 +473,7 @@ theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
     (own : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps → (q, placeExpr (m.written p)) ∈ typedExprs f)
     (fixed : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps →
       fixedType prm sp src rootTy pageTy f q e = selectedTy sp rootTy pageTy f q (m.written p)) :
-    PlaceTyped rd (nameTy sp f q m rootTy) p (sp.exprTy f q e) := by
+    PlaceTyped rd B p (sp.exprTy f q e) := by
   have fit : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps → Each Fit (m.written p) := fun x steps hk =>
     ((typed_fit reads hf _ (own x steps hk)).kid (k := .node "atom" [m.written p]) List.mem_cons_self).kid
       List.mem_cons_self
@@ -457,7 +486,7 @@ theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
   · intro x steps held path t u hk below ht hu
     obtain ⟨_, is, shape, word⟩ := place_shape w.atoms (fit x steps hk) hk
     have free := not_held w.atoms word
-    rw [nameTy_scope free] at ht
+    rw [w.free _ free] at ht
     refine ends x steps hk ?_
     cases hb : (scopeAt f q).lookup x.text with
     | none =>
@@ -538,7 +567,7 @@ theorem move_place {word x : Tok} {p : Tree} {steps : List Tree}
 
 /-- The equations of an atom whose written tree the reading types. -/
 theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom" ak))) ∈ typedExprs f) :
-    AtomTyped rd (nameTy sp f q m rootTy) (.node "atom" ak) := by
+    AtomTyped rd B (.node "atom" ak) := by
   have reading : rd.exprTy (atomExpr (.node "atom" ak)) = sp.exprTy f q (atomExpr (m.written (.node "atom" ak))) := by
     rw [w.exprs, written_expr]
   constructor
@@ -554,7 +583,7 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
     subst hk
     rw [reading]
     have source : m.written (.node "atom" [.leaf word, p]) = .node "atom" [.leaf word, m.written p] →
-        PlaceTyped rd (nameTy sp f q m rootTy) p
+        PlaceTyped rd B p
           (sp.exprTy f q (atomExpr (m.written (.node "atom" [.leaf word, p])))) := fun e => by
       rw [e] at mem ⊢
       refine place_typed reads laws hf map w mem (fun x steps hk => ?_) fun _ _ _ => fixed_move q _ _
@@ -586,10 +615,6 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
         rw [written_unheld hw held, written_one (p := "place") _ (by decide) (by decide), written_base]
       | some a =>
         rw [written_held hw held] at mem ⊢
-        rw [w.same x a held mem]
-        have base : nameTy sp f q m rootTy t.text = sp.exprTy f q (atomExpr (heldAtom a)) := by
-          unfold nameTy
-          rw [name, held] <;> rfl
         constructor
         · intro x' steps held' path t' u hk below ht hu
           have named : x' = t := by
@@ -604,9 +629,9 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
           subst first
           cases path with
           | nil =>
-            have ht : nameTy sp f q m rootTy t.text = some t' := ht
+            have ht : B t.text = some t' := ht
             have hu : some t' = some u := hu
-            rw [← base, ht, hu]
+            exact (w.held x a held mem t' (by rw [← name]; exact ht)).trans hu
           | cons _ _ => exact False.elim as
         · intro x' above s rest _ _ _ _ _ _ _ hk
           have hk : [] = above ++ s :: rest := (List.cons.inj hk).2
@@ -707,7 +732,7 @@ theorem called_written (atoms : HeldAtoms m.held) (ck : List Tree) :
 
 /-- The equations of an expression whose written tree the reading types. -/
 theorem expr_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) :
-    ExprTyped prm src rd (nameTy sp f q m rootTy) e := by
+    ExprTyped prm src rd B e := by
   have prod : e.prod = "expr" := (written_prod w.atoms e).symm.trans (typed_prod _ mem)
   have node : ∀ {ks : List Tree}, e.kids = ks → e = .node "expr" ks := fun hk => by
     cases e with
@@ -748,7 +773,7 @@ name a value of the type the reading gives it, where the roots have the types
 of the bindings. -/
 theorem walk_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) {fuel : Nat} {name x : String}
     {acts : List (Act σ)} (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, x)) {st : State σ} (wf : WF st)
-    (hf' : st.actsFormed acts = true) (rooted : Rooted rd (nameTy sp f q m rootTy) st) : TypedAfter rd st acts e x := by
+    (hf' : st.actsFormed acts = true) (rooted : Rooted rd B st) : TypedAfter rd st acts e x := by
   obtain ⟨u, value, typed⟩ := expr_value laws h wf hf' rooted (expr_typed reads laws hf map w mem)
   intro t ht
   rw [typed] at ht
