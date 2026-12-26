@@ -111,7 +111,9 @@ theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
       cases sz
     | some lz =>
       obtain ⟨hlz, tlz⟩ := stands res sz
-      exact ViewsProof.cutClears facts clears j (paths.cut fn i x.access.path n lx lz hx res)
+      obtain ⟨_, res', cut⟩ := paths.cut fn i x.access.path n lx hx
+      obtain rfl := Option.some.inj (res.symm.trans res')
+      exact ViewsProof.cutClears facts clears j cut
         (paths.resolved _ _ _ _ hx)
         (ViewsProof.comparedTargetsHeld targets paths run at_ hf hb call noSummary mem hx) hlz tlz hly tly
         (selects res hZ) sY
