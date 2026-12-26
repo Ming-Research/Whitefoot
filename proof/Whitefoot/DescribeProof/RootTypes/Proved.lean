@@ -175,7 +175,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
 
 theorem entry_formed (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig) :
     sig.formed = true := by
-  have mem : (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) : SPt × Into σ SPt) ∈
+  have mem : (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) : SPt × Kernel.Into σ SPt) ∈
       (buildFn prm sp src f settled).table := by
     rw [buildFn_table prm sp src f settled entry]
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
