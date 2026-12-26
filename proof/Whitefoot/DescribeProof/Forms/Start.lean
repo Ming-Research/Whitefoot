@@ -278,8 +278,10 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     | some x =>
       simp only [next] at row
       have ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
-          .ok m.store [] (.overlap ms [] { fn := z.fn, pos := (stmtContinuation posInfo g x.1 x.2).1.1,
-            phase := (stmtContinuation posInfo g x.1 x.2).1.2 }) := by
+          .ok m.store [] (.overlap ms []
+            { fn := z.fn
+              pos := (stmtContinuation posInfo g x.1 x.2).1.1
+              phase := (stmtContinuation posInfo g x.1 x.2).1.2 }) := by
         show execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] = _
         rw [row]
         rfl

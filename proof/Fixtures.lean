@@ -302,9 +302,7 @@ import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
-import Fixtures.RootTypes
 import Fixtures.MovedMeasures
-import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.CountedEndpoints
