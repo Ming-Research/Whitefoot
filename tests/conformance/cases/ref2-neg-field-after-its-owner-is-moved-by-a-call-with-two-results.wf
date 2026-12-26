@@ -1,0 +1,20 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn two(value: Cell) -> (first: u64, second: u64) pure {
+  return value.n, value.n;
+}
+
+fn probe(start: Cell, fresh: Cell) -> result: u64 pure {
+  doc "REF-2: The call of a let with two names moves the owner.";
+  let w = move start;
+  let r = &w.n;
+  let (a, b) = two(value: move w);
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,15 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn probe(r: &Ring<u64, 4>, i: u64) -> result: unit writes(r[i]) contract {
+  requires i < r^.len;
+} {
+  doc "The write entry covers the read that forming the reference makes of the same element.";
+  let e = &r^[i];
+  set e^ = 1_u64;
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

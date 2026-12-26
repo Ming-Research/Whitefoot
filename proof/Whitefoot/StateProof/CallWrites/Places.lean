@@ -225,12 +225,12 @@ theorem Changed.shape_at {W : Place → Prop} {s t : Store} (C : Changed W s t) 
     rw [content_placeOf t hx, content_placeOf s hx]
     exact C.shape (h z hx)
 
-/-- A part of a root's own content apart from every written place is alike
-before and after the change. -/
+/-- A part of a root's own content apart from every written place, not a length
+an element is looked up by, is alike before and after the change. -/
 theorem alike_kept {W : Place → Prop} {s t : Store} (C : Changed W s t) {c : Held} {part : ObservedPart} {z : Place}
-    (hx : placeOf c part.path = some z) (h : ∀ q, W q → PartApart q z part) :
+    (hx : placeOf c part.path = some z) (hl : part.lookup = none) (h : ∀ q, W q → PartApart q z part) :
     Alike (captureContents s c) (captureContents t c) part := by
-  refine ⟨fun y hy => (C.shape_at fun z' hz' q hq => ?_).symm, fun hp => ?_⟩
+  refine ⟨fun y hy _ => (C.shape_at fun z' hz' q hq => ?_).symm, fun _ hp => ?_, fun _ _ h => ?_⟩
   · cases hc : q.covers z' with
     | false => rfl
     | true =>
@@ -241,6 +241,8 @@ theorem alike_kept {W : Place → Prop} {s t : Store} (C : Changed W s t) {c : H
       cases h1
   · rw [content_placeOf s hx, content_placeOf t hx]
     exact (C.value fun q hq => partApart_overlaps (h q hq) hp).symm
+  · rw [hl] at h
+    cases h
 
 /-- What one root's version and the written places have to do with one
 another: the paths of `Q` lead to the places written through the root, and
@@ -329,16 +331,21 @@ theorem value_after {W : Place → Prop} {Q : Path → Prop} {F : Place → Prop
 
 /-- **The store after the call and the version are alike** at an observed
 part that lies at or below a written place, or at which the version and the
-store before the call were alike. -/
+store before the call were alike. Of a length an element is looked up by the
+stores before and after the call are asked to be alike too, where the root's
+own writes leave it. -/
 theorem alike_after {W : Place → Prop} {Q : Path → Prop} {F : Place → Prop} {c : Held} (R : OwnPaths W Q F c)
     {s t : Store} (C : Changed W s t) {w p m : Owned} (hp : captureContents t c = some p) (M : Mixed Q w p m)
     (T : ∀ q, Q q → Takes w p q) {part : ObservedPart} {z : Place} (hx : placeOf c part.path = some z)
-    (hf : ∀ q, F q → PartApart q z part)
+    (hf : part.lookup = none → ∀ q, F q → PartApart q z part)
+    (hk : part.lookup.isSome = true →
+      (∃ q, Q q ∧ q <+: part.path) ∨ Alike (captureContents s c) (some p) part)
     (hs : (∃ q, Q q ∧ q <+: part.path) ∨ Alike (some w) (captureContents s c) part) :
     Alike (some p) (some m) part := by
   by_cases h1 : ∃ q, Q q ∧ q <+: part.path
   · obtain ⟨q, hq, h⟩ := h1
-    refine ⟨fun y hy => ?_, fun _ => (M.under q _ hq h).symm⟩
+    refine ⟨fun y hy _ => ?_, fun _ _ => (M.under q _ hq h).symm, fun z _ _ => ?_⟩
+    case refine_2 => exact congrArg (fun x => lengthAdmits x z) (M.under q _ hq h).symm
     by_cases h2 : ∃ q', Q q' ∧ q' <+: y
     · obtain ⟨q', hq', h'⟩ := h2
       rw [shapeAt_some, shapeAt_some, M.under q' y hq' h']
@@ -347,20 +354,39 @@ theorem alike_after {W : Place → Prop} {Q : Path → Prop} {F : Place → Prop
       rw [M.above y h2']
       exact ((T q hq).above y hyq fun he => h2' q hq (he ▸ List.prefix_refl _)).1.symm
   · have h1' : ∀ q, Q q → ¬ q <+: part.path := fun q hq h => h1 ⟨q, hq, h⟩
-    obtain ⟨a1, a2⟩ := hs.resolve_left h1
-    refine ⟨fun y hy => ?_, fun hpre => ?_⟩
-    · have hu : ∀ q, Q q → ¬ q <+: y := fun q hq h => h1' q hq (h.trans hy)
-      rw [M.above y hu, a1 y hy, ← hp]
-      refine R.shape C hu fun z' hz' q hq => ?_
-      cases hc : q.covers z' with
-      | false => rfl
-      | true =>
-        have h3 := partApart_covers (hf q hq)
-        obtain ⟨b1, b2⟩ := covers_iff.1 hc
-        obtain ⟨c1, c2⟩ := covers_iff.1 (placeOf_mono hz' hx hy)
-        rw [covers_iff.2 ⟨c1.trans b1, b2.trans c2⟩] at h3
-        cases h3
-    · exact value_after R C hp M T hx (a2 hpre) fun q hq => partApart_overlaps (hf q hq) hpre
+    obtain ⟨a1, a2, a3⟩ := hs.resolve_left h1
+    cases hl : part.lookup with
+    | some k =>
+      obtain ⟨b1, _, b3⟩ := (hk (by rw [hl]; rfl)).resolve_left h1
+      refine ⟨fun y hy hn => ?_, fun h => ?_, fun z' b h => ?_⟩
+      · rw [M.above y fun q hq h => h1' q hq (h.trans hy), a1 y hy hn, b1 y hy hn]
+      · rw [hl] at h
+        cases h
+      · refine ((a3 z' b h).trans (b3 z' b h)).symm.trans ?_
+        show lengthAdmits (w.at? part.path) z' = lengthAdmits (m.at? part.path) z'
+        by_cases h2 : ∃ q, Q q ∧ part.path <+: q
+        · obtain ⟨q, hq, h⟩ := h2
+          have h3 := ((T q hq).above _ h fun he => h1' q hq (he ▸ List.prefix_refl _)).2
+          rw [admits_shape h3, admits_shape (by rw [M.above _ h1']; exact h3)]
+        · rw [M.beside _ fun q hq => ⟨h1' q hq, fun h => h2 ⟨q, hq, h⟩⟩]
+    | none =>
+      have hf := hf hl
+      refine ⟨fun y hy _ => ?_, fun _ hpre => ?_, fun _ _ h => ?_⟩
+      case refine_3 =>
+        rw [hl] at h
+        cases h
+      · have hu : ∀ q, Q q → ¬ q <+: y := fun q hq h => h1' q hq (h.trans hy)
+        rw [M.above y hu, a1 y hy (not_marked hl), ← hp]
+        refine R.shape C hu fun z' hz' q hq => ?_
+        cases hc : q.covers z' with
+        | false => rfl
+        | true =>
+          have h3 := partApart_covers (hf q hq)
+          obtain ⟨b1, b2⟩ := covers_iff.1 hc
+          obtain ⟨c1, c2⟩ := covers_iff.1 (placeOf_mono hz' hx hy)
+          rw [covers_iff.2 ⟨c1.trans b1, b2.trans c2⟩] at h3
+          cases h3
+      · exact value_after R C hp M T hx (a2 hl hpre) fun q hq => partApart_overlaps (hf q hq) hpre
 
 /-! ## The premise of a written path -/
 

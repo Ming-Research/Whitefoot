@@ -108,10 +108,10 @@ theorem joined_kind {chains : List (EdgeChain σ)} {t : SourcePt} {r} (h : joine
   split at h
   · cases h
   · cases h
-    exact ⟨fun _ _ _ _ eq => by cases eq, fun _ _ _ eq => by cases eq⟩
+    exact ⟨fun _ _ _ _ eq => (by cases eq), fun _ _ _ eq => (by cases eq)⟩
   · split at h
     · cases h
-      exact ⟨fun _ _ _ _ eq => by cases eq, fun _ _ _ eq => by cases eq⟩
+      exact ⟨fun _ _ _ _ eq => (by cases eq), fun _ _ _ eq => (by cases eq)⟩
     · cases h
 
 /-- What a row of a function's table is: the entry, a point before the first
@@ -271,7 +271,7 @@ theorem arriveOf_local {e : SymEdge σ} {r : ReadSite σ} (h : r ∈ localReads 
       rw [List.getElem?_append_left lt]
       exact List.getElem?_eq_some_iff.2 ⟨lt, eq⟩
     · unfold Arrive.counterAt
-      refine if_neg ?_
+      refine ite_eq_right ?_
       show ¬ i + 1 = (localReads (chainOf f (sp.localInvariant f) e).2.1 ++ [_]).length
       simp only [List.length_append, List.length_singleton]
       omega
@@ -303,7 +303,7 @@ theorem arriveOf_header {e : SymEdge σ} {q : SPos} {part : HeaderPart σ} (pass
     rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
   · unfold Arrive.counterAt
-    refine (if_pos ?_).trans rfl
+    refine (ite_eq_left ?_).trans rfl
     show _ = (localReads (chainOf f (sp.localInvariant f) e).2.1 ++ [_]).length
     simp only [List.length_append, List.length_singleton]
 
@@ -520,7 +520,7 @@ theorem way_back (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src)
         rw [show q = headerPt g q' from at']
       have same : g = f := same_of_nodup_map reads.functionKeys g hg f hf (named.symm.trans own)
       subst same
-      exact (into_walk entry' he on).2 ins mem
+      exact (into_walk (x := q) entry' he on).2 ins mem
 
 /-- What the bodies list of a site's reads: before the events of the node the
 code goes on to from there, or after those of the node an edge comes from,
