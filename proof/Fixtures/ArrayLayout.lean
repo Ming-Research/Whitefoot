@@ -131,7 +131,8 @@ def atWrite (z : Int) : List String :=
      .declare "a" "a" "data" "v", .lit "i" (u64V 1) (Whitefoot.Ty.int .u64),
      .lit "new" (u64V 8) (Whitefoot.Ty.int .u64), .write "a" [.index "i"] (.value "new") "v1",
      .read "x" "a" [.index "i"]]
-  let st := st.addFact "written" [] (.rel (.cmp .eq (.name "x") (.lit 64 false z))) .branch
+  -- The read is one value with the one written there, by whose name the state holds it.
+  let st := st.addFact "written" [] (.rel (.cmp .eq (.name (st.canon "x")) (.lit 64 false z))) .branch
   let a := { arrival with store := afterWrite.machine.store, entry := (Machine.start OwnFixture.contentWrite.low).store }
   (checkCovers sourceStateSetting st a witness (fun _ => "")).problems
 

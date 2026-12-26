@@ -5,10 +5,12 @@
 //! comparison; and a product folds to an application on a path to the step,
 //! whatever applications follow the step.
 
-use super::verdict;
-use crate::semantic::kernel::certificate::Outcome;
+use super::{fixture, named_step, prf1, verdict};
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
+use crate::semantic::kernel::certificate::{Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
+use crate::semantic::kernel::relation::recording::Site;
+use crate::semantic::kernel::relation::{CompareOp, Formed, Written, WrittenComparison};
 
 /// [PRF-1, DER-1] Substituting 0 leaves x - 10 and 2x - 20.
 /// Only the theory step divides by the common factor. In contrast,
@@ -29,7 +31,7 @@ fn range_steps_repeat_before_integer_tightening() {
 ";
     let same = items.replace("a^[k] + a^[k] <= 20_u64", "a^[k] < 11_u64");
     assert_eq!(
-        super::prf1(&verdict(&same)).condition,
+        prf1(&verdict(&same)).condition,
         Condition::Repeated {
             earlier: "use low(0_u64);".to_owned(),
         }
@@ -74,7 +76,7 @@ fn a_named_argument_owes_its_own_subscript() {
 ";
     assert_eq!(verdict(&items.replace("a^[1_u64]", "a^[0_u64]")), Outcome::Holds);
     let outcome = verdict(items);
-    let failure = super::prf1(&outcome);
+    let failure = prf1(&outcome);
     assert_eq!(failure.step.as_deref(), Some("use low(a^[1_u64]);"));
     assert_eq!(failure.condition, Condition::Derivation);
     let judgment = failure.derivation.as_ref().expect("the argument's read failed");
@@ -147,7 +149,7 @@ fn a_named_step_supplies_only_the_target() {
 }
 ";
     let outcome = verdict(items);
-    let failure = super::prf1(&outcome);
+    let failure = prf1(&outcome);
     assert_eq!(failure.condition, Condition::Derivation);
     assert_eq!(failure.step.as_deref(), Some("use (x <= y);"));
 }
@@ -196,6 +198,183 @@ fn steps_repeat_only_as_der_1_writes_them() {
         );
     }
     assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+}
+
+/// The earlier step a certificate's repeated step repeats, where the
+/// outcome is that rejection.
+fn repeats(outcome: &Outcome) -> Option<&str> {
+    match outcome {
+        Outcome::Rejected(Rejection::Prf1(payload)) => match &payload.condition {
+            Condition::Repeated { earlier } => Some(earlier),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// [PRF-1, DER-1] DER-1 writes `a == b` as `a - b == 0` and `b == a` as
+/// `b - a == 0`, each expression the negation of the other: one equality,
+/// and so with two disequalities. Two comparisons of other values, an
+/// equality beside a disequality, and the bounds `a <= b` and `b <= a`,
+/// whose expressions are also negations of each other, are two. Today's
+/// front end refuses `==` in any step before an analysis phase, so the
+/// operators are set on recorded steps.
+#[test]
+fn an_equality_step_repeats_with_its_sides_swapped() {
+    let items = "fn inner(p: u64, a: u64, b: u64, c: u64, q: u64) -> r: u64 pure contract {\n  requires a <= b;\n  requires b <= a;\n  requires b <= c;\n  requires p <= q;\n} {\n  invariant fits: p < q {\n    use (a <= b);\n    use (b <= a);\n    use (b <= c);\n    use (a + a <= b + b);\n  }\n  return p;\n}\n";
+    let test = fixture(items, "inner");
+    let (eq, ne, le) = (
+        (CompareOp::Eq, Written::Equal),
+        (CompareOp::Ne, Written::NotEqual),
+        (CompareOp::Le, Written::LessEqual),
+    );
+    for (keep, operators, one) in [
+        ([0, 1], [eq, eq], true),
+        ([1, 0], [ne, ne], true),
+        ([0, 0], [eq, eq], true),
+        ([0, 1], [eq, ne], false),
+        ([0, 2], [eq, eq], false),
+        ([0, 3], [eq, eq], false),
+        ([0, 1], [le, le], false),
+    ] {
+        let mut earlier = String::new();
+        let (outcome, _) = test.judge("fits", |steps| {
+            *steps = keep.map(|index| steps[index].clone()).to_vec();
+            for (step, (op, written)) in steps.iter_mut().zip(operators) {
+                let Premise::Comparison {
+                    shape: Some(WrittenComparison { written: held, bound: Some(bound) }),
+                    ..
+                } = &mut step.premise
+                else {
+                    panic!("a comparison of integers");
+                };
+                *held = written;
+                bound.op = op;
+            }
+            earlier.clone_from(&steps[0].spelling);
+        });
+        assert_eq!(repeats(&outcome), one.then_some(earlier.as_str()), "{keep:?} {operators:?}: {outcome:?}");
+    }
+}
+
+/// [PRF-1] two Bools' `==` is one relation in either order, and so is
+/// their `!=`; the comparisons are taken from requirements, since today's
+/// front end refuses them in a step before an analysis phase.
+#[test]
+fn a_bool_equality_step_repeats_with_its_sides_swapped() {
+    for (first, second, one) in [
+        ("a == b", "b == a", true),
+        ("a != b", "b != a", true),
+        ("a == b", "b != a", false),
+        ("a == b", "b == e", false),
+    ] {
+        let items = format!("fn inner(p: u64, q: u64, c: u64, d: u64, a: Bool, b: Bool, e: Bool) -> r: u64 pure contract {{\n  requires {first};\n  requires {second};\n  requires c <= d;\n}} {{\n  invariant fits: p <= q {{\n    use (c <= d);\n  }}\n  return p;\n}}\n");
+        let test = fixture(&items, "inner");
+        let found = test
+            .relations
+            .iter()
+            .filter(|record| record.site == Site::Requires)
+            .filter_map(|record| match &record.new {
+                Ok(found @ Formed::Plain(relation)) => Some(Step {
+                    premise: Premise::Comparison {
+                        relation: Ok(relation.clone()),
+                        shape: Some(WrittenComparison { written: Written::Equal, bound: None }),
+                        multiplicity: None,
+                        subscripts: Vec::new(),
+                    },
+                    ..named_step(found, true, false, 0)
+                }),
+                _ => None,
+            })
+            .take(2)
+            .collect::<Vec<_>>();
+        assert_eq!(found.len(), 2, "both requirements form");
+        let (outcome, _) = test.judge("fits", |steps| steps.clone_from(&found));
+        assert_eq!(repeats(&outcome).is_some(), one, "{first} beside {second}: {outcome:?}");
+    }
+}
+
+/// [PRF-1, REL-1] an equality of two structs or enums, and their
+/// disequality, whose parts are alternatives, are each one relation in
+/// either order. Taken from requirements as for two Bools.
+#[test]
+fn a_nominal_equality_step_repeats_with_its_sides_swapped() {
+    let mut wrong = Vec::new();
+    for (name, declaration) in [
+        ("Pair", "struct Pair {\n  x: u64;\n  y: u64;\n}\n\n"),
+        ("Way", "enum Way {\n  One();\n  Two();\n  Three();\n}\n\n"),
+        ("Maybe", "enum Maybe {\n  Absent();\n  Present(value: u64);\n}\n\n"),
+    ] {
+        for (first, second, one) in [
+            ("a == b", "b == a", true),
+            ("a != b", "b != a", true),
+            ("a == b", "b != a", false),
+            ("a != b", "b != e", false),
+        ] {
+            let items = format!("{declaration}fn inner(p: u64, q: u64, c: u64, d: u64, a: {name}, b: {name}, e: {name}) -> r: u64 pure contract {{\n  requires {first};\n  requires {second};\n  requires c <= d;\n}} {{\n  invariant fits: p <= q {{\n    use (c <= d);\n  }}\n  return p;\n}}\n");
+            let test = fixture(&items, "inner");
+            let found = test
+                .relations
+                .iter()
+                .filter(|record| record.site == Site::Requires)
+                .filter_map(|record| match &record.new {
+                    Ok(found @ Formed::Plain(relation)) => Some(Step {
+                        premise: Premise::Comparison {
+                            relation: Ok(relation.clone()),
+                            shape: Some(WrittenComparison { written: Written::Equal, bound: None }),
+                            multiplicity: None,
+                            subscripts: Vec::new(),
+                        },
+                        ..named_step(found, true, false, 0)
+                    }),
+                    _ => None,
+                })
+                .take(2)
+                .collect::<Vec<_>>();
+            assert_eq!(found.len(), 2, "both requirements form");
+            let (outcome, _) = test.judge("fits", |steps| steps.clone_from(&found));
+            if repeats(&outcome).is_some() != one {
+                wrong.push(format!("{name}: {first} beside {second}: {outcome:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [PRF-1, DER-1] the instances of two range facts are one where a guard
+/// or a conclusion that is an equality or a disequality differs by its
+/// sides' order alone, and two where a comparison of values changes.
+#[test]
+fn a_range_step_repeats_with_an_equality_swapped() {
+    for (first, second, one) in [
+        ("a^[k] == b^[k]", "b^[k] == a^[k]", true),
+        ("a^[k] != b^[k]", "b^[k] != a^[k]", true),
+        ("a^[k] == b^[k]", "b^[k] != a^[k]", false),
+        ("a^[k] <= b^[k]", "b^[k] <= a^[k]", false),
+    ] {
+        for guarded in [false, true] {
+            let clause = |written: &str| {
+                if guarded {
+                    format!("when {written}: a^[k] <= 9_u64")
+                } else {
+                    format!(": {written}")
+                }
+            };
+            let range = |name: &str, written: &str| {
+                let clause = clause(written);
+                let gap = if guarded { " " } else { "" };
+                format!("  requires forall {name}(k in 0_u64..1_u64){gap}{clause};\n")
+            };
+            let items = format!(
+                "fn inner(a: &Array<u64, 1>, b: &Array<u64, 1>, p: u64, q: u64) -> r: u64 pure contract {{\n{}{}}} {{\n  invariant fits: p <= q {{\n    use one(0_u64);\n    use two(0_u64);\n  }}\n  return p;\n}}\n",
+                range("one", first),
+                range("two", second)
+            );
+            let outcome = verdict(&items);
+            let earlier = one.then_some("use one(0_u64);");
+            assert_eq!(repeats(&outcome), earlier, "{first} and {second}, guarded {guarded}: {outcome:?}");
+        }
+    }
 }
 
 /// [PRF-1, STATE-3] a product folds to the result of an application of the

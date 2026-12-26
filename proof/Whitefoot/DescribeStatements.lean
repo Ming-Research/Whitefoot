@@ -23,7 +23,8 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
    divides the first and the third into parts (#1998, #2001, #2009, #2010,
-   #2025 and #2026), and the last is #2002.
+   #2025 and #2026), and the last is #2002, proved in
+   `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
    the entry and the continuation say. `EntryReturnStatements.lean` divides it
    into four parts (#1992 to #1995), three of which take that a call's writes
@@ -794,8 +795,8 @@ types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that took no parallel group's
 permission.
-`lengths` is the limit on lookups beside a length (`LookupLengthsRead`), which
-#1997 removes; only the proof of `CallWritesApart` may use it. -/
+`lengths` is the limit on lookups beside a measure (`LookupLengthsRead`), which
+#2070 removes; only the proof of `CallWritesApart` may use it. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
@@ -810,7 +811,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m
-  lengths : LookupLengthsRead (R.source src) (R.functions src) = true
+  lengths : LookupLengthsRead (R.setting src) (R.source src) (R.functions src) = true
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

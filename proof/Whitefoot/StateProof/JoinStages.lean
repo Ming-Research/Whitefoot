@@ -609,6 +609,21 @@ theorem bindingPlace_grows (j : String) (fork : State σ) (remaining : List (Nat
     · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 
+theorem lengthPlace_grows (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
+    (acc : JoinPlaced σ) :
+    Grows acc.1 (lengthPlace j fork remaining r acc).1 ∧
+      NewNamed j acc.1 (lengthPlace j fork remaining r acc).1 := by
+  unfold lengthPlace
+  dsimp only
+  split
+  · split
+    · have hname := unused_prefixed acc.1 (prefixed_more (joinedVer_prefixed j r) " value") []
+      exact ⟨(readInto_grows _ _ _ _).trans (addValue_grows _ _ _ _),
+        (readInto_newNamed _ hname _ _).trans
+          (addValue_newNamed _ (unused_prefixed _ (prefixed_more hname _) _) _ _)⟩
+    · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
+  · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
+
 theorem measurePlace_grows (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
     (acc : JoinPlaced σ) (pm : SPath × String) :
     Grows acc.1 (measurePlace j fork remaining r acc pm).1 ∧
@@ -642,8 +657,9 @@ theorem joinPlace_grows (j : String) (fork : State σ) (remaining : List (Nat ×
   · next ty _ =>
     obtain ⟨h1, h2⟩ := bindingPlace_grows j fork remaining acc rv.1 ty
     obtain ⟨h3, h4⟩ := foldl_placed_grows (measurePlace_grows j fork remaining rv.1)
-      (measuredPlaces remaining rv.1 ty) (bindingPlace j fork remaining acc rv.1 ty)
-    exact ⟨h1.trans h3, h2.trans h4⟩
+      (measuredPlaces remaining rv.1 ty) (lengthPlace j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty))
+    obtain ⟨h5, h6⟩ := lengthPlace_grows j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty)
+    exact ⟨h1.trans (h5.trans h3), h2.trans (h6.trans h4)⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 
 theorem joinPlaces_grows (j : String) (fork : State σ) (remaining : List (Nat × State σ))

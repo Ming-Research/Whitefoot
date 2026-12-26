@@ -13,11 +13,12 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::super::goal::GoalExpression;
+use super::super::goal::{GoalExpression, GoalProjection};
 use super::super::model::{
-    BindingId, CheckedCallAccess, CheckedCallSeparation, CheckedCallSeparationPositions,
-    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
-    CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    BindingId, CheckedArgumentWindow, CheckedCallAccess, CheckedCallSeparation,
+    CheckedCallSeparationPositions, CheckedCallStep, CheckedHeldProtectionUse,
+    CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
+    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 use super::super::place_graph::Side;
@@ -337,6 +338,34 @@ fn named_positions(
     (!positions.is_empty()).then_some((positions, window))
 }
 
+/// The window whose part or measure a call's row entry writes, as a place
+/// below the argument, where only steps without an offset lead to it.
+fn argument_window(event: &CheckedReferenceEvent) -> Option<CheckedArgumentWindow> {
+    let CheckedReferenceEvent::Call(CheckedCallAccess::Below {
+        argument,
+        steps: Some(steps),
+    }) = event
+    else {
+        return None;
+    };
+    let below = steps
+        .iter()
+        .take_while(|step| !matches!(step, CheckedCallStep::Part(_) | CheckedCallStep::Measure(_)))
+        .map(|step| match *step {
+            CheckedCallStep::Field(field) => Some(GoalProjection::Field(field)),
+            CheckedCallStep::Deref => Some(GoalProjection::Deref),
+            CheckedCallStep::Payload { variant, field } => {
+                Some(GoalProjection::Payload { variant, field })
+            }
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    Some(CheckedArgumentWindow {
+        argument: *argument,
+        below,
+    })
+}
+
 /// The pairs of one outer set with each of several others: for each place of
 /// the outer set the others in their order, each with its number.
 fn beside_each(
@@ -442,6 +471,7 @@ impl TypeContext<'_> {
                 positions,
                 contract_indices: Vec::new(),
                 window,
+                argument_window: None,
                 left_spelling: left,
                 right_spelling: right,
                 one_argument: false,
@@ -520,8 +550,11 @@ impl TypeContext<'_> {
                 used,
                 binder,
             } => {
-                for (event, occasion, positions, left, right) in self.preserved(preservation)? {
+                for (event, occasion, positions, argument_window, left, right) in
+                    self.preserved(preservation)?
+                {
                     questions.push(CheckedCallSeparation {
+                        argument_window,
                         site: preservation.site.clone(),
                         reference_use: Some(CheckedReferencePreservationUse {
                             site: used.clone(),
@@ -615,6 +648,7 @@ impl TypeContext<'_> {
             &'static str,
             CheckedSeparationOccasion,
             Positions,
+            Option<CheckedArgumentWindow>,
             String,
             String,
         )>,
@@ -669,6 +703,7 @@ impl TypeContext<'_> {
                             event,
                             CheckedSeparationOccasion::Call,
                             positions,
+                            None,
                             self.render_resolved_place(written, names)?,
                             self.render_resolved_place(&path, names)?,
                         ));
@@ -691,12 +726,25 @@ impl TypeContext<'_> {
                         continue;
                     };
                     if let Ok(position) = below_window(path.path.get(depth).copied()) {
+                        let handed = &window.path.place;
                         let mut window = path.clone();
                         window.path.truncate(depth);
+                        // Several paths of either side need no care here. A
+                        // call handed another window left this one as it was,
+                        // or that window's own path meets the reference too.
+                        // A write of an index's source supersedes it in every
+                        // reference [REF-1], so two that still read one source
+                        // hold one value here.
+                        let same = handed.root == window.root
+                            && handed.same_storage_while(&window, true);
+                        let argument_window = same
+                            .then(|| argument_window(&preservation.happened))
+                            .flatten();
                         found.push((
                             preservation.event,
                             CheckedSeparationOccasion::WindowBound,
                             (vec![position], Some(window.clone())),
+                            argument_window,
                             self.render_resolved_place(path, names)?,
                             self.render_resolved_place(&window, names)?,
                         ));

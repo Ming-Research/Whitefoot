@@ -280,7 +280,7 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
   have views := va.program
   unfold viewsAgree at views
   simp only [Bool.and_eq_true] at views
-  obtain ⟨⟨⟨⟨⟨⟨⟨functions, signatures⟩, numbered⟩, _⟩, nodes⟩, _⟩, _⟩, _⟩ := views
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨functions, signatures⟩, numbered⟩, _⟩, nodes⟩, _⟩, _⟩, _⟩, _⟩ := views
   obtain ⟨ty, cells, read⟩ := read
   unfold callsTyped
   refine List.all_eq_true.mpr fun fn hfn => ?_

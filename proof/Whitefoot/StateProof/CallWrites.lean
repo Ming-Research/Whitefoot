@@ -155,6 +155,23 @@ theorem mem_callPlaces {st : State σ} {info : CallInfo σ} {u : SValuation} {s 
   · rintro ⟨e, he, t, ht, rfl, hz⟩
     exact List.mem_flatMap.2 ⟨e, he, List.mem_flatMap.2 ⟨t, ht, List.mem_map.2 ⟨z, hz, rfl⟩⟩⟩
 
+/-- A place the call's row writes of a root is one of the root's paths. -/
+theorem places_path {st : State σ} {info : CallInfo σ} {u : SValuation} {s : Store}
+    (hone : ∀ e ∈ callWrites σ info st.canon, ∃ t ps, chosenTargets st u e = [t] ∧
+      rowPlaces σ st u s e.1 t e.2 = some ps) {r : String} {y : Place} (hy : (r, y) ∈ callPlaces σ st info u s) :
+    ∃ e q, PathAt st info u s r q ∧ pathOf st u r e y = some q := by
+  obtain ⟨e, he, t, ht, g3, g4⟩ := mem_callPlaces.1 hy
+  obtain ⟨t', ps, g1, g2⟩ := hone e he
+  rw [g1] at ht
+  have htt := List.mem_singleton.1 ht
+  subst htt
+  rw [g2] at g4
+  have hyp : y ∈ ps := g4
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, g5⟩ := rowPlaces_spec g2
+  obtain ⟨q, hq, _⟩ := g5 y hyp
+  rw [g3] at hq
+  exact ⟨e.1, q, ⟨e, he, t, ps, g1, g2, g3, y, hyp, hq⟩, hq⟩
+
 /-- What the call shows of a written formal: each part observed after it lies
 at or below a written place of the root, or was alike before the call. -/
 theorem shown_parts {st : State σ} {info : CallInfo σ} {u : SValuation} {a a' : ArrivalAt σ}
@@ -188,17 +205,8 @@ theorem shown_parts {st : State σ} {info : CallInfo σ} {u : SValuation} {a a' 
     obtain ⟨h3, h4⟩ := h3
     have h3' : r' = r := h3
     subst h3'
-    obtain ⟨e, he, t, ht, g3, g4⟩ := mem_callPlaces.1 hy
-    obtain ⟨t', ps, g1, g2⟩ := hone e he
-    rw [g1] at ht
-    have htt := List.mem_singleton.1 ht
-    subst htt
-    rw [g2] at g4
-    have hyp : y ∈ ps := g4
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, g5⟩ := rowPlaces_spec g2
-    obtain ⟨q, hq, _⟩ := g5 y hyp
-    rw [g3] at hq
-    exact Or.inl ⟨q, ⟨e, he, t, ps, g1, g2, g3, y, hyp, hq⟩, placeOf_order K.apart (K.path e.1 y q hq) hz h4⟩
+    obtain ⟨e, q, hq, hpath⟩ := places_path hone hy
+    exact Or.inl ⟨q, hq, placeOf_order K.apart (K.path e y q hpath) hz h4⟩
   · exact Or.inr (alike_of_partAlike h2)
 
 /-! ## The premises of the return, under the new valuation -/
@@ -211,15 +219,17 @@ structure Returned (st : State σ) (info : CallInfo σ) (u : SValuation) (a a' :
   attributed : ∀ e ∈ callWrites σ info st.canon, ∀ t ps, chosenTargets st u e = [t] →
     rowPlaces σ st u a.store e.1 t e.2 = some ps → ∀ z ∈ ps, attributedWrite st a t.root z = true
   changed : Changed (WrittenAt st info u a.store) a.store a'.store
-  others : ∀ r z, OtherAt st info u a.store r z → ∃ root, root ≠ r ∧ PlaceApart st a root z ∧ PlaceApart st a' root z
+  others : ∀ r z, OtherAt st info u a.store r z → ∃ root, root ≠ r ∧ PlaceApart st a root z true ∧
+    PlaceApart st a' root z true
   shown : shownAlike σ st u a a' (callPlaces σ st info u a.store) = true
+  kept : lookupsKept st a a' (callPlaces σ st info u a.store) = true
   typed : StoreTyped σ st a'
 
 theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a' : ArrivalAt σ}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     (he : evalAll σ u st = evalAll σ v st) (hp : u.place = v.place) (ht : u.took = v.took)
     (h : CallReturned σ st info v a a' params result) : Returned st info u a a' := by
-  obtain ⟨hsame, _, hframe, hwrites, hshown, _, htyped, _⟩ := h
+  obtain ⟨hsame, _, hframe, hwrites, hshown, hkept, _, htyped, _⟩ := h
   have hsel : ∀ memo, RefTarget.selected u memo = RefTarget.selected v memo := by
     intro memo
     funext t
@@ -236,11 +246,15 @@ theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a
     simp only [hsel, he, hp]
   have hone : ∀ e ∈ callWrites σ info st.canon, ∃ t ps, chosenTargets st u e = [t] ∧
       rowPlaces σ st u a.store e.1 t e.2 = some ps ∧ ∀ q ∈ ps, attributedWrite st a t.root q = true ∧
-        PlaceApart st a t.root q ∧ PlaceApart st a' t.root q ∧ ancestorsKept a.store a'.store q = true := by
+        PlaceApart st a t.root q true ∧ PlaceApart st a' t.root q true ∧ ancestorsKept a.store a'.store q = true := by
     intro e hm
     obtain ⟨t, ps, h1, h2, h3⟩ := hwrites e hm
     exact ⟨t, ps, (hchosen e).trans h1, (hrows _ _ _).trans h2, h3⟩
-  refine ⟨hsame, fun e hm => ?_, fun e hm t ps h1 h2 q hq => ?_, ⟨fun z hz => ?_, ?_⟩, ?_, ?_, htyped⟩
+  have hpl : callPlaces σ st info u a.store = callPlaces σ st info v a.store := by
+    unfold callPlaces
+    simp only [hsel, he, hrows]
+  refine ⟨hsame, fun e hm => ?_, fun e hm t ps h1 h2 q hq => ?_, ⟨fun z hz => ?_, ?_⟩, ?_, ?_, by rw [hpl]; exact hkept,
+    htyped⟩
   · obtain ⟨t, ps, h1, h2, _⟩ := hone e hm
     exact ⟨t, ps, h1, h2⟩
   · obtain ⟨t', ps', h1', h2', h3⟩ := hone e hm
@@ -273,10 +287,7 @@ theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a
     rw [h2] at h2'
     cases h2'
     exact ⟨t.root, hne, (h3 q hq).2.1, (h3 q hq).2.2.1⟩
-  · have hpl : callPlaces σ st info u a.store = callPlaces σ st info v a.store := by
-      unfold callPlaces
-      simp only [hsel, he, hrows]
-    rw [hpl]
+  · rw [hpl]
     unfold shownAlike at hshown ⊢
     rw [he]
     exact hshown
@@ -403,11 +414,16 @@ theorem written_holds (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
         rw [ho] at hv0
         exact ⟨(inRange_tag _ (.inl ⟨tg, hm1, hwt⟩)).trans hv0, (inRange_tag _ (.inl ⟨tg, hp1, hwt⟩)).trans hv0⟩
     · rw [hafter] at hobs ⊢
-      have h := alike_after (ownPaths_of K) R.changed hafter.symm M T hz (fun q hq => by
+      have h := alike_after (ownPaths_of K) R.changed hafter.symm M T hz (fun hl q hq => by
           obtain ⟨root, hne, _, h⟩ := R.others r q hq
-          refine protected_parts (placeApart_formal h hm hne hf) hcap' F.verTy part ?_ z hz
+          refine protected_parts (placeApart_formal h hm hne hf) hcap' F.verTy part ?_ z hz fun _ => hl
           rw [hin', R.same.1]
-          exact hobs) (by
+          exact hobs) (fun hl => by
+          rcases lookup_kept R.kept hm hf hcap F.verTy hobs hz hl with ⟨y, hy, hcov⟩ | h
+          · obtain ⟨e, q, hq, hpath⟩ := places_path R.one hy
+            exact Or.inl ⟨q, hq, placeOf_order K.apart (K.path e y q hpath) hz hcov⟩
+          · rw [hafter]
+            exact Or.inr h) (by
           rw [← ho]
           exact shown_parts R.shown R.one hm hf K hcap F.verTy hx hobs hz)
       rw [← hafter]
@@ -722,10 +738,10 @@ theorem callWritesCovered : CallWritesCovered := by
       exact ⟨o, hm, became_after laws hcu hr R C hm (hver _ _ hm) hty hB⟩, fun r n hrn => by
       obtain ⟨o, hm, hty, hB⟩ := hreached.ver r n hrn
       exact ⟨o, hm, became_after laws hcu hr R C (mem_of_lookup _ hm) (hver _ _ (mem_of_lookup _ hm)) hty hB⟩⟩
-  have hran : rowExecuted σ info.callee params result a.store a'.store = true := hret.2.2.2.2.2.2.2.2.1
+  have hran : rowExecuted σ info.callee params result a.store a'.store = true := hret.2.2.2.2.2.2.2.2.2.1
   have hrow : rowAgrees σ st info u a a' params = true := by
     rw [rowAgrees_same he (Eq.trans (congrArg SValuation.place hu) rfl) (Eq.trans (congrArg SValuation.took hu) rfl)]
-    exact hret.2.2.2.2.2.2.2.2.2
+    exact hret.2.2.2.2.2.2.2.2.2.2
   have V : Storing st T info a a' u (callValued σ st info) := by
     unfold callValued
     rw [← hT]
@@ -751,10 +767,12 @@ theorem callWritesCovered : CallWritesCovered := by
     refine covers_after hw V.inv.rooted V.inv.wf hfacts hent hcu R.same
       (fun r => decide (∃ x, PathAt st info u a.store r x)) (fun r hrm hex p hp => ?_) fun rv hrv => ?_
     · have hno : ¬ ∃ x, PathAt st info u a.store r.1 x := of_decide_eq_false hex
-      refine reads_kept laws hcu hr R.changed (ver := r.2) hrm (fun q hq => ?_) hp
+      refine reads_kept laws hcu hr R.changed (ver := r.2) R.same R.kept (fun y hy => ?_) hrm (fun q hq => ?_) hp
+      · obtain ⟨_, q, hq, _⟩ := places_path R.one hy
+        exact hno ⟨q, hq⟩
       rcases written_split r.1 hq with ⟨e, hm, x, h1, _⟩ | h
       · exact absurd ⟨x, e, hm, h1⟩ hno
-      · obtain ⟨root, hne, h1, _⟩ := R.others r.1 q h
+      · obtain ⟨root, hne, _, h1⟩ := R.others r.1 q h
         exact ⟨root, hne, h1⟩
     · obtain ⟨o, hm, hty, hB⟩ := V.roots rv hrv
       rcases hB with ⟨h1, h2⟩ | h

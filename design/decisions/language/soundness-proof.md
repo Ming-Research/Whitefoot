@@ -89,8 +89,8 @@ The Lean state reads a call's type invariants as postconditions over the result 
 - rejected: an agent proposed only adding premises that leave the failing cases out of the statement; the owner rejected it, because a call that writes a range whose element type has an invariant would stay unproved, and the later correction would redo every proof resting on it.
 
 ### decision l8-lookup-lengths-are-left-out-between-arguments
-The Lean state compares no length word an element's lookup reads between a call's arguments, and a computable limit leaves out calls whose write of such a word `PlaceApart` refuses.
-- rejected: an agent proposed correcting `PlaceApart` too and keeping no limit; the architect rejected it for the owner, because finished proofs that use it would be proved again while five works wait for the corrected statements.
+A Lean call comparison takes of an element's length only whether it admits the index; a limit leaves out window parts, pages, segments, and elements beside another written measure.
+- replaced: comparing the length as a word of an element's lookup, with a limit leaving those calls out, was on main; the architect changed it for the owner, because the specification holds a length and an element apart and accepts such calls [WIN-2].
 
 ### decision l8-header-and-call-inputs-equal-the-store
 After a loop's header and after a call, the Lean state's own inputs equal what the store holds of each root, the parts no observation reads included.

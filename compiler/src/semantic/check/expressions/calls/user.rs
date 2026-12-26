@@ -1963,7 +1963,7 @@ impl<'unit> TypeContext<'unit> {
                         GoalProjection::Subscript(index.captured.goal_identity())
                     }
                     CheckedSegmentSelect::Page(index) => GoalProjection::Page(index.captured),
-                    CheckedSegmentSelect::All(range) => GoalProjection::Range(*range),
+                    CheckedSegmentSelect::All(range) => GoalProjection::Range(range.goal_identity()),
                 });
                 admission
             }

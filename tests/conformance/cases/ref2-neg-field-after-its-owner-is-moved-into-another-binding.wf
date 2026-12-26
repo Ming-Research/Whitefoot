@@ -1,0 +1,17 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn probe(start: Cell, fresh: Cell) -> result: u64 pure {
+  doc "REF-2: An assignment moves the owner into another binding.";
+  let w = move start;
+  let r = &w.n;
+  let z = move fresh;
+  set z = move w;
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
