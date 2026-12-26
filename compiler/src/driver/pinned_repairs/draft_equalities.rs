@@ -88,8 +88,10 @@ fn need_pair(p: Pair, q: Pair) -> r: unit pure contract {
 
 fn probe(a: Wide, b: Wide, p: Pair, q: Pair) -> r: unit pure {
   if a == b {
-    if band(p.x == q.x, p.y == q.y) {
-      need_pair(p: p, q: q);
+    if p.x == q.x {
+      if p.y == q.y {
+        need_pair(p: p, q: q);
+      }
     }
   }
   return unit;
@@ -122,8 +124,10 @@ fn same(a: Wide, b: Wide) -> r: Bool pure {
 
 fn probe(a: Wide, b: Wide, p: Pair, q: Pair) -> r: unit pure {
   if same(a: a, b: b) {
-    if band(p.x == q.x, p.y == q.y) {
-      need_pair(p: p, q: q);
+    if p.x == q.x {
+      if p.y == q.y {
+        need_pair(p: p, q: q);
+      }
     }
   }
   return unit;
