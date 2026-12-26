@@ -52,6 +52,31 @@ def StepR.shape : StepR T → StepR T
 /-- The steps have one shape, each as the step at its place. -/
 def SameShapes (ts us : List (StepR T)) : Prop := ts.map StepR.shape = us.map StepR.shape
 
+/-- Whether a step selects a range of elements or a set of entries. -/
+def StepR.many : StepR T → Bool
+  | .keys _ | .segment .. | .range .. | .segAll _ | .page .. | .part .. => true
+  | _ => false
+
+/-- Both steps subscript, or both take a part by its ends. From a range's
+elements neither reads the base type it names (`selStep`). -/
+def StepR.bothSlice : StepR T → StepR T → Bool
+  | .index .., .index .. | .range .., .range .. => true
+  | _, _ => false
+
+/-- The steps have one shape, each as the step at its place, but that a
+subscript or a part taken of a range (`many`) may name another base type: a
+callee that takes a range names the range's own type [TYPE-8, REF-4], where the path of
+its argument goes on from the storage the range was taken of. -/
+def SameFrom : Bool → List (StepR T) → List (StepR T) → Prop
+  | _, [], [] => True
+  | many, a :: ts, b :: us => (a.shape = b.shape ∨ many = true ∧ a.bothSlice b = true) ∧ SameFrom a.many ts us
+  | _, _, _ => False
+
+/-- Whether a location ends in a step that selects a range or a set. -/
+def Loc.endsMany : Loc T → Bool
+  | .path p => p.steps.getLast?.any StepR.many
+  | .cover _ _ suffix _ => suffix.getLast?.any StepR.many
+
 /-- Each position of the first steps under the first valuation has the value of
 the position at its place in the second steps under the second. -/
 def SamePositions (v w : Valuation) (ts us : List (StepR T)) : Prop :=
@@ -203,9 +228,10 @@ function's body its entry reaches.
 - `own`: a cover resolves to a path from its reference parameter, with steps
   of the same shapes at every point of the function.
 - `call`: the path a call compares for a cover of its callee resolves to the
-  argument's location with steps of the shapes the cover has in the callee.
+  argument's location with steps of the shapes the cover has in the callee, the
+  base type of a step from a range apart (`SameFrom`).
 - `selfTail`: a self-tail transfer names its own function. -/
-structure PathsResolveByStep [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop where
+structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop where
   cells : ∀ fn i gn k, (r.states fn i).tc = (r.states gn k).tc
   rooted : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.root = a.root
   resolved : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.hasDeref = false
@@ -223,7 +249,7 @@ structure PathsResolveByStep [ContractReads K] (prog : Prog T K) (r : Realizatio
     f.body = some b → i ∈ reachableVertices b → ComparedAs f.boundary site.args ch w c q →
     c.root = .refParam x → (∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths) →
     (r.states site.callee i).resolve c = some (.path ⟨.refParam x, ts⟩) → (r.states gn k).resolve q = some l →
-    ∃ l' us, (r.states gn k).resolve (ch x) = some l' ∧ l = l'.extend us ∧ SameShapes ts us
+    ∃ l' us, (r.states gn k).resolve (ch x) = some l' ∧ l = l'.extend us ∧ SameFrom l'.endsMany ts us
   selfTail : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
     facts.directSelf = true → site.callee = gn
 
@@ -292,10 +318,9 @@ its caller may write what it lent. -/
 def InUse [Code C P] (c : C) (env : Env) (m : Machine P) (act : ActId) : Prop :=
   ∃ y ∈ m.strands, ∃ h ∈ y.frames, BegunFrom c env m act h.act
 
-/-- An open statement's content (`ArgumentsStillSelect`), of the store of one
-machine `m`: at each running frame of a machine before it whose activation is
-still in use at `m` (`InUse`), the references the activation was passed are
-what the paths that named them still select in the present store.
+/-- What the references activation `act` was passed select in the store of
+machine `m`: at each running frame of the activation at a machine before it,
+they are what the paths that named them still select in that store.
 
 Where a step at a call node began the activation, the path of each argument
 that a cover names selects, under the caller's values at the step and with its
@@ -305,10 +330,10 @@ selects the elements placed at the window's end since [REF-4, OP-10]. The
 references of that store are well formed for the caller. An overlapped run's
 member has its starter's referents [WAIT-2], and the entry's first activation
 those it began with. -/
-def ArgumentsStillSelectAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (m : Machine P) : Prop :=
+def ActivationKeepsArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) (act : ActId) : Prop :=
   ∀ (n : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
-    (b : BodyView T), Reaches c env n m → RunningFrame c env n s st fr → InUse c env m fr.act →
+    (b : BodyView T), Reaches c env n m → RunningFrame c env n s st fr → fr.act = act →
     AtNode prog r fr.point fn i f b →
     (∀ m₀ s₀ st₀ g m₁ gn k gf gb site, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
       AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → site.callee = fn →
@@ -330,6 +355,13 @@ def ArgumentsStillSelectAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) 
       SameReferents f.boundary m.store n.store fr.act m₀.store g.act) ∧
     (fr.act = ([], 0) →
       SameReferents f.boundary m.store n.store fr.act (Machine.start c : Machine P).store ([], 0))
+
+/-- An open statement's content (`ArgumentsStillSelect`), of the store of one
+machine `m`: each activation in use there (`InUse`) keeps its arguments
+(`ActivationKeepsArguments`). -/
+def ArgumentsStillSelectAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ act, InUse c env m act → ActivationKeepsArguments c env prog r m act
 
 /-- A condition on the trusted base that starts the entry with its invocation
 inputs [PROG-3], as chapter 9's proofs read it; part L14 states that condition

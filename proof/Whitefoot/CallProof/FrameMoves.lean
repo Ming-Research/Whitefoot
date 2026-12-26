@@ -214,7 +214,8 @@ theorem control_moves {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl :
     · rcases List.mem_append.mp old with old | born
       · exact .inl old
       · obtain rfl := List.mem_singleton.mp born
-        have opened : new (S.id, 0) := fresh _ fun al => FrameReach.notReserved m f.origin (id ▸ al.2)
+        have opened : new (t.id, 0) := fresh _ fun al =>
+          FrameReach.notReserved m f.origin (id ▸ al.2)
         exact .inr (.inr ⟨mode, f, fs, _, frames, hf, rfl, opened,
           .inl ⟨entry, args, dest, next, walk, ends, rfl, to⟩⟩)
   | join next =>
