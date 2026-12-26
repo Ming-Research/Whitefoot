@@ -514,7 +514,7 @@ Three assumptions that these statements share are stronger since #1205:
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
   acts gives it for a row's writes (#1998, #2025), and the steps about a call
-  for theirs (#1994, #1995).
+  for theirs (#2063, #1995).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
@@ -2354,7 +2354,7 @@ every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
-(#1993 and #1994, open), and one a row makes in place, of an operation table's
+(#1993 and #2063, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
 its parts are #1998, #2009, #2010, #2025 and #2026) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
@@ -3104,7 +3104,7 @@ none yet.
 **What an assembly owes.** An assembly that proves `Describes` for a
 program owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1993 and #1994, open):
+`EntriesAndReturns` (#1993 and #2063, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -3190,12 +3190,14 @@ the plain statement, so the field asks what it asks of a program with no site.
 | `InPlaceCallDescribed.returns` | concludes that the row that made the call evaluated its arguments, which is false of this row: the activation leaves by it for the member's entry, which is no arrival (`Reader.Launches`), so no arrival follows it at once | as the statement | says nothing: the point makes no call |
 | `Reader.SlotsHold`, in each field that gives it | as the statement | the slots are those of the activation that reached the site, at the statement's point | says nothing but where the statement's edge leaves a slot for a later row, and an expression statement leaves none |
 | `EntersAndReturns.ends` | says nothing: the row returns nothing | the same | says nothing: the point makes no call |
+| `ReturnedReferencesValid` | says nothing: the row returns nothing | the same | left out: the return ends no function, and what a postcondition reads at the function's end can be without a value there |
+| `Reader.StartedHold`, in each field that gives it | as the statement | as the statement: the starts and the points in their reach are those of the activation that reached the site, and a member starts no call whose result a binding takes (`siteMember`) | as at the point after the statement's call, which stands in the same statement |
 | `ReadsThere.entry`, `.returns` | they name no frame, but activations and symbolic points | the same | the same |
 | `ReadsThere.enters`, `.goesOn`, `.invariants`; `JoinsTake.enters`, `.goesOn` | as the statement: the way there passes what lies before it | the first is no arrival; between two members of a site lies no header and no invariant (`runLength`) | says nothing: the way ends at the continuation, which no transfer reaches |
 | `JoinsTake.took` | as the statement | a join is asked of the machine's own point, and a member's takes none, so the record is unchanged | the same |
 | `JoinsTake.apart` | names no machine | the same | the same |
 | `SelectsReferences` | as the statement | the same: it speaks of a run that stands in the activation that reached the site | the same |
-| `SiteStepsTake.launches` | says nothing: it speaks of the machine after | the first member's: the reading is the one before, and the hidden slots hold what they did | says nothing |
+| `SiteStepsTake.launches` | says nothing: it speaks of the machine after | the first member's: the reading is the one before, the hidden slots hold what they did, and no call is started | says nothing |
 | `SiteStepsTake.returns` | says nothing, but where another site ended just before | a later member's: reached from the point after the call before it | says nothing: the last point is an entry |
 
 After the last member the arrival at the point the site goes on at has a

@@ -1,5 +1,5 @@
 import Fixtures.DescribeCounterexamples
-import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Runs
 
 /-!
 # The input a join took, over two rounds of a loop

@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.Forms.Walks
 
 /-!
