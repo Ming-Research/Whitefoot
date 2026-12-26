@@ -57,8 +57,13 @@ theorem unmade_last (h : R.Reached m) (absent : m.obj? o = none) {r : Root} {i :
   have none_ : ∀ n : Machine P, n.obj? o = none → n.obj? o = none := fun _ eq => eq
   refine (passed_absent h absent).invariant (fun x => Unbound o x.trace) ?_ ?_ r i ts b last
   · intro r i ts b last
-    rw [FrameSteps.start_unrecorded] at last
-    cases last
+    obtain ⟨x, v, rfl, arg, targets, rfl⟩ := StartState.last_argument last
+    have apart : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places → q.root ≠ .state o := fun q named eq => by
+      have admits := (Code.entryStart_formed (P := P) R.code).refs _ arg q
+        (named.imp_left fun mem => by rw [targets]; exact mem)
+      rw [eq] at admits
+      exact admits
+    exact ⟨fun q mem => apart q (.inl mem), fun q mem => apart q (.inr mem)⟩
   intro x y src reach _ before step r i ts b last
   by_cases strand : ∃ id, src = .strand id
   · obtain ⟨id, rfl⟩ := strand

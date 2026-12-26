@@ -138,7 +138,8 @@ end History
 
 section Arrival
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m' : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m' : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {name y root ver : String}
   {ty : (R.setting src).Ty} {evs : List RowEvent} {t : History}
@@ -160,7 +161,8 @@ theorem valid_same (reads : ReadsTrace (R.setting src) (R.history src)) {st : St
 
 /-- The arrival after the two acts of a creation's edge. It has the machine's
 history, and the store of the arrival before with the handle. -/
-theorem arrives_created (writes : WritesTake R src env m prior) (ready : Ready m s f) {strand : Strand SourcePt}
+theorem arrives_created (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    {strand : Strand SourcePt}
     (at_ : m.strand? s = some strand) (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.own name ty, .declare y root name ver]))
     (formed : (Act.own name ty).formedIn (st0.applyAll done) = true)
@@ -188,7 +190,8 @@ theorem arrives_created (writes : WritesTake R src env m prior) (ready : Ready m
 
 /-- The arrival after the two acts of a share's edge has the machine's history
 and its store. -/
-theorem arrives_shared (writes : WritesTake R src env m prior) (ready : Ready m s f) {strand : Strand SourcePt}
+theorem arrives_shared (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    {strand : Strand SourcePt}
     (at_ : m.strand? s = some strand) (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.own name ty, .declare y root name ver]))
     (formed : (Act.own name ty).formedIn (st0.applyAll done) = true)
@@ -235,7 +238,8 @@ theorem apart_placed (apart : storeRootApart st a (.state o) = true) :
 where the new root is placed at a binding. -/
 theorem made_placed {done : List (Act σ)} (rootless : DescribeProof.Formed.Rootless done)
     (before : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ .state o)
-    {name y root ver : String} {ty : σ.Ty} {act : ActId} {x : String} (place : a.place root = some (Place.binding act x)) :
+    {name y root ver : String} {ty : σ.Ty} {act : ActId} {x : String}
+    (place : a.place root = some (Place.binding act x)) :
     ∀ r ∈ (st.applyAll (done ++ [.own name ty, .declare y root name ver])).roots, ∀ p, a.place r.1 = some p →
       p.root ≠ .state o := by
   intro r mem p at_

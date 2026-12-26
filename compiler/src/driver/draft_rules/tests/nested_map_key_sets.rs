@@ -1,7 +1,7 @@
 //! [PAR-1, PRE-1] maps deeper than a field, which the draft alone places: in
 //! a payload, in a box and as another map's entry, whose entries depend on
-//! the key set that selected the map too. Both checkers must read every such
-//! set where the entries are used.
+//! the key set that selected the map too. The new checker must read every
+//! such set where the entries are used.
 
 use super::super::FrontEnd;
 use super::super::with_checked_program_using;
@@ -57,27 +57,26 @@ fn map_of_maps(written: &str) -> String {
     )
 }
 
-/// Whether the active checker and the new one permit the calls of `total`
-/// and `fill` in `probe` to overlap, or why there is no verdict.
+/// Whether the table lowering reads lets the calls of `total` and `fill` in
+/// `probe` overlap, and whether the new checker permits it, or why there is
+/// no verdict.
 fn verdicts(probe: &str) -> Result<(bool, bool), String> {
     let source = format!("{ITEMS}{probe}");
     let recording = Recording::start();
-    let active = with_checked_program_using(
+    let lowered = with_checked_program_using(
         &[SourceInput::new("draft.wf", source.as_bytes())],
         None,
         CompilerLimits::default(),
         FrontEnd::under(RuleSet::Draft),
-        crate::VerdictScope::BUNDLE,
-        |checked, _| Ok(checked.data.permission.clone()),
+        crate::VerdictScope::Bundle,
+        |checked, _| Ok(super::overlap_by_name(&checked)),
     );
     let groups = recording.finish();
-    let active = active.map_err(|failure| failure.to_string())?;
-    let table = active.named("probe").ok_or("no permission table")?;
-    let old = table
+    let lowered = lowered.map_err(|failure| failure.to_string())?;
+    let overlapped = lowered["probe"]
         .pairs
         .iter()
-        .find(|pair| pair.first.callee_name == "total" && pair.second.callee_name == "fill")
-        .ok_or("the active checker has no such pair")?;
+        .any(|[first, second]| first.callee_name == "total" && second.callee_name == "fill");
     let record = groups
         .iter()
         .filter(|group| group.old.is_some())
@@ -92,7 +91,7 @@ fn verdicts(probe: &str) -> Result<(bool, bool), String> {
         .iter()
         .find(|pair| record.spell(&pair.first).contains("total(") && record.spell(&pair.second).contains("fill("))
         .ok_or("the new checker has no such pair")?;
-    Ok((old.verdict.is_eligible(), matches!(new.verdict, Verdict::Granted)))
+    Ok((overlapped, matches!(new.verdict, Verdict::Granted)))
 }
 
 #[test]

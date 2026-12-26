@@ -253,11 +253,12 @@ theorem leave_follows {st : State σ} (wf : st.WellFormed = true) {root : String
 
 section Edge
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)}
 
-private theorem more_follow (laws : StateLaws (R.setting src)) (writes : WritesTake R src env m prior)
+private theorem more_follow (laws : StateLaws (R.setting src)) (writes : WritesTake R src env entryStart m prior)
     (ready : Ready m s f) (state : R.stateAt src (SPt.of f.point) = some st0) (wf : st0.WellFormed = true)
     (formed : ∀ acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
       st0.actsFormed acts = true)
@@ -316,7 +317,7 @@ private theorem more_follow (laws : StateLaws (R.setting src)) (writes : WritesT
 state and by which only roots of the function's own leave, the versions follow
 the arrival's store. -/
 theorem along_follows {done : List (Act (R.setting src))} (laws : StateLaws (R.setting src))
-    (writes : WritesTake R src env m prior) (ready : Ready m s f) (wf : st0.WellFormed = true)
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f) (wf : st0.WellFormed = true)
     (formed : ∀ acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
       st0.actsFormed acts = true)
     (start : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs)

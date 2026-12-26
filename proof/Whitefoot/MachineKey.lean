@@ -110,7 +110,8 @@ private theorem strand_same {x y : Strand P}
   cases x
   cases y
   simp only [Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl⟩ := h
+  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, hr, rfl, rfl, rfl, rfl, hw, rfl⟩ := h
+  obtain rfl := redirect_eq_of_sameB hr
   simp only [strand, mode_same hdr hm, map_same (cmp := samePending) (f := pending W) (pending_same W) hp,
     resultRelease_same W hw]
 

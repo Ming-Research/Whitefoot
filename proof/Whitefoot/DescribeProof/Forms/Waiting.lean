@@ -78,7 +78,7 @@ theorem waited {o : ObjId} {h : Atomic} {next : P} : ∀ (prior : List (Machine 
   | [], m, ex, X, seen, look, mode => by
     have start : m = Machine.start c := ex
     have mem := List.mem_of_find?_eq_some look
-    simp only [start, Machine.start, List.mem_singleton] at mem
+    simp only [start, Machine.start, Machine.startAt, List.mem_singleton] at mem
     subst mem
     cases mode
   | m0 :: before, m, ex, X, seen, look, mode => by
@@ -111,7 +111,8 @@ end Machines
 
 section Run
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt}
 
 /-- The calls the activation had started when it came to the row of an atomic
@@ -119,7 +120,8 @@ statement are those it has started while it waits there. -/
 theorem started_waiting {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {x : Strand SourcePt}
     {callers : List (Frame SourcePt)} {store : Store} {evs : List RowEvent} {o : ObjId} {h : Atomic} {next : SourcePt}
     {inputs : SValuation → Prop} (sub : (made :: earlier) <:+ prior) (ready : Ready made s f)
-    (found : made.strand? s = some x) (ran : StepUses.Ran (R.code src) made x f callers store evs (.atomicBegin o h next))
+    (found : made.strand? s = some x)
+    (ran : StepUses.Ran (R.started src entryStart received) made x f callers store evs (.atomicBegin o h next))
     (idle : ∀ n later, (n :: later) <:+ (m :: prior) → earlier.length < later.length → ∀ g, ¬ Ready n s g)
     (started : R.StartedHold src (made :: earlier) s f inputs) : R.StartedHold src (m :: prior) s f inputs := by
   intro n later g args acts info row reach
@@ -145,12 +147,13 @@ theorem started_waiting {made : Machine SourcePt} {earlier : List (Machine Sourc
 /-- The run described at the machine that executed the row of an atomic
 statement stands at the machine that tests its guard. The row began the wait for
 the object `o`, and leads to the point `next`. -/
-theorem waiting_run (so : DescribedSoFar (R := R) src env m prior) (others : OthersKeep R src env m prior)
+theorem waiting_run (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (others : OthersKeep R src env m prior)
     {st : Strand SourcePt} {callers : List (Frame SourcePt)} {o : ObjId} {header : Atomic} {seen : List (Held × Nat)}
     {next : SourcePt} (look : m.strand? s = some st) (owes : st.pending = [])
     (mode : st.mode = .atomic o header seen next) (frames : st.frames = f :: callers) :
     ∃ made earlier x store evs inputs, (made :: earlier) <:+ prior ∧ Ready made s f ∧ made.strand? s = some x ∧
-      StepUses.Ran (R.code src) made x f callers store evs (.atomicBegin o header next) ∧
+      StepUses.Ran (R.started src entryStart received) made x f callers store evs (.atomicBegin o header next) ∧
       R.RunAtRow src prior s f inputs ∧
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src made earlier s f)

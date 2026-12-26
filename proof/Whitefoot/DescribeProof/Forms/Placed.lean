@@ -160,7 +160,8 @@ end Histories
 
 section Object
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
 
@@ -173,7 +174,7 @@ theorem own_roots {σ : StateSetting} (st : State σ) (name : String) (ty : σ.T
 admitted before them. The handle `h` is the one the machine's row made: the
 store after them is the arrival's with `h` at the root's place, and their
 history is any one that is right after that write. -/
-theorem taken_object (writes : WritesTake R src env m prior) (ready : Ready m s f) {strand : Strand SourcePt}
+theorem taken_object (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f) {strand : Strand SourcePt}
     (at_ : m.strand? s = some strand) (along : Along R src m prior s f st0 inputs done a held)
     {name y root ver : String} {ty : (R.setting src).Ty}
     (edge : OnEdge R src f st0 (done ++ [.own name ty, .declare y root name ver]))

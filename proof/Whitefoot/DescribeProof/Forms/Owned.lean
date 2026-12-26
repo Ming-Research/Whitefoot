@@ -19,7 +19,8 @@ variable {σ : StateSetting}
 
 /-- A value of its own has the content a run supplies for it, where the content
 is of its type. -/
-theorem own_content {st : State σ} {name : String} {ty : σ.Ty} (unmade : st.has name = false) (v : SValuation) {h : Held}
+theorem own_content {st : State σ} {name : String} {ty : σ.Ty} (unmade : st.has name = false) (v : SValuation)
+    {h : Held}
     (typed : typedHeld σ h ty = true) :
     contentIn (evalAll σ (v.supply [(name, some h)]) (st.perform (.own name ty))) name = some h := by
   have nodes : (st.perform (.own name ty)).nodes = ⟨name, .val .own, ty⟩ :: st.nodes :=
@@ -68,7 +69,8 @@ theorem taken_own {st : State σ} {name : String} {ty : σ.Ty} (formed : (Act.ow
   have value : (st.perform (.own name ty)).isVal name = true :=
     Extend.addValue_isVal fun made => by rw [unmade] at made; cases made
   exact .known st _ [] a a a prior name h _ value
-    (fun v _ _ => ⟨_, supply_unmade unmade (some h), own_taken unmade v typed a, own_content unmade v typed⟩) (.nil _ a _)
+    (fun v _ _ => ⟨_, supply_unmade unmade (some h), own_taken unmade v typed a, own_content unmade v typed⟩)
+    (.nil _ a _)
 
 /-- The value has that content under each valuation the run then admits. -/
 theorem own_known {st : State σ} {name : String} {ty : σ.Ty} (formed : (Act.own name ty).formedIn st = true) {h : Held}

@@ -182,7 +182,8 @@ theorem start_shape {σ : StateSetting} {src : Source} {prm : RowParams} {sp : S
 
 section Goes
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f g : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {strand st1 : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {t : Store} {events acc : List RowEvent}
   {c : Control SourcePt} {pi : PosInfo} {pt : SourcePt} {rd : ActReads (R.setting src)} {fuel : Nat}
@@ -200,7 +201,7 @@ def LaunchEnd (t : Store) (events : List RowEvent) (c : Control SourcePt) : Prop
     (∀ z ∈ (as.map (·.1)).zip hs, z.2.targets = none) ∧
     c = .start entry ((as.map (·.1)).zip hs) dest n walk
 
-theorem does_start (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
+theorem does_start (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
     (argued : Argued rd fuel nm as ps)
     (inside : ∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn)
     {a : ArrivalAt (R.setting src)} (along : Along R src m prior s f st0 inputs [] a held)
@@ -224,7 +225,7 @@ theorem does_start (row : AtRow R src env m prior s f st0 strand fn pt pi rd fue
 /-! ## The edge -/
 
 /-- A start of a point is what its only edge starts. -/
-theorem start_only {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+theorem start_only {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (H : Here R src m prior s f strand fn s0 st0 inputs) {e : SymEdge (R.setting src)}
     {acts : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (only : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point = [e])
@@ -242,7 +243,7 @@ theorem start_only {w : Witness R} {permits : HostPermits} (h : DescribePremises
   exact ⟨rfl, rfl⟩
 
 /-- A statement that starts a call took its edge. -/
-theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (H : Here R src m prior s f strand fn s0 st0 inputs)
     (source : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel id) {e : Tree}
@@ -256,10 +257,12 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       hiddenSlots (R.params src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
         { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct = [])
-    (free : RaceFreeRuns (R.code src) env) (ex : Execution (R.code src) env (m :: prior))
-    (expressions : ExpressionsTake R src env m prior) (writes : WritesTake R src env m prior)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (ex : Execution (R.started src entryStart received) env (m :: prior))
+    (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   have reach := newest_reached ex
   obtain ⟨some_, _, here⟩ := H.listed h.accepts h.reads
@@ -336,15 +339,17 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         rfl
 
 /-- A statement whose first row starts a call took its edge. -/
-theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (H : Here R src m prior s f strand fn s0 st0 inputs) (first : f.point.phase = 0)
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = none) {e : Tree} (mem : e ∈ rowExprs s0.stmt)
     {callee : SourceFn} (spawn : spawnOf (R.params src) (R.source src) e = some (callee, as))
-    (free : RaceFreeRuns (R.code src) env) (ex : Execution (R.code src) env (m :: prior))
-    (expressions : ExpressionsTake R src env m prior) (writes : WritesTake R src env m prior)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (ex : Execution (R.started src entryStart received) env (m :: prior))
+    (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   have source : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by

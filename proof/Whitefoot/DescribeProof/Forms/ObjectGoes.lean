@@ -49,7 +49,8 @@ end Edge
 
 section Goes
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f g : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {strand st1 : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {t : Store} {events : List RowEvent}
   {c : Control SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
@@ -106,7 +107,7 @@ theorem Making.mem : handleEdge f.point q (acts ++ [.own name ty] ++ after) owns
 theorem Making.quiet : Plain (acts ++ [.own name ty] ++ after) :=
   plain_append (plain_append (atom_rootless making.gives).plain (plain_cons rfl plain_nil)) making.plain
 
-variable {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+variable {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
   (H : Here R src m prior s f strand fn s0 st0 inputs)
 include h H
 
@@ -126,12 +127,12 @@ theorem Making.formed : (Act.own name ty).formedIn (st0.applyAll acts) = true :=
   exact one
 
 /-- The row's end, before its event. -/
-theorem making_ran (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior)
+theorem making_ran (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ a out, Along R src m prior s f st0 inputs acts a out ∧ a.store = t ∧
       ValidAs m s f.readAct events (st0.applyAll acts) a ∧
       RefsLast (st0.applyAll acts) f.readAct (m.emit s (events.map RowEvent.toEvKind)).trace a ∧
@@ -160,14 +161,14 @@ theorem making_ran (free : RaceFreeRuns (R.code src) env)
   rcases control with ⟨kind, walk, v, rfl⟩ | ⟨o, rfl⟩
   · have hfrom := step_from h free reach H.at_ step
     obtain ⟨run, _⟩ := ready_running reach H.ready H.at_
-    obtain rfl := WaitingCreate.created_shared (R := w.realized src env) hfrom.1 run ran
+    obtain rfl := WaitingCreate.created_shared (R := w.realized src env entryStart received) hfrom.1 run ran
     exact .inl ⟨walk, v, rfl⟩
   · exact .inr ⟨o, rfl⟩
 
 omit making in
 /-- The edge of a row whose acts lead to the machine after the step was taken. -/
 theorem taken_goes (making : Making R src f fn s0 pi rd fuel written ak op tag x name acts ty d q after owns)
-    (writes : WritesTake R src env m prior) {a : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (writes : WritesTake R src env entryStart m prior) {a : ArrivalAt (R.setting src)} {out : SValuation → Prop}
     (each : Within after)
     (taken : ObjectTaken R src m prior s f st0 inputs m1 { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }
       (acts ++ [.own name ty] ++ after) a out)
@@ -183,7 +184,8 @@ theorem taken_goes (making : Making R src f fn s0 pi rd fuel written ak op tag x
   have within : Within (acts ++ [.own name ty] ++ after) :=
     within_append (within_append (atom_rootless making.gives).within (within_one rfl)) each
   refine object_edge (e := handleEdge f.point q (acts ++ [.own name ty] ++ after) owns (some (acts, x))) taken
-    (no_start H.at_ ran quiet _) H.fn_ making.mem rfl rfl (within.opens (roots := []) (List.append_nil _).symm) H.started
+    (no_start H.at_ ran quiet _) H.fn_ making.mem rfl rfl
+    (within.opens (roots := []) (List.append_nil _).symm) H.started
     (fun root mem => ?_) ?_ rfl (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm)
     (by simpa only [handleEdge] using slots) found on
   · exact nomatch making.quiet _ mem
@@ -200,15 +202,17 @@ omit making in
 theorem bound_goes {y root ver : String}
     (making : Making R src f fn s0 pi rd fuel written ak op tag x name acts ty (Place.binding f.readAct root) q
       [.declare y root name ver] owns)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior)
     (own : referentBinding root = none)
     (slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
       { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct = [])
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨a, out, along, rfl, valid, refs, places, control⟩ :=
     making_ran making h H free reach others expressions writes ran step
@@ -240,15 +244,17 @@ omit making in
 theorem kept_goes {pos : SPos}
     (making : Making R src f fn s0 pi rd fuel written ak op tag x name acts ty
       (Place.binding f.readAct (hiddenName "result" pos)) q [] owns)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior)
     (plain : m.Plain) (unnamed : SlotsApart st0)
     (slots : ∀ y ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
       { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct, y = (hiddenName "result" pos, name, none))
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨a, out, along, rfl, valid, refs, places, control⟩ :=
     making_ran making h H free reach others expressions writes ran step
@@ -354,7 +360,8 @@ theorem slots_unread {σ : StateSetting} {prm : RowParams} {src : Source} {code 
 
 section Forms
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
 
@@ -390,7 +397,7 @@ theorem continuation_quiet {fn : SourceFn} {pos : SPos} (target : Arrival) :
   · exact first_quiet
 
 /-- A form that makes an object has all its row and its edge ask for. -/
-theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (H : Here R src m prior s f strand fn s0 st0 inputs) {pi : PosInfo} {fuel : Nat}
     (source : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi
@@ -463,7 +470,8 @@ variable {w : Witness R} {permits : HostPermits} {m1 : Machine SourcePt} {st1 : 
   {as : List Tree}
 
 /-- A binding statement or a delivery that makes an object took its edge. -/
-theorem binding_goes (h : DescribePremises w permits src env) (H : Here R src m prior s f strand fn s0 st0 inputs)
+theorem binding_goes (h : DescribePremises w permits src env entryStart received)
+    (H : Here R src m prior s f strand fn s0 st0 inputs)
     (first : f.point.phase = 0)
     (source : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi
@@ -480,11 +488,13 @@ theorem binding_goes (h : DescribePremises w permits src env) (H : Here R src m 
     (stays : ∀ q, followingWith fn.body at_ = some q →
       throughCompletion fn.body f.point.pos 0 (stmtContinuation posInfo fn f.point.pos q) =
         stmtContinuation posInfo fn f.point.pos q)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨ak, acts, v, ty, q, there, making⟩ := making_of h H source read makes mem object named other
     (plain_cons rfl plain_nil) fun q there => by
@@ -496,7 +506,8 @@ theorem binding_goes (h : DescribePremises w permits src env) (H : Here R src m 
     (continuation_slots h.reads H ret passed moved (following_came on') unread) ran step found on
 
 /-- A statement that keeps the handle for a later row of its own took its edge. -/
-theorem keeping_goes (h : DescribePremises w permits src env) (H : Here R src m prior s f strand fn s0 st0 inputs)
+theorem keeping_goes (h : DescribePremises w permits src env entryStart received)
+    (H : Here R src m prior s f strand fn s0 st0 inputs)
     (first : f.point.phase = 0)
     (source : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi
@@ -507,12 +518,13 @@ theorem keeping_goes (h : DescribePremises w permits src env) (H : Here R src m 
     (mem : e ∈ rowExprs s0.stmt) (object : objectOf (R.params src) (R.source src) e = some (op, as))
     (named : s0.stmt.prod ≠ "") (other : s0.stmt.prod ∉ RootTypes.guardNames) (late : phase = 1 ∨ phase = 15)
     (quiet : leavingRootsBy posInfo fn f.point.pos 0 f.point.pos phase [] = []) (plain : m.Plain)
-    (unnamed : SlotsApart st0) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior)
+    (unnamed : SlotsApart st0) (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨ak, acts, v, ty, q, there, making⟩ := making_of h H source read makes mem object named other
     plain_nil fun q there => by

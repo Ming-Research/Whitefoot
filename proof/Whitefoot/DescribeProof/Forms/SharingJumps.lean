@@ -189,7 +189,8 @@ end Joins
 
 section Rows
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f g : Frame SourcePt} {strand st1 : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop}
 
@@ -232,7 +233,7 @@ theorem joining_passes (accepts : R.Accepts src) (reads : R.Reads src)
 it. -/
 theorem jumping_form {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
     {written : Tree → Tree} {acc : List RowEvent} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
-    (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) (caller : pt.caller = none)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) (caller : pt.caller = none)
     (stands : stmtAt fn.body pt.pos = some s0) (kind : pi.stmt.prod = s0.stmt.prod)
     (at_ : pt.phase = 6 ∨ pt.phase = 15 ∨
       (pt.phase = 13 ∧ pi.stmt.prod ≠ "return_stmt" ∧ pi.stmt.prod ≠ "let_stmt"))
@@ -267,8 +268,9 @@ theorem jumping_form {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting sr
     · exact continue_takes row is (.inr rfl) begun
 
 /-- So the row at such a point goes on by an edge of the point. -/
-theorem jumping_takes {w : Witness R} {permits : HostPermits} (premises : DescribePremises w permits src env)
-    (expressions : ExpressionsTake R src env m prior) (writes : WritesTake R src env m prior)
+theorem jumping_takes {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior)
     (H : Here R src m prior s f strand fn s0 st0 inputs) (group : R.rowGroup src f.point = .sharing)
     (at_ : f.point.phase = 6 ∨ f.point.phase = 15 ∨ f.point.phase = 13) :
     Does strand.reach
@@ -328,15 +330,18 @@ theorem jumping_landed (reads : R.Reads src) (H : Here R src m prior s f strand 
     exact ⟨landed.2.1, plain_slots reads H.mem H.fn_ H.stands (fun zero => absurd zero (by omega)) landed f.act⟩
 
 /-- The step of such a row took an edge of its point. -/
-theorem jumping_goes {w : Witness R} {permits : HostPermits} (premises : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (H : Here R src m prior s f strand fn s0 st0 inputs)
+theorem jumping_goes {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior) (H : Here R src m prior s f strand fn s0 st0 inputs)
     (group : R.rowGroup src f.point = .sharing)
     (at_ : f.point.phase = 6 ∨ f.point.phase = 15 ∨ f.point.phase = 13) {t : Store} {events : List RowEvent}
     {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     match c with
     | .scopeExit names rel _ =>
       let gone := names.map (Root.binding f.act)

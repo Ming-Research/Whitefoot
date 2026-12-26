@@ -120,18 +120,12 @@ private theorem goto {st : Strand P} {next : P} (h : st.Plain) : (Strand.goto st
 
 private theorem initial_plain {cells : List Cell} :
     ∀ a ∈ ((List.range cells.length).zip cells).filterMap
-        (fun (i, cl) => cl.family.initialCopy.map fun h => (copyName i, h)), a.2.Plain := by
+        (fun (i, cl) => cl.initialCopy.map fun h => (copyName i, h)), a.2.Plain := by
   intro a ha
   obtain ⟨⟨i, cl⟩, _, e⟩ := List.mem_filterMap.mp ha
   obtain ⟨h, first, rfl⟩ := Option.map_eq_some_iff.mp e
-  cases family : cl.family with
-  | op identity combine =>
-    rw [family] at first
-    cases first
-    exact owned_plain _
-  | mark constant =>
-    rw [family] at first
-    cases first
+  obtain ⟨v, rfl⟩ := Cell.initial_owned first
+  exact owned_plain _
 
 private theorem launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), m.Plain →
@@ -510,23 +504,34 @@ private theorem produced {s : StrandId}
     · cases h
 
 /-- An execution starts from such a machine. -/
-theorem start : (Machine.start c : Machine P).Plain := by
-  refine ⟨fun r h found => ?_, fun st hst => ?_, fun e he => absurd he List.not_mem_nil⟩
+theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Machine.start c : Machine P).Plain := by
+  refine ⟨fun r h found => ?_, fun st hst => ?_, fun e he => ?_⟩
   · unfold Store.root? at found
     obtain ⟨⟨r', h'⟩, e, rfl⟩ := Option.map_eq_some_iff.mp found
-    obtain ⟨_, v, _, _, eq⟩ := Machine.start_root_mem (List.mem_of_find?_eq_some e)
-    show Held.Plain h'
-    rw [eq]
-    exact owned_plain v
+    intro p hp
+    obtain ⟨_, _, _, admits⟩ := Machine.start_selects (List.mem_of_find?_eq_some e) hp
+    exact caller.admits admits
   · obtain rfl := List.mem_singleton.mp hst
     exact new rfl rfl
+  · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨x, v, ts, arg, targets, k⟩⟩ := Machine.start_event he
+    · rw [k]
+      exact True.intro
+    · rw [k]
+      exact True.intro
+    · rw [k]
+      intro p mem
+      refine caller.admits ((Code.entryStart_formed c).refs _ arg p ?_)
+      rcases mem with mem | mem
+      · exact .inl (by show p ∈ v.targets.getD []; rw [targets]; exact mem)
+      · exact .inr mem
 
 /-- Every machine an execution whose steps stay local passes through is
 plain. -/
-theorem plain {z : Machine P} (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
+theorem plain {z : Machine P} (caller : (Code.entryStart (P := P) c).CallerPlain)
+    (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
     (passed : PassesThrough c env z m) : m.Plain := by
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
-    (fun m : Machine P => Reaches c env m z → m.Plain) (fun _ => start) ?_ passed.1 passed.2
+    (fun m : Machine P => Reaches c env m z → m.Plain) (fun _ => start caller) ?_ passed.1 passed.2
   intro m n src here hm step rest
   have hm := hm (.step _ _ _ src step rest)
   cases src with
@@ -565,13 +570,15 @@ theorem plain {z : Machine P} (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)
 
 end CopiesUnnamed
 
-/-- Where every row of a code is plain, and the steps of an execution stay
-local, no row a strand runs on its way names a member's copy. -/
+/-- Where every row of a code is plain, and so is each name the entry's caller
+gives a binding, and the steps of an execution stay local, no row a strand
+runs on its way names a member's copy. -/
 theorem copyNamesApart_of_plainRows [Code C P] {c : C} {env : Env} {z m : Machine P}
+    (caller : (Code.entryStart (P := P) c).CallerPlain)
     (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
     (passed : PassesThrough c env z m) (y : StrandId) : CopyNamesApart c m y := by
   intro st f fs store evs ctl _ _ _ _ run
-  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain rows stays passed).store
+  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain caller rows stays passed).store
     (fun _ none_ => by cases none_) run).1
 
 end Kernel

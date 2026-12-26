@@ -736,7 +736,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
         simp [Place.below] at path
 
 /-- A share writes the further handle to a binding of its frame. -/
-private theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {es : List (Ev Ty)} {u : Store} {act : ActId} {o : ObjId} {d : Place}
     {n : P} (h : controlMatches c fn prog nodeOf val st0 es u act (.share o d n) = true) :
     ∃ x, d = Place.binding act x := by
@@ -828,13 +828,16 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
       obtain ⟨_, _, _, waiting, _⟩ := stack
       obtain ⟨_, _, _, _, _, _, _, position⟩ := waiting.ready d hd
       rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with
-        ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
+        ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩ | ⟨x, root⟩
       · rw [root]
         exact own k (by rw [frames]; exact List.mem_cons_of_mem _ hk) x
       · exact (plain c root).elim
       · have held := (stateRootsHeld C P Ty R m s st reach live found f head).1 d hd
         rw [root] at held ⊢
         exact (atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother o held
+      · have near := (StackOrder.destsBelow reach mem f head d hd).1
+        rw [root] at near ⊢
+        exact OwedRetire.own_unread (near.1.trans (ids f head)) ne
   · exact passed
   · exact given
   · rintro d n rfl
@@ -940,7 +943,7 @@ private theorem joining_quiet (reach : R.Reached m) (found : m.strand? s = some 
     split at step
     · rename_i m₄ joined
       cases step
-      simp only [reduceCells] at reduced
+      simp only [reduceCells_nil] at reduced
       cases reduced
       have start : Quiet (Readable t other.holding) m (m.emit s (ids.map EvKind.join)) := by
         refine (Quiet.refl (ExitHistory.recording reach)).emit s _ fun k hk => ?_

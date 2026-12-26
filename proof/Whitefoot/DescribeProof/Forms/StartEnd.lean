@@ -116,14 +116,17 @@ end Machine
 
 section Arrival
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {acts : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
   {evs : List RowEvent} {n : SourcePt}
 
 /-- The end of a start's row. -/
-theorem started_taken {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (ex : Execution (R.code src) env (m :: prior)) (ready : Ready m s f)
+theorem started_taken {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (along : Along R src m prior s f st0 inputs acts a held)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (valid : ValidAs m s f.readAct evs (st0.applyAll acts) a) (mine : f.readAct.1 = s) {entry : SourcePt}
@@ -131,7 +134,8 @@ theorem started_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (owned : ∀ z ∈ args, z.2.targets = none)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok a.store evs (.start entry args dest n walk))
-    (step : stepBy (R.code src) env m s = some m1) : ObjectTaken R src m prior s f st0 inputs m1 n acts a held := by
+    (step : stepBy (R.started src entryStart received) env m s = some m1) :
+    ObjectTaken R src m prior s f st0 inputs m1 n acts a held := by
   have reach := newest_reached ex
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
@@ -139,7 +143,8 @@ theorem started_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
   rw [afterRow_events] at trace
   have other : f.readAct.1 ≠ childOf m f := by
     rw [mine, ← ExitOthers.strand_id at_]
-    exact OwnStep.fresh_child (FrameStep.inv_reaches reach (FrameStep.inv_start (R.code src))) f.origin strand
+    exact OwnStep.fresh_child (FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src entryStart received)))
+      f.origin strand
       (List.mem_of_find?_eq_some at_)
   refine object_taken (Z := RowControl.Elsewhere (childOf m f)) (fun r mem => ?_) along places ?_ (fun _ => trivial)
     (fun r _ p there => ?_) (fun r v ts look targets => started_unnamed hfrom.1 run row look targets)

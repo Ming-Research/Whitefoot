@@ -72,6 +72,8 @@ structure OpenName (x : String) : Prop where
 
 theorem openName_of {x : String} (h : ∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList) : OpenName x := ⟨h⟩
 
+instance (x : String) : Decidable (OpenName x) := decidable_of_iff _ ⟨openName_of, OpenName.apart⟩
+
 theorem OpenName.plain {x : String} (h : OpenName x) : PlainName x :=
   plainName_of (h.apart copyPrefix List.mem_cons_self)
 
@@ -121,6 +123,15 @@ theorem binding_open {act : ActId} {x : String} (h : OpenName x) : (Place.bindin
   ⟨fun _ _ is => by cases is; exact h⟩
 
 theorem state_open {o : ObjId} {path : Path} : (⟨.state o, path⟩ : Place).Open := ⟨fun _ _ is => by cases is⟩
+
+/-- No binding of the entry's caller has the name of a member's copy or of a
+temporary. -/
+def EntryStart.CallerPlain (s : EntryStart) : Prop := ∀ x ∈ s.caller.map (·.1), OpenName x
+
+/-- So a root a reference argument may reach is none of these. -/
+theorem EntryStart.CallerPlain.admits {s : EntryStart} (h : s.CallerPlain) {p : Place}
+    (reaches : s.admits p.root) : p.Open :=
+  ⟨fun _ x is => h x (EntryStart.admits_binding reaches is).2⟩
 
 /-- A held value that selects no place of a copy or of a temporary. -/
 def Held.Plain (h : Held) : Prop := ∀ p ∈ h.places, p.Open

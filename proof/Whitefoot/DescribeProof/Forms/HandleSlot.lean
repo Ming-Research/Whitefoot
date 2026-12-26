@@ -93,7 +93,8 @@ end Trace
 
 section Slot
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
   {evs : List RowEvent} {name x : String} {ty : (R.setting src).Ty} {n : SourcePt}
@@ -118,8 +119,10 @@ structure SlotApart (st : State (R.setting src)) (t : History) (a : ArrivalAt (R
   placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ d
 
 /-- The end of a creation's row whose handle goes to a hidden slot. -/
-theorem created_kept {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+theorem created_kept {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (others : OthersKeep R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (along : Along R src m prior s f st0 inputs done a held) (rootless : DescribeProof.Formed.Rootless done)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
@@ -130,7 +133,7 @@ theorem created_kept {w : Witness R} {permits : HostPermits} (h : DescribePremis
     {walk : Owned → List ObjId} {v : Owned}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok a.store evs (.create .shared walk v (Place.binding f.act x) n))
-    (step : stepBy (R.code src) env m s = some m1) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ o, ObjectTaken R src m prior s f st0 inputs m1 n (done ++ [.own name ty]) a
         (FromKnown (st0.applyAll done) (.own name ty) a a held name (.owned (.handle o))) ∧
       m1.store.root? (.binding f.act x) = some (.owned (.handle o)) := by
@@ -171,8 +174,9 @@ theorem created_kept {w : Witness R} {permits : HostPermits} (h : DescribePremis
     exact Store.root?_setRoot_self _ _ _
 
 /-- The end of a share's row whose handle goes to a hidden slot. -/
-theorem shared_kept {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+theorem shared_kept {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (along : Along R src m prior s f st0 inputs done a held)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
@@ -182,7 +186,7 @@ theorem shared_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (apart : SlotApart (st0.applyAll done) (m.emit s (evs.map RowEvent.toEvKind)).trace a (.binding f.act x))
     {o : ObjId} (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok a.store evs (.share o (Place.binding f.act x) n))
-    (step : stepBy (R.code src) env m s = some m1) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ObjectTaken R src m prior s f st0 inputs m1 n (done ++ [.own name ty]) a
         (FromKnown (st0.applyAll done) (.own name ty) a a held name (.owned (.handle o))) ∧
       m1.store.root? (.binding f.act x) = some (.owned (.handle o)) := by

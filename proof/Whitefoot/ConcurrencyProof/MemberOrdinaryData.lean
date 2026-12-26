@@ -19,6 +19,10 @@ theorem Local.under {m : Machine P} {y : StrandId} {p q : Place}
     (h : Local m y p) (cov : p.covers q = true) : Local m y q :=
   fun a n root => h a n ((ov_covers_iff.mp cov).1.symm.trans root)
 
+theorem Local.part {m : Machine P} {y : StrandId} {c : CellPlaces} {q : Place} {sub : Path}
+    (h : Local m y c.toPlace) (part : c.Part q sub) : Local m y q :=
+  fun a n root => h a n (part.root.symm.trans root)
+
 theorem Local.change {m : Machine P} {y z : StrandId} {p : Place}
     (h : Local m y p) (same : Same m z y) : Local m z p :=
   fun a n root => same.trans (h a n root)
@@ -773,28 +777,28 @@ theorem endOfLife (h : Built m u st v) {r : Option Place}
     · exact ⟨root.loc, fun _ => .inl ⟨root, .inr (cleans ob found)⟩⟩
     · exact ⟨target.1.loc, fun _ => .inl ⟨target.1, .inl target.2⟩⟩
 
-private theorem copyReads (acts : List ActId) (i : Nat) (same : ∀ a ∈ acts, Same m st.id a.1) :
-    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
+private theorem copyReads (acts : List ActId) (x : CellPart) (same : ∀ a ∈ acts, Same m st.id a.1) :
+    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := x.copy a }),
       Checks (Allowed m u st) k := by
   intro k hk
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hk
   refine ⟨?_, by simp [Access.writes]⟩
   intro act name eq
-  change Root.binding a (copyName i) = .binding act name at eq
+  change Root.binding a (copyName x.index) = .binding act name at eq
   cases eq
   exact same _ ha
 
-theorem reduce (h : Built m u st v) {acts : List ActId} {i : Nat} {cl : Cell}
+theorem reduce (h : Built m u st v) {acts : List ActId} {cl : CellPart}
     (loc : Local m st.id (st.reached cl.cell)) (same : ∀ a ∈ acts, Same m st.id a.1)
-    (run : reduceCell v st.id st.reach acts i cl = .ok t) : Built m u st t := by
-  have read := copyReads (u := u) acts i same
+    (run : reduceCell v st.id st.reach acts cl = .ok t) : Built m u st t := by
+  have read := copyReads (u := u) acts cl same
   simp only [reduceCell] at run
   split at run
   · split at run
     · split at run
       · cases run
       · have ok := h.emit (.access { kind := .read, place := st.reached cl.cell } ::
-            acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }))
+            acts.map (fun a => EvKind.access { kind := .read, place := cl.copy a }))
             (by
               intro k hk
               rcases List.mem_cons.mp hk with rfl | mem
@@ -809,19 +813,23 @@ theorem reduce (h : Built m u st v) {acts : List ActId} {i : Nat} {cl : Cell}
       exact ok
 
 theorem reductions (h : Built m u st v) {acts : List ActId} {i : Nat} {cls : List Cell}
-    (loc : ∀ cl ∈ cls, Local m st.id (st.reached cl.cell))
+    (loc : ∀ cl ∈ cls, ∀ (x : CellPart) (j : Nat), x.Of j cl → Local m st.id (st.reached x.cell))
     (same : cls ≠ [] → ∀ a ∈ acts, Same m st.id a.1)
     (run : reduceCells v st.id st.reach acts i cls = .ok t) : Built m u st t := by
-  induction cls generalizing v i with
-  | nil => cases run; exact h
-  | cons cl cs ih =>
-    simp only [reduceCells] at run
-    split at run
-    · rename_i next step
-      have here := same (List.cons_ne_nil _ _)
-      exact ih (h.reduce (loc _ List.mem_cons_self) here step)
-        (fun _ mem => loc _ (List.mem_cons_of_mem _ mem)) (fun _ => here) run
-    · cases run
+  by_cases none_ : cls = []
+  · subst none_
+    rw [reduceCells_nil] at run
+    cases run
+    exact h
+  · have here := same none_
+    refine reduceCells_keeps (R := Built m u st) run (fun ks reads => h.emit ks fun k mem => ?_) (fun a b x at_ g first => ?_)
+    · obtain ⟨act, ha, j, rfl⟩ := reads k mem
+      refine ⟨fun act' name eq => ?_, by simp [Access.writes]⟩
+      change Root.binding act (copyName j) = .binding act' name at eq
+      cases eq
+      exact here _ ha
+    · obtain ⟨j, c, at_, of_⟩ := at_
+      exact g.reduce (loc c (List.mem_of_getElem? at_) x _ of_) here first
 
 theorem results (h : Built m u st v) {ids : List StrandId}
     (loc : ∀ i ∈ ids, ∀ x, u.strand? i = some x → ∀ p val,

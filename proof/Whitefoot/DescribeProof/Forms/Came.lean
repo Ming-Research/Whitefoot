@@ -224,13 +224,13 @@ end Came
 
 section Execution
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
 /-- The controls of the row a strand executes next lead where `Leads` says. -/
-theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior)
-    (described : R.Described src env (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
+theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
     Leads (R.code src) (R.source src) g ∧ ∃ fn, (R.source src).fn? g.point.fn = some fn ∧ g.point.caller = none ∧
       ∀ ctl, Ends (R.code src) g ctl → AtomicInside.Follows (R.source src) fn g.point ctl := by
@@ -250,15 +250,17 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremise
 
 /-- Each point a strand's activations go on at fits its statement, and is inside no
 atomic statement unless the activation executed a row before. -/
-theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) : ∀ (prior : List (Machine SourcePt))
-    (m : Machine SourcePt), DescribedSoFar (R := R) src env m prior → m.ended = none → ∀ y ∈ m.strands,
+theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) : ∀
+    (prior : List (Machine SourcePt))
+    (m : Machine SourcePt), DescribedSoFar
+    (R := R) src env entryStart received m prior → m.ended = none → ∀ y ∈ m.strands,
       ∀ x ∈ targets y.mode y.frames, Came (R.source src) prior x := by
   intro prior
   induction prior with
   | nil =>
     intro m so _ y mem x there
-    have start : m = Machine.start (R.code src) := so.execution
+    have start : m = Machine.start (R.started src entryStart received) := so.execution
     rw [start] at mem
     obtain rfl := List.mem_singleton.1 mem
     obtain ⟨k, kept, rfl⟩ := run_targets there
@@ -267,7 +269,7 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
   | cons m0 before ih =>
     intro m so live y mem x there
     have so0 := soFar_before so (List.suffix_refl _)
-    have described0 : R.Described src env (m0 :: before) := so.before _ (List.suffix_refl _)
+    have described0 : R.Described src env entryStart (m0 :: before) := so.before _ (List.suffix_refl _)
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail so.execution
     have live0 := running_of_stepAt step
     have old := ih m0 so0 live0
@@ -295,7 +297,8 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
       have hy : y ∈ u.strands := by
         rw [eq] at mem
         exact mem
-      rcases strand_moves (c := R.code src) (new := fun _ => m0.ended = none ∧ z.pending = [] ∧ z.mode = .run) hz
+      rcases strand_moves (c := R.started src entryStart received)
+          (new := fun _ => m0.ended = none ∧ z.pending = [] ∧ z.mode = .run) hz
           (fun _ _ l p r => ⟨l, p, r⟩) raw y hy with same | moved
       · exact came_later (old y same x there)
       by_cases hr : ∃ g rest, z.frames = g :: rest ∧ Ready m0 t g
@@ -339,14 +342,16 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
           cases there
         | cons g rest =>
           obtain ⟨X, here, mode', frames', _⟩ :=
-            own_step (R := w.realized src env) reach0 hz run frames (fun r => hr ⟨g, rest, frames, r⟩) step
+            own_step (R := w.realized src env entryStart received) reach0 hz run frames
+              (fun r => hr ⟨g, rest, frames, r⟩) step
           obtain ⟨k, kmem, kact⟩ := targets_frame there
           have yid : y.id = t := by
             rw [← ExitHistory.frame_ids reach live mem k kmem]
             rcases move_acts move k kmem with ⟨f, fmem, same⟩ | fresh
             · rw [← same, ExitHistory.frame_ids reach0 live0 zmem f fmem, zid]
             · exact (none_ frames fresh).elim
-          obtain rfl := Option.some.inj ((strand_listed (R := w.realized src env) reach.2.2.1 mem yid).symm.trans here)
+          obtain rfl := Option.some.inj
+            ((strand_listed (R := w.realized src env entryStart received) reach.2.2.1 mem yid).symm.trans here)
           refine came_later (old z zmem x ?_)
           rw [run, frames]
           rw [mode', frames'] at there

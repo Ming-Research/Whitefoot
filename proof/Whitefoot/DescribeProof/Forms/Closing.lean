@@ -45,21 +45,23 @@ theorem heldPlaces_targets {h : Held} {q : Place} (mem : q ∈ heldPlaces h) : �
 
 section Row
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs out : SValuation → Prop}
   {strand : Strand SourcePt} {e : SymEdge (R.setting src)} {t : Store} {events : List RowEvent} {c : Control SourcePt}
   {made : List (Act (R.setting src))} {own extra roots aside : List String} {a : ArrivalAt (R.setting src)}
 
 /-- The trace with a row's records gives, for each reference the row's store has
 at a root, the record that put it there last. -/
-theorem row_logged {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+theorem row_logged {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (ready : Ready m s f) (found : m.strand? s = some strand)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c) :
     ExitHistory.Logged t (m.afterRow s t events).trace := by
   obtain ⟨running, strand', at_, _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans at_)
-  exact ExitHistory.recordedAfter (R := w.realized src env) (Others.owned_reached h free reach).1
+  exact ExitHistory.recordedAfter (R := w.realized src env entryStart received) (Others.owned_reached h free reach).1
     ⟨reach, running, found, owes, mode, callers, frames⟩ row
 
 /-- Consumptions made after a row put no reference anywhere. -/

@@ -22,22 +22,27 @@ namespace FormsProof
 
 open DescribeProof OtherSteps StateProof StrandLocal
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
 
 /-- A step of an accepted program's strand, as the ownership proofs take one. -/
-theorem step_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    {strand : Strand SourcePt} (at_ : m.strand? s = some strand) (step : stepBy (R.code src) env m s = some m1) :
-    (w.realized src env).StepFrom m s strand m1 := by
+theorem step_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {strand : Strand SourcePt} (at_ : m.strand? s = some strand)
+    (step : stepBy (R.started src entryStart received) env m s = some m1) :
+    (w.realized src env entryStart received).StepFrom m s strand m1 := by
   obtain ⟨reached, run⟩ := Others.owned_reached h free reach
   have next := (Others.owned_reached h free (Reaches.tail (s := StepSource.strand s) reach step)).1
   exact ⟨reached, run.agree, at_, step, run.share, run, next.2.2.2.2⟩
 
 /-- A ready strand's frame runs. -/
-theorem ready_running (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+theorem ready_running
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (ready : Ready m s f)
     {strand : Strand SourcePt} (at_ : m.strand? s = some strand) :
-    RunningFrame (R.code src) env m s strand f ∧ ∃ callers, strand.frames = f :: callers := by
+    RunningFrame (R.started src entryStart received) env m s strand f ∧ ∃ callers, strand.frames = f :: callers := by
   obtain ⟨running, st, found, _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans at_)
   exact ⟨⟨reach, running, found, owes, mode, callers, frames⟩, callers, frames⟩
@@ -106,9 +111,11 @@ variable {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {st
   {evs : List RowEvent} {name y root ver : String} {ty : (R.setting src).Ty} {d : Place} {n : SourcePt}
 
 /-- The end of a creation's row. -/
-theorem created_taken {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (others : OthersKeep R src env m prior) (writes : WritesTake R src env m prior)
+theorem created_taken {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (others : OthersKeep R src env m prior) (writes : WritesTake R src env entryStart m prior)
     (reads : ReadsTrace (R.setting src) (R.history src)) (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.own name ty, .declare y root name ver]))
@@ -121,7 +128,7 @@ theorem created_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (place : a.place root = some d) {walk : Owned → List ObjId} {v : Owned}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok a.store evs (.create .shared walk v d n))
-    (step : stepBy (R.code src) env m s = some m1) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ a1 out, ObjectTaken R src m prior s f st0 inputs m1 n
       (done ++ [.own name ty, .declare y root name ver]) a1 out := by
   have hfrom := step_from h free reach at_ step
@@ -149,9 +156,12 @@ theorem created_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
   · exact owes_none run.2.2.2.1
 
 /-- The end of a share's row. -/
-theorem shared_taken {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (writes : WritesTake R src env m prior) (reads : ReadsTrace (R.setting src) (R.history src)) (ready : Ready m s f)
+theorem shared_taken {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (writes : WritesTake R src env entryStart m prior) (reads : ReadsTrace (R.setting src) (R.history src))
+    (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.own name ty, .declare y root name ver]))
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
@@ -161,7 +171,7 @@ theorem shared_taken {w : Witness R} {permits : HostPermits} (h : DescribePremis
     (refs : RefsLast (st0.applyAll done) f.readAct (m.emit s (evs.map RowEvent.toEvKind)).trace a)
     (place : a.place root = some d) {o : ObjId}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok a.store evs (.share o d n))
-    (step : stepBy (R.code src) env m s = some m1) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ a1 out, ObjectTaken R src m prior s f st0 inputs m1 n
       (done ++ [.own name ty, .declare y root name ver]) a1 out := by
   have hfrom := step_from h free reach at_ step

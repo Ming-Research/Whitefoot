@@ -42,7 +42,8 @@ theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : Lis
 
 section Taken
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f g : Frame SourcePt} {st0 : State (R.setting src)} {inputs out : SValuation → Prop}
   {strand : Strand SourcePt} {e : SymEdge (R.setting src)} {t : Store} {events : List RowEvent} {c : Control SourcePt}
   {made : List (Act (R.setting src))} {own extra roots aside : List String} {a : ArrivalAt (R.setting src)}
@@ -104,7 +105,7 @@ with the consumptions its strand owes. -/
 theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recording : m.record = true)
     (ready : Ready m s f) (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1)
+    (step : stepBy (R.started src entryStart received) env m s = some m1)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (noCall : e.call = none) (noExit : e.exit = none) (noState : e.opens = [])
@@ -211,7 +212,7 @@ theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recordi
     (ready : Ready m s f) (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     (own_ : f.readAct = f.act)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1)
+    (step : stepBy (R.started src entryStart received) env m s = some m1)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (noCall : e.call = none) (noExit : e.exit = none) (noState : e.opens = [])

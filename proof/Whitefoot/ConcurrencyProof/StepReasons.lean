@@ -142,8 +142,8 @@ theorem close_reason {hs : List ObjId} {p q : Place} (h : close m s hs p q = .er
 
 /-! ## A stop for an operation's domain is a row's or a guard's -/
 
-theorem reduce_apart {r : StrandReach} {acts : List ActId} {i : Nat} {x : Cell}
-    (h : reduceCell m s r acts i x = .error why) : stuckOwner why ≠ some .operations := by
+theorem reduce_apart {r : StrandReach} {acts : List ActId} {x : CellPart}
+    (h : reduceCell m s r acts x = .error why) : stuckOwner why ≠ some .operations := by
   simp only [reduceCell] at h
   repeat' split at h
   all_goals first
@@ -151,16 +151,20 @@ theorem reduce_apart {r : StrandReach} {acts : List ActId} {i : Nat} {x : Cell}
     | exact (write_reason h).2
     | (cases h; decide +kernel)
 
-theorem reduces_apart {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {i : Nat} {m : Machine P}, reduceCells m s r acts i cells = .error why →
+theorem parts_apart {r : StrandReach} {acts : List ActId} :
+    ∀ {parts : List CellPart} {m : Machine P}, reduceParts m s r acts parts = .error why →
       stuckOwner why ≠ some .operations
-  | [], i, m, h => by simp [reduceCells] at h
-  | x :: cells, i, m, h => by
-    simp only [reduceCells] at h
+  | [], _, h => by cases h
+  | _ :: _, _, h => by
+    simp only [reduceParts] at h
     split at h
-    · exact reduces_apart h
+    · exact parts_apart h
     · cases h
       exact reduce_apart (by assumption)
+
+theorem reduces_apart {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat} {m : Machine P}
+    (h : reduceCells m s r acts i cells = .error why) : stuckOwner why ≠ some .operations :=
+  parts_apart h
 
 theorem control_apart {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff : List Effect}

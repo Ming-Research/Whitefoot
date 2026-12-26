@@ -142,15 +142,18 @@ end History
 
 section Arrival
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
   {evs : List RowEvent} {root : String} {n : SourcePt}
 
 /-- The end of a row that completes the statement on the object the strand holds,
 whose state the root `root` stands for. The store stays as it was. -/
-theorem completed_taken {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+theorem completed_taken {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (reads : ReadsTrace (R.setting src) (R.history src)) (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (along : Along R src m prior s f st0 inputs done a held)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
@@ -158,7 +161,7 @@ theorem completed_taken {w : Witness R} {permits : HostPermits} (h : DescribePre
     (refs : RefsLast (st0.applyAll done) f.readAct (m.emit s (evs.map RowEvent.toEvKind)).trace a)
     (mine : f.readAct.1 = s) {o : ObjId} (holds : strand.holding = [o]) (place : a.place root = some ⟨.state o, []⟩)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok a.store evs (.atomicEnd n))
-    (step : stepBy (R.code src) env m s = some m1) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ a1 out, ObjectTaken R src m prior s f st0 inputs m1 n (done ++ [.leave root]) a1 out ∧ a1.store = a.store ∧
       m1.store = a.store := by
   have hfrom := step_from h free reach at_ step
@@ -176,7 +179,8 @@ theorem completed_taken {w : Witness R} {permits : HostPermits} (h : DescribePre
     rw [known] at gone
     cases gone
   exact ⟨_, _, object_taken (Z := fun _ => True) (fun _ _ => by exact (reads _ _).1) (along.step taken)
-    places (by rw [store]; exact .refl _) (fun _ => trivial) (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
+    places (by rw [store]; exact .refl _) (fun _ => trivial) (fun _ _ _ _ => trivial)
+    (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
     ⟨st1, callers, f.children, found, mode, owes, going⟩, rfl, store⟩
 
 end Arrival

@@ -124,7 +124,8 @@ theorem walks_consume {P : Type} (r : StrandReach) (t : Store) (p : Place) :
 
 /-! ## The row beside the arrival -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
+    {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {E : Prop}
 
@@ -159,8 +160,10 @@ theorem alike_at {u t : Store} (keeps : KeepsComplete u t) (same : E → t = u) 
   same := fun e => by rw [same e, row] at there; exact (Option.some.inj there).symm
 
 /-- After a read the row goes on with a value like the one the arrival has. -/
-theorem RowAt.read (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+theorem RowAt.read (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f)
     (found : m.strand? s = some strand) {p : Place} {k : Held → Row SourcePt}
     (at_ : RowAt R src m s f strand E (.read p k) acc st a) :
     ∃ y, (∀ x, a.store.get? (p.redirectBy strand.reach.redirect) = some x → Alike E x y) ∧

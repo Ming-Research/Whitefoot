@@ -31,7 +31,8 @@ open DescribeProof StateProof
 
 section Edge
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f g : Frame SourcePt} {st0 : State (R.setting src)} {inputs out : SValuation → Prop}
   {strand : Strand SourcePt} {e : SymEdge (R.setting src)} {t : Store} {events : List RowEvent} {c : Control SourcePt}
   {a : ArrivalAt (R.setting src)} {n : SourcePt} {fn : SourceFn}
@@ -445,15 +446,18 @@ end Made
 
 section Completion
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f g : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {strand st1 : Strand SourcePt} {e : SymEdge (R.setting src)} {fn : SourceFn} {s0 : Tree} {n : SourcePt}
 
 /-- A strand that completes the statement on the object whose state the root of
 `b` stands for took the edge by which that root leaves. `formal` says that this
 root is no reference parameter's referent. -/
-theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+theorem completed_edge {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (validity : ReadsTrace (R.setting src) (R.history src)) (others : OthersKeep R src env m prior)
     (H : Here R src m prior s f strand fn s0 st0 inputs)
     {b : String} (formal : st0.formal? (referentName b) = none) {o : ObjId}
@@ -465,7 +469,8 @@ theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePrem
     (slots : ∀ q ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
       f.readAct, q ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨run, callers, frames⟩ := ready_running reach H.ready H.at_
   have mine : f.readAct.1 = s := by
@@ -538,15 +543,18 @@ theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePrem
 open Began AtomicInside in
 /-- A block's end, and the completion on an edge that leaves a block, took the
 edge of their point. -/
-theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env)
-    (validity : ReadsTrace (R.setting src) (R.history src)) (so : DescribedSoFar (R := R) src env m prior)
-    (described : R.Described src env (m :: prior)) (others : OthersKeep R src env m prior)
+theorem completion_goes {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
+    (validity : ReadsTrace (R.setting src) (R.history src))
+    (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (described : R.Described src env entryStart (m :: prior)) (others : OthersKeep R src env m prior)
     (H : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : (f.point.phase = 7 ∧ s0.stmt.prod = "atomic_stmt") ∨ f.point.phase = 12) {t : Store}
     {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     (∃ n, c = .atomicEnd n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   have reach := newest_reached so.execution
   have code : Code.rowAt (R.code src) f.point f.act =

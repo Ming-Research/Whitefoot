@@ -207,7 +207,8 @@ end Names
 
 section Row
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {strand : Strand SourcePt} {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)}
   {fuel : Nat} {written : Tree → Tree} {nm : String → String}
@@ -223,7 +224,7 @@ def Stand (st : State (R.setting src)) (b : ArrivalAt (R.setting src)) (out : SV
 
 /-- The arguments of a call, evaluated one after another. -/
 theorem does_args {Post : Store → List RowEvent → Control SourcePt → Prop}
-    (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) {as : List (String × Tree)}
+    (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {as : List (String × Tree)}
     {ps : List (String × List (Act (R.setting src)) × String)} (argued : Argued rd fuel nm as ps) :
     (∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn) →
     ∀ {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}

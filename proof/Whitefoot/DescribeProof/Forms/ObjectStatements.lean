@@ -198,7 +198,8 @@ end Shapes
 
 section Statements
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f g : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {strand st1 : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {t : Store} {events : List RowEvent}
   {c : Control SourcePt} {e : Tree} {op : ObjectOp} {as : List Tree}
@@ -211,19 +212,20 @@ def DeliveriesStay (fn : SourceFn) (pos : SPos) : Prop :=
 
 /-- A statement whose first row makes an object or shares a handle took its
 edge. -/
-theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (H : Here R src m prior s f strand fn s0 st0 inputs) (first : f.point.phase = 0)
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = none) (mem : e ∈ rowExprs s0.stmt)
     (object : objectOf (R.params src) (R.source src) e = some (op, as))
     (single : s0.stmt.prod = "return_stmt" → s0.stmt.kids.filter (·.prod == "expr") = [e])
     (form : formOf s0.stmt = none) (delivers : DeliveriesStay fn f.point.pos) (plain : m.Plain)
-    (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
+    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
+    (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   have source : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by

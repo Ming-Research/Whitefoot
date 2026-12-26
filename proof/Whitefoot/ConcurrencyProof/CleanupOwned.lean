@@ -832,7 +832,7 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
           · exact same.trans none_
           · exact absurd none_ some_
         · rintro k w z ne ⟨dest, next, rfl⟩
-          have listed := lists u x f callers store evs k w z dest next taken mem mode hp frames run
+          have listed := lists.rows u x f callers store evs k w z dest next taken mem mode hp frames run
           cases k with
           | shared => exact absurd rfl ne
           | frozen =>
@@ -870,9 +870,70 @@ theorem standing_mono {K K' : ObjId → Prop} (h : Standing K u) (f : ∀ o, K o
   ⟨⟨h.store.unique, fun o mem => f o (h.store.held o mem)⟩, fun t ht joins o has => f o (h.results t ht joins o has),
     h.outcomes⟩
 
+/-- Each handle the start brings names an object that lives there. -/
+theorem start_alive {o : ObjId} (mem : o ∈ (Code.entryStart (P := P) c).handles) :
+    Alive (Machine.start c : Machine P) o := by
+  obtain ⟨i, rfl, lt⟩ := (Code.entryStart_formed (P := P) c).known o mem
+  exact ⟨_, Machine.start_obj?_of_get (List.getElem?_eq_getElem lt), rfl⟩
+
+/-- `Sound` holds at the start: no strand owes a step there, and each frozen
+object and word the entry's call brings has the walk and the value
+`CreationsListHandles` asks. -/
+theorem sound_start (lists : CreationsListHandles c env m) : Sound (Machine.start c : Machine P) := by
+  have idle : ∀ t ∈ (Machine.start c : Machine P).strands, t.pending = [] := fun t ht => by
+    rw [List.mem_singleton.mp (show t ∈ [_] from ht)]
+  refine ⟨fun t ht x d has => ?_, fun o k kind r target ne => ?_, fun o k kind ne => ?_⟩
+  · rw [idle t ht] at has
+    cases has
+  · obtain ⟨ob, look, rfl⟩ := kind
+    obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_obj?_some look
+    refine Machine.start_root?_none (fun h held => ?_) fun y at_ => ?_
+    · have at_ : ∃ l : ObjKind, r = l.root ([], i) := by
+        rcases target with eq | eq
+        · exact ⟨.frozen, eq⟩
+        · exact ⟨.word, eq⟩
+      obtain ⟨l, at_⟩ := at_
+      obtain ⟨j, y, same, get', kind, _⟩ := held.objectRoot at_
+      obtain rfl : i = j := (Prod.mk.inj same).2
+      obtain rfl := Option.some.inj (get.symm.trans get')
+      exact ne (by subst kind; exact at_)
+    · rcases target with eq | eq <;> rw [at_] at eq <;> cases eq
+  · obtain ⟨ob, look, rfl⟩ := kind
+    obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_obj?_some look
+    have ne : x.kind ≠ .shared := ne
+    have root : (Machine.start c : Machine P).store.root? (x.kind.root ([], i)) = some (.owned x.value) :=
+      Machine.start_root?_of_holds (.object get)
+    have none_ : ∀ t ∈ (Machine.start c : Machine P).strands, ¬ Owes (x.kind.root ([], i)) t.pending := by
+      rintro t ht ⟨p, w, mem, _⟩
+      rw [idle t ht] at mem
+      cases mem
+    have good : Good (Machine.start c : Machine P) x.kind x.walk x.value := by
+      have given := lists.start i x get
+      cases kind : x.kind with
+      | shared => exact absurd kind ne
+      | frozen =>
+        simp only [kind] at given
+        refine ⟨given.1, fun _ y has => ?_, fun e => (by cases e)⟩
+        obtain ⟨ob, found, _⟩ := start_alive (c := c) (P := P) ((EntryStart.Holds.object get).handles_mem has)
+        refine ⟨ob.kind, ⟨ob, found, rfl⟩, fun shared => ?_⟩
+        have no := given.2
+        unfold Machine.holdsShared at no
+        have each := List.any_eq_false.mp no y has
+        rw [found] at each
+        simp [shared] at each
+      | word =>
+        simp only [kind] at given
+        exact ⟨by rw [given.2 _ given.1, given.1], fun e => (by cases e), fun _ => given⟩
+    exact ⟨x.walk, ⟨_, look, rfl⟩, Machine.start_walk?_of_get get,
+      fun h at_ => ⟨x.value, Option.some.inj (at_.symm.trans root), good⟩,
+      fun _ gone => (by cases root.symm.trans gone), fun t ht owes => (none_ t ht owes).elim,
+      fun t ht _ _ owes => (none_ t ht owes).elim⟩
+
 theorem recorded_passed (made : HandlesNotMade c env m) :
     ∀ u, PassesThrough c env m u → Standing (fun o => u.obj? o ≠ none) u := by
-  refine passed (.start c) fun u v src path step after h => ?_
+  refine passed (Standing.start c fun o mem gone => by
+    obtain ⟨_, found, _⟩ := start_alive mem
+    cases gone.symm.trans found) fun u v src path step after h => ?_
   refine Standing.step made path step after (standing_mono h fun o here => kept_some path step here) ?_ ?_
   · rintro o ⟨ob, found, _⟩
     exact kept_some path step (by rw [found]; simp)
@@ -883,12 +944,8 @@ theorem recorded_passed (made : HandlesNotMade c env m) :
 theorem sound_passed (made : HandlesNotMade c env m) (lists : CreationsListHandles c env m)
     (rows : RowsStayLocalIn c env m) : ∀ u, PassesThrough c env m u → Sound u := by
   have recorded := recorded_passed made
-  refine passed ⟨fun t ht x d has => ?_, fun o k kind => ?_, fun o k kind => ?_⟩ fun u v src path step after h =>
+  exact passed (sound_start lists) fun u v src path step after h =>
     h.step made lists rows path step after (recorded u ⟨path, .step _ _ _ _ step after⟩).store.held
-  · cases List.mem_singleton.mp ht
-    cases has
-  · exact absurd rfl (kind_some kind)
-  · exact absurd rfl (kind_some kind)
 
 /-- A frozen object or a word holds no handle of a shared object, at any
 machine the execution passed. -/
@@ -938,7 +995,7 @@ theorem frozenHoldsNoShared_of (reach : Reaches c env (Machine.start c) m) (made
 object, where the machines passed count their handles. -/
 theorem live_passed (made : HandlesNotMade c env m) (counted : ∀ w, PassesThrough c env m w → HandlesCountedIn w) :
     ∀ u, PassesThrough c env m u → Standing (Alive u) u := by
-  refine passed (.start c) fun u v src path step after h => ?_
+  refine passed (Standing.start c fun _ mem => start_alive mem) fun u v src path step after h => ?_
   have here : HandlesCountedIn u := counted u ⟨path, .step _ _ _ _ step after⟩
   have inv := OtherStep.Inv.path path (OtherStep.Inv.start c)
   have positive : ∀ o, Alive u o → 0 < handlesHeld u o → HeldLive.Counted u o := by
