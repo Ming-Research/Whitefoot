@@ -16,7 +16,7 @@ premise that said nothing of the case would show.
 
 Two premises hold of every case by construction and are evaluated in one part
 only or not at all: a path resolves step by step from a table of its roots'
-types (`PathsResolveByStep`, whose field `passed` is evaluated), and each
+types (`PathsResolveByStep`, whose fields `passed` and `opened` are evaluated), and each
 position has one value throughout (`CoverPositionsKeptAt`). Each entry takes
 no argument, so the call that starts the execution passes nothing.
 -/
@@ -377,7 +377,11 @@ def Case.statesHeld (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (p
 def Case.pathsPlain (x : Case) : Bool :=
   x.prog.all fun f => f.body.all fun b => (List.range b.nodes.length).all fun i =>
     (b.node i).callSite?.all fun site => site.args.all fun
-      | .ref paths => paths.all fun a => ((x.states f.name i).resolve a).all fun l => l.allSteps.all fun t => !t.isNamed
+      | .ref paths => paths.all fun a =>
+          (((x.states f.name i).resolve a).all fun l => l.allSteps.all fun t => !t.isNamed) &&
+            match a.root with
+            | .state o => (x.states f.name i).opened.contains o
+            | _ => true
       | _ => true
 
 /-- `ActivationPathsKept` of an activation begun as `b`, in the store of `m`. -/

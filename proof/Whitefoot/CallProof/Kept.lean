@@ -224,8 +224,9 @@ structure Given (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e :
   passed : PassedPathsStandAt c env prog r (ms p)
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   changes : ∀ q, q < p → StorageChangesNamedAt c env prog r ms q
+  formed : ∀ q, q ≤ p → FramesHoldReferencesAt (ms q)
   nodes : ∀ n, Reaches c env n (ms p) →
-    CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧ FramesHoldReferencesAt n
+    CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n
   answers : ∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n
 
 /-- What the induction proves of a turn: the paths passed for each activation
@@ -259,6 +260,7 @@ theorem Given.before (G : Given prog c r env e ms p) {q : Nat} (le : q ≤ p) : 
       G.passed m₀ s st g m₁ act gn k gf gb site callee begins (reaches_append on path)
     states := fun i upto => G.states i (Nat.le_trans upto le)
     changes := fun i lt => G.changes i (Nat.lt_of_lt_of_le lt le)
+    formed := fun i upto => G.formed i (Nat.le_trans upto le)
     nodes := fun n on => G.nodes n (reaches_append on path)
     answers := fun n src n' step on => G.answers n src n' step (reaches_append on path) }
 
@@ -299,9 +301,9 @@ theorem Given.select (G : Given prog c r env e ms p) (old : PathsKept prog c r e
       obtain ⟨ch, named, still⟩ := old fr.act used j s₀ st₀ g gn k gf gb site f b begins lt' at₀ node at'.fn at'.body
       obtain ⟨y, hy, h, hh, _⟩ := used
       obtain ⟨_, _, look, _, _, _, frames⟩ := begins.running
-      have formed := (G.nodes (ms j) (G.run.reaches (Nat.le_of_lt lt') (Nat.le_refl _))).2.2 st₀
+      have formed := G.formed j (Nat.le_of_lt lt') st₀
         (List.mem_of_find?_eq_some look) g (by rw [frames]; exact List.mem_cons_self)
-      have ranges := (Bool.and_eq_true_iff.mp ((G.nodes (ms p) (.refl _)).2.2 y hy h hh)).2
+      have ranges := (Bool.and_eq_true_iff.mp (G.formed p (Nat.le_refl _) y hy h hh)).2
       refine ⟨recall_formed (FrameReads.roots_nodup (G.run.started (Nat.le_refl _))) formed ranges, ch, named,
         fun w cv x u mem root hu => ?_⟩
       have hu₁ := was lt le begins.begun run hu
@@ -321,7 +323,7 @@ theorem Given.select (G : Given prog c r env e ms p) (old : PathsKept prog c r e
       rw [G.run.1] at hu₀
       exact (start_refers hu₀).elim
   · obtain ⟨y, hy, h, hh, _⟩ := used
-    have ranges := (Bool.and_eq_true_iff.mp ((G.nodes (ms p) (.refl _)).2.2 y hy h hh)).2
+    have ranges := (Bool.and_eq_true_iff.mp (G.formed p (Nat.le_refl _) y hy h hh)).2
     exact ⟨recall_formed (FrameReads.roots_nodup (G.run.started (Nat.le_refl _))) (start_formed _) ranges,
       fun _ _ _ _ _ _ hu => (start_refers hu).elim⟩
 
@@ -332,7 +334,7 @@ theorem Given.setting (G : Given prog c r env e ms p) (old : PathsKept prog c r 
   consts := G.consts
   paths := G.paths
   cells := G.cells
-  kept n on := ⟨(G.nodes n on).1, (G.nodes n on).2.1⟩
+  kept := G.nodes
   answers := G.answers
   made := G.made
   passed := G.select old
@@ -609,9 +611,9 @@ theorem Given.step {n : Nat} (G : Given prog c r env e ms (n + 1)) (old : PathsK
   obtain ⟨reach₀, _, look₀, _, _, _, frames₀⟩ := id begins.running
   have formed : heldWellFormed ((ms j).store.recall (ms n).store g.act) g.act = true := by
     obtain ⟨y, hy, h, hh, _⟩ := id usedn
-    have ranges := (Bool.and_eq_true_iff.mp ((G'.nodes (ms n) (.refl _)).2.2 y hy h hh)).2
+    have ranges := (Bool.and_eq_true_iff.mp (G'.formed n (Nat.le_refl _) y hy h hh)).2
     exact recall_formed (FrameReads.roots_nodup (G'.run.started (Nat.le_refl _)))
-      ((G.nodes (ms j) (G.run.reaches (Nat.le_of_lt lt) (Nat.le_refl _))).2.2 st (List.mem_of_find?_eq_some look₀) g
+      (G.formed j (Nat.le_of_lt lt) st (List.mem_of_find?_eq_some look₀) g
         (by rw [frames₀]; exact List.mem_cons_self)) ranges
   have inside' : Inside u' w := inside_location (Bool.and_eq_true_iff.mp formed).2 held target sel through hw
   have inside : Inside u w := inside_begins pre inside'
@@ -677,10 +679,10 @@ end
 
 theorem argumentsStillSelect : ArgumentsStillSelect := by
   intro T K C P _ _ _ _ prog c r env e ms p accepted realized structural members supplied consts paths cells written
-    values made run rows refs siblings passed states changes nodes answers
+    values made run rows refs siblings passed states changes formed nodes answers
   have G : Given prog c r env e ms p :=
     { laid := ⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, written, values, made,
-      run, rows, refs, siblings, passed, states, changes, nodes, answers }
+      run, rows, refs, siblings, passed, states, changes, formed, nodes, answers }
   exact G.select G.kept
 
 end CallProof

@@ -203,7 +203,8 @@ the call proved apart from the other arguments; a started activation was passed
 values alone [WAIT-3], so its starter may write what it goes on with; the
 members of an overlapped run keep to themselves; a row names only places its
 frame may name; and a window whose elements move or leave has a write that
-names them. #2064 proves it.
+names them. `CallProof.argumentsStillSelect` proves it, and `CallProof.Given.next`
+is one step of the execution.
 
 The premises are chapter 9's, those of `RowApartSound` among them, and speak of
 the machines up to turn `p` of the execution `ms`. Of chapter 7's judgments it
@@ -223,9 +224,9 @@ def ArgumentsStillSelect : Prop :=
     EntryCallMade c prog r e → RunTo c env ms p → RowsStayLocalIn c env (ms p) → ReferencesKept c env prog r ms p →
     SiblingsKeepArguments c env prog r ms p → PassedPathsStandAt c env prog r (ms p) →
     (∀ q, q ≤ p → PassedStatesHeldAt c env r ms q) → (∀ q, q < p → StorageChangesNamedAt c env prog r ms q) →
+    (∀ q, q ≤ p → FramesHoldReferencesAt (ms q)) →
     (∀ n, Reaches c env n (ms p) →
-      CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧
-        FramesHoldReferencesAt n) →
+      CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
     (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n) →
     ArgumentsStillSelectAt c env prog r e ms p
 

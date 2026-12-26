@@ -163,10 +163,11 @@ in (`RowComparison.Facts`), so the callee's covers are apart in the store of
 `m` (`CoversApart`), a window part that moved since included. An overlapped
 run's member has its starter's covers and reference arguments.
 `Fixtures/ArgumentPaths.lean` follows a call that passes one element of a
-window and the window, whose callee appends twice.
+window and the window, whose callee appends twice, and
+`Fixtures/ArgumentsApplied.lean` proves the premises of such a call.
 
 `ArgumentsStillSelect` is the statement that gives the first of the two from
-the program. It takes no judgment of chapter 7: its rows end before a window
+the program, and `argumentsStillSelect` proves it. It takes no judgment of chapter 7: its rows end before a window
 part, so it refuses that call, which chapter 9 accepts.
 
 An overlapped run's member ends by a return of nothing, whether the run is

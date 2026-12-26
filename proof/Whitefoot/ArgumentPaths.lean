@@ -258,8 +258,6 @@ function's body its entry reaches.
 - `cells`: the points read one table of the types' cells.
 - `rooted`: a resolved path keeps its root.
 - `resolved`: a location's known prefix holds no referent step.
-- `appended`: steps appended to a path, none an unknown descendant, are
-  appended to its location, one for each.
 - `cut`: a path that ends sooner resolves, to the location cut short.
 - `covers`: a cover that names no unknown descendant resolves at every point of
   the function.
@@ -280,9 +278,6 @@ structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K)
   cells : ∀ fn i gn k, (r.states fn i).tc = (r.states gn k).tc
   rooted : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.root = a.root
   resolved : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.hasDeref = false
-  appended : ∀ fn i (a : CodePath) (ss : List RStep) l, ss.any RStep.isBelow = false →
-    (r.states fn i).resolve { a with steps := a.steps ++ ss } = some l →
-    ∃ l' ts, (r.states fn i).resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length
   cut : ∀ fn i (a : CodePath) n l, (r.states fn i).resolve a = some l →
     ∃ l', (r.states fn i).resolve { a with steps := a.steps.take n } = some l' ∧ l'.CutOf l
   covers : ∀ fn f b i w c, prog.fn? fn = some f → f.body = some b → i ∈ reachableVertices b →
