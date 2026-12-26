@@ -89,8 +89,9 @@ is sound for one pair of paths, so a later draft could admit the first program;
 over the shared graph it asks about whole paths, which is what the graph avoids
 listing.
 
-Outside certificates with steps the permission's state holds neither a
-function's `requires` nor a branch's condition: two writes inside `if a != c`
+For a loop without a holding `apart` and for adjacent statements, the
+permission compares accesses in a state that holds neither a function's
+`requires` nor a branch's condition: two writes inside `if a != c`
 to `g^[a][b]` and `g^[c][d]` stay open (run 51163404739).
 
 ## Values read through such a reference
@@ -200,10 +201,11 @@ for each pair of paths.
 
 Where paths are still listed:
 
-- The structural checker lists them for a loop header's description of a
-  rebound reference and for the text of a rejection that shows a whole effect
-  row, whose entries can themselves double per level. A rejection that names
-  one place finds it by a walk of the graph.
+- Under the active rules, the structural checker lists them for a loop header's
+  description of a rebound reference; under the draft's rules it lists one for
+  each root. It also lists them for the effect row a rejection suggests, at most
+  64 paths of joined references. A rejection that names one place finds it by a
+  walk of the graph.
 - `check/separations.rs` lists the open pairs of paths, one question each, for
   the active flow, and goes with it.
 - The active flow takes the paths each function writes and the places of each
@@ -216,11 +218,80 @@ to the levels: pairs of nodes compared, at 4, 6 and 8 levels, are 161, 265 and
 reference takes 185, 345 and 553 steps of a walk to find its place, where the
 checker listed 32 paths at 4 levels (runs 51232761109 and 51232759015).
 
+## What still grows with the paths
+
+Measured for #1775 before its change, on the compiler of `19b7abfbe`, with generated programs of a
+growing number of levels or definitions, one run each on hosted runners (runs
+51317467003, 51318578760 and 51320950501; the programs are in
+`.github/tmp-growth.py` of commits `8554491e8` and `fc7fc4373`).
+
+| Place | Size | Measured |
+|---|---|---|
+| Value formed after structs are copied by value in branches, new checker | 4, 6, 8, 10, 12, 14, 16 levels | 103, 475, 1,999, 8,131, 32,695, 130,987, 524,191 units of work |
+| Text of an EFF-2 rejection of a row `pure` | 4, 6, 8, 10, 11 levels | 1,545, 5,721, 24,729, 109,978, 231,834 bytes; the check takes 0.8 s at 10 and 3.25 s at 11 |
+| Comparison of an interface function with its definition, `define d1 = m^[d0][d0];` and so on | 10, 15, 18, 20 definitions | 0.024, 0.175, 1.24, 4.8 s; 20, 144, 999, 3,900 MB |
+| Check of an accepted contract, `define d1 = d0 +wrap d0;` and so on | 12, 16, 18, 20 definitions | 0.06, 0.49, 1.87, 7.6 s; 32, 127, 441, 1,694 MB |
+| Paths lowering lists for a split loop that writes through a joined reference | 1, 2, 4, 5, 6 levels | 2, 4, 16, 32, 64 |
+
+- The copied value's work does not grow so where the copied parts are equal
+  constants: 40, 60 and 80 units at 4, 6 and 8 levels.
+- At 14 and 16 levels a trial that counted the distinct values a joined value
+  names gave the goal over it the outcome over the ceiling of 4096 atoms. The
+  trial did not stop the work early, and its other change, taking a part one
+  step at a time below a join, broke six comparison tests and saved nothing.
+- For the split loop, 96% of the whole time at 6 levels was in the active
+  flow. The loop's written paths come from the active loop permission.
+- The program of `padded` in `read_values.rs` still takes about five times as
+  long per level: 0.088, 0.314, 1.60 and 8.57 s at 4 to 7 levels, about 96% of
+  it in the active flow and about 3% in the structural checker.
+
+Three of the five places were changed. The same programs afterwards (run
+51334461792, one run each; the copied value's counts from runs 51383130412 and
+51388562073), and the counts of the tests that hold them there
+(`correspondence.rs`, `kernel_derive/joined_values.rs` and
+`suggested_rows.rs`; before from runs 51331443874 and 51333110426):
+
+| Place | Size | Before | After |
+|---|---|---|---|
+| Copied value, units of work | 4, 6, 8, 10, 12 levels | 103, 475, 1,999, 8,131, 32,695 | the same |
+| | 14, 16, 20 levels | 130,987, 524,191, not run | 98,236, 163,792, 294,928 |
+| The same with a ceiling of 64 atoms | 8, 10, 12, 14 levels | 1,999, 8,131, 32,695, 130,987 | 1,504, 2,548, 3,600, 4,660 |
+| Text of an EFF-2 rejection of a read | 4, 6, 8, 10, 11 levels | 1,545, 5,721, 24,729, 109,978, 231,834 bytes | 1,540, 5,716, 451, 452, 452 bytes |
+| Paths listed for a suggested row | 7, 9, 11 levels | 128 at 7 | 1, 1, 1 |
+| The same for a recursion that passes its root on | 7, 9, 11 levels | 258 at 7 | 5, 5, 5 |
+| Interface comparison, tokens | 6, 10, 14, 20, 25 definitions | 9,510, 153,366, not run | 374, 454, 534, 654, 754 |
+| Interface comparison, whole check | 20 definitions | 4.8 s, 3,900 MB | 0.03 s, 18 MB |
+
+- A joined value stops once its inputs name more values than the ceiling of
+  4096 atoms, so its work grows with the levels only from there.
+- A suggested row lists the paths while joined references add at most 64, and
+  past that names each access by the common beginning of its paths. The check
+  takes 0.03 s at 11 levels. The file name in the text is 5 characters shorter
+  in the runs afterwards.
+- A recursion that passes on only the joined reference took 97 s and 6.2 GB to
+  reject at 7 levels, and takes 0.10 s and 100 MB. The rest of its check still
+  takes about four times the memory per level: 1.4 GB at 9 levels, both for the
+  rejection and for the same program with the suggested row declared, and more
+  than 9 GB at 11. At 7 levels the accepted program takes 98 MB before and
+  after the change (runs 51342050355 and 51343327611). At 9 levels 91% of the
+  accepted program's time is in the active flow, 86% in collecting what the
+  recursive call's writes end (`collect_expression_kills`, run 51345607733), so
+  the switch deletes this too.
+- The split loop was left. Its written paths come from the active loop
+  permission, which the switch to the new checker deletes, and the new
+  permission keeps none, so what replaces the list is decided there.
+- The program of `padded` was left. About 96% of its time is in the active
+  flow, which the switch deletes.
+- The check of an accepted contract with compound definitions was left. Its
+  growth is in expanding a clause, a fault of its own: 0.06, 0.50, 1.80 and
+  8.0 s at 12, 16, 18 and 20 definitions afterwards.
+
 ## Limits
 
 - One shape of program, a descent through nested structs with fields or
   subscripts. No downstream program was counted; #1751 counts those.
 - A loop header that gathers the paths of a rebound reference still lists
-  them; #1750 bounds that.
+  them under the active rules. The draft's rule keeps one description for each
+  root there (`research/investigations/loop-header-paths/README.md`).
 - The times and shares of the active checker above are of one run on a hosted
   runner, on four shapes of generated program.

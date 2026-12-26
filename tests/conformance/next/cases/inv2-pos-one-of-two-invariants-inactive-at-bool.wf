@@ -1,0 +1,22 @@
+struct Slot<T> {
+  low: T;
+  high: T;
+  n: u64;
+  invariant ordered(slot): slot.low <= slot.high;
+  invariant small(slot): slot.n <= 9_u64;
+}
+
+fn look(table: &Array<u8, 10>, slot: Slot<Bool>) -> got: u8 reads(table) {
+  let at = slot.n;
+  return table^[at];
+}
+
+fn make(table: &Array<u8, 10>, yes: Bool, no: Bool) -> got: u8 reads(table) {
+  let slot = Slot<Bool>(low: yes, high: no, n: 9_u64);
+  let got = look(table: table, slot: slot);
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

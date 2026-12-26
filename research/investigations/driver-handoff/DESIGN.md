@@ -396,7 +396,7 @@ This work must update the recorded driver-thread ownership, heap ownership, publ
 
 ## 7. Falsifiable experiment plan
 
-All execution below is proposed future CI work. Precise timing runs belong on the `14900k` CI runner after checking availability and notifying the coordinator. Start with the smallest useful timed sample, then choose scale from its spread.
+All execution below is proposed future CI work. Precise timing runs belong on the NUC, as a measurement the engine runs. Start with the smallest useful timed sample, then choose scale from its spread.
 
 Record source and compiler revisions, kernel and ring flags, CPU affinity, driver/worker/helper settings, workload, raw observations and failures.
 
@@ -586,7 +586,7 @@ b (c5d8308d0 alone) was the startup race 89c928258 fixes. The cost side is
 visible in the counters: an idle driver capped at 1 ms parks borrows about
 1,900 times a second while another computes; whether that and the per-resume
 token operations stay inside the owner's cost criterion (3 percent
-throughput, 5 percent p99 on ordinary I/O) needs the 14900K comparison. One
+throughput, 5 percent p99 on ordinary I/O) needs a timed comparison. One
 driver on one CPU (arm a) still waits the whole computation, which is the
 whole-role reassignment of step 2.
 
@@ -614,7 +614,7 @@ One driver on one CPU now meets the owner's 25 ms bound by the external
 marker (at most 6.4 ms after the deadline), through reassignment rather than
 borrowing. Still open: the cost criterion (the per-resume counters, the
 monitor, the doubled map-user inventory and the changed ring flags all add
-cost; 14900K comparison pending), detection of overdue readiness and
+cost; a comparison on a machine is pending), detection of overdue readiness and
 completions (this increment detects deadlines only), behaviour when the spare
 reserve is exhausted, and an internal-timestamp measurement of the latency.
 
@@ -667,3 +667,621 @@ criterion here; the other eleven cells agree within one reporting step.
 Throughput in the rerun: medians 2,442,338 (base), 2,435,532 (handoff),
 2,439,867 (twin) requests per second.
 
+
+## Result: a long run beside other contexts yields, then loses its driver (item 159)
+
+Change: the monitor no longer hands a driver over only past a due deadline
+with no idle driver to borrow it. A context run that has lasted 1 ms while its
+driver holds another context (a host wait of any route, a ready context or an
+ingress commit, the three counts `wf_driver_alone` reads) is asked to yield:
+the monitor moves the driver's service word from OUTSIDE to YIELD, which every
+waiting boundary already loads (`wf_context_pass`), and the run suspends there
+for fairness. A run still going one monitor period (1 ms) after the request
+loses the whole role to a spare, as before. A driver that takes back a run
+that yielded reaps (timers, cancelled waits, ring, helpers, readiness) before
+it resumes anyone. `wf_context_pass` lost its per-context count and the three
+shared loads it made every 64th pass. The owner's questions `handoff_trigger`,
+`yield_check` and `progress_wording` on item 159 chose these, by their
+recommended options, and the WAIT-2 amendment of 2026-11-26 states the
+bounded promise.
+
+What main missed, as seen in fast runs of the witnesses in
+`compiler/tests/programs/busy_driver.rs` on main with the witnesses and no
+runtime change: run
+[45799561898](https://github.com/Ming-Research/Whitefoot/actions/runs/45799561898)
+on a24ab8dbd (main 85bd04026 with the first witnesses) and run
+[45805938592](https://github.com/Ming-Research/Whitefoot/actions/runs/45805938592)
+on dc55a6e07 (main 469944ea4 with the timed witnesses). A status is what the
+witness measures inside the program, in milliseconds, 250 for 250 ms or
+more: the read's duration, its byte arriving at 100 ms; the bounded read's
+duration, its deadline at 50 ms; the time from the firing to the end of the
+watched read; and the time from a context becoming ready to its first step.
+254 is a read that returned the byte sent after the computation instead of
+ending at its deadline or firing.
+
+| Witness (beside a 2 to 3 s computation on the same driver) | io_uring, 1 driver | io_uring, 2 drivers | no ring, 1 driver |
+|---|---|---|---|
+| read whose byte arrives after 100 ms | 250 | 250 (driver 1 borrowed 5,654 times, 0 borrowed terminals) | 250 |
+| read with a 50 ms deadline | 51 (1 reassignment) | 254 (3,656 borrows, 0 borrowed sleeps, 0 reassignments) | 51 to 53 (1 reassignment) |
+| read ended by a watch another context fires | 254 | 254 | 254 |
+| ready context woken by a write, computations on every driver | 250 | 250 in each of 128 attempts: driver 1 had stolen a computing context and no role was reassigned, so the waiting context was held until the computations ended | — |
+
+The TCP receive beside a computation inside an atomic statement's block
+(`programs::busy_ring_receive`, from the ring-assist branch) did not release
+the computation within 100 ms in run 45805938592. A borrow serves only due
+sleeps and published records, so the deadline beside an idle driver (the
+second row) and every completion that a reap must find stayed behind the
+computation; only a due deadline with no idle driver was handed over.
+
+With the change, run
+[45805940735](https://github.com/Ming-Research/Whitefoot/actions/runs/45805940735)
+on da2464c8f passed the four busy-driver witnesses in every configuration
+(64 placed runs each for the read and the ready context, 10 for the deadline
+and the cancellation, each within its limit: two handoff cycles of 2 ms and
+40 ms for a shared runner after the byte's arrival or the context becoming
+ready, 100 ms after the deadline or the firing) and the busy-ring receive
+in its 16 runs. The read's byte has since come 40 ms after the read begins,
+and the read makes eight runs in each one-driver configuration and keeps 64
+placed runs at two drivers, where an idle driver's borrow meets the yield
+request; `a_read_whose_byte_arrives_returns_beside_a_computation` gives the
+reasons. The lone timer writer of `contexts.rs` runs eight times a
+configuration. The deadline and cancellation witnesses now report on
+standard output when their read has ended, and their byte is written then
+instead of 300 ms after the start, so a run lasts as long as its read and a
+read held until the computation ends reads 250 rather than 254.
+
+### Plan for the 14900K measurements (written before measuring)
+
+Each comparison builds base (the main revision the change was last merged
+with) and candidate (this change) and runs them interleaved on the owner's
+i9-14900K; the fixed-cost and Firn comparisons also run base under a second
+name as the noise control. The record states the host's load beside each
+result (the idle check before the runs and each fixed-cost cell's share of
+busy CPUs), and a cell that cannot be decided is reported as undecided, not
+widened. The scripts are `research/experiments/handoff-yield-check/` and
+`research/experiments/io-completion-bench/redis-bench.sh compare`.
+
+1. Ready context at one and two drivers, internal timestamps: one handoff
+   cycle is fixed at 2 ms (the 1 ms threshold plus one monitor period), so
+   every attempt's ready context must start within 4 ms of becoming ready, on
+   any placement. At two drivers, attempts go on until 64 show a
+   reassignment (at most 128), so that the handoff at the bound's edge is
+   seen 64 times; every attempt counts against the bound. Any attempt over
+   4 ms rejects the claim that a ready context starts within two handoff
+   cycles. (Amended on review before any result was read: it first counted
+   only the attempts that showed a reassignment, which leaves out exactly
+   the attempts in which no handoff happened.)
+2. The polling shape of `tests/programs/lone_timer_writer.wf` (a context
+   looping on atomic statements beside 1 ms sleeps and a read whose byte
+   arrives), 64 runs each in io_uring at one and two drivers and no ring at
+   one: the lateness of the sleeps and of the read, base (yield every 64
+   answered waits) against candidate (yield at the monitor's request).
+   The candidate is expected to be later by about the threshold plus a
+   monitor period (2 to 3 ms) where base yielded within 64 statements; that
+   is the trade the owner took in `yield_check`, recorded, not judged.
+3. The fixed cost of an atomic statement: one context incrementing a shared
+   counter in an unguarded statement, against a C loop that increments a
+   plain counter and one that takes and releases a spin lock around it, base
+   and candidate. The candidate's time per statement above the base twin's
+   spread rejects the claim that the check became cheaper.
+4. Firn GET, SET and MSET at one and two server CPUs and pipeline depths 16
+   and 1 through `redis-bench.sh compare` (four interleaved passes of five
+   seconds, the same mode `io-bench.yml`'s firn comparison runs), with
+   `WF_SCHED_REPORT=2` yield-request and reassignment counts. In each of the
+   12 cells, the base-twin interval is the range of the per-pass ratios
+   twin ÷ base of requests per second, and the candidate's ratio is the
+   median of its per-pass ratios candidate ÷ base. A candidate ratio below
+   the interval's low end rejects the claim that ordinary I/O pays nothing
+   for the change in that cell; a cell whose interval is wider than 10
+   percent is reported as undecided. A nonzero yield-request count under these workloads, whose
+   commands run for microseconds, would show that the trigger fires where no
+   context computes for long, and is reported to the owner.
+
+### First 14900K run: the host was not idle
+
+Run [45812772918](https://github.com/Ming-Research/Whitefoot/actions/runs/45812772918),
+2026-11-26 11:43 to 12:17 UTC, base 0b8b4ad34 against candidate 58efaa8ba,
+whose runtime is this change's (later commits change only comments in
+`bridge.h` and `frames.rs` and the latency script's summary). The data are in
+`measured-2026-11-26/`. Other projects' and works' compiler builds were running
+on the host during the whole run. The idle check before the runs found load
+averages of 32, 45 and 43 on 32 logical CPUs and 98 percent of all CPUs busy
+(`host-load.txt`); the script warned and went on. Most fixed-cost blocks ran
+with 50 to 100 percent of the host busy (`fixed-cost.tsv`, column
+`host_busy`), and Firn's base reached 273,028 requests a second at one CPU
+and depth 1 against 485,895 on the idle host of run 38057973380 above. In
+addition, fast run 45815451489 of this work ran its tests on the same host
+from 11:59:20 to 12:01:43, during the one-CPU Firn passes 2 (base) and 3
+(base and candidate) (`firn-passes.csv`: the times of each pass's first and
+last result). So the run tests the criteria above on a loaded host only.
+Read by those criteria:
+
+1. Ready context (`latency.tsv`, shape `ready`). Base: 250 in each of its
+   64 attempts at one driver and 128 at two, none with a reassignment.
+   Candidate: every attempt showed a reassignment. The statuses were:
+
+   | Drivers | Attempts | Status 1 to 3 | Over 3 | Largest | Median |
+   |---|---|---|---|---|---|
+   | 1 | 64 | 55 | 9 | 10 | 2 |
+   | 2 | 64 | 56 | 8 | 14 | 2 |
+
+   The criterion rejects the bound on this run: 17 attempts started more
+   than 4 ms after becoming ready. The run cannot tell whether the bound
+   holds when the monitor and the spare are not competing with other work
+   for CPUs. It has to be measured again on an idle host.
+2. Polling shape (`latency.tsv`, shape `poll`), lateness in milliseconds of
+   the 16 sleeps and the read, 64 runs per side:
+
+   | Route, drivers | Base median | Base over 3 | Candidate median | Candidate over 3 | Candidate largest | Candidate yield requests |
+   |---|---|---|---|---|---|---|
+   | io_uring, 1 | 0 | 2 | 1 | 11 | 19 | 1,724 |
+   | no ring, 1 | 0 | 1 | 1 | 8 | 6 | 1,733 |
+   | io_uring, 2 | 0 | 0 | 0 | 0 | 0 | 1 |
+
+   On poll_contexts.wf's shape (shape `turn`), the median wall time of a
+   whole run was 985 µs for base and 1,997 µs for the candidate, with one
+   yield request a run: the waiting reader's turn now comes at the
+   monitor's request, about 1 ms later, as `yield_check` traded.
+3. Fixed cost of an atomic statement (`fixed-cost.tsv`; `c-reference.txt`:
+   the C loop takes 1.491 ns per plain increment and 5.685 ns with a spin
+   lock around it, medians of six blocks). The medians over all six blocks
+   are, in ns per statement: `own` on one CPU, base 17.16, candidate 16.40,
+   twin 16.06; on two CPUs, 7.96, 7.95 and 8.09; `take` on one CPU 33.28,
+   33.61 and 31.43; on two CPUs 16.55, 22.76 and 19.42. The twin's blocks
+   alone spread from 13.78 to 21.38 ns (`own`, one CPU) and from 15.13 to
+   27.19 ns (`take`, two CPUs). By the criterion, the claim is not rejected,
+   but these blocks cannot show a change that small. Blocks with less than
+   30 percent of the host busy were selected after reading the data, so
+   this reading is exploratory. In them, `own` on one CPU took 13.74 and
+   13.78 ns (candidate) and 13.78 and 13.80 ns (twin), with no base block
+   that quiet. On two CPUs it took 6.83 and 6.87 (candidate), 6.85 and 6.88
+   (twin), and 7.09 and 7.25 (base). `take` on one CPU took 31.38, 31.44
+   and 33.45 (candidate), 31.26 to 31.39 (twin) and 31.21 to 31.25 (base).
+   On two CPUs it took 15.16 and 15.24 (candidate), 15.13 (twin) and 15.24
+   (base). The base and the twin are one image, yet they differ by up to 4
+   percent in these blocks (`own` on two CPUs). So even the quiet blocks do
+   not measure the removed count.
+4. Firn (`firn-compare.csv`). With every pass, all 12 cells are undecided:
+   each base-twin interval is wider than 10 percent, from [0.683, 0.912]
+   (set, depth 1, one CPU) to [0.893, 6.197] (set, depth 16, two CPUs).
+   Without the passes the fast run overlapped (one CPU, passes 2 and 3),
+   two passes remain in each one-CPU cell:
+
+   | Test, depth | Twin ÷ base | Candidate ÷ base, median (per pass) | Reading |
+   |---|---|---|---|
+   | set, 16 | [0.988, 1.026] | 0.792 (0.783, 0.801) | below |
+   | set, 1 | [0.890, 0.912] | 0.662 (0.796, 0.528) | below |
+   | get, 16 | [0.839, 0.870] | 0.689 (0.919, 0.459) | below |
+   | get, 1 | [0.925, 1.191] | 0.799 (1.056, 0.543) | undecided |
+   | mset, 16 | [0.833, 1.725] | 1.441 (0.939, 1.943) | undecided |
+   | mset, 1 | [0.761, 3.570] | 1.457 (1.134, 1.779) | undecided |
+
+   The two-CPU cells stay undecided. The passes that remain were as loaded
+   as the ones taken out, and a candidate pass varies by a factor of two
+   (0.459 to 0.919 in get at depth 16). So three cells fall below their
+   interval, but two passes on a loaded host cannot separate the change
+   from the other work. There is also a way for the change itself to cost
+   throughput only on a loaded host. If the host deschedules a Firn driver
+   thread for more than 2 ms in the middle of a run, the monitor sees a long
+   run, asks it to yield and then hands the role to a spare. With one
+   server CPU, that spare shares the CPU. The yield-request and
+   reassignment counts would show whether this happened, but they were not
+   recorded: `WF_SCHED_REPORT=2` prints them only as the program exits.
+   Firn never reads its stop requests, and `redis-bench.sh` ends it with a
+   signal, so `compare-sched.txt` stayed empty.
+
+This run therefore shows neither the 4 ms bound nor Firn's throughput, and it
+lacks Firn's counts. "NUC results on 5be6557e4" below has all three.
+
+### Second 14900K run: the rule for a loaded host (written before measuring)
+
+The 14900K also runs the fast workflow of every work, so no run can be sure of
+an idle host from start to end. The second run keeps the four criteria of the
+plan above unchanged and reads them only on units that ran while the rest of
+the host was quiet, by this rule, written before any of its results:
+
+- Base is the main revision last merged into the change, and candidate is
+  the change's head. It was first main 1d961ddab. Main has since moved Firn
+  out of this repository, so the run builds the firn-test that
+  `.github/measure-programs.pin` names, whose source is written for main's
+  compilers from 2026-12-06 on.
+- Before each unit the scripts wait until every CPU together was at most 5
+  percent busy over two seconds, for at most ten minutes, and record the
+  wait. The units are: each image's Firn pass, the fixed-cost run as a whole,
+  each C reference run, and each latency shape, which also waits after every
+  attempt that is voided.
+- Each unit records its background, the busy share of the CPUs it does not
+  use over its own duration: for Firn the CPUs neither the server nor the
+  client is placed on; for the latency programs, which now run pinned to CPUs
+  0, 2, 4 and 6 with the harness on CPU 16, every other CPU; for the C
+  reference every CPU but 0. A fixed-cost cell records the busy share of all
+  CPUs (`host_busy`), and its background is that share less its own CPUs'
+  share of the host (one or two of 32).
+- A unit whose background is at most 5 percent is clean. The criteria read
+  clean units only. Units that are not clean stay in the data and are
+  reported by count, and for the latencies also by how many were over 3 ms,
+  but they decide nothing.
+- Latencies (items 1 and 2): attempts go on until each side has its wanted
+  count of clean ones, 64, and at two drivers for the ready context until 64
+  clean ones show a reassignment, at most 128 clean ones, and in every case
+  at most eight times the wanted count of attempts. Item 1 holds every clean
+  attempt to the 4 ms bound.
+- Fixed cost (item 3): a CPU list and arm with fewer than three clean blocks
+  is undecided.
+- Firn (item 4): six passes. A pass is clean at a server CPU count when every
+  image's run of that pass was clean, and each cell reads its clean passes
+  only; a cell with fewer than three is undecided, as is one whose interval
+  is wider than 10 percent.
+- Each image starts with a client limit of 2,000 (`COMPARE_CLIENTS`) and is
+  stopped by connecting until it stops accepting, so that it exits by itself
+  and prints its scheduler report into `compare-sched.txt`. The yield-request
+  and reassignment counts are read there for every pass, clean or not. A
+  one-driver server whose counters are all zero prints no driver line, so a
+  pass whose server exited with status 0 and printed none counted zero.
+
+No second run has data. On 2026-12-19, run
+[50509131149](https://github.com/Ming-Research/Whitefoot/actions/runs/50509131149)
+of the temporary workflow on 56fa861a0 never got a 14900K runner, and the
+engine cancelled it after 25 minutes, the limit it gives a requested
+workflow. The engine's job records show no job on that host after 2026-12-12
+21:24 UTC. That limit is also shorter than the run: the first run took 34
+minutes with no quiet waits. The latency and fixed-cost parts of this rule,
+the scripts that applied them and `COMPARE_CLIENTS` are gone: `handoff-latency`
+below takes those measurements. The waiting for a quiet host and the record of
+each pass's background that the Firn part added to `redis-bench.sh compare` are
+gone too: `compare-firn` below measures Firn on the NUC.
+
+### NUC measurements (written before any result was read)
+
+The owner chose, in the question `measurement_host` of item 159, to measure on
+the NUC instead of the 14900K. The NUC is the engine's own measurement machine,
+and the engine empties it before each slice, so every attempt counts and no
+attempt is chosen by how busy the host was. A pass shows the bound and the
+throughput for the NUC, not for the 14900K. In each measurement, base is the
+commit the change began from, as the engine gives it, twin is a second
+checkout of that commit, and candidate is the change's head. The NUC has four
+physical cores, and its CPUs `n` and `n+4` are siblings
+(`research/experiments/compare-firn-nuc/README.md`).
+
+1. Firn (item 4 of the plan above) is the declared measurement `compare-firn`
+   with its defaults, on the pinned firn-test built by each side's compiler.
+   On the NUC the defaults are nine pieces: GET, SET and MSET at one server
+   CPU and pipeline depths 16 and 1, and at two server CPUs and depth 16. The
+   harness decides each piece by its paired timing of `rps`, whose resolution
+   is 2 percent; `us_per_request` and `client_busy` are reported.
+   - A piece where the candidate is told apart as slower than the base
+     rejects the claim that ordinary I/O pays nothing for the change.
+   - A piece found within the resolution passes.
+   - A piece that ends with neither, when the hour the declaration gives is
+     used up, is undecided. It is reported to the owner with the candidate's
+     and the twin's ratios to the base.
+   - GET and SET at depth 16 on two CPUs run with their clients 99 to 100
+     percent busy. A slowdown still shows there, but a speed-up may read
+     small.
+   - Two server CPUs at depth 1 are not measured on the NUC, because there
+     the clients bound the rate. That comparison takes the 14900K, by the
+     Firn part of the rule above, and only once the owner approves the use of
+     the machine.
+     (#1831 later gave the NUC a cheaper client, and these pieces were read
+     there: "GET, SET and MSET at depth 1 on two server CPUs" below.)
+
+   The first request, run
+   [50514543431](https://github.com/Ming-Research/Whitefoot/actions/runs/50514543431)
+   on 1a23c3642, gave no result. The script of that time could not place two
+   server CPUs on the NUC and failed at the first such piece, and the run
+   uploaded no rows.
+2. The latencies and the fixed cost (items 1 to 3) are the declared
+   measurement `handoff-latency` (`measure/handoff-latency`,
+   `research/experiments/handoff-yield-check/`).
+   - Its pieces are `ready-1`, `ready-2`, `poll-ring-1`, `poll-noring-1`,
+     `poll-ring-2`, `turn-1`, `own-c1`, `own-c2`, `take-c1`, `take-c2` and
+     `firn-counts`, each run once per side and round. Its metrics are
+     `attempts`, `over3`, `max_ms`, `median_ms`, `reassigned`, `ns`, `yields`
+     and `reassignments`.
+   - Each side builds the witness programs of its own commit with its own
+     compiler. The programs' sources are the same in base and candidate.
+   - The latency pieces run on CPUs 0 to 3, which are the four physical
+     cores. The fixed-cost pieces run on CPU 2, or on 2 and 3. Firn's server
+     runs on CPUs 0 and 1, with its client on 2 and 3.
+   - The harness rotates which side runs first in each round. That replaces
+     the alternation of base and candidate attempt by attempt, which this
+     measurement gives up.
+   - One handoff cycle is 2 ms. Item 1 holds when, in every round, the
+     candidate's `ready-1` row has at least 64 attempts and none over 3 ms,
+     and its `ready-2` row has at least 64 attempts with a reassignment and
+     none over 3 ms. A ready piece stops once eight attempts were over 3 ms,
+     so a row with fewer attempts than 64 is a failed one; base, whose every
+     attempt reads 250, stops at eight.
+
+### NUC results on 5be6557e4
+
+The data are in `measured-2026-12-22/`: each attempt of `handoff-latency`
+(`latency.tsv`, `fixed-cost.tsv`), its rows (`handoff-latency.csv`), the C
+reference, Firn's scheduler lines and the rows of `compare-firn`
+(`firn-first.csv`). Both measurements were asked for on 2026-12-22 on commit 5be6557e4 against base
+cd7c3c538: `handoff-latency` in run
+[51234232358](https://github.com/Ming-Research/Whitefoot/actions/runs/51234232358)
+and `compare-firn` in runs
+[51264743074](https://github.com/Ming-Research/Whitefoot/actions/runs/51264743074),
+[51270112901](https://github.com/Ming-Research/Whitefoot/actions/runs/51270112901)
+and
+[51274554406](https://github.com/Ming-Research/Whitefoot/actions/runs/51274554406).
+
+1. Ready context: the bound holds on the NUC. In each of the six rounds the
+   candidate's `ready-1` made 64 attempts and `ready-2` 64 or 65, 64 of them
+   with a reassignment. None was over 3 ms; the largest status is 2. Base and
+   twin read 250 in all 8 attempts of every round.
+2. Polling shape, 64 runs a round and six rounds a side. The largest and the
+   median lateness of the sleeps and the read are 0 ms for base and 1 ms for
+   the candidate with io_uring and with no ring at one driver, and 0 ms for
+   both with io_uring at two. A run took 40.2 ms for base and 60.8 for the
+   candidate at one driver (medians), with 27 yield requests a run: each of the
+   sixteen sleeps and the read waits for the monitor. The reader's turn (`turn-1`, wall time of a whole
+   run): median 2.62 ms for base, 2.61 for the twin and 3.76 for the candidate;
+   largest per round, median of rounds, 3.10, 3.20 and 4.26 ms. The turn comes
+   about 1.1 ms later than by the 64-pass count, as `yield_check` traded.
+3. Fixed cost, ns per statement, medians of six rounds, and the 95 percent
+   interval of the ratio to base:
+
+   | Piece | Base | Twin | Candidate | Candidate ÷ base | Twin ÷ base |
+   |---|---|---|---|---|---|
+   | `own-c1` | 25.06 | 24.99 | 24.70 | -2.31 to -1.07 % | -1.13 to +1.01 % |
+   | `own-c2` | 26.11 | 26.24 | 25.89 | -1.90 to +0.02 % | -0.28 to +0.74 % |
+   | `take-c1` | 61.61 | 61.80 | 60.85 | -2.16 to -0.21 % | -0.15 to +1.12 % |
+   | `take-c2` | 62.95 | 63.27 | 62.96 | -1.28 to +0.55 % | -1.54 to +1.58 % |
+
+   The C loop takes 1.51 ns per plain increment and 8.26 ns with a spin lock
+   around it (`c-reference.txt`, medians of six runs on one CPU), so `own-c1` is
+   16.6 times the plain loop for base and 16.3 for the candidate.
+
+   The claim that the check became cheaper is not rejected: no piece is above
+   the twin's spread. The gain is small, at most about 2 percent of a
+   statement, and with two contexts it is not told from none.
+4. Firn's counts (`firn-counts`, SET at depth 16, two drivers): no yield
+   request and no reassignment on either side in any round. The trigger does
+   not fire under this load.
+5. Firn, requests per second, the 95 percent interval of the ratio to base:
+
+   | Piece | Rounds | Candidate ÷ base | Twin ÷ base | Reading |
+   |---|---|---|---|---|
+   | `mset-d1-c1` | 6 | -2.11 to -0.25 % | -0.77 to +1.69 % | lower |
+   | `set-d1-c1` | 24 | -1.63 to +0.32 % | -1.01 to +0.46 % | within 2 % |
+   | `get-d1-c1` | 6 | -1.31 to +1.63 % | -3.68 to +0.26 % | within 2 % |
+   | `mset-d16-c1` | 24 | -1.20 to +1.81 % | -1.85 to +1.49 % | within 2 % |
+   | `set-d16-c1` | 24 | -0.39 to +0.41 % | -1.60 to +0.12 % | within 2 % |
+   | `get-d16-c1` | 24 | -3.08 to +0.57 % | -1.74 to +1.13 % | undecided, time ran out |
+   | `mset-d16-c2` | 6 | -0.51 to +1.42 % | -0.77 to +1.28 % | within 2 % |
+   | `set-d16-c2` | 6 | -0.93 to +1.70 % | -1.33 to +0.79 % | within 2 % |
+   | `get-d16-c2` | 12 | -1.63 to +0.36 % | -1.88 to +0.76 % | within 2 % |
+
+   By the rule above, `mset-d1-c1` rejects the claim that ordinary I/O pays
+   nothing for the change, and `get-d16-c1` is undecided.
+
+### Repeating the two open Firn pieces (written before the repeats ran)
+
+Whether `mset-d1-c1`'s reading is the change's cost is open. A request with
+one compiler on every side also read that piece lower, -3.73 to -0.00 percent
+(`research/experiments/compare-firn-nuc/README.md`, "The final runs"), so the
+instrument gives this verdict there without a change. The repeats use
+the same instrument and the same runtime and compiler sources as above.
+
+- `mset-d1-c1` is requested three more times, each request a run of its own.
+  The slowdown is confirmed if at least two of the three read lower. The change
+  then does not meet the claim, and its cause is looked for. If at most one
+  reads lower, it is not confirmed.
+- `get-d16-c1` is requested once more, alone, so that it has the whole hour. Its
+  verdict is this request's: lower rejects the claim, within the resolution
+  passes, and neither leaves it undecided.
+- The first readings stay in the record, and the owner is told of them and of
+  every repeat whatever the repeats read.
+
+The repeats ran on commit ac2251ee4, which differs from 5be6557e4 only in this
+file, against the same base (`firn-repeats.csv`):
+
+| Request | Runs | Rounds | Candidate ÷ base | Twin ÷ base | Reading |
+|---|---|---|---|---|---|
+| `mset-d1-c1`, 1 | 51278651482, 51280161938, 51281336406 | 24 | -0.32 to +1.78 % | -1.11 to +1.24 % | within 2 % |
+| `mset-d1-c1`, 2 | 51282818284 | 6 | -1.57 to +1.90 % | -3.66 to +4.05 % | within 2 % |
+| `mset-d1-c1`, 3 | 51284063119, 51285329735, 51286599759 | 24 | -1.03 to +1.42 % | -0.71 to +1.89 % | within 2 % |
+| `get-d16-c1` | 51288155256, 51289424260, 51290703728 | 24 | -1.68 to +0.94 % | -1.08 to +1.97 % | within 2 % |
+
+None of the three reads lower, so the slowdown of `mset-d1-c1` is not confirmed,
+and `get-d16-c1` passes. With these, each of the nine pieces the NUC could
+measure at that time is within 2 percent.
+
+### GET, SET and MSET at depth 1 on two server CPUs (2026-12-23)
+
+These three pieces had no reading above, because the NUC's clients bounded
+them. #1831 gave `compare-firn` a client that costs less CPU a request, and
+#1829 then measured them on the NUC: the base is main before item 159
+(7e630476f), the candidate is 89d3f3c92, whose content is that of item 159's
+merge (ac5a5be0b), and both compile one Firn source. The request was
+`tests=get,set,mset depths=1 cpus=2`, runs 51464502187, 51466554630,
+51467886672 and 51469360275.
+
+The rule was written in the message of 89d3f3c92 before the first reading:
+
+1. a piece counts only where the server is at least 97 percent busy and the
+   busiest client at most 90 percent;
+2. `rps` within 2 percent, or read as higher, is not slower;
+3. a piece read as lower is measured once more alone, and is slower only if
+   both readings are lower;
+4. a piece not told apart in its time is measured once more alone.
+
+Requests per second are medians, and the changes are 95 percent intervals:
+
+| Piece | Rounds | Base | Candidate | Candidate against base | Base against itself | Read as |
+|---|---|---|---|---|---|---|
+| `get-d1-c2` | 48 | 258,671 | 261,849 | +0.19 to +1.83 % | -0.43 to +1.23 % | higher |
+| `set-d1-c2` | 12 | 257,042 | 258,731 | -0.62 to +1.55 % | -2.11 to +1.58 % | within 2 % |
+| `mset-d1-c2` | 24 | 201,967 | 202,480 | -1.56 to +1.32 % | -1.46 to +1.64 % | within 2 % |
+
+The server was 99 percent busy, and the busiest client 85, 84 and 70 percent
+for GET, SET and MSET. No piece is slower, and none needed a second reading.
+The higher reading of GET is below 2 percent, about as large as the base's
+spread against itself, and was taken once, so it is no evidence of a speed-up.
+With these, all twelve pieces item 159 asked for have a reading.
+
+### Statements that wait while they hold something
+
+A context that waits gives its thread back. Until this change some waits at
+an atomic statement were an exception: they spun. When a block that never ends
+held what they waited for, each used up a thread, and the pool has one spare
+per driver.
+
+| Wait, or shape | Before | Shown by |
+|---|---|---|
+| The only ordinary object of a statement | on time at 1 and 2 drivers: it parked | `a_sleeper_wakes_beside_statements_waiting_for_one_held_object` |
+| One map entry | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry` |
+| A second object of one statement | 250 ms or more late at 1 driver, on time at 2 | `a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object` |
+| A key set | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_key_set` |
+| A whole map | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_whole_map` |
+| Adding other keys to a small map with one held entry, whose table must move | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_that_grow_a_map_with_a_held_entry` |
+| Contexts that only begin statements on map entries of their own | 250 ms or more late at 1 and 2 drivers, though no block was endless: a statement whose first target is in a map never passed its driver on | `a_sleeper_wakes_beside_contexts_that_only_begin_map_statements` |
+
+The runs before the change are
+[51466154111](https://github.com/Ming-Research/Whitefoot/actions/runs/51466154111)
+on eb8e3adcd (the first five rows),
+[51510655883](https://github.com/Ming-Research/Whitefoot/actions/runs/51510655883)
+on a06f934df (the table's move) and
+[51465570892](https://github.com/Ming-Research/Whitefoot/actions/runs/51465570892)
+on 05e8edb1e (the last row). At one driver the held map entry showed
+`reassignments=2 reserve_misses=1746` (run
+[51324218803](https://github.com/Ming-Research/Whitefoot/actions/runs/51324218803)
+on e1b252e17): the monitor kept asking for a spare and found none. With the
+change every row is on time at 1 and 2 drivers (run
+[51511267478](https://github.com/Ming-Research/Whitefoot/actions/runs/51511267478)
+on a8b4684ec).
+
+**What a statement does now.** It spins for its bound and then parks, with
+everything it holds, in its place in the queue.
+
+- *A later object.* It queues a claim at its first miss, before it spins, and
+  the unlock that reaches the claim hands it the object itself.
+- *A map entry.* Past its patience it asks for the whole map, as before, but
+  parks at the map's lock. That lock is a shared object's, taken only through
+  claims, so whole holds are served in the order they asked. A statement that
+  meets a closed gate waits at the same lock for its turn to enter.
+- *A whole hold waiting for the statements inside the map.* It parks, and the
+  last of them to leave wakes it.
+- *A table's move that meets a held cell.* Past a bound the mover lists what
+  is left of its block and goes on. The map's next user with the map to itself
+  finishes the listed blocks. So a statement whose block has ended leaves the
+  map without waiting for another's block.
+
+A statement may resume on another thread, so what belongs to a thread is given
+up while it is suspended (the snapshot exporter's signal mask) and what it
+marked as a user of the map is counted, not flagged.
+
+All statements take their targets in one order of type, identity and key, so a
+chain of such waits ends at a statement that runs or is ready to.
+
+**Why not otherwise.** More spare threads would not close the gap: the number
+of waiting contexts has no bound, and each would spin on a thread of its own.
+Nor can a statement always give back what it holds and start again: a block
+takes some of its targets at their first use, after it has run in part, and a
+block runs once.
+
+**What an endless block still stops.** The other keys of a map in which it
+holds one. Adding 200 other keys beside a held entry took 250 ms or more
+before the change, alone (run
+[51465856320](https://github.com/Ming-Research/Whitefoot/actions/runs/51465856320)
+on a743590a6) and beside a statement that waits for the held entry (run
+[51466873035](https://github.com/Ming-Research/Whitefoot/actions/runs/51466873035)
+on 5121c4d87), and still may: the statement past its patience waits to hold
+the whole map, and a move cannot end before the held cell is free. WAIT-2
+promises a context its next step beside such a block, and a statement its
+effect only while blocks end. Serving the other keys would need a queue for
+each key and moves that pass a held one.
+
+**What Firn pays.** `compare-firn` on the NUC, the base main at af0e62216 and
+the candidate ccdffc781, which merges it. The rule is that of the section
+above (its points 2 to 4), and its point 1 for depth 1 on two server CPUs. It
+stood in the plan of #1887 before the first reading. Changes in `rps` against
+the base are 95 percent intervals:
+
+| Piece | First request | Rounds | Once more alone | Rounds | By the rule |
+|---|---|---|---|---|---|
+| `get-d1-c1` | -0.19 to +1.50 %, within 2 % | 12 | | | not slower |
+| `set-d1-c1` | -0.79 to +2.35 %, not told apart | 24 | -0.17 to +1.27 %, within 2 % | 48 | not slower |
+| `mset-d1-c1` | +1.81 to +9.57 %, higher | 6 | | | not slower |
+| `get-d16-c1` | -1.52 to -0.14 %, lower | 24 | -1.24 to +1.07 %, no verdict | 12 | not slower |
+| `set-d16-c1` | -2.53 to +0.57 %, not told apart | 24 | -1.28 to +0.34 %, within 2 % | 48 | not slower |
+| `mset-d16-c1` | -0.68 to +2.63 %, not told apart | 24 | -2.23 to -0.01 %, lower | 6 | not slower: lower once of two |
+| `get-d16-c2` | -2.37 to -0.31 %, lower | 12 | -0.95 to +0.94 %, within 2 % | 12 | not slower |
+| `set-d16-c2` | -1.23 to +1.65 %, within 2 % | 6 | | | not slower |
+| `mset-d16-c2` | +0.01 to +1.79 %, higher | 6 | | | not slower |
+| `get-d1-c2` | +0.24 to +2.34 %, higher | 12 | | | not slower |
+| `set-d1-c2` | +0.50 to +2.57 %, higher | 24 | | | not slower |
+| `mset-d1-c2` | +0.20 to +5.33 %, higher | 12 | | | not slower |
+
+`get-d16-c1` had no verdict the second time because the base read against
+itself was off by +0.49 to +2.02 percent. On two server CPUs at depth 1 the
+server was 99 percent busy, and the busiest client 89, 85 and 69 percent for
+GET, SET and MSET (medians).
+
+No piece is slower by the rule, but the rule does not see a cost below its
+resolution. Two readings of GET at depth 16 and one of MSET lie wholly below
+the base, all by less than 2.4 percent. A count of the server's own
+instructions, on 6f30e4f88 (the runtime of ccdffc781, against main at
+434aab346, run 51571395616), found 1.6 to 1.7 percent
+more a request at depth 16 on one CPU: 2,957 against 2,907 for GET, 2,769
+against 2,724 for SET and 12,715 against 12,516 for MSET. So a cost of about
+that size at depth 16 is likely. The higher readings at depth 1 are single
+ones, and no evidence of a speed-up.
+
+The first form of the change (3a6ad40b2) was slower by the rule: GET and SET
+at depth 16 on one CPU read lower in both requests, down to -4.4 percent
+(runs 51519731558 and 51535202507 with their later slices). In the final form
+the ways that wait for the map stand apart from the ordinary take and release
+of one key.
+
+The runs, by request: the nine default pieces 51583103694, 51587909945 and
+51591692000; depth 1 on two CPUs 51581033315, 51586545609 and 51590485176;
+alone, `get-d16-c1` 51600640849 and 51605329884, `get-d16-c2` 51595718581 and
+51601843669, `mset-d16-c1` 51597976856, `set-d16-c1` 51596815681, 51602996023,
+51606508873 and 51609305909, `set-d1-c1` 51599495643, 51604199512, 51607957646
+and 51611263147.
+
+After those readings one part of the runtime changed (267c0af8e): a statement
+that finds a later object held queues its claim at once and spins afterwards,
+where it had spun first. Another thread must hold the object for that, so the
+pieces on two server CPUs were read again, 74ab9683c against main at
+c5285e963, by the same rule:
+
+| Piece | Change in `rps` | Rounds | By the rule |
+|---|---|---|---|
+| `get-d16-c2` | -1.71 to +0.86 %, within 2 % | 6 | not slower |
+| `set-d16-c2` | -1.21 to +0.51 %, within 2 % | 12 | not slower |
+| `mset-d16-c2` | +0.37 to +2.12 %, higher | 6 | not slower |
+| `get-d1-c2` | -0.66 to +1.93 %, within 2 % | 24 | not slower |
+| `set-d1-c2` | +0.03 to +2.19 %, higher | 48 | not slower |
+| `mset-d1-c2` | +0.69 to +2.54 %, higher | 48 | not slower |
+
+At depth 1 the server was 99 percent busy, and the busiest client 85, 85 and
+70 percent for GET, SET and MSET (medians). The pieces on one server CPU were
+not read again: there a take that finds its object free does the same work
+less one look before the lock. The runs: depth 16 51623705199 and 51627464316;
+depth 1 51626127947, 51628545160, 51629838660 and 51631650616.
+
+### The runtime test fails on each removed condition
+
+`driver_service_test.c` was built and run on mutants of `bridge.c`, each
+removing one condition the change rests on, by a temporary workflow on a
+hosted runner (runs
+[45813884231](https://github.com/Ming-Research/Whitefoot/actions/runs/45813884231)
+and [45815096128](https://github.com/Ming-Research/Whitefoot/actions/runs/45815096128),
+the second for the pass mutant, whose first form did not compile). The
+unmutated test passed in both; every mutant failed:
+
+| Mutant | Failing check |
+|---|---|
+| the monitor ignores that the role is alone | `driver_service_test.c:1037`, an alone run is asked to yield |
+| the monitor never asks to yield | `:1062`, no request after 1 ms beside a sleeper |
+| a pass ignores a yield request | `:259`, the requested pass does not suspend |
+| no reap after a yield | `:690`, the due sleep is still pending after the yield |
+| handoff without waiting a monitor period | `:1066`, handed over before the period ended |
+| the handoff claims the current word, not the one it saw | `:980`, a borrowed role is claimed |
+| a return ignores a YIELD word | the test's 30 s guard, in the yield-service phase: the run never gets its driver back |
+| handoff when the role became alone | `:1016`, the alone role is handed over |
+| a borrow refuses a YIELD word | `:649`, a requested role cannot be borrowed |

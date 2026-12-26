@@ -137,6 +137,7 @@ root of a read it makes. -/
 theorem uses_root (bs : List Binder) : ∀ (t w : Term) (x : String), x ∈ Frames.occ t →
     (bs.any fun b => b.var == x) = false → ∃ u ∈ Term.usesIn bs w t, u.root = x
   | .lit .., _, _, h, _ => nomatch h
+  | .flt .., _, _, h, _ => nomatch h
   | .name y, w, x, h, hb => by
     have hy : x = y := List.mem_singleton.1 h
     subst hy
@@ -271,6 +272,7 @@ theorem positionsKept_congr {t : State σ} (hn : t.names = st.names) (hr : t.roo
         (!u.keepPosition σ d req i || (i.readUses u.scope).all fun dep => DepKept st d dep))
     rw [ih, funext hd]
   | .lit .. => rfl
+  | .flt .. => rfl
   | .name _ => rfl
   | .entry _ => rfl
   | .deref _ => rfl
@@ -279,36 +281,42 @@ theorem positionsKept_congr {t : State σ} (hn : t.names = st.names) (hr : t.roo
   | .sub .. => rfl
   | .mul .. => rfl
 
-/-- The point's frame with an environment's integers. -/
-abbrev envAt (st : State σ) (v : SValuation) (a : ArrivalAt σ) (l : List (String × Int)) :
-    RelFrame σ.toRelSetting := { pointFrame σ st v a with bound := l }
+variable {rs : List (RootEntry σ.toRelSetting)}
+
+/-- A frame over an arrival's stores with an environment's integers. -/
+abbrev envAt (a : ArrivalAt σ) (rs : List (RootEntry σ.toRelSetting)) (l : List (String × Int)) :
+    RelFrame σ.toRelSetting := { overRoots a rs with bound := l }
 
 theorem env_lookup (l : List (String × Int)) (x : String) :
-    (envAt st v a l).lookup x = (pointFrame σ st v a).lookup x := rfl
+    (envAt a rs l).lookup x = (overRoots a rs).lookup x := rfl
 
 /-- The root of a name at its entry version, by its content and type. -/
-theorem name_entry (hc : CoversUnder σ st a v) {x r : String} (hx : st.names.lookup x = some r)
+theorem name_entry (D : FrameOf st a v rs) {x r : String} (hx : st.names.lookup x = some r)
     (hr : st.rootVer r = some (entryVerName x)) :
-    (∃ (e : RootEntry σ.toRelSetting), pointEntry σ st v x = some e ∧ argEntry st (evalAll σ v st) x =
+    (∃ (e : RootEntry σ.toRelSetting), (overRoots a rs).lookup x = some e ∧ argEntry st (evalAll σ v st) x =
       some { name := x, root := .binding ([], 0) x, held := e.held, ty := e.ty }) ∨
-      pointEntry σ st v x = none ∧ argEntry st (evalAll σ v st) x = none := by
-  obtain ⟨p, hp, _⟩ := hc.2.2.2.1 (r, entryVerName x) (mem_of_lookup _ hr)
-  have hpl : v.place r = some p := by rw [hc.2.1]; exact hp
-  unfold pointEntry argEntry
-  rw [hx]
-  dsimp only
-  rw [hr, hpl]
-  dsimp only
-  cases contentIn (evalAll σ v st) (entryVerName x) with
-  | none => cases st.tyOf (entryVerName x) <;> exact Or.inr ⟨rfl, rfl⟩
-  | some h =>
-    cases st.tyOf (entryVerName x) with
-    | none => exact Or.inr ⟨rfl, rfl⟩
-    | some ty => exact Or.inl ⟨_, rfl, rfl⟩
+      (overRoots a rs).lookup x = none ∧ argEntry st (evalAll σ v st) x = none := by
+  cases hl : (overRoots a rs).lookup x with
+  | some e =>
+    obtain ⟨r', ver, h1, h2, h3, h4⟩ := D.named x e hl
+    obtain rfl := Option.some.inj (hx.symm.trans h1)
+    obtain rfl := Option.some.inj (hr.symm.trans h2)
+    refine Or.inl ⟨e, rfl, ?_⟩
+    unfold argEntry
+    rw [h3, h4]
+  | none =>
+    refine Or.inr ⟨rfl, ?_⟩
+    unfold argEntry
+    cases hc : contentIn (evalAll σ v st) (entryVerName x) with
+    | none => cases st.tyOf (entryVerName x) <;> rfl
+    | some h =>
+      obtain ⟨e, he⟩ := D.present x r _ h hx hr hc
+      rw [hl] at he
+      cases he
 
-theorem name_good (hc : CoversUnder σ st a v) {d : FormalReads} {dep : ReadUse} (hd : DepKept st d dep = true)
+theorem name_good (D : FrameOf st a v rs) {d : FormalReads} {dep : ReadUse} (hd : DepKept st d dep = true)
     {l : List (String × Int)} (hl : List.lookup dep.root l = none) :
-    NameGood (envAt st v a l) (argFrame st a.entry (evalAll σ v st) d.params) dep.root := by
+    NameGood (envAt a rs l) (argFrame st a.entry (evalAll σ v st) d.params) dep.root := by
   refine ⟨hl, ?_⟩
   rw [env_lookup, arg_lookup]
   unfold DepKept at hd
@@ -316,18 +324,22 @@ theorem name_good (hc : CoversUnder σ st a v) {d : FormalReads} {dep : ReadUse}
   · rw [List.contains_iff_mem.2 hp, Bool.not_true, ite_eq_right Bool.false_ne_true, Bool.and_eq_true, beq_iff_eq] at hd
     obtain ⟨r, hx, hr⟩ := Option.bind_eq_some_iff.1 hd.1
     rw [ite_eq_left hp]
-    rcases name_entry hc hx hr with ⟨e, h1, h2⟩ | ⟨h1, h2⟩
-    · exact Or.inr ⟨e, _, pointFrame_lookup_of hx h1, h2⟩
-    · exact Or.inl ⟨pointFrame_lookup_none h1, h2⟩
+    rcases name_entry D hx hr with ⟨e, h1, h2⟩ | ⟨h1, h2⟩
+    · exact Or.inr ⟨e, _, h1, h2⟩
+    · exact Or.inl ⟨h1, h2⟩
   · have hno : d.params.contains dep.root = false := by
       cases h : d.params.contains dep.root with
       | false => rfl
       | true => exact absurd (List.contains_iff_mem.1 h) hp
     rw [hno, Bool.not_false, ite_eq_left rfl, Bool.and_eq_true] at hd
     rw [ite_eq_right hp]
-    refine Or.inl ⟨pointFrame_lookup_none ?_, rfl⟩
-    unfold pointEntry
-    rw [Option.isNone_iff_eq_none.1 hd.1]
+    refine Or.inl ⟨?_, rfl⟩
+    cases hl : (overRoots a rs).lookup dep.root with
+    | none => rfl
+    | some e =>
+      obtain ⟨r, _, h1, _⟩ := D.named _ e hl
+      rw [Option.isNone_iff_eq_none.1 hd.1] at h1
+      cases h1
 
 /-- What a formal's version at its entry version gives: the capture holds what
 the parameter does, and the version is what the capture selects at entry. -/
@@ -360,14 +372,13 @@ theorem formal_of_known (hw : st.WellFormed = true) {r : String} {d : FormalRead
   rw [he, hn]
   exact CallReads.lookup_of_mem (Extend.noRepeat_iff.1 w.knownNodup) h
 
-theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v) {d : FormalReads}
+theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st a v rs) {d : FormalReads}
     {dep : ReadUse} (hd : DepKept st d dep = true) (hsel : dep.selection = some false)
     (l : List (String × Int)) :
-    RefGood (envAt st v a l) (argFrame st a.entry (evalAll σ v st) d.params) dep := by
+    RefGood (envAt a rs l) (argFrame st a.entry (evalAll σ v st) d.params) dep := by
   intro e ty he hty
   rw [env_lookup] at he
-  have hpe := pointFrame_lookup_some he
-  obtain ⟨_, r, ver, _, hx, hr, _, _, hcn, htv⟩ := pointEntry_spec hpe
+  obtain ⟨r, ver, hx, hr, hcn, htv⟩ := D.named _ e he
   unfold DepKept at hd
   by_cases hp : dep.root ∈ d.params
   · rw [List.contains_iff_mem.2 hp, Bool.not_true, ite_eq_right Bool.false_ne_true, Bool.and_eq_true, beq_iff_eq] at hd
@@ -383,8 +394,8 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
     simp only [Bool.and_eq_true, beq_iff_eq] at hk
     obtain ⟨⟨⟨⟨hpar, hrr⟩, hps⟩, htyp⟩, huse⟩ := hk
     have hf := formal_of_known hw hmem
-    obtain ⟨p, _, hag⟩ := hc.2.2.2.1 (rr, entryVerName rr) (mem_of_lookup _ hrr)
-    dsimp only at hag
+    obtain ⟨p, hpp⟩ := D.formals rr _ hrr (by rw [hf]; rfl)
+    have hag := D.roots rr _ hrr p hpp
     obtain ⟨c, hcap, hparam, hval⟩ := formal_held hag hf
     have hce : c = e.held := by
       rw [hpar, hcn] at hparam
@@ -428,9 +439,11 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
       cases hw' : ownedAt a.entry p with
       | none => rw [hw'] at ho; cases ho
       | some W' =>
-        refine ⟨W', hw', ?_, h2⟩
-        rw [← hw']
-        exact h1
+        refine ⟨W', rfl, ?_, h2⟩
+        first
+          | exact h1
+          | (rw [← hw']; exact h1)
+          | (rw [hw'] at h1; exact h1)
     · rw [hq] at hcapt h1 h2
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true] at hcapt
@@ -445,7 +458,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
         have h3 := (Bool.and_eq_true_iff.1 (ho' q hq)).2
         cases hw' : ownedAt a.entry q with
         | none => rw [hw'] at h3; cases h3
-        | some _ => exact congrArg Option.isSome hw'
+        | some _ => rfl
   · have hno : d.params.contains dep.root = false := by
       cases h : d.params.contains dep.root with
       | false => rfl
@@ -454,12 +467,12 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
     cases hd.1
 
 /-- A kept position whose reads are kept has what `value_kept` asks. -/
-theorem position_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
+theorem position_good (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st a v rs)
     {d : FormalReads} {req : Bool} {u : ReadUse} {l : List (String × Int)}
     (hb : ∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) {i : Term}
     (hk : u.keepPosition σ d req i = true) (hd : ∀ dep ∈ i.readUses u.scope, DepKept st d dep = true) :
-    Good (envAt st v a l) (argFrame st a.entry (evalAll σ v st) d.params) u.scope i.norm i.norm := by
-  refine ⟨RelSubst.normal_normAt false i, fun x hx => ?_, fun dep hdep hsel => ref_good hl hw hc (hd dep hdep) hsel l⟩
+    Good (envAt a rs l) (argFrame st a.entry (evalAll σ v st) d.params) u.scope i.norm i.norm := by
+  refine ⟨RelSubst.normal_normAt false i, fun x hx => ?_, fun dep hdep hsel => ref_good hl hw D (hd dep hdep) hsel l⟩
   have hocc : x ∈ Frames.occ i := by
     have h := hx
     unfold Term.norm at h
@@ -473,38 +486,38 @@ theorem position_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : Cove
     rw [Bool.not_eq_true, Bool.or_eq_false_iff] at h2
     exact h2.2
   obtain ⟨dep, hdep, hroot⟩ := uses_root u.scope i.norm i.norm x hx hscope
-  have h := name_good hc (hd dep hdep) (l := l) (by rw [hroot]; exact hb x hscope)
+  have h := name_good D (hd dep hdep) (l := l) (by rw [hroot]; exact hb x hscope)
   rw [hroot] at h
   exact h
 
 /-- The steps a clause's read takes at the point lie within the steps of the
 formal's region of the same read. -/
-theorem outer_steps (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
+theorem outer_steps (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st a v rs)
     (hkept : ConstantsKept σ.toRelSetting a.entry a.store) {d : FormalReads} {req : Bool} {u : ReadUse}
     {l : List (String × Int)} (hb : ∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) :
     ∀ e : Term, st.positionsKept d req u e = true →
       StepsLe (e.observation (posR (argFrame st a.entry (evalAll σ v st) d.params) (u.keepPosition σ d req)))
-        (e.observation (posE (envAt st v a l)))
+        (e.observation (posE (envAt a rs l)))
   | .deref _, _ => .nil
-  | .field b f, h => stepsLe_append (outer_steps hl hw hc hkept hb b h) (.field f .nil)
-  | .payload b w f, h => stepsLe_append (outer_steps hl hw hc hkept hb b h) (.payload w f .nil)
-  | .measure b m, h => stepsLe_append (outer_steps hl hw hc hkept hb b h) (.measure m)
+  | .field b f, h => stepsLe_append (outer_steps hl hw D hkept hb b h) (.field f .nil)
+  | .payload b w f, h => stepsLe_append (outer_steps hl hw D hkept hb b h) (.payload w f .nil)
+  | .measure b m, h => stepsLe_append (outer_steps hl hw D hkept hb b h) (.measure m)
   | .index b i, h => by
     obtain ⟨h1, h2⟩ := kept_index h
-    refine stepsLe_append (outer_steps hl hw hc hkept hb b h1) ?_
+    refine stepsLe_append (outer_steps hl hw D hkept hb b h1) ?_
     show StepsLe [posR (argFrame st a.entry (evalAll σ v st) d.params) (u.keepPosition σ d req) i]
-      [posE (envAt st v a l) i]
+      [posE (envAt a rs l) i]
     unfold posE
-    cases hz : evalInt σ.toRelSetting (envAt st v a l) i with
+    cases hz : evalInt σ.toRelSetting (envAt a rs l) i with
     | none => exact .missing
     | some z =>
       unfold posR
       cases hk : u.keepPosition σ d req i with
       | false => exact .every z .nil
       | true =>
-        have S : Stores (envAt st v a l) (argFrame st a.entry (evalAll σ v st) d.params) :=
+        have S : Stores (envAt a rs l) (argFrame st a.entry (evalAll σ v st) d.params) :=
           ⟨rfl, rfl, rfl, hkept⟩
-        have h3 := value_kept hl S (position_good hl hw hc hb hk (h2 hk)) (int_norm _ hz)
+        have h3 := value_kept hl S (position_good hl hw D hb hk (h2 hk)) (int_norm _ hz)
         cases hf : evalInt (frz σ) (argFrame st a.entry (evalAll σ v st) d.params) i with
         | none => exact .lost
         | some z' =>
@@ -513,6 +526,7 @@ theorem outer_steps (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : Covers
           cases h4
           exact .index z .nil
   | .lit .., _ => .lost
+  | .flt .., _ => .lost
   | .name _, _ => .lost
   | .entry _, _ => .lost
   | .row .., _ => .lost
@@ -522,7 +536,7 @@ theorem outer_steps (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : Covers
 
 /-- Two contents that agree along a formal's regions agree along a clause's
 read the formal lists with its positions kept. -/
-theorem use_same (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
+theorem use_same (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st a v rs)
     (hkept : ConstantsKept σ.toRelSetting a.entry a.store) {d : FormalReads} {req : Bool} {u b : ReadUse}
     (hb : b ∈ if req = true then d.requirements else d.postconditions) (hs : u.same b = true)
     (hsel : u.selection = some false) (hk : st.positionsKept d req u u.term = true)
@@ -530,11 +544,11 @@ theorem use_same (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
     {idx : String → Option Int} {ty : σ.Ty} {w w' : Option Owned} {projected : Bool}
     (hobs : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
       Listed σ idx o [] ty w w' projected) :
-    Same σ (u.term.observation (posE (envAt st v a l))) [] ty w w' projected := by
+    Same σ (u.term.observation (posE (envAt a rs l))) [] ty w w' projected := by
   obtain ⟨h1, h2, _⟩ := same_parts hs
   have h := hobs _ (region_mem hb (h1.symm.trans hsel))
   rw [region_eq, ← h2, ← keep_same hs] at h
-  exact Frozen.refine hl idx (outer_steps hl hw hc hkept hbound u.term hk) (obs_plain _ (posR_plain _) _)
+  exact Frozen.refine hl idx (outer_steps hl hw D hkept hbound u.term hk) (obs_plain _ (posR_plain _) _)
     [] ty w w' projected h
 
 end Kept
@@ -588,18 +602,18 @@ theorem shell_at {V : Owned} (plain : ∀ m, V ≠ .keyed m) {n : Nat} (hn : V.p
     exact h
 
 theorem contents_self {src : RangeSource} {c : String} (hs : src.projection = some c) (base : Option Place)
-    {b : Place} {es ks : List Place} (hn : es.Nodup) (V : Owned) :
+    {b : Place} {es ks : List Place} (ha : placesApart es = true) (V : Owned) :
     src.contents base (some (.range b es ks)) (some (.range b es ks)) (some V) =
       some (.agg false 0 (shell V es.length)) := by
   obtain ⟨ps, h1, h2⟩ := mapM_some (f := fun i => do
       let some (.inl p) := derefStep (.range b es ks) (.index i) | none
-      src.relative base (some (.range b es ks)) p) (g := fun p => V.at? p) (k := fun i => V.at? [i])
+      src.versionPath base (some (.range b es ks)) p) (g := fun p => V.at? p) (k := fun i => V.at? [i])
     (List.range es.length) (by
       intro i hi
       have hlt : i < es.length := List.mem_range.1 hi
       refine ⟨[i], ?_, rfl⟩
       simp only [derefStep, List.getElem?_eq_getElem hlt, Option.map_some]
-      exact relative_projected hs base hn (List.getElem?_eq_getElem hlt))
+      exact versionPath_projected hs base ha (List.getElem?_eq_getElem hlt))
   unfold RangeSource.contents
   have hlen : derefStep (.range b es ks) .len = some (.inr es.length) := rfl
   simp only [Option.bind_eq_bind, Option.bind_some, hlen]
@@ -710,10 +724,10 @@ theorem same_shell {e : ObservationPath} (hT : ∀ s ∈ e, TermStep s = true) {
 /-- What the reads of a referent need of a content standing for it: each finds
 there what the store holds, and for a range it is a vector of the range's
 length. -/
-def OwnAgrees (st : State σ) (v : SValuation) (a : ArrivalAt σ) (us : List ReadUse) (x : String) (h : Held)
+def OwnAgrees (a : ArrivalAt σ) (rs : List (RootEntry σ.toRelSetting)) (us : List ReadUse) (x : String) (h : Held)
     (target : σ.Ty) (W' : Owned) : Prop :=
   ∀ u ∈ reqs us x false, ∀ W, captureContents a.store h = some W →
-    u.sameObservation σ target (pointFrame σ st v a) W W'
+    u.sameObservation σ target (overRoots a rs) W W'
         (match (generalizing := false) h with | .range .. => true | _ => false) ∧
       ∀ b es ks, h = .range b es ks → ∃ ps : Parts, W' = .agg false 0 ps ∧ ps.length = es.length
 
@@ -722,7 +736,7 @@ the clauses ask for, with its positions kept. -/
 theorem known_own {t : State σ} {m : ReadMap} {x ref tv : String} {tg : RefTarget} {d : FormalReads}
     {us : List ReadUse} (hf : t.formal? tg.root = some d) (hreq : m.requests = some us)
     (hvr : t.versionRead tg.root tg.path = false) (h : t.knownSelection m x ref tg false true tv = true) :
-    d.capture = t.canon ref ∧ ∀ u ∈ reqs us x false, ∃ (req : Bool) (b : ReadUse),
+    d.capture = t.canon ref ∧ (tg.capture == .plain || tg.capture.isRun) = true ∧ ∀ u ∈ reqs us x false, ∃ (req : Bool) (b : ReadUse),
       b ∈ (if req = true then d.requirements else d.postconditions) ∧ u.same b = true ∧
         t.positionsKept d req u u.term = true := by
   unfold State.knownSelection at h
@@ -737,7 +751,9 @@ theorem known_own {t : State σ} {m : ReadMap} {x ref tv : String} {tg : RefTarg
       have hcap : d.capture = t.canon ref := by
         have h2 := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h1).1).2
         exact beq_iff_eq.1 h2
-      refine ⟨hcap, fun u hu => ?_⟩
+      have hkind := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
+        h1).1).1).1).1
+      refine ⟨hcap, hkind, fun u hu => ?_⟩
       have h3 := List.all_eq_true.1 (show (reqs us x false).all _ = true from hall) u hu
       rcases Bool.or_eq_true_iff.1 h3 with h4 | h4
       · obtain ⟨b, hb, h5⟩ := List.any_eq_true.1 h4
@@ -750,6 +766,7 @@ theorem known_own {t : State σ} {m : ReadMap} {x ref tv : String} {tg : RefTarg
 section Own
 
 variable {st s : State σ} {a : ArrivalAt σ} {v : SValuation} {us : List ReadUse}
+  {rs : List (RootEntry σ.toRelSetting)}
 
 /-- An entry version has in every later state the type and the content it had. -/
 theorem entry_same (C : AroundPoint st s v a) {t : State σ} (hst : Grow st t) (hts : Grow t s) (y : String) :
@@ -771,20 +788,18 @@ theorem entry_same (C : AroundPoint st s v a) {t : State σ} (hst : Grow st t) (
 
 /-- **A formal's own whole selection** gives a content each read the clauses
 ask for finds as the store holds it. -/
-theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder σ st a v)
-    (hsrc : ReadSources σ st v a us) (x ver : String) (h : Held) (target : σ.Ty) :
-    OwnOk st s v a.store us x ver h target (OwnAgrees st v a us x h target) := by
+theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a v rs)
+    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store) (x ver : String) (h : Held) (target : σ.Ty) :
+    OwnOk st s v a.store us x ver h target (OwnAgrees a rs us x h target) := by
   intro t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW _ hp hr hb hSA hpath hvr hks
   cases hf : t.formal? tg.root with
   | none => rw [versionRead_none _ hf] at hvr; cases hvr
   | some d =>
-  obtain ⟨hcapture, hlisted⟩ := known_own hf hreq hvr hks
+  obtain ⟨hcapture, hkind, hlisted⟩ := known_own hf hreq hvr hks
   have hf0 : st.formal? tg.root = some d := (hst.kept.formal? _).symm.trans hf
   have hfs : s.formal? tg.root = some d := (hts.kept.formal? _).trans hf
   have hbs : s.tyOf tv = some baseTy := (C.tyOf C.grow (Grow.refl s) (has_of_tyOf hb)).trans hb
-  obtain ⟨p', hp', hV⟩ := C.after _ _ hr
-  rw [hp] at hp'
-  cases hp'
+  have hV := C.after _ _ hr _ hp
   unfold VersionOf at hV
   rw [hfs] at hV
   obtain ⟨h', ty', hh', hty', hcapt, hrest⟩ := hV
@@ -805,28 +820,35 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
   -- Each read the clauses ask for finds in the version what the store holds.
   have hsame : ∀ u ∈ reqs us x false, ∀ l : List (String × Int),
       (∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) →
-      Same σ (u.term.observation (posE (envAt st v a l))) [] baseTy
+      Same σ (u.term.observation (posE (envAt a rs l))) [] baseTy
         (captureContents a.store h) (contentValue (evalAll σ v s) tv) d.mode.isSome := by
     intro u hu l hlk
     obtain ⟨req, b, hb', hs, hk⟩ := hlisted u hu
     obtain ⟨hmem, _, hsel⟩ := mem_reqs.1 hu
     rw [positionsKept_congr hst.kept.names hst.kept.roots hst.kept.known
       (fun y => (entry_same C hst hts y).1)] at hk
-    exact use_same hl C.wf hc (hsrc u hmem).1 hb' hs hsel hk hlk hregions
+    exact use_same hl C.wf D (hkept (List.ne_nil_of_mem hmem)) hb' hs hsel hk hlk hregions
   have observe : ∀ {W' : Owned} {projected : Bool}, target = baseTy →
       (∀ u ∈ reqs us x false, ∀ l : List (String × Int),
         (∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) →
-        Same σ (u.term.observation (posE (envAt st v a l))) [] baseTy (some W) (some W') projected) →
-      ∀ u ∈ reqs us x false, u.sameObservation σ target (pointFrame σ st v a) W W' projected := by
+        Same σ (u.term.observation (posE (envAt a rs l))) [] baseTy (some W) (some W') projected) →
+      ∀ u ∈ reqs us x false, u.sameObservation σ target (overRoots a rs) W W' projected := by
     rintro W' projected rfl hall u hu
     unfold ReadUse.sameObservation
-    refine binders_intro u.scope (pointFrame σ st v a) fun l hlk => ?_
+    refine binders_intro u.scope (overRoots a rs) fun l hlk => ?_
     have h1 := hall u hu l fun x hx => hlk x hx rfl
     exact ⟨List.all_eq_true.2 h1.2, h1.1⟩
   cases h with
   | owned _ => unfold captureTyped at hcapt; cases hcapt
   | ref q =>
-    obtain ⟨hplaincap, ⟨ty1, hpt, hsty⟩, _⟩ := hSA
+    have hSA : tg.capture = .plain ∧ ∃ ty', pathTy σ baseTy tg.path = some ty' ∧ σ.sameTy target ty' = true := by
+      have hrun := hSA.ref_kind
+      rw [hrun, Bool.or_false, beq_iff_eq] at hkind
+      rcases hSA with ⟨h1, h2, _⟩ | ⟨h1, _⟩ | ⟨_, _, _, _, h1, _⟩
+      · exact ⟨h1, h2⟩
+      · rw [hkind] at h1; cases h1
+      · rw [hkind] at h1; cases h1
+    obtain ⟨hplaincap, ty1, hpt, hsty⟩ := hSA
     rw [hpath] at hpt
     have hty1 : baseTy = ty1 := Option.some.inj hpt
     subst hty1
@@ -852,7 +874,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
         rw [Option.isNone_iff_eq_none.1 hcapt.1.1]
         rfl
       rw [hmode] at hsame
-      refine ⟨V, fun u hu W1 hW1 => ?_, fun _ => ⟨?_, ?_⟩, fun hne => absurd hplaincap hne⟩
+      refine ⟨V, fun u hu W1 hW1 => ?_, fun _ => ⟨?_, ?_⟩, fun hne => by rw [hplaincap] at hne; cases hne⟩
       · rw [hW] at hW1
         cases hW1
         exact ⟨observe htb hsame u hu, fun _ _ _ h => nomatch h⟩
@@ -876,15 +898,36 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
     rw [hv, hmode] at hsame
     have hW0 : W = projectRange a.store es := (Option.some.inj hW).symm
     subst hW0
-    refine ⟨.agg false 0 (shell V es.length), fun u hu W1 hW1 => ?_, fun hp => absurd hp hnotplain, fun _ => ?_⟩
+    refine ⟨.agg false 0 (shell V es.length), fun u hu W1 hW1 => ?_, fun hp => (by rw [hnotplain] at hp; cases hp), fun _ => ?_⟩
     · have hW1' : W1 = projectRange a.store es := (Option.some.inj hW1).symm
       subst hW1'
       refine ⟨observe htb (fun u hu l hlk => ?_) u hu, fun b' es' ks' he => ?_⟩
-      · exact same_shell (obs_steps _ (posE_term (E := envAt st v a l)) _) hcount (hsame u hu l hlk)
+      · exact same_shell (obs_steps _ (posE_term (E := envAt a rs l)) _) hcount (hsame u hu l hlk)
       · cases he
         exact ⟨_, rfl, shell_length V _⟩
     · rw [hv, C.projectionOf, hproj, Option.bind_some, hcapture, hcap]
-      exact contents_self rfl _ hnodup V
+      refine contents_self rfl _ ?_ V
+      unfold captureTyped at hcapt
+      simp only [Bool.and_eq_true] at hcapt
+      exact hcapt.1.2
+
+/-- The same, with what the root is. -/
+theorem own_formal (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a v rs)
+    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store) {x r ver : String} (hx : st.names.lookup x = some r)
+    (hv : st.rootVer r = some ver) (h : Held) (target : σ.Ty) :
+    OwnOk st s v a.store us x ver h target
+      (fun W' => OwnAgrees a rs us x h target W' ∧ st.selectsFormal x = true) := by
+  intro t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW htg hp hr hb hSA hpath hvr hks
+  obtain ⟨W', h1, h2⟩ := own_ok hl C D hkept x ver h target t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW
+    htg hp hr hb hSA hpath hvr hks
+  refine ⟨W', ⟨h1, ?_⟩, h2⟩
+  have hf : (st.formal? tg.root).isSome = true := by
+    cases hf : t.formal? tg.root with
+    | none => rw [versionRead_none _ hf] at hvr; cases hvr
+    | some d => rw [(hst.kept.formal? _).symm.trans hf]; rfl
+  unfold State.selectsFormal
+  rw [hx, Option.bind_some, hv]
+  exact List.any_eq_true.2 ⟨tg, htg, hf⟩
 
 end Own
 
@@ -893,13 +936,14 @@ end Own
 section Statement
 
 variable {st t : State σ} {a : ArrivalAt σ} {v : SValuation} {xs : List String} {ev : String → Option String}
-  {us : List ReadUse} {m : ReadMap}
+  {us : List ReadUse} {m : ReadMap} {rs : List (RootEntry σ.toRelSetting)}
 
 /-- What the map gives a name: a value of the content and the type the point's
 frame holds. -/
-structure NameValue (st t : State σ) (v : SValuation) (a : ArrivalAt σ) (x y : String) : Prop where
+structure NameValue (st t : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (rs : List (RootEntry σ.toRelSetting)) (x y : String) : Prop where
   value : ∃ (r ver : String) (e e' : RootEntry σ.toRelSetting), st.names.lookup x = some r ∧
-    st.rootVer r = some ver ∧ (pointFrame σ st v a).lookup x = some e ∧ typedHeld σ e.held e.ty = true ∧
+    st.rootVer r = some ver ∧ (overRoots a rs).lookup x = some e ∧ typedHeld σ e.held e.ty = true ∧
     st.tyOf ver = some e.ty ∧ contentIn (evalAll σ v t) y = contentIn (evalAll σ v st) ver ∧
     (frameOf σ t (evalAll σ v t) a.entry a.store a.history).lookup y = some e' ∧ e'.held = e.held ∧
     e'.ty = e.ty ∧ MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y
@@ -913,19 +957,77 @@ theorem mapped_value (hw : t.WellFormed = true) {n : SNode σ} (hn : n ∈ t.nod
   · rw [tyOf_of_mem (wf_parts hw).1 hn, h3]
   · rw [hc, h2]
 
+/-- A selection of a place that is no range is mapped to a value of the
+referent's type, where the root it selects is no formal's. -/
+theorem mapped_typed {s : State σ} {S : Bool → Store} {u : ReadUse} {b : Bool} {y : String}
+    {h : Held} {target : σ.Ty} {P : Bool → Owned → Prop} {W : Owned} (hs : u.selection = some b)
+    (hy : u.mapped m = some y) (M : Mapped s v S m u.root h target P) (hlen0 : m.length u.root = none)
+    (hW : captureContents (S b) h = some W)
+    (hty : (∀ b' es ks, h ≠ .range b' es ks) → typedHeld σ (.owned W) target = true) (hP : ∀ b' W', ¬ P b' W') :
+    ∃ W' ty, Holds1 s v y W' ty ∧ typedHeld σ (.owned W') ty = true := by
+  obtain ⟨y0, h0, hcase⟩ := mapped_selection hs hy
+  obtain ⟨range, hrange, hcur, hent, hlen⟩ := M
+  have hyy : y = y0 := by
+    rcases hcase with ⟨_, h1⟩ | ⟨z, h1, _⟩
+    · exact h1
+    · rw [hlen0] at h1
+      cases h1
+  have hsome : (m.deref u.root).isSome = true ∨ (m.entryDeref u.root).isSome = true := by
+    cases b with
+    | false => exact Or.inl (by rw [show m.deref u.root = some y0 from h0]; rfl)
+    | true => exact Or.inr (by rw [show m.entryDeref u.root = some y0 from h0]; rfl)
+  have hno : ∀ b' es ks, h ≠ .range b' es ks := by
+    rintro b' es ks rfl
+    obtain ⟨z, hz, _⟩ := hlen hsome
+    rw [hlen0] at hz
+    cases hz
+  have hr : range = false := by
+    cases range with
+    | false => rfl
+    | true =>
+      obtain ⟨_, _, _, he⟩ := hrange.1 rfl
+      exact absurd he (hno _ _ _)
+  subst hr
+  have hWW : readW S h b = W := by
+    unfold readW
+    rw [hW]
+    rfl
+  rw [hyy]
+  have hleg : ∃ W', (W' = readW S h b ∨ P b W') ∧ Holds1 s v y0 W' target := by
+    cases b with
+    | false =>
+      rcases hcur y0 h0 with ⟨h1, _⟩ | ⟨W', h1, h2⟩
+      · cases h1
+      · exact ⟨W', h1, h2⟩
+    | true =>
+      rcases hent y0 h0 with ⟨h1, _⟩ | ⟨W', h1, h2⟩
+      · cases h1
+      · exact ⟨W', h1, h2⟩
+  obtain ⟨W', h1 | h1, h2⟩ := hleg
+  · refine ⟨W', target, h2, ?_⟩
+    rw [h1, hWW]
+    exact hty hno
+  · exact absurd h1 (hP _ _)
+
 /-- What the values made for a point's reads give, of the state and the map
 they end in. A use whose root is none of the names is mapped to no value. -/
-theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
-    (hc : CoversUnder σ st a v) (hheld : HeldAt σ st a xs) (hsrc : ReadSources σ st v a us)
+theorem values_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
+    (D : FrameOf st a v rs)
+    (hheld : ∀ x ∈ xs, ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
+      ∃ e, (overRoots a rs).lookup x = some e)
+    (hsrc : FrameSources σ st v (overRoots a rs) us)
+    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
     (hr : st.valuesFor xs ev (some us) = (t, m))
-    (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
-    CoversUnder σ t a v ∧
-    (∀ x y, m.name x = some y → NameValue st t v a x y) ∧
+    (hown : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h) :
+    (Grow st t ∧ t.WellFormed = true ∧ ∀ fact ∈ t.facts, fact ∈ st.facts ∨ TypeFactHolds t v fact) ∧
+    (∀ x y, m.name x = some y → NameValue st t v a rs x y) ∧
     (∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
-        u.Agrees σ m (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
-    ∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
-      ReadMapAgrees σ m s (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history) := by
+        u.Agrees σ m (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
+    (∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
+      ReadMapAgrees σ m s (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
+    ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → m.length u.root = none →
+      st.selectsFormal u.root = false → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true := by
   have hwf := Extend.wellFormed_iff.1 hw
   have hinv := Extend.valuesFor_inv hl hwf xs ev (some us)
   rw [hr] at hinv
@@ -940,48 +1042,37 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
   have G : Grow st t := g.grow
   have hreq : m.requests = some us := g.requests
   have hin : InputsOf st t m.inputs := g.own st (Grow.refl st) (InputsOf.nil _ _)
-  have howni : ∀ i ∈ m.inputs, v.own i.name = i.content σ (pointFrame σ st v a) := fun i hi =>
+  have howni : ∀ i ∈ m.inputs, v.own i.name = i.content σ (overRoots a rs) := fun i hi =>
     hown _ _ (batch_lookup hin _ hi)
-  have hA := roots_grow hw hwt G.mem G.kept.roots G.kept.known G.kept.names G.kept.entry hc
-  have hroots : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
-      RootAgreement t (evalAll σ v t) a.entry a.store r ver p := by
-    intro r ver hv
-    have hm : (r, ver) ∈ t.roots := by
-      rw [G.kept.roots]
-      exact mem_of_lookup _ hv
-    obtain ⟨p, hp, h⟩ := hA _ hm
-    exact ⟨p, by rw [hc.2.1]; exact hp, h⟩
-  have hafter : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
-      VersionOf t (evalAll σ v t) a.entry a.store r ver p false := by
-    intro r ver hv
-    obtain ⟨p, hp, h⟩ := hroots r ver hv
-    exact ⟨p, hp, versionOf_of_agreement hl h⟩
+  have hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
+      RootAgreement t (evalAll σ v t) a.entry a.store r ver p := fun r ver hv p hp =>
+    rootAgreement_grow v hw hwt G.mem G.kept.entry (formal?_of_eq G.kept.known G.kept.names r)
+      (mem_of_lookup _ hv) (D.roots r ver hv p hp)
+  have hafter : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
+      VersionOf t (evalAll σ v t) a.entry a.store r ver p false :=
+    fun r ver hv p hp => versionOf_of_agreement hl (hroots r ver hv p hp)
   have C : AroundPoint st t v a := by
     refine ⟨hw, hwt, G, fun _ h => h, Nat.le_refl _, rfl, G.kept.names, G.kept.known,
       fun y hy => content_cases v hw hwt G.mem (Or.inl hy), rfl, rfl, fun _ => rfl, hafter, hafter, ?_⟩
     intro r ver baseTy c hv hty hproj
-    obtain ⟨p, _, hag⟩ := hc.2.2.2.1 (r, ver) (mem_of_lookup _ hv)
-    exact formal_base hl hw hag hproj hty
-  have J := names_value (P := fun x h target W' => OwnAgrees st v a us x h target W') (R := us) hl C hroots hev
+    obtain ⟨d, hd, _⟩ := projection_formal hproj
+    obtain ⟨p, hp⟩ := D.formals r ver hv (by rw [hd]; rfl)
+    exact formal_base hl hw (D.roots r ver hv p hp) hproj hty
+  have J := names_value (P := fun x h target W' => OwnAgrees a rs us x h target W' ∧ st.selectsFormal x = true)
+    (R := us) hl C hroots hev
     xs.eraseDups st m0 (eraseDups_nodup _ xs (Nat.le_refl _))
     (fun x hx r ver hx' hv => by
-      obtain ⟨h, ty, N⟩ := nameFacts_of hw hc hheld (List.mem_eraseDups.1 hx) hx' hv
+      obtain ⟨h, ty, N⟩ := nameFacts_of hw D (hheld x (List.mem_eraseDups.1 hx) r ver hx' hv) hx' hv
       refine ⟨h, ty, N, ?_⟩
       rcases selFacts_of hsrc N with h1 | ⟨target, h1, h2⟩
       · exact Or.inl h1
-      · exact Or.inr ⟨target, h1, h2, own_ok hl C hc hsrc x ver h target⟩)
+      · exact Or.inr ⟨target, h1, h2, own_formal hl C D hkept hx' hv h target⟩)
     (Grow.refl st) h0 rfl (fun _ _ => ⟨rfl, rfl, rfl⟩) (by rw [hfold]; exact Grow.refl t)
     (by rw [hfold]; exact howni)
   rw [hfold] at J
   obtain ⟨j1, j2, j3⟩ := J
-  -- The state covers the arrival.
-  have hcover : CoversUnder σ t a v := by
-    refine kept_covers hw hwt G.mem G.kept (fun fact hf => ?_) hc
-    rcases j1 fact hf with h | ⟨n, hn, ⟨sv, hk⟩, hcn, hsn⟩
-    · exact Or.inl h
-    · exact Or.inr (typeFact_true hl hwt a hn hk hcn hsn)
   -- The names.
-  have hname : ∀ x y, m.name x = some y → NameValue st t v a x y := by
+  have hname : ∀ x y, m.name x = some y → NameValue st t v a rs x y := by
     intro x y hy
     by_cases hx : x ∈ xs.eraseDups
     · by_cases hres : ∃ r ver, st.names.lookup x = some r ∧ st.rootVer r = some ver
@@ -1001,9 +1092,64 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
       rw [h2] at hy
       cases hy
   -- The reads.
+  have hselected : ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → ∃ e ty W,
+      (overRoots a rs).lookup u.root = some e ∧ σ.refValid (overRoots a rs).history e.root = true ∧
+      σ.referent e.ty = some ty ∧
+      captureContents (if b then (overRoots a rs).entry else (overRoots a rs).now) e.held = some W ∧
+      (match e.held with
+       | .ref _ _ => typedHeld σ (.owned W) ty = true
+       | .range b' es _ => es.Nodup ∧ (∀ p ∈ es, b'.covers p = true) ∧
+          (∀ p ∈ es, ((if b then (overRoots a rs).entry else (overRoots a rs).now).get? p).isSome =
+            (ownedAt (if b then (overRoots a rs).entry else (overRoots a rs).now) p).isSome) ∧
+          (σ.element ty).isSome = true ∧
+          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
+       | _ => False) ∧
+      underBinders σ.toRelSetting (fun env =>
+        (observePath σ (fun _ => none) (u.term.observation fun t =>
+          ((evalInt σ.toRelSetting env t).map ObservationStep.index).getD .missing) [] ty (some W)
+          (match e.held with | .range .. => true | _ => false)).all
+            (fun p => p.support || p.typed) = true) (overRoots a rs) u.scope ∧
+      captureContents (legStore a b) e.held = some W ∧
+      Mapped t v (legStore a) m u.root e.held ty
+        (fun b W' => b = false ∧ OwnAgrees a rs us u.root e.held ty W' ∧ st.selectsFormal u.root = true) := by
+    intro u hu b y hsel hy
+    obtain ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind⟩ := available_selection hsel (hsrc.2 u hu).1
+    obtain ⟨r, ver, hx, hv, _, _⟩ := D.named _ e he
+    have hux : u.root ∈ xs.eraseDups := by
+      by_cases hux : u.root ∈ xs.eraseDups
+      · exact hux
+      · exfalso
+        obtain ⟨_, o1, o2, _⟩ := g.other _ hux
+        obtain ⟨y0, h0, _⟩ := mapped_selection hsel hy
+        cases b with
+        | false =>
+          have h1 : m.deref u.root = some y0 := h0
+          have h2 : m.deref u.root = none := o1
+          rw [h2] at h1
+          cases h1
+        | true =>
+          have h1 : m.entryDeref u.root = some y0 := h0
+          have h2 : m.entryDeref u.root = none := o2
+          rw [h2] at h1
+          cases h1
+    obtain ⟨h, ty0, N, _, hM⟩ := j3 u.root hux r ver hx hv
+    obtain ⟨e0, he0, heh, het⟩ := N.entry
+    rw [he] at he0
+    cases he0
+    subst heh
+    subst het
+    rcases hM with hidle | ⟨target, htarget, _, M⟩
+    · have h1 := mem_reqs.2 ⟨hu, rfl, hsel⟩
+      rw [hidle b] at h1
+      cases h1
+    · rw [hty] at htarget
+      cases htarget
+      have hW1 : captureContents (legStore a b) e.held = some W := by
+        cases b <;> exact hW
+      exact ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind, hW1, M⟩
   have huse : ∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
-        u.Agrees σ m (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history) := by
+        u.Agrees σ m (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history) := by
     intro u hu y hy
     cases hsel : u.selection with
     | none =>
@@ -1018,56 +1164,34 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
       rw [hsel, hy]
       exact ⟨e, e', h1, h3, h4, h5, h2⟩
     | some b =>
-      obtain ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind⟩ := available_selection hsel (hsrc u hu).2.1
-      obtain ⟨_, r, ver, _, hx, hv, _, _, _, _⟩ := pointEntry_spec (pointFrame_lookup_some he)
-      have hux : u.root ∈ xs.eraseDups := by
-        by_cases hux : u.root ∈ xs.eraseDups
-        · exact hux
-        · exfalso
-          obtain ⟨_, o1, o2, _⟩ := g.other _ hux
-          obtain ⟨y0, h0, _⟩ := mapped_selection hsel hy
-          cases b with
-          | false =>
-            have h1 : m.deref u.root = some y0 := h0
-            have h2 : m.deref u.root = none := o1
-            rw [h2] at h1
-            cases h1
-          | true =>
-            have h1 : m.entryDeref u.root = some y0 := h0
-            have h2 : m.entryDeref u.root = none := o2
-            rw [h2] at h1
-            cases h1
-      obtain ⟨h, ty0, N, _, hM⟩ := j3 u.root hux r ver hx hv
-      obtain ⟨e0, he0, heh, het⟩ := N.entry
-      rw [he] at he0
-      cases he0
-      subst heh
-      subst het
-      rcases hM with hidle | ⟨target, htarget, _, M⟩
-      · have h1 := mem_reqs.2 ⟨hu, rfl, hsel⟩
-        rw [hidle b] at h1
-        cases h1
-      · rw [hty] at htarget
-        cases htarget
-        have hW1 : captureContents (legStore a b) e.held = some W := by
-          cases b <;> exact hW
-        have hP : ∀ W', (b = false ∧ OwnAgrees st v a us u.root e.held ty W') →
-            u.sameObservation σ ty (pointFrame σ st v a) W W'
-                (match (generalizing := false) e.held with | .range .. => true | _ => false) ∧
-              ∀ b' es ks, e.held = .range b' es ks → ∃ ps : Parts, W' = .agg false 0 ps ∧ ps.length = es.length := by
-          rintro W' ⟨rfl, h1⟩
-          exact h1 u (mem_reqs.2 ⟨hu, rfl, hsel⟩) W hW1
-        obtain ⟨e', h4, h5⟩ := selection_agrees (S := legStore a) (target := ty) hwt hreq hu hsel hy hW1
-          (by cases b <;> exact hmatch) hbind M hP a.entry a.store a.history
-        obtain ⟨W1, ty1, ⟨n, hn, hnn, _, sv, hk⟩, hcn⟩ := mapped_holds hreq hu hsel hy M
-        subst hnn
-        obtain ⟨_, _, _, _, h6⟩ := mapped_value hwt hn hk hcn a.entry a.store a.history
-        refine ⟨h6, ?_⟩
-        unfold ReadUse.Agrees
-        rw [hsel, hy]
-        refine ⟨e, ty, e', he, hvalid, hty, h4, ?_⟩
-        cases b <;> exact h5
-  refine ⟨hcover, hname, huse, fun s body avoid hsub hbody => ⟨rfl, rfl, fun u hu => ?_⟩⟩
+      obtain ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind, hW1, M⟩ := hselected u hu b y hsel hy
+      have hP : ∀ W', (b = false ∧ OwnAgrees a rs us u.root e.held ty W' ∧ st.selectsFormal u.root = true) →
+          u.sameObservation σ ty (overRoots a rs) W W'
+              (match (generalizing := false) e.held with | .range .. => true | _ => false) ∧
+            ∀ b' es ks, e.held = .range b' es ks → ∃ ps : Parts, W' = .agg false 0 ps ∧ ps.length = es.length := by
+        rintro W' ⟨rfl, h1, _⟩
+        exact h1 u (mem_reqs.2 ⟨hu, rfl, hsel⟩) W hW1
+      obtain ⟨e', h4, h5⟩ := selection_agrees (S := legStore a) (target := ty) hwt hreq hu hsel hy hW1
+        (by cases b <;> exact hmatch) hbind M hP a.entry a.store a.history
+      obtain ⟨W1, ty1, ⟨n, hn, hnn, _, sv, hk⟩, hcn⟩ := mapped_holds hreq hu hsel hy M
+      subst hnn
+      obtain ⟨_, _, _, _, h6⟩ := mapped_value hwt hn hk hcn a.entry a.store a.history
+      refine ⟨h6, ?_⟩
+      unfold ReadUse.Agrees
+      rw [hsel, hy]
+      refine ⟨e, ty, e', he, hvalid, hty, h4, ?_⟩
+      cases b <;> exact h5
+  refine ⟨⟨G, hwt, j1⟩, hname, huse, fun s body avoid hsub hbody => ⟨rfl, rfl, fun u hu => ?_⟩,
+    fun u hu b y hsel hy hlen hformal => ?_⟩
+  rotate_left
+  · obtain ⟨e, ty, W, _, _, _, _, hmatch, _, hW1, M⟩ := hselected u hu b y hsel hy
+    refine mapped_typed hsel hy M hlen hW1 (fun hno => ?_) fun b' W' h => ?_
+    · cases hh : e.held with
+      | owned w => rw [hh] at hmatch; exact hmatch.elim
+      | ref p ks => rw [hh] at hmatch; exact hmatch
+      | range b' es ks => exact absurd hh (hno b' es ks)
+    · rw [hformal] at h
+      cases h.2.2
   cases hy : u.mapped m with
   | some y => exact (huse u (hsub hu) y hy).2
   | none =>
@@ -1082,9 +1206,13 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
         cases hq : st.names.lookup u.root with
         | none => rfl
         | some _ => rw [hq] at h1; cases h1
-      refine ⟨hconst, pointFrame_lookup_none ?_, ?_, rfl, rfl⟩
-      · unfold pointEntry
-        rw [hnames]
+      refine ⟨hconst, ?_, ?_, rfl, rfl⟩
+      · cases hq : (overRoots a rs).lookup u.root with
+        | none => rfl
+        | some e =>
+          obtain ⟨_, _, h1, _⟩ := D.named _ e hq
+          rw [hnames] at h1
+          cases h1
       · rw [frame_lookup _ _ _ _ (wf_parts hwt).1]
         cases hq : t.has u.root with
         | true =>
@@ -1093,6 +1221,41 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
           rw [← he, Option.isNone_iff_eq_none.1 h1] at hconst
           cases hconst
         | false => rw [node?_none_of_has hq]; rfl
+
+/-- At an arrival the state covers, the values made for the reads of its
+point keep it covered. -/
+theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
+    (hc : CoversUnder σ st a v) (hheld : HeldAt σ st a xs) (hsrc : ReadSources σ st v a us)
+    (hr : st.valuesFor xs ev (some us) = (t, m))
+    (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
+    CoversUnder σ t a v ∧
+    (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots x y) ∧
+    (∀ u ∈ us, ∀ y, u.mapped m = some y →
+      MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
+        u.Agrees σ m (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
+    ∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
+      ReadMapAgrees σ m s (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history) := by
+  obtain ⟨⟨G, hwt, j1⟩, h2, h3, h4, _⟩ := values_of hl hw hev (frameOf_of_covers hc) (fun x hx r ver hxr hv => by
+      have h1 := List.all_eq_true.1 hheld x hx
+      obtain ⟨p, hp, hag⟩ := hc.2.2.2.1 (r, ver) (mem_of_lookup _ hv)
+      rw [hxr] at h1
+      dsimp only at h1 hp hag
+      rw [hv, hp] at h1
+      dsimp only at h1
+      cases hs : a.store.get? p with
+      | none => simp [hs] at h1
+      | some h =>
+        unfold RootAgreement at hag
+        rw [formal?_of_name hxr] at hag
+        exact (frameOf_of_covers hc).present x r ver h hxr hv (hag.1.symm.trans hs))
+    (frameSources_of_covers hc hsrc)
+    (fun hne => by
+      obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ hne
+      exact (hsrc u hu).1) hr hown
+  refine ⟨kept_covers hw hwt G.mem G.kept (fun fact hf => ?_) hc, h2, h3, h4⟩
+  rcases j1 fact hf with h | ⟨n, hn, ⟨sv, hk⟩, hcn, hsn⟩
+  · exact Or.inl h
+  · exact Or.inr (typeFact_true hl hwt a hn hk hcn hsn)
 
 end Statement
 

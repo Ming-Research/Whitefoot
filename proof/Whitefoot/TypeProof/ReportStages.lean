@@ -182,7 +182,7 @@ private theorem initializerStages (sc : NameScope) (inv : Inventory) :
   have ok := TypingState.resolveStages (TCtx.of sc inv) none c
   generalize Id.run ((resolveCallee (TCtx.of sc inv) none c).run {}) = pair at ok ⊢
   obtain ⟨found, st⟩ := pair
-  repeat' first | exact ok | stage_step
+  repeat' first | exact ok | exact .inr rfl | stage_step
 
 private theorem boundStages (sc : NameScope) (inv : Inventory) (d : DeclView) :
     Stages (applicationBoundFaults sc inv d) := by
@@ -232,6 +232,14 @@ private theorem constReportStages (inv : Inventory) (ds : List (Modules.FileId �
     exact cons (const2Stage _ _ h) empty
   · exact empty
 
+private theorem paramStages (sc : NameScope) : Stages (constParamFaults sc) := by
+  refine flat _ fun g y hy => ?_
+  dsimp only at hy
+  repeat' split at hy
+  all_goals first
+    | (obtain rfl := List.mem_singleton.mp hy; exact .inr rfl)
+    | exact absurd hy List.not_mem_nil
+
 theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (inv : Inventory) (ds : List (ModId × Modules.FileId × DeclView)) (order : Modules.FileId → Nat) :
     Stages (moduleChecks pr l3 p m inv ds order).staged := by
@@ -241,7 +249,7 @@ theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : 
     obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp hx
     obtain ⟨⟨sc, d⟩, _, rfl⟩ := List.mem_map.mp ha
     revert hx
-    refine append (append ?_ ?_) ?_ x
+    refine append (append (append ?_ ?_) ?_) (paramStages sc) x
     · exact argumentStages sc _ _ (TypingState.declarationOutputs sc _).1
     · exact flat _ fun a y hy => .inr (a.faultStage y hy)
     · exact mapped _ fun _ => .inr rfl

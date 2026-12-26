@@ -19,10 +19,98 @@ open Writes
 
 variable {σ : StateSetting}
 
-/-- Whether two contents are alike as far as an observed part reads them. -/
+/-- Whether two contents are alike as far as an observed part reads them: of
+the length an element is looked up by, both admit the position or neither
+does. -/
 def Alike (A B : Option Owned) (part : ObservedPart) : Prop :=
-  (∀ y : Path, y <+: part.path → shapeAt A y = shapeAt B y) ∧
-    (part.prefixOnly = false → (A.bind fun x => x.at? part.path) = B.bind fun x => x.at? part.path)
+  (∀ y : Path, y <+: part.path → (part.lookup.isSome = true → y ≠ part.path) → shapeAt A y = shapeAt B y) ∧
+    (part.lookup = none → part.prefixOnly = false →
+      (A.bind fun x => x.at? part.path) = B.bind fun x => x.at? part.path) ∧
+    ∀ z b, part.lookup = some (z, b) →
+      lengthAdmits (A.bind fun x => x.at? part.path) z = lengthAdmits (B.bind fun x => x.at? part.path) z
+
+theorem Alike.symm {A B : Option Owned} {part : ObservedPart} (h : Alike A B part) : Alike B A part :=
+  ⟨fun y hy hn => (h.1 y hy hn).symm, fun hl hp => (h.2.1 hl hp).symm, fun z b hl => (h.2.2 z b hl).symm⟩
+
+theorem not_marked {part : ObservedPart} (hl : part.lookup = none) {P : Prop} (h : part.lookup.isSome = true) : P := by
+  rw [hl] at h
+  cases h
+
+theorem alike_of_partAlike {A B : Option Owned} {part : ObservedPart} (h : partAlike A B part = true) :
+    Alike A B part := by
+  unfold partAlike at h
+  rw [Bool.and_eq_true] at h
+  obtain ⟨h1, h2⟩ := h
+  have strict : ∀ y : Path, y <+: part.path → y ≠ part.path → shapeAt A y = shapeAt B y := by
+    intro y hy he
+    have hlt : y.length < part.path.length := by
+      rcases Nat.lt_or_ge y.length part.path.length with h3 | h3
+      · exact h3
+      · exact absurd (hy.eq_of_length (Nat.le_antisymm hy.length_le h3)) he
+    have h3 : (Kernel.shapeAt A (part.path.take y.length) == Kernel.shapeAt B (part.path.take y.length)) = true :=
+      List.all_eq_true.1 h1 y.length (List.mem_range.2 hlt)
+    rw [← List.prefix_iff_eq_take.1 hy] at h3
+    exact beq_iff_eq.1 h3
+  cases hl : part.lookup with
+  | some k =>
+    obtain ⟨z, b⟩ := k
+    rw [hl] at h2
+    refine ⟨fun y hy hn => strict y hy (hn (by rw [hl]; rfl)), fun h => ?_, fun z' b' h => ?_⟩
+    · rw [hl] at h
+      cases h
+    · rw [hl] at h
+      cases h
+      exact beq_iff_eq.1 h2
+  | none =>
+    rw [hl] at h2
+    have hv : part.prefixOnly = false → (A.bind fun x => x.at? part.path) = B.bind fun x => x.at? part.path := by
+      intro hp
+      dsimp only at h2
+      rw [hp] at h2
+      exact of_decide_eq_true h2
+    refine ⟨fun y hy _ => ?_, fun _ => hv, fun z b h => ?_⟩
+    · by_cases he : y = part.path
+      · rw [he]
+        cases hp : part.prefixOnly with
+        | true =>
+          dsimp only at h2
+          rw [hp] at h2
+          exact beq_iff_eq.1 h2
+        | false =>
+          unfold Kernel.shapeAt
+          rw [hv hp]
+      · exact strict y hy he
+    · rw [hl] at h
+      cases h
+
+/-- A value with parts is no length. -/
+theorem admits_shape {w : Owned} {x : Path} (h : (Kernel.shapeAt (some w) x).join.isSome = true) (z : Int) :
+    lengthAdmits (w.at? x) z = false := by
+  unfold Kernel.shapeAt at h
+  rw [Option.bind_some] at h
+  cases hx : w.at? x with
+  | none => rfl
+  | some v =>
+    rw [hx] at h
+    cases v with
+    | agg _ _ _ => rfl
+    | keyed _ => rfl
+    | _ => cases h
+
+/-- Nothing lies below a length. -/
+theorem admits_above {w v : Owned} {x t : Path} (h : w.at? (x ++ t) = some v) (ht : t ≠ []) (z : Int) :
+    lengthAdmits (w.at? x) z = false := by
+  rw [rel_at?_append] at h
+  cases hx : w.at? x with
+  | none => rfl
+  | some y =>
+    rw [hx] at h
+    cases y with
+    | int _ _ _ =>
+      cases t with
+      | nil => exact absurd rfl ht
+      | cons k t => simp [Owned.at?] at h
+    | _ => rfl
 
 theorem shape_parts {a b : Owned} (h : a.shape = b.shape) : a.tag? = b.tag? ∧ a.partCount = b.partCount := by
   cases a <;> cases b <;> simp_all [Owned.shape, Owned.tag?, Owned.partCount]
@@ -45,18 +133,19 @@ theorem words_alike (laws : StateLaws σ) {A B : Option Owned} {base : Path} {ty
     (H : ∀ x ∈ layoutWords σ false base ty (some a) q, Alike A B x) :
     SameLayout σ ty a b q ∧ layoutWords σ false base ty (some b) q = layoutWords σ false base ty (some a) q := by
   rw [layoutWords_list] at H
-  have hv : ∀ p ∈ layoutPaths σ ty a q, a.at? p = b.at? p := by
+  obtain ⟨hl, hw⟩ := layout_listed laws (shape_parts hs).1 (shape_parts hs).2 (q := q) (ty := ty) (b := b) (a := a) (by
     intro p hp
-    have h := (H _ (List.mem_map.2 ⟨p, hp, rfl⟩)).2 rfl
-    dsimp only at h
-    rw [at_append, at_append, hA, hB] at h
-    exact h
-  have hl := laws.layout_stable ty a b q (shape_parts hs).1 (shape_parts hs).2 hv
-  refine ⟨hl, ?_⟩
-  rw [layoutWords_list, layoutWords_list, ← hl.1]
-  apply List.map_congr_left
-  intro p hp
-  rw [hv p hp]
+    obtain ⟨_, g1, g2⟩ := H _ (List.mem_map.2 ⟨p, hp, rfl⟩)
+    dsimp only at g1 g2
+    rw [at_append, at_append, hA, hB] at g1 g2
+    cases h0 : lookupOf σ ty a q p with
+    | none =>
+      have hv : a.at? p = b.at? p := g1 h0 rfl
+      exact ⟨(lookupOf_same laws ty b a q p hv.symm).trans h0, listedValue_same laws ty b a q p hv.symm⟩
+    | some k =>
+      rw [← h0]
+      exact lookupOf_admits laws ty a b q p h0 (g2 k.1 k.2 h0))
+  exact ⟨hl, hw base⟩
 
 /-- One index of a value, at the content under it. -/
 theorem index_alike (laws : StateLaws σ) (i : String → Option Int) {o : ObservationPath} {A B : Option Owned}
@@ -101,13 +190,13 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
   | nil =>
     intro base ty A B H
     rw [observe_nil] at H
-    have h := (H _ List.mem_cons_self).2 rfl
+    have h := (H _ List.mem_cons_self).2.1 rfl rfl
     dsimp only at h
     rw [h]
   | cons s o ih =>
     intro base ty A B H
-    obtain ⟨part, hm, r, hr⟩ := observe_head i (s :: o) base ty (A.bind fun x => x.at? base)
-    have hsh : shapeAt A base = shapeAt B base := (H part hm).1 base ⟨r, hr.symm⟩
+    obtain ⟨part, hm, hl, r, hr⟩ := observe_head i (s :: o) base ty (A.bind fun x => x.at? base)
+    have hsh : shapeAt A base = shapeAt B base := (H part hm).1 base ⟨r, hr.symm⟩ (not_marked hl)
     unfold shapeAt at hsh
     have under : ∀ (q : Path) (el : σ.Ty),
         (∀ part ∈ observePath σ i o (base ++ q) el ((A.bind fun x => x.at? base).bind fun x => x.at? q) false,
@@ -118,7 +207,7 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
       rw [← at_append] at h
       rw [← at_append, ← at_append]
       exact ih (base ++ q) el h
-    clear hm hr
+    clear hm hr hl
     cases hA : (A.bind fun x => x.at? base) with
     | none =>
       rw [hA] at hsh
@@ -199,10 +288,10 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
               rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf] at H
               rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf, observe_payload i u f o base ty e.2 e.1 vs _ hv hf, ht]
               by_cases hc : (((some a).bind Owned.tag?).isSome && indexIn u vs == (some a).bind Owned.tag?) = true
-              · rw [if_pos hc] at H
-                rw [if_pos hc, if_pos hc]
+              · rw [ite_eq_left hc] at H
+                rw [ite_eq_left hc, ite_eq_left hc]
                 exact congrArg (List.cons _) (under' [e.1] e.2 fun part hp => H part (List.mem_cons_of_mem _ hp))
-              · rw [if_neg hc, if_neg hc]
+              · rw [ite_eq_right hc, ite_eq_right hc]
         | measure m =>
           rw [observe_measure] at H
           rw [observe_measure, observe_measure]
@@ -260,7 +349,7 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
     rw [observe_elements i [] ty el a he, observe_elements i [] ty el b he, ← hcount]
     apply List.map_congr_left
     intro k hk
-    have h := (H _ (List.mem_map.2 ⟨k, hk, rfl⟩) (List.cons_ne_nil _ _)).2 rfl
+    have h := (H _ (List.mem_map.2 ⟨k, hk, rfl⟩) (List.cons_ne_nil _ _)).2.1 rfl rfl
     have h' : a.at? [k] = b.at? [k] := h
     rw [h']
   | cons s o =>
@@ -271,11 +360,11 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
       rw [observe_slot i z o [] ty el a he] at h
       rw [observe_slot i z o [] ty el a he, observe_slot i z o [] ty el b he, ← hcount]
       by_cases hc : 0 ≤ z ∧ z.toNat < a.partCount
-      · rw [if_pos hc] at h
-        rw [if_pos hc]
+      · rw [ite_eq_left hc] at h
+        rw [ite_eq_left hc]
         dsimp only at h ⊢
         exact congrArg (List.cons _) (under o z.toNat el fun part hp => h part (List.mem_cons_of_mem _ hp))
-      · rw [if_neg hc]
+      · rw [ite_eq_right hc]
     have hoffsets : ∀ l : Option (List Nat), (∀ part ∈ offsetsPart σ i o [] ty a true l, part.path ≠ [] →
         Alike (some a) (some b) part) → offsetsPart σ i o [] ty b true l = offsetsPart σ i o [] ty a true l := by
       intro l hl
@@ -305,7 +394,7 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
         | some e =>
           have hn : (((some a).bind Owned.tag?).isSome && indexIn u vs == (some a).bind Owned.tag?) = false :=
             hpay a u f vs e.1 e.2 hv hf
-          simp only [hn, Bool.false_eq_true, if_false]
+          simp only [hn, Bool.false_eq_true, ↓reduceIte]
     | measure m =>
       rw [observe_measure_range, observe_measure_range, hcount]
     | index z => exact hindex z H

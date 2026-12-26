@@ -2,7 +2,7 @@
 //! clause "when G:" judged where it is read, a family instantiated at the
 //! values the problem compares its value with, a routed postcondition
 //! judged under its variant, a range goal left open without a bound, and a row
-//! silent where the theory step refutes its point with no split.
+//! silent where the theory step refutes its point with no case tried.
 
 use super::super::super::derive::literal::{Lin, Literal};
 use super::super::super::number::Num;
@@ -422,8 +422,8 @@ fn a_range_clause_goal_without_a_bound_is_open() {
 }
 
 /// [OP-17, OP-18] under the one derivation a row publishes nothing at a
-/// point whose facts the theory step refutes with no split, and publishes
-/// at a point contradictory only through a case split [STATE-1].
+/// point whose facts the theory step refutes with no case tried, and publishes
+/// at a point contradictory only through a trial of cases [STATE-1].
 #[test]
 fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split() {
     let cases = [
@@ -441,7 +441,7 @@ fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split
             assert_eq!(answer_of(kept, sources, RecordKind::IntegerDomain).outcome, Outcome::Proved);
             let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
             let (whole, _) = derive::contradictory(state, at).expect("the state forms");
-            let (no_split, _) = derive::contradictory_with_no_split(state, at).expect("the state forms");
+            let (no_split, _) = derive::contradictory_with_no_case(state, at).expect("the state forms");
             assert_eq!(
                 (whole, no_split),
                 (true, !published),
@@ -512,8 +512,9 @@ fn a_constant_domain_conjunct_leaves_the_first_conjunct_not_derived() {
 }
 
 /// [DER-1] joins that share their inputs have many more paths than values;
-/// the facts a routed exit takes from the checked results they reach grow
-/// with the values, and so does the work of naming the payload below them.
+/// the facts of the checked results they reach, held at the routed exit and
+/// taken by it, grow with the joins and not with the paths, and so does the
+/// work of naming the payload below them.
 #[test]
 fn checked_facts_of_shared_joins_grow_with_the_values() {
     let count = |joins: usize| {
@@ -527,12 +528,18 @@ fn checked_facts_of_shared_joins_grow_with_the_values() {
         let mut state = form.state().expect("the state forms");
         let mut derivation = super::Scripted::all(Outcome::Proved);
         form.sources(&mut state, &mut derivation).expect("the sources form");
-        let facts = derivation.judged.iter().map(|(_, goal)| goal.assuming.len()).max().unwrap_or(0);
+        let (exit, taken) = derivation
+            .judged
+            .iter()
+            .map(|(point, goal)| (*point, goal.assuming.len()))
+            .max_by_key(|(_, taken)| *taken)
+            .expect("the exit is judged");
+        let facts = taken + state.facts(exit).expect("the exit's facts").len();
         (facts, state.joined_paths_formed)
     };
     let (counts, formed): (Vec<_>, Vec<_>) = [6, 12, 18, 24, 30].map(count).into_iter().unzip();
     assert!(counts[0] > 1, "the exit takes facts: {counts:?}");
-    assert!(counts.iter().all(|facts| *facts <= counts[0] + 30), "{counts:?}");
+    assert!(counts[4] <= 5 * counts[0], "five times the joins: {counts:?}");
     assert!(formed[0] > 0, "the exit names a payload below the joins: {formed:?}");
     // Every six joins more add the same work.
     let added = formed.windows(2).map(|pair| pair[1] - pair[0]).collect::<Vec<_>>();
@@ -671,6 +678,71 @@ fn a_named_constant_s_field_read_is_the_integer_it_holds() {
             let answer = answer_of(kept, sources, RecordKind::ConversionDomain);
             let expected = if defined { Outcome::Proved } else { Outcome::Refuted };
             assert_eq!(answer.outcome, expected, "a field holding {length}: {answer:?}");
+        });
+    }
+}
+
+/// A function of the body `statements`, which takes the last value of a shared
+/// object's window.
+fn takes_back(statements: &str) -> String {
+    format!(
+        "struct Queue {{\n  chunks: Box<Slots<u64>>;\n}}\n\nfn probe(queue: Shared<Queue>) -> result: u64 pure waits {{\n{statements}}}\n"
+    )
+}
+
+/// [STATE-3, SHARE-2] the state an atomic statement holds is a place whose
+/// parts keep their values from one read to the next: a length tested in the
+/// block, or by the guard [STATE-2], is the length `take_back` requires to be
+/// positive. Without the test, and where an earlier statement on the object
+/// made it, the requirement is not proved.
+#[test]
+fn a_length_below_the_state_an_atomic_statement_holds_is_one_value() {
+    const TAKE: &str = "let last = take_back(window: &state^.chunks.inner);";
+    for (statements, proved) in [
+        (
+            format!("  atomic state = &queue {{\n    if state^.chunks.inner.len > 0_u64 {{\n      {TAKE}\n      return last;\n    }}\n  }}\n  return 0_u64;\n"),
+            true,
+        ),
+        (
+            format!("  atomic state = &queue when state^.chunks.inner.len > 0_u64 {{\n    {TAKE}\n    return last;\n  }}\n"),
+            true,
+        ),
+        (
+            format!("  atomic state = &queue {{\n    {TAKE}\n    return last;\n  }}\n"),
+            false,
+        ),
+        (
+            format!("  let seen = False();\n  atomic state = &queue {{\n    set seen = state^.chunks.inner.len > 0_u64;\n  }}\n  atomic state = &queue {{\n    if seen {{\n      {TAKE}\n      return last;\n    }}\n  }}\n  return 0_u64;\n"),
+            false,
+        ),
+    ] {
+        with_sources_of(&takes_back(&statements), "probe", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+            if proved {
+                assert_eq!(answer.outcome, Outcome::Proved, "{statements}{answer:?}");
+            } else {
+                assert!(matches!(answer.outcome, Outcome::Open { .. }), "{statements}{answer:?}");
+            }
+        });
+    }
+}
+
+/// [STATE-2, INV-2] each invariant the type of the state an atomic statement
+/// holds carries is a fact where its block begins, of the state as it is
+/// there: a value written into the state before the call is not bounded by it.
+#[test]
+fn the_invariants_of_the_state_an_atomic_statement_holds_are_facts_at_its_entry() {
+    for (write, proved) in [("", true), ("    set c^.n = given;\n", false)] {
+        let source = format!(
+            "struct Tally {{\n  n: u64;\n  invariant few(tally): tally.n <= 9_u64;\n}}\n\nfn few(value: u64) -> result: unit pure contract {{\n  requires value <= 9_u64;\n}} {{\n  return unit;\n}}\n\nfn probe(tally: Shared<Tally>, given: u64) -> result: u64 pure waits {{\n  atomic c = &tally {{\n{write}    few(value: c^.n);\n  }}\n  return 0_u64;\n}}\n"
+        );
+        with_sources_of(&source, "probe", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+            if proved {
+                assert_eq!(answer.outcome, Outcome::Proved, "{answer:?}");
+            } else {
+                assert!(matches!(answer.outcome, Outcome::Open { .. }), "{answer:?}");
+            }
         });
     }
 }

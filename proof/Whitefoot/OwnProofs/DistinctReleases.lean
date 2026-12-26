@@ -9,7 +9,9 @@ Each move out of a field releases siblings at different depths and
 the owner itself. The owner then stays dead through the exit. The
 other releases name live owners or event-specific temporaries.
 Compare the places selected in the store after the row, before any
-pending release. Selection here needs no assumption of occupancy.
+pending release. Selection here needs no assumption of occupancy. No
+place in the list is the place of an earlier release or lies under it
+(`releasesOrdered`), so no release takes the value of a later one.
 -/
 
 namespace Kernel
@@ -17,7 +19,7 @@ namespace ExitPlaces
 
 variable {Ty : Type}
 
-structure Site (Ty : Type) where
+structure ReleaseSite (Ty : Type) where
   tc : TypeCells Ty
   val : Valuation
   store : Store
@@ -25,15 +27,25 @@ structure Site (Ty : Type) where
 
 abbrev Release (Ty : Type) := Loc Ty × Ty
 
-def Site.picks (d : Site Ty) (r : Release Ty) (q : Place) :=
+def ReleaseSite.picks (d : ReleaseSite Ty) (r : Release Ty) (q : Place) :=
   concretizesB d.tc d.val d.store d.act r.1 q = true
 
-/-- A list with pairwise separate selections and a bound on where they lie. -/
-structure Separate (d : Site Ty) (rs : List (Release Ty)) (P : Place → Prop) : Prop where
-  apart : rs.Pairwise fun r s => ∀ q, d.picks r q → d.picks s q → False
+/-- A list none of whose selections is an earlier one or lies under it, and a
+bound on where they lie. -/
+structure Separate (d : ReleaseSite Ty) (rs : List (Release Ty)) (P : Place → Prop) : Prop where
+  apart : rs.Pairwise fun r s => ∀ q q', d.picks r q → d.picks s q' → q.covers q' = false
   bound : ∀ r ∈ rs, ∀ q, d.picks r q → P q
 
-variable {d : Site Ty} {rs ss : List (Release Ty)} {P Q U : Place → Prop}
+variable {d : ReleaseSite Ty} {rs ss : List (Release Ty)} {P Q U : Place → Prop}
+
+theorem covers_root {q q' : Place} (h : q.covers q' = true) : q'.root = q.root :=
+  beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).1
+
+theorem covers_path {q q' : Place} (h : q.covers q' = true) : q.path <+: q'.path :=
+  List.isPrefixOf_iff_prefix.mp (Bool.and_eq_true_iff.mp h).2
+
+theorem covers_self (q : Place) : q.covers q = true := by
+  simp [Place.covers, List.isPrefixOf_iff_prefix]
 
 theorem Separate.nil : Separate d [] P := ⟨.nil, by simp⟩
 
@@ -45,18 +57,25 @@ theorem Separate.weaken (h : Separate d rs P) (f : ∀ q, P q → Q q) : Separat
   ⟨h.apart, fun r hr q hq => f q (h.bound r hr q hq)⟩
 
 theorem Separate.append (h : Separate d rs P) (g : Separate d ss Q)
-    (disj : ∀ q, P q → Q q → False) (left : ∀ q, P q → U q) (right : ∀ q, Q q → U q) :
+    (disj : ∀ q q', P q → Q q' → q.covers q' = false) (left : ∀ q, P q → U q) (right : ∀ q, Q q → U q) :
     Separate d (rs ++ ss) U := by
   refine ⟨List.pairwise_append.mpr ⟨h.apart, g.apart, ?_⟩, ?_⟩
-  · exact fun r hr s hs q hq hq' => disj q (h.bound r hr q hq) (g.bound s hs q hq')
+  · exact fun r hr s hs q q' hq hq' => disj q q' (h.bound r hr q hq) (g.bound s hs q' hq')
   · intro r hr q hq
     rcases List.mem_append.mp hr with hm | hm
     · exact left q (h.bound r hm q hq)
     · exact right q (g.bound r hm q hq)
 
+/-- Selections with separate roots are separate. -/
+theorem Separate.roots (h : Separate d rs P) (g : Separate d ss Q)
+    (same : ∀ q q', q'.root = q.root → P q → P q') (disj : ∀ q, P q → Q q → False)
+    (left : ∀ q, P q → U q) (right : ∀ q, Q q → U q) : Separate d (rs ++ ss) U :=
+  h.append g (fun q q' hq hq' => Bool.eq_false_iff.mpr fun c => disj q' (same q q' (covers_root c) hq) hq') left right
+
 /-- Put the recursive releases at the moved field's position. Only the
 order of the recursive releases relative to the later siblings changes. -/
-theorem Separate.insertAt (h : Separate d (rs ++ ss) P) (i : Nat) :
+theorem Separate.insertAt (h : Separate d (rs ++ ss) P) (i : Nat)
+    (back : ∀ s ∈ ss, ∀ r ∈ rs, ∀ q q', d.picks s q → d.picks r q' → q.covers q' = false) :
     Separate d (rs.take i ++ ss ++ rs.drop i) P := by
   obtain ⟨siblings, inner, apart⟩ := List.pairwise_append.mp h.apart
   rw [← List.take_append_drop i rs] at siblings
@@ -66,7 +85,7 @@ theorem Separate.insertAt (h : Separate d (rs ++ ss) P) (i : Nat) :
   · intro r hr s hs
     rcases List.mem_append.mp hr with hl | hi
     · exact across r hl s hs
-    · exact fun q hq hq' => apart s (List.mem_of_mem_drop hs) r hi q hq' hq
+    · exact back r hi s (List.mem_of_mem_drop hs)
   · intro r hr
     refine h.bound r ?_
     rcases List.mem_append.mp hr with hl | ht
@@ -78,7 +97,7 @@ when some indices produce no release. -/
 theorem indexed {α : Type} {xs : List α} {f : α → Option (Release Ty)}
     (hn : xs.Nodup) (atIndex : α → Place → Prop)
     (hits : ∀ i ∈ xs, ∀ r, f i = some r → ∀ q, d.picks r q → P q ∧ atIndex i q)
-    (inj : ∀ i j q, atIndex i q → atIndex j q → i = j) :
+    (inj : ∀ i j q q', atIndex i q → atIndex j q' → q.covers q' = true → i = j) :
     Separate d (xs.filterMap f) P := by
   constructor
   · induction xs with
@@ -91,10 +110,11 @@ theorem indexed {α : Type} {xs : List α} {f : α → Option (Release Ty)}
       | none => exact tail
       | some r =>
         refine List.pairwise_cons.mpr ⟨?_, tail⟩
-        intro s hs q hq hq'
+        intro s hs q q' hq hq'
         obtain ⟨j, hj, hj'⟩ := List.mem_filterMap.mp hs
-        have eq := inj i j q (hits i (by simp) r he q hq).2
-          (hits j (List.mem_cons_of_mem _ hj) s hj' q hq').2
+        refine Bool.eq_false_iff.mpr fun over => ?_
+        have eq := inj i j q q' (hits i (by simp) r he q hq).2
+          (hits j (List.mem_cons_of_mem _ hj) s hj' q' hq').2 over
         exact hi (eq ▸ hj)
   · intro r hr q hq
     obtain ⟨i, hi, he⟩ := List.mem_filterMap.mp hr
@@ -102,11 +122,11 @@ theorem indexed {α : Type} {xs : List α} {f : α → Option (Release Ty)}
 
 theorem binding {x : String} {t : Ty} {q : Place}
     (h : d.picks (bindingLoc x, t) q) : q = Place.binding d.act x := by
-  simpa [Site.picks, bindingLoc, concretizesB, concretize, rootSel, Sel.places] using h
+  simpa [ReleaseSite.picks, bindingLoc, concretizesB, concretize, rootSel, Sel.places] using h
 
 /-! ## The siblings of one moved field -/
 
-def AtPath (d : Site Ty) (x : String) (pre : List (StepR Ty)) (p : Place) :=
+def AtPath (d : ReleaseSite Ty) (x : String) (pre : List (StepR Ty)) (p : Place) :=
   concretize d.tc d.val d.store d.act ⟨.binding x, pre⟩ = some (.one p)
 
 theorem AtPath.next {x : String} {pre : List (StepR Ty)} {p : Place} (h : AtPath d x pre p)
@@ -115,38 +135,62 @@ theorem AtPath.next {x : String} {pre : List (StepR Ty)} {p : Place} (h : AtPath
   unfold AtPath concretize at h ⊢
   simp only [List.foldl_append, h, List.foldl_cons, Option.bind_some, hs, List.foldl_nil]
 
-def NextLevel (p q : Place) := q.root = p.root ∧ q.path.length = p.path.length + 1
+/-- A part of `p` other than its `i`-th. -/
+def Sibling (p : Place) (i : Nat) (q : Place) := ∃ j, j ≠ i ∧ q = p.below [j]
 
-def Deeper (p q : Place) := q.root = p.root ∧ p.path.length < q.path.length
+/-- A place strictly under `p`. -/
+def Deeper (p q : Place) := q.root = p.root ∧ p.path <+: q.path ∧ p.path.length < q.path.length
+
+theorem Sibling.deeper {p q : Place} {i : Nat} (h : Sibling p i q) : Deeper p q := by
+  obtain ⟨j, _, rfl⟩ := h
+  exact ⟨rfl, List.prefix_append _ _, by simp [Place.below]⟩
 
 theorem children {x : String} {pre : List (StepR Ty)} {p : Place} (hp : AtPath d x pre p)
     (fs : List Ty) (i : Nat) (step : Nat → StepR Ty)
     (hs : ∀ j, selStep d.tc d.val d.store (.one p) (step j) = some (.one (p.below [j]))) :
     Separate d ((List.range fs.length).filterMap fun k =>
       if k == i then none else (fs[k]?).map fun t =>
-        (Loc.path ⟨.binding x, pre ++ [step k]⟩, t)) (NextLevel p) := by
+        (Loc.path ⟨.binding x, pre ++ [step k]⟩, t)) (Sibling p i) := by
   apply indexed List.nodup_range (fun j q => q = p.below [j])
   · intro j _ r hr q hq
     split at hr
     · contradiction
+    rename_i other
     obtain ⟨t, _, rfl⟩ := Option.map_eq_some_iff.mp hr
     have h := hp.next (hs j)
     unfold AtPath at h
     have eq : q = p.below [j] := by
-      simpa [Site.picks, concretizesB, h, Sel.places] using hq
-    exact ⟨by simp [eq, NextLevel, Place.below], eq⟩
-  · intro j k q hj hk
-    simpa [Place.below] using congrArg Place.path (hj.symm.trans hk)
+      simpa [ReleaseSite.picks, concretizesB, h, Sel.places] using hq
+    exact ⟨⟨j, by simpa using other, eq⟩, eq⟩
+  · intro j k q q' hj hk over
+    have within := covers_path over
+    rw [hj, hk] at within
+    have same := within.eq_of_length (by simp [Place.below])
+    simpa [Place.below] using same
 
-theorem levels {p : Place} {i : Nat} (h : Separate d rs (NextLevel p))
+theorem levels {p : Place} {i : Nat} (h : Separate d rs (Sibling p i))
     (g : Separate d ss (Deeper (p.below [i]))) : Separate d (rs ++ ss) (Deeper p) := by
   apply h.append g
-  · intro q he hl
-    simp only [Deeper, Place.below, List.length_append, List.length_singleton, he.2] at hl
-    exact Nat.lt_irrefl _ hl.2
-  · exact fun _ hq => ⟨hq.1, hq.2.symm ▸ Nat.lt_succ_self _⟩
+  · rintro q q' ⟨j, ne, rfl⟩ hl
+    refine Bool.eq_false_iff.mpr fun over => ne ?_
+    have same := (List.prefix_of_prefix_length_le (covers_path over) hl.2.1 (by simp [Place.below])).eq_of_length
+      (by simp [Place.below])
+    simpa [Place.below] using same
+  · exact fun _ hq => hq.deeper
   · intro q hq
-    exact ⟨hq.1, Nat.lt_trans (by simp [Place.below]) hq.2⟩
+    exact ⟨hq.1, (List.prefix_append _ _).trans hq.2.1, Nat.lt_trans (by simp [Place.below]) hq.2.2⟩
+
+/-- No place strictly under the moved part covers one of its siblings. -/
+theorem levels_back {p : Place} {i : Nat} (h : Separate d rs (Sibling p i))
+    (g : Separate d ss (Deeper (p.below [i]))) :
+    ∀ s ∈ ss, ∀ r ∈ rs, ∀ q q', d.picks s q → d.picks r q' → q.covers q' = false := by
+  intro s hs r hr q q' hq hq'
+  refine Bool.eq_false_iff.mpr fun over => ?_
+  have long := (g.bound s hs q hq).2.2
+  obtain ⟨j, _, rfl⟩ := h.bound r hr q' hq'
+  have short := (covers_path over).length_le
+  simp [Place.below] at long short
+  omega
 
 /-- At one depth the indices distinguish the releases. Every recursive
 release is strictly deeper, even if two fields have the same type. -/
@@ -161,26 +205,25 @@ theorem descendants (c : Ctx Ty) (x : String) (t : Ty) (pre steps : List (StepR 
     have tail := fun (w : Ty) (i : Nat)
         (h : selStep d.tc d.val d.store (.one p) s = some (.one (p.below [i]))) =>
       ih w _ _ (hp.next h) (fun h => hn (List.mem_cons_of_mem _ h)) hs.2
-    have next : ∀ rs, Separate d rs (NextLevel p) → Separate d rs (Deeper p) := by
-      intro rs h
-      exact h.weaken fun q hq => ⟨hq.1, by rw [hq.2]; exact Nat.lt_succ_self _⟩
+    have next : ∀ rs i, Separate d rs (Sibling p i) → Separate d rs (Deeper p) :=
+      fun rs i h => h.weaken fun q hq => hq.deeper
     cases s with
     | deref => exact absurd List.mem_cons_self hn
     | field i =>
       have h := children hp (c.tc.fields t) i StepR.field (fun _ => rfl)
       cases hw : stepTy c.tc t (.field i) <;> simp only [siblingReleases.go, hw]
-      · exact next _ h
-      · exact (levels h (tail _ i rfl)).insertAt i
+      · exact next _ _ h
+      · exact (levels h (tail _ i rfl)).insertAt i (levels_back h (tail _ i rfl))
     | payload v i =>
       have h := children hp (((c.tc.variants t)[v]?).getD []) i (StepR.payload v) (fun _ => rfl)
       cases hw : stepTy c.tc t (.payload v i) <;> simp only [siblingReleases.go, hw]
-      · exact next _ h
-      · exact (levels h (tail _ i rfl)).insertAt i
+      · exact next _ _ h
+      · exact (levels h (tail _ i rfl)).insertAt i (levels_back h (tail _ i rfl))
     | measure i =>
       cases hw : stepTy c.tc t (.measure i) <;>
         simp only [siblingReleases.go, hw, List.take_zero, List.drop_zero, List.append_nil]
       · exact Separate.nil
-      · exact levels Separate.nil (tail _ i rfl)
+      · exact levels (Separate.nil (P := Sibling p i)) (tail _ i rfl)
     | _ => simp [StepR.isSlot] at hs
 
 
@@ -201,8 +244,11 @@ theorem sourceNames {prog : OwnProgram Ty} {b : Body Ty} (h : namesFormed prog =
     have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp h b hb)).2
     simpa using List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
 
-def From (d : Site Ty) (q : Place) (x : String) :=
+def From (d : ReleaseSite Ty) (q : Place) (x : String) :=
   q.root = .binding d.act x ∧ machineName x = false
+
+theorem From.move {q q' : Place} {x : String} (r : q'.root = q.root) (h : From d q x) : From d q' x :=
+  ⟨r.trans h.1, h.2⟩
 
 theorem From.unique {q : Place} {x y : String} (hx : From d q x) (hy : From d q y) : x = y :=
   (Root.binding.inj (hx.1.symm.trans hy.1)).2
@@ -213,7 +259,7 @@ def protectedMove (ws : List String) : Leaf Ty → Bool
   | .use ⟨.binding x, _ :: _⟩ .move => !ws.contains x
   | _ => true
 
-structure Uses (d : Site Ty) (ws : List String) (a b : AState Ty) (rs : List (Release Ty)) : Prop where
+structure Uses (d : ReleaseSite Ty) (ws : List String) (a b : AState Ty) (rs : List (Release Ty)) : Prop where
   sub : ∀ x ∈ b.live, x ∈ a.live
   parts : Separate d rs fun q => ∃ x, From d q x ∧ x ∈ a.live ∧ x ∉ b.live ∧ x ∉ ws
 
@@ -223,7 +269,8 @@ theorem Uses.same : Uses d ws a a [] := ⟨fun _ h => h, .nil⟩
 
 theorem Uses.append (h : Uses d ws a b rs) (g : Uses d ws b z ss) :
     Uses d ws a z (rs ++ ss) := by
-  refine ⟨fun x hx => h.sub x (g.sub x hx), h.parts.append g.parts ?_ ?_ ?_⟩
+  refine ⟨fun x hx => h.sub x (g.sub x hx), h.parts.roots g.parts
+    (fun _ _ r ⟨x, hx, rest⟩ => ⟨x, hx.move r, rest⟩) ?_ ?_ ?_⟩
   · rintro q ⟨x, hx, _, hn, _⟩ ⟨y, hy, hm, _⟩
     exact hn (hx.unique hy ▸ hm)
   · rintro q ⟨x, hx, hm, hn, hw⟩
@@ -269,7 +316,8 @@ theorem moved (ha : Good a) (names : SourceNames c.body) (p : RPlace Ty)
       have hl : y ∈ a.live := by
         by_cases hy : y ∈ a.live
         · exact hy
-        unfold accessRejection at hok
+        replace hok := access_placed hok
+        unfold placeRejection at hok
         split at hok <;> simp [holder, deadUseRejection, hroot, hy] at hok
       simp only [consumeEffect, siblingReleases, hroot]
       refine ⟨fun _ hm => List.mem_of_mem_erase hm, ?_⟩
@@ -291,7 +339,11 @@ theorem moved (ha : Good a) (names : SourceNames c.body) (p : RPlace Ty)
           Separate.one fun _ hq => binding hq
         have ordinary := names y (by simp [decl])
         exact sub.append shell
-          (fun _ hq eq => Nat.lt_irrefl _ (eq ▸ hq.2))
+          (fun q q' hq eq => Bool.eq_false_iff.mpr fun over => by
+            have long := hq.2.2
+            have short := (covers_path over).length_le
+            rw [eq] at short
+            exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le long short))
           (fun _ hq => ⟨y, ⟨hq.1, ordinary⟩, hl, dead, fresh⟩)
           (fun _ eq => ⟨y, ⟨congrArg Place.root eq, ordinary⟩, hl, dead, fresh⟩)
 
@@ -433,11 +485,11 @@ theorem call (names : SourceNames c.body) (ha : Good a)
 end ExitPlaces
 namespace ExitPlaces
 
-variable {Ty : Type} {d : Site Ty} {k : Nat}
+variable {Ty : Type} {d : ReleaseSite Ty} {k : Nat}
 
 def TempName (k : Nat) (x : String) := x = tempName "old" k ∨ ∃ i, x = coverName k i
 
-def Temp (d : Site Ty) (k : Nat) (q : Place) := ∃ x, q.root = .binding d.act x ∧ TempName k x
+def Temp (d : ReleaseSite Ty) (k : Nat) (q : Place) := ∃ x, q.root = .binding d.act x ∧ TempName k x
 
 theorem TempName.reserved {x : String} (h : TempName k x) : machineName x = true := by
   have dollar (s : String) : machineName ("$" ++ s) = true := by
@@ -512,8 +564,9 @@ theorem covered (l : Leaf Ty) (cov : List Nat) (fs : List Ty)
       obtain ⟨t, _, rfl⟩ := Option.map_eq_some_iff.mp hr
       have eq := binding hq
       exact ⟨⟨_, congrArg Place.root eq, .inr ⟨i, rfl⟩⟩, eq⟩
-    · intro i j q ei ej
-      have he := (Root.binding.inj (congrArg Place.root (ei.symm.trans ej))).2
+    · intro i j q q' ei ej over
+      have he := (Root.binding.inj ((congrArg Place.root ei).symm.trans ((covers_root over).symm.trans
+        (congrArg Place.root ej)))).2
       exact Nat.repr_inj.mp ((String.append_right_inj ("$" ++ ("cov" ++ toString k ++ "_"))).mp he)
   · exact .nil
 
@@ -522,10 +575,10 @@ theorem covered (l : Leaf Ty) (cov : List Nat) (fs : List Ty)
 
 variable {a b s : AState Ty} {now later : List String} {rs ts : List (Release Ty)}
 
-def Here (d : Site Ty) (k : Nat) (a b : AState Ty) (later : List String) (q : Place) :=
+def Here (d : ReleaseSite Ty) (k : Nat) (a b : AState Ty) (later : List String) (q : Place) :=
   (∃ x, From d q x ∧ x ∈ a.live ∧ x ∉ b.live ∧ x ∉ later) ∨ Temp d k q
 
-structure EventParts (d : Site Ty) (k : Nat) (a b : AState Ty) (now later : List String)
+structure EventParts (d : ReleaseSite Ty) (k : Nat) (a b : AState Ty) (now later : List String)
     (rs : List (Release Ty)) : Prop where
   adds : Adds a b now
   parts : Separate d rs (Here d k a b later)
@@ -537,7 +590,7 @@ theorem Uses.finish (h : Uses d (now ++ later) a s rs) (adds : Adds s b now)
   constructor
   · intro x hx
     exact (adds x hx).imp_left (h.sub x)
-  apply h.parts.append temps
+  apply h.parts.roots temps (fun _ _ r ⟨x, hx, rest⟩ => ⟨x, hx.move r, rest⟩)
   · rintro q ⟨x, hx, _⟩ ht
     exact ht.not_source hx
   · rintro q ⟨x, hx, hm, hd, hw⟩
@@ -731,10 +784,11 @@ theorem exit (body : Body Ty) (names : SourceNames body) (a : AState Ty)
         have eq := binding hq
         exact ⟨⟨x, ⟨congrArg Place.root eq, names x (by simp [he])⟩,
           List.contains_iff_mem.mp hl, List.mem_reverse.mp hx⟩, eq⟩
-      · intro x y q hx hy
-        exact (Root.binding.inj (congrArg Place.root (hx.symm.trans hy))).2
+      · intro x y q q' hx hy over
+        exact (Root.binding.inj ((congrArg Place.root hx).symm.trans ((covers_root over).symm.trans
+          (congrArg Place.root hy)))).2
     simp only [edgeReleases, List.flatMap_cons, List.map_append, List.flatten_cons]
-    apply head.append tail
+    apply head.roots tail (fun _ _ r ⟨x, hx, rest⟩ => ⟨x, hx.move r, rest⟩)
     · rintro q ⟨x, hx, _, hm⟩ ⟨y, hy, _, hn⟩
       exact hd x hm y hn (hx.unique hy)
     · rintro q ⟨x, hx, hl, hm⟩
@@ -744,14 +798,18 @@ theorem exit (body : Body Ty) (names : SourceNames body) (a : AState Ty)
 
 /-- In the remaining events a released owner is live already or
 written by a remaining event. A temporary carries a remaining index. -/
-def Remaining (d : Site Ty) (k : Nat) (a : AState Ty) (ws : List String) (q : Place) :=
+def Remaining (d : ReleaseSite Ty) (k : Nat) (a : AState Ty) (ws : List String) (q : Place) :=
   (∃ x, From d q x ∧ (x ∈ a.live ∨ x ∈ ws)) ∨ ∃ j, k ≤ j ∧ Temp d j q
 
 omit [DecidableEq Ty] in
 theorem combine (h : EventParts d k a b now later rs)
     (g : Separate d ts (Remaining d (k + 1) b later)) :
     Separate d (rs ++ ts) (Remaining d k a (now ++ later)) := by
-  apply h.parts.append g
+  apply h.parts.roots g
+    (fun _ _ r here => by
+      rcases here with ⟨x, hx, rest⟩ | ⟨x, hx, rest⟩
+      · exact .inl ⟨x, hx.move r, rest⟩
+      · exact .inr ⟨x, r.trans hx, rest⟩)
   · intro q here rest
     rcases here with ⟨x, hx, _, dead, fresh⟩ | ht <;>
       rcases rest with ⟨y, hy, hm⟩ | ⟨j, hj, hjt⟩
@@ -787,7 +845,7 @@ theorem inputs_cons (e : Ev Ty) (es : List (Ev Ty)) :
     rw [Bool.eq_iff_iff, writesBinding_iff, List.flatMap_cons]
   simp only [releaseEventsFormed, writes] <;> cases e <;> rfl
 
-theorem node (d : Site Ty) (c : Ctx Ty) (names : SourceNames c.body)
+theorem node (d : ReleaseSite Ty) (c : Ctx Ty) (names : SourceNames c.body)
     (k : Nat) (a : AState Ty) (es : List (Ev Ty)) (ha : Good a)
     (formed : ∀ e ∈ es, e.referentFormed c = true)
     (inputs : releaseEventsFormed es = true)
@@ -822,7 +880,7 @@ omit [DecidableEq Ty] in
 theorem concrete {rel : List (Place × (Owned → List ObjId))} {P : Place → Prop}
     (h : Separate d rs P)
     (matchesAt : ∀ (i : Nat) q w, rel[i]? = some (q, w) → ∃ r, rs[i]? = some r ∧ d.picks r q) :
-    (rel.map Prod.fst).Nodup := by
+    rel.Pairwise fun x y => x.1.covers y.1 = false := by
   induction rel generalizing rs with
   | nil => exact .nil
   | cons x rel ih =>
@@ -834,21 +892,20 @@ theorem concrete {rel : List (Place × (Owned → List ObjId))} {P : Place → P
       have eq : y = r := Option.some.inj hr
       subst y
       obtain ⟨apart, tail⟩ := List.pairwise_cons.mp h.apart
-      refine List.nodup_cons.mpr ⟨?_, ih (rs := ys) ⟨tail, ?_⟩ ?_⟩
-      · intro hm
-        obtain ⟨⟨q', w'⟩, hmem, he⟩ := List.mem_map.mp hm
+      refine List.pairwise_cons.mpr ⟨?_, ih (rs := ys) ⟨tail, ?_⟩ ?_⟩
+      · rintro ⟨q', w'⟩ hmem
         obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hmem
         obtain ⟨s, hs, hq⟩ := matchesAt (i + 1) q' w' hi
-        exact apart s (List.mem_of_getElem? (show ys[i]? = some s from hs)) q hp
-          ((show q' = q from he) ▸ hq)
+        exact apart s (List.mem_of_getElem? (show ys[i]? = some s from hs)) q q' hp hq
       · exact fun s hs => h.bound s (List.mem_cons_of_mem _ hs)
       · exact fun i p v hi => matchesAt (i + 1) p v hi
 
 end ExitPlaces
 
 open ExitPlaces in
-/-- STOR-3. No two pending releases of the same exit select the same place. -/
-theorem distinctReleases : DistinctReleases := by
+/-- No pending release of an exit is of the place of an earlier one or of a
+place under it. -/
+theorem releasesOrdered : OnReleaseEdge fun _ rel => rel.Pairwise fun x y => x.1.covers y.1 = false := by
   intro C P Ty _ _ R m st f fn j hr he store evs ends rel n hrow
   have real := realizes_of_runs hr
   obtain ⟨c, a, nd, hat⟩ := nodeAt_running hr
@@ -866,12 +923,21 @@ theorem distinctReleases : DistinctReleases := by
   have declared := sourceNames names (List.mem_of_getElem? hb)
   unfold nodeFormed at formed
   have refs := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).1).2
-  let d : Site Ty := ⟨R.tc, R.val m f, store, f.act⟩
+  let d : ReleaseSite Ty := ⟨R.tc, R.val m f, store, f.act⟩
   have sep := ExitPlaces.node d (ctxAt R.tc (R.pr fn) b j) declared 0 a nd.evs good
     (List.all_eq_true.mp refs) inputs (running_event_not_rejected hr hb hn state)
   apply concrete sep
   intro i q w hi
   obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running hr hrow hb hn state i q w hi
   exact ⟨(l, t), hl, hq⟩
+
+open ExitPlaces in
+/-- STOR-3. No two pending releases of the same exit select the same place. -/
+theorem distinctReleases : DistinctReleases := by
+  intro C P Ty _ _ R m st f fn j hr he store evs ends rel n hrow
+  have apart := releasesOrdered C P Ty R m st f fn j hr he store evs ends rel n hrow
+  exact List.pairwise_map.mpr (apart.imp fun {x y} off eq => by
+    rw [← eq, covers_self] at off
+    cases off)
 
 end Kernel

@@ -1,0 +1,414 @@
+import Whitefoot.OwnProofs.StrandCount
+import Whitefoot.OwnProofs.RowOwners
+import Whitefoot.OwnProofs.ExitQueue
+import Whitefoot.StateProof.Edges
+
+/-!
+# What a row leaves to its control
+
+A row of a running frame takes from the store the handles its control carries
+(`row_moves`), and the places the control writes after it own nothing, so the
+write loses no handle: a creation's, a further handle's or a joined result's
+binding (`dest_quiet`), and the places a return writes (`return_dest_quiet`).
+The rest reads from the realization of the step what the control needs: the
+names a call binds are distinct, a return has at most one result, of the
+function's result type, a creation gives its state's walk, and the releases of
+a scope exit meet the values their walks fit.
+-/
+
+namespace Kernel
+namespace CountRows
+
+open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount Hold OpenStates
+
+section Stores
+variable {P : Type}
+
+/-- Writes of a row keep the bindings within existing activations. -/
+structure Kept (s t : Store) : Prop where
+  unique : Unique t
+  active : Active t
+  acts : t.acts = s.acts
+
+theorem Kept.write {s t u : Store} {hs : List ObjId} (h : Kept s t) {a : Access} {v : Option Held}
+    (ha : a.defined t hs = true) (hp : t.put a.place v = some u) : Kept s u := by
+  obtain ⟨w, rfl, _⟩ := put_root_value hp
+  have he := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ha).1).1
+  refine ⟨unique_set h.unique _ _, h.active.set w ?_, by cases w <;> exact h.acts⟩
+  intro act x hb
+  have hn := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp he).1).1
+  simpa [Store.rootExists, hb] using hn
+
+theorem row_kept {r : StrandReach} {s : Store} (row : Row P) {t u : Store} {as es : List RowEvent}
+    {ctl : Control P} (h : Kept s t) (he : execRow r row t as = .ok u es ctl) : Kept s u := by
+  induction row generalizing t as with
+  | finish c => cases he; exact h
+  | outside => cases he
+  | read p k ih =>
+    simp only [execRow] at he
+    split at he
+    · exact ih _ h he
+    · cases he
+  | consume p k mark ih =>
+    simp only [execRow] at he
+    split at he
+    · rename_i hd _ hp
+      exact ih _ (h.write hd hp) he
+    · cases he
+  | write p v next ih =>
+    simp only [execRow] at he
+    split at he
+    · rename_i hd hp
+      exact ih (h.write hd hp) he
+    · cases he
+  | claim p update k ih =>
+    simp only [execRow] at he
+    split at he
+    · rename_i hd _
+      split at he
+      · exact ih _ h he
+      · split at he
+        · rename_i hp
+          exact ih _ (h.write hd hp) he
+        · cases he
+    · cases he
+
+/-- Releasing a place leaves a value at each place it does not cover. -/
+theorem holds_apart {s t : Store} {p q : Place} (put : s.put p none = some t) (off : p.covers q = false)
+    (h : s.holds q = true) : t.holds q = true := by
+  cases up : q.covers p with
+  | false =>
+    unfold Store.holds
+    rw [StateProof.get?_put_apart put (by simp [Place.overlaps, off, up])]
+    exact h
+  | true =>
+    obtain ⟨r, path⟩ := p
+    obtain ⟨r', above⟩ := q
+    obtain rfl : r = r' := ExitPlaces.covers_root up
+    obtain ⟨rest, eq⟩ : above <+: path := ExitPlaces.covers_path up
+    subst eq
+    cases rest with
+    | nil =>
+      rw [List.append_nil, ExitPlaces.covers_self] at off
+      cases off
+    | cons i rest =>
+      cases above with
+      | nil =>
+        obtain ⟨_, _, v', _, _, _, rfl⟩ := StateProof.put_part (i := i) (rest := rest) put
+        simp [Store.holds, Store.get?, Store.root?_setRoot_self]
+      | cons j above =>
+        obtain ⟨_, v, v', _, _, set, rfl⟩ := StateProof.put_part (i := j) (rest := above ++ i :: rest) put
+        obtain ⟨_, w, _, there, _⟩ := StateProof.setAt_above (j :: above) i rest v v' _ set
+        simp [Store.holds, Store.get?, Store.root?_setRoot_self, there]
+
+/-- The releases of a scope exit at bindings of the strand, each of whose
+walks fits the value it meets, can be taken in their order. Each meets a value
+where all hold one at the exit and none is of a place an earlier one covers. -/
+theorem ready_exit {full : Prop} {i : StrandId} : ∀ {rel : List (Place × (Owned → List ObjId))} {s : Store},
+    (∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ a.1 = i) →
+    (full → (∀ pw ∈ rel, s.holds pw.1 = true) ∧ rel.Pairwise fun x y => x.1.covers y.1 = false) →
+    (∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+      ∀ v, (s.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles) →
+    StrandCount.Ready full i s (rel.map fun (q, w) => Pending.release q w)
+  | [], _, _, _, _ => trivial
+  | (q, w) :: rel, s, roots, there, fits => by
+    obtain ⟨b, y, root, own⟩ := roots (q, w) List.mem_cons_self
+    refine ⟨fun a x eq => ?_, fun away => absurd root (away b y)⟩
+    obtain ⟨rfl, _⟩ := Root.binding.inj (root.symm.trans eq)
+    refine ⟨own, fun edge => (there edge).1 (q, w) List.mem_cons_self, fits 0 q w rfl, fun h t _ put => ?_⟩
+    refine ready_exit (fun pw mem => roots pw (List.mem_cons_of_mem _ mem)) (fun edge => ?_) fun k p u hk v hg => ?_
+    · obtain ⟨held, order⟩ := there edge
+      obtain ⟨first, rest⟩ := List.pairwise_cons.mp order
+      exact ⟨fun pw mem => holds_apart put (first pw mem) (held pw (List.mem_cons_of_mem _ mem)), rest⟩
+    refine fits (k + 1) p u hk v ?_
+    simpa [Store.releasedBefore, put] using hg
+
+end Stores
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+  {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
+  {evs : List RowEvent} {ctl : Control P}
+
+/-- What the realization of a step says of its node and its control. -/
+structure Judged (R : Realized C P Ty) (m : Machine P) (f : Frame P) (store : Store) (ctl : Control P)
+    (fn j : Nat) (b : Body Ty) (node : Node Ty) (a : AState Ty) : Prop where
+  point : R.nodeOf f.point = some (fn, j)
+  body : R.prog[fn]? = some b
+  atNode : b.nodes[j]? = some node
+  state : R.stateAt fn j = some a
+  control : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a node.evs
+    store f.act ctl = true
+  returns : retFits (ctxAt R.tc (R.pr fn) b j) ctl = true
+
+theorem judged (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs ctl) :
+    ∃ fn j b node a, Judged R m f store ctl fn j b node a := by
+  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
+  unfold Realized.result at res
+  rw [res] at hz
+  obtain ⟨c, a, node, atNode, acts, leaves⟩ := stepRealizes_ok hz
+  have control := (Bool.and_eq_true_iff.mp acts).2
+  have returns := (stepLeaves_parts leaves).retFits
+  obtain ⟨b, hb, hi, hj, rfl⟩ := nodeAt?_some atNode
+  exact ⟨fn, j, b, node, a, point, hb, hj, Realized.stateAt_of (R := R) hb hi, control, returns⟩
+
+/-- The names a call or a start binds its arguments to are distinct. -/
+theorem argument_names (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs ctl) {args : List (String × Held)}
+    (is : (∃ entry dests n, ctl = .call entry args dests n) ∨ ∃ entry dest n w, ctl = .start entry args dest n w) :
+    (args.map Prod.fst).Nodup := by
+  have names : ∀ k : Nat, ((R.prog[k]?).map Body.boundNames |>.getD []).Nodup := by
+    intro k
+    cases hb : R.prog[k]? with
+    | none => simp
+    | some b =>
+      have formed : namesFormed R.prog = true := reach.1.2.2.2.2.2.2.2.2.1
+      have h := List.all_eq_true.mp formed b (List.mem_of_getElem? hb)
+      exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
+  obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
+  have hc := J.control
+  unfold controlMatches at hc
+  generalize nodeReleases _ a node.evs = pair at hc
+  obtain ⟨rels, ends⟩ := pair
+  rcases is with ⟨entry, dests, n, rfl⟩ | ⟨entry, dest, n, w, rfl⟩
+  · have hk := (Bool.and_eq_true_iff.mp hc).2
+    split at hk
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hk
+      rw [hk.1.1.2]
+      exact names _
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hk
+      rw [hk.1.1.2]
+      exact names _
+    · contradiction
+  · have hk := (Bool.and_eq_true_iff.mp hc).2
+    split at hk
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hk
+      rw [hk.1.1.2.1]
+      exact names _
+    · contradiction
+
+/-- A return has at most one result. -/
+theorem return_length {r : List Owned} (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs (.ret r)) : r = [] ∨ ∃ v, r = [v] := by
+  obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
+  have hc := J.control
+  unfold controlMatches at hc
+  generalize nodeReleases _ a node.evs = pair at hc
+  obtain ⟨rels, ends⟩ := pair
+  have hk := (Bool.and_eq_true_iff.mp hc).2
+  have le : r.length ≤ 1 := by
+    split at hk
+    · rw [beq_iff_eq.mp hk]
+      exact (show ∀ {α : Type} (src : Option α), src.toList.length ≤ 1 by
+        intro α src
+        cases src <;> simp) _
+    · contradiction
+  match r, le with
+  | [], _ => exact .inl rfl
+  | [v], _ => exact .inr ⟨v, rfl⟩
+  | _ :: _ :: _, le => simp at le
+
+/-- A return's result fits the result type of the function that returns. -/
+theorem return_fits {v : Owned} {fn : Nat} {b : Body Ty} {t : Ty} (reach : R.Reached m)
+    (running : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs (.ret [v])) (point : (R.nodeOf f.point).map Prod.fst = some fn)
+    (body : R.prog[fn]? = some b) (result : b.result = some t) : fitsTy R.tc t v = true := by
+  obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
+  rw [J.point] at point
+  obtain rfl := Option.some.inj point
+  obtain rfl := Option.some.inj (J.body.symm.trans body)
+  have fits := J.returns
+  unfold retFits at fits
+  have same : (ctxAt R.tc (R.pr fn') b' j).body.result = some t := result
+  simp only [same] at fits
+  exact fits
+
+theorem quiet_count {t : Store} {d : Place} (h : Quiet t d) (o : ObjId) : heldCount o (t.get? d) = 0 := by
+  cases hv : t.get? d with
+  | none => rfl
+  | some v =>
+    show v.handleList.count o = 0
+    rw [no_held_handles (h v hv)]
+    rfl
+
+theorem cells_lawful (reach : R.Reached m) : LawfulCells R.tc := by
+  have all := reach.1
+  unfold RealizesProgram at all
+  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+
+/-- A creation gives a walk that visits its state exactly. -/
+theorem creation_visits {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
+    (running : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs (.create .shared w v d n)) : Visits (w v) v := by
+  obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
+  have hc := J.control
+  unfold controlMatches at hc
+  generalize nodeReleases _ a node.evs = pair at hc
+  obtain ⟨rels, ends⟩ := pair
+  have hk := (Bool.and_eq_true_iff.mp hc).2
+  split at hk
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hk
+    rw [hk.1.1.1]
+    exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
+  · contradiction
+
+/-- The places a row leaves to its control to write own nothing, where they
+are bindings of the running activation. -/
+theorem context_quiet (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) {x : String}
+    (root : q.root = .binding d.f.act x) : Quiet d.store q := by
+  have live := rowOwnersLive C P Ty d
+  unfold ownersLive at live
+  have all := List.all_eq_true.mp (Bool.and_eq_true_iff.mp live).2 q hq
+  intro v hv
+  simpa [root, hv] using all
+
+theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) {q : Place}
+    (hq : q ∈ ctl.pendingDest) {x : String} (root : q.root = .binding f.act x) : Quiet store q := by
+  obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+  cases kind : node.transfers with
+  | true =>
+    obtain ⟨_, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
+    rw [empty] at hq
+    cases hq
+  | false =>
+    obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
+    obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
+    rw [rf.point] at point
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+    rw [rf.body] at body
+    obtain rfl := Option.some.inj body
+    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+    let d : RowDone C P Ty := StepRowContext.done
+      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+        store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+        atNode := rf.hn, ordinary := kind, state
+        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+        history := run }
+    exact context_quiet d hq root
+
+omit [Code C P] in
+private theorem hole_quiet {tc : TypeCells Ty} {val : Valuation} {t : Store} {trace : History}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
+    (h : frameAgrees tc val t trace rt b act holes releasing a = true)
+    {p : Place} (hp : p ∈ holes) {x : String} (hx : p.root = .binding act x) : Quiet t p := by
+  unfold frameAgrees at h
+  simp only [Bool.and_eq_true] at h
+  have ho := (Bool.and_eq_true_iff.mp h.1.1.2).2
+  have he := List.all_eq_true.mp ho p hp
+  intro v hv
+  simpa [hx, hv] using he
+
+omit [Code C P] in
+private theorem waiting_quiet {R : Realized C P Ty} {m : Machine P} {frames : List (Frame P)} {p : Place}
+    {act : ActId} {x : String} (hx : p.root = .binding act x) :
+    ∀ {callers : List (Frame P)} {holes : List Place} {f : Frame P}, R.SuspendedAgree m frames holes f callers →
+      p ∈ holes ++ f.dests → act ∈ callers.map Frame.act → Quiet m.store p
+  | [], _, _, _, _, ha => by simp at ha
+  | g :: rest, holes, f, hs, hp, ha => by
+    rcases List.mem_cons.mp ha with he | hm
+    · subst he
+      obtain ⟨_, _, _, _, _, _, _, hg⟩ := hs.1
+      exact hole_quiet hg hp hx
+    · exact waiting_quiet hx hs.2.2.2 (List.mem_append_left _ hp) hm
+
+/-- The place of a return in a binding is a waiting frame's. -/
+theorem return_act (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) {g : Frame P} {rest : List (Frame P)} (split : callers = g :: rest)
+    {q : Place} (hq : q ∈ f.dests) {a : ActId} {x : String} (root : q.root = .binding a x) :
+    a ∈ callers.map Frame.act := by
+  obtain ⟨_, waiting⟩ := running_agrees run running stack
+  obtain ⟨_, _, _, t, _, _, _, ready⟩ :=
+    pending_of_suspended callers [] f waiting [] f g rest (by rw [split]; rfl) q hq
+  have typed := (Bool.and_eq_true_iff.mp ready).1
+  unfold typedAt at typed
+  rw [root] at typed
+  have some_ : (R.rootTy (g :: rest) m.store (.binding a x)).isSome = true := by
+    cases h : R.rootTy (g :: rest) m.store (.binding a x) with
+    | none => simp [h] at typed
+    | some _ => rfl
+  rw [split]
+  unfold Realized.rootTy at some_
+  simp only [stackRootTy] at some_
+  split at some_
+  · rename_i k hk
+    have act : k.act = a := by simpa using List.find?_some hk
+    rw [← act]
+    exact List.mem_map_of_mem (List.mem_of_find?_eq_some hk)
+  · cases some_
+
+/-- After the row of a return the places it writes own nothing. -/
+theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
+    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers) {g : Frame P}
+    {rest : List (Frame P)} (split : callers = g :: rest)
+    (res : R.result m st f = .ok store evs ctl) {q : Place} (hq : q ∈ f.dests)
+    (root : (∃ a x, q.root = .binding a x) ∨ ∃ o, q.root = .state o) : Quiet store q := by
+  rcases root with ⟨a, x, root⟩ | ⟨o, root⟩
+  · obtain ⟨agrees, waiting⟩ := running_agrees run running stack
+    have after := suspendedFramesAgree C P Ty R m s st f callers store evs ctl reach running stack agrees waiting
+      run res
+    have quiet := waiting_quiet (R := R.valuedAt m) root after (List.mem_append_right _ hq)
+      (return_act run running stack split hq root)
+    rwa [Machine.afterRow_store] at quiet
+  · exact return_quiet reach run running stack res hq root
+
+/-- A row takes the handles its control carries from the store. -/
+theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepHandles R)
+    (count : Count R (fun _ => 0) m) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
+    Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
+  have id : st.id = s := ExitOthers.strand_id running.2.2.1
+  have fid : f.act.1 = s :=
+    (ExitHistory.frame_ids reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans id
+  have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
+  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+  obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+  have perm := (keeps m s st f fn j store evs ctl running rf.point res).1
+  have agrees := (running_agrees run running stack).1
+  have exec := res
+  unfold Realized.result at exec
+  have kept : Kept m.store store := row_kept _ ⟨wf.2.1, count.active, rfl⟩ exec
+  have still : Moves s st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m := .still rfl rfl rfl rfl rfl
+  have outside : ∀ (a : ActId) (x : String), a.1 ≠ s → RootKept.Same (.binding a x) m.store store := fun a x ne =>
+    RootKept.execRow_same _ _ exec _ fun c hc write eq =>
+      ExitSeparate.exit_writes_apart (t := a.1) (held := []) reach running res agrees fid within ne
+        (fun _ _ h => nomatch h) c hc write (by
+          rw [eq]
+          show a.1 = a.1
+          rfl)
+  have apart : ∀ o, o ∉ st.holding → RootKept.Same (.state o) m.store store := fun o ho =>
+    RootKept.execRow_same _ _ exec _ fun c hc write eq => ho (ExitSeparate.writeHolding_mem within (by
+      have adm := row_admitted exec c hc write
+      simp only [Access.admitted, eq] at adm
+      exact List.contains_iff_mem.mp adm))
+  have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
+      ({ m with store := store } : Machine P) := by
+    refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
+      (fun a x v ne _ root => (outside a x ne).symm.trans root) (fun a x v ne _ _ root => Eq.trans (outside a x ne) root)
+      (fun o v root => ?_) (fun o away _ root => (congrArg Option.isSome (apart o away)).trans root)
+      (fun r v root => ?_) (count.out mem still)
+    · have eq := perm.count_eq o
+      rw [List.count_append] at eq
+      show (storeHandles m.store).count o + 0 = (storeHandles store).count o + ctl.carriedHandles.count o
+      omega
+    · have ha : a ∈ store.acts := ha
+      rw [kept.acts] at ha
+      exact .inl ha
+    · by_cases ho : o ∈ st.holding
+      · exact .inr ho
+      · exact .inl ((apart o ho).symm.trans root)
+    · have untyped : (∀ s', R.rootTy st.frames s' r = none) → (∀ y, r ≠ .binding f.act y) →
+          store.root? r = some v → m.store.root? r = some v := fun none_ away root =>
+        (BinderSet.row_keeps reach running res rf.point rf.body rf.hn none_ (fun y eq => (away y eq).elim)
+          fun y eq => (away y eq).elim).symm.trans root
+      cases r with
+      | binding a x => exact .inr (.inl ⟨a, x, rfl⟩)
+      | state o => exact .inr (.inr ⟨o, rfl⟩)
+      | constant c => exact .inl ((ConstantsKept.execRow_consts _ _ exec c).symm.trans root)
+      | _ => exact .inl (untyped (fun _ => rfl) (fun _ eq => nomatch eq) root)
+  exact ((base.trans (.emit _ _ _)).trans (.claims _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
+
+end CountRows
+end Kernel

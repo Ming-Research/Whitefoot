@@ -1,21 +1,51 @@
 //! Values at a point: what a place, a root's path, or a relation's read holds
 //! there.
 
+use std::collections::HashMap;
+
 use super::super::number::Num;
-use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
+use super::super::relation::{Linear, Read, Root, Shared, Step as ReadStep, Version};
 use super::super::sources::operations;
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 use super::facts::{ClauseRoot, ClauseRoots};
 use super::table::Subscripts;
 use super::targets::{Naming, Sought};
-use super::types::Named;
+use super::types::{Named, Types};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId, IrRootId, IrRootKey,
-    IrValueId,
+    IrAnalysisCall, IrAnalysisInstruction, IrConversionMode, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId,
+    IrRootId, IrRootKey, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::place_graph::PlaceId;
 use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedType, IntegerType};
+
+/// The value of each shared application and subscript offset one resolution
+/// has evaluated, so that each is evaluated once however many places name it
+/// [`Shared`].
+pub(crate) type Evaluated = HashMap<(usize, Below), Option<ValueId>>;
+
+/// How the reads below a shared value are resolved: at a range clause's bound
+/// variables' values, at a point's state, or under a contract's binder.
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+pub(crate) enum Below {
+    Bound,
+    State,
+    Binder,
+}
+
+/// What a relation's affine sum is the value of.
+#[derive(Clone, Copy)]
+pub(crate) enum SumOf {
+    /// A subscript: the integer the sum is [REL-2].
+    Subscript,
+    /// An operation row's operand, or a named step's value, of this type or
+    /// of no integer type: two applications of a row are one value where
+    /// their operands are one [STATE-3], so it is a program's value.
+    Operand(Option<IntegerType>),
+}
 
 /// Where a read's steps begin.
 #[derive(Clone, Debug)]
@@ -77,13 +107,34 @@ impl State<'_> {
         }
     }
 
-    /// The checked type of the referent the reference argument at `position`
-    /// names.
-    pub(crate) fn argument_type(&mut self, call: &IrAnalysisCall, position: usize) -> Result<Option<CheckedType>, StateFailure> {
-        match self.argument_naming(call, position)? {
-            Some(naming) => self.naming_type(&naming),
-            None => Ok(None),
+    /// The checked type of the value an access of the state's graph names, or
+    /// of an element of the run it names, the same at each of its places;
+    /// `None` where the state does not type it.
+    pub(crate) fn accessed_type(&self, node: PlaceId) -> Result<Option<CheckedType>, StateFailure> {
+        let mut at = node;
+        let mut path = Path::new();
+        loop {
+            let Some(arm) = self.places.arms(at).first().copied() else {
+                return Ok(None);
+            };
+            let Some((parent, step)) = self.places.last(arm) else {
+                at = arm;
+                break;
+            };
+            path.push(step);
+            at = parent;
         }
+        path.reverse();
+        let Some(root) = self.places.roots(at).first().copied() else {
+            return Ok(None);
+        };
+        let Some(named) = self.root_named(root)? else {
+            return Ok(None);
+        };
+        Ok(match self.types.walk(named, &path, |value| self.values.named(value))? {
+            Named::Value(ty) | Named::Run(ty) => Some(ty),
+            Named::Tag(_) => Some(CheckedType::Integer(IntegerType::U32)),
+        })
     }
 
     /// Whether the place names one place at `point`, whichever way the
@@ -203,20 +254,65 @@ impl State<'_> {
     /// are walked down what the root names, and field 0 of a `Box` selects
     /// its content, as the table keys it.
     pub(crate) fn value_of(&mut self, point: Point, read: &Read) -> Result<Option<ValueId>, StateFailure> {
+        self.value_in(point, read, &mut Evaluated::new())
+    }
+
+    /// [`Self::value_of`], within the resolution that has `evaluated`.
+    pub(crate) fn value_in(
+        &mut self,
+        point: Point,
+        read: &Read,
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(index) = self.clause_linear(point, &Vec::new(), &[], offset, Some(IntegerType::U64))? else {
+                let Some(index) = self.offset_in(point, &Vec::new(), &[], offset, evaluated)?
+                else {
                     return Ok(None);
                 };
                 subscripts.push(index);
             }
         }
-        self.read_binding(point, read, &subscripts)
+        self.binding_in(point, read, &subscripts, evaluated)
+    }
+
+    /// The value of a subscript's offset, as [`Self::clause_linear`] reads it.
+    fn offset_in(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        bound: &[ValueId],
+        offset: &Shared<Linear<Read>>,
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let below = if bound.is_empty() {
+            Below::State
+        } else {
+            Below::Bound
+        };
+        if let Some(value) = evaluated.get(&(offset.address(), below)) {
+            return Ok(*value);
+        }
+        let value =
+            self.clause_linear(at, roots, bound, offset, SumOf::Subscript, evaluated)?;
+        evaluated.insert((offset.address(), below), value);
+        Ok(value)
     }
 
     /// Read with subscripts already resolved by the input's binder.
     pub(crate) fn read_binding(&mut self, point: Point, read: &Read, subscripts: &[ValueId]) -> Result<Option<ValueId>, StateFailure> {
+        self.binding_in(point, read, subscripts, &mut Evaluated::new())
+    }
+
+    /// [`Self::read_binding`], within the resolution that has `evaluated`.
+    fn binding_in(
+        &mut self,
+        point: Point,
+        read: &Read,
+        subscripts: &[ValueId],
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let (binding, parameter) = match &read.root {
             Root::Parameter(position) => (self.parameter_binding(*position), true),
             Root::Local(binding) => (Some(*binding), false),
@@ -232,15 +328,24 @@ impl State<'_> {
                 return self.read_from(ReadBase::Value(name), &read.steps, subscripts);
             }
             Root::Apply(application) => {
-                let mut operands = Vec::with_capacity(application.operands.len());
-                for (position, operand) in application.operands.iter().enumerate() {
-                    let ty = operations::operand_type(&application.row, position);
-                    let Some(value) = self.linear_value(point, operand, ty)? else {
-                        return Ok(None);
-                    };
-                    operands.push(value);
-                }
-                let Some(applied) = operations::application(self, &application.row, operands)? else {
+                let key = (application.address(), Below::State);
+                let applied = match evaluated.get(&key) {
+                    Some(value) => *value,
+                    None => {
+                        let mut operands = Vec::with_capacity(application.operands.len());
+                        for (position, operand) in application.operands.iter().enumerate() {
+                            let ty = operations::operand_type(&application.row, position);
+                            let Some(value) = self.linear_in(point, operand, ty, evaluated)? else {
+                                return Ok(None);
+                            };
+                            operands.push(value);
+                        }
+                        let applied = operations::application(self, &application.row, operands)?;
+                        evaluated.insert(key, applied);
+                        applied
+                    }
+                };
+                let Some(applied) = applied else {
                     return Ok(None);
                 };
                 return self.read_from(ReadBase::Value(applied), &read.steps, subscripts);
@@ -450,7 +555,7 @@ impl State<'_> {
                         return Ok(None);
                     };
                     if self.types.is_map(at) {
-                        Step::Key(index)
+                        Types::map_step(index, self.values.named(index))
                     } else {
                         Step::Index(index)
                     }
@@ -516,6 +621,18 @@ impl State<'_> {
         read: &Read,
         subscripts: &[ValueId],
     ) -> Result<Option<ValueId>, StateFailure> {
+        self.clause_read_in(at, roots, read, subscripts, &mut Evaluated::new())
+    }
+
+    /// [`Self::clause_read`], within the resolution that has `evaluated`.
+    fn clause_read_in(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        read: &Read,
+        subscripts: &[ValueId],
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
         if let Some((_, _, root)) = roots
             .iter()
             .find(|(root, version, _)| *root == read.root && *version == read.version)
@@ -525,21 +642,65 @@ impl State<'_> {
         match &read.root {
             Root::Bound(_) => Ok(None),
             Root::Apply(application) => {
-                let mut operands = Vec::with_capacity(application.operands.len());
-                for (position, operand) in application.operands.iter().enumerate() {
-                    let ty = operations::operand_type(&application.row, position);
-                    let Some(value) = self.clause_linear(at, roots, &[], operand, ty)? else {
-                        return Ok(None);
-                    };
-                    operands.push(value);
-                }
-                let Some(applied) = operations::application(self, &application.row, operands)? else {
+                let key = (application.address(), Below::State);
+                let applied = match evaluated.get(&key) {
+                    Some(value) => *value,
+                    None => {
+                        let mut operands = Vec::with_capacity(application.operands.len());
+                        for (position, operand) in application.operands.iter().enumerate() {
+                            let ty = operations::operand_type(&application.row, position);
+                            let Some(value) =
+                                self.clause_linear(at, roots, &[], operand, SumOf::Operand(ty), evaluated)?
+                            else {
+                                return Ok(None);
+                            };
+                            operands.push(value);
+                        }
+                        let applied = operations::application(self, &application.row, operands)?;
+                        evaluated.insert(key, applied);
+                        applied
+                    }
+                };
+                let Some(applied) = applied else {
                     return Ok(None);
                 };
                 self.read_from(ReadBase::Value(applied), &read.steps, subscripts)
             }
-            _ => self.read_binding(at, read, subscripts),
+            _ => self.binding_in(at, read, subscripts, evaluated),
         }
+    }
+
+    /// The value of each subscript of `part`, in order, where `value` is
+    /// that part of a root: those of the last steps of the path `value` is
+    /// read along. They are a candidate alone; whether `part` at them is
+    /// `value` is [`Self::clause_read`]'s to say. None where `value` is read
+    /// along no path that long.
+    pub(crate) fn subscripts_to(&self, value: ValueId, part: &Read) -> Option<Vec<ValueId>> {
+        let steps = match part.steps.first() {
+            Some(ReadStep::Referent) => &part.steps[1..],
+            _ => part.steps.as_slice(),
+        };
+        if !steps.iter().any(|step| matches!(step, ReadStep::Index(_))) {
+            return Some(Vec::new());
+        }
+        let (Node::Entry { path, .. }
+        | Node::Leaf { path, .. }
+        | Node::Header { path, .. }
+        | Node::Fresh { path, .. }
+        | Node::Sub { path, .. }) = self.values.node(value)
+        else {
+            return None;
+        };
+        let below = &path[path.len().checked_sub(steps.len())?..];
+        steps
+            .iter()
+            .zip(below)
+            .filter(|(step, _)| matches!(step, ReadStep::Index(_)))
+            .map(|(_, step)| match step {
+                Step::Index(index) => Some(*index),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The value a range clause's `read` names at the values `bound` of its
@@ -552,6 +713,18 @@ impl State<'_> {
         bound: &[ValueId],
         read: &Read,
     ) -> Result<Option<ValueId>, StateFailure> {
+        self.clause_value_in(at, roots, bound, read, &mut Evaluated::new())
+    }
+
+    /// [`Self::clause_value`], within the resolution that has `evaluated`.
+    fn clause_value_in(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        bound: &[ValueId],
+        read: &Read,
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
         if let Root::Bound(position) = read.root {
             return Ok(if read.steps.is_empty() {
                 bound.get(position as usize).copied()
@@ -562,34 +735,37 @@ impl State<'_> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(index) = self.clause_linear(at, roots, bound, offset, Some(IntegerType::U64))? else {
+                let Some(index) = self.offset_in(at, roots, bound, offset, evaluated)? else {
                     return Ok(None);
                 };
                 subscripts.push(index);
             }
         }
-        self.clause_read(at, roots, read, &subscripts)
+        self.clause_read_in(at, roots, read, &subscripts, evaluated)
     }
 
-    /// The value of an affine sum of a range clause's reads at the values
-    /// `bound` of its bound variables, where the sum is of type `ty`, as
-    /// [`Self::typed_sum`] gives one.
+    /// What an affine sum of a range clause's reads is at the values `bound`
+    /// of its bound variables, as [`Self::sum_of`] gives one. Each shared
+    /// value below it is evaluated once within `evaluated`.
     pub(crate) fn clause_linear(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
         bound: &[ValueId],
         linear: &Linear<Read>,
-        ty: Option<IntegerType>,
+        of: SumOf,
+        evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
-            let Some(value) = self.clause_value(at, roots, bound, read)? else {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
+            let Some(value) = self.clause_value_in(at, roots, bound, read, evaluated)? else {
                 return Ok(None);
             };
             terms.push((value, coefficient.clone()));
         }
-        self.typed_sum(&terms, &linear.constant, ty)
+        self.sum_of(&terms, &linear.constant, of)
     }
 
     /// The value of an affine sum of reads at `point`, where the sum is of
@@ -600,85 +776,201 @@ impl State<'_> {
         linear: &Linear<Read>,
         ty: Option<IntegerType>,
     ) -> Result<Option<ValueId>, StateFailure> {
+        self.linear_in(point, linear, ty, &mut Evaluated::new())
+    }
+
+    /// [`Self::linear_value`], within the resolution that has `evaluated`.
+    fn linear_in(
+        &mut self,
+        point: Point,
+        linear: &Linear<Read>,
+        ty: Option<IntegerType>,
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
-            let Some(value) = self.value_of(point, read)? else {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
+            let Some(value) = self.value_in(point, read, evaluated)? else {
                 return Ok(None);
             };
             terms.push((value, coefficient.clone()));
         }
-        self.typed_sum(&terms, &linear.constant, ty)
+        self.sum_of(&terms, &linear.constant, SumOf::Operand(ty))
     }
 
-    /// The value of `terms + constant`, a sum of type `ty` or of no integer
-    /// type: with no term the program's constant of that type, and any
-    /// other sum as [`Self::affine`] gives one.
-    pub(crate) fn typed_sum(
+    /// The value of `terms + constant` as what `of` says it is. A subscript
+    /// is the integer itself, whatever the types of its terms and however the
+    /// program computes it. An operand is the result of the rows of its type,
+    /// each term of another type converted to it first: the program's own
+    /// value where it converts and computes so. A sum with no term is the
+    /// program's constant.
+    pub(crate) fn sum_of(
         &mut self,
         terms: &[(ValueId, Num)],
         constant: &Num,
-        ty: Option<IntegerType>,
+        of: SumOf,
     ) -> Result<Option<ValueId>, StateFailure> {
-        match (terms, ty, constant.small()) {
-            ([], Some(ty), Some(constant)) => self.constant(ty, constant),
-            ([], ..) => Ok(None),
-            _ => self.affine(terms, constant),
+        let ty = match of {
+            SumOf::Subscript if !terms.is_empty() => return self.sum(terms, constant).map(Some),
+            SumOf::Subscript => Some(IntegerType::U64),
+            SumOf::Operand(ty) => ty,
+        };
+        let Some(ty) = ty else {
+            return if terms.is_empty() { Ok(None) } else { self.affine(terms, constant) };
+        };
+        if terms.is_empty() {
+            return match constant.small() {
+                Some(constant) => self.constant(ty, constant),
+                None => Ok(None),
+            };
+        }
+        let mut converted = Vec::with_capacity(terms.len());
+        for (value, coefficient) in terms {
+            converted.push((self.at_type(*value, ty)?, coefficient.clone()));
+        }
+        self.affine_at(&converted, constant, ty)
+    }
+
+    /// `value` at the type `ty`: the result of the conversion row to it where
+    /// `value` is of another integer type, one that keeps every value
+    /// [REL-2].
+    fn at_type(&mut self, value: ValueId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        let to = CheckedType::Integer(ty);
+        let from = match self.values.ty(value) {
+            Some(from @ CheckedType::Integer(_)) if from != to => from,
+            _ => return Ok(value),
+        };
+        let (Some(source_type), Some(destination_type)) = (self.ir_type(from), self.ir_type(to)) else {
+            return Ok(value);
+        };
+        let row = IrOperation::NumericConversion {
+            mode: IrConversionMode::Exact,
+            source_type,
+            destination_type,
+            value: IrValueId(0),
+        };
+        let value = self.apply_row(&row, vec![value])?;
+        self.values.note_type(value, to)?;
+        Ok(value)
+    }
+
+    /// The value of `terms + constant` at its terms' integer type, as
+    /// [`Self::affine_at`] gives one; a term that is the whole sum is that
+    /// term, whatever its type.
+    pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
+        if let [(value, coefficient)] = terms
+            && *coefficient == Num::ONE
+            && constant.is_zero()
+        {
+            return Ok(Some(*value));
+        }
+        match terms.first().and_then(|(value, _)| self.values.ty(*value)) {
+            Some(CheckedType::Integer(ty)) => self.affine_at(terms, constant, ty),
+            _ => Ok(None),
         }
     }
 
-    /// The value of `terms + constant`, each coefficient 1 or -1: the term
-    /// itself where it is the whole sum, which needs no row and so no type of
-    /// the analysis phase, and any other through the exact `+` and `-` rows at
-    /// the integer type of a term whose coefficient is 1, one value for one
-    /// sum, as the program's own application of those rows to those operands
-    /// is [OP-17]. `None` for any other sum.
-    pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
-        let Some(start) = terms.iter().position(|(_, coefficient)| *coefficient == Num::ONE) else {
-            return Ok(None);
-        };
-        let first = terms[start].0;
-        if terms.len() == 1 && constant.is_zero() {
-            return Ok(Some(first));
+    /// The value of `terms + constant` through the exact `+`, `-` and `*`
+    /// rows of the type `ty`, one value for one sum, as the program's own
+    /// application of those rows to those operands is [OP-17]. The sum starts
+    /// from a term whose coefficient is 1, else from one it adds, else from
+    /// the constant, and a term of any other coefficient enters as its
+    /// product. `None` for a sum the phase names no such rows or constants
+    /// for.
+    fn affine_at(&mut self, terms: &[(ValueId, Num)], constant: &Num, ty: IntegerType) -> Result<Option<ValueId>, StateFailure> {
+        let start = terms
+            .iter()
+            .position(|(_, coefficient)| *coefficient == Num::ONE)
+            .or_else(|| terms.iter().position(|(_, coefficient)| coefficient.is_positive()));
+        let mut sum = None;
+        if let Some(start) = start {
+            let (value, coefficient) = &terms[start];
+            let Some(value) = self.multiple(ty, *value, coefficient)? else {
+                return Ok(None);
+            };
+            sum = Some(value);
         }
-        let Some(CheckedType::Integer(ty)) = self.values.ty(first) else {
+        // With no term to add, the constant is what the terms are taken from.
+        let (from, constant) = match sum {
+            Some(value) => (Some(value), constant.clone()),
+            None => (
+                match constant.small() {
+                    Some(constant) => self.constant(ty, constant)?,
+                    None => None,
+                },
+                Num::ZERO,
+            ),
+        };
+        let Some(mut value) = from else {
             return Ok(None);
         };
+        for (position, (term, coefficient)) in terms.iter().enumerate() {
+            if Some(position) == start {
+                continue;
+            }
+            let Some(term) = self.multiple(ty, *term, &coefficient.abs())? else {
+                return Ok(None);
+            };
+            let Some(next) = self.added(ty, value, term, coefficient.is_positive())? else {
+                return Ok(None);
+            };
+            value = next;
+        }
+        if constant.is_zero() {
+            return Ok(Some(value));
+        }
+        let Some(magnitude) = constant.abs().small() else {
+            return Ok(None);
+        };
+        let Some(magnitude) = self.constant(ty, magnitude)? else {
+            return Ok(None);
+        };
+        self.added(ty, value, magnitude, constant.is_positive())
+    }
+
+    /// `value` taken `coefficient` times, `coefficient` being positive.
+    fn multiple(&mut self, ty: IntegerType, value: ValueId, coefficient: &Num) -> Result<Option<ValueId>, StateFailure> {
+        if *coefficient == Num::ONE {
+            return Ok(Some(value));
+        }
+        let Some(coefficient) = coefficient.small() else {
+            return Ok(None);
+        };
+        let Some(coefficient) = self.constant(ty, coefficient)? else {
+            return Ok(None);
+        };
+        self.exact(ty, IrIntegerOperation::MultiplyExact, vec![value, coefficient])
+    }
+
+    /// `left + right` where `adds`, else `left - right`.
+    fn added(&mut self, ty: IntegerType, left: ValueId, right: ValueId, adds: bool) -> Result<Option<ValueId>, StateFailure> {
+        let operation = if adds {
+            IrIntegerOperation::AddExact
+        } else {
+            IrIntegerOperation::SubtractExact
+        };
+        self.exact(ty, operation, vec![left, right])
+    }
+
+    /// The exact row `operation` of type `ty` applied to `operands`; `None`
+    /// where the phase names no such type.
+    fn exact(
+        &mut self,
+        ty: IntegerType,
+        operation: IrIntegerOperation,
+        operands: Vec<ValueId>,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let Some(operand_type) = self.ir_type(CheckedType::Integer(ty)) else {
             return Ok(None);
         };
-        let row = |operation| IrOperation::Integer {
+        let row = IrOperation::Integer {
             operation,
             operand_type,
-            arguments: vec![IrValueId(0); 2],
+            arguments: vec![IrValueId(0); operands.len()],
         };
-        let mut value = first;
-        for (position, (term, coefficient)) in terms.iter().enumerate() {
-            if position == start {
-                continue;
-            }
-            let operation = match coefficient {
-                Num::Small(1) => IrIntegerOperation::AddExact,
-                Num::Small(-1) => IrIntegerOperation::SubtractExact,
-                _ => return Ok(None),
-            };
-            value = self.apply_row(&row(operation), vec![value, *term])?;
-            self.values.note_type(value, CheckedType::Integer(ty))?;
-        }
-        if !constant.is_zero() {
-            let operation = if constant.is_positive() {
-                IrIntegerOperation::AddExact
-            } else {
-                IrIntegerOperation::SubtractExact
-            };
-            let Some(magnitude) = constant.abs().small() else {
-                return Ok(None);
-            };
-            let Some(magnitude) = self.constant(ty, magnitude)? else {
-                return Ok(None);
-            };
-            value = self.apply_row(&row(operation), vec![value, magnitude])?;
-            self.values.note_type(value, CheckedType::Integer(ty))?;
-        }
+        let value = self.apply_row(&row, operands)?;
+        self.values.note_type(value, CheckedType::Integer(ty))?;
         Ok(Some(value))
     }
 
@@ -714,6 +1006,13 @@ impl State<'_> {
                 IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { root, .. }) => Some(*root),
                 _ => None,
             })
+    }
+
+    /// Whether the reference parameter `binding` holds at `point` the
+    /// reference it held at entry.
+    pub(crate) fn names_entry_path(&self, point: Point, binding: BindingId) -> bool {
+        self.root_of(IrRootKey::Holder(binding))
+            .is_none_or(|holder| self.content_at(holder, point) == self.entry_content(holder))
     }
 
     /// The content a root holds where the body is entered.

@@ -20,7 +20,7 @@ theorem function_count (xs : List Argument) :
     (fnParts xs).length = (xs.map Argument.kind).count .fn := by
   induction xs with
   | nil => rfl
-  | cons x xs ih => cases x <;> simp [fnParts, fnPart, Argument.kind, List.count_cons, ih]
+  | cons x xs ih => cases x <;> simp [fnParts, fnPart, Argument.kind, ih]
 
 private theorem const_scoped {c : CArg} (h : c.closed = true) : ConstScoped 0 c := by
   induction c with

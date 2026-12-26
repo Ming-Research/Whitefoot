@@ -31,11 +31,11 @@ theorem place_lt {α : Type} [DecidableEq α] {xs : List α} (ys : List α) {a b
   | cons x xs ih =>
     have nb : x ≠ b := fun e => hb (e ▸ List.mem_cons_self)
     have rest : b ∉ xs := fun m => hb (List.mem_cons_of_mem _ m)
-    simp only [List.cons_append, place, if_neg nb]
+    simp only [List.cons_append, place, ite_eq_right nb]
     by_cases e : x = a
-    · rw [if_pos e]
+    · rw [ite_eq_left e]
       exact Nat.succ_pos _
-    · rw [if_neg e]
+    · rw [ite_eq_right e]
       have inside : a ∈ xs := (List.mem_cons.mp ha).resolve_left (fun h => e h.symm)
       exact Nat.succ_lt_succ (ih inside rest)
 
@@ -359,7 +359,7 @@ theorem own_below {m n : ModId} {root : DirId} (formed : graphFormation p root =
   · exact .inr low
   · refine .inl ?_
     unfold packageRank
-    rw [if_pos lib, if_neg other]
+    rw [ite_eq_left lib, ite_eq_right other]
     exact Nat.succ_pos _
   · have other : d ≠ p.stdRoot := by
       intro eq
@@ -368,7 +368,7 @@ theorem own_below {m n : ModId} {root : DirId} (formed : graphFormation p root =
     have same : n.pkg = t := Option.some.inj (found.symm.trans (binds d name t bound).1)
     refine .inl ?_
     unfold packageRank
-    rw [if_neg other]
+    rw [ite_eq_right other]
     split
     · exact Nat.succ_pos _
     · apply Nat.succ_lt_succ

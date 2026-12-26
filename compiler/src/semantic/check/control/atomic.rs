@@ -21,6 +21,9 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+mod state_parts;
+
 pub(in crate::semantic::check) const SHARE2_NAME_A_SHARED_HANDLE: &str = "name a place of type `Shared<T>` or `SharedRead<T>`: create the object with `shared_new`, or with `shared_map_new` for a map, and give each context its own handle made with `shared_share`";
 pub(in crate::semantic::check) const SHARE2_KEY_WITHOUT_MOVE: &str = "name the key set without `move`: the statement reads it when it begins and the binding over it stays valid while the set is not written";
 pub(in crate::semantic::check) const SHARE2_KEY_A_BYTE_RANGE: &str = "name one key as a `&[u8]` range, such as `&bytes[start..end]` or a reference variable holding one, or several keys as a place of type `KeySet` built before the statement, such as `keys` or, through a reference to one, `keys^`";
@@ -32,12 +35,13 @@ pub(in crate::semantic::check) const SHARE2_WAIT_FOR_THE_TIME_OUTSIDE_THE_GUARD:
 pub(in crate::semantic::check) const SHARE2_HOLD_A_HANDLE_ONCE: &str = "hold a handle whole once, or name its entries with entry and key-set targets";
 pub(in crate::semantic::check) const SHARE2_PROVE_THE_HANDLE_PLACES_APART: &str = "prove before the statement that the positions of the two handle places are distinct, such as by a `requires` clause or an `if` around the statement, or hold the second handle in an atomic statement of its own";
 pub(in crate::semantic::check) const SHARE2_USE_THE_BINDING: &str = "remove the target, or the whole statement when no target is used; a statement holds what its targets name, so a target nothing uses holds a state or entries for nothing";
-// The draft's rules [`crate::RuleSet::Draft`]: a statement names one target,
-// a handle place alone, and a map is an ordinary value made by `map_new`.
+// The draft's rules [`crate::RuleSet::Draft`]: a statement names one target
+// beside any targets on cancellation states, each a handle place alone, and a
+// map is an ordinary value made by `map_new`.
 const DRAFT_SHARE2_NAME_A_SHARED_HANDLE: &str = "name a place of type `Shared<T>` or `SharedRead<T>`: create the object with `shared_new` and give each context its own handle made with `shared_share`";
 const DRAFT_SHARE2_END_THE_OUTER_STATEMENT: &str = "end the outer statement before starting the inner one, or keep both parts in the state of one shared object and update them in one statement";
-const DRAFT_SHARE2_USE_THE_BINDING: &str = "name the binding in the guard or the block, or remove the statement: a statement holds its object's state, so one that names nothing of it holds the state for nothing";
-const DRAFT_SHARE2_ONE_TARGET: &str = "name one target: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or change the other object in an atomic statement of its own";
+const DRAFT_SHARE2_USE_THE_BINDING: &str = "name the binding in the guard or the block, or remove its target, and the statement with its only target: a statement holds the state of each object it names, so a binding that nothing names holds one for nothing";
+const DRAFT_SHARE2_ONE_TARGET: &str = "name one target beside any targets on cancellation states: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or use the other object in an atomic statement of its own";
 const DRAFT_SHARE2_SELECT_ENTRIES_IN_THE_BLOCK: &str = "name the handle alone, `s = &h`, and select entries in the guard or the block through the binding: `s^.m[k]` for the entry under a key of a map the state holds in a field, `&s^.m[keys]` for the entries under a key set, and `s^[k]` when the state is the map itself";
 struct IndexHeader {
     atom: Option<NodeId>,
@@ -111,19 +115,6 @@ impl Checker<'_, '_> {
         if places.len() != declarations.len() {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
-        // [SHARE-2] under the draft's rules a statement names one target, a
-        // handle place alone; the parts it changes together are its one
-        // object's state.
-        if draft && let Some(second) = places.get(1) {
-            return self.types.declarations.issue_node(
-                SemanticRule::Share2,
-                *second,
-                SemanticIssueKind::AtomicTargetNotShared {
-                    found: "a second target".to_owned(),
-                    mechanical_fix: DRAFT_SHARE2_ONE_TARGET,
-                },
-            );
-        }
         let base_keys = bindings.keys().copied().collect::<Vec<_>>();
         let preserved = base_keys.iter().copied().collect::<HashSet<_>>();
         let mut block_bindings = bindings.clone();
@@ -132,6 +123,8 @@ impl Checker<'_, '_> {
         let mut handles: Vec<Places> = Vec::new();
         let mut watches: Vec<Option<Rc<HandleWatch>>> = Vec::new();
         let mut statement_roots = Vec::new();
+        // Whether an earlier target's state may change more than once.
+        let mut unsettled = false;
         for (place, declaration) in places.iter().zip(&declarations) {
             let suffixes = self
                 .types
@@ -219,6 +212,23 @@ impl Checker<'_, '_> {
                     },
                 );
             };
+            // [SHARE-2] under the draft's rules at most one target's state may
+            // change more than once: the parts a statement changes together
+            // are one object's state. The other targets are only read, so two
+            // of them may name one object and no pair of places is compared.
+            if draft && !self.types.settles_once(state) {
+                if unsettled {
+                    return self.types.declarations.issue_node(
+                        SemanticRule::Share2,
+                        *place,
+                        SemanticIssueKind::AtomicTargetNotShared {
+                            found: "a second target whose state may change more than once".to_owned(),
+                            mechanical_fix: DRAFT_SHARE2_ONE_TARGET,
+                        },
+                    );
+                }
+                unsettled = true;
+            }
             // [SHARE-2, OWN-7] two overlapping handle places each have an
             // index step. A pair that overlaps only unless its positions
             // differ, such as `&shards^[i]` beside `&shards^[j]`, is the fixed
@@ -226,7 +236,7 @@ impl Checker<'_, '_> {
             // every differing position holds one value there, such as
             // `&shards^[i]` beside `&shards^[i]`, is one handle place, which
             // no proof separates.
-            for (prior, prior_target) in handles.iter().zip(&targets) {
+            for (prior, prior_target) in handles.iter().zip(&targets).filter(|_| !draft) {
                 if atom.is_some()
                     && !matches!(
                         prior_target.kind,
@@ -319,8 +329,7 @@ impl Checker<'_, '_> {
                 if let Some(selector) = selector {
                     reference.paths = reference.paths.below([selector]);
                 }
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             if let CheckedType::Nominal(nominal) = state
                 && let Some(clauses) = self.types.range_type_invariants.get(&nominal)
@@ -363,6 +372,7 @@ impl Checker<'_, '_> {
                 inserts: true,
                 invariants,
                 rebound: None,
+                parts: None,
             });
             handles.push(paths);
             statement_roots.push(declaration.id());
@@ -381,8 +391,7 @@ impl Checker<'_, '_> {
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             reference.paths = reference.paths.with_aliases(&aliases);
             self.body.reference_origins[target.binding.0 as usize] = Places::default();
-            self.body
-                .record_reference_origins(target.binding, &reference.paths);
+            self.body.record_reference(target.binding, reference);
         }
         // Each target's aliases as the header relates them: a body that
         // rebinds a target's reference leaves the writes it made through the
@@ -398,6 +407,11 @@ impl Checker<'_, '_> {
         self.body.held_atomic_node = Some(node_path.clone());
         let held_call_start = self.body.held_calls.len();
         let held_write_start = self.body.held_writes.len();
+        let keys = if draft {
+            state_parts::watch_keys(&mut block_bindings)
+        } else {
+            Vec::new()
+        };
         let checked = self.check_atomic_parts(context, node, &mut block_bindings, counters, scope);
         self.body.atomic_depth -= 1;
         self.body.held_atomic_roots.clear();
@@ -408,6 +422,7 @@ impl Checker<'_, '_> {
         self.check_held_protection(&held_writes, &block_bindings, &held_calls)?;
         self.body.held_calls.truncate(held_call_start);
         self.body.held_writes.truncate(held_write_start);
+        let keys = state_parts::unchanged_keys(keys, &checked.statements, &mut block_bindings);
         let named_bindings = self.atomic_part_mentions(node)?;
         for ((((target, place), aliases), declaration), watch) in targets
             .iter_mut()
@@ -466,6 +481,15 @@ impl Checker<'_, '_> {
                 target.rebound =
                     crate::semantic::model::first_rebinding(&checked.statements, target.binding)
                         .cloned();
+                let effects = std::iter::once(&checked.effects).chain(guard.iter().map(|g| &g.1));
+                target.parts = Some(Box::new(self.state_parts(
+                    target,
+                    declaration.id(),
+                    &checked.statements,
+                    &held_writes,
+                    effects,
+                    keys.clone(),
+                )?));
             }
         }
         for set in std::iter::once(&mut checked.effects).chain(guard.iter_mut().map(|g| &mut g.1)) {
@@ -573,8 +597,7 @@ impl Checker<'_, '_> {
             self.types.places.one(&ResolvedPlace::binding(binding)),
             None,
         );
-        self.body
-            .record_reference_origins(binding, &reference.paths);
+        self.body.record_reference(binding, &reference);
         self.body.note_anchor(binding, declaration.id());
         bindings.insert(
             declaration.id(),

@@ -98,7 +98,7 @@ theorem Readers.row (r : Readers sc)
   | header h =>
     have shape := (header_row r.shape h).2
     exact r.typeRow (Slice.of_type mem (header_at h)) shape
-      (fun _ read path => r.clean.header_arguments h read path)
+      (fun _ read _ => r.clean.header_arguments h read)
   | generic g hg =>
     have pos := generic_at (d := sc.d) (row := (none, g.ty, sc.d.site))
       (List.mem_map.mpr ⟨g, hg, rfl⟩)

@@ -17,13 +17,15 @@ use crate::{
 
 use super::super::entailment::{
     CallGoalDisposition, FunctionEntailment, ObligationFamily, PostconditionDisposition,
-    RangeEndpointReading, SourceProofCertificateFailure, TermRead,
+    RangeEndpointReading, SourceProofCertificateFailure, TermRead, separation_form,
 };
 use super::super::goal::{GoalExpression, GoalOperation};
-use super::super::model::{CheckedFunction, CheckedNumericType, FunctionId};
+use super::super::model::{
+    CheckedFunction, CheckedNumericType, CheckedReferencePreservationUse, FunctionId,
+};
 use super::super::obligations::{ObligationRecord, RecordAnswer};
 use super::control::SHARE2_PROVE_THE_HANDLE_PLACES_APART;
-use super::{CheckStop, references, repairs};
+use super::{CheckStop, repairs};
 
 /// One position in the causal order in which obligations are decided.
 ///
@@ -218,6 +220,7 @@ impl<'unit> DeclarationInventory<'unit> {
             kind: SemanticIssueKind::RedundantCondition {
                 residual: outcome.residual.clone(),
                 decided: if decided { "True" } else { "False" }.to_owned(),
+                disposition: None,
                 facts: outcome.facts.clone(),
                 mechanical_fix: format!("{repair}{facts}"),
             },
@@ -630,6 +633,7 @@ impl<'unit> TypeContext<'unit> {
                 | SemanticRule::Eff5
                 | SemanticRule::Hold1
                 | SemanticRule::Op11
+                | SemanticRule::Own1
                 | SemanticRule::Ref2
                 | SemanticRule::Ref4
                 | SemanticRule::Share2,
@@ -921,44 +925,14 @@ impl<'unit> TypeContext<'unit> {
                     mechanical_fix: super::held::REPAIR.to_owned(),
                 }
             }
-            (SemanticRule::Eff5, ObligationFamily::CallSeparation(query)) => {
-                let separation = function
-                    .call_separations
-                    .get(query as usize)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                let mechanical_fix = repairs::call_separation(
-                    separation.positions.first().copied(),
-                    separation.one_argument,
-                );
-                SemanticIssueKind::UndischargedCallSeparation {
-                    residual,
-                    mechanical_fix: mechanical_fix.to_owned(),
-                }
-            }
-            (SemanticRule::Op11, ObligationFamily::ExchangeSeparation(_)) => {
-                SemanticIssueKind::UndischargedCallSeparation {
-                    residual,
-                    mechanical_fix: "prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation".to_owned(),
-                }
-            }
-            (SemanticRule::Share2, ObligationFamily::AtomicTargetSeparation(_)) => {
-                SemanticIssueKind::UndischargedCallSeparation {
-                    residual,
-                    mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
-                }
-            }
-            (SemanticRule::Ref2, ObligationFamily::ReferencePreservation(query)) => {
-                let use_site = function
-                    .call_separations
-                    .get(query as usize)
-                    .and_then(|query| query.reference_use.as_ref())
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                SemanticIssueKind::InvalidReferenceUse {
-                    binder: use_site.binder.clone(),
-                    event: use_site.event,
-                    mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
-                }
-            }
+            (
+                SemanticRule::Eff5
+                | SemanticRule::Op11
+                | SemanticRule::Share2
+                | SemanticRule::Ref2
+                | SemanticRule::Own1,
+                family,
+            ) => separation_kind(function, rule, family, residual)?,
             (SemanticRule::Ref4, ObligationFamily::RangeFormation) => {
                 SemanticIssueKind::UndischargedRangeFormationObligation {
                     mechanical_fix: repairs::range_formation(&case),
@@ -1053,29 +1027,6 @@ impl<'unit> TypeContext<'unit> {
             } else {
                 repairs::atomic_exit_invariant(&case)
             };
-            // [REL-6] under the draft's rules, the state's invariant a block
-            // that rebinds its binding leaves unproved is an instance of the
-            // type invariant's relation owed at the edge leaving the block
-            // and not derived; the relation is one comparison, so its first
-            // atom not derived is the instance.
-            if rebound.is_some() && self.declarations.rule_set() == crate::RuleSet::Draft {
-                return Ok(SemanticIssue {
-                    rule: SemanticRule::Rel6,
-                    location,
-                    kind: SemanticIssueKind::UndischargedRelation {
-                        place: crate::RelationPlace::TypeInvariant,
-                        clause: requires_clause,
-                        instance: outcome.rendered_goal.clone(),
-                        atom: outcome.rendered_goal.clone(),
-                        disposition: match disposition {
-                            crate::CallRequirementDisposition::Refuted => crate::DerivedDisposition::Refuted,
-                            crate::CallRequirementDisposition::Unproved => crate::DerivedDisposition::Unproved,
-                        },
-                        mechanical_fix,
-                    },
-                    request: None,
-                });
-            }
             return Ok(SemanticIssue {
                 rule,
                 location,
@@ -1319,5 +1270,68 @@ impl<'unit> TypeContext<'unit> {
             }
         }
         Ok(editable)
+    }
+}
+
+/// What a question about two places left unproved reports, `residual` being
+/// what of it is not proved.
+fn separation_kind(
+    function: &CheckedFunction,
+    rule: SemanticRule,
+    family: ObligationFamily,
+    residual: String,
+) -> Result<SemanticIssueKind, CheckStop> {
+    Ok(match (rule, family) {
+        (SemanticRule::Eff5, ObligationFamily::CallSeparation(query)) => {
+            let separation = function
+                .call_separations
+                .get(query as usize)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let mechanical_fix = repairs::call_separation(
+                separation_form(separation),
+                separation.one_argument,
+            );
+            SemanticIssueKind::UndischargedCallSeparation {
+                residual,
+                mechanical_fix: mechanical_fix.to_owned(),
+            }
+        }
+        (SemanticRule::Op11, ObligationFamily::ExchangeSeparation(_)) => {
+            SemanticIssueKind::UndischargedCallSeparation {
+                residual,
+                mechanical_fix: repairs::EXCHANGE_SEPARATION.to_owned(),
+            }
+        }
+        (SemanticRule::Share2, ObligationFamily::AtomicTargetSeparation(_)) => {
+            SemanticIssueKind::UndischargedCallSeparation {
+                residual,
+                mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
+            }
+        }
+        (SemanticRule::Ref2 | SemanticRule::Own1, ObligationFamily::ReferencePreservation(query)) => {
+            let use_site = function
+                .call_separations
+                .get(query as usize)
+                .and_then(|query| query.reference_use.as_ref())
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            unpreserved_use(use_site, use_site.event)
+        }
+        _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
+    })
+}
+
+/// The rejection of a use an event leaves unproved: of a reference [REF-2],
+/// or of a value read where the event may have moved it out [OWN-1].
+pub(super) fn unpreserved_use(used: &CheckedReferencePreservationUse, event: &'static str) -> SemanticIssueKind {
+    if used.value {
+        SemanticIssueKind::UseAfterMove {
+            mechanical_fix: used.repair,
+        }
+    } else {
+        SemanticIssueKind::InvalidReferenceUse {
+            binder: used.binder.clone(),
+            event,
+            mechanical_fix: used.repair.to_owned(),
+        }
     }
 }

@@ -18,7 +18,7 @@ namespace Kernel
 namespace L3
 namespace RootInstances
 
-open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield Next)
+open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield returnsLoop Next)
 open Modules (DeclView StmtW StmtKind ExprW AtomW PlaceW CallW ArmW indexed)
 
 variable {α β : Type}
@@ -93,11 +93,9 @@ theorem rootChecks (verdicts : ModuleVerdictSources) (e : SuccessfulEntry) : Roo
 
 theorem decided {inv : Inventory} {q : PlaceQuestion} {u : Ty} (h : judgeType9 inv [q] = .accept)
     (eq : q.placed = .value u) : decidePlacement inv u q.site = true := by
-  cases e : (placeSumAt inv u q.site).refused with
-  | none => simp [decidePlacement, e]
-  | some w =>
-    obtain ⟨x, site⟩ := w
-    simp [judgeType9, firstReject, eq, e] at h
+  cases e : (placeSumIn inv (placeSummaries inv) u q.site).refused with
+  | none => simp [decidePlacement, placeSumAt, e]
+  | some w => simp [judgeType9, judgeType9In, firstReject, eq, misplacedIn, e] at h
 
 theorem holdsAt (decides : PlacementDecides) {inv : Inventory} (decls : Declarations inv)
     {q : PlaceQuestion} {u : Ty} (h : judgeType9 inv [q] = .accept) (eq : q.placed = .value u)
@@ -200,6 +198,8 @@ theorem indepModify (f : TState → TState) : Indep (modify f : TM PUnit) := fun
 
 theorem indepEmit {st : Modules.Stage} {r} : Indep (emit st r) := fun _ _ => rfl
 
+theorem indepEmitAll {st : Modules.Stage} {rs} : Indep (emitAll st rs) := fun _ _ => rfl
+
 theorem indepNote {sc : NameScope} {owner : DeclId} {k : Modules.DeclRef → Modules.UseKind} {site} :
     Indep (note sc owner k site) := fun _ _ => rfl
 
@@ -215,6 +215,7 @@ local macro_rules
   | `(tactic| indep_step) => `(tactic| first
       | with_reducible exact indepPure _
       | with_reducible exact indepEmit
+      | with_reducible exact indepEmitAll
       | with_reducible exact indepNote
       | with_reducible exact indepModify _
       | with_reducible refine indepLoop _ _ (fun _ _ => ?_)
@@ -228,15 +229,57 @@ theorem indepElab {cx : TCtx} {pt site t} : Indep (cx.elab pt site t) := by
   repeat' indep_step
 
 set_option maxHeartbeats 1600000 in
+theorem indepWalk {cx pt p w offs} : Indep (walkTy cx pt p w offs) := by
+  unfold walkTy
+  repeat' indep_step
+
+theorem indepRead {cx pt p offs} : Indep (placeReadTy cx pt p offs) := by
+  unfold placeReadTy
+  repeat' first
+    | with_reducible exact indepWalk
+    | indep_step
+
+theorem indepBorrow {cx pt p offs} : Indep (borrowTy cx pt p offs) := by
+  unfold borrowTy
+  repeat' first
+    | with_reducible exact indepWalk
+    | indep_step
+
+mutual
+theorem indepOffset {cx pt} : (a : Modules.AtomW) → Indep (offsetTy cx pt a)
+  | .lit .. => by rw [offsetTy]; exact indepPure _
+  | .read p => by rw [offsetTy]; exact indepBind (indepOffsets p) fun _ => indepRead
+  | .move p => by rw [offsetTy]; exact indepBind (indepOffsets p) fun _ => indepRead
+  | .borrow p => by rw [offsetTy]; exact indepBind (indepOffsets p) fun _ => indepBorrow
+
+theorem indepOffsets {cx pt} : (p : Modules.PlaceW) → Indep (placeOffsets cx pt p)
+  | ⟨_, steps, _⟩ => by rw [placeOffsets]; exact indepSteps steps
+
+theorem indepSteps {cx pt} : (steps : List Modules.PStep) → Indep (stepsOffsets cx pt steps)
+  | [] => by rw [stepsOffsets]; exact indepPure _
+  | st :: rest => by
+    rw [stepsOffsets]
+    exact indepBind (indepStep st) fun _ => indepBind (indepSteps rest) fun _ => indepPure _
+
+theorem indepStep {cx pt} : (st : Modules.PStep) → Indep (stepOffsets cx pt st)
+  | .index i => by rw [stepOffsets]; exact indepBind (indepOffset i) fun _ => indepPure _
+  | .range lo hi => by
+    rw [stepOffsets]
+    exact indepBind (indepOffset lo) fun _ => indepBind (indepOffset hi) fun _ => indepPure _
+  | .field _ => by rw [stepOffsets]; exact indepPure _
+  | .payload _ _ => by rw [stepOffsets]; exact indepPure _
+  | .referent => by rw [stepOffsets]; exact indepPure _
+end
+
 theorem indepPlace {cx pt p w} : Indep (placeTy cx pt p w) := by
   unfold placeTy
-  repeat' indep_step
+  exact indepBind (indepOffsets p) fun _ => indepWalk
 
 set_option maxHeartbeats 800000 in
 theorem indepAtom {cx pt a} : Indep (atomTy cx pt a) := by
   cases a <;> rw [atomTy]
   all_goals repeat' first
-    | with_reducible exact indepPlace
+    | with_reducible exact indepOffset _
     | with_reducible exact indepElab
     | indep_step
 
@@ -261,11 +304,18 @@ theorem indepOperands {cx pt args} : Indep (checkOperands cx pt args) := by
   unfold checkOperands
   repeat' first | with_reducible exact indepAtom | indep_step
 
-theorem indepConstruction {cx pt c id v} : Indep (constructionTy cx pt c id v) := by
-  unfold constructionTy
+private theorem indepConstructed {cx pt c id v} : Indep (constructedTy cx pt c id v) := by
+  unfold constructedTy
   repeat' first
     | with_reducible exact indepOperands
     | with_reducible exact indepArgs
+    | indep_step
+
+theorem indepConstruction {cx pt c id v} : Indep (constructionTy cx pt c id v) := by
+  unfold constructionTy
+  repeat' first
+    | with_reducible exact indepConstructed
+    | with_reducible exact indepOperands
     | indep_step
 
 theorem indepMember {cx pt c r iface name} : Indep (memberCall cx pt c r iface name) := by
@@ -364,20 +414,63 @@ section
 variable {cx : TCtx} {L L' : Locals} {pt : Point} (same : SameAt cx.sc L L' pt)
 include same
 
-theorem placeEq (p : PlaceW) (w : Bool) :
-    placeTy (withLocals cx L) pt p w = placeTy (withLocals cx L') pt p w := by
-  simp only [placeTy, wSc, wInv, ↓boolBranch]
+theorem baseEq {p : PlaceW} {found : Found} (get : lookup cx.sc (placeBaseUse p pt) = .ok found) :
+    foundTy (withLocals cx L) found = foundTy (withLocals cx L') found := by
+  cases found with
+  | «local» l => simp only [foundTy, wSc, wLocal, same p l get]
+  | target t c =>
+    cases t with
+    | decl r d => cases r <;> cases c <;> rfl
+    | _ => cases c <;> rfl
+
+theorem walkEq (p : PlaceW) (w : PlaceUse) (offs : List (List (Option MT))) :
+    walkTy (withLocals cx L) pt p w offs = walkTy (withLocals cx L') pt p w offs := by
+  simp only [walkTy, wSc, wInv, ↓boolBranch]
   cases get : lookup cx.sc (placeBaseUse p pt) with
   | error => rfl
-  | ok found =>
-    cases found with
-    | «local» l => simp only [wLocal, same p l get]
-    | target t c =>
-      cases t <;> (try cases ‹Modules.DeclRef›) <;> cases c <;>
-        first | rfl | (dsimp only; done) | (simp only []; done)
+  | ok found => simp only [baseEq same get]
+
+theorem readEq (p : PlaceW) (offs : List (List (Option MT))) :
+    placeReadTy (withLocals cx L) pt p offs = placeReadTy (withLocals cx L') pt p offs := by
+  simp only [placeReadTy, walkEq same]
+
+theorem borrowEq (p : PlaceW) (offs : List (List (Option MT))) :
+    borrowTy (withLocals cx L) pt p offs = borrowTy (withLocals cx L') pt p offs := by
+  simp only [borrowTy, walkEq same, wInv]
+
+omit same in
+mutual
+theorem offsetEq (same : SameAt cx.sc L L' pt) :
+    (a : Modules.AtomW) → offsetTy (withLocals cx L) pt a = offsetTy (withLocals cx L') pt a
+  | .lit .. => by simp only [offsetTy, wSc]
+  | .read p => by simp only [offsetTy, offsetsEq same p, readEq same]
+  | .move p => by simp only [offsetTy, offsetsEq same p, readEq same]
+  | .borrow p => by simp only [offsetTy, offsetsEq same p, borrowEq same]
+
+theorem offsetsEq (same : SameAt cx.sc L L' pt) :
+    (p : Modules.PlaceW) → placeOffsets (withLocals cx L) pt p = placeOffsets (withLocals cx L') pt p
+  | ⟨_, steps, _⟩ => by simp only [placeOffsets, stepsEq same steps]
+
+theorem stepsEq (same : SameAt cx.sc L L' pt) :
+    (steps : List Modules.PStep) → stepsOffsets (withLocals cx L) pt steps = stepsOffsets (withLocals cx L') pt steps
+  | [] => by simp only [stepsOffsets]
+  | st :: rest => by simp only [stepsOffsets, stepEq same st, stepsEq same rest]
+
+theorem stepEq (same : SameAt cx.sc L L' pt) :
+    (st : Modules.PStep) → stepOffsets (withLocals cx L) pt st = stepOffsets (withLocals cx L') pt st
+  | .index i => by simp only [stepOffsets, offsetEq same i]
+  | .range lo hi => by simp only [stepOffsets, offsetEq same lo, offsetEq same hi]
+  | .field _ => by simp only [stepOffsets]
+  | .payload _ _ => by simp only [stepOffsets]
+  | .referent => by simp only [stepOffsets]
+end
+
+theorem placeEq (p : PlaceW) (w : PlaceUse) :
+    placeTy (withLocals cx L) pt p w = placeTy (withLocals cx L') pt p w := by
+  simp only [placeTy, offsetsEq same, walkEq same]
 
 theorem atomEq (a : AtomW) : atomTy (withLocals cx L) pt a = atomTy (withLocals cx L') pt a := by
-  cases a <;> simp only [atomTy, elabEq, wBounds, placeEq same, wInv, ↓boolBranch]
+  cases a <;> simp only [atomTy, elabEq, wBounds, offsetEq same, ↓boolBranch]
 
 theorem checkArgsEq (params row args) :
     checkArgs (withLocals cx L) pt params row args = checkArgs (withLocals cx L') pt params row args := by
@@ -393,7 +486,7 @@ theorem operandsEq (c : CallW) :
 
 theorem constructEq (c id v) :
     constructionTy (withLocals cx L) pt c id v = constructionTy (withLocals cx L') pt c id v := by
-  simp only [constructionTy, wInv, wSc, checkOperandsEq same, checkArgsEq same, ↓boolBranch]
+  simp only [constructionTy, constructedTy, wInv, wSc, checkOperandsEq same, checkArgsEq same, ↓boolBranch]
 
 theorem inferredEq (c : CallW) (n : String) :
     Prelude.inferredArgs (withLocals cx L) pt c n = Prelude.inferredArgs (withLocals cx L') pt c n := by
@@ -405,11 +498,11 @@ theorem callArgsEq (c : CallW) (n : String) (ps : List XParam) :
     checkOperandsEq same]
 
 theorem callEq (c : CallW) : callTy (withLocals cx L) pt c = callTy (withLocals cx L') pt c := by
-  simp only [callTy, resolveEq, constructEq same, callArgsEq same, wSc, memberEq, checkArgsEq same,
+  simp only [callTy, resolveEq, constructEq same, callArgsEq same, wSc, wInv, wBounds, memberEq, checkArgsEq same,
     formalEq, writtenBoundsEq, sourceSigEq, checkOperandsEq same, operandsEq same] <;> rfl
 
 theorem exprEq (e : ExprW) : exprTy (withLocals cx L) pt e = exprTy (withLocals cx L') pt e := by
-  cases e <;> simp only [exprTy, atomEq same, wInv, wBounds, wSc, callEq same]
+  cases e <;> simp only [exprTy, atomEq same, wInv, wBounds, callEq same]
 
 end
 
@@ -649,24 +742,21 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
   try simp only [bind_pure]
   refine returnsAfter fun out => ?_
   split
-  · rename_i t
+  · rename_i t through _
     try dsimp only
     refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
-      refine Scope.loop (P := Points i) Points.nil ?_
+      refine returnsLoop (P := Points i) Points.nil ?_
       intro a _ prior ok
       try dsimp only
       cases a.head with
       | variant name binds site =>
         try dsimp only
-        generalize (match t with
-          | .named d _ _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
-              if decl.kind == DeclKind.enum then some (d, decl) else none
-          | _ => none) = enumDecl
+        generalize enumOf cx.inv t = enumDecl
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (Scope.loop ok ?_)
+          · refine returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split
@@ -681,7 +771,6 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
           | dsimp only
           | split
   · exact returnsAfter fun _ => returnsPure Points.nil
-  · exact returnsPure Points.nil
 
 /-- What statement `i` records of the local it binds, read in the locals
 `ls` before statement `k`: a moved binding its move, a value initializer's
@@ -885,6 +974,7 @@ theorem body {sc : NameScope} {inv : Inventory} (ls : sc.locals = localsOf sc.d)
   · intro i s mem L p good
     have get : (TCtx.of sc inv).sc.d.stmts[i]? = some s := indexed_iff.mp mem
     try dsimp only
+    refine returnsAfter fun _ => ?_
     cases kind : s.kind
     case letE x e =>
       try dsimp only
@@ -1037,8 +1127,8 @@ theorem exOwned {m : Option MT} {w : Ty} {f : Ty → List LocatedQuestion} (hm :
 
 /-- A binding keeps each question it is given and changes only its site
 and origin. -/
-theorem covBind {cx : TCtx} {i : Nat} {kind : StmtKind} {sub : Ty → Ty} {bs : List LocatedQuestion}
-    (h : ∃ y ∈ bs, y.1.placed = .value t) : Covered inv (bindingSites cx i kind sub bs) t := by
+theorem covBind {cx : TCtx} {S : PlaceTable} {i : Nat} {kind : StmtKind} {sub : Ty → Ty} {bs : List LocatedQuestion}
+    (h : ∃ y ∈ bs, y.1.placed = .value t) : Covered inv (bindingSites cx S i kind sub bs) t := by
   obtain ⟨⟨q, site⟩, hq, eq⟩ := h
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hq
   have mem := indexed_iff.mpr hk
@@ -1110,11 +1200,11 @@ theorem callResult {cx : TCtx} {pt : Point} {c : CallW} {w : Ty}
 /-! ### The questions about a statement's operands and results -/
 
 section
-variable {cx : TCtx} {i : Nat} {stmt : StmtW} {sub : Ty → Ty} {w : Ty}
+variable {cx : TCtx} {S : PlaceTable} {i : Nat} {stmt : StmtW} {sub : Ty → Ty} {w : Ty}
 
 theorem atomCovered {e : ExprW} {a : AtomW} (he : e ∈ stmt.exprs) (ha : a ∈ e.atoms)
     (hw : (Id.run ((atomTy cx (some i) a).run {})).1 = some (.owned w)) :
-    Covered cx.inv (intermediateQuestions cx i stmt sub) (sub w) := by
+    Covered cx.inv (intermediateQuestions cx S i stmt sub) (sub w) := by
   simp only [intermediateQuestions]
   split
   · simp [Modules.StmtW.exprs, ‹stmt.kind = _›] at he
@@ -1142,7 +1232,7 @@ theorem atomCovered {e : ExprW} {a : AtomW} (he : e ∈ stmt.exprs) (ha : a ∈ 
 
 theorem infixCovered {op : String} {l r : AtomW} {site : Modules.Site} (he : ExprW.infix op l r site ∈ stmt.exprs)
     (hw : (Id.run ((exprTy cx (some i) (.infix op l r site)).run {})).1 = some (.owned w)) :
-    Covered cx.inv (intermediateQuestions cx i stmt sub) (sub w) := by
+    Covered cx.inv (intermediateQuestions cx S i stmt sub) (sub w) := by
   simp only [intermediateQuestions]
   split
   · simp [Modules.StmtW.exprs, ‹stmt.kind = _›] at he
@@ -1152,7 +1242,7 @@ theorem infixCovered {op : String} {l r : AtomW} {site : Modules.Site} (he : Exp
 
 theorem callCovered {c : CallW} {ms : List MT} (he : ExprW.call c ∈ stmt.exprs)
     (hr : (Id.run ((callTy cx (some i) c).run {})).1.1 = some ms) (hw : .owned w ∈ ms) :
-    Covered cx.inv (intermediateQuestions cx i stmt sub) (sub w) := by
+    Covered cx.inv (intermediateQuestions cx S i stmt sub) (sub w) := by
   simp only [intermediateQuestions]
   split
   · simp [Modules.StmtW.exprs, ‹stmt.kind = _›] at he
@@ -1170,7 +1260,7 @@ section
 variable {cx : TCtx} {σ : List Ty} {ρ : List CArg} {φ : List FnTy} {w : Ty}
 
 theorem stmtInter {i : Nat} {stmt : StmtW} {t : Ty} (get : cx.sc.d.stmts[i]? = some stmt)
-    (h : Covered cx.inv (intermediateQuestions cx i stmt (Ty.subst σ ρ φ)) t) :
+    (h : Covered cx.inv (intermediateQuestions cx (placeSummaries cx.inv) i stmt (Ty.subst σ ρ φ)) t) :
     Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) t := by
   unfold functionQuestions declarationQuestions
   exact covR (covFlat (indexed_iff.mpr get) (covSort (covR h)))

@@ -233,7 +233,7 @@ private theorem name_unmarked {n : String} (h : SourceRecord.token [.typeid, .id
     · rename_i t form
       obtain ⟨text, role⟩ := Bool.and_eq_true_iff.mp h
       simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true] at role
-      simp only [form, text, List.any_cons, List.any_nil, Bool.or_false, Bool.true_and]
+      simp only [text, List.any_cons, List.any_nil, Bool.or_false, Bool.true_and]
       exact role
     · cases h
   rcases parts with t | t
@@ -1179,8 +1179,6 @@ end Resolution
 
 theorem typeStreamNames_gens (s : Modules.Sig) : (typeStreamNames s).gens = typeGens s := rfl
 
-theorem typeStreamNames_atoms (s : Modules.Sig) : (typeStreamNames s).atoms = [] := rfl
-
 /-- A type name or a group's name whose lookup finds something at `pt`. -/
 def TypeRead (sc : NameScope) (pt : Point) (q : Modules.Path) : Prop :=
   SourceRecord.typePath q = true ∧
@@ -1355,7 +1353,7 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
         simp [Modules.nameTok, Modules.Path.single?, mem]
       have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (.binder n) =
           .bound (Modules.indexOf n (typeGens d.header)) := by
-        simp [Modules.ntok, Modules.ntok0, typeStreamNames_atoms, typeStreamNames_gens, mem]
+        simp [Modules.ntok, typeStreamNames_gens, mem]
       rw [tok, img]
       exact .binder n rfl hn rfl
     | succ k =>
@@ -1423,7 +1421,7 @@ theorem Side.constImage (S : Side pr l3 p m f d) {pt : Point}
     have inNames : n' ∈ typeGens d.header := tag_name tag
     have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (termStok (typeGens d.header) (.name n')) =
         .bound (Modules.indexOf n' (typeGens d.header)) := by
-      simp [termStok, Modules.ntok, Modules.ntok0, typeStreamNames_atoms, typeStreamNames_gens, inNames]
+      simp [termStok, Modules.ntok, typeStreamNames_gens, inNames]
     rw [img]
     exact .binder (constBinders_tag.mpr tag) (fun s' => ⟨l, get' s'⟩)
   | target t c =>
@@ -1646,7 +1644,7 @@ theorem ntok_of_stokRel {res₁ res₂ : Modules.Path → String} {s₁ s₂ : M
   cases h with
   | lit s => rfl
   | binder ha hb e =>
-    rw [ntok_binder (typeStreamNames_atoms s₁) ha, ntok_binder (typeStreamNames_atoms s₂) hb]
+    rw [ntok_binder ha, ntok_binder hb]
     exact congrArg NTok.bound e
   | path e => exact congrArg NTok.ident e
 

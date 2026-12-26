@@ -18,9 +18,12 @@ LLVM_CC ?= clang
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
 WINDOWS_LLVM_CC ?= clang --target=x86_64-w64-windows-gnu
 WINE ?= /usr/lib/wine/wine64
-WINEPREFIX ?= $(WHITEFOOT_SCRATCH_ROOT)/wineprefix
+# Two checkouts on one machine keep their own scratch directories: this one's
+# name ends in the checksum of the repository's path.
+CHECKOUT_ID := $(shell printf '%s' '$(abspath $(CURDIR)/..)' | cksum | cut -d ' ' -f 1)
+WINEPREFIX ?= $(WHITEFOOT_SCRATCH_ROOT)/wineprefix-$(CHECKOUT_ID)
 WHITEFOOT_SCRATCH_ROOT ?= $(patsubst %/,%,$(if $(TMPDIR),$(TMPDIR),/tmp))/whitefoot
-STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages
+STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages-$(CHECKOUT_ID)
 
 # Every gate target that executes a compiled program runs it with the core
 # file limit at zero.
@@ -222,7 +225,7 @@ endif
 # lifetime objects until exit. SANITIZER_FILTER holds test harness arguments,
 # such as names that select cases or --skip NAME, and SANITIZER_STAGE names
 # the part of the corpus a filter selects, for its own time budget.
-SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports
+SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports-$(CHECKOUT_ID)
 SANITIZER_FILTER ?=
 SANITIZER_STAGE ?=
 SANITIZER_LOG := log_path=$(SANITIZER_REPORTS)/report:exitcode=86
@@ -554,9 +557,10 @@ floor-test: $(COMPLETION_TMP)/floor-probe $(COMPLETION_TMP)/floor-probe-hooks
 # includes the keyed tables' unit, and through it the map's source, so that
 # it can drive interleavings through the map's own steps.
 CONCURRENT_MAP_SOURCES := src/backend/concurrent_map.c src/backend/keyed_table.c src/backend/concurrent_map_test.c \
-	src/backend/concurrent_map.h src/backend/concurrent_map_layout.h $(COMPLETION_DIR)/bridge.h
+	src/backend/concurrent_map.h src/backend/concurrent_map_layout.h $(COMPLETION_DIR)/bridge.h \
+	$(SCHED_DIR)/core.h
 CONCURRENT_MAP_VARIANTS := copy-out locked collide
-concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/concurrent-map-test-$(v)) $(COMPLETION_TMP)/concurrent-map-test-ignore-activity $(COMPLETION_TMP)/concurrent-map-test-refusal-continues
+concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/concurrent-map-test-$(v)) $(COMPLETION_TMP)/concurrent-map-test-ignore-activity $(COMPLETION_TMP)/concurrent-map-test-faults
 	@set -e; for v in $(CONCURRENT_MAP_VARIANTS); do \
 		"$(COMPLETION_TMP)/concurrent-map-test-$$v" selection; \
 		"$(COMPLETION_TMP)/concurrent-map-test-$$v"; \
@@ -575,13 +579,23 @@ concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/co
 	test "$$status" -eq 1 && grep -q '^concurrent-map-test: retired reserve release did not collect the exited users' \
 		"$(COMPLETION_TMP)/concurrent-map-ignore-activity.log"
 	@for kind in 0 1 2; do \
-		status=0; "$(COMPLETION_TMP)/concurrent-map-test-refusal-continues" read-hold-write $$kind \
+		status=0; "$(COMPLETION_TMP)/concurrent-map-test-faults" read-hold-write $$kind \
 			> "$(COMPLETION_TMP)/concurrent-map-refusal-continues-$$kind.log" 2>&1 || status=$$?; \
 		cat "$(COMPLETION_TMP)/concurrent-map-refusal-continues-$$kind.log"; \
 		test "$$status" -eq 1 && grep -q '^concurrent-map-test: a write selection under a read-only whole hold did not stop the program' \
 			"$(COMPLETION_TMP)/concurrent-map-refusal-continues-$$kind.log" || { \
 			echo "concurrent-map-test: without the refusals, read-hold write selection $$kind was not caught as a failure (exit $$status)"; exit 1; }; \
 	done
+	@status=0; "$(COMPLETION_TMP)/concurrent-map-test-faults" own-churn \
+		> "$(COMPLETION_TMP)/concurrent-map-own-churn.log" 2>&1 || status=$$?; \
+	cat "$(COMPLETION_TMP)/concurrent-map-own-churn.log"; \
+	test "$$status" -eq 1 && grep -q '^concurrent-map-test: insert and remove churn kept nodes' \
+		"$(COMPLETION_TMP)/concurrent-map-own-churn.log"
+	@status=0; "$(COMPLETION_TMP)/concurrent-map-test-faults" own-steps \
+		> "$(COMPLETION_TMP)/concurrent-map-own-steps.log" 2>&1 || status=$$?; \
+	cat "$(COMPLETION_TMP)/concurrent-map-own-steps.log"; \
+	test "$$status" -eq 1 && grep -q '^concurrent-map-test: exclusive writes looked through earlier keys' \
+		"$(COMPLETION_TMP)/concurrent-map-own-steps.log"
 $(COMPLETION_TMP)/concurrent-map-test-copy-out: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) src/backend/concurrent_map_test.c -o "$@"
@@ -593,10 +607,12 @@ $(COMPLETION_TMP)/concurrent-map-test-collide: $(CONCURRENT_MAP_SOURCES) Makefil
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_TAG_MASK=15 src/backend/concurrent_map_test.c -o "$@"
 # The write selections under a read-only whole hold must each fail when the
-# runtime's refusal of them is let go by.
-$(COMPLETION_TMP)/concurrent-map-test-refusal-continues: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
+# runtime's refusal of them is let go by, and the bounds on exclusive writes
+# when a record is kept for every write. No test of one reaches the other, so
+# one build has both faults.
+$(COMPLETION_TMP)/concurrent-map-test-faults: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
-	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_REFUSAL_CONTINUES src/backend/concurrent_map_test.c -o "$@"
+	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_REFUSAL_CONTINUES -DWF_CMAP_OWN_RETAINS src/backend/concurrent_map_test.c -o "$@"
 # The retired-table regression must reject ignoring statement activity.
 # Only its focused path runs: an unrelated failure is not a passing control.
 $(COMPLETION_TMP)/concurrent-map-test-ignore-activity: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
@@ -650,11 +666,9 @@ $(COMPLETION_TMP)/shared-object-test: $(SHARED_OBJECT_TEST_OBJECTS)
 shared-object-test: $(COMPLETION_TMP)/shared-object-test
 	$(NO_CORE_DUMPS) "$(COMPLETION_TMP)/shared-object-test"
 
-# Shared-take claims: the arbitration fixtures, the count regression and
-# the disabled-escalation negative control (shared_take_check.py). The
-# witness includes bridge.c with test-only instrumentation; compatible
-# support objects retain their usual construction. Only the negative
-# control's object disables the claim.
+# The claims of statements that wait for a later object: their order and the
+# bound on what overtakes them. The witness includes bridge.c; compatible
+# support objects retain their usual construction.
 SHARED_TAKE_WITNESS_OBJECTS := \
 	$(patsubst src/backend/%.c,$(COMPLETION_TMP)/objects/bridge-default-probe/%.o,$(filter-out $(COMPLETION_DIR)/bridge.c,$(COMPLETION_RUNTIME_SOURCES))) \
 	$(COMPLETION_TMP)/objects/bridge-default-probe/keyed_table.o \
@@ -662,17 +676,9 @@ SHARED_TAKE_WITNESS_OBJECTS := \
 $(COMPLETION_TMP)/objects/bridge-default-probe/completion/shared_take_witness.o: $(COMPLETION_DIR)/bridge.c
 $(COMPLETION_TMP)/shared-take-witness: $(SHARED_TAKE_WITNESS_OBJECTS)
 	$(CC) $(COMPLETION_BASE_CFLAGS) $^ -o "$@"
-SHARED_TAKE_NEGATIVE_OBJECT := $(COMPLETION_TMP)/objects/shared-take-witness-no-escalation/completion/shared_take_witness.o
-$(SHARED_TAKE_NEGATIVE_OBJECT): $(COMPLETION_DIR)/shared_take_witness.c $(COMPLETION_DIR)/bridge.c $(COMPLETION_HEADERS) Makefile $(COMPLETION_CONFIG)
-	@mkdir -p "$(dir $@)"
-	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_SHARED_TAKE_TEST_NO_ESCALATION -c "$<" -o "$@"
-$(COMPLETION_TMP)/shared-take-witness-no-escalation: $(filter-out $(COMPLETION_TMP)/objects/bridge-default-probe/completion/shared_take_witness.o,$(SHARED_TAKE_WITNESS_OBJECTS)) $(SHARED_TAKE_NEGATIVE_OBJECT)
-	$(CC) $(COMPLETION_BASE_CFLAGS) $^ -o "$@"
-.PHONY: shared-take-witness-build shared-take-witness
-shared-take-witness-build: $(COMPLETION_TMP)/shared-take-witness $(COMPLETION_TMP)/shared-take-witness-no-escalation
-shared-take-witness: shared-take-witness-build
-	python3 $(COMPLETION_DIR)/shared_take_check.py --self-test
-	$(NO_CORE_DUMPS) python3 $(COMPLETION_DIR)/shared_take_check.py --binary "$(COMPLETION_TMP)/shared-take-witness" --negative-binary "$(COMPLETION_TMP)/shared-take-witness-no-escalation" --require-bound
+.PHONY: shared-take-witness
+shared-take-witness: $(COMPLETION_TMP)/shared-take-witness
+	$(NO_CORE_DUMPS) "$(COMPLETION_TMP)/shared-take-witness"
 
 # The decision-cell probe uses private driver identities, with the production
 # bridge included in its translation unit and all other runtime objects reused.
@@ -866,7 +872,7 @@ COMPLETION_TEST_IMAGES = $(COMPLETION_TMP)/harness $(COMPLETION_TMP)/core-read-p
 	$(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/concurrent-map-test-$(v)) \
 	$(COMPLETION_TMP)/concurrent-map-test-ignore-activity \
 	$(COMPLETION_TMP)/shared-object-test $(COMPLETION_TMP)/shared-take-witness \
-	$(COMPLETION_TMP)/shared-take-witness-no-escalation $(COMPLETION_TMP)/decision-cell-test $(COMPLETION_TMP)/cancel-test $(COMPLETION_TMP)/driver-service-test \
+	$(COMPLETION_TMP)/decision-cell-test $(COMPLETION_TMP)/cancel-test $(COMPLETION_TMP)/driver-service-test \
 	$(COMPLETION_TMP)/driver-service-native-test $(COMPLETION_TMP)/driver-service-native-no-reap \
 	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/driver-count-test) \
 	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/cpu-affinity-probe) \

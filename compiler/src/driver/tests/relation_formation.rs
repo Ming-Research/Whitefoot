@@ -14,7 +14,7 @@ use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
 use crate::semantic::kernel::relation::{
     Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear,
-    Read, Refusal, Relation, Root, Step, Version,
+    Read, Refusal, Relation, Root, Shared, Step, Version,
 };
 use crate::semantic::model::{CheckedType, IntegerType};
 
@@ -100,6 +100,7 @@ fn reads(relation: &Relation<Read>) -> Vec<&Read> {
             .collect(),
         Relation::Not(inner) => reads(inner),
         Relation::And(parts) | Relation::Or(parts) => parts.iter().flat_map(reads).collect(),
+        Relation::Xor(sides) => sides.iter().flat_map(reads).collect(),
         Relation::True | Relation::False => Vec::new(),
     }
 }
@@ -117,7 +118,7 @@ fn unversioned(read: &Read) -> Read {
     };
     Read {
         root: match &read.root {
-            Root::Apply(application) => Root::Apply(Box::new(Application {
+            Root::Apply(application) => Root::Apply(Shared::new(Application {
                 row: application.row.clone(),
                 operands: application.operands.iter().map(linear).collect(),
             })),
@@ -127,7 +128,7 @@ fn unversioned(read: &Read) -> Read {
             .steps
             .iter()
             .map(|step| match step {
-                Step::Index(offset) => Step::Index(linear(offset)),
+                Step::Index(offset) => Step::Index(Shared::new(linear(offset))),
                 other => other.clone(),
             })
             .collect(),
@@ -151,14 +152,14 @@ fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
         constant: Num::from(3_i128),
     };
     let applied = Read {
-        root: Root::Apply(Box::new(Application {
+        root: Root::Apply(Shared::new(Application {
             row: SelectedRow {
                 family: "example",
                 types: Vec::new(),
             },
             operands: vec![linear(nested.clone())],
         })),
-        steps: vec![Step::Index(linear(nested))],
+        steps: vec![Step::Index(Shared::new(linear(nested)))],
         version: Version::Entry,
         domain: DomainSide::HoldsWhereDefined,
     };
@@ -171,7 +172,7 @@ fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
     let Step::Index(offset) = &result.steps[0] else {
         panic!("the index step is kept");
     };
-    for sum in [&application.operands[0], offset] {
+    for sum in [&application.operands[0], &**offset] {
         assert_eq!((&sum.constant, &sum.terms[0].1), (&Num::from(3_i128), &Num::from(2_i128)));
         let read = &sum.terms[0].0;
         assert_eq!(read.version, Version::AtPoint, "nested version cleared");
@@ -217,19 +218,19 @@ fn site_comparison_normalizes_the_original_only_when_needed() {
         let linear = Linear::term;
         let read = Read {
             root: Root::Parameter(0),
-            steps: vec![Step::Index(linear(Read {
+            steps: vec![Step::Index(Shared::new(linear(Read {
                 root: Root::Parameter(1),
                 steps: Vec::new(),
                 version,
                 domain: index_domain,
-            }))],
+            })))],
             version,
             domain: DomainSide::ProvedBefore,
         };
         Formed::Plain(Relation::Atom(Atom::Domain(DomainAtom {
             row: row.clone(),
             operands: vec![linear(Read {
-                root: Root::Apply(Box::new(Application {
+                root: Root::Apply(Shared::new(Application {
                     row,
                     operands: vec![linear(read)],
                 })),
@@ -406,6 +407,39 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
     }
 }
 
+/// [MSR-3] `entry(..)` around a place and around the parameter it starts at
+/// name one read. The active checker refuses a subscript inside the former
+/// before it forms the relation, so the test of that spelling is the
+/// formation's own, in `semantic::kernel::relation::tests`.
+#[test]
+fn an_entry_former_around_a_place_and_around_its_root_form_one_read() {
+    let clause = |written: &str| {
+        let items = format!(
+            "fn grown(rows: &Slots<u8, 8>) -> r: unit writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures {written} <= rows^.len;\n}} {{\n  place_back(window: rows, value: 0_u8);\n  return unit;\n}}\n"
+        );
+        record_in(&items, written).new
+    };
+    let (whole, root) = (clause("entry(rows^.len)"), clause("entry(rows)^.len"));
+    assert_eq!(plain(&whole), plain(&root));
+    assert!(reads(plain(&root)).iter().any(|read| read.version == Version::Entry));
+}
+
+/// [REL-2] a field of a subscripted element forms under a postcondition's
+/// environment. The active checker admits the read in a range clause alone.
+#[test]
+fn a_postcondition_forms_a_read_of_an_element_s_field() {
+    let record = record_in(
+        "struct Node {\n  first: u64;\n  count: u64;\n}\n\nfn least(nodes: &Array<Node, 4>) -> result: u64 pure contract {\n  requires forall small(k in 0_u64..4_u64): nodes^[k].count <= 9_u64;\n} {\n  return 0_u64;\n}\n",
+        "nodes^[k].count <= 9_u64",
+    );
+    let conclusions = conclusions(at_site(&record, Site::Ensures));
+    let found = conclusions
+        .iter()
+        .flat_map(reads)
+        .any(|read| matches!(read.steps.as_slice(), [Step::Referent, Step::Index(_), Step::Field(1)]));
+    assert!(found, "{conclusions:?}");
+}
+
 /// [REL-1] a domain atom keeps its row at the types its selection fixed, and
 /// its operand order.
 #[test]
@@ -548,7 +582,8 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
     assert_eq!(narrow.operands, wide.operands, "both negate the constant 0");
     assert_ne!(narrow, wide, "inot at u8 and at u64 are two terms");
 
-    // `inot(x)` and `inot` of `x` widened to u64 read the one operand `x`.
+    // `inot` of `x` widened to u64 reads the result of the conversion, a row
+    // like any other [REL-2]: the value a body has there [STATE-3].
     let (records, outcome) = records(&contract(
         "x: u8",
         "  define wide = cvt::<u8, u64>(x);\n  requires inot(wide) == 0_u64;\n  requires inot(x) == 0_u8;\n",
@@ -564,7 +599,11 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
         }
     };
     let (widened, narrow) = (formed("inot(wide) == 0_u64"), formed("inot(x) == 0_u8"));
-    assert_eq!(widened.operands, narrow.operands, "a widening stands for its operand");
+    let [(converted, Num::Small(1))] = widened.operands[0].terms.as_slice() else {
+        panic!("one operand: {widened:?}");
+    };
+    assert_eq!(applied(converted).row.family, "cvt");
+    assert_eq!(applied(converted).operands, narrow.operands, "the conversion is of `x`");
     assert_ne!(widened.row, narrow.row);
 }
 
@@ -833,6 +872,7 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
         Err(FormationFailure::Preceded { rule, .. }) => format!("preceded by {rule}"),
         Err(FormationFailure::Unsupported { limit, .. }) => format!("unsupported {limit:?}"),
+        Err(FormationFailure::Untyped { .. }) => "no row takes the operands".to_owned(),
         Err(FormationFailure::Pending(_)) => "PendingSpawnResult".to_owned(),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
     }
@@ -1071,8 +1111,8 @@ fn a_merged_coefficient_beyond_i128_is_formed() {
 }
 
 /// [OP-16] a Bool formed as a relation, such as a `define` of a comparison,
-/// equals a Bool value where both hold or neither does, and `!=` is the
-/// complement of that.
+/// equals a Bool value where both hold or neither does, which is that not
+/// exactly one does, and `!=` is the complement of that.
 #[test]
 fn a_bool_equality_with_a_relation_is_their_equivalence() {
     let (records, outcome) = records(&contract(
@@ -1089,15 +1129,13 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
     };
     let less = Relation::Atom(Atom::Compare(comparison("x: u64, y: u64", "  requires x < y;\n", "x < y")));
     let equal = formed("lt == flag");
-    let Relation::Or(alternatives) = &equal else {
-        panic!("both or neither: {equal:?}");
+    let Relation::Not(differ) = &equal else {
+        panic!("not exactly one: {equal:?}");
     };
-    let [Relation::And(both), Relation::And(neither)] = alternatives.as_slice() else {
-        panic!("both or neither: {alternatives:?}");
+    let Relation::Xor(sides) = differ.as_ref() else {
+        panic!("not exactly one: {equal:?}");
     };
-    let [left, right] = both.as_slice() else {
-        panic!("both: {both:?}");
-    };
+    let [left, right] = sides.as_ref();
     assert_eq!(*left, less, "the define reads as its comparison");
     let Relation::Atom(Atom::Compare(flag)) = right else {
         panic!("the flag holds where its tag is True's: {right:?}");
@@ -1106,10 +1144,6 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
         panic!("one tag: {flag:?}");
     };
     assert_eq!((tag.root.clone(), tag.steps.as_slice()), (Root::Parameter(2), [Step::Tag].as_slice()));
-    assert_eq!(
-        *neither,
-        [Relation::Not(Box::new(left.clone())), Relation::Not(Box::new(right.clone()))]
-    );
     assert_eq!(formed("lt != flag"), Relation::Not(Box::new(equal)));
 }
 
@@ -1381,6 +1415,8 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::NotAnInteger
             | Refusal::NotARelation
             | Refusal::BareTruth
+            | Refusal::RelationAsValue
+            | Refusal::TooManyNodes
             | Refusal::NoSuchStep
             | Refusal::UnboundRoot | Refusal::PendingSpawnResult => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,

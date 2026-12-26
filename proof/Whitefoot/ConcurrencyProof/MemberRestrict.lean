@@ -561,13 +561,13 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
     rw [hp] at owed
     exact h.pending owed ok
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact ((h.store t).emit y _ (quiet (StepWalk.quietRows evs))).claims _
-  set := fun h _ _ owes _ _ _ _ => h.set owes
-  emit := fun h q => h.emit _ _ (quiet q)
+  set := fun h _ _ owes _ _ _ _ _ => h.set owes
+  emit := fun h q _ => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
   ended := fun h => h.finish _
-  drop := fun h => h.dropActivation _
-  write := fun h ok => h.write ok
+  drop := fun h _ _ => h.dropActivation _
+  write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
   start := by
@@ -582,20 +582,21 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
       · exact quiet (StepWalk.quietArgs _ args) _ hb
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.inOrder _ _ _ _
-  create := fun h _ ok _ => (h.create ok).counts _ _
-  share := fun h ok => h.share ok
+  create := fun h _ ok _ _ _ => (h.create ok).counts _ _
+  share := fun h ok _ _ => h.share ok
   close := by
-    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _ _ _ _
     obtain ⟨g, q⟩ := hm.close ok
     exact g.install (by rw [hp]; exact q)
-  begin := fun h ok => h.beginAtomic ok
+  begin := fun h ok _ => h.beginAtomic ok
   complete := by
-    intro a m n y os pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y os pend x st hm ok _ _ hp _ _ _ _ _
     obtain ⟨g, q⟩ := hm.complete ok
     exact g.install (by rw [hp]; exact q)
-  reduce := fun h ok => h.reduceAll ok
-  results := fun h ok => h.results ok
+  reduce := fun h ok _ => h.reduceAll ok
+  results := fun h ok _ => h.results ok
   commit := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  note := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
 /-- `Progress` is closed under what the host's steps compose. -/
 private theorem progressHost (s : StrandId) : HostWalk s (Progress (P := P)) where
@@ -681,9 +682,9 @@ private theorem covered (path : PassesThrough c env m u) (cover : CoveredIn V de
     CoveredIn V den u := by
   have here := ((initial c).path path.1).current
   have later := here.path path.2
-  intro i e x y k idx kind ordinary member pre
+  intro i e x y k idx kind ordinary member chosen pre
   obtain ⟨idx', ordinary'⟩ := Progress.access here later idx kind ordinary
-  rcases cover i e x y k idx' kind ordinary' (later.members member) pre with own | ⟨apart, witness⟩
+  rcases cover i e x y k idx' kind ordinary' (later.members member) chosen pre with own | ⟨apart, witness⟩
   · exact .inl own
   · exact .inr ⟨fun z l hz => apart z l (later.members hz), witness⟩
 
@@ -704,7 +705,10 @@ private theorem taken (suffix : Reaches c env u m) (h : StepTaken c env u n s) :
   obtain ⟨start, next, step, rest⟩ := h
   exact ⟨start, next, step, appendPath rest suffix⟩
 
-private theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
+/-- The steps on the way to an earlier machine are among those on the way to a
+later one, so where the later ones name only their frames' places, so do the
+earlier. -/
+theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
     RowsStayLocalIn c env u := by
   refine ⟨fun n x f fs t evs ctl step => h.1 n x f fs t evs ctl (taken suffix step),
     fun n v x k dest writes pt start step rest =>
@@ -716,7 +720,9 @@ private theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c en
     h.2.2.2 n x f fs o header seen pt b reads (through suffix path) hx mode frames len eval
   exact ⟨fun step => sources (taken suffix step), localReads⟩
 
-private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
+/-- The premises on an execution's own steps hold at every machine it passed
+through. -/
+theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
     StepsFaithful c env J V den u where
   covered := covered path h.covered
   sites := ⟨fun n x f fs t evs entries cells pt hp =>
@@ -727,6 +733,7 @@ private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c e
   stayLocal := localRows path.2 h.stayLocal
   counted := fun n hp => h.counted n (through path.2 hp)
   firstFrame := fun n x f fs t evs ctl y k hp => h.firstFrame n x f fs t evs ctl y k (through path.2 hp)
+  names := fun n y step => h.names n y (taken path.2 step)
 
 end MemberRestriction
 
@@ -746,6 +753,12 @@ theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Mac
   (((initial c).path start).current.path path).trace
 
 open MemberRestriction in
+/-- A machine keeps the members its execution began. -/
+theorem members_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) : m.members ⊆ n.members :=
+  (((initial c).path start).current.path path).members
+
+open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by
   intro C P Q _ c env J V den T m facts u path
   refine {
@@ -761,7 +774,6 @@ theorem memberFactsRestrict : MemberFactsRestrict := by
       obtain ⟨law, held, typed⟩ := facts.lawful n x f fs t evs entries cells pt cl
         (through path.2 hp) mem run pending frame row listed
       exact ⟨law, held, fun w st ids hw => typed w st ids (through path.2 hw)⟩
-    names := fun n y step => facts.names n y (taken path.2 step)
     sites := ?_
     resources := fun n hp => facts.resources n (through path.2 hp)
     soloHandles := fun y k start ⟨before, s, reached, step, rest, born⟩ =>

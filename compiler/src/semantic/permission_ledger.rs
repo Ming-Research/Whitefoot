@@ -330,6 +330,12 @@ pub(crate) fn denied_detail<Source: LedgerSource>(
             statement_name(*side),
             source.spelling(call)?
         ),
+        Denial::SharedHandle { side, write } => format!(
+            "{} writes or consumes {}, whose type holds a shared handle at `{}`, and another context can see when it ends one",
+            statement_name(*side),
+            source.spelling(&write.argument)?,
+            write.part
+        ),
         Denial::RestsOnFirst { obligation, fact } => format!(
             "the proof of {} in s2 rests on {}, which holds only once s1 completes",
             source.spelling(obligation)?,
@@ -338,8 +344,50 @@ pub(crate) fn denied_detail<Source: LedgerSource>(
                 None => "the state after s1".to_owned(),
             }
         ),
+        Denial::SeparationRestsOnIteration { obligation, fact } => format!(
+            "the proof of the ranges that separate s1 from {} rests on {}, which holds at an iteration of a permitted loop around them only once the iterations before it complete",
+            source.spelling(obligation)?,
+            match fact {
+                Some(fact) => format!("the fact {}", source.spelling(fact)?),
+                None => "a fact carried around that loop".to_owned(),
+            }
+        ),
+        Denial::SeparationRestsOnMember { obligation, fact } => format!(
+            "the proof of the ranges that separate s1 from {} rests on {}, which holds only once a statement that may overlap the one around them completes",
+            source.spelling(obligation)?,
+            source.spelling(fact)?
+        ),
+        Denial::SeparatesOuterIterations {
+            certificate,
+            judged,
+        } => proved_without(
+            *judged,
+            &format!(
+                "{} of a permitted loop around them",
+                clause_head(&source.spelling(certificate)?)
+            ),
+            "what a statement before s2 ensures",
+        ),
     };
     Ok(format!("condition {condition}: {reason}"))
+}
+
+/// Why a layer inside `certificate`'s loop yields: a judgment left the
+/// certificate unproved without `fact`, or none told whether it is.
+fn proved_without(judged: bool, certificate: &str, fact: &str) -> String {
+    if judged {
+        format!("{certificate} is not proved without {fact}")
+    } else {
+        format!("it is not known whether {certificate} is proved without {fact}")
+    }
+}
+
+/// The part of an `apart` clause that keeps a ledger line one line: its
+/// header, without the block of its steps.
+fn clause_head(spelling: &str) -> &str {
+    spelling
+        .split_once('\n')
+        .map_or(spelling, |(head, _)| head.trim_end_matches(" {"))
 }
 
 /// The part of a loop line that states the outcome.
@@ -391,6 +439,10 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
             "the body writes shared storage without an admitted element or range family, or reads that storage outside the family's permitted accesses, at {}",
             source.spelling(argument)?
         ),
+        LoopDenial::EntersMap { statement } => format!(
+            "each iteration forms a reference to write entries of one map, which may change the whole map, at {}; form it before the loop where the entries are the same in every iteration",
+            source.spelling(statement)?
+        ),
         LoopDenial::UnresolvedWrite { argument } => format!(
             "unresolved write footprint through {}",
             source.spelling(argument)?
@@ -404,6 +456,11 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
             "the body contains the waiting call {}",
             source.spelling(call)?
         ),
+        LoopDenial::SharedHandle { write } => format!(
+            "the body writes or consumes storage that outlives the iteration, whose type holds a shared handle at `{}`, at {}, and another context can see when it ends one",
+            write.part,
+            source.spelling(&write.argument)?
+        ),
         LoopDenial::RestsOnAnotherIteration {
             proof,
             obligation,
@@ -413,14 +470,23 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
             match proof {
                 IterationProof::Obligation => "of",
                 IterationProof::Certificate => "of the certificate",
-                IterationProof::Separation =>
-                    "of the ranges that separate an earlier statement from",
             },
-            source.spelling(obligation)?,
+            clause_head(&source.spelling(obligation)?),
             match fact {
                 Some(fact) => format!("the fact {}", source.spelling(fact)?),
                 None => "a fact carried around the loop".to_owned(),
             }
+        ),
+        LoopDenial::SeparatesOuterIterations {
+            certificate,
+            judged,
+        } => proved_without(
+            *judged,
+            &format!(
+                "{} of a permitted loop around it",
+                clause_head(&source.spelling(certificate)?)
+            ),
+            "what this loop's header invariants say, which hold at an iteration only once the iterations before it complete",
         ),
     };
     Ok(format!("condition {condition}: {reason}"))

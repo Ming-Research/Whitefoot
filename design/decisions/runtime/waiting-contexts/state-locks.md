@@ -3,14 +3,16 @@
 How an atomic statement locks, releases, watches and wakes the shared objects it names: the lock units, their order, guard watches and wake tests, reservations, and the shared object's header.
 
 ### decision each-shared-object-is-one-lock-unit
-Each shared object is one lock unit: a map object is held by entries or whole, and any other object by its one lock.
+Each shared object is one lock unit, a map object held by entries or whole; under the draft each map at a struct field path of the state is a unit of its own, and all the rest is one.
 - replaced: Lock units derived from a state's declaration, one for each keyed-table field and one for the other fields, was on main; the owner changed it, because a map is now an object of its own, so a statement's targets are its holds.
 - replaced: A pending hold on a local table was on main; the owner changed it, because [TYPE-9] admits maps only as the states of shared objects.
 
 ### decision atomic-locks-follow-type-then-identity-order
-A statement takes its locks in one order: types by a static total order, one type's objects by identity, a map's entries in key order; a group is taken at its first use or before the guard.
+A statement locks by type, identity and key order, each group at first use or before the guard; the draft's units go by field order, an entry's alone only if no path changes or ends its key.
 - rejected: an agent proposed ordering by identity alone, with every target taken when the statement begins; the owner rejected it, because that holds the log through every logged write's whole block.
-- rejected: an agent proposed taking a table with header entries at its first use in the block; the owner rejected it, because a block that wrote or released a key's bytes before that use had the take read what it wrote or released, which an adversarial program met as a fault.
+- rejected: an agent proposed taking the active rules' table with header entries at its first use; the owner rejected it, because a block that wrote or released a key's bytes before that use had the take read what it wrote or released.
+- replaced: That rejection holding for the draft too was on main; the owner changed it, because an entry is taken alone only when its key never changes, so that fault cannot return, and a branch not taken locks nothing.
+- rejected: an agent proposed taking the draft's entries when the statement begins, as the active rules do; the owner rejected it, because a branch not taken would still hold its entry, through any long computation before it, and the parts before it in field order would be taken early too.
 - replaced: Grant-based acquisition, through header grants, was on main; the owner changed it, because several objects in one statement need one global order of types and identities.
 - replaced: Running a twin of the block before the hold, to collect the keys it reaches, was on main; the owner changed it, because a statement now names its entries in its header, so its keys are values when it begins.
 
@@ -68,8 +70,9 @@ An ordinary object's watch links sit in buckets, one per distinct wake test, eac
 A shared object's acquisition queue stores only its tail, whose next link is its head.
 - replaced: A separate head pointer beside the tail was on main; the owner changed it, because one pointer leaves room for the reservation in the fixed shared header, and insertion and removal stay constant-time.
 
-### decision claims-queue-in-the-claimants-stack-records
-The claims' circular queue lives in the claimants' stack records, and its tail shares the header's one reservation slot, told apart by the address's low bit.
+### decision claims-queue-in-the-claimants-contexts
+The claims' circular queue lives in one record of each claimant's context, and its tail shares the header's one reservation slot, told apart by the address's low bit.
+- replaced: Keeping the records on the claimants' stacks was on main; the overseer changed it for the owner, because a waiting statement now gives its thread up, and its native stack with it.
 - rejected: an agent proposed growing the header and moving every object's state; the owner rejected it, because the header already fills the 64 bytes before the state, on which emitted code and the cancellation state's address depend.
 - rejected: an agent proposed a global table of claims keyed by object, behind a lock of its own; the owner rejected it, because the claims and the reservation are read only under the object's lock, so one tag test is all the shared slot adds to an admission.
 
@@ -78,7 +81,7 @@ An entry the statement's guard reads is locked alone, never read beside other re
 - rejected: an agent proposed registering the watch before the guard's first evaluation; the owner rejected it, because every statement with a guard would pay for it, whether it waits or not.
 
 ### decision a-map-swap-exchanges-entries-in-place
-A `swap` of two maps exchanges their entries and leaves each map object where it is, so a handle's object stays the map it named.
+A `swap` of two maps, and under the draft any write or in-place update of a value with maps at struct field paths, exchanges their entries and leaves each map object where it is.
 - rejected: an agent proposed exchanging the maps by address, storing the new table's address in place of the old; the owner rejected it, because a statement that read a handle orders and waits by that object's identity, and would then lock entries of a map no handle names.
 - replaced: Writing a map value over a table was on main; the owner changed it, because [TYPE-9] now admits no such expression, so a map swap is the exchange.
 
@@ -88,9 +91,10 @@ Under a whole hold, a read of an absent key reads a shared `None` and allocates 
 - rejected: an agent proposed keeping empty cells until the table is released; the owner rejected it, because a block that probes many keys and writes few would fill the table with empty cells.
 
 ### decision a-map-borrow-materializes-only-where-written
-A map borrow makes its cell only when its root may be written in the context running it; otherwise it reads the stable index and an absent key's shared `None`.
+A map borrow makes its cell only where its context may write its root and, formed as a call's argument, the callee writes through it; otherwise it reads the stable index or the shared `None`.
 - rejected: an agent proposed always making the cell on a borrow; the owner rejected it, because readers under a read-only whole-map hold may run at once, so it would change shared storage without exclusion.
 - rejected: an agent proposed making table hold descriptors thread-safe for concurrent readers; the owner rejected it, because a read needs only the stable index and the immutable `None`, so the synchronization would cost an operation that needs none.
+- rejected: an agent proposed running no call that selects an entry beside another reader of the map; the architect rejected it for the owner, because a selection for a reading call needs no write, so legal parallelism would be lost.
 
 ### decision lazy-type-groups-keep-a-taken-word
 A lazily taken type group keeps its taken state in one naturally aligned word; eager groups and direct single-entry targets need no taken flag.
@@ -101,6 +105,6 @@ Cancellation sources, watches and `SharedRead` views share one ordinary shared u
 - rejected: an agent proposed registering host waits under the cancellation unit; the owner rejected it, because guards need stable state under the lock, while host waits, found when the source fires, must stay outside that lock.
 
 ### decision the-lock-ledger-reports-when-groups-are-taken
-`whitefootc --lock-ledger` reports each atomic statement's ordered target groups and whether each is taken before the guard, on every body path, on some, or never, from lowering's own requests.
+`whitefootc --lock-ledger` reports each atomic statement's ordered groups, the draft's units, and whether each is taken before the guard, on every path, on some or never, from lowering's requests.
 - rejected: an agent proposed a warning when a target is used early; the owner rejected it, because early use is often intended.
 - rejected: an agent proposed a separate source analysis; the owner rejected it, because it could disagree with the groups the code actually takes.

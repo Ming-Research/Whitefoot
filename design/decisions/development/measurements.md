@@ -1,20 +1,22 @@
 # Measurements
 
-How Whitefoot's timing workflows are run: which are measurements the engine runs on the NUC, which the owner starts on the whole 14900K, what each keeps of its own, which programs the compiler's own build is measured on, and how a request of the build measurements is sized.
+How Whitefoot's timing workflows are run: which are measurements the engine runs on the NUC, where the other manual workflows run, what each keeps of its own, which programs the compiler's own build is measured on, and how a request of the build measurements is sized.
 
 ### decision timing-workflows-are-declared-measurements-on-the-nuc
-The workflows that time a change against its base are measurements declared in `wf-agents.toml`, each a file `measure/<name>` run on the engine-only NUC, with the engine's rounds, stop and judgment.
+Workflows timing a change against its base are engine measurements on the NUC, `measure/<name>` in `wf-agents.toml`; a many-core run is a hosted trend or a bare script until a work needs more.
 - replaced: Each timing workflow with its own rounds, stop and interval, pinned to logical core 2 of the 14900K beside CI jobs, was on main; the owner changed it, because none was declared to the engine, two could pin one core at once, and each judged by its own rules.
 - rejected: the owner proposed holding a few cores of a machine back for the timing workflows while its other jobs ran; the owner rejected it, because the engine empties the whole NUC for a measurement.
-- rejected: an agent proposed declaring the scaling workflows (par-suite, par-default-accept, scale-echo) as measurements too; the owner rejected it, because an agent could then name them itself, and they need more threads than the NUC and the owner's nod each time.
+- replaced: Keeping scaling runs out of the engine's measurements, each started with the owner's nod, was on main; the owner changed it, because a work that needs the numbers can add a small NUC measurement that the engine starts without asking each time.
+- rejected: an agent proposed declaring par-suite, the demand-splitting acceptance and the competitor and echo sweeps now, shrunk to the NUC; the owner rejected it, because their works stand still and the criteria may change first.
+- rejected: an agent proposed deleting those four runs with their scripts and criteria; the owner rejected it, because the work on scaling or demand splitting would have to recover or rewrite them.
 
 ### decision the-nuc-takes-only-the-engines-jobs
 The NUC's runners take only the measurement workflows the engine dispatches: a runner group admits them on main, and a static check fails a workflow of this repository that names the machine.
 - rejected: an agent proposed leaving the runners open to every workflow and only clearing scratch directories that no run uses; the owner rejected it, because a temporary workflow on the machine still takes processors and memory and disturbs the readings.
 
-### decision owner-started-timing-runs-take-the-machine-gate
-A timing workflow the owner starts on the whole 14900K sources the machine's gate in the step that times, so the machine's other jobs wait until the step ends.
-- rejected: an agent proposed no gate, with the owner confirming the machine is idle before each start; the owner rejected it, because a busy machine gives numbers that are not clean, and neither the engine nor the workflow would see it.
+### decision the-14900k-times-nothing
+No workflow, script or guide times a program on the 14900K.
+- replaced: Letting the owner start a timing run on the whole 14900K, behind its machine gate, was on main; the owner changed it, because results compare only on one machine, and perf cannot count instructions in its Hyper-V guest.
 
 ### decision diagnostics-without-a-ratio-stay-out-of-measurements
 The interpreter's instruction sample, the firn profile and the placement study's layout reading stay in manual workflows without timing; the one-off probe and the then pairs are gone.

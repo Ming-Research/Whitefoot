@@ -8,11 +8,14 @@
 //! binder among them, become their ordinal of declaration, which renames them
 //! consistently, also where a generic names the suffix of `0_T` or `1_T`; a
 //! use of a contract `define` of one atom becomes that atom, so the erased
-//! sharing such a `define` writes is not compared; parameter and result
+//! sharing such a `define` writes is not compared; every atom is one token,
+//! which both headers number by what the atom holds, so an atom a chain of
+//! such `define`s repeats is compared once; parameter and result
 //! labels and a range clause's own name keep their spellings; and `doc`
 //! entries are not part of a header.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::syntax::terminal::{TerminalPredicate, is_generic_numeric_literal};
 use crate::syntax::{FinalizedExtent, FinalizedTopology, NodeId};
@@ -25,7 +28,7 @@ use super::super::{
 };
 
 /// One normalized header token.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum Token {
     Open(Production),
     Close,
@@ -39,6 +42,30 @@ enum Token {
     Binder(usize),
     /// A use of such a binder.
     BinderUse(usize),
+    /// An atom, by its number among the [`Atoms`] of the two headers.
+    Atom(usize),
+}
+
+/// The atoms of the two headers of a pair, each numbered once by its tokens,
+/// so that equal atoms are one token. An atom below another is one token of
+/// it.
+#[derive(Default)]
+struct Atoms {
+    numbers: HashMap<Rc<[Token]>, usize>,
+    tokens: Vec<Rc<[Token]>>,
+}
+
+impl Atoms {
+    fn number(&mut self, tokens: Vec<Token>) -> usize {
+        let tokens = Rc::<[Token]>::from(tokens);
+        if let Some(number) = self.numbers.get(&tokens) {
+            return *number;
+        }
+        let number = self.tokens.len();
+        self.numbers.insert(Rc::clone(&tokens), number);
+        self.tokens.push(tokens);
+        number
+    }
 }
 
 /// The byte range and source of one terminal, the key records are read by.
@@ -52,15 +79,15 @@ enum BinderKey {
     Route(Coordinate),
 }
 
-/// Per-header state: binder ordinals and the expansion of every contract
-/// `define` seen so far.
-#[derive(Default)]
-struct Scope {
+/// Per-header state: binder ordinals and the atom of every contract
+/// `define` of one atom seen so far, over the atoms of both headers.
+struct Scope<'a> {
     binders: HashMap<BinderKey, usize>,
-    expansions: HashMap<DeclarationId, Vec<Token>>,
+    expansions: HashMap<DeclarationId, usize>,
+    atoms: &'a mut Atoms,
 }
 
-impl Scope {
+impl Scope<'_> {
     /// Gives `key` the next ordinal of this header.
     fn bind(&mut self, key: BinderKey) -> usize {
         let ordinal = self.binders.len();
@@ -145,8 +172,15 @@ pub(super) fn check_correspondence<'a>(
         ) else {
             return Err(ResolutionCompilerFailure::InvalidRoleShape);
         };
-        let expected = tables.header(*interface_node)?;
-        let written = tables.header(*definition_node)?;
+        let mut atoms = Atoms::default();
+        let expected = tables.header(*interface_node, &mut atoms)?;
+        let written = tables.header(*definition_node, &mut atoms)?;
+        #[cfg(test)]
+        counted::add(
+            expected.len()
+                + written.len()
+                + atoms.tokens.iter().map(|atom| atom.len()).sum::<usize>(),
+        );
         if expected != written {
             issues.push(ResolutionIssue {
                 rule: ResolutionRule::Mod7,
@@ -168,9 +202,17 @@ pub(super) fn check_correspondence<'a>(
 impl Tables<'_> {
     /// The normalized header of one `fn_decl`: every child and terminal up to
     /// its closing `;`, its `doc` entry or its body.
-    fn header(&self, function: NodeId) -> Result<Vec<Token>, ResolutionCompilerFailure> {
+    fn header(
+        &self,
+        function: NodeId,
+        atoms: &mut Atoms,
+    ) -> Result<Vec<Token>, ResolutionCompilerFailure> {
         let mut tokens = Vec::new();
-        let mut scope = Scope::default();
+        let mut scope = Scope {
+            binders: HashMap::new(),
+            expansions: HashMap::new(),
+            atoms,
+        };
         self.walk(function, true, &mut tokens, &mut scope)?;
         Ok(tokens)
     }
@@ -184,7 +226,7 @@ impl Tables<'_> {
         &self,
         node: NodeId,
         tokens: &mut Vec<Token>,
-        scope: &mut Scope,
+        scope: &mut Scope<'_>,
     ) -> Result<(), ResolutionCompilerFailure> {
         let terminals = self.direct.get(node.index()).map_or(&[][..], Vec::as_slice);
         let binder = terminals
@@ -208,9 +250,8 @@ impl Tables<'_> {
                 .node(*atom)
                 .is_some_and(|record| record.production == Production::Atom)
         {
-            let mut expansion = Vec::new();
-            self.walk(*atom, false, &mut expansion, scope)?;
-            scope.expansions.insert(binder.id(), expansion);
+            let atom = self.atom(*atom, scope)?;
+            scope.expansions.insert(binder.id(), atom);
             return Ok(());
         }
         let ordinal = scope.bind(BinderKey::Declaration(binder.id()));
@@ -219,6 +260,22 @@ impl Tables<'_> {
         self.walk(expression, false, tokens, scope)?;
         tokens.push(Token::Close);
         Ok(())
+    }
+
+    /// The number of the atom at `node`: that of the erased `define` it
+    /// names, when it names one.
+    fn atom(
+        &self,
+        node: NodeId,
+        scope: &mut Scope<'_>,
+    ) -> Result<usize, ResolutionCompilerFailure> {
+        if let Some(atom) = self.erased_define(node, scope) {
+            return Ok(atom);
+        }
+        let mut tokens = vec![Token::Open(Production::Atom)];
+        self.inside(node, false, &mut tokens, scope)?;
+        tokens.push(Token::Close);
+        Ok(scope.atoms.number(tokens))
     }
 
     fn child(&self, node: NodeId, production: Production) -> Option<NodeId> {
@@ -235,7 +292,7 @@ impl Tables<'_> {
 
     /// The erased `define` a bare atom names, when it names one: an `atom`
     /// whose only content is a `place` of one `pbase` IDENT.
-    fn erased_define<'s>(&self, atom: NodeId, scope: &'s Scope) -> Option<&'s Vec<Token>> {
+    fn erased_define(&self, atom: NodeId, scope: &Scope<'_>) -> Option<usize> {
         let children = self.topology.node_children(atom)?;
         let [place] = children else {
             return None;
@@ -247,7 +304,7 @@ impl Tables<'_> {
     }
 
     /// The erased `define` a `pbase` names, when it is one IDENT naming one.
-    fn named_define<'s>(&self, base: NodeId, scope: &'s Scope) -> Option<&'s Vec<Token>> {
+    fn named_define(&self, base: NodeId, scope: &Scope<'_>) -> Option<usize> {
         if self.topology.node(base)?.production != Production::Pbase
             || !self.topology.node_children(base)?.is_empty()
         {
@@ -261,7 +318,7 @@ impl Tables<'_> {
         let ResolvedTarget::Source { declaration, .. } = usage.target() else {
             return None;
         };
-        scope.expansions.get(&declaration)
+        scope.expansions.get(&declaration).copied()
     }
 
     fn start(&self, node: NodeId) -> Result<u64, ResolutionCompilerFailure> {
@@ -281,7 +338,7 @@ impl Tables<'_> {
         node: NodeId,
         function: bool,
         tokens: &mut Vec<Token>,
-        scope: &mut Scope,
+        scope: &mut Scope<'_>,
     ) -> Result<(), ResolutionCompilerFailure> {
         let record = self
             .topology
@@ -300,10 +357,8 @@ impl Tables<'_> {
         if record.production == Production::ContractDefine {
             return self.define(node, tokens, scope);
         }
-        if record.production == Production::Atom
-            && let Some(expansion) = self.erased_define(node, scope)
-        {
-            tokens.extend(expansion.iter().cloned());
+        if record.production == Production::Atom {
+            tokens.push(Token::Atom(self.atom(node, scope)?));
             return Ok(());
         }
         // A projection of a `define` of a place, `t.a`, `t[i]` or `t^`, is
@@ -317,12 +372,27 @@ impl Tables<'_> {
                 Token::Close,
                 Token::Close,
             ],
-        ) = self.named_define(node, scope).map(Vec::as_slice)
+        ) = self
+            .named_define(node, scope)
+            .map(|atom| &*scope.atoms.tokens[atom])
         {
             tokens.extend_from_slice(place);
             return Ok(());
         }
         tokens.push(Token::Open(record.production));
+        self.inside(node, function, tokens, scope)?;
+        tokens.push(Token::Close);
+        Ok(())
+    }
+
+    /// Appends the children and terminals of `node`, in source order.
+    fn inside(
+        &self,
+        node: NodeId,
+        function: bool,
+        tokens: &mut Vec<Token>,
+        scope: &mut Scope<'_>,
+    ) -> Result<(), ResolutionCompilerFailure> {
         let mut items: Vec<(u64, Result<NodeId, usize>)> = Vec::new();
         for child in self
             .topology
@@ -375,7 +445,6 @@ impl Tables<'_> {
                 }
             }
         }
-        tokens.push(Token::Close);
         Ok(())
     }
 
@@ -383,7 +452,7 @@ impl Tables<'_> {
         &self,
         terminal: usize,
         tokens: &mut Vec<Token>,
-        scope: &mut Scope,
+        scope: &mut Scope<'_>,
     ) -> Result<(), ResolutionCompilerFailure> {
         let classified = self
             .classified
@@ -489,7 +558,7 @@ fn name(spelling: &[u8]) -> Result<String, ResolutionCompilerFailure> {
 }
 
 /// Appends what one resolved use compares as.
-fn push_use(usage: &LexicalUseRecord, tokens: &mut Vec<Token>, scope: &Scope) {
+fn push_use(usage: &LexicalUseRecord, tokens: &mut Vec<Token>, scope: &Scope<'_>) {
     if let ResolvedTarget::Source { declaration, .. } = usage.target() {
         if let Some(ordinal) = scope.binders.get(&BinderKey::Declaration(declaration)) {
             tokens.push(Token::BinderUse(*ordinal));
@@ -499,7 +568,7 @@ fn push_use(usage: &LexicalUseRecord, tokens: &mut Vec<Token>, scope: &Scope) {
         // `entry`, still compares as what it defines. A `define` of one name
         // is that name; any other is bracketed as a `define`. Whether the
         // form is admitted is its own rule's question.
-        if let Some(expansion) = scope.expansions.get(&declaration) {
+        if let Some(atom) = scope.expansions.get(&declaration) {
             if let [
                 Token::Open(Production::Atom),
                 Token::Open(Production::Place),
@@ -508,16 +577,156 @@ fn push_use(usage: &LexicalUseRecord, tokens: &mut Vec<Token>, scope: &Scope) {
                 Token::Close,
                 Token::Close,
                 Token::Close,
-            ] = expansion.as_slice()
+            ] = &*scope.atoms.tokens[*atom]
             {
                 tokens.push(name.clone());
             } else {
                 tokens.push(Token::Open(Production::ContractDefine));
-                tokens.extend_from_slice(expansion);
+                tokens.push(Token::Atom(*atom));
                 tokens.push(Token::Close);
             }
             return;
         }
     }
     tokens.push(Token::Use(usage.target()));
+}
+
+/// How many tokens the headers compared on this thread hold.
+#[cfg(test)]
+mod counted {
+    use std::cell::Cell;
+
+    thread_local! {
+        static TOKENS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn add(tokens: usize) {
+        TOKENS.set(TOKENS.get() + tokens);
+    }
+
+    pub(super) fn take() -> usize {
+        TOKENS.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::counted;
+    use crate::{CompilerLimits, ModuleId, SourceInput, SourceRole};
+
+    const ROOT_INTERFACE: &[u8] =
+        b"public fn main() -> status: std::process::ExitStatus pure doc \"Runs the program.\";\n";
+    const ROOT: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+
+    /// The header of a function whose contract holds `defines` and bounds the
+    /// last of them.
+    fn header(defines: &[String]) -> String {
+        let lines = defines
+            .iter()
+            .enumerate()
+            .map(|(at, atom)| format!("  define d{at} = {atom};\n"))
+            .collect::<String>();
+        let last = defines.len() - 1;
+        format!(
+            "fn at(m: &Array<Array<u64, 4>, 4>, i: u64) -> result: u64 pure contract {{\n{lines}  requires i < 4_u64;\n  requires d{last} < 4_u64;\n}}"
+        )
+    }
+
+    /// `count` definitions, each after the first an element of `m` at the one
+    /// before it, twice.
+    fn chain(count: usize) -> Vec<String> {
+        let mut defines = vec!["m^[i][i]".to_owned()];
+        defines.extend((1..count).map(|at| format!("m^[d{0}][d{0}]", at - 1)));
+        defines
+    }
+
+    /// Whether the module whose interface and definition have these two
+    /// headers is refused for their difference [MOD-7], and how many tokens
+    /// were compared.
+    fn compared(interface: &[String], definition: &[String]) -> (bool, usize) {
+        let limits = CompilerLimits::default();
+        let graph = crate::form_module_graph(
+            SourceInput::new(
+                "modules.wfg",
+                b"pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry app = pkg::main;\n",
+            ),
+            limits,
+        )
+        .expect("the graph forms");
+        let module = |path: &[&str]| {
+            graph
+                .modules()
+                .iter()
+                .position(|module| module.path() == path)
+                .and_then(ModuleId::from_index)
+                .expect("a registered module")
+        };
+        let public = format!("public {} doc \"Reads.\";\n", header(interface));
+        let body = format!("{} {{\n  return i;\n}}\n", header(definition));
+        let inputs = [
+            SourceInput::new("module.wfm", ROOT_INTERFACE)
+                .in_module(module(&[]), SourceRole::Interface),
+            SourceInput::new("main.wf", ROOT).in_module(module(&[]), SourceRole::Implementation),
+            SourceInput::new("data/module.wfm", public.as_bytes())
+                .in_module(module(&["data"]), SourceRole::Interface),
+            SourceInput::new("data/at.wf", body.as_bytes())
+                .in_module(module(&["data"]), SourceRole::Implementation),
+        ];
+        counted::take();
+        let refused = crate::check_module(&graph, &inputs, "pkg::data", false, limits)
+            .err()
+            .and_then(|failure| failure.rule_id());
+        let tokens = counted::take();
+        assert!(tokens > 0, "the two headers are compared: {refused:?}");
+        (refused == Some("MOD-7"), tokens)
+    }
+
+    /// [MOD-7] each definition of a chain, an element at the one before it
+    /// taken twice, adds the same few tokens to the comparison.
+    #[test]
+    fn a_chain_of_definitions_adds_the_same_tokens_at_each() {
+        let mut counts = Vec::new();
+        for count in [6, 10, 14, 20, 25] {
+            let defines = chain(count);
+            let (refused, tokens) = compared(&defines, &defines);
+            assert!(!refused, "{count} definitions");
+            eprintln!("{count} definitions: {tokens} tokens");
+            if let Some((fewer, before)) = counts.last().copied() {
+                let (first, first_tokens): (usize, usize) = counts[0];
+                assert!(
+                    tokens * first <= first_tokens * count,
+                    "{tokens} tokens at {count} definitions, {before} at {fewer} and {first_tokens} at {first}"
+                );
+            }
+            counts.push((count, tokens));
+        }
+    }
+
+    /// [MOD-7] a use of a definition compares as its atom, however far down a
+    /// chain it stands: the atom written in place of one use corresponds, and
+    /// a chain whose first definition differs does not.
+    #[test]
+    fn a_use_in_a_chain_compares_as_its_atom() {
+        let defines = chain(4);
+        for at in 1..4 {
+            for place in [
+                "m^[{atom}][{name}]",
+                "m^[{name}][{atom}]",
+                "m^[{atom}][{atom}]",
+            ] {
+                let mut written = defines.clone();
+                written[at] = place
+                    .replace("{atom}", &defines[at - 1])
+                    .replace("{name}", &format!("d{}", at - 1));
+                assert!(!compared(&defines, &written).0, "{written:?}");
+                assert!(!compared(&written, &defines).0, "{written:?}");
+            }
+        }
+        for first in ["m^[i][0_u64]", "m^[0_u64][i]", "i"] {
+            let mut written = defines.clone();
+            written[0] = first.to_owned();
+            assert!(compared(&defines, &written).0, "{first}");
+            assert!(compared(&written, &defines).0, "{first}");
+        }
+    }
 }

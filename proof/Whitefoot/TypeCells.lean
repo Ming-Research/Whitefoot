@@ -88,6 +88,12 @@ structure TypeCells (Ty : Type) where
   keyed : Ty → Bool := fun _ => false
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
+  /-- The order in which a release takes the values of a map's entries, an
+  input of the execution (`Prelude.MapInputs.releases`) that linking puts
+  here. Every statement about release walks holds for each such order. -/
+  entryOrder : EntryOrder := {}
+  /-- A handle through which the object's state is only read [SHARE-1]. -/
+  readOnly : Ty → Bool := fun _ => false
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed
@@ -99,6 +105,12 @@ theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (
     tc.declaredNodrop t = true → tc.drop t = false := by
   unfold TypeCells.declaredNodrop TypeCells.drop
   cases tc.dropStatus t <;> decide
+
+/-- Whether a storage of type `t` has part `i` beside its slots: a descriptor
+word, or the boundaries of a run of segments [OP-13], which a map's storage
+never has. -/
+def TypeCells.partBeside {Ty : Type} (tc : TypeCells Ty) (t : Ty) (i : Nat) : Bool :=
+  decide (i < Layout.slots) || (tc.segmented t && !tc.keyed t && i == Layout.bounds)
 
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds

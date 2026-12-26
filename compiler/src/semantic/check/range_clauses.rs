@@ -64,6 +64,9 @@ struct RangeNames {
     binders: HashMap<DeclarationId, u32>,
     /// A certificate's two iterations.
     iterations: HashMap<DeclarationId, u32>,
+    /// Whether the term is formed in a clause's guard or conclusion, and not
+    /// in its ranges or as an argument of a `use` step.
+    in_relation: bool,
     generic: RangeGeneric,
     /// Set when a term's type leaves the clause stating nothing at this
     /// concrete instance.
@@ -165,6 +168,7 @@ impl Checker<'_, '_> {
         }
         let mut guards = Vec::new();
         let mut conclusions = Vec::new();
+        names.in_relation = true;
         for (relation, is_guard) in relations {
             if is_guard
                 && self
@@ -200,6 +204,7 @@ impl Checker<'_, '_> {
             guards,
             conclusions,
             contract_reads: names.contract_reads.into_inner(),
+            carried: false,
         }))
     }
 
@@ -349,7 +354,16 @@ impl Checker<'_, '_> {
             guards: Vec::new(),
             conclusions: relation,
             contract_reads: names.contract_reads.into_inner(),
+            carried: false,
         }))
+    }
+
+    /// [REF-2] whether a range term may read only through a valid reference.
+    /// The draft's [REL-4] says that a guard's or a conclusion's read owes
+    /// nothing, and its [REF-2] refuses every use of an invalid reference;
+    /// until #2036 settles which holds there, the draft's rules let it pass.
+    fn range_read_needs_valid_reference(&self, names: &RangeNames) -> bool {
+        !names.in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
     }
 
     /// How the function's type parameters stand in its range clauses.
@@ -418,6 +432,26 @@ impl Checker<'_, '_> {
             .tree
             .children_with(node, Production::ProofUse)?
         {
+            // [PRF-1] The draft's certificate also takes a comparison and a
+            // multiplied one; the new checker reads them from the written
+            // steps.
+            if self.types.declarations.rule_set() == crate::RuleSet::Draft {
+                let premise = self
+                    .types
+                    .declarations
+                    .tree
+                    .first_child_with(step, Production::UsePremise)?
+                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+                if self
+                    .types
+                    .declarations
+                    .tree
+                    .first_child_with(premise, Production::AtomList)?
+                    .is_none()
+                {
+                    continue;
+                }
+            }
             if self
                 .types
                 .declarations
@@ -604,14 +638,7 @@ impl Checker<'_, '_> {
         use crate::semantic::range_judgment::{ApartFailure, RangeIssue};
         let tree = &self.types.declarations.tree;
         // A source spelling with its line, for one access or relation.
-        let spell = |path: &crate::NodePath| -> String {
-            let text = tree.path_spelling(path).unwrap_or_default();
-            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            match tree.source_line(path) {
-                Ok((_, line)) => format!("`{text}` (line {line})"),
-                Err(_) => format!("`{text}`"),
-            }
-        };
+        let spell = |path: &crate::NodePath| self.types.declarations.quoted(path);
         let (path, rule, kind) = match issue {
             RangeIssue::Undischarged {
                 node,
@@ -742,7 +769,8 @@ impl Checker<'_, '_> {
                     SemanticRule::Range5,
                     SemanticIssueKind::UndischargedApart {
                         pair,
-                        mechanical_fix,
+                        disposition: None,
+                        mechanical_fix: Some(mechanical_fix.to_owned()),
                     },
                 )
             }
@@ -1267,6 +1295,19 @@ impl Checker<'_, '_> {
                 "name a parameter or a value bound before this clause",
             );
         };
+        // [OWN-1, REF-2] a range term reads a live binding, and what a
+        // reference names only while the reference is valid, by the judgments
+        // every other read of a place takes.
+        self.types.declarations.require_live(local, place)?;
+        if let Some(first) = suffixes.first()
+            && matches!(
+                self.types.declarations.tree.place_suffix(*first)?,
+                PlaceSuffix::Dereference
+            )
+            && self.range_read_needs_valid_reference(names)
+        {
+            self.check_reference_valid(local, place)?;
+        }
         // [RANGE-1] a postcondition reads a by-value parameter at entry,
         // including implicit value-equality projections. Explicit storage
         // paths through a consumed own parameter remain outside the rule.

@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use crate::IrOperation;
 use crate::ir::IrConstant;
 use crate::semantic::kernel::derive::instances::{ATOMS, Ceiling};
-use crate::semantic::kernel::derive::{Outcome, Shortcuts, judge};
+use crate::semantic::kernel::derive::{Outcome, Shortcuts, census, judge};
 use crate::semantic::kernel::sources::{ExitAnswer, Slot};
 use crate::semantic::kernel::state::values::{Node, ValueId};
 use crate::semantic::kernel::state::{State, Trial};
@@ -16,10 +16,10 @@ use super::listed_reads::LISTS;
 use super::reads::{Posed, descents, formed_with_work};
 use super::{checked, only_value};
 
-const OVER: Outcome = Outcome::OverCeiling(Ceiling::Atoms);
+pub(super) const OVER: Outcome = Outcome::OverCeiling(Ceiling::Atoms);
 
 /// The value the invariant `name` reads, and what the derivation says of it.
-fn judged(posed: &Posed, state: &mut State<'_>, name: &str) -> (ValueId, Outcome) {
+pub(super) fn judged(posed: &Posed, state: &mut State<'_>, name: &str) -> (ValueId, Outcome) {
     let (point, goal) = posed.goal(state, name);
     let outcome = judge(state, point, &goal).expect("judged").outcome;
     (only_value(&goal), outcome)
@@ -29,7 +29,7 @@ fn is_read_back(state: &State<'_>, value: ValueId) -> bool {
     matches!(state.node(value), Node::ReadBack { .. })
 }
 
-fn is_over(state: &State<'_>, value: ValueId) -> bool {
+pub(super) fn is_over(state: &State<'_>, value: ValueId) -> bool {
     matches!(state.node(value), Node::OverCeiling(_))
 }
 
@@ -136,6 +136,23 @@ fn a_read_back_found_arm_by_arm_stops_at_the_ceiling() {
     });
     eprintln!("3 and 5 levels: {works:?}");
     assert!(2 * works[1] <= 5 * works[0], "{works:?}");
+}
+
+/// [DER-2] the study's counts (#1751) list a problem over the ceiling,
+/// whether its own atoms or a value's definition puts it there.
+#[test]
+fn the_counts_list_a_problem_over_the_ceiling() {
+    let small = Posed::of(&padded(2), "probe");
+    for (ceiling, over) in [(ATOMS, 0), (3, 1), (0, 1)] {
+        let mut state = small.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+        let (_, point, goal) = formed_with_work(&small, &mut state, "same");
+        census::start();
+        let judged = judge(&mut state, point, &goal).expect("judged");
+        let counts = census::take();
+        assert_eq!(judged.outcome == OVER, over == 1, "under a ceiling of {ceiling}");
+        let listed = counts.problems.iter().filter(|problem| problem.over_ceiling).count();
+        assert_eq!(listed, over, "under a ceiling of {ceiling}: {counts:?}");
+    }
 }
 
 /// A function over `parameters` whose body is `body`.
@@ -327,7 +344,7 @@ fn a_value_read_back_states_what_the_written_value_does_but_has_no_interval() {
         let mut state = kept.state().expect("the state forms").tried(ATOMS, trial);
         let (sources, _) = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
         // The product's domain is the one obligation the sources answer.
-        let [Slot::Other, Slot::One(answer)] = sources.answers.as_slice() else {
+        let [Slot::Condition(None), Slot::One(answer)] = sources.answers.as_slice() else {
             panic!("{:?}", sources.answers);
         };
         if proved {

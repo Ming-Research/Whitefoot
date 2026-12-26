@@ -177,7 +177,7 @@ theorem footprint (facts : MemberFacts c env J V den T m)
         by
           rcases sources.own a acc.1 acc.2.1 with ownz | ⟨p, hp⟩
           · exact .inr (ownRoot_of_prefix ownz yz)
-          · exact .inl ⟨p, hp.trans (reachEq p)⟩,
+          · exact .inl ⟨p, by rw [hp.trans (reachEq p)]; exact ov_covers_refl _⟩,
         fun act name hroot => by
           by_cases ownz : OwnRoot z a.place.root
           · exact absurd ⟨act, name, hroot, ownz⟩ own

@@ -765,7 +765,7 @@ impl FunctionEmitter<'_, '_> {
         } else if self.function.synthesis().is_some() {
             Some("the function is compiler-synthesized")
         } else if !super::contexts::context_group_prelude(self.function).is_empty()
-            || !super::shared::record_prelude(self.function).is_empty()
+            || !super::shared::record_prelude(self.program, self.function).is_empty()
         {
             Some("the function has a context or shared-record prelude")
         } else {
@@ -1213,7 +1213,7 @@ impl FunctionEmitter<'_, '_> {
                     .find(|(parameter, _)| *parameter == value)
                     .map_or(value, |(_, argument)| *argument);
                 let slot = self.entry_slot(FunctionSlot::Spill(value))?;
-                let ty = self.output.type_name(self.program, ty)?;
+                let ty = self.first_class_type_name(ty)?;
                 let operand = self.value_name(source);
                 writeln!(self.output, "  store {ty} {operand}, ptr {slot}")
                     .map_err(|_| BackendFailure::TextEmission)?;

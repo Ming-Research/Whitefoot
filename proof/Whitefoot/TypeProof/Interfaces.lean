@@ -1,4 +1,4 @@
-import Whitefoot.ModuleInputs
+import Whitefoot.ExpansionLimit
 import Whitefoot.TypeProof.EntryChecks
 
 /-! # Chapter 6 on a module's own records and reachable interfaces
@@ -49,7 +49,13 @@ theorem sameReports (pr : Modules.Params) (l3 : L3Params)
     (p q : Modules.Program) (m : ModId) (same : read p m = read q m) :
     j.judge p m = j.judge q m := by
   simp only [chapter6Judgments, List.mem_cons, List.not_mem_nil, or_false] at hj
-  rcases hj with rfl | rfl | rfl <;> simp only [judgment, same]
+  rcases hj with rfl | rfl | rfl | rfl
+  · simp only [judgment, same]
+  · simp only [judgment, same]
+  · simp only [judgment, same]
+  · simp only [ExpansionLimit.judgment, ExpansionLimit.reports, ExpansionLimit.siteOf,
+      ExpansionLimit.readsRefusal, ExpansionLimit.moduleRefusal, ExpansionLimit.interfaceRefusal,
+      ExpansionLimit.wholeRefusal, ExpansionLimit.moduleTemplates, ExpansionLimit.ownTemplates, same]
 
 theorem readsOnly_of (determined : ModuleInputDetermined) (pr : Modules.Params) (l3 : L3Params) :
     ∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly closureScope j := by
@@ -165,6 +171,7 @@ structure LocalChecks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program
   prefixes : Modules.mod10StdPrefix p m = []
   inventory : type6Inventory pr l3 (read p m).program m = []
   clean : Clean ((read p m).checks pr l3)
+  expansion : ExpansionLimit.reports pr l3 p m = []
 
 /-- Selection and the checks on every supplier are available together.
 In particular a binding in another interface has its own FN-3 check. -/
@@ -197,9 +204,11 @@ theorem checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
   have inv := six _ List.mem_cons_self
   have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  have limit := six (ExpansionLimit.judgment pr l3) (by simp [chapter6Judgments])
+  simp only [ExpansionLimit.judgment] at limit
   let i := read p m
   have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) i.nominals i.order) res sem
-  exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged⟩
+  exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged, limit⟩
 
 /-! ## The readers of one module
 
@@ -291,6 +300,9 @@ structure Expansions (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
   shapes : ∀ n f d, retained p m n f d → ∀ pt w s, (pt, w, s) ∈ rawItems d →
     shapeTy (NameScope.of pr l3 (read p m).program n f d) pt s w =
       shapeTy (NameScope.of pr l3 p n f d) pt s w
+  suffixes : ∀ n f d, retained p m n f d → ∀ pt w s, (pt, w, s) ∈ rawItems d → ∀ j,
+    shapeArgs (NameScope.of pr l3 (read p m).program n f d) pt s false 1 (w.drop j) =
+      shapeArgs (NameScope.of pr l3 p n f d) pt s false 1 (w.drop j)
 
 /-- Include misses in both the own and foreign modules. A foreign
 nominal, if declared, must be visible in the retained interface.
@@ -360,16 +372,17 @@ def Environments (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m 
     interfaceConstEnv pr l3 i.program (i.inventory pr l3) (interfaceDepth i.program) n =
     interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) (interfaceDepth p) n
 
-/-- #1559 must establish this even for a supplier that fails externalAt.
-Only the identities of program nominals are constrained. namedIn descends
-through Run and all type arguments. A genuine scalar row must survive. -/
-structure Operations (l3 : L3Params) : Prop where
-  origin : ∀ op ts us t, l3.readResult op ts us = some t →
-    l3.opResult op ts us = some t ∧
+/-- What typing reads of the operation table. A row reads the inventory only
+at its operand types, so the restricted input gives the program's result at
+operands it knows, and every program nominal a result names, at any depth,
+is one that the type arguments or the operands name (#1559). -/
+structure Operations (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
+  rows : ∀ ctx op ts us, (∀ u ∈ us, ModuleTables.Known (key p m) u) →
+    opRowType ((read p m).inventory pr l3) ctx op ts us =
+      opRowType (Inventory.ofProgram pr l3 p) ctx op ts us
+  origin : ∀ inv ctx op ts us t, opRowType inv ctx op ts us = some t →
     ∀ n k, DeclId.program n k ∈ t.namedIn.map Prod.fst →
       DeclId.program n k ∈ (Ty.namedInList (ts ++ us)).map Prod.fst
-  rows : ∀ inv ctx op ts us, l3.opResult op ts us = opRowType inv ctx op ts us →
-    l3.readResult op ts us = opRowType inv ctx op ts us
 
 /-- Agreement at a declaration includes the final local environment and
 writes. Compare the actual slot reports, since a slot's source scope
@@ -433,14 +446,15 @@ def ModuleEnvironmentSources : Prop :=
     Lookups pr l3 p m → Expansions pr l3 p m → InventoryAgreement pr l3 p m →
     Environments pr l3 p m
 
-/-- #1559, for both operation reads, independently of module success. -/
-def ModuleOperationSources : Prop := ∀ l3, Operations l3
+/-- #1559, for every operation read, after the table part of #1558. -/
+def ModuleOperationSources : Prop :=
+  ∀ pr l3 p m, Tables pr l3 p m → Operations pr l3 p m
 
 /-- #1560 transports the declaration and CONST-2 checks. -/
 def ModuleTypingSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
-    Environments pr l3 p m → Operations l3 → Typing pr l3 p m
+    Environments pr l3 p m → Operations pr l3 p m → Typing pr l3 p m
 
 /-- #1561, using #1060's supplier graph when available. -/
 def ModuleRecursionSources : Prop :=
@@ -461,7 +475,7 @@ theorem moduleReportSources_of (lookupSources : ModuleLookupSources)
   have expand := expansionSources pr l3 p u checked m hm look
   have tables := tableSources pr l3 p u checked m hm look expand
   have env := environmentSources pr l3 p u checked m hm look expand tables.inventory
-  have typing := typingSources pr l3 p u checked m hm look expand tables env (operationSources l3)
+  have typing := typingSources pr l3 p u checked m hm look expand tables env (operationSources pr l3 p m tables)
   have recs := recursionSources pr l3 p u checked m hm look expand
   have h := localChecks.clean
   have staged : moduleStaged pr l3 p m = [] :=

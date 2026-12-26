@@ -233,8 +233,7 @@ Two parts need no definition that main lacks, and neither reads the other.
 - **Uses, unchanged:** `judgeRecord`, the literals `firstCaseBytes`,
   `firstCaseItems` and `firstCaseTree`, `giveFailures`, `sourceRejections`
   with `firstCase_views_pass`, and the two general theorems
-  `recognitionExact` and `grammarUnambiguous`, both proved in
-  [theorems.txt](../../../proof/Whitefoot/theorems.txt).
+  `recognitionExact` and `grammarUnambiguous`, both proved.
 - **Route.** `workedExampleCanonical_of` in
   [Worked.lean](../../../proof/Whitefoot/SyntaxProof/Worked.lean) proves the
   same claim of the specification's worked example: the kernel checks raw
@@ -275,10 +274,8 @@ Two parts need no definition that main lacks, and neither reads the other.
 - **New general lemmas,** for any code: a list of strands whose steps are
   all defined reaches the machine it ends in; and a step only adds events to
   the trace, so the trace of a machine is a prefix of the trace of every
-  machine reached from it. Main has no proved theorem of the second:
-  `EventsStayWithTheirStrand` is open, and `Trace` of
-  [Locality.lean](../../../proof/Whitefoot/ConcurrencyProof/MemberLineage/Locality.lean)
-  is stated under that proof's own premises. Clause 3 follows from it alone.
+  machine reached from it. Part L1's `stepsAppendToTheTrace` proves the
+  second for one step. Clause 3 follows from it alone.
 - **Proof of 1 and 2.** Two schedules written out, each followed by the
   kernel. The kernel followed a whole execution in 0.6 s in measurement 1.
 - **Wrong results that must fail.** Each schedule fails the other clause's
@@ -391,9 +388,10 @@ joins them. The three have merged:
   `Ready`, `readyOf`, `readyArrivals` and `CoveredRuns` in
   [ReadyArrivals.lean](../../../proof/Whitefoot/ReadyArrivals.lean), with
   `ArrivalReady`, `ReadySinceArrival` and `ArrivalsCovered` proved. The
-  arrivals are read from the start in one pass (`arrivalRecords`), and a
-  root that stands for what a reference points to is placed where it points
-  (`placesAt`).
+  arrivals are read from the start in one pass (`arrivalRecords`), and
+  `placesAt` places a reference parameter's referent where its reference
+  pointed at the activation's entry, and what an atomic statement's binding
+  refers to where the binding points at the arrival.
 - **The cover check is sound, for any setting** (#1214, PR826):
   `checkCovers_sound` and `checkCovers_covers` in
   [CoverCheck.lean](../../../proof/Whitefoot/CoverCheck.lean).
@@ -411,9 +409,9 @@ joins them. The three have merged:
 
 The frame lemma (#1197, PR822) has merged too: `FrameWrites`,
 `FrameRecords`, `FirstCaseWaitingChildKept` and `FirstCaseWaitingChildMet`
-are proved; on the relay program `RelayWaitingChildMet` is proved and
-`RelayWaitingChildKept` rests on the native walk of its 104 628 machines,
-as #1197's criterion chose.
+are proved; on the relay program `RelayWaitingChildMet` is proved, and
+#1209 proved `RelayWaitingChildKept` over its 828 distinct machines
+([FIRST-CASE.md](FIRST-CASE.md#the-relay-program-distinct-states-item-1209)).
 
 The fourth part is this item's, and nothing it reads is still to merge:
 
@@ -707,8 +705,8 @@ pending steps (each by its kind and the place, object or activation it
 names), completion, held objects or mode's shape changed. A program
 with a step that changes only a count fails the check, which is sound and
 names the edge. The general relation, a step from machines alike but for
-their traces giving machines alike but for their traces, would repeat
-`ForgetProof.lean`'s proof over every operation of a step with counts kept.
+their traces giving machines alike but for their traces, would need one more
+instance of the walk in `StepCongr.lean`, with counts kept.
 
 Measurement 4's walk, `factsWalk` and `FactsWalk.lean`, stood at
 `3d4017055`; the closure replaced it, and the check of one step it shared
@@ -954,7 +952,8 @@ establish the formal result.
 
 ### From the two closures to the whole statement
 
-Each kernel lemma supplies a set of keys through `closedFacts_of_closes`.
+Each closure theorem states `closedFacts` of the keys listed along its tree
+(`keysAlong`).
 `factsClosure_covers` uses #1338's `fixUp_of_sameKeyB`, `fixUp_withTrace`
 and the corresponding code's `CodeFixed` proof. For the first case
 `firstCaseFacts_hold` supplies coverage and `firstCaseArrivalsCovered`
@@ -996,3 +995,77 @@ modules were again `SyntaxProof.Select` (90 s), `FirstCaseWalk` (89 s)
 and `OverlapCaseProof.Judged` (64 s). The two closure modules took 13
 and 14 s respectively for the case and the variant. This was a fast
 check with a different rebuild set from measurement 6.
+
+## Measurement 7: the closures on the corrected rows (#1942)
+
+The rows now read and release the value an assignment displaces, take a
+loop's exit in a step of its own, and release every live binding an edge
+leaves. Each closure gathers 153 keys, where measurement 5 counted 113. The
+criterion is the one the
+[decision after measurement 6](#decision-after-measurement-6) set: at most
+4 GiB (4,194,304 KiB) for each closure process, and a passing fast `proof`
+check.
+
+- **One check for each closure.** Both passed, over the limit: the processes
+  peaked at 5,286,988 KiB for the first case and 5,347,388 KiB for the
+  division ([run 51527227925](https://github.com/Ming-Research/Whitefoot/actions/runs/51527227925)).
+- **Three parts for each closure.** A part gathers every key and checks those
+  whose place in the list is its own, so each key is checked once and only
+  the gathering repeats. The six processes peaked between 4,339,476 and
+  4,397,516 KiB, still over
+  ([run 51530520050](https://github.com/Ming-Research/Whitefoot/actions/runs/51530520050)).
+- **Six parts for each closure.** Every process is within the limit, on an
+  EPYC 7763
+  ([run 51540100468](https://github.com/Ming-Research/Whitefoot/actions/runs/51540100468),
+  commit `886772e89`):
+
+| Part | First case (KiB) | Guarded division (KiB) |
+| --- | --- | --- |
+| 0 | 4,055,848 | 4,086,476 |
+| 1 | 4,088,600 | 4,117,064 |
+| 2 | 4,028,164 | 4,059,824 |
+| 3 | 4,033,608 | 4,064,736 |
+| 4 | 3,983,048 | 4,015,876 |
+| 5 | 4,039,428 | 4,069,076 |
+| Joining the parts | 1,868,876 | 1,868,472 |
+
+Each figure is the peak of one `lake build` of the module with its imports
+built. A part took 15.3 to 16.7 s. The largest leaves 77,240 KiB below the
+limit, so a change that adds keys may need more parts.
+
+The parts are `FactsPart0.lean` to `FactsPart5.lean` and
+`DivisionPart0.lean` to `DivisionPart5.lean` under
+[FirstCaseProof/](../../../proof/Whitefoot/FirstCaseProof/). Each imports the
+one before it, so a build checks one part of a closure at a time.
+Each part reads the keys along a literal tree, and `closedFacts_of_parts`
+gives the whole check from them.
+
+## Measurement 8: the parts with the real derivation (#1205)
+
+The states of both closures are now computed with the real derivation and the
+real theory step, where measurement 7 had an interval stand-in and an empty
+theory step. The criterion is unchanged: at most 4 GiB (4,194,304 KiB) for
+each closure process. The parts already read their keys along a literal tree.
+
+Every process is within the limit
+([run 51802912308](https://github.com/Ming-Research/Whitefoot/actions/runs/51802912308)).
+Each figure is the peak of one `lake build` of the module with its imports
+built, as in measurement 7. The first case ran on an EPYC 7763 and the
+division on a Xeon 6973P-C.
+
+| Part | First case (KiB) | Guarded division (KiB) |
+| --- | --- | --- |
+| 0 | 3,585,392 | 3,617,288 |
+| 1 | 3,606,672 | 3,631,408 |
+| 2 | 3,541,516 | 3,569,560 |
+| 3 | 3,582,544 | 3,607,160 |
+| 4 | 3,498,704 | 3,527,232 |
+| 5 | 3,591,080 | 3,618,780 |
+| Joining the parts | 1,916,832 | 1,917,140 |
+
+A part took 9.3 to 12.3 s. The largest leaves 562,896 KiB below the limit.
+Each part is 131,924 to 138,088 KiB above its figure with the stand-in and the
+literal tree, in the `after` rows of
+[timings.tsv](../../experiments/lean-slow-modules/timings.tsv). Those rows
+were taken with `lake lean` on an earlier commit, so the difference need not
+be the derivation's alone.

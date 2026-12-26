@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.EntryComposition
+import Whitefoot.TypeProof.Composition
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.EntryRows
@@ -799,11 +799,10 @@ private def relayed : Program :=
 #guard entryReports withHolder == some []
 #guard entryReports siblings == some []
 
--- The headers of constructions are the one premise left.
-example : ConstructionHeaders → EntryChecksExact := entryChecksExact_of
+example : EntryChecksExact := entryChecksExact
 example : EntryReportsExact := entryReportsExact
 
 #print axioms Kernel.entryReportsExact
-#print axioms Kernel.entryChecksExact_of
+#print axioms Kernel.entryChecksExact
 
 end Kernel.Modules.Fixtures.EntryChecks

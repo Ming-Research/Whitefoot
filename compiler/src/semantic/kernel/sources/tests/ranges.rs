@@ -245,6 +245,6 @@ fn an_own_range_clause_that_is_not_formed_is_reported() {
         let mut state = form.state().expect("the state forms");
         let sources = form.sources(&mut state, &mut one()).expect("the sources form");
         assert_eq!(sources.unformed, [Unsupported::Unformed("over a limit".to_owned())], "{unformed:?}");
-        assert!(sources.unselected_ranges.is_empty(), "{unformed:?}: {:?}", sources.unselected_ranges);
+        assert!(sources.unselected_clauses.is_empty(), "{unformed:?}: {:?}", sources.unselected_clauses);
     }
 }

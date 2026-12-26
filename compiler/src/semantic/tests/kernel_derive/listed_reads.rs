@@ -36,6 +36,7 @@ pub(super) const LISTS: Trial = Trial {
     unmerged: false,
     leaves_out_open: false,
     crosses_open: false,
+    forms_all: false,
 };
 
 const UNMERGED: Trial = Trial { unmerged: true, ..LISTS };
@@ -232,8 +233,10 @@ fn answers(posed: &Posed, trial: Trial) -> Vec<String> {
         .iter()
         .map(|slot| match slot {
             Slot::Unanswered => "unanswered".to_owned(),
-            Slot::Other => "other".to_owned(),
+            Slot::Condition(None) => "admitted".to_owned(),
+            Slot::Condition(Some(decided)) => format!("decided {}", decided.truth),
             Slot::Certified => "certified".to_owned(),
+            Slot::Unowed => "not owed".to_owned(),
             Slot::One(answer) => kind(&answer.outcome),
             Slot::Exits(exits) => exits
                 .iter()

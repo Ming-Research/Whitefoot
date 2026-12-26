@@ -20,6 +20,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-! ## The labels a node's events give its successors -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A head frame of a stack that holds what the invariant says is at a labelled node. -/
 theorem label_of_sh {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     {fn j : Nat} {b : Body Ty} (h : stackHolding R store (f :: rest) objs)
@@ -29,6 +30,7 @@ theorem label_of_sh {store : Store} {f : Frame P} {rest : List (Frame P)} {objs 
   | none => exact absurd h (sh_cons_unlabelled h1 h2 ha hl)
   | some l => exact ⟨l, rfl⟩
 
+omit [DecidableEq Ty] in
 /-- An edge out of a labelled node leads to a node labelled with what the node's last
 event leaves open. -/
 theorem label_out {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String} {e : Ev Ty}
@@ -44,6 +46,7 @@ theorem label_out {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String}
   · obtain ⟨out, hout, hk⟩ := Body.openAfter_backedge closed atomic hn hl hback
     exact ⟨out, Guards.openAfter_last steps hlast hout, hk⟩
 
+omit [DecidableEq Ty] in
 /-- A node that begins a statement is closed on entry and its successors are open at it. -/
 theorem begin_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String} {x : String}
     {h : RPlace Ty} {gd : List (RPlace Ty)}
@@ -65,6 +68,7 @@ theorem begin_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option Stri
   · rw [ite_eq_right hno] at hout
     cases hout
 
+omit [DecidableEq Ty] in
 /-- A node that ends a statement is open at the statement on entry and its successors
 are closed. -/
 theorem end_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String} {x : String}
@@ -84,6 +88,7 @@ theorem end_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String
 
 /-! ## A step that moves the head frame -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that replaces a strand by one whose head frame is at another node of the same
 function with the same label, with the same activation and saved destinations, whose mode
 awaits no statement and awaits a join only at a node with its next node's label, and whose

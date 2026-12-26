@@ -387,7 +387,13 @@ for shard in 1/4 2/4; do
 done
 unit_profile unit all github-hosted Linux 'unset unset'
 unit_profile unit all github-hosted macOS 'unset unset'
-unit_profile corpus walk-2/3 github-hosted Linux 'unset unset'
+for shard in walk-1/3 walk-2/3 walk-3/3 receipts rest; do
+    unit_profile corpus "$shard" github-hosted Linux 'off unset'
+done
+unit_profile corpus walk-2/3 self-hosted Linux 'unset unset'
+unit_profile corpus walk-2/3 '' Linux 'unset unset'
+unit_profile corpus walk-2/3 github-hosted macOS 'unset unset'
+unit_profile corpus all github-hosted Linux 'unset unset'
 
 # The toolchain wait runs where a group's tests begin if the group compiles
 # first, and before its stage starts otherwise. The build comes
@@ -508,7 +514,7 @@ expect_missing_ubuntu_apt_phase install "$ubuntu_apt update" 'sudo apt install c
 check_ubuntu_apt "$here/workflows/io-hosts.yml" '' io-hosts 1
 apt_failed=0
 check_ubuntu_apt "$here/workflows/io-bench.yml" compare-firn io-bench/compare-firn 2 || apt_failed=1
-for job in scale-echo bench-linux bench-linux-read; do
+for job in bench-linux bench-linux-read; do
     check_ubuntu_apt "$here/workflows/io-bench.yml" "$job" "io-bench/$job" 1 || apt_failed=1
 done
 check_ubuntu_apt "$here/workflows/compiler-release.yml" build compiler-release/build 1 || apt_failed=1

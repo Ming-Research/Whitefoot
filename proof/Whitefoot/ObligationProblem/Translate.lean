@@ -1,0 +1,1643 @@
+import Whitefoot.ObligationProblem.Theory
+import Whitefoot.ObligationProblem.Leaf
+import Whitefoot.DerivationProof.Evaluate
+
+/-!
+# A state and an obligation as a problem of the derivation (parts L8 and L9)
+
+The state names values and versions and holds relations over them; a problem
+of part L9 has numbered atoms, literals over them, versions read along paths,
+and joins. `Env` holds the numbers: the labels of paths, the versions, the
+atoms and the domain predicates, each by its place in a list. A translation
+(`Tr`) reads an `Env` and names what is not in it (`Miss`), so that the lists
+are filled by translating again until nothing is missing (`settle`), and the
+problem is one last translation under the filled lists. A soundness proof
+speaks of that last one and of any lists.
+
+A name of a relation is read at one of two versions. `VerKey.node x` is the
+value the state's node gives, which the definitions of versions connect to the
+values it is made of. `VerKey.raw x` is what the frame binds the name to,
+which for a value of a branch not taken is its type's least value: a fact
+reads it where no type fact under its own condition says that the value
+exists there. A value of a type with neither range nor variants has no such
+stand-in: a relation that reads it says nothing where it does not exist, and
+`Key.ex` is the atom that says whether it does.
+
+What has no translation is left out where it is a fact and refuses the
+obligation where it is the goal. As a fact, the equality of two values and
+`unchanged` give the equalities of the integers both hold; as the goal, an
+equality of two values neither of which is known to be an integer is refused.
+-/
+
+namespace Kernel.ObligationProblem
+
+open Der (Affine Lit VerDef WVal Schema BVar TruthDef Goal Problem)
+
+/-- A version of a problem: a node's value or content, what the frame binds a
+value's name to, and a construction with its first `k` fields left out, from
+which the construction is written field by field. -/
+inductive VerKey where
+  | node (x : String)
+  | raw (x : String)
+  | part (x : String) (k : Nat)
+  deriving DecidableEq, Repr
+
+/-- An atom: a read of a version, a term read as the integer it is, whether a
+term is an integer, as 1 or 0, the selector of a join, the selector of a conditional version, whether a node
+holds an owned value, as 1 or 0, whether a literal over the atoms before it
+holds, as 1 or 0, and whether a condition over the branches taken holds, as 1 or 0. -/
+inductive Key where
+  | read (ver : Nat) (path : List Der.Step)
+  | term (t : Term)
+  | made (t : Term)
+  | join (j : String)
+  | select (x : String)
+  | ex (x : String)
+  | holds (l : Lit)
+  | cond (c : Cond)
+
+def Key.same : Key → Key → Bool
+  | .read v p, .read v' p' => v == v' && p == p'
+  | .term t, .term t' => t.beq t'
+  | .made t, .made t' => t.beq t'
+  | .join j, .join j' => j == j'
+  | .select x, .select x' => x == x'
+  | .ex x, .ex x' => x == x'
+  | .holds l, .holds l' => decide (l = l')
+  | .cond c, .cond c' => decide (c = c')
+  | _, _ => false
+
+def sameTys (σ : StateSetting) : List σ.Ty → List σ.Ty → Bool
+  | [], [] => true
+  | a :: as, b :: bs => σ.sameTy a b && sameTys σ as bs
+  | _, _ => false
+
+/-- A domain predicate: a query row at its type arguments and its operands'
+types. `made` asks whether the row gives a truth value, instead of whether it
+gives `True`. -/
+structure DomKey (σ : StateSetting) where
+  row : String
+  tys : List σ.Ty
+  ats : List σ.Ty
+  made : Bool
+
+def DomKey.same {σ : StateSetting} (a b : DomKey σ) : Bool :=
+  a.row == b.row && a.made == b.made && sameTys σ a.tys b.tys && sameTys σ a.ats b.ats
+
+/-- What a translation did not find: something the lists lack, a read of a
+range clause's own (`loc`), or a form with no translation. -/
+inductive Miss (σ : StateSetting) where
+  | label (l : Label)
+  | ver (k : VerKey)
+  | key (k : Key)
+  | dom (d : DomKey σ)
+  | loc (ver : Nat) (path : List Der.Step)
+  | none
+
+abbrev Tr (σ : StateSetting) (α : Type) := Except (Miss σ) α
+
+/-- The state a problem is made from, the names known to hold a value of
+their type, and the lists that number a problem's parts. -/
+structure Env (σ : StateSetting) where
+  st : State σ
+  typed : List String
+  labels : Labels := []
+  vers : List VerKey := []
+  keys : List Key := []
+  doms : List (DomKey σ) := []
+
+/-- The first number of a range clause's own atoms, above every atom a list
+numbers. -/
+def localBase : Nat := 1000000
+
+/-- Where a term is read: the condition of its fact, the bound variables with
+their atoms, a clause's own reads, the names known to have a value, and
+whether the literals that make each read defined are asked for. -/
+structure Ctx where
+  cond : Cond := []
+  bound : List (String × Der.Atom) := []
+  locals : List Der.Read := []
+  read : List String := []
+  needs : Bool := false
+
+variable {σ : StateSetting}
+
+def Env.label (E : Env σ) (l : Label) : Tr σ Nat :=
+  match labelAt E.labels l with
+  | some n => .ok n
+  | none => .error (.label l)
+
+def Env.ver (E : Env σ) (k : VerKey) : Tr σ Nat :=
+  match findAt (· == ·) E.vers k with
+  | some n => .ok n
+  | none => .error (.ver k)
+
+def Env.key (E : Env σ) (k : Key) : Tr σ Der.Atom :=
+  match findAt Key.same E.keys k with
+  | some n => .ok n
+  | none => .error (.key k)
+
+def Env.dom (E : Env σ) (d : DomKey σ) : Tr σ Nat :=
+  match findAt DomKey.same E.doms d with
+  | some n => .ok n
+  | none => .error (.dom d)
+
+/-- Whether an atom is a bound variable or a read of the clause. -/
+def Ctx.isLocal (C : Ctx) (a : Der.Atom) : Bool :=
+  C.bound.any (·.2 == a) || C.locals.any (·.atom == a)
+
+/-- The atom of a version's read: the clause's own where a subscript names
+one of the clause's atoms. -/
+def Env.readAt (E : Env σ) (C : Ctx) (ver : Nat) (path : List Der.Step) : Tr σ Der.Atom :=
+  if (Der.pathAtoms path).any C.isLocal then
+    match C.locals.find? (fun r => r.ver == ver && r.path == path) with
+    | some r => .ok r.atom
+    | none => .error (.loc ver path)
+  else E.key (.read ver path)
+
+/-- The atom of a label's read at the end of a path. -/
+def Env.endAt (E : Env σ) (C : Ctx) (ver : Nat) (path : List Der.Step) (l : Label) : Tr σ Der.Atom := do
+  let n ← E.label l
+  E.readAt C ver (path ++ [.sel n])
+
+/-- Whether a type fact whose condition is part of `c` names a value, or it is
+known to hold a value of its type. -/
+def Env.valued (E : Env σ) (c : Cond) (x : String) : Bool :=
+  E.typed.contains x ||
+    E.st.facts.any fun f => f.source == .type && f.cond.all c.contains && f.stated.names.contains x
+
+/-- The node whose content a node has whole, whatever that is: the value of a
+version that is one, and the version a value is the whole of, where the
+value's type leaves no content out. -/
+def _root_.Kernel.SNode.whole (n : SNode σ) : Option String :=
+  match n.kind with
+  | .ver (.value y) => some y
+  | .val (.read y []) => if (σ.range n.ty).isNone && (σ.variants n.ty).isNone then some y else none
+  | _ => none
+
+def Env.wholeOf (E : Env σ) : Nat → String → String
+  | 0, x => x
+  | n + 1, x =>
+    match (E.st.node? x).bind SNode.whole with
+    | some y => E.wholeOf n y
+    | none => x
+
+/-- The oldest node that has a node's content whole, so that one atom says of
+all of them whether they hold a value. -/
+def Env.holder (E : Env σ) (x : String) : String := E.wholeOf E.st.nodes.length x
+
+/-- The atom that says whether a node holds a value. -/
+def Env.exAt (E : Env σ) (x : String) : Tr σ Der.Atom := E.key (.ex (E.holder x))
+
+/-- The version a name is read at, its type, and whether it is known to hold a
+value of its type. A value of a type with neither range nor variants is bound
+only where it has a content, so one that is read has it. -/
+def Env.nameAt (E : Env σ) (C : Ctx) (x : String) : Option (VerKey × σ.Ty × Bool) :=
+  match E.st.node? x with
+  | some ⟨_, .val _, ty⟩ =>
+    some (if E.valued C.cond x || (defaultHeld σ ty).isNone then .node x else .raw x, ty, E.typed.contains x)
+  | _ => none
+
+/-- The type of a name a term reads. -/
+def Env.typeName (E : Env σ) (C : Ctx) (x : String) : Option σ.Ty :=
+  match C.bound.lookup x with
+  | some _ => some (σ.int 64 true)
+  | none =>
+    match E.nameAt C x with
+    | some (_, ty, _) => some ty
+    | none => (σ.constant x).map (·.1)
+
+/-- What a term is: an integer over the atoms, or the part of a version at a
+path. -/
+inductive Shape (σ : StateSetting) where
+  | num (e : Affine)
+  | at (ver : Nat) (path : List Der.Step) (ty : σ.Ty)
+
+/-- A term's translation. `sure` says it is an integer wherever it has a
+value; `typed` that the version read is known to hold a value of its type;
+`need` are literals under which the term has a value, none where none are
+known; and `facts` are literals that hold wherever the version is a value of
+its type. -/
+structure Res (σ : StateSetting) where
+  shape : Shape σ
+  sure : Bool
+  typed : Bool := true
+  need : Option (List Lit) := some []
+  facts : List Lit := []
+
+/-- A symbolic path, each subscript the value it names. -/
+def pathTr (E : Env σ) (p : SPath) : Tr σ (List Der.Step) :=
+  p.mapM fun s => match s with
+    | .index x => do
+      let v ← E.ver (.node x)
+      let a ← E.key (.read v [])
+      return .sub (Affine.var a)
+    | .field f => return .sel (← E.label (.field f))
+    | .payload v f => return .sel (← E.label (.payload v f))
+
+/-- Whether a version along a path has the type of a node. -/
+def Env.reaches (E : Env σ) (ver : String) (path : SPath) (ty : σ.Ty) : Bool :=
+  ((E.st.tyOf ver).bind fun t => pathTy σ t path).any (σ.sameTy ty)
+
+/-- The part a node is a copy of: a read, a value that is another where it
+exists, and a version that is a value. -/
+def Env.copyOf (E : Env σ) (n : SNode σ) : Option (String × SPath) :=
+  (match n.kind with
+    | .val (.read ver path) => some (ver, path)
+    | .val (.guarded [] (some x)) | .ver (.value x) => some (x, [])
+    | _ => none).filter fun c => E.reaches c.1 c.2 n.ty
+
+/-- The version a node's parts are read at, and the path there: that of what it
+is a copy of, so that two reads of one place name one version. -/
+def Env.origin (E : Env σ) : Nat → String → Tr σ (Nat × List Der.Step)
+  | 0, x => (E.ver (.node x)).map (·, [])
+  | n + 1, x =>
+    match (E.st.node? x).bind E.copyOf with
+    | some c => do
+      let o ← E.origin n c.1
+      let p ← pathTr E c.2
+      return (o.1, o.2 ++ p)
+    | none => (E.ver (.node x)).map (·, [])
+
+def Env.nameVer (E : Env σ) : VerKey → Tr σ (Nat × List Der.Step)
+  | .node x => E.origin E.st.nodes.length x
+  | k => (E.ver k).map (·, [])
+
+def isOne (a : Der.Atom) : Lit := .eq (Affine.var a - Affine.ofConst 1)
+
+/-- That a node holds a value, by its atom. -/
+def exists_ (a : Der.Atom) : Lit := .le (Affine.ofConst 1 - Affine.var a)
+
+/-- A literal that holds where some premise does not or the conclusion
+does. -/
+def under (ps : List Lit) (l : Lit) : Lit := Der.borAll (ps.map Lit.neg ++ [l])
+
+/-- Both terms' literals. -/
+def both (a b : Option (List Lit)) : Option (List Lit) :=
+  match a, b with
+  | some x, some y => some (x ++ y)
+  | _, _ => none
+
+/-- A term's translation as the integer it is. -/
+def Res.num (E : Env σ) (C : Ctx) (r : Res σ) : Tr σ Affine :=
+  match r.shape with
+  | .num e => .ok e
+  | .at v p _ => (E.readAt C v p).map Affine.var
+
+/-- What a part's range, or the numbers of its variants, state of it where it
+holds a value of its type, for the labels the problem has. -/
+def rangeFacts (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (ty : σ.Ty) : Tr σ (List Lit) :=
+  match σ.range ty, σ.variants ty with
+  | some (lo, hi), _ => do
+    let a ← E.readAt C v p
+    return [.le (Affine.ofConst lo - Affine.var a), .le (Affine.var a - Affine.ofConst hi)]
+  | none, some vs =>
+    if (labelAt E.labels .tag).isSome then do
+      let a ← E.endAt C v p .tag
+      return [.le (Affine.ofConst 0 - Affine.var a), .le (Affine.var a - Affine.ofConst ((vs.length : Int) - 1))]
+    else .ok []
+  | none, none => .ok []
+
+/-- That a part is present, where some read of the problem asks it. -/
+def presentFacts (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) : Tr σ (List Lit) :=
+  if (labelAt E.labels .present).isSome then (E.endAt C v p .present).map fun a => [isOne a] else .ok []
+
+/-- What holds of a part that needs `need` to hold a value of its type. -/
+def partFacts (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (ty : σ.Ty) :
+    Option (List Lit) → Tr σ (List Lit)
+  | some ds => do
+    let rs ← rangeFacts E C v p ty
+    let ps ← presentFacts E C v p
+    return (rs ++ ps).map (under ds)
+  | none => .ok []
+
+/-- A selection's translation: the part of type `ty` at the path `p` of the
+version `r` reads, which needs `conds` where that version is known to hold a
+value of its type, and otherwise that the path reaches a value. -/
+def Res.step (E : Env σ) (C : Ctx) (r : Res σ) (v : Nat) (p : List Der.Step) (ty : σ.Ty)
+    (conds : Tr σ (List Lit)) (inner : Option (List Lit)) : Tr σ (Res σ) :=
+  let sure := (σ.range ty).isSome && r.typed
+  if !C.needs then .ok ⟨.at v p ty, sure, r.typed, none, []⟩
+  else if r.typed then do
+    let cs ← conds
+    let fs ← partFacts E C v p ty ((both r.need inner).map (· ++ cs))
+    return ⟨.at v p ty, sure, true, (both r.need inner).map (· ++ cs), r.facts ++ fs⟩
+  else do
+    let a ← E.endAt C v p .present
+    return ⟨.at v p ty, sure, false, (both r.need inner).map (· ++ [isOne a]), r.facts⟩
+
+/-- What a name needs to have a value: nothing where it is known to have one or
+its type gives it a stand-in, and otherwise that its node holds one. -/
+def nameNeed (E : Env σ) (C : Ctx) (x : String) (ty : σ.Ty) (typed : Bool) : Tr σ (List Lit) :=
+  if typed || (defaultHeld σ ty).isSome || C.read.contains x || !C.needs then .ok []
+  else (E.exAt x).map fun a => [exists_ a]
+
+/-- What a measure of a part needs to have a value. -/
+def measureNeed (E : Env σ) (C : Ctx) (r : Res σ) (v : Nat) (p : List Der.Step) (ty : σ.Ty) (m : String) :
+    Tr σ (Option (List Lit)) :=
+  if !C.needs then .ok none
+  else if r.typed then .ok (if σ.hasMeasure ty m then r.need else none)
+  else (E.endAt C v p (.measured m)).map fun b => r.need.map (· ++ [isOne b])
+
+/-- A term no part of which has another translation, as one atom; a term
+under a bound variable has none. -/
+def opaqueTerm (E : Env σ) (C : Ctx) (t : Term) : Tr σ Affine :=
+  if t.names.any fun x => (C.bound.lookup x).isSome then .error .none
+  else (E.key (.term t)).map Affine.var
+
+/-- What such a term needs to be an integer: that it is one, by its atom. -/
+def opaqueNeed (E : Env σ) (C : Ctx) (t : Term) : Tr σ (Option (List Lit)) :=
+  if C.needs then (E.key (.made t)).map fun a => some [isOne a] else .ok none
+
+/-- A product: affine where a factor is a constant. -/
+def mulTr (E : Env σ) (C : Ctx) (a b : Term) (e e' : Affine) : Tr σ Affine :=
+  if e.isConst then .ok (Affine.scale e.const e')
+  else if e'.isConst then .ok (Affine.scale e'.const e)
+  else opaqueTerm E C (.mul a b)
+
+/-- What an element's subscript needs to select a slot. -/
+def slotConds (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (e : Affine) : Tr σ (List Lit) := do
+  let a ← E.endAt C v p (.measure "len")
+  return [.le (Affine.ofConst 0 - e), .le (e - Affine.var a + Affine.ofConst 1)]
+
+/-- What a payload field needs to be selected: that its variant is held. -/
+def tagConds (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (n : Nat) : Tr σ (List Lit) := do
+  let a ← E.endAt C v p .tag
+  return [Der.variantLit a n true]
+
+/-- Whether a term is an integer where its needs hold, which give the part it
+reads a value in its type's range. -/
+def Res.ints (r : Res σ) : Bool :=
+  r.sure || match r.shape with
+    | .num _ => true
+    | .at _ _ ty => (σ.range ty).isSome
+
+/-- What two operands need, where each is an integer then. -/
+def Res.needs (x y : Res σ) : Option (List Lit) :=
+  if x.ints && y.ints then both x.need y.need else none
+
+/-- The translation of a term over the state's values. -/
+def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
+  | .lit _ _ z => .ok { shape := .num (Affine.ofConst z), sure := true }
+  | .name x =>
+    match C.bound.lookup x with
+    | some a => .ok { shape := .num (Affine.var a), sure := true }
+    | none =>
+      match E.nameAt C x with
+      | some (k, ty, typed) => do
+        let v ← E.nameVer k
+        let need ← nameNeed E C x ty typed
+        return { shape := .at v.1 v.2 ty, sure := (σ.range ty).isSome, typed, need := some need }
+      | none =>
+        match σ.constant x with
+        | some (_, some z) => .ok { shape := .num (Affine.ofConst z), sure := true }
+        | _ => .error .none
+  | .field t f => do
+    let r ← termTr E C t
+    match r.shape with
+    | .at v p ty =>
+      match σ.field ty f with
+      | some (_, ty') => do
+        let l ← E.label (.field f)
+        r.step E C v (p ++ [.sel l]) ty' (.ok []) (some [])
+      | none => .error .none
+    | _ => .error .none
+  | .payload t vn f => do
+    let r ← termTr E C t
+    match r.shape with
+    | .at v p ty =>
+      match (σ.variants ty).bind (indexIn vn), σ.payloadField ty vn f with
+      | some n, some (_, ty') => do
+        let l ← E.label (.payload vn f)
+        r.step E C v (p ++ [.sel l]) ty' (tagConds E C v p n) (some [])
+      | _, _ => .error .none
+    | _ => .error .none
+  | .index t i => do
+    let r ← termTr E C t
+    let ri ← termTr E C i
+    match r.shape with
+    | .at v p ty =>
+      match σ.element ty with
+      | some ty' => do
+        let e ← ri.num E C
+        let x ← r.step E C v (p ++ [.sub e]) ty' (slotConds E C v p e) (if ri.ints then ri.need else none)
+        return { x with facts := ri.facts ++ x.facts }
+      | none => .error .none
+    | _ => .error .none
+  | .measure t m => do
+    let r ← termTr E C t
+    match r.shape with
+    | .at v p ty => do
+      let a ← E.endAt C v p (.measure m)
+      let need ← measureNeed E C r v p ty m
+      return ⟨.num (Affine.var a), true, r.typed, need, r.facts⟩
+    | _ => .error .none
+  | .add a b => do
+    let x ← termTr E C a
+    let y ← termTr E C b
+    let e ← x.num E C
+    let e' ← y.num E C
+    return ⟨.num (e + e'), true, true, x.needs y, x.facts ++ y.facts⟩
+  | .sub a b => do
+    let x ← termTr E C a
+    let y ← termTr E C b
+    let e ← x.num E C
+    let e' ← y.num E C
+    return ⟨.num (e - e'), true, true, x.needs y, x.facts ++ y.facts⟩
+  | .mul a b => do
+    let x ← termTr E C a
+    let y ← termTr E C b
+    let e ← x.num E C
+    let e' ← y.num E C
+    let r ← mulTr E C a b e e'
+    return ⟨.num r, true, true, x.needs y, x.facts ++ y.facts⟩
+  | .row r tys args => do
+    let e ← opaqueTerm E C (.row r tys args)
+    let need ← opaqueNeed E C (.row r tys args)
+    return ⟨.num e, false, true, need, []⟩
+  | .flt .. | .entry _ | .deref _ => .error .none
+
+/-- A relation's translation: its literal, the literals under which it has a
+truth value, those that hold wherever its terms' versions are values of their
+types, and those that hold wherever it has a truth value. -/
+structure RelRes where
+  lit : Lit
+  need : Option (List Lit) := none
+  facts : List Lit := []
+  made : List Lit := []
+
+/-- The operands of a domain atom, each an integer. -/
+def operandsTr (E : Env σ) (C : Ctx) : List Term → Tr σ (List Affine × Option (List Lit) × List Lit)
+  | [] => .ok ([], some [], [])
+  | t :: ts => do
+    let r ← termTr E C t
+    if !r.sure then .error .none
+    else do
+      let e ← r.num E C
+      let rest ← operandsTr E C ts
+      return (e :: rest.1, both r.need rest.2.1, r.facts ++ rest.2.2)
+
+/-- A domain predicate's truth value at integers. -/
+def DomKey.at (d : DomKey σ) (zs : List Int) : Option Bool :=
+  match σ.rowValue d.row d.tys d.ats (zs.map Val.int) with
+  | some (.other w) => w.bool?
+  | _ => none
+
+/-- Whether a predicate holds at integers: that its row gives `True`, or, for
+`made`, that it gives a truth value. -/
+def DomKey.holds (d : DomKey σ) (zs : List Int) : Bool :=
+  if d.made then (d.at zs).isSome else d.at zs == some true
+
+/-- A domain predicate at its operands: its value where each is constant
+[OP-17], and otherwise an atom. -/
+def domLit (E : Env σ) (d : DomKey σ) (es : List Affine) : Tr σ Lit :=
+  if es.all Affine.isConst then return if d.holds (es.map (·.const)) then Lit.top else Lit.bot
+  else do
+    let k ← E.dom d
+    return .dom k es true
+
+/-- A domain atom's translation. -/
+def domainTr (E : Env σ) (C : Ctx) (q : String) (tys : List σ.Ty) (args : List Term) (ats : List σ.Ty) :
+    Tr σ RelRes := do
+  let x ← operandsTr E C args
+  let k ← domLit E ⟨q, tys, ats, false⟩ x.1
+  let m ← domLit E ⟨q, tys, ats, true⟩ x.1
+  return { lit := k, need := x.2.1.map (· ++ [m]), facts := x.2.2, made := [m] }
+
+/-- A truth row of two literals. -/
+def rowLit : TruthRow → Lit → Lit → Tr σ Lit
+  | .band, a, b => .ok (.band a b)
+  | .bor, a, b => .ok (.bor a b)
+  | .bxor, a, b => .ok (.bxor a b)
+  | .bnot, _, _ => .error .none
+
+/-- That the rows a term is made of are integers, for those some read of the
+problem asks it of. It holds wherever the term is one. -/
+def madeOf (E : Env σ) : Term → List Lit
+  | .row r tys args => ((findAt Key.same E.keys (.made (.row r tys args))).map isOne).toList
+  | .add a b | .sub a b | .mul a b => madeOf E a ++ madeOf E b
+  | _ => []
+
+/-- What a reader knows of a value beside that a term has it: nothing, that it
+is an integer, or that it holds a variant. -/
+inductive MadeAs where
+  | value | int | tag
+  deriving DecidableEq
+
+/-- That a part that has a value is present: at once where every value lies in
+its type's range, and otherwise where the integer or the tag it is known to be
+does. -/
+def partMade (E : Env σ) (C : Ctx) (k : MadeAs) (v : Nat) (p : List Der.Step) (ty : σ.Ty) : Tr σ (List Lit) := do
+  let a ← E.endAt C v p .present
+  match σ.range ty with
+  | some (lo, hi) =>
+    if k = .int then do
+      let x ← E.readAt C v p
+      return [under [.le (Affine.ofConst lo - Affine.var x), .le (Affine.var x - Affine.ofConst hi)] (isOne a)]
+    else return []
+  | none =>
+    match σ.variants ty with
+    | some (_ :: vs) =>
+      if k = .tag then do
+        let x ← E.endAt C v p .tag
+        return [under [.le (Affine.var x - Affine.ofConst (vs.length : Int))] (isOne a)]
+      else return []
+    | _ => return [isOne a]
+
+/-- `partMade` of the part a translated term reads. Of a version known to hold
+a value of its type the parts' own facts say it. -/
+def lastMade (E : Env σ) (C : Ctx) (k : MadeAs) (r : Res σ) : Tr σ (List Lit) :=
+  if r.typed then .ok []
+  else match r.shape with
+    | .num _ => .ok []
+    | .at v p ty => partMade E C k v p ty
+
+/-- What holds wherever a term has a value: that its name does, and that each
+part along it is present or measured. It is what the term's needs ask where
+its version is not known to hold a value of its type. -/
+def madeTr (E : Env σ) (C : Ctx) : MadeAs → Term → Tr σ (List Lit)
+  | _, .name x =>
+    match C.bound.lookup x with
+    | some _ => .ok []
+    | none =>
+      match E.nameAt C x with
+      | some (_, ty, typed) => nameNeed E C x ty typed
+      | none => .ok []
+  | k, .field t f => do
+    let r ← termTr E C (.field t f)
+    let x ← madeTr E C .value t
+    let y ← lastMade E C k r
+    return x ++ y
+  | k, .payload t vn f => do
+    let r ← termTr E C (.payload t vn f)
+    let x ← madeTr E C .tag t
+    let y ← lastMade E C k r
+    return x ++ y
+  | k, .index t i => do
+    let r ← termTr E C (.index t i)
+    let x ← madeTr E C .value t
+    let z ← madeTr E C .int i
+    let y ← lastMade E C k r
+    return x ++ (z ++ y)
+  | _, .measure t m => do
+    let r ← termTr E C t
+    match r.shape with
+    | .at v p _ => do
+      let x ← madeTr E C .value t
+      if r.typed then return x
+      else do
+        let b ← E.endAt C v p (.measured m)
+        return x ++ [isOne b]
+    | .num _ => return []
+  | _, .lit .. | _, .flt .. | _, .entry _ | _, .deref _ | _, .row .. | _, .add .. | _, .sub .. | _, .mul .. => .ok []
+
+/-- `madeTr` where the problem has every atom it names. A goal needs what it
+says and states none of it. -/
+def madeHere (E : Env σ) (C : Ctx) (k : MadeAs) (t : Term) : List Lit :=
+  if C.needs then []
+  else match madeTr E { C with needs := true } k t with
+    | .ok ls => ls
+    | .error _ => []
+
+/-- The translation of a relation over the state's values. -/
+def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
+  | .truth1 .bnot a => do
+    let r ← relTr E C a
+    return { r with lit := .bnot r.lit }
+  | .truth2 k a b => do
+    let x ← relTr E C a
+    let y ← relTr E C b
+    let l ← rowLit k x.lit y.lit
+    return ⟨l, both x.need y.need, x.facts ++ y.facts, x.made ++ y.made⟩
+  | .cmp op a b => do
+    let x ← termTr E C a
+    let y ← termTr E C b
+    if !ordered op && !(x.sure || y.sure) then .error .none
+    else do
+      let e ← x.num E C
+      let e' ← y.num E C
+      return ⟨cmpLit op e e', x.needs y, x.facts ++ y.facts,
+        (if C.bound.isEmpty then madeOf E a ++ madeOf E b else []) ++
+          (madeHere E C .int a ++ madeHere E C .int b)⟩
+  | .paired a b => do
+    let x ← termTr E C a
+    if a.beq b then return ⟨Lit.top, x.need, x.facts, madeHere E C .value a⟩
+    else do
+      let y ← termTr E C b
+      if !(x.sure && y.sure) then .error .none
+      else do
+        let e ← x.num E C
+        let e' ← y.num E C
+        return ⟨.eq (e - e'), both x.need y.need, x.facts ++ y.facts, []⟩
+  | .isV t neg vn => do
+    let r ← termTr E C t
+    match r.shape with
+    | .at v p ty =>
+      match (σ.variants ty).bind (indexIn vn), σ.range ty with
+      | some n, none => do
+        let a ← E.endAt C v p .tag
+        return ⟨Der.variantLit a n (!neg), if C.needs then r.need else none, r.facts, madeHere E C .tag t⟩
+      | _, _ => .error .none
+    | _ => .error .none
+  | .defined q a b =>
+    match typesOf σ.toRelSetting (E.typeName C) (.cons a (.cons b .nil)) with
+    | some [ta, tb] => domainTr E C q [ta] [a, b] [ta, tb]
+    | _ => .error .none
+  | .bare (.row q tys args) =>
+    match tys.mapM σ.named, typesOf σ.toRelSetting (E.typeName C) args with
+    | some ts, some ats => if σ.rowQuery q then domainTr E C q ts args.toList ats else .error .none
+    | _, _ => .error .none
+  | _ => .error .none
+
+/-! ## Measures a relation reads
+
+STATE-2's row for a read of a measure states the facts of its Measures cell of
+it in every state, so they hold of a measure a relation reads as of one a step
+reads. -/
+
+/-- The measures a list of reads names, each with the term it measures. -/
+def measuresIn (ts : List Term) : List (Term × String) :=
+  ts.filterMap fun t => match t with
+    | .measure u m => some (u, m)
+    | _ => none
+
+/-- What the Measures cell states of a measure of a term, which is none of a
+referent's. -/
+def measureRels (σ : StateSetting) (tyOf : String → Option σ.Ty) (p : Term × String) : List Rel :=
+  match p.1, typeOf σ.toRelSetting tyOf p.1 with
+  | .deref _, _ | .entry _, _ => []
+  | t, some ty => σ.measureFacts ty p.2 t (.measure t p.2)
+  | _, none => []
+
+/-- The measures reached from `todo`: each, and those the relations its cell
+states read, until no new one appears. -/
+def measureClosure (σ : StateSetting) (tyOf : String → Option σ.Ty) :
+    Nat → List (Term × String) → List (Term × String) → List (Term × String)
+  | 0, seen, _ => seen
+  | _, seen, [] => seen
+  | n + 1, seen, p :: todo =>
+    if seen.any fun q => q.1.beq p.1 && q.2 == p.2 then measureClosure σ tyOf n seen todo
+    else measureClosure σ tyOf n (seen ++ [p]) (todo ++ measuresIn ((measureRels σ tyOf p).flatMap Rel.reads))
+
+/-- The measures the relations read, with those their cells name. -/
+def measuresOf (σ : StateSetting) (tyOf : String → Option σ.Ty) (rs : List Rel) : List (Term × String) :=
+  measureClosure σ tyOf 256 [] (measuresIn (rs.flatMap Rel.reads))
+
+/-- A form with no translation is left out. -/
+def skip {α : Type} : Tr σ α → Tr σ (Option α)
+  | .ok a => .ok (some a)
+  | .error .none => .ok none
+  | .error m => .error m
+
+def skipAll {α β : Type} (f : α → Tr σ β) : List α → Tr σ (List β)
+  | [] => .ok []
+  | x :: xs => do
+    let y ← skip (f x)
+    let ys ← skipAll f xs
+    return y.toList ++ ys
+
+/-! ## Facts -/
+
+/-- The cases of a join: an input's each, and one for a path that passes the
+join by. -/
+def Env.arity (E : Env σ) (j : String) : Nat :=
+  let ins := E.st.nodes.foldl (fun n m => match m.kind with
+    | .ver (.joined i vs) => if i == j then max n vs.length else n
+    | _ => n) 0
+  E.st.joins.foldl (fun n e => if e.2.1 == j then e.2.2.foldl (fun k i => max k (i + 1)) n else n) ins
+
+/-- An input taken, as a selector equality. -/
+def tookTr (E : Env σ) (t : Took) : Tr σ Lit :=
+  (E.key (.join t.join)).map fun a => .eq (Affine.var a - Affine.ofConst (t.input : Int))
+
+/-- A condition as selector equalities, each of an input of its join. -/
+def condTr (E : Env σ) (c : Cond) : Tr σ (List Lit) :=
+  if c.all fun t => decide (t.input < E.arity t.join) then c.mapM (tookTr E) else .error .none
+
+/-- The literal of a route's test. A value of a type with variants and no
+range holds one of them in every frame, so the test has a truth value. -/
+def routeTr (E : Env σ) (c : Cond) : Option (String × String) → Tr σ (Option Lit)
+  | none => .ok none
+  | some (x, v) =>
+    match (E.st.tyOf x).map (defaultHeld σ) with
+    | some (some (.owned (.agg ..))) => do
+      let r ← relTr E { cond := c } (.isV (.name x) false v)
+      return some r.lit
+    | _ => .error .none
+
+/-- Whether a step of a path selects a field, a payload field or the tag, or
+asks whether a part is present: what two values that compare equal share,
+their integers equal by value alone. -/
+def plainStep (L : Labels) : Der.Step → Bool
+  | .sel n => match L[n]? with
+    | some (.field _) | some (.payload ..) | some .tag | some .present => true
+    | _ => false
+  | .sub _ => false
+
+/-- The paths of fields, payload fields and tags along which the problem reads
+a version below `p`. -/
+def readsBelow (E : Env σ) (v : Nat) (p : List Der.Step) : List (List Der.Step) :=
+  E.keys.filterMap fun k => match k with
+    | .read u r =>
+      if u == v && r.take p.length == p && (r.drop p.length).all (plainStep E.labels) then some (r.drop p.length)
+      else none
+    | _ => none
+
+/-- An equality of two values neither of which is known to be an integer, as
+the equalities of the integers the problem reads of either at the same place
+in the other [REL-1, MSR-3]. -/
+def equalTr (E : Env σ) (C : Ctx) (a b : Term) : Tr σ (List Lit) := do
+  let x ← termTr E C a
+  let y ← termTr E C b
+  match x.shape, y.shape with
+  | .at v p ty, .at v' p' ty' =>
+    if σ.sameTy ty ty' then
+      ((readsBelow E v p ++ readsBelow E v' p').filter (·.all (plainStep E.labels))).mapM fun q => do
+        let i ← E.readAt C v (p ++ q)
+        let j ← E.readAt C v' (p' ++ q)
+        return .eq (Affine.var i - Affine.var j)
+    else .error .none
+  | _, _ => .error .none
+
+/-- What holds where a relation is true, as far as it is one: its literal and
+those of its domain atoms, and of an equality of two values its parts'
+equalities. -/
+def wholeTr (E : Env σ) (C : Ctx) (r : Rel) : Tr σ (List Lit) := do
+  match ← skip (relTr E C r) with
+  | some x => return x.lit :: x.made
+  | none =>
+    match r with
+    | .cmp .eq a b | .paired a b => equalTr E C a b
+    | _ => .error .none
+
+/-- What holds where a relation is true: of a conjunction what each part that
+has a translation says. -/
+def trueTr (E : Env σ) (C : Ctx) : Rel → Tr σ (List Lit)
+  | .truth2 .band a b => do
+    let x ← skip (trueTr E C a)
+    let y ← skip (trueTr E C b)
+    return x.getD [] ++ y.getD []
+  | r => wholeTr E C r
+
+/-- The facts a relation gives with no clause: what holds where it is true, and
+what the Measures cells state of the measures it reads. -/
+def relFacts (E : Env σ) (C : Ctx) (r : Rel) : Tr σ (List Lit) := do
+  let ls ← trueTr E C r
+  let ms ← skipAll (relTr E C) ((measuresOf σ (E.typeName C) [r]).flatMap (measureRels σ (E.typeName C)))
+  return ls ++ ms.map (·.lit)
+
+/-- A fact's condition and what it states under it, a relation alone. -/
+def factTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
+  match f.stated with
+  | .rel r => do
+    let c ← condTr E f.cond
+    let route ← routeTr E f.cond f.route
+    let ls ← relFacts E { cond := f.cond } r
+    return (c, ls.map (under route.toList))
+  | .range _ => .error .none
+
+/-! ## Range clauses -/
+
+/-- The bound variables of a clause, each range read with the variables before
+it bound. Where `strict` holds each range has a value wherever the names
+do. -/
+def bindersTr (E : Env σ) (C : Ctx) (strict : Bool) (n : Nat) : List Binder → Tr σ (List BVar × Ctx)
+  | [] => .ok ([], C)
+  | b :: bs => do
+    let lo ← termTr E C b.lo
+    let hi ← termTr E C b.hi
+    if strict && !(lo.sure && hi.sure && (both lo.need hi.need).any List.isEmpty) then .error .none
+    else do
+      let l ← lo.num E C
+      let h ← hi.num E C
+      let a := localBase + n
+      let (vs, C') ← bindersTr E { C with bound := (b.var, a) :: C.bound } strict (n + 1) bs
+      return ({ atom := a, lo := l, hi := some h } :: vs, C')
+
+/-- A fact's conclusion holds where its reads and the guards' are defined. A
+goal's is shown with its reads defined. -/
+def conclTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (r : Rel) : Tr σ (Lit × List Lit) := do
+  let x ← relTr E { C with needs := true } r
+  match x.need with
+  | some ds => return if goal then (Der.bandAll (ds ++ [x.lit]), x.facts) else (x.lit, guards ++ ds)
+  | none => .error .none
+
+def needOf (r : RelRes) : Tr σ (List Lit) :=
+  match r.need with
+  | some ds => .ok ds
+  | none => .error .none
+
+mutual
+/-- The names that have a value wherever a term has one. -/
+def evaluated : Term → List String
+  | .name x => [x]
+  | .field t _ | .payload t _ _ | .measure t _ => evaluated t
+  | .index t i | .add t i | .sub t i | .mul t i => evaluated t ++ evaluated i
+  | .row _ _ args => evaluatedEach args
+  | .lit .. | .flt .. | .entry _ | .deref _ => []
+
+def evaluatedEach : Terms → List String
+  | .nil => []
+  | .cons t r => evaluated t ++ evaluatedEach r
+end
+
+/-- What a fact's guards need to have truth values. A goal's guards are true
+where they are used. -/
+def guardNeeds (goal : Bool) (gs : List RelRes) : Tr σ (List (List Lit)) :=
+  if goal then .ok [] else gs.mapM needOf
+
+/-- A clause's conclusions; one of a fact with no translation is left out. -/
+def conclsTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (rs : List Rel) :
+    Tr σ (List (Lit × List Lit)) :=
+  if goal then rs.mapM (conclTr E C goal guards) else skipAll (conclTr E C goal guards) rs
+
+/-- A range clause under the condition `cond`, over the clause's own reads
+`locals`. `shown` says that a goal's ranges are known to have values. -/
+def clauseWith (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) (locals : List Der.Read) :
+    Tr σ Schema := do
+  let ends := match c.binders with
+    | b :: _ => evaluated b.lo ++ evaluated b.hi
+    | [] => []
+  let (vars, C) ← bindersTr E { cond, locals, read := if goal then [] else ends, needs := goal } (goal && !shown) 0 c.binders
+  let gs ← c.guards.mapM (relTr E { C with needs := !goal })
+  let ds ← guardNeeds goal gs
+  let concls ← conclsTr E C goal ds.flatten c.concl
+  return { vars, guards := route ++ gs.map (·.lit), concls, reads := locals }
+
+/-- A range clause, its own reads added one by one as they are met. -/
+def clauseTr (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) :
+    Nat → List Der.Read → Tr σ Schema
+  | 0, _ => .error .none
+  | n + 1, locals =>
+    match clauseWith E cond goal shown route c locals with
+    | .error (.loc v p) =>
+      clauseTr E cond goal shown route c n (locals ++ [⟨localBase + c.binders.length + locals.length, v, p⟩])
+    | r => r
+
+/-- A clause's reads name only its bound variables and its earlier reads of
+the numbers that are a clause's own. -/
+def readsOrdered (s : Schema) : Bool :=
+  s.reads.zipIdx.all fun (r, i) => (Der.pathAtoms r.path).all fun a =>
+    decide (a < localBase) || s.vars.any (·.atom == a) || (s.reads.take i).any (·.atom == a)
+
+/-- That a condition over the branches taken holds, by its atom. -/
+def givenTr (E : Env σ) (c : Cond) : Tr σ (List Lit) :=
+  if c.isEmpty then .ok [] else (E.key (.cond c)).map fun a => [isOne a]
+
+/-- A range fact under its condition: its instances take part once the literals
+entail the selector equalities [DER-1]. -/
+def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
+  match f.stated with
+  | .range c =>
+    do
+      let cond ← condTr E f.cond
+      let route ← routeTr E f.cond f.route
+      let s ← clauseTr E f.cond false false route.toList c 64 []
+      if readsOrdered s then return { s with cond } else .error .none
+  | .rel _ => .error .none
+
+/-- Under a condition's selector equalities its atom is 1. -/
+def condFact (E : Env σ) (c : Cond) : Tr σ (List Lit × List Lit) := do
+  let ls ← condTr E c
+  return (ls, ← givenTr E c)
+
+/-- Under the selector equalities of the condition under which a join of the
+problem took an input, that condition's atom is 1. -/
+def joinedFact (E : Env σ) (e : Cond × String × List Nat) : Tr σ (List Lit × List Lit) :=
+  if (findAt Key.same E.keys (.join e.2.1)).isSome then condFact E e.1 else .ok ([], [])
+
+/-- That a condition under which a join took another input does not hold. -/
+def leftOut (E : Env σ) (c : Cond) : Tr σ Lit :=
+  if c.isEmpty then .ok Lit.bot else (E.key (.cond c)).map fun a => .eq (Affine.var a)
+
+/-! ## Versions -/
+
+/-- The place and the type of the part a field of a construction of a type and
+a tag gives. -/
+def fieldPart (σ : StateSetting) (ty : σ.Ty) (tag : Nat) : SStep → Option (Nat × σ.Ty)
+  | .field f => if tag == 0 then σ.field ty f else none
+  | .payload v f => if (σ.variants ty).bind (indexIn v) == some tag then σ.payloadField ty v f else none
+  | .index _ => none
+
+/-- Whether each field of a construction is the part its step selects, and no
+step is given twice. -/
+def Env.builds (E : Env σ) (ty : σ.Ty) (tag : Nat) (fields : List (SStep × String)) : Bool :=
+  noRepeat (fields.map (·.1)) &&
+    fields.zipIdx.all fun (f, i) =>
+      match fieldPart σ ty tag f.1 with
+      | some (k, el) => k == i && (E.st.tyOf f.2).any (σ.sameTy el)
+      | none => false
+
+/-- The version of a construction with its first `k` fields left out, the
+construction itself where `k` is 0. -/
+def partKey (x : String) (k : Nat) : VerKey := if k == 0 then .node x else .part x k
+
+/-- A construction written field by field, from the last. -/
+def fieldsTr (E : Env σ) (x : String) : Nat → List (SStep × String) → Tr σ (List (Nat × VerDef))
+  | _, [] => .ok []
+  | k, (s, y) :: rest => do
+    let v ← E.ver (partKey x k)
+    let old ← E.ver (partKey x (k + 1))
+    let w ← E.ver (.node y)
+    let p ← pathTr E [s]
+    let ds ← fieldsTr E x (k + 1) rest
+    return (v, .write old p (.read w [])) :: ds
+
+/-- The ways a conditional version is made: under its condition, and each way
+it keeps the old content, which is another case of a join its condition names,
+and, where it also asks for an active target, one no literal says anything
+of. There are none where its condition names what is no input of a join. -/
+def Env.selectCases (E : Env σ) (x : String) : List Cond :=
+  match E.st.node? x with
+  | some ⟨_, .ver (.cond c choice _ _), _⟩ =>
+    if !(c.all fun t => decide (t.input < E.arity t.join)) then [] else
+    c :: ((c.flatMap fun t => (List.range (E.arity t.join + 1)).filterMap fun i =>
+      if i == t.input then none else some [⟨t.join, i⟩]) ++ (if choice.isSome then [[]] else []))
+  | _ => []
+
+/-- What a write puts at a place of a version of a type: a node's content where
+the node has the place's type, and otherwise a value nothing is said of. -/
+def writtenTr (E : Env σ) (ty : σ.Ty) (place : SPath) : WriteKind → Tr σ WVal
+  | .value y =>
+    if (pathTy σ ty place).any fun t => (E.st.tyOf y).any (σ.sameTy t) then do
+      let v ← E.ver (.node y)
+      return .read v []
+    else .ok .own
+  | _ => .ok .own
+
+def isField : SStep → Bool
+  | .field _ => true
+  | _ => false
+
+/-- The fields a path selects before any other step. -/
+def fieldSteps : SPath → List String
+  | .field f :: rest => f :: fieldSteps rest
+  | _ => []
+
+/-- The place and the type of the part fields of a type select. They are the
+same in every value of the type. -/
+def fieldsAt (σ : StateSetting) : σ.Ty → List String → Option (Path × σ.Ty)
+  | ty, [] => some ([], ty)
+  | ty, f :: fs =>
+    match σ.field ty f with
+    | some (i, el) => (fieldsAt σ el fs).map fun r => (i :: r.1, r.2)
+    | none => none
+
+/-- The path every place of an effect row lies at or below. -/
+def rowSteps (row : RowRegion) : SPath :=
+  match row.selection with
+  | .whole => row.path ++ row.suffix
+  | _ => row.path
+
+/-- The fields of a root, of type `ty`, above the place a plain reference with
+one target refers to, those of the path `more` below that included where the
+reference's own path has no other step. -/
+def Env.heldFields (E : Env σ) (src : RangeSource) (ty : σ.Ty) (more : SPath) : Option (List String) :=
+  match E.st.node? (E.holder src.ref) with
+  | some ⟨_, .val (.ref [⟨_, root, ver, path, .plain, none, _⟩]), _⟩ =>
+    if src.projection.isNone && root == src.root && (E.st.tyOf ver).any (σ.sameTy ty) then
+      if path.all isField then
+        if ((E.st.tyOf src.ref).bind σ.referent).any fun r =>
+            (fieldsAt σ ty (fieldSteps path)).any fun e => σ.sameTy r e.2 then
+          some (fieldSteps path ++ fieldSteps more)
+        else none
+      else some (fieldSteps path)
+    else none
+  | _ => none
+
+/-- The version a call's version has the content of apart from a place of
+fields, and the fields: what an effect row writes, and what an operation table
+row leaves in a window, lies at or below them. -/
+def Env.keptFields (E : Env σ) (n : SNode σ) : Option (String × List String) :=
+  (match n.kind with
+    | .ver (.region old _ src row) => (E.heldFields src n.ty (rowSteps row)).map (old, ·)
+    | .ver (.stored old _ _ t) => (E.heldFields t.src n.ty []).map (old, ·)
+    | _ => none).filter fun k =>
+      (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && (fieldsAt σ n.ty k.2).isSome
+
+/-- The shape of a symbolic path. A step no path of the problem makes has a
+number no label has. -/
+def shapeOf (L : Labels) (p : SPath) : Der.Shape :=
+  p.map fun s => match s with
+    | .index _ => none
+    | s => some (((Label.ofStep s).bind (labelAt L)).getD L.length)
+
+/-- What of a value reads the word that stores the measure `m`: an element,
+and a measure or whether there is one, each where the type's lookup may read
+the word, and in a value of a type not known, each. -/
+def wordReaders (σ : StateSetting) (L : Labels) (ty : Option σ.Ty) (m : String) : Der.Shape :=
+  let reads := fun k => ty.all fun t => σ.lookupReads t k m
+  (if reads none then [none] else []) ++ L.zipIdx.filterMap fun (l, n) => match l with
+    | .measure m' | .measured m' => if reads (some m') then some (some n) else none
+    | _ => none
+
+/-- The paths a changed place of a root of type `ty` changes the integers of:
+those at and below the place, and for a measure's word those that read it.
+What type a value below an unknown tail has is not known. -/
+def changedShapes (σ : StateSetting) (L : Labels) (ty : σ.Ty) (c : ChangedPlace) : List Der.ChangedShape :=
+  let ends : List Der.Shape := match c.word with
+    | none => [[]]
+    | some m => (wordReaders σ L (if c.above.isNone then pathTy σ ty c.path else none) m).map ([·])
+  ends.map fun e => { above := c.above.map (shapeOf L), path := shapeOf L c.path ++ e }
+
+/-- The version a loop header's version keeps the content of, and the places
+where it does not [STATE-5]. A version of a changed root keeps nothing, and a
+captured range's slots are not those its type's lookups find. -/
+def Env.headerKept (E : Env σ) (n : SNode σ) : Option (String × List Der.ChangedShape) :=
+  match n.kind with
+  | .ver (.header entering pats false) =>
+    if !pats.any (·.whole) && (E.st.tyOf entering).any (σ.sameTy n.ty) &&
+        ((σ.element n.ty).isNone || !(σ.slotsPath n.ty).isEmpty) then
+      some (entering, pats.flatMap (changedShapes σ E.labels n.ty))
+    else none
+  | _ => none
+
+/-- What a node's definition says of its content, where that has a form of a
+version's definition of the problem. -/
+def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
+  let self ← E.ver (.node n.name)
+  match E.copyOf n with
+  | some c => do
+    let v ← E.ver (.node c.1)
+    let p ← pathTr E c.2
+    return [(self, .write self [] (.read v p))]
+  | none =>
+  match n.kind with
+  | .val (.construct tag fields) =>
+    if E.builds n.ty tag fields then fieldsTr E n.name 0 fields else .error .none
+  | .ver (.write old place w) =>
+    if (E.st.tyOf old).any (σ.sameTy n.ty) then do
+      let p ← pathTr E place
+      let o ← E.ver (.node old)
+      let w ← writtenTr E n.ty place w
+      return [(self, .write o p w)]
+    else .error .none
+  | .ver (.joined j ins) =>
+    if ins.all fun y => (E.st.tyOf y).any (σ.sameTy n.ty) then do
+      let a ← E.key (.join j)
+      return [(self, .joined a ((← ins.mapM fun y => E.ver (.node y)).map some))]
+    else .error .none
+  | .ver (.cond _ _ chosen other) =>
+    if !(E.selectCases n.name).isEmpty &&
+        [chosen, other].all fun y => (E.st.tyOf y).any (σ.sameTy n.ty) then do
+      let a ← E.key (.select n.name)
+      let new ← E.ver (.node chosen)
+      let o ← E.ver (.node other)
+      return [(self, .joined a (some new :: List.replicate ((E.selectCases n.name).length - 1) (some o)))]
+    else .error .none
+  | .ver (.header ..) =>
+    match E.headerKept n with
+    | some k => do
+      let o ← E.ver (.node k.1)
+      return [(self, .kept o k.2)]
+    | none => return []
+  | _ =>
+    match E.keptFields n with
+    | some k => do
+      let p ← pathTr E (k.2.map .field)
+      let o ← E.ver (.node k.1)
+      return [(self, .write o p .own)]
+    | none => return []
+
+/-! ## Facts of nodes -/
+
+/-- Whether a node is a truth value a comparison, a truth row or a domain
+query computes, which states a relation (`State.statedBy`), and tags are asked
+for. -/
+def Env.opens (E : Env σ) (n : SNode σ) : Bool :=
+  (labelAt E.labels .tag).isSome && σ.sameTy n.ty σ.truth && match n.kind with
+    | .val (.row r args) =>
+      ((σ.rowCmp r).isSome && args.length == 2) || (σ.rowTruth r).isSome || σ.rowQuery r
+    | _ => false
+
+/-- The condition under which such a value exists: none where it exists wherever
+the state holds, and otherwise that of the type fact that names it. -/
+def Env.openedAt (E : Env σ) (n : SNode σ) : Option Cond :=
+  if !E.opens n then none
+  else if E.valued [] n.name then some []
+  else (E.st.facts.find? fun f => f.source == .type && f.stated.names.contains n.name).map (·.cond)
+
+/-- The relation such a value states. -/
+def Env.states (E : Env σ) (n : SNode σ) : Rel := E.st.statedBy E.st.nodes.length n.name
+
+/-- What one alternative of a read through a reference says where it is the
+one taken: the read holds the integer its version holds at its path. -/
+def Env.choiceTr (E : Env σ) (x : Affine) (r : RefRead) : Tr σ Lit := do
+  let v ← E.ver (.node r.version)
+  let p ← pathTr E r.path
+  let a ← E.key (.read v p)
+  return .eq (x - Affine.var a)
+
+/-- Whether a read through a reference has a value wherever the state holds, of
+a type with a stand-in, and each alternative reads a version at a path of that
+type. -/
+def Env.wholeReads (E : Env σ) (n : SNode σ) (reads : List RefRead) : Bool :=
+  (E.valued [] n.name && (defaultHeld σ n.ty).isSome) &&
+    reads.all fun r => r.source.isNone && E.reaches r.version r.path n.ty
+
+/-- Whether two nodes are one element count: of one reference, or of one
+reference through one choice of a loop head. -/
+def Env.sameCount (E : Env σ) (a b : SNode σ) : Bool :=
+  σ.sameTy a.ty b.ty && match a.kind, b.kind with
+  | .val (.extent x), .val (.extent y) => x == y
+  | .val (.guarded ts (some x)), .val (.guarded us (some y)) =>
+    !ts.isEmpty && decide (ts = us) && match E.st.node? x, E.st.node? y with
+      | some ⟨_, .val (.extent r), t⟩, some ⟨_, .val (.extent s), u⟩ => r == s && σ.sameTy t u
+      | _, _ => false
+  | _, _ => false
+
+/-- The version an unconditional read of a node has (`Env.nameAt`). -/
+def Env.countKey (E : Env σ) (n : SNode σ) : VerKey :=
+  if E.valued [] n.name then .node n.name else .raw n.name
+
+/-- A selection through a choice of a loop head adds a guarded copy of the
+reference's element count. Each count is the oldest that counts the same. -/
+def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
+  match E.st.nodes.reverse.find? (E.sameCount n) with
+  | some m =>
+    if m.name == n.name || !(defaultHeld σ n.ty).isSome then .ok [] else do
+      let v ← E.ver (E.countKey n)
+      let w ← E.ver (E.countKey m)
+      let a ← E.key (.read v [])
+      let b ← E.key (.read w [])
+      return [.eq (Affine.var a - Affine.var b)]
+  | none => .ok []
+
+/-- What a node's definition says of its integers with no version written: a
+literal's value, a measure's, the tag of a construction, and, of a read
+through a reference that has a value, that one of its alternatives gives
+it. -/
+def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
+  match n.kind with
+  | .val (.lit (.int b s z)) =>
+    if inTypeRange σ (.owned (.int b s z)) n.ty then do
+      let v ← E.ver (.node n.name)
+      let a ← E.key (.read v [])
+      return [.eq (Affine.var a - Affine.ofConst z)]
+    else .ok []
+  | .val (.measure x m) => do
+    let v ← E.ver (.node n.name)
+    let w ← E.ver (.node x)
+    let a ← E.key (.read v [])
+    let b ← E.endAt {} w [] (.measure m)
+    return [.eq (Affine.var a - Affine.var b)]
+  | .val (.construct tag _) =>
+    if (labelAt E.labels .tag).isSome then do
+      let v ← E.ver (.node n.name)
+      let a ← E.endAt {} v [] .tag
+      return [.eq (Affine.var a - Affine.ofConst (tag : Int))]
+    else .ok []
+  | .val (.refRead reads _) =>
+    if E.wholeReads n reads then do
+      let v ← E.ver (.node n.name)
+      let a ← E.key (.read v [])
+      let ds ← reads.mapM (E.choiceTr (Affine.var a))
+      return [Der.borAll ds]
+    else .ok []
+  | .val (.extent _) | .val (.guarded _ (some _)) => countFacts E n
+  | _ => .ok []
+
+/-- The relation a computed truth value states [STATE-2], with the atom that is
+the tag a `Bool` has in this model, 1 where the relation holds and 0 where it
+does not (`Owned.bool`). DER-1 numbers a truth value's true variant 0, so in the
+problem the atom is the truth value of the relation's negation, as every tag the
+problem reads from a `Bool` is. The atom has a value whether or not the truth
+value was computed, so its definition has no condition. -/
+def truthTr (E : Env σ) (n : SNode σ) : Tr σ (List TruthDef) :=
+  match E.openedAt n with
+  | some c => do
+    let r ← relTr E { cond := c } (E.states n)
+    let tag ← E.key (.holds r.lit)
+    return [{ tag, stated := r.lit.neg }]
+  | none => .ok []
+
+/-- A computed truth value has the tag of that atom wherever it was computed. -/
+def tagTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
+  match E.openedAt n with
+  | some c => do
+    let ls ← condTr E c
+    let v ← E.ver (.node n.name)
+    let a ← E.endAt {} v [] .tag
+    let r ← relTr E { cond := c } (E.states n)
+    return [(ls, .eq (Affine.var a - Affine.var (← E.key (.holds r.lit))))]
+  | none => .ok []
+
+/-- Whether a condition leaves a join's input open to be the one taken. -/
+def agrees (t : Took) (c : Cond) : Bool := c.all fun u => u.join != t.join || u.input == t.input
+
+/-- What a read through a reference holds where some branches were taken: what
+one of the alternatives gives that are open under them. A join's selector may
+occur only in a fact's condition [DER-1], so there is one fact for each input
+of a join, and one for the whole condition of each alternative, which nested
+joins make of several inputs. -/
+def caseFacts (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
+  match n.kind with
+  | .val (.refRead reads _) =>
+    if E.wholeReads n reads then do
+      let v ← E.ver (.node n.name)
+      let a ← E.key (.read v [])
+      let conds := ((reads.flatMap (·.target.cond)).map fun t => [t]) ++ reads.map (·.target.cond)
+      (conds.eraseDups.filter fun c => !c.isEmpty).mapM fun c => do
+        let ls ← condTr E c
+        let ds ← (reads.filter fun r => c.all fun t => agrees t r.target.cond).mapM (E.choiceTr (Affine.var a))
+        return (ls, Der.borAll ds)
+    else .ok []
+  | _ => .ok []
+
+/-- Whether some read asks whether a node holds a value. -/
+def Env.asksEx (E : Env σ) : Bool :=
+  E.keys.any fun k => match k with
+    | .ex _ => true
+    | _ => false
+
+/-- That one node holds a value only where another does. -/
+def exLe (E : Env σ) (x y : String) : Tr σ Lit := do
+  return .le (Affine.var (← E.exAt x) - Affine.var (← E.exAt y))
+
+/-- The nodes that hold a value wherever a node does, each under the case of
+a join or of a conditional version that takes it. -/
+def exTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
+  let all := fun ys => ys.mapM fun y => (exLe E n.name y).map (([] : List Lit), ·)
+  if !E.asksEx then .ok [] else
+  match n.kind with
+  | .val (.read y _) | .val (.guarded _ (some y)) | .val (.measure y _) | .ver (.value y) => all [y]
+  | .val (.construct _ fields) => all (fields.map (·.2))
+  | .ver (.write old place w) =>
+    all ((if place.isEmpty then [] else [old]) ++ match w with
+      | .value y => [y]
+      | _ => [])
+  | .ver (.joined j ins) =>
+    if ins.length ≤ E.arity j then
+      ins.zipIdx.mapM fun (y, i) => do
+        return ([.eq (Affine.var (← E.key (.join j)) - Affine.ofConst (i : Int))], ← exLe E n.name y)
+    else .error .none
+  | .ver (.cond _ _ chosen other) =>
+    (List.range (E.selectCases n.name).length).mapM fun (i : Nat) => do
+      return ([.eq (Affine.var (← E.key (.select n.name)) - Affine.ofConst (i : Int))],
+        ← exLe E n.name (if i == 0 then chosen else other))
+  | _ => .ok []
+
+/-- A type fact says that the values it names exist under its condition. -/
+def presentTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
+  if f.source == .type && E.asksEx then do
+    let c ← condTr E f.cond
+    let ls ← f.stated.names.mapM fun x =>
+      match findAt Key.same E.keys (.ex x), (E.st.tyOf x).bind (defaultHeld σ) with
+      | some a, some _ => if E.st.isVal x then pure [exists_ a] else pure []
+      | _, _ => pure []
+    return (c, ls.flatten)
+  else return ([], [])
+
+/-- A type fact says, under its condition, that a part whose copy it names is
+present, where some read of the problem asks that of a part. -/
+def copiedTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
+  if f.source == .type && (labelAt E.labels .present).isSome then do
+    let c ← condTr E f.cond
+    let ls ← f.stated.names.mapM fun x =>
+      if E.st.isVal x && ((E.st.tyOf x).bind (defaultHeld σ)).isSome then do
+        let o ← E.nameVer (.node x)
+        if o.2.isEmpty then return [] else return [isOne (← E.endAt {} o.1 o.2 .present)]
+      else return []
+    return (c, ls.flatten)
+  else return ([], [])
+
+/-! ## The obligation -/
+
+/-- What the types of the names known to hold values of theirs state, and that
+they hold one; and what the types of the names read as the frame binds them
+state, since what it binds one to lies in its type's range whether or not the
+value exists. -/
+def typedFacts (E : Env σ) : Tr σ (List Lit) := do
+  let raws := E.vers.filterMap fun k => match k with
+    | .raw x => some x
+    | _ => none
+  let rs := (E.typed ++ raws).flatMap fun x => match E.st.node? x with
+    | some ⟨_, .val _, ty⟩ => (typeFacts σ x ty).filterMap fun s => match s with
+      | .rel r => some r
+      | .range _ => none
+    | _ => []
+  let exs := (E.typed.filter E.st.isVal).filterMap fun x => (findAt Key.same E.keys (.ex (E.holder x))).map exists_
+  return (← skipAll (relTr E {}) rs).map (·.lit) ++ exs
+
+/-- What the Measures cells and a measure's type state of the measures of
+`todo` and those reached from them, each where the measure has a value. -/
+def measureFactsTr (E : Env σ) (todo : List (Term × String)) : Tr σ (List Lit) := do
+  let ls ← skipAll (fun p => do
+    let r ← termTr E { needs := true } (.measure p.1 p.2)
+    let e ← r.num E {}
+    match r.need with
+    | none => .error .none
+    | some ds => do
+      let rs ← skipAll (relTr E {}) (measureRels σ (E.typeName {}) p)
+      let ends := match σ.range (σ.int 64 false) with
+        | some (lo, hi) => if r.typed then [Lit.le (Affine.ofConst lo - e), Lit.le (e - Affine.ofConst hi)] else []
+        | none => []
+      return (ends ++ rs.map (·.lit)).map (under ds)) (measureClosure σ (E.typeName {}) 256 [] todo)
+  return ls.flatten
+
+/-- The reads of a clause that name none of its bound variables. -/
+def closedReads (c : RangeClause) : List Term :=
+  ((c.binders.flatMap fun b => b.lo.reads ++ b.hi.reads) ++ (c.guards ++ c.concl).flatMap Rel.reads).filter
+    fun t => t.names.all fun x => !c.binders.any (·.var == x)
+
+/-- An obligation as a goal, with the facts it brings. `shown` says that a
+clause's ranges are known to have values. -/
+def goalTr (E : Env σ) (shown : Bool) : Stated → Tr σ (Goal × List Lit)
+  | .rel r => do
+    let x ← relTr E { needs := true } r
+    let ds ← needOf x
+    let ms ← measureFactsTr E (measuresIn r.reads)
+    return (.rel (Der.bandAll (ds ++ [x.lit])), x.facts ++ ms)
+  | .range c => do
+    let s ← clauseTr E [] true shown [] c 64 []
+    let ms ← measureFactsTr E (measuresIn (closedReads c))
+    if readsOrdered s then return (.clause s, ms) else .error .none
+
+/-! ## The problem -/
+
+/-- The join an atom selects a case of. A join's case says of the truth values
+computed on its input alone what `tagTr` does (`links`), and that no condition
+holds under which the join took another input. So the last case, the bypass, is
+contradictory wherever the join was reached. A conditional version's are its
+ways to be made. A choice is probed by its cases alone and is no item [DER-1],
+so what a case says is written in it. `facts` gives each fact and range fact of
+the problem by its condition and the values it names. -/
+def joinTr (E : Env σ) (facts : List (List Lit × List Der.Atom)) (links : List (List Lit × Lit)) (a : Nat) :
+    Key → Tr σ (Option Der.Join)
+  | .join j => do
+    let cases ← (List.range (E.arity j + 1)).mapM fun (i : Nat) => do
+      let out ← (E.st.joins.filter fun e => e.2.1 == j && !e.2.2.contains i).mapM fun e => leftOut E e.1
+      return out ++ (links.filter fun l => decide (l.1 = [.eq (Affine.var a - Affine.ofConst (i : Int))])).map (·.2)
+    return some {
+      id := a, sel := a, cases,
+      names := facts.flatMap fun f => if (f.1.flatMap Lit.atoms).contains a then f.2 else [] }
+  | .select x => do
+    let cases ← (E.selectCases x).mapM fun c => c.mapM (tookTr E)
+    return if cases.isEmpty then none else some { id := a, sel := a, cases }
+  | _ => .ok none
+
+def Env.add (E : Env σ) : Miss σ → Env σ
+  | .label l => { E with labels := E.labels ++ [l] }
+  | .ver k => { E with vers := E.vers ++ [k] }
+  | .key k => { E with keys := E.keys ++ [k] }
+  | .dom d => { E with doms := E.doms ++ [d] }
+  | .loc .. | .none => E
+
+/-- The lists with all that a translation misses added. -/
+def settle {α : Type} (tr : Env σ → Tr σ α) : Nat → Env σ → Env σ
+  | 0, E => E
+  | n + 1, E =>
+    match tr E with
+    | .ok _ | .error .none | .error (.loc ..) => E
+    | .error m => settle tr n (E.add m)
+
+def settleEach {α β : Type} (tr : Env σ → α → Tr σ β) (xs : List α) (E : Env σ) : Env σ :=
+  xs.foldl (fun E x => settle (tr · x) 4096 E) E
+
+/-- The nodes whose contents the problem's versions are made of, newest
+first. -/
+def Env.reached (E : Env σ) : List (SNode σ) :=
+  let seeds := E.vers.filterMap fun k => match k with
+    | .node x | .part x _ => some x
+    | .raw x => match E.st.node? x with
+      | some ⟨_, .val (.guarded (_ :: _) (some y)), _⟩ => match E.st.node? y with
+        | some ⟨_, .val (.extent _), _⟩ => some x
+        | _ => none
+      | _ => none
+  (E.st.nodes.foldl (fun (acc : List String × List (SNode σ)) n =>
+    if acc.1.contains n.name then (acc.1 ++ n.reads, acc.2 ++ [n]) else acc) (seeds, [])).2
+
+/-- One round of filling the lists. A label a later translation adds can give
+an earlier one more to say, so there are several. -/
+def Env.fill (facts : List Fact) (shown : Bool) (goal : Stated) (E : Env σ) : Env σ :=
+  let E := settle (goalTr · shown goal) 4096 E
+  let E := settle typedFacts 4096 E
+  let E := settleEach factTr facts E
+  let E := settleEach schemaTr facts E
+  let ns := E.reached
+  let E := settleEach verTr ns E
+  let E := settleEach nodeFacts ns E
+  let E := settleEach truthTr ns E
+  let E := settleEach tagTr ns E
+  let E := settleEach caseFacts ns E
+  let E := settleEach exTr ns E
+  let E := settleEach presentTr E.st.facts E
+  let E := settleEach copiedTr E.st.facts E
+  let E := settleEach joinedFact E.st.joins E
+  settleEach (fun E k => joinTr E [] [] 0 k) E.keys E
+
+/-- What a translation gives, an empty list where it gives nothing. -/
+def orNone {α : Type} : Tr σ (List α) → List α
+  | .ok l => l
+  | .error _ => []
+
+/-- Whether a read's path, or a literal, names only atoms below a number. -/
+def Key.below (i : Nat) : Key → Bool
+  | .read _ p => (Der.pathAtoms p).all (· < i)
+  | .holds l => l.atoms.all (· < i)
+  | _ => true
+
+/-- Whether each read's path and each literal names only atoms before it. -/
+def keysOrdered (ks : List Key) : Bool := ks.zipIdx.all fun e => e.1.below e.2
+
+/-- What ties the computed truth values to the relations they state. -/
+def Env.links (E : Env σ) : List (List Lit × Lit) := E.reached.flatMap fun n => orNone (tagTr E n)
+
+/-! What a value's type and a join's record say with no condition are no facts
+of the problem: DER-1 keeps the type ranges and the join bounds apart, and a
+join's choice is not near through them. A problem has no place for one that
+holds under a condition, so such a one stays a fact. -/
+
+/-- A range as its two bounds. -/
+def rangeLits (r : Der.Atom × Int × Int) : List Lit :=
+  [.le (Affine.ofConst r.2.1 - Affine.var r.1), .le (Affine.var r.1 - Affine.ofConst r.2.2)]
+
+/-- That a tag is one of the numbers 0 to `n`, as the type fact of a value with
+those variants states it (`typeFacts`). -/
+def anyVariant (a : Der.Atom) : Nat → Lit
+  | 0 => Der.variantLit a 0 true
+  | n + 1 => .bor (anyVariant a n) (Der.variantLit a (n + 1) true)
+
+/-- The number of the last variant where a literal is an `anyVariant`. -/
+def lastVariant : Lit → Nat
+  | .bor a _ => lastVariant a + 1
+  | _ => 0
+
+/-- The constants of the bounds among some literals. -/
+def boundConsts (ls : List Lit) : List Int :=
+  ls.filterMap fun l => match l with
+    | .le e => some e.const
+    | _ => none
+
+/-- The least value some literals give an atom. -/
+def leastOf (ls : List Lit) (a : Der.Atom) : Option Int :=
+  (boundConsts ls).find? fun k => decide (Lit.le (Affine.ofConst k - Affine.var a) ∈ ls)
+
+/-- The greatest value some literals give an atom. -/
+def greatestOf (ls : List Lit) (a : Der.Atom) : Option Int :=
+  ((boundConsts ls).map (- ·)).find? fun k => decide (Lit.le (Affine.var a - Affine.ofConst k) ∈ ls)
+
+/-- The last variant where some literals say that an atom is a variant's
+number. -/
+def variantsOf (ls : List Lit) (a : Der.Atom) : Option Nat :=
+  (ls.map lastVariant).find? fun n => decide (anyVariant a n ∈ ls)
+
+/-- The range a list of literals gives an atom: its two bounds, or the numbers
+of its variants. -/
+def rangeOf (ls : List Lit) (a : Der.Atom) : Option (Int × Int) :=
+  match leastOf ls a, greatestOf ls a with
+  | some lo, some hi => some (lo, hi)
+  | _, _ => (variantsOf ls a).map fun n => (0, Int.ofNat n)
+
+/-- What a type fact with no condition states. -/
+def Env.typeSaid (E : Env σ) (f : Fact) : List Lit :=
+  if f.source == .type then
+    match factTr E f with
+    | .ok ([], ls) => ls
+    | _ => []
+  else []
+
+/-- What the types of the parts a clause reads state of them (`rangeFacts`),
+where the part is of a value known to have its type and the problem has the
+atoms this names, as it has those of its goal. A read that names a bound
+variable of the clause is left out. -/
+def Env.partLits (E : Env σ) (s : Stated) : List Lit :=
+  (match s with
+    | .rel r => r.reads
+    | .range c => closedReads c).flatMap fun t =>
+  match termTr E { needs := true } t with
+  | .ok r => r.facts
+  | .error _ => []
+
+/-- What the types of what a problem reads state with no condition: the type
+facts, what the types of the names known to hold values state, the ranges of
+the parts that the obligation `asked` and the facts read, and the range of each
+measure a goal brings (`measureFactsTr`). A measure's other facts are no type's
+range. -/
+def Env.typeLits (E : Env σ) (facts : List Fact) (asked : Stated) (more : List Lit) : List Lit :=
+  facts.flatMap E.typeSaid ++ orNone (typedFacts E) ++ (asked :: facts.map (·.stated)).flatMap E.partLits ++
+    match σ.range (σ.int 64 false) with
+    | some r => more.filter fun l => l.atoms.any fun a => decide (l ∈ rangeLits (a, r))
+    | none => []
+
+/-- The type ranges of a problem's atoms, and 0 to 1 for the truth of a
+relation. The atoms of the range 0 to 1 are DER-1's truth values. -/
+def Env.ranges (E : Env σ) (ls : List Lit) : List (Der.Atom × Int × Int) :=
+  E.keys.zipIdx.filterMap fun e => match e.1 with
+    | .holds _ => some (e.2, 0, 1)
+    | .read _ _ => (rangeOf (ls.filter fun l => l.atoms.contains e.2) e.2).map fun r => (e.2, r)
+    | _ => none
+
+/-- Whether a literal is what one of the ranges states. -/
+def inRanges (rs : List (Der.Atom × Int × Int)) (l : Lit) : Bool :=
+  rs.any fun r => decide (l ∈ rangeLits r) ||
+    (r.2.1 == 0 && r.2.2 == (lastVariant l : Int) && decide (l = anyVariant r.1 (lastVariant l)))
+
+/-- The literal of the relation a fact states. -/
+def Env.statedLit (E : Env σ) (f : Fact) : Option Lit :=
+  match f.stated with
+  | .rel r => (relTr E { cond := f.cond } r).toOption.map (·.lit)
+  | .range _ => none
+
+def isBound : Lit → Bool
+  | .le _ => true
+  | _ => false
+
+/-- The bound a join recorded with no condition [STATE-4]. -/
+def Env.joinBound (E : Env σ) (f : Fact) : List Lit :=
+  if f.source == .join && f.route.isNone then
+    match factTr E f with
+    | .ok ([], ls) => ls.filter fun l => isBound l && decide (E.statedLit f = some l)
+    | _ => []
+  else []
+
+/-- What a fact states but for the ranges and the join bounds of the problem. -/
+def Env.saidTr (E : Env σ) (rs : List (Der.Atom × Int × Int)) (f : Fact) : Tr σ (List Lit × List Lit) :=
+  match factTr E f with
+  | .ok (c, ls) =>
+    .ok (c, if f.source == .type && c.isEmpty then ls.filter (!inRanges rs ·)
+      else ls.filter fun l => decide (l ∉ E.joinBound f))
+  | .error m => .error m
+
+/-- The facts of a problem with the ranges `rs`, each with its condition. -/
+def Env.facts (E : Env σ) (rs : List (Der.Atom × Int × Int)) (facts : List Fact) (more : List Lit) :
+    List (List Lit × Lit) :=
+  let ns := E.reached
+  Der.dedup (((facts.filterMap fun f => (E.saidTr rs f).toOption) ++
+      (E.st.facts.filterMap fun f => (presentTr E f).toOption) ++
+      (E.st.facts.filterMap fun f => (copiedTr E f).toOption) ++
+      (E.st.joins.filterMap fun e => (joinedFact E e).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
+    (ns.flatMap fun n => orNone (exTr E n) ++ orNone (caseFacts E n)) ++ E.links ++
+    ((more ++ orNone (typedFacts E) ++ ns.flatMap fun n => orNone (nodeFacts E n)).filter (!inRanges rs ·)).map ([], ·))
+
+/-- The values each fact and each range fact names, with its condition. -/
+def namedUnder (fs : List (List Lit × Lit)) (ss : List Schema) : List (List Lit × List Der.Atom) :=
+  (fs.map fun f => (f.1, f.2.atoms)) ++ ss.map fun s => (s.cond, s.atoms.filter (· < localBase))
+
+/-- The problem of a goal in a state, under filled lists. `asked` is the
+obligation the goal is made from. -/
+def Env.problem (E : Env σ) (facts : List Fact) (asked : Stated) (goal : Goal) (more : List Lit) : Problem :=
+  let ns := E.reached
+  let rs := E.ranges (E.typeLits facts asked more)
+  let fs := E.facts rs facts more
+  let ls := E.links
+  let ss := facts.filterMap fun f => (schemaTr E f).toOption
+  let named := namedUnder fs ss
+  { facts := fs, bounds := Der.dedup (facts.flatMap E.joinBound), ranges := rs,
+    schemas := ss,
+    reads := E.keys.zipIdx.filterMap fun (k, i) => match k with
+      | .read v p => some ⟨i, v, p⟩
+      | _ => none,
+    vers := ns.flatMap fun n => orNone (verTr E n),
+    truths := ns.flatMap fun n => orNone (truthTr E n),
+    joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named ls i k).toOption).join,
+    goal, next := localBase + 4096 }
+
+/-- A clause as a fact with no condition. -/
+def premise (s : Stated) : Fact := { id := "", cond := [], stated := s, source := .call }
+
+/-- The environment of a problem and whether its lists number each thing
+once. -/
+def Env.sound (E : Env σ) : Bool :=
+  noRepeat E.labels && keysOrdered E.keys && decide (E.keys.length ≤ localBase)
+
+def envOf (st : State σ) (typed : List String) (facts : List Fact) (shown : Bool) (goal : Stated) : Env σ :=
+  let E : Env σ := { st, typed }
+  ((E.fill facts shown goal).fill facts shown goal).fill facts shown goal
+
+/-- The problem of a relation over the values of a state, under premises. -/
+def problemOf (st : State σ) (typed : List String) (ps : List Stated) (shown : Bool) (goal : Stated) : Option Problem :=
+  let facts := st.facts ++ ps.map premise
+  let E := envOf st typed facts shown goal
+  match goalTr E shown goal with
+  | .ok (g, more) => if E.sound then some (E.problem facts goal g more) else none
+  | .error _ => none
+
+/-- Whether a problem is formed and the one derivation proves it. -/
+def proves (p : Problem) : Bool := decide p.WellFormed && Der.provedBy p
+
+/-- That the range of a clause's bound variable `k` has integers for its ends
+wherever the variables before it lie in theirs: each end compared with
+itself. -/
+def rangeOwed (c : RangeClause) (k : Nat) : Stated :=
+  .range { name := "", binders := c.binders.take k, guards := [],
+           concl := match c.binders[k]? with
+             | some b => [.cmp .le b.lo b.lo, .cmp .le b.hi b.hi]
+             | none => [] }
+
+/-- Whether the one derivation derives, in a state, a clause over its values,
+from premises over them, where `typed` are names known to hold values of
+their types. A clause one of whose ranges need not have a value owes that each
+has one under the ranges before it [REL-4], and is then derived with that
+known. -/
+def derivesValues (st : State σ) (typed : List String) (ps : List Stated) (goal : Stated) : Bool :=
+  match problemOf st typed ps false goal with
+  | some p => proves p
+  | none =>
+    match goal with
+    | .range c =>
+      ((List.range c.binders.length).all fun k => (problemOf st typed ps true (rangeOwed c k)).any proves) &&
+        (problemOf st typed ps true (.range c)).any proves
+    | .rel _ => false
+
+end Kernel.ObligationProblem

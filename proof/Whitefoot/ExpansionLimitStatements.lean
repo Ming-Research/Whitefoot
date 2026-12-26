@@ -5,8 +5,8 @@ import Whitefoot.TypeProof.Dependencies
 
 The search decides the limit for any graph. The later statements are about
 one module: what its input generates, what its verdict reads, and how a
-reader of its interface repeats the verdict. None reads FN-6's judgment. No
-statement bounds a whole program. -/
+reader of its interface repeats the verdict. The last two join the limit to
+a unit's module checks. No statement bounds a whole program. -/
 
 namespace Kernel
 
@@ -182,7 +182,9 @@ starts at a kept declaration's own parameters or at a closed application and
 is carried from there by open ones. The starts number at most the records
 and the closed applications, and each leads to at most `factor` vectors for
 each open application at each target. So a list of the bound's length holds
-every such instance.
+every such instance. The kinds of FN-2 and FN-3 that `argumentsFit` asks
+of the applications are what `ArgumentKindsAndScope` states of a checked
+program.
 
 Every count is of `m`'s input. A program whose levels lie in the bodies of
 different modules has no such bound: each module is within the limit, and
@@ -211,5 +213,35 @@ def ExpansionBoundsPrelude : Prop :=
       ∃ found : List Argument,
         found.length ≤ sources.length * (preludeApplications ts).length + ds.length ∧
         ∀ a, GeneratedFrom ts a → isPrelude a = true → a ∈ found
+
+/-- A unit whose module checks pass has every module within the limit, and
+so are the interfaces that each module reads: the two premises that
+`ExpansionCoversInstances` takes of the limit. -/
+def ExpansionLimitPasses : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → ∀ m ∈ p.unitModules,
+    moduleRefusal pr l3 p m = none ∧ readsRefusal pr l3 p m = none
+
+open L3 L3.WrittenGraph in
+/-- The instances that the input of a module in a passing unit generates:
+the source ones within the bound of `ExpansionCoversInstances`, and the
+prelude ones within that of `ExpansionBoundsPrelude`. `argumentsFit` is a
+premise here, since `ArgumentKindsAndScope`, which gives a checked program's
+kinds, is open.
+
+Each number is one module's. An entry's closure, which `InstancesFinite`
+and `AcceptedClosureEnds` are about, also follows the bodies of the modules
+it selects, and nothing here bounds its size. -/
+def PassingModulesBounded : Prop :=
+  ∀ pr l3 sel p u m cs ds, L3.ModulesPass pr l3 sel p u → m ∈ p.unitModules →
+    let ts := moduleTemplates pr l3 p m
+    let es := applications ts
+    ConstantApplications ts cs → ConstantPreludes ts ds → argumentsFit ts cs = true →
+    ∃ sources : List (Modules.DeclRef × List Argument),
+      sources.length ≤ (ts.length + (distinct (closedApplications ts ++ cs)).length) *
+        (1 + factor * (distinct es).length * (targets es).length) ∧
+      (∀ x, SourceInstance ts x → x ∈ sources) ∧
+      ∃ preludes : List Argument,
+        preludes.length ≤ sources.length * (preludeApplications ts).length + ds.length ∧
+        ∀ a, GeneratedFrom ts a → isPrelude a = true → a ∈ preludes
 
 end Kernel

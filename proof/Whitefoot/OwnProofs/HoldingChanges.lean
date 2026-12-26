@@ -134,15 +134,18 @@ section
 variable {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {xs ys : List (Strand P)}
   {st st' : Strand P}
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.same (hst : strandAt xs st.id = some st) (h : ys = setL xs st')
     (hid : st'.id = st.id) (hold : st'.holding = st.holding) : HoldingStep prog nodeOf xs ys st :=
   ⟨st', StrandsAfter.of_setL hst h hid, .inl hold⟩
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.unchanged (hst : strandAt xs st.id = some st) (h : ys = xs) :
     HoldingStep prog nodeOf xs ys st := by
   subst h
   exact ⟨st, StrandsAfter.refl hst, .inl rfl⟩
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.start {S : Strand P} (hst : strandAt xs st.id = some st) (hS : S.holding = [])
     (h : ys = setL (xs ++ [S]) st') (hid : st'.id = st.id) (hold : st'.holding = st.holding) :
     HoldingStep prog nodeOf xs ys st := by
@@ -152,10 +155,12 @@ theorem HoldingStep.start {S : Strand P} (hst : strandAt xs st.id = some st) (hS
   rw [List.mem_singleton.mp hy]
   exact hS
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.takes (hst : strandAt xs st.id = some st) (h : ys = setL xs st')
     (hid : st'.id = st.id) (t : GuardTakesEffect prog nodeOf st st') : HoldingStep prog nodeOf xs ys st :=
   ⟨st', StrandsAfter.of_setL hst h hid, .inr (.inl t)⟩
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.ends (hst : strandAt xs st.id = some st) (h : ys = setL xs st')
     (hid : st'.id = st.id) (t : StatementEnds prog nodeOf st st') : HoldingStep prog nodeOf xs ys st :=
   ⟨st', StrandsAfter.of_setL hst h hid, .inr (.inr t)⟩
@@ -183,6 +188,7 @@ theorem controlMatches_atomicEnd {prog : OwnProgram Ty} {nodeOf : P → Option (
     case atomicEnd x => exact ⟨x, rfl⟩
     all_goals simp [hl] at h2
 
+omit [DecidableEq Ty] in
 /-- A node with an atomic begin or end is a node of a body with atomic
 events. -/
 theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String} {h : RPlace Ty}
@@ -192,6 +198,7 @@ theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
   rw [List.any_eq_true]
   exact ⟨node, List.mem_of_getElem? hnd, by rw [List.any_eq_true]; exact ⟨_, he, rfl⟩⟩
 
+omit [DecidableEq Ty] in
 theorem hasAtomic_of_end {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
     (hnd : b.nodes[j]? = some node) (he : Ev.atomicEnd x ∈ node.evs) : b.hasAtomic = true := by
   unfold Body.hasAtomic
@@ -454,7 +461,7 @@ def HoldingChangesAreLabelled : Prop :=
   AtomicStackHolds →
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
     (s : StrandId) (st st' : Strand P),
-    R.Reached m → m.strand? s = some st → stepBy R.code R.env m s = some m' → m'.ended = none →
+    R.Reached m → R.Reached m' → m.strand? s = some st → stepBy R.code R.env m s = some m' → m'.ended = none →
     m'.strand? s = some st' →
     (∀ o, st.holding = [] → st'.holding = [o] →
       ∃ (g : Frame P) (rest : List (Frame P)) (x : String), st'.frames = g :: rest ∧
@@ -495,16 +502,12 @@ theorem holdingChangePoints : HoldingChangePoints := by
 
 open HoldingChanges in
 theorem holdingChangesAreLabelled : HoldingChangesAreLabelled := by
-  intro hasl C P Ty _ _ R m m' s st st' hrm hs hstep hend' hs'
+  intro hasl C P Ty _ _ R m m' s st st' hrm hrm' hs hstep hend' hs'
   obtain ⟨⟨st1, hs1, hcase⟩, _, _⟩ := holdingChangePoints C P Ty R m m' s st hrm hs hstep
   have e1 : st1 = st' := Option.some.inj (hs1.symm.trans hs')
   rw [e1] at hcase
   obtain ⟨_, _, hn⟩ := stepBy_next hstep
   obtain ⟨hend, _, _⟩ := stepStrand_next_shape hn
-  have hrm' : R.Reached m' := by
-    obtain ⟨hreal, hproves, hreach, hconst⟩ := hrm
-    unfold Realized.Reached
-    exact ⟨hreal, hproves, hreach.tail (s := .strand s) hstep, hconst⟩
   have A := hasl C P Ty R m s st hrm hend hs
   have A' := hasl C P Ty R m' s st' hrm' hend' hs'
   have hA := A.1

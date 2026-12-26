@@ -15,6 +15,8 @@ at the end of the row.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace Dests
 
 open BinderSet
@@ -27,6 +29,7 @@ def ResultEv (e : Ev Ty) (y : String) : Prop :=
   (∃ f args ws, e = .call f args ws (some y) false) ∨ (∃ src t, e = .share y src t) ∨
     (∃ g, e = .handle y g) ∨ e = .joinOne y
 
+omit [DecidableEq Ty] in
 theorem ResultEv.valueWrites {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
   rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl <;> simp [Ev.valueWrites]
 
@@ -101,6 +104,7 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     · contradiction
   all_goals simp [Control.pendingDest] at hq
 
+omit [DecidableEq Ty] in
 /-- A node whose last event is no transfer and whose other events end no step makes
 no self transfer. -/
 theorem not_transfers_of_last {node : Node Ty} {e : Ev Ty}
@@ -128,7 +132,7 @@ theorem not_transfers_of_last {node : Node Ty} {e : Ev Ty}
 
 theorem nodeAccessesFrom_mem_of (c : Ctx Ty) :
     ∀ (evs : List (Ev Ty)) (k : Nat) (st : AState Ty) (e : Ev Ty), e ∈ evs →
-      ∃ k' st', ∀ sa ∈ evAccesses c st' k' e, sa ∈ nodeAccessesFrom c k st evs
+      ∃ k' st', ∀ sa ∈ evAccesses kw c st' k' e, sa ∈ nodeAccessesFrom kw c k st evs
   | [], _, _, _, h => by cases h
   | e' :: es, k, st, e, h => by
     rcases List.mem_cons.mp h with rfl | h
@@ -143,11 +147,12 @@ update's. -/
 theorem take_access (c : Ctx Ty) (a0 : AState Ty) {evs : List (Ev Ty)} {p : RPlace Ty} {g : Nat}
     {actual : List (Arg Ty)} {ws : List (RPlace Ty)}
     (hl : evs.getLast? = some (.update p g actual ws)) (htc : targetConsumed c p = true) :
-    ∃ sa ∈ nodeAccesses c a0 evs, sa.updateTarget = true ∧ sa.kind = .consume := by
+    ∃ sa ∈ nodeAccesses kw c a0 evs, sa.updateTarget = true ∧ sa.kind = .consume := by
   obtain ⟨k', st', hk⟩ := nodeAccessesFrom_mem_of c evs 0 a0 _ (Ev.mem_of_getLast? hl)
-  refine ⟨⟨.consume, resolve st' p, true, some p⟩, hk _ ?_, rfl, rfl⟩
+  refine ⟨⟨.consume, resolve st' p, true, some p, none⟩, hk _ ?_, rfl, rfl⟩
   simp [evAccesses, htc]
 
+omit [DecidableEq Ty] in
 theorem accessesMatch_partner {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dests : List Place} {as : List Access} :
     ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},
@@ -171,28 +176,11 @@ theorem accessesMatch_partner {tc : TypeCells Ty} {val : Valuation} {entry : Sto
       · obtain ⟨a', ha', now, hm⟩ := ih h.2 sa hsa
         exact ⟨a', List.mem_cons_of_mem _ ha', now, hm⟩
 
-/-- A copied target of an update has a primitive type. -/
-theorem land_update {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    (hg : resultsLandDead tc pr prog = true) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
-    (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
-    (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
-    {pre : List (Ev Ty)} {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    (h : node.evs = pre ++ [.update p f args ws]) (htc : targetConsumed (ctxAt tc (pr fn) b j) p = false) :
-    ∃ t, b.placeTy tc p = some t ∧ tc.primitive t = true := by
-  unfold resultsLandDead at hg
-  have hck := RowOwners.evs_check _ hg hb hj hi h
-  simp only [htc, Bool.false_or] at hck
-  cases hpt : b.placeTy tc p with
-  | none => simp [hpt] at hck
-  | some t =>
-    simp only [hpt, Option.map_some, Option.getD_some] at hck
-    exact ⟨t, rfl, hck⟩
-
 /-- No place a control writes after its row is at the root of an atomic statement's
 binding that holds a reference, which the row keeps. -/
 theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {r : Root} {q0 : Place}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node)
@@ -211,15 +199,12 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
   rw [exec] at hz
   obtain ⟨c, a0, node', hat, acts, leaves⟩ := stepRealizes_ok hz
   have formed := nodeFormed_of_programFormed reach.1.2.1 hat
-  obtain ⟨b', body', hi, hn', hc⟩ := nodeAt?_some hat
+  obtain ⟨b', body', -, hn', hc⟩ := nodeAt?_some hat
   have hb' : b = b' := Option.some.inj (body.symm.trans body')
   subst b'
   have hnd : node = node' := Option.some.inj (hn.symm.trans hn')
   subst node'
   have hcb : c.body = b := by
-    subst hc
-    rfl
-  have hctc : c.tc = R.tc := by
     subst hc
     rfl
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -254,28 +239,6 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
       exact hacc.2 a ha hnr (by rw [← hqa]; exact hroot)
     · have htc' : targetConsumed c p = false := by simpa using htc
       have hqs : ctl.pendingDest = [q] := hpd
-      obtain ⟨pre, hsplit⟩ : ∃ pre, node.evs = pre ++ [.update p g actual ws] := by
-        rcases Guards.split_last node.evs with hnil | ⟨pre, l, hl'⟩
-        · rw [hnil] at hl
-          simp at hl
-        · rw [hl'] at hl
-          have hle : l = .update p g actual ws := by simpa using hl
-          exact ⟨pre, by rw [hl', hle]⟩
-      have hland : resultsLandDead R.tc R.pr R.prog = true := by
-        have h := reach.1.2.1
-        simp only [programFormed, Bool.and_eq_true] at h
-        exact h.1.2
-      have hctx : c = ctxAt R.tc (R.pr fn) b j := hc
-      have htc'' : targetConsumed (ctxAt R.tc (R.pr fn) b j) p = false := by
-        rw [← hctx]
-        exact htc'
-      obtain ⟨t, hpt, hprim⟩ := land_update hland body hn hi hsplit htc''
-      have hpt' : c.body.placeTy c.tc p = some t := by
-        rw [hcb, hctc]
-        exact hpt
-      have hprim' : c.tc.primitive t = true := by
-        rw [hctc]
-        exact hprim
       have hv : u.get? q = some (.ref q0) := by
         have e1 : q = ⟨r, []⟩ := by
           cases q with
@@ -288,7 +251,8 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
       have hfit := (stepLeaves_parts leaves).pendingFit
       rw [hqs] at hfit
       unfold pendingFit at hfit
-      simp [hl, htc', hpt', hprim', hv] at hfit
+      obtain ⟨t, type, _⟩ := copied_target htc'
+      simp [hl, htc', type, hv] at hfit
 
 end Dests
 end Kernel

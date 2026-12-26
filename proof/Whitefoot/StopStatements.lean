@@ -1,0 +1,319 @@
+import Whitefoot.Attempts
+import Whitefoot.WaitingForm
+
+/-!
+# Why no strand is stuck for a reason of chapter 7's (part L4)
+
+`stopTable` gives chapter 7 twenty-four of the reasons a step can be stuck
+for. This file splits them by the step that gives them (`StopSite`) and what
+excludes them (`StopGroup`), and states each group's exclusion: the reads,
+writes and consumptions of rows and guards (`RowStopsExcluded`, #1934), the
+handles a step names (`HandleStopsExcluded`, #1894), the releases and the
+places results land in (`ReleaseStopsExcluded`), what the machine
+itself keeps (`MachineStopsExcluded`), and the steps no realized program
+takes (`UnadmittedStopsExcluded`). `OwnProofs/Stops.lean` proves the last
+two, `OwnProofs/RowStops.lean` the rows and guards, `OwnProofs/HandleStops.lean`
+the handles and `OwnProofs/ReleaseStops.lean` the releases. Together they give
+`OwnershipStepsProgress` (`ownershipStepsProgress`, `OwnProofs/RowStops.lean`),
+the form part L14 takes chapter 7's exclusion in.
+
+One text can come from steps of two groups: a write of a place that is not
+there comes from a row and from a return's delivery. So a stop is named by
+its site and its text, and each statement speaks of the stops of its group
+alone (`StopsAt`).
+-/
+
+namespace Kernel
+
+section Runs
+
+variable {C P : Type} [Code C P]
+
+/-- No machine an execution of the code reaches has a race. -/
+def RaceFreeRuns (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → ¬ Race m.trace
+
+/-- No strand of an execution of the code is stuck for a reason the given
+part excludes. -/
+def StopsExcluded (c : C) (env : Env) (owner : StopOwner) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (why : String), Reaches c env (Machine.start c) m →
+    stepStrand c env m s = .stop (.stuck why) → stuckOwner why ≠ some owner
+
+end Runs
+
+/-! ## The step a strand is stuck at -/
+
+/-- The part of a strand's step that gives a stuck reason of chapter 7's. -/
+inductive StopSite where
+  /-- An access of a row, or a reason the row gives itself. -/
+  | row
+  /-- An atomic statement's guard at the point. -/
+  | guard
+  /-- A release the strand owes. -/
+  | release
+  /-- An object's end of life. -/
+  | endOfLife
+  /-- The retirement of the activation a self-tail transfer left. -/
+  | tailDrop
+  /-- The retirement of the activation of a started context whose result no
+  binding receives. -/
+  | discardedDrop
+  /-- A return. -/
+  | ret
+  /-- An exit of scopes with the releases it owes. -/
+  | scopeExit
+  /-- A self-tail transfer that is a control of its own (`Control.tail`). -/
+  | tail
+  | create
+  | share
+  | close
+  /-- The completion of an atomic statement. -/
+  | atomicEnd
+  /-- A host call that does not wait: its writes and its result. -/
+  | hostCall
+  | input
+  /-- The result of a joined context, written to its binding. -/
+  | joinedResult
+  /-- The reduction of a member's copies into a cell, or a result at such a
+  join. -/
+  | reduction
+  /-- The result of a waiting host call, at its resume. -/
+  | hostResume
+  deriving DecidableEq, Repr
+
+/-- What excludes a stuck step. -/
+inductive StopGroup where
+  | rows
+  | handles
+  | releases
+  | machine
+  | unadmitted
+  deriving DecidableEq, Repr
+
+/-- The site of a control's own reasons, for the controls that have one of
+chapter 7's. -/
+def controlSite {P : Type} : Control P → Option StopSite
+  | .ret _ => some .ret
+  | .scopeExit .. => some .scopeExit
+  | .tail .. => some .tail
+  | .create .. => some .create
+  | .share .. => some .share
+  | .close .. => some .close
+  | .atomicEnd _ => some .atomicEnd
+  | .host .. => some .hostCall
+  | .input .. => some .input
+  | _ => none
+
+/-- The site of the step strand `s` would take: what it owes first, then
+what its mode does (`stepStrand`). -/
+def siteAt {C P : Type} [Code C P] (c : C) (m : Machine P) (s : StrandId) : Option StopSite :=
+  match m.strand? s with
+  | none => none
+  | some st =>
+    match st.pending with
+    | .release .. :: _ => some .release
+    | .endOfLife .. :: _ => some .endOfLife
+    | .drop _ :: _ => if st.frames.isEmpty then some .discardedDrop else some .tailDrop
+    | [] =>
+      match st.mode with
+      | .run =>
+        match st.frames with
+        | [] => none
+        | f :: _ =>
+          match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+          | .stuck _ => some .row
+          | .ok _ _ ctl => controlSite ctl
+      | .joining _ cells _ => if cells.isEmpty then some .joinedResult else some .reduction
+      | .host .. => some .hostResume
+      | .atomic .. => some .guard
+
+/-- The reasons of an end of life that only the machine excludes. The others
+are of an end of life with a receiver, which only a close passes. -/
+def machineReasons : List String :=
+  ["the end of life of no object", "a second end of life of an object",
+   "the end of life of an object whose creation gave no walk"]
+
+/-- The group of a reason at a site. -/
+def siteGroup (site : StopSite) (why : String) : StopGroup :=
+  match site with
+  | .row | .guard => .rows
+  | .release => if why = "a release of a place that holds no value" then .releases else .handles
+  | .endOfLife => if why ∈ machineReasons then .machine else .unadmitted
+  | .share => if why = whyWriteUndefined then .releases else .handles
+  | .atomicEnd => .handles
+  | .discardedDrop | .ret | .scopeExit | .create | .joinedResult => .releases
+  | .tailDrop | .tail | .close | .hostCall | .input | .reduction | .hostResume => .unadmitted
+
+/-- What the exclusion of a reason at a site rests on. -/
+inductive StopGround where
+  /-- The rules of chapters 2 and 7, and those that place releases, whose
+  judgments exclude it. -/
+  | rules (names : List String)
+  /-- What every machine of an execution keeps [EXEC-2]. -/
+  | machine (fact : String)
+  /-- No realized program takes the step, for the reason given. -/
+  | notTaken (because : String)
+  deriving DecidableEq, Repr
+
+structure StopEntry where
+  site : StopSite
+  why : String
+  group : StopGroup
+  ground : StopGround
+  deriving DecidableEq, Repr
+
+/-- Each reason `stopTable` gives chapter 7, at each site a step gives it,
+with its group and ground. `Fixtures/StopSites.lean` checks that these are
+exactly chapter 7's reasons and that each group is the one `siteGroup`
+gives. A row or guard that gives a reason of its own (`Row.outside`) with one
+of the other texts is in the group of rows all the same. -/
+def stopSites : List StopEntry :=
+  let closed := StopGround.notTaken "the relation admits no close"
+  let hosted := StopGround.notTaken "the relation admits no host call"
+  [⟨.row, "a read of a place that does not exist, holds no value or does not admit it", .rows,
+      .rules ["OWN-17", "REF-2", "WIN-1"]⟩,
+   ⟨.row, "a consumption of a place that does not exist, holds no value or does not admit it", .rows,
+      .rules ["OWN-1", "OWN-17", "REF-2", "WIN-1"]⟩,
+   ⟨.row, whyWriteUndefined, .rows, .rules ["SET-1", "OWN-17", "REF-2", "REF-3"]⟩,
+   ⟨.row, whyReturnRef, .rows, .rules ["REF-3"]⟩,
+   ⟨.row, "a claim of a place that names no part", .rows, .rules ["EXEC-2"]⟩,
+   ⟨.row, "a claim of a place that does not exist, holds no value or does not admit it", .rows,
+      .rules ["EXEC-2"]⟩,
+   ⟨.guard, "a guard reads a place that does not exist, holds no value or does not admit it", .rows,
+      .rules ["SHARE-2", "OWN-17", "REF-2"]⟩,
+   ⟨.share, "a share of an object every handle of which has ended", .handles, .rules ["EXEC-2", "OWN-17"]⟩,
+   ⟨.share, "a share of no object", .handles, .rules ["EXEC-2"]⟩,
+   ⟨.release, "the end of a handle of no object", .handles, .rules ["EXEC-2", "EXEC-6"]⟩,
+   ⟨.atomicEnd, "the end of a handle of no object", .handles, .rules ["EXEC-2", "SHARE-2"]⟩,
+   ⟨.release, "the end of a handle of an object that has none", .handles, .rules ["EXEC-2", "STOR-3"]⟩,
+   ⟨.atomicEnd, "the end of a handle of an object that has none", .handles, .rules ["EXEC-2", "SHARE-2"]⟩,
+   ⟨.close, "the end of a handle of no object", .unadmitted, closed⟩,
+   ⟨.close, "the end of a handle of an object that has none", .unadmitted, closed⟩,
+   ⟨.ret, whyReturnReleaseWork, .releases, .rules ["STOR-3"]⟩,
+   ⟨.ret, whyResultReleaseWork, .releases, .rules ["WAIT-3", "STOR-3"]⟩,
+   ⟨.ret, whyWriteUndefined, .releases, .rules ["OWN-17", "OP-12"]⟩,
+   ⟨.scopeExit, "a release of a place whose root does not admit its consumption", .releases,
+      .rules ["STOR-3"]⟩,
+   ⟨.release, "a release of a place that holds no value", .releases, .rules ["STOR-3", "LIV-1", "EXEC-6"]⟩,
+   ⟨.create, whyWriteUndefined, .releases, .rules ["EXEC-2", "OWN-17"]⟩,
+   ⟨.share, whyWriteUndefined, .releases, .rules ["EXEC-2", "OWN-17"]⟩,
+   ⟨.joinedResult, whyWriteUndefined, .releases, .rules ["WAIT-3", "OWN-17"]⟩,
+   ⟨.discardedDrop, whyTailRelease, .releases, .rules ["WAIT-3", "STOR-3"]⟩,
+   ⟨.endOfLife, "the end of life of no object", .machine,
+      .machine "an owed end of life is of an object the execution created"⟩,
+   ⟨.endOfLife, "a second end of life of an object", .machine,
+      .machine "an owed end of life is of an object whose life has not ended"⟩,
+   ⟨.endOfLife, "the end of life of an object whose creation gave no walk", .machine,
+      .machine "a creation records the object and its walk together"⟩,
+   ⟨.endOfLife, "a close whose place does not exist", .unadmitted, closed⟩,
+   ⟨.endOfLife, "a close whose place names no part", .unadmitted, closed⟩,
+   ⟨.endOfLife, "the end of life of an object whose root holds no value", .unadmitted, closed⟩,
+   ⟨.close, "a close whose place does not admit the state's write", .unadmitted, closed⟩,
+   ⟨.close, "a close of a place that holds no handle", .unadmitted, closed⟩,
+   ⟨.tail, "a release of a place whose root does not admit its consumption", .unadmitted,
+      .notTaken "a realized transfer is a jump [FN-10]"⟩,
+   ⟨.tailDrop, whyTailRelease, .unadmitted, .notTaken "a realized transfer is a jump [FN-10]"⟩,
+   ⟨.hostCall, whyWriteUndefined, .unadmitted, hosted⟩,
+   ⟨.hostResume, whyWriteUndefined, .unadmitted, hosted⟩,
+   ⟨.input, whyWriteUndefined, .unadmitted, .notTaken "the relation admits no input"⟩,
+   ⟨.reduction, whyWriteUndefined, .unadmitted, .notTaken "the relation admits no overlapped member"⟩]
+
+/-! ## The statements -/
+
+/-- Strand `s` is stuck in `m` for the reason `why` of chapter 7's, at a site
+that puts the reason in group `g`. -/
+def StopsAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : String)
+    (g : StopGroup) : Prop :=
+  stepStrand c env m s = .stop (.stuck why) ∧ stuckOwner why = some .ownership ∧
+    ∃ site, siteAt c m s = some site ∧ siteGroup site why = g
+
+/-- OWN-1, OWN-17, REF-2, REF-3, WIN-1 and SHARE-2: in a realized run whose
+rows and guards attempt what their nodes and statements do, each access of a
+row and each read of a guard is of a place that exists, holds a value where
+it is read or consumed, and admits it, and no row gives a reason of chapter
+7's itself. The analysis judges a transfer where a self-tail call leaves its
+arguments (`transfersFollowTailCalls`), a place by its root and not its
+captured subscripts (`programPlacesNamed`), and no write under a read-only
+handle (`readOnlyStatesKept`), which the machine does not admit. -/
+def RowStopsExcluded : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+    (why : String),
+    R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
+    transfersFollowTailCalls R.prog = true →
+    programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
+    ¬ StopsAt R.code R.env m s why .rows
+
+/-- EXEC-2: in a realized run each step that shares an object or ends a
+handle of one, by a release or by the completion of an atomic statement,
+names an object with a handle that has not ended. A row that stores a handle
+no value gave it (`RowsKeepHandles`), or a walk that ends one twice, of a
+scope exit's release (`ExitsWalkTheirType`) or of a result no binding receives
+(`StartsWalkTheirType`), would break it. It takes no premise on what a stuck
+row attempts, since each of these steps is a control of a completed row or a
+release a strand owes. -/
+def HandleStopsExcluded : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+    (why : String),
+    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+    ¬ StopsAt R.code R.env m s why .handles
+
+/-- STOR-3, LIV-1, OP-12 and WAIT-3: in a realized run each release a step
+owes is of a place that admits its consumption and holds a value; a return
+leaves no value whose release does work, in its activation or among results
+no destination receives; and each place a result, a creation or a share is
+written to exists and admits the write. A result no destination receives owns
+nothing by the callee's signature (`resultsReceived`), and an update's result
+lands in the state of no statement on a read-only handle
+(`HeadersMatchTheirStatements`, `readOnlyStatesKept`). -/
+def ReleaseStopsExcluded : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+    (why : String),
+    R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
+    readOnlyStatesKept R.tc R.pr R.prog = true → resultsReceived R.tc R.prog = true → RowsKeepHandles R →
+    ExitsWalkTheirType R → StartsWalkTheirType R → EdgeInputs R →
+    programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
+    ¬ StopsAt R.code R.env m s why .releases
+
+/-- EXEC-2: in an execution of any code, an owed end of life is of an object
+that was created, whose creation gave its walk, and whose life has not
+ended. -/
+def MachineStopsExcluded : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : String),
+    Reaches c env (Machine.start c) m → ¬ StopsAt c env m s why .machine
+
+/-- A realized run takes none of the steps that give the reasons of a close,
+of a self-tail transfer that is a control of its own, or of an undefined
+write by a host call, an input or a reduction, since `controlMatches` admits
+no such control. Whatever admits one owes the exclusion of its reasons. -/
+def UnadmittedStopsExcluded : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+    (why : String), R.premises m → ¬ StopsAt R.code R.env m s why .unadmitted
+
+/-- At every machine an execution of the code reaches, the states of the
+shared objects fit the types they were created with where a statement is about
+to read them or hands them back (`ContentsFit`) [SHARE-2, SHARE-3]. A premise
+of every theorem about whole runs until it is proved: #1952 owes `beginType`,
+#1953 `guardFit` and `openFit`. -/
+def StateContentsFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  ∀ m : Machine P, Reaches R.code R.env (Machine.start R.code) m →
+    ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf m
+
+/-- Chapter 7 excludes its own stuck steps: in a race-free execution of code
+that realizes an accepted program, given what the other parts owe, no strand
+is stuck for a reason chapter 7's judgments exclude. This is the form the
+first safety theorem (part L14) takes it in, as it takes
+`CallStepsProgress` for chapter 9. -/
+def OwnershipStepsProgress : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
+    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
+    ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val →
+    constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
+    RaceFreeRuns R.code R.env →
+    RowsAttemptTheirNode R → HeadersMatchTheirStatements R → transfersFollowTailCalls R.prog = true →
+    programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
+    resultsReceived R.tc R.prog = true → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+    EdgeInputs R → programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
+    (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
+    StopsExcluded R.code R.env .ownership
+
+end Kernel

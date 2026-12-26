@@ -30,7 +30,7 @@ namespace Kernel
 namespace ReplayKeep
 
 open ReplayEdits ReplayRows
-open StorePut (agrees_symm agrees_trans)
+open StorePut (agrees_symm agrees_trans agreesPut apartAgrees)
 
 variable {P : Type} {b : MemberSite P} {z : StrandId}
 
@@ -690,9 +690,9 @@ theorem Stage.same (S : Stage b z v q current u w m n) (record : m'.record = m.r
 
 /-- Events of both sides that access nothing. -/
 theorem Stage.note (S : Stage b z v q current u w m n) (s s₂ : StrandId) {ks ks₂ : List EvKind}
-    (silent : ∀ k ∈ ks, ChildWrites.Silent k) : Stage b z v q current u w (m.emit s ks) (n.emit s₂ ks₂) := by
+    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) : Stage b z v q current u w (m.emit s ks) (n.emit s₂ ks₂) := by
   refine S.next (D := []) (by rw [Machine.emit_record]; exact S.record)
-    (ChildWrites.emit_trace m s ks S.record) ?_ ?_ ?_
+    (ChildEvents.emit_trace m s ks S.record) ?_ ?_ ?_
   · intro x
     exact ⟨nofun, fun h => absurd rfl (silent _ h x)⟩
   · intro L R
@@ -768,7 +768,7 @@ theorem Stage.write (S : Stage b z v q current u w m n) (V : View b z v current 
     (later : m'.trace.toList <+: v.trace.toList) : Stage b z v q current u w m' n' := by
   obtain ⟨dm, store, pm, rfl⟩ := lifecycle_parts okM
   obtain ⟨dn, store₂, pn, rfl⟩ := lifecycle_parts okN
-  have tr := ChildWrites.emit_trace ({ m with store } : Machine P) s
+  have tr := ChildEvents.emit_trace ({ m with store } : Machine P) s
     (EvKind.ofWrite { kind := .write, place := p } p h) S.record
   obtain ⟨es, L, old, _, _⟩ := S.runs
   have site : OnSite b z p := by
@@ -935,7 +935,7 @@ theorem Stage.create (S : Stage b z v q current u w m n) (V : View b z v current
   unfold Kernel.create at okM okN
   refine Stage.write ?_ V sub okM okN later
   refine S.next (D := [{ kind := .write, place := ⟨kind.root o, []⟩ }])
-    (by rw [Machine.emit_record]; exact S.record) (ChildWrites.emit_trace _ _ _ S.record) ?_ ?_ ?_
+    (by rw [Machine.emit_record]; exact S.record) (ChildEvents.emit_trace _ _ _ S.record) ?_ ?_ ?_
   · intro x
     simp only [List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or, EvKind.access.injEq]
   · intro L R
@@ -1032,7 +1032,7 @@ theorem Stage.row (S : Stage b z v q current u w u w) {s s₂ : StrandId} {store
     exact S.record
   · unfold ReplaySteps.rowMachine
     rw [PlaceFrame.trace_note]
-    exact ChildWrites.emit_trace ({ u with store } : Machine P) s (evs.map RowEvent.toEvKind) S.record
+    exact ChildEvents.emit_trace ({ u with store } : Machine P) s (evs.map RowEvent.toEvKind) S.record
   · intro x
     rw [log_row]
     constructor

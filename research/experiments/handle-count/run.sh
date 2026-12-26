@@ -8,7 +8,8 @@
 #   BLOCKS    blocks (default 12)
 #   MILLIS    milliseconds each arm-run lasts (default 1000)
 #   CPU_LIST  taskset CPU list; one context per CPU, one driver per CPU
-#             (default "0,2,4,6,8,10,12,14", the 14900K's 8 P-cores)
+#             (default "0,2,4,6,8,10,12,14", the 8 P-cores of the i9-14900K the
+#             recorded readings were taken on; name the host's own CPUs)
 #
 # Arms, by the binary in --bins: PRV pr_value, PRR pr_ref, BV base_value,
 # PRR2 pr_ref2 (the twin of PRR). Block b rotates the order by b positions;

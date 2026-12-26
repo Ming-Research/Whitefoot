@@ -3,16 +3,19 @@ import Whitefoot.Walk
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseSchedules
-import Whitefoot.RelayWalk
+import Whitefoot.FirstCaseProof.Fixed
+import Whitefoot.LevelsProof
+import Whitefoot.RelayLevels
 
 /-!
 # A context waiting at its guard across the root context's steps
 
-Proves `WaitingChildKept` of a program from a true walk of every interleaving
-whose test at each machine includes `envFree` and `childKeptAt`
-(`waitingChildKept_of_walk`), and `WaitingChildMet` from one schedule that
-reaches a machine passing `metAt` (`waitingChildMet_of`); then both of the
-first case.
+Proves `WaitingChildKept` of a program from a check of its machines whose
+test includes `envFree` and `childKeptAt`: a true walk of every interleaving
+(`waitingChildKept_of_walk`), or a true check of the distinct machines level
+by level (`waitingChildKept_of_levels`). Proves `WaitingChildMet` from one
+schedule that reaches a machine passing `metAt` (`waitingChildMet_of`). Then
+both of the first case, by its walk, and of the relay case, by its levels.
 
 The started context's record is kept by `FrameRecords`: the step of the root
 context changes no other strand's record but those it starts, and the started
@@ -71,22 +74,18 @@ theorem bindingsApart_keeps [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
   rw [hany, hb] at k
   exact absurd k (by decide)
 
-/-- A true walk of every interleaving of `c` whose test at each machine gives
-`envFree` and `childKeptAt` proves `WaitingChildKept` of `c`: under every
-environment with every order open, a machine an execution reaches is one the
-walk reaches, or one the host terminated, at which no strand steps. -/
-theorem waitingChildKept_of_walk [Code C P] {c : C} {node : Machine P → Bool}
-    {carry : α → Machine P → α} {leaf : α → Machine P → Bool} {n : Nat} {a : α}
-    (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
-    (hnode : ∀ x, node x = true → envFree c x = true ∧ childKeptAt c x = true) :
+/-- Where every machine an execution reaches and has not ended passes
+`envFree` and `childKeptAt`, `WaitingChildKept` of `c` holds. -/
+theorem waitingChildKept_of_tests [Code C P] {c : C}
+    (h : ∀ (env : Env) (m : Machine P), Reaches c env.unordered (Machine.start c) m → m.ended = none →
+      envFree c m = true ∧ childKeptAt c m = true) :
     WaitingChildKept c := by
   intro env m m' o reach hat step
-  have hm : Reaches c ({} : Env).unordered (Machine.start c) m := by
-    rcases reaches_empty (env := env) hw (fun x hx => (hnode x hx).1) reach with hm | ⟨x, _, ht⟩
-    · exact hm
-    · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (terminate_shape ht).1
-      simp [stepBy, stepStrand, hv] at step
-  obtain ⟨free, kept⟩ := hnode m (walk_reaches hw hm)
+  have live : m.ended = none := by
+    cases hv : m.ended with
+    | none => rfl
+    | some v => simp [stepBy, stepStrand, hv] at step
+  obtain ⟨free, kept⟩ := h env m reach live
   obtain ⟨ch, hd, seen, next, hch, hmode⟩ := hat
   have step' : stepBy c ({} : Env).unordered m [] = some m' :=
     stepBy_empty (readsEnv_free free []) step
@@ -106,6 +105,84 @@ theorem waitingChildKept_of_walk [Code C P] {c : C} {node : Machine P → Bool}
     rw [writesStateB_iff.mpr hw'] at guard
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at guard
     exact guard
+
+/-- A true walk of every interleaving of `c` whose test at each machine gives
+`envFree` and `childKeptAt` proves `WaitingChildKept` of `c`: under every
+environment with every order open, a machine an execution reaches is one the
+walk reaches, or one the host terminated, at which no strand steps. -/
+theorem waitingChildKept_of_walk [Code C P] {c : C} {node : Machine P → Bool}
+    {carry : α → Machine P → α} {leaf : α → Machine P → Bool} {n : Nat} {a : α}
+    (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
+    (hnode : ∀ x, node x = true → envFree c x = true ∧ childKeptAt c x = true) :
+    WaitingChildKept c :=
+  waitingChildKept_of_tests fun env m reach live => by
+    rcases reaches_empty (env := env) hw (fun x hx => (hnode x hx).1) reach with hm | ⟨x, _, ht⟩
+    · exact hnode m (walk_reaches hw hm)
+    · have := (terminate_shape ht).1
+      rw [live] at this
+      cases this
+
+/-! ## The test at a machine and at its projection -/
+
+theorem guardValue_forget (m : Machine P) (s : StrandId) : guardValue m.forget s = guardValue m s := by
+  unfold guardValue
+  rw [Machine.forget_strand?]
+  cases m.strand? s <;> rfl
+
+/-- The test of a step reads the two stores, the step's events and the two
+values of the guard. -/
+theorem childKeptStep_congr {m m' n n' : Machine P} (hs : m.store = n.store) (hs' : m'.store = n'.store)
+    (he : stepEvents m m' = stepEvents n n') (hg : guardValue m [0] = guardValue n [0])
+    (hg' : guardValue m' [0] = guardValue n' [0]) (fs : List (Frame P)) (o : ObjId) :
+    childKeptStep m m' fs o = childKeptStep n n' fs o := by
+  simp only [childKeptStep, bindingsApart, inFootprintB, hs, hs', he, hg, hg']
+
+/-- A machine whose projection passes the test passes it: the step from the
+projection has the same events and gives the same store and guard. -/
+theorem childKeptAt_of_forget [Code C P] {c : C} {m : Machine P}
+    (h : childKeptAt c m.forget = true) : childKeptAt c m = true := by
+  unfold childKeptAt at h ⊢
+  rw [Machine.forget_strand?] at h
+  cases hc : m.strand? [0] with
+  | none => rfl
+  | some ch =>
+    rw [hc] at h
+    dsimp only
+    cases hm : ch.mode with
+    | atomic o hd seen next =>
+      have hm' : ch.unstep.mode = .atomic o hd seen next := hm
+      simp only [Option.map_some, hm'] at h
+      cases hs : stepBy c ({} : Env).unordered m [] with
+      | none => rfl
+      | some m' =>
+        obtain ⟨x, hx, hf, he⟩ := stepEvents_forget (fun _ _ => rfl) hs
+        simp only [hx] at h
+        have hg : guardValue x [0] = guardValue m' [0] := by
+          rw [← guardValue_forget x, hf, guardValue_forget]
+        have hstore : x.store = m'.store :=
+          (congrArg Machine.store hf : x.forget.store = m'.forget.store)
+        have e := childKeptStep_congr (m := m.forget) (m' := x) (n := m) (n' := m') rfl hstore he
+          (guardValue_forget m [0]) hg ch.frames o
+        exact e.symm.trans h
+    | _ => rfl
+
+/-- A true check of the levels of `c` whose test at each machine gives
+`envFree` and `childKeptAt` proves `WaitingChildKept` of `c`, where the
+comparison and the functions put back are those of `MachineKey.lean` and the
+code fixes them. -/
+theorem waitingChildKept_of_levels [Code C P] [DecidableEq P] {c : C} {node : Machine P → Bool}
+    {hdr : P → ActId → Atomic} {W : Owned → List ObjId} {n : Nat} (fixed : CodeFixed c hdr W)
+    (hl : levels c ({} : Env).unordered node (Machine.fixUp hdr W) Machine.sameKeyB n (startLevel c) = true)
+    (hnode : ∀ x, node x = true → envFree c x = true ∧ childKeptAt c x = true) :
+    WaitingChildKept c :=
+  waitingChildKept_of_tests fun env m reach live => by
+    rcases levels_reaches hl (fun x hx => (hnode x hx).1) (fun _ _ h => fixUp_of_sameKeyB hdr W h)
+      (fun x hx => by rw [fixUp_forget, fixed _ x hx]) reach with hm | ⟨x, _, ht⟩
+    · obtain ⟨free, kept⟩ := hnode _ hm
+      exact ⟨(envFree_forget m).symm.trans free, childKeptAt_of_forget kept⟩
+    · have := (terminate_shape ht).1
+      rw [live] at this
+      cases this
 
 /-- A schedule from the start of `c` under `env` that reaches a machine
 passing `metAt` proves `WaitingChildMet` of `c`. -/
@@ -164,11 +241,29 @@ theorem firstCaseWaitingChildMet : FirstCaseWaitingChildMet := by
 
 /-! ## The relay case -/
 
-/-- The relay case's walk, where true, proves `RelayWaitingChildKept`. The
-kernel does not evaluate the walk, which passes 104 628 machines; a fixture
-runs it natively (`Fixtures/WaitingChild.lean`). -/
-theorem relayWaitingChildKept_of_walk (h : relayWalkB = true) : RelayWaitingChildKept :=
-  waitingChildKept_of_walk (c := relayCode) (node := relayNode) h fun x hx => by
+private theorem relay_walks (src : Source) : relayParams.Walks src firstCaseWalk where
+  create := (firstCase_walks src).create
+  release := by
+    intro pt act gone e he
+    obtain ⟨b, _, some_⟩ := List.mem_filterMap.mp he
+    obtain ⟨x, found, rfl⟩ := Option.map_eq_some_iff.mp some_
+    have types : ∀ x ∈ relayLive, x.2 ≠ "std::process::ExitStatus" := by decide
+    exact firstCaseWalk_of (types x (List.mem_of_find?_eq_some found))
+  remaining := (firstCase_walks src).remaining
+  resultRelease := (firstCase_walks src).resultRelease
+  displaced := (firstCase_walks src).displaced
+  discarded := (firstCase_walks src).discarded
+  handleWalk := (firstCase_walks src).handleWalk
+
+theorem relay_codeFixed :
+    CodeFixed relayCode (atomicHeaderAt relayParams relaySource) firstCaseWalk :=
+  codeFixed_of_rows (sourceRowsFixed relayCode (relay_walks _))
+
+/-- Every step of the relay case's root context keeps the context it started
+while that context waits at `consume`'s guard above `relay`'s frame, and its
+write of the first object's state makes the guard true. -/
+theorem relayWaitingChildKept : RelayWaitingChildKept :=
+  waitingChildKept_of_levels relay_codeFixed relay_levels fun x hx => by
     simp only [relayNode, Bool.and_eq_true] at hx
     exact hx
 

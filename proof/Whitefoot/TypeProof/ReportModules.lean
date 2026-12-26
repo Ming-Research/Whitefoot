@@ -180,7 +180,7 @@ theorem selected {u : BoundUnit} (bound : Modules.boundUnit q = .ok u) :
 
 private theorem locals (r : RecordView) : r.untyped.locals = r.locals := by
   let get := fun (d : DeclView) =>
-    d.localDecls.filterMap fun l => if l.sort == .result then none else l.domain.map (l.name, ·)
+    d.localDecls.filterMap fun l => l.domain.map (l.name, ·)
   change r.untyped.decls.flatMap get = r.decls.flatMap get
   rw [decls, List.flatMap_map]
   rfl
@@ -460,7 +460,7 @@ theorem resolvedPath (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f 
     (dom : Domain) (a : Modules.Path) :
     Modules.resolvePath pr p.untyped n f dom a =
       (Modules.resolvePath pr p n f dom a).map eraseTarget := by
-  simp only [Modules.resolvePath, resolve, prefixEq, lookup,
+  simp only [Modules.resolvePath, prefixEq, lookup,
     show ∀ dst, p.untyped.mayName n dst = p.mayName n dst from fun _ => rfl]
   split
   · cases a.single? with

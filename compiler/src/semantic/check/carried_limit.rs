@@ -6,11 +6,11 @@
 use std::sync::PoisonError;
 
 use super::{CheckStop, TypeContext};
-use crate::semantic::kernel::invariant::limit::{CarriedSet, Excess};
+use crate::semantic::kernel::invariant::limit::{CarriedSet, Excess, Owner};
 use crate::semantic::kernel::invariant::positions::{LimitSite, OverLimit};
 use crate::semantic::kernel::relation::Step;
 use crate::semantic::kernel::state::Types;
-use crate::semantic::model::{CheckedNominalKind, CheckedType};
+use crate::semantic::model::{CheckedMode, CheckedNominalKind, CheckedType};
 use crate::semantic::{SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticRule};
 use crate::syntax::NodeId;
 use crate::{Production, RuleSet};
@@ -39,7 +39,7 @@ impl TypeContext<'_> {
             return Ok(());
         }
         let site = LimitSite::Construct(self.declarations.tree.path(node)?.clone());
-        Err(CheckStop::source_issue(self.over_limit_issue(&OverLimit { site, carrying, set })?))
+        Err(CheckStop::source_issue(self.over_limit_issue(&OverLimit { site, carrying: carrying.into(), mode: CheckedMode::Own, set })?))
     }
 
     pub(super) fn over_limit_issue(&self, over: &OverLimit) -> Result<SemanticIssue, CheckStop> {
@@ -59,12 +59,21 @@ impl TypeContext<'_> {
         };
         let count = |count: usize| u64::try_from(count).map_err(|_| SemanticCompilerFailure::CounterOverflow);
         let declaring = self.checked_type_name(CheckedType::Nominal(excess.item.declaring))?;
-        let carrying = self.checked_type_name(over.carrying)?;
+        let carrying = match over.carrying {
+            Owner::Value(ty) => self.checked_type_name(ty)?,
+            Owner::Run(element) => {
+                let element = self.checked_type_name(element)?;
+                match over.mode {
+                    CheckedMode::Run => format!("&Run<{element}>"),
+                    CheckedMode::Own | CheckedMode::Reference | CheckedMode::Range => format!("&[{element}]"),
+                }
+            }
+        };
         Ok(SemanticIssue {
             rule: SemanticRule::Inv2,
             location: self.declarations.node_location(site)?,
             kind: SemanticIssueKind::CarriedInvariantOverLimit {
-                mechanical_fix: repairs(excess, &carrying, &declaring),
+                mechanical_fix: repairs(excess, over.carrying, &carrying, &declaring),
                 carrying,
                 declaring,
                 type_invariant: self.declarations.node_location(&excess.item.invariant.node)?,
@@ -76,21 +85,26 @@ impl TypeContext<'_> {
         })
     }
 
-    /// `path` below a value of `ty`, by the names its steps are declared
+    /// `path` below a value of `owner`, by the names its steps are declared
     /// under: a field's, a payload field's after its variant's, a box's
     /// `inner`, and `[_]` for each subscript.
-    fn path_spelling(&self, mut ty: CheckedType, path: &[Step]) -> Result<String, CheckStop> {
+    fn path_spelling(&self, owner: Owner, path: &[Step]) -> Result<String, CheckStop> {
         let missing = || CheckStop::from(SemanticCompilerFailure::ObligationContract);
         let mut spelled = String::new();
-        // A subscript of a `Segments` selects a segment, and the next an
-        // element of it [TYPE-12].
-        let mut segment = false;
+        // A subscript of a `Segments` selects a segment, a run whose subscript
+        // selects an element of it [TYPE-12].
+        let (mut ty, mut run) = match owner {
+            Owner::Value(ty) => (ty, false),
+            Owner::Run(element) => (element, true),
+        };
         for step in path {
             let name = match (step, ty) {
                 (Step::Index(_), _) => {
                     spelled.push_str("[_]");
-                    segment = matches!(ty, CheckedType::Segments { .. }) && !segment;
-                    if !segment {
+                    if run {
+                        run = false;
+                    } else {
+                        run = matches!(ty, CheckedType::Segments { .. });
                         let element = ty.storage_element().ok_or_else(missing)?;
                         ty = self.element_type(element)?;
                     }
@@ -135,10 +149,15 @@ impl TypeContext<'_> {
 /// path but adds a subscript to it, so it is offered only where the invariant
 /// is still carried past that subscript; past two bound variables it would be
 /// carried nowhere, with no rejection.
-fn repairs(excess: &Excess, carrying: &str, declaring: &str) -> String {
-    let mut repairs = vec![format!(
-        "pass and return the parts of `{carrying}` as values of their own and form no `{carrying}`, so that no one type holds so many of `{declaring}`"
-    )];
+fn repairs(excess: &Excess, owner: Owner, carrying: &str, declaring: &str) -> String {
+    let mut repairs = vec![match owner {
+        Owner::Value(_) => format!(
+            "pass and return the parts of `{carrying}` as values of their own and form no `{carrying}`, so that no one type holds so many of `{declaring}`"
+        ),
+        Owner::Run(_) => format!(
+            "pass the parts of an element as values of their own in place of `{carrying}`, so that no one parameter holds so many of `{declaring}`"
+        ),
+    }];
     if excess.item.admits_subscript() {
         repairs.push(format!(
             "hold the values of `{declaring}`, or of a type that holds them, in one array in place of repeated fields, since an array's elements are on one path"

@@ -203,7 +203,7 @@ theorem dropAt {α : Type} {l : List α} {k : Nat} {x : α} (h : l[k]? = some x)
 theorem atLength {α : Type} (l : List α) (x : α) (r : List α) : (l ++ x :: r)[l.length]? = some x := by
   induction l with
   | nil => simp
-  | cons a l ih => simpa using ih
+  | cons a l ih => simp
 
 theorem if_prefix {α : Type} {z o : StrandId} {x y : α} (h : z <+: o) :
     (if z.isPrefixOf o then x else y) = x := by
@@ -435,7 +435,7 @@ theorem memberJoinSegments : MemberJoinSegments := by
       show Legal (T cl.cell) cl.family (varied.get? (copyPlace (z, 0) i))
       rw [variedCopy i cl hi]
       exact cut.legal i cl hi
-    obtain ⟨_, v, vpath, strand', trace', origins', objects', acts', other', _, leaves⟩ :=
+    obtain ⟨_, v, vpath, strand', trace', origins', ⟨objects', _⟩, acts', other', _, leaves⟩ :=
       run _ _ actual variedLegal u pos.alone
     have contribution : JoinContribution b T z b.start.store varied u v :=
       ⟨strand', trace', origins', objects', acts', other', fun i cl hi => leaves tc hu tcDone i cl hi⟩

@@ -158,8 +158,8 @@ example : LawfulCells partedCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
-  · intro t _ h c i hi
-    exact hi
+  · intro t _ h c
+    exact ⟨fun _ hi => hi, fun _ _ _ _ he => he⟩
   · intro t h
     cases h
 
@@ -214,7 +214,7 @@ def looseCells : TypeCells T :=
 access of its own. -/
 def structuralAccess (e : Ev T) : Bool :=
   !programEvsAll partedCells (wordRow e).pr (wordRow e).prog fun _ b c st e =>
-    (evAccesses c st 0 e).all fun acc => acc.kind == .read || !acc.place.any (b.structural partedCells)
+    (evAccesses oneRead c st 0 e).all fun acc => acc.kind == .read || !acc.place.any (b.structural partedCells)
 
 /- The check also reads a node's own write, an update's target and the window
 of an end take. The update's target has a type with copy, so the event only

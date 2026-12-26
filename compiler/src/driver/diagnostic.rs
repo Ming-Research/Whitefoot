@@ -37,15 +37,15 @@ use crate::source::SourceBundle;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{
     CallRequirementDisposition, CanonicalIssue, ContractShapeIssue, DeclarationClass,
-    DeclarationConflict, DerivedDisposition, DeclarationDomain, DeclarationOrigin, ExpectedTerminals, GraphIssue,
-    GraphIssueKind, LexicalUseRole, LookaheadPredicate, LoopInvariantProofObligation,
-    NonExhaustiveMatchSite, PostconditionProofDisposition, RelationPlace, RelationRefusal,
-    ReservedDeclarationRole, ReservedNameClass, ResolutionIssue, ResolutionIssueKind,
-    SemanticIssue, SemanticIssueKind,
+    DeclarationConflict, DeclarationDomain, DeclarationOrigin, DerivedDisposition,
+    ExpansionApplication, ExpansionRoutes, ExpectedTerminals, GraphIssue, GraphIssueKind,
+    LexicalUseRole, LookaheadPredicate, LoopInvariantProofObligation, NonExhaustiveMatchSite,
+    PostconditionProofDisposition, RelationPlace, RelationRefusal, ReservedDeclarationRole,
+    ReservedNameClass, ResolutionIssue, ResolutionIssueKind, SemanticIssue, SemanticIssueKind,
     SemanticLocation, SemanticUnsupported, SourceIssue, SourceIssueKind, SourceOrigin,
-    SourceProofObligation, StaticObligationDisposition, SyntaxCoordinate, SyntaxIssue, SyntaxRepair,
-    TerminalIssue, UndischargedCallRequirementDetail, UndischargedPostconditionDetail,
-    UnsupportedSemanticFeature,
+    SourceProofObligation, StaticObligationDisposition, SyntaxCoordinate, SyntaxIssue,
+    SyntaxRepair, TerminalIssue, UndischargedCallRequirementDetail,
+    UndischargedPostconditionDetail, UnsupportedSemanticFeature,
 };
 
 /// How a caller asks for compiler stops to be printed.
@@ -352,7 +352,7 @@ fn value_defects(label: &str, value: &Value, written: &str, defects: &mut Vec<St
                 value_defects(inner, value, written, defects);
             }
         }
-        Value::Exact(_) | Value::Number(_) | Value::Place(..) => {}
+        Value::Exact(_) | Value::Number(_) | Value::Sequences(_) | Value::Place(..) => {}
     }
 }
 
@@ -727,6 +727,8 @@ enum Value {
         enum_name: String,
         missing_variants: Vec<Value>,
     },
+    /// Number sequences: the first few in text, all of them in JSON.
+    Sequences(Vec<Vec<u32>>),
     /// A structured payload element, such as one declaration conflict.
     Fields(Vec<(&'static str, Value)>),
     /// A classification variant that carries fields of its own.
@@ -1011,6 +1013,23 @@ impl FieldValue for NonExhaustiveMatchSite {
     }
 }
 
+impl FieldValue for ExpansionApplication {
+    fn value(&self, bundle: &SourceBundle) -> Option<Value> {
+        let mut fields = Fields {
+            bundle,
+            detail: Vec::new(),
+        };
+        list_fields!(self, fields; ExpansionApplication { number, writer, target, at });
+        Some(Value::Fields(fields.detail))
+    }
+}
+
+impl FieldValue for ExpansionRoutes {
+    fn value(&self, _: &SourceBundle) -> Option<Value> {
+        Some(Value::Sequences(self.0.clone()))
+    }
+}
+
 /// An origin points at its role's spelling and belongs to its owning
 /// production.
 impl FieldValue for SourceOrigin {
@@ -1096,12 +1115,18 @@ pub fn rejection_kinds() -> Vec<&'static str> {
 
 /// The kinds of [`rejection_kinds`] that only the draft's rules print
 /// [`crate::RuleSet::Draft`]: their payloads carry what a rule of the draft
-/// alone asks for, a relation not formed [REL-5], a relation instance not
-/// derived [REL-6], a goal of the new checker's not derived [OP-17, OP-4,
-/// REF-4] and a type that carries an invariant on too many paths [INV-2].
+/// alone asks for, an expansion beyond the limit [FN-12], a relation not
+/// formed [REL-5], a relation instance not derived [REL-6], a goal of the new
+/// checker's not derived [OP-17, OP-4, REF-4], a certificate rejected at its
+/// steps or as a whole [PRF-1, PRF-2], a type that carries an
+/// invariant on too many paths [INV-2] and a type that contains itself
+/// [TYPE-2].
 #[cfg(test)]
 pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &[
     "CarriedInvariantOverLimit",
+    "ExpansionBeyondLimit",
+    "NominalContainsItself",
+    "RejectedCertificate",
     "RelationNotFormed",
     "UndischargedRelation",
     "UnprovedObligation",
@@ -1168,8 +1193,8 @@ variant_names! {
         Requirement, Postcondition, TypeInvariant, LoopHeaderInvariant, LocalInvariant,
     }
     RelationRefusal {
-        Product, NotAValue, NotAnInteger, NotARelation, BareTruth, NoSuchStep, UnboundRoot, PendingSpawnResult,
-        NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
+        Product, NotAValue, NotAnInteger, NotARelation, BareTruth, RelationAsValue, TooManyNodes, NoSuchStep,
+        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
         ConflictingVariants,
     }
     ReservedDeclarationRole {
@@ -1187,6 +1212,9 @@ variant_names! {
         RecursiveNominalLayout, OwnershipJoin, OperationFamily,
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
+        ContractConsistency,
+        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedConstantInvariant,
+        UnjudgedSeparationCertificate,
     }
 }
 
@@ -1318,6 +1346,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     BorrowOfDerivedMeasure { mechanical_fix };
     UnadmittedOperandShape { expected, mechanical_fix };
     BehaviorArgumentMismatch { expected, mechanical_fix };
+    UnnamedSuppliedRead { place, mechanical_fix };
     UnforwardedGroupApplication { mechanical_fix };
     ImmutableSetTarget;
     InvalidSetTarget { root_class, required_classes, mechanical_fix };
@@ -1328,6 +1357,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     LivenessJoinDisagreement { binding, live_predecessor, dead_predecessor, mechanical_fix };
     LinearAssignmentTarget { target_type, mechanical_fix };
     InvalidRestrictedTypePlacement { spelling, mechanical_fix };
+    NominalContainsItself { cycle, mechanical_fix };
     SwapOverCopyPlace { place_type, mechanical_fix };
     HeapTypeUnderNoHeap { spelling, mechanical_fix };
     InvalidElementMove { mechanical_fix };
@@ -1355,7 +1385,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidOperation { operation, operand_types, mechanical_fix };
     InvalidEqualityType { mechanical_fix };
     InvalidPredicateCondition;
-    RedundantCondition { residual, decided, facts, mechanical_fix };
+    RedundantCondition { residual, decided, disposition, facts, mechanical_fix };
     InvalidConditionalForm { mechanical_fix };
     UndischargedBoundsObligation { residual: source, disposition, mechanical_fix };
     UndischargedEmptyRunRelease { residual: source, disposition, mechanical_fix };
@@ -1364,6 +1394,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     UndischargedRangeFormationObligation { residual: source, disposition, mechanical_fix };
     UndischargedCallSeparation { residual: separation, mechanical_fix };
     OverlappingCallEffects { first, second, mechanical_fix };
+    UnpassedContractRead { unnamed, written, mechanical_fix };
     AtomicUpdateReachesTargetPrefix { target, effect, mechanical_fix };
     UndischargedCallRequirement[detail];
     InvalidCountedEndpoint { mechanical_fix };
@@ -1371,7 +1402,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     ContinueOutsideLoop { mechanical_fix };
     InvalidRangeClause { reason, mechanical_fix };
     UndischargedRangeFact { fact, site, missing, mechanical_fix };
-    UndischargedApart { pair, mechanical_fix };
+    UndischargedApart { pair, disposition, mechanical_fix };
     PendingSpawnResult { binding, declared_at, join, mechanical_fix };
     InvalidInvariant { reason, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
@@ -1379,6 +1410,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     TypeInvariantWritableField { field, mechanical_fix };
     RelationNotFormed { place, condition, reason, form: source, binding, declared_at, join, mechanical_fix };
     UnprovedObligation { obligation: source, disposition, mechanical_fix };
+    RejectedCertificate { step, condition, binding, declared_at, join, goal, residual, disposition, mechanical_fix };
     UndischargedRelation { place, clause, instance: source, atom: source, disposition, mechanical_fix };
     UndischargedTypeInvariant { type_invariant, instantiated_goal: source, disposition, mechanical_fix };
     UndischargedLoopInvariant { name, obligation, incoming_edge, required_relation: source, disposition, mechanical_fix };
@@ -1400,6 +1432,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidSpawn { condition };
     InvalidMusttail { condition, subject };
     PolymorphicRecursion { cycle, changed_argument, mechanical_fix };
+    ExpansionBeyondLimit { declaration, allowance, applications, routes, mechanical_fix };
     UnreachableStatement;
     FunctionFallthrough;
     InvalidRequires;
@@ -1413,7 +1446,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidPostconditionClause;
     InvalidPostconditionRelation;
     InvalidEntryFormer { mechanical_fix };
-    ContradictoryPublishedRelations { relations, mechanical_fix };
+    ContradictoryPublishedRelations { relations, route, mechanical_fix };
     InvalidPostconditionReturn;
     NoSelectedNormalExit { residual, mechanical_fix };
     UndischargedPostcondition[detail];
@@ -1578,6 +1611,24 @@ impl Report for SemanticUnsupported {
         if *feature == UnsupportedSemanticFeature::PageLengthPostcondition {
             fields.field("reason", &"not yet supported: a page's length in a postcondition");
         }
+        if *feature == UnsupportedSemanticFeature::UnjudgedTypeInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a type's invariant owed here, in a function that holds a form the new checker does not judge",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedConstantInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a constant whose type declares an invariant that only the new checker judges",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedSeparationCertificate {
+            fields.field(
+                "reason",
+                &"not yet supported: a separation certificate of a form the new checker does not judge",
+            );
+        }
         feature.name()
     }
 }
@@ -1603,6 +1654,9 @@ fn push_fields(text: &mut String, fields: &[(&'static str, Value)]) {
     text.push('}');
 }
 
+/// How many of a value's sequences the text rendering prints.
+const TEXT_SEQUENCES: usize = 4;
+
 /// Text rendering of one value; a value never spans two lines.
 fn write_text(text: &mut String, value: &Value) {
     match value {
@@ -1616,6 +1670,18 @@ fn write_text(text: &mut String, value: &Value) {
         }
         Value::Number(number) => {
             let _ = write!(text, "{number}");
+        }
+        Value::Sequences(sequences) => {
+            for (index, sequence) in sequences.iter().take(TEXT_SEQUENCES).enumerate() {
+                text.push_str(if index == 0 { "[" } else { ", [" });
+                for (index, number) in sequence.iter().enumerate() {
+                    let _ = write!(text, "{}{number}", if index == 0 { "" } else { " " });
+                }
+                text.push(']');
+            }
+            if let Some(rest @ 1..) = sequences.len().checked_sub(TEXT_SEQUENCES) {
+                let _ = write!(text, " and {rest} more");
+            }
         }
         Value::List(items) => {
             text.push('[');
@@ -1813,6 +1879,16 @@ fn push_json_value(json: &mut String, value: &Value) {
         }
         Value::Number(number) => {
             let _ = write!(json, "{number}");
+        }
+        Value::Sequences(sequences) => {
+            for (index, sequence) in sequences.iter().enumerate() {
+                json.push_str(if index == 0 { "[[" } else { ",[" });
+                for (index, number) in sequence.iter().enumerate() {
+                    let _ = write!(json, "{}{number}", if index == 0 { "" } else { "," });
+                }
+                json.push(']');
+            }
+            json.push_str(if sequences.is_empty() { "[]" } else { "]" });
         }
         Value::List(items) => {
             json.push('[');

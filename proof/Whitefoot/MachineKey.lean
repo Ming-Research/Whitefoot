@@ -67,6 +67,10 @@ theorem fixUp_trace (m : Machine P) : (m.fixUp hdr W).trace = m.trace := rfl
 theorem fixUp_withTrace (m : Machine P) (t : Array Event) :
     ({ m with trace := t } : Machine P).fixUp hdr W = { m.fixUp hdr W with trace := t } := rfl
 
+theorem fixUp_forget (m : Machine P) : m.forget.fixUp hdr W = (m.fixUp hdr W).forget := by
+  have he : strand hdr W ∘ Strand.unstep = Strand.unstep ∘ strand hdr W := rfl
+  simp only [Machine.fixUp, Machine.forget, List.map_map, he]
+
 private theorem map_same {α : Type} {cmp : α → α → Bool} {f : α → α}
     (he : ∀ {x y}, cmp x y = true → f x = f y) {xs ys : List α}
     (h : listSameB cmp xs ys = true) : xs.map f = ys.map f := by
@@ -115,7 +119,7 @@ theorem fixUp_of_sameKeyB {m n : Machine P} (h : m.sameKeyB n = true) :
   cases m
   cases n
   simp only [Machine.sameKeyB, Machine.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl, rfl⟩ := h
+  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl, rfl, rfl⟩ := h
   have he := congrArg (List.map fun o : ObjId => (o, W)) hw
   simp only [List.map_map, Function.comp_def] at he
   simp only [Machine.fixUp, map_same (cmp := Strand.compareWith sameMode samePending sameResultRelease)

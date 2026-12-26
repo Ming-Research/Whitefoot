@@ -46,6 +46,7 @@ mutual
 name that is none of the bound variables `V`. -/
 def Good (V : List String) : Term → Prop
   | .lit .. => True
+  | .flt .. => True
   | .name _ => True
   | .entry t => ∃ x, t = .name x
   | .field t _ => Good V t
@@ -130,6 +131,7 @@ theorem tv_measure_other (hφ : Rename V φ) (k : String) :
   | .index .., _ => by first | rfl | simp [tv, mapT, Term.toValues]
   | .measure .., _ => by first | rfl | simp [tv, mapT, Term.toValues]
   | .lit .., _ => by first | rfl | simp [tv, mapT, Term.toValues]
+  | .flt .., _ => by first | rfl | simp [tv, mapT, Term.toValues]
   | .row .., _ => by first | rfl | simp [tv, mapT, Term.toValues]
   | .add .., _ => by first | rfl | simp [tv, mapT, Term.toValues]
   | .sub .., _ => by first | rfl | simp [tv, mapT, Term.toValues]
@@ -165,6 +167,7 @@ referent selections each begin at a root. -/
 theorem good_of (hφ : Rename V φ) :
     ∀ n : Term, EntryNormal n → Shaped V n → (tv m bd φ n).stable = true → Good V n
   | .lit .., _, _, _ => trivial
+  | .flt .., _, _, _ => trivial
   | .name _, _, _, _ => trivial
   | .entry _, hn, _, _ => hn
   | .field t _, hn, hs, hst => good_of hφ t hn hs hst
@@ -228,17 +231,18 @@ theorem tv_measure (hφ : Rename V φ) {t : Term} (hg : Good V t) (k : String) :
     obtain ⟨x, a, hx, he⟩ := sel_cases hg
     rw [he, tv_measure_sel (hφ.keep x hx)]
     by_cases hk : k = "len"
-    · rw [if_pos hk, hk]
+    · rw [ite_eq_left hk, hk]
       cases m.length x with
       | none => exact Or.inr rfl
       | some v => exact Or.inl ⟨v, rfl⟩
-    · rw [if_neg hk]
+    · rw [ite_eq_right hk]
       exact Or.inr rfl
   · exact Or.inr (tv_measure_other hφ k t (fun u h => hd ⟨u, h⟩))
 
 mutual
 theorem tv_normal (hφ : Rename V φ) : ∀ n : Term, Good V n → EntryNormal (tv m bd φ n)
   | .lit .., _ => trivial
+  | .flt .., _ => trivial
   | .name x, _ => by
     obtain ⟨v, hv⟩ := tv_name (m := m) (bd := bd) hφ x
     rw [hv]
@@ -304,6 +308,7 @@ theorem tv_stepped (hφ : Rename V φ) : ∀ n : Term, Good V n → Stepped n �
     · rw [hv]
       exact Or.inr rfl
   | .lit .., _, h => by simp [Stepped, Term.isRead, Term.hasStep] at h
+  | .flt .., _, h => by simp [Stepped, Term.isRead, Term.hasStep] at h
   | .row .., _, h => by simp [Stepped, Term.isRead, Term.hasStep] at h
   | .add .., _, h => by simp [Stepped, Term.isRead, Term.hasStep] at h
   | .sub .., _, h => by simp [Stepped, Term.isRead, Term.hasStep] at h
@@ -320,14 +325,15 @@ theorem tv_measure_plain (hφ : Rename V φ) {t : Term} (hg : Good V t)
     have hl := h x a he
     rw [he, tv_measure_sel (hφ.keep x hx), hl]
     by_cases hk : k = "len"
-    · rw [if_pos hk, hk]
+    · rw [ite_eq_left hk, hk]
       rfl
-    · rw [if_neg hk]
+    · rw [ite_eq_right hk]
   · exact tv_measure_other hφ k t (fun u h => hd ⟨u, h⟩)
 
 mutual
 theorem good_normal : ∀ n : Term, Good V n → EntryNormal n
   | .lit .., _ => trivial
+  | .flt .., _ => trivial
   | .name _, _ => trivial
   | .entry _, h => h
   | .field t _, h => good_normal t h
@@ -361,6 +367,7 @@ theorem mem_formed : ∀ n : Term, Stepped n → n ∈ n.formedReads
   | .index .., _ => by simp [Term.formedReads]
   | .measure .., _ => by simp [Term.formedReads]
   | .lit .., h => by simp [Stepped, Term.isRead, Term.hasStep] at h
+  | .flt .., h => by simp [Stepped, Term.isRead, Term.hasStep] at h
   | .row .., h => by simp [Stepped, Term.isRead, Term.hasStep] at h
   | .add .., h => by simp [Stepped, Term.isRead, Term.hasStep] at h
   | .sub .., h => by simp [Stepped, Term.isRead, Term.hasStep] at h
@@ -375,6 +382,7 @@ theorem formed_noStep : ∀ n : Term, Stepped n → n.hasStep = false → n.form
   | .index .., _, h => by simp [Term.hasStep] at h
   | .measure .., _, h => by simp [Term.hasStep] at h
   | .lit .., h, _ => by simp [Stepped, Term.isRead, Term.hasStep] at h
+  | .flt .., h, _ => by simp [Stepped, Term.isRead, Term.hasStep] at h
   | .row .., h, _ => by simp [Stepped, Term.isRead, Term.hasStep] at h
   | .add .., h, _ => by simp [Stepped, Term.isRead, Term.hasStep] at h
   | .sub .., h, _ => by simp [Stepped, Term.isRead, Term.hasStep] at h
@@ -1026,6 +1034,13 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
     · show (readAt _ _ _ (.lit b s z)).bind _ = (readAt _ _ _ (.lit b s z)).bind _
       rw [rel_readAt_lit, rel_readAt_lit]
     · simp [tv, mapT, Term.toValues, Term.formedReads]
+  | .flt b p, _ => by
+    refine ⟨fun _ _ _ _ _ _ _ _ => Or.inl (spine_none (rel_readAt_flt _ _ _ _ _) (rel_readAt_flt _ _ _ _ _)
+      (by simp only [tv, mapT, Term.toValues, typeOf]) (fun _ a h => by cases a <;> cases h)), fun _ => ?_⟩
+    refine ⟨rfl, by simp only [tv, mapT, Term.toValues, typeOf], fun _ _ => ?_, ?_⟩
+    · show (readAt _ _ _ (.flt b p)).bind _ = (readAt _ _ _ (.flt b p)).bind _
+      rw [rel_readAt_flt, rel_readAt_flt]
+    · simp [tv, mapT, Term.toValues, Term.formedReads]
   | .name x, hg => by
     have hS : Spine m F G fb gb φ bd bs (.name x) := by
       intro _ whole _ hu _ _ _ _
@@ -1219,7 +1234,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
       · rw [hbelow] at hbs
         cases hbs
       · have htv : tv m bd φ (.measure (selTerm x a) "len") = .name z := by
-          rw [tv_measure_sel (hφ.keep x hx), if_pos rfl, hlen]
+          rw [tv_measure_sel (hφ.keep x hx), ite_eq_left rfl, hlen]
           rfl
         have hv : evalVal σ.toRelSetting (fr F fb) (.measure (selTerm x a) "len") = some (.int es.length) := by
           rw [rel_evalVal_measure, hread]
@@ -1228,7 +1243,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
         · rw [htv, hv, hval]
         · rw [htv, typeOf_measure, hty, hty']
           show (if σ.hasMeasure ty "len" = true then some (σ.int 64 false) else none) = _
-          rw [if_pos hm]
+          rw [ite_eq_left hm]
         · obtain ⟨r, t', hr⟩ := hread'
           rw [htv, hr]
           exact isV_int neg v r _ _ _ t' _

@@ -30,10 +30,10 @@ theorem same_stacks (hs : m.strand? s = some st) (id : X.id = s) (frames : X.fra
   obtain ⟨o, ho, eq⟩ := ConsumeKeeps.strand?_replace id strands ho'
   refine ⟨o, ho, ?_⟩
   by_cases own : t = s
-  · rw [if_pos own] at eq
+  · rw [ite_eq_left own] at eq
     rw [own] at ho
     rw [eq, frames, Option.some.inj (hs.symm.trans ho)]
-  · rw [if_neg own] at eq
+  · rw [ite_eq_right own] at eq
     rw [eq]
 
 theorem released_ranges {d : Root} {a b : Store} (h : ConsumeKeeps.Released d a b)
@@ -86,7 +86,7 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
     exact of_points (Z := fun r => r ≠ d) ⟨one, base⟩ sel same
   have types : R.rootTy o'.frames m'.store = R.rootTy o.frames m.store := by
     rw [stack]
-    exact ConsumeKeeps.stackRootTy_release h plain _ _ _
+    exact StrandLocal.stackRootTy_congr h.sameOn _ fun g' _ => h.bindRead plain g'.act
   have keeps : Keeps R (R.val m g) m'.store o'.frames g :=
     Keeps.kept reach wf (released_refs h plain g.act) (fun r named => h.root r (away r named))
       (fun r _ _ => congrFun types r) (hfrom.2.2.2.2.1 live t o ho g mem)

@@ -107,7 +107,7 @@ variable {u0 : Modules.BoundUnit}
 
 /-- Every field of `Reads` but the calls follows from the premises. -/
 theorem reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
-    (T : Tables pr l3 p m) (O : Operations l3) (hm : m ∈ p.unitModules)
+    (T : Tables pr l3 p m) (O : Operations pr l3 p m) (hm : m ∈ p.unitModules)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d)
     (calls : ∀ j c, (j, c) ∈ d.writtenCalls →
       CallReads (key p m) (NameScope.of pr l3 (read p m).program n f d) (NameScope.of pr l3 p n f d)
@@ -127,6 +127,7 @@ theorem reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions p
   written := (E.scopes n f d h).2.2.1
   writtenKnown := fun _ _ _ hw _ ok => written_known C L h hw ok
   shapes := E.shapes n f d h
+  suffixes := E.suffixes n f d h
   shapesKnown := fun _ _ _ hw _ ok => shape_known C L h hw ok
   header := fun _ hx => paramAt E h (paramMem (List.mem_append_left _ hx))
   headerKnown := fun _ hx => header_known C L h (List.mem_append_left _ hx)
@@ -134,7 +135,8 @@ theorem reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions p
   formals := fun _ hg _ hs _ hx => paramAt E h (formalMem hg hs hx)
   formalsKnown := fun _ hg _ hs _ hx => formal_known C L h hg hs (List.mem_append_right _ hx)
   preludeKnown := fun _ _ _ x _ => prelude_known x
-  ops := fun _ _ _ _ get args => opsKnown O get args
+  ops := O.rows
+  opsKnown := fun _ _ _ _ _ get args => opsKnown O get args
   calls := calls
   destrs := fun _ _ hs _ _ _ _ _ _ hk => destr_reads C L h hs hk
 

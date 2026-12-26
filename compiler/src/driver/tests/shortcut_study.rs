@@ -20,26 +20,36 @@
 //!   derivation's phases timed.
 //! - `compare` records what the active checker answered for each record and
 //!   compares it with the new checker's, as the corpus test does
-//!   (`compare_old_new`).
+//!   (`compare_old_new`); it names each record the active checker discharged
+//!   and the new one does not prove, with why, and counts by kind and reason
+//!   the records the new one leaves unanswered. It asks whether a proved
+//!   goal's state is contradictory only in the functions with a goal the new
+//!   checker proves and the active one does not.
+//! - `permission` compares the two checkers' permission of each adjacent pair,
+//!   run and counted loop, and names each on which they differ and each loop
+//!   the new one refuses, with why.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::kernel_corpus::{OldNew, compare_old_new};
+use super::kernel_corpus::{OldNew, compare_old_new, contradiction_unasked};
 use crate::ir::IrFunction;
-use crate::semantic::AnalysisInputs;
+use crate::semantic::{AnalysisInputs, RelationPlace};
 use crate::semantic::kernel::derive::phases::{self, Seconds};
 use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
+use crate::semantic::kernel::permission::recording::{GroupRecord, Key, Recording as Permissions};
+use crate::semantic::kernel::permission::{Exclusion, PairPermission, Permissions as NewPermissions, Verdict, report};
+use crate::semantic::kernel::redundancy::{self, Posed};
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::sources::obligations;
-use crate::semantic::kernel::sources::{self, Answer, Context, ExitAnswer, Names, Slot, Sources, Vacuity};
+use crate::semantic::kernel::sources::{self, Answer, Context, ExitAnswer, Names, Slot, Sources, Unsupported, Vacuity};
 use crate::semantic::kernel::state::recording::{ActiveAnswers, JudgedSources, Recording as States, StateRecord};
 use crate::semantic::kernel::state::{State, StateFailure, Types};
 use crate::semantic::model::CheckedFunction;
-use crate::{CompilerLimits, RuleSet, SourceInput};
+use crate::{CompilerLimits, NodePath, RuleSet, SourceInput};
 
 /// The two settings of the shortcut, the first the checker's.
 const SETTINGS: [(&str, Shortcuts); 2] = [("on", Shortcuts::On), ("off", Shortcuts::Off)];
@@ -57,6 +67,7 @@ enum Mode {
     Check,
     Time,
     Compare,
+    Permission,
 }
 
 /// How a study runs.
@@ -78,7 +89,7 @@ struct Plan {
 
 /// The shard a function name belongs to among `count`, by the FNV-1a hash
 /// of its bytes, which no run or machine changes.
-fn shard_of(name: &str, count: u64) -> u64 {
+pub(super) fn shard_of(name: &str, count: u64) -> u64 {
     let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
     hash % count
 }
@@ -89,7 +100,7 @@ struct Spent {
     judge: Duration,
     phases: Seconds,
     probes: usize,
-    splits: usize,
+    trials: usize,
     decided_by_probes: usize,
     shortcut: usize,
 }
@@ -143,6 +154,7 @@ fn run(
         function,
         contracts: inputs.contracts,
         names,
+        taken: None,
         vacuity,
         alone: None,
     };
@@ -163,7 +175,7 @@ fn run(
 }
 
 /// The answers of one record's slot.
-fn answers_of(slot: &Slot) -> Vec<&Answer> {
+pub(super) fn answers_of(slot: &Slot) -> Vec<&Answer> {
     match slot {
         Slot::One(answer) => vec![answer.as_ref()],
         Slot::Exits(exits) => exits
@@ -174,11 +186,11 @@ fn answers_of(slot: &Slot) -> Vec<&Answer> {
             })
             .collect(),
         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-        Slot::Unanswered | Slot::Other | Slot::Certified => Vec::new(),
+        Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => Vec::new(),
     }
 }
 
-fn outcome_name(outcome: &Outcome) -> &'static str {
+pub(super) fn outcome_name(outcome: &Outcome) -> &'static str {
     match outcome {
         Outcome::Proved => "proved",
         Outcome::Refuted => "refuted",
@@ -248,8 +260,8 @@ fn keep(best: &mut Option<Spent>, run: &Run) {
     let spent = Spent {
         judge: run.judge,
         phases: run.phases,
-        probes: run.work.probes_root + run.work.probes_below,
-        splits: run.work.splits,
+        probes: run.work.probes,
+        trials: run.work.trials,
         decided_by_probes: run.work.decided_by_probes,
         shortcut: run.work.shortcut,
     };
@@ -325,7 +337,7 @@ fn add(total: &mut Spent, spent: Option<Spent>) {
     };
     total.judge += spent.judge;
     total.probes += spent.probes;
-    total.splits += spent.splits;
+    total.trials += spent.trials;
     total.decided_by_probes += spent.decided_by_probes;
     total.shortcut += spent.shortcut;
     let (left, right) = (total.phases, spent.phases);
@@ -359,7 +371,7 @@ fn studied(plan: Plan, check: impl FnOnce() -> Result<(), String>) -> Result<Stu
 }
 
 /// The program `graph` names checked as every module's own verdict does.
-fn check_program(graph_path: &Path) -> Result<(), String> {
+pub(super) fn check_program(graph_path: &Path) -> Result<(), String> {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_program_graph(graph_path, limits).map_err(|error| format!("{error:?}"))?;
     let directory = graph_path.parent().ok_or_else(|| "the module graph has no directory".to_owned())?;
@@ -379,14 +391,43 @@ fn check_source(source: &str) -> Result<(), String> {
 
 /// The records `compare` forms over `check`: each function's sources judged
 /// as the draft's check judges them, and what the active checker answered.
-fn recorded(check: impl FnOnce() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
+fn recorded(check: impl Fn() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
+    let mut records = records_of(States::judging_sources(), &check)?;
+    ask_contradictions(&mut records, &check)?;
+    Ok(records)
+}
+
+/// What `states` records over `check`.
+fn records_of(states: States, check: &impl Fn() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
     let relations = Relations::start();
-    let states = States::judging_sources();
     let checked = check();
     let (records, _) = states.finish();
     drop(relations.finish());
     checked?;
     Ok(records)
+}
+
+/// Judges again, asking whether each proved goal's state is contradictory,
+/// the functions of `records` where the comparison needs it, over one more
+/// `check`; none where no record needs it. The question decides a whole
+/// state for each goal, and asked of every goal it takes a program's
+/// comparison past a job's limit.
+fn ask_contradictions(records: &mut [StateRecord], check: &impl Fn() -> Result<(), String>) -> Result<(), String> {
+    let unasked = contradiction_unasked(records);
+    if unasked.is_empty() {
+        return Ok(());
+    }
+    for asked in records_of(States::judging_asked(unasked), check)? {
+        if asked.judged.is_some()
+            && let Some(record) = records
+                .iter_mut()
+                .find(|record| record.function == asked.function && record.active.is_some())
+        {
+            record.judged = asked.judged;
+        }
+    }
+    let left = contradiction_unasked(records);
+    if left.is_empty() { Ok(()) } else { Err(format!("no contradiction was asked in {left:?}")) }
 }
 
 fn seconds(duration: Duration) -> f64 {
@@ -414,7 +455,7 @@ fn rows(study: &Study, plan: Plan) -> Vec<(String, String)> {
         let (spent, phased) = (study.judged[index], study.phased[index]);
         rows.push((format!("{name} derivation seconds"), format!("{:.6}", seconds(spent.judge))));
         rows.push((format!("{name} probes"), spent.probes.to_string()));
-        rows.push((format!("{name} splits"), spent.splits.to_string()));
+        rows.push((format!("{name} trials"), spent.trials.to_string()));
         rows.push((format!("{name} decided by probes"), spent.decided_by_probes.to_string()));
         rows.push((format!("{name} proved by the shortcut"), spent.shortcut.to_string()));
         rows.push((format!("{name} phased derivation seconds"), format!("{:.6}", seconds(phased.judge))));
@@ -462,10 +503,11 @@ fn variable(name: &str) -> String {
 
 /// The study over a pinned downstream checkout. `WHITEFOOT_SHORTCUT_PROGRAM`
 /// names the program (`firn`, `halo` or `snowghost`), `_SOURCE` its checkout,
-/// `_MODE` the mode (`check`, `time` or `compare`), `_ROUNDS` the timing
-/// rounds of `time` (5 where unset), `_SHARD` the share of the functions it
-/// judges as `INDEX/COUNT` (all where unset) and `_REPORT` the file the rows
-/// are written to, a line `program`, tab, key, tab, value for each.
+/// `_MODE` the mode (`check`, `time`, `compare` or `permission`), `_ROUNDS` the timing
+/// rounds of `time` (5 where unset), `_SHARD` the share of the functions that
+/// `check` or `time` judges as `INDEX/COUNT` (all where unset; the other modes
+/// take none) and `_REPORT` the file the rows are written to, a line
+/// `program`, tab, key, tab, value for each.
 #[test]
 #[ignore = "research study run on demand with a pinned downstream checkout"]
 fn shortcut_study_over_downstream() {
@@ -476,7 +518,8 @@ fn shortcut_study_over_downstream() {
         "check" => Mode::Check,
         "time" => Mode::Time,
         "compare" => Mode::Compare,
-        other => panic!("the mode is check, time or compare, not {other}"),
+        "permission" => Mode::Permission,
+        other => panic!("the mode is check, time, compare or permission, not {other}"),
     };
     let rounds = std::env::var("WHITEFOOT_SHORTCUT_ROUNDS").map_or(5, |rounds| rounds.parse().expect("the rounds are a number"));
     assert!(rounds > 0 || mode != Mode::Time, "a timing study runs at least one round");
@@ -486,6 +529,7 @@ fn shortcut_study_over_downstream() {
         assert!(index < count, "the shard index is below the count");
         (index, count)
     });
+    assert!(shard.is_none() || matches!(mode, Mode::Check | Mode::Time), "only check and time judge a share of the functions");
     let graph = source.join(match program.as_str() {
         "firn" => "firn/modules.wfg",
         "halo" => "tests/halo-e2e/modules.wfg",
@@ -499,17 +543,25 @@ fn shortcut_study_over_downstream() {
         std::thread::available_parallelism().map_or(1, usize::from)
     );
     let mut written = Vec::new();
+    if mode == Mode::Permission {
+        let groups = permitted(|| check_program(&graph)).unwrap_or_else(|why| panic!("the active check of {program} fails: {why}"));
+        let loops = compare_permissions(&groups);
+        print_lines(&program, "GAP", &loops.lines);
+        written.extend(loops.counts.iter().map(|(key, count)| (key.clone(), count.to_string())));
+        print_rows(&program, &written);
+        write_report(&report, &program, &written);
+        assert!(!loops.counts.is_empty(), "no permission of {program} was judged by both checkers");
+        return;
+    }
     if mode == Mode::Compare {
         let records = recorded(|| check_program(&graph)).unwrap_or_else(|why| panic!("the active check of {program} fails: {why}"));
         let compared = compare_old_new(&program, &records);
         written.extend(old_new_rows(&compared));
-        for (direction, differences) in [("only the active checker discharges", &compared.only_active), ("only the new checker proves", &compared.only_new)] {
-            for (kind, lines) in differences {
-                println!("SHORTCUT STUDY {program} {kind}: {} records {direction}, the first 10:", lines.len());
-                for line in lines.iter().take(10) {
-                    println!("  {line}");
-                }
-            }
+        let gaps = gaps_of(&records);
+        written.extend(gaps.counts.iter().map(|(key, count)| (key.clone(), count.to_string())));
+        print_lines(&program, "GAP", &gaps.lines);
+        for (kind, lines) in &compared.only_new {
+            print_lines(&program, &format!("only the new checker proves {kind}"), lines);
         }
         print_rows(&program, &written);
         write_report(&report, &program, &written);
@@ -536,9 +588,225 @@ fn shortcut_study_over_downstream() {
     assert!(study.functions > 0 && study.obligations > 0, "no obligation of {program} was judged in both settings");
 }
 
+/// Lines a study names, and counts of what it found by key.
+#[derive(Default)]
+pub(super) struct Named {
+    pub(super) lines: Vec<String>,
+    pub(super) counts: BTreeMap<String, usize>,
+}
+
+impl Named {
+    fn count(&mut self, key: String) {
+        *self.counts.entry(key).or_default() += 1;
+    }
+}
+
+/// Why the new checker does not prove the goal of `answer`.
+fn why_open(answer: &Answer) -> Option<String> {
+    if answer.outcome == Outcome::Proved {
+        return (answer.contradictory == Some(true)).then(|| "proved in a contradictory state".to_owned());
+    }
+    let owed = answer.payload.as_ref().map_or_else(
+        || format!("{:?}", answer.goal),
+        |payload| {
+            format!(
+                "{} at `{}`: {}; first not derived: {}",
+                payload.rule,
+                payload.construct,
+                payload.obligation,
+                payload.first_not_derived.as_deref().unwrap_or("-")
+            )
+        },
+    );
+    Some(format!("{}: {}", outcome_name(&answer.outcome), owed.split_whitespace().collect::<Vec<_>>().join(" ")))
+}
+
+/// Each record the active checker discharged that the new one does not prove,
+/// with why, and the records the new one leaves unanswered counted by kind and
+/// reason, and each condition the new one decides with what the active one
+/// says of it [OP-5]. A certificate's step bounds are answered by the
+/// certificate, and are counted apart.
+fn gaps_of(records: &[StateRecord]) -> Named {
+    let mut named = Named::default();
+    for record in records {
+        let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
+            continue;
+        };
+        let stops = judged.sources.unanswered.iter().map(|(index, why)| (*index as usize, why)).collect::<BTreeMap<_, _>>();
+        for certified in &judged.sources.certificates {
+            if matches!(redundancy::certificate(&certified.node, &certified.verdict), Posed::Judged(Some(_))) {
+                named.count("certificates the new checker calls redundant".to_owned());
+                named.lines.push(format!("redundant certificate\t{}\t{}", record.function, certified.name));
+            }
+        }
+        for (index, slot) in judged.sources.answers.iter().enumerate() {
+            let kind = format!("{:?}", judged.kinds[index]);
+            if let Some(why) = stops.get(&index) {
+                let why = format!("{why:?}");
+                named.count(format!("unanswered {kind}: {}", masked(&why).chars().take(160).collect::<String>()));
+                named.lines.push(format!("unanswered {kind}\t{}\t{:?}\t{why}", record.function, judged.sources.keys[index]));
+                continue;
+            }
+            if matches!(slot, Slot::Certified) {
+                named.count(format!("answered by its certificate {kind}"));
+                continue;
+            }
+            let discharged = active.discharged.get(index).copied().flatten();
+            if let Slot::Condition(Some(decided)) = slot {
+                let active = match discharged {
+                    Some(true) => "admits",
+                    Some(false) => "rejects",
+                    None => "gives no answer",
+                };
+                named.count(format!("conditions the new checker decides and the active checker {active}"));
+                named.lines.push(format!(
+                    "decided {}, the active checker {active}\t{}\t{:?}\t{}\t{}",
+                    decided.truth,
+                    record.function,
+                    judged.sources.keys[index],
+                    decided.condition.split_whitespace().collect::<Vec<_>>().join(" "),
+                    decided.facts.join("; ")
+                ));
+                continue;
+            }
+            if matches!(slot, Slot::Condition(None)) && discharged == Some(false) {
+                named.count("conditions the new checker admits and the active checker rejects".to_owned());
+                named.lines.push(format!("admitted, the active checker rejects\t{}\t{:?}", record.function, judged.sources.keys[index]));
+                continue;
+            }
+            if discharged != Some(true) {
+                continue;
+            }
+            let open = answers_of(slot).into_iter().filter_map(why_open).collect::<Vec<_>>();
+            if !open.is_empty() {
+                named.lines.push(format!("not proved {kind}\t{}\t{:?}\t{}", record.function, judged.sources.keys[index], open.join(" | ")));
+                let contradictory = open.iter().all(|why| why == "proved in a contradictory state");
+                named.count(format!("not proved {kind}{}", if contradictory { " (state contradictory)" } else { "" }));
+            }
+        }
+    }
+    named
+}
+
+/// The permissions both checkers give over `check`.
+fn permitted(check: impl FnOnce() -> Result<(), String>) -> Result<Vec<GroupRecord>, String> {
+    let relations = Relations::contracts_only();
+    let permissions = Permissions::start();
+    let checked = check();
+    drop(relations.finish());
+    checked?;
+    Ok(permissions.finish())
+}
+
+/// Each adjacent pair, run and counted loop of the inventories the active
+/// checker judged, counted by the two checkers' permissions. A pair or run on
+/// which they differ and a loop that one of them does not grant is named, with
+/// the active checker's denial and the new checker's report. A run of one
+/// checker is the other's where one of the other's runs holds its statements;
+/// otherwise its first adjacent pair that no run of the other holds is named.
+/// A pair the active checker leaves out of its report is compared by the
+/// verdict its runs take.
+pub(super) fn compare_permissions(groups: &[GroupRecord]) -> Named {
+    let mut named = Named::default();
+    for group in groups {
+        let Some(old) = &group.old else {
+            continue;
+        };
+        let old = old.iter().map(|verdict| (&verdict.key, verdict)).collect::<HashMap<_, _>>();
+        for function in &group.functions {
+            let permissions = match &function.permissions {
+                Ok(permissions) => permissions,
+                Err(why) => {
+                    named.count("functions with no judged permission".to_owned());
+                    named.lines.push(format!("not judged\t{}\t{}", function.function, why.0));
+                    continue;
+                }
+            };
+            let shown = |permissions: &NewPermissions| {
+                report::lines(permissions, |node| shortened(&function.spell(node))).join(" | ")
+            };
+            let shown_pair = |pair: &PairPermission| shown(&NewPermissions { pairs: vec![pair.clone()], ..NewPermissions::default() });
+            let active = |key: &Key| match old.get(key) {
+                Some(verdict) if verdict.granted => ("granted", ""),
+                Some(verdict) => ("refused", verdict.denial.as_str()),
+                None => ("no verdict", ""),
+            };
+            let new = |verdict: &Verdict| if *verdict == Verdict::Granted { "granted" } else { "refused" };
+            for pair in &permissions.pairs {
+                let key = function.key(&pair.first, "PAR-1");
+                let ((old, denial), new) = (active(&key), new(&pair.verdict));
+                named.count(format!("pairs: active {old}, new {new}"));
+                if matches!((old, new), ("granted", "refused") | ("refused", "granted")) {
+                    named.lines.push(format!("pair: active {old}, new {new}\t{}\t{}\t{denial}\t{}", key.module, key.function, shown_pair(pair)));
+                }
+            }
+            for counted in &permissions.loops {
+                let key = function.key(&counted.node, "PAR-2");
+                let ((old, denial), new) = (active(&key), new(&counted.verdict));
+                named.count(format!("loops: active {old}, new {new}"));
+                if (old, new) != ("granted", "granted") {
+                    let alone = NewPermissions { loops: vec![counted.clone()], ..NewPermissions::default() };
+                    named.lines.push(format!("loop: active {old}, new {new}\t{}\t{}\t{denial}\t{}", key.module, key.function, shown(&alone)));
+                }
+            }
+            let Some(old_runs) = &function.old_runs else {
+                continue;
+            };
+            for (whose, runs, others) in [("active", old_runs, &permissions.runs), ("new", &permissions.runs, old_runs)] {
+                for run in runs {
+                    let pair_of = |two: &[NodePath]| {
+                        permissions.pairs.iter().find(|pair| *two == [pair.first.clone(), pair.second.clone()])
+                    };
+                    let held = others.iter().any(|other| run.iter().all(|member| other.contains(member)));
+                    let refuses = |two: &[NodePath]| pair_of(two).is_some_and(|pair| pair.verdict != Verdict::Granted);
+                    let how = if held {
+                        "in one of the other's"
+                    } else if whose == "active" && run.windows(2).any(refuses) {
+                        "with a pair the other refuses"
+                    } else if others.iter().any(|other| other[1..].contains(&run[0])) {
+                        "from inside one of the other's that begins earlier"
+                    } else {
+                        "in none of the other's"
+                    };
+                    named.count(format!("runs: {whose}, {how}"));
+                    if held {
+                        continue;
+                    }
+                    let key = function.key(&run[0], "PAR-1");
+                    let apart = run
+                        .windows(2)
+                        .find(|two| refuses(two))
+                        .or_else(|| run.windows(2).find(|two| !others.iter().any(|other| other.windows(2).any(|pair| pair == *two))));
+                    let (denial, shown) = apart.map_or(("", String::new()), |two| {
+                        let denial = active(&function.key(&two[0], "PAR-1")).1;
+                        let pair = pair_of(two).map_or_else(|| format!("{} then {}: no pair", function.spell(&two[0]), function.spell(&two[1])), shown_pair);
+                        (denial, pair)
+                    });
+                    let line = format!("run of {}: {whose}, {how}\t{}\t{}\t{denial}\t{} | {shown}", run.len(), key.module, key.function, shortened(&function.spell(&run[0])));
+                    named.lines.push(line);
+                }
+            }
+        }
+    }
+    named
+}
+
+/// The first 200 characters of a statement's text, and its line.
+fn shortened(spelled: &str) -> String {
+    let (text, line) = spelled.rsplit_once(" (line ").unwrap_or((spelled, "?)"));
+    format!("{} (line {line}", text.chars().take(200).collect::<String>())
+}
+
+fn print_lines(program: &str, what: &str, lines: &[String]) {
+    for line in lines {
+        println!("SHORTCUT STUDY {program} {what} {line}");
+    }
+}
+
 fn old_new_rows(compared: &OldNew) -> Vec<(String, String)> {
     let mut rows = vec![
         ("records both checkers answered".to_owned(), compared.compared.to_string()),
+        ("exits compared for the subscripts postconditions read".to_owned(), compared.postcondition_reads.to_string()),
         ("functions the new checker gave no judgment".to_owned(), compared.unsupported_functions.to_string()),
         ("records the new checker left unanswered".to_owned(), compared.unanswered_records.to_string()),
         ("refuted by the active checker and proved by the new".to_owned(), compared.refuted_proved.len().to_string()),
@@ -592,12 +860,10 @@ fn judged_records(source: &str) -> Vec<StateRecord> {
         if function.name != "bump" {
             return;
         }
-        let judged = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked).map(|(sources, _)| JudgedSources {
-            kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
-            sources,
-            locals: Vec::new(),
-        });
+        let judged = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)
+            .map(|(sources, _)| JudgedSources::of(function, sources, Vec::new()));
         visited.lock().unwrap_or_else(PoisonError::into_inner).push(StateRecord {
+            id: function.id,
             function: function.name.clone(),
             outcome: Ok(()),
             derivation: Err(StateFailure("not exercised".to_owned())),
@@ -738,6 +1004,221 @@ fn the_old_new_comparison_classifies_each_record_of_a_run() {
     assert!(only_active.only_active.values().map(Vec::len).sum::<usize>() >= 1 && only_active.only_new.is_empty());
 }
 
+/// A record the new checker does not prove is named with its rule and its
+/// goal, one it leaves unanswered with the reason, and one it proves is not
+/// named.
+#[test]
+fn each_record_only_the_active_checker_discharges_is_named_with_why() {
+    let mut record = bump_record();
+    let index = first_proved(&record);
+    let Some(Ok(judged)) = &mut record.judged else {
+        panic!("bump's sources are judged");
+    };
+    record.active = Some(ActiveAnswers { discharged: vec![Some(true); judged.sources.answers.len()], refused: None });
+    assert!(gaps_of(std::slice::from_ref(&record)).lines.is_empty());
+    let Some(Ok(judged)) = &mut record.judged else {
+        panic!("bump's sources are judged");
+    };
+    let mut unanswered = judged.clone();
+    let Slot::One(answer) = &mut judged.sources.answers[index] else {
+        panic!("the record has one answer");
+    };
+    answer.outcome = Outcome::Open { undecided: Vec::new() };
+    let open = gaps_of(std::slice::from_ref(&record));
+    assert_eq!(open.counts.get("not proved IntegerDomain"), Some(&1), "{:?}", open.counts);
+    assert!(open.lines.len() == 1 && open.lines[0].contains("\tbump\t") && open.lines[0].contains("open: "), "{:?}", open.lines);
+    unanswered.sources.answers[index] = Slot::Unanswered;
+    unanswered.sources.unanswered.push((u32::try_from(index).expect("a small index"), Unsupported::RangeClause));
+    record.judged = Some(Ok(unanswered));
+    let silent = gaps_of(&[record]);
+    assert_eq!(silent.counts.get("unanswered IntegerDomain: RangeClause"), Some(&1), "{:?}", silent.counts);
+}
+
+/// [PAR-1, PAR-2] a pair, run or loop is counted by both checkers' permissions,
+/// and one the new checker refuses is named with why: the first loop writes
+/// one element each, the second one element for all.
+#[test]
+fn each_permission_the_new_checker_refuses_is_named_with_why() {
+    let source = "fn each(cells: &Array<u64, 8>) -> result: unit writes(cells) {
+  for (i in 0_u64..8_u64) {
+    set cells^[i] = i;
+  }
+  return unit;
+}
+
+fn one(cells: &Array<u64, 8>) -> result: unit writes(cells) {
+  for (i in 0_u64..8_u64) {
+    set cells^[0_u64] = i;
+  }
+  return unit;
+}
+
+fn put(cell: &u64) -> result: unit writes(cell) {
+  set cell^ = 1_u64;
+  return unit;
+}
+
+fn three(a: &u64, b: &u64, c: &u64) -> result: unit writes(a), writes(b), writes(c) {
+  put(cell: a);
+  put(cell: b);
+  put(cell: c);
+  return unit;
+}
+
+fn guarded(a: &u64, b: &u64, go: Bool) -> result: unit writes(a), writes(b) {
+  if go {
+    put(cell: a);
+  }
+  put(cell: b);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    let mut groups = permitted(|| check_source(source)).expect("the program is accepted");
+    let loops = compare_permissions(&groups);
+    assert_eq!(loops.counts.get("loops: active granted, new granted"), Some(&1), "{:?} {:?}", loops.counts, loops.lines);
+    assert_eq!(loops.counts.get("loops: active refused, new refused"), Some(&1), "{:?} {:?}", loops.counts, loops.lines);
+    assert!(loops.lines.len() == 1 && loops.lines[0].contains("\tone\t") && loops.lines[0].contains("not granted"), "{:?}", loops.lines);
+    // A pair with no call, which the active checker does not report, is
+    // compared by the verdict its runs take.
+    assert!(!loops.counts.keys().any(|key| key.starts_with("pairs: active no verdict")), "{:?}", loops.counts);
+    // The active checker names a branch by the one call it does.
+    assert_eq!(loops.counts.get("pairs: active granted, new granted"), Some(&3), "{:?}", loops.counts);
+    assert_eq!(loops.counts.get("runs: active, in one of the other's"), Some(&2), "{:?}", loops.counts);
+    assert_eq!(loops.counts.get("runs: new, in one of the other's"), Some(&2), "{:?}", loops.counts);
+    // A pair and the run the new checker does not give are named.
+    let permissions = groups
+        .iter_mut()
+        .filter(|group| group.old.is_some())
+        .flat_map(|group| &mut group.functions)
+        .find(|record| record.function == "three")
+        .and_then(|record| record.permissions.as_mut().ok())
+        .expect("the function is judged");
+    permissions.runs.clear();
+    permissions.pairs[1].verdict = Verdict::Excluded(Exclusion::Leaves);
+    let changed = compare_permissions(&groups);
+    for (key, line) in [
+        ("pairs: active granted, new refused", "pair: active granted, new refused\t"),
+        ("runs: active, with a pair the other refuses", "run of 3: active, with a pair the other refuses\t"),
+    ] {
+        assert_eq!(changed.counts.get(key), Some(&1), "{:?}", changed.counts);
+        assert!(changed.lines.iter().any(|named| named.starts_with(line)), "{:?}", changed.lines);
+    }
+}
+
+/// A subscript a postcondition reads has one record for each exit, and each
+/// is compared: one the new checker leaves open or unanswered is one
+/// difference where the active checker discharged it, and one it proves is
+/// one where the active checker did not.
+#[test]
+fn the_old_new_comparison_pairs_a_postcondition_s_subscript_exit_by_exit() {
+    #[derive(Clone, Copy)]
+    enum Second {
+        Proved,
+        Open,
+        Unanswered,
+    }
+    let source = format!(
+        "fn probe(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n  ensures r <= rows^[i].len;\n}} {{\n  if i > 0_u64 {{\n    return 0_u64;\n  }}\n  return 0_u64;\n}}\n\n{BUMP}"
+    );
+    let records = recorded(|| check_source(&source)).expect("the program is accepted");
+    let record = records.into_iter().find(|record| record.function == "probe").expect("probe is judged");
+    // How many exits are compared, and the differences each way, where the
+    // second exit's answer is `second`.
+    let compared = |discharged: bool, second: Second| {
+        let mut record = record.clone();
+        let Some(Ok(judged)) = &mut record.judged else {
+            panic!("probe's sources are judged");
+        };
+        let reads = (0..judged.kinds.len())
+            .filter(|index| judged.kinds[*index] == obligations::RecordKind::RelationBounds(RelationPlace::Postcondition))
+            .collect::<Vec<_>>();
+        assert_eq!(reads.len(), 2, "a record for each return");
+        let Slot::Exits(exits) = &mut judged.sources.answers[reads[1]] else {
+            panic!("the read is answered at its exit");
+        };
+        match second {
+            Second::Proved => {}
+            Second::Open => {
+                let [ExitAnswer::Judged { answer, .. }] = exits.as_mut_slice() else {
+                    panic!("the exit owes the read");
+                };
+                answer.outcome = Outcome::Open { undecided: Vec::new() };
+            }
+            Second::Unanswered => {
+                exits.clear();
+                let record = u32::try_from(reads[1]).expect("few records");
+                judged.sources.unanswered.push((record, sources::Unsupported::Unreached));
+            }
+        }
+        let active = record.active.as_mut().expect("the active checker answered probe");
+        for read in reads {
+            active.discharged[read] = Some(discharged);
+        }
+        let compared = compare_old_new("run", &[record]);
+        let of = |lines: &std::collections::BTreeMap<String, Vec<String>>| lines.get("RelationBounds(Postcondition)").map_or(0, Vec::len);
+        (compared.postcondition_reads, of(&compared.only_active), of(&compared.only_new))
+    };
+    assert_eq!(compared(true, Second::Proved), (2, 0, 0));
+    assert_eq!(compared(true, Second::Open), (2, 1, 0));
+    assert_eq!(compared(true, Second::Unanswered), (1, 1, 0));
+    assert_eq!(compared(false, Second::Proved), (2, 0, 2));
+    assert_eq!(compared(false, Second::Open), (2, 0, 1));
+}
+
+/// The exits of one record are compared each by itself, so a proved one asks
+/// whether its state is contradictory though another exit is open, and an
+/// open one asks nothing. A proof in a contradictory state is none of the new
+/// checker's alone.
+#[test]
+fn a_proved_exit_beside_an_open_one_is_asked_whether_its_state_is_contradictory() {
+    let source = format!(
+        "fn probe(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n  ensures r <= rows^[i].len;\n}} {{\n  if i > 0_u64 {{\n    return 0_u64;\n  }}\n  return 0_u64;\n}}\n\n{BUMP}"
+    );
+    let records = recorded(|| check_source(&source)).expect("the program is accepted");
+    let record = records.into_iter().find(|record| record.function == "probe").expect("probe is judged");
+    // Whether the function is asked, and the proofs of the new checker's
+    // alone, where the proved exit's answer to the question is `contradictory`.
+    let compared = |contradictory: Option<bool>| {
+        let mut record = record.clone();
+        let Some(Ok(judged)) = &mut record.judged else {
+            panic!("probe's sources are judged");
+        };
+        let read = judged
+            .kinds
+            .iter()
+            .position(|kind| *kind == obligations::RecordKind::RelationBounds(RelationPlace::Postcondition))
+            .expect("the postcondition reads a subscript");
+        let Slot::Exits(exits) = &mut judged.sources.answers[read] else {
+            panic!("the read is answered at its exit");
+        };
+        let mut open = exits[0].clone();
+        for (exit, outcome, contradictory) in [
+            (&mut exits[0], Outcome::Proved, contradictory),
+            (&mut open, Outcome::Open { undecided: Vec::new() }, None),
+        ] {
+            let ExitAnswer::Judged { answer, .. } = exit else {
+                panic!("the exit owes the read");
+            };
+            answer.outcome = outcome;
+            answer.contradictory = contradictory;
+        }
+        exits.push(open);
+        let active = record.active.as_mut().expect("the active checker answered probe");
+        active.discharged.fill(Some(true));
+        active.discharged[read] = Some(false);
+        let records = [record];
+        let only_new = compare_old_new("run", &records).only_new.values().map(Vec::len).sum::<usize>();
+        (contradiction_unasked(&records).contains("probe"), only_new)
+    };
+    assert_eq!(compared(None), (true, 1), "not asked yet");
+    assert_eq!(compared(Some(false)), (false, 1), "a proof of the new checker's alone");
+    assert_eq!(compared(Some(true)), (false, 0), "a proof in a contradictory state");
+}
+
 /// The comparison runs over a real check: the records the active checker
 /// answered pair with the new checker's, and the exact addition's pair is one
 /// both prove.
@@ -750,4 +1231,51 @@ fn the_old_new_comparison_runs_over_a_checked_program() {
     assert!(compared.compared >= 1, "{} records compared", compared.compared);
     assert!(compared.refuted_proved.is_empty(), "{:?}", compared.refuted_proved);
     assert!(compared.only_active.is_empty() && compared.only_new.is_empty(), "{:?} {:?}", compared.only_active, compared.only_new);
+}
+
+/// A function whose requirements contradict each other, so that every goal
+/// of it is proved in a contradictory state.
+const NEVER: &str = "fn bump(x: u64, y: u64) -> result: u64 pure contract {
+  requires x < y;
+  requires y < x;
+} {
+  let z = x + 1_u64;
+  return z;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// A comparison asks whether a proved goal's state is contradictory only
+/// where the active checker did not discharge the goal: over `bump` as the
+/// active checker answers it nothing is asked, and with the active checker's
+/// answers taken away the function is judged again, and the goals its
+/// contradictory requirements prove are none the new checker alone proves.
+#[test]
+fn a_contradiction_is_asked_only_where_the_active_checker_did_not_discharge_the_goal() {
+    let check = || check_source(NEVER);
+    let mut records = recorded(check).expect("the program is accepted");
+    let asked = |records: &[StateRecord]| {
+        let record = records.iter().find(|record| record.function == "bump").expect("bump is recorded");
+        let Some(Ok(judged)) = &record.judged else {
+            panic!("bump's sources are judged");
+        };
+        let answers = judged.sources.answers.iter().flat_map(answers_of).map(|answer| answer.contradictory).collect::<Vec<_>>();
+        assert!(!answers.is_empty(), "bump has a goal");
+        answers
+    };
+    assert!(asked(&records).iter().all(Option::is_none), "{:?}", asked(&records));
+    for record in &mut records {
+        if let Some(active) = &mut record.active {
+            active.discharged.fill(Some(false));
+        }
+    }
+    assert!(!compare_old_new("run", &records).only_new.is_empty(), "the goals look proved before the question");
+    ask_contradictions(&mut records, &check).expect("the functions are asked");
+    assert!(asked(&records).contains(&Some(true)), "{:?}", asked(&records));
+    let compared = compare_old_new("run", &records);
+    let bump = compared.only_new.values().flatten().filter(|line| line.contains("\tbump\t")).count();
+    assert_eq!(bump, 0, "{:?}", compared.only_new);
 }

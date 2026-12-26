@@ -19,7 +19,7 @@ does not begin (`BinderSet.row_keeps`); a return, creation, further handle,
 release, end of life or join writes only values that hold no reference
 (`StackOrder.Plain`); a call or a start binds its arguments in an activation
 no frame had, whose statement bindings are no arguments. A begin writes its
-statement's binding, and `SharedStates` checks there every binding of the
+statement's binding, and `ContentsFit.beginType` checks there every binding of the
 strand that names the object against a type the object was created at
 (`beginAtType`): a type of a binding that already named the object, or of the
 object's creation.
@@ -78,10 +78,12 @@ def Fresh (R : Realized C P Ty) (s : Store) (c : Frame P) : Prop :=
 def Frames (R : Realized C P Ty) (m u : Machine P) : Prop :=
   ∀ y ∈ u.strands, ∀ c ∈ y.frames, Old R m c ∨ Fresh R u.store c
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Old.self {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) :
     Old R m g :=
   ⟨y, hy, g, hg, rfl, fun _ k h => ⟨k, h⟩⟩
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Old.moved {y : Strand P} (hy : y ∈ m.strands) {g c : Frame P} (hg : g ∈ y.frames)
     (ha : c.act = g.act) {fn j k : Nat} (hpt : R.nodeOf g.point = some (fn, j))
     (hn : R.nodeOf c.point = some (fn, k)) : Old R m c := by
@@ -90,6 +92,7 @@ theorem Old.moved {y : Strand P} (hy : y ∈ m.strands) {g c : Frame P} (hg : g 
   obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj h)
   exact ⟨j, hpt⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A head frame moved within its function, above the frames it had below it. -/
 theorem head_moved {st : Strand P} {f c c' : Frame P} {callers : List (Frame P)}
     (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers) (hc : c' ∈ c :: callers)
@@ -99,6 +102,7 @@ theorem head_moved {st : Strand P} {f c c' : Frame P} {callers : List (Frame P)}
   · exact Old.moved hmem (by rw [hfr]; exact List.mem_cons_self) ha hpt hn
   · exact Old.self hmem (by rw [hfr]; exact List.mem_cons_of_mem _ hc)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem frames_set {u : Machine P} {st' : Strand P} (hs : u.strands = setL m.strands st')
     (hf : ∀ c ∈ st'.frames, Old R m c ∨ Fresh R u.store c) : Frames R m u := by
   intro y hy c hc
@@ -107,6 +111,7 @@ theorem frames_set {u : Machine P} {st' : Strand P} (hs : u.strands = setL m.str
   · exact hf c hc
   · exact Or.inl (Old.self hy' hc)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem frames_set_add {u : Machine P} {st' S : Strand P} (hs : u.strands = setL (m.strands ++ [S]) st')
     (hf : ∀ c ∈ st'.frames, Old R m c ∨ Fresh R u.store c) (hS : ∀ c ∈ S.frames, Fresh R u.store c) :
     Frames R m u := by
@@ -119,6 +124,7 @@ theorem frames_set_add {u : Machine P} {st' S : Strand P} (hs : u.strands = setL
     · rw [List.mem_singleton.mp hy''] at hc
       exact Or.inr (hS c hc)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A record of the next machine is a record of the machine, or its binding is one the
 step may write (`E`). -/
 theorem names_back {u : Machine P} (fr : Frames R m u) {E : ActId → String → Prop}
@@ -138,12 +144,14 @@ theorem names_back {u : Machine P} (fr : Frames R m u) {E : ActId → String →
   · exact absurd hroot (fresh fn k b hpt hb x hx _)
 
 /-- Each record of machine `u` is a record of machine `m`, or names the object of `t0` with
-its type, a type the object was created at and every record of `m` naming it has. -/
+its type, a type the object was created at, whose walk the machine keeps for the object, and
+every record of `m` naming it has. -/
 def Back (R : Realized C P Ty) (m u : Machine P) : Prop :=
   ∃ t0 : Option (ObjId × Ty), ∀ o d, BinderNames R u o d → BinderNames R m o d ∨
     ∃ t, t0 = some (o, t) ∧ d = some (t, .ref) ∧ CreatedAs R.code R.env R.prog R.nodeOf m o t ∧
-      ∀ d', BinderNames R m o d' → d' = d
+      m.walk? o = some (releaseWalk R.tc t) ∧ ∀ d', BinderNames R m o d' → d' = d
 
+omit [DecidableEq Ty] in
 theorem back_of {u : Machine P} (fr : Frames R m u)
     (roots : ∀ g b x q, BinderSet.Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
       m.store.root? (.binding g.act x) = some (.ref q)) : Back R m u := by
@@ -160,6 +168,7 @@ section Row
 variable {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent} {ctl : Control P}
   {fn j : Nat} {b : Body Ty} {node : Node Ty}
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A node's events end their step only last, so a begin is its last event. -/
 theorem begins_last (rf : RowFacts R f u ctl fn j b node) {e : Ev Ty} (he : e ∈ node.evs) {y : String}
     {h : RPlace Ty} {gd : List (RPlace Ty)} (hb : e = Ev.atomicBegin y h gd) :
@@ -361,8 +370,39 @@ theorem pending_back (reach : R.Reached m) {s : StrandId} {st : Strand P} {p : P
           rw [Machine.dropActivation_store, Machine.emit_store]
           exact StackOrder.Plain.drop StackOrder.Plain.refl _)
 
+/-- Where a begin checks an object at every type it was created at, the machine keeps the walk
+of that type for the object. -/
+theorem begin_walk (reach : R.Reached m) {frames : List (Frame P)} {f : Frame P} {u : Store} {o : ObjId} {t : Ty}
+    (walks : m.walks.any (·.1 == o) = true)
+    (typed : ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
+      beginAtType R.tc R.prog R.nodeOf frames f u o t = true)
+    (created : CreatedAs R.code R.env R.prog R.nodeOf m o t) : m.walk? o = some (releaseWalk R.tc t) := by
+  cases found : m.walk? o with
+  | none =>
+    exfalso
+    have absent : m.walks.find? (·.1 == o) = none := Option.map_eq_none_iff.mp found
+    obtain ⟨x, mem, named⟩ := List.any_eq_true.mp walks
+    exact List.find?_eq_none.mp absent x mem named
+  | some w =>
+    obtain ⟨⟨o', w'⟩, mem, eq⟩ := Option.map_eq_some_iff.mp found
+    have key : o' = o := by simpa using List.find?_some mem
+    have eq : w' = w := eq
+    subst key eq
+    obtain ⟨t', created', walk⟩ := WalkOrder.objects reach.1 reach.2.2.1 _ _ (List.mem_of_find?_eq_some mem)
+    have one := typed t created
+    have two := typed t' created'
+    unfold beginAtType at one two
+    cases stmt : statementAt R.prog R.nodeOf f with
+    | none => simp [stmt] at one
+    | some at_ =>
+      obtain ⟨b, x, p⟩ := at_
+      simp only [stmt, Bool.and_eq_true, beq_iff_eq] at one two
+      have same := one.1.2.symm.trans two.1.2
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj same)
+      rw [walk]
+
 /-- The control a row ends with keeps the records of statement bindings, but a begin, whose
-new records `SharedStates` types. -/
+new records `ContentsFit.beginType` types. -/
 theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {u : Store} {evs : List RowEvent} {ctl : Control P}
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {M1 m₂ : Machine P} {env : Env} {accs : List Access}
@@ -522,8 +562,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       unfold beginCapture
       rw [run.2.2.2.1, run.2.2.2.2.1, hfr]
       simp only [hex]
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
-    obtain ⟨walks, typed⟩ := (states m reach.2.2.1 run.2.1 st hmem).2 f u ob capture
+    obtain ⟨walks, typed⟩ := reach.known.contents.beginType run.2.1 st hmem f u ob capture
     have pick : ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m ob t ∧
         ∀ d', BinderNames R m ob d' → d' = some (t, .ref) := by
       by_cases ex : ∃ d0, BinderNames R m ob d0
@@ -580,7 +619,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       rw [bs] at hy'
       simp only [bne_self_eq_false, Bool.false_or, beq_iff_eq] at hy'
       have hdt : d = some (t, .ref) := hd.symm.trans hy'
-      exact ⟨t, rfl, hdt, created, fun d' h' => (olds d' h').trans hdt.symm⟩
+      exact ⟨t, rfl, hdt, created, begin_walk reach walks typed created, fun d' h' => (olds d' h').trans hdt.symm⟩
   | _ => exact False.elim rf.edge
 
 /-- A step of any strand keeps or types the records of statement bindings. -/
@@ -620,7 +659,7 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach hrun res
           exact row_back reach inv hrun res rf hfr hM1s hM1c hM1t hss
-    · obtain ⟨st', h2, _, _, _, _, hfr'⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', h2, _, _, _, _, hfr', _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       obtain ⟨fn, j, b, node, hg, _, _, ⟨k, hn, _⟩, _⟩ := hjoin
       have pl := StackOrder.joining_store hend hs hcomp hexh hp hmode StackOrder.Plain.refl
         (StackOrder.result_plain reach) hss
@@ -641,11 +680,13 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
 
 /-! ## Every reached machine -/
 
+omit [Code C P] [DecidableEq Ty] in
 theorem names_congr {m₂ u : Machine P} (hs : m₂.strands = u.strands) (hst : m₂.store = u.store)
     {o : ObjId} {d : Option (Ty × BindMode)} (h : BinderNames R m₂ o d) : BinderNames R u o d := by
   obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, h1, h2, h3⟩, hr, hd⟩ := h
   exact ⟨g, b, x, ⟨y, by rw [← hs]; exact hy, hg, fn, j, h1, h2, h3⟩, by rw [← hst]; exact hr, hd⟩
 
+omit [DecidableEq Ty] in
 theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back R m u)
     (hs : m₂.strands = u.strands) (hst : m₂.store = u.store)
     (carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
@@ -656,8 +697,8 @@ theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back
     · obtain ⟨t, hd, hc⟩ := inv.created o d old
       exact ⟨t, hd, carry o t hc⟩
     · exact ⟨t, hd, carry o t hc⟩
-  · rcases hb o d (names_congr hs hst h) with old | ⟨t, ht, hd, _, all⟩ <;>
-      rcases hb o d' (names_congr hs hst h') with old' | ⟨t', ht', hd', _, all'⟩
+  · rcases hb o d (names_congr hs hst h) with old | ⟨t, ht, hd, _, _, all⟩ <;>
+      rcases hb o d' (names_congr hs hst h') with old' | ⟨t', ht', hd', _, _, all'⟩
     · exact inv.agree o d d' old old'
     · exact all' d old
     · exact (all d' old').symm
@@ -665,6 +706,7 @@ theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back
       obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj ht')
       rw [hd, hd']
 
+omit [DecidableEq Ty] in
 /-- The start of a run holds no reference. -/
 theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
   have none : ∀ o d, ¬ BinderNames R (Machine.start R.code : Machine P) o d := by
@@ -677,10 +719,9 @@ theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
 /-- Every machine a realized run reaches types its statement bindings by the objects they
 name. -/
 theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m := by
-  refine reaches_invariant (c := R.code) (env := R.env) (fun m => BindersTyped R m) typed_start ?_
-    h.2.2.1
-  intro m₁ m₂ src hrm inv step
-  have hr : R.Reached m₁ := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
+  refine h.invariant (fun m => BindersTyped R m) typed_start ?_
+  intro m₁ m₂ src hr _ inv step
+  have hrm := hr.2.2.1
   have carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m₁ o t →
       CreatedAs R.code R.env R.prog R.nodeOf m₂ o t := by
     intro o t c

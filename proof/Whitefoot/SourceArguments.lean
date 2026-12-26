@@ -14,12 +14,13 @@ permission, intervening writes or whether any call returns.
 namespace Kernel
 
 /-- The same failure, or the same ordered events, store, callee and
-bindings. The member resumes at its own return point. -/
+bindings. The member resumes at its own return point and receives no result,
+where the statement may receive the results it releases (`RowParams.discarded`). -/
 inductive CallAgreement (ret : SourcePt) : RowResult SourcePt → RowResult SourcePt → Prop
   | stuck (why : String) : CallAgreement ret (.stuck why) (.stuck why)
   | call (s : Store) (events : List RowEvent) (entry : SourcePt) (args : List (String × Held))
-      (next : SourcePt) :
-      CallAgreement ret (.ok s events (.call entry args [] next))
+      (dests : List Place) (next : SourcePt) :
+      CallAgreement ret (.ok s events (.call entry args dests next))
         (.ok s events (.call entry args [] ret))
 
 def SameOperands (ret : SourcePt) (plain member : Row SourcePt) : Prop :=
@@ -45,27 +46,30 @@ private theorem operandSteps (ret : SourcePt) : OperandRelation (SameOperands re
 
 set_option maxHeartbeats 1000000 in
 /-- The source's expression statement uses the common call evaluator and
-resumes in the caller on the statement's normal edge, where it moves no part
-of a binding. -/
-private theorem statementCall {prm : Params} {src : Source} {fn : String} {pos : SPos}
+resumes in the caller on the statement's normal edge, or where the statement
+releases the results it received, where it moves no part of a binding. -/
+private theorem statementCall {prm : RowParams} {src : Source} {fn : String} {pos : SPos}
     {f g : SourceFn} {pi : PosInfo} {call : Tree} {rest : List Tree} {args : List (String × Tree)}
     (info : PosLookup) (caller : ActId)
     (hf : src.fn? fn = some f) (hi : info f pos = some pi)
     (kind : pi.stmt.prod = "expr_stmt") (kids : pi.stmt.kids = call :: rest)
     (moves : partMove? pi.scope pi.stmt = none)
     (hc : callOf prm src (.node "expr" [call]) = some (g, args)) :
-    sourceRowOf prm src info { fn, pos } caller =
-      callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none
-        (pi.next.map fun target =>
-          let q := stmtContinuation info f pos target
-          { fn, pos := q.1.1, phase := q.1.2 }) := by
-  simp only [sourceRowOf, sourceRowWith, hf, hi, moves]
-  simp only [stmtRow, kind, kids, hc] <;> rfl
+    ∃ (dests : List Place) (resume : Arrival → SourcePt), sourceRowOf prm src info { fn, pos } caller =
+      callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args dests (pi.next.map resume) := by
+  have stage : listStage? prm src pi.stmt 0 = none := by
+    unfold listStage?
+    rw [kind]
+    rfl
+  simp only [sourceRowOf, sourceRowWith, hf, hi, stage, moves]
+  simp only [stmtRow, kind, kids, hc, show ¬ leavePhase 0 ≤ 0 from by decide, ↓reduceIte]
+  generalize prm.discarded { fn := fn, pos := pos, phase := 0, caller := none } g = walks
+  cases walks <;> exact ⟨_, _, rfl⟩
 
 /-- The point the member's call resumes at returns from that member.
 Its entry row selects the caller's bindings even though the machine
 executes it under the member's own activation. -/
-def MemberAgrees (c : SiteCode) (s : Site) (caller : ActId) (p : SPos) : Prop :=
+def MemberAgrees (c : SiteCode) (s : SourceSite) (caller : ActId) (p : SPos) : Prop :=
   let ret : SourcePt := { fn := s.fn, pos := p, phase := memberReturnPhase }
   ∀ act, Code.rowAt c ret act = .finish (.ret []) ∧
     SameOperands ret (Code.rowAt c.base { fn := s.fn, pos := p } caller)
@@ -73,7 +77,7 @@ def MemberAgrees (c : SiteCode) (s : Site) (caller : ActId) (p : SPos) : Prop :=
 
 namespace SiteCode
 
-variable {c : SiteCode} {s : Site} {f : SourceFn} {caller : ActId} {p : SPos}
+variable {c : SiteCode} {s : SourceSite} {f : SourceFn} {caller : ActId} {p : SPos}
 
 private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (act : ActId) :
     c.rowAt { fn := s.fn, pos := p, phase := memberReturnPhase } act = .finish (.ret []) ∧
@@ -92,7 +96,7 @@ private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (act : Ac
     · rename_i miss
       unfold siteAt at miss
       have no := List.find?_eq_none.mp miss s hs
-      simp [Site.entry, hp] at no
+      simp [SourceSite.entry, hp] at no
     · rfl
 
 private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
@@ -103,22 +107,23 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     (hc : callOf c.base.params c.base.source (.node "expr" [call]) = some (g, args)) :
     MemberAgrees c s caller p := by
   have member : memberCallRow c.base.params c.base.source (s.entry caller p) caller =
-      callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args none
+      callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args []
         (pi.next.map fun _ => { fn := s.fn, pos := p, phase := memberReturnPhase }) := by
-    simp [memberCallRow, Site.entry, hf, hi, kind, kids, hc]
+    simp [memberCallRow, SourceSite.entry, hf, hi, kind, kids, hc]
   dsimp only [MemberAgrees]
   intro act
   obtain ⟨returns, entry⟩ := dispatch (caller := caller) hs hp act
   refine ⟨returns, ?_⟩
   change SameOperands _ (sourceRowOf c.base.params c.base.source posInfo
     { fn := s.fn, pos := p } caller) (c.rowAt (s.entry caller p) act)
-  rw [entry, statementCall posInfo caller hf hi kind kids moves hc, member]
+  obtain ⟨dests, resume, plain⟩ := statementCall posInfo caller hf hi kind kids moves hc
+  rw [entry, plain, member]
   simp only [callRow]
   apply (operandSteps _).args
   intro vs r store acc
   cases hn : pi.next with
   | none => exact .stuck _
-  | some q => exact .call _ _ _ _ _
+  | some q => exact .call _ _ _ _ _ _
 
 /-- Every binding of a member at launch names a caller root. -/
 def PrivateInputs (caller : ActId) (inputs : List (String × Held)) : Prop :=
@@ -222,7 +227,7 @@ The declined choice puts the first statement on top of the stack. The
 taken choice adds one strand per statement in the same order. Each entry
 agrees with the corresponding ordinary source call in every current store. -/
 def SourceSiteArguments : Prop :=
-  ∀ (c : SiteCode) (pt : SourcePt) (s : Site) (caller : ActId) (r : StrandReach)
+  ∀ (c : SiteCode) (pt : SourcePt) (s : SourceSite) (caller : ActId) (r : StrandReach)
       (before after : Store) (acc events : List RowEvent) ms cells next,
     c.siteAt pt = some s → pt.caller = none → pt.phase = 0 →
     execRow r (Code.rowAt c pt caller) before acc = .ok after events (.overlap ms cells next) →

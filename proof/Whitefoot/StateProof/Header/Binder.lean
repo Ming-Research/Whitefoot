@@ -309,16 +309,44 @@ theorem orderedEnds_reads (b : Counted) : (orderedEnds b).rootReads = [.name b.l
   rw [reads_name, reads_name]
   simp [rootReadsOf, Term.rootName?]
 
+theorem orderedEnds_uses (b : Counted) : (orderedEnds b).readUses =
+    [⟨[], b.lower, .name b.lower, none⟩, ⟨[], b.upper, .name b.upper, none⟩] := by
+  have h : ∀ x, (Term.name x).readUses [] = [⟨[], x, .name x, none⟩] := fun x => by
+    have hn : (Term.name x).norm = .name x := rfl
+    simp [Term.readUses, hn, Term.usesIn]
+  show (Term.name b.lower).readUses [] ++ (Term.name b.upper).readUses [] = _
+  rw [h, h]
+  rfl
+
+/-- A root a name's value is read from holds an owned value. -/
+theorem owned_of_value {f : RelFrame σ.toRelSetting} {x : String} {e : RootEntry σ.toRelSetting} {u : Val}
+    (hb : List.lookup x f.bound = none) (he : f.lookup x = some e)
+    (hv : evalVal σ.toRelSetting f (.name x) = some u) : ∃ w, e.held = .owned w := by
+  simp only [evalVal, hb, he] at hv
+  cases hh : e.held with
+  | owned w => exact ⟨w, rfl⟩
+  | ref p ks => rw [hh] at hv; cases hv
+  | range b es ks => rw [hh] at hv; cases hv
+
 /-- Endpoints a sound derivation orders in a state are ordered at an arrival
-it covers. -/
+it covers. They are names read whole, whose sources are the reads held. -/
 theorem ends_ordered {derives : State σ → Obligation → Bool} (hd : DerivesSound σ derives) {st : State σ}
     {a : ArrivalAt σ} {v : SValuation} {b : Counted} {zl zu : Int} (hc : CoversUnder σ st a v)
-    (h : derives st (orderedEnds b) = true)
+    (hfold : StoresFold a) (h : derives st (orderedEnds b) = true)
     (hr : frameReads σ (pointFrame σ st v a) [.name b.lower, .name b.upper] = true)
     (hlo : evalVal σ.toRelSetting (pointFrame σ st v a) (.name b.lower) = some (.int zl))
     (hhi : evalVal σ.toRelSetting (pointFrame σ st v a) (.name b.upper) = some (.int zu)) : zl ≤ zu := by
-  have h1 := hd st (orderedEnds b) (pointFrame σ st v a) h ⟨v, coversUnder_models hc⟩
+  have hall := List.all_eq_true.1 hr
+  have h1 := hd st (orderedEnds b) (pointFrame σ st v a) v h (coversUnder_models hc)
     (by rw [orderedEnds_reads]; exact hr)
+    ⟨(frameSources_of_covers hc (us := []) fun u hu => by cases hu).1, fun u hu => by
+      rw [orderedEnds_uses] at hu
+      rcases List.mem_cons.1 hu with rfl | hu
+      · exact ⟨⟨hall _ List.mem_cons_self, fun e he _ => owned_of_value rfl he hlo⟩, fun _ he => by cases he⟩
+      · rw [List.mem_singleton.1 hu]
+        exact ⟨⟨hall _ (List.mem_cons_of_mem _ List.mem_cons_self), fun e he _ => owned_of_value rfl he hhi⟩,
+          fun _ he => by cases he⟩⟩
+    (constantsInStore_stores hfold rfl rfl)
   have h2 : evalRel σ.toRelSetting (pointFrame σ st v a) (.cmp .le (.name b.lower) (.name b.upper)) = some true := h1
   simpa [evalRel, hlo, hhi, Cmp.eval] using h2
 
@@ -427,7 +455,7 @@ theorem not_summarized {st : State σ} {h : HeaderInfo} {v : SValuation} {a : Ar
     all_goals first
       | (cases h1; done)
       | (simp only [Bool.and_false, Bool.false_eq_true] at h1; done)
-      | (simp only [targetAt_owned, Bool.not_false, not_true_eq_false] at *; done)
+      | (simp only [Bool.not_false, not_true_eq_false] at *; done)
 
 /-- An iteration keeps the content of an endpoint, whose root no step of the
 loop writes and no summary gives. -/
@@ -495,7 +523,7 @@ theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesS
   have fl : entering.formal? rl = none := formal?_of_name ok.nameLower
   have fu : entering.formal? ru = none := formal?_of_name ok.nameUpper
   induction ha with
-  | base a v hcov _ hb hsi hreads _ =>
+  | base a v hcov _ hb hsi hreads _ hfold _ =>
     obtain ⟨pl, hpl, hcl, htl⟩ := plain_agrees hcov fl ok.verLower
     obtain ⟨pu, hpu, hcu, htu⟩ := plain_agrees hcov fu ok.verUpper
     have hr := hreads v hcov
@@ -516,7 +544,7 @@ theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesS
     refine ⟨not_summarized hs hpl hgl, not_summarized hs hpu hgu,
       ⟨pl, pu, p, bl, sl, zl, bu, su, zu, bl, sl, zl, hpl, hpu, hp, hgl, hgu, hpq.trans hgl, Int.le_refl _,
         fun ho => ?_, Or.inl hpq⟩⟩
-    refine ends_ordered hd hcov ho (List.all_eq_true.2 fun t ht => ?_)
+    refine ends_ordered hd hcov hfold ho (List.all_eq_true.2 fun t ht => ?_)
       (evalVal_point hcov ok.nameLower ok.verLower hpl (hcl.symm.trans hgl) ok.tyLower)
       (evalVal_point hcov ok.nameUpper ok.verUpper hpu (hcu.symm.trans hgu) ok.tyUpper)
     refine List.all_eq_true.1 hr t ?_
@@ -525,7 +553,7 @@ theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesS
       exact name_mem_valueReads ml ok.nameLower ok.verLower
     · rw [List.mem_singleton.1 ht]
       exact name_mem_valueReads mu ok.nameUpper ok.verUpper
-  | next previous prev a st u v _ hst hcov _ hun hb hnb _ _ _ ih =>
+  | next previous prev a st u v _ hst hcov _ hun hb hnb _ _ _ _ _ ih =>
     obtain ⟨sl', su', pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z, hpl, hpu, hp, hgl, hgu, hg, hlz, _, _⟩ := ih
     obtain ⟨p', bits, sg, z0, hp', hg0, hg1, ⟨ru', q, bu', su2, zu', hru, hq, hgq, hlt⟩, hnw⟩ := hnb b hc
     have e1 : p = p' := Option.some.inj (hp.symm.trans hp')

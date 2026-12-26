@@ -12,6 +12,8 @@ a proper part. Every other consumption comes from a written move.
 
 namespace Kernel.CallAccess
 
+variable {kw : KeyWidths}
+
 variable {C P Ty : Type}
 
 /-- These arguments are evaluated by `callStep`. An update also
@@ -22,41 +24,41 @@ def callActuals : Ev Ty → List (Arg Ty)
 
 /-- A snapshot index counts the actual reads and moves of the preceding
 arguments, including the reads needed to resolve a reference. -/
-def earlierAccesses (c : Ctx Ty) (s : AState Ty) (xs : List (Arg Ty)) (i : Nat) :=
+def earlierAccesses (kw : KeyWidths) (c : Ctx Ty) (s : AState Ty) (xs : List (Arg Ty)) (i : Nat) :=
   (xs.take i).flatMap fun
-    | .own l => leafAccesses c s l
-    | .ref q => resolveAccesses c s q
+    | .own l => leafAccesses kw c s l
+    | .ref q => resolveAccesses kw c s q
 
-def argumentStart (c : Ctx Ty) (s : CaptureState Ty) : Ev Ty → Nat
-  | .update p .. => s.accesses + (resolveAccesses c s.input p).length + 1
+def argumentStart (kw : KeyWidths) (c : Ctx Ty) (s : CaptureState Ty) : Ev Ty → Nat
+  | .update p .. => s.accesses + (resolveAccesses kw c s.input p).length + 1
   | _ => s.accesses
 
-private def operands (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) :=
+private def operands (kw : KeyWidths) (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) :=
   args.flatMap fun
-    | .own l => leafAccesses c s l
-    | .ref p => resolveAccesses c s p
+    | .own l => leafAccesses kw c s l
+    | .ref p => resolveAccesses kw c s p
 
 def targetAccess (c : Ctx Ty) (s : AState Ty) (p : RPlace Ty) : SAccess Ty :=
   let take := targetConsumed c p
-  ⟨if take then .consume else .read, resolve s p, take, some p⟩
+  ⟨if take then .consume else .read, resolve s p, take, some p, none⟩
 
-private def leading (c : Ctx Ty) (s : AState Ty) : Ev Ty → List (SAccess Ty)
-  | .update p .. => resolveAccesses c s p ++ [targetAccess c s p]
+private def leading (kw : KeyWidths) (c : Ctx Ty) (s : AState Ty) : Ev Ty → List (SAccess Ty)
+  | .update p .. => resolveAccesses kw c s p ++ [targetAccess c s p]
   | _ => []
 
 private theorem start_eq (c : Ctx Ty) (s : CaptureState Ty) (e : Ev Ty) :
-    argumentStart c s e = s.accesses + (leading c s.input e).length := by
+    argumentStart kw c s e = s.accesses + (leading kw c s.input e).length := by
   cases e <;> simp [argumentStart, leading, Nat.add_assoc]
 
 private theorem operand_kind (c : Ctx Ty) (s : AState Ty) {args : List (Arg Ty)} {a : SAccess Ty}
-    (member : a ∈ operands c s args) :
+    (member : a ∈ operands kw c s args) :
     a.kind = .read ∨ ∃ p, Arg.own (.use p .move) ∈ args ∧
-      a = ⟨.consume, resolve s p, false, some p⟩ := by
+      a = ⟨.consume, resolve s p, false, some p, none⟩ := by
   obtain ⟨arg, ha, atArg⟩ := List.mem_flatMap.mp member
   cases arg with
   | ref p => exact .inl (RowBinding.resolution_reads c s p atArg)
   | own l =>
-    change a ∈ leafAccesses c s l at atArg
+    change a ∈ leafAccesses kw c s l at atArg
     cases l with
     | lit => cases atArg
     | use p mode =>
@@ -69,18 +71,18 @@ private theorem operand_kind (c : Ctx Ty) (s : AState Ty) {args : List (Arg Ty)}
         · exact .inr ⟨p, ha, eq⟩
 
 private theorem leading_kind (c : Ctx Ty) (s : AState Ty) {e : Ev Ty} {a : SAccess Ty} {j : Nat}
-    (atLead : (leading c s e)[j]? = some a) :
+    (atLead : (leading kw c s e)[j]? = some a) :
     a.kind = .read ∨ ∃ p f args ws, e = .update p f args ws ∧
-      j = (resolveAccesses c s p).length ∧ a = targetAccess c s p ∧ targetConsumed c p = true := by
+      j = (resolveAccesses kw c s p).length ∧ a = targetAccess c s p ∧ targetConsumed c p = true := by
   cases e with
   | update p f args ws =>
     rw [leading] at atLead
-    by_cases h : j < (resolveAccesses c s p).length
+    by_cases h : j < (resolveAccesses kw c s p).length
     · rw [List.getElem?_append_left h] at atLead
       exact .inl (RowBinding.resolution_reads c s p (List.mem_of_getElem? atLead))
     have ht := (List.getElem?_eq_some_iff.mp atLead).1
     rw [List.length_append, List.length_singleton] at ht
-    have eq : j = (resolveAccesses c s p).length := by omega
+    have eq : j = (resolveAccesses kw c s p).length := by omega
     rw [List.getElem?_append_right (Nat.le_of_not_gt h), eq, Nat.sub_self, List.getElem?_cons_zero] at atLead
     have sa := (Option.some.inj atLead).symm
     cases take : targetConsumed c p with
@@ -93,8 +95,8 @@ variable [Code C P] [DecidableEq Ty] {r : RowRun C P Ty} {pre : List (Ev Ty)} {e
 
 private theorem accesses (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn, ws)) :
     let s := r.captures pre
-    nodeAccesses r.context r.input r.node.evs = nodeAccesses r.context r.input pre ++
-      (leading r.context s.input e ++ operands r.context s.input (callActuals e)) := by
+    nodeAccesses r.widths r.context r.input r.node.evs = nodeAccesses r.widths r.context r.input pre ++
+      (leading r.widths r.context s.input e ++ operands r.widths r.context s.input (callActuals e)) := by
   dsimp only
   rw [last, (r.capturePositions pre).2.2.2, nodeAccessesFrom, nodeAccessesFrom, List.append_nil]
   cases e with
@@ -110,14 +112,14 @@ private theorem accesses (last : r.node.evs = pre ++ [e]) (callee : e.callee = s
 two cuts. This includes zero-access arguments at the very end. -/
 theorem bounds (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn, ws)) (i : Nat) :
     let s := r.captures pre
-    let start := argumentStart r.context s e
+    let start := argumentStart r.widths r.context s e
     s.accesses ≤ start ∧
-      start + (earlierAccesses r.context s.input (callActuals e) i).length ≤
+      start + (earlierAccesses r.widths r.context s.input (callActuals e) i).length ≤
         (RowEvent.accesses r.events).length := by
   let s := r.captures pre
   let args := callActuals e
-  have splitArgs : operands r.context s.input args =
-      earlierAccesses r.context s.input args i ++ operands r.context s.input (args.drop i) := by
+  have splitArgs : operands r.widths r.context s.input args =
+      earlierAccesses r.widths r.context s.input args i ++ operands r.widths r.context s.input (args.drop i) := by
     unfold operands
     conv => lhs; rw [← List.take_append_drop i args, List.flatMap_append]
     rfl
@@ -202,7 +204,7 @@ theorem classify (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn,
     (x : RowAccess r) (lo : (r.captures pre).accesses ≤ (RowEvent.accesses x.prior).length) :
     let s := r.captures pre
     x.before = x.after ∨
-      ((RowEvent.accesses x.prior).length + 1 = argumentStart r.context s e ∧
+      ((RowEvent.accesses x.prior).length + 1 = argumentStart r.widths r.context s e ∧
         x.access.updateTarget = true ∧ r.ctl.pendingDest = [x.access.place] ∧
         ∃ p f args writes, e = .update p f args writes ∧ targetConsumed r.context p = true ∧ Taken x p) ∨
       (∃ p, Arg.own (.use p .move) ∈ callActuals e ∧ x.access.updateTarget = false ∧ Taken x p) := by
@@ -216,13 +218,13 @@ theorem classify (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn,
   have mark := matched.1.1.2
   have global := accesses last callee
   have len := (r.capturePositions pre).2.1
-  have skip : (nodeAccesses r.context r.input pre).length ≤ (RowEvent.accesses x.prior).length := by
+  have skip : (nodeAccesses r.widths r.context r.input pre).length ≤ (RowEvent.accesses x.prior).length := by
     rw [← len]
     exact lo
   rw [global, List.getElem?_append_right skip, ← len] at atIndex
-  change (leading r.context s.input e ++ operands r.context s.input (callActuals e))[n - s.accesses]? =
+  change (leading r.widths r.context s.input e ++ operands r.widths r.context s.input (callActuals e))[n - s.accesses]? =
     some sa at atIndex
-  by_cases first : n - s.accesses < (leading r.context s.input e).length
+  by_cases first : n - s.accesses < (leading r.widths r.context s.input e).length
   · rw [List.getElem?_append_left first] at atIndex
     rcases leading_kind _ _ atIndex with read | ⟨p, f, args, writes, rfl, index, rfl, take⟩
     · exact .inl (x.advance.read_store (kind.trans read)).symm
@@ -230,7 +232,7 @@ theorem classify (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn,
     have dest : r.ctl.pendingDest = [x.access.place] := by simpa [marked] using matched.1.2
     have consume : x.access.kind = .consume := by simpa [targetAccess, take] using kind
     refine .inr (.inl ⟨?_, marked, dest, p, f, args, writes, rfl, take, taken operand rfl consume⟩)
-    change n + 1 = s.accesses + (resolveAccesses r.context s.input p).length + 1
+    change n + 1 = s.accesses + (resolveAccesses r.widths r.context s.input p).length + 1
     change s.accesses ≤ n at lo
     omega
   · rw [List.getElem?_append_right (Nat.le_of_not_gt first)] at atIndex
@@ -244,29 +246,29 @@ there are no written arguments. -/
 theorem targetAt {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List RowEvent}
     (last : r.node.evs = pre ++ [.update p fn args ws]) (cut : r.boundary pre s prior) :
     let a := r.captures pre
-    let i := a.accesses + (resolveAccesses r.context a.input p).length
+    let i := a.accesses + (resolveAccesses r.widths r.context a.input p).length
     ∃ x : RowAccess r, (RowEvent.accesses x.prior).length = i ∧
       (RowEvent.accesses r.events)[i]? = some x.access ∧
       x.before = s ∧ boundSoFar r.f.act x.prior = boundSoFar r.f.act prior ∧
       x.positionFacts (targetAccess r.context a.input p) := by
   let a := r.captures pre
-  let reads := resolveAccesses r.context a.input p
+  let reads := resolveAccesses r.widths r.context a.input p
   let sa := targetAccess r.context a.input p
-  have len : (nodeAccesses r.context r.input pre).length = a.accesses :=
+  have len : (nodeAccesses r.widths r.context r.input pre).length = a.accesses :=
     (r.capturePositions pre).2.1.symm
-  have seq : nodeAccesses r.context r.input r.node.evs =
-      nodeAccesses r.context r.input pre ++ (reads ++ sa :: operands r.context a.input args) := by
+  have seq : nodeAccesses r.widths r.context r.input r.node.evs =
+      nodeAccesses r.widths r.context r.input pre ++ (reads ++ sa :: operands r.widths r.context a.input args) := by
     have eq := accesses (r := r) last (fn := fn) (ws := ws) rfl
     simpa only [leading, callActuals, List.append_assoc, List.singleton_append] using eq
   obtain ⟨_, count, _, path, _⟩ := cut
   have addr : ∀ i < reads.length, ∃ op,
-      (nodeAccesses r.context r.input r.node.evs)[(RowEvent.accesses prior).length + i]? = some op ∧
+      (nodeAccesses r.widths r.context r.input r.node.evs)[(RowEvent.accesses prior).length + i]? = some op ∧
       op.kind = .read := by
     intro i hi
     refine ⟨reads[i], ?_, RowBinding.resolution_reads _ _ _ (List.getElem_mem hi)⟩
     rw [seq, count, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
       List.getElem?_append_left hi, List.getElem?_eq_getElem hi]
-  have atTarget : (nodeAccesses r.context r.input r.node.evs)[a.accesses + reads.length]? = some sa := by
+  have atTarget : (nodeAccesses r.widths r.context r.input r.node.evs)[a.accesses + reads.length]? = some sa := by
     rw [seq, List.getElem?_append_right (by omega), len, Nat.add_sub_cancel_left,
       List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
@@ -321,7 +323,7 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
     let a := r.captures r.node.evs.dropLast
     ∃ sel t, RowEdit.fresh r.context (r.R.val r.m r.f) r.m.store s (r.R.rootTy r.st.frames s)
         r.f.act (boundSoFar r.f.act prior) p = some sel ∧ dest ∈ sel.places ∧
-      r.snapshot (argumentStart r.context a (.update p fn args ws)) = some t ∧
+      r.snapshot (argumentStart r.widths r.context a (.update p fn args ws)) = some t ∧
       ((targetConsumed r.context p = true ∧ s.get? dest = some (.owned old) ∧ s.put dest none = some t ∧
         ∃ ty, r.b.placeTy r.R.tc p = some ty ∧
           RowEdit.addressTy r.R.tc s (r.R.rootTy r.st.frames s) dest = some ty) ∨
@@ -330,8 +332,8 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
   obtain ⟨x, index, event, before, refs, _, check, _, operand⟩ := targetAt (r := r) last cut
   obtain ⟨sel, _, mem, source, _⟩ := operand p rfl
   rw [before, refs] at source
-  have after : r.snapshot (argumentStart r.context a (.update p fn args ws)) = some x.after := by
-    have hx := (RowPrefix.step x.path x.advance).storeBefore
+  have after : r.snapshot (argumentStart r.widths r.context a (.update p fn args ws)) = some x.after := by
+    have hx := (RowPrefix.step x.path x.advance).storeBefore (point := r.f.point)
     have one := x.advance.one_access
     unfold RowEvent.accesses at one hx
     rw [List.filterMap_append, one, List.length_append, List.length_singleton] at hx
@@ -380,6 +382,47 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
       exact get
     · contradiction
 
+/-- An update whose target's type has copy reads the target, and the value
+stays there until the call. The read is at a place of the target's type, or
+the target names a stored measure. -/
+theorem copiedRead {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List RowEvent}
+    {dest : Place} {old : Owned}
+    (last : r.node.evs = r.node.evs.dropLast ++ [.update p fn args ws])
+    (cut : r.boundary r.node.evs.dropLast s prior)
+    (selected : resolvePlace r.R.tc r.b (r.R.val r.m r.f) r.store r.f.act p = some (.one dest))
+    (matched : updateMatches r.context (r.R.val r.m r.f) r.store r.f.act r.input
+      (stateBeforeLast r.context r.input r.node.evs) r.node.evs r.events p [dest] old = true)
+    (read : targetConsumed r.context p = false) :
+    r.store.get? dest = some (.owned old) ∧
+      ((∃ i, p.steps.getLast? = some (.measure i)) ∨
+        ∃ ty, r.b.placeTy r.R.tc p = some ty ∧
+          RowEdit.selectionPlaced r.R.tc s (r.R.rootTy r.st.frames s) ty (.one dest) = true) := by
+  obtain ⟨x, _, event, before, _, _, check, _, operand⟩ := targetAt (r := r) last cut
+  obtain ⟨_, _, _, _, typed⟩ := operand p rfl
+  have chosen : resolvePlace r.context.tc r.context.body (r.R.val r.m r.f) r.store r.f.act p =
+      some (.one dest) := selected
+  simp only [updateMatches, chosen, beq_self_eq_true, Bool.true_and] at matched
+  simp only [accessMatches, targetAccess, Bool.and_eq_true, beq_iff_eq] at check
+  have kind : x.access.kind = .read := by simpa [read] using check.1.1.1
+  have initial : stateBeforeLast r.context r.input r.node.evs = (r.captures r.node.evs.dropLast).input :=
+    (r.capturePositions r.node.evs.dropLast).2.2.1.symm
+  have count := (r.capturePositions r.node.evs.dropLast).2.1
+  simp only [read, Bool.false_eq_true, ↓reduceIte, initial, ← count] at matched
+  split at matched
+  · rename_i access value found get
+    have eq := Option.some.inj (found.symm.trans event)
+    subst access
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at matched
+    refine ⟨by rw [matched.2]; exact get, ?_⟩
+    have isRead : (x.access.kind == .read) = true := by rw [kind]; rfl
+    simp only [RowEdit.editTyped, isRead, ↓reduceIte, matched.1.2, before] at typed
+    split at typed
+    · rename_i i measure
+      exact .inl ⟨i, measure⟩
+    · obtain ⟨ty, type, placed⟩ := any_witness typed
+      exact .inr ⟨ty, type, placed⟩
+  · contradiction
+
 /-- Compare the operand that was actually read or taken. The control
 has already checked its exact single destination. Membership in the
 checked selection at the earlier cut suffices for both comparisons. -/
@@ -416,7 +459,7 @@ theorem selectedTake {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
       (stateBeforeLast d.context d.input d.node.evs) = true)
     (ready : FirstEvent.Ready d.context (stateBeforeLast d.context d.input d.node.evs) p)
     (index : (RowEvent.accesses x.prior).length + 1 =
-      argumentStart d.context (d.captures d.node.evs.dropLast) (.update p fn args ws))
+      argumentStart d.widths d.context (d.captures d.node.evs.dropLast) (.update p fn args ws))
     (taken : Taken x p) :
     ∃ l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p, ∃ sel : Sel,
       x.access.place ∈ sel.places ∧ RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by

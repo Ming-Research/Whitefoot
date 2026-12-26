@@ -12,23 +12,39 @@
 //! cited id mapped through the rule map, since the compiler cites the active
 //! specification's ids and a target cites the draft's. A rule the draft
 //! defines and the active specification does not, which the compiler cites
-//! only under the draft's rules, is compared as itself. A `run` target is
-//! compared as acceptance, since lowering does not change before the switch.
+//! only under the draft's rules, is compared as itself. A `run` target whose
+//! program makes a map with `map_new`, or names a cancellation state with
+//! `cancel_state`, is built under the draft's rules, sequentially and with the
+//! `--par` lowering, and run, and each exit status is compared: the draft lowers
+//! maps its own way, and it relates the targets of a statement that names a
+//! cancellation state by rules of its own [SHARE-2]. Every other `run` target is
+//! compared as acceptance: its draft lowering is the active one, which the walk
+//! runs.
 //! A stop as unsupported under the draft's rules is counted and listed and
 //! fails nothing until the switch, which needs the count to be zero.
+//!
+//! Two more reports are counted, listed and fail nothing. A rejection that
+//! meets its target only through the rule map, the compiler citing another id
+//! than the target's, does not show that the draft's own rule rejects: the
+//! list says which entries' rule is still unanswered. And each ready line of
+//! `tests/conformance/next/ready/` is judged too, so that one whose target the
+//! draft's rules now reach is listed to move into the ledger; the map gives
+//! such a target only where the cited id has that one destination.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use whitefoot::{
-    CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure, RuleSet, SourceInput,
-    check_module_entry_under, check_module_program_under, check_under, discover_module_sources,
-    form_module_program_graph,
+    CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure, OverlapLowering, RuleSet,
+    SourceInput, check_module_entry_under, check_module_program_under, check_under,
+    compile_with_overlap_under, discover_module_sources, form_module_program_graph,
 };
 
 use super::super::corpus::{self, DiagnosticCoordinate, Expectation, Span, Verdict};
 use super::super::json::{self, Value};
-use super::failure_verdict;
+use super::{execute, failure_verdict};
+use crate::support::sanitized;
 
 /// Each active rule id's destinations in the draft: the distinct `new` of its
 /// rows that do not retire, a `keep` row's being the id itself
@@ -53,6 +69,9 @@ struct Report {
     judged: usize,
     failures: Vec<String>,
     unsupported: Vec<String>,
+    /// The entries whose rejection meets its target only through the rule map:
+    /// the compiler cited another id than the target's.
+    mapped_only: Vec<String>,
 }
 
 fn repository() -> PathBuf {
@@ -202,9 +221,10 @@ fn entries_of(text: &str) -> Result<Vec<Entry>, String> {
         .collect()
 }
 
-/// Every entry of `tests/conformance/next/ledger/`, sorted by id.
-fn ledger() -> Vec<Entry> {
-    let directory = corpus::corpus_directory().join("next").join("ledger");
+/// Every line of the directory `part` of `tests/conformance/next/`, sorted by
+/// id: `ledger`, or `ready`, whose lines have the ledger's form.
+fn lines_of(part: &str) -> Vec<Entry> {
+    let directory = corpus::corpus_directory().join("next").join(part);
     let mut entries = Vec::new();
     for path in files_with_extension(&directory, "jsonl") {
         let text = std::fs::read_to_string(&path)
@@ -226,6 +246,7 @@ fn matched(target: &Expectation, span: Option<Span>, reached: &Verdict, map: &Ru
     };
     let verdict = match (target, reached) {
         (Expectation::Accept | Expectation::Run(_), Verdict::Accept) => true,
+        (Expectation::Run(status), Verdict::Run(reached)) => status == reached,
         (Expectation::Reject(rule), Verdict::Reject(reached)) => {
             reached.len() == 1 && cites(reached[0].rule.as_ref(), rule)
         }
@@ -255,6 +276,27 @@ fn matched(target: &Expectation, span: Option<Span>, reached: &Verdict, map: &Ru
         })
 }
 
+/// The pairs of a cited id and the target's in which they differ, of a
+/// rejection that meets `target`.
+fn cited_otherwise(target: &Expectation, reached: &Verdict) -> Vec<(String, String)> {
+    let wanted = match target {
+        Expectation::Reject(rule) => vec![rule],
+        Expectation::RejectDiagnostics(expected) => {
+            expected.iter().map(|expected| &expected.rule).collect()
+        }
+        _ => return Vec::new(),
+    };
+    let Verdict::Reject(reached) = reached else {
+        return Vec::new();
+    };
+    reached
+        .iter()
+        .zip(wanted)
+        .filter_map(|(reached, wanted)| Some((reached.rule.clone()?, wanted.clone())))
+        .filter(|(cited, wanted)| cited != wanted)
+        .collect()
+}
+
 /// Judges each entry with a target by the verdict `reach` gives it, printing
 /// one `entry <id>` line for each; a removed entry runs nothing.
 fn judge(entries: &[&Entry], map: &RuleMap, reach: impl Fn(&Entry) -> Verdict) -> Report {
@@ -272,6 +314,13 @@ fn judge(entries: &[&Entry], map: &RuleMap, reach: impl Fn(&Entry) -> Verdict) -
                 .push(format!("  {} reached {reached:?}", entry.id));
         } else if matched(target, *span, &reached, map) {
             println!("entry {} ok", entry.id);
+            for (cited, wanted) in cited_otherwise(target, &reached) {
+                report.mapped_only.push(format!(
+                    "  {} cites {cited} for {wanted} (destinations: {})",
+                    entry.id,
+                    map[&cited].len()
+                ));
+            }
         } else {
             println!("entry {} FAILED", entry.id);
             report.failures.push(format!(
@@ -283,6 +332,29 @@ fn judge(entries: &[&Entry], map: &RuleMap, reach: impl Fn(&Entry) -> Verdict) -
     report
 }
 
+/// The ready lines whose target `reach` now gives: met as an entry's is, but
+/// with no cited id that has another destination than the target, since such a
+/// citation does not say that the target's rule is the one that rejected.
+fn reached_ready_lines(
+    lines: &[&Entry],
+    map: &RuleMap,
+    reach: impl Fn(&Entry) -> Verdict,
+) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|line| {
+            line.target.as_ref().is_some_and(|(target, span)| {
+                let reached = reach(line);
+                matched(target, *span, &reached, map)
+                    && cited_otherwise(target, &reached)
+                        .iter()
+                        .all(|(cited, _)| map[cited].len() == 1)
+            })
+        })
+        .map(|line| line.id.clone())
+        .collect()
+}
+
 /// An entry's source verdict under the draft's rules.
 fn reach_under_draft(entry: &Entry) -> Verdict {
     let directory = if entry.new_case {
@@ -290,10 +362,47 @@ fn reach_under_draft(entry: &Entry) -> Verdict {
     } else {
         corpus::corpus_directory().join("cases")
     };
-    match check_under_draft(&directory, &entry.id) {
-        Ok(()) => Verdict::Accept,
-        Err(failure) => failure_verdict(&failure),
+    if let Err(failure) = check_under_draft(&directory, &entry.id) {
+        return failure_verdict(&failure);
     }
+    match &entry.target {
+        Some((Expectation::Run(_), _)) => run_under_draft(&directory, &entry.id),
+        _ => Verdict::Accept,
+    }
+}
+
+/// The exit status of the case `id` in `directory`, built under the draft's
+/// rules, where its program makes a map or names a cancellation state;
+/// acceptance for any other.
+/// The sequential and the parallel build must reach one status.
+fn run_under_draft(directory: &Path, id: &str) -> Verdict {
+    let Ok(source) = std::fs::read(directory.join(format!("{id}.wf"))) else {
+        return Verdict::Accept;
+    };
+    let text = String::from_utf8_lossy(&source);
+    if !["= map_new::<", "::cancel_state("].iter().any(|form| text.contains(form)) {
+        return Verdict::Accept;
+    }
+    let logical = format!("{id}.wf");
+    let inputs = [SourceInput::new(&logical, &source)];
+    let run = |overlap| {
+        match compile_with_overlap_under(&inputs, CompilerLimits::default(), overlap, RuleSet::Draft) {
+            Ok(module) => execute(&sanitized(module), None),
+            // The case is accepted, so a stop here is no source verdict.
+            Err(failure) => Verdict::Stopped(format!("the {overlap:?} build failed: {failure}")),
+        }
+    };
+    let sequential = run(OverlapLowering::Off);
+    if !matches!(sequential, Verdict::Run(_)) {
+        return sequential;
+    }
+    let parallel = run(OverlapLowering::OnWithCallGrain);
+    if parallel != sequential {
+        return Verdict::Stopped(format!(
+            "the --par build reached {parallel:?}, the ordinary build {sequential:?}"
+        ));
+    }
+    sequential
 }
 
 /// The source check of the case `id` in `directory` under the draft's rules:
@@ -354,9 +463,10 @@ fn named_entries() -> Option<Vec<String>> {
 /// (`.github/junit.py` reads these lines): that it started, what it said, and
 /// its verdict as a test named `ledger/<id>`, with the seconds the judging
 /// took (none for an entry with no target, which runs nothing). An entry the
-/// draft's rules cannot yet judge passes with what it said, as the ledger's
-/// whole walk lists it and fails nothing until the switch; an id no entry has
-/// is said and is no test.
+/// draft's rules cannot yet judge is `ignored`, so that its result reads as
+/// skipped with what it said and not as its target reached; it fails nothing,
+/// as the ledger's whole walk lists it and fails nothing until the switch. An
+/// id no entry has is said and is no test.
 fn judge_named(
     entries: &[Entry],
     map: &RuleMap,
@@ -383,18 +493,31 @@ fn judge_named(
                 line.trim().trim_start_matches(entry.id.as_str())
             ));
         }
+        for line in &report.mapped_only {
+            say(format!(
+                "case ledger/{name} said the draft's own rule has not answered:{}",
+                line.trim().trim_start_matches(entry.id.as_str())
+            ));
+        }
         if report.judged == 0 {
             say(format!(
                 "case ledger/{name} said has no target: a removed case runs nothing"
             ));
         }
-        let word = if report.failures.is_empty() { "ok" } else { "FAILED" };
+        let word = if !report.failures.is_empty() {
+            "FAILED"
+        } else if !report.unsupported.is_empty() {
+            "ignored"
+        } else {
+            "ok"
+        };
         // A removed entry runs nothing, so it has no seconds.
         let took = (report.judged > 0).then_some(took);
         say(corpus::result_line(&format!("ledger/{name}"), word, took));
         whole.judged += report.judged;
         whole.failures.extend(report.failures);
         whole.unsupported.extend(report.unsupported);
+        whole.mapped_only.extend(report.mapped_only);
     }
     whole
 }
@@ -405,7 +528,7 @@ fn judge_named(
 /// (`WHITEFOOT_LEDGER_ENTRIES`) it judges only those.
 #[test]
 fn the_ledger_reaches_its_target_under_the_draft_rules() {
-    let entries = ledger();
+    let entries = lines_of("ledger");
     let map = rule_map();
     if let Some(names) = named_entries() {
         let report = judge_named(
@@ -425,21 +548,59 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
     }
     let selected = corpus::shard(entries.iter());
     let report = judge(&selected, &map, reach_under_draft);
+    let ready = lines_of("ready");
+    let ready = corpus::shard(ready.iter());
+    let reached = reached_ready_lines(&ready, &map, reach_under_draft);
     for line in report.failures.iter().chain(&report.unsupported) {
         println!("{line}");
     }
-    println!(
-        "verdict ledger: {} entries with a target judged, {} failed, {} unsupported under the draft's rules",
+    // Written past libtest's capture, so that a passing run's log holds the two
+    // lists and the counts too.
+    let mut said = "rejections whose target only the rule map gives, so that the draft's own rule has not answered:\n".to_owned();
+    for line in &report.mapped_only {
+        said.push_str(&format!("{line}\n"));
+    }
+    said.push_str("ready lines whose target the draft's rules now reach:\n");
+    for id in &reached {
+        said.push_str(&format!("  {id}\n"));
+    }
+    said.push_str(&format!(
+        "verdict ledger: {} entries with a target judged, {} failed, {} unsupported under the draft's rules, \
+         {} met only through the rule map; {} of {} ready lines reached\n",
         report.judged,
         report.failures.len(),
-        report.unsupported.len()
-    );
+        report.unsupported.len(),
+        report.mapped_only.len(),
+        reached.len(),
+        ready.len()
+    ));
+    std::io::stderr()
+        .write_all(said.as_bytes())
+        .expect("write the ledger's report");
     assert!(
         report.failures.is_empty(),
         "{} ledger entries miss their target under the draft's rules\n{}",
         report.failures.len(),
         report.failures.join("\n")
     );
+}
+
+/// A map program is run and held to the exit status its target names.
+#[test]
+fn a_map_program_with_another_exit_status_misses_its_target() {
+    let entries = lines_of("ledger");
+    let mut entry = entries
+        .into_iter()
+        .find(|entry| entry.id == "share-pos-map-as-the-state-one-object")
+        .expect("the ledger has the case");
+    let map = rule_map();
+    assert_eq!(entry.target, Some((Expectation::Run(6), None)));
+    let report = judge(&[&entry], &map, reach_under_draft);
+    assert!(report.failures.is_empty(), "{report:?}");
+    entry.target = Some((Expectation::Run(5), None));
+    let report = judge(&[&entry], &map, reach_under_draft);
+    assert_eq!(report.failures.len(), 1, "{report:?}");
+    assert!(report.failures[0].contains("reached Run(6)"), "{report:?}");
 }
 
 const FIXTURE_MAP: &str = "old\tpart\tdisposition\tnew\titem\tnote
@@ -519,8 +680,62 @@ fn ledger_entries_are_held_to_their_targets_under_mapped_rules() {
     assert_eq!(failed, ["differs", "retired-cite"], "{report:?}");
     assert_eq!(report.unsupported.len(), 1, "{report:?}");
     assert!(report.unsupported[0].contains("gap"), "{report:?}");
+    // The entries another id's citation meets are listed; one that misses its
+    // target is a failure only.
+    assert_eq!(
+        report.mapped_only,
+        [
+            "  merged cites OLD-2 for KEEP-1 (destinations: 1)",
+            "  split cites SPLIT-3 for RIGHT-3 (destinations: 2)",
+        ],
+        "{report:?}"
+    );
     assert!(entries_of(r#"{"id":"both","target":{"kind":"accept"},"removed":true,"class":"tightened","why":"w"}"#).is_err());
     assert!(entries_of(r#"{"id":"neither","class":"tightened","why":"w"}"#).is_err());
+}
+
+/// An entry whose target the compiler cites by the target's own id is met by
+/// the draft's rule and is not listed as met through the map; a ready line is
+/// listed as reached when it is met so, when its cited id has the target as
+/// its one destination, or when it accepts, and not when it misses, stops as
+/// unsupported or is met by one of several destinations.
+#[test]
+fn a_ready_line_is_reached_only_where_the_citation_says_which_rule_rejected() {
+    let map = rule_map_of(FIXTURE_MAP).expect("the fixture map reads");
+    let line = |id: &str, target: &str| {
+        format!(
+            r#"{{"id":"{id}","target":{target},"class":"new-case","why":"w","waits":"w"}}"#
+        )
+    };
+    let lines = entries_of(
+        &[
+            line("own-id", r#"{"kind":"reject","rule":"KEEP-1"}"#),
+            line("one-destination", r#"{"kind":"reject","rule":"KEEP-1"}"#),
+            line("two-destinations", r#"{"kind":"reject","rule":"RIGHT-3"}"#),
+            line("accepts", r#"{"kind":"accept"}"#),
+            line("misses", r#"{"kind":"accept"}"#),
+            line("stops", r#"{"kind":"accept"}"#),
+            r#"{"id":"gone","removed":true,"replaced_by":[],"class":"capability-retired","why":"w","waits":"w"}"#
+                .to_owned(),
+        ]
+        .join("\n"),
+    )
+    .expect("the fixture lines read");
+    let reach = |line: &Entry| match line.id.as_str() {
+        "own-id" | "misses" => reject("KEEP-1"),
+        "one-destination" => reject("OLD-2"),
+        "two-destinations" => reject("SPLIT-3"),
+        "accepts" => Verdict::Accept,
+        "stops" => Verdict::Unsupported("a capability the draft's front end lacks".to_owned()),
+        other => panic!("line {other} is judged though it names no target"),
+    };
+    let all = lines.iter().collect::<Vec<_>>();
+    assert_eq!(
+        reached_ready_lines(&all, &map, reach),
+        ["own-id", "one-destination", "accepts"]
+    );
+    let report = judge(&all[..1], &map, reach);
+    assert!(report.failures.is_empty() && report.mapped_only.is_empty(), "{report:?}");
 }
 
 /// A rule only the draft defines is compared as itself, while an id of
@@ -602,13 +817,20 @@ fn named_ledger_entries_are_judged_alone_and_said_by_name() {
         );
     };
     assert_eq!(tests.len(), 4, "{said:#?}");
-    ends_in_seconds(tests[0], "test ledger/gap ... ok");
+    ends_in_seconds(tests[0], "test ledger/gap ... ignored");
     ends_in_seconds(tests[1], "test ledger/merged ... ok");
     ends_in_seconds(tests[2], "test ledger/differs ... FAILED");
     assert_eq!(tests[3], "test ledger/gone ... ok", "{said:#?}");
     assert_eq!(said[0], "case ledger/gap started", "{said:#?}");
     assert!(
         said.iter().any(|line| line.starts_with("case ledger/gap said unsupported")),
+        "{said:#?}"
+    );
+    assert!(
+        said.contains(
+            &"case ledger/merged said the draft's own rule has not answered: cites OLD-2 for KEEP-1 (destinations: 1)"
+                .to_owned()
+        ),
         "{said:#?}"
     );
     assert!(

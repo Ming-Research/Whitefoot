@@ -19,11 +19,18 @@ use crate::{DeclarationId, NodePath, Production};
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
 use super::super::number::Num;
 use super::super::state::truth_tag;
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear, Meaning,
-    NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
-    Written, WrittenComparison, bound, compare, equality_parts,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, FormationFailure, Formed, Limit,
+    Linear, Meaning, NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Refusal, Relation, Root, SelectedRow, Shared, Step, Sum, Version, Written, WrittenComparison,
+    bound, compare, equality_parts,
 };
+
+/// The expression nodes a relation, or one part of a range clause, is formed
+/// over at most, its definitions substituted [REL-2].
+pub(super) const NODES: usize = 4096;
 
 /// What a site supplies to formation.
 pub(crate) trait Env {
@@ -57,16 +64,25 @@ pub(crate) trait Env {
     /// The integer the named const `declaration` holds at the end of the
     /// field path `fields` [CONST-2]; `None` where it holds none there.
     fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num>;
+
+    /// The name a const generic is declared with.
+    fn const_generic_name(&self, declaration: DeclarationId) -> Option<String>;
+
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
     /// Whether `ty` is the argument of a type parameter at a concrete
     /// instance of the relation's function [REL-3].
     fn argument(&self, ty: CheckedType) -> bool;
-    /// Whether a truth value written alone states a relation, true where it
-    /// is `True`: the active rules admit one [FN-8], and the draft's name its
-    /// variant with `is` [REL-2].
+    /// Whether a truth value and a relation may stand for each other: a
+    /// truth value written alone states a relation, true where it is `True`,
+    /// and `==` compares a relation. The active rules admit both [FN-8]; the
+    /// draft's name a truth value's variant with `is` and compare values
+    /// alone [REL-1, REL-2].
     fn admits_bare_truth(&self) -> bool;
+    /// Whether a relation is held to [`NODES`] expression nodes, as the
+    /// draft's rules hold it [REL-2].
+    fn limits_nodes(&self) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
     /// What a call in a relation denotes, over operands of the formed types
@@ -85,9 +101,28 @@ pub(crate) enum Unanswered {
     /// A rule the draft defines before REL-5 rejects the form at this node
     /// [DIAG-4].
     Preceded(&'static str),
+    /// An operation's operands or written type arguments meet no row of its
+    /// family [OP-7].
+    Untyped(Untyped),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
+}
+
+/// How an operation as written meets no row of its family [OP-7].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Untyped {
+    /// Too few operands, or types no row takes.
+    Row,
+    /// An operand beyond the row's, at this position.
+    Extra(usize),
+    /// The operand at `position` has the type `found` where the row takes
+    /// `expected`.
+    Operand {
+        position: usize,
+        expected: CheckedType,
+        found: CheckedType,
+    },
 }
 
 impl From<Refusal> for Unanswered {
@@ -150,8 +185,11 @@ pub(crate) enum StepForm {
 
 /// What a call or an infix operation denotes in a relation.
 pub(crate) enum CallForm {
-    /// A conversion every value survives unchanged, which stands for its
-    /// operand at the destination type.
+    /// A conversion every value survives unchanged, within one type or into a
+    /// wider one. An integer's stands for its operand at the destination type
+    /// everywhere but in a row's operand, where it is a row like any other
+    /// [REL-2]. A float's is that row everywhere, since no result fact makes
+    /// it its operand [OP-17].
     Widening(CheckedType),
     /// A domain query's row, whose atom states its operands' domain.
     Domain(SelectedRow),
@@ -218,6 +256,9 @@ pub(crate) fn form_with_text(
     if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
+    if let Formed::Plain(relation) = &formed {
+        former.note_applications(relation).map_err(|failure| failure.at(env.tree(), node))?;
+    }
     *text = WrittenText {
         type_bound: former.written_bound.map(Box::new),
         reads: former.reads,
@@ -261,6 +302,8 @@ impl Arguments {
 pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, FormationFailure> {
     let mut former = Former::new(env);
     former.read_checks = Some(Vec::new());
+    // A step's values are no relation.
+    former.nodes = None;
     let values = atoms
         .iter()
         .map(|&node| {
@@ -273,6 +316,12 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
         values,
         checks: former.read_checks.expect("forming named arguments"),
     })
+}
+
+/// Why the `define` expression at `node` has no value a relation can name;
+/// `None` where it has one.
+pub(crate) fn value_failure(node: NodeId, env: &dyn Env) -> Option<FormationFailure> {
+    Former::new(env).define(node, &[]).err().map(|failure| failure.at(env.tree(), node))
 }
 
 /// The comparison a step writes at `node`, `affine_expr compare_op
@@ -295,6 +344,7 @@ enum FailureKind {
     Pending(Box<super::PendingRead>),
     Refused(Refusal),
     Preceded(&'static str),
+    Untyped(Option<(CheckedType, CheckedType)>),
     Unsupported(Limit),
     Malformed,
 }
@@ -331,9 +381,23 @@ impl Failure {
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
                 Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
+                Unanswered::Untyped(Untyped::Operand { expected, found, .. }) => {
+                    FailureKind::Untyped(Some((expected, found)))
+                }
+                Unanswered::Untyped(Untyped::Row | Untyped::Extra(_)) => FailureKind::Untyped(None),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
+    }
+    /// The environment's answer for the operation at `node` over the
+    /// operands `written`, at the operand it is about where it is about one.
+    fn unselected(node: NodeId, written: &[NodeId], answer: Unanswered) -> Self {
+        let position = match answer {
+            Unanswered::Untyped(Untyped::Extra(position) | Untyped::Operand { position, .. }) => Some(position),
+            _ => None,
+        };
+        let at = position.and_then(|position| written.get(position)).copied().unwrap_or(node);
+        Self::unanswered(at, answer)
     }
     fn at(self, tree: &SyntaxView<'_>, fallback: NodeId) -> FormationFailure {
         let node = tree
@@ -347,6 +411,7 @@ impl Failure {
             FailureKind::Pending(read) => FormationFailure::Pending(read),
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
             FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
+            FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
@@ -427,11 +492,29 @@ impl Variants {
 
 struct Former<'env> {
     env: &'env dyn Env,
+    /// Each operation applied so far, by [`Shared::address`], with the call or
+    /// infix expression that writes it.
+    applications: HashMap<usize, (Shared<Application>, NodeId)>,
     /// Each range binder's position, and the integer type its range gives it.
     binders: HashMap<DeclarationId, (u32, CheckedType)>,
     domain: DomainSide,
     /// The `define`s being expanded, innermost last.
     defines: Vec<NodeId>,
+    /// The value of each `define` formed so far with the suffixes its use
+    /// wrote, and whether that use is in a row's operand, whose value is
+    /// another than the relation's: so each is formed at most twice however
+    /// often it is named. What forming one records, the reads, names and
+    /// subscripts it meets, is recorded once by the first use. Emptied where
+    /// a range endpoint or a range relation begins, which record their own.
+    /// Beside each value are the nodes it stands for, which every use outside
+    /// an operand counts [REL-2].
+    defined: HashMap<(NodeId, Vec<NodeId>, bool), (Value, usize)>,
+    /// Whether a row's operand is being formed: the value the program has
+    /// where it computes what is written, each `+`, `-`, `*` and conversion a
+    /// row of its own and each subscript below it such a value too, since two
+    /// applications of a row are one value where their operands are one
+    /// [STATE-3]. Elsewhere those are the integers of the relation [REL-2].
+    in_operand: bool,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
     /// Whether that is a conclusion.
@@ -454,15 +537,21 @@ struct Former<'env> {
     reads: Vec<(Read, String)>,
     names: Vec<(String, Meaning)>,
     subscripts: Vec<Subscript>,
+    /// The expression nodes formed so far of the relation or the part of a
+    /// range clause being formed, where they are limited [REL-2].
+    nodes: Option<usize>,
 }
 
 impl<'env> Former<'env> {
     fn new(env: &'env dyn Env) -> Self {
         Self {
             env,
+            applications: HashMap::new(),
             binders: HashMap::new(),
             domain: env.domain_side(),
             defines: Vec::new(),
+            defined: HashMap::new(),
+            in_operand: false,
             in_range_relation: false,
             in_conclusion: false,
             range_reads: Vec::new(),
@@ -474,6 +563,7 @@ impl<'env> Former<'env> {
             reads: Vec::new(),
             names: Vec::new(),
             subscripts: Vec::new(),
+            nodes: env.limits_nodes().then_some(0),
         }
     }
 
@@ -512,6 +602,31 @@ impl<'env> Former<'env> {
 impl Former<'_> {
     fn tree(&self) -> &SyntaxView<'_> {
         self.env.tree()
+    }
+
+    /// Counts one expression node, written at `node` [REL-2]: a literal, a
+    /// name other than a definition's, `entry`, a step, an operation applied
+    /// to its operands, a comparison, a variant atom and `unchanged` are one
+    /// each, and parentheses and a definition's name are none.
+    fn count(&mut self, node: NodeId) -> Formation<()> {
+        self.count_all(node, 1)
+    }
+
+    /// Counts the `added` nodes that what is written at `node` stands for.
+    fn count_all(&mut self, node: NodeId, added: usize) -> Formation<()> {
+        if let Some(nodes) = &mut self.nodes {
+            *nodes += added;
+            if *nodes > NODES {
+                return Err(Failure::refused(node, Refusal::TooManyNodes));
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts the count of the next part of a range clause: each end of a
+    /// range, each guard and each conclusion is counted on its own.
+    fn count_afresh(&mut self) {
+        self.nodes = self.nodes.map(|_| 0);
     }
 
     fn formed(&mut self, node: NodeId) -> Formation<Formed<Read>> {
@@ -558,6 +673,7 @@ impl Former<'_> {
         let written = self.written(operator)?;
         let left = self.expression(*left)?;
         let right = self.expression(*right)?;
+        self.count(node)?;
         if (self.binder.is_some() || self.in_range_relation)
             && let (Value::Integer(a, _), Value::Integer(b, _)) = (&left, &right)
         {
@@ -625,11 +741,10 @@ impl Former<'_> {
     }
 
     /// The relation the form at `node` states as a clause or as a truth
-    /// row's operand: a relation, a row's truth result or, where a bare truth
-    /// value is admitted, a read of a `Bool` value.
+    /// row's operand: a relation or, where a bare truth value is admitted, a
+    /// `Bool` value.
     fn stated(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
-        let bare = matches!(&value, Value::Place(read, CheckedType::Bool) if !matches!(read.root, Root::Apply(_)));
-        if bare && !self.env.admits_bare_truth() {
+        if matches!(value, Value::Place(_, CheckedType::Bool)) && !self.env.admits_bare_truth() {
             return Err(Failure::refused(node, Refusal::BareTruth));
         }
         self.truth(node, value)
@@ -657,6 +772,7 @@ impl Former<'_> {
         let Some(place) = place else {
             return Err(Failure::refused(node, Refusal::NoTwoVersions));
         };
+        self.count(node)?;
         let exit = match self.place(place, &[])? {
             Value::Place(read, _) => read,
             Value::Integer(sum, _) => match sum.as_single_term() {
@@ -793,6 +909,8 @@ impl Former<'_> {
         scope: usize,
         endpoints: &mut Vec<Endpoint<Read>>,
     ) -> Formation<(Sum<Read>, CheckedType)> {
+        self.count_afresh();
+        self.defined.clear();
         self.read_checks = Some(Vec::new());
         let value = self.atom(node)?;
         let checks = self.read_checks.take().expect("an endpoint cannot contain a range clause");
@@ -811,6 +929,8 @@ impl Former<'_> {
         node: NodeId,
         is_guard: bool,
     ) -> Formation<(Vec<Relation<Read>>, Variants)> {
+        self.count_afresh();
+        self.defined.clear();
         self.in_range_relation = true;
         self.in_conclusion = !is_guard;
         self.variants = Variants::default();
@@ -832,6 +952,7 @@ impl Former<'_> {
                 .first_child_with(node, Production::AffineExpr)?
                 .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
             let value = self.expression(expression)?;
+            self.count(node)?;
             let negated = self.tree().has_fixed(variant, FixedTerminal::Not)?;
             let (relation, key, number) = self.variant_relation(node, value, variant, negated)?;
             if is_guard {
@@ -911,17 +1032,16 @@ impl Former<'_> {
                     return Err(Failure::refused(node, Refusal::NotAnInteger));
                 }
                 let parts = match (&left, &right) {
+                    (Value::Relation(_), _) | (_, Value::Relation(_)) if !self.env.admits_bare_truth() => {
+                        return Err(Failure::refused(node, Refusal::RelationAsValue));
+                    }
                     // A Bool formed as a relation has no tag to read, so two
                     // Bools are equal where both hold or neither does.
                     (Value::Relation(_), _) | (_, Value::Relation(_)) => {
                         let left = self.truth(node, left)?;
                         let right = self.truth(node, right)?;
-                        let neither = Relation::And(vec![
-                            Relation::Not(Box::new(left.clone())),
-                            Relation::Not(Box::new(right.clone())),
-                        ]);
                         vec![Part {
-                            relation: Relation::Or(vec![Relation::And(vec![left, right]), neither]),
+                            relation: Relation::Not(Box::new(Relation::xor(left, right))),
                             guards: Vec::new(),
                         }]
                     }
@@ -1030,9 +1150,30 @@ impl Former<'_> {
             };
             let term = self.term(pair[1])?;
             let (term, _) = self.integer_value(pair[1], term)?;
-            sum.add_scaled(&term, &sign);
+            self.count(node)?;
+            sum = self.added(sum, &term, &sign, ty);
         }
         Ok(Value::Integer(sum, ty))
+    }
+
+    /// `left + sign * right` at the type `ty`.
+    fn added(&self, mut left: Sum<Read>, right: &Sum<Read>, sign: &Num, ty: CheckedType) -> Sum<Read> {
+        if self.in_operand {
+            let family = if sign.is_negative() { "-" } else { "+" };
+            return applied_row(family, vec![ty], &[&left, right]);
+        }
+        left.add_scaled(right, sign);
+        left
+    }
+
+    /// `left * right` at the type `ty`, as [`product`] admits it; an
+    /// operand's was admitted when the relation's own value was formed, where
+    /// a constant a `define` computes is still one.
+    fn multiplied(&self, node: NodeId, left: &Sum<Read>, right: &Sum<Read>, ty: CheckedType) -> Formation<Sum<Read>> {
+        if self.in_operand {
+            return Ok(applied_row("*", vec![ty], &[left, right]));
+        }
+        product(node, left, right)
     }
 
     fn integer_value(
@@ -1057,7 +1198,8 @@ impl Former<'_> {
                 let (left, ty) = self.integer_value(node, left)?;
                 let right = self.factor(*right)?;
                 let (right, _) = self.integer_value(node, right)?;
-                Ok(Value::Integer(product(node, &left, &right)?, ty))
+                self.count(node)?;
+                Ok(Value::Integer(self.multiplied(node, &left, &right, ty)?, ty))
             }
             _ => Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
         }
@@ -1086,6 +1228,7 @@ impl Former<'_> {
             .tree()
             .direct_token_with(node, TerminalPredicate::Literal)?
         {
+            self.count(node)?;
             return match self
                 .env
                 .literal(node, literal)
@@ -1124,7 +1267,8 @@ impl Former<'_> {
         let form = self
             .env
             .call(node, &types)
-            .map_err(|answer| Failure::unanswered(node, answer))?;
+            .map_err(|answer| Failure::unselected(node, &atoms, answer))?;
+        let operands = self.row_operands(&form, &atoms, operands)?;
         self.applied(node, form, &atoms, operands)
     }
 
@@ -1141,8 +1285,39 @@ impl Former<'_> {
         let form = self
             .env
             .infix(operator, &types)
-            .map_err(|answer| Failure::unanswered(node, answer))?;
+            .map_err(|answer| Failure::unselected(node, written, answer))?;
+        let operands = self.row_operands(&form, written, operands)?;
         self.applied(node, form, written, operands)
+    }
+
+    /// The operands `form` takes: `operands`, or for a row's application, a
+    /// float's conversion within its type among them, the values of the atoms
+    /// `written` as operands. What their formation owes and selects was
+    /// recorded, and their nodes counted, when `operands` were formed; only the
+    /// texts of their reads are kept again, an operand's being its own.
+    fn row_operands(&mut self, form: &CallForm, written: &[NodeId], operands: Vec<Value>) -> Formation<Vec<Value>> {
+        let applies = match form {
+            CallForm::Apply { .. } => true,
+            CallForm::Widening(_) => !operands.iter().all(|operand| matches!(operand, Value::Integer(..))),
+            CallForm::Domain(_) | CallForm::Connective(_) => false,
+        };
+        if self.in_operand || !applies {
+            return Ok(operands);
+        }
+        let range_reads = std::mem::take(&mut self.range_reads);
+        let read_checks = std::mem::take(&mut self.read_checks);
+        let variants = std::mem::take(&mut self.variants);
+        let subscripts = std::mem::take(&mut self.subscripts);
+        let nodes = self.nodes.take();
+        self.in_operand = true;
+        let formed = written.iter().map(|atom| self.atom(*atom)).collect();
+        self.in_operand = false;
+        self.range_reads = range_reads;
+        self.read_checks = read_checks;
+        self.variants = variants;
+        self.subscripts = subscripts;
+        self.nodes = nodes;
+        formed
     }
 
     /// The value `form` denotes over `operands`, written at `written`.
@@ -1153,10 +1328,14 @@ impl Former<'_> {
         written: &[NodeId],
         operands: Vec<Value>,
     ) -> Formation<Value> {
+        self.count(node)?;
         match form {
             CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
-                Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, ty)),
-                Ok([operand]) => Ok(operand),
+                Ok([Value::Integer(sum, _)]) if !self.in_operand => Ok(Value::Integer(sum, ty)),
+                Ok([operand]) => {
+                    let row = SelectedRow { family: "cvt", types: vec![operand.ty(), ty] };
+                    self.application(node, row, vec![operand], ty)
+                }
                 Err(_) => Err(Failure::malformed(node)),
             },
             CallForm::Domain(row) => Ok(Value::Relation(Relation::Atom(Atom::Domain(DomainAtom {
@@ -1164,16 +1343,7 @@ impl Former<'_> {
                 operands: self.operands(node, operands)?,
                 positive: true,
             })))),
-            CallForm::Apply { row, result } => {
-                let read = computed(Root::Apply(Box::new(Application {
-                    row,
-                    operands: self.operands(node, operands)?,
-                })));
-                Ok(match self.env.parts(result) {
-                    Parts::Integer => Value::Integer(Sum::term(read), result),
-                    _ => Value::Place(read, result),
-                })
-            }
+            CallForm::Apply { row, result } => self.application(node, row, operands, result),
             CallForm::Connective(connective) => {
                 let mut formed = Vec::with_capacity(operands.len());
                 for (operand, at) in operands.into_iter().zip(written) {
@@ -1182,10 +1352,7 @@ impl Former<'_> {
                 let relation = match (connective, <[Relation<Read>; 2]>::try_from(formed)) {
                     (Connective::And, Ok(both)) => Relation::And(both.into()),
                     (Connective::Or, Ok(both)) => Relation::Or(both.into()),
-                    (Connective::Xor, Ok([left, right])) => Relation::Or(vec![
-                        Relation::And(vec![left.clone(), Relation::Not(Box::new(right.clone()))]),
-                        Relation::And(vec![Relation::Not(Box::new(left)), right]),
-                    ]),
+                    (Connective::Xor, Ok([left, right])) => Relation::xor(left, right),
                     (Connective::Not, Err(mut one)) if one.len() == 1 => {
                         Relation::Not(Box::new(one.remove(0)))
                     }
@@ -1194,6 +1361,22 @@ impl Former<'_> {
                 Ok(Value::Relation(relation))
             }
         }
+    }
+
+    /// The result, of type `result`, of `row` applied at `node` to `operands`.
+    fn application(&mut self, node: NodeId, row: SelectedRow, operands: Vec<Value>, result: CheckedType) -> Formation<Value> {
+        #[cfg(test)]
+        tallies::add(Tally::Application);
+        let application = Shared::new(Application {
+            row,
+            operands: self.operands(node, operands)?,
+        });
+        self.applications.insert(application.address(), (application.clone(), node));
+        let read = computed(Root::Apply(application));
+        Ok(match self.env.parts(result) {
+            Parts::Integer => Value::Integer(Sum::term(read), result),
+            _ => Value::Place(read, result),
+        })
     }
 
     fn operands(&self, node: NodeId, operands: Vec<Value>) -> Formation<Vec<Linear<Read>>> {
@@ -1224,6 +1407,9 @@ impl Former<'_> {
         let entry = self.tree().has_fixed(pbase, FixedTerminal::Entry)?;
         let mut suffixes = self.tree().children_with(place, Production::Psuffix)?;
         suffixes.extend_from_slice(following);
+        if entry {
+            self.count(pbase)?;
+        }
         // A version the environment does not give: an entry version has two
         // versions to choose from or none [REL-5] condition 2, refused at the
         // entry former, and any other read begins at a root the place does
@@ -1236,6 +1422,7 @@ impl Former<'_> {
         if let Some(declaration) = self.env.used_declaration(pbase)
             && let Some(&(position, ty)) = self.binders.get(&declaration)
         {
+            self.count(pbase)?;
             // A bound variable is an integer with one version.
             if entry {
                 return Err(Failure::refused(pbase, Refusal::NoTwoVersions));
@@ -1260,6 +1447,7 @@ impl Former<'_> {
             .map_err(|answer| Failure::unanswered(place, answer))?
         {
             Name::Integer { value, ty } => {
+                self.count(pbase)?;
                 if !suffixes.is_empty() {
                     return Err(Failure::refused(place, Refusal::NoSuchStep));
                 }
@@ -1283,7 +1471,11 @@ impl Former<'_> {
                     self.note_read(place, following, &value)?;
                 }
                 let text = match &value {
-                    Value::Integer(sum, _) => sum.as_constant().map(|constant| format!("{constant}_{}", ty.name())),
+                    Value::Integer(sum, _) => match (sum.as_constant(), sum.as_single_term().map(|read| read.root)) {
+                        (Some(constant), _) => Some(format!("{constant}_{}", ty.name())),
+                        (None, Some(Root::ConstGeneric(declaration, _))) => self.env.const_generic_name(declaration),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 self.note_name(pbase, Meaning::Constant(text))?;
@@ -1295,12 +1487,32 @@ impl Former<'_> {
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
+                let named = (expression, suffixes, self.in_operand);
+                if let Some((value, nodes)) = self.defined.get(&named) {
+                    let (value, nodes) = (value.clone(), *nodes);
+                    self.count_all(place, nodes)?;
+                    return Ok(value);
+                }
+                let before = self.nodes;
                 self.defines.push(expression);
-                let value = self.define(expression, &suffixes);
+                #[cfg(test)]
+                tallies::add(Tally::Define);
+                let value = self.define(expression, &named.1);
                 self.defines.pop();
-                value
+                // The nodes a definition stands for are past the count where
+                // the relation names it.
+                let value = value.map_err(|mut failure| {
+                    if matches!(failure.kind, FailureKind::Refused(Refusal::TooManyNodes)) {
+                        failure.node = Some(place);
+                    }
+                    failure
+                })?;
+                let nodes = self.nodes.zip(before).map_or(0, |(after, before)| after - before);
+                self.defined.insert(named, (value.clone(), nodes));
+                Ok(value)
             }
             Name::Value { root, selected } => {
+                self.count(pbase)?;
                 self.binder_read |= self.binder.as_ref() == Some(&root);
                 let version = self
                     .env
@@ -1335,6 +1547,24 @@ impl Former<'_> {
         {
             let text = self.tree().source_spelling(place)?;
             self.reads.push((read, text));
+        }
+        Ok(())
+    }
+
+    /// Keeps the text of each operation whose result a term of `relation` is,
+    /// as the clause or its `define` applies it.
+    fn note_applications(&mut self, relation: &Relation<Read>) -> Formation<()> {
+        let mut terms = Vec::new();
+        relation_terms(relation, &mut terms);
+        for read in terms {
+            if let Root::Apply(application) = &read.root
+                && read.steps.is_empty()
+                && let Some((_, node)) = self.applications.get(&application.address())
+                && !self.reads.iter().any(|(noted, _)| noted == read)
+            {
+                let text = self.env.tree().source_spelling(*node)?;
+                self.reads.push((read.clone(), text));
+            }
         }
         Ok(())
     }
@@ -1407,6 +1637,7 @@ impl Former<'_> {
         let right = self.atom(right)?;
         if let Some(compare) = self.tree().first_child_with(tail, Production::CompareOp)? {
             let operator = self.written(compare)?;
+            self.count(expression)?;
             let parts = self.compared(expression, left, operator, right)?;
             return Ok(Value::Relation(self.joined(parts)));
         }
@@ -1427,13 +1658,10 @@ impl Former<'_> {
         };
         let (left, ty) = self.integer_value(expression, left)?;
         let (right, _) = self.integer_value(expression, right)?;
+        self.count(expression)?;
         let sum = match sign {
-            Some(sign) => {
-                let mut sum = left;
-                sum.add_scaled(&right, &sign);
-                sum
-            }
-            None => product(expression, &left, &right)?,
+            Some(sign) => self.added(left, &right, &sign, ty),
+            None => self.multiplied(expression, &left, &right, ty)?,
         };
         Ok(Value::Integer(sum, ty))
     }
@@ -1451,6 +1679,7 @@ impl Former<'_> {
         while position < suffixes.len() {
             let suffix = suffixes[position];
             let next = suffixes.get(position + 1).copied();
+            let nodes = self.nodes;
             let offset = match self.tree().place_suffix(suffix)? {
                 // A read selects one value, and a range step selects many.
                 PlaceSuffix::Range { .. } => {
@@ -1466,16 +1695,18 @@ impl Former<'_> {
                 .env
                 .step(selected, suffix, next)
                 .map_err(|answer| Failure::unanswered(suffix, answer))?;
+            self.count(suffix)?;
             match (step, offset) {
                 (StepForm::Content(content), _) => {
                     // The same suffix applies again, to the content.
                     read.steps.push(Step::Field(0));
                     selected = Selected::Value(content);
+                    self.nodes = nodes;
                     continue;
                 }
                 (StepForm::Element(element), Some(offset)) => {
                     self.note_subscript(pbase, &suffixes[..position], suffix, &read, &offset)?;
-                    read.steps.push(Step::Index(offset));
+                    read.steps.push(Step::Index(Shared::new(offset)));
                     selected = element;
                 }
                 (StepForm::Pages(element), None) => {
@@ -1638,6 +1869,39 @@ impl Former<'_> {
             self.range_reads.push(read.clone());
         }
     }
+}
+
+/// The reads the atoms of `relation` are over, those below a read's
+/// subscripts and operands left out.
+fn relation_terms<'r>(relation: &'r Relation<Read>, terms: &mut Vec<&'r Read>) {
+    match relation {
+        Relation::True | Relation::False => {}
+        Relation::Atom(Atom::Compare(compare)) => terms.extend(compare.terms().iter().map(|(read, _)| read)),
+        Relation::Atom(Atom::Domain(domain)) => {
+            terms.extend(domain.operands.iter().flat_map(|operand| &operand.terms).map(|(read, _)| read));
+        }
+        Relation::Not(inner) => relation_terms(inner, terms),
+        Relation::And(parts) | Relation::Or(parts) => {
+            for part in parts {
+                relation_terms(part, terms);
+            }
+        }
+        Relation::Xor(sides) => {
+            for side in sides.iter() {
+                relation_terms(side, terms);
+            }
+        }
+    }
+}
+
+/// The result of the row `family` of `types` applied to `operands`.
+fn applied_row(family: &'static str, types: Vec<CheckedType>, operands: &[&Sum<Read>]) -> Sum<Read> {
+    #[cfg(test)]
+    tallies::add(Tally::Application);
+    Sum::term(computed(Root::Apply(Shared::new(Application {
+        row: SelectedRow { family, types },
+        operands: operands.iter().map(|operand| operand.linear()).collect(),
+    }))))
 }
 
 /// `left * right` at `node` [REL-2]: a factor that is a constant scales the

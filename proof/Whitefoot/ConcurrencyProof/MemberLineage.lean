@@ -15,7 +15,8 @@ theorem memberLineage : MemberLineage := by
   have steps : Lineage.Preserves c env m := by
     apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
     intro u v t turn mode pending run
-    exact turn.row facts (Lineage.controls c env openEnd) mode pending run
+    exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
+      (Lineage.controls c env openEnd) mode pending run
   exact steps.history openEnd current live birth
 
 end Kernel

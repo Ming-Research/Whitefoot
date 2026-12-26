@@ -9,8 +9,8 @@ The sentences of chapter 7 that state a consequence rather than a judgment,
 each written as a closed `Prop`. A statement about runs speaks of any code
 that realizes an accepted program (`RealizesProgram`), in a run that keeps
 its trace, where the state's facts hold where proved (`ProvesHolds`, which
-parts L8 and L9 discharge) and which has no race (part L12). `theorems.txt`
-lists each with its part and whether it is proved.
+parts L8 and L9 discharge) and which has no race (part L12). `lake exe
+theorems` says which are proved.
 -/
 
 namespace Kernel
@@ -68,6 +68,47 @@ def places (R : Realized C P Ty) (m : Machine P) (f : Frame P) (p : RPlace Ty) :
   selPlaces R.tc (R.val m f) m.store f.act p
 
 end Realized
+
+end
+
+/-! ## What a call's paths name during the call -/
+
+section
+variable {Ty : Type}
+
+/-- The part a call that names a window's part may reach: where it names the
+slot after the last element it may append, so it reaches each free slot in
+turn, and where it names the last element it may remove, so it reaches each
+filled one [WIN-2]. -/
+def WinPart.duringCall : WinPart → WinPart
+  | .next => .free
+  | .last => .filled
+  | w => w
+
+/-- `WinPart.duringCall` of a part step; every other step as it is. -/
+def StepR.duringCall : StepR Ty → StepR Ty
+  | .part t w => .part t w.duringCall
+  | s => s
+
+/-- Steps with the last one read as a call reaches it. A step below a part is
+left as it is, with the part it is below. -/
+def stepsDuringCall : List (StepR Ty) → List (StepR Ty)
+  | [] => []
+  | [s] => [s.duringCall]
+  | s :: t :: ss => s :: stepsDuringCall (t :: ss)
+
+/-- What a path a call names reaches during the whole call, read in the store
+the call begins in: a last `next` as `free` and a last `last` as `filled`,
+since each names the slot of the moment and a call's appends or removals move
+it [WIN-2], and a call's row lists its paths once for all its steps [EFF-2,
+EFF-5]. -/
+def RPlace.duringCall (p : RPlace Ty) : RPlace Ty := { p with steps := stepsDuringCall p.steps }
+
+/-- `RPlace.duringCall` of a location: of a loop-header summary, on the suffix
+below its current target. -/
+def Loc.duringCall : Loc Ty → Loc Ty
+  | .path p => .path p.duringCall
+  | .cover a t suffix measured => .cover a t (stepsDuringCall suffix) measured
 
 end
 
@@ -185,10 +226,10 @@ def SameOrDisjointSound : Prop :=
 descendant of R, on either side of the judgment. -/
 def CoverSound : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (a : RPlace Ty)
-    (t : Nat × String) (s : List (StepR Ty)) (q : RPlace Ty),
+    (t : Nat × String) (s : List (StepR Ty)) (crossed : Bool) (q : RPlace Ty),
     q.root = a.root → (q.steps <+: a.steps ∨ a.steps <+: q.steps) →
-      judgeLoc tc pr (.cover a t s) (.path q) ≠ .disjoint ∧
-        judgeLoc tc pr (.path q) (.cover a t s) ≠ .disjoint
+      judgeLoc tc pr (.cover a t s crossed) (.path q) ≠ .disjoint ∧
+        judgeLoc tc pr (.path q) (.cover a t s crossed) ≠ .disjoint
 
 /-- WIN-2, line 2: the fixed answers about a window's named parts agree with
 the logical offsets the parts select at a `len` within `cap`: parts the
@@ -331,7 +372,7 @@ row, before the pending releases. Part L2 supplies `EdgeInputs`. -/
 def OnReleaseEdge (post : Store → List (Place × (Owned → List ObjId)) → Prop) : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j → EdgeInputs R →
-    ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+    ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
       (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) → post store rel
 
 /-- STOR-3, line 1: the releases a scope exit carries are of distinct places,
@@ -357,6 +398,14 @@ def handlesEnded (t : Array Event) (o : ObjId) : Nat :=
 /-- The handles of objects the values of a store's roots are or hold, each as
 often as a value holds it, as `handlesHeld` counts the store. -/
 def storeHandles (s : Store) : List ObjId := s.roots.flatMap fun x => x.2.handleList
+
+/-- The handles the states of shared objects hold, among those a store holds
+(`storeHandles`). -/
+def stateHandles (s : Store) : List ObjId :=
+  s.roots.flatMap fun x =>
+    match x.1 with
+    | .state _ => x.2.handleList
+    | _ => []
 
 /-- The handles of objects the values a step's control carries out of its
 row are or hold: a call's and a starting call's arguments, a return's values
@@ -407,7 +456,7 @@ the row leaves at a place it releases is of no type's shape that realization
 judges, the binding having left scope. -/
 def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
-    (a : AState Ty) (store : Store) (evs : List RowEvent) (ends : List Root)
+    (a : AState Ty) (store : Store) (evs : List RowEvent) (ends : List String)
     (rel : List (Place × (Owned → List ObjId))) (n : P),
     RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     b.nodes[j]? = some node → R.stateAt fn j = some a →
@@ -415,6 +464,30 @@ def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
       ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
+
+/-- What a binding still holds when its activation returns owns nothing where
+its type is copied, which part L2's construct table owes: a returned value of
+such a type is read, not moved, so its binding is live at the return
+(`programReleasesOwners`). The type cells are given (`TypeCells`), and
+realization judges a returned value by the shape of its type alone, which says
+nothing of what the value owns [OWN-1, OWN-16]. -/
+def ReturnedCopiesOwnNothing (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (store : Store)
+    (evs : List RowEvent) (h : List Owned),
+    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    R.result m st f = .ok store evs (.ret h) →
+    ∀ (x : String) (t : Ty) (v : Owned), b.decl? x = some (t, .own) →
+      store.root? (.binding f.act x) = some (.owned v) → copyOwnsNothing R.tc t v = true
+
+/-- Every start a step of a running frame ends with carries the walk
+`startResultWalk` gives, compared as a function (`StartWalkAgrees`): the
+started context releases a result no binding receives by its derived walk
+[WAIT-3], which part L2's construct table owes. `controlMatches` checks only
+that the walk is there, since no value of the result exists at the start. -/
+def StartsWalkTheirType (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (ctl : Control P), RunningFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →
+    StartWalkAgrees R.tc R.prog R.nodeOf ctl
 
 end
 
@@ -454,12 +527,14 @@ def scopesNameDeclared {Ty : Type} (prog : OwnProgram Ty) : Bool :=
 exit's end, which part L2's construct table owes, putting the scope exits
 before the return: after a return's events every own-mode binding the
 judgment holds live is of a primitive type, whose values own no allocation
-and no handle; every self-tail call is followed by its transfer
+and no handle, or of a type that is copied, whose value is
+`ReturnedCopiesOwnNothing`'s; every self-tail call is followed by its transfer
 (`tailCallsTransfer`), so that no argument temporary holds a value at a
 return; and a scope exit lists only declared bindings
-(`scopesNameDeclared`). That a control's result lands on a place that owns
-nothing is the program's form (`resultsLandDead`), which the frame invariant
-reads too. -/
+(`scopesNameDeclared`). That a control's result, other than an update's, lands
+on a place that owns nothing is the program's form (`resultsLandDead`), and
+that a copied update target owns nothing is realization's (`pendingFit`); the
+frame invariant reads both. -/
 def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     (prog : OwnProgram Ty) : Bool :=
   (programEvsAll tc pr prog fun _ b c st e =>
@@ -467,17 +542,26 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
     | .ret .. =>
       (evStep c st e).1.live.all fun x =>
         match b.decl? x with
-        | some (t, .own) => tc.primitive t
+        | some (t, .own) => tc.primitive t || tc.copy t
         | _ => true
     | _ => true) &&
   tailCallsTransfer prog && scopesNameDeclared prog
 
 /-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
-status. Host termination leaves the outstanding handles in place. -/
-def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
+status: the handles a trace gives are those it ends and those the states of
+shared objects still hold, each as often as they hold it, and an object whose
+state is still there to hold one has itself a handle that has not ended.
+
+A state may hold a handle of its own object, or of an object whose state
+leads back to it [SHARE-1]. Such an object's life never ends [EXEC-2], and
+the execution returns with these handles, and no others, left. Host
+termination leaves the outstanding handles in place. -/
+def HandlesEndedOrKept {P : Type} (m : Machine P) : Prop :=
   m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
     (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
-    ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
+    (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o) ∧
+    ∀ o v, (Root.state o, v) ∈ m.store.roots → v.handleList ≠ [] →
+      handlesEnded m.trace o < handlesGiven m.trace o
 
 /-- Clauses 4 and 5 concern the store left by the row, even when its control
 cannot take the next step in the input order. -/
@@ -485,8 +569,8 @@ def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
     (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
-      (∀ (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (n : P),
-        ctl = .scopeExit ends rel n → ∀ r ∈ ends, ∀ v, store.root? r = some (.owned v) →
+      (∀ (ends : List String) (rel : List (Place × (Owned → List ObjId))) (n : P),
+        ctl = .scopeExit ends rel n → ∀ r ∈ ends.map (Root.binding f.act), ∀ v, store.root? r = some (.owned v) →
           v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
       (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
         v.releaseWork = false)
@@ -495,8 +579,10 @@ def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
 allocation an owned value holds is ended or freed once.
 
 - No handle is ended twice, and when the execution has ended by the root
-  context's return, its status holding no handle, every handle of every
-  object has been ended exactly once. An execution the host terminates ends
+  context's return, its status holding no handle, every handle has been ended
+  exactly once but those the states of shared objects hold, whose objects
+  have a handle left (`HandlesEndedOrKept`): a cycle of handles through states
+  is the one way a handle is left. An execution the host terminates ends
   with its handles as they are [HOST-2], so the clause speaks only of a trace
   with no `hostTermination` event; `Report.releasedOnce` (`Fixtures/Lowering.lean`)
   reads the clause with the same condition.
@@ -510,19 +596,24 @@ allocation an owned value holds is ended or freed once.
 Allocations have no identity in the machine, so that an allocation is freed
 once is read from the values that own it. Realization does not say which
 values a step writes, where a walk is applied after the row, or that a return
-leaves no owner behind, so the statement takes three premises part L2's
+leaves no owner behind, so the statement takes five premises part L2's
 construct table owes: its rows keep the handles the store holds
-(`RowsKeepHandles`), its scope exits carry their types' walks, which end
-exactly the handles of the values they meet (`ExitsWalkTheirType`), and its
+(`RowsKeepHandles`), its scope exits and its starts carry their types' walks,
+the first of which end exactly the handles of the values they meet
+(`ExitsWalkTheirType`, `StartsWalkTheirType`), its
 graphs leave no owner to a return or a scope exit's end
-(`programReleasesOwners`). That no edge drops an owner and no control's write
-overwrites one is the program's form (`scopesClosed`, `resultsLandDead`), which
-`R.premises` carries. -/
+(`programReleasesOwners`), and a value of a copied type that a return leaves
+in a binding owns nothing (`ReturnedCopiesOwnNothing`). That no edge drops an
+owner and no control's write overwrites one is the program's form
+(`scopesClosed`, `resultsLandDead`) and, for an update, that its target is
+consumed (`targetConsumed`) or holds a copy that owns nothing (`pendingFit`).
+`R.premises` and realization carry these. -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
-    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
+    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+    programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
-    AllHandlesEnded m ∧
+    HandlesEndedOrKept m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧
@@ -537,7 +628,7 @@ def ReleaseWalkOrder : Prop :=
     R.premises m →
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t) ∧
     ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
       (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) →
         ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
           R.stateAt fn j = some a →
@@ -576,6 +667,16 @@ def ReleaseTraversalTerminates : Prop :=
 def HeaderSummaryConverges : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty),
     (analyzeBody tc pr b).converged = true
+
+/-- REF-1, lines 11 to 16: on entry to a loop head, a reference variable a
+continuing path of the loop may rebind has at most one location of each root,
+and the key sets it depends on have at most one place of each root [PRE-1],
+whatever the edges deliver and the summary holds. -/
+def HeaderOneDescription : Prop :=
+  ∀ (Ty : Type) [DecidableEq Ty] (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)),
+    ∀ x ∈ (passInput c ps summary).1.holders, x.name ∈ reboundAt c.body c.node →
+      (x.targets.map Loc.root).Nodup ∧
+        ∀ d ∈ x.dependencies, ∀ e ∈ x.dependencies, d.selector.root = e.selector.root → d.selector = e.selector
 
 /-- REF-1, lines 11 to 15: in a realized run, every place a reference
 variable the header's settled description holds valid selects at a loop
@@ -678,8 +779,8 @@ deeper than the caller's frame (`ReachesAbove`), a self-tail transfer of the
 callee keeping the depth, and the callee's step is that of the strand's
 running frame one level above the caller's. The call's written paths are its
 callee's `writes` entries, substituted with its arguments (`writesFromRows`,
-a premise of `RealizesProgram` that follows from EFF-5's judgment once #762
-reads chapter 7's and chapter 9's views from one program). Each selects its
+a premise of `RealizesProgram` and a clause of the two views' agreement,
+`viewsAgree`). Each selects its
 places in the store the calling row leaves, under the caller's valuation
 there: EFF-5 gives each index of a substituted path its value once, at the
 call. -/
@@ -703,8 +804,8 @@ a binding of another activation (`OutsideActivation`) is under a place a
 `writes` entry of its function's effect row names there. A write rooted at
 an object's state is not among these. The `rowsCover` premise of
 `RealizesProgram` checks resolution [REF-1] and coverage [EFF-1, EFF-2].
-Deriving it from the resolved accesses that part L6 judges requires #762
-to read chapter 7's and chapter 9's views from one program. The same
+`rowsCover_of_views` derives it from the accesses part L6 judges where the
+two views of the program agree. The same
 selected place gives the cover below an entry target in `WritesUnderRow`. -/
 def EffectCover : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)

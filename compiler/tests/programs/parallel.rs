@@ -5,7 +5,8 @@ use std::process::{Command, Output};
 
 use super::support::{
     build_program, build_program_from_fragments, build_program_with_guard_counters, compile_program,
-    compile_program_with_overlap, fixture_directory,
+    compile_program_with_overlap, compile_program_without_overlap, fixture_directory,
+    program_permission_ledger, read_program,
 };
 use crate::support::run_command;
 use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
@@ -279,6 +280,121 @@ fn a_range_cut_from_a_per_iteration_origin_keeps_every_update() {
     }
 }
 
+/// Loops and calls over the elements of one `s.all`: a map through a run
+/// formed before the loop and one formed in each round, and two calls on
+/// disjoint ranges. The segments have unequal lengths
+/// and one is empty, and the results are read back through the segments.
+const ALL_OF_SEGMENTS_PROGRAM: &str = r#"fn fill(window: &[u64], value: u64) -> result: unit writes(window) {
+  let count = window^.len;
+  for (j in 0_u64..count) {
+    set window^[j] = value;
+  }
+  return unit;
+}
+
+fn map(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  let count = all^.len;
+  for (i in 0_u64..count) {
+    set all^[i] = i;
+  }
+  return unit;
+}
+
+fn map_formed_inside(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
+  for (i in 0_u64..count) {
+    let all = &s^.all;
+    if i < all^.len {
+      set all^[i] = i;
+    }
+  }
+  return unit;
+}
+
+fn halves(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  if all^.len < 200000_u64 {
+    return unit;
+  }
+  fill(window: &all^[0_u64..100000_u64], value: 3_u64);
+  fill(window: &all^[100000_u64..200000_u64], value: 5_u64);
+  return unit;
+}
+
+fn wrong(run: &[u64], from: u64) -> count: u64 reads(run) {
+  let count = 0_u64;
+  let size = run^.len;
+  for (j in 0_u64..size) {
+    let expected = from +wrap j;
+    if run^[j] != expected {
+      set count = count +wrap 1_u64;
+    }
+  }
+  return count;
+}
+
+fn element(s: &Segments<u64>, segment: u64, at: u64) -> value: u64 reads(s) {
+  if segment < s^.len {
+    if at < s^[segment].len {
+      return s^[segment][at];
+    }
+  }
+  return 999_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let lengths = box_array_filled::<u64>(count: 4_u64, value: 70000_u64);
+  set lengths.inner[0_u64] = 3_u64;
+  set lengths.inner[1_u64] = 0_u64;
+  set lengths.inner[3_u64] = 129997_u64;
+  let s = box_segments_filled::<u64>(lengths: &lengths.inner[0_u64..4_u64], value: 0_u64);
+  halves(s: &s.inner);
+  let left = element(s: &s.inner, segment: 3_u64, at: 29996_u64);
+  let right = element(s: &s.inner, segment: 3_u64, at: 29997_u64);
+  if left != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if right != 5_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  map(s: &s.inner);
+  if s.inner.len == 4_u64 {
+    let bad = wrong(run: &s.inner[3_u64], from: 70003_u64);
+    if bad != 0_u64 {
+      return std::process::exit_status(code: 3_u8);
+    }
+  }
+  halves(s: &s.inner);
+  map_formed_inside(s: &s.inner, count: 200000_u64);
+  if s.inner.len == 4_u64 {
+    let bad = wrong(run: &s.inner[2_u64], from: 3_u64);
+    if bad != 0_u64 {
+      return std::process::exit_status(code: 4_u8);
+    }
+  }
+  let last = element(s: &s.inner, segment: 3_u64, at: 129996_u64);
+  if last != 199999_u64 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [OWN-7, REF-4, PAR-1, PAR-2] one formation of `s.all` is one run, so the
+/// parallel lowering may split a loop over its elements and overlap two calls
+/// on its parts. The results are the sequential ones on every worker count.
+#[test]
+fn loops_and_calls_over_one_run_of_all_segments_keep_their_results() {
+    let parallel = build_program(&super::support::compile_sources_with_cli_parallel_defaults(
+        &[("all_of_segments.wf", ALL_OF_SEGMENTS_PROGRAM.as_bytes())],
+    ));
+    for workers in ["1", "2", "4", "8"] {
+        let output = parallel.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "workers={workers}: {output:?}");
+        assert!(output.stderr.is_empty(), "workers={workers}: {output:?}");
+    }
+}
+
 /// One ordinary and one parallel build cover the real default-grain fold and
 /// unhooked runtime reports. The reference is independent Rust arithmetic.
 #[test]
@@ -492,20 +608,21 @@ fn full_helper_guard_callbacks_admit_relevant_writes_on_one_driver_and_on_two() 
 /// Count actual false re-parks, including the lowering and emitted guard.
 /// The helper has an early return and an Option match; its notice stays None,
 /// so it equals the inline comparison for every state this witness reaches.
-/// On one driver, the FIFO launch queue runs the waiter before the writer;
-/// neither child has enough immediate waits to reach the cooperative yield
-/// threshold first. The existing test clock makes the waiter older than the
-/// guard-turn threshold before the first write. With an absent filter, every
-/// unrelated write therefore reserves the object for the waiter: the writer's
-/// next acquisition must wait until the waiter has retried false and parked.
-/// Before helper-guard callbacks, the helper call had no derived filter and
-/// reported eight false re-parks and nine wakes; with the callback, the helper
-/// reports zero and one, as the inline filter does. No sleep, elapsed host time, callback-specific
-/// API or synthetic counter selects this result. Checking one wake also rejects
-/// a run that never registered the waiter before the final write made it ready.
-/// Argument count includes argv[0]. Distinct successful statuses (4 for inline,
-/// 0 for helper) verify mode selection independently of the counters; selecting
-/// inline in both runs must fail even when both counter reports would pass.
+/// On one driver, the FIFO launch queue runs the waiter before the writer; the
+/// handoff monitor's clock stands still, so neither child is asked to yield
+/// first, however long the host holds a run. The existing test clock makes the
+/// waiter older than the guard-turn threshold before the first write. With an
+/// absent filter, every unrelated write therefore reserves the object for the
+/// waiter: the writer's next acquisition must wait until the waiter has retried
+/// false and parked. Before helper-guard callbacks, the helper call had no
+/// derived filter and reported eight false re-parks and nine wakes; with the
+/// callback, the helper reports zero and one, as the inline filter does. No
+/// sleep, elapsed host time, callback-specific API or synthetic counter selects
+/// this result. Checking one wake also rejects a run that never registered the
+/// waiter before the final write made it ready. Argument count includes
+/// argv[0]. Distinct successful statuses (4 for inline, 0 for helper) verify
+/// mode selection independently of the counters; selecting inline in both runs
+/// must fail even when both counter reports would pass.
 #[test]
 fn helper_and_inline_guards_avoid_false_reparks_after_unrelated_writes() {
     let llvm = compile_program("helper_guard_false_wakes.wf");
@@ -517,6 +634,8 @@ uint64_t wf__guard_clock_ns(void) {
     static _Atomic uint64_t now = UINT64_C(1);
     return atomic_fetch_add_explicit(&now, UINT64_C(2000000), memory_order_relaxed);
 }
+
+uint64_t wf__monitor_clock_ns(void) { return 1; }
 "#;
     let program = build_program_with_guard_counters(&llvm, clock);
     let modes: [(&str, &[&[u8]], i32); 2] = [("inline", &[b"inline"], 4), ("helper", &[], 0)];
@@ -615,6 +734,37 @@ fn contexts_take_turns_appending_to_one_parked_file() {
             }
             assert_eq!(counts, [100, 200, 300], "drivers {drivers}, round {round}");
         }
+    }
+}
+
+/// [EFF-2, PAR-1] a function forms a reference below one parameter's `Box`,
+/// replaces the whole owner through another parameter for the same place, and
+/// passes the reference on, in ordinary calls and in calls handed to other
+/// workers, to a callee that reads nothing through it. Reading a pointer to
+/// form that reference would read storage the replacement freed, which a run
+/// built for a sanitizer reports.
+#[test]
+fn a_reference_nothing_reads_through_is_formed_without_reading_freed_storage() {
+    let name = "unused_reference_handed_out.wf";
+    let plain = build_program(&compile_program(name));
+    let parallel = build_program(&compile_program_with_overlap(name));
+    for (program, workers) in [(&plain, None), (&parallel, Some("4"))] {
+        let output = program.run_with_settings(workers, &[]);
+        assert_eq!(output.status.code(), Some(0), "{workers:?}: {output:?}");
+    }
+}
+
+/// [EFF-2, PAR-1] the same for a reference that a self tail call, a branch, a
+/// loop, a loop in a loop and a guarded call pass on, each after the owner it
+/// was formed below is replaced through another parameter.
+#[test]
+fn an_unused_reference_is_passed_on_by_every_route_without_reading_freed_storage() {
+    let name = "unused_reference_routes.wf";
+    let plain = build_program(&compile_program(name));
+    let parallel = build_program(&compile_program_with_overlap(name));
+    for (program, workers) in [(&plain, None), (&parallel, Some("4"))] {
+        let output = program.run_with_settings(workers, &[]);
+        assert_eq!(output.status.code(), Some(0), "{workers:?}: {output:?}");
     }
 }
 
@@ -800,6 +950,14 @@ fn meta_commit_output(output: &Output) -> (u64, u64) {
 fn statements_on_different_keys_compute_together_and_meet_only_at_the_meta_commit() {
     let overlap = build_program(&compile_program("meta_commit_overlap.wf"));
     let held = build_program(&compile_program("meta_commit_held.wf"));
+    assert_overlap_until_the_meta_commit(&overlap, &held);
+}
+
+/// The criterion above, over the two programs of one rule set.
+pub(super) fn assert_overlap_until_the_meta_commit(
+    overlap: &super::support::CompiledProgram,
+    held: &super::support::CompiledProgram,
+) {
     let mut overlap_best = u64::MAX;
     let mut held_best = u64::MAX;
     let mut rounds = Vec::new();
@@ -909,10 +1067,14 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
 /// false guard wakes nobody, so the write wakes those two alone. A
 /// guarded read holds its entry alone, and its release once woke the map's
 /// guards as a write does (two wakes). One driver runs the woken context
-/// before the write, so an early wake is a wake of its own.
+/// before the write, so an early wake is a wake of its own. The handoff
+/// monitor's clock stands still, so the waiter is not asked to yield and
+/// registers before the reads: a waiter that registered after them would miss
+/// a wake they make, and the counts would be the same.
 #[test]
 fn reads_of_a_map_wake_no_guard() {
-    let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n";
+    let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n\
+                 uint64_t wf__monitor_clock_ns(void) { return 1; }\n";
     let program = build_program_with_guard_counters(&compile_program("map_read_wakes.wf"), clock);
     let mut woken = Vec::new();
     for form in 0..7 {
@@ -930,5 +1092,285 @@ fn reads_of_a_map_wake_no_guard() {
         woken,
         ["1", "1", "1", "1", "1", "1", "2"],
         "whole, entry, guarded whole, guarded entry, guarded key set, guarded pair of entries, false guard over two maps"
+    );
+}
+
+/// [PAR-2, SHARE-2] a loop in a statement that is split, and whose rounds are
+/// the first to use the statement's entries or maps, reads them under the
+/// statement's locks, as another context's writes of both are never half
+/// done.
+#[test]
+fn a_split_loop_in_a_statement_reads_under_its_locks() {
+    let parallel = build_program(&compile_program_with_overlap("split_loop_in_statement.wf"));
+    let sequential = build_program(&compile_program_without_overlap("split_loop_in_statement.wf"));
+    for (build, program, drivers) in [
+        ("parallel", &parallel, "1"),
+        ("parallel", &parallel, "2"),
+        ("sequential", &sequential, "2"),
+    ] {
+        let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
+        let output = program.run_with_settings(Some("4"), &settings);
+        assert_eq!(output.status.code(), Some(0), "{build}, drivers {drivers}: {output:?}");
+        assert!(output.stderr.is_empty(), "{build}, drivers {drivers}: {output:?}");
+    }
+}
+
+/// The definition of the Whitefoot function `name` in `module`.
+fn definition<'module>(module: &'module str, name: &str) -> &'module str {
+    let symbol = format!("@wf_{name}(");
+    let start = module
+        .match_indices("\ndefine ")
+        .map(|(at, _)| at + 1)
+        .find(|at| module[*at..].lines().next().is_some_and(|line| line.contains(&symbol)))
+        .unwrap_or_else(|| panic!("the module defines {name}"));
+    let length = module[start..].find("\n}").expect("a definition ends");
+    &module[start..start + length]
+}
+
+/// Runs each form of `program`, by its number of arguments, in a process of
+/// its own, so that a report of one form hides no other, with its calls
+/// handed out and its loops split, and once built without either. Gives what
+/// each form that did not end with status 0 did.
+fn failed_forms(program: &str, parallel: &str, forms: usize) -> Vec<String> {
+    let parallel = build_program(parallel);
+    let sequential = build_program(&compile_program_without_overlap(program));
+    let mut failed = Vec::new();
+    for form in 0..forms {
+        let arguments = vec![b"form".as_slice(); form];
+        let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", "2")];
+        for (build, program) in [("parallel", &parallel), ("sequential", &sequential)] {
+            let output = program.run_with_settings_and_arguments(Some("4"), &settings, &arguments);
+            if output.status.code() != Some(0) || !output.stderr.is_empty() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let report = stderr.lines().find(|line| line.starts_with("SUMMARY")).unwrap_or_default();
+                failed.push(format!("form {form}, {build}: {:?} {report}", output.status));
+            }
+        }
+    }
+    failed
+}
+
+/// [SHARE-3, PAR-2] a loop that is the first to use what its statement names
+/// still runs in parts, which take no lock, so the statement takes the locks
+/// before it: of one object, of one map and of two, for a loop in a loop and
+/// for one in a branch. Without a lock a statement reads another's write half
+/// done.
+#[test]
+fn a_statement_locks_what_its_split_loop_is_the_first_to_use() {
+    let parallel = compile_program_with_overlap("split_loop_locks.wf");
+    let mut unlocked = Vec::new();
+    for name in ["one_object", "one_map", "two_maps", "nested_loop", "in_branch"] {
+        let split = format!("@wf__par_split_{name}");
+        let (before, _) = definition(&parallel, name)
+            .split_once(&split)
+            .unwrap_or_else(|| panic!("{name}'s loop is split"));
+        let locks = [
+            "@wf__shared_acquire(",
+            "@wf__shared_take(",
+            "@wf__table_hold_take(",
+            "@wf__atomic_group_acquire(",
+            "@wf__atomic_group_take(",
+        ];
+        if !locks.iter().any(|lock| before.contains(lock)) {
+            unlocked.push(name);
+        }
+    }
+    let failed = failed_forms("split_loop_locks.wf", &parallel, 5);
+    assert!(
+        unlocked.is_empty() && failed.is_empty(),
+        "no lock before the split loop: {unlocked:?}\n{}",
+        failed.join("\n")
+    );
+}
+
+/// [PAR-1, SHARE-2] in a statement that holds a map whole, a call that reads
+/// all of it runs beside one that reads an entry or a key set's entries it is
+/// handed, since selecting those writes nothing. A named reference that may
+/// be written selects its entry to write, so the call before it ends first,
+/// also where the reference is only read. A call after it runs beside one
+/// that reads through it.
+#[test]
+fn a_whole_map_read_runs_beside_no_selection_that_writes() {
+    let parallel = compile_program_with_overlap("read_beside_selection.wf");
+    let failed = failed_forms("read_beside_selection.wf", &parallel, 6);
+    let handed_out = ["beside_count", "beside_scan", "beside_key_set", "around_written", "around_read", "before_named"]
+        .map(|name| (name, definition(&parallel, name).matches("@wf__par_acquire_lane(").count()));
+    assert!(failed.is_empty(), "handed out: {handed_out:?}\n{}", failed.join("\n"));
+    assert_eq!(
+        handed_out,
+        [
+            ("beside_count", 1),
+            ("beside_scan", 1),
+            ("beside_key_set", 1),
+            ("around_written", 0),
+            ("around_read", 1),
+            ("before_named", 0),
+        ]
+    );
+}
+
+/// The functions `names` of the module `parallel`, each with whether it hands
+/// a loop of its own out in parts.
+fn split_loops<const N: usize>(parallel: &str, names: [&'static str; N]) -> [(&'static str, bool); N] {
+    names.map(|name| (name, definition(parallel, name).contains("@wf__par_split_")))
+}
+
+/// [PAR-2, SHARE-2] a loop that selects a held map's entries by a key set in
+/// every round and only reads them runs in parts, also in a function that
+/// writes the map after the loop: the parts select without a write.
+#[test]
+fn a_loop_that_reads_a_held_maps_entries_by_a_key_set_is_split() {
+    let parallel = compile_program_with_overlap("key_set_loops.wf");
+    let failed = failed_forms("key_set_loops.wf", &parallel, 2);
+    let split = split_loops(&parallel, ["total", "total_and_clear"]);
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(split, [("total", true), ("total_and_clear", true)]);
+}
+
+/// [PAR-2, SHARE-2] a loop that selects entries in every round and writes the
+/// map runs in place, since each selection to write notes its keys in the
+/// statement's one record, also where it writes only entries selected before
+/// the loop.
+#[test]
+fn a_loop_that_selects_a_held_maps_entries_to_write_runs_in_place() {
+    let parallel = compile_program_with_overlap("key_set_writes.wf");
+    let failed = failed_forms("key_set_writes.wf", &parallel, 2);
+    let split = split_loops(&parallel, ["fill", "fill_beside"]);
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(split, [("fill", false), ("fill_beside", false)]);
+}
+
+/// [PAR-2, SHARE-2] a loop that selects a held map's entries by a key set of
+/// its round's own element of a window is split where no round writes a set,
+/// and runs in place where each writes its own.
+#[test]
+fn loops_over_a_window_of_key_sets_give_the_sequential_result() {
+    let parallel = compile_program_with_overlap("key_set_window_loops.wf");
+    let failed = failed_forms("key_set_window_loops.wf", &parallel, 3);
+    let split = split_loops(&parallel, ["own_set", "last_set", "read_own_set"]);
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(split, [("own_set", false), ("last_set", false), ("read_own_set", true)]);
+}
+
+/// Whether the function `name` of `module` takes a lock before its split
+/// loop.
+fn locks_before_split(module: &str, name: &str) -> bool {
+    let (before, _) = definition(module, name)
+        .split_once("@wf__par_split_")
+        .unwrap_or_else(|| panic!("{name}'s loop is split"));
+    ["shared_acquire(", "shared_take(", "table_hold_take(", "atomic_group_acquire(", "atomic_group_take("]
+        .iter()
+        .any(|lock| before.contains(&format!("@wf__{lock}")))
+}
+
+/// [SHARE-3, PAR-2] the lock comes before the split loop also where the loop
+/// writes the object, where an exit may leave the statement before it, and
+/// where the guard reads another object. A key set's entries are held from
+/// the statement's start.
+#[test]
+fn a_statement_holds_what_a_writing_or_guarded_split_loop_first_uses() {
+    let parallel = compile_program_with_overlap("split_loop_first_uses.wf");
+    let failed = failed_forms("split_loop_first_uses.wf", &parallel, 5);
+    let locked = ["write_cells", "after_exit"].map(|name| (name, locks_before_split(&parallel, name)));
+    let split = split_loops(&parallel, ["guarded_gate", "guarded_pair", "key_set_targets"]);
+    assert!(failed.is_empty(), "locked: {locked:?}, split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(locked, [("write_cells", true), ("after_exit", true)]);
+    assert_eq!(split, [("guarded_gate", true), ("guarded_pair", true), ("key_set_targets", true)]);
+}
+
+/// [SHARE-2, SHARE-3, PAR-2] loops over entries: of two entry targets in a
+/// loop in a branch, used again after it; selected by a key set in a loop in
+/// a loop; and of a target that may name the map whose entries the loop
+/// writes, which is not split.
+#[test]
+fn split_loops_over_entries_give_the_sequential_result() {
+    let parallel = compile_program_with_overlap("split_loop_entries.wf");
+    let failed = failed_forms("split_loop_entries.wf", &parallel, 4);
+    let split = split_loops(&parallel, ["entries_in_branch", "total_nested", "fill_beside_other"]);
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(
+        split,
+        [("entries_in_branch", true), ("total_nested", true), ("fill_beside_other", false)]
+    );
+}
+
+/// [PAR-1, SHARE-2] a count of a held map runs beside no selection that
+/// writes, also through a second target that names the same map, and still
+/// runs beside two calls that each read a selection. A selection for a
+/// reading call takes no write from one named before it by the same key set,
+/// and a branch on a call or a function parameter changes no result.
+#[test]
+fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
+    let parallel = compile_program_with_overlap("selection_corners.wf");
+    let failed = failed_forms("selection_corners.wf", &parallel, 6);
+    let selections = ["beside_alias", "beside_two"].map(|name| {
+        let body = definition(&parallel, name);
+        let writes = body
+            .lines()
+            .filter(|line| line.contains("@wf__table_held_entry("))
+            .map(|line| line.contains("i32 1)"))
+            .collect::<Vec<_>>();
+        (name, body.matches("@wf__par_acquire_lane(").count(), writes)
+    });
+    let split = split_loops(&parallel, ["looked_up_in_rounds"]);
+    assert!(failed.is_empty(), "handed out: {selections:?}, split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(
+        selections,
+        [("beside_alias", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
+    );
+    assert_eq!(split, [("looked_up_in_rounds", true)]);
+}
+
+/// Another context closes one object and then a second, and in order the
+/// second object's handle in `name` ends first, so the context never receives
+/// the first object's state alone, status 1. The members that end the two
+/// handles touch nothing else in common, so the ledger denies them for the
+/// handle, and running them overlapped would give that status. Status 0 says
+/// that both handles ended after the context closed its own, and 3, which a
+/// loaded machine can give, that both ended before.
+///
+/// `statement` is the text that begins the one line where those members
+/// stand, and `denied` how the ledger names them there: the program holds
+/// other members denied for a handle.
+fn handles_end_in_order(name: &str, statement: &str, denied: &str) {
+    let source = String::from_utf8(read_program(name)).expect("the program is text");
+    let lines = (1..)
+        .zip(source.lines())
+        .filter(|(_, text)| text.trim_start().starts_with(statement))
+        .map(|(line, _)| line)
+        .collect::<Vec<u32>>();
+    let [line] = lines[..] else {
+        panic!("{statement} begins {lines:?}");
+    };
+    let site = format!("{name}:{line}  {denied}");
+    let ledger = program_permission_ledger(name);
+    assert!(
+        ledger
+            .iter()
+            .any(|entry| entry.contains(&site) && entry.contains("whose type holds a shared handle")),
+        "{site}: {ledger:#?}"
+    );
+    let program = build_program(&compile_program_with_overlap(name));
+    let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
+    assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
+}
+
+/// [PAR-1, SHARE-1]
+#[test]
+fn statements_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order(
+        "parallel/handle_ends_in_two_calls.wf",
+        "let long = end_after(",
+        "pair(end_after, end_after)",
+    );
+}
+
+/// [PAR-2, SHARE-1]
+#[test]
+fn iterations_that_end_shared_handles_end_them_in_order() {
+    handles_end_in_order(
+        "parallel/handle_ends_in_iterations.wf",
+        "for (i in 0_u64..1024_u64) {",
+        "loop  denied",
     );
 }

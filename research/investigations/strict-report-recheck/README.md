@@ -58,7 +58,7 @@ that the function keeps the active verdict for another reason.
 | 13 `jump_to^` in a header invariant | refuses the clause | refuses the clause | the front end's formation |
 | 14, 25 a measure or payload written directly as a subscript | accepts; the control rejects, OP-4 | same | repair 4; unsupported (CompositeValues) before |
 | 25 the same measure subscript in a guard and in the read after it | rejects, OP-4 | accepts; the control rejects | repair 4; the active checker compares no fact on it, because a measure offset is no ENT-2 term |
-| 15 page length in `ensures` | unsupported | same | the subscript of a postcondition is unanswered; see below |
+| 15 page length in `ensures` | unsupported | accepts; the control rejects | reached since #1774, which answers a postcondition's subscripts; see below |
 | 17 `bor(x < 2, x > 2)` | rejects | new proves; the control stays open | #1664 |
 | 17 product of two elements | rejects | rejects, OP-17, decided by the new checker | the draft's own rule: see below |
 | 18 rebound cursor | rejects | not decided | #1664 |
@@ -218,12 +218,12 @@ do. A use of the reference after its formation is #1755's.
 
 ### The page length in a postcondition (item 15)
 
-The new checker now has a value for a page's length in a relation: TYPE-9's
-extent, as REF-4 gives it to a page reference. The program still stops,
-because the subscript `pages[k]` of the postcondition is a record the new
-checker does not answer, so the function keeps the active result. It answers
-the subscripts of requirements, invariants and certificate steps since #1669,
-which left those of postconditions to later work.
+The new checker has a value for a page's length in a relation: TYPE-9's
+extent, as REF-4 gives it to a page reference. At the time of this recheck the
+program still stopped, because the new checker did not answer the subscript
+`pages[k]` of the postcondition, so the function kept the active result. Since
+#1774 it answers the subscripts of postconditions at each exit that selects
+the clause, and decides the program.
 `15-page-length-ensures-pos` with its `ensures` is the minimal example.
 
 ## One definition of accesses (item 16)
@@ -251,7 +251,7 @@ reference after it, so no built program had the gap (the test
 
 ## Where each item's cases are
 
-"T3" marks a ready line in `../spec-redesign/T3-READY-LINES.jsonl`, which names
+"T3" marks a ready line in `tests/conformance/next/ready/t3.jsonl`, which names
 what it waits for.
 The other cases are in the conformance manifest or, where only the draft gives
 the verdict, in its ledger.

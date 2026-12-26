@@ -70,12 +70,18 @@ theorem storage_same (S : ReplayStorage b z v q current m n) (record : m.record 
 /-! ## Events and records beside the stores -/
 
 theorem noteSet (S : Stage b z v q current u w m n) {s s₂ : StrandId} {ks ks₂ : List EvKind}
-    (silent : ∀ k ∈ ks, ChildWrites.Silent k) (x x₂ : Strand P) :
+    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) (x x₂ : Strand P) :
     Stage b z v q current u w ((m.emit s ks).setStrand x) ((n.emit s₂ ks₂).setStrand x₂) :=
   (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
 
+theorem noteSite (S : Stage b z v q current u w m n) {s s₂ o o₂ : StrandId} {ks ks₂ : List EvKind}
+    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) {site site₂ : Nat} {pt pt₂ : P} (x x₂ : Strand P) :
+    Stage b z v q current u w (((m.emit s ks).noteLaunch o site pt).setStrand x)
+      (((n.emit s₂ ks₂).noteLaunch o₂ site₂ pt₂).setStrand x₂) :=
+  (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
+
 theorem noteCount (S : Stage b z v q current u w m n) {s s₂ o o₂ : StrandId} {ks ks₂ : List EvKind}
-    (silent : ∀ k ∈ ks, ChildWrites.Silent k) (c c₂ : Counts) (x x₂ : Strand P) :
+    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) (c c₂ : Counts) (x x₂ : Strand P) :
     Stage b z v q current u w (((m.emit s ks).setCounts o c).setStrand x)
       (((n.emit s₂ ks₂).setCounts o₂ c₂).setStrand x₂) :=
   (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
@@ -201,7 +207,7 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
     rw [T.counts] at stepW
     cases stepU
     cases stepW
-    exact noteCount (T.called args) (ChildWrites.silent_bind _ _) _ _ _ _
+    exact noteCount (T.called args) (ChildEvents.bindEvents_nonAcc _ _) _ _ _ _
   case tail entry args rel =>
     simp only [applyControl] at stepU stepW
     rw [T.counts] at stepW
@@ -215,7 +221,7 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
     · cases stepW
     cases stepU
     cases stepW
-    exact noteCount (T.called args) (ChildWrites.silent_bind _ _) _ _ _ _
+    exact noteCount (T.called args) (ChildEvents.bindEvents_nonAcc _ _) _ _ _ _
   case overlap members cells next =>
     simp only [applyControl] at stepU stepW
     rw [T.counts] at stepW
@@ -229,7 +235,7 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
       cases yes
     cases stepU
     cases stepW
-    refine noteSet (inOrderStage (s := b.starter.id) _ T.young T.below T.originU T.originW T.foundU T.foundW
+    refine noteSite (inOrderStage (s := b.starter.id) _ T.young T.below T.originU T.originW T.foundU T.foundW
       members _ _ 0
       (counted S f.origin f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }
         { m.counts f.origin with sites := (m.counts f.origin).sites + 1 })
@@ -244,7 +250,7 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
     · rw [StepWalk.counts_setCounts, StepWalk.counts_setCounts]
     · intro k hk
       obtain ⟨⟨g, entry, args⟩, _, hk'⟩ := List.mem_flatMap.mp hk
-      exact ChildWrites.silent_bind _ _ k hk'
+      exact ChildEvents.bindEvents_nonAcc _ _ k hk'
   case create kind walk value dest next =>
     simp only [applyControl] at stepU stepW
     rw [T.counts] at stepW
@@ -278,7 +284,7 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
     case isFalse => cases stepW
     cases stepU
     cases stepW
-    cases he : ends.isEmpty
+    cases he : (ends.map (Root.binding f.act)).isEmpty
     · simp only [Bool.false_eq_true, ↓reduceIte]
       refine noteSet S ?_ _ _
       intro k hk x eq
@@ -376,7 +382,7 @@ def ended (m : Machine P) (s : StrandId) (act : ActId) : Machine P :=
 theorem ended_trace (record : m.record = true) (s : StrandId) (act : ActId) :
     (ended m s act).trace.toList = m.trace.toList ++
       (activationEnd m act).map fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event) :=
-  ChildWrites.emit_trace m s _ record
+  ChildEvents.emit_trace m s _ record
 
 theorem ended_store (m : Machine P) (s : StrandId) (act : ActId) :
     (ended m s act).store = m.store.dropActivation act := by
@@ -416,7 +422,7 @@ theorem bothEnded (S : ReplayStorage b z v q current m n) (record : m.record = t
     ?_ (ReplayCleanup.releaseAt_kept (life_same (ended_objects _ _ _)) (ended_trace record s act))
   intro ev hev x
   obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hev
-  exact ChildWrites.silent_end _ _ k hk x
+  exact ChildEvents.activationEnd_nonAcc _ _ k hk x
 
 /-- The child's first activation dropped on the starter's side alone, once
 the child's run has reached its end. -/

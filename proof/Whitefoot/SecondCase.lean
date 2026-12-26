@@ -108,9 +108,22 @@ def secondCaseOverItems : List CTree := lit% CTree.ofTreeList (judgedItems (line
 /-- The variant passing the count 5, as its readings read it. -/
 def secondCaseOverSource : Source := readSource (.node "program" (CTree.toTreeList secondCaseOverItems))
 
+/-- The program's own bindings, each with its function; `values` of `fill` and
+of `total` is a reference and has no release. -/
+def secondCaseLive : List (String × String) :=
+  [("fill", "count"), ("fill", "base"), ("fill", hiddenName "lower" [0]), ("fill", hiddenName "upper" [0]),
+   ("fill", binderName "i" [0, 0]), ("fill", binderName "v" [0, 0, 0]),
+   ("total", binderName "sum" [0]), ("total", hiddenName "lower" [1]), ("total", hiddenName "upper" [1]),
+   ("total", binderName "i" [1, 0]), ("total", binderName "v" [1, 0, 0]),
+   ("main", binderName "values" [0]), ("main", binderName "sum" [2])]
+
+/-- The derived release's walk at the program's types, which are `u64`,
+`unit` and an array of `u64`s: no value of them holds a handle. -/
+def secondCaseWalk : Owned → List ObjId := firstCaseWalk
+
 /-- The parameters the rows of the program run with, each standing in for
 the part that will give it. -/
-def secondCaseParams : Params where
+def secondCaseParams : RowParams where
   -- Part L5's operation table (`tableOperation`);
   -- the row of the host function `std::process::exit_status`, which appendix
   -- B declares [HOST-1]; and the prelude's `array_filled` (`arrayFilledRow`).
@@ -130,10 +143,21 @@ def secondCaseParams : Params where
       else .unresolved s!"the callee {n} is outside the second case's resolution"
     | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
     | p => .unresolved s!"the callee {"::".intercalate p} is outside the second case's resolution"
-  -- Part L4's releases [STOR-3]: no edge of the program releases a value
-  -- whose release does work. Its owned values are `u64`s, `unit`, the exit
-  -- status and the array of `u64`s, which owns no storage of its own.
-  release := fun _ _ _ => []
+  -- Part L4's releases [STOR-3]: each own binding live on the edge takes its
+  -- release, none of which does work. The owned values of the program are
+  -- `u64`s, `unit`, the exit status and the array of `u64`s, which owns no
+  -- storage of its own.
+  release := fun pt act gone =>
+    (gone.filter fun b => secondCaseLive.contains (pt.fn, b)).map fun b => (Place.binding act b, secondCaseWalk)
+  -- Part L4's liveness [WIN-4]: every assignment, the counted binders'
+  -- updates among them, is over a `u64` its target holds.
+  displaced := fun _ _ _ => some (.held secondCaseWalk)
+  -- Part L3's properties: the declared results, `unit`, `u64` and the exit
+  -- status, have copy.
+  copyResult := fun g i => if i < g.results.length then some true else none
+  -- Part L4's releases of a call statement's results: the one call that
+  -- stands alone returns `unit`.
+  discarded := fun _ g => if g.name == "fill" then some [secondCaseWalk] else none
   -- Part L4's path steps: the program selects no field.
   step := fun _ _ => none
   subscript := fun _ _ => some directSubscript

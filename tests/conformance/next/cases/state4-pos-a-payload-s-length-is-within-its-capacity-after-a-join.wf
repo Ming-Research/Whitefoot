@@ -1,0 +1,38 @@
+enum Text {
+  Short(bytes: Slots<u8, 24>);
+  Empty();
+}
+
+fn nine() -> result: Text pure contract {
+  ensures when Short(bytes: b): b.len <= 9_u64;
+} {
+  let made = slots_new::<u8, 24>();
+  return Text::Short(bytes: move made);
+}
+
+fn window() -> result: Slots<u8, 24> pure {
+  let made = slots_new::<u8, 24>();
+  return move made;
+}
+
+fn probe(flag: Bool) -> result: u64 pure {
+  let selected = if flag {
+    give nine();
+  } else {
+    let whole = window();
+    give Text::Short(bytes: move whole);
+  }
+  match move selected {
+    Short(bytes: b) => {
+      let scaled = b.len * 768614336404564650_u64;
+      return scaled;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

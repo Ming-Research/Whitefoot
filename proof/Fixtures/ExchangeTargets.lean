@@ -64,7 +64,7 @@ private def Operand.atom (o : Operand) (s : Site) : AtomW :=
   if o.steps.isEmpty then rd o.param s else
     .borrow (place o.param s (.referent :: o.steps.map fun
       | .field i => .field (fieldName i)
-      | .slot x => .index (.name x)))
+      | .slot x => .index (.read { base := x, site := s })))
 
 /-- The exchange as the source writes it. -/
 def Description.call (d : Description) : CallW :=
@@ -192,7 +192,7 @@ def Description.answers (d : Description) (q : Query Ty) : Bool :=
     pr := fun
       | .ltLen .. => true
       | _ => false
-    resolve := fun c => (c.steps.mapM step).map fun ss => ⟨c.root, ss⟩
+    resolve := fun c => (c.steps.mapM step).map fun ss => .path ⟨c.root, ss⟩
     opened := [] }
   (node.withRow boundary).pr q
 

@@ -12,16 +12,16 @@ head fails. A call outside its record's requirement gives no execution. -/
 namespace PreludeCallsTesting
 open Kernel Kernel.Prelude
 
-private abbrev PC := CallPoint Nat
+abbrev PC := CallPoint Nat
 private def u8 : Ty := .int 8 false
 private def byte (n : Nat) := Owned.int 8 false (Int.ofNat n)
-private def word (n : Nat) := Owned.int 64 false (Int.ofNat n)
-private def here := Place.binding ([], 0)
+def word (n : Nat) := Owned.int 64 false (Int.ofNat n)
+def here := Place.binding ([], 0)
 
-private def value (v : Owned) : Actual PC :=
+def value (v : Owned) : Actual PC :=
   ⟨.byValue false none [] "", fun k => k (.owned v)⟩
-private def ref (name : String) (h : Held) : Actual PC := ⟨.ref [⟨.binding name, []⟩], fun k => k h⟩
-private def borrow (name : String) : Actual PC := ref name (.ref (here name))
+def ref (name : String) (h : Held) : Actual PC := ⟨.ref [⟨.binding name, []⟩], fun k => k h⟩
+def borrow (name : String) : Actual PC := ref name (.ref (here name))
 private def moved (name : String) : Actual PC :=
   ⟨.byValue true (some ⟨.binding name, []⟩) [] "", fun k => .consume (here name) k⟩
 private def returned (p : Place) : Row PC :=
@@ -32,7 +32,7 @@ private def returned (p : Place) : Row PC :=
 
 /-- Put values and then references into the caller's bindings, make one call
 and return its result, with the machine it leaves. -/
-private def exec (name : String) (types : List Ty) (roots : List (String × Owned))
+def exec (name : String) (types : List Ty) (roots : List (String × Owned))
     (args : List (Actual PC)) (env : Env := {}) (consts : List CArg := [])
     (form : Row PC → Row PC := id) : Option (Owned × Machine PC) := do
   let c ← LinkedCode.ofInstances (Inventory.of []) env.inputs 0 [{ id := "it", name, types, consts }]
@@ -105,6 +105,7 @@ private def split (at_ : Nat) := exec "split_off" [ringTy 3, slotsTy 3]
   some (.unit, [own (window 3 2 (bytes [1])), own (window 3 0 (bytes [9, 2, 3]))])
 #guard left (split 3) ["s", "d"] ==
   some (.unit, [own (window 3 2 (bytes [1, 2, 3])), own (window 3 0 (bytes [9]))])
+#guard !(writes (split 1) "s").contains []
 #guard (split 0).isNone
 #guard (split 4).isNone
 

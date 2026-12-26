@@ -38,11 +38,11 @@ theorem rowOf_eq : rowOf a t = rowOf b t := by
     · subst h16; first | rfl | simp [rowOf]
     by_cases h32 : bits = 32
     · subst h32; first | rfl | simp [rowOf]
-    first | simp [rowOf, h8, h16, h32] | (unfold rowOf; split <;> simp_all)
+    first | simp [rowOf] | (unfold rowOf; split <;> simp_all)
   | float bits =>
     by_cases h32 : bits = 32
     · subst h32; first | rfl | simp [rowOf]
-    first | simp [rowOf, h32] | (unfold rowOf; split <;> simp_all)
+    first | simp [rowOf] | (unfold rowOf; split <;> simp_all)
   | unit => rfl
   | param => rfl
   | run paged => cases paged <;> first | rfl | simp [rowOf]
@@ -198,12 +198,19 @@ theorem known_leaf {t : Ty} (h : t.namedIn = []) : Known rel t := by
 
 theorem known_param (j : Nat) : Known rel (.param j) := known_leaf rfl
 
-theorem known_option (opt : rel (.prelude "Option")) {v : Ty} (hv : Known rel v) :
-    Known rel (Ty.option v) := by
-  show Known rel (.named (.prelude "Option") [v] [] [])
-  refine known_named.mpr ⟨opt, fun t ht => ?_⟩
+theorem known_prelude {name : String} (id : rel (.prelude name)) {v : Ty} (hv : Known rel v) :
+    Known rel (.named (.prelude name) [v] [] []) := by
+  refine known_named.mpr ⟨id, fun t ht => ?_⟩
   rw [List.mem_singleton.mp ht]
   exact hv
+
+theorem known_option (opt : rel (.prelude "Option")) {v : Ty} (hv : Known rel v) :
+    Known rel (Ty.option v) :=
+  known_prelude opt hv
+
+theorem known_entries (entries : rel (.prelude "Entries")) {v : Ty} (hv : Known rel v) :
+    Known rel (Ty.entries v) :=
+  known_prelude entries hv
 
 theorem known_subst {σ : List Ty} {ρ : List CArg} {φ : List FnTy} (args : ∀ u ∈ σ, Known rel u) :
     ∀ t : Ty, Known rel t → Known rel (t.subst σ ρ φ) := by
@@ -318,8 +325,8 @@ private theorem find?_filter {l : List (DeclId × Decl)} (i : DeclId) :
   | nil => rfl
   | cons x xs ih =>
     by_cases e : x.1 = i
-    · simp [List.find?_cons, List.filter_cons, e]
-    · simpa [List.find?_cons, List.filter_cons, e] using ih
+    · simp [e]
+    · simp [e]
 
 theorem mem_keys {inv : Inventory} {i : DeclId} {c : Cap} :
     (i, c) ∈ keys inv ↔ ∃ d, (i, d) ∈ inv.decls.filter (·.1 == i) ∧ c ∈ capsOf d.cparams := by
@@ -393,6 +400,7 @@ theorem Agree.ownedKnown {t : Ty} (ht : Known rel t) : ∀ u ∈ ownedStepTys a 
   | param => intro u hu; cases hu
   | run => intro u hu; cases hu
 
+omit h in
 theorem Agree.stateKnown {t : Ty} (ht : Known rel t) : ∀ u ∈ stateStepTys a t, Known rel u := by
   intro u hu
   unfold stateStepTys at hu
@@ -414,7 +422,7 @@ theorem Agree.stepsKnown (P : Follow) (hP : P ∈ [copyFollow, dropFollow, eqFol
   · intro u hu
     rcases List.mem_append.mp hu with hu | hu
     · exact h.ownedKnown ht u hu
-    · exact h.stateKnown ht u hu
+    · exact Agree.stateKnown ht u hu
   · exact h.ownedKnown ht
   · exact h.ownedKnown ht
 

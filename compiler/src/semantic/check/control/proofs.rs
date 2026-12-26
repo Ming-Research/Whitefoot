@@ -3,6 +3,7 @@ use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use std::collections::{HashMap, HashSet};
+use std::sync::PoisonError;
 
 use crate::syntax::NodeId;
 use crate::{
@@ -17,8 +18,9 @@ use super::super::super::entailment::affine::{
 use super::super::super::model::{
     CheckedAffineExpression, CheckedAffineExpressionKind, CheckedAffineRelation, CheckedExpression,
     CheckedMeasure, CheckedMode, CheckedProofMultiplicity, CheckedProofUse, CheckedProofUseSource,
-    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, NominalId, WindowShape,
+    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, MovedClause, NominalId, WindowShape,
 };
+use super::super::super::{RelationPlace, SemanticUnsupported};
 use super::super::references::RequiredReferent;
 use super::super::types::SelectedPlaceType;
 use super::super::super::kernel::certificate::Multiplicity;
@@ -26,7 +28,7 @@ use super::super::super::kernel::certificate::recording::{
     self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
 };
 use super::super::super::kernel::relation::recording::Site;
-use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
+use super::super::super::kernel::relation::{DomainSide, FormationFailure, Formed, Operand, Read, Root, Version};
 use super::super::relation_shadow::{RelationSite, recorded};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
@@ -60,6 +62,65 @@ struct OrderedRelationNormalization {
 }
 
 impl<'unit> Checker<'_, 'unit> {
+    /// [`Self::check_ordered_affine_relation`] for a local invariant's target
+    /// or a relation one of its steps writes. The flow has no value for a
+    /// measure below a computed subscript offset, which a contract clause
+    /// stops at too; [`Self::admit_measure_offsets`] has rejected the offsets
+    /// the active rules do not admit. Under the draft's rules the new checker
+    /// has one, so the first such stop of the invariant is kept in `stopped`
+    /// and the relation formed.
+    #[allow(clippy::too_many_arguments)]
+    fn check_local_relation(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        allowed_values: &HashSet<DeclarationId>,
+        loop_depth: usize,
+        owner: AffineProofOwner,
+        stopped: &mut Option<SemanticUnsupported>,
+    ) -> Result<CheckedAffineRelation, CheckStop> {
+        let relation =
+            self.check_ordered_affine_relation(context, node, bindings, allowed_values, loop_depth, owner)?;
+        if relation.reads_a_computed_place() {
+            let declarations = &self.types.declarations;
+            match declarations.unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node) {
+                Err(CheckStop::Unsupported(stop)) if declarations.rule_set() == crate::RuleSet::Draft => {
+                    *stopped = stopped.take().or(Some(stop));
+                }
+                outcome => return outcome,
+            }
+        }
+        Ok(relation)
+    }
+
+    /// Leaves the local invariant of `function` at `node`, whose relation or
+    /// a step of whose certificate the flow has no value for, to the new
+    /// checker, which formed it: a function that keeps the active verdict
+    /// reports `stop`.
+    fn move_local_invariant(
+        &mut self,
+        function: crate::semantic::model::FunctionId,
+        node: &crate::NodePath,
+        stop: SemanticUnsupported,
+    ) -> Result<(), CheckStop> {
+        let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(contract) = contracts.local_invariant(function, node) else {
+            return Err(CheckStop::Unsupported(stop));
+        };
+        let Ok(Formed::Plain(relation)) = &contract.formed else {
+            return Err(CheckStop::Unsupported(stop));
+        };
+        self.body.moved_invariants.push(MovedClause {
+            place: RelationPlace::LocalInvariant,
+            node: node.clone(),
+            relation: relation.clone(),
+            subscripts: contract.subscripts.clone(),
+            stop,
+        });
+        Ok(())
+    }
+
     pub(super) fn check_local_invariant(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -100,13 +161,15 @@ impl<'unit> Checker<'_, 'unit> {
             },
             node,
         );
-        let formed = self.check_ordered_affine_relation(
+        let mut stopped = None;
+        let formed = self.check_local_relation(
             context,
             node,
             bindings,
             &allowed_values,
             loop_depth,
             AffineProofOwner::InvariantTarget,
+            &mut stopped,
         );
         let target = recorded(shadow, formed)?;
         let premise_nodes = self
@@ -150,13 +213,14 @@ impl<'unit> Checker<'_, 'unit> {
                     .invariant_use_multiplicity(check_context, premise_node, bindings)?
             };
             let source = if relation_form {
-                CheckedProofUseSource::Relation(self.check_ordered_affine_relation(
+                CheckedProofUseSource::Relation(self.check_local_relation(
                     context,
                     premise,
                     bindings,
                     &allowed_values,
                     loop_depth,
                     AffineProofOwner::ProofUse,
+                    &mut stopped,
                 )?)
             } else {
                 let usage = self.types.declarations.use_at(
@@ -184,6 +248,11 @@ impl<'unit> Checker<'_, 'unit> {
                         Some(instance) => CheckedProofUseSource::Range(instance),
                         None => continue,
                     }
+                } else if self.body.computed_invariants.contains(&declaration) {
+                    return self
+                        .types
+                        .declarations
+                        .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, premise);
                 } else {
                     CheckedProofUseSource::Named(declaration)
                 }
@@ -195,9 +264,14 @@ impl<'unit> Checker<'_, 'unit> {
             });
         }
 
+        let node_path = self.types.declarations.tree.path(node)?.clone();
+        if let Some(stop) = stopped {
+            self.move_local_invariant(context.function.id, &node_path, stop)?;
+            self.body.computed_invariants.insert(declaration.id());
+        }
         Ok(Checker::continuing_statement(
             CheckedStatement::Proof(CheckedSourceProof {
-                node_path: self.types.declarations.tree.path(node)?.clone(),
+                node_path,
                 declaration: declaration.id(),
                 name,
                 target,
@@ -913,6 +987,7 @@ impl<'unit> Checker<'_, 'unit> {
                         "measure a value that exists before this proof point",
                     );
                 }
+                self.admit_measure_offsets(node, place, owner)?;
                 return Ok((
                     CheckedAffineExpression {
                         node_path: self.types.declarations.tree.path(node)?.clone(),
@@ -965,6 +1040,7 @@ impl<'unit> Checker<'_, 'unit> {
                     "measure a value that exists before this proof point",
                 );
             }
+            self.admit_measure_offsets(node, place, owner)?;
             return Ok((
                 CheckedAffineExpression {
                     node_path: self.types.declarations.tree.path(node)?.clone(),
@@ -1127,6 +1203,39 @@ impl<'unit> Checker<'_, 'unit> {
             },
             None,
         ))
+    }
+
+    /// [ENT-2, MSR-1] under the active rules an offset of the measured
+    /// `place` is a tracked place or a constant, so one written with a
+    /// subscript of its own makes the factor no measure term and rejects it.
+    /// An offset that is a measure without a subscript is admitted; the flow
+    /// has no value for it, and the relation stops as unsupported. The
+    /// draft's rules admit both [REL-2].
+    fn admit_measure_offsets(&self, factor: NodeId, place: NodeId, owner: AffineProofOwner) -> Result<(), CheckStop> {
+        let declarations = &self.types.declarations;
+        if declarations.rule_set() != crate::RuleSet::Active {
+            return Ok(());
+        }
+        let tree = &declarations.tree;
+        for suffix in tree.children_with(place, Production::Psuffix)? {
+            let Some(offset) = tree.subscript_offset(suffix)? else {
+                continue;
+            };
+            let Some(selected) = tree.first_child_with(offset, Production::Place)? else {
+                continue;
+            };
+            for step in tree.children_with(selected, Production::Psuffix)? {
+                if tree.subscript_offset(step)?.is_some() {
+                    return declarations.invalid_affine_proof(
+                        owner,
+                        factor,
+                        "an affine factor measures a place whose subscript is itself read below a subscript",
+                        super::super::repairs::NESTED_MEASURE_OFFSET,
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Resolves a call's callee for its affine-factor rejection [INV-1].

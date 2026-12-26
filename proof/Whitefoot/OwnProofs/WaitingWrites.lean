@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.RowEdits
+import Whitefoot.OwnProofs.StackCalls
 import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.Waiting
@@ -45,6 +46,7 @@ def Foot (R : Realized C P Ty) (gs : List (Frame P)) : Root → Prop
   | .constant _ => True
   | _ => False
 
+omit [Code C P] [DecidableEq Ty] in
 /-- More frames name more roots. -/
 theorem Foot.mono {xs ys : List (Frame P)} (sub : ∀ x ∈ xs, x ∈ ys) {r : Root} (h : Foot R xs r) : Foot R ys r := by
   cases r with
@@ -58,12 +60,15 @@ theorem Foot.mono {xs ys : List (Frame P)} (sub : ∀ x ∈ xs, x ∈ ys) {r : R
   | frozen o => exact (show False from h).elim
   | word o => exact (show False from h).elim
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Foot.up {r : Root} (h : Foot R rest r) : Foot R (g :: rest) r :=
   h.mono fun _ mem => List.mem_cons_of_mem _ mem
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Foot.own (n : String) : Foot R (g :: rest) (.binding g.act n) :=
   ⟨g, List.mem_cons_self, rfl, Nat.le_refl _⟩
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Foot.accessible {r : Root} (h : ExitFacts.accessible g.act r)
     (state : ∀ o, r = .state o → ∃ x ∈ g :: rest, Opened R x) : Foot R (g :: rest) r := by
   cases r with
@@ -81,9 +86,11 @@ structure Order (R : Realized C P Ty) (gs : List (Frame P)) : Prop where
   acts : gs.Pairwise fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2
   opened : gs.Pairwise fun f g => Opened R f → ¬ Opened R g
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Order.tail (h : Order R (g :: rest)) : Order R rest :=
   ⟨(List.pairwise_cons.mp h.acts).2, (List.pairwise_cons.mp h.opened).2⟩
 
+omit [Code C P] [DecidableEq Ty] in
 private theorem opened_below {store : Store} : ∀ (fs : List (Frame P)) (objs : List ObjId),
     stackHolding R store fs objs → fs.Pairwise fun f g => Opened R f → ¬ Opened R g
   | [], _, _ => List.Pairwise.nil
@@ -194,6 +201,7 @@ theorem label_of_binder {b : Body Ty} {j : Nat} (h : (b.openBinder j).isSome = t
     | none => simp [hl] at hx
     | some y => cases y <;> simp_all
 
+omit [Code C P] in
 /-- The waiting condition passes the separation down one frame, of all the
 entries and of the structural ones alike. -/
 theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} {view : Body Ty → Body Ty}
@@ -232,7 +240,7 @@ theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} {view : Body Ty �
 
 /-- A root the callers name is no binding of the running activation and the
 state of no statement it holds a binding of. -/
-theorem foot_outside (d : RowContext C P Ty) (stack : d.st.frames = d.f :: callers) {r : Root}
+theorem foot_outside (d : RowDone C P Ty) (stack : d.st.frames = d.f :: callers) {r : Root}
     (foot : Foot d.R callers r) : RowEdits.Outside d r where
   own y root := by
     rw [root] at foot
@@ -248,14 +256,26 @@ theorem foot_outside (d : RowContext C P Ty) (stack : d.st.frames = d.f :: calle
 
 /-- A place under one that entries of the running row select is under one
 those entries of the running frame select. -/
-theorem entry_writes {d : RowContext C P Ty} {view : Body Ty → Body Ty}
+theorem entry_writes {d : RowDone C P Ty} {view : Body Ty → Body Ty}
     (entry : RowEdits.EntryIn d (view d.b).row p) : ∃ w, Writes d.R d.m view d.f w ∧ w.covers p = true := by
   obtain ⟨e, mem, writes, q, selected, cover⟩ := entry
   exact ⟨q, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place mem writes selected⟩, cover⟩
 
+/-- No place under an entry of the running row is rooted at a named constant,
+where the frames below agree and wait (`writesNotConstant`) [CONST-2]. -/
+theorem entry_not_constant (d : RowDone C P Ty) (stack : d.st.frames = d.f :: callers)
+    (old : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) :
+    ∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c := by
+  intro p entry c root
+  obtain ⟨w, ⟨fa, ja, ba, point, body, writes⟩, cover⟩ := entry_writes (view := id) entry
+  have calls := d.reached.stack d.running.2.1 d.running.2.2.1
+  rw [stack] at calls
+  exact writesNotConstant d.reached callers [] d.f _ old calls fa ja ba point body w writes c
+    ((ov_covers_iff.mp cover).1.symm.trans root)
+
 /-! ## What a frame that waits names -/
 
-private theorem stack_at {T : FrameSteps.Tracking R} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
+private theorem stack_at {K : Machine P → Prop} {T : FrameSteps.Tracking R K} {u : Store} {t : History} {h : List ObjId} {i : StrandId} :
     ∀ {fs : List (Frame P)}, FrameSteps.Stack T u t h i fs → (g :: rest) <:+ fs → T.At u t h g rest
   | [], _, suf => by simp at suf
   | y :: fs, k, suf => by

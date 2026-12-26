@@ -18,9 +18,12 @@ use std::collections::HashMap;
 
 mod atomic;
 mod indexed;
+mod map_values;
+mod order;
 pub(super) mod sources;
 
 use self::atomic::{MapState, Table};
+use self::order::{processing_order, rejoined, reverse_postorder, successors};
 use self::indexed::{Block, BlockCall, Family};
 pub(crate) use self::indexed::{Built, ChunkBlock, ChunkFamily, FamilyCaptures};
 use self::sources::{Deferred, Output};
@@ -38,7 +41,7 @@ use crate::semantic::{
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
-    IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
+    IrOwnAccess, IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
     IrRootKey, IrSourceCall, IrSourceSignature, IrStep, IrTerminator, IrType, IrValueId, IrWindowShape,
     NodePath,
 };
@@ -244,6 +247,7 @@ pub(crate) fn represent<'c>(
             (facts.whole_read, &mut function.whole_read_reference_parameters),
             (facts.whole_write, &mut function.whole_write_reference_parameters),
             (facts.box_keeping, &mut function.box_keeping_reference_parameters),
+            (facts.unnamed, &mut function.unnamed_reference_parameters),
         ] {
             if holds {
                 list.push(value);
@@ -274,6 +278,8 @@ pub(crate) fn represent<'c>(
 
     let rejoined = rejoined(&function.blocks, &layout.added);
     let held = held_values(function);
+    let arguments = argument_values(function);
+    let records = map_values::first_free_record(function);
     let callbacks = std::mem::take(&mut layout.callbacks).into_iter().map(Some).collect();
     let mut representation = Representation {
         function,
@@ -299,6 +305,11 @@ pub(crate) fn represent<'c>(
         scrutinees: HashMap::new(),
         scrutinee_addresses: HashMap::new(),
         held,
+        arguments,
+        own: map_values::UNKNOWN_ACCESS,
+        passing: std::collections::HashSet::new(),
+        cleared: HashMap::new(),
+        records,
         destructured: HashMap::new(),
         tail_entry: layout.tail_entry,
         tail_parameters,
@@ -306,7 +317,10 @@ pub(crate) fn represent<'c>(
         tail_jumps: HashMap::new(),
         callbacks,
         helpers: Vec::new(),
+        states: HashMap::new(),
         held_entries: std::mem::take(&mut layout.held_entries),
+        entry_keys: std::mem::take(&mut layout.entry_keys),
+        read_borrows: std::mem::take(&mut layout.read_borrows),
         places: chunk
             .is_some_and(|chunk| !chunk.families.is_empty())
             .then(|| CheckedPlaceMap::for_function(checked)),
@@ -488,8 +502,11 @@ struct Representation<'f, 'c> {
     objects: HashMap<IrRootId, (IrValueId, crate::IrNominalId)>,
     /// Each map target's state address, from its hold to its table step.
     map_states: HashMap<IrRootId, MapState>,
-    /// Each map target's table and how its statement takes it.
-    tables: HashMap<IrRootId, Table>,
+    /// The address of each atomic target's state, where maps are ordinary
+    /// values, and what it holds.
+    states: HashMap<IrRootId, (IrValueId, IrAddressed)>,
+    /// Each map's table that a statement locks and how it takes it.
+    tables: HashMap<crate::IrAtomicUnit, Table>,
     /// The targets whose statements only read them.
     read_targets: std::collections::HashSet<IrRootId>,
     /// In a chunk, the parameter each captured root comes in by, and how.
@@ -508,6 +525,17 @@ struct Representation<'f, 'c> {
     /// The values a holder is bound to: among a match's payloads, those
     /// whose binder borrows the payload rather than owning it.
     held: std::collections::HashSet<IrValueId>,
+    /// The values the function's calls take as arguments.
+    arguments: std::collections::HashSet<IrValueId>,
+    /// What an exclusive write of a map's entry by the instruction being
+    /// rewritten tells the runtime.
+    own: IrOwnAccess,
+    /// The statements that passed an entry's address to a call they make.
+    passing: std::collections::HashSet<IrRegionId>,
+    /// Each atomic statement's list of the maps it clears.
+    cleared: HashMap<IrRegionId, crate::IrRecord>,
+    /// The first record number the function's statements leave free.
+    records: u32,
     /// Each field a destructuring `let` binds, by its value: the struct it
     /// is projected from where its binding is written, its ordinal and the
     /// node of the destructuring.
@@ -527,6 +555,11 @@ struct Representation<'f, 'c> {
     /// Each borrow of the entries a key set names in a held map, by the key
     /// set's value.
     held_entries: HashMap<IrValueId, HeldEntries>,
+    /// Each subscript that names an entry its statement holds alone, by its
+    /// offset, with the map's lock.
+    entry_keys: HashMap<IrValueId, crate::IrAtomicUnit>,
+    /// The borrows of entries of maps their statements only read.
+    read_borrows: std::collections::HashSet<IrValueId>,
     /// The indexed families a chunk reaches through its captures.
     families: Vec<Family>,
     /// The function's place map, where it has families, which resolves
@@ -663,146 +696,23 @@ fn held_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
         .collect()
 }
 
-fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
-    match terminator {
-        IrTerminator::Unreachable | IrTerminator::Return { .. } => Vec::new(),
-        IrTerminator::Jump { target, .. } => vec![*target],
-        IrTerminator::Match { targets, .. } => targets.iter().map(|target| target.block).collect(),
-        IrTerminator::IntegerMatch {
-            targets, default, ..
-        } => targets
-            .iter()
-            .map(|target| target.block)
-            .chain(*default)
-            .collect(),
-    }
-}
-
-/// Every block, each after the blocks that reach it other than by a back
-/// edge: the reverse postorder of a walk that takes each block's successors
-/// last first, which keeps a branch's arms in order, then the blocks no
-/// edge from the entry reaches, in index order.
-fn processing_order(blocks: &[crate::IrBlock]) -> Vec<usize> {
-    let count = blocks.len();
-    let mut order = Vec::with_capacity(count);
-    let mut visited = vec![false; count];
-    if count > 0 {
-        let mut stack = vec![(0_usize, successors(&blocks[0].terminator))];
-        visited[0] = true;
-        while let Some((block, next)) = stack.last_mut() {
-            if let Some(successor) = next.pop().map(|target| target.index()) {
-                if successor < count && !visited[successor] {
-                    visited[successor] = true;
-                    stack.push((successor, successors(&blocks[successor].terminator)));
-                }
-            } else {
-                order.push(*block);
-                stack.pop();
-            }
-        }
-    }
-    order.reverse();
-    order.extend((0..count).filter(|block| !visited[*block]));
-    order
-}
-
-/// The blocks reachable from the entry, in reverse postorder.
-fn reverse_postorder(blocks: &[crate::IrBlock]) -> Vec<usize> {
-    let count = blocks.len();
-    let mut order = Vec::with_capacity(count);
-    let mut visited = vec![false; count];
-    if count == 0 {
-        return order;
-    }
-    let mut stack = vec![(0_usize, 0_usize)];
-    visited[0] = true;
-    while let Some((block, cursor)) = stack.last_mut() {
-        let next = successors(&blocks[*block].terminator);
-        if let Some(successor) = next.get(*cursor).map(|target| target.index()) {
-            *cursor += 1;
-            if successor < count && !visited[successor] {
-                visited[successor] = true;
-                stack.push((successor, 0));
-            }
-        } else {
-            order.push(*block);
-            stack.pop();
-        }
-    }
-    order.reverse();
-    order
-}
-
-/// Whether each block, or a block that dominates it, is entered by a jump:
-/// a join or a loop header, past which a binding is taken to no longer hold
-/// the function's own parameter. A block an expansion `added` is not one.
-fn rejoined(blocks: &[crate::IrBlock], added: &std::collections::HashSet<IrBlockId>) -> Vec<bool> {
-    let count = blocks.len();
-    let order = reverse_postorder(blocks);
-    let mut position = vec![usize::MAX; count];
-    for (index, block) in order.iter().enumerate() {
-        position[*block] = index;
-    }
-    let mut predecessors = vec![Vec::new(); count];
-    let mut jumped = vec![false; count];
-    for (block, body) in blocks.iter().enumerate() {
-        if let IrTerminator::Jump { target, .. } = &body.terminator
-            && !added.contains(target)
-            && let Some(entered) = jumped.get_mut(target.index())
-        {
-            *entered = true;
-        }
-        for successor in successors(&body.terminator) {
-            if let Some(list) = predecessors.get_mut(successor.index()) {
-                list.push(block);
-            }
-        }
-    }
-    // Immediate dominators (Cooper, Harvey and Kennedy), the entry its own.
-    let mut dominator: Vec<Option<usize>> = vec![None; count];
-    if let Some(entry) = dominator.first_mut() {
-        *entry = Some(0);
-    }
-    let intersect = |dominator: &[Option<usize>], mut first: usize, mut second: usize| {
-        while first != second {
-            while position[first] > position[second] {
-                first = dominator[first].unwrap_or(0);
-            }
-            while position[second] > position[first] {
-                second = dominator[second].unwrap_or(0);
-            }
-        }
-        first
-    };
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for &block in order.iter().skip(1) {
-            let mut found = None;
-            for &predecessor in &predecessors[block] {
-                if dominator[predecessor].is_none() {
-                    continue;
-                }
-                found = Some(match found {
-                    None => predecessor,
-                    Some(other) => intersect(&dominator, predecessor, other),
-                });
-            }
-            if found != dominator[block] {
-                dominator[block] = found;
-                changed = true;
-            }
-        }
-    }
-    let mut rejoined = vec![false; count];
-    for &block in &order {
-        let above = match dominator[block] {
-            Some(parent) if parent != block => rejoined[parent],
-            _ => false,
-        };
-        rejoined[block] = jumped[block] || above;
-    }
-    rejoined
+/// The values `function`'s calls take as arguments.
+fn argument_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Analysis(
+                IrAnalysisInstruction::Call { call, .. }
+                | IrAnalysisInstruction::ContextStart { call, .. }
+                | IrAnalysisInstruction::GuardedCall { call, .. },
+            ) => Some(&call.arguments),
+            _ => None,
+        })
+        .flatten()
+        .map(|argument| argument.value)
+        .collect()
 }
 
 impl Representation<'_, '_> {
@@ -831,6 +741,35 @@ impl Representation<'_, '_> {
             .get(callee as usize)
             .copied()
             .ok_or(RewriteFailure::malformed())
+    }
+
+    /// `arguments` of a call of physical function `callee`, with a reference
+    /// that names no storage for each parameter `callee`'s declared effects
+    /// do not name: nothing is read to form an argument the callee never
+    /// reads or writes through [EFF-2].
+    fn used_arguments(
+        &mut self,
+        out: &mut Output,
+        callee: u32,
+        arguments: Vec<IrValueId>,
+    ) -> Result<Vec<IrValueId>, RewriteFailure> {
+        let unnamed = self
+            .context
+            .unnamed_parameters
+            .get(callee as usize)
+            .filter(|unnamed| unnamed.len() == arguments.len())
+            .ok_or(RewriteFailure::malformed())?;
+        arguments
+            .into_iter()
+            .zip(unnamed)
+            .map(|(argument, unnamed)| {
+                if !unnamed {
+                    return Ok(argument);
+                }
+                let ty = self.value_type(argument)?;
+                self.define(out, ty, IrOperation::UnusedReference)
+            })
+            .collect()
     }
 
     /// Notes the result type each bound context start's await defines,
@@ -1531,6 +1470,7 @@ impl Representation<'_, '_> {
                 continue;
             };
             let new_contents = analysis.new_contents();
+            self.own = map_values::UNKNOWN_ACCESS;
             let borrowing = match &analysis {
                 IrAnalysisInstruction::Read { result, place, .. } => {
                     self.borrowing_match(block, origin.statement, *result, *place)?
@@ -1635,6 +1575,7 @@ impl Representation<'_, '_> {
                         rewritten.node = Some(origin.node);
                     }
                     let written = self.place(place)?.clone();
+                    self.own = self.own_access(origin.statement, false)?;
                     // [WIN-3] a commit over a live value whose type derives a
                     // release reads that value after the right-hand side and
                     // before the write, and releases it after the write.
@@ -1647,6 +1588,13 @@ impl Representation<'_, '_> {
                         .ok_or(RewriteFailure::malformed())?;
                     let mut displaced = Vec::new();
                     match written.steps.as_slice() {
+                        // [SHARE-3] a map another statement may reach stays
+                        // where it is.
+                        _ if self.keeps_maps(&written, self.value_type(value)?)? => {
+                            let (address, referent) = self.place_address(&mut rewritten, &written, &state)?;
+                            displaced =
+                                self.store_keeping_maps(&mut rewritten, address, referent, value, releases)?;
+                        }
                         [] => match self.storage(written.base)? {
                             Storage::Value => {
                                 let [content] = new_contents.as_slice() else {
@@ -1738,7 +1686,7 @@ impl Representation<'_, '_> {
                                     None => self.take_offsets(&mut rewritten, &written),
                                 };
                                 let (address, referent) =
-                                    self.range_address(&mut rewritten, slice, steps, &mut deferred)?;
+                                    self.range_address(&mut rewritten, slice, steps, &mut deferred, true)?;
                                 if !Self::all_put(&deferred) || self.value_type(value)? != referent.ty() {
                                     return Err(RewriteFailure::malformed());
                                 }
@@ -1835,6 +1783,11 @@ impl Representation<'_, '_> {
                 IrAnalysisInstruction::Read { result, place, .. } => {
                     let read = self.place(place)?.clone();
                     match read.steps.as_slice() {
+                        // [OP-12] a value that holds a map is read only to
+                        // be moved and written back.
+                        _ if self.reads_out_maps(result, &read)? => {
+                            self.take_keeping_maps(&mut rewritten, result, &read, &state)?;
+                        }
                         [] => match self.storage(read.base)? {
                             Storage::Value => {
                                 let content = state
@@ -1922,7 +1875,12 @@ impl Representation<'_, '_> {
                         .steps
                         .iter()
                         .any(|step| matches!(step, IrStep::Payload { .. } | IrStep::Deref));
-                    if !cleanup.is_empty() || below_field {
+                    if self.reads_out_maps(result, &taken)? {
+                        if !cleanup.is_empty() || !residual_drops.is_empty() {
+                            return Err(RewriteFailure::malformed());
+                        }
+                        self.take_keeping_maps(&mut rewritten, result, &taken, &state)?;
+                    } else if !cleanup.is_empty() || below_field {
                         if !residual_drops.is_empty() {
                             return Err(RewriteFailure::malformed());
                         }
@@ -1989,7 +1947,23 @@ impl Representation<'_, '_> {
                         _ => {
                             // A borrow may write what it names unless a
                             // statement holds that storage only to read it.
-                            let write = writable == Some(true) && !self.read_targets.contains(&borrowed.base);
+                            // Where maps are ordinary values, a match that
+                            // borrows an entry creates none: an arm that has
+                            // a payload to write has a present one.
+                            let matched = self.context.map_values && self.matches_borrow(block, arm, result);
+                            let kept = self.held.contains(&result) || !self.arguments.contains(&result);
+                            let write = writable == Some(true)
+                                && !self.read_targets.contains(&borrowed.base)
+                                && !self.read_borrows.contains(&result)
+                                && !matched;
+                            if Self::selects_entry(&borrowed) {
+                                if write {
+                                    self.own = self.own_access(arm, kept)?;
+                                }
+                                if !kept {
+                                    self.passing.insert(arm);
+                                }
+                            }
                             self.borrow(&mut rewritten, result, &borrowed, &state, write)?;
                         }
                     }
@@ -2019,12 +1993,17 @@ impl Representation<'_, '_> {
                     kept_by_place,
                     ..
                 } => self.hold(&mut rewritten, root, handle, key, new_content, kept_by_place)?,
+                IrAnalysisInstruction::Atomic(step) if self.context.clears_maps => {
+                    self.clearing_step(&mut rewritten, origin.statement, step)?;
+                }
                 IrAnalysisInstruction::Atomic(step) => self.atomic_step(&mut rewritten, step)?,
                 // A self transfer in tail position passes its arguments back
                 // to the tail entry in place of a call; the return it ends
                 // in becomes that jump.
                 IrAnalysisInstruction::Call { result, call } if call.tail_transfer => {
                     let arguments = call.arguments.iter().map(|argument| argument.value).collect();
+                    let callee = u32::try_from(self.index).map_err(|_| RewriteFailure::malformed())?;
+                    let arguments = self.used_arguments(&mut rewritten, callee, arguments)?;
                     self.tail_calls.insert(result, arguments);
                 }
                 IrAnalysisInstruction::Call { result, call } => {
@@ -2048,6 +2027,7 @@ impl Representation<'_, '_> {
                         .ok_or(RewriteFailure::malformed())? = ty;
                     let arguments = call.arguments.iter().map(|argument| argument.value).collect();
                     let arguments = self.block_arguments(&mut rewritten, &spans, &site, arguments)?;
+                    let arguments = self.used_arguments(&mut rewritten, callee, arguments)?;
                     rewritten.push(IrInstruction::Define {
                         result,
                         ty,
@@ -2084,6 +2064,7 @@ impl Representation<'_, '_> {
                     let callee = self.callee(call.site)?;
                     let given = call.arguments.iter().map(|argument| argument.value).collect();
                     let given = self.block_arguments(&mut rewritten, &spans, &site, given)?;
+                    let given = self.used_arguments(&mut rewritten, callee, given)?;
                     let arguments = std::iter::once(condition).chain(given).collect::<Vec<_>>();
                     let types = arguments
                         .iter()
@@ -2613,7 +2594,7 @@ impl Representation<'_, '_> {
                             IrOperation::Constant(IrConstant::Integer { ty: U64, bits }),
                         );
                     }
-                    let (container, referent) = self.range_address(out, slice, element, &mut deferred)?;
+                    let (container, referent) = self.range_address(out, slice, element, &mut deferred, false)?;
                     taken = Some(deferred);
                     self.define_as(out, result, U64, Self::runtime_measure(*measure, referent, container))?;
                 }
@@ -2622,7 +2603,7 @@ impl Representation<'_, '_> {
                         Some(taken) => taken,
                         None => self.take_offsets(out, place),
                     };
-                    let (address, referent) = self.range_address(out, slice, steps, &mut deferred)?;
+                    let (address, referent) = self.range_address(out, slice, steps, &mut deferred, false)?;
                     taken = Some(deferred);
                     self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })?;
                 }
@@ -2719,7 +2700,7 @@ impl Representation<'_, '_> {
                     Some((slice, [_])) => (slice, self.value_type(slice)?),
                     Some((slice, steps)) => {
                         let element_steps = steps.get(..steps.len() - 1).ok_or(RewriteFailure::malformed())?;
-                        let (address, referent) = self.range_address(out, slice, element_steps, &mut deferred)?;
+                        let (address, referent) = self.range_address(out, slice, element_steps, &mut deferred, false)?;
                         self.run_slice(out, address, referent)?
                     }
                     None => {
@@ -2752,7 +2733,7 @@ impl Representation<'_, '_> {
                     None => self.formed_below(out, &run, state, &mut deferred)?,
                 };
                 let (segments, referent) = match range {
-                    Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?,
+                    Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred, false)?,
                     None => {
                         let (address, referent, steps) = self.place_base(out, &run, state)?;
                         self.project_steps(out, address, referent, &steps, &mut deferred)?
@@ -2787,7 +2768,7 @@ impl Representation<'_, '_> {
                             None => self.range_base(place, state)?,
                         };
                         match range {
-                            Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?.0,
+                            Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred, write)?.0,
                             None => {
                                 let (address, referent, steps) = self.place_base(out, place, state)?;
                                 self.project_access(out, address, referent, &steps, &mut deferred, write)?.0
@@ -2804,8 +2785,10 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// The descriptor of the whole run at `address`, which holds `referent`,
-    /// and its type: a run of a paged window, a range of anything else.
+    /// The descriptor a subrange of the run at `address`, which holds
+    /// `referent`, is cut from, and its type: a run of a paged window, a range
+    /// of anything else. The subrange's own endpoints give its length, so a
+    /// window's is not read.
     fn run_slice(
         &mut self,
         out: &mut Output,
@@ -2826,7 +2809,10 @@ impl Representation<'_, '_> {
         let operation = if buffer {
             IrOperation::SliceFromBuffer { buffer: address }
         } else {
-            IrOperation::SliceFromRun { run: address }
+            IrOperation::SliceFromRun {
+                run: address,
+                measured: false,
+            }
         };
         Ok((self.define(out, ty, operation)?, ty))
     }
@@ -3202,7 +3188,7 @@ impl Representation<'_, '_> {
             let Some(next) = Self::selection(rest) else {
                 return Ok(Some((slice, rest)));
             };
-            (segments, referent) = self.range_address(out, slice, &rest[..next], deferred)?;
+            (segments, referent) = self.range_address(out, slice, &rest[..next], deferred, false)?;
             position += 1 + next;
         }
     }
@@ -3578,7 +3564,7 @@ impl Representation<'_, '_> {
         deferred: &mut Deferred,
         write: bool,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
-        for step in steps {
+        for (position, step) in steps.iter().enumerate() {
             if let IrStep::Index { offset, .. } = step {
                 Self::put_offset(out, deferred, *offset);
             }
@@ -3588,8 +3574,12 @@ impl Representation<'_, '_> {
             if let (IrStep::Index { offset, .. }, IrAddressed::Nominal(map)) = (step, referent)
                 && let Some(entry) = self.map_entry(map)
             {
+                if let Some(unit) = self.entry_keys.get(offset).copied() {
+                    (address, referent) = self.held_entry(out, unit)?;
+                    continue;
+                }
                 if let Some(held) = self.held_entries.get(offset).copied() {
-                    (address, referent) = self.hold_entries(out, map, address, *offset, held)?;
+                    (address, referent) = self.hold_entries(out, map, address, *offset, held, write)?;
                     continue;
                 }
                 let entry = IrAddressed::of(entry).ok_or(RewriteFailure::malformed())?;
@@ -3597,16 +3587,25 @@ impl Representation<'_, '_> {
                     return Err(RewriteFailure::unsupported("the entries of a key set a map holds"));
                 }
                 let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
-                address = self.define(
-                    out,
-                    IrType::Address(entry),
+                // Where maps are ordinary values, storage below an entry is
+                // reached only while the entry holds a value [REF-1], so
+                // only an access of the entry itself creates one.
+                let operation = if self.context.map_values && write && position + 1 == steps.len() {
+                    IrOperation::MapOwnEntry {
+                        nominal: map,
+                        table,
+                        key: *offset,
+                        access: self.own,
+                    }
+                } else {
                     IrOperation::TableHeldEntry {
                         nominal: map,
                         table,
                         key: *offset,
-                        write,
-                    },
-                )?;
+                        write: write && !self.context.map_values,
+                    }
+                };
+                address = self.define(out, IrType::Address(entry), operation)?;
                 referent = entry;
                 continue;
             }
@@ -3667,13 +3666,14 @@ impl Representation<'_, '_> {
     /// The address of one element of the run `slice` describes and of the
     /// path below it, `steps` beginning at the element's subscript: the
     /// element's address in the range, then each step below it projected
-    /// from there [REF-4].
+    /// from there [REF-4], for an access that writes when `write`.
     fn range_address(
         &mut self,
         out: &mut Output,
         slice: IrValueId,
         steps: &[IrStep],
         deferred: &mut Deferred,
+        write: bool,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
         let [
             IrStep::Index {
@@ -3696,7 +3696,7 @@ impl Representation<'_, '_> {
                 target_domain: (*domain).into(),
             },
         )?;
-        self.project_steps(out, address, referent, path, deferred)
+        self.project_access(out, address, referent, path, deferred, write)
     }
 
     /// What one element of the run `slice` describes holds.
