@@ -1306,6 +1306,7 @@ import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.DescribeProof.Forms.Arms
+import Whitefoot.DescribeProof.Forms.Leaving
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
