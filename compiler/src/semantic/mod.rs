@@ -26,7 +26,7 @@ pub(crate) use places::sets::counted;
 #[cfg(test)]
 pub(crate) use places::UnprovedSeparations;
 pub(crate) use places::{
-    Places as CheckedPlaces, PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
+    Listing as CheckedPlaceListing, Places as CheckedPlaces, PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
     ResolvedPlace as CheckedResolvedPlace,
 };
 mod postcondition;

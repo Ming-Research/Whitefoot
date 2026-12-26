@@ -79,6 +79,62 @@ pub(crate) struct FamilyOwner {
     pub(crate) storage: usize,
 }
 
+/// Temporary (item #2079): beside what the permission judgment collected, the
+/// places the instructions record of every counted loop, and the answers of
+/// both for every borrow in one, root by root.
+fn compare_written(function: &IrFunction, permissions: Option<&FunctionPermissions>) {
+    use std::io::Write as _;
+    let (Some(permissions), Some(file)) = (permissions, std::env::var_os("WF2079_DIFF")) else {
+        return;
+    };
+    let mut text = String::new();
+    for (index, region) in function.analysis.regions.iter().enumerate() {
+        let (IrRegionKind::CountedLoop(_), Some(id), Some(node)) = (&region.kind, IrRegionId::from_index(index), region.node)
+        else {
+            continue;
+        };
+        let path = &function.analysis.nodes[node.index()];
+        let Some(permission) = permissions.loops.iter().find(|judged| judged.statement == *path) else {
+            continue;
+        };
+        let new = written_places(function, &[id]).pop().unwrap_or_default();
+        let old = &permission.written_places;
+        let listed = new.list(crate::semantic::CheckedPlaceListing::Rejection);
+        let split = if permission.actualization.is_some() { "split" } else { "unsplit" };
+        let name = format!("{split} {} {path:?}", function.name);
+        for place in old.iter().filter(|place| !listed.contains(place)) {
+            text += &format!("MISSING {name} {place:?}\n");
+        }
+        for place in listed.iter().filter(|place| !old.contains(place)) {
+            text += &format!("EXTRA {name} {place:?}\n");
+        }
+        let mut asked = 0;
+        for (block, number) in function.blocks.iter().zip(0_u32..) {
+            if !region.blocks.contains(&number) {
+                continue;
+            }
+            for instruction in &block.instructions {
+                let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { write_places, .. }) = instruction else {
+                    continue;
+                };
+                for root in write_places.roots() {
+                    asked += 1;
+                    let one = write_places.list(crate::semantic::CheckedPlaceListing::Rejection);
+                    let before = one.iter().filter(|place| place.root == root).all(|place| permission.writes_overlap(place));
+                    let after = write_places.each_overlaps(&new, &|one| one == root);
+                    if before != after {
+                        text += &format!("ANSWER {name} {root:?} before={before} after={after} borrow={one:?} old={old:?} new={listed:?}\n");
+                    }
+                }
+            }
+        }
+        text += &format!("LOOP {split} borrows={}\n", asked.min(9));
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = file.write_all(text.as_bytes());
+    }
+}
+
 /// One counted loop a range split outlines: its region, the permission
 /// that splits it, how the split combines its leaves, the places its
 /// iterations may write, and the candidate it is nested in, whose chunk it
@@ -339,6 +395,7 @@ pub(super) fn candidates<'p>(
     permissions: Option<&'p FunctionPermissions>,
     slots: &HashSet<BindingId>,
 ) -> Result<(Vec<Candidate<'p>>, Vec<Decline>), RewriteFailure> {
+    compare_written(function, permissions);
     let mut candidates = Vec::new();
     let mut declined = Vec::new();
     if overlap != OverlapLowering::On {
