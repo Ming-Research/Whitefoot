@@ -283,18 +283,20 @@ def _root_.Kernel.MT.isRun : MT → Bool
   | .owned (.run ..) => true
   | _ => false
 
+/-- A circular window's capacity and head, which tell its slots [WIN-1]. -/
+def headWords : MT → List Path
+  | .owned t => if (I.cells.subscript t).reads then [[Layout.cap], [Layout.head]] else []
+  | _ => []
+
 /-- The words a lookup reads beside the measured one [WIN-1]: a circular
 window's capacity and head, for a subscript and for the length that bounds
 it; and for a row's selector every word, with the boundaries of a run of
 segments. A run has no words. -/
 def layoutWords (ty : MT) (q : LayoutQuery) : List Path :=
   if ty.isRun || (I.element ty).isNone then [] else
-    let around := match ty with
-      | .owned t => if (I.cells.subscript t).reads then [[Layout.cap], [Layout.head]] else []
-      | _ => []
     match q with
-    | .slot _ => around
-    | .measure m => if m == "len" then around else []
+    | .slot _ => I.headWords ty
+    | .measure m => if m == "len" then I.headWords ty else []
     | .rowSlots _ => [[Layout.len], [Layout.cap], [Layout.head], [Layout.bounds]]
 
 /-- Every word a lookup reads. -/

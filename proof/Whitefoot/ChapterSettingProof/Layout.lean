@@ -162,32 +162,25 @@ theorem lookupPaths_words {ty : MT} {q : LayoutQuery} {d : Path} (h : d ∈ I.lo
   · unfold layoutWords at h
     split at h
     · cases h
-    · have around : ∀ {l : List Path}, l = [[Layout.cap], [Layout.head]] ∨ l = [] → d ∈ l →
-          ∃ i, d = [i] ∧ i ≠ Layout.slots := by
-        rintro l (rfl | rfl) h
-        · rcases List.mem_cons.1 h with rfl | h
-          · exact ⟨_, rfl, by decide⟩
+    · have around (h : d ∈ I.headWords ty) : ∃ i, d = [i] ∧ i ≠ Layout.slots := by
+        cases ty with
+        | owned t =>
+          unfold headWords at h
+          dsimp only at h
+          split at h
           · rcases List.mem_cons.1 h with rfl | h
             · exact ⟨_, rfl, by decide⟩
-            · cases h
-        · cases h
-      have words : (match ty with
-          | .owned t => if (I.cells.subscript t).reads then [[Layout.cap], [Layout.head]] else []
-          | _ => ([] : List Path)) = [[Layout.cap], [Layout.head]] ∨
-          (match ty with
-          | .owned t => if (I.cells.subscript t).reads then [[Layout.cap], [Layout.head]] else []
-          | _ => ([] : List Path)) = [] := by
-        split
-        · split
-          · exact .inl rfl
-          · exact .inr rfl
-        · exact .inr rfl
+            · rcases List.mem_cons.1 h with rfl | h
+              · exact ⟨_, rfl, by decide⟩
+              · cases h
+          · cases h
+        | _ => cases h
       cases q with
-      | slot z => exact around words h
+      | slot z => exact around h
       | measure m =>
         dsimp only at h
         split at h
-        · exact around words h
+        · exact around h
         · cases h
       | rowSlots sel =>
         rcases List.mem_cons.1 h with rfl | h
@@ -236,7 +229,7 @@ theorem measureNat_eq {ty : MT} {m : String} {a b : Owned} (words : ∀ p, I.mea
 theorem slot_words {t : Ty} {el : MT} (he : I.element (.owned t) = some el)
     (hr : (I.cells.subscript t).reads = true) (z : Int) :
     I.layoutWords (.owned t) (.slot z) = [[Layout.cap], [Layout.head]] := by
-  simp [layoutWords, isRun_false hr, he, hr]
+  simp [layoutWords, headWords, isRun_false hr, he, hr]
 
 theorem slot_eq {ty : MT} {a b : Owned} {z : Int} (words : ∀ p ∈ I.lookupPaths ty (.slot z), a.at? p = b.at? p)
     (count : a.partCount = b.partCount) : I.slot ty a z = I.slot ty b z := by
@@ -248,7 +241,7 @@ theorem slot_eq {ty : MT} {a b : Owned} {z : Int} (words : ∀ p ∈ I.lookupPat
     | none => simp [slot, he]
     | some el =>
       cases hr : (I.cells.subscript t).reads with
-      | false => simp only [slot, hr, len]
+      | false => simp only [slot, hr, len, Bool.false_eq_true, ↓reduceIte]
       | true =>
         have at_ : ∀ p ∈ [[Layout.cap], [Layout.head]], a.at? p = b.at? p := fun p hp =>
           words p (List.mem_append_right _ (by rw [slot_words he hr]; exact hp))
@@ -266,7 +259,7 @@ theorem rowSlots_eq {ty : MT} {a b : Owned} {sel : SRowSelection}
     | none => simp [rowSlots, he]
     | some el =>
       cases run : (MT.owned t).isRun with
-      | true => simp only [rowSlots, run, count]
+      | true => simp only [rowSlots, run, count, ↓reduceIte]
       | false =>
         have listed : I.layoutWords (.owned t) (.rowSlots sel) =
             [[Layout.len], [Layout.cap], [Layout.head], [Layout.bounds]] := by
@@ -283,7 +276,7 @@ theorem rowSlots_eq {ty : MT} {a b : Owned} {sel : SRowSelection}
           cases sel <;> first
             | rfl
             | simp only [rowOffsets, extents]
-        simp only [rowSlots, run, Owned.wordAt_eq len, Owned.wordAt_eq cap, Owned.wordAt_eq head, offsets]
+        simp only [rowSlots, run, Bool.false_eq_true, ↓reduceIte, Owned.wordAt_eq len, Owned.wordAt_eq cap, Owned.wordAt_eq head, offsets]
   | _ => rfl
 
 /-- Every word a lookup reads is listed: two values alike there and in their
@@ -370,6 +363,7 @@ theorem slot_injective {t : Ty} {el : MT} {a : Owned} {y z : Int} {k : Nat} (he 
         cases hh.symm.trans hh'
         obtain ⟨_, e, elem, _⟩ := element_spec he
         exact ((cells_lawful (I := I)).2.1 t (by rw [elem]; rfl) h c).2 _ _ by_ bz (ey.symm.trans ez)
+  clear hy hz
   omega
 
 /-! ## The parts a step reaches -/
@@ -392,37 +386,35 @@ theorem part_reaches {a : Owned} {ty el : MT} {s : ObservationStep} {p : Path}
     cases eq
     exact .field hf
   | payload vn f =>
-    have h' : (match I.variants ty, I.payloadField ty vn f with
-      | some vs, some (i, el) => if a.tag?.isSome && indexIn vn vs == a.tag? then some ([i], el) else none
-      | _, _ => none) = some (p, el) := h
-    cases hv : I.variants ty with
-    | none => rw [hv] at h'; cases h'
+    unfold ObservationStep.part at h
+    dsimp only at h
+    cases hv : I.chapterSetting.variants ty with
+    | none => rw [hv] at h; cases h
     | some vs =>
-      cases hp : I.payloadField ty vn f with
-      | none => rw [hv, hp] at h'; cases h'
+      cases hp : I.chapterSetting.payloadField ty vn f with
+      | none => rw [hv, hp] at h; cases h
       | some e =>
         obtain ⟨i, u⟩ := e
-        rw [hv, hp] at h'
-        dsimp only at h'
-        split at h'
+        rw [hv, hp] at h
+        dsimp only at h
+        split at h
         · rename_i held
-          cases h'
+          cases h
           rw [Bool.and_eq_true, beq_iff_eq] at held
           obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 held.1
           exact .payload hv hp (held.2.trans hk) hk
-        · cases h'
+        · cases h
   | index z =>
-    have h' : (match I.element ty, I.slot ty a z with
-      | some el, some k => some (I.chapterSetting.toRelSetting.slotPath ty k, el)
-      | _, _ => none) = some (p, el) := h
-    cases he : I.element ty with
-    | none => rw [he] at h'; cases h'
+    unfold ObservationStep.part at h
+    dsimp only at h
+    cases he : I.chapterSetting.element ty with
+    | none => rw [he] at h; cases h
     | some u =>
-      cases hs : I.slot ty a z with
-      | none => rw [he, hs] at h'; cases h'
+      cases hs : I.chapterSetting.slot ty a z with
+      | none => rw [he, hs] at h; cases h
       | some k =>
-        rw [he, hs] at h'
-        cases h'
+        rw [he, hs] at h
+        cases h
         exact .index he hs
   | every | group | measure | missing => cases h
 
@@ -513,11 +505,7 @@ theorem layout_apart (a : Owned) (ty : MT) (s t : ObservationStep) (q : LayoutQu
     obtain ⟨p, el⟩ := e
     have rs := part_reaches hs
     obtain ⟨u, rfl⟩ := reaches_owned rs
-    show (((t.part I.chapterSetting a (.owned u)).all fun e => (p == e.1 && el.same e.2) || pathsApart p e.1) &&
-      (I.lookupPaths (.owned u) q).all (pathsApart p) &&
-      ((I.element (.owned u)).isNone || match s with
-        | .index _ => true
-        | _ => false)) = true
+    dsimp only
     rw [Bool.and_eq_true, Bool.and_eq_true]
     have alike {x : MT} : el = x → (p == p && el.same x) = true := by
       rintro rfl
@@ -526,7 +514,7 @@ theorem layout_apart (a : Owned) (ty : MT) (s t : ObservationStep) (q : LayoutQu
     rcases index_or rs with ⟨z, rfl⟩ | plain
     · cases rs with
       | index he hz =>
-        refine ⟨⟨?_, slot_apart _⟩, by simp⟩
+        refine ⟨⟨?_, slot_apart _⟩, Bool.or_true _⟩
         cases ht : t.part I.chapterSetting a (.owned u) with
         | none => rfl
         | some e =>
@@ -555,7 +543,11 @@ theorem layout_apart (a : Owned) (ty : MT) (s t : ObservationStep) (q : LayoutQu
           · rw [element_none (fields_of rt plain).1] at he
             cases he
     · obtain ⟨parts, i, rfl, place⟩ := fields_of rs plain
-      refine ⟨⟨?_, by rw [fields_lookup parts]; rfl⟩, by rw [element_none parts]; rfl⟩
+      have none_ : I.chapterSetting.element (.owned u) = none := element_none parts
+      have words : (I.lookupPaths (.owned u) q).all (pathsApart [i]) = true := by
+        rw [fields_lookup parts]
+        rfl
+      refine ⟨⟨?_, words⟩, by rw [none_]; rfl⟩
       cases ht : t.part I.chapterSetting a (.owned u) with
       | none => rfl
       | some e =>
