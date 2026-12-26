@@ -176,7 +176,7 @@ def outsideState (R : SeqRun C P Ty) (m : Machine P) : Prop :=
       (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true
 
 /-- `Kernel.StatesFit` at a machine of the run. -/
-structure StatesFit (R : SeqRun C P Ty) (m : Machine P) : Prop where
+structure StatesFitAt (R : SeqRun C P Ty) (m : Machine P) : Prop where
   /-- A guard about to be tested reads a whole state of its statement's type
   (`guardStateFit`). -/
   guardFit : m.ended = none → ∀ st ∈ m.strands, guardStateFit R.tc R.prog R.nodeOf m st = true
@@ -188,7 +188,7 @@ structure StatesFit (R : SeqRun C P Ty) (m : Machine P) : Prop where
       (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true
 
 /-- `Kernel.ContentsFit` at a machine of the run. -/
-structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop extends R.StatesFit m where
+structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop extends R.StatesFitAt m where
   /-- A begin names an object some creation made, at each type a creation on a
   path to `m` made it with (`beginAtType`). Key membership is required even
   before recovering a creation from realization. -/
@@ -321,7 +321,7 @@ def HeadersReadOnly (R : SeqRun C P Ty) : Prop :=
 /-- `Kernel.StateContentsFit` at the machines of the run. -/
 def StateContentsFit (R : SeqRun C P Ty) : Prop :=
   ∀ m : Machine P, R.At m →
-    R.StatesFit m
+    R.StatesFitAt m
 
 /-- `Realized.OwnersReleasedAtRows` at a machine of the run. -/
 def OwnersReleasedAtRows (R : SeqRun C P Ty) (m : Machine P) : Prop :=

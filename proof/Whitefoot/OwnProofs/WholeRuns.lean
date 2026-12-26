@@ -97,7 +97,7 @@ theorem run_createdAs {o : ObjId} {t : Ty} :
   exact Iff.rfl
 
 theorem run_statesFit :
-    R.run.StatesFit m ↔ Kernel.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m :=
+    R.run.StatesFitAt m ↔ Kernel.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m :=
   ⟨fun h => ⟨h.guardFit, fun s st f fn j run => h.openFit s st f fn j (run_running.mpr run)⟩,
     fun h => ⟨h.guardFit, fun s st f fn j run => h.openFit s st f fn j (run_running.mp run)⟩⟩
 
@@ -105,7 +105,7 @@ theorem run_contentsFit :
     R.run.ContentsFit m ↔ Kernel.ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf m := by
   constructor
   · intro h
-    refine ⟨run_statesFit.mp h.toStatesFit, fun live st mem f after o begins => ?_⟩
+    refine ⟨run_statesFit.mp h.toStatesFitAt, fun live st mem f after o begins => ?_⟩
     have here := h.beginType live st mem f after o begins
     exact ⟨here.1, fun t made => here.2 t (run_createdAs.mpr made)⟩
   · intro h
