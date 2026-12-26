@@ -31,6 +31,22 @@ def owes (st : Strand P) : Control P → List Pending
 /-- A control that goes on at a point, ending a scope or not. -/
 def Transfers (ctl : Control P) : Prop := (∃ q, ctl = .goto q) ∨ ∃ gone rel q, ctl = .scopeExit gone rel q
 
+/-- A step at a row that is defined is that row's control. -/
+theorem rowStep_ok [Code C P] {c : C} {env : Env} {m : Machine P} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
+    {s₁ : Store} {evs : List RowEvent} {ctl : Control P} (frames : st.frames = f :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl) :
+    rowStep c env m st = applyControl env
+      ((({ m with store := s₁ } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs))
+      st f fs ctl (RowEvent.accesses evs)
+      (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
+  unfold rowStep
+  split
+  · rename_i none_
+    cases none_.symm.trans frames
+  · rename_i g gs some_
+    cases some_.symm.trans frames
+    rw [row]
+
 /-- A row that ends in a transfer, run alike from two stores, makes one step
 from both machines, whose stores then differ where the row's do. -/
 theorem transferAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) {W : Root → Bool}
@@ -68,8 +84,8 @@ theorem transferAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) {W :
       .ok s₁ evs ctl := row
   have row₂ : execRow ({ st with steps := st.steps + 1 } : Strand P).reach (Code.rowAt c f.point f.act) n.store [] =
       .ok t₁ evs ctl := row'
-  simp only [rowStep, frames, row₁] at raw
-  simp only [rowStep, frames, row₂] at next
+  rw [rowStep_ok (st := { st with steps := st.steps + 1 }) frames row₁] at raw
+  rw [rowStep_ok (st := { st with steps := st.steps + 1 }) frames row₂] at next
   rcases goes with ⟨q, rfl⟩ | ⟨gone, rel, q, rfl⟩
   · simp only [applyControl] at raw next
     cases raw
