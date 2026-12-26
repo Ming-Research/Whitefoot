@@ -134,9 +134,9 @@ theorem declaredCall_operation {prm : RowParams} {sp : SourceStateParams σ} {sr
     · split at h
       · cases h
       · split at h
-        · rename_i ck _ _ row resolved
+        · rename_i ck kids _ _ row resolved
           obtain ⟨d, declared, rfl⟩ := Option.map_eq_some_iff.mp h
-          exact ⟨ck, by assumption, resolved, declared⟩
+          exact ⟨ck, kids, resolved, declared⟩
         · cases h
     · cases h
 
@@ -282,7 +282,7 @@ theorem firstCaseRows_read : RowsRead firstCaseSource firstCaseParams (statePara
       have e : (Except.ok (exitStatusValue z) : Except String Owned) = .ok r := h
       cases e
       exact exitStatus_typed z
-    | cons t ts => exact absurd h (table_exit (t :: ts) _ r)
+    | cons t ts => exact absurd h (table_exit (t :: ts) [.int 8 false z] r)
 
 /-! ## The second case -/
 
@@ -370,6 +370,6 @@ theorem secondCaseRows_read : RowsRead secondCaseSource secondCaseParams (second
       have e : (Except.ok (exitStatusValue z) : Except String Owned) = .ok r := h
       cases e
       exact exitStatus_typed z
-    | cons t ts => exact absurd h (table_exit (t :: ts) _ r)
+    | cons t ts => exact absurd h (table_exit (t :: ts) [.int 8 false z] r)
 
 end Kernel

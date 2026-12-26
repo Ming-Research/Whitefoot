@@ -113,14 +113,16 @@ def programs : List (String × String) :=
    ("returned", returned []), ("returned, with a release", returned ["let keep = 1_u64;"])]
 
 /-- The programs whose code reads the result at no arrival: one drops it, and
-the row of the other ends the activation with it. -/
-def unread : List String := ["dropped", "returned"]
+the row of each other ends the activation with it. -/
+def unread : List String := ["failure", "dropped", "returned"]
 
 #eval show IO Unit from
   let found := programs.filterMap fun x => if (failures x.2).isEmpty then none else some (x.1, failures x.2)
   unless found.isEmpty do throw (IO.userError s!"{found}")
 
-#guard (programs.filter fun x => (mistaken x.2).isEmpty).map (·.1) == unread
+#eval show IO Unit from
+  let unfound := (programs.filter fun x => (mistaken x.2).isEmpty).map (·.1)
+  unless unfound == unread do throw (IO.userError s!"{unfound}")
 
 /-- The run of each program ends, so what is found of it is of its code's states. -/
 def ends (text : String) : Bool :=

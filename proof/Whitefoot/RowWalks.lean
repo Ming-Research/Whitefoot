@@ -1,5 +1,6 @@
 import Whitefoot.SafetyPremises
 import Whitefoot.RowPrefix
+import Whitefoot.StateRows
 import Whitefoot.OwnProofs.Store
 
 /-!
