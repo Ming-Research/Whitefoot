@@ -258,14 +258,15 @@ theorem source_fixed (stack : d.st.frames = d.f :: g :: fs)
   · have below := d.reached.stack d.running.2.1 d.running.2.2.1
     rw [stack, StackBelow] at below
     simp only [Realized.SuspendedAgree] at before
-    exact writesNotConstant d.reached fs _ g _ before.2.2.2 below.2.2.2 fi next b point body
+    exact writesNotConstant fs _ g _ before.2.2.2 below.2.2.2 fi next b point body
       z (WriteSource.entry_place he writes hz) c ((ov_covers_iff.mp cover).1.symm.trans eq)
   · rw [root] at eq
     cases eq
   · rw [root] at eq
     cases eq
 
-/-- The callers, the first at the state `a` of its body `b`. -/
+/-- The callers, the first at the state `a` of its body `b`. Of the storage of
+the entry's caller they say nothing. -/
 abbrev callerFrames (d : RowDone C P Ty) (g : Frame P) (fs : List (Frame P)) (b : Body Ty) (a : AState Ty) :
     HostWrites.Frames P Ty where
   f := g
@@ -274,6 +275,7 @@ abbrev callerFrames (d : RowDone C P Ty) (g : Frame P) (fs : List (Frame P)) (b 
   a := a
   v := d.R.val d.m
   objects := []
+  top := False
 
 section Level
 variable (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret results)
@@ -332,8 +334,10 @@ theorem ended_level
              { ranges := RootKept.dropActivation_ranges d.f.act (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
                nd := dropNd, facts := fun h b a here => ?_, names := fun h b a here => ?_, shares := ?_
                keeps := fun h hh => keeps h (List.mem_cons_of_mem _ hh), roots := fun above h rest suf p hp => ?_
-               opened := fun _ _ _ _ _ ho => absurd ho List.not_mem_nil }
-           top := head, low := older, fits := fun _ _ _ _ _ _ _ ho => absurd ho List.not_mem_nil }
+               opened := fun _ _ _ _ _ ho => absurd ho List.not_mem_nil
+               lent := fun x t typed => ?_, bottom := fun h last => ?_ }
+           top := head, low := older, fits := fun _ _ _ _ _ _ _ ho => absurd ho List.not_mem_nil
+           lent := fun (no : False) => no.elim }
   · obtain ⟨_, _, _, _, _, h', share, _⟩ := caller_at stack before point body state here
     exact k.facts h' share
   · obtain ⟨_, _, _, _, _, h', _⟩ := caller_at stack before point body state here
@@ -349,6 +353,12 @@ theorem ended_level
   · obtain ⟨t, typed⟩ := saved_typed stack ctl before nd suf hp
     obtain ⟨_, _, _, _, h', _⟩ := callers_here stack before (by rw [stack]; exact suf.trans (List.suffix_cons _ _))
     exact k.saved_root h' hp typed
+  · exact (ReturnPlaces.caller_type d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
+      (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ hz)
+      (StackOrder.callerAct_of_typed d.reached typed) _ x).trans typed
+  · refine (ReturnPlaces.callerFit d.reached d.history d.st (List.mem_of_find?_eq_some d.running.2.2.1)).bottom h ?_
+    rw [stack, List.getLast?_cons_cons]
+    exact last
 
 include stack ctl before nd dropNd point body state in
 /-- Every caller bears a write of a result at a place the running frame saved. -/

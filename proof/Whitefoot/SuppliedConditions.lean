@@ -25,7 +25,7 @@ They are stated for the definitions the code runs. `Reader.code` links none yet
 
 namespace Kernel
 
-variable (R : Reader) (src : SourceProgram) (env : Env)
+variable (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
 
 /-! ## The two declarations -/
 
@@ -99,7 +99,7 @@ def HostArgumentsAgree : Prop :=
   ∀ (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (store : Store)
     (evs : List RowEvent) (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place) (writes : List Place)
     (next : SourcePt) (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty) (written : List (R.setting src).Ty),
-    RunningFrom (R.code src) env (Machine.start (R.code src)) m s st f →
+    RunningFrom (R.code src) env (R.startOf src start) m s st f →
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok store evs (.host fn args waits dest writes next) →
     R.declaration src fn = some (sig, ty, written) →
@@ -126,7 +126,7 @@ of a function that is no row without a premise. #1872 proves it of the
 definitions it links. -/
 def TableRowsFollowed : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
-    SuppliedRuns (R := R) src env m₀ s₀ st₀ f₀ m s st f fn sig ty written →
+    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
     ∀ store evs rs, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
       rowExecuted (R.setting src) fn (R.enteredWith src sig m₀ s₀ f₀)
         { name := sig.contract.result, root := .binding f.act sig.contract.result, held := .owned (packResults rs), ty }
@@ -146,7 +146,7 @@ satisfies are the object's (`Reader.ObjectStatesHold`), and nothing the
 definition promises. #1872 proves it of the definition it links. -/
 def ClosesHandBackState : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written, R.Closes src fn →
-    SuppliedRuns (R := R) src env m₀ s₀ st₀ f₀ m s st f fn sig ty written →
+    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
     ∀ store evs rs w, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
       closedState? (R.setting src).toRelSetting ty (packResults rs) = some w →
       ∃ e ∈ R.enteredWith src sig m₀ s₀ f₀, ∃ o n, e.held = .owned (.handle o) ∧
@@ -166,14 +166,14 @@ def HostGives (made : Machine SourcePt) (g : Frame SourcePt) (store : Store) (fn
       ResultMeets (R.setting src) sig ty (R.hostArguments src g.point g.act store)
         (.binding g.act sig.contract.result) store (hostWritten store (writes.zip values)) (R.history src made.trace) v
 
-variable {R src env}
+variable {R src env start}
 
 /-- The inputs of an execution are such answers, where the host meets its
 declarations. -/
-theorem hostGives_of_base {permits : HostPermits} (base : R.TrustedBase permits src env {}) {made : Machine SourcePt}
+theorem hostGives_of_base {permits : HostPermits} (base : R.TrustedBase permits src env start) {made : Machine SourcePt}
     {s : StrandId} {st : Strand SourcePt} {g : Frame SourcePt} {store : Store} {evs : List RowEvent} {fn : HostFn}
     {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
-    (runs : RunningFrom (R.code src) env (Machine.start (R.code src)) made s st g)
+    (runs : RunningFrom (R.code src) env (R.startOf src start) made s st g)
     (row : execRow st.reach (Code.rowAt (R.code src) g.point g.act) made.store [] =
       .ok store evs (.host fn args waits dest writes next)) :
     HostGives R src made g store fn (writes.map st.reached)
