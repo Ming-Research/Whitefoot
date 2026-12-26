@@ -36,13 +36,15 @@ pub(super) const STOR8_NO_HEAP: &str =
     "use a constant-capacity shape, or withdraw the no-heap declaration";
 
 const OPTION_TARGS_EXPECTED: &str = "Option with its type argument written: as a type `Option<u64>`, and as a variant constructor `Some<u64>(value: v)`";
-/// [EFF-1]'s five row conditions, each with the repair it admits.
+/// [EFF-1]'s row conditions, each with the repair it admits. The two the
+/// draft alone states, a written measure and a window's part without its
+/// length, carry the row's own paths, so their repairs are written in
+/// `repairs.rs`.
 ///
 /// The rule text carries every one of these sentences; the diagnostic did not,
 /// and the blind-writer trial of 2026-08-28 recorded a writer meeting the
 /// repeated-category one — `writes(cwd), writes(out)` — with nothing but the
-/// rule number to work from. The field-of-non-struct condition is cited at two
-/// sites, so five conditions cover six rejections.
+/// rule number to work from.
 const EFF1_CATEGORY_ORDER: &str =
     "a row is written in the canonical order, every `reads` entry before every `writes` entry";
 const EFF1_CATEGORY_ORDER_FIX: &str = "write every `reads` entry before the first `writes` entry, and delete each entry whose path is a `writes` entry's path or lies below it, which that `writes` already covers";
@@ -51,6 +53,8 @@ const EFF1_ENTRY_ORDER_FIX: &str = "reorder the entries: every `reads` entry bef
 const EFF1_REPEATED_PATH: &str =
     "a row lists each path at most once per category, and this entry repeats one";
 const EFF1_REPEATED_PATH_FIX: &str = "delete the repeated entry";
+const EFF1_WRITTEN_MEASURE: &str = "a write entry names no measure but the `len` of a window; an operation that changes another measure writes the storage that holds it";
+const EFF1_UNNAMED_LENGTH: &str = "a row that names a part or a page of a window also names that window's length, in either category, or the window itself, since an operation that reaches the part observes the length";
 const EFF1_NON_PARAMETER_ROOT: &str = "every effect path is rooted at one reference parameter of the same callable, and this root is not one";
 const EFF1_NON_PARAMETER_ROOT_FIX: &str = "root the path at a parameter of this function; a local, a result binder, a region, and an unrelated declaration are never effect roots";
 const EFF1_FIELD_OF_NON_STRUCT: &str = "each effect-path suffix must select a field, payload, measure, window part, or indexed position admitted by its prefix type";
@@ -73,6 +77,43 @@ pub(super) enum SelectedPlaceType {
     /// A symbolic PRE-1 window part whose element type awaits its operand.
     /// It carries a path identity but admits no further typed projection.
     UnresolvedWindowElement,
+}
+
+/// One written entry of an effect row [EFF-1], as the conditions on it read
+/// it.
+struct RowEntry {
+    path: CheckedStatePath,
+    write: bool,
+    /// Its `effect`, where a condition on the entry is cited.
+    node: NodeId,
+    /// Its parameter's place in the signature and its path's text, which give
+    /// the canonical order.
+    place: (Option<usize>, String),
+    /// The windows of which its path names a part or a page, outermost first.
+    windows: Vec<RowWindow>,
+}
+
+/// A window a row entry's path goes through at a part or a page.
+struct RowWindow {
+    path: CheckedStatePath,
+    text: String,
+}
+
+/// The measure an effect path ends in, as [EFF-1] tells them apart in a write
+/// entry. The page count and the length are one word and one checked step, but
+/// two measures.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum EndMeasure {
+    WindowLength,
+    PageCount,
+    Other,
+}
+
+/// One effect path as it is written [EFF-1].
+struct WrittenEffectPath {
+    path: CheckedStatePath,
+    windows: Vec<RowWindow>,
+    measure: Option<EndMeasure>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2346,7 +2387,9 @@ impl<'unit> TypeContext<'unit> {
     /// categories. Under the draft's rules the entries of one category follow
     /// the order of the parameters at their roots, and those of one parameter
     /// the byte order of their paths; the active rules' rejections state no
-    /// order within a category.
+    /// order within a category. The draft's rules also refuse a written
+    /// measure other than a window's `len`, and a part or a page of a window
+    /// whose length the row does not name.
     pub(super) fn parse_effects(
         &self,
         check_context: &CheckContext<'_>,
@@ -2372,7 +2415,8 @@ impl<'unit> TypeContext<'unit> {
         let mut placed: [Option<(Option<usize>, String)>; 2] = [None, None];
         // Every entry in written order with its category and `effect` node,
         // for the subsumption judgment once the whole row is read.
-        let mut entries = Vec::new();
+        let mut entries: Vec<RowEntry> = Vec::new();
+        let draft = self.declarations.rule_set() == crate::RuleSet::Draft;
         for effect in effects {
             let ordinal = if self
                 .declarations
@@ -2403,20 +2447,21 @@ impl<'unit> TypeContext<'unit> {
                 );
             }
             previous = Some(ordinal);
-            for path in self.effect_paths(check_context, effect, parameters)? {
+            for (path_node, written_path) in
+                self.effect_paths(check_context, effect, parameters)?
+            {
+                let WrittenEffectPath { path, windows, measure } = written_path;
+                let place = (
+                    parameters
+                        .iter()
+                        .position(|parameter| parameter.declaration == path.root),
+                    self.declarations.tree.source_spelling(path_node)?,
+                );
                 // [EFF-1] the draft's canonical order within a category. The
                 // active rule text names an argument order too, which no
                 // rejection line of it states.
-                if self.declarations.rule_set() == crate::RuleSet::Draft {
-                    let parameter = parameters
-                        .iter()
-                        .position(|parameter| parameter.declaration == path.root);
-                    let written_path = self
-                        .declarations
-                        .tree
-                        .first_child_with(effect, Production::EffectPath)?
-                        .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-                    let place = Some((parameter, self.declarations.tree.source_spelling(written_path)?));
+                if draft {
+                    let place = Some(place.clone());
                     if placed[ordinal] > place {
                         return self.declarations.issue_node(
                             SemanticRule::Eff1,
@@ -2428,6 +2473,13 @@ impl<'unit> TypeContext<'unit> {
                         );
                     }
                     placed[ordinal] = place;
+                }
+                if draft
+                    && ordinal == 1
+                    && let Some(measure) = measure
+                    && measure != EndMeasure::WindowLength
+                {
+                    return self.written_measure(effect, &path, &place.1, measure, &entries);
                 }
                 // [EFF-1] "A row lists each path at most once per category,
                 // and a repeated entry is an EFF-1 rejection at that
@@ -2443,7 +2495,13 @@ impl<'unit> TypeContext<'unit> {
                     );
                 }
                 written[ordinal].push(path.clone());
-                entries.push((path.clone(), ordinal == 1, effect));
+                entries.push(RowEntry {
+                    path: path.clone(),
+                    write: ordinal == 1,
+                    node: effect,
+                    place,
+                    windows,
+                });
                 if ordinal == 0 {
                     declared.add_read(path);
                 } else {
@@ -2463,45 +2521,143 @@ impl<'unit> TypeContext<'unit> {
         // entry in written order is refused at its own `effect`, naming the
         // first entry that covers it; EFF-1 names no restructuring, so none is
         // carried.
-        for (index, (path, write, node)) in entries.iter().enumerate() {
-            let covering = entries
-                .iter()
-                .enumerate()
-                .find(|(other, (cover, cover_write, _))| {
-                    *other != index
-                        && (*cover_write || !*write)
-                        && cover.root == path.root
-                        && path.steps.starts_with(&cover.steps)
-                });
-            if let Some((_, (_, _, covering))) = covering {
+        for (index, entry) in entries.iter().enumerate() {
+            let covering = entries.iter().enumerate().find(|(other, cover)| {
+                *other != index
+                    && (cover.write || !entry.write)
+                    && lies_at_or_below(&entry.path, &cover.path)
+            });
+            if let Some((_, covering)) = covering {
                 return self.declarations.issue_node(
                     SemanticRule::Eff1,
-                    *node,
+                    entry.node,
                     SemanticIssueKind::SubsumedEffectEntry {
-                        entry: self.declarations.tree.source_spelling(*node)?,
-                        covering: self.declarations.tree.source_spelling(*covering)?,
+                        entry: self.declarations.tree.source_spelling(entry.node)?,
+                        covering: self.declarations.tree.source_spelling(covering.node)?,
                     },
                 );
             }
         }
+        if draft {
+            self.lengths_named(&entries)?;
+        }
         Ok(declared)
+    }
+    /// [EFF-1] a write entry that names a measure other than a window's `len`,
+    /// after the entries `before` it.
+    fn written_measure<T>(
+        &self,
+        effect: NodeId,
+        path: &CheckedStatePath,
+        text: &str,
+        measure: EndMeasure,
+        before: &[RowEntry],
+    ) -> Result<T, CheckStop> {
+        // The entry a function that changes the measure writes in its place.
+        // The canonical order puts every entry at or above it before this one.
+        let (steps, instead) = if measure == EndMeasure::PageCount {
+            let window = text
+                .strip_suffix(".pages.len")
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            (path.steps.as_slice(), format!("{window}.len"))
+        } else {
+            let (_, holder) = path
+                .steps
+                .split_last()
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            let (holder_text, _) = text
+                .rsplit_once('.')
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            (holder, holder_text.to_owned())
+        };
+        let written = before.iter().any(|entry| {
+            entry.write && entry.path.root == path.root && steps.starts_with(&entry.path.steps)
+        });
+        self.declarations.issue_node(
+            SemanticRule::Eff1,
+            effect,
+            SemanticIssueKind::InvalidEffectRow {
+                reason: EFF1_WRITTEN_MEASURE,
+                mechanical_fix: super::repairs::written_measure_repair(
+                    text,
+                    (!written).then_some(instead.as_str()),
+                ),
+            },
+        )
+    }
+    /// [EFF-1] the row names the length of each window of which an entry names
+    /// a part or a page: by an entry for that length, or by one for the window
+    /// or a place above it.
+    fn lengths_named(&self, entries: &[RowEntry]) -> Result<(), CheckStop> {
+        let mut unnamed: Vec<(&RowEntry, &RowWindow)> = Vec::new();
+        for entry in entries {
+            for window in &entry.windows {
+                let named = entries.iter().any(|other| {
+                    lies_at_or_below(&window.path, &other.path)
+                        || matches!(
+                            other.path.steps.split_last(),
+                            Some((CheckedEffectStep::Measure(CheckedMeasure::Length), above))
+                                if other.path.root == window.path.root && above == window.path.steps
+                        )
+                });
+                if !named && !unnamed.iter().any(|(_, listed)| listed.path == window.path) {
+                    unnamed.push((entry, window));
+                }
+            }
+        }
+        let Some((cited, _)) = unnamed.first() else {
+            return Ok(());
+        };
+        let row = |write: bool| {
+            let mut row = entries
+                .iter()
+                .map(|entry| (entry.write, entry.place.clone()))
+                .chain(unnamed.iter().map(|(entry, window)| {
+                    (write, (entry.place.0, format!("{}.len", window.text)))
+                }))
+                .collect::<Vec<_>>();
+            row.sort();
+            row.into_iter()
+                .map(|(write, (_, path))| {
+                    format!("{}({path})", if write { "writes" } else { "reads" })
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let windows = unnamed
+            .iter()
+            .map(|(_, window)| window.text.as_str())
+            .collect::<Vec<_>>();
+        self.declarations.issue_node(
+            SemanticRule::Eff1,
+            cited.node,
+            SemanticIssueKind::InvalidEffectRow {
+                reason: EFF1_UNNAMED_LENGTH,
+                mechanical_fix: super::repairs::unnamed_length_repair(
+                    &windows,
+                    &row(false),
+                    &row(true),
+                    &self.declarations.tree.source_spelling(cited.node)?,
+                ),
+            },
+        )
     }
     fn effect_paths(
         &self,
         check_context: &CheckContext<'_>,
         node: NodeId,
         parameters: &[ParameterSignature],
-    ) -> Result<Vec<CheckedStatePath>, CheckStop> {
+    ) -> Result<Vec<(NodeId, WrittenEffectPath)>, CheckStop> {
         let mut paths = Vec::new();
         for path_node in self
             .declarations
             .tree
             .children_with(node, Production::EffectPath)?
         {
-            paths.push(
-                self.effect_path(check_context, node, path_node, parameters)?
-                    .0,
-            );
+            paths.push((
+                path_node,
+                self.effect_path(check_context, node, path_node, parameters)?,
+            ));
         }
         Ok(paths)
     }
@@ -2633,8 +2789,8 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok((rendered, selected))
     }
-    /// One `effect_path := epbase epsuffix*` [EFF-1], with the type its last
-    /// step selects.
+    /// One `effect_path := epbase epsuffix*` [EFF-1], with the windows it goes
+    /// through at a part or a page and the measure it ends in.
     ///
     /// `epbase := IDENT` names the reference parameter's selected storage;
     /// the row has no source `^` suffix.
@@ -2644,13 +2800,16 @@ impl<'unit> TypeContext<'unit> {
         effect: NodeId,
         path_node: NodeId,
         parameters: &[ParameterSignature],
-    ) -> Result<(CheckedStatePath, SelectedPlaceType), CheckStop> {
+    ) -> Result<WrittenEffectPath, CheckStop> {
         let base = self
             .declarations
             .tree
             .first_child_with(path_node, Production::Epbase)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let (mut path, mut ty) = self.declarations.effect_root(effect, base, parameters)?;
+        let mut text = self.declarations.tree.source_spelling(base)?;
+        let mut windows = Vec::new();
+        let mut measure = None;
         let suffixes = self
             .declarations
             .tree
@@ -2670,7 +2829,9 @@ impl<'unit> TypeContext<'unit> {
                         .declarations
                         .invalid_effect_row(suffix, EFF1_FIELD_OF_NON_STRUCT);
                 };
-                if self.declarations.tree.source_spelling(next)? == ".len" {
+                let next_text = self.declarations.tree.source_spelling(next)?;
+                if next_text == ".len" {
+                    measure = Some(EndMeasure::PageCount);
                     path.steps
                         .push(CheckedEffectStep::Measure(CheckedMeasure::Length));
                     ty = SelectedPlaceType::Value(CheckedType::Integer(IntegerType::U64));
@@ -2683,17 +2844,49 @@ impl<'unit> TypeContext<'unit> {
                             .declarations
                             .invalid_effect_row(next, EFF1_FIELD_OF_NON_STRUCT);
                     };
+                    windows.push(RowWindow {
+                        path: path.clone(),
+                        text: text.clone(),
+                    });
                     path.steps.push(CheckedEffectStep::Page(index));
                     ty = SelectedPlaceType::Range(element);
                 }
+                text.push_str(".pages");
+                text.push_str(&next_text);
                 continue;
             }
             let (step, next) =
                 self.effect_step(check_context, effect, path_node, suffix, ty, parameters)?;
+            match step {
+                CheckedEffectStep::Part(_) => windows.push(RowWindow {
+                    path: path.clone(),
+                    text: text.clone(),
+                }),
+                CheckedEffectStep::Measure(CheckedMeasure::Length)
+                    if self.selects_window(ty)? =>
+                {
+                    measure = Some(EndMeasure::WindowLength);
+                }
+                CheckedEffectStep::Measure(_) => measure = Some(EndMeasure::Other),
+                _ => {}
+            }
             path.steps.push(step);
+            text.push_str(&self.declarations.tree.source_spelling(suffix)?);
             ty = next;
         }
-        Ok((path, ty))
+        Ok(WrittenEffectPath { path, windows, measure })
+    }
+    /// Whether an effect path's prefix selects a window [WIN-1]: a value of a
+    /// type with a length and a capacity, or of PRE-1's W or X, which a window
+    /// type stands for [OP-10].
+    fn selects_window(&self, selected: SelectedPlaceType) -> Result<bool, CheckStop> {
+        Ok(match selected {
+            SelectedPlaceType::Value(CheckedType::Generic(declaration)) => {
+                self.declarations.is_window_type_parameter(declaration)?
+            }
+            SelectedPlaceType::Value(ty) => matches!(ty, CheckedType::Window { .. }),
+            SelectedPlaceType::Range(_) | SelectedPlaceType::UnresolvedWindowElement => false,
+        })
     }
     /// One `epsuffix := "." IDENT | "." TYPEID "." IDENT | "[" IDENT erange? "]"`
     /// [EFF-1], with the type it selects.
@@ -2978,6 +3171,11 @@ impl<'unit> TypeContext<'unit> {
             _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
         }
     }
+}
+
+/// Whether `path` is `above` followed by zero or more steps [EFF-1].
+fn lies_at_or_below(path: &CheckedStatePath, above: &CheckedStatePath) -> bool {
+    path.root == above.root && path.steps.starts_with(&above.steps)
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

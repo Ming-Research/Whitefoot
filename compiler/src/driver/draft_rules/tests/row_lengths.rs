@@ -18,7 +18,7 @@ fn formal(ty: &str, row: &str) -> String {
 }
 
 /// The rows the draft refuses, each with the entry it cites.
-const REFUSED: [(&str, &str, &str); 19] = [
+const REFUSED: [(&str, &str, &str); 21] = [
     ("&Slots<u64, 4>", "writes(w.filled)", "writes(w.filled)"),
     ("&Slots<u64, 4>", "writes(w.last)", "writes(w.last)"),
     ("&Slots<u64, 4>", "writes(w.next)", "writes(w.next)"),
@@ -38,6 +38,8 @@ const REFUSED: [(&str, &str, &str); 19] = [
     ("&[u64]", "writes(w.len)", "writes(w.len)"),
     ("&KeySet", "writes(w.len)", "writes(w.len)"),
     ("&KeySet", "writes(w.bytes)", "writes(w.bytes)"),
+    ("&Paged<u64>", "writes(w.pages.len)", "writes(w.pages.len)"),
+    ("&Paged<u64>", "writes(w.next), writes(w.pages.len)", "writes(w.pages.len)"),
 ];
 
 /// Rows that name the length, or a place above the part, and rows whose
@@ -143,4 +145,53 @@ fn every_kind_of_declaration_is_judged() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// Where one row fails several conditions, the first of EFF-1's order is the
+/// answer, at the first entry that fails it.
+#[test]
+fn a_row_that_fails_several_conditions_has_one_answer() {
+    let mut wrong = Vec::new();
+    for (ty, row, entry, words) in [
+        // The two spellings are one word, so the active rules call the second
+        // a repeated path.
+        ("&Paged<u64>", "writes(w.len), writes(w.pages.len)", "writes(w.pages.len)", "names no measure but"),
+        ("&Slots<u64, 4>", "reads(w.last), writes(w.last)", "reads(w.last)", "covering"),
+        ("&Slots<u64, 4>", "writes(w.filled), writes(w.last)", "writes(w.filled)", "also names that window's length"),
+        ("&Slots<u64, 4>", "writes(w.cap), writes(w.filled)", "writes(w.cap)", "names no measure but"),
+        ("&Slots<u64, 4>", "writes(w.filled), writes(w.cap)", "row", "byte order"),
+    ] {
+        let source = formal(ty, row);
+        let expected = if entry == "row" { row } else { entry };
+        if judge(&source, RuleSet::Draft).is_ok() {
+            wrong.push(format!("{row} over {ty} is accepted"));
+            continue;
+        }
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        if (failure.rule_id(), cited) != (Some("EFF-1"), expected) || !failure.to_string().contains(words) {
+            wrong.push(format!("{row} over {ty} cites {cited}: {failure}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// The page count is the length's word [OP-15], so a call that reads it
+/// through one argument and appends through the other is refused [EFF-5], with
+/// a page written beside it and without.
+#[test]
+fn a_page_count_read_overlaps_the_length_an_append_writes() {
+    for (row, own) in [
+        ("reads(w.pages.len), writes(w.pages[k])", "reads(a.pages.len), writes(a.pages[k])"),
+        ("reads(w.pages.len)", "reads(a.pages.len)"),
+    ] {
+        let source = format!(
+            "fn idle(w: &Paged<u64>, k: u64) -> result: unit pure {{\n  return unit;\n}}\n\nfn both<fn visit(w: &Paged<u64>, k: u64) -> result: unit {row}>(a: &Paged<u64>, b: &Paged<u64>, k: u64) -> result: unit {own}, writes(b.len), writes(b.next) contract {{\n  requires b^.len < b^.cap;\n}} {{\n  place_back(window: b, value: 7_u64);\n  visit(w: a, k: k);\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let p = box_paged_new::<u64>(capacity: 2_u64);\n  place_back(window: &p.inner, value: 3_u64);\n  both::<fn idle>(a: &p.inner, b: &p.inner, k: 0_u64);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(
+            (failure.rule_id(), cited),
+            (Some("EFF-5"), "both::<fn idle>(a: &p.inner, b: &p.inner, k: 0_u64)"),
+            "{failure}"
+        );
+    }
 }
