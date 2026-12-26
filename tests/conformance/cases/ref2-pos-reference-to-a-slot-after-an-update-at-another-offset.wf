@@ -6,7 +6,7 @@ fn renew(old: Box<Array<u8, 2>>, seen: &Box<Array<u8, 2>>) -> result: Box<Array<
   return box_new::<Array<u8, 2>>(value: later);
 }
 
-fn after(v: &Slots<Box<Array<u8, 2>>, 2>, other: &Box<Array<u8, 2>>, i: u64, j: u64) -> result: u8 reads(other), writes(v) contract {
+fn after(v: &Slots<Box<Array<u8, 2>>, 2>, other: &Box<Array<u8, 2>>, i: u64, j: u64) -> result: u8 writes(v) contract {
   requires v^.len == 2_u64;
   requires i < 2_u64;
   requires j < 2_u64;

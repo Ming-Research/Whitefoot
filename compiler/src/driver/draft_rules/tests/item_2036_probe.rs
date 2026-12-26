@@ -124,6 +124,38 @@ fn armed(goal: &str, row: Row, joins: usize) -> String {
     probe(goal, row, &format!("{start}  let q = c;\n{two}{CHOOSE}  need(n: t, most: c);\n"))
 }
 
+/// Two joins over what each of two branches sets, `start` before the first and
+/// `again` between them, or one.
+fn chosen(goal: &str, start: &str, (first, again): (&str, &str), arm: &str, wanted: &str, joins: usize) -> String {
+    let branch = |flag: &str, name: &str| format!("  if {flag} {{\n{}  }}\n", arm.replace("NAME", name));
+    let one = branch("f1", "p");
+    let two = branch("f2", "q");
+    let body = if joins == 1 {
+        format!("{start}{first}{one}  need({});\n", wanted.replace("END", "p"))
+    } else {
+        format!("{start}{first}{one}{again}{two}{CHOOSE}  need({});\n", wanted.replace("END", "t"))
+    };
+    let effects = if body.contains("place_back") { "writes(a)" } else { "reads(a.cap), reads(a.len), reads(b.cap), reads(b.len)" };
+    format!("{}fn probe(a: &Slots<u64>, b: &Slots<u64>, f0: Bool, f1: Bool, f2: Bool, f3: Bool) -> result: unit {effects} {{\n{body}  return unit;\n}}\n", need(goal))
+}
+
+/// The programs whose only statement that the length is at most the capacity
+/// is the measure's own bound: the window is one a branch chose.
+fn by_cases(goal: &str) -> Vec<(String, String)> {
+    let window = "  let w = a;\n  if f0 {\n    set w = b;\n  }\n";
+    let outside = format!("{window}  let c = w^.cap;\n");
+    let mut out = Vec::new();
+    for joins in [1, 3] {
+        let mut add = |name: &str, text: String| out.push((format!("chosen {name}, {joins}"), text));
+        add("plain", chosen(goal, &outside, ("  let p = c;\n", "  let q = c;\n"), "    let m = w^.len;\n    set NAME = m;\n", "n: END, most: c", joins));
+        add("field", chosen(goal, &outside, ("  let p = Count(n: c);\n", "  let q = Count(n: c);\n"), "    let m = w^.len;\n    set NAME = Count(n: m);\n", "n: END.n, most: c", joins));
+        add("pair", chosen(goal, window, ("  let p = Both(n: 0_u64, most: 0_u64);\n", "  let q = Both(n: 0_u64, most: 0_u64);\n"), "    let m = w^.len;\n    let k = w^.cap;\n    set NAME = Both(n: m, most: k);\n", "n: END.n, most: END.most", joins));
+        add("pair chosen inside", chosen(goal, "", ("  let p = Both(n: 0_u64, most: 0_u64);\n", "  let q = Both(n: 0_u64, most: 0_u64);\n"), "    let w = a;\n    if f0 {\n      set w = b;\n    }\n    let m = w^.len;\n    let k = w^.cap;\n    set NAME = Both(n: m, most: k);\n", "n: END.n, most: END.most", joins));
+        add("row inside", chosen(goal, "  let c = a^.cap;\n", ("  let p = Count(n: c);\n", "  let q = Count(n: c);\n"), "    if f0 {\n      if a^.len < a^.cap {\n        place_back(window: a, value: 1_u64);\n      }\n    }\n    let m = a^.len;\n    set NAME = Count(n: m);\n", "n: END.n, most: c", joins));
+    }
+    out
+}
+
 const WINDOWS: &str = "enum Held {
   One(window: Ring<u64, 8>);
   Nothing();
@@ -196,6 +228,7 @@ fn item_2036_verdicts() {
     let said = " contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n}";
     let mut programs = Vec::new();
     for (control, goal) in [("", "n <= most"), (", one less", "n < most")] {
+        programs.extend(by_cases(goal).into_iter().map(|(name, text)| (format!("{name}{control}"), text)));
         for row in [Row::None, Row::Place, Row::Take, Row::TakeTwice] {
             programs.extend([
                 (format!("relative {row:?}{control}"), relative(goal, row, 3, false)),
