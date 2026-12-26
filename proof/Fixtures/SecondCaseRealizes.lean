@@ -133,7 +133,7 @@ theorem statements_live (env : Env) : StatementObjectsLive (P := Pt) secondCaseL
 /-- What a run passes of the shared states: no strand has a statement, and
 each row was checked. -/
 theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m) :
-    MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some m := by
+    MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } m := by
   refine ⟨statements_live env m reach, fun s st f fn j run point => ?_,
     ⟨fun live st mem f after o capture => ?_, fun live st mem => (no_statements reach live mem).1,
       fun s st f fn j run point => ?_⟩⟩
@@ -153,8 +153,8 @@ theorem realizes (env : Env) :
   have h := static_ok
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl, h10,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl,
     .empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), ?_,
     no_create env, kept env, lawful⟩
   intro m s st f run

@@ -113,7 +113,7 @@ def FirstCaseRealizes : Prop :=
 
 theorem firstCase_realizes : FirstCaseRealizes := by
   intro env
-  refine realizes_of_walk (types := fun _ => firstCaseBodies.creationTypes) firstCase_static (by decide +kernel)
+  refine realizes_of_walk firstCase_static (by decide +kernel)
     (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel)) firstCase_creationsWalk firstCaseCells_lawful
     firstCase_rebound firstCaseIns_eq firstCase_walk firstCaseNode_realized ?_ env
   -- The program asks for no separation, so no answer needs a ground.

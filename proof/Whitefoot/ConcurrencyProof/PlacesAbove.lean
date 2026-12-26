@@ -1171,15 +1171,18 @@ theorem Named.near {src : StepSource} (named : Named m n src.concerns)
 
 theorem atStart (c : C) : Places (Machine.start c : Machine P) ∧ Tended (Machine.start c : Machine P) := by
   have only : ∀ x (st : Strand P), (Machine.start c : Machine P).strand? x = some st →
-      x = [] ∧ st = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } := by
+      x = [] ∧ st = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act,
+        origin := [] }] } := by
     intro x st h
     have mem := List.mem_of_find?_eq_some h
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨(foundId h).symm, rfl⟩
   refine ⟨⟨?_, fun x st h => ?_⟩, ⟨fun x st h _ ne => absurd (only x st h).1 ne, fun x st h done => ?_⟩⟩
-  · rintro ⟨r, h⟩ mem
-    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root_mem mem
-    exact .owned _ _
+  · intro d hd q hq
+    obtain ⟨x, e, _, admits⟩ := Machine.start_selects (r := d.1) (h := d.2) hd hq
+    refine ⟨_, x, e, fun a n root => ?_⟩
+    rw [(EntryStart.admits_binding admits root).1]
+    exact ⟨[], rfl⟩
   · obtain ⟨_, rfl⟩ := only x st h
     refine ⟨⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩, fun _ h => (by cases h), ?_, none_owed, trivial⟩
     intro g hg
@@ -1195,7 +1198,7 @@ theorem along (rows : RowsStayLocalIn c env last) (reach : Reaches c env (Machin
   refine reaches_invariant (c := c) (env := env)
     (fun m : Machine P => Reaches c env m last → (Places m ∧ Tended m) ∧ ∀ e ∈ m.trace.toList, StrandOrder.Near e)
     ?_ ?_ reach
-  · exact fun _ => ⟨atStart c, fun e he => by cases he⟩
+  · exact fun _ => ⟨atStart c, fun _ he acc kind => absurd kind (Machine.start_event_access he acc)⟩
   · intro a b src before ih step rest
     obtain ⟨⟨places, tended⟩, old⟩ := ih (.step _ _ _ _ step rest)
     obtain ⟨facts, named⟩ := one rows before places tended step rest

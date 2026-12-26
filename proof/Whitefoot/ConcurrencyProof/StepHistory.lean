@@ -303,7 +303,7 @@ theorem releaseWhole (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun x : Machine P => ∀ t ∈ x.strands, ∀ p w, Pending.release p w ∈ t.pending →
     ¬ OrdinaryRoot p.root → p.path = []) ?_ ?_ reach
   · intro t ht p w mem
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     subst ht
     simp at mem
   · intro a b src _ ih step t ht p w mem extra

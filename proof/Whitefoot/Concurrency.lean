@@ -1130,7 +1130,10 @@ def Cell.copyAccess (cl : Cell) (r : StrandReach) (y : StrandId) (i : Nat)
 
 /-- Dataflow of one child [PAR-4] as a relation on its isolated executions.
 Vary the initial copies together. Old values can flow through private
-temporaries, never into control, effects or other storage. From any copies
+temporaries, never into control, effects or other storage, nor into the walk
+of an object the child creates: in order the starter creates it from the
+cell's value, and the two objects would release in different orders
+(`walkByCell`, `Fixtures/SerialRows.lean`). From any copies
 no row of the child ends an atomic statement: `SoloRow` says it of the run
 from the launch alone, and a member that ran its starter's end would leave
 the record and trace of one that went on (`endsStarters`,
@@ -1147,7 +1150,7 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
       (CopyNamesApart c u y ∧ EndsNoStatement c u y) ∧
       ∃ v, StepsAlone c env.solo y (fun _ => True) { b.start with store := t } v ∧
         v.strand? y = u.strand? y ∧ v.trace = u.trace ∧ v.origins = u.origins ∧
-        v.objects = u.objects ∧ v.store.acts = u.store.acts ∧
+        (v.objects = u.objects ∧ v.walks = u.walks) ∧ v.store.acts = u.store.acts ∧
         (∀ p : Place, (∀ a n, p.root = .binding a n → ¬ y <+: a.1) →
           v.store.get? p = u.store.get? p) ∧
         (∀ e ∈ u.trace.toList.drop b.start.trace.size, ∀ a, e.kind = .access a →

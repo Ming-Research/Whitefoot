@@ -1112,8 +1112,8 @@ private theorem row_lent {ctl : Control P} (reach : R.Reached m) (run : RunningF
 
 /-- The saved call as a fact of the induction over a run. -/
 private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
-  At u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
-  Wait u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
+  At u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
+  Wait u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
   keep hk _ k := Saved.keep k (hk _ List.mem_cons_self) fun x hx => hk x (List.mem_cons_of_mem _ hx)
   keepWait hk k := Saved.keep k (hk _ List.mem_cons_self) fun x hx => hk x (List.mem_cons_of_mem _ hx)

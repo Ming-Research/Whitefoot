@@ -1268,7 +1268,7 @@ def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
 (`stepRealizesAt`), begins a statement only where no frame of its strand names
 state (`rowOutsideState`) and leaves the open state whole (`rowStateFit`). -/
 def rowPassesAt (at? : Option (Ctx T × AState T × Node T)) (nodes : Nat → Nat → Option (Ctx T × AState T × Node T))
-    (val : Valuation) (prog : OwnProgram T) (nodeOf : Pt → Option (Nat × Nat)) (fn : Nat) (st : Store) (act : ActId)
+    (val : Valuation) (prog : OwnProgram T) (nodeOf : NodeMap Pt T) (fn : Nat) (st : Store) (act : ActId)
     (before : Nat → Option Store) (frames : List (Frame Pt)) (res : RowResult Pt) : Bool :=
   stepRealizesAt at? val prog nodeOf fn st act before frames res &&
     rowOutsideState at? nodes nodeOf st act frames res && rowStateFit at? st act res

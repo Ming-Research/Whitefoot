@@ -1350,7 +1350,7 @@ theorem unrecorded (reach : R.ReachedWith K m) : ∀ a, ¬ FrameStep.Allocated m
 
 /-- No binding of the entry's caller is recorded: no frame runs its
 activation, and no step begins it again. -/
-theorem caller_unrecorded (reach : R.Reached m) {a : ActId} (caller : CallerAct R a) : Unrecorded m.trace a := by
+theorem caller_unrecorded (reach : R.ReachedWith K m) {a : ActId} (caller : CallerAct R a) : Unrecorded m.trace a := by
   refine (reach.invariant (fun x => FrameStep.Allocated x a ∧ Unrecorded x.trace a) ?_ ?_).2
   · obtain ⟨eq, lent⟩ := caller
     have mem : a ∈ (Code.entryStart (P := P) R.code).acts := by
@@ -1392,7 +1392,7 @@ theorem caller_unrecorded (reach : R.Reached m) {a : ActId} (caller : CallerAct 
     · cases step
 
 /-- A binding of the entry's caller holds no reference. -/
-theorem caller_owned (reach : R.Reached m) {a : ActId} (caller : CallerAct R a) {name : String} {v : Held}
+theorem caller_owned (reach : R.ReachedWith K m) {a : ActId} (caller : CallerAct R a) {name : String} {v : Held}
     (root : m.store.root? (.binding a name) = some v) : v.targets = none := by
   cases targets : v.targets with
   | none => rfl

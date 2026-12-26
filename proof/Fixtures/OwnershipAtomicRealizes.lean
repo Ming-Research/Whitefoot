@@ -157,10 +157,10 @@ def raceFreeEnd (_ : Unit) (m : Machine Pt) : Bool := !racesE m.trace.toList
 /-- What the walk of a lowering carries: the creations its path ran and
 whether every begin on it was at its object's creation type. -/
 def createdAlong (L : Lowered) : Created T → Machine Pt → Created T :=
-  Created.next L cells L.prog fun p => some p
+  Created.next L cells L.prog { node := fun p => some p }
 
 /-- What it carries at the start. -/
-def createdStart (L : Lowered) : Created T := Created.start L cells L.prog fun p => some p
+def createdStart (L : Lowered) : Created T := Created.start L cells L.prog { node := fun p => some p }
 
 /-- The test at each end of a walk that carries the creations: they were
 begun on at their types, and the trace has no race by events. -/

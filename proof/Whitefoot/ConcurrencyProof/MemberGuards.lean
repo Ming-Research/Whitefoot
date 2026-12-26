@@ -161,7 +161,8 @@ theorem wordRead (reach : Reaches c env (Machine.start c) m) : ∀ (t : StrandId
         u.strand? t = some x ∧ StepKeeps.Reads x q ∧ x.frames = y.frames) ?_ ?_ reach
   · intro t y hy q read
     have mem : y ∈ (Machine.start c : Machine P).strands := List.mem_of_find?_eq_some hy
-    have eq : y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
+    have eq : y = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act,
+        origin := [] }] } :=
       List.mem_singleton.mp mem
     subst eq
     exact read.not_run.elim

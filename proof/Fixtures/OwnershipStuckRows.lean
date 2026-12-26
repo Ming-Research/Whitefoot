@@ -77,7 +77,7 @@ theorem Checked.no_row {L : Lowered} (h : Checked L) {env : Env} {m : Machine Pt
 theorem Checked.realizes {L : Lowered} (h : Checked L) (env : Env) :
     RealizesProgram L env cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) := by
   refine realizes_of_walk (node := stuckTest L) h.static rfl
-    ?_ cells_lawful h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
+    (.empty rfl (fun _ => rfl) h.params h.rows) ?_ cells_lawful h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
   · intro env m s st f store evs k w v d n run ok
     exact absurd ok (h.no_row run)
   · intro x hx

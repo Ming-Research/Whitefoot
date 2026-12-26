@@ -2025,7 +2025,7 @@ theorem activationOrder {m : Machine P} {st : Strand P} {K : Machine P → Prop}
   ((reached h).2 st mem).frames.order
 
 /-- No frame runs an activation numbered below the entry's. -/
-theorem entryFirst {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+theorem entryFirst {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, g.act.1 = [] → (Code.entryStart (P := P) R.code).act.2 ≤ g.act.2 :=
   ((reached h).2 st mem).floor
 
@@ -2034,7 +2034,7 @@ runs it (`callerAct_apart`). -/
 def _root_.Kernel.CallerAct (R : Realized C P Ty) (a : ActId) : Prop :=
   a = ([], 0) ∧ (Code.entryStart (P := P) R.code).caller ≠ []
 
-theorem callerAct_apart {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands)
+theorem callerAct_apart {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands)
     {g : Frame P} (hg : g ∈ st.frames) : ¬ CallerAct R g.act := by
   rintro ⟨eq, lent⟩
   have low := entryFirst h mem g hg (by rw [eq])
@@ -2047,7 +2047,7 @@ theorem callerAct_apart {m : Machine P} {st : Strand P} (h : R.Reached m) (mem :
   exact absurd low (by decide)
 
 /-- A root the entry's caller types is a binding of its activation. -/
-theorem callerAct_of_typed {m : Machine P} (h : R.Reached m) {a : ActId} {x : String} {t : Ty}
+theorem callerAct_of_typed {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {a : ActId} {x : String} {t : Ty}
     (typed : R.nodeOf.callerTy (.binding a x) = some t) : CallerAct R a := by
   simp only [NodeMap.callerTy] at typed
   split at typed
@@ -2059,7 +2059,7 @@ theorem callerAct_of_typed {m : Machine P} (h : R.Reached m) {a : ActId} {x : St
   · cases typed
 
 /-- A binding of a frame is none of the entry's caller's. -/
-theorem callerTy_none {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands)
+theorem callerTy_none {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands)
     {g : Frame P} (hg : g ∈ st.frames) (x : String) : R.nodeOf.callerTy (.binding g.act x) = none := by
   cases typed : R.nodeOf.callerTy (.binding g.act x) with
   | none => rfl
