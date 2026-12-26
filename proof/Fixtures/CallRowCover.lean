@@ -7,7 +7,8 @@ import Whitefoot.Realize
 `CallRowComposes` puts each access of a step under a place an entry of the
 function's row reaches in the store the access is made in
 (`OverlapAt.reached`). The words a position reads belong to it for a read: of
-a ring read through `reads(r[i])` two of the three reads are at them.
+a ring read through `reads(r[i])` two of the three reads are at them. An
+access may be in the state of an object the caller opened (`PassedIn`).
 -/
 
 namespace CallRowCover
@@ -41,33 +42,55 @@ def word (s : List (StepR T)) (w : Nat) : Loc T := .path (ringAt (s ++ [.measure
     .cover (ringAt [.index "Ring<u64>" 0]) (3, "cur") [.measure Layout.head] false,
     .cover (ringAt [.index "Ring<u64>" 0]) (3, "cur") [.measure Layout.cap] false]
 
-/-! ## A program whose row names one element -/
+/-! ## Programs whose rows name one element, and the state of an object -/
 
-/-- Of the accesses the callee's first step makes in the caller's `w`: how many there
+/-- The program with no entry in the row of `f1`. -/
+def noRow (x : Both) : Both :=
+  { x with prog := x.prog.map fun f =>
+      if f.name == fnName 1 then { f with boundary := { f.boundary with row := [] } } else f }
+
+/-- Of the reads, or the writes, the function `f1` makes at its first node at
+places it was passed (`PassedIn`), as `CallRowComposes` asks it: how many there
 are, how many lie under a place a row entry's path names in the store before
-the step, and how many under one it reaches where the access is made, with the
-reach of a read and with that of a write. -/
-def covered (x : Both) : Option (Nat × Nat × Nat × Nat) := do
-  let (m, f, result) ← stepAt x.low (1, 0)
-  let .ok _ evs _ := result | none
+the step, a write's a `writes` entry, and how many under one it reaches where
+the access is made, with the reach of a read and with that of a write. -/
+def covered (x : Both) (writes : Bool := false) : Option (Nat × Nat × Nat × Nat) := do
+  let m := (checkFrom x.tc x.low (· == (1, 0)) 400 (Machine.start x.low) [] [] [] [] []).machine
+  let (st, f) ← rootFrame m
+  guard (f.point == (1, 0))
+  let .ok _ evs _ := execRow st.reach (x.low.rowAt f.point f.act) m.store [] | none
   let g ← x.prog.fn? (fnName 1)
-  let val := valOf (stepVals x.low m []) f.act
+  let val := valOf (stepVals x.low m [] x.tc) f.act
   let o := x.states (fnName 1) (x.map.node 1 0)
   let none' : Nat × String → Option Sel := fun _ => none
-  let paths : List CodePath := g.boundary.row.map fun e => ⟨.refParam e.root, e.steps⟩
+  let paths : List CodePath := (g.boundary.row.filter fun e => !writes || e.cat == .writes).map fun e =>
+    ⟨.refParam e.root, e.steps⟩
   let accs := RowEvent.accesses evs
-  let outside := (List.range accs.length).filterMap fun n =>
-    (accs[n]?).bind fun a => if a.place.root == .binding ([], 0) "w" then some (n, a) else none
+  let passed : Store → Place → Bool := fun now q => match q.root with
+    | .binding act _ => act != f.act
+    | .state s => !o.opened.any fun x => (now.root? (.binding f.act x)).bind Held.targets == some [⟨.state s, []⟩]
+    | _ => false
+  let outside : List (Nat × Access) := (List.range accs.length).filterMap fun n =>
+    (accs[n]?).bind fun a => (rowStoreBefore x.low m st f n).bind fun now =>
+      if a.writes == writes && passed now a.place then some (n, a) else none
   let named := outside.filter fun (_, a) => paths.any fun p =>
     (o.places val m.store f.act none' p).any (·.covers a.place)
   let reach := fun (write : Bool) => outside.filter fun (n, a) =>
-    (stepStoreBefore x.low m n).any fun now => paths.any fun p => (o.reached write p).any fun l =>
-      (((l.select o.tc val (formationStore m.store now f.act l.root) f.act none').map Sel.places).getD []).any
+    (rowStoreBefore x.low m st f n).any fun now => paths.any fun p => (o.reached write p).any fun l =>
+      (((l.select o.tc val (formationStore m.store now f.act l.root) f.act none').map (Sel.accessed write)).getD []).any
         (·.covers a.place)
   return (outside.length, named.length, (reach false).length, (reach true).length)
 
 /- Both chapters accept the program and its run realizes it (`ReadCover`). Its
 row's own places cover the element alone, and so does the reach of a write. -/
 #eval expectEq "the reads of one element under `reads(r[i])`" (covered ReadCover.ringElement) (some (3, 1, 3, 1))
+
+/- A callee's write in the state its caller opened is at a place it was passed,
+in no activation's storage, and lies under its row's `writes(x)`. -/
+#eval expectEq "the write of a state its caller opened, under `writes(x)`"
+  (covered (ReadCover.stateWritten [wr (par "x")]) true) (some (1, 1, 1, 1))
+/- The same body under a row without the entry: the write is under none. -/
+#eval expectEq "the write of a state its caller opened, under an empty row"
+  (covered (noRow (ReadCover.stateWritten [wr (par "x")])) true) (some (1, 0, 0, 0))
 
 end CallRowCover
