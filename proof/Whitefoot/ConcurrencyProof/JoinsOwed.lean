@@ -76,7 +76,7 @@ def Keeps (p : P) (act : ActId) : Control P → Prop
   | .atomicEnd n => w.Same p n
   | .host _ _ _ _ _ n => w.Same p n
   | .input _ _ => False
-  | .endExecution _ _ _ => True
+  | .endExecution .. => True
 
 /-- The rows of a code at the points of `G` keep what its points owe. -/
 structure Kept {C : Type} [Code C P] (c : C) (G : P → Prop) : Prop where
@@ -506,7 +506,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · split at h
       · cases h
       · cases h
-        refine set (keep hm ?_) (.waiting rfl frames active (hf.same hk) hc)
+        refine set (keep hm ?_) (.waiting rfl rfl active (hf.same hk) hc)
         exact (Machine.emit_strands _ _ _).trans rfl
     · split at h
       · cases h
@@ -518,7 +518,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
             ((Machine.emit_strands _ _ _).trans rfl)))) (on run rfl active (hf.same hk))
         · cases h
   | input => exact hk.elim
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

@@ -996,7 +996,7 @@ def variantFault (inv : Inventory) (c : CallW) (id : DeclId) : Option Rejection 
     if declared then none else some (condRej "TYPE-5" 8 c.site [c.callee.text, v])
 
 -- spec TYPE-2 3f5120d2fb252669
--- spec TYPE-2 2ee863499b1c0204
+-- spec TYPE-2 e15c5691ad1d11be
 -- spec TYPE-2 97f0046ec72df990
 /-- A construction: its nominal's arguments written directly after the
 nominal's name, matching its expanded parameters in count and kind, a

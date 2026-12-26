@@ -1,6 +1,7 @@
 import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
+import Whitefoot.Prelude.Cancellation
 import Whitefoot.Prelude.Records
 
 /-!
@@ -361,6 +362,16 @@ private def preludeMatches (lines : List String) : Bool := Id.run do
       x.name == y.name && x.header == y.header && x.rangeNames == y.rangeNames &&
         Tree.sameList x.contract.toList y.contract.toList
 
+/-- Whether the cancellation functions' lines in the model
+(`Prelude/Cancellation.lean`) are appendix B's: the three structs lie in the
+record of `std::time`, and the bodies are the module's one other fence. -/
+private def cancellationMatches (lines : List String) : Bool := Id.run do
+  let marker := "`std::time`, the record `time/module.wfm`:"
+  let section_ := ((lines.dropWhile (· != marker)).drop 1).takeWhile fun l => !(l.startsWith "`std::")
+  let [_, record, _, bodies, _] := ("\n".intercalate section_).splitOn "```" | return false
+  return bodies == "\n" ++ "\n".intercalate Prelude.cancellationLines ++ "\n" &&
+    (record.splitOn ("\n".intercalate Prelude.cancellationTypeLines)).length == 2
+
 def main : IO UInt32 := do
   let mut problems : Array String := #[]
   -- 1. The fences.
@@ -379,6 +390,8 @@ def main : IO UInt32 := do
     problems := problems.push "EX-1: the lines of Whitefoot/Example.lean are not the appendix's fence"
   if !preludeMatches appendix then
     problems := problems.push "PRE-1: the appendix and the modeled declarations differ"
+  if !cancellationMatches appendix then
+    problems := problems.push "PRE-2: the appendix and the modeled bodies of the cancellation functions differ"
   -- 2. Strong LL(2).
   IO.println s!"syntax: {ntNames.length} nonterminals, {bnf.length} lowered rules, {grammarTerms.length} terminal predicates"
   if first2?.isNone then problems := problems.push "grammar: FIRST_2 does not settle"
