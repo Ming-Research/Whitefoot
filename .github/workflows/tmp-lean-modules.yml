@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Fixtures.Probe2149
+        Fixtures.Probe2149 Fixtures.DerivedSites Fixtures.SiteLaunches Fixtures.SiteCertificates Fixtures.MemberProbe Fixtures.FormedReferences Fixtures.OverlapCase Whitefoot.OverlapCaseProof.PremisesTest Whitefoot.StateTypesProof Whitefoot.StatePlacesProof Whitefoot.SiteViewsFormed Whitefoot.SourceSitesFormed
     steps:
       - uses: actions/checkout@v7
         with:

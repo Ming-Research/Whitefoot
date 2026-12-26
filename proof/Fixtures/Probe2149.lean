@@ -529,6 +529,18 @@ end SiteCertificates
 
 open Kernel DerivedSites
 
+def showT (t : RefTarget) : String := s!"[{t.cond.length} {t.root} {t.ver} {reprStr t.path} {reprStr t.capture} {t.choice.isSome}]"
+
+def showKind : NodeKind → String
+  | .val .own => "own" | .val (.lit _) => "lit" | .val (.row r a) => s!"row {r} {a}" | .val (.construct ..) => "construct"
+  | .val (.read v p) => s!"read {v} {reprStr p}" | .val (.refRead ..) => "refRead"
+  | .val (.slot v s p) => s!"slot {v} {s.root} {s.ref} {reprStr p}" | .val (.projection v _) => s!"projection {v}"
+  | .val (.extent r) => s!"extent {r}" | .val (.measure o m) => s!"measure {o} {m}"
+  | .val (.ref ts) => s!"ref {ts.map showT}" | .val (.summary ts) => s!"summary {ts.map showT}"
+  | .val (.guarded ts s) => s!"guarded {ts.map showT} {s}" | .val (.handed _) => "handed"
+  | .ver (.value v) => s!"ver value {v}" | .ver (.joined j i) => s!"ver joined {j} {i}"
+  | .ver (.header e _ _) => s!"ver header {e}" | .ver .base => "ver base" | .ver _ => "ver other"
+
 def showSite (what : String) (src : Source) (fn : String) (outer : List SoloMember) (m : SoloMember) : IO Unit := do
   IO.println s!"== {what}"
   match src.fn? fn with
@@ -540,6 +552,16 @@ def showSite (what : String) (src : Source) (fn : String) (outer : List SoloMemb
     | none => IO.println "no member"
     | some (v, ok) =>
       IO.println s!"proved {ok} leaves {v.leaves} waits {v.mayWait}"
+      let code := soloCode secondCaseParams src f (outer ++ [m])
+      let why := m.unproved secondCaseParams src f code
+      IO.println s!"unproved {why}"
+      if !why.isEmpty then
+        let states := statesOf code (siteDerives src)
+        for (p, st) in states do
+          if m.region.isPrefixOf p.pos || p.pos == [3] then
+            IO.println s!" at {reprStr p.pos} {p.phase} {p.tag}"
+            for n in st.nodes do IO.println s!"    {n.name} : {showKind n.kind}"
+            for f in st.facts do IO.println s!"    fact {f.id}"
       for a in v.accesses do IO.println s!"  {reprStr (a.use, a.place.map fun p => (p.place, p.offsets, p.current), a.own)}"
 
 #eval showSite "selection"
@@ -549,6 +571,8 @@ def showSite (what : String) (src : Source) (fn : String) (outer : List SoloMemb
 #eval showSite "parts" (parted "0_u64..2_u64" "4_u64..6_u64" ["  if 1_u64 <= r^.len {", "    set r^[0_u64] = 1_u64;", "    set a[2_u64] = 2_u64;", "  }"])
     "pick" [] (.statement [3, 0, 0] [3, 0, 0])
 #eval showSite "rounds" (turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"])) "main" [] (.iteration [3, 0, 0, 0, 0])
+#eval showSite "parts, one way" (programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 6, "  let r = &a[0_u64..2_u64];", "  set r = &a[4_u64..6_u64];", "  if 1_u64 <= r^.len {", "    set r^[0_u64] = 1_u64;", "    set a[2_u64] = 2_u64;", "  }", "  return unit;", "}"]))
+    "pick" [] (.statement [3, 0, 0] [3, 0, 0])
 #eval showSite "rounds, straight" (turning ["  let r = &a[0_u64..3_u64];"] (["    for (i in 0_u64..3_u64) {", "      set r^[i] = i;", "    }", "    set r = &a[3_u64..6_u64];"])) "main" [] (.iteration [3, 0, 0])
 #eval showSite "unlike" (unlike (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"])) "main" [] (.iteration [4, 0, 0, 0, 0])
 #eval showSite "unlike, first" (unlike ["    if 3_u64 <= r^.len {", "      set r^[0_u64] = 1_u64;", "      set b[0_u64] = 2_u64;", "    }",
@@ -574,7 +598,7 @@ open SiteCertificates in
           let compared : List SPt := { fn := l.f.name, pos := l.loop, tag := "header" } :: s.begins.toList ++ p.points
           let ids := (compared.filterMap fun q => states.lookup q).flatMap fun st => st.facts.map (·.id)
           for h in (states.lookup { fn := l.f.name, pos := at_ }).toList do
-            for f in h.facts do if !ids.contains f.id then IO.println s!"   {f.id} {reprStr f.stated}"
+            for f in h.facts do if !ids.contains f.id then IO.println s!"   {f.id}"
           IO.println s!"   ranged {p.ranged} unfollowed {rangeUnfollowed prm src p} state none {(pairState prm src true p q false).isNone}"
       | _, _ => pure ()
     let _ := v

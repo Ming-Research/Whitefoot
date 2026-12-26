@@ -21,7 +21,7 @@ outside it gives the variable one description for all the iterations
 offsets that belong to the loop's header, and otherwise the steps they share
 and a current target of which nothing else is known. A description of another
 loop's header in that second form is not summed up again: such a target is not
-read.
+read, and neither is any where one of the targets is not found.
 
 The union is what the ways of the table give and no more where each edge's
 source hands on nothing its target lacks (`RefFlow.closed`), which is checked
@@ -379,8 +379,9 @@ may refer to there, `all` being its places from every way to the header
 def described (loop : SPos) (r : String) (all : List TargetPlace) (q : TargetPlace) : Option TargetPlace :=
   let same := all.filter (·.place.root == q.place.root)
   let opaque_ := fun (n : Nat) => (List.range n).map (SiteOffset.header loop r q.place.root ·)
-  if same.any (·.current.isSome) then none
-  else if same.all (·.place.steps == q.place.steps) then some { q with offsets := opaque_ q.offsets.length }
+  if same.any (·.current.any fun t => !decide (t.loop = loop)) then none
+  else if same.all fun x => x.current.isNone && x.place.steps == q.place.steps then
+    some { q with offsets := opaque_ q.offsets.length }
   else
     let known := same.foldl (fun ss x => commonPrefix ss x.place.steps) q.place.steps
     some { place := ⟨q.place.root, known⟩, offsets := opaque_ (known.flatMap StepR.syms).length,
@@ -392,7 +393,8 @@ def BoundTarget.crossed (x : BoundTarget) (loop : SPos) (r : String) (all : List
   if x.loop = some loop then x
   else
     { x with
-      place := x.place.bind (described loop r ((all.filter fun y => !decide (y.loop = some loop)).filterMap (·.place)))
+      place := (x.place.bind fun q =>
+        ((all.filter fun y => !decide (y.loop = some loop)).mapM (·.place)).bind fun all => described loop r all q)
       loop := some loop }
 
 /-- What a node's own step does to the variables' targets. -/
@@ -425,23 +427,24 @@ def FnReads.after (c : FnReads) (p : SPos) (i : FlowStep) (all : String → List
   | none => i.passed r (all r) (now r)
 
 /-- The targets `r` may have after a node's step, by those each variable may
-have before it. -/
-def FnReads.allAfter (c : FnReads) (p : SPos) (i : FlowStep) (all : String → List BoundTarget) (r : String) :
+have before it, `some_`, where a header passed describes the targets `all`. -/
+def FnReads.allAfter (c : FnReads) (p : SPos) (i : FlowStep) (all some_ : String → List BoundTarget) (r : String) :
     List BoundTarget :=
-  let kept := (all r).map (i.passed r (all r))
+  let kept := (some_ r).map (i.passed r (all r))
   match i.forms with
   | some (x, t) =>
     if x = r then
-      if (all r).isEmpty then []
+      if (some_ r).isEmpty then []
       else
         match i.through with
-        | some y => (all y).map fun b => c.formed p r t (i.passed y (all y) b).place
+        | some y => (some_ y).map fun b => c.formed p r t (i.passed y (all y) b).place
         | none => [c.formed p r t none]
     else kept
   | none => kept
 
 theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) {all : String → List BoundTarget}
-    {now : String → BoundTarget} (h : ∀ r, now r ∈ all r) (r : String) : c.after p i all now r ∈ c.allAfter p i all r := by
+    {now : String → BoundTarget} (h : ∀ r, now r ∈ all r) (r : String) :
+    c.after p i all now r ∈ c.allAfter p i all all r := by
   have kept : i.passed r (all r) (now r) ∈ (all r).map (i.passed r (all r)) := List.mem_map_of_mem (h r)
   unfold FnReads.after FnReads.allAfter
   cases i.forms with
@@ -491,18 +494,19 @@ def closed (w : RefFlow) : Bool :=
   (w.names.all fun r => decide (w.reads.atEntry r ∈ w.at_ (entry w.reads) r)) &&
     w.table.all fun (n, _) =>
       let i := w.reads.stepAt w.names n
-      let outs := w.names.map fun r => (r, w.reads.allAfter n.1 i (w.at_ n) r)
+      let outs := w.names.map fun r => (r, w.reads.allAfter n.1 i (w.at_ n) (w.at_ n) r)
       (w.reads.flowEdges n).all fun n' => outs.all fun (r, xs) => xs.all fun x => decide (x ∈ w.at_ n' r)
 
-/-- One pass over the nodes, each given what the steps that go to it give now.
-`froms` has, for each node, its own step and the nodes that lead to it. -/
-def pass (c : FnReads) (names : List String) (froms : List (FlowNode × List (FlowNode × FlowStep))) (table : FlowTable) :
-    FlowTable :=
+/-- One pass over the nodes, each given what the steps that go to it give now,
+where a header describes the targets `whole` has there. `froms` has, for each
+node, its own step and the nodes that lead to it. -/
+def pass (c : FnReads) (names : List String) (froms : List (FlowNode × List (FlowNode × FlowStep)))
+    (whole table : FlowTable) : FlowTable :=
   froms.foldl (init := table) fun table (n, before) =>
     let w : RefFlow := ⟨c, names, table⟩
     let here := names.map fun r =>
       (r, ((if n = entry c then [c.atEntry r] else []) ++
-        before.flatMap fun (m, i) => c.allAfter m.1 i (w.at_ m) r).eraseDups)
+        before.flatMap fun (m, i) => c.allAfter m.1 i (RefFlow.at_ ⟨c, names, whole⟩ m) (w.at_ m) r).eraseDups)
     if here.all (·.2.isEmpty) then table.filter (·.1 != n)
     else if table.any (·.1 == n) then table.map fun e => if e.1 == n then (n, here) else e
     else table ++ [(n, here)]
@@ -514,7 +518,10 @@ def settle (step : FlowTable → FlowTable) : Nat → FlowTable → FlowTable
     let next := step table
     if next = table then table else settle step fuel next
 
-/-- What the variables of a function may refer to. -/
+/-- What the variables of a function may refer to. A description made of some of
+a header's targets is not true of all of them and would reach the header again
+round the loop, so each table is built from nothing with the descriptions of
+the finished one before it, until two are alike. -/
 def of (c : FnReads) : RefFlow :=
   let names := ((fnPositions c.f).filterMap fun p => (c.formsAt p).map (·.1)).eraseDups
   if names.isEmpty then ⟨c, [], []⟩
@@ -524,7 +531,7 @@ def of (c : FnReads) : RefFlow :=
         (((stmtAt c.f.body p).toList.flatMap fun t => List.range (testEdges t.stmt)).map fun k => (p, leavePhase k))
     let steps := nodes.map fun n => (n, c.stepAt names n, c.flowEdges n)
     let froms := nodes.map fun n => (n, steps.filterMap fun (m, i, tos) => if tos.contains n then some (m, i) else none)
-    ⟨c, names, settle (pass c names froms) (nodes.length + 1) []⟩
+    ⟨c, names, settle (fun whole => settle (pass c names froms whole) (nodes.length + 1) []) (nodes.length + 1) []⟩
 
 /-- What a variable may refer to where the statement at a position begins, once
 control has passed the header that leads to it. A table that does not close

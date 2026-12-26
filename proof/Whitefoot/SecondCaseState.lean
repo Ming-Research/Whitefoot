@@ -335,8 +335,9 @@ def secondCaseExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : O
   | _ => none
 
 /-- The type of each binding of a function, by its root: its parameters,
-then, statement by statement, each `let`'s initializer's type, and a counted
-loop's binder and captures the lower endpoint's. -/
+then, statement by statement, each `let`'s initializer's type, or that of the
+first expression delivered to it, and a counted loop's binder and captures the
+lower endpoint's. -/
 def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
   let params := (secondCaseParamTys src f.name).map fun (x, t, _) => (x, t)
   let depth := (f.body.map (·.tokens.length)).sum + 1
@@ -351,6 +352,10 @@ def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
           match secondCaseExprTyIn src env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
+        | _, _ => acc
+      else if s.prod == "give_stmt" then
+        match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind (secondCaseExprTyIn src env) with
+        | some (q, x), some t => if (List.lookup (binderName x q) acc).isSome then acc else (binderName x q, t) :: acc
         | _, _ => acc
       else if s.prod == "for_stmt" then
         match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
