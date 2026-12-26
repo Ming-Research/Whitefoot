@@ -266,6 +266,25 @@ theorem own_step (reach : R.Reached m) (found : m.strand? s = some st) (mode : s
       rw [frames] at none_
       cases none_
 
+/-- The step of another source leaves a strand's record as it was. -/
+theorem record_kept (reach : R.Reached m) (found : m.strand? s = some st) {from_ : StepSource}
+    (other : from_ ≠ .strand s) (step : stepAt R.code R.env m from_ = some m') (live : m'.ended = none) :
+    m'.strand? s = m.strand? s := by
+  apply Classical.byContradiction
+  intro changed
+  have ne : s ≠ from_.concerns := by
+    intro eq
+    cases from_ with
+    | strand t => exact other (by rw [show s = t from eq])
+    | host t => exact Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step
+    | terminate =>
+      have ended := terminate_ended step
+      rw [live] at ended
+      cases ended
+  have gone := ((frameRecords C P R.code R.env m m' from_ reach.2.2.1 step).1 s ne changed).1
+  rw [found] at gone
+  cases gone
+
 /-- From the machine `x`, at which the strand runs in an activation, to a later
 one before which it came to no row of it. -/
 theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
@@ -335,21 +354,7 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
           · exact .inr ⟨e, List.mem_append_right _ he, kind⟩
         · exact .inr ⟨e, List.mem_append_left _ he, kind⟩
     · obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step live mine found busy
-      have same : y.strand? s = y0.strand? s := by
-        apply Classical.byContradiction
-        intro changed
-        have ne : s ≠ from_.concerns := by
-          intro eq
-          cases from_ with
-          | strand t => exact mine (by rw [show s = t from eq])
-          | host t => exact Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step
-          | terminate =>
-            have ended := terminate_ended step
-            rw [live] at ended
-            cases ended
-        have gone := ((frameRecords C P R.code R.env y0 y from_ reach.2.2.1 step).1 s ne changed).1
-        rw [found] at gone
-        cases gone
+      have same : y.strand? s = y0.strand? s := record_kept reach found mine step live
       have kept := source_keeps reach run next step mine found busy
       refine ⟨st1, same.trans found, mode, frames, fun b => (since b).trans (.kept (kept.root _ strand)),
         new ++ more, ?_, fun e he => ?_, fun p walk mem => ?_⟩
@@ -590,20 +595,10 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
     have record := ExitHistory.recording owned
     have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own
     have mine : stepBy (R.code src) env n s = some n1 := by
-      cases from_ with
-      | strand z =>
-        by_cases same : s = z
-        · rw [same]
-          exact step
-        · have gone := ((frameRecords _ _ (R.code src) env n n1 (.strand z) reach step).1 s same changed).1
-          rw [row.running] at gone
-          cases gone
-      | host z =>
-        exact (Strands.StrandsShape.no_production (reached_strands owned.1 owned.2.2.1) step).elim
-      | terminate =>
-        have ended := terminate_ended step
-        rw [live1] at ended
-        cases ended
+      by_cases same : from_ = .strand s
+      · subst same
+        exact step
+      · exact absurd (record_kept (R := w.realized src env) owned row.running same step live1) changed
     obtain ⟨st1, callers, found1, mode1, frames1, owes, store1, scopes, trace1, quiet1, scopeEnds⟩ :=
       exit_step record row.ready row.running row.row mine
     obtain ⟨st2, found2, _, _, since, new, trace2, quiet2, owed⟩ :=

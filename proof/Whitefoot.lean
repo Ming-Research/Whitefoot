@@ -1294,6 +1294,8 @@ import Whitefoot.DescribeProof.ClauseReads.RootsJudged
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.DescribeProof.ClauseReads.RootsKept
 import Whitefoot.DescribeProof.ClauseReads.RootsBefore
+import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
