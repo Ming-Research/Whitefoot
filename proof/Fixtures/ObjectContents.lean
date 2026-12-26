@@ -54,7 +54,7 @@ theorem selected_object {l : Loc Ty} {a : Place} (nd : l.known.hasDeref = false)
     split at hr
     · rw [ov_reach_one.mp hr] at ho
       simp [objectRoot] at ho
-    · exact ov_reach_none hr
+    · exact (ov_reach_none hr).elim
 
 end
 
@@ -96,7 +96,13 @@ theorem noEntry {st : Store} {act : ActId}
     obtain ⟨r, w⟩ := p
     have hr : r = .binding act (entryName x) := by simpa using hr
     subst hr
-    simp [entryName, String.toList_append] at hm
+    have name : entryName x = "$in" ++ x := by simp [entryName, toString]
+    have first : (entryName x).toList.head? = some '$' := by
+      rw [name, String.toList_append]
+      rfl
+    have hm : ((entryName x).toList.head? != some '$') = true := hm
+    rw [first] at hm
+    exact absurd hm (by decide)
 
 /-- No node of a program whose accesses its rows cover realizes a step that
 reads or claims the contents of a frozen object or a decision cell, under any
