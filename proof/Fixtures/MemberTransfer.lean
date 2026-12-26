@@ -1112,7 +1112,7 @@ theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m)
       rw [start] at path
       exact path
     have facts := all_solo mem alone
-    exact ⟨⟨facts.2.2.1, facts.2.1.endsNoStatement⟩, u, path, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl,
+    exact ⟨⟨facts.2.2.1, facts.2.1.endsNoStatement⟩, u, path, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl, fun _ _ => rfl,
       by simp [cells], by simp [cells]⟩
 
 /-- No row of the code ends with a self-tail transfer. -/
