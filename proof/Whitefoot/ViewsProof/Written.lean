@@ -8,8 +8,9 @@ in the store before that access (`matchedNodeAccess`), and the two views'
 agreement matches that one with a location a path of chapter 9's node reaches
 (`OverlapAt.reached`). Each cut of that path before an unknown descendant
 reaches a place over it in the same store (`contributed_covers`). The path a
-body exhibits (`rowCover_of_views`) and the entry of the declared row that
-states it (`rowDeclared_of_views`) are two such cuts.
+body exhibits is such a cut, and so is each cut of it (`rowCover_of_views`);
+the entry of the declared row that states it is one of these (`entry_states`,
+`rowDeclared_of_views`).
 -/
 
 namespace Kernel
@@ -184,7 +185,7 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
     {a : Access} {now : Store} (at_ : (RowEvent.accesses evs)[n]? = some a)
     (before : rowStoreBefore R.code m st fr n = some now)
     (passed : PassedIn (r.states fn i).opened now fr.act a.place) :
-    f ∈ prog ∧ i < v.nodes.length ∧ ∃ y ∈ nodeContributes prog v i, (a.writes = true → y.write = true) ∧
+    i < v.nodes.length ∧ ∃ y ∈ nodeContributes prog v i, (a.writes = true → y.write = true) ∧
       ∃ x, y.path.root = .refParam x ∧ ∀ n ≤ (anchorSteps y.path.steps).length,
         ∃ q ∈ r.reachedAt m now fr fn i a.writes { y.path with steps := y.path.steps.take n },
           q.covers a.place = true := by
@@ -238,20 +239,27 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
   have first := (Bool.and_eq_true_iff.mp (fold_first
     (ok := accessesAt prog r.states vm k (ctxAt R.tc (R.pr k) b j))
     (next := fun st e => (evStep (ctxAt R.tc (R.pr k) b j) st e).1) es _ _ fold)).2
-  exact ⟨node'.listed, node'.bound, contributed_covers va mine (event_contributed hf hv first).2
+  exact ⟨node'.bound, contributed_covers va mine (event_contributed hf hv first).2
     (by rw [runs.2.2 m fr]; exact selects) (by rw [runs.2.2 m fr]; exact stored) passed⟩
 
 /-! ## The row -/
 
 omit [DecidableEq T] [ContractReads K] in
-/-- The path a body exhibits of a contributed one is one of its cuts. -/
+/-- The path a body exhibits of a contributed one is one of its cuts, and each
+cut of it is one too. -/
 theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {n : Nat} (bound : n < v.nodes.length)
     {y : PathAccess} (hy : y ∈ nodeContributes prog v n) {x : String} (root : y.path.root = .refParam x) :
-    ∃ k ≤ (anchorSteps y.path.steps).length,
-      { y with path := { y.path with steps := y.path.steps.take k } } ∈ exhibited prog self v := by
+    ∃ e ∈ exhibited prog self v, e.write = y.write ∧ ∀ n ≤ e.path.steps.length,
+      n ≤ (anchorSteps y.path.steps).length ∧
+        ({ e.path with steps := e.path.steps.take n } : CodePath) = { y.path with steps := y.path.steps.take n } := by
   have cut := List.prefix_iff_eq_take.mp (staticPrefix_prefix self.valueParams y.path.steps)
-  refine ⟨_, static_known self.valueParams y.path.steps, contributes_exhibited bound hy ?_⟩
-  simp only [project, root, ← cut]
+  have known := static_known self.valueParams y.path.steps
+  refine ⟨{ y with path := { root := .refParam x, steps := staticPrefix self.valueParams y.path.steps } },
+    contributes_exhibited bound hy (by simp only [project, root]), rfl, fun n len => ⟨Nat.le_trans len known, ?_⟩⟩
+  have len' : n ≤ (staticPrefix self.valueParams y.path.steps).length := len
+  have steps : (staticPrefix self.valueParams y.path.steps).take n = y.path.steps.take n := by
+    rw [cut, List.take_take, Nat.min_eq_left len']
+  simp only [steps, root]
 
 /-- One half of `RowCoverHyp`, from the views' agreement on the program and on
 the run. -/
@@ -260,11 +268,40 @@ theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     RowKindCovered write R.code R.env prog r := by
   intro m s st fr fn i f v store evs ctl run site hf hv result n a now at_ before kind passed
-  obtain ⟨_, bound, y, hy, written, x, root, covers⟩ :=
+  obtain ⟨bound, y, hy, written, x, root, covers⟩ :=
     access_covered va runs real run site hf hv result at_ before passed
   rw [kind] at written covers
-  obtain ⟨k, len, member⟩ := exhibited_cut (self := f.boundary) bound hy root
-  exact ⟨_, member, written, covers k len⟩
+  obtain ⟨e, member, same, cuts⟩ := exhibited_cut (self := f.boundary) bound hy root
+  refine ⟨e, member, fun isWrite => same.trans (written isWrite), fun n len => ?_⟩
+  obtain ⟨anchored, path⟩ := cuts n len
+  rw [path]
+  exact covers n anchored
+
+omit [DecidableEq T] [ContractReads K] in
+/-- EFF-2: an access a body exhibits lies under an entry of its declared row: a
+write under a `writes` entry, whose path is a cut of the access's. -/
+theorem entry_states {prog : Prog T K} {self : Boundary T K} {v : BodyView T} (eff2 : eff2Check prog self v = none)
+    {e : PathAccess} (member : e ∈ exhibited prog self v) :
+    ∃ w ∈ self.row, (e.write = true → w.cat = .writes) ∧ w.steps.length ≤ e.path.steps.length ∧
+      ({ e.path with steps := e.path.steps.take w.steps.length } : CodePath) = ⟨.refParam w.root, w.steps⟩ := by
+  have stated : self.row.any (·.states e) = true := by
+    unfold eff2Check at eff2
+    dsimp only at eff2
+    split at eff2
+    · cases eff2
+    · rename_i none
+      have := List.find?_eq_none.mp none _ member
+      simpa using this
+  obtain ⟨w, hw, states⟩ := List.any_eq_true.mp stated
+  unfold Entry.states at states
+  simp only [Bool.and_eq_true] at states
+  obtain ⟨⟨root, pre⟩, cat⟩ := states
+  have root : e.path.root = .refParam w.root := beq_iff_eq.mp root
+  have pre : w.steps <+: e.path.steps := List.isPrefixOf_iff_prefix.mp pre
+  refine ⟨w, hw, fun isWrite => ?_, pre.length_le, ?_⟩
+  · rw [isWrite, Bool.not_true, Bool.or_false] at cat
+    exact beq_iff_eq.mp cat
+  · rw [← List.prefix_iff_eq_take.mp pre, root]
 
 /-- The effect cover chapter 9 takes of part L4. -/
 theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
@@ -289,37 +326,13 @@ theorem rowDeclared_of_views [TypeSys T] {R : Realized C P T} {prog : Prog T K} 
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true := by
   intro n a now at_ before passed
-  obtain ⟨listed, bound, y, hy, written, x, root, covers⟩ :=
-    access_covered va runs real run site hf hv result at_ before passed
-  obtain ⟨k, len, member⟩ := exhibited_cut (self := f.boundary) bound hy root
-  have eff2 := (accepted_function accepts listed hv).2.2
-  have stated : f.boundary.row.any (·.states { y with path := { y.path with steps := y.path.steps.take k } }) = true := by
-    unfold eff2Check at eff2
-    dsimp only at eff2
-    split at eff2
-    · cases eff2
-    · rename_i none
-      have := List.find?_eq_none.mp none _ member
-      simpa using this
-  obtain ⟨e, he, states⟩ := List.any_eq_true.mp stated
-  unfold Entry.states at states
-  simp only [Bool.and_eq_true] at states
-  obtain ⟨⟨eroot, pre⟩, cat⟩ := states
-  have eroot : y.path.root = .refParam e.root := beq_iff_eq.mp eroot
-  have pre : e.steps <+: y.path.steps.take k := List.isPrefixOf_iff_prefix.mp pre
-  have cut : e.steps = y.path.steps.take e.steps.length :=
-    List.prefix_iff_eq_take.mp (pre.trans (List.take_prefix _ _))
-  have short : e.steps.length ≤ k := Nat.le_trans pre.length_le (by rw [List.length_take]; omega)
-  have path : (⟨y.path.root, y.path.steps.take e.steps.length⟩ : CodePath) = ⟨.refParam e.root, e.steps⟩ := by
-    rw [← cut, eroot]
-  refine ⟨e, he, fun isWrite => ?_, ?_⟩
-  · have cat : (e.cat == Cat.writes || !y.write) = true := cat
-    rw [written isWrite, Bool.not_true, Bool.or_false] at cat
-    exact beq_iff_eq.mp cat
-  · obtain ⟨q, hq, over⟩ := covers e.steps.length (Nat.le_trans short len)
-    refine ⟨q, ?_, over⟩
-    rw [← path]
-    exact hq
+  obtain ⟨e, member, written, covers⟩ :=
+    rowKind_of_views a.writes va runs real m s st fr fn i f v store evs ctl run site hf hv result n a now at_ before rfl
+      passed
+  obtain ⟨w, hw, cat, len, path⟩ := entry_states (accepted_function accepts (List.mem_of_find?_eq_some hf) hv).2.2 member
+  refine ⟨w, hw, fun isWrite => cat (written isWrite), ?_⟩
+  rw [← path]
+  exact covers w.steps.length len
 
 end ViewsProof
 end Kernel

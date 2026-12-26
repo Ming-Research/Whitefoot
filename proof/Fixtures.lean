@@ -303,4 +303,5 @@ import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
 import Fixtures.ReadCover
 import Fixtures.ReadCoverTesting
+import Fixtures.RowCuts
 import Fixtures.FormedTypes

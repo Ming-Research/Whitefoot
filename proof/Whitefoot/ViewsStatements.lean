@@ -14,7 +14,8 @@ for the run and the code. `ViewsCoverWrites` and `ViewsCoverReads` are the
 two halves of the effect cover chapter 9 takes of part L4 (`RowCoverHyp`),
 and `ViewsOverlapSound` its overlap answers. `GuardReadsCovered`
 (`ViewsProof/Guarded.lean`) says what `ViewsCoverReads` does of an atomic
-statement's guard, whose reads are accesses of no row.
+statement's guard, whose reads are accesses of no row, and
+`GuardReadsDeclared` puts them under the declared one.
 -/
 
 namespace Kernel
@@ -84,8 +85,8 @@ def ViewsRealize : Prop :=
     RealizesRest c env tc pr bodies nodeOf val → RealizesProgram c env tc pr bodies nodeOf val
 
 /-- The write half of `RowCoverHyp`: each write of a step at a place its
-activation was passed (`PassedIn`) lies under a written path of chapter 9's
-body. -/
+activation was passed (`PassedIn`) lies under each cut of a written path of
+chapter 9's body. -/
 def ViewsCoverWrites : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
@@ -93,8 +94,8 @@ def ViewsCoverWrites : Prop :=
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowWritesCovered R.code R.env prog r
 
 /-- The read half: each read of a step at a place its activation was passed
-lies under a path of chapter 9's body, or is of a descriptor word that says which place a
-position of such a path selects. -/
+lies under each cut of a path of chapter 9's body, or is of a descriptor word
+that says which place a position of such a cut selects. -/
 def ViewsCoverReads : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
