@@ -1,0 +1,30 @@
+name: tmp-1946
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Probe
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2000
+        run: |
+          export TMP_GRAPH="$PWD/lib/std/modules.wfg"
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::draft_rules::tests::probe1946 -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|^  *-->|panicked' -A6 "$RUNNER_TEMP/out.txt" | head -80; tail -30 "$RUNNER_TEMP/out.txt"; }
+          grep '^PROBE' "$RUNNER_TEMP/out.txt" | grep -v 'std::.*accepted: true' | cut -c1-520 | head -400
+          echo "decided and accepted:"; grep -c 'std::.*accepted: true' "$RUNNER_TEMP/out.txt" || true
+      - name: Ledger and ready lines
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2700
+        run: |
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test conformance adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules -- --nocapture > "$RUNNER_TEMP/walk.txt" 2>&1 || tail -40 "$RUNNER_TEMP/walk.txt"
+          grep -n -A200 'ready lines whose target' "$RUNNER_TEMP/walk.txt" | cut -c1-200 || true
