@@ -86,6 +86,36 @@ theorem unmarked {c : SiteCode} {fn : String} {pos : SPos} {f : SourceFn} {pi : 
 
 /-! ## The row -/
 
+/-- The first row of a statement that returns nothing, launches no site and moves
+no part of a binding is the source's, in the member. -/
+theorem member_row {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {act : ActId}
+    (site : c.siteAt pt = none) (role : pt.caller = some (.member w)) (member : c.hasMember w = true)
+    (first : pt.phase = 0) (fn_ : c.base.source.fn? pt.fn = some f) (info : posInfo f pt.pos = some pi)
+    (stays : (pi.stmt.prod == "return_stmt") = false) (unmoved : partMove? pi.scope pi.stmt = none) :
+    (Code.rowAt c pt act : Row SourcePt) = w.row act (stmtRow (fun q _ => q) c.marking.base.params c.base.source posInfo
+      { pt with caller := none } act f pi) := by
+  obtain ⟨fn, pos, phase, who⟩ := pt
+  cases (show phase = 0 from first)
+  cases (show who = some (.member w) from role)
+  have fn_ : c.base.source.fn? fn = some f := fn_
+  have info : posInfo f pos = some pi := info
+  have stage : listStage? c.marking.base.params c.base.source fn pi.stmt 0 = none := by simp [listStage?, stays]
+  have base : sourceRowOf c.marking.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act =
+      stmtRow (fun q _ => q) c.marking.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act
+        f pi := by
+    unfold sourceRowOf sourceRowWith
+    simp only [fn_, info, stage, unmoved]
+  have plain : c.marking.plainRow { fn, pos, phase := 0, caller := none } act =
+      stmtRow (fun q _ => q) c.marking.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act
+        f pi := by
+    have fn_ : c.marking.base.source.fn? fn = some f := fn_
+    unfold SiteCode.plainRow
+    simp only [fn_]
+    exact (ite_eq_right (by simp)).trans ((ite_eq_right (by simp [runLeavePhase])).trans base)
+  show c.rowAt _ act = _
+  simp only [SiteCode.rowAt, site, member, ↓reduceIte, show ((0 : Nat) == memberReturnPhase) = false from rfl,
+    Bool.false_eq_true, plain]
+
 /-- A point at which member `w` runs the first row of an assignment to a whole
 binding, that launches no site and moves no part of a binding. -/
 structure SetPoint (c : SiteCode) (w : MemberAt) (pt : SourcePt) (f : SourceFn) (pi : PosInfo) (x : String)
@@ -107,30 +137,8 @@ variable {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : SourceFn} {pi : PosI
 /-- The row there is the source's, in the member. -/
 theorem row (h : SetPoint c w pt f pi x e) :
     (Code.rowAt c pt act : Row SourcePt) = w.row act (stmtRow (fun q _ => q) c.marking.base.params c.base.source posInfo
-      { pt with caller := none } act f pi) := by
-  obtain ⟨fn, pos, phase, who⟩ := pt
-  obtain ⟨site, role, member, first, fn_, info, set_, unmoved⟩ := h
-  cases (show phase = 0 from first)
-  cases (show who = some (.member w) from role)
-  have fn_ : c.base.source.fn? fn = some f := fn_
-  have info : posInfo f pos = some pi := info
-  have prod : pi.stmt.prod = "set_stmt" := (wholeSet_some set_).1
-  have stage : listStage? c.marking.base.params c.base.source fn pi.stmt 0 = none := by simp [listStage?, prod]
-  have base : sourceRowOf c.marking.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act =
-      stmtRow (fun q _ => q) c.marking.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act
-        f pi := by
-    unfold sourceRowOf sourceRowWith
-    simp only [fn_, info, stage, unmoved]
-  have plain : c.marking.plainRow { fn, pos, phase := 0, caller := none } act =
-      stmtRow (fun q _ => q) c.marking.base.params c.base.source posInfo { fn, pos, phase := 0, caller := none } act
-        f pi := by
-    have fn_ : c.marking.base.source.fn? fn = some f := fn_
-    unfold SiteCode.plainRow
-    simp only [fn_]
-    exact (ite_eq_right (by simp)).trans ((ite_eq_right (by simp [runLeavePhase])).trans base)
-  show c.rowAt _ act = _
-  simp only [SiteCode.rowAt, site, member, ↓reduceIte, show ((0 : Nat) == memberReturnPhase) = false from rfl,
-    Bool.false_eq_true, plain]
+      { pt with caller := none } act f pi) :=
+  member_row h.launch h.role h.member h.first h.fn h.info (by rw [(wholeSet_some h.set_).1]; rfl) h.unmoved
 
 theorem fuel (h : SetPoint c w pt f pi x e) : pi.fuel = pi.stmt.tokens.length * 4 + 5 + 3 := by
   obtain ⟨s0, _, rfl⟩ := Option.map_eq_some_iff.mp h.info

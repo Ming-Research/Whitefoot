@@ -658,6 +658,7 @@ import Whitefoot.ConcurrencyProof.HeldRuns
 import Whitefoot.ConcurrencyProof.HeldRows
 import Whitefoot.ConcurrencyProof.CellLaws
 import Whitefoot.ConcurrencyProof.MemberAccumulates
+import Whitefoot.ConcurrencyProof.MemberKeeps
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable
