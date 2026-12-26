@@ -9,7 +9,9 @@ for a run, a counted loop and one with a certificate alike. The containers of
 a place are selected in the store of the launching machine. An offset has the
 value its member's own run from the launch reads where the statement that
 evaluates it begins (`OffsetsSeen`), so an offset an iteration computes has
-the value that iteration gives it, and not one the launch would.
+the value that iteration gives it, and not one the launch would. An offset that
+the formation of an outer reference captured has the value that reference keeps
+in the launching machine's store (`heldOffset`).
 
 A site inside a member of another is launched by a frame whose activation holds
 none of the bindings declared outside that member. A place names a binding by
@@ -88,7 +90,21 @@ def ownerOf (inside : Option MemberAt) (act : ActId) (n : String) : ActId :=
   | none => act
   | some w => if w.given.contains n then act else ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD act
 
+/-- The launching machine's store with its roots named as the launching frame
+names them. -/
+def launchStore (m : Machine SourcePt) (f : Frame SourcePt) : Store :=
+  m.store.renamed (swapOwner f.act (ownerOf f.point.inside f.act))
+
 /-! ## The values of a member's offsets -/
+
+/-- The value of an offset that a reference's formation captured, as the
+variable that holds the reference keeps it in a store [REF-1]. -/
+def heldOffset (st : Store) (act : ActId) : SiteOffset → Option Nat
+  | .captured _ _ holder (.slot after) =>
+    match st.root? (.binding act holder) with
+    | some (.ref p _) => (p.path.take (p.path.length - after)).getLast?
+    | _ => none
+  | _ => none
 
 section Values
 variable (c : SiteCode) (env : Env)
@@ -109,7 +125,8 @@ def memberBinding (g : Frame SourcePt) (r : String) : Place :=
 
 /-- The value of an offset of a place of function `fn` that strand `y` reads at
 a machine: a literal's own, or, where the strand's member stands at the
-beginning of the statement that evaluates the offset, what the binding holds.
+beginning of the statement that evaluates the offset, what the binding holds. It
+evaluates no captured one.
 A frame above a callee's is no part of the member's own statements. -/
 def offsetAt (y : StrandId) (fn : String) (u : Machine SourcePt) : SiteOffset → Option Nat
   | .lit n => some n
@@ -123,6 +140,7 @@ def offsetAt (y : StrandId) (fn : String) (u : Machine SourcePt) : SiteOffset �
           | some (.owned (.int 64 false n)) => some n.toNat
           | _ => none
         else none
+  | .captured .. => none
 
 /-- What was read last of each offset, a machine later. -/
 def seenAt (y : StrandId) (fn : String) (os : List SiteOffset) (u : Machine SourcePt) (seen : List (Option Nat)) :
@@ -140,8 +158,8 @@ inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start
 
 /-- Whether an offset is read of a binding. -/
 def SiteOffset.isRead : SiteOffset → Bool
-  | .lit _ => false
   | .value .. => true
+  | _ => false
 
 /-- Strand `y` stands where the last of a place's offsets is read, so what it
 read last of the others is what this place is formed of: a loop inside the
@@ -150,12 +168,14 @@ def lastRead (y : StrandId) (fn : String) (os : List SiteOffset) (u : Machine So
   ((os.filter SiteOffset.isRead).getLast?).all fun o => (offsetAt y fn u o).isSome
 
 /-- The values the symbols of a place may have for member `k` of the site
-launched at `m₀`: those its own run reads for one access. A place with no
-offset has no symbol. -/
+launched at `m₀`: those its own run reads for one access, and for the offsets of
+an outer reference those the reference keeps at the launch. -/
 def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : SitePlace) (v : Valuation) : Prop :=
-  q.offsets = [] ∨ ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
+  (∀ i o, q.offsets[i]? = some o → o.isCaptured = true →
+    heldOffset (launchStore m₀ f) f.act o = some (v (.at i))) ∧
+  (q.offsets.all SiteOffset.isCaptured = true ∨ ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
     OffsetsSeen c env y q.fn q.offsets start u seen ∧ lastRead y q.fn q.offsets u = true ∧
-    ∀ i, i < q.offsets.length → seen[i]? = some (some (v (.at i)))
+    ∀ i o, q.offsets[i]? = some o → o.isCaptured = false → seen[i]? = some (some (v (.at i))))
 
 end Values
 
@@ -192,10 +212,10 @@ def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace St
   answers _ ask p q := siteAnswers c.base.params c.base.source ask p q
   loc _ q := some q.loc
   value := SiteValue c env
-  side := siteSide
-  joined := joinSides
+  side _ _ := siteSide
+  joined _ _ := joinSides
   targets _ _ _ := none
-  store m f := m.store.renamed (swapOwner f.act (ownerOf f.point.inside f.act))
+  store := launchStore
   place pt act p := p.renamed (swapOwner act (ownerOf pt.inside act))
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (ownerOf pt.inside act)) h
 
@@ -298,7 +318,8 @@ theorem siteCode_launchFacts {c : SiteCode} {env : Env} (answers : SiteAnswersHo
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
     LaunchFactsHold c env c.judges (siteReading c env) := by
   intro m₀ f launching
-  refine ⟨siteCells_lawful, fun _ _ _ _ _ v v' _ => ⟨joinSides_first v v', joinSides_second v v'⟩,
+  refine ⟨siteCells_lawful, fun _ _ _ _ _ v v' _ =>
+      ⟨fun s _ => congrFun (joinSides_first v v') s, fun s _ => congrFun (joinSides_second v v') s⟩,
     answers m₀ f launching, ?_, references m₀ f launching⟩
   intro p q ask l l' v v' compared _ _ answered stands stands'
   exact parameters m₀ f launching p q ask l l' v v' compared answered.answer stands stands'

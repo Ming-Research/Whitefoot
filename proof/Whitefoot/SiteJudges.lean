@@ -215,16 +215,17 @@ def certifiedOn (f : SourceFn) (path : List SoloMember) : Option CertifiedAt :=
 
 /-! ## The questions about two places -/
 
-/-- The value an offset has in the states of a member's points. -/
+/-- The value an offset has in the states of a member's points: a captured one
+where the reference was formed. -/
 def SiteOffset.value? {σ : StateSetting} (fn : String) (states : List (SPt × State σ)) : SiteOffset → Option String
   | .lit _ => none
-  | .value r p => (states.lookup { fn, pos := p }).bind fun st => (st.rootVer r).bind st.valueOf
+  | .value r p | .captured r p _ _ => (states.lookup { fn, pos := p }).bind fun st => (st.rootVer r).bind st.valueOf
 
-/-- The points where the offsets of a place are evaluated. -/
+/-- The points of the member where it evaluates the offsets of a place. -/
 def SitePlace.points (p : SitePlace) : List SPt :=
   (p.offsets.filterMap fun
-    | .lit _ => none
-    | .value _ q => some { fn := p.fn, pos := q }).eraseDups
+    | .value _ q => some { fn := p.fn, pos := q }
+    | _ => none).eraseDups
 
 /-- The members two places are of: the two sides, where each has offsets, and
 otherwise the one that has any on both, since the other's are none. -/
@@ -237,15 +238,17 @@ def sitePairOf (src : Source) (p q : SitePlace) : Option SitePair :=
   else none
 
 /-- A state with each offset of a place named (`SitePair.offsetName`), or none
-where one has no value. A literal needs no name. -/
+where one has no value, or where a captured one's is none the launch's state
+has. A literal needs no name. -/
 def nameOffsets {σ : StateSetting} (shared : String → Bool) (second : Bool) (states : List (SPt × State σ))
     (p : SitePlace) (st : State σ) : Option (State σ) :=
   p.offsets.zipIdx.foldlM (init := st) fun st (o, i) =>
     match o with
     | .lit _ => some st
     | _ => (o.value? p.fn states).bind fun v =>
+      let known := shared v || !o.isCaptured
       let v := if shared v then v else sideTag second ++ v
-      if st.isVal v then some (boundTo st (SitePair.offsetName second i) v) else none
+      if known && st.isVal v then some (boundTo st (SitePair.offsetName second i) v) else none
 
 /-- The term of a symbol of one of two places. -/
 def offsetTerm (p q : SitePlace) : Sym → Option Term
@@ -253,7 +256,7 @@ def offsetTerm (p q : SitePlace) : Sym → Option Term
     let second := n % 2 == 1
     ((if second then q else p).offsets[n / 2]?).map fun
       | .lit k => .lit 64 false k
-      | .value .. => .name (SitePair.offsetName second (n / 2))
+      | _ => .name (SitePair.offsetName second (n / 2))
   | .header .. => none
 
 /-- The relation a question about captured values asks. A question about a

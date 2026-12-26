@@ -171,15 +171,20 @@ theorem starts : MemberStarts code env atLaunch (frameOf atLaunch) 1 second star
 iteration writes when it reaches the statement: the array's last. -/
 theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 element (slot 2) ∧
     written = [slot 2] := by
-  refine ⟨⟨?_, element.loc, two, rfl, .inr ⟨second, started, writing.1, writing.2, starts, alone_seen _ _ _ .start, ?_, ?_⟩,
+  refine ⟨⟨?_, element.loc, two, rfl, ⟨?_, .inr ⟨second, started, writing.1, writing.2, starts, alone_seen _ _ _ .start, ?_, ?_⟩⟩,
     ⟨by decide +kernel, by decide +kernel⟩, ?_⟩, by decide +kernel⟩
   · have listed : (((reading.views (frameOf atLaunch).point).member 1).accesses.any (·.place == some element)) = true := by
       decide +kernel
     obtain ⟨u, mem, same⟩ := List.any_eq_true.mp listed
     exact ⟨u, mem, beq_iff_eq.mp same⟩
+  · intro i o at_ captured
+    have none_ : element.offsets.all (fun o => !o.isCaptured) = true := by decide +kernel
+    have own := List.all_eq_true.mp none_ o (List.mem_of_getElem? at_)
+    simp [captured] at own
   · decide +kernel
-  · intro i hi
-    have only : i = 0 := Nat.lt_one_iff.mp hi
+  · intro i o at_ _
+    have within : i < element.offsets.length := (List.getElem?_eq_some_iff.mp at_).1
+    have only : i = 0 := Nat.lt_one_iff.mp within
     subst only
     decide +kernel
   · have selected : ((element.loc.duringCall.select (reading.cells (frameOf atLaunch).point) two
