@@ -84,13 +84,10 @@ theorem targetAt_same {A B : State σ} {u w : SValuation} {s : Store} {t : RefTa
   have hsel : ∀ (ty : σ.Ty) (g : Held), selectedPlace σ s (contentIndex (evalAll σ w B)) ty g t.path =
       selectedPlace σ s (contentIndex (evalAll σ u A)) ty g t.path :=
     fun _ _ => selectedPlace_congr fun y hy => idx y (path y hy)
-  have hrel : ∀ x g q, (B.rangeSource t.root "").relative x g q = (A.rangeSource t.root "").relative x g q := by
-    intro x g q
-    simp only [RangeSource.relative, State.rangeSource, proj]
   have hver : ∀ x g q, (B.rangeSource t.root "").versionPath x g q =
       (A.rangeSource t.root "").versionPath x g q := by
     intro x g q
-    simp only [RangeSource.versionPath, RangeSource.relative, State.rangeSource, proj]
+    simp only [RangeSource.versionPath, State.rangeSource, proj]
   unfold targetAt
   dsimp only [Id.run, pure, bind]
   cases hc : t.capture with
@@ -100,8 +97,8 @@ theorem targetAt_same {A B : State σ} {u w : SValuation} {s : Store} {t : RefTa
     have h2 : ∀ (ty : σ.Ty) (g : Held), selectedPlace σ s (contentIndex (evalAll σ w B)) ty g below =
         selectedPlace σ s (contentIndex (evalAll σ u A)) ty g below :=
       fun _ _ => selectedPlace_congr fun y hy => idx y (taken y (List.mem_append_left _ hy)).1
-    simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hrel, hver, h1.1, h1.2, h2]
-  | _ => simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hrel, hver]
+    simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver, h1.1, h1.2, h2]
+  | _ => simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver]
 
 /-- A reference selects one target in two states that have the nodes of a third,
 its version there among them, where each of its paths' roots has a version of

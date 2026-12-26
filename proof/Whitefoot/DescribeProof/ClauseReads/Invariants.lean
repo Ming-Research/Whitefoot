@@ -175,9 +175,8 @@ theorem header_site {c : SrcCode σ} {derives : State σ → Obligation → Bool
       cases hs
     | cons _ _ => rfl
   dsimp only
-  rw [if_neg (show ¬h.stated.isEmpty = true by rw [some']; exact Bool.false_ne_true)]
-  exact congrArg (fun x : Option (State σ) => some (q, PlaceKind.headerInvariant,
-    x.map (fun st => headerValues σ derives (st.applyAll eacts) h), h.stated)) state
+  rw [some', state, Option.map_some]
+  rfl
 
 theorem invariant_site {c : SrcCode σ} {derives : State σ → Obligation → Bool} {q p : SPt} {acts : List (Act σ)}
     {inv : LocalInvariant} {site : String} {st : State σ} (mem : (q, .invariant p acts inv site) ∈ c.table)
