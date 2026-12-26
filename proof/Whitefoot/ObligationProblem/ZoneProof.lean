@@ -478,7 +478,7 @@ theorem element_at {src : RangeSource} {idx : String → Option Int} {base : Opt
     {c : Held} {ty : Option σ.Ty} {version : Option Owned} {x : String} {rest : SPath} {p : Place} {q : Path}
     (h : src.elementAddress σ idx base parent (some c) ty version (.index x :: rest) = some (p, q)) :
     ∃ z p0 q0 el r, idx x = some z ∧ 0 ≤ z ∧ derefStep c (.index z.toNat) = some (.inl p0) ∧
-      src.relative base parent p0 = some q0 ∧ (ty.bind σ.referent).bind σ.element = some el ∧ q = q0 ++ r ∧
+      src.versionPath base parent p0 = some q0 ∧ (ty.bind σ.referent).bind σ.element = some el ∧ q = q0 ++ r ∧
       (∃ child t, walkPath σ idx child el rest = some (r, t)) ∧
       ∀ t e, fieldsAt σ el (fieldSteps rest) = some (t, e) → t <+: r := by
   cases hz : idx x with
@@ -491,7 +491,7 @@ theorem element_at {src : RangeSource} {idx : String → Option Int} {base : Opt
         cases o with
         | inr _ => simp [RangeSource.elementAddress, hz, h0, guard, hd] at h
         | inl p0 =>
-          cases hr : src.relative base parent p0 with
+          cases hr : src.versionPath base parent p0 with
           | none => simp [RangeSource.elementAddress, hz, h0, guard, hd, hr] at h
           | some q0 =>
             cases he : (ty.bind σ.referent).bind σ.element with

@@ -1706,9 +1706,8 @@ theorem Base.row_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
         exact key _ _ hpart
       refine ⟨q ++ part.path, ?_, r, by rw [← hr, List.append_assoc]⟩
       rw [hxe]
-      unfold RangeSource.versionPath
-      rw [hproj, hb]
-      exact relative_plain hproj b _ _
+      rw [hb]
+      exact versionPath_plain hproj b _ _
   · next old' call i t1 =>
     obtain ⟨⟨t', P'⟩, hrow, he⟩ := Option.map_eq_some_iff.1 h
     cases he
@@ -1734,9 +1733,8 @@ theorem Base.row_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
             rw [Bool.and_eq_true] at hsel'
             obtain ⟨hproj, b, w0, q1, ks, q', el, hb, he, hty, hw0, hl, hbelow⟩ := B.row_place hrow hsel'.1 hcap
             cases he
-            unfold RangeSource.versionPath at hp2
-            rw [hproj, hb] at hp2
-            rw [← Option.some.inj ((relative_plain hproj b _ q1).symm.trans hp2)] at hput
+            rw [hb] at hp2
+            rw [← Option.some.inj ((versionPath_plain hproj b _ q1).symm.trans hp2)] at hput
             have hnil := hbelow [] fun r' _ t el ht => by
               cases ht
               exact List.prefix_refl _
@@ -2845,6 +2843,9 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
                 rw [e3] at e4
                 omega
             · cases hp
+          · next hr _ _ =>
+            obtain ⟨_, _, _, he1, _⟩ := B.runs_held n r h3 hr
+            cases he1
           · cases hf
         · cases h2
       · cases h5
@@ -3029,7 +3030,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
               rw [hxe]
               unfold RangeSource.versionPath
               rw [hproj, hb]
-              exact relative_plain hproj b _ _
+              exact versionPath_plain hproj b _ _
         | slots old src path wk =>
           cases path with
           | nil => cases hwrite
@@ -3069,7 +3070,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                     cases he
                     exact hr t e' ht)
                 have h9 : qp = q1 := by
-                  rw [hb, hpe, relative_plain hproj] at hq1
+                  rw [hb, hpe, versionPath_plain hproj] at hq1
                   exact Option.some.inj hq1
                 subst h9
                 have hne : qp ++ r ≠ [] := by
@@ -3181,7 +3182,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
         rw [hty'] at h5
         cases h5
         have h6 : qp = q2 := by
-          rw [← h4.1, hb, hpp, relative_plain hproj] at hq2
+          rw [← h4.1, hb, hpp, versionPath_plain hproj] at hq2
           exact Option.some.inj hq2
         subst h6
         have h7 := List.all_eq_true.1 hall u hu

@@ -1218,7 +1218,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     exact (refPart_wf w (fresh_name hf.1.1.1.1.1) hf.1.1.1.1.2 hf.1.1.1.2).addsWF
   | slice name len ref mode lo hi ty e =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩ := hf
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩ := hf
     exact (slice_wf w (fresh_name h1) (fresh_name h2) (bne_iff_ne.1 h3) h4
       (List.all_eq_true.1 h5 lo List.mem_cons_self)
       (List.all_eq_true.1 h5 hi (List.mem_cons_of_mem _ List.mem_cons_self)) (termReads_ok h6)).addsWF
