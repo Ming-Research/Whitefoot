@@ -672,26 +672,34 @@ def measureKnown (st : State σ) (root : String) (path : SPath) (m : String) : B
           | _ => false)
       d.requirements.any (names true) || d.postconditions.any (names false)
 
-/-- A position frozen by EFF-5 depends on the versions read in its
-subscript, including the target of each dereference. The entry version of
-a target agrees with the store at what its own formal observes alone, so
-that formal must observe the read, at the type the reference reads, and freeze
-its positions over the same parameters. A widened position can use any
-protected offset and needs no such identity. -/
-def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) : Term → Bool
-  | .field b _ | .payload b _ _ | .measure b _ => st.positionsKept d req u b
-  | .index b i =>
-    st.positionsKept d req u b && (!u.keepPosition σ d req i ||
-      (i.readUses u.scope).all fun dep =>
-        let y := dep.root
-        if !d.params.contains y then (st.names.lookup y).isNone && (σ.constant y).isSome
-        else (st.names.lookup y).bind st.rootVer == some (entryVerName y) &&
-          (dep.selection != some false || st.known.any fun (r, desc) =>
-            desc.parameter == y && st.rootVer r == some (entryVerName r) && desc.params == d.params &&
-              ((st.tyOf (entryVerName y)).bind σ.referent).any (fun ty =>
-                (st.tyOf (entryVerName r)).any (σ.sameTy ty)) &&
-              (desc.requirements.any dep.same || desc.postconditions.any dep.same)))
-  | _ => true
+/-- What a position frozen by EFF-5 asks of a read in its subscript. The
+position depends on the versions read there, including the target of each
+dereference. The entry version of a target agrees with the store at what its own
+formal observes alone, so that formal must observe the read, at the type the
+reference reads, and freeze its positions over the same parameters. -/
+def depKept (st : State σ) (d : FormalReads) (dep : ReadUse) : Bool :=
+  if !d.params.contains dep.root then (st.names.lookup dep.root).isNone && (σ.constant dep.root).isSome
+  else (st.names.lookup dep.root).bind st.rootVer == some (entryVerName dep.root) &&
+    (dep.selection != some false || st.known.any fun (r, desc) =>
+      desc.parameter == dep.root && st.rootVer r == some (entryVerName r) && desc.params == d.params &&
+        ((st.tyOf (entryVerName dep.root)).bind σ.referent).any (fun ty =>
+          (st.tyOf (entryVerName r)).any (σ.sameTy ty)) &&
+        (desc.requirements.any dep.same || desc.postconditions.any dep.same))
+
+/-- Whether the place the read `u` takes by its term is one the read `a` of a
+formal's clause observes by its own. A widened position of `a` is observed at
+every offset below the length, so any subscript of `u` is one of them. A frozen
+one is observed at its value at the entry, which the same subscript has at the
+point where the reads in it are `kept`. -/
+def observes (σ : StateSetting) (d : FormalReads) (req : Bool) (kept : ReadUse → Bool)
+    (a u : ReadUse) : Term → Term → Bool
+  | .deref t, .deref t' => t.beq t'
+  | .field t f, .field t' g => f == g && observes σ d req kept a u t t'
+  | .payload t v f, .payload t' w g => (v == w && f == g) && observes σ d req kept a u t t'
+  | .measure t m, .measure t' k => m == k && observes σ d req kept a u t t'
+  | .index t i, .index t' j => observes σ d req kept a u t t' &&
+      (!a.keepPosition σ d req i || (i.beq j && u.keepPosition σ d req j && (j.readUses u.scope).all kept))
+  | _, _ => false
 
 /-- A read as a clause makes it, and, where its term names none of its
 binders, the same read outside them. -/
@@ -702,7 +710,8 @@ def _root_.Kernel.ReadUse.forms (u : ReadUse) : List ReadUse :=
 only while its frozen arguments still denote their entry values.
 When passing a subrange or forwarding a reference under a different
 name, only a covering row or the complete path can justify reuse. A read below a
-binder its term does not name is the read the descriptor has outside it. -/
+binder its term does not name is the read the descriptor has outside it, and one
+of an element is among those a clause reads under a binder. -/
 def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
     (atEntry activation : Bool) (ver : String) : Bool :=
   match st.formal? t.root with
@@ -713,7 +722,8 @@ def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
     else (t.capture == .plain || t.capture.isRun) && activation && d.parameter == x && d.capture == st.canon ref && t.path.isEmpty &&
       (m.requested x atEntry).any fun us => us.all fun u =>
         let matchesUse := fun (req : Bool) (a : ReadUse) =>
-          u.forms.any fun w => w.same a && st.positionsKept d req w w.term
+          a.root == u.root && a.selection == u.selection &&
+            u.forms.any fun w => observes σ d req (st.depKept d) a w a.term w.term
         d.requirements.any (matchesUse true) || d.postconditions.any (matchesUse false)
 
 /-- An alias can occupy the canonical spelling without being a node.
