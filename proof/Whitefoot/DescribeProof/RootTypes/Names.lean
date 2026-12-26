@@ -371,7 +371,7 @@ theorem held_static (W : Words f) {r : String} (hr : r.toList.head? = some '#') 
         split at mem
         · obtain ⟨⟨x, t⟩, hx, e⟩ := List.mem_map.1 mem
           cases e
-          exact absurd (binder_head hr) (target_word (down_stmt (each_down Fit) (W.stmt hs)) (x, t) hx)
+          exact absurd (binder_head hr) (target_word (W.stmt hs) (x, t) hx)
         · cases mem
       · cases mem
 
