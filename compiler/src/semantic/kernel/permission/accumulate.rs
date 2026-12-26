@@ -139,8 +139,10 @@ pub(crate) trait AnswerRecords: Sync {
 
 /// The summaries found of one inventory's calls, by callee and parameter,
 /// which its functions share. An answer does not depend on the order they are
-/// asked in: a callee met while it is visited lies on a cycle of calls, and
-/// every callee on that cycle has none.
+/// asked in: a body asks only of the calls that carry the referent asked
+/// about, and has an answer only where each of them has. So a question met
+/// while it is visited lies on a cycle of calls that carry the cell, and every
+/// question on that cycle has none, wherever the cycle is entered.
 #[derive(Default)]
 pub(crate) struct Answers<'r> {
     known: Mutex<HashMap<Question, Option<Summary>>>,
@@ -166,7 +168,8 @@ impl<'r> Answers<'r> {
 struct Reading {
     asked: Asked,
     /// Whether a chain of the calls it asked about returned to it: its answer
-    /// then came from where the chain was entered, and is not kept.
+    /// then rests on a question still being answered, which `asked` does not
+    /// hold, and is not kept.
     cyclic: bool,
 }
 
@@ -299,7 +302,7 @@ impl<'a, 'p> Summaries<'a, 'p> {
             }
         }
         let own = iteration_roots(&state, &points);
-        let tags = accumulating(&mut state, &OnceCell::new(), &[(points.as_slice(), member.as_slice(), &own)], Some(self))?;
+        let tags = accumulating(&mut state, &OnceCell::new(), &[(points.as_slice(), member.as_slice(), &own)], None)?;
         let mut by = HashSet::new();
         let mut reads_measure = false;
         for met in &member {
@@ -309,13 +312,16 @@ impl<'a, 'p> Summaries<'a, 'p> {
             if !matches!(met.access.place, Accessed::Places { .. }) {
                 return Ok(None);
             }
-            if let Some(accumulation) = tags.get(&(met.point, met.index)) {
+            let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
+            let passed = match (called(instruction), met.access.argument) {
+                (Some(callee), Some(argument)) => self.summary(callee, argument as usize)?,
+                _ => None,
+            };
+            if let Some(passed) = passed {
+                by.insert(passed.by);
+                reads_measure |= passed.reads_measure;
+            } else if let Some(accumulation) = tags.get(&(met.point, met.index)) {
                 by.insert(accumulation.clone());
-                let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
-                if let (Some(callee), Some(argument)) = (called(instruction), met.access.argument) {
-                    let passed = self.summary(callee, argument as usize)?;
-                    reads_measure |= passed.is_some_and(|passed| passed.reads_measure);
-                }
             } else if met.access.kind == AccessKind::Read && state.in_measure(&met.access.place) {
                 reads_measure = true;
             } else {

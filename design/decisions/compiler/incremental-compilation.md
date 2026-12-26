@@ -104,8 +104,3 @@ A program's emitted module and its native objects are cache records kept one to 
 An emitted module is reused with no module verdict when every record has its recorded bytes, else after every verdict holds when each edited record has its recorded text without `doc` strings.
 - replaced: A key of every record's full bytes, looked up before the module verdicts, was on main; the owner changed it, because a reworded `doc` string reran the whole-program check with the emitted text unchanged, 2.0 s on `apps/firn` (data: `research/experiments/doc-edit-rebuild/RESULTS.md`).
 - rejected: the owner proposed keying each record by its text with every `doc` string emptied and looking up the emitted module after the module verdicts; the owner rejected it, because every build, an unchanged one included, would run the module verdicts and read every record's text.
-
-### decision accumulation-answers-are-the-callees-records
-How a callee's body accumulates into an argument is a record under the callee's own key, and a caller's permission record stands while each answer it used equals the current one.
-- rejected: an agent proposed working every answer out again when a caller's record is read; the owner rejected it, because a build with nothing edited would then walk the callees' bodies, and those they call, for every loop that asks.
-- rejected: an agent proposed putting the callees' bodies into the caller's key; the owner rejected it, because an edit of a body that leaves its answer as it was would judge every caller again, through every chain of calls.

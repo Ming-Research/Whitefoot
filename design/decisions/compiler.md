@@ -21,7 +21,7 @@ Only tests build by the draft: it rejects TYPE-2 cycles, and under it the new ch
 - rejected: an agent proposed bringing the draft's shared-state rules to the front end, lowering, emitter and runtime in one work, as pull request 523 did; the owner rejected it, because six to seven thousand lines across four modules take long to review and to hold the merge order.
 - rejected: an agent proposed merging only the research record and bringing the one-object statement with its lowering after the new checker's state table, derivation and invariants; the owner rejected it, because its lowering would be rewritten and the ledger would have no checker until then.
 - rejected: an agent proposed building the relation block's rejection with its payload and repair, unprinted until the switch; the owner rejected it, because the existing pair, rejection-text and ledger checks would not reach it, and a second set would be dropped at the switch.
-- replaced: Letting the active checker's verdict stand where the new checker gave no answer under the draft was on main; the owner changed it, because the switch removes the active checker, and what only it decided would show first then.
+- replaced: Letting the active checker's verdict stand where the new checker gave no answer under the draft was on main; the architect changed it for the owner, because the switch removes the active checker, and what only it decided would show first then.
 
 ### decision unimplemented-source-stops-as-unsupported
 Valid source that the compiler has not implemented stops as an explicit unsupported capability and is never reported as invalid source.

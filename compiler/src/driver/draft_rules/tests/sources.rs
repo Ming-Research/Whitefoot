@@ -76,8 +76,7 @@ fn the_new_checker_decides_the_ready_cases_under_the_draft_rules() {
 /// run lengths and window capacities: a range parameter's length across a
 /// call that writes its elements, a loop cursor's length across a write of
 /// an element's field, and `place_back`'s requirement after `take_back`
-/// with no program read of the length. A loop cursor's function was kept
-/// at the active verdict before its length was a value of the reference.
+/// with no program read of the length.
 #[test]
 fn the_new_checker_decides_run_lengths_and_window_capacities() {
     let cases = [

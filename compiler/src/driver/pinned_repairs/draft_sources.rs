@@ -2157,8 +2157,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// Each pair's rejection says what the pair pins, and the new checker's own
-/// answers accept every repaired source: no function of one keeps the active
-/// verdict.
+/// answers accept every repaired source.
 #[test]
 fn the_new_checker_decides_each_repaired_source() {
     let mut wrong = Vec::new();

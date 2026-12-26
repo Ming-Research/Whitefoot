@@ -226,6 +226,14 @@ fn proof_edits() -> Vec<(&'static str, String, String)> {
         read(&items, "i: u64", "pure", "let made = make();\n  let at = made.at;\n  return cells[at];")
     };
     let nested = |bound: &str| read(&small(bound), "rows: &Array<Small, 2>", "reads(rows)", "let at = rows^[0_u64].at;\n  return cells[at];");
+    let bounded = |value: &str| {
+        let items = format!("{}\n{}", most(value), small("most"));
+        read(&items, "rows: &Array<Small, 2>", "reads(rows)", "let at = rows^[0_u64].at;\n  return cells[at];")
+    };
+    // The certificate's pairs are the entries of the row [PAR-3].
+    let certified = |row: &str| {
+        format!("fn put(v: &Array<u64, 8>, j: u64) -> r: unit writes({row}) contract {{\n  requires j < 8_u64;\n}} {{\n  set v^[j] = j;\n  return unit;\n}}\n\nfn probe(v: &Array<u64, 8>) -> r: unit writes(v) {{\n  for (\n    i in 0_u64..8_u64,\n    apart(a, b) {{\n    }}\n  ) {{\n    put(v: v, j: i);\n  }}\n  return unit;\n}}\n{MAIN}")
+    };
     let owed = |bound: &str| read(&small(bound), "i: u64", "pure", "let made = Small(at: 5_u64);\n  return cells[made.at];");
     let field = |length: &str| {
         format!("struct Row {{\n  cells: Array<u64, {length}>;\n}}\n\nfn probe(it: &Row) -> result: u64 reads(it) {{\n  return it^.cells[7_u64];\n}}\n{MAIN}")
@@ -255,6 +263,8 @@ fn proof_edits() -> Vec<(&'static str, String, String)> {
         ("the invariant of a callee's result", returned("8_u64"), returned("9_u64")),
         ("the invariant of an element", nested("8_u64"), nested("9_u64")),
         ("the invariant a construction owes", owed("8_u64"), owed("5_u64")),
+        ("a constant of the invariant of an element", bounded("8_u64"), bounded("9_u64")),
+        ("a callee's row a separation certificate reads", certified("v[j]"), certified("v")),
         ("a field's type", field("8"), field("7")),
         (
             "a callee's range query",
@@ -337,6 +347,56 @@ fn an_edit_of_anything_a_permission_reads_judges_it_again() {
         let alone = Kept::default().permits(&second).0;
         assert_ne!(beside_overlaps(&alone), beside_overlaps(&before), "{name}");
         assert_eq!(records.permits(&second).0, alone, "{name}");
+    }
+}
+
+/// [PAR-4, MOD-8] what a check with records permits is what one without
+/// permits, where the callees of two loops call each other: the records are
+/// asked in another order than the loops are.
+#[test]
+fn loops_through_callees_that_call_each_other_are_permitted_alike_from_records() {
+    let mut wrong = Vec::new();
+    for (both_loop_first, both_first) in [(true, true), (true, false), (false, true), (false, false)] {
+        let source = format!("{}{MAIN}", super::permissions::mutual_callees(both_loop_first, both_first));
+        let records = Kept::default();
+        let (cold, _) = records.permits(&source);
+        let (warm, _) = records.permits(&source);
+        if warm != cold {
+            let named = format!("the loop of `both` first: {both_loop_first}, `both` declared first: {both_first}");
+            wrong.push(format!("== {named}\nwithout records:\n{}\nwith them:\n{}", cold.1.join("\n"), warm.1.join("\n")));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [STATE-1, MOD-8] a function read from its record has the disposition its
+/// judgment gave: no caller can meet the first one's requirements.
+#[test]
+fn a_record_gives_back_whether_the_entry_is_reachable() {
+    for (second, uninhabited) in [("value < 0_i32", true), ("value <= 9_i32", false)] {
+        let source = format!(
+            "fn probe(value: i32) -> result: unit pure contract {{\n  requires value >= 0_i32;\n  requires {second};\n}} {{\n  return unit;\n}}\n{MAIN}"
+        );
+        let records = Kept::default();
+        let disposition = || {
+            records.missed.lock().expect("misses").clear();
+            let found = with_program_receipts(
+                &[SourceInput::new("draft.wf", source.as_bytes())],
+                None,
+                CompilerLimits::default(),
+                (RuleSet::Draft, VerdictScope::Bundle),
+                Some(&records),
+                |checked, _| {
+                    let probe = checked.data.functions.iter().find(|function| function.name == "probe");
+                    Ok(probe.map(|probe| format!("{:?}", probe.body_disposition)))
+                },
+            )
+            .unwrap_or_else(|failure| panic!("{failure}"));
+            (found.expect("the function is checked"), records.missed.lock().expect("misses").len())
+        };
+        let (judged, worked_out) = disposition();
+        assert!(worked_out > 0 && judged.starts_with("Uninhabited") == uninhabited, "{second}: {judged}, {worked_out}");
+        assert_eq!(disposition(), (judged, 0), "{second}");
     }
 }
 
