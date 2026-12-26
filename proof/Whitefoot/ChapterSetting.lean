@@ -270,6 +270,11 @@ def element : MT → Option MT
   | .owned t => if I.cells.keyed t || (I.cells.entryView t).isSome then none else (I.cells.elem t).bind partMode
   | _ => none
 
+/-- The type of a map's entry, which lies in the slot its key numbers. -/
+def entry : MT → Option MT
+  | .owned t => if I.cells.keyed t then (I.cells.elem t).bind partMode else none
+  | _ => none
+
 /-! ## Measures and slots -/
 
 /-- The cell of a type's measure of a name. -/
@@ -533,6 +538,11 @@ def chapterSetting : StateSetting where
   rowPaths := I.rowPaths
   rowSlots := I.rowSlots
   measurePath ty _ m := I.measurePath ty m
+  entry := I.entry
+  word ty p :=
+    match ty with
+    | .owned t => wordPath I.cells t p
+    | _ => false
   layoutSupport ty _ q := I.layoutWords ty q
   lookupReads ty k m :=
     (I.measurePath ty m).all fun p => (I.lookupPaths ty (.lookup 0 k)).any fun d => !pathsApart p d

@@ -106,7 +106,7 @@ theorem not_to_length {tags : Path → Option Nat} : ¬ TypeLeads σ tags (T.arr
   · cases step with
     | field f i _ found => exact nomatch (show (none : Option (Nat × σ.Ty)) = some (i, mid) from found)
     | payload vn f vs i _ _ found _ _ => exact nomatch (show (none : Option (Nat × σ.Ty)) = some (i, mid) from found)
-    | slot k _ _ =>
+    | slot k _ _ | entry k _ _ =>
       have short := congrArg List.length path
       have two : (σ.toRelSetting.slotPath (T.arr u64) k).length = 2 := rfl
       rw [List.length_append, two] at short
@@ -129,13 +129,13 @@ theorem not_led : ¬ ArgumentsLed σ sig entered := by
   have array := led "r" (T.ref (T.arr u64)) (pl "r") (.ref (pl "obj")) (T.arr u64) (.tail _ (.head _))
     (by decide +kernel) (by decide +kernel) rfl (pl "obj", T.arr u64) (.head _)
   have root : types (pl "obj").root = some (T.arr u64) := by
-    rcases array with ⟨ty, typed, way⟩ | ⟨_, d, el, w, m, z, _, _, word, eq⟩
+    rcases array with ⟨ty, typed, way⟩ | ⟨_, d, el, w, z, _, _, word, eq⟩
     · rcases DescribeProof.ReferencesSelect.leads_first way with ⟨_, same⟩ | ⟨t, u, mid, path, step, _⟩
       · exact typed.trans (congrArg some same)
       · have none_ : t ++ u = [] := Eq.symm path
         exact absurd (List.append_eq_nil_iff.1 none_).1 (DescribeProof.ReferencesSelect.typeStep_ne_nil step)
     · have none_ : d.path ++ z = [] := (congrArg Place.path eq).symm
-      exact absurd (List.append_eq_nil_iff.1 none_).2 (word_ne_nil word)
+      exact absurd (List.append_eq_nil_iff.1 none_).2 (word.elim (fun ⟨_, h⟩ => word_ne_nil h) (nomatch ·))
   rcases led "p" (T.ref u64) (pl "p") (.ref len) u64 (.head _) (by decide +kernel) (by decide +kernel) rfl
     (len, u64) (.head _) with ⟨ty, typed, way⟩ | ⟨unwritten, _⟩
   · have same : ty = T.arr u64 := Option.some.inj (typed.symm.trans root)

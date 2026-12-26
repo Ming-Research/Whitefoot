@@ -7,8 +7,7 @@ Where each root of a store has a type, `PlaceLed` says that steps of that type
 (`TypeLeads`) lead from a root to a place. It asks nothing of the
 words of a layout that find a slot, or of whether the length admits the element, so
 a change of them leaves it. A word of a layout is no such place: `PlaceWord` is of
-the one that holds a measure, to which a parameter that is only read may refer
-[TYPE-2].
+one to which a parameter that is only read may refer [TYPE-2].
 -/
 
 namespace Kernel
@@ -24,9 +23,10 @@ gives it, to `p`, a part of the type `el`. -/
 def PlaceLed (σ : StateSetting) (T : Root → Option σ.Ty) (s : Store) (p : Place) (el : σ.Ty) : Prop :=
   ∃ ty, T p.root = some ty ∧ TypeLeads σ (tagsAt s ⟨p.root, []⟩) ty p.path el
 
-/-- The place `p` is the word that holds a measure of a value steps lead to. -/
+/-- The place `p` is a word of a value steps lead to: the one that holds a measure,
+or another descriptor word a reference may name. -/
 def PlaceWord (σ : StateSetting) (T : Root → Option σ.Ty) (s : Store) (p : Place) : Prop :=
-  ∃ (d : Place) (el : σ.Ty) (w : Owned) (m : String) (z : Path), PlaceLed σ T s d el ∧ ownedAt s d = some w ∧
-    σ.measurePath el w m = some z ∧ p = d.below z
+  ∃ (d : Place) (el : σ.Ty) (w : Owned) (z : Path), PlaceLed σ T s d el ∧ ownedAt s d = some w ∧
+    ((∃ m, σ.measurePath el w m = some z) ∨ σ.word el z = true) ∧ p = d.below z
 
 end Kernel

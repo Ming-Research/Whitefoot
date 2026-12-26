@@ -21,6 +21,7 @@ inductive TypeStep (σ : StateSetting) (tag : Option Nat) (ty : σ.Ty) : Path �
   | payload (vn f : String) (vs : List String) (i : Nat) (el : σ.Ty) : σ.variants ty = some vs →
       σ.payloadField ty vn f = some (i, el) → tag.isSome = true → indexIn vn vs = tag → TypeStep σ tag ty [i] el
   | slot (k : Nat) (el : σ.Ty) : σ.element ty = some el → TypeStep σ tag ty (σ.toRelSetting.slotPath ty k) el
+  | entry (k : Nat) (el : σ.Ty) : σ.entry ty = some el → TypeStep σ tag ty (σ.toRelSetting.slotPath ty k) el
 
 /-- Steps of the type `ty` lead to the path `q`, which has the type `el`, in a
 value whose parts have the tags `tags`. -/

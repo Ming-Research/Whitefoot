@@ -159,6 +159,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   variants := ChapterInput.variants_law
   parts := parts I L
   part_replaced := partReplaced I L
+  entry_alone := ChapterInput.entry_alone
   measures := ChapterInput.measures_law
   const_bounds := ChapterInput.const_bounds
   range_ordered := ChapterInput.range_ordered

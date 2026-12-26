@@ -50,7 +50,7 @@ theorem apart_heads {t t' q q' : Path} (h : pathsApart t t' = true) : ¬ (t ++ q
 
 theorem typeStep_ne_nil {tag : Option Nat} {ty el : σ.Ty} {t : Path} (h : TypeStep σ tag ty t el) : t ≠ [] := by
   cases h with
-  | slot k _ _ => exact slotPath_ne_nil ty k
+  | slot k _ _ | entry k _ _ => exact slotPath_ne_nil ty k
   | _ => exact List.cons_ne_nil _ _
 
 /-- A step of an observation is one of the type. -/
@@ -90,15 +90,16 @@ theorem part_element {a : Owned} {ty el : σ.Ty} {z : Int} {t : Path}
   | some _ => rfl
   | none => simp [ObservationStep.part, he] at h
 
-/-- A step of a type without elements reaches the part an observation names, in every
-value of the tag. -/
+/-- A step of a type without elements or entries reaches the part an observation
+names, in every value of the tag. -/
 theorem part_of_step {tag : Option Nat} {ty el : σ.Ty} {t : Path} (h : TypeStep σ tag ty t el)
-    (plain : σ.element ty = none) : ∃ o : ObservationStep, ∀ a : Owned, a.tag? = tag →
+    (plain : σ.element ty = none) (noEntry : σ.entry ty = none) : ∃ o : ObservationStep, ∀ a : Owned, a.tag? = tag →
       ObservationStep.part σ a ty o = some (t, el) := by
   cases h with
   | field f i _ hf => exact ⟨.field f, fun a _ => by simp [ObservationStep.part, hf]⟩
   | payload vn f vs i _ hv hf c1 c2 => exact ⟨.payload vn f, fun a ha => by simp [ObservationStep.part, hv, hf, ha, c1, c2]⟩
   | slot _ _ he => rw [plain] at he; cases he
+  | entry _ _ he => rw [noEntry] at he; cases he
 
 theorem value_of_tag (tag : Option Nat) : ∃ a : Owned, a.tag? = tag := by
   cases tag with
@@ -115,6 +116,9 @@ theorem typeStep_slot (laws : StateLaws σ) {tag : Option Nat} {ty el : σ.Ty} {
     exact no z eq
   cases h with
   | slot k _ he => exact ⟨k, rfl, he⟩
+  | entry k _ he =>
+    rw [(laws.entry_alone ty el he).1] at some_
+    cases some_
   | field f i _ hf =>
     exact (none_ (.int 0 false 0) (.field f) (by simp [ObservationStep.part, hf]) (fun _ e => by cases e)).elim
   | payload vn f vs i _ hv hf c1 c2 =>
@@ -124,26 +128,50 @@ theorem typeStep_slot (laws : StateLaws σ) {tag : Option Nat} {ty el : σ.Ty} {
       exact (none_ (.agg false n .nil) (.payload vn f) (by simp [ObservationStep.part, hv, hf, Owned.tag?, c2])
         (fun _ e => by cases e)).elim
 
+/-- A type with entries has no other steps. -/
+theorem typeStep_entry (laws : StateLaws σ) {tag : Option Nat} {ty el e : σ.Ty} {t : Path} (h : TypeStep σ tag ty t el)
+    (has : σ.entry ty = some e) : ∃ k, t = σ.toRelSetting.slotPath ty k ∧ σ.entry ty = some el := by
+  obtain ⟨noElement, noField, noPayload⟩ := laws.entry_alone ty e has
+  cases h with
+  | entry k _ he => exact ⟨k, rfl, he⟩
+  | slot _ _ he => rw [noElement] at he; cases he
+  | field f _ _ hf => rw [noField f] at hf; cases hf
+  | payload vn f _ _ _ _ hf _ _ => rw [noPayload vn f] at hf; cases hf
+
+/-- Two slots of a type are one or lie apart. -/
+theorem slotPaths_apart (ty : σ.Ty) (k k' : Nat) :
+    k = k' ∨ pathsApart (σ.toRelSetting.slotPath ty k) (σ.toRelSetting.slotPath ty k') = true := by
+  by_cases eq : k = k'
+  · exact .inl eq
+  · refine .inr (pathsApart_iff.2 ⟨fun pre => eq ?_, fun pre => eq ?_⟩)
+    · have := (List.prefix_append_right_inj (σ.slotsPath ty)).1 pre
+      simpa using this
+    · have := (List.prefix_append_right_inj (σ.slotsPath ty)).1 pre
+      exact (by simpa using this : k' = k).symm
+
 /-- Two steps of a type reach one part, of one type, or parts apart. -/
 theorem typeStep_apart (laws : StateLaws σ) {tag : Option Nat} {ty el el' : σ.Ty} {t t' : Path}
     (h : TypeStep σ tag ty t el) (h' : TypeStep σ tag ty t' el') : (t = t' ∧ el = el') ∨ pathsApart t t' = true := by
-  cases he : σ.element ty with
+  cases hasEntry : σ.entry ty with
+  | some e =>
+    obtain ⟨k, rfl, e1⟩ := typeStep_entry laws h hasEntry
+    obtain ⟨k', rfl, e2⟩ := typeStep_entry laws h' hasEntry
+    rcases slotPaths_apart ty k k' with rfl | apart
+    · exact .inl ⟨rfl, Option.some.inj (e1.symm.trans e2)⟩
+    · exact .inr apart
   | none =>
-    obtain ⟨a, ha⟩ := value_of_tag tag
-    obtain ⟨o, part⟩ := part_of_step h he
-    obtain ⟨o', part'⟩ := part_of_step h' he
-    exact (step_apart laws (part a ha)).1 o' t' el' (part' a ha)
-  | some _ =>
-    obtain ⟨k, rfl, e⟩ := typeStep_slot laws h (by rw [he]; rfl)
-    obtain ⟨k', rfl, e'⟩ := typeStep_slot laws h' (by rw [he]; rfl)
-    by_cases eq : k = k'
-    · subst eq
-      exact .inl ⟨rfl, Option.some.inj (e.symm.trans e')⟩
-    · refine .inr (pathsApart_iff.2 ⟨fun pre => eq ?_, fun pre => eq ?_⟩)
-      · have := (List.prefix_append_right_inj (σ.slotsPath ty)).1 pre
-        simpa using this
-      · have := (List.prefix_append_right_inj (σ.slotsPath ty)).1 pre
-        exact (by simpa using this : k' = k).symm
+    cases he : σ.element ty with
+    | none =>
+      obtain ⟨a, ha⟩ := value_of_tag tag
+      obtain ⟨o, part⟩ := part_of_step h he hasEntry
+      obtain ⟨o', part'⟩ := part_of_step h' he hasEntry
+      exact (step_apart laws (part a ha)).1 o' t' el' (part' a ha)
+    | some _ =>
+      obtain ⟨k, rfl, e1⟩ := typeStep_slot laws h (by rw [he]; rfl)
+      obtain ⟨k', rfl, e2⟩ := typeStep_slot laws h' (by rw [he]; rfl)
+      rcases slotPaths_apart ty k k' with rfl | apart
+      · exact .inl ⟨rfl, Option.some.inj (e1.symm.trans e2)⟩
+      · exact .inr apart
 
 /-- A step of a type with elements reaches no word the lookup of one reads. -/
 theorem typeStep_word (laws : StateLaws σ) {tag : Option Nat} {ty el : σ.Ty} {t w : Path} {a : Owned} {z : Int}
