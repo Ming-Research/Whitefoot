@@ -1,6 +1,6 @@
 old	part	disposition	new	item	note
 PRE-2	1-7	keep	PRE-2	S11	the graph rows of the six host modules; line 9's row is in 09.tsv, but its first sentence, that a host module has no implementation record and its interface record is exactly the text appendix B gives, is appendix B's own form
 PRE-2	11-12	keep	PRE-2	S11	host handles and opaque structs with fields go to TYPE-12's opaque-struct row (S3)
-PRE-2	14-24	keep	PRE-2	S11	rewritten as host calls of HOST-2 in the parts of std::time, std::io and std::process
+PRE-2	14-24	keep	PRE-2	S11	rewritten as host calls of HOST-2 in the parts of std::time, std::io and std::process, but for the paragraph on the cancellation handles: std::time gives the eight functions on them bodies, which are what they mean, and a call of one is no host call (HOST-3)
 PRE-2	25-31	keep	PRE-2	S11	the table of self-changing host handles becomes each module's Changes by itself cells of TYPE-12; its guard sentence goes to TYPE-12 (S3)
-PRE-2	32-542	keep	PRE-2	S11	each paragraph moves to the part of the module whose declarations it states, rewritten as host calls of HOST-2; the records stay byte for byte
+PRE-2	32-542	keep	PRE-2	S11	each paragraph moves to the part of the module whose declarations it states, rewritten as host calls of HOST-2; the records stay as they are but for the differences README.md lists, `cancel_fire`'s row `reads(source)` among them, and the eight cancellation functions std::time's record declares have bodies there and are no host functions

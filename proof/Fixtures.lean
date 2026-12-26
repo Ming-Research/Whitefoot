@@ -215,6 +215,12 @@ import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
+import Fixtures.OverlapFacts
+import Fixtures.OverlapFacts.Early
+import Fixtures.OverlapFacts.InOrder
+import Fixtures.OverlapFacts.Program
+import Fixtures.OverlapFacts.Recorded
+import Fixtures.OverlapFacts.Site
 import Fixtures.ReturnedOperations
 import Fixtures.EmptyBlocks
 import Fixtures.EmptyLoopOrder
