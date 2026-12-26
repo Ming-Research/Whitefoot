@@ -513,7 +513,7 @@ Three assumptions that these statements share are stronger since #1205:
   in `Step.lean`, whose `execRow` puts `some v`), and an operand that holds no
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
-  acts gives it for a row's writes (#1998, #2025), and the steps about a call
+  acts gives it for a row's writes (#2033, #2025), and the steps about a call
   for theirs (#2063, #1995).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
@@ -2356,7 +2356,7 @@ row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
 (#1993 and #2063, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #1998, #2009, #2010, #2025 and #2026) gives only the evaluation of the call's
+its parts are #2009, #2010, #2025, #2026 and #2033) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -3182,7 +3182,7 @@ the plain statement, so the field asks what it asks of a program with no site.
 | `FormsTake.arrives` | as the statement: the strand arrived there by an ordinary step | the first member's is no arrival (`Reader.Launches`). A later one's last point is a member's return, which is left out: `SiteStepsTake.returns` says it | says nothing: the last point, the member's entry, makes a call |
 | `FormsTake.ends` | says nothing: the row returns nothing, and the point makes a call | says nothing: the row calls | left out: its row returns, and ends no activation of the source |
 | `FormsTake.stops` | says nothing: the row evaluates no operation, and a site that cannot begin stops for a reason `StuckOwners.lean` gives to the contexts | as the statement: the same operations are evaluated, in the activation that reached the site | says nothing: the row evaluates nothing |
-| `ExpressionsTake.values`, `.places`, `.guards`; `WritesTake` | as the statement: they speak of a walk or a write from an arrival part of the way along the statement's edge, and of the validity it leaves in the activation the statement belongs to (`ValidOn`), and not of the row | the same | they speak of the edge after the call, whose acts only leave scopes: of no expression and no write that has acts, and of a place's name as at the end of any statement |
+| `ExpressionsTake.values`, `.places`, `.guards`; `WritesTake` | as the statement: they speak of a walk or a write from an arrival part of the way along the statement's edge, of the type its value's name gets (`TypedAfter`), and of the validity it leaves in the activation the statement belongs to (`ValidOn`), and not of the row | the same | they speak of the edge after the call, whose acts only leave scopes: of no expression and no write that has acts, and of a place's name as at the end of any statement, while the edge has it in use (`PlaceAt.InUse`) |
 | `StepsTakeEdges.goes`, `.enters` | says nothing: the point makes a call | the same | says nothing: the strand goes on in another activation of the machine, and it waits at no guard |
 | `ArrivalsReached` and `StepsTakeEdges.ends` | as `FormsTake.arrives` and `.ends`, whose parts they are | the same | left out, as those are |
 | `EntersAndReturns.enters` | as the statement | says nothing: the activation has arrived before | the same |
