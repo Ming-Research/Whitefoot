@@ -16,7 +16,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend DescribeProof DescribeProof.Formed
+open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend DescribeProof DescribeProof.Formed (own_stays within_one)
 
 section Acts
 
@@ -73,7 +73,7 @@ theorem taken_binder (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed =
   have quiet := (valuesFor_unasked st [x, upper] fun _ => none).2
   have frame := PointReads.frameOf_of_covers covers
   have present : ∀ y ∈ [x, upper], ∀ r ver, st.names.lookup y = some r → st.rootVer r = some ver →
-      ∃ e, (overRoots a (pointFrame σ st v a).roots).lookup y = some e := by
+      ∃ e, (PointReads.overRoots a (pointFrame σ st v a).roots).lookup y = some e := by
     intro y mem r ver named at_
     obtain ⟨_, hd, _, content, _⟩ := both y mem r ver named at_
     exact frame.present y r ver hd named at_ content
@@ -208,16 +208,12 @@ theorem for_header_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
   rw [edges, steps]
   refine does_read row.plain stood fun i acc1 gotx stood => does_read row.plain stood fun u acc2 gotu stood => ?_
   clear edges steps
-  have on : ∀ k inside site, (k = 0 ∨ k = 1) → ∀ iv uv, i = .owned (.int 64 false iv) → u = .owned (.int 64 false uv) →
-      decide (iv < uv) = inside →
-      (∀ e ∈ mkEdge fn ⟨name, pos, 2, none⟩ [] k (go k) [.binder x "#upper" inside site] none [], e ∈
-        mkEdge fn ⟨name, pos, 2, none⟩ [] 0 (go 0) [.binder x "#upper" true s!"{pos}.{2} {"inside"}"] none [] ++
-          mkEdge fn ⟨name, pos, 2, none⟩ [] 1 (go 1) [.binder x "#upper" false s!"{pos}.{2} {"outside"}"] none []) →
-      Does strand.reach (Went R src m prior s f st0 inputs strand.reach
-        (mkEdge fn ⟨name, pos, 2, none⟩ [] 0 (go 0) [.binder x "#upper" true s!"{pos}.{2} {"inside"}"] none [] ++
-          mkEdge fn ⟨name, pos, 2, none⟩ [] 1 (go 1) [.binder x "#upper" false s!"{pos}.{2} {"outside"}"] none []))
-        (R.SiteReached src) (goOn ⟨name, pos, 2, none⟩ (go k)) a.store acc2 := by
-    intro k inside site one iv uv isI isU side made
+  have on : ∀ (es : List (SymEdge (R.setting src))) k inside site, (k = 0 ∨ k = 1) → ∀ iv uv,
+      i = .owned (.int 64 false iv) → u = .owned (.int 64 false uv) → decide (iv < uv) = inside →
+      (∀ e ∈ mkEdge fn ⟨name, pos, 2, none⟩ [] k (go k) [.binder x "#upper" inside site] none [], e ∈ es) →
+      Does strand.reach (Went R src m prior s f st0 inputs strand.reach es) (R.SiteReached src)
+        (goOn ⟨name, pos, 2, none⟩ (go k)) a.store acc2 := by
+    intro es k inside site one iv uv isI isU side made
     subst isI
     subst isU
     have taken : ∀ v, CoversUnder (R.setting src) st0 a v → ActTaken (R.setting src) st0 v a a
@@ -241,9 +237,9 @@ theorem for_header_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
   · rename_i iv uv
     by_cases lt : iv < uv
     · rw [if_pos lt]
-      exact on 0 true _ (.inl rfl) iv uv rfl rfl (decide_eq_true lt) fun e mem => List.mem_append_left _ mem
+      exact on _ 0 true _ (.inl rfl) iv uv rfl rfl (decide_eq_true lt) fun e mem => List.mem_append_left _ mem
     · rw [if_neg lt]
-      exact on 1 false _ (.inr rfl) iv uv rfl rfl (decide_eq_false lt) fun e mem => List.mem_append_right _ mem
+      exact on _ 1 false _ (.inr rfl) iv uv rfl rfl (decide_eq_false lt) fun e mem => List.mem_append_right _ mem
   · exact does_outside fun owner => absurd owner (by decide +kernel)
 
 end Test
