@@ -460,7 +460,7 @@ theorem SeqRun.At.allocated {m : Machine P} (h : R.At m) {x : Strand P} (mem : x
     (hf : f ∈ x.frames) : FrameStep.Allocated m f.act :=
   h.inv.acts _ (h.frameLive (strand?_of_nodup h.strandIds_nodup mem) hf)
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 open Strands in
 /-- A strand after a shift is the one shifted, or one before of another id. -/
 theorem SeqRun.Shift.mem {m m' : Machine P} {s : StrandId} (sh : R.Shift m s m') {y : Strand P}

@@ -92,7 +92,7 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
   obtain rfl : node = node' := Option.some.inj (here.symm.trans here')
   have at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) i j =
       some (ctxAt (R.cells src) (R.answers src i) b j, a, node) := by
-    have ins := Realized.ins_of_stateAt (R := (w.realized src env).run) body' state
+    have ins := Realized.ins_of_stateAt (R := w.realized src env) body' state
     change (analyzeBody (R.cells src) (R.answers src i) b).pass.ins[j]? = some (some a) at ins
     simp [nodeAt?, body, ins, here, ctxAt]
   have clean := clause_not_rejected h.accepts.ownership at_ mem

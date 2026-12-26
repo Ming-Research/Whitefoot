@@ -1176,9 +1176,9 @@ theorem shift_fits (old : OpenFit R m) {m' : Machine P} {s : StrandId} (sh : R.S
   rcases sh.mem hy with rfl | ⟨mem, _⟩
   · obtain ⟨states, header⟩ := old sh.st (List.mem_of_find?_eq_some sh.found)
     rw [sh.frames] at states header
-    exact ⟨statesFit_same (fun o _ => same o) (statesFit_head (f' := { sh.f with point := sh.pt, origin := sh.origin })
-      rfl (fun b x => openIn_node (f := sh.f) sh.node b x) states),
-      headerFit_head (fun b x => openIn_node (f := sh.f) sh.node b x) header⟩
+    exact ⟨statesFit_same (fun o _ => same o) (statesFit_head (f := sh.f) (f' := { sh.f with point := sh.pt, origin := sh.origin })
+      rfl (fun b x => openIn_node (f := sh.f) (f' := { sh.f with point := sh.pt, origin := sh.origin }) sh.node b x) states),
+      headerFit_head (fun b x => openIn_node (f := sh.f) (f' := { sh.f with point := sh.pt, origin := sh.origin }) sh.node b x) header⟩
   · exact ⟨statesFit_same (fun o _ => same o) (old y mem).1, (old y mem).2⟩
 
 /-- A step keeps the fit of the states strands hold, if the steps of a host

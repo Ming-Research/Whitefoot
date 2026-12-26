@@ -735,7 +735,7 @@ theorem Realized.stateAt_of {C P : Type} [Code C P] {R : SeqRun C P Ty} {fn j : 
 
 /-- The pass's state on entry to node `j` of function `fn`, read from the
 analysis's state there (`Realized.stateAt`). -/
-theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty}
+theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
     (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) := by
   simp only [Realized.stateAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ha

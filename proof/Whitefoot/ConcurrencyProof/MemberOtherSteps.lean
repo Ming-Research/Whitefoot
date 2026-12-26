@@ -988,7 +988,7 @@ theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : In
 step of the machine does. -/
 theorem Inv.goes {Ty : Type} {R : SeqRun C P Ty} {src : StepSource} (h : Inv m) (step : R.Steps m src n) : Rel m n :=
   StepWalk.goes (relWalk R.code R.env src.concerns) (relHost src.concerns) h.rel rfl rfl step
-    (fun _ _ k => k.of (k.rel.same rfl rfl) rfl) fun _ _ _ _ _ _ => h.rel.install fun _ mem => by cases mem
+    (fun _ _ k => k.same rfl rfl) fun _ _ _ _ _ _ => h.rel.install fun _ mem => by cases mem
 
 /-- Leading object cleanup is read from the object records. An owed
 release keeps its classification when the strand's write holdings have a

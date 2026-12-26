@@ -431,7 +431,7 @@ theorem event_reads (I : Inside d pre post e) (owned : ∀ p ∈ e.places, Subsc
 /-- Where a row attempts to read or to take a binding that holds a reference, the
 binding is valid in the trace of the records it made so far. A transfer takes
 its argument temporaries, of which this does not speak (`temporary`). -/
-theorem read_valid (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem read_valid (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (starts : d.row.attempt d.st.reach = .access acc value) (R : ReadsBinding d acc x h)

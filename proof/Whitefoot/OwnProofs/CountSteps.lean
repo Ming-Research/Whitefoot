@@ -866,7 +866,7 @@ theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {
   obtain ⟨objects, walks, _, ended⟩ := sh.same
   have source := sh.source
   rcases sh.begun with ⟨store, _⟩ | ⟨args, names, refs, home, _, _, store, _⟩ | ⟨home, _, gone, store, _⟩
-  · exact ⟨[], .still objects store walks ended source, fun _ h => nomatch h, fun a ha _ => by rwa [store]⟩
+  · exact ⟨[], .still objects store walks ended source, fun _ h => (nomatch h), fun a ha _ => by rwa [store]⟩
   · have fresh : sh.next ∉ m.store.acts := fun h => sh.fresh (here.inv.acts _ h) rfl
     have none_ : (args.flatMap fun x => x.2.handleList) = [] := List.flatMap_eq_nil_iff.mpr fun x hx => by
       obtain ⟨y, eq⟩ := refs x hx
@@ -905,13 +905,13 @@ theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {
       exact List.mem_cons_of_mem _ ha
   · refine ⟨[], ((Moves.drop (a := sh.last) unique out (clean_activation gone.clean)).trans
       (.still objects store walks ended source)).weaken (fun _ h => h) (fun _ h => h) fun _ => rfl,
-      fun _ h => nomatch h, fun a ha ne => ?_⟩
+      fun _ h => (nomatch h), fun a ha ne => ?_⟩
     rw [store]
     exact List.mem_filter.mpr ⟨ha, bne_iff_ne.mpr fun same => ne (by rw [same]; exact home)⟩
 
 /-- A shift keeps the count of handles, and the types of the handles. -/
 theorem shifted (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) {m' : Machine P} {s : StrandId}
-    (sh : R.Shift m s m') (after : R.At m') (passed : ∀ H, hist' = some H → Passed R H m m') :
+    (sh : R.Shift m s m') (after : R.At m') (passed : ∀ H, hist' = some H → HandleTypes.Passed R H m m') :
     Count R (fun _ => 0) m' hist' := by
   have here := reach.2.2.1
   have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
@@ -987,7 +987,7 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
     have here := earlier _ _ before.reaches taken
     have step : stepAt R.code R.env m (.strand s) = some m' := by
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ := made
-      exact running.1.1.ran running taken
+      exact SeqRun.At.ran running taken
     exact goes here (before.grows_made here.1 made taken) (fun _ => (here.2.2.1.tail taken).home) step
       (ih (fun _ _ path next => here.before path next) (unended step)) live
   | @kept m m' H src before none_ taken ih =>

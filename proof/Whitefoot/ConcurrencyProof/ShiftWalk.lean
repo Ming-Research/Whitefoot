@@ -60,9 +60,9 @@ theorem shifted (w : ControlWalk c env s Rl Q) (h : Rl m m) (sh : R.Shift m s m'
   -- The record of a shift that stays in the frame's origin.
   have set : ∀ {n : Machine P}, Rl m n → Q m (n.setStrand (SeqRun.shiftedTo x f rest pt f.origin)) := by
     intro n rel
-    refine w.set rel found (found_id (m := m) found) (fun _ _ mem => by cases mem) (FramesFrom.here frames rfl)
+    refine w.set rel found (show x.id = s from found_id (m := m) found) (fun _ _ mem => by cases mem) (FramesFrom.here frames rfl)
       (fun _ _ mem => by cases mem) (.of_cons rfl frames)
-      ⟨fun o hd seen next e => ?_, fun _ _ mem => by cases mem, fun _ e => e⟩ fun o ho => .inl ho
+      ⟨fun o hd seen next e => ?_, fun _ _ mem => (by cases mem), fun _ e => e⟩ fun o ho => .inl ho
     have e : x.mode = _ := e
     rw [mode] at e
     cases e

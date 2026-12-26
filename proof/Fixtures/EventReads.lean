@@ -40,8 +40,8 @@ theorem header_reads_endpoint :
       (rowReadAt firstRun (0, 2) [] 1 4 (.value "u64") false) 8 (Machine.start firstCaseCode) = true := by
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
-  exact ⟨m, reach, row_read (R := firstRun) (Realized.reached_of_premises (firstCase_premises _ m reach)) first_transfers
-    first_named test⟩
+  exact ⟨m, reach, row_read (R := firstRun) (SeqRun.reached_of_premises (R := firstRun.run)
+    (Realized.run_premises.mpr (firstCase_premises _ m reach))) first_transfers first_named test⟩
 
 /-- The guard reads the statement's binding, then the state. -/
 theorem guard_reads_state :
@@ -54,7 +54,7 @@ theorem guard_reads_state :
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
   obtain ⟨binding, state⟩ := Bool.and_eq_true_iff.mp test
-  have reached := Realized.reached_of_premises (R := firstRun) (firstCase_premises _ m reach)
+  have reached := SeqRun.reached_of_premises (R := firstRun.run) (Realized.run_premises.mpr (firstCase_premises _ m reach))
   exact ⟨m, reach, guard_read reached first_transfers first_named binding,
     guard_read reached first_transfers first_named state⟩
 

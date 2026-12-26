@@ -769,6 +769,7 @@ theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
     cases e
   exact ⟨fun o d h => (none o d h).elim, fun o d d' h => (none o d h).elim⟩
 
+omit [DecidableEq Ty] in
 /-- A shift leaves the bindings of every frame. -/
 theorem shift_back (here : R.At m) {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : Back R m m' := by
   refine back_of (fun y hy c hc => .inl ?_) fun g b x q hB held => ?_

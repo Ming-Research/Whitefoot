@@ -410,7 +410,8 @@ omit [Code C P] in
 theorem SeqRun.Shift.now {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
     m'.strand? s = some (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin) := by
   refine (congrArg (fun n : Machine P => n.strand? s) sh.after).trans ?_
-  refine FrameStep.strand?_setStrand_self sh.base (StepWalk.found_id (m := m) sh.found) (y := sh.st) ?_
+  refine FrameStep.strand?_setStrand_self sh.base (show sh.st.id = s from StepWalk.found_id (m := m) sh.found)
+    (y := sh.st) ?_
   show sh.base.strands.find? (·.id == s) = some sh.st
   rw [sh.shifts.strands]
   exact sh.found
@@ -514,7 +515,7 @@ theorem SeqRun.Shift.begun {s : StrandId} {m' : Machine P} (sh : R.Shift m s m')
     exact traced _ _ rfl rfl rfl
   | retires member home there unheld clean above =>
     refine .inr (.inr ⟨home, above, ⟨member, there, unheld, clean⟩, ?_, rfl⟩)
-    exact congrArg (·.dropActivation _) (Machine.emit_store _ _ _)
+    exact congrArg (fun t : Store => t.dropActivation _) (Machine.emit_store _ _ _)
 
 omit [Code C P] in
 /-- The activation a shift may begin is of none the machine's counts have
@@ -572,8 +573,8 @@ theorem SeqRun.Steps.kept {s : StrandId} {m' : Machine P} (inv : Inv m) (ids : (
   | honest step => exact (keptWalk R.code R.env s).step base step
   | shift sh =>
     refine StepWalk.shifted (keptWalk R.code R.env s).toControlWalk base sh
-      (fun _ act k => k.keep (k.rel.drop act) rfl) fun _ _ _ _ _ turn => ?_
-    exact base.set (turn.rel inv) turn.found (StepWalk.found_id (m := m) turn.found)
+      (fun _ act k => k.keep (k.rel.drop act) rfl) fun x _ _ _ _ turn => ?_
+    exact base.set (turn.rel inv) turn.found (show x.id = s from StepWalk.found_id (m := m) turn.found)
       (.of_cons rfl turn.frames)
 
 open FrameStep OwnStep in

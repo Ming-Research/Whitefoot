@@ -411,6 +411,7 @@ theorem taken_lt {u v : Machine P} {src : StepSource} (reach : Reaches c env (Ma
     (step : stepAt c env u src = some v) : u.taken < v.taken :=
   steady_lt (steady reach) step
 
+omit [Code C P] in
 /-- A shift counts one more step in its strand's record. -/
 theorem shift_lt {Ty : Type} {R : SeqRun C P Ty} {u v : Machine P} {s : StrandId} (ok : Steady u)
     (sh : R.Shift u s v) : u.taken < v.taken := by

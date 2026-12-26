@@ -1517,7 +1517,8 @@ variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
 theorem SeqRun.Turned.rel {s : StrandId} {x : Strand P} {f : Frame P} {rest : List (Frame P)} {pt : P}
     {origin : StrandId} (turn : R.Turned m s x f rest pt origin) (inv : FrameStep.Inv m) :
     FrameStep.Rel s m (m.setStrand (SeqRun.shiftedTo x f rest pt origin)) := by
-  refine (FrameStep.Rel.refl inv).record turn.found (StepWalk.found_id (m := m) turn.found) fun g hg => ?_
+  refine (FrameStep.Rel.refl inv).record turn.found
+    (show x.id = s from StepWalk.found_id (m := m) turn.found) fun g hg => ?_
   rcases List.mem_cons.mp hg with rfl | hg
   · exact turn.used
   · exact inv.frames x (List.mem_of_find?_eq_some turn.found) g (by rw [turn.frames]; exact List.mem_cons_of_mem _ hg)

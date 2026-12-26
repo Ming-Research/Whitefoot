@@ -84,6 +84,7 @@ def Near (sh : R.Shift m s m') (t : StrandId) (holding : List ObjId) (r : Root) 
   Readable R.order.home t holding r ∧
     ∀ u, sh.Changes u → ∀ a x, r = .binding a x → R.order.home a.1 = s → R.order.rank a < R.order.rank u
 
+omit [DecidableEq Ty] in
 theorem near_quiet (here : R.At m) (sh : R.Shift m s m') (holding : List ObjId) :
     OtherStrands.Quiet (Near sh t holding) m m' :=
   OtherStrands.shift_quiet_of here sh fun u changes _ near =>
@@ -156,13 +157,13 @@ theorem shares (reach : R.Reached m) (run : R.AgreedRun m) (sh : R.Shift m s m')
       exact same.root r (near_reach reach sh found mem r reached held))
     (fun r _ _ => congrFun (rootTy_same bindings) r) (run.share sh.live t o found g mem)
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 /-- The frame a shift moves on has the valuation it had. -/
 theorem head_val (sh : R.Shift m s m') :
     R.val m' { sh.f with point := sh.pt, origin := sh.origin } = R.val m sh.f :=
   sh.vals s _ _ _ _ sh.found sh.now (by rw [sh.frames]; exact List.mem_cons_self) List.mem_cons_self rfl
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 /-- The frames below it have theirs. -/
 theorem rest_val (sh : R.Shift m s m') : ∀ g ∈ sh.rest, R.val m' g = R.val m g := fun g hg =>
   sh.vals s _ _ g g sh.found sh.now (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg)

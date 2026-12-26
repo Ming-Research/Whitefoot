@@ -3130,9 +3130,10 @@ private theorem Stack.move {store : Store} {f g : Frame P} {fs : List (Frame P)}
     rw [act, node]
     exact h.ready f fs rfl
 
+omit [DecidableEq Ty] in
 /-- A shift keeps what holds of the strands. -/
 private theorem shift_valid {m m' : Machine P} {s : StrandId} (here : R.At m)
-    (own : Strands.FramesOwn R.order m.strands) (old : ∀ y ∈ m.strands, Sound R m.store y) (sh : R.Shift m s m') :
+    (old : ∀ y ∈ m.strands, Sound R m.store y) (sh : R.Shift m s m') :
     ∀ y ∈ m'.strands, Sound R m'.store y := by
   have kept : ∀ y ∈ m.strands, Sound R m'.store y := fun y hy =>
     (old y hy).keep ⟨fun a mem live => sh.framed hy (.inl mem) live, fun a x mem _ there => by
@@ -3198,7 +3199,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
   obtain ⟨shape, own⟩ := reached_inv1 hr.1 hy
   cases hy.steps goes with
   | shift sh =>
-    refine ⟨fun _ => shift_valid hy own (ih sh.live) sh, fun w hw k d ws n v mode => ?_⟩
+    refine ⟨fun _ => shift_valid hy (ih sh.live) sh, fun w hw k d ws n v mode => ?_⟩
     rcases sh.mem hw with rfl | ⟨before, _⟩
     · have mode : sh.st.mode = _ := mode
       rw [sh.mode] at mode

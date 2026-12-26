@@ -272,7 +272,7 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
   obtain rfl : node = node' := Option.some.inj (nodeAt.symm.trans at'.atNode)
   have at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) i j =
       some (ctxAt (R.cells src) (R.answers src i) b j, a, node) := by
-    have ins := Realized.ins_of_stateAt (R := (w.realized src env).run) at'.body at'.state
+    have ins := Realized.ins_of_stateAt (R := w.realized src env) at'.body at'.state
     change (analyzeBody (R.cells src) (R.answers src i) b).pass.ins[j]? = some (some a) at ins
     simp [nodeAt?, body, ins, nodeAt, ctxAt]
   have judged : Usable b (clauseState (ctxAt (R.cells src) (R.answers src i) b j) a node.evs r) x :=

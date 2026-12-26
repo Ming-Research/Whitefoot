@@ -307,7 +307,7 @@ theorem production_root {m' : Machine P} (reach : R.Reached m) (step : stepAt R.
 
 /-! ## From a host call to the machines at which it waits -/
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A shift leaves each root another strand reads. -/
 theorem shift_root {m' : Machine P} {s id : StrandId} {holding : List ObjId} (sh : R.Shift m s m') (ne : id ≠ s)
     (read : Readable R.order.home id holding r) : RootKept.Same r m.store m'.store := by
