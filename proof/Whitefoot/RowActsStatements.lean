@@ -669,7 +669,10 @@ def Reader.rowGroup (R : Reader) (src : SourceProgram) (pt : SourcePt) : RowGrou
 /-- `StepsTakeEdges` of the points of one group. A row that is stuck for an
 operation's domain or a subscript reached a site (`stops`), and so did the
 test of a guard (`guards`), which is of the group of atomic statements as the
-step into their block is (`enters`). -/
+step into their block is (`enters`). A strand tests a guard only while no other
+strand holds the object. Without that premise `guards` would speak of a state
+whose invariants another strand's block has broken for a time, where the guard
+may have no value though each of its operations is proved. -/
 structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   goes : R.Described src env (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = group →
@@ -697,6 +700,7 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
       ∃ inputs, R.RunAtRow src prior s f inputs ∧ R.EdgeTakenBy src m prior s f g m1 st1 m1.view [] inputs
   guards : group = .sharing → R.Described src env (m :: prior) → ∀ s st o header seen next why,
     m.strand? s = some st → st.completed = false → st.pending = [] → st.mode = .atomic o header seen next →
+    (∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) →
     evalTest [o] (header.test (seen.map (·.1))) m.store [] = .error why → stuckOwner why = some .operations →
     R.SiteReached src
 
