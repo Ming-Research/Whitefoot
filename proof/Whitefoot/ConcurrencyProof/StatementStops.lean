@@ -1,0 +1,172 @@
+import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.StepHistory
+import Whitefoot.OwnProofs.GuardReads
+import Whitefoot.OwnProofs.HandleStops
+import Whitefoot.SourceGuards
+
+/-!
+# No strand is stuck where an atomic statement begins or at its guard
+
+An atomic statement begins where its strand holds no object: no function that
+begins one is called inside another, which chapter 7's bodies say of
+themselves (`WaitsFormed`), and a strand of a run they realize holds what its
+own statements took (`BeginsUnheld`). It names an object by a handle its row
+leaves in the store, and the count of handles says that such an object exists
+and has a handle that has not ended. So no reason of a beginning is one a
+strand is stuck for, nor is a self-tail call inside an atomic block, which no
+row of an accepted source gives (`RowStands`, `statementStops_never`).
+
+A guard is evaluated once its strand owes nothing. It makes reads alone, since
+the source is accepted, reads no one-word cell before the statement's point,
+since no row gives it one, and none at the point, since every place it reads
+lies at a binding, a constant or a root a reference may select
+(`guardReadsDefined`). So none of the three reasons of a guard is one a strand
+is stuck for (`guardStops_never`).
+
+Nothing here formalizes a sentence of the specification: it is proof
+machinery over part L1's machine and part L4's relation.
+-/
+
+namespace Kernel
+namespace StatementStops
+
+open HandleStops
+
+/-- A test that makes reads alone, each defined, is stuck for none of the
+reasons of a guard. -/
+theorem reads_only {holding : List ObjId} {s : Store} {why : String} :
+    ∀ (t : Test) {acc : List Access}, t.OnlyReads → t.ReadsDefined holding s →
+      evalTest holding t s acc = .error why → why ∉ guardStops := by
+  intro t
+  induction t with
+  | read p k ih =>
+    intro acc only reads stuck
+    obtain ⟨cell, h, defined, get, rest⟩ := reads
+    cases root : p.root with
+    | word w => exact absurd root (cell w)
+    | _ =>
+      simp only [evalTest, root, defined, get] at stuck
+      exact ih h (only h) rest stuck
+  | result b =>
+    intro acc _ _ stuck
+    simp [evalTest] at stuck
+  | outside w =>
+    intro acc only _ stuck
+    simp only [evalTest, Except.error.injEq] at stuck
+    subst stuck
+    exact only
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+  {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {o : ObjId}
+  {hd : Atomic} {n : P} {why : String}
+
+omit [Code C P] in
+/-- An atomic statement names an object of which the store holds a handle
+after the row that begins it. -/
+theorem begin_names {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
+    (J : CountRows.Judged R m f store (.atomicBegin o hd n) fn j b node a) :
+    ∃ q, store.get? q = some (.owned (.handle o)) := by
+  have hc := J.control
+  unfold controlMatches at hc
+  generalize nodeReleases _ a node.evs = pair at hc
+  obtain ⟨rels, ends⟩ := pair
+  have hk := (Bool.and_eq_true_iff.mp hc).2
+  split at hk
+  · simp only [Bool.and_eq_true, List.any_eq_true] at hk
+    obtain ⟨⟨_, l, _, names⟩, _⟩ := hk
+    split at names
+    · exact ⟨_, eq_of_beq names⟩
+    · cases names
+  · cases hk
+
+/-- A statement begins outside every other, on an object that has a handle. -/
+theorem begins (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R) (reach : R.Reached m) (run : R.AgreedRun m)
+    (unheld : BeginsUnheld R m) (running : RunningFrame R.code R.env m s st f) (frames : st.frames = f :: callers)
+    (ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n)) :
+    st.reach.holding = [] ∧
+      ∀ w, beginStatements (m.afterRow st.id store evs) st.id (hd.held o) ≠ .error w := by
+  obtain rfl : st.id = s := ExitOthers.strand_id running.2.2.1
+  have count : StrandCount.Count R (fun _ => 0) m := by
+    rcases CountSteps.counted keeps bare exits starts reach run with count | ⟨ended, _⟩
+    · exact count
+    · rw [running.2.1] at ended
+      cases ended
+  have same : StatementBindings.Back R m m :=
+    ⟨fun y hy c hc => .inl (.self hy hc), none, fun _ _ h => .inl h⟩
+  obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count
+    (fun _ h => by cases h) same running frames ran
+  obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged T.reach T.running T.res
+  obtain ⟨q, get⟩ := begin_names J
+  obtain ⟨ob, found, pos⟩ := named_object T List.count_nil get
+  have held : st.holding = [] := unheld st.id st f running store evs o hd n ran
+  have shape := (reached_strands reach.1 reach.2.2.1).2.2 st (List.mem_of_find?_eq_some running.2.2.1)
+  refine ⟨by simp [Strand.reach, held, shape.within], fun w failed => ?_⟩
+  have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos
+  rw [Strands.begins_alone T.reach.1 T.running T.res] at failed
+  simp only [beginStatements, beginStatement, found, more, ↓reduceIte] at failed
+  cases failed
+
+section Runs
+variable {G : P → Prop} (rows : RowsSettle R.code G)
+  (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+  (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+  (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
+  (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+  (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+  (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
+  (types : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
+include rows real holds constants keeps bare exits starts waiting contents types plain
+
+/-- SHARE-2: no strand is stuck where an atomic statement begins. -/
+theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code) m)
+    (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ statementStops := by
+  obtain ⟨here, unheld, run, _⟩ :=
+    reached_of_realizes real holds constants keeps bare exits starts waiting contents types plain m reach
+  rcases SourceStops.stopped rows reach h with fine | stop
+  · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_left _ mem))
+  · cases stop with
+    | beginning running frames ran at_ _ =>
+      obtain ⟨none_, runs⟩ := begins keeps bare exits starts here run unheld running frames ran
+      exact fun _ => at_.elim (fun held => held none_) (runs _)
+    | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
+    | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
+      subst eq
+      decide +kernel
+    | guard _ _ _ _ _ _ _ mem =>
+      have apart : ∀ r ∈ guardStops, r ∉ statementStops := by decide +kernel
+      exact apart why mem
+
+/-- SHARE-2 and SHARE-3: no strand is stuck at the guard of an atomic
+statement, where the code's guards only read. -/
+theorem guardStops_never (headers : HeadersMatchTheirStatements R)
+    (transfers : transfersFollowTailCalls R.prog = true) (named : programPlacesNamed R.tc R.pr R.prog = true)
+    (guards : ∀ pt act, RowFinishes Control.GuardReads (Code.rowAt R.code pt act))
+    (reach : Reaches R.code R.env (Machine.start R.code) m)
+    (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ guardStops := by
+  obtain ⟨here, _⟩ :=
+    reached_of_realizes real holds constants keeps bare exits starts waiting contents types plain m reach
+  rcases SourceStops.stopped rows reach h with fine | stop
+  · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_right _ mem))
+  · cases stop with
+    | beginning _ _ _ _ mem =>
+      have apart : ∀ r ∈ statementStops, r ∉ guardStops := by decide +kernel
+      exact apart why mem
+    | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
+    | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
+      subst eq
+      decide +kernel
+    | @guard st o hd seen next live found due mode words alone test _ =>
+      obtain ⟨_, _, _, _, f, callers, _, _, _, _, ran, frames⟩ :=
+        StepHistory.beganAt reach s st o hd seen next found mode
+      have target : hd.held o = [o] := (reached_strands here.1 here.2.2.1).held_alone found mode
+      rw [target] at alone test
+      simp only [List.any_cons, List.any_nil, Bool.or_false] at alone
+      have only : ∀ vs, (hd.test vs).OnlyReads := own_execRow_finishes _ (guards f.point f.act) ran.row
+      exact reads_only _ (only _) (guardReadsDefined C P Ty R m s st f callers o hd seen next here headers
+        transfers named live found due mode (by simp [words]) alone frames) test
+
+end Runs
+
+end StatementStops
+end Kernel

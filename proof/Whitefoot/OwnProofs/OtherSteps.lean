@@ -359,8 +359,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
 
 omit [Code C P] in
 /-- The strand's stack agrees whatever more its strand owes. -/
-private theorem stack_more {frames : List (Frame P)} {releasing : List Place} (h : R.StackAgrees m [] frames) :
-    R.StackAgrees m releasing frames := by
+private theorem stack_more {frames : List (Frame P)} {releasing : List Place} (h : R.StackAgrees m [] [] frames) :
+    R.StackAgrees m [] releasing frames := by
   cases frames with
   | nil => exact True.intro
   | cons f rest =>
@@ -370,9 +370,9 @@ private theorem stack_more {frames : List (Frame P)} {releasing : List Place} (h
 
 private theorem allAgree_replaced (hfrom : R.StepFrom m s st m') {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s)
-    (stack : m'.ended = none → R.StackAgrees m' [] X.frames) : R.AllAgree m' := by
+    (quiet : X.awaited = []) (stack : m'.ended = none → R.StackAgrees m' [] [] X.frames) : R.AllAgree m' := by
   refine RowControl.allAgree_of_others otherStrandsAgree hfrom (SharesKept.own_strand hfrom strands id)
-    (fun going => stack_more (stack going)) fun _ t x old new => ?_
+    (fun going => by rw [quiet]; exact stack_more (stack going)) fun _ t x old new => ?_
   rcases SharesKept.strand_after strands id new with ⟨same, _⟩ | ⟨_, before⟩
   · rw [same, hfrom.2.2.1] at old
     cases old
@@ -381,10 +381,10 @@ private theorem allAgree_replaced (hfrom : R.StepFrom m s st m') {X : Strand P}
 
 /-- The stack of a strand that owes nothing, each frame under the valuation it
 has at the machine. -/
-private theorem stack_before (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hfr : st.frames = g :: rest)
-    (live : m.ended = none) : (R.valuedAt m).StackAgrees m [] st.frames := by
+private theorem stack_before (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (idle : st.awaited = []) (hfr : st.frames = g :: rest)
+    (live : m.ended = none) : (R.valuedAt m).StackAgrees m [] [] st.frames := by
   have stack := hfrom.2.1.2 live s st hfrom.2.2.1
-  rw [hp, hfr] at stack
+  rw [idle, hp, hfr] at stack
   rw [hfr]
   obtain ⟨top, waits⟩ := stack
   exact ⟨top, (Realized.suspendedAgree_valuedAt (m := m) (x := m) (y := m) rfl rfl [] g rest fun _ _ => rfl).mpr
@@ -424,8 +424,11 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := SharesKept.own_strand hfrom strands (xid.trans sid)
   have before := hfrom.2.1.2 live s st hs
-  rw [hp] at before
-  refine allAgree_replaced hfrom strands (xid.trans sid) fun ended => ?_
+  have idle : st.awaited = [] := by simp [Strand.awaited, hm]
+  rw [idle, hp] at before
+  have still : X.awaited = [] := by
+    rcases kind with ⟨_, _, _, mode⟩ | ⟨_, mode, _⟩ <;> simp [Strand.awaited, mode]
+  refine allAgree_replaced hfrom strands (xid.trans sid) still fun ended => ?_
   rcases kind with ⟨_, stack, _⟩ | ⟨holding, _, stack⟩
   · obtain ⟨new, grows, apart⟩ := (quiet (StrandLocal.Readable s st.holding)).events
     have ranges : rangesWellFormed m.store = true := by
@@ -448,9 +451,9 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
       rw [grows]
       exact (StrandLocal.valid_extend (Z := fun _ => True) (fun _ _ => True.intro) (fun _ _ => True.intro) True.intro
         new last valid fun e he => (apart e he).1).2
-    have shaped := OpenStates.atomic_fit reach run (OpenStates.openFit reach run) live hs running unspent hp hm hfr free
+    have shaped := OpenStates.atomic_fit reach run run.fits live hs running unspent hp hm hfr free
       waits hss
-    have before := stack_before hfrom hp hfr live
+    have before := stack_before hfrom hp (by simp [Strand.awaited, hm]) hfr live
     rw [hfr] at before
     obtain ⟨⟨fn, j, b, a, point, body, state, agree⟩, below⟩ := before
     have point : R.nodeOf g.point = some (fn, j) := point
@@ -478,7 +481,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
       have fits := (shaped X (List.mem_of_find?_eq_some own)).1 [] { g with point := next } rest (by rw [stack]; rfl) t
         ⟨fn, k, b, x, nextAt, body, atomic, label, decl⟩ o (by rw [holding]; exact List.mem_singleton_self o)
       have same : n.store = m.store := stored
-      rw [same] at fits
+      rw [same, still] at fits
       exact fits
     have output : (passEvents (ctxAt R.tc (R.pr fn) b j) a node.evs).1 = a.bindRef x [.path ⟨.state x, []⟩] := by
       rw [only]
@@ -525,7 +528,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have done := Hold.joining_done live hs running unspent hp hm hss
-  obtain ⟨X, strands, xid, _, _, _, _, _, _, _, stack⟩ :=
+  obtain ⟨X, strands, xid, _, _, _, _, _, _, goes, stack⟩ :=
     Strands.joining_strands live hs running unspent hp hm hfr hss
   obtain ⟨w, results, stored, emitted⟩ := joining_writes live hs running unspent hp hm hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
@@ -565,7 +568,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   let x : Machine P := { m with
     store := dropped (ids.map fun i => (i, 0)) m.store
     trace := (m.trace ++ J.toArray) ++ E.toArray }
-  have before := stack_before hfrom hp hfr live
+  have before := stack_before hfrom hp (by simp [Strand.awaited, hm]) hfr live
   have ranges : rangesWellFormed m.store = true := by
     rw [hfr] at before
     obtain ⟨⟨_, _, _, _, _, _, _, agrees⟩, _⟩ := before
@@ -577,7 +580,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ended
     have eq : i = s := reads
     exact notMine (eq ▸ hi)
-  have after : (R.valuedAt m).StackAgrees x [] st.frames :=
+  have after : (R.valuedAt m).StackAgrees x [] [] st.frames :=
     ExitOthers.stackAgrees_unread (v := fun _ g => R.val m g) stateRootsHeld reach live hs
       (dropped_single _ _ (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1) same ranges
       (ranges'.trans ranges.symm)
@@ -596,7 +599,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     rw [hfr]
     exact below
   obtain ⟨left, formed⟩ := out_of reach body atNode state
-  refine allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_
+  refine allAgree_replaced hfrom strands (xid.trans sid) (Strand.awaited_run goes) fun _ => ?_
   rcases kind with ⟨last, noResult⟩ | ⟨name, i, y, last, rfl, hy, to⟩
   · -- a join of every strand writes nothing
     have untouched := joinResults_none ids results (fun i hi => by rw [Machine.emit_strands]; exact noResult i hi)
@@ -682,7 +685,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
       have form := reach.1.2.1
       simp only [programFormed, Bool.and_eq_true] at form
       obtain ⟨T', mode, declared, primitive⟩ := RowOwners.land_live (pre := []) form.1.2 body atNode
-        (Realized.ins_of_stateAt body state) only (.inr (.inr (.inr rfl))) alive
+        (Realized.ins_of_stateAt body state) only (.inr (.inr (.inr (.inl rfl)))) alive
       rw [decl] at declared
       cases declared
       exact primitive
@@ -733,7 +736,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left ?_ ?_
     · rw [types]
       exact ConsumeKeeps.frameAgrees_valid (fun _ hq => hq) reorder
-        (install.agrees receives fit (wholeTargets_of_clear good (fun _ away => away) clear) before W.strand W.origin rfl)
+        (install.agrees receives fit (Creation.wholeTargets_of_clear good (fun _ away => away) clear) before W.strand W.origin rfl)
     · refine ConsumeKeeps.suspendedAgree_valid (x := y) (y := commit n e) rfl reorder rest [] g ?_
       refine localWriteBelow (R := R) (x := x) (s := s) (a := W.origin) (name := name) (v := v)
         (d := Place.binding g.act name) (extra := []) (fun _ no => by cases no) rfl receives.user set rfl
@@ -754,15 +757,16 @@ open OtherSteps in
 /-- Every step of a strand that owes nothing and runs no row keeps the
 invariant. -/
 theorem otherStepsAgree : OtherStepsAgree := by
-  intro C P Ty _ _ R m m' s st hfrom hp hrow
+  intro C P Ty _ _ R m m' s st hfrom hp hrow runs
   have reach := hfrom.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   rcases shape.mode with hm | ⟨g, rest, ids, next, hfr, hm, joins⟩ |
-      ⟨g, rest, o, hd, seen, next, hfr, hm, free, waits⟩
+      ⟨g, rest, o, hd, seen, next, hfr, hm, free, waits⟩ | ⟨g, rest, k, dest, writes, produced, _, hm⟩
   · exact (hrow ⟨hm, row_of_stepFrom hfrom hp hm⟩).elim
   · exact joining_agrees hfrom hp hfr hm joins
   · exact atomic_agrees hfrom hp hfr hm free waits
+  · exact (runs ⟨_, _, _, _, _, hm⟩).elim
 
 /-! ## The rows that end at a wait or start one -/
 

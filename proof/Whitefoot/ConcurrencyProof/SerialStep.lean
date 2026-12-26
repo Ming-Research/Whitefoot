@@ -433,7 +433,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       cases ok
       simp only [hl]
       exact ⟨_, rfl, goAt p (like.setCounts _ _)⟩
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok ⊢
     rw [h.counts, memberSame same, id]
     split at ok

@@ -170,6 +170,7 @@ import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
 import Fixtures.RowsAgainstRealization
+import Fixtures.RealizationControls
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.TwoStateTypes
@@ -267,6 +268,9 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.OwnershipHostTesting
+import Fixtures.OwnershipHostCornersTesting
+import Fixtures.HostCallRealizes
 import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
@@ -293,6 +297,9 @@ import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
+import Fixtures.SettingLaws
+import Fixtures.ValidityDigest
+import Fixtures.ChapterSetting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting
@@ -316,6 +323,7 @@ import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes

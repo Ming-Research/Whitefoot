@@ -1465,9 +1465,10 @@ theorem control (w : Ready m m1 x f fs)
       · cases h
         refine w.quiet (X := { x with
             steps := x.steps + 1
+            frames := { f with point := next } :: fs
             mode := .host (m1.counts f.origin).hostCalls dest writes next none })
           (by rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) rfl rfl w.live
-          ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl rfl dropsNil (fun org => org) ?_
+          ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl (goes next) dropsNil (orgs next) ?_
         show Still m1.store (Machine.emit _ _ _).store
         rw [Machine.emit_store]
         exact .refl
@@ -1507,7 +1508,7 @@ theorem control (w : Ready m m1 x f fs)
       refine w.settle hs rfl rfl w.live w.runs rfl (goes next) dropsNil (orgs next) q.acts fun value => ?_
       exact q.value (by simpa [Control.receivesValue] using value)
     · cases h
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

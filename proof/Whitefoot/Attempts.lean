@@ -1,4 +1,4 @@
-import Whitefoot.OwnStatements
+import Whitefoot.StatementHeaders
 import Whitefoot.StuckOwners
 
 /-!
@@ -231,12 +231,6 @@ def Test.attemptsAll (holding : List ObjId) (check : Test → List Access → Bo
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- Whether a node's atomic statement names a read-only handle [SHARE-1]. -/
-def readOnlyStatement (c : Ctx Ty) (node : Node Ty) : Bool :=
-  match node.evs with
-  | [.atomicBegin _ h _] => (c.body.placeTy c.tc h).any c.tc.readOnly
-  | _ => false
-
 /-- The reads the guard of a node's atomic statement makes at the point, in
 order (`Ev.guardAccesses`). -/
 def guardReads (kw : ReadWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
@@ -280,10 +274,16 @@ def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
     (node : Node Ty),
     Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false → st.frames = f :: callers →
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll (h.held o)
       (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
+
+theorem HeadersMatchTheirStatements.readOnly {R : Realized C P Ty} (h : HeadersMatchTheirStatements R) :
+    HeadersReadOnly R :=
+  fun m s st f callers o hd seen next fn j c a node path live found due mode words free frames point at' =>
+    (h m s st f callers o hd seen next fn j c a node path live found due mode words free frames point at').1
 
 end
 
@@ -345,13 +345,6 @@ def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
       | _ => false) &&
     (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
     readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
-
-/-- Whether a body's atomic statement with the binding `x` names a read-only
-handle. -/
-def Body.readsOnly (tc : TypeCells Ty) (b : Body Ty) (x : String) : Bool :=
-  b.nodes.any fun node => node.evs.any fun
-    | .atomicBegin y h _ => y == x && (b.placeTy tc h).any tc.readOnly
-    | _ => false
 
 /-- Whether no reached event writes or consumes a part of the state of a
 statement on a read-only handle: by an access of its own, by a callee's

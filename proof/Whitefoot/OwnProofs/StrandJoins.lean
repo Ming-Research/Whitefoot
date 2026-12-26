@@ -117,12 +117,15 @@ theorem claimed_strand (reach : R.Reached m) {i : StrandId} (h : i ∈ claimed m
     rintro g ⟨y, hy, _⟩
     exact ⟨y, strandAt_some hy⟩
   rcases List.mem_append.mp mem with mem | mem
-  · rcases shape.mode with mode | ⟨g, _, ids, next, _, mode, joins⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩
+  · rcases shape.mode with mode | ⟨g, _, ids, next, _, mode, joins⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩ |
+        ⟨_, _, _, _, _, _, _, mode⟩
     · rw [mode] at mem
       cases mem
     · rw [mode] at mem
       obtain ⟨_, _, _, _, _, _, _, _, _, kids⟩ := joins
       exact found g (kids i mem)
+    · rw [mode] at mem
+      cases mem
     · rw [mode] at mem
       cases mem
   · obtain ⟨g, hg, mem⟩ := List.mem_flatMap.mp mem
@@ -430,7 +433,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
         rwa [List.append_nil] at next
   | nil =>
     rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩ | ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hss
@@ -650,6 +653,22 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
             rw [hM1s] at h2
             obtain ⟨⟨k, hn, _⟩, _⟩ := rf.edge
             exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+          | input dest n =>
+            have h2 := ctlInput_strands hss
+            rw [hM1s] at h2
+            obtain ⟨_, k, hn, _⟩ := rf.edge
+            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+          | host name args waits dest writes n =>
+            obtain ⟨mode, h2, kind⟩ := ctlHost_strands hss
+            rw [hM1s] at h2
+            obtain ⟨_, k, hn, _⟩ := rf.edge
+            have none_ : awaited mode = [] := by
+              rcases kind with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> simp [awaited, hmode]
+            refine same h2 rfl (by rw [k0]; simp [kids, none_]) hcomp rfl rfl rfl ?_
+            exact moved n k hn
+          | endExecution =>
+            rw [ctlEnd_strands hss, hM1s]
+            exact old
           | _ => exact False.elim rf.edge
     · have h2 := joining_full hend hs hcomp hexh hp hmode hfr hss
       have ready := joining_done hend hs hcomp hexh hp hmode hss
@@ -684,6 +703,8 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
         refine same h2 rfl (by simp [kids, awaited, hmode, hfr]) hcomp rfl rfl rfl ?_
         rw [hfr]
         exact lastFn_head (fst_eq hn hg)
+    · exact same (resumed_strands hend hs hcomp hexh hp hfr hmode hss) rfl (by simp [kids, awaited, hmode]) hcomp
+        rfl rfl rfl rfl
 
 /-- Every machine a realized run reaches keeps what `Joins` says. -/
 theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : Joins R m.strands := by
@@ -704,7 +725,12 @@ theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : J
       rw [eq]
       have next : Joins R u.strands := step_joins starts here old hu
       exact next
-    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+    | host s =>
+      obtain ⟨st, k, dest, writes, next, _, _, mem, _, open_, mode, same⟩ := HostCalls.produced_strands step
+      rw [same]
+      exact old.keep
+        (st' := { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) })
+        (reached_inv1 here.1 here.2.2.1).1.1 mem rfl (by simp [kids, awaited, mode]) open_ open_ rfl rfl rfl rfl rfl
     | terminate =>
       obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate step
       rw [hs]

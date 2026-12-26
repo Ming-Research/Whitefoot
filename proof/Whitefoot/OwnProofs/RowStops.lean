@@ -101,7 +101,8 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
       split at hgroup <;> cases hgroup
   | nil =>
     simp only [hp] at hsite step
-    rcases shape.mode with hm | ⟨g, _, ids, next, _, hm, _⟩ | ⟨g, callers, o, h, seen, next, hf, hm, _, wait⟩
+    rcases shape.mode with hm | ⟨g, _, ids, next, _, hm, _⟩ | ⟨g, callers, o, h, seen, next, hf, hm, _, wait⟩ |
+      waits
     · obtain hf | ⟨f, callers, hf⟩ : st.frames = [] ∨ ∃ f callers, st.frames = f :: callers := by
         cases st.frames with
         | nil => exact .inl rfl
@@ -174,6 +175,10 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             exact Test.not_stuck (fun why acc own => by simpa [guardRealizes] using own) _ _ _ header.2 reads _ bad owned
           · cases step
           · split at step <;> cases step
+    · obtain ⟨_, _, _, _, _, _, _, hm⟩ := waits
+      simp only [hm] at hsite
+      cases hsite
+      cases hgroup
 
 /-- No row is stuck for a reason of chapter 7's. -/
 theorem rowStopsExcluded : RowStopsExcluded :=

@@ -204,7 +204,8 @@ def Control.rename (r : Renaming) : Control P → Control P
   | .host fn args waits dest writes next =>
     .host fn (args.map (Owned.rename r)) waits (dest.rename r) (writes.map (Place.rename r)) next
   | .input dest next => .input (dest.rename r) next
-  | .endExecution fn args status => .endExecution fn (args.map (Owned.rename r)) (status.rename r)
+  | .endExecution fn args status dest =>
+    .endExecution fn (args.map (Owned.rename r)) (status.rename r) (dest.map (Place.rename r))
 
 /-- A row, renamed: it makes the accesses the row makes, at the renamed
 places, and goes on from each value as the row does from the value under its

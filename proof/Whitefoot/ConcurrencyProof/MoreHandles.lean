@@ -1512,9 +1512,9 @@ theorem ctlInput (d : Place) (next : P) :
   · exact .stops
   · exact (he.setCounts _ _).install rfl
 
-theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status) xs es)
-      (applyControl env b st f fs (.endExecution fn args status) xs es) := by
+theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) (dest : Option Place) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status dest) xs es)
+      (applyControl env b st f fs (.endExecution fn args status dest) xs es) := by
   simp only [applyControl, h.counts]
   split
   · exact .stops
@@ -1541,7 +1541,7 @@ theorem control (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unbo
   | atomicEnd => exact h.ctlAtomicEnd env st k f fs xs es _
   | host => exact h.ctlHost env st k f fs xs es _ _ _ _ _ _
   | input => exact h.ctlInput env st k f fs xs es _ _
-  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _
+  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _ _
 
 end
 

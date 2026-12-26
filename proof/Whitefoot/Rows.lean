@@ -536,17 +536,17 @@ def spawnCall? (e : Tree) : Option (List Tree) :=
   | _ => none
 
 /-- The name a binding statement binds to a starting call's result, `let x =
-spawn f(…);`, and the call node's children. -/
+spawn f(…);`, and the call node's children. It reads the one shape the grammar
+gives such a statement [GRAM-4], so in a tree of another shape a marked call
+stands nowhere it may [WAIT-3]. -/
 def spawnBinding? (s : Tree) : Option (String × List Tree) :=
   let s := s.stmt
   if s.prod != "let_stmt" then none
   else
-    match s.kids.find? (·.prod == "ordinary_let_rhs"), s.kids with
-    | some rhs, _ :: .leaf x :: _ =>
-      match rhs.kids.find? (·.prod == "expr") with
-      | some e => (spawnCall? e).map fun ck => (x.text, ck)
-      | none => none
-    | _, _ => none
+    match s.kids with
+    | [.leaf _, .leaf x, .leaf _, .node "ordinary_let_rhs" [e, .leaf _]] =>
+      if e.prod == "expr" && (formOf s).isNone then (spawnCall? e).map fun ck => (x.text, ck) else none
+    | _ => none
 
 /-- The call node's children of a starting call that stands as a whole
 statement, `spawn f(…);`. -/
@@ -646,6 +646,11 @@ def positionsIn : Nat → List Tree → SPos → List SPos
       let blocks := blocksOf s
       p :: ((List.range blocks.length).zip blocks).flatMap fun (k, blk) => positionsIn fuel blk (p ++ [k])
 
+/-- Every statement position of a function's body `body`: the fuel is the
+count of the body's nodes, and no block nests deeper than that
+(`mem_bodyPositions`, `BodyPositions.lean`). -/
+def bodyPositions (body : List Tree) : List SPos := positionsIn (Tree.sizeList body) body []
+
 /-- The nodes of a statement that no statement it nests holds: its own
 expressions, places and calls, without the statements of its blocks or the
 else-position conditional of a chain, which is a block of its own.
@@ -682,7 +687,7 @@ def positionsUnder (body : List Tree) (q : SPos) : List SPos :=
   | none => []
   | some s =>
     let blocks := blocksOf s
-    let fuel := s.tokens.length + 1
+    let fuel := s.size
     q :: ((List.range blocks.length).zip blocks).flatMap fun (k, blk) => positionsIn fuel blk (q ++ [k])
 
 /-- Whether position `t` lies inside the block at `b`. -/
@@ -788,7 +793,7 @@ def joinsAt (body : List Tree) (b : SPos) (ss : List Tree) (key : Option Nat) : 
 statement, whose join comes when the activation leaves by any edge
 [WAIT-3]. -/
 def startsWhole (body : List Tree) : Bool :=
-  (positionsIn ((body.map (·.tokens.length)).sum + 1) body []).any fun p =>
+  (bodyPositions body).any fun p =>
     match stmtAt body p with
     | some s => (spawnStatement? s).isSome
     | none => false
@@ -931,8 +936,7 @@ abbrev Memo := Std.HashMap (String × SPos) PosInfo
 /-- The memo of a source. -/
 def Memo.of (src : Source) : Memo :=
   src.fns.foldl (init := {}) fun m f =>
-    let depth := (f.body.map (·.tokens.length)).sum + 1
-    (positionsIn depth f.body []).foldl (init := m) fun m p =>
+    (bodyPositions f.body).foldl (init := m) fun m p =>
       match posInfo f p with
       | some i => m.insert (f.name, p) i
       | none => m
@@ -1187,12 +1191,13 @@ def rowExprs (s : Tree) : List Tree :=
       else none).toList
   | _ => []
 
-/-- A statement with other expressions, in the order `rowExprs` gives them. -/
+/-- A statement with other expressions, in the order `rowExprs` gives them. A
+binding statement's children keep their productions. -/
 def withRowExprs (s : Tree) (es : List Tree) : Tree :=
   .node s.prod <| match s.prod with
     | "expr_stmt" => refill (fun _ => true) s.kids (es.flatMap Tree.kids)
     | "let_stmt" => s.kids.map fun k =>
-        if k.prod == "call" then (es.flatMap Tree.kids).headD k
+        if k.prod == "call" then ((es.flatMap Tree.kids).find? (·.prod == "call")).getD k
         else if letRights.contains k.prod then .node k.prod (refill (·.prod == "expr") k.kids es)
         else if k.prod == "place" then (((es.flatMap Tree.kids).flatMap Tree.kids).find? (·.prod == "place")).getD k
         else k
@@ -1800,7 +1805,7 @@ call, whose result goes to `dest`. A host call is given its value
 arguments and writes the places its written parameters' references select; its
 outcome is one value, a result list packed. A call whose permitted histories
 end with its context's end event ends the execution with the status it is
-passed [EXEC-8, HOST-2]. -/
+passed [EXEC-8, HOST-2]; it names `dest` too, and writes nothing there. -/
 def enterTarget {Q : Type} (mk : SourcePt → List Passed → Q) (t : CallTarget) (hs : List Held) (dest : Place)
     (resume : Option Q) : Row Q :=
   withPassed t.params hs fun args =>
@@ -1815,7 +1820,7 @@ def enterTarget {Q : Type} (mk : SourcePt → List Passed → Q) (t : CallTarget
           | _ => none
         if ends then
           match values with
-          | [status] => .finish (.endExecution fn values (.owned status))
+          | [status] => .finish (.endExecution fn values (.owned status) (some dest))
           | _ => .outside "the end of the execution by a call without one status"
         else .finish (.host fn values t.waits dest (writes.flatMap fun x => ((args.lookup x).bind (·.targets)).getD []) r)
 

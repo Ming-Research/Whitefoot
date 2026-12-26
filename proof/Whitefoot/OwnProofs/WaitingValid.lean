@@ -367,7 +367,7 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
     rcases shape.mode with run | ⟨f, below, ids, nx, stack, join, _⟩ |
-        ⟨f, below, o', hd', seen', nx, stack, atomic, _, _⟩
+        ⟨f, below, o', hd', seen', nx, stack, atomic, _, _⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
     · obtain ⟨f, callers, store, evs, ctl, stack, res⟩ := row_of_stepFrom h pending run
       have calm : ∀ o hd seen next, st.mode ≠ .atomic o hd seen next := by
         intro _ _ _ _ same
@@ -446,6 +446,22 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
           cases frames
           exact .inr ⟨_, _, _, _, _, rfl, run, stack, res⟩
         · exact .inl ⟨y, old, waits⟩
+      case input =>
+        have strands := ctlInput_strands control
+        rw [rows, same] at strands
+        exact .inl (running strands calm)
+      case host =>
+        obtain ⟨_, strands, waited⟩ := ctlHost_strands control
+        rw [rows, same] at strands
+        refine .inl (running strands fun _ _ _ _ e => ?_)
+        rcases waited with ⟨_, now⟩ | ⟨_, now⟩
+        · exact calm _ _ _ _ (now.symm.trans e)
+        · cases now.symm.trans e
+      case endExecution =>
+        have strands := ctlEnd_strands control
+        rw [rows, same] at strands
+        rw [strands] at there
+        exact .inl ⟨y, there, waits⟩
       all_goals simp [Control.realizable, Control.concurrent] at kind
     · obtain ⟨X, strands, _, _, _, _, _, _, _, now, _⟩ :=
         joining_strands live found going supplied pending join stack taken
@@ -465,6 +481,10 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
       · refine .inl (running strands fun _ _ _ _ e => ?_)
         rw [now] at e
         cases e
+    · have strands := resumed_strands live found going supplied pending stack host taken
+      refine .inl (running strands fun _ _ _ _ e => ?_)
+      change Mode.run = _ at e
+      cases e
 
 /-! ## The begin -/
 
@@ -534,6 +554,26 @@ private theorem step_valid (h : R.StepFrom m s st m') (old : Valid R m) : Valid 
     exact extend new last (old z before o g x waited) keeps
   · exact begun_valid h pending mode frames res waits.2.2
 
+/-- The strand that waits for the host's outcome waits at no atomic statement,
+and the host writes nothing another strand's binding rests on. -/
+private theorem production_valid (reach : R.Reached m) (record : m.record = true)
+    (step : stepAt R.code R.env m (.host s) = some m') (old : Valid R m) : Valid R m' := by
+  obtain ⟨st, k, dest, writes, next, live, _, _, named, _, _, strands⟩ := HostCalls.produced_strands step
+  intro y mem o g x waits
+  rw [strands] at mem
+  rcases HostCalls.mem_setL mem with rfl | ⟨before, ne⟩
+  · obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
+    cases mode
+  · obtain ⟨_, last⟩ := bound reach before waits
+    have here : m.strand? y.id = some y := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 before
+    obtain ⟨_, ⟨_, frames⟩, _⟩ := id waits
+    have own : g.act.1 = y.id :=
+      ExitHistory.frame_ids reach live before g (by rw [frames]; exact List.mem_cons_self)
+    obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach record step
+      (fun same => ne (same.trans named.symm)) here).events
+    rw [grows]
+    exact extend new last (old y before o g x waits) fun e he => keeps_of_quiet (apart e he) own
+
 private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R m := by
   induction run with
   | start _ _ =>
@@ -542,7 +582,7 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
     subst mem
     obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
     cases mode
-  | @step m m' src run step _ _ old =>
+  | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) step
     cases src with
     | strand s =>
@@ -550,7 +590,7 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
       obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
       exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.2.2.2.2⟩ (old here)
-    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+    | host s => exact production_valid here run.agree.1 step (old here)
     | terminate =>
       obtain ⟨status, _, _, strands, _, _, _, grows⟩ := stepAt_terminate step
       intro y mem o g x waits

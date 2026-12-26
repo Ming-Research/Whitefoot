@@ -135,7 +135,7 @@ theorem kind_read {env : Env} {m₁ m₂ : Machine P} {old st y : Strand P} {f :
       exact (kind_rows (by rw [co] <;> rfl) (by rw [co] <;> rfl) (by rw [co] <;> rfl)
         (one _ fr) mo).symm
     · simp [applyControl, member] at h
-  case endExecution fn args status => simp [applyControl, member] at h
+  case endExecution fn args status dest => simp [applyControl, member] at h
   case call entry args dests resume =>
     obtain ⟨_, _, co⟩ := effect _ rfl
     exact (kind_calls (by rw [co] <;> rfl)

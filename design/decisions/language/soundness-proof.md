@@ -358,9 +358,11 @@ Part L4's `RowHeldFit` proof takes `OpenStateRootTyped`, the stack's type of the
 - rejected: an agent proposed proving the type in the same item by adding the statement bindings' types to the shared frame invariant; the architect rejected it for the owner, because it is large, changes several merged blocks, and was not researched.
 
 ### decision l4-induction-carries-the-agreed-run
-L4's induction hands each step the agreement at every earlier machine, from which one separate induction proves an open state's shape on entry; result places of waiting frames stay in the invariant.
+L4's one induction over a run hands each step both invariants at every earlier machine and carries the shape of open states as a third conclusion; waiting frames' result places stay in the invariant.
 - replaced: `OpenStateShapedOnEntry` as an open statement, a row knowing the agreement at its own machine alone, was on main; the architect changed it for the owner, because a callee may have written the state at an earlier step, whose agreement the proof needs.
-- rejected: an agent proposed the open state's shape as a third conclusion of the induction beside the two invariants; the architect rejected it for the owner, because the induction would prove one more fact, and each later fact of that kind would change the shared interface again.
+- replaced: a separate induction after the main one, proving that shape, was on main; the architect changed it for the owner, because a host call that does not wait writes the state in its own step, and the row facts that write needs already read the shape, so the proof would be circular.
+- rejected: an agent proposed restating the row theorems under the assumption that the state is shaped, to keep the separate induction; the architect rejected it for the owner, because it changes about ten thousand lines by a rough count and conflicts with proofs in progress.
+- rejected: an agent proposed two structures of a run, one with the shape and one without, the first proved by a separate induction; the architect rejected it for the owner, because the main induction would still take one more premise.
 - rejected: an agent proposed putting the open state's shape into the definition of one of the two invariants; the architect rejected it for the owner, because every proof keeping that invariant would show one more part, merged ones that do not concern shared state included.
 - rejected: an agent proposed requiring that accepted programs keep a valid reference to an open state throughout its statement; the architect rejected it for the owner, because it changes which program forms the model admits, and a fixture shows accepted programs that do not meet it.
 - rejected: an agent proposed that realization also check that state's shape when each node starts, as it does when one ends; the architect rejected it for the owner, because it is one more trusted assumption about the implementation, to be proved of compiled code later.
@@ -482,7 +484,7 @@ The first concurrent case reads symbolic code from the source and states coverag
 - rejected: an agent proposed extending symbolic execution with steps by other strands and using the general statement for the case; the overseer rejected it for the owner, because this would change the shared statements of part L8 and require its unfinished proofs.
 
 ### decision lean-facts-closure-keeps-arrivals-with-the-machine
-The Lean facts closure groups machines with their step counts, arrival records and witnesses, then checks each normalized machine and every outgoing edge once, in six parts by place in the list.
+The Lean facts closure groups machines with step counts, arrivals, witnesses and a digest of which references are valid, then checks each normalized machine and outgoing edge once, in six parts.
 - rejected: an agent proposed splitting the checks by initial scheduling choices; the architect rejected it for the owner, because this keeps the cost of checking repeated states and would require larger build budgets (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
 
 ### decision first-concurrent-case-uses-the-merge-build-for-limits
@@ -552,7 +554,7 @@ Part L4 records a field move's remaining owner last with its original type, and 
 - rejected: an agent proposed recording the end of the remaining owner separately from releases; the architect rejected it for the owner, because keeping one record preserves release order and the proof interfaces while still excluding every declared `nodrop` type.
 
 ### decision l4-release-premises-belong-to-the-release-statement
-Outside `RealizesProgram`, release, count and ownership stop statements take L2's row and walk facts; those using `programReleasesOwners` also take that copied values left at a return own nothing.
+Outside `RealizesProgram`, release, count and stop statements take L2's row and walk facts and handle-free host values; with `programReleasesOwners`, that copies left at a return own nothing.
 - rejected: an agent proposed putting them in the realization relation every block shares, with the graph facts as rejections of the checker; the owner rejected it, because the blocks proving in parallel would have to change, and changing the checker changes the specification.
 - rejected: an agent proposed dropping the clauses that every handle has ended at the end and no owner is left at a return, keeping "at most once"; the owner rejected it, because the statement would no longer promise that nothing leaks.
 - rejected: an agent proposed putting the fixes for a walk missing a handle, a tail call without its transfer and a scope exit listing a temporary in the shared program form; the owner rejected it, because only this statement uses them and the blocks in progress would take a premise for nothing.
@@ -891,9 +893,21 @@ The Lean model keeps chapter 7's and chapter 9's descriptions of a program apart
 An execution's faithfulness in the Lean model includes that no step names a member's copy of a cell, and the race statements of part L12 rest on it.
 - rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
 
+### decision joins-and-guards-are-defined-by-acceptance
+The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments of the source, and of the reader's overlap sites that they are formed and no join stands between two members.
+- rejected: an agent proposed that the reader also give, as conditions of its own, that a start calls a function of the source and a guard only reads; the architect rejected it for the owner, because acceptance already judges both.
+
 ### decision lean-warnings-fail-the-proof-check
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
+
+### decision l4-host-calls-are-ordinary-calls
+Chapter 7's Lean model describes a host call as the call of a body with no node, which carries the host function's name and whether it waits.
+- rejected: an agent proposed an event of its own for a host call; the architect rejected it for the owner, because each judgment and theorem would gain a case, and the rules for arguments, writes and results would be written twice.
+
+### decision a-waiting-host-call-stands-at-its-resume-point
+The Lean machine moves the caller's frame to the point a waiting host call goes on at when the call begins, as it does at an ordinary call.
+- replaced: the frame staying at the call until the outcome arrived was on main; the architect changed it for the owner, because a second form of waiting would give every ownership definition and proof of a waiting caller one more case.
 
 ### decision lean-atomic-completion-ends-its-own-strands-references
 In the Lean model `refValid` ends a reference into an atomic statement's state when the statement completes, if a binding of the completing strand holds it.

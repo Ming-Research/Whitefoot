@@ -12,9 +12,11 @@ In an execution of a source's code each point a strand goes on at is of the
 source, or a member's entry or return at its site, no join has a cell to
 reduce, and each begun statement's guard is one the rows give (`Strand.Settled`).
 So each reason a strand is stuck for has an owner, and is none of those the code
-excludes, where no member's next step waits (`siteCode_stops`); and a reason
-of chapter 12 is of a start and its join, of an atomic statement's beginning
-or block, or of its guard (`siteCode_contextStops`).
+excludes, where no member's next step waits (`SourceStops.fine`); and it is one
+a row may give, or one the machine gives at a start's join, at an atomic
+statement's beginning, at its guard or where a member waits
+(`SourceStops.stopped`). `SourceJoins.lean` gives both of the code of an
+accepted source.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -37,15 +39,11 @@ def Strand.Settled (G : P → Prop) (st : Strand P) : Prop := (∀ f ∈ st.fram
 
 def Machine.SettledIn (G : P → Prop) (m : Machine P) : Prop := ∀ st ∈ m.strands, st.Settled G
 
-/-- The code gives only settled controls and `Fine` reasons at the points of
+/-- The code gives only settled controls and `RowFine` reasons at the points of
 `G`, and starts at one. -/
 structure RowsSettle [Code C P] (c : C) (G : P → Prop) : Prop where
   entry : G (Code.entry c)
-  rows : ∀ pt act, G pt → RowEnds (Control.Settled G) Fine (Code.rowAt c pt act)
-
-theorem siteCode_rowsSettle {c : SiteCode} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) : RowsSettle c c.Placed :=
-  ⟨c.entry_placed, fun _ act placed => SiteCode.rowAt_ends formed texts placed act⟩
+  rows : ∀ pt act, G pt → RowEnds (Control.Settled G) RowFine (Code.rowAt c pt act)
 
 namespace SourceStops
 
@@ -226,7 +224,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · split at h
       · cases h
       · cases h
-        refine set (keep hm ?_) ⟨hs, hk⟩
+        refine set (keep hm ?_) ⟨cons hk hc, hk⟩
         exact (Machine.emit_strands _ _ _).trans rfl
     · split at h
       · cases h
@@ -238,7 +236,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
             ((Machine.emit_strands _ _ _).trans rfl)))) ⟨cons hk hc, mode⟩
         · cases h
   | input => exact hk.elim
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h
@@ -417,7 +415,7 @@ omit [Code C P]
 variable {s : StrandId} {why : String}
 
 private theorem write_fine {hs : List ObjId} {p : Place} {v : Held}
-    (h : lifecycleWrite m s hs p v = .error why) : Fine why := by
+    (h : lifecycleWrite m s hs p v = .error why) : RowFine why := by
   simp only [lifecycleWrite] at h
   split at h
   · cases h
@@ -425,7 +423,7 @@ private theorem write_fine {hs : List ObjId} {p : Place} {v : Held}
     decide +kernel
 
 private theorem writes_fine {hs : List ObjId} :
-    ∀ {ps : List (Place × Held)} {m : Machine P}, writePairs m s hs ps = .error why → Fine why
+    ∀ {ps : List (Place × Held)} {m : Machine P}, writePairs m s hs ps = .error why → RowFine why
   | [], m, h => by simp [writePairs] at h
   | (p, v) :: ps, m, h => by
     simp only [writePairs] at h
@@ -435,26 +433,26 @@ private theorem writes_fine {hs : List ObjId} :
       exact write_fine (by assumption)
 
 private theorem create_fine {hs : List ObjId} {o : ObjId} {k : ObjKind} {w : Owned → List ObjId} {v : Owned}
-    {p : Place} (h : create m s hs o k w v p = .error why) : Fine why := by
+    {p : Place} (h : create m s hs o k w v p = .error why) : RowFine why := by
   simp only [create] at h
   exact write_fine h
 
 private theorem share_fine {hs : List ObjId} {o : ObjId} {p : Place}
-    (h : share m s hs o p = .error why) : Fine why := by
+    (h : share m s hs o p = .error why) : RowFine why := by
   simp only [share] at h
   repeat' split at h
   all_goals first
     | exact write_fine h
     | (cases h; decide +kernel)
 
-private theorem endHandle_fine {o : ObjId} {r : Option Place} (h : endHandle m s o r = .error why) : Fine why := by
+private theorem endHandle_fine {o : ObjId} {r : Option Place} (h : endHandle m s o r = .error why) : RowFine why := by
   simp only [endHandle] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
     | (cases h; decide +kernel)
 
-private theorem endHandles_fine : ∀ {os : List ObjId} {m : Machine P}, endHandles m s os = .error why → Fine why
+private theorem endHandles_fine : ∀ {os : List ObjId} {m : Machine P}, endHandles m s os = .error why → RowFine why
   | [], m, h => by simp [endHandles] at h
   | o :: os, m, h => by
     simp only [endHandles] at h
@@ -466,7 +464,7 @@ private theorem endHandles_fine : ∀ {os : List ObjId} {m : Machine P}, endHand
         exact endHandles_fine (by assumption)
       · cases h
 
-private theorem complete_fine : ∀ {os : List ObjId} {m : Machine P}, completeStatement m s os = .error why → Fine why
+private theorem complete_fine : ∀ {os : List ObjId} {m : Machine P}, completeStatement m s os = .error why → RowFine why
   | [], m, h => by simp [completeStatement] at h
   | o :: os, m, h => by
     simp only [completeStatement] at h
@@ -479,7 +477,7 @@ private theorem complete_fine : ∀ {os : List ObjId} {m : Machine P}, completeS
       · cases h
 
 private theorem release_fine {w : Owned → List ObjId} {p : Place} (h : release w m s p = .error why) :
-    Fine why := by
+    RowFine why := by
   simp only [release] at h
   repeat' split at h
   all_goals first
@@ -487,58 +485,76 @@ private theorem release_fine {w : Owned → List ObjId} {p : Place} (h : release
     | exact endHandles_fine h
     | (cases h; decide +kernel)
 
-private theorem life_fine {o : ObjId} {r : Option Place} (h : endOfLife m s o r = .error why) : Fine why := by
+private theorem life_fine {o : ObjId} {r : Option Place} (h : endOfLife m s o r = .error why) : RowFine why := by
   simp only [endOfLife] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
     | (cases h; decide +kernel)
 
-private theorem begin_fine {o : ObjId} (h : beginStatement m s o = .error why) : Fine why := by
+private theorem begin_reason {o : ObjId} (h : beginStatement m s o = .error why) : why ∈ statementStops := by
   simp only [beginStatement] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
     | (cases h; decide +kernel)
 
-private theorem begins_fine : ∀ {os : List ObjId} {m : Machine P}, beginStatements m s os = .error why → Fine why
+private theorem begins_reason : ∀ {os : List ObjId} {m : Machine P}, beginStatements m s os = .error why →
+    why ∈ statementStops
   | [], m, h => by simp [beginStatements] at h
   | o :: os, m, h => by
     simp only [beginStatements] at h
     split at h
     · cases h
-      exact begin_fine (by assumption)
-    · exact begins_fine h
+      exact begin_reason (by assumption)
+    · exact begins_reason h
 
-private theorem results_fine {r : StrandReach} :
-    ∀ {ids : List StrandId} {m : Machine P}, joinResults m s r ids = .error why → Fine why
+/-- A join is stuck for a write, or for a joined strand that has a place for
+its result and left none. -/
+private theorem results_reason {r : StrandReach} :
+    ∀ {ids : List StrandId} {m : Machine P}, joinResults m s r ids = .error why → RowFine why ∨
+      why = whyNoResult ∧ ∃ i ∈ ids, ∃ x, m.strand? i = some x ∧ x.resultTo.isSome = true ∧ x.result = none
   | [], m, h => by simp [joinResults] at h
   | i :: is, m, h => by
     simp only [joinResults] at h
-    repeat' split at h
-    all_goals first
-      | exact results_fine h
-      | (cases h; exact write_fine (by assumption))
-      | (cases h; decide +kernel)
+    have more {n : Machine P} (same : n.strands = m.strands) (h : joinResults n s r is = .error why) :
+        RowFine why ∨ why = whyNoResult ∧
+          ∃ i' ∈ i :: is, ∃ x, m.strand? i' = some x ∧ x.resultTo.isSome = true ∧ x.result = none := by
+      refine (results_reason h).imp id fun ⟨eq, i', mem, x, found, rest⟩ =>
+        ⟨eq, i', List.mem_cons_of_mem _ mem, x, ?_, rest⟩
+      simpa only [Machine.strand?, same] using found
+    split at h
+    · rename_i x found
+      split at h
+      · split at h
+        · exact more (lifecycleWrite_strands (by assumption)) h
+        · cases h
+          exact .inl (write_fine (by assumption))
+      · rename_i d to none_
+        cases h
+        exact .inr ⟨rfl, i, List.mem_cons_self, x, found, by rw [to]; rfl, none_⟩
+      · exact more rfl h
+    · exact more rfl h
 
-private theorem test_fine {holding : List ObjId} {t : Store} :
-    ∀ {test : Test} {acc : List Access}, test.Fine → evalTest holding test t acc = .error why → Fine why
+private theorem test_reason {holding : List ObjId} {t : Store} :
+    ∀ {test : Test} {acc : List Access}, test.Fine → evalTest holding test t acc = .error why →
+      RowFine why ∨ why ∈ guardStops
   | .read p k, acc, fine, h => by
     simp only [evalTest] at h
     split at h
     · cases h
-      decide +kernel
-    · exact test_fine (fine _) h
+      exact .inr (by decide +kernel)
+    · exact test_reason (fine _) h
     · cases h
-      decide +kernel
+      exact .inl (by decide +kernel)
   | .result b, acc, _, h => by simp [evalTest] at h
   | .outside w, acc, fine, h => by
     simp only [evalTest] at h
     cases h
     exact fine
 
-private theorem row_fine {K : Control P → Prop} {r : StrandReach} {row : Row P} (ends : RowEnds K Fine row) :
-    ∀ {t : Store} {acc : List RowEvent}, execRow r row t acc = .stuck why → Fine why := by
+private theorem row_fine {K : Control P → Prop} {r : StrandReach} {row : Row P} (ends : RowEnds K RowFine row) :
+    ∀ {t : Store} {acc : List RowEvent}, execRow r row t acc = .stuck why → RowFine why := by
   induction ends with
   | read p k _ ih =>
     intro t acc h
@@ -577,12 +593,99 @@ private theorem row_fine {K : Control P → Prop} {r : StrandReach} {row : Row P
     intro t acc h
     simp [execRow] at h
 
-private theorem control_fine {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
-    {accs : List Access} {eff : List Effect}
-    (h : applyControl env m st f callers ctl accs eff = .stop (.stuck why)) (hk : ctl.Settled G)
-    (free : ¬ (st.member = true ∧ ctl.waits = true)) : Fine why := by
-  cases ctl <;> first | exact hk.elim | skip
+private theorem afterRow_strand (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (i : StrandId) : (m.afterRow s store evs).strand? i = m.strand? i := by
+  simp only [Machine.strand?, Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
+
+private theorem not_empty {l : List StrandId} (some_ : l ≠ []) : l.isEmpty = false := by
+  cases l with
+  | nil => exact absurd rfl some_
+  | cons => rfl
+
+/-- What a completed row's control is stuck for: a reason a row may give, a
+member's waiting step, or one of the four controls that have reasons of their
+own. -/
+private theorem control_reason {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {ctl : Control P} {accs : List Access} {eff : List Effect}
+    (h : applyControl env m st f callers ctl accs eff = .stop (.stuck why)) (hk : ctl.Settled G) :
+    RowFine why ∨ (why = whyMemberHost ∧ st.member = true ∧ ctl.waits = true) ∨
+      (why ∈ statementStops ∧ ∃ o hd n, ctl = .atomicBegin o hd n ∧
+        (st.reach.holding ≠ [] ∨ beginStatements m st.id (hd.held o) = .error why)) ∨
+      (f.children ≠ [] ∧ ((why = whyReturnUnjoined ∧ ∃ rs, ctl = .ret rs) ∨
+        (why = whyTailUnjoined ∧ ∃ e args rel, ctl = .tail e args rel))) ∨
+      (why = whyNoContext ∧ ∃ d n, ctl = .joinOne d n ∧
+        ∀ i ∈ f.children, ∀ x, m.strand? i = some x → x.resultTo ≠ some d) := by
+  cases ctl
+  case close => exact hk.elim
+  case input => exact hk.elim
+  case atomicBegin o hd n =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i held
+      cases h
+      exact .inr (.inr (.inl ⟨by decide +kernel, o, hd, n, rfl, .inl fun none_ => by simp [none_] at held⟩))
+    · split at h
+      · cases h
+      · rename_i failed
+        cases h
+        exact .inr (.inr (.inl ⟨begins_reason failed, o, hd, n, rfl, .inr failed⟩))
+  case joinOne d n =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · rename_i none_
+      cases h
+      refine .inr (.inr (.inr (.inr ⟨rfl, d, n, rfl, fun i mem x found to => ?_⟩)))
+      have no := List.find?_eq_none.mp none_ i mem
+      simp [found, to] at no
+  case ret rs =>
+    by_cases children : f.children = []
+    · simp only [applyControl, children, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+      left
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h; exact write_fine (by assumption))
+        | (cases h; exact writes_fine (by assumption))
+        | (cases h; decide +kernel)
+    · simp only [applyControl, not_empty children, Bool.not_false, ↓reduceIte] at h
+      cases h
+      exact .inr (.inr (.inr (.inl ⟨children, .inl ⟨rfl, rs, rfl⟩⟩)))
+  case tail e args rel =>
+    by_cases children : f.children = []
+    · simp only [applyControl, children, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+      left
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h; decide +kernel)
+    · simp only [applyControl, not_empty children, Bool.not_false, ↓reduceIte] at h
+      cases h
+      exact .inr (.inr (.inr (.inl ⟨children, .inr ⟨rfl, e, args, rel, rfl⟩⟩)))
+  case host fn args waits dest writes next =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i on
+      split at h
+      · rename_i member
+        cases h
+        exact .inr (.inl ⟨rfl, member, on⟩)
+      · cases h
+    · left
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h; exact write_fine (by assumption))
+        | (cases h; exact writes_fine (by assumption))
+  case endExecution fn args status dest =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i member
+      cases h
+      exact .inr (.inl ⟨rfl, member, rfl⟩)
+    · cases h
   all_goals simp only [applyControl] at h
+  all_goals left
   all_goals repeat' split at h
   all_goals first
     | (cases h; done)
@@ -590,13 +693,11 @@ private theorem control_fine {env : Env} {st : Strand P} {f : Frame P} {callers 
     | (cases h; exact writes_fine (by assumption))
     | (cases h; exact create_fine (by assumption))
     | (cases h; exact share_fine (by assumption))
-    | (cases h; exact begins_fine (by assumption))
     | (cases h; exact complete_fine (by assumption))
-    | (cases h; exact absurd ⟨by assumption, by first | rfl | assumption⟩ free)
     | (cases h; decide +kernel)
 
 private theorem owed_fine {st : Strand P} {p : Pending} (h : pendingStep m st p = .stop (.stuck why)) :
-    Fine why := by
+    RowFine why := by
   cases p <;> simp only [pendingStep] at h <;> split at h
   all_goals first
     | (cases h; done)
@@ -606,35 +707,71 @@ private theorem owed_fine {st : Strand P} {p : Pending} (h : pendingStep m st p 
 
 end Reasons
 
-/-- Each reason a strand of a reached machine is stuck for is `Fine`, where it
-is no member whose next step waits. -/
-theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
-    (free : ¬ MemberWaits c m s) (h : stepStrand c env m s = .stop (.stuck why)) : Fine why := by
+/-- Where a strand of a source's code is stuck for a reason of a member's wait,
+of an atomic statement's beginning, of a start's join or of a guard that no
+row gives itself: at the control of a row it completed, at a join, or at the
+test of a guard. -/
+inductive MachineStop (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : String) : Prop where
+  | member : MemberWaits c m s → why = whyMemberHost → MachineStop c env m s why
+  | beginning {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
+      {o : ObjId} {hd : Atomic} {n : P} : RunningFrame c env m s st f → st.frames = f :: callers →
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n) →
+      st.reach.holding ≠ [] ∨ beginStatements (m.afterRow st.id store evs) st.id (hd.held o) = .error why →
+      why ∈ statementStops → MachineStop c env m s why
+  | leaving {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
+      {ctl : Control P} : RunningFrame c env m s st f → st.frames = f :: callers →
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl → f.children ≠ [] →
+      (why = whyReturnUnjoined ∧ ∃ rs, ctl = .ret rs) ∨ (why = whyTailUnjoined ∧ ∃ e args rel, ctl = .tail e args rel) →
+      MachineStop c env m s why
+  | joining {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
+      {d : Place} {n : P} : RunningFrame c env m s st f → st.frames = f :: callers →
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.joinOne d n) →
+      (∀ i ∈ f.children, ∀ x, m.strand? i = some x → x.resultTo ≠ some d) → why = whyNoContext →
+      MachineStop c env m s why
+  | received {st x : Strand P} {ids : List StrandId} {cells : List Cell} {next : P} {i : StrandId} :
+      m.strand? s = some st → st.mode = .joining ids cells next → i ∈ ids → m.strand? i = some x →
+      x.completed = true → x.resultTo.isSome = true → x.result = none → why = whyNoResult →
+      MachineStop c env m s why
+  | guard {st : Strand P} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} : m.ended = none →
+      m.strand? s = some st → st.pending = [] → st.mode = .atomic o hd seen next → hd.words = [] →
+      (hd.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+      evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .error why → why ∈ guardStops → MachineStop c env m s why
+
+/-- What a strand of a reached machine is stuck for: a reason a row may give,
+or one the machine gives where `MachineStop` says. -/
+theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
+    (h : stepStrand c env m s = .stop (.stuck why)) : RowFine why ∨ MachineStop c env m s why := by
   obtain ⟨live, st, hs, active, room⟩ := Stops.stuck_at h
   have hst : st.Settled G := settled rows reach st (List.mem_of_find?_eq_some hs)
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
   split at h
-  · exact owed_fine h
+  · exact .inl (owed_fine h)
   · rename_i owes
     split at h
-    · rename_i run
+    · rename_i mode
       simp only [rowStep] at h
       split at h
       · rename_i none
         exact absurd none (runningFrames reach hs active owes)
       · rename_i f callers eq
-        have point : G f.point := by
-          have eq : st.frames = f :: callers := eq
-          exact hst.1 f (by rw [eq]; exact List.mem_cons_self)
+        have eq : st.frames = f :: callers := eq
+        have point : G f.point := hst.1 f (by rw [eq]; exact List.mem_cons_self)
         have ends := rows.rows f.point f.act point
         split at h
         · rename_i row
           cases h
-          exact row_fine ends row
+          exact .inl (row_fine ends row)
         · rename_i row
-          refine control_fine h (ends.exec row) fun waits => free ?_
-          exact ⟨by simpa using live, st, f, callers, _, _, _, hs, waits.1, by simpa using active, run, owes, eq, row,
-            waits.2⟩
+          have running : RunningFrame c env m s st f := ⟨reach, live, hs, owes, mode, callers, eq⟩
+          rcases control_reason h (ends.exec row) with fine | ⟨rfl, member, waits⟩ | ⟨mem, o, hd, n, rfl, at_⟩ |
+            ⟨some_, left_⟩ | ⟨rfl, d, n, rfl, no⟩
+          · exact .inl fine
+          · exact .inr (.member ⟨by simpa using live, st, f, callers, _, _, _, hs, member, by simpa using active,
+              mode, owes, eq, row, waits⟩ rfl)
+          · exact .inr (.beginning running eq row at_ mem)
+          · exact .inr (.leaving running eq row some_ left_)
+          · exact .inr (.joining running eq row
+              (fun i mem x found => no i mem x ((afterRow_strand m st.id _ _ i).trans found)) rfl)
     · rename_i ids cells next eq
       have none : cells = [] := by
         have mode := hst.2
@@ -645,53 +782,60 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
       simp only [reduceCells] at h
       split at h
       · cases h
-      · split at h
+      · rename_i waits
+        split at h
         · cases h
-        · cases h
-          exact results_fine (by assumption)
+        · rename_i failed
+          cases h
+          rcases results_reason failed with fine | ⟨rfl, i, mem, x, found, to, no⟩
+          · exact .inl fine
+          · have found : m.strand? i = some x := by
+              simpa only [Machine.strand?, Machine.emit_strands] using found
+            have done : x.completed = true := by
+              have no := List.find?_eq_none.mp waits i mem
+              simpa [found] using no
+            exact .inr (.received hs eq mem found done to no rfl)
     · repeat' split at h
       all_goals first
         | (cases h; done)
-        | (cases h; exact write_fine (by assumption))
+        | (cases h; exact .inl (write_fine (by assumption)))
     · rename_i o hd seen next eq
+      have eq : st.mode = .atomic o hd seen next := eq
       have mode : hd.Settled := by
         have mode := hst.2
-        have eq : st.mode = .atomic o hd seen next := eq
         rw [eq] at mode
         exact mode.1
-      simp only [atomicStep] at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (cases h; exact test_fine (mode.2 _) (by assumption))
-        | (cases h; decide +kernel)
+      simp only [atomicStep, mode.1, List.getElem?_nil] at h
+      split at h
+      · cases h
+      · rename_i alone
+        split at h
+        · rename_i failed
+          cases h
+          exact (test_reason (mode.2 _) failed).imp id fun mem =>
+            .guard live hs owes eq mode.1 (Bool.eq_false_iff.mpr alone) failed mem
+        · cases h
+        · split at h <;> cases h
+
+/-- Each reason a strand of a reached machine is stuck for is `Fine`, where it
+is no member whose next step waits. -/
+theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
+    (free : ¬ MemberWaits c m s) (h : stepStrand c env m s = .stop (.stuck why)) : Fine why := by
+  rcases stopped rows reach h with fine | stop
+  · exact fine.1
+  · cases stop with
+    | member waits _ => exact absurd waits free
+    | beginning _ _ _ _ mem =>
+      have all : ∀ r ∈ statementStops, Fine r := by decide +kernel
+      exact all why mem
+    | guard _ _ _ _ _ _ _ mem =>
+      have all : ∀ r ∈ guardStops, Fine r := by decide +kernel
+      exact all why mem
+    | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
+    | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
+      subst eq
+      decide +kernel
 
 end SourceStops
-
-/-- Each reason a strand of an execution of a source's code is stuck for has
-an owner, and is none of those the code excludes, where the strand is no
-member whose next step waits. -/
-theorem siteCode_stops {c : SiteCode} {env : Env} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) {m : Machine SourcePt}
-    (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String} (free : ¬ MemberWaits c m s)
-    (h : stepStrand c env m s = .stop (.stuck why)) : Fine why :=
-  SourceStops.fine (siteCode_rowsSettle formed texts) reach free h
-
-/-- A strand of an execution of a source's code stuck for a reason of chapter
-12's, and no member whose next step waits, is so for one of a start and its
-join, of an atomic statement's beginning or block, or of its guard. -/
-theorem siteCode_contextStops {c : SiteCode} {env : Env} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) {m : Machine SourcePt}
-    (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String} (free : ¬ MemberWaits c m s)
-    (h : stepStrand c env m s = .stop (.stuck why)) (owner : stuckOwner why = some .contexts) :
-    why ∈ joinStops ∨ why ∈ statementStops ∨ why ∈ guardStops := by
-  have fine := siteCode_stops formed texts reach free h
-  have text := context_text owner
-  simp only [contextTexts, List.mem_append] at text
-  rcases text with ((code | join) | statement) | guard
-  · exact absurd code fine.2
-  · exact .inl join
-  · exact .inr (.inl statement)
-  · exact .inr (.inr guard)
 
 end Kernel

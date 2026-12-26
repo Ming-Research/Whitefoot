@@ -761,7 +761,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
       cases ok
       exact adds_none (((h.write hw).setCounts _ _).setStrand _)
     · cases ok
-  case endExecution fn args status =>
+  case endExecution fn args status dest =>
     split at ok
     · cases ok
     · cases ok

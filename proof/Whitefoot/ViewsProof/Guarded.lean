@@ -86,7 +86,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
   have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
   -- the node the strand waits at begins the statement, and nothing else
   have wait : Strands.AtomicWait R.prog R.nodeOf f next := by
-    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨_, _, _, _, _, _, hf', hm', _, wait⟩
+    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨_, _, _, _, _, _, hf', hm', _, wait⟩ |
+      ⟨_, _, _, _, _, _, _, hm'⟩
     · rw [hm] at hm'
       cases hm'
     · rw [hm] at hm'
@@ -96,6 +97,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
       rw [hf] at hf'
       cases hf'
       exact wait
+    · rw [hm] at hm'
+      cases hm'
   have stack := agreed.agree.2 live s st hs
   rw [hf] at stack
   obtain ⟨⟨k, j, b, a, point, body, state, _⟩, _⟩ := stack

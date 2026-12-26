@@ -293,7 +293,7 @@ theorem of_tailRow {mk : SourcePt → List Passed → P} {info : PosLookup} {pt 
 
 theorem of_enterTarget {mk : SourcePt → List Passed → P} {t : CallTarget} {hs : List Held} {dest : Place}
     {resume : Option P} (call : ∀ e args dests r, Q (.call e args dests r))
-    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
+    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st d, Q (.endExecution fn vs st d)) :
     RowFinishes Q (enterTarget mk t hs dest resume) := by
   unfold enterTarget
   refine of_withPassed fun args => ?_
@@ -301,13 +301,13 @@ theorem of_enterTarget {mk : SourcePt → List Passed → P} {t : CallTarget} {h
     | exact .outside _
     | exact .finish _ (call _ _ _ _)
     | exact .finish _ (host _ _ _ _ _ _)
-    | exact .finish _ (ends _ _ _)
+    | exact .finish _ (ends _ _ _ _)
     | dsimp only
     | split
 
 theorem of_targetUpdateRow {mk : SourcePt → List Passed → P} {u : TargetUpdate} {resume : Option P}
     (call : ∀ e args dests r, Q (.call e args dests r))
-    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
+    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st d, Q (.endExecution fn vs st d)) :
     RowFinishes Q (targetUpdateRow mk prm src act scope fuel u resume) := by
   unfold targetUpdateRow takeUpdated
   refine of_withPlace fun q => ?_
@@ -317,7 +317,7 @@ theorem of_targetUpdateRow {mk : SourcePt → List Passed → P} {u : TargetUpda
 
 theorem of_targetRow {mk : SourcePt → List Passed → P} {t : CallTarget} {as : List Tree} {dest : Place}
     {resume : Option P} (call : ∀ e args dests r, Q (.call e args dests r))
-    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st, Q (.endExecution fn vs st)) :
+    (host : ∀ fn vs waits d ws r, Q (.host fn vs waits d ws r)) (ends : ∀ fn vs st d, Q (.endExecution fn vs st d)) :
     RowFinishes Q (targetRow mk prm src act scope fuel t as dest resume) :=
   of_withAtoms fun _ => of_enterTarget call host ends
 
@@ -427,7 +427,8 @@ carried by a control came from, before considering any particular program.
 A self-tail transfer goes to the entry of the function that holds it and owes
 the releases of a return there [FN-10]. A start of a supplied function takes
 the walk of the instance its call names. No row of the construct table
-launches a site. -/
+launches a site. An atomic statement's header is read at a statement of that
+form. -/
 def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
   | .start entry args dest _ walk =>
@@ -436,7 +437,8 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (
           walk = if dest.isNone then prm.resultRelease q f else none) ∨
         ∃ caller at_ t e, prm.target caller at_ = some t ∧ entry = mk e [] ∧
           walk = if dest.isNone then some t.release else none)
-  | .atomicBegin _ h _ => h = { atomicHeaderBy info prm src pt act with beside := h.beside }
+  | .atomicBegin _ h _ => h = { atomicHeaderBy info prm src pt act with beside := h.beside } ∧
+      ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧ pi.stmt.prod = "atomic_stmt"
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail entry _ rel => ∃ f, src.fn? pt.fn = some f ∧ entry = mk (entryWith f).1 (entryWith f).2 ∧
@@ -486,7 +488,8 @@ private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P
     (fn : src.fn? pt.fn = some f)
     (header : ∀ k ro, pi.stmt.prod = "atomic_stmt" →
       atomicChoice prm src at_ (atomicTargets pi.stmt).length = .ok (k, ro) →
-      atomicHeader prm src at_ act pi ro = atomicHeaderBy info prm src pt act)
+      atomicHeader prm src at_ act pi ro = atomicHeaderBy info prm src pt act ∧
+        ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧ pi.stmt.prod = "atomic_stmt")
     (h : Control.FromStmt mk prm src at_ act f pi c) : Control.FromSource mk prm src info pt act c := by
   cases c
   case start =>
@@ -495,14 +498,15 @@ private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P
     · exact ⟨owned, Or.inr supplied⟩
   case atomicBegin =>
     obtain ⟨k, ro, kind, choice, eq⟩ := h
-    rw [header k ro kind choice] at eq
-    exact eq
+    obtain ⟨same, stands⟩ := header k ro kind choice
+    rw [same] at eq
+    exact ⟨eq, stands⟩
   case tail => exact ⟨f, fn, h⟩
   all_goals exact h
 
 /-- The statement a part move leaves for its second row is of the same form,
 and an atomic statement moves no part. -/
-private theorem partMove_not_atomic {scope : List (String × String)} {s : Tree} {m : PartMove}
+theorem partMove_not_atomic {scope : List (String × String)} {s : Tree} {m : PartMove}
     (h : partMove? scope s = some m) : m.stmt.prod ≠ "atomic_stmt" := by
   by_cases atomic : s.prod = "atomic_stmt"
   · have none_ended : endedOwners scope s = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
@@ -607,9 +611,9 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
          | exact Or.inr (Or.inr (Or.inl ⟨_, _, _, by assumption, (List.of_mem_zip own).2⟩))
        · exact Or.inl gone)
     | exact RowFinishes.of_targetRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
-        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
+        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
     | exact RowFinishes.of_targetUpdateRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
-        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
+        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
     | exact startsTarget (by assumption)
     | (apply RowFinishes.of_propagateCont <;> intro)
     | (apply RowFinishes.of_takeHeld; intro)
@@ -664,7 +668,7 @@ private theorem listRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     | (refine .finish _ ⟨?_, True.intro⟩
        apply creation_source <;> assumption)
     | exact RowFinishes.of_targetRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
-        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ => ⟨True.intro, True.intro⟩)
+        (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
     | apply RowFinishes.write
     | (apply RowFinishes.read; intro)
     | (apply RowFinishes.of_withArgs; intro)
@@ -707,7 +711,8 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
         rw [row]
         apply (stmtRow_origin_and_joins mk prm src info pt act f pi).mono
         rintro c ⟨origin, joins⟩
-        refine ⟨origin.fromSource hf fun _ _ _ choice => header_eq hf hi choice, ?_⟩
+        refine ⟨origin.fromSource hf fun _ _ kind choice =>
+          ⟨header_eq hf hi choice, f, pi, hf, hi, kind⟩, ?_⟩
         cases c
         case join => exact ⟨f, hf, joins⟩
         case joinOne =>
@@ -781,7 +786,7 @@ theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : R
   intro ctl h
   cases ctl
   case atomicBegin o hd next =>
-    have eq : hd = { atomicHeaderBy info prm src pt act with beside := hd.beside } := h
+    have eq : hd = { atomicHeaderBy info prm src pt act with beside := hd.beside } := h.1
     exact (congrArg Atomic.words eq).trans (atomicHeaderBy_words info prm src pt act)
   all_goals exact True.intro
 
