@@ -35,15 +35,15 @@ theorem Named.move {r r' : StrandReach} {p : Place} (h : Named r p) (e : r.redir
   obtain ⟨q, plain, rfl⟩ := h
   exact ⟨q, plain, by rw [e]⟩
 
-/-- A place whose root is the root of no target of the launch. -/
-def Apart (b : MemberSite P) (p : Place) : Prop :=
-  ∀ cl ∈ b.cells, p.root ≠ (b.starter.reached cl.cell).root
+/-- A place whose root is the root of no target the launch's join may combine. -/
+def Apart [Code C P] (c : C) (env : Env) (b : MemberSite P) (p : Place) : Prop :=
+  ∀ x : CellPart, b.Uses c env x → p.root ≠ (b.starter.reached x.cell).root
 
 /-- The whole root of an object that is apart from the targets and is not
 the state of an object the starter's statement holds: what an end of life
 releases. -/
-def Released (b : MemberSite P) (p : Place) : Prop :=
-  Apart b p ∧ ∃ (kind : ObjKind) (o : ObjId), p = ⟨kind.root o, []⟩ ∧
+def Released [Code C P] (c : C) (env : Env) (b : MemberSite P) (p : Place) : Prop :=
+  Apart c env b p ∧ ∃ (kind : ObjKind) (o : ObjId), p = ⟨kind.root o, []⟩ ∧
     (kind = .shared → o ∉ b.starter.reach.holding)
 
 /-- What a strand below child `z`, reaching `r`, may access, where it ends the

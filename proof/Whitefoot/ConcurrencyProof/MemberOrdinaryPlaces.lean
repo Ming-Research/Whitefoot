@@ -68,7 +68,7 @@ theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
     first | exact apart _ | simp
 
 /-- The successful checked row ends with a control that names no copies. -/
-private theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
+theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
     {pre evs : List RowEvent} {ctl : Control P}
     (run : execRow r row.checkCopyNames s pre = .ok s' evs ctl) :
     ctl.outsideCopies = true := by

@@ -171,12 +171,9 @@ theorem Part.above {c : CellPlaces} {q : Place} {sub : Path} (h : c.Part q sub) 
   unfold Part at h
   unfold CellPlaces.above
   split at h
-  · rename_i one
-    rw [h.1, h.2, one]
+  · obtain ⟨rfl, rfl⟩ := h
     rfl
-  · rename_i e many
-    obtain ⟨n, _, rfl, rfl⟩ := h
-    rw [many]
+  · obtain ⟨n, _, rfl, rfl⟩ := h
     rfl
 
 /-- The path into a copy tells the part. -/
