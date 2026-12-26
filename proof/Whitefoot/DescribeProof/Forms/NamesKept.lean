@@ -245,9 +245,9 @@ theorem keepsNames_alternativeStep (st : State σ) (ts : List RefTarget) (x ref 
   obtain ⟨s, m⟩ := acc
   unfold StateProof.alternativeStep
   dsimp only
-  split
-  · exact .refl s
-  · exact keepsNames_addNode _ _ _ _
+  split <;> split <;> first
+    | exact .refl s
+    | exact keepsNames_addNode _ _ _ _
 
 theorem keepsNames_alternativeLength (x ref : String) (ts : List RefTarget) (isRange : Bool)
     (r : State σ × ReadMap) : KeepsNames r.1 (Extend.alternativeLength x ref ts isRange r).1 := by
@@ -432,10 +432,10 @@ theorem keepsNames_headerValues (derives : State σ → Obligation → Bool) (st
         have valued := read.trans (keepsNames_addValue _ b.value .own ty)
         have placed := (valued.trans (keepsNames_addNode _ b.ver (.ver (.value b.value)) ty)).trans
           (keepsNames_setRoot _ b.root b.ver)
-        have named := placed.trans (keepsNames_names _ ((b.name, b.root) :: List.filter (·.1 != b.name) _))
+        have named := fun names => placed.trans (keepsNames_names _ names)
         split
-        · exact (named.trans (keepsNames_addFact _ _ _ _ _ _)).trans (keepsNames_addFact _ _ _ _ _ _)
-        · exact named.trans (keepsNames_addFact _ _ _ _ _ _)
+        · exact ((named _).trans (keepsNames_addFact _ _ _ _ _ _)).trans (keepsNames_addFact _ _ _ _ _ _)
+        · exact (named _).trans (keepsNames_addFact _ _ _ _ _ _)
       · exact read
     · exact read
   · exact .refl _
