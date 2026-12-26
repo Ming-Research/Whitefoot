@@ -74,7 +74,7 @@ place below the array. `targetAt` compares the elements of a run as places of th
 array and not their order, which `sliceAt` and `rangeAt` fix as the run is formed. -/
 def elsewhere : Held → Held
   | .ref p ks => .ref (p.below [0]) ks
-  | .range b es ks => .range (b.below [0]) es ks
+  | .range b es ks => .range { b with path := b.path ++ [0] } es ks
   | h => h
 
 /-- What is wrong with a program: an act not taken, a live reference that does
