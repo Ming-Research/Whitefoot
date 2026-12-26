@@ -6,6 +6,11 @@ This change uses recorded gate runs to select a distribution. Wall time on
 each CPU model is checked in the ordinary merge gate and subsequent gate
 runs.
 
+The sections up to "The December rebalance" record the first distribution:
+three walk parts and four unit parts. The gate now runs two walk parts and
+five unit parts, and the unit durations come from the runs that section
+names.
+
 ## Corpus walks
 
 On the EPYC 7763, corpus walk 2 took 300, 294 and 289 s in runs
@@ -87,3 +92,106 @@ time. A crossing by unit 2 through 4 or a walk prompts reconsideration.
 A crossing by unit 1 concerns the shared corpus readers or the cold build.
 For each model with at least three observations, compare the medians of unit
 2 through 4 and unit 1 for context.
+
+## The December rebalance (item #2078)
+
+Six steps of the gate's test jobs read 20 to 38% slower on passed Linux jobs
+from 2026-12-24 00:00 UTC than before, by CPU model.
+
+### Why the steps grew
+
+The compiler did not get slower on the same input. One run each compared the
+compiler of `db42f3478` (2026-12-22) with that of `c47edade5` (2026-12-26
+UTC):
+checking the 3,384 `.wf` files of the old tree took 112.37 and 115.52 s
+([51872688352](https://github.com/Ming-Research/Whitefoot/actions/runs/51872688352),
+which also built `whitefootc` in 2 min 20 s and 2 min 57 s); over the old
+cases the conformance walk took 190.45 and 190.92 s and the receipt walk
+75.06 and 76.28 s
+([51876417016](https://github.com/Ming-Research/Whitefoot/actions/runs/51876417016);
+the new walk failed two cases whose required behaviour had changed). Over the
+same time `compiler/src` grew from 21.49 MB (`2ab15dd34`) to 26.28 MB
+(`c47edade5`), its `#[test]` count from 3,926 to 5,297 and the manifest from
+3,296 to 3,721 cases.
+
+| Step | Cause | From |
+|---|---|---|
+| `compiler/test-unit-shard` (+38%) | new unit tests: tests present in both periods summed 1,213 then 1,252 s, later tests add about 706 s (engine per-test times) | rising over 12-23, no single commit |
+| `check/unit-shard` (+30%) | the step above and the one below | as above |
+| `compiler/test-build-unit` (+24%) | more code to compile (the two compiler builds above) | 12-23 12:00 to 12-24 06:00 |
+| `compiler/test-corpus-rest` (+27%) | new tests add 72 s (draft maps 28.5, busy driver 24.5, parallel 13.2, other programs 1.8, conformance 4.2); tests in both periods 220 then 230 s | 12-23 evening: `ac5a5be0b` (PR1255), `c56283a93` (PR1272) |
+| `compiler/test-corpus-walk` (+21%) | the walk began to generate code for every accept case, a check added on purpose: on one runner, two rounds, 164.31 and 164.93 s before against 222.44 and 215.59 s after, 3,321 then 3,342 cases ([51884277065](https://github.com/Ming-Research/Whitefoot/actions/runs/51884277065)); cases and ledger entries then grew | `38a552b40` (PR1164), 12-22 |
+| `compiler/test-corpus-receipts` (+20%) | more and dearer accept cases; the old cases cost the same (above) | accumulating from 12-23, for example `e0ff08a2d`, `7456ff307`, `1aa6f7789` |
+
+The dates of the gradual steps are those of passed Linux gate jobs, as a
+ratio to each CPU model's mean before 12-24 in six-hour bins. Those steps are
+attributed by the added tests and cases, not by bisection.
+
+### What changed
+
+No check was removed. The growth is in what is checked, so the change spends
+the processors and machines differently.
+
+1. The walk judged one case at a time on a four-processor runner. It now
+   judges the manifest cases, the ledger entries and the ready lines on every
+   processor. On one runner, walk part 2 of 3 took 74.46 and 70.46 s serial
+   and 60.87 and 59.76 s with only the manifest cases in parallel
+   ([51878076158](https://github.com/Ming-Research/Whitefoot/actions/runs/51878076158)).
+2. A walk part is given up for a unit part: two walk parts and five unit
+   parts. The unit jobs were the slowest, and the walk parts were not. This
+   replaces "Keep four unit jobs" above.
+3. The list of slow unit tests and the repair group's starting cost were
+   refreshed. Each is the mean over the six full gate readings 34674, 34701,
+   34778, 34825, 34886 and 34972 (2026-12-26 UTC, works 1999, 2069, 2073,
+   1861, 1855 and 1882) of the engine's per-test times of the library's unit
+   tests; the list holds those of 2.5 s or more that are not readers, and
+   the repair group's cost is the mean of its tests' sum, 162.910 s. This
+   replaces run 50515497724 as the source.
+
+Unit part 1 still takes no test but its shared corpus readers. With twelve
+slow tests added, it took longer in every one of four rounds on one EPYC 7763
+runner: 155.5, 338.5, 149.8 and 160.5 s against 141.6, 133.9, 135.5 and
+133.3 s at level `s`, and 129.1, 122.5, 124.2 and 122.2 s against 117.4,
+110.3, 108.0 and 109.6 s at level 3
+([51894540277](https://github.com/Ming-Research/Whitefoot/actions/runs/51894540277)).
+The 338.5 s round is unexplained; its readers all took about 320 s.
+
+### The level of the other unit parts
+
+Level `s` builds the unit tests faster and runs them slower. The rule, fixed
+before the reading: every hosted unit part takes `s` if the largest build
+plus run over the five parts is at least 10 s lower than with parts 2 to 5 at
+level 3, by more than the repeat spread, and no part's tests run more than 25%
+slower. One EPYC 9V45 runner, two rounds, seconds
+([51899572313](https://github.com/Ming-Research/Whitefoot/actions/runs/51899572313)):
+
+| Part | Run at 3 | Run at `s` |
+|---|---:|---:|
+| 1/5 | 72.2, 78.3 | 85.2, 85.5 |
+| 2/5 | 90.6, 88.3 | 100.4, 105.7 |
+| 3/5 | 89.3, 90.4 | 100.2, 102.7 |
+| 4/5 | 84.0, 86.0 | 93.4, 96.2 |
+| 5/5 | 77.5, 80.9 | 85.2, 86.4 |
+
+The build took 180.5 s at 3 and 158.7 s at `s`. The largest build plus run
+was 271.1 and 270.9 s with only part 1 at `s`, and 259.1 and 264.4 s with all
+at `s`: 12.0 and 6.5 s lower, 8.6 s on the mean. That is under 10 s, so parts
+2 to 5 stay at level 3. Part 1 keeps `s`, which its own build plus run favours
+(243.9 and 244.1 s against 252.8 and 258.8 s).
+
+### Before and after
+
+The same run built main's parts (four unit parts, three walk parts) and the
+new ones. The largest build plus run over all unit and corpus jobs' parts fell
+from 307.9 and 306.7 s to 271.1 and 270.9 s. The largest new corpus part was
+219.9 s, so the walk parts are not what a merge waits for. Both sides judged
+4,031 manifest cases, 4,452 ledger entries and 151 ready lines, and ran 5,380
+unit tests.
+
+Run [51907756419](https://github.com/Ming-Research/Whitefoot/actions/runs/51907756419)
+ran each new part as its own hosted job after merging main. All passed, and
+the longest job took 418 s (unit 2 of 5, Xeon 8370C, 256 s of it the build).
+Over the eight full gates from `8f7e20a43` to `ae5e99760` (2026-12-26,
+02:15 to 05:42 UTC) the longest unit or corpus job took 329 to 465 s, so one
+run on mixed CPU models cannot show a difference of 36 s. The same run flipped one manifest expectation and one ledger target:
+walk part 2 failed and named both.
