@@ -1,3 +1,4 @@
+import Fixtures.EntryReturnInstances
 import Fixtures.GrownFactsTesting
 import Whitefoot.ConcurrencyProof.StorePut
 
@@ -6,20 +7,28 @@ import Whitefoot.ConcurrencyProof.StorePut
 
 One entry `writes(w.last)` covers every slot the callee's successive removals
 reach [WIN-2, EFF-2], and one entry `writes(w.next)` every slot its successive
-appends do. The state reads each as the one slot the part is at the call. This
-fixture records what follows from that (#1993):
+appends do. At a call that runs a body the state reads the one as every filled
+slot and the other as every free slot (`RowRegion.reached`); a call of an
+operation table row takes or fills the one slot the part names. #1993 made
+both this and the second correction below.
 
 - `Refilled`: `refill` takes both elements of a window and appends two others.
   The obligation of the conformance case
-  `range2-neg-call-last-covers-successive-removals-in-order` is derived after
-  the call, though the first element was replaced.
-- `Appended`: `grow` appends twice. The store after the call that
-  `ReturnsKeepStore` asks for does not exist: it holds the caller's old content
-  in the second slot (`CallReturned`), and what the callee left there
-  (`BodyKept.settled`).
-- `Vacated`: a call writes a part of an element and takes the element. The
-  values above the part cannot keep their shape, as `CallReturned` asks, and
-  the version after the call has no content.
+  `range2-neg-call-last-covers-successive-removals-in-order` is not derived
+  after the call. An append, and a removal by the table row, keep the first
+  element.
+- `Appended`: `grow` appends twice. A store with the call's places taken from
+  the one `grow` ended in is all `ReturnsKeepStore` asks for: it holds the
+  caller's content outside them (`CallReturned`) and reads as the callee left
+  it (`BodyKept.settled`). With the one slot `next` names at the call no store
+  does.
+- `Returns`: what `CallReturned` asks of the store, and the cover of the state
+  after the writes, for calls that append twice, take twice and append three
+  times, and take twice; and which caller's row covers such a call.
+- `Vacated`: a call writes a part of an element and takes the element. Above
+  the part only a value in no other written place keeps its shape
+  (`ancestorsKept`), and the version takes what the element became
+  (`takeShared`), in either order of the entries.
 -/
 
 namespace SuccessiveRowsTesting
@@ -29,19 +38,23 @@ open DerivedObligations (le)
 open DerivedObligationsTesting (eq all derived)
 open GrownFactsTesting (windows list)
 open StateCounter.CallValues (slots)
+open EntryReturnInstances (sameStore sameStore_eq takenFrom takenFrom_apart any_some)
 
 def part (w : String) : String × RowRegion := ("w", { path := [], selection := .window w })
 def length : String × RowRegion := ("w", { path := [], selection := .measure "len" })
 
-/-- Windows, and the rows of three functions of the source. `rewrite` writes
-every filled slot. -/
+/-- Windows, and the rows of functions of the source, beside those of the
+operation table. `rewrite` writes every filled slot, `drain` removes and
+`resize` declares the length alone. -/
 def calls : StateSetting :=
   { windows false with
     rowWrites := fun f => match f with
       | "refill" => [part "last", length, part "next"]
       | "grow" => [length, part "next"]
       | "rewrite" => [part "filled", length]
-      | _ => [] }
+      | "drain" => [part "last", length]
+      | "resize" => [length]
+      | _ => (windows false).rowWrites f }
 
 /-- The call `f(w: &v)`. -/
 def info (f : String) (post : List Rel) : CallInfo calls :=
@@ -58,7 +71,8 @@ def before : State calls :=
   (stateAtEntry calls
     { fn := "probe", ctx := {}, params := [("v", list, false)]
       contract := { params := ["v"], result := "result", ensures := []
-                    requires := [.rel (eq (len (n "v")) (lit 2)), all "a" (len (n "v")) (le (.index (n "v") (n "a")) (lit 7))] } }).applyAll
+                    requires := [.rel (eq (len (n "v")) (lit 2)),
+                      all "a" (len (n "v")) (le (.index (n "v") (n "a")) (lit 7))] } }).applyAll
     [.form "rv" "v" [] (T.ref list) none]
 def after (f : String) : State calls := callContinuation calls before (info f [eq (len (deref "w")) (lit 2)])
 def small (i : Int) : Stated := .rel (le (.index (n "v") (lit i)) (lit 7))
@@ -67,8 +81,13 @@ def small (i : Int) : Stated := .rel (le (.index (n "v") (lit i)) (lit 7))
 #guard derived (after "refill") (.rel (eq (len (n "v")) (lit 2)))
 #guard !derived (after "refill") (small 1)
 #guard !derived (after "rewrite") (small 0)
--- Wrong: the callee replaced this element too.
-#guard derived (after "refill") (small 0)
+-- The callee replaced this element too.
+#guard (after "refill").WellFormed && !derived (after "refill") (small 0)
+-- An append leaves the filled slots, however often the callee appends.
+#guard derived (after "grow") (small 0) && derived (after "grow") (small 1)
+-- The table row takes the last element alone.
+#guard derived (callContinuation calls before (info "take_back"
+  [eq (.add (len (deref "w")) (lit 1)) (.entry (len (deref "w")))])) (small 0)
 
 end Refilled
 
@@ -87,24 +106,42 @@ def stored (es : List Int) : Store := storeOf [("v", .owned (slots es 4))]
 def a1 : ArrivalAt calls :=
   { store := stored [7], entry := stored [7], history := [], took := fun _ => none, place := fun x => some (pl x) }
 def v : SValuation :=
-  { base := fun _ => some (slots [7] 4), own := fun _ => some (.owned (slots [7, 8, 9] 4)), took := fun _ => none, place := a1.place }
+  { base := fun _ => some (slots [7] 4), own := fun _ => some (.owned (slots [7, 8, 9] 4)), took := fun _ => none
+    place := a1.place }
 def places : List (String × Place) := callPlaces calls st call v a1.store
 def slot (k : Nat) : Place := (pl "v").below [Layout.slots, k]
 
 #guard st.WellFormed
 #guard after.WellFormed
 #guard call.formedIn st
-#guard places == [("v", (pl "v").below [Layout.len]), ("v", slot 1)]
+#guard places == [("v", (pl "v").below [Layout.len]), ("v", slot 1), ("v", slot 2), ("v", slot 3)]
+/-- The places with `next` read as the one slot it names at the call. -/
+def single : List (String × Place) := [("v", (pl "v").below [Layout.len]), ("v", slot 1)]
+def a2 : ArrivalAt calls := { a1 with store := stored [7, 8, 9] }
 
 theorem reads_window (a : ArrivalAt calls) (same : a.place = a1.place) : pl "v" ∈ coverPlaces calls after v a := by
   have at1 : pl "v" ∈ coverPlaces calls after v a1 := by decide +kernel
   unfold coverPlaces at at1 ⊢
   rwa [same]
 
-/-- No arrival after the call keeps every place apart from the call's written
-ones and reads as the store in which `grow` ended does. -/
+theorem taken : takenFrom a2.store (places.map (·.2)) a1.store = some a2.store := by
+  have h : ((takenFrom a2.store (places.map (·.2)) a1.store).any fun s => sameStore s a2.store) = true := by
+    decide +kernel
+  obtain ⟨s, e, h⟩ := any_some h
+  rw [e, sameStore_eq h]
+
+/-- The store `grow` ended in, with the caller's content at every place apart
+from the written ones, reads as `grow` left it. -/
+theorem store_kept : (∀ p, (∀ w ∈ places, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p) ∧
+    Untouched calls after v a2 { a2 with store := stored [7, 8, 9] } := by
+  refine ⟨fun p apart => takenFrom_apart taken fun q hq => ?_, by decide +kernel, fun _ _ _ _ => rfl⟩
+  obtain ⟨w, hw, e⟩ := List.mem_map.mp hq
+  exact e ▸ apart w hw
+
+/-- With the one slot alone, no arrival after the call keeps every place apart
+from the written ones and reads as the store in which `grow` ended does. -/
 theorem no_store (a2 : ArrivalAt calls) (same : a2.place = a1.place)
-    (outside : ∀ p, (∀ w ∈ places, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p)
+    (outside : ∀ p, (∀ w ∈ single, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p)
     (settled : Untouched calls after v a2 { a2 with store := stored [7, 8, 9] }) : False := by
   have whole := sameHeld_eq (List.all_eq_true.mp settled.1 _ (reads_window a2 same))
   have kept : a2.store.get? (slot 2) = a1.store.get? (slot 2) := outside _ (by decide +kernel)
@@ -116,6 +153,81 @@ theorem no_store (a2 : ArrivalAt calls) (same : a2.place = a1.place)
   exact absurd differ (by decide +kernel)
 
 end Appended
+
+/-! ## The store after a call, clause by clause -/
+
+/-- Every path to a part of a value, to a depth. -/
+def paths : Nat → Owned → List Path
+  | 0, _ => [[]]
+  | n + 1, w => [] :: w.partNumbers.flatMap fun i =>
+    [i] :: ((w.at? [i]).toList.flatMap fun x => (paths n x).map (i :: ·))
+
+/-- Whether a store after a call holds what it held at each place apart from
+the written ones: the places of `x`'s content before and after it. -/
+def framed (x : String) (old post : Owned) (written : List Place) (s t : Store) : Bool :=
+  ((paths 5 old ++ paths 5 post).map (pl x).below).all fun p =>
+    written.any (·.overlaps p) || sameHeld (t.get? p) (s.get? p)
+
+namespace Returns
+
+open StateCounter.CallWriteGaps (returned)
+
+/-- A caller that names the window by a parameter and declares the row of
+`f`. -/
+def within (f : String) : State calls :=
+  stateAtEntry calls
+    { fn := f, ctx := { params := [("w", T.ref list)], written := ["w"] }, params := [("w", T.ref list, true)]
+      contract := { params := ["w"], result := "result", ensures := [], requires := [] } }
+def storage (es : List Int) : Store := storeOf [("v", .owned (slots es 4)), ("w", .ref (pl "v"))]
+/-- The arrival at a call, whose root `w^` is the window `v`. -/
+def at_ (entry es : List Int) : ArrivalAt calls :=
+  { store := storage es, entry := storage entry, history := [rootOf "w"], took := fun _ => none
+    place := fun x => some (pl (if x == "w^" then "v" else x)) }
+def valuation (old post : List Int) : SValuation :=
+  { base := fun _ => some (slots old 4)
+    own := fun x => if x.startsWith "call write" then some (.owned (slots post 4)) else none
+    took := fun _ => none, place := (at_ old old).place }
+/-- The call from a function that owns the window, and from one it is a
+parameter of. -/
+def own (f : String) : CallInfo calls := info f []
+def passed (f : String) : CallInfo calls := { info f [] with refs := [("w", "&w")] }
+
+/-- Whether a call of `f` that found the elements `old` and left `post` meets
+each clause of `CallReturned` on the store, and the state after its writes
+covers the arrival. -/
+def meets (st : State calls) (i : CallInfo calls) (old post : List Int) : Bool :=
+  let (v, a, a') := (valuation old post, at_ old old, at_ old post)
+  let written := (callPlaces calls st i v a.store).map (·.2)
+  !written.isEmpty && returned st i v a a' && framed "v" (slots old 4) (slots post 4) written a.store a'.store &&
+    callCompared calls st i v a.store
+      [{ name := "w", root := rootOf "w", held := .ref (pl "v"), ty := T.ref list }] &&
+    StateCounter.WriteGaps.coveredBy (callWritten calls st i) a' v
+
+#guard meets Appended.st (own "grow") [7] [7, 8, 9]
+#guard meets Appended.st (own "refill") [7, 8] [9, 9, 9]
+#guard meets Appended.st (own "drain") [7, 8] []
+#guard [("grow", [7], [7, 8, 9]), ("refill", [7, 8], [9, 9, 9]), ("drain", [7, 8], [])].all fun (f, old, post) =>
+  meets (within f) (passed f) old post
+-- A change the callee does not declare: of an element where it appends, and of
+-- free slots where it removes.
+#guard !meets Appended.st (own "grow") [7] [6, 8, 9] && !meets Appended.st (own "drain") [7] [7, 8]
+#guard !meets Appended.st (own "resize") [7] [7, 8, 9] && !meets Appended.st (own "resize") [7, 8] []
+
+/-- Whether the caller's row covers each place a call of `f` writes. -/
+def attributed (caller f : String) (old : List Int) : List Bool :=
+  let (st, a) := (within caller, at_ old old)
+  (callPlaces calls st (passed f) (valuation old old) a.store).map fun (r, p) => attributedWrite st a r p
+
+-- The length and the three free slots, and the two filled slots and the length.
+#guard attributed "grow" "grow" [7] == [true, true, true, true]
+#guard attributed "drain" "drain" [7, 8] == [true, true, true]
+#guard attributed "resize" "grow" [7] == [true, false, false, false]
+#guard attributed "resize" "drain" [7, 8] == [false, false, true]
+-- The function's own write reaches the slot its part names and no other.
+#guard let (st, a) := (within "grow", at_ [7] [7])
+  [1, 2].map (fun k => attributedWrite st a "w^" (Appended.slot k) true) == [true, false]
+
+end Returns
 
 /-! ## A written part of an element that the call takes
 
@@ -131,40 +243,34 @@ open StateCounter.CallWriteGaps.Within (last inner ty old)
 
 def len : String × RowRegion := ("p", { path := [], selection := .measure "len" })
 def rows : List (String × RowRegion) := [last, len, inner]
-def gone : Owned := .agg false 0 (Parts.ofList [some (u 0), none])
-def st : State (layout rows) := caller rows old ty 0 1
-def info : CallInfo (layout rows) := StateCounter.CallWriteGaps.info rows ty
-def a : ArrivalAt (layout rows) := arrival old
-def a' (post : Owned) : ArrivalAt (layout rows) := StateCounter.CallWriteGaps.after old post
-def covers (post : Owned) : Bool :=
-  WriteGaps.coveredBy (callWritten (layout rows) st info) (a' post)
+/-- The window without its element, the shape of the window itself being
+`tag`. -/
+def gone (tag : Nat := 0) : Owned := .agg false tag (Parts.ofList [some (u 0), none])
+def st (rows : List (String × RowRegion)) : State (layout rows) := caller rows old ty 0 1
+def info (rows : List (String × RowRegion)) : CallInfo (layout rows) := StateCounter.CallWriteGaps.info rows ty
+def a {rows : List (String × RowRegion)} : ArrivalAt (layout rows) := arrival old
+def a' {rows : List (String × RowRegion)} (post : Owned) : ArrivalAt (layout rows) := StateCounter.CallWriteGaps.after old post
+def written (rows : List (String × RowRegion)) : List (String × Place) :=
+  callPlaces (layout rows) (st rows) (info rows) values (a (rows := rows)).store
+def meets (rows : List (String × RowRegion)) (post : Owned) : Bool :=
+  returned (st rows) (info rows) values a (a' post) &&
+    framed "xs" old post ((written rows).map (·.2)) (a (rows := rows)).store (a' (rows := rows) post).store &&
+    callCompared (layout rows) (st rows) (info rows) values (a (rows := rows)).store (params ty 0 1)
+def covers (rows : List (String × RowRegion)) (post : Owned) : Bool :=
+  WriteGaps.coveredBy (callWritten (layout rows) (st rows) (info rows)) (a' post)
     (values.supply ((List.range 3).map fun k => (s!"call write {k}#0", some (.owned post))))
-def places : List Place := (placesOf st info values a).flatMap (·.getD [])
 
-#guard callCompared (layout rows) st info values a.store (params ty 0 1)
-#guard places == [(pl "xs").below [1], (pl "xs").below [0], (pl "xs").below [1, 2]]
--- With the element still there both hold.
-#guard returned st info values a (a' StateCounter.CallWriteGaps.Within.post) && covers StateCounter.CallWriteGaps.Within.post
--- Wrong: a lawful end of the callee meets neither.
-#guard !returned st info values a (a' gone)
-#guard !covers gone
-
-/-- `ancestorsKept` of the values that lie in no written place. -/
-def keptBeside (s t : Store) (q : Place) : Bool :=
-  (List.range q.path.length).all fun i =>
-    let p : Place := ⟨q.root, q.path.take i⟩
-    places.any (·.covers p) ||
-      match s.get? p, t.get? p with
-      | some (.owned (.agg h tag ps)), some (.owned (.agg k tag' qs)) => h == k && tag == tag' && ps.length == qs.length
-      | _, _ => false
-def overlaid (order : List Place) (post : Owned) : Owned := (order.map (·.path)).foldl (takeFrom post) old
-
--- What the correction makes of it, in either order of the places.
-#guard places.all fun q => keptBeside a.store (a' gone).store q
-#guard !places.all fun q => ancestorsKept a.store (a' gone).store q
-#guard overlaid places gone == gone && overlaid places.reverse gone == gone
--- A shape that changes in no written place is still refused.
-#guard !keptBeside a.store (storeOf [("xs", .owned (.agg false 1 (Parts.ofList [some (u 0), none])))]) ((pl "xs").below [0])
+#guard written rows == [("xs", (pl "xs").below [1]), ("xs", (pl "xs").below [0]), ("xs", (pl "xs").below [1, 2])]
+-- The callee takes the element, or leaves it.
+#guard [rows, rows.reverse].all fun rows => [gone, CallWriteGaps.Within.post].all fun post =>
+  meets rows post && covers rows post
+-- The window lies in no written place, so its shape stays.
+#guard [rows, rows.reverse].all fun rows => !meets rows (gone 1)
+#guard (written rows).all fun w =>
+  ancestorsKept (written rows) (a (rows := rows)).store (a' (rows := rows) gone).store w &&
+    !ancestorsKept (written rows) (a (rows := rows)).store (a' (rows := rows) (gone 1)).store w
+-- Where the row does not write the element, the call has to leave it.
+#guard !meets [len, inner] gone
 
 end Vacated
 

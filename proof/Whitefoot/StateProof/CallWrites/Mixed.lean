@@ -9,8 +9,10 @@ places of an entry of a call's row, one after another. `Mixed` says what the
 version is then, whatever the order: the input at and below the places, the
 version before the call beside them, and the shapes of that version above
 them. `takeParts_mixed` proves it of one entry, over what the entries before
-it left, where the version and the input have aggregates of one shape above
-each place (`Takes`).
+it left. A place lies where the version and the input have aggregates of one
+shape above it (`Takes`), or below another written place, where they need not
+(`Due`): the call then left that other place absent or of another shape, and
+what is below it is the input's too (`taken_at`).
 -/
 
 namespace Kernel
@@ -127,15 +129,68 @@ theorem content_ext {A B : Option Owned} (h : ∀ x : Path, (A.bind fun w => w.a
 
 /-! ## Taking one part -/
 
+theorem prefix_antisymm {x y : Path} (h : x <+: y) (h' : y <+: x) : x = y :=
+  h.eq_of_length (Nat.le_antisymm h.length_le h'.length_le)
+
 /-- A part can be taken at the path `q`: the version and the input have
 aggregates of one shape above it, and the version has the part. -/
 structure Takes (w p : Owned) (q : Path) : Prop where
   above : ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some p) y ∧ (shapeAt (some w) y).join.isSome = true
   part : q ≠ [] → (w.setAt q none).isSome = true
 
-/-- `m` is `w` with the parts at the paths of `Q` taken from `p`. -/
+theorem Takes.whole (w p : Owned) : Takes w p [] :=
+  ⟨fun _ hy hne => absurd (List.prefix_nil.1 hy) hne, fun h => absurd rfl h⟩
+
+theorem takes_of_alike {w s : Owned} {q : Path} (h : writesAlike w s q = true) : Takes w s q := by
+  unfold writesAlike at h
+  rw [Bool.and_eq_true] at h
+  refine ⟨fun y hy hne => ?_, fun hq => ?_⟩
+  · have hlt : y.length < q.length := by
+      rcases Nat.lt_or_ge y.length q.length with h1 | h1
+      · exact h1
+      · exact absurd (hy.eq_of_length (Nat.le_antisymm hy.length_le h1)) hne
+    have h1 : (shapeAt (some w) (q.take y.length) == shapeAt (some s) (q.take y.length) &&
+        (shapeAt (some w) (q.take y.length)).join.isSome) = true :=
+      List.all_eq_true.1 h.1 y.length (List.mem_range.2 hlt)
+    rw [← List.prefix_iff_eq_take.1 hy, Bool.and_eq_true, beq_iff_eq] at h1
+    exact h1
+  · rcases Bool.or_eq_true_iff.1 h.2 with h1 | h1
+    · exact absurd (List.isEmpty_iff.1 h1) hq
+    · exact h1
+
+theorem Takes.alike {w s : Owned} {q : Path} (T : Takes w s q) : writesAlike w s q = true := by
+  unfold writesAlike
+  rw [Bool.and_eq_true]
+  refine ⟨List.all_eq_true.2 fun i hi => ?_, ?_⟩
+  · have hlt := List.mem_range.1 hi
+    have h1 := T.above (q.take i) (List.take_prefix i q) fun he => by
+      have h2 := congrArg List.length he
+      rw [List.length_take] at h2
+      omega
+    show (shapeAt (some w) (q.take i) == shapeAt (some s) (q.take i) && (shapeAt (some w) (q.take i)).join.isSome) = true
+    rw [Bool.and_eq_true, beq_iff_eq]
+    exact h1
+  · cases q with
+    | nil => rfl
+    | cons k rest => exact T.part (List.cons_ne_nil _ _)
+
+/-- A part can be taken wherever a part below it can. -/
+theorem Takes.upper {w p : Owned} {q q0 : Path} (T : Takes w p q) (h : q0 <+: q) (hne : q0 ≠ q) : Takes w p q0 := by
+  refine ⟨fun y hy _ => T.above y (hy.trans h) fun he => hne (prefix_antisymm h (he ▸ hy)), fun h0 => ?_⟩
+  have h1 := (T.above q0 h hne).2
+  rw [shapeAt_some] at h1
+  cases hc : w.at? q0 with
+  | none =>
+    rw [hc] at h1
+    cases h1
+  | some c => exact setAt_of_at h0 hc
+
+/-- `m` is `w` with the parts at the paths of `Q` taken from `p`. A path with
+no aggregates of one shape above it in `w` and `p` lies below another path of
+`Q` in the calls this is used for (`Due`), and the claim is made of that
+one. -/
 structure Mixed (Q : Path → Prop) (w p m : Owned) : Prop where
-  under : ∀ q x : Path, Q q → q <+: x → m.at? x = p.at? x
+  under : ∀ q x : Path, Q q → Takes w p q → q <+: x → m.at? x = p.at? x
   above : ∀ x : Path, (∀ q, Q q → ¬ q <+: x) → shapeAt (some m) x = shapeAt (some w) x
   beside : ∀ x : Path, (∀ q, Q q → ¬ q <+: x ∧ ¬ x <+: q) → m.at? x = w.at? x
 
@@ -144,7 +199,7 @@ theorem Mixed.start (w p : Owned) : Mixed (fun _ => False) w p w :=
 
 theorem Mixed.congr {Q Q' : Path → Prop} {w p m : Owned} (h : Mixed Q w p m) (he : ∀ x, Q x ↔ Q' x) :
     Mixed Q' w p m :=
-  ⟨fun q x hq hx => h.under q x ((he q).2 hq) hx, fun x hx => h.above x fun q hq => hx q ((he q).1 hq),
+  ⟨fun q x hq ht hx => h.under q x ((he q).2 hq) ht hx, fun x hx => h.above x fun q hq => hx q ((he q).1 hq),
     fun x hx => h.beside x fun q hq => hx q ((he q).1 hq)⟩
 
 /-- With no part taken, the version is as it was. -/
@@ -219,41 +274,93 @@ theorem setAt_self {a b : Owned} {q : Path} (h : a.setAt q (a.at? q) = some b)
         exact Or.inr ⟨hs, by rw [hs]; exact ha x hx' hne⟩
       · exact Or.inl (h2 x hx hx')
 
-/-- One part more taken. -/
-theorem take_mixed {Q : Path → Prop} {w p m : Owned} {q : Path} (M : Mixed Q w p m) (T : Takes w p q) :
-    ∃ m', p.takePart q m = some m' ∧ Mixed (fun x => Q x ∨ x = q) w p m' := by
-  cases q with
-  | nil =>
-    refine ⟨p, rfl, fun _ _ _ _ => rfl, fun x h => ?_, fun x h => ?_⟩
-    · exact absurd List.nil_prefix (h [] (Or.inr rfl))
-    · exact absurd List.nil_prefix (h [] (Or.inr rfl)).1
-  | cons k rest =>
-    have hne : k :: rest ≠ [] := List.cons_ne_nil _ _
-    obtain ⟨q', i, hq⟩ := snoc_of_ne hne
-    have hq' : q' <+: k :: rest := ⟨[i], hq.symm⟩
-    have hq'ne : q' ≠ k :: rest := by
+/-- A part the version before the call could be given can still be taken once
+others were. -/
+theorem Mixed.takes {Q : Path → Prop} {w p m : Owned} {q : Path} (M : Mixed Q w p m) (T : Takes w p q) :
+    Takes m p q := by
+  have habove : ∀ y : Path, y <+: q → y ≠ q → shapeAt (some m) y = shapeAt (some w) y := by
+    intro y hy hyne
+    by_cases hcov : ∃ q0, Q q0 ∧ q0 <+: y
+    · obtain ⟨q0, h2, h3⟩ := hcov
+      have T0 := T.upper (h3.trans hy) fun he => hyne (prefix_antisymm hy (he ▸ h3))
+      rw [shapeAt_some, M.under q0 y h2 T0 h3, ← shapeAt_some]
+      exact (T.above y hy hyne).1.symm
+    · exact M.above y fun q0 h2 h3 => hcov ⟨q0, h2, h3⟩
+  refine ⟨fun y hy hyne => ?_, fun hne => ?_⟩
+  · rw [habove y hy hyne]
+    exact T.above y hy hyne
+  · obtain ⟨q', i, hq⟩ := snoc_of_ne hne
+    have hq' : q' <+: q := ⟨[i], hq.symm⟩
+    have hq'ne : q' ≠ q := by
       intro he
       have h1 := congrArg List.length hq
       rw [← he, List.length_append, List.length_singleton] at h1
       omega
-    have habove : ∀ y : Path, y <+: k :: rest → y ≠ k :: rest → shapeAt (some m) y = shapeAt (some w) y := by
-      intro y hy hyne
-      by_cases hcov : ∃ q0, Q q0 ∧ q0 <+: y
-      · obtain ⟨q0, h2, h3⟩ := hcov
-        rw [shapeAt_some, M.under q0 y h2 h3, ← shapeAt_some]
-        exact (T.above y hy hyne).1.symm
-      · exact M.above y fun q0 h2 h3 => hcov ⟨q0, h2, h3⟩
+    have h1 := T.part hne
+    have hs := habove q' hq' hq'ne
+    have hw := (T.above q' hq' hq'ne).2
+    rw [hq] at h1 ⊢
+    obtain ⟨c, hc, hi⟩ := (setAt_isSome q' w i none).1 h1
+    rw [shapeAt_some, shapeAt_some, hc, Option.map_some] at hs
+    rw [shapeAt_some, hc] at hw
+    obtain ⟨c', hc', hsc⟩ := Option.map_eq_some_iff.1 hs
+    exact (setAt_isSome q' m i _).2 ⟨c', hc', setAt_shaped hsc.symm hw hi⟩
+
+/-- A part taken, or left where it is no place of the input. -/
+theorem takeShared_cases (p m : Owned) (k : Nat) (rest : Path) :
+    (takeShared p m (k :: rest) = m ∧ ¬ Takes m p (k :: rest)) ∨
+      ∃ m', takeShared p m (k :: rest) = m' ∧ m.setAt (k :: rest) (p.at? (k :: rest)) = some m' ∧
+        Takes m p (k :: rest) := by
+  unfold takeShared
+  cases hG : writesAlike m p (k :: rest) with
+  | false =>
+    refine Or.inl ⟨rfl, fun T => ?_⟩
+    rw [T.alike] at hG
+    cases hG
+  | true =>
+    have T := takes_of_alike hG
     have hset : (m.setAt (k :: rest) (p.at? (k :: rest))).isSome = true := by
-      have h1 := T.part hne
-      rw [hq] at h1 ⊢
-      obtain ⟨c, hc, hi⟩ := (setAt_isSome q' w i none).1 h1
-      have hs := habove q' hq' hq'ne
+      have h1 := T.part (List.cons_ne_nil _ _)
+      obtain ⟨q', i, hq⟩ := snoc_of_ne (List.cons_ne_nil k rest)
+      have hq' : q' <+: k :: rest := ⟨[i], hq.symm⟩
+      have hq'ne : q' ≠ k :: rest := by
+        intro he
+        have h2 := congrArg List.length hq
+        rw [← he, List.length_append, List.length_singleton] at h2
+        omega
       have hw := (T.above q' hq' hq'ne).2
-      rw [shapeAt_some, shapeAt_some, hc, Option.map_some] at hs
+      rw [hq] at h1 ⊢
+      obtain ⟨c, hc, hi⟩ := (setAt_isSome q' m i none).1 h1
       rw [shapeAt_some, hc] at hw
-      obtain ⟨c', hc', hsc⟩ := Option.map_eq_some_iff.1 hs
-      exact (setAt_isSome q' m i _).2 ⟨c', hc', setAt_shaped hsc.symm hw hi⟩
+      exact (setAt_isSome q' m i _).2 ⟨c, hc, setAt_shaped rfl hw hi⟩
     obtain ⟨m', hm'⟩ := Option.isSome_iff_exists.1 hset
+    refine Or.inr ⟨m', ?_, hm', T⟩
+    show (m.setAt (k :: rest) (p.at? (k :: rest))).getD m = m'
+    rw [hm']
+    rfl
+
+/-- One part more taken. -/
+theorem take_mixed {Q : Path → Prop} {w p m : Owned} (M : Mixed Q w p m) (q : Path) :
+    Mixed (fun x => Q x ∨ x = q) w p (takeShared p m q) := by
+  cases q with
+  | nil =>
+    have he : takeShared p m [] = p := by
+      unfold takeShared
+      rw [(Takes.whole m p).alike]
+      rfl
+    rw [he]
+    refine ⟨fun _ _ _ _ _ => rfl, fun x h => ?_, fun x h => ?_⟩
+    · exact absurd List.nil_prefix (h [] (Or.inr rfl))
+    · exact absurd List.nil_prefix (h [] (Or.inr rfl)).1
+  | cons k rest =>
+    rcases takeShared_cases p m k rest with ⟨he, hno⟩ | ⟨m', he, hm', T⟩
+    · rw [he]
+      refine ⟨fun q1 x h1 T1 hp => ?_, fun x h => M.above x fun q1 h1 => h q1 (Or.inl h1),
+        fun x h => M.beside x fun q1 h1 => h q1 (Or.inl h1)⟩
+      rcases h1 with h1 | rfl
+      · exact M.under q1 x h1 T1 hp
+      · exact absurd (M.takes T1) hno
+    rw [he]
     obtain ⟨r1, r2⟩ := setAt_reads rest k m m' _ hm'
     have below : ∀ x : Path, (k :: rest) <+: x → m'.at? x = p.at? x := by
       rintro x ⟨r, rfl⟩
@@ -263,17 +370,17 @@ theorem take_mixed {Q : Path → Prop} {w p m : Owned} {q : Path} (M : Mixed Q w
       by_cases hx' : x <+: (k :: rest)
       · exact setAt_shape_above hm' hx' fun he => hx (he ▸ List.prefix_refl _)
       · rw [shapeAt_some, shapeAt_some, r2 x hx hx']
-    refine ⟨m', hm', ?_, fun x h => ?_, fun x h => ?_⟩
-    · intro q1 x h1 hp
+    refine ⟨?_, fun x h => ?_, fun x h => ?_⟩
+    · intro q1 x h1 T1 hp
       rcases h1 with h1 | rfl
       · by_cases hx : (k :: rest) <+: x
         · exact below x hx
         · by_cases hx' : x <+: (k :: rest)
-          · rw [← M.under q1 _ h1 (hp.trans hx')] at hm'
-            rw [setAt_self hm' fun y hy hyne => by rw [habove y hy hyne]; exact (T.above y hy hyne).2]
-            exact M.under q1 x h1 hp
+          · rw [← M.under q1 _ h1 T1 (hp.trans hx')] at hm'
+            rw [setAt_self hm' fun y hy hyne => (T.above y hy hyne).2]
+            exact M.under q1 x h1 T1 hp
           · rw [r2 x hx hx']
-            exact M.under q1 x h1 hp
+            exact M.under q1 x h1 T1 hp
       · exact below x hp
     · rw [shape x (h _ (Or.inr rfl))]
       exact M.above x fun q1 h1 => h q1 (Or.inl h1)
@@ -283,19 +390,16 @@ theorem take_mixed {Q : Path → Prop} {w p m : Owned} {q : Path} (M : Mixed Q w
 
 /-- The parts at the places of one entry, each at its path. -/
 theorem takeParts_mixed {w p : Owned} (f : Place → Option Path) : ∀ (ps : List Place) {Q : Path → Prop} {m : Owned},
-    Mixed Q w p m → (∀ z ∈ ps, ∃ q, f z = some q ∧ Takes w p q) →
-    ∃ m', ps.foldlM (fun (acc : Owned) z => (f z).bind (p.takePart · acc)) m = some m' ∧
+    Mixed Q w p m → (∀ z ∈ ps, ∃ q, f z = some q) →
+    ∃ m', ps.foldlM (fun (acc : Owned) z => (f z).map (takeShared p acc)) m = some m' ∧
       Mixed (fun x => Q x ∨ ∃ z ∈ ps, f z = some x) w p m'
   | [], Q, m, M, _ => ⟨m, rfl, M.congr fun x => ⟨Or.inl, fun h => h.elim id fun ⟨_, h, _⟩ => nomatch h⟩⟩
   | z :: ps, Q, m, M, h => by
-    obtain ⟨q, hq, T⟩ := h z List.mem_cons_self
-    obtain ⟨m1, h1, M1⟩ := take_mixed M T
-    obtain ⟨m2, h2, M2⟩ := takeParts_mixed f ps M1 fun y hy => h y (List.mem_cons_of_mem _ hy)
+    obtain ⟨q, hq⟩ := h z List.mem_cons_self
+    obtain ⟨m2, h2, M2⟩ := takeParts_mixed f ps (take_mixed M q) fun y hy => h y (List.mem_cons_of_mem _ hy)
     refine ⟨m2, ?_, M2.congr fun x => ⟨?_, ?_⟩⟩
-    · show ((f z).bind fun q => p.takePart q m).bind _ = _
+    · show ((f z).map (takeShared p m)).bind _ = _
       rw [hq]
-      show (p.takePart q m).bind _ = _
-      rw [h1]
       exact h2
     · rintro ((h3 | rfl) | ⟨y, hy, h3⟩)
       · exact Or.inl h3
@@ -307,6 +411,48 @@ theorem takeParts_mixed {w p : Owned} (f : Place → Option Path) : ∀ (ps : Li
         · rw [hq] at h3
           exact Or.inl (Or.inr (Option.some.inj h3).symm)
         · exact Or.inr ⟨y, hy, h3⟩
+
+/-! ## The outermost written paths -/
+
+/-- The part at `q` can be taken where no other path of `F` is above it. -/
+def Due (F : Path → Prop) (w p : Owned) (q : Path) : Prop :=
+  (∀ q', F q' → q' <+: q → q' = q) → Takes w p q
+
+/-- Every path of `Q` lies at or below one no other path of `Q` is above. -/
+theorem outermost {Q : Path → Prop} : ∀ (n : Nat) (q : Path), q.length ≤ n → Q q →
+    ∃ q', Q q' ∧ q' <+: q ∧ ∀ q'', Q q'' → q'' <+: q' → q'' = q' := by
+  intro n
+  induction n with
+  | zero =>
+    intro q hn hq
+    have h0 : q = [] := List.length_eq_zero_iff.1 (Nat.le_zero.1 hn)
+    subst h0
+    exact ⟨[], hq, List.prefix_refl _, fun _ _ h => List.prefix_nil.1 h⟩
+  | succ n ih =>
+    intro q hn hq
+    by_cases h : ∃ q', Q q' ∧ q' <+: q ∧ q' ≠ q
+    · obtain ⟨q', h1, h2, h3⟩ := h
+      have hlt : q'.length < q.length := by
+        rcases Nat.lt_or_ge q'.length q.length with h4 | h4
+        · exact h4
+        · exact absurd (h2.eq_of_length (Nat.le_antisymm h2.length_le h4)) h3
+      obtain ⟨q0, h4, h5, h6⟩ := ih q' (by omega) h1
+      exact ⟨q0, h4, h5.trans h2, h6⟩
+    · exact ⟨q, hq, List.prefix_refl _, fun q' h1 h2 => Classical.byContradiction fun h3 => h ⟨q', h1, h2, h3⟩⟩
+
+theorem taken_at {Q : Path → Prop} {w p : Owned} (T : ∀ q, Q q → Due Q w p q) {q : Path} (hq : Q q) :
+    ∃ q', Q q' ∧ q' <+: q ∧ Takes w p q' := by
+  obtain ⟨q', h1, h2, h3⟩ := outermost q.length q (Nat.le_refl _) hq
+  exact ⟨q', h1, h2, T q' h1 h3⟩
+
+/-- Above a written path, where no written path is, the version before the
+call and the input have aggregates of one shape. -/
+theorem shape_over {Q : Path → Prop} {w p : Owned} (T : ∀ q, Q q → Due Q w p q) {q y : Path} (hq : Q q)
+    (hy : y <+: q) (hno : ∀ q', Q q' → ¬ q' <+: y) :
+    shapeAt (some w) y = shapeAt (some p) y ∧ (shapeAt (some w) y).join.isSome = true := by
+  obtain ⟨q', h1, h2, h3⟩ := taken_at T hq
+  exact h3.above y ((List.prefix_or_prefix_of_prefix hy h2).resolve_right (hno q' h1)) fun he =>
+    hno q' h1 (he ▸ List.prefix_refl _)
 
 end CallWrites
 end StateProof

@@ -864,7 +864,7 @@ theorem changed_leaf (laws : StateLaws σ) (hL : L.Nodup) {path : SPath} {p : Li
 /-- The parts an entry takes from a call's content. -/
 theorem fold_changed {P : Path → Prop} {at_ : Place → Option Path} {post : Owned} :
     ∀ (ps : List Place) (o w : Owned), (∀ x ∈ ps, ∃ p, at_ x = some p ∧ P p) →
-      ps.foldlM (fun (acc : Owned) x => (at_ x).bind (post.takePart · acc)) o = some w → Changed P o w
+      ps.foldlM (fun (acc : Owned) x => (at_ x).map (takeShared post acc)) o = some w → Changed P o w
   | [], o, w, _, h => by
     rw [List.foldlM_nil] at h
     cases (Option.some.inj h)
@@ -874,14 +874,29 @@ theorem fold_changed {P : Path → Prop} {at_ : Place → Option Path} {post : O
     obtain ⟨o1, h3, h4⟩ := rel_bind_some h
     have hrest := fold_changed ps o1 w (fun y hy => hx y (List.mem_cons_of_mem _ hy)) h4
     obtain ⟨p, hp, hP⟩ := hx x List.mem_cons_self
-    have h5 : (at_ x).bind (post.takePart · o) = some o1 := h3
+    have h5 : (at_ x).map (takeShared post o) = some o1 := h3
     rw [hp] at h5
-    have h6 : (if p.isEmpty then some post else o.setAt p (post.at? p)) = some o1 := h5
-    by_cases he : p = []
-    · subst he
-      exact .whole hP hrest
-    · rw [ite_eq_right fun h => he (List.isEmpty_iff.1 h)] at h6
-      exact .set hP he h6 hrest
+    have h6 : takeShared post o p = o1 := Option.some.inj h5
+    unfold takeShared at h6
+    split at h6
+    · by_cases he : p = []
+      · subst he
+        exact .whole hP hrest
+      · have h7 : post.takePart p o = o.setAt p (post.at? p) := by
+          unfold Owned.takePart
+          rw [ite_eq_right fun h => he (List.isEmpty_iff.1 h)]
+        rw [h7] at h6
+        cases hs : o.setAt p (post.at? p) with
+        | none =>
+          rw [hs] at h6
+          rw [show o = o1 from h6]
+          exact hrest
+        | some m =>
+          rw [hs] at h6
+          rw [show m = o1 from h6] at hs
+          exact .set hP he hs hrest
+    · rw [h6]
+      exact hrest
 
 /-! ## A loop header's overlay -/
 
