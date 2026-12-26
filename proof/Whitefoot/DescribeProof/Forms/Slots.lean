@@ -139,6 +139,7 @@ theorem past_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
     refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], [], [], [x], a, held, {
       acts, along, places
       early := fun _ mem => (within.leaves mem).elim
+      leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       bound := fun _ h => by simp at h
       extras := fun _ h => by cases h
       leads := .inl ⟨.inl rfl, rfl⟩

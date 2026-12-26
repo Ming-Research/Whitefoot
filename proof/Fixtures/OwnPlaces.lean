@@ -5,8 +5,9 @@ import Fixtures.OverlapStates
 # The roots placed in the bindings of the activation that reads them
 
 `OthersKeep.placed` (`Whitefoot/DescribeStatements.lean`) says that a root of a
-state that is placed in a binding of its own activation is that binding. The
-runs here are those where another binding might have been read for one:
+state that is placed in a binding of its own activation, or where the store
+holds a reference, is that binding. The runs here are those where another
+binding might have been read for one:
 
 - a function assigns its reference parameter, and the parameter then refers to
   a binding of the function's own, while the referent's root stays in the state;
@@ -23,13 +24,15 @@ namespace OwnPlacesProbe
 open Kernel Fixture DeclaredPlaces
 
 /-- What one root of a state at an arrival has: whether its place is outside
-the bindings of the activation it is read in, and whether the statement holds. -/
+the bindings of the activation it is read in, whether the store holds a
+reference there, and whether the statement holds. -/
 structure Placed where
   fn : String
   pos : SPos
   phase : Nat
   root : String
   outside : Bool
+  refers : Bool
   holds : Bool
   deriving BEq, Repr
 
@@ -44,13 +47,14 @@ def placed {σ : StateSetting} (F : FactsSpec σ) (ms : List (Machine SourcePt))
       let first := (r.map (·.entry)).getD m.store
       let place := placesAt (entry first m.store) ((r.map (·.opened)).getD []) f.readAct F.referent
       match stateAt F.sym F.derives (SPt.of f.point) with
-      | none => [{ fn := f.point.fn, pos := f.point.pos, phase := f.point.phase, root := "no state", outside := false, holds := false }]
+      | none => [{ fn := f.point.fn, pos := f.point.pos, phase := f.point.phase, root := "no state", outside := false, refers := false, holds := false }]
       | some st => st.roots.filterMap fun (x, _) => (place x).map fun p =>
           let own := match p.root with
             | .binding act _ => act == f.readAct
             | _ => false
-          { fn := f.point.fn, pos := f.point.pos, phase := f.point.phase, root := x, outside := !own
-            holds := !own || p == Place.binding f.readAct x }
+          let refers := (m.store.get? p).any fun h => !h.targets.isNone
+          { fn := f.point.fn, pos := f.point.pos, phase := f.point.phase, root := x, outside := !own, refers
+            holds := !own && !refers || p == Place.binding f.readAct x }
 
 /-- The same of the run of a program's `main`. -/
 def placedOf (text : String) (entry : Store → Store → Store := fun first _ => first) : List Placed :=
@@ -80,6 +84,12 @@ def referentAfter (p : Placed) : Bool := p.fn == "rebind" && p.pos == [4] && p.r
 #eval check "a parameter assigned" (placedOf rebound) referentAfter
 -- Read where the parameter refers to now, the referent is another binding.
 #guard (placedOf rebound (entry := fun _ now => now)).any fun p => p.pos == [4] && p.root == referentName "slot" && !p.holds
+
+/-- The parameter's own binding holds the reference: the statement asks of a
+root that holds one that it is that binding, and not that there is none. -/
+def parameterItself (p : Placed) : Bool := p.fn == "rebind" && p.pos == [4] && p.root == "slot" && p.refers && !p.outside
+
+#eval check "a parameter that holds a reference" (placedOf rebound) parameterItself
 
 /-! ## Inside an atomic block -/
 

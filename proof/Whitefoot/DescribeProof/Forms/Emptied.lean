@@ -272,6 +272,7 @@ theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x r
   apart := fun y mem => .inr (by
     rw [List.mem_singleton.1 mem]
     exact ⟨reserved, unnamed⟩)
+  owned := fun _ _ mem => nomatch mem
 
 /-- A place of the statement, found as `does_place` finds it. -/
 theorem past_place (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
@@ -513,7 +514,8 @@ theorem past_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
                 rcases List.mem_cons.1 mem with rfl | mem
                 · exact ⟨displaced_reserved, unnamed'⟩
                 · rw [List.mem_singleton.1 mem]
-                  exact ⟨reserved, free⟩) }
+                  exact ⟨reserved, free⟩)
+              owned := fun _ _ mem => nomatch mem }
             refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;>
               simp only [execRow, same, hd, hg, hd1, hp1, hd2, hp2] at eq
             · exact rest.1 t' events c eq

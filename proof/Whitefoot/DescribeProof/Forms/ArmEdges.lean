@@ -92,6 +92,7 @@ theorem does_goOn_with {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : Sour
     refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], extra, [], aside, a, held, {
       acts, along, places
       early := fun _ mem => (within.leaves mem).elim
+      leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       bound := fun x mem => bound x (by rwa [List.append_nil] at mem)
       extras := only
       leads := .inl ⟨.inl rfl, rfl⟩

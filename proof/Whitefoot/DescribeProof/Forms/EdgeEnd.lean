@@ -64,9 +64,9 @@ is the machine after the step.
 - `places`, `rooted`: each root of the arrival's state is at its own binding, an
   object's state or outside the activation; a binding that leaves scope on the
   way is one of these roots, or nothing refers into it.
-- `empty`, `away`, `unbound`: of the bindings `aside`, where the stores differ, a
-  root of `extra` is empty in the row's store and bound in no trace, and no
-  valid reference in that store goes to a place of any.
+- `empty`, `away`: of the bindings `aside`, where the stores differ, a root of
+  `extra` is empty in the row's store, and no valid reference in that store goes
+  to a place of any.
 - `whole`, `logged`: a reference stands in the whole of a root's own binding, and
   the row's trace put it there last.
 - `extras`: nothing refers into a root only acts have.
@@ -82,7 +82,6 @@ structure Closes (m1 : Machine SourcePt) (owed : List RowEvent) : Prop where
   empty : ∀ x ∈ aside, x ∈ extra → (rowStore t owed).root? (.binding f.readAct x) = none
   away : ∀ p h, (rowStore t owed).get? p = some h → (R.setting src).refValid a.history p.root = true →
     ∀ q ∈ heldPlaces h, ∀ x ∈ aside, q.root ≠ .binding f.readAct x
-  unbound : ∀ x ∈ aside, x ∈ extra → refValid (rowTrace m s t events owed) (.binding f.readAct x) = false
   whole : ∀ r ∈ (st0.applyAll made).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
     held.targets.isNone = false → q = .binding f.readAct r.1
   logged : ExitHistory.Logged t (m.afterRow s t events).trace
@@ -105,7 +104,7 @@ with the consumptions its strand owes. -/
 theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recording : m.record = true)
     (ready : Ready m s f) (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (unjoined : ∀ q, c ≠ .join q)
+    (step : stepBy (R.code src) env m s = some m1)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (noCall : e.call = none) (noExit : e.exit = none) (noState : e.opens = [])
@@ -125,11 +124,11 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
     intro x mem
     rw [← eq]
     exact (mem_gone.1 mem).2
-  obtain ⟨st2, _, found', _, _, beside⟩ := end_step recording ready running plain row step unjoined going
+  obtain ⟨st2, _, found', _, _, _, beside⟩ := end_step recording ready running plain row step going
   obtain rfl := Option.some.inj (found'.symm.trans found)
   have left := going.left
   have quiet := owed_unbound strand.reach (st0.applyAll e.acts) f.readAct c
-  have refs := end_refs (t' := t) recording closes.logged left quiet closes.whole closes.unbound
+  have refs := end_refs (t' := t) recording closes.logged left quiet closes.whole
   have valid : Reader.validAt (st0.applyAll made) f.readAct
       (rowTrace m s t events (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c))
       ((own ++ roots).map (Root.binding f.readAct)) a = true := by
@@ -212,7 +211,7 @@ theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recordi
     (ready : Ready m s f) (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     (own_ : f.readAct = f.act)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (unjoined : ∀ q, c ≠ .join q)
+    (step : stepBy (R.code src) env m s = some m1)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (noCall : e.call = none) (noExit : e.exit = none) (noState : e.opens = [])
@@ -227,16 +226,14 @@ theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recordi
       let gone := names.map (Root.binding f.act)
       R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach t events gone rel) gone
     | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
-  obtain ⟨st2, callers, found', mode, frames, _⟩ := end_step recording ready running plain row step unjoined going
+  obtain ⟨st2, g', found', on', dst, same, _⟩ := end_step recording ready running plain row step going
   obtain rfl : st1 = st2 := Option.some.inj (found.symm.trans found')
-  have is : g = { f with point := e.dst } := by
-    unfold Strand.goesOn at on
-    rw [mode, frames] at on
-    exact (Option.some.inj on).symm
-  have dst : g.point = e.dst := by rw [is]
-  have same : g.act = f.act := by rw [is]
-  have near : g.readAct = f.readAct := by rw [is]; exact near
-  have taken := going_taken reads recording ready running plain row step unjoined fn_ edge_ noCall noExit noState
+  obtain rfl : g = g' := Option.some.inj (on.symm.trans on')
+  have near : g.readAct = f.readAct := by
+    unfold Frame.readAct
+    rw [dst, same]
+    exact near
+  have taken := going_taken reads recording ready running plain row step fn_ edge_ noCall noExit noState
     started going rfl closes dst same near found
   rcases going.leads with ⟨rfl | rfl, none_⟩ | ⟨rel, rfl⟩
   · obtain ⟨_, _, _, _, _, _, store, trace⟩ := goto_step ready running row step
@@ -247,7 +244,14 @@ theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recordi
     rw [none_] at taken
     rw [view]
     exact ⟨inputs, taken⟩
-  · exact absurd rfl (unjoined _)
+  · obtain ⟨_, _, _, _, _, _, store, trace⟩ := join_step ready running row step
+    have view : m1.view = { trace := (m.afterRow s t (events ++ [])).trace, store := t } := by
+      show ({ trace := m1.trace, store := m1.store } : MomentView) = _
+      rw [store, trace, List.append_nil]
+    show R.EdgeTaken src m prior s f g m1 st1 m1.view []
+    rw [none_] at taken
+    rw [view]
+    exact ⟨inputs, taken⟩
   · obtain ⟨T, state, fewer⟩ := closes.next
     have kept : ∀ x ∈ own ++ roots, ∀ y ∈ (st0.applyAll e.acts).roots, y.1 = x → (T.rootVer x).isSome = true := by
       intro x mem y hy eq

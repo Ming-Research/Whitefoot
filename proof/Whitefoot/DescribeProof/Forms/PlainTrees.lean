@@ -322,13 +322,31 @@ theorem call_typed {c : Tree} (mem : c ∈ s0.stmt.kids) (live : Listed.erased t
   exact Listed.trees_atom (Listed.own_near (Listed.own_kid (n := 1) mem live (by simp [Listed.nestedIn, is])
     (Listed.own_self (by simp [Listed.erased, is]))) (by omega)) (.inr is)
 
-/-- A place that is a child of the statement is one the reading speaks of. -/
-theorem place_walked {p : Tree} (mem : p ∈ s0.stmt.kids) (live : Listed.erased true s0.stmt.prod = false)
-    (is : p.prod = "place") : Walked f pos id p := by
-  refine .inl (Listed.typed_at here stands ?_)
+/-- A place that is a child of the statement is one the reading types. -/
+theorem kid_place {p : Tree} (mem : p ∈ s0.stmt.kids) (live : Listed.erased true s0.stmt.prod = false)
+    (is : p.prod = "place") : (pos, placeExpr p) ∈ typedExprs f := by
+  refine Listed.typed_at here stands ?_
   rw [whole]
   exact Listed.trees_place (Listed.own_near (Listed.own_kid (n := 1) mem live (by simp [Listed.nestedIn, is])
     (Listed.own_self (by simp [Listed.erased, is]))) (by omega)) is
+
+/-- So it is one the reading speaks of. -/
+theorem place_walked {p : Tree} (mem : p ∈ s0.stmt.kids) (live : Listed.erased true s0.stmt.prod = false)
+    (is : p.prod = "place") : Walked f pos id p :=
+  .inl (kid_place here stands whole mem live is)
+
+omit whole in
+/-- An assigned value has the type of its target [TYPE-5]. -/
+theorem target_passed {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    (types : TypesRead src prm sp) (hf : f ∈ src.fns) (kind : s0.stmt.prod = "set_stmt") {p e : Tree}
+    (target : s0.stmt.kids.find? (·.prod == "place") = some p) (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
+    (ty : σ.Ty) (h : sp.exprTy f pos (placeExpr p) = some ty) : sp.exprTy f pos e = some ty := by
+  refine types.passed f hf (sp.exprTy f pos (placeExpr p), sp.exprTy f pos e) ?_ ty h
+  unfold passedEquations statementsOf
+  dsimp only
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨(pos, s0),
+    List.mem_filterMap.2 ⟨pos, here, by rw [stands]; rfl⟩, ?_⟩))
+  simp [kind, target, expr]
 
 omit whole in
 /-- The condition of a conditional has the truth type. -/

@@ -74,6 +74,11 @@ theorem past_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
       · exact rest h' act (done ++ as) b out acc s1 along' past (List.append_assoc _ _ _)
           (target_written row found writes edge walked value is)
 
+variable (R src f st0) in
+/-- What each act on an edge of the point writes has the type of its place
+[TYPE-5]. -/
+def WritesFit : Prop := ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done)
+
 /-- An assignment whose value a call returned. -/
 theorem set_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "set_stmt") {p : Tree} (target : pi.stmt.kids.find? (·.prod == "place") = some p)
