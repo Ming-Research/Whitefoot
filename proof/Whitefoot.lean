@@ -1230,6 +1230,7 @@ import Whitefoot.SourceLaunches
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
+import Whitefoot.StateCallLengths
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap

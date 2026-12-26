@@ -303,6 +303,55 @@ def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4] []
 #guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef, l3Param "i" Ty.u64 .owned]
   [ent .reads "r" [.index "i"]] == none
 
+/-! ### Entries no function performs
+
+A part of a window and a page lie by the length, so a function that touches one
+reads the length too [EFF-2], and no operation writes a measure but the length
+of a window [WIN-2]. -/
+
+/-- `Segments<u8>` and `Paged<u8>`, and a window of windows. -/
+def segmentsU8 : Kernel.Ty := .named (.prelude "Segments") [Ty.u8] [] []
+def pagedU8 : Kernel.Ty := .named (.prelude "Paged") [Ty.u8] [] []
+def slotsOfSlots : Kernel.Ty := .named (.prelude "Slots") [slotsU8x4] [.lit 4] []
+
+def readsOf (t : Kernel.Ty) (paths : List (List RStep)) : Option Eff1Fail :=
+  eff1Check [l3Param "w" t, l3Param "i" Ty.u64 .owned] (paths.map (ent .reads "w" ·))
+def writesOf (t : Kernel.Ty) (paths : List (List RStep)) : Option Eff1Fail :=
+  eff1Check [l3Param "w" t, l3Param "i" Ty.u64 .owned] (paths.map (ent .writes "w" ·))
+
+def windowParts : List RStep := [.part .filled, .part .last, .part .next, .part .free]
+
+-- Each without a length, read or written.
+#guard windowParts.all fun s => readsOf slotsU8x4 [[s]] == some ⟨0, .lengthMissing 0⟩ &&
+  writesOf slotsU8x4 [[s]] == some ⟨0, .lengthMissing 0⟩
+#guard readsOf pagedU8 [[.page "i"]] == some ⟨0, .lengthMissing 0⟩
+-- Beside the length, read or written, and an entry that covers the window.
+#guard windowParts.all fun s => eff1Check [l3Param "w" slotsU8x4]
+  [ent .reads "w" [.measure "len"], ent .writes "w" [s]] == none
+#guard eff1Check [l3Param "w" pagedU8, l3Param "i" Ty.u64 .owned]
+  [ent .reads "w" [.measure "len"], ent .writes "w" [.page "i"]] == none
+#guard writesOf slotsU8x4 [[.measure "len"], [.part .next]] == none
+#guard eff1Check [l3Param "w" slotsU8x4] [ent .reads "w" [], ent .writes "w" [.part .last]] == none
+-- The length of another parameter is another window's.
+#guard eff1Check [l3Param "w" slotsU8x4, l3Param "v" slotsU8x4]
+  [ent .reads "v" [.measure "len"], ent .writes "w" [.part .last]] == some ⟨1, .lengthMissing 0⟩
+-- A part inside a part lies by two lengths, and each is asked for.
+#guard readsOf slotsOfSlots [[.part .last, .part .last], [.part .last, .measure "len"]] == some ⟨0, .lengthMissing 0⟩
+#guard readsOf slotsOfSlots [[.part .last, .part .last], [.measure "len"]] == some ⟨0, .lengthMissing 1⟩
+#guard readsOf slotsOfSlots [[.part .last, .part .last], [.part .last, .measure "len"], [.measure "len"]] == none
+-- An element is found by its position, and a run of them by its ends.
+#guard readsOf slotsU8x4 [[.index "i"]] == none && readsOf slotsU8x4 [[.range "i" "i"]] == none
+
+-- A window's length is written, and no other measure of any type.
+#guard writesOf slotsU8x4 [[.measure "len"]] == none && writesOf pagedU8 [[.measure "len"]] == none
+#guard writesOf slotsU8x4 [[.measure "cap"]] == some ⟨0, .measureNotWritable⟩
+#guard writesOf (.named (.prelude "Ring") [Ty.u8] [.lit 4] []) [[.measure "head"]] == some ⟨0, .measureNotWritable⟩
+#guard [arrayU8x4, segmentsU8].all fun t => writesOf t [[.measure "len"]] == some ⟨0, .measureNotWritable⟩
+#guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef] [ent .writes "r" [.measure "len"]] ==
+  some ⟨0, .measureNotWritable⟩
+-- Reading each of them is an entry.
+#guard readsOf segmentsU8 [[.measure "len"]] == none && readsOf slotsU8x4 [[.measure "cap"]] == none
+
 -- EFF-2: eff2-pos-read-exhibited-by-write, one write exhibits writes(p.left)
 -- and the covering reads(p).
 #guard eff2Check [] (bnd [refP "p"] [ent .reads "p" [], ent .writes "p" [.field "left"]])

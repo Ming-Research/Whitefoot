@@ -119,6 +119,12 @@ inductive Eff1Why where
   a deferred use that EFF-1 judges by its owner's type, and a path continues
   only through the steps its type supplies. -/
   | stepNotSupplied (step : Nat)
+  /-- A write entry that ends at a measure no function writes: any but the
+  length of a window. -/
+  | measureNotWritable
+  /-- Its `step`-th step, a part of a window or a page, lies by a length that
+  no entry of the row covers. -/
+  | lengthMissing (step : Nat)
   | repeated
   /-- Covered by the entry of this place in written order, redundant
   [DIAG-1], repaired by deleting the covered entry [DIAG-5]. -/
@@ -153,12 +159,48 @@ def firstUnsupplied {T : Type} [TypeSys T] : T → List RStep → Nat → Option
     | some t' => firstUnsupplied t' rest (k + 1)
     | none => some k
 
+/-- The type the steps reach from a place of type `t`, where each is
+supplied. -/
+def typeBelow {T : Type} [TypeSys T] : T → List RStep → Option T
+  | t, [] => some t
+  | t, s :: rest => (TypeSys.step t s).bind fun u => typeBelow u rest
+
+/-- Whether entry `e`, over a parameter of type `t`, writes a measure that no
+function writes. A window's length is written as its elements come and go
+[WIN-2]; a type that supplies both `len` and `cap` is a window [WIN-1]. A
+capacity and a head stay as they are made, and so does the length of an array,
+of a run and of storage in segments. -/
+def Entry.writesFixedMeasure {T : Type} [TypeSys T] (t : T) (e : Entry) : Bool :=
+  e.cat == .writes && match e.steps.getLast? with
+    | some (.measure m) =>
+      !(m == "len" && ((typeBelow t e.steps.dropLast).bind fun u => TypeSys.step u (.measure "cap")).isSome)
+    | _ => false
+
+/-- Whether a step names its slots by the length of what it is taken from
+[WIN-2, REF-4]. -/
+def RStep.byLength : RStep → Bool
+  | .part _ | .page _ => true
+  | _ => false
+
+/-- Whether an entry covers the length of the place `steps` of the parameter
+`root`: its path is that length, or that place or one around it. -/
+def Entry.coversLength (o : Entry) (root : String) (steps : List RStep) : Bool :=
+  o.root == root && (o.steps == steps ++ [.measure "len"] || o.steps.isPrefixOf steps)
+
+/-- The first step of `e` that names its slots by a length no entry of the row
+covers. An entry of either category does. -/
+def missingLength (row : EffRow) (e : Entry) : Option Nat :=
+  (List.range e.steps.length).find? fun k =>
+    (e.steps[k]?).any RStep.byLength && !row.any (·.coversLength e.root (e.steps.take k))
+
 -- spec EFF-1 faadb09654cc7c89
 -- spec EFF-1 6dd6dca2592bedf3
 /-- EFF-1's judgment of a row over the callable's parameters `params`: each
 entry in written order stands after no write entry where it is a read entry,
 names a path rooted at a reference parameter of the same callable, continues
-only through steps its type supplies (`firstUnsupplied`), has no earlier entry
+only through steps its type supplies (`firstUnsupplied`), writes no measure but
+a window's length (`Entry.writesFixedMeasure`), stands beside the length of
+each window it names a part or a page of (`missingLength`), has no earlier entry
 of its category that comes after it (`Entry.after`) and appears once in its
 category; then no entry in written order is covered by another entry of the
 row, reported with the first covering entry in written order. -/
@@ -173,6 +215,8 @@ def eff1Check {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (row : Ef
       else if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
       else if let some k := (params.find? (·.name == e.root)).bind (fun p => firstUnsupplied p.type e.steps 0) then
         some ⟨i, .stepNotSupplied k⟩
+      else if (params.find? (·.name == e.root)).any fun p => e.writesFixedMeasure p.type then some ⟨i, .measureNotWritable⟩
+      else if let some k := missingLength row e then some ⟨i, .lengthMissing k⟩
       else if (row.take i).any (fun o => o.cat == e.cat && o.after refParams e) then some ⟨i, .notCanonical⟩
       else if (idx.filter fun (j : Nat) => decide (j < i) && (row[j]? : Option Entry) == some e).length > 0 then
         some ⟨i, .repeated⟩
