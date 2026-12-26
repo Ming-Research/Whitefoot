@@ -59,6 +59,7 @@ my @corpus_readers = qw(
     driver::tests::kernel_corpus::the_questions_about_places_are_answered_as_the_active_checker_answers_them
     driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus
     driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus
+    driver::tests::kernel_corpus::the_table_lowering_reads_is_the_same_from_either_checker
     driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed
     driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus
     driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms

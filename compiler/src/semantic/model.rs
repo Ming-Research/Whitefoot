@@ -3736,6 +3736,9 @@ pub(crate) struct CheckedProgramData {
     /// permission ledger below is rendered from it.
     #[cfg(test)]
     pub(crate) permission: super::permission::PermissionMetadata,
+    /// Each function's callable boundary, which `overlap` was formed with.
+    #[cfg(test)]
+    pub(crate) boundaries: Vec<super::overlap::storage::CalleeBoundary>,
     /// What the overlap lowering reads [PAR-1, PAR-2].
     pub(crate) overlap: super::overlap::ProgramOverlap,
     /// The rendered non-normative permission ledger, one line per analyzed

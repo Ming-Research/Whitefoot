@@ -1650,6 +1650,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         #[cfg(test)]
         self.record_permission_verdicts(&functions, &permission_signatures, &permission);
         let mut overlap = ProgramOverlap::of(&functions, &permission_signatures, permitted);
+        #[cfg(test)]
+        super::kernel::permission::recording::record_overlap(&functions, &permission_signatures, &overlap);
         prepare_storage_ledger(
             &mut overlap,
             &PermissionLedgerSource {
@@ -1732,6 +1734,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             generic_requirements: self.analysis.generic_requirements.clone(),
             #[cfg(test)]
             permission,
+            #[cfg(test)]
+            boundaries: permission_signatures,
             overlap,
             permission_ledger,
             lock_ledger_sources,

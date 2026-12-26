@@ -58,12 +58,42 @@ pub(crate) struct CallStorageEffects {
 
 /// A resolved lifetime boundary and the actual that supplied it. A loaded
 /// owner slot or argument cleanup covers the owner of the cited selection.
-/// `None` is a place whose root is unknown and overlaps every place.
+/// `None` is a place whose root is unknown and overlaps every place; `end`
+/// says which storage of the statement it is all the same.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StoragePlace {
     pub(crate) place: Option<ResolvedPlace>,
     pub(crate) source: NodePath,
     pub(crate) owner: bool,
+    pub(crate) end: End,
+}
+
+/// Which storage of its statement an end is, for a checker that finds it in
+/// a form of its own.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct End {
+    /// The node of the call, the formation, the move or the `set`.
+    pub(crate) node: NodePath,
+    pub(crate) kind: EndKind,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum EndKind {
+    /// What the call's argument at this position names, or is moved from.
+    Argument(usize),
+    /// The place a reference is formed to.
+    Formation,
+    /// The owner slot the formation loads to go through a `Box`, by how many
+    /// it goes through before.
+    OwnerSlot(usize),
+    /// The map in which a formation selects an entry to write.
+    EnteredMap,
+    /// The whole owner a move out of a part of it cleans up.
+    MovedOwner,
+    /// The place whose old owner a `set` displaces.
+    Displaced,
+    /// A statement form with no ends described.
+    Unknown,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -100,6 +130,10 @@ impl CallStorageEffects {
             place: None,
             source: source.clone(),
             owner: false,
+            end: End {
+                node: source.clone(),
+                kind: EndKind::Unknown,
+            },
         };
         Self {
             borrowed: vec![unknown.clone()],
@@ -322,6 +356,10 @@ pub(in crate::semantic) fn statement_storage(
                         place,
                         source: node_path.clone(),
                         owner: false,
+                        end: End {
+                            node: node_path.clone(),
+                            kind: EndKind::Displaced,
+                        },
                     }));
             }
             effects
@@ -399,8 +437,12 @@ fn value_storage(
                 for (index, mode) in signature.parameter_modes.iter().enumerate() {
                     let argument = call.arguments.get(index);
                     let source = call.argument_nodes.get(index).unwrap_or(call.call);
+                    let end = End {
+                        node: call.call.clone(),
+                        kind: EndKind::Argument(index),
+                    };
                     if mode.is_reference() {
-                        extend_storage_places(&mut effects.borrowed, places, argument, source);
+                        extend_storage_places(&mut effects.borrowed, places, argument, source, &end);
                     }
                     // A range parameter's type is its element type. A
                     // write anywhere below a reference formal may release
@@ -419,13 +461,17 @@ fn value_storage(
                             .copied()
                             .unwrap_or(true)
                     {
-                        extend_storage_places(&mut effects.released, places, argument, source);
+                        extend_storage_places(&mut effects.released, places, argument, source, &end);
                     }
                 }
             } else {
                 effects.absorb(CallStorageEffects::unknown(source));
             }
         }
+        let end = |kind| End {
+            node: expression.carrier().unwrap_or(source).clone(),
+            kind,
+        };
         match expression {
             CheckedExpression::Project {
                 binding,
@@ -442,6 +488,7 @@ fn value_storage(
                             place,
                             source: source.clone(),
                             owner: true,
+                            end: end(EndKind::MovedOwner),
                         }),
                 );
             }
@@ -455,6 +502,7 @@ fn value_storage(
                             place,
                             source: source.clone(),
                             owner: true,
+                            end: end(EndKind::MovedOwner),
                         }),
                 );
             }
@@ -462,7 +510,13 @@ fn value_storage(
             | CheckedExpression::BorrowRangeIndex { .. }
             | CheckedExpression::BorrowSegment { .. }
             | CheckedExpression::RangeOf { .. } => {
-                extend_storage_places(&mut effects.borrowed, places, Some(expression), source);
+                extend_storage_places(
+                    &mut effects.borrowed,
+                    places,
+                    Some(expression),
+                    source,
+                    &end(EndKind::Formation),
+                );
                 // Selecting an entry to write may free another, so it
                 // stays apart from every use of the map [SHARE-2].
                 effects
@@ -471,9 +525,10 @@ fn value_storage(
                         place: Some(map),
                         source: source.clone(),
                         owner: false,
+                        end: end(EndKind::EnteredMap),
                     }));
                 if let Some(named) = named_place(expression) {
-                    let mut prefix = Vec::new();
+                    let (mut prefix, mut loaded) = (Vec::new(), 0);
                     for step in named.steps.iter().chain(&named.suffix) {
                         if *step == PlaceStep::Deref {
                             // Only the written formation loads this Box
@@ -486,8 +541,10 @@ fn value_storage(
                                         place,
                                         source: source.clone(),
                                         owner: true,
+                                        end: end(EndKind::OwnerSlot(loaded)),
                                     }),
                             );
+                            loaded += 1;
                         }
                         prefix.push(*step);
                     }
@@ -533,6 +590,7 @@ fn extend_storage_places(
     places: &PlaceMap,
     expression: Option<&CheckedExpression>,
     source: &NodePath,
+    end: &End,
 ) {
     let mut resolved = Vec::new();
     resolve_storage_places(&mut resolved, places, expression);
@@ -540,6 +598,7 @@ fn extend_storage_places(
         place,
         source: source.clone(),
         owner: false,
+        end: end.clone(),
     }));
 }
 
@@ -636,6 +695,55 @@ mod storage_tests {
         }
     }
 
+    /// One answer for every two ends.
+    struct Always(bool);
+
+    impl EndsApart for Always {
+        fn apart(&self, _: PairSide, _: &StoragePlace, _: &StoragePlace) -> bool {
+            self.0
+        }
+    }
+
+    /// A loaded owner slot meets a release of its own subtree or one above
+    /// it, never one strictly below it, which frees nothing of the slot. Any
+    /// other end meets the same release.
+    #[test]
+    fn an_owner_slot_meets_no_release_below_it() {
+        let end = |path: Vec<PlaceStep>, owner| StoragePlace {
+            place: Some(ResolvedPlace {
+                root: PlaceRoot::Binding(BindingId(0)),
+                path,
+                atomic_aliases: Vec::new(),
+            }),
+            source: NodePath { components: vec![0] },
+            owner,
+            end: End {
+                node: NodePath { components: vec![0] },
+                kind: if owner { EndKind::OwnerSlot(0) } else { EndKind::Formation },
+            },
+        };
+        let slot = || vec![PlaceStep::Field(0)];
+        let below = || vec![PlaceStep::Field(0), PlaceStep::Deref];
+        for (released, owner, meets) in [
+            (vec![], true, true),
+            (slot(), true, true),
+            (below(), true, false),
+            (below(), false, true),
+        ] {
+            let release = CallStorageEffects {
+                released: vec![end(released, false)],
+                borrowed: Vec::new(),
+            };
+            let borrow = CallStorageEffects {
+                released: Vec::new(),
+                borrowed: vec![end(slot(), owner)],
+            };
+            assert_eq!(release.conflict(&Always(false), &borrow).is_some(), meets);
+            assert_eq!(borrow.conflict(&Always(false), &release).is_some(), meets);
+            assert!(release.conflict(&Always(true), &borrow).is_none());
+        }
+    }
+
     #[test]
     fn storage_conflicts_consume_index_proofs_but_never_separate_unknown_roots() {
         let left = CapturedValue::new(CaptureId::source(1), CapturedTerm::Binding(BindingId(1)));
@@ -651,6 +759,12 @@ mod storage_tests {
                 components: vec![0],
             },
             owner: false,
+            end: End {
+                node: NodePath {
+                    components: vec![0],
+                },
+                kind: EndKind::Formation,
+            },
         };
         let mut release = CallStorageEffects {
             released: vec![place(left)],

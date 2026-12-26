@@ -6,7 +6,8 @@ mod atomic_groups;
 mod contexts;
 mod held_placement;
 mod merged_parameters;
-mod overlap_storage;
+pub(crate) mod overlap_storage;
+mod overlap_table;
 mod property_layout;
 mod wake;
 

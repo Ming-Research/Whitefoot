@@ -37,7 +37,7 @@ use super::super::derive::{self, Outcome};
 use super::super::meeting::Answers;
 use super::super::state::compare::{Answer, FormedUnder, position, stored};
 use super::super::state::loops::{CountedLoop, Iterations};
-use super::super::state::sides::{Pages, Through};
+use super::super::state::sides::{Pages, Side, Through};
 use super::super::state::values::{Condition, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::Accessed;
@@ -49,6 +49,7 @@ use super::{
     AccessSite, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Read, Resting, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
+use crate::NodePath;
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
 
 /// The permissions of one function of `program`.
@@ -101,7 +102,7 @@ pub(crate) fn permissions(
         let Some(node) = tree.node(region) else {
             return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
         };
-        let Some((verdict, cells)) = iterations(&tree, &mut state, region, summaries, Decide::Surely)? else {
+        let Some((verdict, written)) = iterations(&tree, &mut state, region, summaries, Decide::Surely)? else {
             continue;
         };
         let points = tree.iteration(region);
@@ -114,11 +115,12 @@ pub(crate) fn permissions(
         permissions.loops.push(LoopPermission {
             node,
             verdict: settled.unwrap_or_else(unjudged),
-            cells,
+            cells: written.cells,
+            outlives: written.outlives,
             apart: None,
         });
     }
-    layers.judge(summaries, &mut permissions);
+    layers.judge(program.rows, summaries, &mut permissions);
     Ok(permissions)
 }
 
@@ -132,16 +134,24 @@ fn unjudged() -> Verdict {
     Verdict::Rests(Resting::Unjudged("the walk of the function did not reach it".to_owned()))
 }
 
+/// What the iterations of a loop write that is not each one's own.
+pub(super) struct Written {
+    /// The cells they accumulate.
+    pub(super) cells: Vec<Cell>,
+    /// Whether they write any such place.
+    pub(super) outlives: bool,
+}
+
 /// The accesses of two iterations of the counted loop of `region`, each with
-/// what its own iteration has at it, and the cells the iterations
-/// accumulate; none where no path reaches its test.
+/// what its own iteration has at it, and what the iterations write outside
+/// themselves; none where no path reaches its test.
 pub(super) fn iterations(
     tree: &Tree<'_>,
     state: &mut State<'_>,
     region: IrRegionId,
     summaries: &mut Summaries<'_, '_>,
     decide: Decide<'_>,
-) -> Result<Option<(Verdict, Vec<Cell>)>, StateFailure> {
+) -> Result<Option<(Verdict, Written)>, StateFailure> {
     let Iterations::Counted(counted) = state.counted_loop(region)? else {
         return Ok(None);
     };
@@ -149,10 +159,109 @@ pub(super) fn iterations(
     let member = mets(state, &points)?;
     let own = iteration_roots(state, &points);
     let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], Some(summaries))?;
-    let cells = cells(tree, &member, &own, &tags);
+    let written = Written {
+        cells: cells(tree, &member, &own, &tags),
+        outlives: member.iter().any(|met| met.access.kind.writes() && !within(met, &own)),
+    };
     let members = Members::Iterations(&counted);
     let judged = pairs(state, tree, counted.entry, members, &own, (&member, &member), (&tags, decide))?;
-    Ok(Some((judged.verdict, cells)))
+    Ok(Some((judged.verdict, written)))
+}
+
+/// The writes that accumulate a cell two iterations of the counted loop of
+/// `region` may both access, which has no separation certificate, by their
+/// source nodes.
+pub(super) fn shared(
+    tree: &Tree<'_>,
+    state: &mut State<'_>,
+    region: IrRegionId,
+    summaries: &mut Summaries<'_, '_>,
+) -> Result<Vec<NodePath>, StateFailure> {
+    let Iterations::Counted(counted) = state.counted_loop(region)? else {
+        return Ok(Vec::new());
+    };
+    let points = tree.iteration(region);
+    let member = mets(state, &points)?;
+    let own = iteration_roots(state, &points);
+    let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], Some(summaries))?;
+    shared_cells(state, tree, &counted, &own, &member, (&tags, Decide::Standard))
+}
+
+/// The writes among the accesses `member` of one iteration of `counted` that
+/// accumulate a cell another iteration may access too, by their source nodes:
+/// those of the pairs that the pair judgment leaves alone as accumulating one
+/// cell, where the two are not disjoint. A write found once is not asked of
+/// again.
+pub(super) fn shared_cells(
+    state: &mut State<'_>,
+    tree: &Tree<'_>,
+    counted: &CountedLoop,
+    own: &HashSet<IrRootId>,
+    member: &[Met],
+    (tags, decide): (&Tags, Decide<'_>),
+) -> Result<Vec<NodePath>, StateFailure> {
+    let members = Members::Iterations(counted);
+    let mut pairing = Pairing::new(state, counted.entry, members, own, decide);
+    let mut shared = Vec::new();
+    for (position, one) in member.iter().enumerate() {
+        for other in others(members, member, position) {
+            if !accumulate_one_cell(tags, one, other) {
+                continue;
+            }
+            let writes = [one, other]
+                .into_iter()
+                .filter(|met| met.access.kind.writes())
+                .map(|met| tree.origin(met.point))
+                .filter(|node| !shared.contains(node))
+                .collect::<Vec<_>>();
+            if !writes.is_empty() && pairing.disposition(one, other)?.is_some() {
+                shared.extend(writes);
+                shared.dedup();
+            }
+        }
+    }
+    Ok(shared)
+}
+
+/// Whether the places `one` and `other`, of one of two statements of a run
+/// each, the first before the second, are proved disjoint with the facts each
+/// has at its own point [PAR-1, OWN-7].
+pub(super) fn disjoint(
+    tree: &Tree<'_>,
+    state: &mut State<'_>,
+    (first, second): (IrRegionId, IrRegionId),
+    (one, other): (&(Point, Side), &(Point, Side)),
+) -> Result<bool, StateFailure> {
+    let Some(at) = tree.statement(first).first().copied() else {
+        return Ok(false);
+    };
+    let loops = loops_inside(state, [first, second]);
+    let members = Members::Statements { loops: &loops, facts: Facts::AtEach };
+    let own = HashSet::new();
+    let mut pairing = Pairing::new(state, at, members, &own, Decide::Standard);
+    let points = [one.0, other.0];
+    pairing.reached = points.map(|point| (0, point)).to_vec();
+    let pages = [one.1.pages.clone(), other.1.pages.clone()];
+    Ok(pairing.compared((one.1.node, other.1.node), points, pages, false)?.is_none())
+}
+
+/// The header of each loop inside one of two statements.
+fn loops_inside(state: &State<'_>, statements: [IrRegionId; 2]) -> Vec<IrBlockId> {
+    let regions = &state.form().analysis.regions;
+    statements
+        .into_iter()
+        .flat_map(|region| state.loop_headers(regions[region.index()].blocks.clone()))
+        .collect()
+}
+
+/// Whether every place of the access is of a root the member creates.
+fn within(met: &Met, own: &HashSet<IrRootId>) -> bool {
+    match &met.access.place {
+        Accessed::Places { roots, .. } | Accessed::Unresolved { within: Some(roots) } => {
+            roots.iter().all(|root| own.contains(root))
+        }
+        Accessed::Unresolved { within: None } => false,
+    }
 }
 
 /// The accesses of two statements, the first before the second in a block,
@@ -185,11 +294,7 @@ pub(super) fn statements(
         ],
         None,
     )?;
-    let regions = &state.form().analysis.regions;
-    let loops = [first, second]
-        .into_iter()
-        .flat_map(|region| state.loop_headers(regions[region.index()].blocks.clone()))
-        .collect::<Vec<_>>();
+    let loops = loops_inside(state, [first, second]);
     let pair = Members::Statements { loops: &loops, facts };
     let decide = match facts {
         Facts::BeforeFirst => Decide::Surely,
@@ -373,30 +478,13 @@ pub(super) fn pairs(
     (tags, decide): (&Tags, Decide<'_>),
 ) -> Result<Judged, StateFailure> {
     let (mut first_found, mut refuted): (Option<Overlapping>, Option<Overlapping>) = (None, None);
-    let mut pairing = Pairing {
-        state,
-        at,
-        members,
-        own,
-        decide,
-        seen: Seen::new(),
-        reached: Vec::new(),
-        answers: Answers::default(),
-        met: false,
-        together: HashMap::new(),
-        ceiling: None,
-    };
+    let mut pairing = Pairing::new(state, at, members, own, decide);
     for (position, one) in first.iter().enumerate() {
-        let others = if matches!(members, Members::Iterations(counted) if !counted.ordered) { &second[position..] } else { second };
-        for other in others {
+        for other in others(members, second, position) {
             if !one.access.kind.writes() && !other.access.kind.writes() {
                 continue;
             }
-            let accumulating = match (tags.get(&(one.point, one.index)), tags.get(&(other.point, other.index))) {
-                (Some(left), Some(right)) => left == right,
-                _ => false,
-            };
-            if accumulating {
+            if accumulate_one_cell(tags, one, other) {
                 continue;
             }
             let Some(disposition) = pairing.disposition(one, other)? else {
@@ -423,6 +511,24 @@ pub(super) fn pairs(
     })
 }
 
+/// The accesses of the second member that the first one's access at `position`
+/// is paired with: of two iterations in no order, each pair once.
+fn others<'m>(members: Members<'_>, second: &'m [Met], position: usize) -> &'m [Met] {
+    match members {
+        Members::Iterations(counted) if !counted.ordered => &second[position..],
+        _ => second,
+    }
+}
+
+/// Whether two accesses are a pair of accumulating accesses of one cell, if
+/// they are not disjoint [PAR-4].
+fn accumulate_one_cell(tags: &Tags, one: &Met, other: &Met) -> bool {
+    match (tags.get(&(one.point, one.index)), tags.get(&(other.point, other.index))) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
 fn site(tree: &Tree<'_>, met: &Met) -> AccessSite {
     AccessSite {
         node: tree.origin(met.point),
@@ -430,7 +536,29 @@ fn site(tree: &Tree<'_>, met: &Met) -> AccessSite {
     }
 }
 
-impl Pairing<'_, '_, '_> {
+impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
+    fn new(
+        state: &'s mut State<'f>,
+        at: Point,
+        members: Members<'a>,
+        own: &'a HashSet<IrRootId>,
+        decide: Decide<'a>,
+    ) -> Self {
+        Self {
+            state,
+            at,
+            members,
+            own,
+            decide,
+            seen: Seen::new(),
+            reached: Vec::new(),
+            answers: Answers::default(),
+            met: false,
+            together: HashMap::new(),
+            ceiling: None,
+        }
+    }
+
     /// How two accesses stand: `None` where they are disjoint, or, of a
     /// certificate's two iterations, where no two make both [PAR-3, DER-1].
     fn disposition(&mut self, one: &Met, other: &Met) -> Result<Option<Disposition>, StateFailure> {
@@ -487,7 +615,6 @@ impl Pairing<'_, '_, '_> {
         let (Some(left), Some(right)) = (stored(places, left), stored(places, right)) else {
             return Ok(None);
         };
-        self.ceiling = None;
         let one_argument = one.point == other.point
             && one.access.argument == other.access.argument
             && one.access.kind == other.access.kind;
@@ -497,6 +624,19 @@ impl Pairing<'_, '_, '_> {
             self.pages(left, right, one.access.through)?,
             self.pages(right, left, other.access.through)?,
         ];
+        self.compared((left, right), points, pages, either_order)
+    }
+
+    /// How two places stand, each named at its point by an instruction whose
+    /// pages were formed as `pages` says: `None` where they are disjoint.
+    fn compared(
+        &mut self,
+        (left, right): (PlaceId, PlaceId),
+        points: [Point; 2],
+        pages: [Pages; 2],
+        either_order: bool,
+    ) -> Result<Option<Disposition>, StateFailure> {
+        self.ceiling = None;
         let walked = &mut Walked {
             pairing: self,
             points,
@@ -692,7 +832,7 @@ impl Walked<'_, '_, '_, '_> {
 fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) -> Vec<Cell> {
     let mut cells: Vec<Cell> = Vec::new();
     for met in member {
-        if !met.access.kind.writes() || matches!(&met.access.place, Accessed::Places { roots, .. } if roots.iter().all(|root| own.contains(root))) {
+        if !met.access.kind.writes() || within(met, own) {
             continue;
         }
         let Some(accumulation) = tags.get(&(met.point, met.index)) else {
@@ -701,6 +841,7 @@ fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) 
         let cell = Cell {
             node: tree.origin(met.point),
             accumulation: accumulation.clone(),
+            shared: true,
         };
         if !cells.contains(&cell) {
             cells.push(cell);

@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 
 use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
 use super::shortcut_study::compare_permissions;
+use crate::NodePath;
 use crate::semantic::RelationPlace;
 use crate::semantic::kernel::certificate::{Outcome as Certified, form};
 use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
@@ -25,6 +26,7 @@ use crate::semantic::kernel::permission::{Accumulation, Apart, Disposition, Over
 use crate::semantic::kernel::sources::obligations::RecordKind;
 use crate::semantic::kernel::sources::{Answer, ExitAnswer, Slot};
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
+use crate::semantic::overlap::{CallStoragePair, FunctionOverlap, LoopActualization, Site, Split};
 use crate::semantic::tests::kernel_derive::redundancy::{Judged, judge_forms};
 
 /// What one case's check recorded, and its first refusal, if any.
@@ -1310,6 +1312,122 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
         refused.join("\n")
     );
     assert!(!counts.is_empty(), "the corpus compares permissions");
+}
+
+/// Where the two tables of lowering's differ over the corpus, by case and
+/// function, each with its reason and the item that takes it.
+const TABLES_DIFFER: &[(&str, &str, &str)] = &[];
+
+/// How the tables of one function compare, in lines.
+#[derive(Default)]
+struct Tables {
+    counts: BTreeMap<String, usize>,
+    differing: Vec<String>,
+}
+
+impl Tables {
+    fn count(&mut self, what: impl Into<String>) {
+        *self.counts.entry(what.into()).or_default() += 1;
+    }
+
+    /// Compares what `active` and `new` say of each loop, each pair and each
+    /// run that both permit; what only the new one permits is counted.
+    fn compare(&mut self, active: &FunctionOverlap, new: &FunctionOverlap, spell: impl Fn(&NodePath) -> String) {
+        let shape = |split: &Split| match split {
+            Split::Nothing => "nothing",
+            Split::Undescribed => "undescribed",
+            Split::Described { actualization: LoopActualization::Reduction { .. }, .. } => "a scalar",
+            Split::Described { indexed, .. } if indexed.is_empty() => "a map",
+            Split::Described { .. } => "families",
+        };
+        for counted in &active.loops {
+            self.count(format!("active loop: {}", shape(&counted.split)));
+        }
+        for counted in &new.loops {
+            let Some(old) = active.loops.iter().find(|old| old.statement == counted.statement) else {
+                self.count(format!("loop only the new one permits: {}", shape(&counted.split)));
+                continue;
+            };
+            self.count(format!("loop both permit: {}", shape(&old.split)));
+            if old.split != counted.split {
+                self.differing.push(format!("loop {}\n    active {:?}\n    new {:?}", spell(&counted.statement), old.split, counted.split));
+            }
+        }
+        for pair in &new.pairs {
+            let nodes = |pair: &[Site; 2]| pair.clone().map(|site| site.statement);
+            match active.pairs.iter().find(|old| nodes(old) == nodes(pair)) {
+                Some(old) if old == pair => self.count("pair both permit"),
+                Some(old) => self.differing.push(format!("pair\n    active {old:?}\n    new {pair:?}")),
+                None => self.count("pair only the new one permits"),
+            }
+        }
+        for run in &new.runs {
+            let known = active.runs.contains(run);
+            self.count(if known { "run both permit" } else { "run the active one has not as it is" });
+        }
+        // Two statements a table lets overlap, in one run or as a pair.
+        let together = |table: &FunctionOverlap| {
+            let groups = table.runs.iter().map(Vec::as_slice).chain(table.pairs.iter().map(<[Site; 2]>::as_slice));
+            let mut held = BTreeSet::new();
+            for group in groups {
+                for (at, first) in group.iter().enumerate().filter(|(_, first)| first.call.is_some()) {
+                    held.extend(group[at + 1..].iter().map(|second| [first, second].map(|site| site.statement.components.clone())));
+                }
+            }
+            held
+        };
+        let boundaries = |table: &FunctionOverlap| {
+            let of = |pair: &CallStoragePair| ([&pair.first, &pair.second].map(|node| node.components.clone()), pair.conflict.clone());
+            table.storage.iter().map(of).collect::<BTreeMap<_, _>>()
+        };
+        let (olds, news) = (boundaries(active), boundaries(new));
+        for pair in together(active).intersection(&together(new)) {
+            let (old, new) = (olds.get(pair), news.get(pair));
+            let conflict = old.is_some_and(Option::is_some);
+            self.count(format!("boundary both have: {}", if conflict { "a conflict" } else { "none" }));
+            if old != new {
+                let [first, second] = pair.clone().map(|components| spell(&NodePath { components }));
+                self.differing.push(format!("boundary of `{first}` and `{second}`\n    active {old:?}\n    new {new:?}"));
+            }
+        }
+    }
+}
+
+/// [PAR-1, PAR-2, PAR-4] what lowering reads is one table whichever checker
+/// answers: for each loop, pair and run of the concrete inventory that both
+/// permit, how the loop splits, which calls the statements hand out, and
+/// which storage keeps two of them in order. The active checker permits no
+/// loop without a split of it. A difference fails unless `TABLES_DIFFER`
+/// lists its function.
+#[test]
+fn the_table_lowering_reads_is_the_same_from_either_checker() {
+    let mut tables = Tables::default();
+    let (mut found, mut listed, mut unplaced) = (Vec::new(), BTreeSet::new(), Vec::new());
+    for case in corpus() {
+        for function in case.permissions.iter().flat_map(|group| &group.functions) {
+            let Some([active, new]) = &function.overlaps else {
+                continue;
+            };
+            if let Ok(permissions) = &function.permissions && permissions.unplaced > 0 {
+                unplaced.push(format!("{}\t{}\t{}", case_name(case), function.function, permissions.unplaced));
+            }
+            tables.compare(active, new, |node| function.spell(node));
+            for line in std::mem::take(&mut tables.differing) {
+                let entry = (case_name(case), function.function.as_str());
+                match TABLES_DIFFER.iter().find(|(name, of, _)| (*name, *of) == entry) {
+                    Some(known) => drop(listed.insert(*known)),
+                    None => found.push(format!("{}\t{}\t{line}", entry.0, entry.1)),
+                }
+            }
+        }
+    }
+    eprintln!("lowering's table from either checker: {:#?}\nends with no place in the state:\n{}", tables.counts, unplaced.join("\n"));
+    assert!(found.is_empty(), "{} differences, the first 60:\n{}", found.len(), found.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    assert_eq!(listed.len(), TABLES_DIFFER.len(), "each listed difference is found: {listed:?}");
+    for reached in ["loop both permit: a map", "loop both permit: a scalar", "loop both permit: families", "pair both permit", "run both permit", "boundary both have: a conflict", "boundary both have: none"] {
+        assert!(tables.counts.contains_key(reached), "the corpus reaches {reached}: {:?}", tables.counts);
+    }
+    assert!(!tables.counts.contains_key("active loop: undescribed"), "each loop the active checker permits has a split: {:?}", tables.counts);
 }
 
 /// [PAR-1, GRAM-13] the new permission's access list holds every place the

@@ -1,0 +1,159 @@
+//! [PAR-1, PAR-4] what the new checker answers beside its verdicts, for
+//! lowering: which accumulated cells two iterations may share, and whether
+//! two statements of a run may be handed out together for the storage one
+//! releases and the other borrows.
+
+use super::{Apart, FunctionRecord, MAIN, UNIQUE_APART, concrete, concrete_of, function, judged, kind, only_loop, report};
+use crate::lowering::tests::overlap_storage::{DISPLACED_OWNERS, IGNORED_OWNING_RANGE, OWNING_RANGE_VISIT, SWAPPED_SIBLINGS};
+
+/// Whether two iterations may share each cell the loop number `at` of `name`
+/// accumulates, in the order of the cells.
+fn shared(functions: &[FunctionRecord], name: &str, at: usize) -> Vec<bool> {
+    let counted = &function(functions, name).1.loops[at];
+    assert_eq!(kind(&counted.verdict), "granted", "{}", report(functions, name));
+    counted.cells.iter().map(|cell| cell.shared).collect()
+}
+
+/// A cell each iteration has to itself is accumulated in place; one two
+/// iterations may meet in is not. What the test before the update says of the
+/// subscript counts.
+#[test]
+fn a_cell_is_shared_where_two_iterations_may_meet_in_it() {
+    let cases = [
+        ("own", "set hist[k] = hist[k] +wrap 1_u64;", vec![false]),
+        ("read", "if x < 8_u64 {\n      set hist[x] = hist[x] +wrap 1_u64;\n    }", vec![true]),
+        ("guarded", "if x == k {\n      set hist[x] = hist[x] +wrap 1_u64;\n    }", vec![false]),
+        ("scalar", "set total = total +wrap x;", vec![true]),
+    ];
+    let source = cases
+        .iter()
+        .map(|(name, body, _)| {
+            format!("fn {name}(a: &Array<u64, 8>) -> result: u64 reads(a) {{\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n  let total = 0_u64;\n  for (k in 0_u64..8_u64) {{\n    let x = a^[k];\n    {body}\n  }}\n  return total +wrap hist[0_u64];\n}}\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let functions = concrete(&source);
+    for (name, _, expected) in cases {
+        assert_eq!(shared(&functions, name, 0), expected, "{}", report(&functions, name));
+        assert!(only_loop(&functions, name).outlives, "{name}");
+    }
+}
+
+/// [PAR-3] in a loop whose certificate holds, a cell only a step of it
+/// separates is each iteration's own; one at a subscript no step speaks of is
+/// shared, though the certificate says nothing against it.
+#[test]
+fn a_certified_loop_shares_the_cells_its_certificate_does_not_separate() {
+    let source = UNIQUE_APART
+        .replace("a: &[u64], out: &[u64]", "a: &[u64], h: &[u64], out: &[u64], sums: &[u64], hist: &[u64]")
+        .replace("reads(a), writes(out)", "reads(a), reads(h), writes(out), writes(sums), writes(hist)")
+        .replace("  requires forall bounded", "  requires h^.len == a^.len;\n  requires sums^.len == out^.len;\n  requires forall bounded")
+        .replace(
+            "    set out^[a^[k]] = k;\n",
+            "    let e = a^[k];\n    set out^[e] = k;\n    set sums^[e] = sums^[e] +wrap k;\n    let x = h^[k];\n    if x < hist^.len {\n      set hist^[x] = hist^[x] +wrap 1_u64;\n    }\n",
+        );
+    let functions = concrete(&source);
+    assert_eq!(only_loop(&functions, "distinct_slots").apart, Some(Apart::Holds));
+    assert_eq!(shared(&functions, "distinct_slots", 0), [false, true], "{}", report(&functions, "distinct_slots"));
+}
+
+/// [PAR-1] an answer rests on nothing that an iteration before establishes in
+/// any loop overlapped too. The inner loop's `low` is all that places its
+/// write within the outer iteration's four elements, so where both loops are
+/// overlapped the outer iterations may share the cell; not where the test in
+/// front of the write places it.
+#[test]
+fn an_answer_rests_on_no_loop_inside_that_is_overlapped_too() {
+    let source = |bound: &str| {
+        format!(
+            r#"fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {{
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+}} {{
+  for (k in 0_u64..count) {{
+    let base = k * 4_u64;
+    for (
+      j in 0_u64..steps,
+      invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+    ) {{
+      if 0_u64 < j {{
+        let before = j - 1_u64;
+        let at = seen^[before];
+        if at < {bound} {{
+          let p = base + at;
+          if p < out^.len {{
+            set out^[p] = out^[p] +wrap 1_u64;
+          }}
+        }}
+      }}
+      let near = seen^[j];
+      if near >= 4_u64 {{
+        loop @spin {{
+          let idle = 0_u64;
+        }}
+      }}
+    }}
+  }}
+  return 0_u64;
+}}
+{MAIN}"#
+        )
+    };
+    for (bound, outer) in [("1000000_u64", true), ("4_u64", false)] {
+        let functions = judged(&source(bound)).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        let shown = report(&functions, "spread");
+        assert_eq!(shared(&functions, "spread", 0), [outer], "the outer loop below {bound}:\n{shown}");
+        assert_eq!(shared(&functions, "spread", 1), [true], "the inner loop below {bound}:\n{shown}");
+    }
+}
+
+/// The boundaries of the runs of `name`, by the names of their two
+/// statements, and whether each is a conflict: the new checker's, which the
+/// active checker's agree with, every end having a place in the state.
+fn boundaries(source: &str, name: &str) -> Vec<(String, String, bool)> {
+    let (outcome, groups) = judged(source);
+    assert_eq!(outcome, "accepted");
+    let functions = concrete_of(groups);
+    let (record, permissions) = function(&functions, name);
+    assert_eq!(permissions.unplaced, 0, "{name}");
+    let [active, new] = record.overlaps.as_ref().expect("both tables of the function");
+    let read = |table: &crate::semantic::overlap::FunctionOverlap| {
+        table
+            .storage
+            .iter()
+            .map(|pair| (pair.first_name.clone(), pair.second_name.clone(), pair.conflict.is_some()))
+            .collect::<Vec<_>>()
+    };
+    let new = read(new);
+    for boundary in &new {
+        assert!(read(active).contains(boundary), "{name}: {boundary:?} against {:?}", read(active));
+    }
+    new
+}
+
+/// [PAR-1, OWN-7] the new checker answers whether two ends are apart for each
+/// kind of end: owning ranges by what bounds them, a range only borrowed, the
+/// old owner a `set` displaces, and an owner slot loaded on the way.
+#[test]
+fn storage_ends_are_apart_where_the_state_shows_it() {
+    let found = |source: &str, name: &str| {
+        boundaries(source, name).into_iter().map(|(_, _, conflict)| conflict).collect::<Vec<_>>()
+    };
+    // The two recursive calls, and each with the `let` after them.
+    assert!(!found(OWNING_RANGE_VISIT, "visit").is_empty());
+    assert!(found(OWNING_RANGE_VISIT, "visit").iter().all(|conflict| !conflict));
+    let last = |source: &str| {
+        let pairs = boundaries(source, "pair");
+        let pair = pairs.iter().find(|(first, second, _)| first == "replace" && second == "ignore");
+        pair.unwrap_or_else(|| panic!("the two calls are in one run: {pairs:?}")).2
+    };
+    assert!(!last(IGNORED_OWNING_RANGE));
+    assert!(last(&IGNORED_OWNING_RANGE.replace("&values^[middle..count]", "&values^[0_u64..middle]")));
+    let displaced = format!("{DISPLACED_OWNERS}{MAIN}");
+    for (name, expected) in [("pair_conflicting", true), ("pair_disjoint", false), ("pair_scalar", false)] {
+        let pairs = boundaries(&displaced, name);
+        let set = pairs.iter().find(|(_, second, _)| second == "a set statement");
+        assert_eq!(set.map(|pair| pair.2), Some(expected), "{name}: {pairs:?}");
+    }
+    assert_eq!(found(SWAPPED_SIBLINGS, "take").first(), Some(&false));
+}
