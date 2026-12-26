@@ -219,7 +219,7 @@ def wrong (e : Event) (stands : At) (s : Steps) (expected : List (String × Nat)
 def stepsWritten (s : Steps) : Option (String × String × Nat) := do
   let tree ← DeclaredPlaces.treeOf (text .write .after s.written)
   let f ← (readSource tree).fns.find? (·.name == "main")
-  let c ← RelRead.separation (← stmtAt f.body [4])
+  let c ← RelRead.separation (← stmtAt f.body [4]).stmt
   return (c.lower, c.higher, c.steps.length)
 
 #guard [namedThrough, comparedThrough, multiplied].map stepsWritten ==
