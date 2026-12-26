@@ -51,12 +51,12 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
         let stmt := s.stmt
         let scope := scopeAt f p.pos
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
-        let tests := p.phase == testPhase prm src scope stmt
+        let tests := p.phase == testPhase prm src p.fn scope stmt
         -- The second row of a statement that moves a part is its phase-0 row.
         let own := if p.phase == afterPartMove then 0 else p.phase
         let ends := p.phase == 0 && (partMove? scope stmt).isSome
         let goesOn := (leavesVia prm f stmt { p with phase := own }
-          (takenAt prm src f.body stmt p.pos own)).isSome
+          (takenAt prm src p.fn f.body stmt p.pos own)).isSome
         -- The edges a point needs, and the ends of its activation.
         let outcomes : Option (List Nat × List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
           | _, 4 => some ([], [0])
@@ -65,12 +65,12 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
           | "if_stmt", _ => if tests then some ([0, 1], []) else none
           | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length, []) else none
           | "let_stmt", _ => (propagated? stmt).bind fun e =>
-              if p.phase != valuePhase prm src scope stmt (some e) then none
+              if p.phase != valuePhase prm src p.fn scope stmt (some e) then none
               else some (if goesOn then ([0, 1], []) else ([0], [1]))
           | "return_stmt", _ =>
               let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
-                (callOf prm src e).isSome || (objectOf prm src e).isSome
-              if (listStage? prm src stmt p.phase).isSome then some ([0], [])
+                callsFunction prm src p.fn e || (objectOf prm src e).isSome
+              if (listStage? prm src p.fn stmt p.phase).isSome then some ([0], [])
               else if ends then none else some (if goesOn || first then ([0], []) else ([], [0]))
           | _, _ => none
         match outcomes with
@@ -96,9 +96,10 @@ def SrcCode.owedCalls (c : SrcCode σ) : List (SPt × List (Act σ) × CallInfo 
 /-- Calls missing from the list that `callRejections` visits [REL-3, REL-6].
 Read the sites from each statement's own syntax, independently of the
 edges that argument evaluation can project. A call of a function has to be
-listed even when its declaration could not be read. Operations executed directly
-by the rows owe a check here only if their declaration has requirements or
-type invariants at its boundary.
+listed even when its declaration could not be read, and so has one of a
+function with no source body, whose calls the projection has no edges for.
+Operations executed directly by the rows owe a check here only if their
+declaration has requirements or type invariants at its boundary.
 Match each occurrence once by caller, position and resolved callee, a
 statement that moves a part calling from its second row. -/
 def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
@@ -117,6 +118,7 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
             | .operation row =>
               if (sp.declared row).any (fun d => !d.contract.requires.isEmpty ||
                   !(invariantPositions σ.toRelSetting d.ctx).isEmpty) then some (p, row) else none
+            | .external g => some (p, g)
             | .unresolved why => some (p, why)
             | _ => none
   c.owedCalls.foldl (fun (pending : List (SPt × String)) (p, _, info) =>

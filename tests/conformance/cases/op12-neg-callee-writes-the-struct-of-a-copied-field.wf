@@ -1,0 +1,19 @@
+struct Counter {
+  value: u64;
+}
+
+fn recomputed(current: u64, holder: &Counter) -> result: u64 writes(holder) {
+  set holder^ = Counter(value: 0_u64);
+  return current;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "The update copies a field of a local struct, and the callee writes the struct whole.";
+  let c = Counter(value: 1_u64);
+  set c.value = recomputed(current: c.value, holder: &c);
+  if c.value == 1_u64 {
+  } else {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
