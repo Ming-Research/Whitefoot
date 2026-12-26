@@ -707,7 +707,7 @@ mod tests {
             function.push('\n');
         }
         stated.push(function);
-        let carried: Vec<&str> = super::declarations(RuleSet::Draft)
+        let carried: Vec<&str> = super::declarations(crate::RuleSet::Draft)
             .map(|(_, _, source)| *source)
             .collect();
         assert_eq!(carried, stated);
