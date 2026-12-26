@@ -1,0 +1,38 @@
+name: tmp-1955
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            args: '--lib -- cost_shape::the_reused_buffers shared_maps::dispatch_parts'
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Tests
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          status=0
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
+          grep -E '^(error|warning)' -A14 "$RUNNER_TEMP/out.txt" | head -400 || true
+          grep -E '^test .*FAILED|test result|has been running' "$RUNNER_TEMP/out.txt" || true
+          case "${{ matrix.name }}" in
+            ledger) grep -vE '^(ok|test) ' "$RUNNER_TEMP/out.txt" | cut -c1-1200 | tail -400 ;;
+            *) sed -n '/^failures:/,$p' "$RUNNER_TEMP/out.txt" | cut -c1-2500 | head -1200 ;;
+          esac
+          tail -5 "$RUNNER_TEMP/out.txt"
+          exit $status
