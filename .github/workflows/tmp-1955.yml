@@ -72,3 +72,40 @@ jobs:
           for test in an_equality_past_the_ceiling a_requirement_past_the_ceiling a_postcondition_past_the_ceiling; do
             echo "== $test"; cut -c1-1500 "$RUNNER_TEMP/$test.txt" | head -60
           done
+  halo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Halo under the draft
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source halo-e2e)
+          export TMP_GRAPH="$source_dir/tests/halo-e2e/modules.wfg"
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::draft_rules::tests::probe1955::library -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|panicked' -A12 "$RUNNER_TEMP/out.txt" | head -80; }
+          grep -oE 'PROBE .*' "$RUNNER_TEMP/out.txt" | cut -c1-4000
+  firn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: The study of Firn in compare mode
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+          WHITEFOOT_SHORTCUT_PROGRAM: firn
+          WHITEFOOT_SHORTCUT_MODE: compare
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/compare.tsv
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: |
+          export WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source firn-test)
+          status=0
+          perl .github/run-check.pl shortcut-compare cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
+          grep -E '^error|panicked' -A12 "$RUNNER_TEMP/out.txt" | head -80 || true
+          grep -E 'SHORTCUT STUDY' "$RUNNER_TEMP/out.txt" | cut -c1-600 | head -400
+          exit $status

@@ -295,3 +295,40 @@ fn a_binding_is_judged_once_for_each_instance() {
     let (verdict, _) = judged(program(1, &[4, 11]));
     assert!(verdict.is_err_and(|text| text.contains("REL-6")), "the second bound is judged apart");
 }
+
+/// [REL-6, EFF-5] two parameters and the functions supplied for them with the
+/// rows and contracts of Firn's `ScriptCommands` and its binding
+/// `FirnCommands`: no write of another place reaches the lengths the promises
+/// relate, and each promise needs the supplied function's own.
+#[test]
+fn a_function_that_writes_many_places_keeps_the_lengths_it_promises() {
+    let call = |name: &str, clauses: &str| {
+        format!(
+            "fn {name}(hub: &Part, stage: &Part, sequence: &Part, memory: &Part, journal: &Option<Part>, keys: &ConcurrentHashMap<u8>, meta: &Meta, effects: &Box<Slots<u8>>, logged: Bool, input: &[u8], args: &Box<Slots<Part>>, client: &Part, env: &Part, time: &Part) -> appended: u64 reads(input), reads(args), reads(env), reads(time), writes(hub), writes(stage), writes(sequence), writes(memory), writes(journal), writes(keys), writes(meta), writes(effects), writes(client){}",
+            contract(clauses)
+        )
+    };
+    let entries = |name: &str, clauses: &str| {
+        format!(
+            "fn {name}(sequence: &Part, memory: &Part, journal: &Option<Part>, slots: &Entries<u8>, declared: &KeySet, undo: &Option<Part>, due: &Part, meta: &Meta, effects: &Box<Slots<u8>>, logged: Bool, input: &[u8], args: &Box<Slots<Part>>, client: &Part, env: &Part, time: &Part) -> result: Answer reads(declared), reads(meta.append_error), reads(meta.append_partial), reads(meta.sync_error), reads(input), reads(args), reads(env), reads(time), writes(sequence), writes(memory), writes(journal), writes(slots), writes(undo), writes(due), writes(effects), writes(client){}",
+            contract(clauses)
+        )
+    };
+    let log = "ensures meta^.log.inner.len >= entry(meta)^.log.inner.len;";
+    let declared = "requires slots^.len == declared^.len;";
+    let kept = "requires slots^.len == declared^.len; ensures slots^.len == entry(slots)^.len;";
+    let program = |supplied: &str, supplied_entries: &str| {
+        format!(
+            "struct Part {{ n: u64; }}\n\nstruct Meta {{ log: Box<Slots<u8>>; append_error: u64; append_partial: u64; sync_error: u64; }}\n\nenum Answer {{ Completed(appended: u64); NeedWholeMap(); }}\n\nfn drive<{}, {}>() -> r: unit pure {{ return unit; }}\n\nfn probe<{}, {}>() -> r: unit pure {{ return drive::<fn command, fn command_entries>(); }}\n",
+            call("call", log),
+            entries("call_entries", kept),
+            call("command", supplied),
+            entries("command_entries", supplied_entries)
+        )
+    };
+    assert_programs(vec![
+        ("both", program(log, kept), Accepted),
+        ("no promise of the log", program("", kept), Rejected("REL-6", "fn command")),
+        ("no promise of the slots", program(log, declared), Rejected("REL-6", "fn command_entries")),
+    ]);
+}

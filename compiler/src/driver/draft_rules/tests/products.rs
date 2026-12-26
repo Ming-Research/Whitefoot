@@ -6,6 +6,9 @@
 
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
+use super::{MAIN, judge};
+use crate::RuleSet;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 /// `need`, which requires `bound`, and `probe`, which calls it and requires
 /// `given`.
@@ -102,4 +105,41 @@ fn a_range_clause_scales_its_variable() {
         ("at three", program("n * i", "3_u64"), Rejected("REL-6", "need::<n>(x: a[3_u64])")),
         ("a sum", program("n * (i + 1_u64)", "1_u64"), Accepted),
     ]);
+}
+
+/// Each more factor `n + c` of a definition adds terms to the relation that
+/// reads it and does not double them: a product of two sums is one term.
+#[test]
+fn a_longer_chain_of_factors_does_not_double_the_terms() {
+    let work = |length: usize| {
+        let chain = (1..=length)
+            .map(|level| format!("  define d{level} = d{} * (n + {level}_u64);\n", level - 1))
+            .collect::<String>();
+        let source = format!(
+            "fn probe<const n: u64>(x: u64) -> r: unit pure contract {{\n  define d0 = x + 1_u64;\n{chain}  requires d{length} <= 100_u64;\n}} {{\n  return unit;\n}}\n{MAIN}"
+        );
+        let counting = Counting::start();
+        let verdict = judge(&source, RuleSet::Draft);
+        assert!(verdict.is_ok(), "{verdict:?}");
+        counting.of(Tally::Term)
+    };
+    let counts = [4, 8, 16].map(work);
+    assert!(counts[0] > 0, "{counts:?}");
+    assert!(counts[1] <= 5 * counts[0] && counts[2] <= 5 * counts[1], "{counts:?}");
+}
+
+/// The work of a function grows with the products it states, not with their
+/// pairs.
+#[test]
+fn twice_the_products_take_about_twice_the_work() {
+    let work = |count: usize| {
+        let calls = (0..count).map(|_| "  need::<n>(x: x);\n").collect::<String>();
+        let items = passed("n * x + n <= 100_u64", "n * (x + 1_u64) <= 100_u64").replace("  need::<n>(x: x);\n", &calls);
+        let counting = Counting::start();
+        let verdict = judge(&format!("{items}{MAIN}"), RuleSet::Draft);
+        assert!(verdict.is_ok(), "{verdict:?}");
+        counting.of(Tally::Term)
+    };
+    let counts = [4, 8, 16].map(work);
+    assert!(counts[0] > 0 && counts[1] <= 3 * counts[0] && counts[2] <= 3 * counts[1], "{counts:?}");
 }

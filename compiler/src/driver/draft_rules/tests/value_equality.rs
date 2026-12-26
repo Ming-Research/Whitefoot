@@ -6,6 +6,9 @@
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
+use super::{MAIN, judge};
+use crate::RuleSet;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 /// An array's length, with the parameter list that declares it.
 const LISTED: (&str, &str) = ("", "512");
@@ -263,4 +266,22 @@ fn several_listed_arrays_are_stated_by_ranges() {
             Accepted,
         ),
     ]);
+}
+
+/// The work of a function grows with the array equalities it states, listed
+/// or not, and not with their pairs.
+#[test]
+fn twice_the_equalities_take_about_twice_the_work() {
+    for length in [("", "64"), ("", "4097")] {
+        let work = |count: usize| {
+            let calls = "  if a == b {\n    same(a: a, b: b);\n  }\n".repeat(count);
+            let source = format!("{}{MAIN}", probe(length, &same(length), "", &calls));
+            let counting = Counting::start();
+            let verdict = judge(&source, RuleSet::Draft);
+            assert!(verdict.is_ok(), "{verdict:?}");
+            counting.of(Tally::Term)
+        };
+        let counts = [4, 8, 16].map(work);
+        assert!(counts[0] > 0 && counts[1] <= 3 * counts[0] && counts[2] <= 3 * counts[1], "{length:?}: {counts:?}");
+    }
 }
