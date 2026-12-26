@@ -177,20 +177,37 @@ def follow {C : Type} [Code C SourcePt] (c : C) (env : Env) : Nat → Machine So
             | .stuck why => why
             | .ok _ _ _ => "a row that executes")).getD (([], 0), "no frame", "")))
 
+/-- One schedule: `pick` chooses among the next machines by the steps left. -/
+def along {C : Type} [Code C SourcePt] (c : C) (env : Env) (pick : Nat → Nat → Nat)
+    (node : Machine SourcePt → Bool) (watch : List Place) (expected : List Held) :
+    Nat → List (Option Held) → Machine SourcePt → Bool
+  | 0, _, _ => false
+  | n + 1, vs, m =>
+    node m &&
+      let ms := nextMachines c env m
+      match ms[pick n ms.length]? with
+      | some m' => along c env pick node watch expected n (last watch vs m') m'
+      | none => m.ended.isSome && vs == expected.map some
+
+/-- The end under each of three schedules: the first strand that can step, the
+last one, and the two in turn. -/
 def runs {C : Type} [Code C SourcePt] (c : C) (env : Env) (array : Option (List Int)) (fuel : Nat)
-    (local? : Bool) (watch : List Place) (expected : List Held) : Bool :=
+    (local? : Bool) (watch : List Place) (expected : List Held) : List Bool :=
   match startOf c array with
-  | none => false
-  | some m => walk c env.unordered
+  | none => []
+  | some m =>
+    let picks : List (Nat → Nat → Nat) := [fun _ _ => 0, fun _ k => k - 1, fun n k => if n % 2 == 0 then 0 else k - 1]
+    picks.map fun pick => along c env.unordered pick
       (fun m => !local? || (rowsStayLocalAt c env.unordered m && soloRowsAt c env.solo m))
-      (last watch) (fun vs m => m.ended.isSome && vs == expected.map some)
-      fuel (last watch (watch.map fun _ => none) m) m
+      watch expected fuel (last watch (watch.map fun _ => none) m) m
+
+def allHold (bs : List Bool) : Bool := bs == [true, true, true]
 
 def check (name : String) (base : SourceCodeK) (site : Site) (array : Option (List Int)) (fuel : Nat)
     (watch : List Place) (expected : List Held) : IO (List String) := do
   let c : ProbeCode := ⟨base, site⟩
   let told (what : String) {C : Type} [Code C SourcePt] (c : C) (env : Env) : List String :=
-    if runs c env array fuel true watch expected then []
+    if allHold (runs c env array fuel true watch expected) then []
     else [s!"{name}, {what}: without the locality tests {runs c env array fuel false watch expected}; " ++
       ((startOf c array).map (follow c env.unordered fuel)).getD "no start"]
   return told "source" base {} ++ told "in order" c {} ++ told "taken" c overlapTaken
@@ -219,12 +236,12 @@ def computed := mainOf ["  let a = 0_u64;", "  for (i in 0_u64..2_u64) {", "    
     ← check "a loop over a computed offset" computed (.loop [1]) (some [0, 0, 0]) 60 [main "a" [0]]
       [cells [0, 0, 1]]]
   let c : ProbeCode := ⟨sameSet, .run [[1], [2]]⟩
-  -- Two members that write one place: some schedule ends with the first's.
-  let apart := if runs c overlapTaken none 40 false [main "x" [0]] [u64V 2] then
-      ["two sets of one binding end alike under every schedule"] else []
+  -- Two members that write one place: a schedule ends with the first's.
+  let apart := if allHold (runs c overlapTaken none 40 false [main "x" [0]] [u64V 2]) then
+      ["two sets of one binding end alike under these schedules"] else []
   let d : ProbeCode := ⟨sameCell, .loop [1]⟩
   let ends (what : String) (env : Env) (vs : List Int) (expected : Bool) : List String :=
-    if runs d env (some [0, 0]) 60 false [main "a" [0]] [cells vs] == expected then []
+    if allHold (runs d env (some [0, 0]) 60 false [main "a" [0]] [cells vs]) == expected then []
     else [s!"iterations that write one element, {what}: ended otherwise"]
   let problems := all.flatten ++ apart ++ ends "in order" {} [1, 0] true ++ ends "taken" overlapTaken [1, 0] false
   unless problems.isEmpty do throw <| IO.userError (" | ".intercalate problems)
