@@ -242,7 +242,7 @@ theorem continuation_stays (at_ : stmtAt f.body pos = some s0) {target : Arrival
 
 /-! ## Two call statements in a row -/
 
-private theorem lets_keep : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (String × String)),
+theorem lets_keep : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (String × String)),
     ∀ x ∈ env, x ∈ letsBefore ss b j i env
   | [], _, _, _, _, _, h => by simpa only [letsBefore] using h
   | s :: ss, b, j, i, env, x, h => by

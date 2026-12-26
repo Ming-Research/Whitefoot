@@ -37,7 +37,8 @@ theorem start_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q
     m'.store = bindArgs store (childOf m f, 0) args ∧
       (∃ new : List Event, m'.trace = (m.afterRow s store evs).trace ++ new.toArray ∧
         ∀ x ∈ new, ∃ i, x.kind = .start i) ∧
-      m'.strand? s = some { st with steps := st.steps + 1,
+      m'.strand? s = some { st with
+        steps := st.steps + 1
         frames := { f with point := n, children := f.children ++ [childOf m f] } :: callers } := by
   obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom hfrom run.2.2.2.1 run.2.2.2.2.1 hfr hres
   have none_ : bindEvents (childOf m f, 0) args = [] := by

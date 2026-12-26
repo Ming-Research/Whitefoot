@@ -88,7 +88,10 @@ theorem atom_acts {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {
       · exact gives_map run_acts fun _ h => h
       · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
         refine gives_bind (gives_any _) fun _ _ => ?_
-        exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
+        dsimp only
+        split
+        · exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
+        · exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
     · exact gives_none
     · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only
@@ -214,7 +217,8 @@ variable (R src) in
 `out` admits that covers the arrival. -/
 def Stand (st : State (R.setting src)) (b : ArrivalAt (R.setting src)) (out : SValuation → Prop)
     (ps : List (String × List (Act (R.setting src)) × String)) (hs : List Held) : Prop :=
-  ∀ i p h, ps[i]? = some p → hs[i]? = some h → ∀ v, out v → CoversUnder (R.setting src) st b v →
+  ∀ (i : Nat) (p : String × List (Act (R.setting src)) × String) (h : Held), ps[i]? = some p → hs[i]? = some h →
+    ∀ v, out v → CoversUnder (R.setting src) st b v →
     contentIn (evalAll (R.setting src) v st) (st.canon p.2.2) = some h
 
 /-- The arguments of a call, evaluated one after another. -/

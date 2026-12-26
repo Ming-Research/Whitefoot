@@ -1,0 +1,435 @@
+import Whitefoot.ConcurrencyProof.OwedJoins
+import Whitefoot.DescribeProof.RootTypes.Roots
+import Whitefoot.DescribeProof.SiteResume
+
+/-!
+# A binding that starts a call leaves no scope (part L8, #2123)
+
+The result of a started call is bound at its join, which comes in the statement's
+own block. So control goes on in that block, at a later statement or at a join
+point (`started_next`), and each binding in scope at the statement is in scope
+there (`started_quiet`). A statement's binding there is another one, since its key
+has the statement's position (`position_inj`).
+-/
+
+namespace Kernel
+
+namespace FormsProof
+
+open DescribeProof DescribeProof.RootTypes L3
+
+/-! ## A position and its text -/
+
+private theorem fold_text : ∀ (l : List Nat) (a : String), (l.foldl (fun l r => l ++ ", " ++ toString r) a).toList =
+    a.toList ++ l.flatMap fun r => ',' :: ' ' :: (toString r).toList
+  | [], a => by simp
+  | x :: l, a => by
+    rw [List.foldl_cons, fold_text l, List.flatMap_cons, String.toList_append, String.toList_append,
+      show ", ".toList = [',', ' '] by decide]
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+
+private theorem position_text (x : Nat) (rest : List Nat) : (toString (x :: rest : SPos)).toList =
+    '[' :: ((toString x).toList ++ ((rest.flatMap fun r => ',' :: ' ' :: (toString r).toList) ++ [']'])) := by
+  show (List.toString (x :: rest)).toList = _
+  cases rest with
+  | nil =>
+    rw [show List.toString [x] = "[" ++ toString x ++ "]" from rfl, String.toList_append, String.toList_append,
+      show "[".toList = ['['] by decide, show "]".toList = [']'] by decide]
+    simp only [List.flatMap_nil, List.cons_append, List.nil_append]
+  | cons y rest =>
+    have shape : (List.toString (x :: y :: rest)).toList =
+        (List.foldl (fun l r => l ++ ", " ++ toString r) ("[" ++ toString x) (y :: rest)).toList ++ [']'] := by
+      simp only [List.toString, String.toList_push]
+    rw [shape, fold_text, String.toList_append, show "[".toList = ['['] by decide]
+    simp only [List.cons_append, List.nil_append, List.append_assoc]
+
+/-- Digits before what begins with none are told apart from it. -/
+private theorem digits_split : ∀ {a b r s : List Char}, (∀ c ∈ a, c.isDigit = true) → (∀ c ∈ b, c.isDigit = true) →
+    (∀ c, r.head? = some c → c.isDigit = false) → (∀ c, s.head? = some c → c.isDigit = false) → a ++ r = b ++ s →
+    a = b ∧ r = s
+  | [], [], _, _, _, _, _, _, eq => ⟨rfl, eq⟩
+  | [], y :: b, r, s, _, digits, plain, _, eq => by
+    have no := plain y (by rw [show r = y :: (b ++ s) from eq]; rfl)
+    rw [digits y List.mem_cons_self] at no
+    cases no
+  | x :: a, [], r, s, digits, _, _, plain, eq => by
+    have no := plain x (by rw [show s = x :: (a ++ r) from eq.symm]; rfl)
+    rw [digits x List.mem_cons_self] at no
+    cases no
+  | x :: a, y :: b, r, s, left, right, plain, plain', eq => by
+    have eq : x :: (a ++ r) = y :: (b ++ s) := eq
+    obtain ⟨rfl, eq⟩ := List.cons.inj eq
+    obtain ⟨rfl, rfl⟩ := digits_split (fun c h => left c (List.mem_cons_of_mem _ h))
+      (fun c h => right c (List.mem_cons_of_mem _ h)) plain plain' eq
+    exact ⟨rfl, rfl⟩
+
+private theorem rest_plain (l : List Nat) : ∀ c, ((l.flatMap fun r => ',' :: ' ' :: (toString r).toList) ++
+    [']']).head? = some c → c.isDigit = false := by
+  intro c head
+  cases l with
+  | nil =>
+    cases Option.some.inj head
+    decide
+  | cons x l =>
+    cases Option.some.inj head
+    decide
+
+private theorem digits_same {x y : Nat} (h : (toString x).toList = (toString y).toList) : x = y :=
+  Nat.repr_inj.mp (String.toList_injective h)
+
+private theorem rest_inj : ∀ {l r : List Nat}, (l.flatMap fun r => ',' :: ' ' :: (toString r).toList) ++ [']'] =
+    (r.flatMap fun r => ',' :: ' ' :: (toString r).toList) ++ [']'] → l = r
+  | [], [], _ => rfl
+  | [], y :: r, eq => by
+    have eq := congrArg List.head? eq
+    have eq : some ']' = some ',' := eq
+    exact absurd (Option.some.inj eq) (by decide)
+  | x :: l, [], eq => by
+    have eq := congrArg List.head? eq
+    have eq : some ',' = some ']' := eq
+    exact absurd (Option.some.inj eq) (by decide)
+  | x :: l, y :: r, eq => by
+    simp only [List.flatMap_cons, List.cons_append, List.append_assoc] at eq
+    have eq := (List.cons.inj (List.cons.inj eq).2).2
+    obtain ⟨first, rest⟩ := digits_split (digits_toList x) (digits_toList y) (rest_plain l) (rest_plain r) eq
+    rw [digits_same first, rest_inj rest]
+
+/-- Two positions with the same text are the same. -/
+theorem position_inj {x y : Nat} {l r : List Nat} (h : toString (x :: l : SPos) = toString (y :: r : SPos)) :
+    x :: l = y :: r := by
+  have h := congrArg String.toList h
+  rw [position_text, position_text] at h
+  obtain ⟨first, rest⟩ := digits_split (digits_toList x) (digits_toList y) (rest_plain l) (rest_plain r)
+    (List.cons.inj h).2
+  rw [digits_same first, rest_inj rest]
+
+/-- Bindings with the same key are at the same position. -/
+theorem binder_position {u v : String} {x y : Nat} {l r : List Nat}
+    (h : binderName u (x :: l) = binderName v (y :: r)) : x :: l = y :: r := by
+  obtain rfl := binder_name h
+  have h := congrArg String.toList h
+  rw [binder_chars, binder_chars] at h
+  exact position_inj (String.toList_injective (List.cons.inj (List.append_cancel_left h)).2)
+
+/-! ## The bindings in scope in a block -/
+
+private theorem lets_bound : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (String × String)),
+    ∀ e ∈ letsBefore ss b j i env, e ∈ env ∨ ∃ n, n < i ∧ e.2 = binderName e.1 (b ++ [n])
+  | [], _, _, _, _, _, h => .inl (by simpa only [letsBefore] using h)
+  | s :: rest, b, j, i, env, e, h => by
+    simp only [letsBefore] at h
+    split at h
+    · next lt =>
+      rcases lets_bound rest b (j + 1) i _ e h with h | found
+      · rcases List.mem_append.1 h with h | h
+        · obtain ⟨x, _, rfl⟩ := List.mem_map.1 h
+          exact .inr ⟨j, lt, rfl⟩
+        · exact .inl h
+      · exact .inr found
+    · exact .inl h
+
+/-- A name in scope before a statement is of the outer scope, or bound at a position
+that is neither the statement's nor a later one's in its block. -/
+private theorem scope_where {keeps : Tree → SPos → List (String × String)}
+    (kept : ∀ s q, ∀ e ∈ keeps s q, ∃ x, e.2 = binderName x q) : ∀ (pre : SPos) (ss : List Tree) (b : SPos) (i : Nat)
+    (env : List (String × String)), pre.length % 2 = 0 → ∀ e ∈ scopeIn keeps ss b (pre ++ [i]) env, e ∈ env ∨
+      ∃ x h t, e.2 = binderName x (b ++ h :: t) ∧ ∀ j, i ≤ j → h :: t ≠ pre ++ [j]
+  | [], ss, b, i, env, _, e, mem => by
+    simp only [List.nil_append, scopeIn] at mem
+    rcases lets_bound ss b 0 i env e mem with inside | ⟨n, lt, eq⟩
+    · exact .inl inside
+    · refine .inr ⟨e.1, n, [], eq, fun j le same => ?_⟩
+      have same : n = j := (List.cons.inj same).1
+      omega
+  | [_], _, _, _, _, even, _, _ => by simp at even
+  | h :: k :: rest, ss, b, i, env, even, e, mem => by
+    have even : rest.length % 2 = 0 := by
+      simp only [List.length_cons] at even
+      omega
+    have long : ∀ (l : List Nat) j, l.length < 3 → l ≠ h :: k :: rest ++ [j] := fun l j short same => by
+      have len := congrArg List.length same
+      simp only [List.cons_append, List.length_cons, List.length_append, List.length_nil] at len
+      omega
+    have lets : e ∈ letsBefore ss b 0 h env → e ∈ env ∨
+        ∃ x h' t, e.2 = binderName x (b ++ h' :: t) ∧ ∀ j, i ≤ j → h' :: t ≠ h :: k :: rest ++ [j] := fun mem => by
+      rcases lets_bound ss b 0 h env e mem with inside | ⟨n, _, eq⟩
+      · exact .inl inside
+      · exact .inr ⟨e.1, n, [], eq, fun j _ => long [n] j (by simp)⟩
+    simp only [List.cons_append, scopeIn] at mem
+    cases there : ss[h]? with
+    | none =>
+      simp only [there] at mem
+      exact lets mem
+    | some s =>
+      have outer : e ∈ boundIn s k (b ++ [h, k]) ++ (keeps s (b ++ [h]) ++ letsBefore ss b 0 h env) → e ∈ env ∨
+          ∃ x h' t, e.2 = binderName x (b ++ h' :: t) ∧ ∀ j, i ≤ j → h' :: t ≠ h :: k :: rest ++ [j] := fun mem => by
+        rcases List.mem_append.1 mem with mem | mem
+        · obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
+          exact .inr ⟨x, h, [k], rfl, fun j _ => long [h, k] j (by simp)⟩
+        rcases List.mem_append.1 mem with mem | mem
+        · obtain ⟨x, eq⟩ := kept _ _ e mem
+          exact .inr ⟨x, h, [], eq, fun j _ => long [h] j (by simp)⟩
+        · exact lets mem
+      cases block : (blocksOf s)[k]? with
+      | none =>
+        simp only [there, block] at mem
+        exact outer mem
+      | some ss' =>
+        simp only [there, block] at mem
+        rcases scope_where kept rest ss' (b ++ [h, k]) i _ even e mem with mem | ⟨x, h', t, eq, apart⟩
+        · exact outer mem
+        · refine .inr ⟨x, h, k :: h' :: t, by rw [eq, List.append_assoc]; rfl, fun j le same => ?_⟩
+          have same : h :: k :: h' :: t = h :: k :: (rest ++ [j]) := same
+          exact apart j le (List.cons.inj (List.cons.inj same).2).2
+
+private theorem lets_add : ∀ (ss : List Tree) (b : SPos) (j i n : Nat) (env : List (String × String)) {s : Tree},
+    ss[n]? = some s → j + n < i → ∀ x ∈ bindsAfter s, (x, binderName x (b ++ [j + n])) ∈ letsBefore ss b j i env
+  | [], _, _, _, _, _, _, at_, _, _, _ => by simp at at_
+  | s' :: rest, b, j, i, n, env, s, at_, lt, x, mem => by
+    have before : j < i := by omega
+    simp only [letsBefore, before, ↓reduceIte]
+    cases n with
+    | zero =>
+      have at_ : some s' = some s := at_
+      cases at_
+      exact SiteResume.lets_keep _ _ _ _ _ _ (List.mem_append_left _
+        (List.mem_map.2 ⟨x, List.mem_reverse.2 mem, rfl⟩))
+    | succ n =>
+      have at_ : rest[n]? = some s := at_
+      have := lets_add rest b (j + 1) i n ((bindsAfter s').reverse.map (fun x => (x, binderName x (b ++ [j]))) ++ env)
+        at_ (by omega) x mem
+      rw [show j + 1 + n = j + (n + 1) by omega] at this
+      exact this
+
+private theorem scope_add (keeps : Tree → SPos → List (String × String)) : ∀ (pre : SPos) (ss : List Tree) (b : SPos)
+    (i : Nat) (env : List (String × String)) {s : Tree}, pre.length % 2 = 0 → stmtAt ss (pre ++ [i]) = some s →
+      ∀ x ∈ bindsAfter s, (x, binderName x (b ++ (pre ++ [i]))) ∈ scopeIn keeps ss b (pre ++ [i + 1]) env
+  | [], ss, b, i, env, s, _, at_, x, mem => by
+    have at_ : ss[i]? = some s := at_
+    simp only [List.nil_append, scopeIn]
+    have := lets_add ss b 0 (i + 1) i env at_ (by omega) x mem
+    rw [Nat.zero_add] at this
+    exact this
+  | [_], _, _, _, _, _, even, _, _, _ => by simp at even
+  | h :: k :: rest, ss, b, i, env, s, even, at_, x, mem => by
+    have even : rest.length % 2 = 0 := by
+      simp only [List.length_cons] at even
+      omega
+    simp only [List.cons_append, scopeIn]
+    cases there : ss[h]? with
+    | none =>
+      cases rest <;> simp [stmtAt, there] at at_
+    | some s' =>
+      cases block : (blocksOf s')[k]? with
+      | none =>
+        cases rest <;> simp [stmtAt, there, block] at at_
+      | some ss' =>
+        have at_ : stmtAt ss' (rest ++ [i]) = some s := by
+          cases rest <;> simpa only [List.nil_append, List.cons_append, stmtAt, there, block] using at_
+        have := scope_add keeps rest ss' (b ++ [h, k]) i (boundIn s' k (b ++ [h, k]) ++
+          (keeps s' (b ++ [h]) ++ letsBefore ss b 0 h env)) even at_ x mem
+        rw [List.append_assoc] at this
+        simp only [there, block]
+        exact this
+
+section Scope
+
+variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+  {bound : List (String × Owned)} {fn : SourceFn} {b : SPos} {i j : Nat} {s0 : Tree}
+
+/-- The bindings in scope at a statement are in scope before each later one of its
+block. -/
+theorem roots_later (at_ : stmtAt fn.body (b ++ [i]) = some s0) (even : b.length % 2 = 0) (lt : i < j) :
+    ∀ x ∈ scopeOfPoint fn (b ++ [i]) 0, x ∈ rootsBefore fn (b ++ [j]) := by
+  intro x mem
+  have next : x ∈ rootsBefore fn (b ++ [i + 1]) := by
+    have mem : x ∈ (bindsAfter s0).reverse.map (binderName · (b ++ [i])) ++ rootsBefore fn (b ++ [i]) := by
+      unfold scopeOfPoint at mem
+      simpa [at_] using mem
+    rcases List.mem_append.1 mem with mem | mem
+    · obtain ⟨y, own, rfl⟩ := List.mem_map.1 mem
+      unfold rootsBefore
+      exact List.mem_map.2 ⟨_, scope_add _ b fn.body [] i _ even at_ y (List.mem_reverse.1 own), rfl⟩
+    · exact SiteResume.roots_more fn even i x mem
+  have later : ∀ n, x ∈ rootsBefore fn (b ++ [i + 1 + n]) := by
+    intro n
+    induction n with
+    | zero => exact next
+    | succ n ih => exact SiteResume.roots_more fn even _ x ih
+  rw [show j = i + 1 + (j - (i + 1)) by omega]
+  exact later _
+
+/-- None is a binding of the later one. -/
+theorem roots_apart (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (even : b.length % 2 = 0) (lt : i < j) :
+    ∀ x ∈ scopeOfPoint fn (b ++ [i]) 0, ∀ y, x ≠ binderName y (b ++ [j]) := by
+  intro x mem y same
+  obtain ⟨a, l, shape⟩ : ∃ a l, b ++ [j] = a :: l := by cases b <;> exact ⟨_, _, rfl⟩
+  have other : ∀ z h t, x = binderName z (h :: t) → h :: t ≠ b ++ [j] → False := fun z h t eq apart => by
+    rw [shape] at same apart
+    exact apart (binder_position (eq.symm.trans same))
+  unfold scopeOfPoint at mem
+  rcases List.mem_append.1 mem with mem | mem
+  · obtain ⟨a', l', shape'⟩ : ∃ a l, b ++ [i] = a :: l := by cases b <;> exact ⟨_, _, rfl⟩
+    have own : ∃ z, x = binderName z (b ++ [i]) := by
+      split at mem
+      · simp only [ge_iff_le, show ¬ 2 ≤ 0 by decide, decide_false, Bool.and_false, Bool.false_eq_true,
+          ↓reduceIte] at mem
+        obtain ⟨z, _, eq⟩ := List.mem_map.1 mem
+        exact ⟨z, eq.symm⟩
+      · cases mem
+    obtain ⟨z, eq⟩ := own
+    rw [shape'] at eq
+    refine other z a' l' eq fun e => ?_
+    rw [← shape'] at e
+    have := (List.cons.inj (List.append_cancel_left e)).1
+    omega
+  · unfold rootsBefore at mem
+    obtain ⟨e, mem, rfl⟩ := List.mem_map.1 mem
+    rcases scope_where (fun s q e mem => ?_) b fn.body [] i _ even e mem with mem | ⟨z, h, t, eq, apart⟩
+    · obtain ⟨p, param, rfl⟩ := List.mem_map.1 mem
+      exact param_binder reads hf (List.mem_reverse.1 param) _ _ same
+    · exact other z h t eq (apart j (Nat.le_of_lt lt))
+    · dsimp only at mem
+      split at mem
+      · obtain ⟨x, mem, rfl⟩ := List.mem_map.1 mem
+        simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at mem
+        rcases mem with rfl | rfl <;> exact ⟨_, rfl⟩
+      · cases mem
+
+/-! ## Where control goes on after a start -/
+
+/-- After a binding that starts a call control goes on in its block: at a later
+statement, or at the join point of a call joined at the first of these. -/
+theorem started_next (at_ : stmtAt fn.body (b ++ [i]) = some s0) (even : b.length % 2 = 0) {x : String} {ck : List Tree}
+    (start : spawnBinding? s0 = some (x, ck)) {a : Arrival} (next : followingWith fn.body (b ++ [i]) = some a) :
+    ∃ ss, blockAt fn.body b = some ss ∧ i < ss.length ∧ ((∃ j, i < j ∧ a.1 = (b ++ [j], 0)) ∨
+      ∃ k t y ck', a.1 = (b ++ [k], 5) ∧ ss[k]? = some t ∧ spawnBinding? t = some (y, ck') ∧
+        siteKey ss (joinSiteOf fn.body b ss k y) = firstRunnable (ss.drop (i + 1)) (i + 1)) := by
+  rw [Formed.stmtAt_snoc b fn.body i even] at at_
+  obtain ⟨ss, block, there⟩ := Option.bind_eq_some_iff.1 at_
+  refine ⟨ss, block, OwedJoins.index_lt there, ?_⟩
+  unfold followingWith resumeAtWith at next
+  rw [List.dropLast_concat, List.getLast?_concat, Option.getD_some] at next
+  simp only [resumeCore, block, ↓reduceIte] at next
+  have joining : ∀ {key : Option Nat} {k : Nat} {rest : List Nat}, joinsAt fn.body b ss key = k :: rest →
+      ∃ t y ck', ss[k]? = some t ∧ spawnBinding? t = some (y, ck') ∧ siteKey ss (joinSiteOf fn.body b ss k y) = key :=
+    fun joins => Formed.mem_joinsAt (by rw [joins]; exact List.mem_cons_self)
+  cases key : firstRunnable (ss.drop (i + 1)) (i + 1) with
+  | some j =>
+    simp only [key] at next
+    cases joins : joinsAt fn.body b ss (some j) with
+    | nil =>
+      simp only [joins] at next
+      cases next
+      exact .inl ⟨j, (OwedJoins.first_at key).1, rfl⟩
+    | cons k rest =>
+      simp only [joins] at next
+      cases next
+      obtain ⟨t, y, ck', at', spawn, site⟩ := joining joins
+      exact .inr ⟨k, t, y, ck', rfl, at', spawn, site⟩
+  | none =>
+    simp only [key] at next
+    cases joins : joinsAt fn.body b ss none with
+    | nil =>
+      exfalso
+      have joined : OwedJoins.JoinedAt fn.body b i (siteIndex fn.body b ss i x) :=
+        ⟨ss, s0, x, ck, block, there, start, rfl⟩
+      have after := joined.lt
+      have last : siteIndex fn.body b ss i x = ss.length := by
+        rcases joined.site block with last | ⟨s, at', runs⟩
+        · exact last
+        · have le := OwedJoins.first_le (i := i + 1) after at' runs
+          rw [key, Option.getD_none] at le
+          have := OwedJoins.index_lt at'
+          omega
+      rw [last] at joined
+      have mem := (OwedJoins.joins_iff (key := none) block (fun _ h => nomatch h)).2 joined
+      rw [joins] at mem
+      cases mem
+    | cons k rest =>
+      simp only [joins] at next
+      cases next
+      obtain ⟨t, y, ck', at', spawn, site⟩ := joining joins
+      exact .inr ⟨k, t, y, ck', rfl, at', spawn, site⟩
+
+/-- No root leaves scope on the way there. -/
+theorem started_quiet (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) {pos : SPos}
+    (at_ : stmtAt fn.body pos = some s0) {x : String} {ck : List Tree} (start : spawnBinding? s0 = some (x, ck))
+    {a : Arrival} (next : followingWith fn.body pos = some a) :
+    leavingRootsBy posInfo fn pos 0 a.1.1 a.1.2 [] = [] := by
+  obtain ⟨split_, even⟩ := OwedJoins.snoc_of_statement at_
+  generalize pos.dropLast = b at split_ even
+  generalize pos.getLast?.getD 0 = i at split_
+  subst split_
+  obtain ⟨ss, block, inside, goes⟩ := started_next at_ even start next
+  obtain ⟨info, known, here⟩ : ∃ info, posInfo fn (b ++ [i]) = some info ∧
+      info.here = scopeOfPoint fn (b ++ [i]) 0 := by
+    unfold posInfo
+    rw [at_]
+    exact ⟨_, rfl, rfl⟩
+  unfold leavingRootsBy
+  refine List.filter_eq_nil_iff.2 fun x mem => ?_
+  have scope : x ∈ scopeOfPoint fn (b ++ [i]) 0 := by
+    have own : pointScopeBy posInfo fn (b ++ [i]) 0 = scopeOfPoint fn (b ++ [i]) 0 := by
+      simp [pointScopeBy, known, here, leavePhase]
+    have ordinary : (s0.stmt.prod == "give_stmt") = false := by
+      rw [Formed.spawnBinding_prod start]
+      decide
+    have stmt : info.stmt = s0.stmt := by
+      unfold posInfo at known
+      rw [at_] at known
+      cases known
+      rfl
+    simp only [own, known, stmt, ordinary, show ¬ leavePhase 0 ≤ 0 by decide, ↓reduceIte, List.nil_append,
+      Bool.false_eq_true] at mem
+    split at mem
+    · cases mem
+    · split at mem
+      · exact List.mem_of_mem_drop mem
+      · exact mem
+  suffices x ∈ (if a.1.2 == 0 then
+      match posInfo fn a.1.1 with
+      | some i => i.here.filter fun b => !((bindsAfter i.stmt).map (binderName · a.1.1)).contains b
+      | none => rootsBefore fn a.1.1
+    else pointScopeBy posInfo fn a.1.1 a.1.2) by
+    have has := List.contains_iff_mem.2 this
+    simpa using has
+  rcases goes with ⟨j, lt, eq⟩ | ⟨k, t, y, ck', eq, there, spawn, site⟩
+  · rw [eq]
+    simp only [BEq.rfl, ↓reduceIte]
+    have later := roots_later at_ even lt x scope
+    split
+    · next info' known' =>
+      have here' : info'.here = scopeOfPoint fn (b ++ [j]) 0 := by
+        unfold posInfo at known'
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 known'
+        rfl
+      refine List.mem_filter.2 ⟨by rw [here']; exact List.mem_append_right _ later, ?_⟩
+      rw [Bool.not_eq_true', Bool.eq_false_iff]
+      intro mem
+      obtain ⟨z, _, same⟩ := List.mem_map.1 (List.contains_iff_mem.1 mem)
+      exact roots_apart reads hf even lt x scope z same.symm
+    · exact later
+  · rw [eq]
+    have at' : stmtAt fn.body (b ++ [k]) = some t := by
+      rw [Formed.stmtAt_snoc b fn.body k even, block]
+      exact there
+    have point : pointScopeBy posInfo fn (b ++ [k]) 5 = siteScope fn (b ++ [k]) y := by
+      simp [pointScopeBy, posInfo, at', spawn, leavePhase]
+    simp only [show ((5 : Nat) == 0) = false by decide, Bool.false_eq_true, ↓reduceIte, point]
+    unfold siteScope
+    rw [List.dropLast_concat, List.getLast?_concat, Option.getD_some]
+    simp only [block, site]
+    cases key : firstRunnable (ss.drop (i + 1)) (i + 1) with
+    | some j => exact roots_later at_ even (OwedJoins.first_at key).1 x scope
+    | none =>
+      by_cases last : ss.length - 1 = i
+      · rw [last]
+        exact scope
+      · exact List.mem_append_right _ (roots_later at_ even (by omega) x scope)
+
+end Scope
+
+end FormsProof
+
+end Kernel
