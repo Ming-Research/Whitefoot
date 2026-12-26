@@ -65,7 +65,7 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry)
       observed := final.storage.observed
       counts := final.counts
       targets := targets
-      present := fun i cl hi => (final.storage.copies i cl hi).1
+      present := fun x hx => (final.storage.copies x hx).1
       other := other
       born := fun o mine => (final.storage.fresh o mine).1
       untouched := ?_

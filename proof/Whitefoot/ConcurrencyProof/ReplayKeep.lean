@@ -37,14 +37,18 @@ variable {P : Type} {b : MemberSite P} {z : StrandId}
 /-! ## The place a child's access stands for -/
 
 /-- The site's dataflow condition on a place of the child's
-(`Cell.copyAccess`), at every cell. -/
-def OnSite (b : MemberSite P) (z : StrandId) (p : Place) : Prop :=
-  ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl → cl.copyAccess b.starter.reach z i p = true
+(`CellPart.copyAccess`), at every part of the cells, where a place under a
+copy is under the copy of a part in `uses`. -/
+def OnSite (b : MemberSite P) (uses : CellPart → Prop) (z : StrandId) (p : Place) : Prop :=
+  (∀ x : CellPart, x.In b.cells → x.copyAccess b.starter.reach z p = true) ∧
+    ∀ i, i < b.cells.length → p.root = (copyPlace (z, 0) i).root →
+      ∃ x, uses x ∧ x.index = i ∧ (x.copy (z, 0)).covers p = true
 
-theorem OnSite.apart {p : Place} (site : OnSite b z p) {cl : Cell} (mem : cl ∈ b.cells) :
-    p.overlaps (b.starter.reached cl.cell) = false := by
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
-  have ok : (!p.overlaps (b.starter.reached cl.cell) && _) = true := site i cl hi
+variable {uses : CellPart → Prop}
+
+theorem OnSite.apart {p : Place} (site : OnSite b uses z p) {x : CellPart} (mem : x.In b.cells) :
+    p.overlaps (b.starter.reached x.cell) = false := by
+  have ok : (!p.overlaps (b.starter.reached x.cell) && _) = true := site.1 x mem
   have h := (Bool.and_eq_true_iff.mp ok).1
   simpa using h
 
@@ -60,28 +64,58 @@ theorem onStack_off (b : MemberSite P) (z : StrandId) {p : Place}
   unfold MemberSite.onStack
   rw [none]
 
-/-- A place of the child's is under one of its copies, and stands for the
-same path below the copy's target, or stands for itself. -/
-theorem placeCases {p : Place} (site : OnSite b z p) :
-    (∃ i cl, b.cells[i]? = some cl ∧ p = ⟨(copyPlace (z, 0) i).root, p.path⟩ ∧
-      b.onStack z p = ⟨(b.starter.reached cl.cell).root, (b.starter.reached cl.cell).path ++ p.path⟩) ∨
+/-- A place under the copy of a part, where the starter reaches what is under
+the part's place under the target, stands for the same path below the target. -/
+theorem onStack_part {x : CellPart} (mem : x.In b.cells) {rest : Path}
+    (ok : x.copyAccess b.starter.reach z ⟨(x.copy (z, 0)).root, x.sub ++ rest⟩ = true) :
+    b.onStack z ⟨(x.copy (z, 0)).root, x.sub ++ rest⟩ =
+      ⟨(b.starter.reached x.cell).root, (b.starter.reached x.cell).path ++ rest⟩ := by
+  have cover : (x.copy (z, 0)).covers ⟨(x.copy (z, 0)).root, x.sub ++ rest⟩ = true :=
+    ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩
+  have ok' : (!Place.overlaps _ _ && (!(x.copy (z, 0)).covers ⟨(x.copy (z, 0)).root, x.sub ++ rest⟩ ||
+    _ == _)) = true := ok
+  have h : (Place.mk x.cell.root (x.cell.path ++ (x.sub ++ rest).drop x.sub.length)).redirectBy
+      b.starter.reach.redirect = ⟨(b.starter.reached x.cell).root,
+        (b.starter.reached x.cell).path ++ (x.sub ++ rest).drop x.sub.length⟩ := by
+    have h := (Bool.and_eq_true_iff.mp ok').2
+    rw [cover, Bool.not_true, Bool.false_or, beq_iff_eq] at h
+    exact h
+  rw [List.drop_left] at h
+  obtain ⟨cl, found, _, _, part⟩ := mem
+  obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp found
+  refine (ReplayPlaces.onStack_copy b z lt (x.sub ++ rest)).trans ?_
+  rw [part.above]
+  exact h
+
+/-- A place of the child's is under the copy of a part, and stands for the
+same path below the part's target, or stands for itself. -/
+theorem placeCases (inside : ∀ x, uses x → x.In b.cells) {p : Place} (site : OnSite b uses z p) :
+    (∃ x rest, uses x ∧ p = ⟨(x.copy (z, 0)).root, (x.copy (z, 0)).path ++ rest⟩ ∧
+      b.onStack z p = ⟨(b.starter.reached x.cell).root, (b.starter.reached x.cell).path ++ rest⟩) ∨
     ((∀ j, j < b.cells.length → p.root ≠ (copyPlace (z, 0) j).root) ∧ b.onStack z p = p) := by
   by_cases h : ∃ i, i < b.cells.length ∧ p.root = (copyPlace (z, 0) i).root
   · obtain ⟨i, hi, root⟩ := h
     left
+    obtain ⟨x, used, _, cover⟩ := site.2 i hi root
     obtain ⟨r, l⟩ := p
-    dsimp only at root
-    subst root
-    have found : b.cells[i]? = some b.cells[i] := List.getElem?_eq_getElem hi
-    have ok : (!Place.overlaps _ _ && ((copyPlace (z, 0) i).root != (copyPlace (z, 0) i).root ||
-      _ == _)) = true := site i _ found
-    have h := (Bool.and_eq_true_iff.mp ok).2
-    rw [bne_self_eq_false, Bool.false_or, beq_iff_eq] at h
-    exact ⟨i, b.cells[i], found, rfl, (ReplayPlaces.onStack_copy b z hi l).trans h⟩
+    obtain ⟨er, rest, path⟩ := ov_covers_iff.mp cover
+    dsimp only at er path
+    subst er path
+    exact ⟨x, rest, used, rfl, onStack_part (inside x used) (site.1 x (inside x used))⟩
   · right
     have away : ∀ j, j < b.cells.length → p.root ≠ (copyPlace (z, 0) j).root :=
       fun j hj e => h ⟨j, hj, e⟩
     exact ⟨away, onStack_off b z away⟩
+
+/-- Copies of two parts lie apart. -/
+theorem copiesApart {x y : CellPart} (hx : x.In b.cells) (hy : y.In b.cells) (ne : x ≠ y) :
+    (x.copy (z, 0)).overlaps (y.copy (z, 0)) = false := by
+  cases h : (x.copy (z, 0)).overlaps (y.copy (z, 0)) with
+  | false => rfl
+  | true =>
+    rcases Bool.or_eq_true_iff.mp h with over | over
+    · exact absurd (Segments.copyPart_same hx hy over (ov_covers_refl _)) ne
+    · exact absurd (Segments.copyPart_same hx hy (ov_covers_refl _) over) ne
 
 /-- A root the child may write: no frozen value or word older than the
 replay, and no state but that of an object of its subtree or in `holding`. -/
@@ -131,35 +165,25 @@ theorem put_rootExists {s s' : Store} {x : Place} {h : Option Held} (put : s.put
     (r : Root) : s'.rootExists r = s.rootExists r :=
   rootExists_acts (FrameStep.put_acts put) r
 
-/-- Two targets of the site lie apart. -/
-theorem targetsApart {cells : List Cell} {f : Cell → Place}
-    (pairs : cells.Pairwise fun x y => (f x).overlaps (f y) = false) {i j : Nat} {ci cj : Cell}
-    (hi : cells[i]? = some ci) (hj : cells[j]? = some cj) (ne : i ≠ j) :
-    (f ci).overlaps (f cj) = false := by
-  obtain ⟨li, ei⟩ := List.getElem?_eq_some_iff.mp hi
-  obtain ⟨lj, ej⟩ := List.getElem?_eq_some_iff.mp hj
-  have all := List.pairwise_iff_getElem.mp pairs
-  rw [← ei, ← ej]
-  rcases Nat.lt_or_gt_of_ne ne with lt | gt
-  · exact all i j li lj lt
-  · exact overlaps_symm (all j i lj li gt)
-
 /-! ## The relation between the stores -/
 
-/-- The targets of the site: apart from each other, each a binding or the
-state of an object in `holding`. -/
-structure Layout (b : MemberSite P) (holding : List ObjId) : Prop where
-  apart : b.cells.Pairwise fun x y =>
+/-- The targets of the site's parts `uses`: apart from each other, each a
+binding or the state of an object in `holding`. -/
+structure Layout (b : MemberSite P) (uses : CellPart → Prop) (holding : List ObjId) : Prop where
+  inside : ∀ x, uses x → x.In b.cells
+  apart : ∀ x y, uses x → uses y → x ≠ y →
     (b.starter.reached x.cell).overlaps (b.starter.reached y.cell) = false
-  roots : TargetRoots b holding
+  roots : TargetRoots b uses holding
 
 /-- What stays fixed over one step of the two runs. `entry` is the starter's
 store at the child's turn and `began` the activations at the launch. `ahead`
 holds of the child's later program accesses, those of this step among them,
 `wrote` of its earlier program writes and `moved` of all its earlier writes.
 `both` holds of the objects no side has recorded dead when the step begins,
-`own` of those the starter has not. -/
+`own` of those the starter has not. `uses` holds of the parts of the cells the
+join may combine. -/
 structure Setting where
+  uses : CellPart → Prop
   entry : Store
   began : List ActId
   holding : List ObjId
@@ -174,24 +198,23 @@ store `t` of the starter's inside one step, `L` the accesses the child has
 made in it so far. -/
 structure Paired (G : Setting) (b : MemberSite P) (z : StrandId) (L : List Access)
     (s t : Store) : Prop where
-  copies : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-    PlaceProjects t (b.starter.reached cl.cell) s (copyPlace (z, 0) i)
+  copies : ∀ x, G.uses x → PlaceProjects t (b.starter.reached x.cell) s (x.copy (z, 0))
   ahead : ∀ x, G.ahead x → (∀ j, j < b.cells.length → x.place.root ≠ (copyPlace (z, 0) j).root) →
     ReplayCompared z G.holding G.both x.place.root → PlaceAgrees t s x.place
   untouched : ∀ p : Place, (∀ name, p.root ≠ .binding (z, 0) name) →
-    (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+    (∀ x, G.uses x → p.overlaps (b.starter.reached x.cell) = false) →
     ReplayCompared z G.holding G.own p.root →
     (∀ x, G.moved x ∨ x ∈ L ∧ x.writes = true → x.place.overlaps p = false) →
     (∀ act name, p.root = .binding act name → (act ∈ G.began ↔ act ∈ s.acts)) →
     PlaceAgrees G.entry t p
   written : ∀ p : Place, (∀ name, p.root ≠ .binding (z, 0) name) →
-    (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+    (∀ x, G.uses x → p.overlaps (b.starter.reached x.cell) = false) →
     ReplayCompared z G.holding G.both p.root →
     ∀ x, G.wrote x ∨ x ∈ L ∧ x.writes = true → x.place.covers p = true → PlaceAgrees s t p
   older : OlderRootsApart z G.holding s ∧ OlderRootsApart z G.holding t
   words : ∀ o : ObjId, ¬ z <+: o.1 → G.own o → t.root? (.word o) = G.entry.root? (.word o)
   observed : ∀ p : Place, OrdinaryRoot p.root → (∀ name, p.root ≠ .binding (z, 0) name) →
-    (∀ cl ∈ b.cells, (b.starter.reached cl.cell).covers p = false) →
+    (∀ x, G.uses x → (b.starter.reached x.cell).covers p = false) →
     ReplayCompared z G.holding (fun _ => True) p.root →
     (∀ x, G.moved x ∨ x ∈ L ∧ x.writes = true → x.place.covers p = false) →
     (∀ act name, p.root = .binding act name → (act ∈ G.began ↔ act ∈ s.acts)) →
@@ -205,31 +228,30 @@ theorem grown {x y : Access} {L : List Access} {A : Prop} (h : A ∨ y ∈ L ∧
 
 /-- The child's write at `x` and the starter's of the same value at the
 place `x` stands for. -/
-theorem Paired.put (lay : Layout b G.holding) (sites : ∀ x, G.ahead x → OnSite b z x.place)
-    (S : Paired G b z L s t) {x : Access} {h : Option Held} (site : OnSite b z x.place)
+theorem Paired.put (lay : Layout b G.uses G.holding) (sites : ∀ x, G.ahead x → OnSite b G.uses z x.place)
+    (S : Paired G b z L s t) {x : Access} {h : Option Held} (site : OnSite b G.uses z x.place)
     (free : Free z G.holding x.place.root) (es : s.placeExists x.place = true)
     (et : t.placeExists (b.onStack z x.place) = true) (writes : x.writes = true)
     (ps : s.put x.place h = some s') (pt : t.put (b.onStack z x.place) h = some t') :
     Paired G b z (L ++ [x]) s' t' := by
   have acts : s'.acts = s.acts := FrameStep.put_acts ps
   have here : x ∈ L ++ [x] := List.mem_append_right _ (List.mem_singleton_self _)
-  rcases placeCases site with ⟨i, ci, hi, at', stands⟩ | ⟨off, stands⟩
-  · -- Under the child's copy `i`, and below its target on the starter.
+  rcases placeCases lay.inside site with ⟨X, rest, hX, at', stands⟩ | ⟨off, stands⟩
+  · -- Under the child's copy of `X`, and below its target on the starter.
     rw [stands] at pt et
-    have rootX : x.place.root = .binding (z, 0) (copyName i) := by rw [at']; rfl
-    have mi : ci ∈ b.cells := List.mem_of_getElem? hi
+    have rootX : x.place.root = .binding (z, 0) (copyName X.index) := by rw [at']; rfl
     have keepS : ∀ {r : Root}, (∀ name, r ≠ .binding (z, 0) name) →
         s'.root? r = s.root? r ∧ s'.rootExists r = s.rootExists r := fun ne =>
       ⟨put_root_other ps (by rw [rootX]; exact ne _), put_rootExists ps _⟩
-    have keepT : ∀ {p : Place}, p.overlaps (b.starter.reached ci.cell) = false → PlaceAgrees t t' p :=
+    have keepT : ∀ {p : Place}, p.overlaps (b.starter.reached X.cell) = false → PlaceAgrees t t' p :=
       fun apart => apartAgrees pt (ov_apart_of_covers (overlaps_symm apart) (covers_under _ _)
         (ov_covers_refl _))
     have targetRoot : ∀ {r : Root} {o : ObjId}, o ∉ G.holding ∨ (∀ k, r ≠ .state k) →
         (r = .state o ∨ r = .frozen o ∨ r = .word o) → t'.root? r = t.root? r := by
       intro r o out root
       refine put_root_other pt fun e => ?_
-      have e : r = (b.starter.reached ci.cell).root := e
-      rcases lay.roots ci mi with ⟨a, name, hr⟩ | ⟨o', ho', hr⟩
+      have e : r = (b.starter.reached X.cell).root := e
+      rcases lay.roots X hX with ⟨a, name, hr⟩ | ⟨o', ho', hr⟩
       · rw [hr] at e
         rw [e] at root
         rcases root with k | k | k <;> cases k
@@ -240,31 +262,30 @@ theorem Paired.put (lay : Layout b G.holding) (sites : ∀ x, G.ahead x → OnSi
           exact out ho'
         · exact out _ e
     refine ⟨?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_, ?_⟩
-    · intro j cj hj
-      by_cases ij : i = j
-      · subst ij
-        obtain rfl : ci = cj := Option.some.inj (hi.symm.trans hj)
+    · intro Y hY
+      by_cases same : X = Y
+      · subst same
         rw [at'] at ps
-        exact projectPut (C := copyPlace (z, 0) i) (S.copies i ci hi) ps pt
-      · have ne : (copyPlace (z, 0) j).root ≠ x.place.root := by
-          rw [at']
-          exact fun e => ij (ReplayPlaces.copyRootEq e).2.symm
-        obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached cj.cell) pt
-          (ov_apart_of_covers (targetsApart lay.apart hi hj ij) (covers_under _ _) (ov_covers_refl _))
-        exact projectKeep (projects_right (put_root_other ps ne) (put_rootExists ps _) (S.copies j cj hj))
-          rfl rfl ex get
+        exact projectPut (C := X.copy (z, 0)) (S.copies X hX) ps pt
+      · obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached Y.cell) pt
+          (ov_apart_of_covers (lay.apart X Y hX hY same) (covers_under _ _) (ov_covers_refl _))
+        rw [at'] at ps
+        obtain ⟨ex', get'⟩ := apartTop (p := Y.copy (z, 0)) ps
+          (ov_apart_of_covers (copiesApart (lay.inside X hX) (lay.inside Y hY) same) (covers_under _ _)
+            (ov_covers_refl _))
+        exact projectKeep (S.copies Y hY) ex' get' ex get
     · intro y hy away cmp
       have ne : y.place.root ≠ x.place.root := by
         rw [at']
-        exact away i (List.getElem?_eq_some_iff.mp hi).1
+        exact away X.index (lay.inside X hX).bound
       exact agrees_right (put_root_other ps ne) (put_rootExists ps _)
-        (agrees_trans (agrees_symm (keepT ((sites y hy).apart mi))) (S.ahead y hy away cmp))
+        (agrees_trans (agrees_symm (keepT ((sites y hy).apart (lay.inside X hX)))) (S.ahead y hy away cmp))
     · intro p names apart cmp over live
       exact agrees_trans (S.untouched p names apart cmp (fun y hy => over y (grown hy))
-        (fun act name hr => by rw [← acts]; exact live act name hr)) (keepT (apart ci mi))
+        (fun act name hr => by rw [← acts]; exact live act name hr)) (keepT (apart X hX))
     · intro p names apart cmp y hy cov
       refine agrees_trans (agrees_left (keepS names).1 (keepS names).2
-        (S.written p names apart cmp y ?_ cov)) (keepT (apart ci mi))
+        (S.written p names apart cmp y ?_ cov)) (keepT (apart X hX))
       rcases hy with old | ⟨mem, w⟩
       · exact .inl old
       · rcases List.mem_append.mp mem with mem | new
@@ -286,12 +307,12 @@ theorem Paired.put (lay : Layout b G.holding) (sites : ∀ x, G.ahead x → OnSi
       refine (S.observed p ord names apart cmp (fun y hy => over y (grown hy))
         (fun act name hr => by rw [← acts]; exact live act name hr)).trans
         (PlaceFrame.put_observe pt ?_)
-      cases hc : (Place.mk (b.starter.reached ci.cell).root
-          ((b.starter.reached ci.cell).path ++ x.place.path)).covers p with
+      cases hc : (Place.mk (b.starter.reached X.cell).root
+          ((b.starter.reached X.cell).path ++ rest)).covers p with
       | false => rfl
       | true =>
-        have top := ov_covers_trans (covers_under (b.starter.reached ci.cell) x.place.path) hc
-        rw [apart ci mi] at top
+        have top := ov_covers_trans (covers_under (b.starter.reached X.cell) rest) hc
+        rw [apart X hX] at top
         cases top
   · -- At a place that stands for itself, apart from every target.
     rw [stands] at pt et
@@ -307,12 +328,11 @@ theorem Paired.put (lay : Layout b G.holding) (sites : ∀ x, G.ahead x → OnSi
       · exact old ((free o).2 (.inl e.symm))
       · exact old ((free o).2 (.inr e.symm))
     refine ⟨?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_, ?_⟩
-    · intro j cj hj
-      have ne : (copyPlace (z, 0) j).root ≠ x.place.root :=
-        fun e => off j (List.getElem?_eq_some_iff.mp hj).1 e.symm
-      obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached cj.cell) pt
-        (site.apart (List.mem_of_getElem? hj))
-      exact projectKeep (projects_right (put_root_other ps ne) (put_rootExists ps _) (S.copies j cj hj))
+    · intro Y hY
+      have ne : (Y.copy (z, 0)).root ≠ x.place.root :=
+        fun e => off Y.index (lay.inside Y hY).bound e.symm
+      obtain ⟨ex, get⟩ := apartTop (p := b.starter.reached Y.cell) pt (site.apart (lay.inside Y hY))
+      exact projectKeep (projects_right (put_root_other ps ne) (put_rootExists ps _) (S.copies Y hY))
         rfl rfl ex get
     · intro y hy away cmp
       exact agreesPut (S.ahead y hy away cmp) pt ps et es
@@ -369,7 +389,7 @@ theorem Paired.fresh (S : Paired G b z L s t) {X : Root → Prop} {D : List Acce
     (keepT : ∀ r, ¬ X r → t'.root? r = t.root? r ∧ t'.rootExists r = t.rootExists r)
     (same : ∀ r, X r → s'.root? r = t'.root? r ∧ s'.rootExists r = t'.rootExists r)
     (offCopies : ∀ name, ¬ X (.binding (z, 0) name))
-    (offTargets : ∀ cl ∈ b.cells, ¬ X (b.starter.reached cl.cell).root)
+    (offTargets : ∀ x, G.uses x → ¬ X (b.starter.reached x.cell).root)
     (young : ∀ r (o : ObjId), X r → (r = .state o ∨ r = .frozen o ∨ r = .word o) → z <+: o.1)
     (seen : ∀ r, X r → (∃ act name, r = .binding act name ∧ act ∉ G.began ∧ act ∈ s'.acts) ∨
       ∃ x ∈ D, x.writes = true ∧ x.place = ⟨r, []⟩)
@@ -394,10 +414,10 @@ theorem Paired.fresh (S : Paired G b z L s t) {X : Root → Prop} {D : List Acce
     · exact absurd ((live act name e).mpr mem) notIn
     · exact ⟨x, List.mem_append_right _ mem, w, by rw [e]; exact whole p.root p.path⟩
   refine ⟨?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_, ?_⟩
-  · intro i cl hi
-    have ks := keepS (copyPlace (z, 0) i).root (offCopies _)
-    have kt := keepT _ (offTargets cl (List.mem_of_getElem? hi))
-    exact projects_right ks.1 ks.2 (projects_left kt.1 kt.2 (S.copies i cl hi))
+  · intro Y hY
+    have ks := keepS (Y.copy (z, 0)).root (offCopies _)
+    have kt := keepT _ (offTargets Y hY)
+    exact projects_right ks.1 ks.2 (projects_left kt.1 kt.2 (S.copies Y hY))
   · intro y hy away cmp
     by_cases hx : X y.place.root
     · obtain ⟨r, e⟩ := same _ hx
@@ -528,10 +548,12 @@ theorem progress_of {x y : Option Obj}
 
 /-! ## The two machines inside the step -/
 
-variable {v q : Machine P} {current : Strand P} {u w m n m' n' : Machine P}
+variable {C : Type} [Code C P] {c : C} {env : Env} {v q : Machine P} {current : Strand P} {u w m n m' n' : Machine P}
 
 /-- What the step that begins at `u` and `w` keeps fixed (`Setting`). -/
-def settingOf (b : MemberSite P) (v q : Machine P) (current : Strand P) (u w : Machine P) : Setting where
+def settingOf (c : C) (env : Env) (b : MemberSite P) (v q : Machine P) (current : Strand P) (u w : Machine P) :
+    Setting where
+  uses := b.Uses c env
   entry := q.store
   began := b.start.store.acts
   holding := current.reach.holding
@@ -546,12 +568,12 @@ def settingOf (b : MemberSite P) (v q : Machine P) (current : Strand P) (u w : M
 
 /-- The machines `m` of the child's and `n` of the starter's inside a step
 that began at `u` and `w`. -/
-structure Stage (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
+structure Stage (c : C) (env : Env) (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
     (u w m n : Machine P) : Prop where
   record : m.record = true
   runs : ∃ (es : List Event) (L : List Access), m.trace.toList = u.trace.toList ++ es ∧
     (∀ x, x ∈ L ↔ ∃ e ∈ es, e.kind = .access x) ∧
-    Paired (settingOf b v q current u w) b z L m.store n.store
+    Paired (settingOf c env b v q current u w) b z L m.store n.store
   fresh : ∀ o : ObjId, z <+: o.1 → n.obj? o = m.obj? o ∧ n.walk? o = m.walk? o
 
 theorem index_of_drop {a : Machine P} {base : Nat} {e : Event} (h : e ∈ a.trace.toList.drop base) :
@@ -567,8 +589,8 @@ theorem drop_of_index {a : Machine P} {base i : Nat} {e : Event} (le : base ≤ 
   rw [List.getElem?_drop, Nat.add_sub_cancel' le]
   exact h
 
-theorem Stage.start (S : ReplayStorage b z v q current u w) (record : u.record = true) :
-    Stage b z v q current u w u w := by
+theorem Stage.start (S : ReplayStorage c env b z v q current u w) (record : u.record = true) :
+    Stage c env b z v q current u w u w := by
   refine ⟨record, ⟨[], [], by simp, by simp, ?_⟩, S.fresh⟩
   refine ⟨S.copies, ?_, ?_, ?_, S.older, S.words, ?_⟩
   · rintro x ⟨i, e, le, found, kind, rel⟩ away cmp
@@ -591,8 +613,8 @@ theorem Stage.start (S : ReplayStorage b z v q current u w) (record : u.record =
 
 /-- The end of a stage: no object's life ended but what `Life` allows, so
 each comparison at the end covers no more than at the start. -/
-theorem Stage.close (S : Stage b z v q current u w m n) (le : b.start.trace.size ≤ u.trace.size)
-    (lifeU : OtherStep.Life u m) (lifeW : OtherStep.Life w n) : ReplayStorage b z v q current m n := by
+theorem Stage.close (S : Stage c env b z v q current u w m n) (le : b.start.trace.size ≤ u.trace.size)
+    (lifeU : OtherStep.Life u m) (lifeW : OtherStep.Life w n) : ReplayStorage c env b z v q current m n := by
   obtain ⟨es, L, trace, log, R⟩ := S.runs
   have size : u.trace.size ≤ m.trace.size := by
     have h := congrArg List.length trace
@@ -611,7 +633,7 @@ theorem Stage.close (S : Stage b z v q current u w m n) (le : b.start.trace.size
     obtain ⟨i, li, found⟩ := index_of_drop h
     exact ⟨i, e, Nat.le_trans le li, found, kind⟩
   have foot : ∀ p, ¬ InFootprint b.start m p → ∀ x,
-      (settingOf b v q current u w).moved x ∨ x ∈ L ∧ x.writes = true → x.place.overlaps p = false := by
+      (settingOf c env b v q current u w).moved x ∨ x ∈ L ∧ x.writes = true → x.place.overlaps p = false := by
     intro p out x hx
     have all : ∀ i e, b.start.trace.size ≤ i → m.trace[i]? = some e → e.kind = .access x →
         x.writes = true → x.place.overlaps p = false := by
@@ -651,15 +673,15 @@ theorem Stage.close (S : Stage b z v q current u w m n) (le : b.start.trace.size
 
 /-- One edit inside a stage: the child appends the events `ks`, whose
 accesses are `D`, and the stores and the subtree's objects stay paired. -/
-theorem Stage.next (S : Stage b z v q current u w m n) {ks : List EvKind} {sid o : StrandId}
+theorem Stage.next (S : Stage c env b z v q current u w m n) {ks : List EvKind} {sid o : StrandId}
     {D : List Access} (record : m'.record = true)
     (trace : m'.trace.toList = m.trace.toList ++
       ks.map fun k => ({ strand := sid, kind := k, origin := o } : Event))
     (log : ∀ x, x ∈ D ↔ EvKind.access x ∈ ks)
-    (stores : ∀ L, Paired (settingOf b v q current u w) b z L m.store n.store →
-      Paired (settingOf b v q current u w) b z (L ++ D) m'.store n'.store)
+    (stores : ∀ L, Paired (settingOf c env b v q current u w) b z L m.store n.store →
+      Paired (settingOf c env b v q current u w) b z (L ++ D) m'.store n'.store)
     (fresh : ∀ o : ObjId, z <+: o.1 → n'.obj? o = m'.obj? o ∧ n'.walk? o = m'.walk? o) :
-    Stage b z v q current u w m' n' := by
+    Stage c env b z v q current u w m' n' := by
   obtain ⟨es, L, tr, lg, R⟩ := S.runs
   refine ⟨record, ⟨_, L ++ D, by rw [trace, tr, List.append_assoc], ?_, stores L R⟩, fresh⟩
   intro x
@@ -676,11 +698,11 @@ theorem Stage.next (S : Stage b z v q current u w m n) {ks : List EvKind} {sid o
       exact List.mem_append_right _ ((log x).mpr (by rw [← show k = .access x from kind]; exact hk))
 
 /-- A change of neither side's store, trace or objects. -/
-theorem Stage.same (S : Stage b z v q current u w m n) (record : m'.record = m.record)
+theorem Stage.same (S : Stage c env b z v q current u w m n) (record : m'.record = m.record)
     (trace : m'.trace = m.trace) (storeM : m'.store = m.store) (storeN : n'.store = n.store)
     (objM : m'.objects = m.objects) (objN : n'.objects = n.objects)
     (walkM : m'.walks = m.walks) (walkN : n'.walks = n.walks) :
-    Stage b z v q current u w m' n' := by
+    Stage c env b z v q current u w m' n' := by
   obtain ⟨es, L, tr, lg, R⟩ := S.runs
   refine ⟨record.trans S.record, ⟨es, L, by rw [trace]; exact tr, lg, by rw [storeM, storeN]; exact R⟩, ?_⟩
   intro o pre
@@ -689,8 +711,8 @@ theorem Stage.same (S : Stage b z v q current u w m n) (record : m'.record = m.r
   exact S.fresh o pre
 
 /-- Events of both sides that access nothing. -/
-theorem Stage.note (S : Stage b z v q current u w m n) (s s₂ : StrandId) {ks ks₂ : List EvKind}
-    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) : Stage b z v q current u w (m.emit s ks) (n.emit s₂ ks₂) := by
+theorem Stage.note (S : Stage c env b z v q current u w m n) (s s₂ : StrandId) {ks ks₂ : List EvKind}
+    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) : Stage c env b z v q current u w (m.emit s ks) (n.emit s₂ ks₂) := by
   refine S.next (D := []) (by rw [Machine.emit_record]; exact S.record)
     (ChildEvents.emit_trace m s ks S.record) ?_ ?_ ?_
   · intro x
@@ -704,22 +726,23 @@ theorem Stage.note (S : Stage b z v q current u w m n) (s s₂ : StrandId) {ks k
 
 /-- What a stage's writes rest on: the targets' layout, and that each access
 the child's run makes after the launch satisfies the site's condition. -/
-structure View (b : MemberSite P) (z : StrandId) (v : Machine P) (current : Strand P)
+structure View (b : MemberSite P) (uses : CellPart → Prop) (z : StrandId) (v : Machine P) (current : Strand P)
     (u : Machine P) : Prop where
-  layout : Layout b current.reach.holding
+  layout : Layout b uses current.reach.holding
   after : b.start.trace.size ≤ u.trace.size
-  seen : ∀ e ∈ v.trace.toList.drop b.start.trace.size, ∀ x, e.kind = .access x → OnSite b z x.place
+  seen : ∀ e ∈ v.trace.toList.drop b.start.trace.size, ∀ x, e.kind = .access x →
+    OnSite b uses z x.place
 
-theorem View.ahead (V : View b z v current u) :
-    ∀ x, (settingOf b v q current u w).ahead x → OnSite b z x.place := by
+theorem View.ahead (V : View b uses z v current u) :
+    ∀ x, (settingOf c env b v q current u w).ahead x → OnSite b uses z x.place := by
   rintro x ⟨i, e, le, found, kind, _⟩
   exact V.seen e (drop_of_index (Nat.le_trans V.after le) found) x kind
 
 /-- An access a stage's machine has in its trace beyond the start of the
 step is on the site, where the child's run extends that trace. -/
-theorem View.site (V : View b z v current u) {a : Machine P} {es : List Event}
+theorem View.site (V : View b uses z v current u) {a : Machine P} {es : List Event}
     (old : a.trace.toList = u.trace.toList ++ es) (later : a.trace.toList <+: v.trace.toList)
-    {e : Event} (mem : e ∈ es) {x : Access} (kind : e.kind = .access x) : OnSite b z x.place := by
+    {e : Event} (mem : e ∈ es) {x : Access} (kind : e.kind = .access x) : OnSite b uses z x.place := by
   refine V.seen e ?_ x kind
   obtain ⟨rest, h⟩ := later
   rw [← h, old, List.append_assoc, List.drop_append_of_le_length (by simpa using V.after)]
@@ -761,17 +784,17 @@ theorem lifecycle_parts {s : StrandId} {hs : List ObjId} {p : Place} {h : Held}
 
 /-- The same value written by a lifecycle step at a place of the child's and
 at the place it stands for. -/
-theorem Stage.write (S : Stage b z v q current u w m n) (V : View b z v current u) {s s₂ : StrandId}
+theorem Stage.write (S : Stage c env b z v q current u w m n) (V : View b (b.Uses c env) z v current u) {s s₂ : StrandId}
     {hs hs₂ : List ObjId} {p : Place} {h : Held} (sub : ∀ o ∈ hs, o ∈ current.reach.holding)
     (okM : lifecycleWrite m s hs p h = .ok m')
     (okN : lifecycleWrite n s₂ hs₂ (b.onStack z p) h = .ok n')
-    (later : m'.trace.toList <+: v.trace.toList) : Stage b z v q current u w m' n' := by
+    (later : m'.trace.toList <+: v.trace.toList) : Stage c env b z v q current u w m' n' := by
   obtain ⟨dm, store, pm, rfl⟩ := lifecycle_parts okM
   obtain ⟨dn, store₂, pn, rfl⟩ := lifecycle_parts okN
   have tr := ChildEvents.emit_trace ({ m with store } : Machine P) s
     (EvKind.ofWrite { kind := .write, place := p } p h) S.record
   obtain ⟨es, L, old, _, _⟩ := S.runs
-  have site : OnSite b z p := by
+  have site : OnSite b (b.Uses c env) z p := by
     refine V.site (x := { kind := .write, place := p }) (tr.trans (by rw [← List.append_assoc, ← old])) later
       (List.mem_append_right es (List.mem_map.mpr ⟨_, FrameStep.access_mem_ofWrite _ p h, rfl⟩)) rfl
   refine S.next (D := [{ kind := .write, place := p }]) (by rw [Machine.emit_record]; exact S.record) tr
@@ -796,12 +819,12 @@ theorem writes_extends {s : StrandId} {hs : List ObjId} {pairs : List (Place × 
     (fun _ _ => trivial) (fun _ _ _ => trivial)
   exact ⟨es, tr.symm⟩
 
-theorem Stage.writes (V : View b z v current u) {s s₂ : StrandId} {hs hs₂ : List ObjId}
+theorem Stage.writes (V : View b (b.Uses c env) z v current u) {s s₂ : StrandId} {hs hs₂ : List ObjId}
     (sub : ∀ o ∈ hs, o ∈ current.reach.holding) :
-    ∀ (pairs : List (Place × Held)) {m n : Machine P}, Stage b z v q current u w m n →
+    ∀ (pairs : List (Place × Held)) {m n : Machine P}, Stage c env b z v q current u w m n →
       writePairs m s hs pairs = .ok m' →
       writePairs n s₂ hs₂ (pairs.map fun x => (b.onStack z x.1, x.2)) = .ok n' →
-      m'.trace.toList <+: v.trace.toList → Stage b z v q current u w m' n'
+      m'.trace.toList <+: v.trace.toList → Stage c env b z v q current u w m' n'
   | [], m, n, S, okM, okN, _ => by
     simp only [writePairs, List.map_nil] at okM okN
     cases okM
@@ -861,21 +884,21 @@ theorem bind_exists (t : Store) (act : ActId) (args : List (String × Held)) {r 
   | _ => rfl
 
 /-- What makes an activation new to both sides of the step. -/
-structure Young (b : MemberSite P) (z : StrandId) (act : ActId) : Prop where
+structure Young (b : MemberSite P) (uses : CellPart → Prop) (z : StrandId) (act : ActId) : Prop where
   first : act ≠ (z, 0)
   launch : act ∉ b.start.store.acts
-  targets : ∀ cl ∈ b.cells, ∀ name, (b.starter.reached cl.cell).root ≠ .binding act name
+  targets : ∀ x, uses x → ∀ name, (b.starter.reached x.cell).root ≠ .binding act name
 
 /-- The same activation begun on both sides with the same arguments, where
 neither store has a binding of it. -/
-theorem Stage.begin (S : Stage b z v q current u w m n) {act : ActId} {args : List (String × Held)}
-    (young : Young b z act) (noneM : ∀ name, m.store.root? (.binding act name) = none)
+theorem Stage.begin (S : Stage c env b z v q current u w m n) {act : ActId} {args : List (String × Held)}
+    (young : Young b (b.Uses c env) z act) (noneM : ∀ name, m.store.root? (.binding act name) = none)
     (noneN : ∀ name, n.store.root? (.binding act name) = none)
     (record : m'.record = m.record) (trace : m'.trace = m.trace)
     (storeM : m'.store = bindArgs m.store act args) (storeN : n'.store = bindArgs n.store act args)
     (objM : m'.objects = m.objects) (objN : n'.objects = n.objects)
     (walkM : m'.walks = m.walks) (walkN : n'.walks = n.walks) :
-    Stage b z v q current u w m' n' := by
+    Stage c env b z v q current u w m' n' := by
   refine S.next (ks := []) (sid := []) (o := []) (D := []) (record.trans S.record) (by rw [trace]; simp)
     (fun x => ⟨nofun, nofun⟩) ?_ ?_
   · intro L R
@@ -892,8 +915,8 @@ theorem Stage.begin (S : Stage b z v q current u w m n) {act : ActId} {args : Li
       simp
     · rintro name ⟨name', e⟩
       exact young.first (Root.binding.inj e).1.symm
-    · rintro cl mem ⟨name, e⟩
-      exact young.targets cl mem name e
+    · rintro x used ⟨name, e⟩
+      exact young.targets x used name e
     · rintro r o ⟨name, rfl⟩ root
       rcases root with k | k | k <;> cases k
     · rintro r ⟨name, rfl⟩
@@ -925,13 +948,13 @@ theorem kindRoot_inj {k : ObjKind} {o o' : ObjId}
 
 /-- The same object of the child's subtree created on both sides, its handle
 written at a place of the child's and at the place it stands for. -/
-theorem Stage.create (S : Stage b z v q current u w m n) (V : View b z v current u)
+theorem Stage.create (S : Stage c env b z v q current u w m n) (V : View b (b.Uses c env) z v current u)
     {s s₂ : StrandId} {hs hs₂ : List ObjId} {o : ObjId} {kind : ObjKind} {walk : Owned → List ObjId}
     {value : Owned} {p : Place} (pre : z <+: o.1) (out : o ∉ current.reach.holding)
     (sub : ∀ o ∈ hs, o ∈ current.reach.holding)
     (okM : Kernel.create m s hs o kind walk value p = .ok m')
     (okN : Kernel.create n s₂ hs₂ o kind walk value (b.onStack z p) = .ok n')
-    (later : m'.trace.toList <+: v.trace.toList) : Stage b z v q current u w m' n' := by
+    (later : m'.trace.toList <+: v.trace.toList) : Stage c env b z v q current u w m' n' := by
   unfold Kernel.create at okM okN
   refine Stage.write ?_ V sub okM okN later
   refine S.next (D := [{ kind := .write, place := ⟨kind.root o, []⟩ }])
@@ -947,8 +970,8 @@ theorem Stage.create (S : Stage b z v q current u w m n) (V : View b z v current
       exact ⟨(Store.root?_setRoot_self _ _ _).trans (Store.root?_setRoot_self _ _ _).symm,
         (kindRoot_exists _ _ _).trans (kindRoot_exists _ _ _).symm⟩
     · exact fun name h => FrameStep.root_not_binding kind o _ _ h.symm
-    · intro cl mem h
-      rcases V.layout.roots cl mem with ⟨a, name, hr⟩ | ⟨o', ho', hr⟩
+    · intro x used h
+      rcases V.layout.roots x used with ⟨a, name, hr⟩ | ⟨o', ho', hr⟩
       · exact FrameStep.root_not_binding kind o _ _ (h.symm.trans hr)
       · exact out (by rw [kindRoot_inj (.inl (h.symm.trans hr))]; exact ho')
     · rintro r o' rfl root
@@ -966,11 +989,11 @@ theorem Stage.create (S : Stage b z v q current u w m n) (V : View b z v current
 
 /-- A further handle of the same object, written at a place of the child's
 and at the place it stands for. -/
-theorem Stage.share (S : Stage b z v q current u w m n) (V : View b z v current u)
+theorem Stage.share (S : Stage c env b z v q current u w m n) (V : View b (b.Uses c env) z v current u)
     {s s₂ : StrandId} {hs hs₂ : List ObjId} {o : ObjId} {p : Place}
     (sub : ∀ o ∈ hs, o ∈ current.reach.holding)
     (okM : Kernel.share m s hs o p = .ok m') (okN : Kernel.share n s₂ hs₂ o (b.onStack z p) = .ok n')
-    (later : m'.trace.toList <+: v.trace.toList) : Stage b z v q current u w m' n' := by
+    (later : m'.trace.toList <+: v.trace.toList) : Stage c env b z v q current u w m' n' := by
   unfold Kernel.share at okM okN
   split at okM
   case h_2 => cases okM
@@ -1016,13 +1039,13 @@ theorem log_row (evs : List RowEvent) (x : Access) :
     | refBind r ts base => cases eq
 
 /-- The machines two paired rows leave before their controls. -/
-theorem Stage.row (S : Stage b z v q current u w u w) {s s₂ : StrandId} {store store₂ : Store}
+theorem Stage.row (S : Stage c env b z v q current u w u w) {s s₂ : StrandId} {store store₂ : Store}
     {evs evs₂ : List RowEvent}
-    (stores : Paired (settingOf b v q current u w) b z (RowEvent.accesses evs) store store₂)
+    (stores : Paired (settingOf c env b v q current u w) b z (RowEvent.accesses evs) store store₂)
     (accesses : RowEvent.accesses evs₂ = (RowEvent.accesses evs).map (onto (b.onStack z)))
     (words : ∀ x ∈ RowEvent.accesses evs, ∀ o, (b.onStack z x.place).root = .word o ↔
       x.place.root = .word o) :
-    Stage b z v q current u w (ReplaySteps.rowMachine u s store evs)
+    Stage c env b z v q current u w (ReplaySteps.rowMachine u s store evs)
       (ReplaySteps.rowMachine w s₂ store₂ evs₂) := by
   refine ⟨?_, ⟨(evs.map RowEvent.toEvKind).map fun k =>
     ({ strand := s, kind := k, origin := ({ u with store } : Machine P).originOf s } : Event),
