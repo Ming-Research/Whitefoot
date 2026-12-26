@@ -532,10 +532,14 @@ def betweenCode : SrcCode cx :=
 /-- The body with the read listed at node 4 after the ends of `n` scopes. -/
 def endsBefore (n : Nat) : Lowered := InBody.listing InBody.twoBlocks 4 [{ place := via "r", left := n }]
 
-theorem gone_between : betweenEdge.goneBy 0 = ["t"] := rfl
+/-- The state before both ends, whose bindings are roots of it, and the one the
+edge arrives in, which has neither. -/
+def inBoth : Cx := { names := [("r", "r")], roots := [("t", "t"), ("k", "k")] }
+
+def betweenState (p : SPt) : Option Cx := if p.pos == [4] then some inBoth else some named
 
 theorem holds_between :
-    InvariantReadsListed betweenCode (fun _ => some named) [] nodeOf (endsBefore 1).prog := by
+    InvariantReadsListed betweenCode betweenState [] nodeOf (endsBefore 1).prog := by
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
@@ -545,23 +549,33 @@ theorem holds_between :
   | 0 =>
     obtain rfl := Option.some.inj hr
     intro st hst u hu _ x hx _
+    have hst : some inBoth = some st := hst
     cases hst
     have hu' : u ∈ [through, through] := hu
     have : u = through := by simpa using hu'
     subst this
-    have at_ : (named.applyAll [.leave "t"]).names.lookup "r" = some "r" := by decide
+    have at_ : (inBoth.applyAll [.leave "t"]).names.lookup "r" = some "r" := by decide
     obtain rfl := Option.some.inj (at_.symm.trans hx)
     refine Or.inr ⟨0, 4, _, _, { place := via "r", left := 1 }, rfl, rfl, rfl, List.mem_singleton.2 rfl, rfl,
-      declares_none _ _, Or.inr ⟨[["t"], ["k"]], rfl, ?_, ?_⟩⟩
-    · show ∀ xs ∈ [["t"]], ∀ x ∈ xs, x ∈ ["t"]
-      decide
-    · show ∀ xs ∈ [["k"]], ∀ x ∈ xs, x ∉ ["t"]
-      decide
+      ?_, Or.inr ⟨[["t"], ["k"]], rfl, ?_, ?_⟩⟩
+    · have mode : (inBoth.applyAll [.leave "t"]).modeOf "r" = none := by decide
+      intro m hm
+      cases mode.symm.trans hm
+    · intro xs hxs x hx
+      have hxs : xs ∈ [["k"]] := hxs
+      obtain rfl := List.mem_singleton.1 hxs
+      obtain rfl := List.mem_singleton.1 hx
+      exact ⟨inBoth, rfl, by decide⟩
+    · rintro xs hxs x hx ⟨st, hst, root⟩
+      have hst : some named = some st := hst
+      cases hst
+      have none_ : ∀ y, ((named.applyAll []).rootVer y).isSome = false := fun _ => rfl
+      cases (none_ x).symm.trans root
 
 theorem fails_before_both :
-    ¬ InvariantReadsListed betweenCode (fun _ => some named) [] nodeOf (endsBefore 0).prog := by
+    ¬ InvariantReadsListed betweenCode betweenState [] nodeOf (endsBefore 0).prog := by
   intro h
-  have at_ := (h.1 _ (List.mem_singleton.2 rfl) betweenEdge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl
+  have at_ := (h.1 _ (List.mem_singleton.2 rfl) betweenEdge (List.mem_singleton.2 rfl)).1 0 _ rfl inBoth rfl
     through (List.mem_cons_self) (by intro b hb; cases hb) "r" (by decide) (by intro e; cases e)
   rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -, -, judged⟩
   · cases hat
@@ -572,16 +586,17 @@ theorem fails_before_both :
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
     obtain rfl := List.mem_singleton.1 mem
-    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, -, still⟩
+    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, still, -⟩
     · exact none_ [["t"], ["k"]] (List.mem_singleton.2 rfl)
     · have same : scopes = [["t"], ["k"]] := by
         have e := Option.some.inj hs
         injection e with e
         exact e.symm
       subst same
-      have out : "t" ∉ betweenEdge.goneBy 0 := still ["t"] List.mem_cons_self "t" List.mem_cons_self
-      rw [gone_between] at out
-      exact out List.mem_cons_self
+      obtain ⟨st, hst, root⟩ := still ["t"] List.mem_cons_self "t" List.mem_cons_self
+      have hst : some inBoth = some st := hst
+      cases hst
+      exact absurd root (by decide)
 
 -- So the read through the ended reference is refused under the listing the
 -- premise asks for, and only the other one would accept it.

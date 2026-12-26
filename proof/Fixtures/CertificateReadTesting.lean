@@ -170,8 +170,9 @@ def Steps.askedOn (s : Steps) (edge : String) : List Asked := s.reads.map fun (b
 /-- What a program asks for beyond the body's list, which has `reads` and the
 loop's own. -/
 def missing (e : Event) (stands : At) (s : Steps) (reads : List (Nat × ClauseRead T)) : Option (List Asked) :=
+  let L := withReads (body e stands) (reads ++ ownAtHead)
   (DeclaredPlaces.treeOf (text e stands s.written)).map fun tree =>
-    unlisted (codeOf tree) (readSource tree).fns (points "main" ps) (withReads (body e stands) (reads ++ ownAtHead)).prog
+    unlisted (codeOf tree) (readSource tree).fns (points "main" ps) L.prog
 
 /-- What is wrong with a program whose rejections, with the steps' reads at the
 head, are to be `expected`. -/
