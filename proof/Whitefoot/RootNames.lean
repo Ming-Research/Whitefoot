@@ -50,7 +50,9 @@ theorem Held.renamed_id (h : Held) : h.renamed id = h := by
   cases h <;> simp only [Held.renamed, Place.renamed_id, List.map_id']
 
 theorem Store.renamed_id (s : Store) : s.renamed id = s := by
-  simp only [Store.renamed, Held.renamed_id, id, Prod.mk.eta, List.map_id']
+  have same : (s.roots.map fun x => (id x.1, x.2.renamed id)) = s.roots.map id :=
+    List.map_congr_left fun x _ => Prod.ext rfl (Held.renamed_id x.2)
+  exact congrArg (fun r => { s with roots := r }) (same.trans (List.map_id _))
 
 theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r) {x y : Place}
     (h : (x.renamed g).overlaps (y.renamed g) = true) : x.overlaps y = true := by
