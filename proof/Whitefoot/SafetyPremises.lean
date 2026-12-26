@@ -147,7 +147,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   bindings and releases only where its parameters give the releases
   (`RowParams.discarded`; #1872 for releases that do work).
 - `invariantReads`: the bodies list what the loops' invariants and the local
-  invariants read, which chapter 7 judges there (`InvariantReadsListed`; #762).
+  invariants read, their certificates' steps included, which chapter 7 judges
+  there (`InvariantReadsListed`; #762).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
