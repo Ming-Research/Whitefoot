@@ -777,8 +777,8 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
           let w := loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))
           .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
               (w.next { fn := s.fn, pos := first.1, phase := first.2 },
-                (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs))) []
-            (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+                (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
+            (s.launchCells c.base.params c.base.source pt act) (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
         | _, _, _ => .outside whyNormalExit) := by
     split
     · rename_i into' _

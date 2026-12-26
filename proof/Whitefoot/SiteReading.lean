@@ -613,16 +613,22 @@ def boundaries : List BNode :=
       | _ => [.type 0]
 
 /-- Whether the member writes nothing that owes an obligation [DER-1]: no
-operation, no subscript or payload, no proof, and no call but of a function of
-the source whose declaration has no requirement: a postcondition is the callee's
+operation but by a row whose Domain is always [OP-17], no subscript or payload,
+no proof, and no call but of such a row, of a construction or of a function of the
+source whose declaration has no requirement: a postcondition is the callee's
 to prove and no obligation of the call [CALL-6]. -/
 def owesNothing : Bool :=
   c.nodes.all fun (_, n) =>
-    !(isProofNode n.prod || ["psuffix", "infix_tail", "truth_apply", "propagate_let_rhs"].contains n.prod) &&
+    !(isProofNode n.prod || ["psuffix", "truth_apply", "propagate_let_rhs"].contains n.prod) &&
+      (match n with
+        | .node "infix_tail" (op :: _) => opRowTotal [] (String.join (op.tokens.map (·.text))) []
+        | _ => true) &&
       (n.prod != "call" ||
         match resolveCall c.prm c.src n with
         | .function g => (c.src.fnDecl? g).any fun d =>
           !(d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "requires_clause")
+        | .operation row => (callTargs n.kids).isEmpty && opRowTotal [] row []
+        | .construction _ _ => true
         | _ => false)
 
 /-- Whether every obligation of the member is proved: it owes none, or the one

@@ -203,13 +203,16 @@ def cellsOfSites (src : Source) : List (SPos × List (String × String)) :=
 /-- The binding `x` declared at statement `i` of the body, with a key. -/
 def cell (x : String) (i : Nat) (key : String) : String × String := (binderName x [i], key)
 
+/-- A statement that writes nothing declared outside it. -/
+def readsOnly : List String := ["  if c == 0_u64 {", "    let k = 1_u64;", "  }"]
+
 /-- `beside` where the member forms another reference from the outer one. -/
-def renewed : Source := beside [addOne, "    let q = r;", "    set y = q^;"] ["  let k = 2_u64;"]
+def renewed : Source := beside [addOne, "    let q = r;", "    set y = q^;"] readsOnly
 
 /-- `total` with a reference parameter that a statement rebinds to `s`. -/
 def rebound : Source :=
   mainWith (["fn total(r: &u64, p: &u64) -> result: unit reads(r, p) {", "  let s = 0_u64;", "  let c = 0_u64;",
-      "  set p = &s;", "  if c == 0_u64 {", addOne, "    let v = p^;", "  }", "  let k = 2_u64;", "  return unit;", "}"])
+      "  set p = &s;", "  if c == 0_u64 {", addOne, "    let v = p^;", "  }"] ++ readsOnly ++ ["  return unit;", "}"])
     ["  let a = 7_u64;", "  total(r: &a, p: &a);"]
 
 def listed : List (String × Source × List (SPos × List (String × String))) := [
@@ -223,7 +226,7 @@ def listed : List (String × Source × List (SPos × List (String × String))) :
   ("beside one its member writes otherwise", beside [addOne, "    set s = z;"] ["  let k = 2_u64;"],
     [([0], []), ([5], [])]),
   ("beside one its member reads through an outer reference",
-    beside [addOne, "    set y = r^;"] ["  let k = 2_u64;"], [([0], []), ([5], [])]),
+    beside [addOne, "    set y = r^;"] readsOnly, [([0], []), ([5], [])]),
   ("and through a reference formed from it", renewed, [([0], []), ([5], [])]),
   ("and through a rebound parameter", rebound, [([0], []), ([3], [])]),
   ("the same without the reference", beside [addOne] ["  let k = 2_u64;"], [([0], []), ([5], [cell "s" 1 "+wrap u64"])])]
