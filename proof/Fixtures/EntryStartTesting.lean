@@ -394,9 +394,12 @@ example : ¬ StartFormed cells (some (bodyOf readsLentState)) number := by
   intro ⟨_, _, callerTy, objectTy, typed, _⟩
   have selects := typed.refs _ rfl "r" "Shared<Outer>" List.mem_cons_self (.ref (lent "k")) List.mem_cons_self
   have type : callerTy "k" = "Shared<Outer>" := by
-    have here : argPlaced cells (startStore [] number) (startRootTy [] callerTy objectTy) (bodyOf readsLentState) "r"
-        "Shared<Outer>" (.one (lent "k")) = true := (Bool.and_eq_true_iff.mp selects).1
-    have placed : RowEdit.selectionPlaced cells (startStore [] number) (startRootTy [] callerTy objectTy)
+    have here : argPlaced cells (startStore (Ty := T) [] number) (startRootTy [] callerTy objectTy) (bodyOf readsLentState) "r"
+        "Shared<Outer>" (.one (lent "k")) = true := by
+      unfold startSelects at selects
+      dsimp only at selects
+      exact (Bool.and_eq_true_iff.mp selects).1
+    have placed : RowEdit.selectionPlaced cells (startStore (Ty := T) [] number) (startRootTy [] callerTy objectTy)
         "Shared<Outer>" (.one (lent "k")) = true := by
       rcases Bool.or_eq_true_iff.mp here with part | word
       · exact Bool.or_eq_true_iff.mpr (.inl part)
@@ -441,8 +444,10 @@ declared with [CONST-2, TYPE-8]. -/
 
 /-- `body`, in a program that declares the constant `c` of type `t`, whose
 value is `v`. -/
-def withConstant (body : Body T) (t : T) (v : Owned) : Lowered :=
-  { prog := [{ body with consts := [("c", t)] }], consts := [("c", v)] }
+def withConstant (body : Body T) (t : T) (v : Owned) (static : v.releaseWork = false := by decide +kernel) : Lowered :=
+  { prog := [{ body with consts := [("c", t)] }], consts := [("c", v)]
+    consts_static := by simp [static]
+    consts_names := by simp }
 
 /-- The named constants of a program. -/
 def constantsOf (L : Lowered) : List (String × T × Owned) := OwnProgram.constants L.prog L.consts
@@ -479,7 +484,10 @@ example : ¬ StartFormed cells (some (bodyOf wideConstant)) (lendsConstant (cons
   have selects := typed.refs _ rfl "r" "u8" List.mem_cons_self (.ref (constantAt [])) List.mem_cons_self
   have here : argPlaced cells (startStore [("c", "u64", u 4)] (lendsConstant (constantAt [])))
       (startRootTy [("c", "u64", u 4)] callerTy objectTy) (bodyOf wideConstant) "r" "u8"
-      (.one (constantAt [])) = true := (Bool.and_eq_true_iff.mp selects).1
+      (.one (constantAt [])) = true := by
+    unfold startSelects at selects
+    dsimp only at selects
+    exact (Bool.and_eq_true_iff.mp selects).1
   have placed : RowEdit.selectionPlaced cells (startStore [("c", "u64", u 4)] (lendsConstant (constantAt [])))
       (startRootTy [("c", "u64", u 4)] callerTy objectTy) "u8" (.one (constantAt [])) = true := by
     rcases Bool.or_eq_true_iff.mp here with part | word
