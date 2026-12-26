@@ -255,7 +255,7 @@ and the other chapters give (part L6).
   the witness says (part L2, #1225). The witness reads both classes from a
   point of the code (#762): a point where a member executes carries its
   caller (`SourcePt.caller`), and the phase says where a member ends
-  (`memberReturnPhase`).
+  (`SourcePt.returnsMember`).
 - `values` and `exact`: values are of their types and a type's values are
   its integers and variants (part L3, #1879). -/
 structure CallPremises : Prop where
@@ -377,13 +377,11 @@ structure StatePremises : Prop where
   contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
   objects from that count.
 - `sites` and `views`: the reader's sites are of statements and counted loops
-  of the source, and the view it gives of each has their members (#762). With
-  them the launches fit their views (`siteCode_launchesFit`), and no member's
-  first frame makes a self-tail transfer (`firstFramesMakeNoTail`).
-- `follow`: control goes from one member of a run to the next at once, so no
-  join stands between them, and no statement of a member starts a context.
-  `sitesFollow_of_sitesOf` gives it of the sites `sitesOf` derives; #2081 owes
-  it of the reader's.
+  of the source, none of which starts a context, and the view it gives of each
+  has their members (#762). With them the launches fit their views
+  (`siteCode_launchesFit`), and no member's first frame makes a self-tail
+  transfer (`firstFramesMakeNoTail`); and no join stands between two members of
+  a run (`sitesFollow_of_formed`).
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
   a member's copy of a cell, and the reader releases no such place (#762).
@@ -410,7 +408,6 @@ structure ContextPremises : Prop where
   waits : WaitsAreInTheView (R.code src) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.code src) env
   sites : SitesFormed (R.code src)
-  follow : SitesFollow (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   names : ReaderNames (R.code src).base.params (R.code src).base.source
 

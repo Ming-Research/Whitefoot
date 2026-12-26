@@ -382,11 +382,11 @@ def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : Li
   let reads := List.replicate (if hasLaterStatement then 2 else 1) (access .read item)
   let joins := if members == [true, true] then
     [rootEvent (.join [0]), rootEvent (.join [1])] else []
-  -- An ordinary call receives the result its statement releases, which leaves
-  -- scope on the edge the call at the block tail takes; a member receives none.
+  -- An ordinary call receives the result its statement releases, whose binding
+  -- leaves scope before those of the block the call ends; a member receives none.
   let received := if members.isEmpty && !hasLaterStatement then
-    [Root.binding ([], 0) (hiddenName "result0" [1, 0, 3])] else []
-  let cleanup := [rootEvent (.scopeEnd (received ++ [item.root, cell.root])), access .consume cell,
+    [rootEvent (.scopeEnd [Root.binding ([], 0) (hiddenName "result0" [1, 0, 3])])] else []
+  let cleanup := received ++ [rootEvent (.scopeEnd [item.root, cell.root]), access .consume cell,
     rootEvent (.handleEnd obj), rootEvent (.endOfLife obj false)]
   problem (endsWith (some o) (if hasLaterStatement then 9 else 7)) s!"{label}: {shown (some o)}" ++
     problem (ranMembers == members) s!"{label}: unexpected overlap choices {reprStr ranMembers}" ++
@@ -399,8 +399,9 @@ def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : Li
     problem (eventsInOrder (events.takeWhile (fun e => !scopeEnds outer e)) [access .read outer])
       s!"{label}: the outer binding must still be live after the block"
 
-/-- At the final call's return, the executing frame and the symbolic code
-reach the same cleanup point and take the same edge out of the block. -/
+/-- After the final call's return, the executing frame and the symbolic code
+release its result at the same point, reach the same cleanup point and take the
+same edge out of the block. -/
 private def checkCallScopeState (base : SourceCodeK) (tree : Tree) : List String :=
   let call := sp "main" [1, 0, 3]
   let expected := [binderName "item" [1, 0, 1], binderName "cell" [1, 0, 0]]
@@ -408,24 +409,28 @@ private def checkCallScopeState (base : SourceCodeK) (tree : Tree) : List String
   let mainArrivals := arrivals.filter fun a => a.frame.act == ([], 0)
   let afterCall := (mainArrivals.dropWhile fun a => a.frame.point != call).drop 1
   match base.source.fn? "main", afterCall with
-  | some mainFn, returned :: exited :: _ =>
+  | some mainFn, returned :: released :: exited :: _ =>
     let symbolic := Fixture.sourceParams base.source (Fixture.fnInfos tree base.source)
     let edges := symEdgesOf base.params symbolic base.source mainFn
     let leaves := fun (acts : List (Act Fixture.sourceStateSetting)) =>
       acts.filterMap fun
         | .leave b => some b
         | _ => none
-    problem (returned.how == .back && exited.how == .transfer && exited.frame.point == sp "main" [2])
-      "expected a return to cleanup followed by a transfer out of the block" ++
-      match edges call, edges returned.frame.point with
-      | [entry], [exit] =>
+    problem (returned.how == .back && returned.frame.point == sp "main" [1, 0, 3] discardPhase &&
+        released.how == .transfer && released.frame.point == sp "main" [1, 0, 3] 1 &&
+        exited.how == .transfer && exited.frame.point == sp "main" [2])
+      "expected a return to the release, a transfer to cleanup and one out of the block" ++
+      match edges call, edges returned.frame.point, edges released.frame.point with
+      | [entry], [release], [exit] =>
         problem (entry.dst == returned.frame.point && (leaves entry.acts).isEmpty &&
             entry.call.map (fun c => (leaves c.after).isEmpty) == some true)
-          "the symbolic call must reach the same cleanup point with all bindings still live" ++
+          "the symbolic call must reach the same release with all bindings still live" ++
+        problem (release.dst == released.frame.point && release.call.isNone && (leaves release.acts).isEmpty)
+          "the symbolic release must reach the same cleanup point with all bindings still live" ++
         problem (exit.dst == exited.frame.point && exit.call.isNone &&
             leaves exit.acts == expected)
           s!"the symbolic cleanup edge must leave each inner binding once, got {reprStr (leaves exit.acts)}"
-      | _, _ => ["expected one symbolic call edge and one symbolic cleanup edge"]
+      | _, _, _ => ["expected one symbolic call edge, one release edge and one cleanup edge"]
   | _, _ => ["expected the final call and its cleanup in the ordinary execution"]
 
 #eval expectNone "scope exit after adjacent calls" <|
@@ -473,17 +478,17 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
   let scopeEnd := EvKind.scopeEnd [cell.root]
   let consume := EvKind.access { kind := .consume, place := cell }
   -- Where the block's last statement is a call that received its result, that
-  -- result leaves scope with the first pass's owner.
-  let received := EvKind.scopeEnd [Root.binding ([], 0) (hiddenName "result0" [1, 0, 4]), cell.root]
+  -- result leaves scope before the first pass's owner.
+  let received := EvKind.scopeEnd [Root.binding ([], 0) (hiddenName "result0" [1, 0, 4])]
   let afterLoop := EvKind.access { kind := .write, place := Place.binding ([], 0) (binderName "after_loop" [2]) }
-  let expected := fun (atTail : EvKind) => [EvKind.create first, atTail, consume, .handleEnd first,
+  let expected := fun (before : List EvKind) => [EvKind.create first] ++ before ++ [scopeEnd, consume, .handleEnd first,
     .endOfLife first false, .create second, scopeEnd, consume, .handleEnd second, .endOfLife second false,
     afterLoop]
   let prm := releasing [("main", binder)]
-  let check := fun label members (atTail : EvKind) (o : Outcome SourcePt) =>
+  let check := fun label members (before : List EvKind) (o : Outcome SourcePt) =>
     let m := match o with
       | .ended _ m | .stopped _ m | .outOfFuel m => m
-    let expected := expected atTail
+    let expected := expected before
     let events := (m.trace.toList.filter fun e => e.strand == [] && expected.contains e.kind).map (·.kind)
     problem (endsWith (some o) 1) s!"{label}: {shown (some o)}" ++
       problem (m.members.map (fun (_, key) => key.taken) == members) s!"{label}: unexpected overlap choices" ++
@@ -497,10 +502,10 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
     let site : SourceSite := { fn := "main", first := [1, 0, 3], count := 2 }
     let code : SiteCode := ⟨base, [site]⟩
     problem (sitePermitted prm base.source site) "the site of the two calls is refused" ++
-    check "ordinary source code" [] received (Kernel.run base {} 100) ++
-    check "site choice declined" [false, false] scopeEnd (Kernel.run code {} 100) ++
-    check "site choice taken" [true, true] scopeEnd (Kernel.run code overlapTaken 100) ++
-    check "assignment at the block tail" [] scopeEnd (Kernel.run control {} 100)
+    check "ordinary source code" [] [received] (Kernel.run base {} 100) ++
+    check "site choice declined" [false, false] [] (Kernel.run code {} 100) ++
+    check "site choice taken" [true, true] [] (Kernel.run code overlapTaken 100) ++
+    check "assignment at the block tail" [] [] (Kernel.run control {} 100)
   | _, _ => ["the text derives no tree"]
 
 #eval expectNone "scope exit after a block-tail binding" <|

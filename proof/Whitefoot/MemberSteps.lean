@@ -14,7 +14,7 @@ reading exactly where it is in the machine, on the sole condition that no
 atomic statement completes after the binding: that completion ends references
 by the strand that holds them [SHARE-2], and the reading gives the member's to
 the strand that reached the site. No member of a derived site has an atomic
-statement (`member_atomless`, `SourceSitesFollow.lean`).
+statement (`member_atomless`, `SourceSitesFormed.lean`).
 
 `viewNames_member` says when the exchanges of several running members, each of
 another reaching activation, are one member's after the others', which is the
