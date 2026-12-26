@@ -19,7 +19,8 @@ the induction (`operands_taken`). Both may use what `OperandPremises` has.
 namespace Kernel
 namespace DescribeProof
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
 
 /-! ## Where the names are -/
@@ -49,19 +50,20 @@ has, at the machine `m`, but for what the walker takes itself (`rowWalking`
 has the writes); and that `rd`, with the position `q` its types are read at and
 the tree `written` the source has for one of its trees, is a reading of the
 statement at the point of the frame `f` (`rowReads`). -/
-structure OperandPremises (env : Env) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
-    (f : Frame SourcePt) (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActReads (R.setting src))
+structure OperandPremises (env : Env) (start : EntryStart) (received : start.Formed) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
+    (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActReads (R.setting src))
     (q : SPos) (written : Tree → Tree) : Prop where
-  premises : ∃ (w : Witness R) (permits : HostPermits), DescribePremises w permits src env
-  free : RaceFreeRuns (R.code src) env
-  so : DescribedSoFar (R := R) src env m prior
+  premises : ∃ (w : Witness R) (permits : HostPermits), DescribePremises w permits src env start received
+  free : RaceFreeRuns (R.started src start received) env
+  so : DescribedSoFar (R := R) src env start received m prior
   covered : StepStaysCovered
   formed : AcceptedCodeFormed
   typed : SourceRootsTyped
   others : OthersAndAtomic
-  ways : KeepsWays R src env m prior
-  selects : SelectsReferences R src env m prior
-  referents : TypesReferents R src env m prior
+  ways : KeepsWays R src env start m prior
+  selects : SelectsReferences R src env start m prior
+  referents : TypesReferents R src env start m prior
   fn_ : (R.source src).fn? f.point.fn = some fn
   reads : ∃ tree fuel, (tree, rd, fuel, q, written) ∈
     rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
@@ -123,18 +125,20 @@ end Motive
 /-- The step for places (#2181): the atoms inside a place, a run or a measure
 are walked with less fuel. -/
 def PlacesStep : Prop :=
-  ∀ (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+  ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
     (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
-    OperandPremises env m prior s f K fn rd q written →
+    OperandPremises env start received m prior s f K fn rd q written →
     ∀ n, AtomsTo K fn rd q written n → PlacesTo K fn rd q written (n + 1)
 
 /-- The step for the other atoms (#2182): a literal, a `move` and a borrow. -/
 def AtomsStep : Prop :=
-  ∀ (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+  ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
     (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
-    OperandPremises env m prior s f K fn rd q written →
+    OperandPremises env start received m prior s f K fn rd q written →
     ∀ n, PlacesTo K fn rd q written n → AtomsTo K fn rd q written n
 
 variable {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
@@ -170,7 +174,7 @@ theorem placesTo_zero : PlacesTo K fn rd q written 0 := by
 
 /-- Atoms and places are taken, whatever fuel they are walked with. -/
 theorem operands_taken (places : PlacesStep) (atoms : AtomsStep)
-    (given : OperandPremises env m prior s f K fn rd q written) :
+    (given : OperandPremises env start received m prior s f K fn rd q written) :
     ∀ n, PlacesTo K fn rd q written n ∧ AtomsTo K fn rd q written n
   | 0 => ⟨placesTo_zero, atoms _ _ _ _ _ _ _ _ _ _ _ _ _ _ given 0 placesTo_zero⟩
   | n + 1 =>

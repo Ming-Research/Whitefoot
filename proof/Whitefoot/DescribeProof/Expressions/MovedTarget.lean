@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.HolderReads
+import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.OwnProofs.CutRowEvents
 import Whitefoot.OwnProofs.ExitBinderSet
 
@@ -103,7 +104,7 @@ theorem marked_update (mem : s ∈ evAccesses kw c st k e) (kind : s.kind = .con
       · exact resolved _ mem
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
         rcases mem with eq | eq <;> exact other _ _ _ _ eq
-    | _ => first | exact absurd mem (by simp [evAccesses]) | simp [Ev.endsStep] at goes
+    | _ => first | (simp [Ev.endsStep] at goes; done) | (simp [evAccesses] at mem; done)
 
 end Marks
 
@@ -165,7 +166,7 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
         unfold nodeAccesses at at_ before
         rw [nodeAccessesFrom_append, List.getElem?_append_left before] at at_
         exact List.mem_of_getElem? at_
-      obtain ⟨x, hx, k, st, of_⟩ := ExitBinderSet.mem_nodeAccessesFrom d.context pre 0 d.input s there
+      obtain ⟨x, hx, k, st, of_⟩ := BinderSet.mem_nodeAccessesFrom d.context pre 0 d.input s there
       obtain ⟨p, f, args, ws, rfl⟩ := marked_update of_ kind' mark'
       have goes := I.S.goes hx
       simp [Ev.endsStep] at goes
@@ -298,7 +299,7 @@ theorem SameOff.exists_ {q p : Place} {t u : Store} {x : Held} (same : SameOff q
       dsimp only at there
       split at there
       · next none_ _ => cases none_
-      · cases h : Owned.at? _ (i :: rest) <;> simp [h] at there
+      · exact absurd (by assumption) (List.cons_ne_nil i rest)
       · cases there
 
 /-- An access a row makes from one of the stores, apart from `q`, is defined in
@@ -345,10 +346,8 @@ theorem row_same_off {P : Type} {r : StrandReach} {start : Row P} {initial : Sto
     simp only [execRow]
     cases there : u.get? (p.redirectBy r.redirect) with
     | none =>
-      split
-      · next h => simp at h
-      · intro owner
-        exact absurd owner (by decide +kernel)
+      cases ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined u r.holding <;>
+        exact fun owner => absurd owner (by decide +kernel)
     | some x =>
       cases ok : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined u r.holding with
       | false =>
@@ -363,10 +362,9 @@ theorem row_same_off {P : Type} {r : StrandReach} {start : Row P} {initial : Sto
     simp only [execRow]
     cases there : u.get? (p.redirectBy r.redirect) with
     | none =>
-      split
-      · next h _ => simp at h
-      · intro owner
-        exact absurd owner (by decide +kernel)
+      cases ({ kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark } : Access).defined u
+          r.writeHolding <;>
+        exact fun owner => absurd owner (by decide +kernel)
     | some x =>
       cases ok : ({ kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark } : Access).defined u
           r.writeHolding with
@@ -395,13 +393,14 @@ theorem row_same_off {P : Type} {r : StrandReach} {start : Row P} {initial : Sto
     exact ⟨t, rfl, same⟩
 
 section Rows
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
-  {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
 
 /-- A row of an accepted program that took an update's target touches nothing at,
 above or under it after. -/
-theorem takes_apart (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+theorem takes_apart (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand) (q : Place) :
     ApartFrom strand.reach (Code.rowAt (R.code src) f.point f.act) m.store q := by
   rintro row u acc a value path ⟨b, mem, kind, mark, rfl⟩ starts
