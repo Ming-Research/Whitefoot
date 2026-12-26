@@ -71,7 +71,9 @@ theorem typed_no_run {ty : MT} {a : Owned} (h : I.typed a ty = true) : ty.isRun 
       | agg heap tag parts =>
         have none : I.cells.noValue (.run p u) = true := rfl
         simp [fitsF, nodeFits, flagsFit, none] at fit
-      | handle o => exact absurd (show false = true from fit) Bool.false_ne_true
+      | handle o =>
+        have none : I.cells.handle (.run p u) = false := by cases p <;> rfl
+        exact absurd (none.symm.trans fit) Bool.false_ne_true
       | keyed s => exact absurd (show false = true from fit) Bool.false_ne_true
       | int b s z =>
         exact absurd (show false = true from (Bool.and_eq_true_iff.1 fit).2) Bool.false_ne_true
