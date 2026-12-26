@@ -468,7 +468,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hold
     have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some found
     refine ⟨?_, by simp only [Access.admitted, root], fun deep => ?_⟩
-    · have there := frameActivationsExist C P d.R.code d.R.env d.m d.strand d.st d.reached.2.2.1 found k
+    · have there := frameActivationsExist C P d.R.code d.R.env d.m d.strand d.st d.reached.2.2.1.raw found k
         (by rw [stack]; exact List.mem_cons_of_mem _ hk)
       have acts : d.store.acts = d.m.store.acts := by
         have exec := d.ran
