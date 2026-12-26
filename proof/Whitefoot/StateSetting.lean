@@ -438,10 +438,11 @@ inductive TableOperand where
   | ref (targets : List TableTarget)
   deriving DecidableEq
 
-/-- A call of an operation table row through its record [OP-17]: the row and
-the operands, in the order of the record's parameters. The operands are
-values and versions of the state before the call. -/
+/-- A call of an operation table row through its record [OP-17]: the record,
+the row and the operands, in the order of the record's parameters. The operands
+are values and versions of the state before the call. -/
 structure TableCall where
+  callee : String
   op : String
   operands : List TableOperand
   deriving DecidableEq

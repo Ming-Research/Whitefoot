@@ -1939,17 +1939,19 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- An operation table row leaves each window it is passed as it was, but at
   the places its record's effect row writes there [OP-17, EFF-1]. Where the row
   does not write the window whole, the window stays an aggregate of its variant
-  and number of parts; each word a lookup reads that the row does not write
-  holds what it held, and so does each part a step reaches before and after;
-  and an offset below both lengths reaches a part in both. It speaks of what a
-  step reaches, for the slots no offset selects are no fact of a state (L5,
-  L6). -/
+  and number of parts; each word a lookup reads, in the window or in a content of
+  its variant and number of parts, that the row does not write holds what it
+  held, and so does each part a step reaches before and after; and an offset
+  below both lengths reaches a part in both. It speaks of what a step reaches,
+  for the slots no offset selects are no fact of a state (L5, L6). -/
   row_keeps : ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat)
       (ty : σ.Ty),
     σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
-    os[i]? = some (ty, a) → ws[k]? = some b → (∃ d, rowsSpare σ (σ.writesOf fn x) ty a d = true) →
+    os[i]? = some (ty, a) → ws[k]? = some b →
+    (∀ row ∈ σ.writesOf fn x, row ≠ { path := [], selection := .whole, suffix := [] }) →
     (a.tag?.isSome = true ∧ a.tag? = b.tag? ∧ a.partCount = b.partCount) ∧
-    (∀ (q : LayoutQuery), ∀ d ∈ layoutPaths σ ty a q, rowsSpare σ (σ.writesOf fn x) ty a d = true → a.at? d = b.at? d) ∧
+    (∀ (c : Owned) (q : LayoutQuery), c.tag? = a.tag? → c.partCount = a.partCount → ∀ d ∈ layoutPaths σ ty c q,
+      rowsSpare σ (σ.writesOf fn x) ty a d = true → a.at? d = b.at? d) ∧
     (∀ (s : ObservationStep) (p q : Path) (el el' : σ.Ty), s.part σ a ty = some (p, el) →
       s.part σ b ty = some (q, el') → rowsSpare σ (σ.writesOf fn x) ty a p = true → a.at? p = b.at? q) ∧
     ∀ (z n n' : Int), (σ.element ty).isSome = true → σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' →

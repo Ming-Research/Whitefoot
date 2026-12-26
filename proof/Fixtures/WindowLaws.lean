@@ -150,12 +150,14 @@ def spared (σ : StateSetting) (op x : String) (ty : σ.Ty) (a : Owned) : List I
       !ds.isEmpty && ds.all free)
 
 /-- What `row_keeps` says of a window the row does not write whole, `a` before
-and `b` after. -/
-def keptWindow (σ : StateSetting) (op x : String) (ty : σ.Ty) (a b : Owned) : Bool :=
+and `b` after. The words are those a lookup reads in `a` and in each content of
+its variant and number of parts among `cs`. -/
+def keptWindow (σ : StateSetting) (op x : String) (ty : σ.Ty) (a b : Owned) (cs : List Owned := []) : Bool :=
   let free := rowsSpare σ (σ.writesOf op x) ty a
-  let words := (offs.map LayoutQuery.slot ++ ["len", "cap", "head"].map LayoutQuery.measure).flatMap (layoutPaths σ ty a)
+  let words := (a :: cs.filter fun c => c.tag? == a.tag? && c.partCount == a.partCount).flatMap fun c =>
+    (offs.map LayoutQuery.slot ++ ["len", "cap", "head"].map LayoutQuery.measure).flatMap (layoutPaths σ ty c)
   let part := fun w z => (ObservationStep.index z).part σ w ty
-  !(words ++ offs.filterMap fun z => (part a z).map (·.1)).any free ||
+  (σ.writesOf op x).any (fun row => row.path.isEmpty && row.selection == .whole && row.suffix.isEmpty) ||
     (a.tag?.isSome && a.tag? == b.tag? && a.partCount == b.partCount &&
       (words.all fun d => !free d || a.at? d == b.at? d) &&
       (offs.all fun z => match part a z, part b z with
@@ -171,7 +173,7 @@ def keeps (σ : StateSetting) (op : String) (os : List (σ.Ty × Owned)) : Bool 
   | none => false
   | some (ws, _) => (σ.rowRefs op).zipIdx.all fun ((x, i), k) =>
     match os[i]?, ws[k]? with
-    | some (ty, a), some b => keptWindow σ op x ty a b
+    | some (ty, a), some b => keptWindow σ op x ty a b windows
     | _, _ => false
 
 /-- A window of the elements `es`, whose start is 2 where it is a ring. -/

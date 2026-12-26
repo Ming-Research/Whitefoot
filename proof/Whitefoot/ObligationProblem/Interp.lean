@@ -30,7 +30,7 @@ def labelStep (L : Labels) (s : SStep) : Option PathVal :=
 def stepsOf (L : Labels) (g : String → Mem) (path : SPath) : List PathVal :=
   path.map fun s => match s with
     | .index x => .sub (g x [])
-    | s => (labelStep L s).getD (.sel 0)
+    | s => (labelStep L s).getD (.sel L.length)
 
 /-- What a construction holds: below each field's step the value the field is
 given. -/

@@ -18,23 +18,6 @@ open StateProof
 
 variable {σ : StateSetting} {L : Labels} {val : ZBound → Int}
 
-/-! ## Contents with some parts replaced -/
-
-theorem Changed.beside {P : Path → Prop} {o w : Owned} (h : Changed P o w) : Beside o w P fun _ => False := by
-  induction h with
-  | refl o => exact ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
-  | @set o m w p y hp hne hw _ ih =>
-    obtain ⟨i, rest, rfl⟩ := List.exists_cons_of_ne_nil hne
-    have hr := (setAt_reads rest i _ _ _ hw).2
-    refine ⟨fun q h1 h2 => (ih.beside q h1 h2).trans (hr q (h1 _ hp).1 (h1 _ hp).2),
-      fun q h1 => (ih.top q h1).trans (set_top hw (h1 _ hp)), fun q h1 h2 => (ih.shape q h1 h2).trans ?_⟩
-    by_cases hq : q <+: i :: rest
-    · exact CallWrites.setAt_shape_above hw hq fun he => h1 _ hp ⟨[], by rw [List.append_nil]; exact he.symm⟩
-    · rw [CallWrites.shapeAt_some, CallWrites.shapeAt_some, hr q (h1 _ hp) hq]
-  | whole hp _ _ =>
-    exact ⟨fun _ h1 _ => absurd List.nil_prefix (h1 _ hp).1, fun _ h1 => absurd List.nil_prefix (h1 _ hp),
-      fun _ h1 _ => absurd List.nil_prefix (h1 _ hp)⟩
-
 /-! ## What a changed place means -/
 
 def ZoneStep.sem (val : ZBound → Int) : ZoneStep → ZStep

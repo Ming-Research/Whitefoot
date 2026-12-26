@@ -1085,6 +1085,24 @@ def leadsPast : SPath → SPath → Bool
   | .index _ :: path, .index _ :: place => leadsPast path place
   | _ :: _, _ :: _ => false
 
+/-- Whether the path `path` of a root still leads to the part it led to after a
+change of the length of the container at the place `place` of the same root. The
+length moves no element [WIN-1], but the last one the path takes may be past
+it, so the path goes on by fields alone from there. -/
+def lenPast : SPath → SPath → Bool
+  | [], _ => true
+  | .index _ :: path, [] => path.all isField
+  | s :: path, [] => (s :: path).all isField
+  | .field f :: path, .field g :: place => if f == g then lenPast path place else true
+  | .payload u f :: path, .payload v g :: place =>
+    if u == v then (if f == g then lenPast path place else true) else false
+  | .index _ :: path, .index _ :: place => lenPast path place
+  | _ :: _, _ :: _ => false
+
+/-- The same of a place a loop's body changes. -/
+def changePast (path : SPath) (c : ChangedPlace) : Bool :=
+  leadsPast path c.known || (c.above.isNone && c.word == some "len" && lenPast path c.path)
+
 /-- The one target a reference has where the condition `c` holds. What a
 reference bound again in a loop has at the loop's head is chosen by an input,
 and no condition gives it (`Env.headTarget`). -/
@@ -1122,10 +1140,108 @@ def Env.rowAt (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × RefTarg
   | .ver (.stored old _ _ t) => (E.rowPlace t.target.cond t.src n.ty []).map (old, ·)
   | _ => none
 
+/-- Whether a type with elements keeps them beside its descriptor. -/
+def slotsBeside (σ : StateSetting) (ty : σ.Ty) : Bool := (σ.element ty).isNone || !(σ.slotsPath ty).isEmpty
+
+/-- The path of a plain reference's target in a root of type `ty`, where the
+reference is to the type the path leads to. -/
+def Env.placeOf (E : Env σ) (c : Cond) (src : RangeSource) (ty : σ.Ty) : Option SPath :=
+  (E.targetAt c E.st.nodes.length src.ref).bind fun t =>
+    if src.projection.isNone && t.root == src.root && (E.st.tyOf t.ver).any (σ.sameTy ty) &&
+        ((E.st.tyOf src.ref).bind σ.referent).any fun r =>
+          (pathTy σ ty t.path).any (σ.sameTy r) && slotsBeside σ r then some t.path
+    else none
+
+/-- The same where fields alone lead to the target, which are the same in every
+content. -/
+def Env.fieldsTo (E : Env σ) (c : Cond) (src : RangeSource) (ty : σ.Ty) : Option (List String) :=
+  (E.placeOf c src ty).bind fun P => if P.all isField then some (fieldSteps P) else none
+
+/-- What an effect row's entry writes of the window its parameter names: a
+word, or some elements that no argument selects. -/
+def writesPart (row : RowRegion) : Bool :=
+  row.path.isEmpty && row.suffix.isEmpty && row.selection != .whole && row.positions.isEmpty
+
+/-- An entry of a call's effect row, with the reference it goes through and the
+place of the window that names. -/
+structure RowLink where
+  place : List String
+  src : RangeSource
+  row : RowRegion
+
+/-- The entries that make the version `x` of a root from the version `before`
+the call, where each writes a part of a window fields alone lead to. -/
+def Env.rowLinks (E : Env σ) (ty : σ.Ty) (before : String) : Nat → String → Option (List RowLink)
+  | 0, _ => none
+  | n + 1, x =>
+    if x == before then some [] else
+    match E.st.node? x with
+    | some ⟨_, .ver (.region old b src row), ty'⟩ =>
+      if b == before && σ.sameTy ty' ty && writesPart row then
+        (E.fieldsTo [] src ty).bind fun P => (E.rowLinks ty before n old).map (⟨P, src, row⟩ :: ·)
+      else none
+    | _ => none
+
+/-- What the effect row of an operation table row's record writes of the window
+that the call's `k`-th reference operand names by the one target `t`. -/
+def windowWrites (σ : StateSetting) (call : TableCall) (k : Nat) (t : TableTarget) : Option (List RowRegion) :=
+  (σ.rowRefs call.callee)[k]?.bind fun r =>
+    if σ.rowOp call.callee == some call.op && call.operands[r.2]? == some (.ref [t]) then
+      some (σ.writesOf call.callee r.1)
+    else none
+
+/-- Whether the entries `ls` have each entry the call's effect row writes of the
+window. -/
+def linked (σ : StateSetting) (call : TableCall) (k : Nat) (t : TableTarget) (P : List String) (ls : List RowLink) : Bool :=
+  (windowWrites σ call k t).any fun rows => !rows.isEmpty && rows.all fun r =>
+    ls.any fun l => l.place == P && l.src == t.src && l.row == r
+
+/-- The same through the versions an operation table row leaves its windows in,
+which follow those of its record's effect row (`callValued`). -/
+def Env.callLinks (E : Env σ) (ty : σ.Ty) (before : String) : Nat → String → Option (List RowLink)
+  | 0, _ => none
+  | n + 1, x =>
+    match E.st.node? x with
+    | some ⟨_, .ver (.stored old call k t), ty'⟩ =>
+      if t.before == before && σ.sameTy ty' ty then
+        (E.fieldsTo t.target.cond t.src ty).bind fun P => (E.callLinks ty before n old).bind fun ls =>
+          if linked σ call k t P ls then some ls else none
+      else none
+    | _ => E.rowLinks ty before E.st.nodes.length x
+
+/-- Whether a path takes one element of the container some fields lead to and
+goes on by fields. -/
+def elementOf (P : List String) (path : SPath) : Bool :=
+  (P.map .field).isPrefixOf path && match path.drop P.length with
+    | .index _ :: rest => rest.all isField
+    | _ => false
+
+/-- Whether an entry writes elements or the length, which find no element. -/
+def movesNone (row : RowRegion) : Bool :=
+  match row.selection with
+  | .measure m => m == "len"
+  | _ => true
+
+/-- Whether a call leaves the path `path` leading where it led, given the
+versions `m` in which it does, though the call writes parts of a container the
+path goes through: its length or its elements, and no other word. -/
+def Env.partKeepsLead (E : Env σ) (path : SPath) (m : List String) (c : Cond) (n : SNode σ) : Bool :=
+  match n.kind with
+  | .ver (.region old _ src row) => m.contains old && row.path.all isField &&
+    (E.placeOf c src n.ty).any fun P => (match row.selection with
+      | .whole => false
+      | .measure k => k == "len" && lenPast path (P ++ row.path)
+      | _ => leadsPast path (P ++ row.path ++ [.index ""]))
+  | .ver (.stored old call k t) => m.contains old && m.contains t.before && slotsBeside σ n.ty &&
+    (E.fieldsTo t.target.cond t.src n.ty).any (elementOf · path) &&
+    (E.callLinks n.ty t.before E.st.nodes.length n.name).isSome &&
+    (windowWrites σ call k t).any (·.all movesNone)
+  | _ => false
+
 /-- Whether a call leaves the path `path` leading where it led, given the
 versions `m` in which it does. -/
 def Env.rowKeepsLead (E : Env σ) (ty : σ.Ty) (path : SPath) (m : List String) (c : Cond) (n : SNode σ) : Bool :=
-  σ.sameTy n.ty ty && (E.rowAt c n).any fun k => m.contains k.1 && leadsPast path k.2.2
+  σ.sameTy n.ty ty && ((E.rowAt c n).any (fun k => m.contains k.1 && leadsPast path k.2.2) || E.partKeepsLead path m c n)
 
 /-- Whether the path `path` leads in a version where it led in the older
 versions `m`. -/
@@ -1137,13 +1253,14 @@ def Env.keepsLead (E : Env σ) (ty : σ.Ty) (path : SPath) (m : List String) (n 
   | .ver (.joined _ ins) => σ.sameTy n.ty ty && ins.all fun y => m.contains y
   | .ver (.header entering pats false) => σ.sameTy n.ty ty && m.contains entering &&
       ((σ.element ty).isNone || !(σ.slotsPath ty).isEmpty) &&
-      pats.all fun c => leadsPast path c.known
+      pats.all (changePast path)
   | _ => E.rowKeepsLead ty path m [] n
 
 /-- The versions of a root in which a path leads where it leads in the version
 `base`, in one pass from the oldest. A place a subscript selects is found by the
 content of its container, so a reference's path says nothing of a version in
-which that may be another. -/
+which that may be another. The length only bounds the subscripts [WIN-1], so in
+such a version the element may be past it. -/
 def Env.leads (E : Env σ) (ty : σ.Ty) (path : SPath) (base : String) : List String :=
   E.st.nodes.foldr (fun n m => if n.name == base || E.keepsLead ty path m n then n.name :: m else m) []
 
@@ -1154,7 +1271,7 @@ def Env.keptPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPat
   ((E.rowAt c n).map fun k =>
     (k.1, if k.2.1.path.all isField || (E.leads n.ty k.2.1.path k.2.1.ver).contains k.1 then k.2.2
       else (fieldSteps k.2.1.path).map .field)).filter fun k =>
-    (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty
+    (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && slotsBeside σ n.ty
 
 /-- The place a call through a reference of several targets changes in the
 version `other`, where it selects the target whose new version is `chosen`. -/
@@ -1357,6 +1474,70 @@ def Env.runZones (E : Env σ) (n : SNode σ) : Option (String × List Zone) :=
         else none
     else none
 
+/-! ### The parts of a window a call changes -/
+
+/-- The length a node holds at the container some fields lead to. -/
+def lenAt (x : String) (P : List String) : ZBound := { len := some (x, P) }
+
+/-- The part of a container of type `ty` that an entry of an effect row writes,
+as the steps from the container and the word it is. `len` is the length the
+container had where the entry selects its part, where that is known: `next` and
+`free` lie from it on, and `last` just below it [WIN-2]. A new length bears on
+the elements that one of the lengths `ends`, the older and the new one, does not
+admit. -/
+def rowPart (σ : StateSetting) (ty : σ.Ty) (len : Option ZBound) (ends : List ZBound) (row : RowRegion) : Zone :=
+  match row.selection with
+  | .whole => { steps := [] }
+  | .measure m => { steps := [], word := some (m, if m == "len" then some ends else none) }
+  | sel =>
+    { steps := (match len, sel with
+        | some b, .window part =>
+          if part == "next" || part == "free" then .span b none
+          else if part == "last" then .span { b with off := b.off - 1 } none
+          else .any
+        | _, _ => .any) :: match σ.element ty with
+          | some el => fieldsBelow σ el (some el) row.suffix
+          | none => [] }
+
+/-- A changed place below some fields. -/
+def Zone.under (fs : List String) (z : Zone) : Zone := { z with steps := fs.map .field ++ z.steps }
+
+/-- What some fields lead to and other fields do too, or neither within the
+other. -/
+def fieldsApart : List String → List String → Bool
+  | f :: P, g :: Q => f != g || fieldsApart P Q
+  | _, _ => false
+
+/-- The version a version a call leaves keeps the content of, and the parts of
+the windows it changes. An entry of the effect row changes its part of the
+version before it; what an operation table row leaves in its windows is read
+from the version before the call, at the parts the entries of the whole call
+write. -/
+def Env.partZones (E : Env σ) (n : SNode σ) : Option (String × List Zone) :=
+  match n.kind with
+  | .ver (.region old before src row) =>
+    (E.fieldsTo [] src n.ty).bind fun P =>
+      let fs := P ++ fieldSteps row.path
+      (fieldsAt σ n.ty fs).bind fun e =>
+        if row.path.all isField && row.selection != .whole && slotsBeside σ n.ty &&
+            (E.st.tyOf old).any (σ.sameTy n.ty) && (E.st.tyOf before).any (σ.sameTy n.ty) &&
+            (old == before || match row.selection with
+              | .measure m => m == "len"
+              | _ => true) then
+          let same := old == before || (E.leads n.ty (fs.map .field ++ [.index ""]) before).contains old
+          some (old, [(rowPart σ e.2 (if same then some (lenAt before fs) else none)
+            [lenAt old fs, lenAt n.name fs] row).under fs])
+        else none
+  | .ver (.stored _ _ _ t) =>
+    (E.callLinks n.ty t.before E.st.nodes.length n.name).bind fun ls =>
+      if slotsBeside σ n.ty && (E.st.tyOf t.before).any (σ.sameTy n.ty) &&
+          ls.all fun l => ls.all fun l' => l.place == l'.place || fieldsApart l.place l'.place then
+        (ls.mapM fun l => (fieldsAt σ n.ty l.place).map fun e =>
+          (rowPart σ e.2 (some (lenAt t.before l.place)) [lenAt t.before l.place, lenAt n.name l.place] l.row).under
+            l.place).map (t.before, ·)
+      else none
+  | _ => none
+
 /-- The target the choice `ch` of a loop's head gives a reference the loop binds
 again, where the condition `c` holds. -/
 def Env.headTarget (E : Env σ) (c : Cond) (ch : TargetChoice) : Nat → String → Option RefTarget
@@ -1541,6 +1722,12 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       return [(self, .kept o k.2)]
     | none => return []
   | _ =>
+    match E.partZones n with
+    | some k => do
+      let o ← E.ver (.node k.1)
+      let cs ← k.2.mapM (zoneTr E n.ty)
+      return [(self, .kept o cs.flatten)]
+    | none =>
     match E.keptPath [] n with
     | some k => do
       let p ← pathTr E k.2
