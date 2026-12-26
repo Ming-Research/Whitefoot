@@ -1221,8 +1221,9 @@ the arrival `a0` in the state `st` to `a`, under a valuation they admit.
 - `held`: a valid binding holds it (`heldReferenceValid`).
 - `made`: one of the acts gave it its name (`Act.givesReference`), and no act
   since ends it. An act that takes a run of a reference takes it of one that is
-  live there. That is asked here because `sliceAt` and `rangeAt` read an unheld
-  reference's validity of the history alone, which no act constrains for it.
+  live there. That is asked here because `sliceAt` counts an unheld reference
+  whatever has happened since it was formed (`referenceValid`), and `rangeAt`
+  reads its validity of the history alone, which no act constrains for it.
 
 A reference that an act of the edge made and a later one ended is not live: a
 block whose last statement puts a reference to its own binding into an outer one

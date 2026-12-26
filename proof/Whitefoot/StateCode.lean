@@ -468,8 +468,8 @@ def runPartOf {Ty : Type} (tc : TypeCells Ty) (s : Store) (ty : Option Ty) (mode
   | .owned _ => none
 
 /-- A named reference uses the history and content of its binding.
-A parent still held as a temporary can instead have its capture in
-the valuation alone. The live binding in the history must have captured
+A run's parent still held as a temporary (`rangeAt`) can instead have its
+capture in the valuation alone. The live binding in the history must have captured
 that base and those elements in order. -/
 private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
@@ -558,7 +558,9 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
 
 /-- Source evidence for a run taken of the one, or of the place, the reference
 value `ref` refers to: the elements its offsets select there, in order, of the
-type the new reference has, with the length the extent gives. -/
+type the new reference has, with the length the extent gives. The reference may
+be a temporary of the statement (`referenceValid`), as the one to an element is in
+`&part^[i][lo..hi]`. -/
 def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (name ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term) : Bool :=
   let memo := evalAll σ v st
@@ -567,7 +569,7 @@ def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
       (st.canon hi)
   match σ.referent ty, run with
   | some target, some (.range b es ks) =>
-    validReferenceSource st a memo ref true && captureTyped σ target (some mode) a.store b (.range b es ks) &&
+    referenceValid st a v ref && captureTyped σ target (some mode) a.store b (.range b es ks) &&
       sameHeld (v.own name) (some (.range b es ks)) &&
       evalInt σ.toRelSetting (frameOf σ st memo a.entry a.store a.history) extent == some (Int.ofNat es.length)
   | _, _ => false
