@@ -243,11 +243,11 @@ theorem alike_mix {o x z : Owned} (mix : Mix o x z) : ∀ at_ : Path, ownedAlike
   | right o x => exact fun at_ _ => alike_self x at_
   | parts o x z head one both mixed ih =>
     intro at_ h
-    rcases alike_cases h with h | rfl | ⟨heap, tag, ps, qs, rfl, rfl, h⟩
+    rcases alike_cases h with h | rfl | ⟨heap, tag, ps, qs, rfl, rfl, alike⟩
     · exact alike_free h _ _
     · rw [(Mix.parts o o z head one both mixed).self rfl]
       exact alike_self o at_
-    · obtain ⟨len, slots⟩ := parts_slots ps qs 0 h
+    · obtain ⟨len, slots⟩ := parts_slots ps qs 0 alike
       have shape : ∃ rs : Parts, z = .agg heap tag rs ∧ rs.length = qs.length := by
         rcases head with head | head
         · cases head with
