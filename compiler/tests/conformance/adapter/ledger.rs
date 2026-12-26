@@ -43,15 +43,18 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use whitefoot::{
-    CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure, OverlapLowering, RuleSet,
-    SourceInput, check_module_entry_under, check_module_program_under, check_under,
-    compile_with_overlap_under, discover_module_sources, form_module_program_graph_under,
+    BuildCache, CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure,
+    OverlapLowering, RuleSet, SourceInput, check_module_entry_using, check_module_program_using,
+    check_using, compile_with_overlap_under, discover_module_sources,
+    form_module_program_graph_under,
 };
 
 use super::super::corpus::{self, DiagnosticCoordinate, Expectation, Span, Verdict};
 use super::super::json::{self, Value};
 use super::{execute, failure_verdict};
 use crate::support::sanitized;
+
+mod receipts;
 
 /// Each active rule id's destinations in the draft: the distinct `new` of its
 /// rows that do not retire, a `keep` row's being the id itself
@@ -68,6 +71,17 @@ struct Entry {
     /// Whether the source is new to the redesigned language, in
     /// `tests/conformance/next/cases/`, and not a manifest case.
     new_case: bool,
+}
+
+impl Entry {
+    /// The directory the entry's source is in.
+    fn directory(&self) -> PathBuf {
+        if self.new_case {
+            corpus::corpus_directory().join("next").join("cases")
+        } else {
+            corpus::corpus_directory().join("cases")
+        }
+    }
 }
 
 /// What judging the entries found.
@@ -448,11 +462,7 @@ fn reached_ready_lines(
 
 /// An entry's source verdict under the draft's rules.
 fn reach_under_draft(entry: &Entry) -> Verdict {
-    let directory = if entry.new_case {
-        corpus::corpus_directory().join("next").join("cases")
-    } else {
-        corpus::corpus_directory().join("cases")
-    };
+    let directory = entry.directory();
     if let Err(failure) = check_under_draft(&directory, &entry.id) {
         return failure_verdict(&failure);
     }
@@ -505,6 +515,18 @@ fn run_under_draft(directory: &Path, id: &str) -> Verdict {
 /// a one-record case through the source check, a module-form case through
 /// the program check and then each named entry's.
 pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), CompilationFailure> {
+    check_spelled(directory, id, false, None)
+}
+
+/// [`check_under_draft`], reusing and recording the proof receipts of `cache`.
+/// With `displayed`, every source is shown by its host path, so that nothing a
+/// check reads but the path a diagnostic prints differs.
+fn check_spelled(
+    directory: &Path,
+    id: &str,
+    displayed: bool,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
     let limits = CompilerLimits::default();
     let root = directory.join(id);
     if !root.join("modules.wfg").is_file() {
@@ -512,11 +534,13 @@ pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), Compil
         let source = std::fs::read(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let logical = format!("{id}.wf");
-        return check_under(
-            &[SourceInput::new(&logical, &source)],
-            limits,
-            RuleSet::Draft,
-        );
+        let display = path.display().to_string();
+        let input = if displayed {
+            SourceInput::from_host_path(&logical, &display, &source)
+        } else {
+            SourceInput::new(&logical, &source)
+        };
+        return check_using(&[input], limits, RuleSet::Draft, cache);
     }
     let graph = match form_module_program_graph_under(&root.join("modules.wfg"), limits, RuleSet::Draft) {
         Ok(graph) => graph,
@@ -528,18 +552,27 @@ pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), Compil
     let inputs: Vec<_> = sources
         .iter()
         .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
+            let input = if displayed {
+                SourceInput::from_host_path(
+                    &source.logical_path,
+                    &source.display_path,
+                    &source.bytes,
+                )
+            } else {
+                SourceInput::new(&source.logical_path, &source.bytes)
+            };
+            input.in_module(source.module, source.role)
         })
         .collect();
-    check_module_program_under(&graph, &inputs, limits, RuleSet::Draft)?;
+    check_module_program_using(&graph, &inputs, limits, RuleSet::Draft, cache)?;
     graph.entries().iter().try_for_each(|named| {
-        check_module_entry_under(
+        check_module_entry_using(
             &graph,
             &inputs,
             ModuleEntry::Named(named.name()),
             limits,
             RuleSet::Draft,
+            cache,
         )
     })
 }

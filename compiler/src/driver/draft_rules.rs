@@ -22,9 +22,14 @@ pub(super) enum FrontEnd<'cache> {
 impl<'cache> FrontEnd<'cache> {
     /// The run's rules with no cache.
     pub(super) const fn under(rule_set: RuleSet) -> Self {
+        Self::using(rule_set, None)
+    }
+
+    /// The run's rules with the cache it reads and records.
+    const fn using(rule_set: RuleSet, cache: Option<&'cache BuildCache>) -> Self {
         match rule_set {
-            RuleSet::Active => Self::Active(None),
-            RuleSet::Draft => Self::Draft(None),
+            RuleSet::Active => Self::Active(cache),
+            RuleSet::Draft => Self::Draft(cache),
         }
     }
 
@@ -70,11 +75,26 @@ pub fn check_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
+    check_using(inputs, limits, rule_set, None)
+}
+
+/// [`check_under`], reusing and recording the proof receipts of `cache`.
+///
+/// # Errors
+///
+/// Returns the check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_using(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
     with_checked_program_using(
         inputs,
         None,
         limits,
-        FrontEnd::under(rule_set),
+        FrontEnd::using(rule_set, cache),
         VerdictScope::Bundle,
         |_, _| Ok(()),
     )
@@ -119,9 +139,26 @@ pub fn check_module_program_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
+    check_module_program_using(graph, inputs, limits, rule_set, None)
+}
+
+/// [`check_module_program_under`], reusing and recording the verdicts and the
+/// proof receipts of `cache`.
+///
+/// # Errors
+///
+/// Returns the program check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_module_program_using(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
     let inputs = &with_library_records_under(graph, inputs, rule_set);
     let modules = graph.program_modules().collect::<Vec<_>>();
-    require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::under(rule_set))
+    require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::using(rule_set, cache))
 }
 
 /// [`super::check_module_entry`] under `rule_set`, with no cache.
@@ -137,7 +174,25 @@ pub fn check_module_entry_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
-    let front = FrontEnd::under(rule_set);
+    check_module_entry_using(graph, inputs, entry, limits, rule_set, None)
+}
+
+/// [`check_module_entry_under`], reusing and recording the verdicts and the
+/// proof receipts of `cache`.
+///
+/// # Errors
+///
+/// Returns the entry check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_module_entry_using(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    entry: ModuleEntry<'_>,
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
+    let front = FrontEnd::using(rule_set, cache);
     let inputs = &with_library_records_under(graph, inputs, rule_set);
     let selection = entry_selection(graph, entry)?;
     let (modules, selected) = composition_inputs(graph, inputs, selection.module);

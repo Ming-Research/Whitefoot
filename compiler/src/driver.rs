@@ -38,7 +38,8 @@ pub use diagnostic::{
 };
 use draft_rules::FrontEnd;
 pub use draft_rules::{
-    check_module_entry_under, check_module_program_under, check_module_under, check_under,
+    check_module_entry_under, check_module_entry_using, check_module_program_under,
+    check_module_program_using, check_module_under, check_under, check_using,
     compile_with_overlap_under,
 };
 pub use packages::{
