@@ -254,7 +254,7 @@ theorem const_bounds (k : String) (lo hi : Int) (h : I.chapterSetting.constBound
   have eq : (n, n) = (lo, hi) := eq
   subst hn
   cases eq
-  exact ⟨ty, n, hk, Int.le_refl _, Int.le_refl _⟩
+  exact ⟨ty, _, hk, Int.le_refl _, Int.le_refl _⟩
 
 theorem truth_variants (L : I.Lawful) :
     I.chapterSetting.variants I.chapterSetting.truth = some ["False", "True"] := by

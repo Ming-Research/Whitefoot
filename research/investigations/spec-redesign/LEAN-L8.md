@@ -511,7 +511,7 @@ Three assumptions that these statements share are stronger since #1205:
   first from `StateLaws`, well-formed states at the running arrivals and the
   folded constants. `headAnswersAgree` gives the second from the identities'
   integers (`identityVal`) and the length of the described range, which
-  #1880 owes.
+  #2088 owes.
 
 `ExitDerivedGivesReturn` takes what a real exit gives: the exit's state
 covers the arrival at the exit, the valuation keeps the activation's entry
