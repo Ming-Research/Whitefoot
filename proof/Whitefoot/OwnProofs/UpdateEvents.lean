@@ -213,7 +213,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
       · exact absurd (reads s hs) nonread) (fun path a size _ matched held =>
       ((bare_usable (I.recut path) shape size quiet readyp (no_part ok) namedp).itself ((I.recut path).under memp)
         matched held (by simp)).2.1)
-  obtain ⟨_, l₂, hl₂, conc₂⟩ := RowOwners.match_loc matched₂
+  obtain ⟨_, l₂, hl₂, conc₂⟩ := RowOwners.match_loc matched₂ rfl
   simp only [accessHeld] at held₂
   split at held₂
   case h_2 => cases held₂
@@ -237,7 +237,10 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
     intro no g hg
     rw [List.mem_singleton.mp hg]
     exact no
-  obtain ⟨_, m, hm, conc⟩ := RowOwners.match_loc T.matched
+  obtain ⟨_, m, hm, conc⟩ := RowOwners.match_loc T.matched (by
+    rcases at_ with res | ⟨_, _, rfl⟩
+    · exact OffWord.resolve sa res
+    · rfl)
   rcases at_ with res | ⟨kind, nw, rfl⟩
   · have bytes : ∀ k z, KeyRef d.context q k → RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store
         (d.R.rootTy d.st.frames d.store) d.f.act (boundSoFar d.f.act d.events) (keyPlace k) = some z →

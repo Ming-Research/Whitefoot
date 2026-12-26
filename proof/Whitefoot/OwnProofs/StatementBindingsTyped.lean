@@ -147,12 +147,14 @@ theorem names_back {u : Machine P} (fr : Frames R m u) {E : ActId → String →
 
 /-- The frames of machine `u` come from machine `m` (`Frames`), and each record of `u` is a
 record of `m`, or names the object of `t0` with its type, the one type the object was created
-at, whose walk the machine keeps for the object, and every record of `m` naming it has. -/
+at, whose walk the machine keeps for the object, and every record of `m` naming it has, the
+object being one the row of a strand of `m` begins a statement on. -/
 def Back (R : Realized C P Ty) (m u : Machine P) : Prop :=
   Frames R m u ∧ ∃ t0 : Option (ObjId × Ty), ∀ o d, BinderNames R u o d → BinderNames R m o d ∨
     ∃ t, t0 = some (o, t) ∧ d = some (t, .ref) ∧ CreatedAs R.code R.env R.prog R.nodeOf m o t ∧
       m.walk? o = some (releaseWalk R.tc t) ∧ (∀ d', BinderNames R m o d' → d' = d) ∧
-      ∀ t', CreatedAs R.code R.env R.prog R.nodeOf m o t' → t' = t
+      (∀ t', CreatedAs R.code R.env R.prog R.nodeOf m o t' → t' = t) ∧
+      ∃ st ∈ m.strands, ∃ f s, beginCapture R.code m st = some (f, s, o)
 
 omit [DecidableEq Ty] in
 theorem back_of {u : Machine P} (fr : Frames R m u)
@@ -200,7 +202,8 @@ theorem row_root {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : Run
   have hfm : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have hbr : BR R m (.binding g.act x) := ⟨g, bg, x, hB, rfl⟩
   obtain ⟨y0, hy0, hg, fn', j', hpt, hbg, hx⟩ := hB
-  refine row_keeps reach run res rf.point rf.body rf.hn (fun s' => rootTy_none reach hbr hmem s') ?_ ?_
+  refine row_keeps reach run res rf.point rf.body rf.hn (fun s' => rootTy_none reach hbr hmem s')
+    (fun _ eq => nomatch eq) ?_ ?_
   · intro y heq
     obtain ⟨e1, e2⟩ := Root.binding.inj heq
     obtain ⟨-, hgf⟩ := ExitActs.frames_unique reach hy0 hmem hg hfm e1
@@ -626,7 +629,8 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       simp only [bne_self_eq_false, Bool.false_or, beq_iff_eq] at hy'
       have hdt : d = some (t, .ref) := hd.symm.trans hy'
       exact ⟨t, rfl, hdt, created, begin_walk reach walks typed created,
-        fun d' h' => (olds d' h').trans hdt.symm, fun t' other => begin_one (typed t created) (typed t' other)⟩
+        fun d' h' => (olds d' h').trans hdt.symm, fun t' other => begin_one (typed t created) (typed t' other),
+        st, hmem, f, u, capture⟩
   | input dest n =>
     obtain ⟨lp, hedge⟩ := rf.edge
     have h2 := ctlInput_strands hss

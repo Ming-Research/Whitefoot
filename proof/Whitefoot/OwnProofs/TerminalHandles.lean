@@ -313,18 +313,27 @@ private theorem row_roots (r : StrandReach) (hr : r.writeHolding = []) (row : Ro
   | outside => cases h
   | finish => cases h; exact hs
 
-/-- A row that leaves each object's word as it was keeps the roots. -/
+/-- A row that leaves of each object's word what was there, or a claim's value,
+which holds no handle, keeps the roots. -/
 private theorem roots_row (r : StrandReach) (hr : r.writeHolding = []) (row : Row P)
     {acc evs : List RowEvent} {ctl : Control P} (hs : Roots live fs s)
     (h : execRow r row s acc = .ok s' evs ctl) (unique : HandleCount.Unique s')
-    (words : ∀ o, s'.root? (.word o) = s.root? (.word o)) : Roots live fs s' := by
+    (words : ∀ o, WordsKept.Kept o s s') : Roots live fs s' := by
   have all := row_roots r hr row ⟨hs.acts, fun r v mem _ => hs.entries r v mem⟩ h
   refine ⟨all.acts, fun q v mem => ?_⟩
   by_cases word : ∃ o, q = .word o
   · obtain ⟨o, rfl⟩ := word
     have here := Store.root?_of_mem unique mem
-    rw [words] at here
-    exact hs.entries _ _ (root_mem here)
+    rcases words o with same | ⟨was, u, now, bare⟩
+    · exact hs.entries _ _ (root_mem (Eq.trans (Eq.symm same) here))
+    · obtain ⟨z, old⟩ := Option.isSome_iff_exists.mp was
+      obtain rfl := Option.some.inj (here.symm.trans now)
+      have entry : live .word o ∧ Below o.2 z.handleList := hs.entries _ _ (root_mem old)
+      have none_ : Below o.2 (Held.owned u).handleList := by
+        intro q mem
+        rw [show (Held.owned u).handleList = [] from bare] at mem
+        cases mem
+      exact ⟨entry.1, none_⟩
   · exact all.entries q v mem fun o eq => word ⟨o, eq⟩
 
 
@@ -1154,15 +1163,14 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
     have hb : Below (m.counts []).creations (storeHandles store ++ ctl.carriedHandles) :=
       fun o ho => h.below o (perm.mem_iff.mp ho)
     obtain ⟨hb₁, hb₂⟩ := below_append.mp hb
-    -- the row claims no word, so the values of the objects are what they were
+    -- the row leaves each word as it was, or with a claim's value
     have roots : Roots (Retained m []) (f :: fs) store := by
       have reached := Realized.reached_of_premises prem
       obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reached run hx
       have wf := reachableWellFormed C P R.code R.env m run.1
       refine roots_row st.reach hc.writes _ h.roots hx
         (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 fun o => ?_
-      exact BinderSet.row_keeps reached run hx rf.point rf.body rf.hn (r := .word o) (fun _ => rfl)
-        (fun _ eq => nomatch eq) fun _ eq => nomatch eq
+      exact WordsKept.row_words reached run hx rf.point rf.body rf.hn o
     let x : Machine P := {m with store}
     have hx' : Safe x (f :: fs) [] :=
       ⟨h.running, h.one, h.solo, h.origins, h.jobs, h.table, h.older, roots, hb₁⟩

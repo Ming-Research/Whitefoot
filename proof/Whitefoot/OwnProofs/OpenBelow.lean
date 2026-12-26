@@ -52,7 +52,7 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
     have untyped : ∀ s', R.rootTy st.frames s' (.binding f.act y) = none := fun s' =>
       BinderSet.rootTy_none reach ⟨f, b, y, ⟨st, mem, here, fn, j, rf.point, rf.body, hy⟩, rfl⟩ mem s'
     have same : u.root? (.binding f.act y) = m.store.root? (.binding f.act y) :=
-      BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped
+      BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped (fun _ eq => nomatch eq)
         (fun z eq => (Root.binding.inj eq).2 ▸ hy)
         (fun z _ e he h g => (rf.plain plain).1 e he z h g)
     exact input fn j b rf.point rf.body y hy ⟨r, held, ts, same ▸ get, ht, sel⟩

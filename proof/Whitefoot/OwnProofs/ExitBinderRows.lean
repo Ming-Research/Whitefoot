@@ -64,7 +64,7 @@ theorem ordinary_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-  exact RowRoots.root_same d (Root.binding a x) (fun e he y hy => hw c a0 hcb formed e he y hy) hnone
+  exact RowRoots.root_same d (Root.binding a x) (fun _ eq => nomatch eq) (fun e he y hy => hw c a0 hcb formed e he y hy) hnone
 
 /-- The row of a running frame keeps the root of a binding of another
 activation that the stack gives no type. -/

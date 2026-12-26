@@ -196,7 +196,7 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
         congr 1
         refine find?_mem_congr fun x hx => ?_
         have same : RootKept.Same (.binding k.act x) m.store u := by
-          refine BinderSet.row_keeps reach run res point body atNode ?_ ?_ ?_
+          refine BinderSet.row_keeps reach run res point body atNode ?_ (fun _ eq => nomatch eq) ?_ ?_
           · obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
             intro s'
             simp only [Realized.rootTy, stackRootTy]

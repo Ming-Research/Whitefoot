@@ -474,16 +474,17 @@ def Sparse.handlePaths : Nat → Sparse → List Path
 end
 
 /-- The object of each handle a value of type `t` is or holds at a part of a
-handle type, with the type of the state that type names. Where the handle
-names an object of another type, its own creation says so and not this list. -/
-def typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) (v : Owned) : List (ObjId × Ty) :=
+handle type, with the kind and the content type of the objects that type names.
+Where the handle names another object, its own creation says so and not this
+list. -/
+def typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) (v : Owned) : List (ObjId × ObjKind × Ty) :=
   v.handlePaths.filterMap fun l =>
     match v.at? l, typeAtPath tc t v l with
-    | some (.handle o), some e => if tc.handle e then (tc.state e).map (o, ·) else none
+    | some (.handle o), some e => if tc.handle e then (tc.object e).map (o, ·) else none
     | _, _ => none
 
 /-- `typedHandles` of a value a place holds. A reference holds none. -/
-def Held.typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Held → List (ObjId × Ty)
+def Held.typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Held → List (ObjId × ObjKind × Ty)
   | .owned v => Kernel.typedHandles tc t v
   | _ => []
 
@@ -495,7 +496,7 @@ write and is at a written place, those the value found there holds at the
 place's type. A place's resolution reads only words, so the accesses of a
 begin and of a further handle find the handle they read and no other. -/
 def handlesFound (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access)
-    (k n : Nat) (e : Ev Ty) : List (ObjId × Ty) :=
+    (k n : Nat) (e : Ev Ty) : List (ObjId × ObjKind × Ty) :=
   (evAccesses kw c st k e).zipIdx.flatMap fun (sa, i) =>
     match sa.kind, sa.place.bind (c.body.placeTy c.tc), foundAt before accs (n + i) with
     | .write, _, _ => []
@@ -504,7 +505,7 @@ def handlesFound (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat �
 
 /-- The typed handles of a call's arguments, each at its parameter's type. -/
 def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : List (String × Held)) :
-    List (ObjId × Ty) :=
+    List (ObjId × ObjKind × Ty) :=
   ((paramTys prog f).zip args).flatMap fun (t, _, h) => h.typedHandles tc t
 
 /-- The typed handles an event hands on that its written accesses do not say
@@ -512,11 +513,11 @@ the origin of: those of the value an operation gives, which its last access
 leaves or the creation's control carries; those of the arguments of a call, an
 update and a start, a self-tail call's as its last accesses leave them in their
 temporaries; those of a returned value; and the object of a further
-handle or of a begun statement, at the state type of the handle it is written
-to read. -/
+handle or of a begun statement, at the kind and the content type of the handle
+it is written to read. -/
 def handlesHandedOn {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
-    List (ObjId × Ty) :=
+    List (ObjId × ObjKind × Ty) :=
   match e, ctl with
   | .init _ (.op t _), _ | .assign _ (.op t _), _ =>
     ((leftAt before accs (n + (evAccesses kw c st k e).length - 1)).map (·.typedHandles c.tc t)).getD []
@@ -530,7 +531,7 @@ def handlesHandedOn {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram 
       | _, _ => []
   | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
-    (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
+    (((c.body.placeTy c.tc h).bind c.tc.object).map (o, ·)).toList
   | _, _ => []
 
 /-- Whether each typed handle an event of a node hands on (`handlesHandedOn`)
@@ -595,7 +596,7 @@ accesses found, each at the type it was found at (`handleTypesKeptFrom`): in
 an operation's result, in the arguments of a call, an update and a start, in a
 returned value, and as the object of a further handle or of a statement begun.
 Realization holds these values to their shapes, and a handle's shape does not
-say what type its object was created at; what an assignment, an exchange, a
+say of what kind its object is nor what type it was created at; what an assignment, an exchange, a
 selection and an aggregate write, realization follows to what the row found
 (`evWrites`). It speaks of one row and of no frame's agreement. The operation
 table's rows owe it for the operations, and the construct table for the rest,

@@ -416,8 +416,12 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
       obtain ⟨⟨pre, ev, sa, at'⟩, facts⟩ := w.positions
       obtain ⟨_, matched, _, _⟩ := facts pre ev sa at'
       have static := List.mem_of_getElem? (w.static_at at')
-      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
-      obtain ⟨⟨⟨kind, _⟩, _⟩, l, loc, _, _, stored⟩ := matched
+      have kind := (matched_kind matched).1
+      have found := matched_storage matched (matched_off matched (Access.off_word fun o' eq => by
+        rw [same, hr] at eq
+        cases eq))
+      simp only [Bool.and_eq_true, List.any_eq_true] at found
+      obtain ⟨l, loc, _, _, stored⟩ := found
       have nonread : sa.kind ≠ .read := by
         rw [← kind]
         intro read

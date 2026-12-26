@@ -29,7 +29,7 @@ theorem located_at (I : Inside d pre post e) {n : Nat}
       accessMatches d.R.tc (d.R.val d.m d.f) d.m.store s d.f.act [a.place] a sa = true ∧
       accessHeld d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act acc a sa = true := by
   obtain ⟨row, s, acc, a, added, next, t, rest, path, move, size, _⟩ := CutRow.cut_at d.path lt
-  obtain ⟨_, sb, index, matched, held, _⟩ := CutRow.access_at d path move
+  obtain ⟨sb, _, index, matched, held, _⟩ := CutRow.access_at d path move
   rw [size, node_at I.split (List.getElem?_eq_some_iff.mp at_).1, at_] at index
   obtain rfl := Option.some.inj index
   exact ⟨row, s, acc, path, a, size, matched, held⟩
@@ -58,7 +58,7 @@ theorem read_found (I : Inside d pre post e) {p : RPlace Ty} (kept : RowEditEven
   obtain ⟨w, rfl, fit⟩ := found_fit I lt found at_ fun path size =>
     ⟨_, _, _, bare_usable (I.recut path) eq size reads ready parts named⟩
   obtain ⟨_, _, _, _, _, _, matched, _⟩ := located_at I lt at_
-  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
+  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched rfl
   exact ⟨w, rfl, fit (RowEditEvents.nonmeasure_of_kept kept hl) t ty⟩
 
 /-- A place the row writes is in no constant. -/
@@ -212,7 +212,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
   obtain ⟨Y, Q, hY, hQ⟩ : ∃ Y Q, Chosen I G q Y ∧ Q ∈ Y.places := by
     obtain ⟨row, s, acc, path, a, size, matched, held⟩ := located_at I (n := (lead d pre p q).length + 1)
       (by omega) (at_ (i := 1) rfl)
-    obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
+    obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched rfl
     have same := reads_roots (I.recut path) (left := lead d pre p q ++ [itsAccess d pre .read p])
       (right := [itsAccess d pre .write p, itsAccess d pre .write q]) (sa := itsAccess d pre .read q)
       (by rw [List.append_assoc]; rfl) (by rw [List.length_append]; exact size) (fun s hs => by
@@ -227,7 +227,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     CutRow.cut_at d.path (i := (nodeAccesses d.widths d.context d.input pre).length + ((lead d pre p q).length + 2))
       (by show _ < d.made; omega)
   obtain ⟨value₂, starts, wrote⟩ := move.attempted
-  obtain ⟨plain₂, sb, index, matched, held, stores⟩ := (d.cut path₂).next starts
+  obtain ⟨sb, marked₂, index, matched, held, stores, _⟩ := (d.cut path₂).next starts
   have here := at_ (i := 2) rfl
   have index : (nodeAccesses d.widths d.context d.input d.node.evs)[(nodeAccesses d.widths d.context d.input pre).length +
       ((lead d pre p q).length + 2)]? = some sb := by
@@ -235,7 +235,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     exact index
   rw [node_at I.split (List.getElem?_eq_some_iff.mp here).1, here] at index
   obtain rfl := Option.some.inj index
-  have T₂ : Tries (d.cut path₂) a value₂ (itsAccess d pre .write p) := ⟨starts, plain₂, matched, held, stores⟩
+  have T₂ : Tries (d.cut path₂) a value₂ (itsAccess d pre .write p) := ⟨starts, marked₂, matched, held, stores⟩
   have count₂ : (d.cut path₂).made = (nodeAccesses d.widths d.context d.input pre).length +
       (lead d pre p q ++ [itsAccess d pre .read p, itsAccess d pre .read q]).length := by
     rw [List.length_append]
@@ -244,13 +244,13 @@ theorem second_goes (I : Inside d pre post (.swap p q))
   have U₂ := bare_usable (I.recut path₂) shape count₂ reads readyp partsp namedp
   have mem₂ : itsAccess d pre .write p ∈ accs d pre (.swap p q) := by rw [shape]; simp
   obtain ⟨⟨_, there₂, _⟩, occ₂, _⟩ := U₂.itself (I.under mem₂) T₂.matched T₂.held (by simp)
-  obtain ⟨kind₂, l₂, hl₂, _⟩ := RowOwners.match_loc T₂.matched
+  obtain ⟨kind₂, l₂, hl₂, _⟩ := RowOwners.match_loc T₂.matched rfl
   have nmp := RowEditEvents.nonmeasure_of_kept keptp hl₂
   have address₂ : RowEdit.addressTy d.R.tc s₂ (d.R.rootTy d.st.frames s₂) a.place = some t :=
     access_address (d := d.cut path₂) (fun r => by rw [kind₂] at r; cases r) nmp typ T₂.held
   obtain ⟨X, hX, hP⟩ := access_chosen (I.recut path₂) entry same₂ namedp validp nmp typ T₂.held
   have hX : Chosen I G p X := hX
-  obtain ⟨v₂, some₂, put⟩ := wrote kind₂ plain₂
+  obtain ⟨v₂, some₂, put⟩ := wrote kind₂ (T₂.plain rfl)
   obtain ⟨w₂, rfl, fit₂⟩ := exchange_value (I.recut path₂) (k := 0) (by omega) size T₂ typ tyq some₂
   have last : d.store = u := (RowPrefix.same_cut d.f.point d.path (.step path₂ move) (by
     rw [AttemptsRealized.count_step acc₂ move, size]
@@ -289,8 +289,8 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     exact (kept₂.on_way (off _) (by simp) above way).put (law d) put address₂ occ₂ there₂ fit₂ safe
   -- the second write
   have mem : itsAccess d pre .write q ∈ accs d pre (.swap p q) := by rw [exchange_shape]; simp
-  have kind : acc.kind = .write := (RowOwners.match_loc T.matched).1
-  obtain ⟨l, hl, stores⟩ := match_stored T.matched (by simp [kind])
+  have kind : acc.kind = .write := (matched_kind T.matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored T.matched rfl (by simp [kind])
   have under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true := I.under mem l hl
   have plainq := Usable.plain T.held
   have O := Operands.start (c := d.context) I.inv I.good.liveNodup
@@ -318,7 +318,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
   obtain ⟨⟨origin, there, _⟩, ⟨w', get⟩, _⟩ := place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store)
     (gone := []) (law d) ground (roots_exist d) (by simp) partsq namedq.root T.held
   have address := access_address (fun r => by rw [kind] at r; cases r) (RowEditEvents.nonmeasure_of_kept keptq hl) tyq T.held
-  refine advance T.starts T.plain there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
+  refine advance T.starts (T.plain rfl) there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
     cases rd
   · exact write_admitted I.ordinary I.path₁ I.S I.B refs I.states I.headers validq origin (I.writable mem (by simp))

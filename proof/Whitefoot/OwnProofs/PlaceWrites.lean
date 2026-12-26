@@ -152,8 +152,8 @@ theorem found_fit (I : Inside d pre post e) {n : Nat} {v : Held}
     (lt : (nodeAccesses d.widths d.context d.input pre).length + n < d.made)
     (found : foundAt (CutRow.snap d) (RowEvent.accesses d.events)
       ((nodeAccesses d.widths d.context d.input pre).length + n) = some v)
-    {p : RPlace Ty} {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)}
-    (at_ : (accs d pre e)[n]? = some ⟨kind, resolve (d.after pre) p, mark, some p, key⟩)
+    {p : RPlace Ty} {kind : AccessKind} {mark : Bool}
+    (at_ : (accs d pre e)[n]? = some ⟨kind, resolve (d.after pre) p, mark, some p, none⟩)
     (usable : ∀ {row : Row P} {s : Store} {acc : List RowEvent}
       (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc),
       (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length + n →
@@ -162,7 +162,7 @@ theorem found_fit (I : Inside d pre post e) {n : Nat} {v : Held}
       fitsTy d.R.tc t w = true) := by
   obtain ⟨row₁, s₁, acc₁, a, added, next, t, rest, path₁, move, size, eq⟩ := CutRow.cut_at d.path lt
   have made := (CutRow.access_made move eq).1
-  obtain ⟨_, sa, index, matched, held, _⟩ := CutRow.access_at d path₁ move
+  obtain ⟨sa, _, index, matched, held, _⟩ := CutRow.access_at d path₁ move
   rw [size] at made index
   have here : (accs d pre e)[n]? = some sa := by
     rw [← node_at I.split (List.getElem?_eq_some_iff.mp at_).1]
@@ -228,11 +228,11 @@ variable {I : Inside d pre post e} {b : AState Ty} {gone left' : List String} {K
 
 /-- What the access that writes the place itself matches: the type at its
 address is the place's. -/
-theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option (Subject Ty)}
-    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩) :
+theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool}
+    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, none⟩) :
     (∀ i, p.steps.getLast? ≠ some (.measure i)) ∧ ∃ t, d.b.placeTy d.R.tc p = some t ∧
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
-  obtain ⟨kind, l, hl, _⟩ := RowOwners.match_loc T.matched
+  obtain ⟨kind, l, hl, _⟩ := RowOwners.match_loc T.matched rfl
   have nm := RowEditEvents.nonmeasure_of_kept kept hl
   refine ⟨nm, ?_⟩
   have held := T.held
@@ -254,19 +254,19 @@ boundary left them and what it writes is an owned value an entry of the place's
 type can hold. -/
 theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.b.isRef y = false)
     (same : ∀ R, Off d left' R → d.store.root? R = I.s₁.root? R)
-    (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option (Subject Ty)}
-    (inside : (⟨.write, resolve (d.after pre) p, mark, some p, key⟩ : SAccess Ty) ∈ accs d pre e)
-    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩)
+    (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool}
+    (inside : (⟨.write, resolve (d.after pre) p, mark, some p, none⟩ : SAccess Ty) ∈ accs d pre e)
+    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, none⟩)
     (fits : ∀ t, d.b.placeTy d.R.tc p = some t → ∀ v, value = some v → ∃ w, v = .owned w ∧
       (ReturnWrites.Entry d.R.tc t → ∀ i, ∃ qs, Sparse.pack false i (some w) = some qs)) : GoesOn d acc := by
-  have kind : acc.kind = .write := (RowOwners.match_loc T.matched).1
-  obtain ⟨l, hl, stores⟩ := match_stored T.matched (by simp [kind])
+  have kind : acc.kind = .write := (matched_kind T.matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored T.matched rfl (by simp [kind])
   have under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true :=
     I.under inside
   obtain ⟨⟨origin, there, _⟩, full, _⟩ := U.itself (I.under inside) T.matched T.held (by simp)
   obtain ⟨_, t, ty, address⟩ := address kept T
   have direct := Usable.plain T.held
-  refine advance T.starts T.plain there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
+  refine advance T.starts (T.plain rfl) there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
     cases rd
   · exact U.writes (by simp) under (I.writable inside (by simp)) T.matched T.held origin

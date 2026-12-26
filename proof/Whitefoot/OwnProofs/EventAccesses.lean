@@ -62,12 +62,17 @@ structure Inside (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty) wher
 what a write is to store. -/
 structure Tries (d : RowPart C P Ty) (acc : Access) (value : Option Held) (sa : SAccess Ty) : Prop where
   starts : d.row.attempt d.st.reach = .access acc value
-  plain : acc.claim = false
+  marked : acc.claim = true → sa.isWord = true
   matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act [acc.place] acc sa = true
   held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
     acc sa = true
   stores : value.all (fun v => (nodeWriteAt d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f)
     (RowEvent.accesses d.events) 0 0 d.input d.node.evs d.made).any (·.stores d.R.tc v)) = true
+
+/-- An access of storage is no claim. -/
+theorem Tries.plain {d : RowPart C P Ty} {acc : Access} {value : Option Held} {sa : SAccess Ty}
+    (T : Tries d acc value sa) (storage : sa.isWord = false) : acc.claim = false :=
+  unclaimed T.marked storage
 
 /-- The row goes on past the access it attempts. -/
 abbrev GoesOn (d : RowPart C P Ty) (acc : Access) : Prop :=
@@ -275,7 +280,7 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
       acc.place ∈ z.places → sa.locs = resolve (d.after pre) (keyPlace k) → ∀ g ∈ K, g.covers acc.place = false) :
     There d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place ∧
       acc.admitted d.st.reach.holding = true := by
-  have kind := (RowOwners.match_loc matched).1
+  have kind := (matched_kind matched).1
   have locs : ¬ KeyByte sa →
       RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = true ∨ Stands d left acc.place := by
     intro byte
@@ -283,11 +288,11 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
       rcases resolve_reads mem byte with ⟨x, locs, _⟩ | ⟨_, _, _, eq, _⟩
       · exact .inr (.inr ⟨x, locs⟩)
       · exact .inr (.inl ⟨_, by rw [eq]; rfl⟩)
-    rcases access_stored (c := d.context) matched held named with len | ⟨l, hl, stores⟩
+    rcases access_stored (c := d.context) matched held (OffWord.resolve sa mem) named with len | ⟨l, hl, stores⟩
     · exact .inl len
     · exact .inr ⟨l, U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
         (fun x cap => (U.captured x cap).2.1) mem byte hl, _, under l hl, stores⟩
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched (OffWord.resolve sa mem)
   have typed : ∀ k, KeyRef d.context p k → KeyTyped d.context k :=
     fun k ⟨i, step, var, _⟩ => U.named.keyed i (written_sub step) k var
   have there := resolved_there (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
@@ -321,13 +326,13 @@ theorem plain {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Op
 
 /-- An access of the place itself is of a place that is there, whose value is
 an owned one and fits the type written. -/
-theorem itself {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)}
+theorem itself {kind : AccessKind} {mark : Bool}
     (under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row (kind != .read) l = true)
     {acc : Access} {dests : List Place}
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act dests acc
-      ⟨kind, resolve (d.after pre) p, mark, some p, key⟩ = true)
+      ⟨kind, resolve (d.after pre) p, mark, some p, none⟩ = true)
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
-      acc ⟨kind, resolve (d.after pre) p, mark, some p, key⟩ = true) (beside : ∀ g ∈ K, g.covers acc.place = false) :
+      acc ⟨kind, resolve (d.after pre) p, mark, some p, none⟩ = true) (beside : ∀ g ∈ K, g.covers acc.place = false) :
     (OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place.root ∧
       d.store.placeExists acc.place = true ∧ d.store.holds acc.place = true) ∧
       (∃ w, d.store.get? acc.place = some (.owned w)) ∧
@@ -335,7 +340,7 @@ theorem itself {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)}
         holdsFitExcept d.R.tc d.store t acc.place K = true) := by
   have locs : RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = true ∨
       Stands d left acc.place := by
-    rcases access_stored (c := d.context) matched held (.inr (.inl ⟨p, rfl⟩)) with len | ⟨l, hl, stores⟩
+    rcases access_stored (c := d.context) matched held rfl (.inr (.inl ⟨p, rfl⟩)) with len | ⟨l, hl, stores⟩
     · exact .inl len
     · exact .inr ⟨l, U.located hl (plain held), _, under l hl, stores⟩
   exact place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
@@ -344,18 +349,18 @@ theorem itself {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)}
 
 /-- The strand may write or consume the place itself, where the row covers it
 and no location of it is a read-only state. -/
-theorem writes {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)} (nonread : kind ≠ .read)
+theorem writes {kind : AccessKind} {mark : Bool} (nonread : kind ≠ .read)
     (under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true)
     (kept : ∀ l ∈ resolve (d.after pre) p, ∀ x, l.root = .state x → d.b.readsOnly d.R.tc x = false)
     {acc : Access} {dests : List Place}
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act dests acc
-      ⟨kind, resolve (d.after pre) p, mark, some p, key⟩ = true)
+      ⟨kind, resolve (d.after pre) p, mark, some p, none⟩ = true)
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
-      acc ⟨kind, resolve (d.after pre) p, mark, some p, key⟩ = true)
+      acc ⟨kind, resolve (d.after pre) p, mark, some p, none⟩ = true)
     (origin : OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place.root) :
     acc.admitted d.st.writes = true := by
-  have same : acc.kind = kind := (RowOwners.match_loc matched).1
-  obtain ⟨l, hl, stores⟩ := match_stored matched (by rw [same]; exact nonread)
+  have same : acc.kind = kind := (matched_kind matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored matched rfl (by rw [same]; exact nonread)
   exact write_admitted I.ordinary I.path₁ I.S I.B U.carries.refs I.states I.headers
     (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (plain held)).2 (under l hl) stores
 
@@ -367,19 +372,19 @@ theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
       (d.R.rootTy d.st.frames d.store) d.f.act (boundSoFar d.f.act d.events) (keyPlace k) = some z →
       acc.place ∈ z.places → sa.locs = resolve (d.after pre) (keyPlace k) → ∀ g ∈ K, g.covers acc.place = false) :
     GoesOn d acc := by
-  have kind : acc.kind = .read := (RowOwners.match_loc T.matched).1.trans (resolveAccesses_read mem)
+  have kind : acc.kind = .read := (matched_kind T.matched).1.trans (resolveAccesses_read mem)
   obtain ⟨⟨_, there, holds⟩, may⟩ := U.resolved mem (I.under inside) T.matched T.held beside byte
-  exact advance T.starts T.plain there (fun _ => holds) (fun _ => may) (fun no => absurd kind no)
+  exact advance T.starts (T.plain (OffWord.resolve sa mem)) there (fun _ => holds) (fun _ => may) (fun no => absurd kind no)
     fun w => absurd (kind.symm.trans w) (by simp)
 
 /-- The read or the consumption of the place itself goes on. -/
-theorem takes {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)} (nw : kind ≠ .write)
-    (inside : (⟨kind, resolve (d.after pre) p, mark, some p, key⟩ : SAccess Ty) ∈ accs d pre e) {acc : Access}
-    {value : Option Held} (T : Tries d acc value ⟨kind, resolve (d.after pre) p, mark, some p, key⟩)
+theorem takes {kind : AccessKind} {mark : Bool} (nw : kind ≠ .write)
+    (inside : (⟨kind, resolve (d.after pre) p, mark, some p, none⟩ : SAccess Ty) ∈ accs d pre e) {acc : Access}
+    {value : Option Held} (T : Tries d acc value ⟨kind, resolve (d.after pre) p, mark, some p, none⟩)
     (beside : ∀ g ∈ K, g.covers acc.place = false) : GoesOn d acc := by
-  have same : acc.kind = kind := (RowOwners.match_loc T.matched).1
+  have same : acc.kind = kind := (matched_kind T.matched).1
   obtain ⟨⟨origin, there, holds⟩, _⟩ := U.itself (I.under inside) T.matched T.held beside
-  refine advance T.starts T.plain there (fun _ => holds) (fun rd => ?_) (fun nr => ?_) fun w => absurd (same.symm.trans w) nw
+  refine advance T.starts (T.plain rfl) there (fun _ => holds) (fun rd => ?_) (fun nr => ?_) fun w => absurd (same.symm.trans w) nw
   · exact read_admitted I.ordinary I.path₁ I.S I.B U.carries.refs U.valid origin.origin rd
   · rw [same] at nr
     have write : (kind != .read) = true := by simpa using nr
@@ -411,8 +416,9 @@ theorem bare_usable (I : Inside d pre post e) {left right : List (SAccess Ty)} {
 theorem bound_goes (I : Inside d pre post e) {acc : Access} {value : Option Held} {sa : SAccess Ty}
     (T : Tries d acc value sa) (write : sa.kind = .write) {x : String} (locs : sa.locs = [bindingLoc x]) :
     GoesOn d acc :=
-  RowPart.binding_defined (d.active I.transfers) T.starts T.plain (at_binding T.matched locs)
-    fun nw => absurd ((RowOwners.match_loc T.matched).1.trans write) nw
+  RowPart.binding_defined (d.active I.transfers) T.starts (T.plain (matched_plain T.matched (by rw [locs]; simp)))
+    (at_binding T.matched locs)
+    fun nw => absurd ((matched_kind T.matched).1.trans write) nw
 
 /-! ## The operands of an event -/
 

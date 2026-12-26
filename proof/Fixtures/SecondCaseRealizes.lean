@@ -148,8 +148,8 @@ each row was checked. -/
 theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m) :
     MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some m := by
   refine ⟨statements_live env m reach, fun s st f fn j run point => ?_,
-    ⟨fun live st mem => (no_statements reach live mem).1, fun s st f fn j run point => ?_⟩,
-    fun live st mem f after o capture => ?_⟩
+    ⟨⟨fun live st mem => (no_statements reach live mem).1, fun s st f fn j run point => ?_⟩,
+    fun live st mem f after o capture => ?_⟩, fun _ _ _ _ _ _ _ _ names => absurd names (by decide)⟩
   · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).1
   · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2
   · rw [(no_statements reach live mem).2] at capture

@@ -198,7 +198,7 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node)
-    (hnone : ∀ s', R.rootTy st.frames s' r = none)
+    (hnone : ∀ s', R.rootTy st.frames s' r = none) (off : ∀ o, r ≠ .word o)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
     (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, ∀ (h : RPlace Ty) (g : List (RPlace Ty)),
       e ≠ Ev.atomicBegin y h g)
@@ -236,7 +236,7 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
     have steps := Guards.steps_of_formed formed
     have tr : node.transfers = false :=
       not_transfers_of_last steps hl rfl
-    have hacc := accesses_avoid reach run res point body hn tr hnone hbin nb
+    have hacc := accesses_avoid reach run res point body hn tr hnone off hbin nb
     by_cases htc : targetConsumed c p = true
     · obtain ⟨sa, hsa, hup, hk⟩ := take_access c a0 hl htc
       obtain ⟨a, ha, now, hm⟩ := accessesMatch_partner acts.1.2 sa hsa

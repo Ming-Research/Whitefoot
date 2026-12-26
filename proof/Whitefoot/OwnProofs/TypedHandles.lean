@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.RowEntriesTyped
 # The handles a value holds at a type
 
 `typedHandles` lists the handles a value of a type is or holds, each with the
-type of the state its part's handle type names. Here the list is every such
+kind and the content type of the object its part's handle type names. Here the list is every such
 pair a path of the value gives (`mem_typed`), and what a store holds below a
 root of a type is followed through a read and a write of one place: a read
 finds only pairs the root holds (`Good.read`), and a write of a place adds only
@@ -109,12 +109,12 @@ theorem mem_paths {o : ObjId} : ∀ (l : Path) (v : Owned), v.at? l = some (.han
 variable {Ty : Type} {tc : TypeCells Ty} {s t : Store}
 
 /-- Some path of `v`, a value of type `ty`, has a handle of `o` at a handle
-type whose state has type `u`. -/
-def Holds (tc : TypeCells Ty) (ty : Ty) (v : Owned) (o : ObjId) (u : Ty) : Prop :=
-  ∃ l e, v.at? l = some (.handle o) ∧ typeAtPath tc ty v l = some e ∧ tc.handle e = true ∧ tc.state e = some u
+type that names objects of kind and content type `u`. -/
+def Holds (tc : TypeCells Ty) (ty : Ty) (v : Owned) (o : ObjId) (u : ObjKind × Ty) : Prop :=
+  ∃ l e, v.at? l = some (.handle o) ∧ typeAtPath tc ty v l = some e ∧ tc.handle e = true ∧ tc.object e = some u
 
 /-- `typedHandles` lists the pairs the paths of a value give, and no other. -/
-theorem mem_typed {ty : Ty} {v : Owned} {o : ObjId} {u : Ty} :
+theorem mem_typed {ty : Ty} {v : Owned} {o : ObjId} {u : ObjKind × Ty} :
     (o, u) ∈ typedHandles tc ty v ↔ Holds tc ty v o u := by
   unfold typedHandles
   rw [List.mem_filterMap]
@@ -136,13 +136,13 @@ theorem mem_typed {ty : Ty} {v : Owned} {o : ObjId} {u : Ty} :
 /-! ## The handles below a place -/
 
 /-- Below place `a`, a place of type `ty`, a handle of `o` stands at a handle
-type whose state has type `u`. -/
-def HeldAt (tc : TypeCells Ty) (s : Store) (a : Place) (ty : Ty) (o : ObjId) (u : Ty) : Prop :=
+type that names objects of kind and content type `u`. -/
+def HeldAt (tc : TypeCells Ty) (s : Store) (a : Place) (ty : Ty) (o : ObjId) (u : ObjKind × Ty) : Prop :=
   ∃ l e, s.get? (a.below l) = some (.owned (.handle o)) ∧ walk tc s a ty l = some e ∧
-    tc.handle e = true ∧ tc.state e = some u
+    tc.handle e = true ∧ tc.object e = some u
 
 /-- The handles below a place that holds a value are the value's. -/
-theorem heldAt_value {a : Place} {ty : Ty} {v : Owned} {o : ObjId} {u : Ty} (here : s.get? a = some (.owned v)) :
+theorem heldAt_value {a : Place} {ty : Ty} {v : Owned} {o : ObjId} {u : ObjKind × Ty} (here : s.get? a = some (.owned v)) :
     HeldAt tc s a ty o u ↔ (o, u) ∈ typedHandles tc ty v := by
   rw [mem_typed]
   refine exists_congr fun l => exists_congr fun e => ?_
@@ -159,7 +159,7 @@ theorem heldAt_value {a : Place} {ty : Ty} {v : Owned} {o : ObjId} {u : Ty} (her
     exact ⟨by rw [h]; rfl, rest⟩
 
 /-- A handle stands only below a place that holds a value. -/
-theorem heldAt_owned {a : Place} {ty : Ty} {o : ObjId} {u : Ty} (h : HeldAt tc s a ty o u) :
+theorem heldAt_owned {a : Place} {ty : Ty} {o : ObjId} {u : ObjKind × Ty} (h : HeldAt tc s a ty o u) :
     ∃ v, s.get? a = some (.owned v) := by
   obtain ⟨l, _, get, _⟩ := h
   by_cases nil : l = []
@@ -168,27 +168,27 @@ theorem heldAt_owned {a : Place} {ty : Ty} {o : ObjId} {u : Ty} (h : HeldAt tc s
   · exact get_owned_of_below nil get
 
 /-- The pairs of a held value at type `ty` are all in `H`. -/
-def GoodHeld (tc : TypeCells Ty) (H : List (ObjId × Ty)) (ty : Ty) (h : Held) : Prop :=
+def GoodHeld (tc : TypeCells Ty) (H : List (ObjId × ObjKind × Ty)) (ty : Ty) (h : Held) : Prop :=
   ∀ o u, (o, u) ∈ h.typedHandles tc ty → (o, u) ∈ H
 
 /-- The pairs the store holds below root `r`, of type `ty`, are all in `H`. -/
-def Good (tc : TypeCells Ty) (H : List (ObjId × Ty)) (s : Store) (r : Root) (ty : Ty) : Prop :=
+def Good (tc : TypeCells Ty) (H : List (ObjId × ObjKind × Ty)) (s : Store) (r : Root) (ty : Ty) : Prop :=
   ∀ o u, HeldAt tc s ⟨r, []⟩ ty o u → (o, u) ∈ H
 
-theorem GoodHeld.mono {H H' : List (ObjId × Ty)} {ty : Ty} {h : Held} (good : GoodHeld tc H ty h)
+theorem GoodHeld.mono {H H' : List (ObjId × ObjKind × Ty)} {ty : Ty} {h : Held} (good : GoodHeld tc H ty h)
     (sub : ∀ p ∈ H, p ∈ H') : GoodHeld tc H' ty h := fun o u mem => sub _ (good o u mem)
 
-theorem Good.mono {H H' : List (ObjId × Ty)} {r : Root} {ty : Ty} (good : Good tc H s r ty)
+theorem Good.mono {H H' : List (ObjId × ObjKind × Ty)} {r : Root} {ty : Ty} (good : Good tc H s r ty)
     (sub : ∀ p ∈ H, p ∈ H') : Good tc H' s r ty := fun o u mem => sub _ (good o u mem)
 
 /-- What a root holds says what the store holds below it. -/
-theorem good_root {H : List (ObjId × Ty)} {r : Root} {ty : Ty} (h : ∀ v, s.root? r = some v → GoodHeld tc H ty v) :
+theorem good_root {H : List (ObjId × ObjKind × Ty)} {r : Root} {ty : Ty} (h : ∀ v, s.root? r = some v → GoodHeld tc H ty v) :
     Good tc H s r ty := by
   intro o u held
   obtain ⟨v, here⟩ := heldAt_owned held
   exact h _ here o u ((heldAt_value here).mp held)
 
-theorem Good.root {H : List (ObjId × Ty)} {r : Root} {ty : Ty} (good : Good tc H s r ty) {v : Held}
+theorem Good.root {H : List (ObjId × ObjKind × Ty)} {r : Root} {ty : Ty} (good : Good tc H s r ty) {v : Held}
     (here : s.root? r = some v) : GoodHeld tc H ty v := by
   intro o u mem
   cases v with
@@ -196,12 +196,12 @@ theorem Good.root {H : List (ObjId × Ty)} {r : Root} {ty : Ty} (good : Good tc 
   | _ => exact (List.not_mem_nil mem).elim
 
 /-- A root that keeps its value keeps what it holds. -/
-theorem Good.same {H : List (ObjId × Ty)} {r : Root} {ty : Ty} (good : Good tc H s r ty)
+theorem Good.same {H : List (ObjId × ObjKind × Ty)} {r : Root} {ty : Ty} (good : Good tc H s r ty)
     (same : ∀ v, t.root? r = some v → s.root? r = some v) : Good tc H t r ty :=
   good_root fun v here => good.root (same v here)
 
 /-- A value holding no handle holds no pair. -/
-theorem goodHeld_plain {H : List (ObjId × Ty)} {ty : Ty} {h : Held}
+theorem goodHeld_plain {H : List (ObjId × ObjKind × Ty)} {ty : Ty} {h : Held}
     (plain : ∀ v, h = .owned v → ∀ l o, v.at? l ≠ some (.handle o)) : GoodHeld tc H ty h := by
   intro o u mem
   cases h with
@@ -211,7 +211,7 @@ theorem goodHeld_plain {H : List (ObjId × Ty)} {ty : Ty} {h : Held}
   | _ => exact (List.not_mem_nil mem).elim
 
 /-- What a place of the root holds at its type, the root holds. -/
-theorem Good.read {H : List (ObjId × Ty)} {q : Place} {T ty : Ty} (good : Good tc H s q.root T)
+theorem Good.read {H : List (ObjId × ObjKind × Ty)} {q : Place} {T ty : Ty} (good : Good tc H s q.root T)
     (there : walk tc s ⟨q.root, []⟩ T q.path = some ty) {h : Held} (get : s.get? q = some h) :
     GoodHeld tc H ty h := by
   intro o u mem
@@ -239,7 +239,7 @@ theorem setAt_handle {v : Owned} {l : Path} {w : Option Owned} {o : ObjId} (h : 
 
 /-- What a write of `w` at place `q` leaves below the root was there before,
 or `w` holds it at the place's type. -/
-theorem Good.put {H : List (ObjId × Ty)} {q : Place} {T : Ty} {w : Option Held} (good : Good tc H s q.root T)
+theorem Good.put {H : List (ObjId × ObjKind × Ty)} {q : Place} {T : Ty} {w : Option Held} (good : Good tc H s q.root T)
     (put : s.put q w = some t)
     (new : ∀ h, w = some h → (∃ ty, walk tc s ⟨q.root, []⟩ T q.path = some ty ∧ GoodHeld tc H ty h) ∨
       ∀ v, h = .owned v → ∀ l o, v.at? l ≠ some (.handle o)) : Good tc H t q.root T := by
@@ -287,7 +287,7 @@ theorem Good.put {H : List (ObjId × Ty)} {q : Place} {T : Ty} {w : Option Held}
       exact (setAt_handle set).elim
 
 /-- A write leaves the other roots as they were. -/
-theorem Good.apart {H : List (ObjId × Ty)} {q : Place} {r : Root} {T : Ty} {w : Option Held}
+theorem Good.apart {H : List (ObjId × ObjKind × Ty)} {q : Place} {r : Root} {T : Ty} {w : Option Held}
     (good : Good tc H s r T) (put : s.put q w = some t) (ne : r ≠ q.root) : Good tc H t r T := by
   obtain ⟨v, rfl, _⟩ := HandleCount.put_root_value put
   exact good.same fun x here => by rwa [Store.root?_setRoot_other _ _ ne] at here

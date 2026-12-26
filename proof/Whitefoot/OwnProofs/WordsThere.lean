@@ -1,0 +1,136 @@
+import Whitefoot.ConcurrencyProof.BesideObjects
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.OwnProofs.CountSteps
+
+/-!
+# The word of a cell whose handle the machine holds is there
+
+A handle stored at a place of a cell's handle type names an object the machine
+keeps a word for (`words_there`). The list of the creations on a path to the
+machine has that object as a cell (`Typed`), an object keeps the kind it was
+created with (`listed_kind`), and an object a stored handle names has a handle
+that has not ended, so it lives (`Count`).
+-/
+
+namespace Kernel
+namespace HandleTypes
+
+open StrandCount RootChanges (KindIs)
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+  {H : List (ObjId × ObjKind × Ty)}
+
+/-- The object a step creates has the kind its row names. -/
+theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List RowEvent} {k : ObjKind}
+    {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (run : RunningFrame R.code R.env m s st f)
+    (res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es (.create k w v d n))
+    (step : stepAt R.code R.env m (.strand s) = some m') :
+    KindIs m' (f.origin, (m.counts f.origin).creations) k := by
+  have step : stepBy R.code R.env m s = some m' := step
+  obtain ⟨u, e, taken⟩ := stepBy_next step
+  have eq : m' = commit u e := by
+    unfold stepBy at step
+    simp only [taken] at step
+    split at step
+    · exact (Option.some.inj step).symm
+    · cases step
+  suffices made : KindIs u (f.origin, (m.counts f.origin).creations) k by
+    rw [eq]
+    exact made
+  obtain ⟨live, ⟨st', found, open_⟩, room⟩ := stepStrand_next_shape taken
+  obtain rfl := Option.some.inj (run.2.2.1.symm.trans found)
+  obtain ⟨callers, frames⟩ := run.2.2.2.2.2
+  rw [stepStrand_row live found open_ room run.2.2.2.1 run.2.2.2.2.1] at taken
+  have same : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+  unfold rowStep at taken
+  rw [same] at taken
+  simp only [frames, res, applyControl] at taken
+  have fresh : (m.afterRow st.id store es).obj? (f.origin, (m.counts f.origin).creations) = none := by
+    cases look : (m.afterRow st.id store es).obj? (f.origin, (m.counts f.origin).creations) with
+    | none => rfl
+    | some ob =>
+      obtain ⟨⟨q, x⟩, first, _⟩ := Option.map_eq_some_iff.mp look
+      have key : q = (f.origin, (m.counts f.origin).creations) := by simpa using List.find?_some first
+      obtain ⟨x', mem⟩ := CountSteps.claims_objects _ _ (List.mem_of_find?_eq_some first)
+      have objects : (Machine.emit ({ m with store := store } : Machine P) st.id (es.map RowEvent.toEvKind)).objects =
+          m.objects := by
+        unfold Machine.emit
+        split <;> rfl
+      rw [objects, key] at mem
+      exact absurd ((reachableWellFormed C P R.code R.env m run.1).2.2.2.2.1 _ _ mem) (Nat.lt_irrefl _)
+  split at taken
+  · rename_i M made
+    have made : Kernel.create (m.afterRow st.id store es) st.id
+        ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes
+        (f.origin, ((m.afterRow st.id store es).counts f.origin).creations) k w v d = .ok M := made
+    rw [FrameSample.afterRow_counts] at made
+    cases taken
+    exact (RootChanges.create_after (o := (f.origin, (m.counts f.origin).creations)) made).kinds _ k
+      (RootChanges.added_self fresh)
+  · cases taken
+
+/-- Each object of the list is recorded with its kind. -/
+theorem listed_kind (trail : Trail R m H) : ∀ o t, (o, t) ∈ H → KindIs m o t.1 := by
+  induction trail with
+  | start => exact fun _ _ mem => absurd mem List.not_mem_nil
+  | made before made step ih =>
+    intro o t mem
+    rcases List.mem_cons.mp mem with eq | mem
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, run, res, _, _, _, _, key⟩ := made
+      rw [key]
+      exact created_kind run res step
+    · exact BesideObjects.kinds_step before.reaches step (ih o t mem)
+  | kept before _ step ih => exact fun o t mem => BesideObjects.kinds_step before.reaches step (ih o t mem)
+
+/-- The store has the word of each cell a stored handle names. -/
+theorem words_there (bare : R.ReachedWith (fun _ => True) m) (trail : Trail R m H)
+    (count : Count R (fun _ => 0) m (some H)) : WordsThere R.tc R.prog R.nodeOf m := by
+  intro _ st mem q o t get address names
+  obtain ⟨handle, names⟩ := Bool.and_eq_true_iff.mp names
+  obtain ⟨u, object⟩ : ∃ u, R.tc.object t = some (.word, u) := by
+    cases object : R.tc.object t with
+    | none => simp [object] at names
+    | some p =>
+      obtain ⟨k, u⟩ := p
+      obtain rfl : k = .word := by simpa [object] using names
+      exact ⟨u, rfl⟩
+  have typed := count.typed H rfl
+  have there := (rel_placeExists_of_get (fun r some_ => by
+    obtain ⟨h, root⟩ := Option.isSome_iff_exists.mp some_
+    exact (PlaceFrame.reached bare.2.2.1).2.1 r h (StrandLocal.mem_of_root? root)) get).1
+  obtain ⟨T, root, walk⟩ := address_walk address there
+  have held : (o, .word, u) ∈ typedHandles R.tc t (.handle o) :=
+    mem_typed.mpr ⟨[], t, by simp [Owned.at?], by simp [typeAtPath], handle, object⟩
+  have listed : (o, .word, u) ∈ H := by
+    rcases root_known mem typed root with known | constant
+    · exact (typed.roots _ T known).read walk get o _ held
+    · exact (List.not_mem_nil ((constant_bare (H := []) count.registry constant).read walk get o _ held)).elim
+  obtain ⟨ob, found, kind⟩ := listed_kind trail o _ listed
+  have kind : ob.kind = .word := kind
+  -- the object has a handle, so it lives, and its root is in the store
+  obtain ⟨w, stored, has⟩ := Store.handleAtRoot get
+    (show o ∈ Held.handleList (.owned (.handle o)) from List.mem_singleton.mpr rfl)
+  have positive : 0 < (HandleCount.storeHandles m.store).count o :=
+    List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨_, stored, has⟩)
+  have balance := count.balance o
+  have alive : ob.live = true := by
+    cases life : ob.live with
+    | true => rfl
+    | false =>
+      have zero := (OtherStep.Inv.path bare.2.2.1 (OtherStep.Inv.start R.code)).dead o ob found life
+      have none_ : m.outstanding o = 0 := by simp [Machine.outstanding, found, zero]
+      omega
+  obtain ⟨k, there⟩ := count.live o (by simp [HandleCount.life, found, alive]) fun y hy holds => by
+    obtain ⟨ob', found', shared⟩ := count.shared y hy o holds
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    rw [kind] at shared
+    cases shared
+  obtain ⟨v, here⟩ := Option.isSome_iff_exists.mp there
+  obtain ⟨ob', found', is⟩ := count.registry.state k o v here
+  obtain rfl := Option.some.inj (found.symm.trans found')
+  obtain rfl : k = .word := is.symm.trans kind
+  exact there
+
+end HandleTypes
+end Kernel

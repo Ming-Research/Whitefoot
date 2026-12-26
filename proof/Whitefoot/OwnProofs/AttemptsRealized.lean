@@ -13,10 +13,10 @@ import Whitefoot.OwnProofs.RowTailSelections
 
 `RowsAttemptTheirNode` compares each access a row attempts with its node,
 and `RealizesProgram` what a completed row did. For a row that completes and
-makes no claim the second gives the first (`attempts_of_realized`), at every
-access and at the row's end, a transfer's node included. So the premise adds
-to `RealizesProgram` only what it says of the rows that are stuck, and of
-claims, which no event of a node makes.
+claims nothing but cells' words the second gives the first
+(`attempts_of_realized`), at every access and at the row's end, a transfer's
+node included. So the premise adds to `RealizesProgram` only what it says of
+the rows that are stuck, and that a claim is of a cell's word.
 
 `Written.leaves` accepts any value where an event writes a reference, and
 other checks judge the reference. That such a write stores one is read back
@@ -157,6 +157,38 @@ theorem attempt_made {row : Row P} {s : Store} {acc : List RowEvent} {a : Access
     · cases run
   | outside why => simp [Row.attempt] at h
   | finish c => simp [Row.attempt] at h
+
+end
+
+section
+variable {P : Type} {r : StrandReach}
+
+/-- What a claim made did [SHARE-3]: its word holds what `Row.claimed` says,
+which the claim wrote or found there. -/
+theorem claim_made {row next : Row P} {s t : Store} {a : Access} {added : List RowEvent}
+    (move : RowAdvance r row s a added next t) (claim : a.claim = true) :
+    ∃ v x, row.claimed r s = some v ∧ t.get? a.place = some v ∧ (t = s ∨ s.put a.place (some v) = some t) ∧
+      added = [.access a x] ∧ (x = none ∨ x = some v) := by
+  cases move with
+  | read ha => rw [ha] at claim; cases claim
+  | consume ha => rw [ha] at claim; cases claim
+  | write ha => rw [ha] at claim; cases claim
+  | @claim p u k _ _ old value _ ha hd hg hu hp =>
+    subst ha
+    have hg : s.get? (p.redirectBy r.redirect) = some old := hg
+    cases value with
+    | none =>
+      obtain rfl := Option.some.inj hp
+      exact ⟨old, none, by simp [Row.claimed, hg, hu], hg, .inl rfl, rfl, .inl rfl⟩
+    | some v =>
+      exact ⟨v, some v, by simp [Row.claimed, hg, hu], StateProof.get?_put_self hp, .inr hp, rfl, .inr rfl⟩
+
+/-- Only a claim has a claimed value. -/
+theorem claimed_claim {row : Row P} {s : Store} {a : Access} {value : Option Held} {v : Held}
+    (starts : row.attempt r = .access a value) (claimed : row.claimed r s = some v) : a.claim = true := by
+  cases row <;> simp only [Row.claimed, reduceCtorEq] at claimed
+  simp only [Row.attempt, Attempt.access.injEq] at starts
+  rw [← starts.1]
 
 end
 
@@ -612,8 +644,9 @@ theorem placed_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : A
 theorem binding_place {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
     {u : Access} {sa : SAccess Ty} {y : String} (locs : sa.locs = [bindingLoc y])
     (h : accessMatches tc val entry now act dests u sa = true) : u.place = Place.binding act y := by
-  simp only [accessMatches, Bool.and_eq_true, locs, List.any_cons, List.any_nil, Bool.or_false] at h
-  exact RowTail.bindingLoc_place h.2.1
+  have found := matched_storage h (matched_plain h (by rw [locs]; simp))
+  simp only [locs, List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at found
+  exact RowTail.bindingLoc_place found.1
 
 /-- A write's entry comes after the accesses that do not write. -/
 theorem entry_after {w : Written Ty} {rest : List (SAccess Ty)} :
@@ -696,6 +729,45 @@ theorem write_event {w : Written Ty} : ∀ (es : List (Ev Ty)) (k n m : Nat) (st
         exact lt
       · rw [eq, count, ← Nat.add_assoc]
         exact entry
+
+/-- What an access of a cell's word leaves is the word, with a value of the
+type the handle's kind gives [SHARE-3]. -/
+theorem word_entry {evs : List (Ev Ty)} {k n i : Nat} {st : AState Ty} {sa : SAccess Ty} {w : Written Ty}
+    (at_ : (nodeAccessesFrom kw c k st evs)[i]? = some sa) (word : sa.isWord = true)
+    (entry : nodeWriteAt kw c before accs k n st evs i = some w) : ∃ t, w = .word t := by
+  obtain ⟨pre, e, post, l, rfl, rfl, lt, here⟩ := write_event evs k n i st entry
+  have static : (evAccesses kw c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) e)[l]? = some sa := by
+    have shift : ∀ (xs : List (Ev Ty)) (k : Nat) (st : AState Ty),
+        l < (evAccesses kw c (xs.foldl (fun s e => (evStep c s e).1) st) (k + xs.length) e).length →
+        (nodeAccessesFrom kw c k st (xs ++ e :: post))[(nodeAccessesFrom kw c k st xs).length + l]? =
+          (evAccesses kw c (xs.foldl (fun s e => (evStep c s e).1) st) (k + xs.length) e)[l]? := by
+      intro xs
+      induction xs with
+      | nil =>
+        intro k st lt
+        simp only [List.nil_append, nodeAccessesFrom, List.length_nil, Nat.zero_add]
+        exact List.getElem?_append_left lt
+      | cons x xs ih =>
+        intro k st lt
+        have eq : k + (x :: xs).length = k + 1 + xs.length := by rw [List.length_cons]; omega
+        rw [eq] at lt ⊢
+        rw [List.cons_append, nodeAccessesFrom, nodeAccessesFrom, List.length_append, Nat.add_assoc,
+          List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+        exact ih (k + 1) _ lt
+    rw [← shift pre k st lt]
+    exact at_
+  obtain ⟨h, claim, rfl, _⟩ := word_event (List.mem_of_getElem? static) word
+  have mem := entry_mem _ _ _ here
+  cases claim with
+  | false => simp [evWrites] at mem
+  | true => exact ⟨_, by simpa [evWrites] using mem⟩
+
+/-- A value that a cell's word may hold is no reference. -/
+theorem word_owned {tc : TypeCells Ty} {t : Option Ty} {v : Held} (stores : (Written.word t).stores tc v = true) :
+    v.targets = none := by
+  cases v with
+  | owned => rfl
+  | _ => simp [Written.stores, Written.leaves] at stores
 
 omit [DecidableEq Ty] in
 /-- A reference among a self-tail call's entries is its argument's. -/
@@ -1047,6 +1119,15 @@ theorem pass_names {i : Nat} {sa : SAccess Ty} (h : sa ∈ passAccesses c i) :
       · exact .inr (.inr ⟨x, t, _, rfl, x, .inl rfl, rfl⟩)
       · exact .inr (.inr ⟨x, t, _, rfl, entryName x, .inr rfl, rfl⟩)
 
+/-- None of them is of a cell's word. -/
+theorem pass_plain {i : Nat} : OffWord (passAccesses c i) := by
+  unfold passAccesses
+  refine .cons rfl ?_
+  split
+  · exact .cons rfl (.cons rfl .nil)
+  · exact .cons rfl .nil
+  · exact .cons rfl .nil
+
 /-- A transfer writes each binding once and consumes no binding it wrote. -/
 theorem passes_apart (names : ∀ p ∈ c.body.params, machineName p.1 = false) (distinct : c.body.boundNames.Nodup)
     (n : Nat) : ((List.range n).flatMap (passAccesses c)).Pairwise Apart := by
@@ -1180,7 +1261,10 @@ theorem transfer_stored {P : Type} {r : StrandReach} {start : Row P} {initial fi
         · exact .inl eq
         · exact .inr ⟨z, eq⟩
       rcases named with eq | ⟨z, eq⟩
-      · simp [accessMatches, eq] at fits
+      · obtain ⟨j, _, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? at_)
+        have found := matched_storage fits (pass_plain sb mem)
+        rw [eq] at found
+        cases found
       · rw [binding_place eq fits] at root
         have same := (Root.binding.inj root).2
         exact other (same ▸ eq))
@@ -1196,7 +1280,7 @@ end AttemptsRealized
 
 open AttemptsRealized
 
-/-- A row that completes, makes no claim and realizes its node attempts its
+/-- A row that completes, claims nothing but cells' words and realizes its node attempts its
 node's accesses at every point it reaches (`RowsAttemptTheirNode`), in an
 execution whose derived facts and constants hold (`Realized.Reached`). -/
 theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
@@ -1206,7 +1290,8 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
     (run : RunningFrame R.code R.env m s st f) (point : R.nodeOf f.point = some (fn, j))
     (at_ : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node))
     (ok : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
-    (claimless : ∀ x v, RowEvent.access x v ∈ evs → x.claim = false) :
+    (marked : ∀ (i : Nat) x sa, (RowEvent.accesses evs)[i]? = some x →
+      (nodeAccesses (keyWidths (R.val m f)) c a node.evs)[i]? = some sa → x.claim = true → sa.isWord = true) :
     (Code.rowAt R.code f.point f.act).attemptsAll st.reach
       (attemptRealizes c R.prog R.nodeOf st.reach st.frames (R.val m f) m.store f.act
         (rowStoreBefore R.code m st f) a node) m.store [] = true := by
@@ -1260,31 +1345,34 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
         RowEvent.accesses acc ++ x :: RowEvent.accesses (bound ++ tail) := by
       rw [parts]
       simp only [RowEvent.accesses, List.filterMap_append, List.filterMap_cons]
-    have quiet : x.claim = false := claimless x v (by rw [parts]; simp)
     rw [accesses] at matched
     obtain ⟨sa, index, same⟩ := accessesMatch_at _ _ _ _ _ matched
+    have marked : x.claim = true → sa.isWord = true :=
+      marked (RowEvent.accesses acc).length x sa
+        (by rw [accesses, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl) index
     unfold accessesHeld at held
     rw [parts] at held
     have place := accessesHeld_at acc [] _ held index
     rw [List.nil_append] at place
     rw [here, Option.any_some] at same place
-    have kind : (x.kind == sa.kind) = true := by
-      simp only [accessMatches, Bool.and_eq_true] at same
-      exact same.1.1.1
+    have kind : x.kind = sa.kind := (matched_kind same).1
     have alone : accessMatches c.tc (R.val m f) m.store now f.act [x.place] x sa = true := by
-      simp only [accessMatches, Bool.and_eq_true] at same ⊢
+      unfold accessMatches at same ⊢
+      rw [Bool.and_eq_true, Bool.and_eq_true] at same ⊢
       exact ⟨⟨same.1.1, by simp⟩, same.2⟩
-    simp only [quiet, Bool.not_false, Bool.true_and, index, Option.any_some, alone, place]
-    cases value with
-    | none => rfl
-    | some w =>
-      obtain ⟨isWrite, left, record⟩ := wrote w rfl
+    have mark : (!x.claim || sa.isWord) = true := by
+      cases claim : x.claim with
+      | false => rfl
+      | true => exact marked claim
+    -- what a write left is what the node's entry says
+    have left_ : ∀ w, x.kind = .write → t.get? x.place = some w → ∃ entry,
+        nodeWriteAt (keyWidths (R.val m f)) c (rowStoreBefore R.code m st f) (RowEvent.accesses acc) 0 0 a node.evs
+          (RowEvent.accesses acc).length = some entry ∧ entry.leaves c.tc (some w) = true := by
+      intro w isWrite left
       have written := facts.writesMatchSources
       unfold writesMatchSources at written
       rw [accesses] at written
-      have writes : sa.kind = .write := by
-        rw [← isWrite]
-        exact (beq_iff_eq.mp kind).symm
+      have writes : sa.kind = .write := kind.symm.trans isWrite
       obtain ⟨entry, at_, leaves⟩ := node_entry (part := RowEvent.accesses acc)
         (rest := x :: RowEvent.accesses (bound ++ tail)) writes node.evs 0 0 (RowEvent.accesses acc).length a
         written index (by omega)
@@ -1302,10 +1390,33 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
         simp only [leftAt, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero,
           snapshot, Option.bind_eq_bind, Option.bind_some, left]
       rw [result] at leaves
+      exact ⟨entry, at_, leaves⟩
+    have claims : (row.claimed st.reach now).all (fun v =>
+        (nodeWriteAt (keyWidths (R.val m f)) c (rowStoreBefore R.code m st f) (RowEvent.accesses acc) 0 0 a node.evs
+          (RowEvent.accesses acc).length).any (·.stores c.tc v)) = true := by
+      cases claimed : row.claimed st.reach now with
+      | none => rfl
+      | some u =>
+        have claim := claimed_claim next claimed
+        obtain ⟨u', _, claimed', left, _⟩ := claim_made advance claim
+        rw [claimed] at claimed'
+        cases claimed'
+        have word := matched_word same (marked claim)
+        obtain ⟨entry, at_, leaves⟩ := left_ u (by rw [word.2.2, claim]; rfl) left
+        obtain ⟨ty, rfl⟩ := word_entry index (marked claim) at_
+        rw [Option.all_some, at_, Option.any_some]
+        exact leaves
+    simp only [mark, Bool.true_and, index, Option.any_some, alone, place, claims, Bool.and_true]
+    cases value with
+    | none => rfl
+    | some w =>
+      obtain ⟨isWrite, left, record⟩ := wrote w rfl
+      obtain ⟨entry, at_, leaves⟩ := left_ w isWrite left
       simp only [Option.all_some, at_, Option.any_some]
       cases entry with
       | source src vs => exact leaves
       | value v => exact leaves
+      | word t => exact leaves
       | reference chk =>
         change w.targets.isSome = true
         obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some atPlace

@@ -80,8 +80,8 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
     (OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) b acc.place.root ∧
       d.store.placeExists acc.place = true ∧ d.store.holds acc.place = true) ∧
       ∃ w, d.store.get? acc.place = some (.owned w) := by
-  have kind : acc.kind = .consume := (RowOwners.match_loc matched).1
-  obtain ⟨l, hl, stores⟩ := match_stored matched (by simp [kind])
+  have kind : acc.kind = .consume := (matched_kind matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored matched rfl (by simp [kind])
   have through : holderOf d.context (b.extend [.part t .last]) = holderOf d.context b :=
     FirstEvent.holder_extend _ _ _ (by simp)
   have plain : holderOf d.context b = none → .deref ∉ b.steps := fun none_ mem =>
@@ -188,8 +188,8 @@ theorem last_goes (eq : accs d pre (.pop b x) = left ++ itsAccess d pre .consume
     GoesOn d acc := by
   have mem : itsAccess d pre .consume (b.extend [.part t .last]) ∈ accs d pre (.pop b x) := by rw [eq]; simp
   have U := bare_usable I eq count reads ready parts named
-  have kind : acc.kind = .consume := (RowOwners.match_loc T.matched).1
-  obtain ⟨l, hl, stores⟩ := match_stored T.matched (by simp [kind])
+  have kind : acc.kind = .consume := (matched_kind T.matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored T.matched rfl (by simp [kind])
   obtain ⟨⟨origin, there, holds⟩, _⟩ := last_itself I U (I.under mem) T.matched T.held
   have through : holderOf d.context (b.extend [.part t .last]) = holderOf d.context b :=
     FirstEvent.holder_extend _ _ _ (by simp)
@@ -197,7 +197,7 @@ theorem last_goes (eq : accs d pre (.pop b x) = left ++ itsAccess d pre .consume
     Usable.plain T.held (through.trans none_) (List.mem_append_left _ mem)
   have placed : Placed d.context [] l :=
     U.operands.placed I.good U.dead U.ready U.no_state plain (q := b.extend [.part t .last]) rfl through hl
-  refine advance T.starts T.plain there (fun _ => holds) (fun rd => ?_) (fun _ => ?_) fun w => ?_
+  refine advance T.starts (T.plain rfl) there (fun _ => holds) (fun rd => ?_) (fun _ => ?_) fun w => ?_
   · rw [kind] at rd
     cases rd
   · refine write_admitted I.ordinary I.path₁ I.S I.B U.carries.refs I.states I.headers (p := b.extend [.part t .last])
@@ -274,8 +274,8 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     rw [List.mem_singleton.mp hg]
     exact beside
   obtain ⟨⟨origin, there, _⟩, _⟩ := U.itself (I.under mem) T.matched T.held only
-  have kind : acc.kind = .write := (RowOwners.match_loc T.matched).1
-  refine advance T.starts T.plain there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
+  have kind : acc.kind = .write := (matched_kind T.matched).1
+  refine advance T.starts (T.plain rfl) there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
     cases rd
   · exact U.writes (by simp) (I.under mem) (I.writable mem (by simp)) T.matched T.held origin

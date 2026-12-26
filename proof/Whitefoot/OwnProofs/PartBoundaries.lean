@@ -135,12 +135,6 @@ theorem access {p q : List RowEvent} {a : Access} {v : Option Held} (eq : h.even
   obtain ⟨u, store, matched, held⟩ := h.kept.held p a v q eq _ here
   exact ⟨_, u, here, store, matched, held⟩
 
-/-- It makes no claim: each of its accesses is one the cut made. -/
-theorem claimless {a : Access} {v : Option Held} (mem : RowEvent.access a v ∈ h.events) : a.claim = false := by
-  refine made_claimless (d := d) ?_
-  rw [← h.kept.accesses]
-  exact List.mem_filterMap.mpr ⟨_, mem, rfl⟩
-
 include h in
 /-- No event before the boundary marks an in-place update's target. -/
 theorem unmarked {i : Nat} {sa : SAccess Ty} (at_ : (nodeAccesses d.widths d.context d.input pre)[i]? = some sa) :
@@ -188,8 +182,7 @@ private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames
     have mark := h.unmarked static
     simp only [Option.any_some]
     have parts := matched
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at parts
-    have unmarked := parts.1.1.2.trans mark
+    have unmarked := (matched_kind parts).2.trans mark
     simp only [accessMatches, unmarked, Bool.not_false, Bool.true_or] at matched ⊢
     exact matched
   · unfold writesMatchSources
@@ -309,7 +302,7 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
       rw [eq] at quiet
       simp [Node.beginsAtomic] at quiet
     · rfl
-  claims := fun a v mem claim => by rw [h.claimless mem] at claim; cases claim
+  claims := h.kept.claims
   prepared := fun _ _ _ mem => (h.unprepared mem).elim
   apart := fun _ _ _ _ _ _ _ saved uses root =>
     OpenBelow.entry_apart d.reached d.running d.point d.body saved (uses.imp (·.2) id) root

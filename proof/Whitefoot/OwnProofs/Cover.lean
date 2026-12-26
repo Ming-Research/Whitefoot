@@ -22,6 +22,115 @@ variable {kw : KeyWidths}
 section
 variable {Ty : Type} [DecidableEq Ty]
 
+/-! ## Which static accesses are of a cell's word -/
+
+/-- None of the accesses is of a cell's word. -/
+def OffWord (l : List (SAccess Ty)) : Prop := ∀ sa ∈ l, sa.isWord = false
+
+section
+omit [DecidableEq Ty]
+
+theorem OffWord.nil : OffWord (Ty := Ty) [] := fun _ h => by cases h
+
+theorem OffWord.cons {a : SAccess Ty} {l : List (SAccess Ty)} (h : a.isWord = false) (t : OffWord l) : OffWord (a :: l) :=
+  fun b hb => by
+    rcases List.mem_cons.mp hb with rfl | hb
+    · exact h
+    · exact t b hb
+
+theorem OffWord.append {l r : List (SAccess Ty)} (h : OffWord l) (t : OffWord r) : OffWord (l ++ r) :=
+  fun b hb => (List.mem_append.mp hb).elim (h b) (t b)
+
+theorem OffWord.flatMap {α : Type} {f : α → List (SAccess Ty)} {xs : List α} (h : ∀ x, OffWord (f x)) :
+    OffWord (xs.flatMap f) := fun b hb => by
+  obtain ⟨x, _, hb⟩ := List.mem_flatMap.mp hb
+  exact h x b hb
+
+theorem OffWord.map {α : Type} {f : α → SAccess Ty} {xs : List α} (h : ∀ x, (f x).isWord = false) :
+    OffWord (xs.map f) := fun b hb => by
+  obtain ⟨x, _, rfl⟩ := List.mem_map.mp hb
+  exact h x
+
+/-- Resolving a place accesses no cell's word. -/
+theorem OffWord.resolve {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveAccesses kw c st p) := by
+  have sym (i : Sym) : OffWord (symRead (Ty := Ty) c.body i) := by
+    unfold symRead
+    split
+    · exact .cons rfl .nil
+    · exact .nil
+  have key (i : Sym) : OffWord (keyAccesses kw c.body st i) := by
+    unfold keyAccesses
+    split
+    · exact .cons rfl (.map fun _ => rfl)
+    · exact .nil
+  unfold resolveAccesses
+  generalize writtenSteps c p = w
+  obtain ⟨d, written⟩ := w
+  dsimp only
+  refine .append ?_ (.flatMap fun n => ?_)
+  · split
+    · exact .cons rfl .nil
+    · exact .cons rfl .nil
+    · exact .nil
+  · split
+    all_goals
+      repeat' first
+        | exact key _
+        | exact sym _
+        | exact .nil
+        | apply OffWord.append
+        | apply OffWord.cons rfl
+        | split
+
+theorem OffWord.leaf {c : Ctx Ty} {st : AState Ty} (l : Leaf Ty) : OffWord (leafAccesses kw c st l) := by
+  cases l with
+  | lit => exact .nil
+  | use p m => cases m <;> exact .append .resolve (.cons rfl .nil)
+
+end
+
+/-- Only a read or claim of a cell's word accesses one. -/
+theorem OffWord.event {c : Ctx Ty} {st : AState Ty} {k : Nat} {e : Ev Ty} (other : ∀ h claim, e ≠ .decide h claim) :
+    OffWord (evAccesses kw c st k e) := by
+  cases e with
+  | decide h claim => exact absurd rfl (other h claim)
+  | _ =>
+    simp only [evAccesses]
+    repeat' first
+      | exact OffWord.leaf _
+      | exact OffWord.resolve
+      | exact OffWord.nil
+      | apply OffWord.append
+      | apply OffWord.cons rfl
+      | (apply OffWord.map; intro x; first | rfl | (cases x; rfl))
+      | (apply OffWord.flatMap; intro x; try dsimp only)
+      | split
+
+/-- The access of a cell's word is the last of the event that reads or claims
+it. -/
+theorem word_event {c : Ctx Ty} {st : AState Ty} {k : Nat} {e : Ev Ty} {sa : SAccess Ty}
+    (mem : sa ∈ evAccesses kw c st k e) (word : sa.isWord = true) :
+    ∃ h claim, e = .decide h claim ∧
+      sa = ⟨if claim then .write else .read, [], false, none, some (.word h claim)⟩ := by
+  by_cases made : ∃ h claim, e = .decide h claim
+  · obtain ⟨h, claim, rfl⟩ := made
+    refine ⟨h, claim, rfl, ?_⟩
+    simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with mem | rfl | rfl
+    · rw [OffWord.resolve sa mem] at word
+      cases word
+    · cases word
+    · rfl
+  · rw [OffWord.event (fun h claim eq => made ⟨h, claim, eq⟩) sa mem] at word
+    cases word
+
+/-- An access of a written place is not of a cell's word. -/
+theorem placed_plain {c : Ctx Ty} {st : AState Ty} {k : Nat} {e : Ev Ty} {sa : SAccess Ty} {p : RPlace Ty}
+    (mem : sa ∈ evAccesses kw c st k e) (place : sa.place = some p) : sa.isWord = false :=
+  Bool.eq_false_iff.mpr fun word => by
+    obtain ⟨_, _, _, rfl⟩ := word_event mem word
+    cases place
+
 /-! ## From a recorded access to the location the row check judged -/
 
 private def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
@@ -117,13 +226,20 @@ theorem RowRun.accessesUnderRow {C P : Type} [Code C P] (d : RowRun C P Ty)
   List.all_eq_true.mpr fun a mem =>
     List.all_eq_true.mp (nodeAccessesUnderRow d.nodeAtRow rows) a (d.accesses_within.subset mem)
 
-/-- An access of the step, at its index, is matched with a static access of its
+/-- A place of another activation's storage is at no cell's word. -/
+theorem OutsideActivation.not_word {act : ActId} {q : Place} (h : OutsideActivation act q) (o : ObjId) :
+    q.root ≠ .word o := by
+  obtain ⟨a, x, root, _⟩ := h
+  rw [root]
+  exact fun eq => by cases eq
+
+/-- An access of the step at storage, at its index, is matched with a static access of its
 kind that has a location under the row, which selects the access's place in
 the store before that access. -/
 private theorem matchedAccess {c : Ctx Ty} {val : Valuation} {entry : Store} {before : Nat → Option Store}
     {act : ActId} {dest : List Place} {as : List Access} {ss : List (SAccess Ty)}
     (hm : accessesMatch c.tc val entry before act dest as ss = true) (hr : ss.all (rowAllows c) = true)
-    {n : Nat} {a : Access} (ha : as[n]? = some a) :
+    {n : Nat} {a : Access} (ha : as[n]? = some a) (off : a.atWord = false) :
     ∃ s ∈ ss, a.kind = s.kind ∧ ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row a.writes l = true ∧
       ∃ now, before n = some now ∧
         concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place = true ∧
@@ -142,13 +258,12 @@ private theorem matchedAccess {c : Ctx Ty} {val : Valuation} {entry : Store} {be
         have same : x = a := by simpa using ha
         subst same
         obtain ⟨now, store, matched⟩ := any_witness hm.1
-        simp only [accessMatches, Bool.and_eq_true] at matched
-        obtain ⟨⟨⟨kind, _⟩, _⟩, locs⟩ := matched
-        obtain ⟨l, hl, h⟩ := List.any_eq_true.mp locs
+        have kind := (matched_kind matched).1
+        obtain ⟨l, hl, h⟩ := List.any_eq_true.mp (matched_storage matched (matched_off matched off))
         have he := List.all_eq_true.mp hr.1 l hl
-        rw [← beq_iff_eq.mp kind] at he
+        rw [← kind] at he
         obtain ⟨here, more⟩ := Bool.and_eq_true_iff.mp h
-        refine ⟨s, .head _, beq_iff_eq.mp kind, l, hl, he, now, store, here, fun hw => ?_⟩
+        refine ⟨s, .head _, kind, l, hl, he, now, store, here, fun hw => ?_⟩
         have stored := (Bool.and_eq_true_iff.mp more).2
         unfold Access.writes at hw
         rw [bne, Bool.not_eq_true'] at hw
@@ -161,12 +276,12 @@ private theorem matchedAccess {c : Ctx Ty} {val : Valuation} {entry : Store} {be
 private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {entry : Store} {before : Nat → Option Store}
     {act : ActId} {dest : List Place} {as : List Access} {ss : List (SAccess Ty)}
     (hm : accessesMatch c.tc val entry before act dest as ss = true) (hr : ss.all (rowAllows c) = true)
-    {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
+    {a : Access} (ha : a ∈ as) (hw : a.writes = true) (off : a.atWord = false) :
     ∃ s ∈ ss, a.kind = s.kind ∧ ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
       ∃ now, concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place = true ∧
         l.stored c.tc val (formationStore entry now act l.known.root) act a.place = true := by
   obtain ⟨n, at'⟩ := List.mem_iff_getElem?.mp ha
-  obtain ⟨s, hs, kind, l, hl, under, now, _, selects, stored⟩ := matchedAccess hm hr at'
+  obtain ⟨s, hs, kind, l, hl, under, now, _, selects, stored⟩ := matchedAccess hm hr at' off
   rw [hw] at under
   exact ⟨s, hs, kind, l, hl, under, now, selects, stored hw⟩
 
@@ -179,14 +294,14 @@ theorem matchedNodeAccess {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty →
     {as : List Access}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true)
     (hm : accessesMatch c.tc val entry before act dest as (nodeAccesses kw c st node.evs) = true)
-    {n : Nat} {a : Access} (ha : as[n]? = some a) :
+    {n : Nat} {a : Access} (ha : as[n]? = some a) (off : a.atWord = false) :
     ∃ s ∈ nodeAccesses kw c st node.evs, a.kind = s.kind ∧
       ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row a.writes l = true ∧
         ∃ now, before n = some now ∧
           concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place = true ∧
             (a.writes = true →
               l.stored c.tc val (formationStore entry now act l.known.root) act a.place = true) :=
-  matchedAccess hm (nodeAccessesUnderRow hn hr) ha
+  matchedAccess hm (nodeAccessesUnderRow hn hr) ha off
 
 /-- `matchedNodeAccess` of a write, whatever its index. -/
 theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
@@ -195,12 +310,12 @@ theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     {as : List Access}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true)
     (hm : accessesMatch c.tc val entry before act dest as (nodeAccesses kw c st node.evs) = true)
-    {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
+    {a : Access} (ha : a ∈ as) (hw : a.writes = true) (off : a.atWord = false) :
     ∃ s ∈ nodeAccesses kw c st node.evs, a.kind = s.kind ∧
       ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
         ∃ now, concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place = true ∧
           l.stored c.tc val (formationStore entry now act l.known.root) act a.place = true := by
-  exact matchedWrite hm (nodeAccessesUnderRow hn hr) ha hw
+  exact matchedWrite hm (nodeAccessesUnderRow hn hr) ha hw off
 
 end
 
@@ -607,7 +722,7 @@ theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized
   obtain ⟨_, _, _, _, _, hrows, _⟩ := hreal
   unfold stepActs at hacts
   simp only [Bool.and_eq_true] at hacts
-  obtain ⟨_, _, _, l, _, hu, now, _, hc⟩ := matchedNodeWrite hat hrows hacts.1.2 ha hw
+  obtain ⟨_, _, _, l, _, hu, now, _, hc⟩ := matchedNodeWrite hat hrows hacts.1.2 ha hw (Access.off_word ho.not_word)
   obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
   rw [hb] at hb'
   obtain rfl := Option.some.inj hb'
@@ -636,7 +751,7 @@ theorem RowRun.write_cover {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowR
   obtain ⟨_, _, _, _, _, hrows, _⟩ := d.reached.1
   have checked := d.compared
   simp only [rowCompared, Bool.and_eq_true] at checked
-  obtain ⟨_, _, _, l, _, hu, now, _, hc⟩ := matchedWrite checked.1.1.2 (d.accessesUnderRow hrows) ha hw
+  obtain ⟨_, _, _, l, _, hu, now, _, hc⟩ := matchedWrite checked.1.1.2 (d.accessesUnderRow hrows) ha hw (Access.off_word ho.not_word)
   obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedEntry hu hc (.inl ho)
   rw [hroot, formationStore, Store.root?_setRoot_self] at hq
   exact ⟨e, he, hcat, q, hq, hqa⟩

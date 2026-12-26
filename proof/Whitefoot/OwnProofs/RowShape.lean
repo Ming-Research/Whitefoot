@@ -107,9 +107,9 @@ theorem Here.target_occupied (H : Here d pre e post s prior) {g : Holder Ty}
 /-- The parameter a written place of an access is rooted at is one the row
 reaches. -/
 theorem param_row {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEvent pre e sa) {p : RPlace Ty} {n : String}
-    (root : p.root = .refParam n) (direct : ∀ l ∈ sa.locs, l = .path p) : d.b.inRow n = true := by
+    (root : p.root = .refParam n) (direct : ∀ l ∈ sa.locs, l = .path p) (plain : sa.isWord = false) : d.b.inRow n = true := by
   obtain ⟨_, matched, _⟩ := x.positions.2 _ _ _ ev
-  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
+  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched plain
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
   have mem : sa ∈ nodeAccesses d.widths d.context d.input d.node.evs := List.mem_of_getElem? (x.static_at ev)
   have under := List.all_eq_true.mp (List.all_eq_true.mp
@@ -196,7 +196,9 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
           · rw [hh] at hr
             cases hr
           · exact eq
-        have hole := EntryOccupancy.target_hole d (param_row ev root direct)
+        have hole := EntryOccupancy.target_hole d (param_row ev root direct (by
+          obtain ⟨_, _, _, _, inside, _⟩ := ev
+          exact placed_plain (by rw [inside]; simp) hp))
           (EntryOccupancy.rootSel_targets hx _ m)
         obtain ⟨t1, fit, typed⟩ := RowFormedStep.entry_at H.before hole
         rw [H.before.types] at typed
@@ -266,7 +268,11 @@ theorem Here.place_ty (H : Here d pre e post s prior) {x : RowAccess d.toRowRun}
     ∃ t, d.b.placeTy d.R.tc p = some t ∧
       RowEdit.addressTy d.R.tc x.before (RowKept.startTy d) x.access.place = some t := by
   obtain ⟨_, matched, _, operand⟩ := x.positions.2 _ _ _ ev
-  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
+  have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by
+    obtain ⟨_, _, _, _, inside, _⟩ := ev
+    rw [inside]
+    simp
+  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched (placed_plain mem hp)
   rw [locs] at hl
   have nm := RowEditEvents.nonmeasure_of_kept kept hl
   obtain ⟨_, _, _, _, edit⟩ := operand p hp
@@ -1025,6 +1031,7 @@ theorem Here.step (H : Here d pre e post s prior) (next : InnerBoundary d (pre +
   | select l v bs cov => exact H.select next cut'
   | destructure l bs cov => exact H.destructure next cut'
   | storeRef r p => exact H.storeRef next cut'
+  | decide h claim => exact H.decide next cut'
   | pop p dest => exact H.pop next cut'
   | call fn args writes dest tail =>
     cases tail with

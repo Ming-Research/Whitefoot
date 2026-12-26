@@ -67,6 +67,24 @@ theorem atomicsFormed_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty
   simp only [programFormed, Bool.and_eq_true] at hf
   exact List.all_eq_true.mp hf.2.2.1 b (List.mem_of_getElem? hb)
 
+/-- A read or a claim of a cell's word is its node's first event. -/
+theorem decide_first {b : Body Ty} (fm : b.atomicsFormed = true) {j : Nat} {node : Node Ty}
+    (atNode : b.nodes[j]? = some node) {pre post : List (Ev Ty)} {h : RPlace Ty} {claim : Bool}
+    (split : node.evs = pre ++ .decide h claim :: post) : pre = [] := by
+  unfold Body.atomicsFormed at fm
+  simp only [Bool.and_eq_true] at fm
+  have all := List.all_eq_true.mp fm.2 j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp atNode).1)
+  simp only [atNode, Bool.and_eq_true] at all
+  cases pre with
+  | nil => rfl
+  | cons e rest =>
+    have first := all.1
+    rw [split] at first
+    split at first
+    · rename_i one
+      simp at one
+    · simp [Ev.decides] at first
+
 omit [DecidableEq Ty] in
 /-- A binder is no parameter. -/
 theorem binder_not_param {b : Body Ty} (fm : b.atomicsFormed = true) {x : String}

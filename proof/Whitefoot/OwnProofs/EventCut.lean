@@ -505,7 +505,7 @@ theorem roots_since {gone : List String} {N : Nat} {row₁ : Row P} {s₁ : Stor
     · rw [(RowPrefix.same_cut d.f.point (.step path move) path₁ here).1]
     rw [AttemptsRealized.count_step acc move] at le small here
     refine (RowTail.advance_root move R fun nonread eq => ?_).trans (ih (by omega) (by omega) R off)
-    obtain ⟨_, sa, index, matched, _, kind, _⟩ := CutRow.access_at d path move
+    obtain ⟨sa, _, index, matched, _, kind, _⟩ := CutRow.access_at d path move
     obtain ⟨y, mem, q, locs, root, plain⟩ := strikes _ sa (by omega) (by omega) index (kind ▸ nonread)
     exact off y mem (eq.symm.trans (RowShape.path_root matched locs root plain))
 
@@ -620,22 +620,23 @@ theorem binder_before (S : CutRow.Standing d pre) {y : String} (binder : y ∈ d
       (Guards.binder_not_machine d.reached.1.2.2.2.2.2.2.2.2.1 d.body binder))).trans bound
 
 omit [DecidableEq Ty] in
-/-- A write or a consumption is at a place one of its locations could be
-written at. -/
+/-- A write or a consumption of storage is at a place one of its locations could
+be written at. -/
 theorem match_stored {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
     {acc : Access} {sa : SAccess Ty} (matched : accessMatches tc val entry now act dests acc sa = true)
-    (nonread : acc.kind ≠ .read) :
+    (plain : sa.isWord = false) (nonread : acc.kind ≠ .read) :
     ∃ l ∈ sa.locs, l.stored tc val (formationStore entry now act l.known.root) act acc.place = true := by
-  simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
-  obtain ⟨_, l, hl, _, _, stored⟩ := matched
+  have found := matched_storage matched plain
+  simp only [Bool.and_eq_true, List.any_eq_true] at found
+  obtain ⟨l, hl, _, _, stored⟩ := found
   exact ⟨l, hl, (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using nonread)⟩
 
-/-- An access is at a place one of its locations could be written at, or it
+/-- An access of storage is at a place one of its locations could be written at, or it
 reads the length of selected entries. A read of a map's key says neither. -/
 theorem access_stored {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
     {dests : List Place} {prior : List RowEvent} {acc : Access} {sa : SAccess Ty}
     (matched : accessMatches c.tc val entry now act dests acc sa = true)
-    (held : accessHeld c val entry now rt act prior acc sa = true)
+    (held : accessHeld c val entry now rt act prior acc sa = true) (plain : sa.isWord = false)
     (named : acc.kind ≠ .read ∨ (∃ p, sa.place = some p) ∨ ∃ x, sa.locs = [bindingLoc x]) :
     RowEdit.lengthPlace c.tc now rt acc.place = true ∨
       ∃ l ∈ sa.locs, l.stored c.tc val (formationStore entry now act l.known.root) act acc.place = true := by
@@ -652,7 +653,7 @@ theorem access_stored {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
       rw [at_binding matched locs]
       simp [Loc.stored, bindingLoc, Loc.known, concretize, rootSel, Sel.places, takesLength, Place.binding,
         formationStore, ov_covers_refl]
-  · exact .inr (match_stored matched read)
+  · exact .inr (match_stored matched plain read)
 
 /-- At a boundary, each place a valid reference selects above a place an access
 names is on the way there: the location the access matches is under the row, so
@@ -749,10 +750,7 @@ theorem held_chosen (d : RowPart C P Ty) {x : String} {held : Held} {z z0 : Sel}
     cases held <;> simp [Held.sel?] at sel
     all_goals subst sel; rfl
   have newest := RowBinding.prefix_newest d.path
-    (fun a v mem claim => by
-      have made_ : a ∈ RowEvent.accesses d.events := List.mem_filterMap.mpr ⟨_, mem, rfl⟩
-      rw [CutRow.made_claimless (d := d) made_] at claim
-      cases claim) d.f.act x (same ▸ now)
+    (CutRow.claims_owned (d := d)) d.f.act x (same ▸ now)
   unfold heldSel at hz
   rcases newest with none_ | some_
   · rw [none_] at hz

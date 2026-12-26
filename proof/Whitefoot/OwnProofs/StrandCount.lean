@@ -458,7 +458,7 @@ def Covers (s : Store) (y : Strand P) (a : ActId) : Prop :=
 end Owing
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P}
-  {hist hist' : Option (List (ObjId × Ty))}
+  {hist hist' : Option (List (ObjId × ObjKind × Ty))}
 
 /-- The entry has returned: its strand owes, joins and holds nothing, and
 its one frame is where a return's row left it. -/
@@ -480,7 +480,7 @@ theorem Edged.back (h : Edged R m₂) (more : m.trace.toList <+: m₂.trace.toLi
 statements hold open, the events before it, the activations of each other
 strand that owes a step, and the types of the handles it holds, where a list
 is given. -/
-structure Whole (R : Realized C P Ty) (s : StrandId) (m m₂ : Machine P) (hist : Option (List (ObjId × Ty))) :
+structure Whole (R : Realized C P Ty) (s : StrandId) (m m₂ : Machine P) (hist : Option (List (ObjId × ObjKind × Ty))) :
     Prop where
   names : StatementBindings.Back R m m₂
   early : Edged R m₂ → Edged R m
@@ -494,7 +494,7 @@ theorem Whole.before {s : StrandId} (whole : Whole R s m m₂ hist) : (says R hi
 handles `k`; and of their types, where the list of the creations on a path to
 the machine is given. -/
 structure Count (R : Realized C P Ty) (k : ObjId → Nat) (m : Machine P)
-    (hist : Option (List (ObjId × Ty)) := none) : Prop where
+    (hist : Option (List (ObjId × ObjKind × Ty)) := none) : Prop where
   registry : Registry m
   active : Active m.store
   /-- An object a strand's statement holds is a shared one. -/

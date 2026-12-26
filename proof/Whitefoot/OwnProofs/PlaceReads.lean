@@ -689,8 +689,7 @@ theorem at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
     {dests : List Place} {acc : Access} {sa : SAccess Ty}
     (matched : accessMatches tc val entry now act dests acc sa = true) {x : String}
     (locs : sa.locs = [bindingLoc x]) : acc.place = Place.binding act x := by
-  simp only [accessMatches, Bool.and_eq_true] at matched
-  have located := matched.2
+  have located := matched_storage matched (matched_plain matched (by rw [locs]; simp))
   rw [locs] at located
   simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
   exact RowTail.bindingLoc_place located.1

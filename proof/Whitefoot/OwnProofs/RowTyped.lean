@@ -56,7 +56,7 @@ theorem creates_at (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat �
 
 end Checks
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {H : List (ObjId × Ty)}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {H : List (ObjId × ObjKind × Ty)}
 
 section Run
 variable {d : RowRun C P Ty}
@@ -272,15 +272,15 @@ theorem begin_held {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : List (R
     (only : d.node.evs = [.atomicBegin x h g]) (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d) {o : ObjId} {hd : Atomic} {n : P}
     (is : d.ctl = .atomicBegin o hd n) {th u : Ty} (place : d.b.placeTy d.R.tc h = some th)
-    (state : d.R.tc.state th = some u) : (o, u) ∈ H := by
+    (state : d.R.tc.state th = some u) : (o, .shared, u) ∈ H := by
   obtain ⟨_, _, _, handed⟩ := begin_reads only registry typed once kept
-  refine handed (o, u) ?_
-  have ty : (d.context.body.placeTy d.context.tc h).bind d.context.tc.state = some u := by
+  refine handed (o, .shared, u) ?_
+  have ty : (d.context.body.placeTy d.context.tc h).bind d.context.tc.object = some (.shared, u) := by
     rw [show d.context.body.placeTy d.context.tc h = some th from place]
-    exact state
+    exact TypeCells.object_of_state state
   unfold Handed
   rw [is]
-  show (o, u) ∈ (((d.context.body.placeTy d.context.tc h).bind d.context.tc.state).map (o, ·)).toList
+  show (o, .shared, u) ∈ (((d.context.body.placeTy d.context.tc h).bind d.context.tc.object).map (o, ·)).toList
   rw [ty]
   exact List.mem_cons_self
 
@@ -407,7 +407,7 @@ theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (mem : st ∈ m.strands) (live : m.ended = none) {after : Store} {o : ObjId}
     (cap : beginCapture R.code m st = some (f, after, o)) :
-    ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := by
+    ∃ u, (o, .shared, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := by
   have found := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 mem
   obtain ⟨callers, evs, hd, n, owed, mode, frames, ran⟩ : ∃ callers evs hd n, st.pending = [] ∧ st.mode = .run ∧
       st.frames = f :: callers ∧
@@ -459,7 +459,7 @@ theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
   simp only [Bool.and_eq_true, beq_iff_eq] at typing
   have names : R.tc.state th = some u := typing.1.1.2
   subst context
-  have held : (o, u) ∈ H := begin_held (d := d.toRowRun) only registry typed once kept rfl place names
+  have held : (o, .shared, u) ∈ H := begin_held (d := d.toRowRun) only registry typed once kept rfl place names
   have opens : statementAt R.prog R.nodeOf f = some (b, x, h) := by simp [statementAt, point, body, atNode, last]
   refine ⟨u, held, ?_⟩
   unfold beginAtType
@@ -499,7 +499,7 @@ theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
         rw [StatementBindings.row_root reach running res rf binder fun act h' gd last' =>
           here ⟨act, (Ev.atomicBegin.inj (Option.some.inj (last'.symm.trans last))).1⟩] at got
         obtain ⟨t', decl', mem'⟩ := typed.binders o _ ⟨g', b', y, binder, got, rfl⟩
-        rw [decl', once o t' u mem' held]
+        rw [decl', (Prod.mk.inj (once o _ _ mem' held)).2]
 
 end HandleTypes
 end Kernel

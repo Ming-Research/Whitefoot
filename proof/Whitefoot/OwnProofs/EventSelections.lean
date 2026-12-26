@@ -112,17 +112,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 variable {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)} {sa : SAccess Ty}
   {acc : Access} {value : Option Held}
 
-/-- Reads alone leave every root as it was. -/
-theorem reads_roots (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
-    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
-    (reads : ∀ s ∈ left, s.kind = .read) (R : Root) : d.store.root? R = I.s₁.root? R := by
-  have le : (RowEvent.accesses I.acc₁).length ≤ (RowEvent.accesses d.events).length := by
-    have : (RowEvent.accesses d.events).length = _ := count
-    rw [this, I.count₁]
-    exact Nat.le_add_right _ _
-  exact roots_since (gone := []) (N := d.made) I.path₁ (fun i s low high at_ nonread =>
-    absurd (reads s (I.since eq count low high at_)) nonread) d.path le (Nat.le_refl _) R fun _ h => by cases h
-
 /-- The selection `x` is that of a location of the place `p`, resolved in the
 state before the event, in the store of the row that stands for the boundary.
 Where `p` goes through a reference variable, `x` lies at or below what that

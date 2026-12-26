@@ -217,6 +217,18 @@ def cells : TypeCells T where
   entryView t := (row t).entryView
   readOnly t := (row t).readOnly
 
+/-- No type of the table is a one-word cell's handle type. -/
+theorem cells_wordless : ∀ t, cells.namesWord t = false := by
+  intro t
+  have none_ : (cells.object t).any (·.1 == .word) = false := by
+    show ((rows.find? (·.name == t)).getD { name := t }).object.any (·.1 == .word) = false
+    cases found : rows.find? (·.name == t) with
+    | none => rfl
+    | some r =>
+      have all : rows.all (fun r => !r.object.any (·.1 == .word)) = true := by decide +kernel
+      simpa using List.all_eq_true.mp all r (List.mem_of_find?_eq_some found)
+  rw [TypeCells.namesWord, none_, Bool.and_false]
+
 /-! ## Values -/
 
 /-- A `u64`. -/

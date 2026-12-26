@@ -465,7 +465,7 @@ theorem emptied_at (I : Inside d pre post e) {A B : List (SAccess Ty)} {locs : L
       accessHeld d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act acc a
         ⟨.consume, locs, mark, some p, key⟩ = true ∧ Nonempty (Emptied I gone a.place) := by
   obtain ⟨row₂, s₂, acc₂, a, added, next, t, _, path₂, move, size, _⟩ := CutRow.cut_at d.path lt
-  obtain ⟨_, sb, index, matched, held, kind, _⟩ := CutRow.access_at d path₂ move
+  obtain ⟨sb, _, index, matched, held, kind, _⟩ := CutRow.access_at d path₂ move
   have here : (accs d pre e)[A.length]? = some ⟨.consume, locs, mark, some p, key⟩ := by
     rw [eq, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl

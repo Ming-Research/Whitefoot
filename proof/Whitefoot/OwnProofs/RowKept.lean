@@ -1717,9 +1717,13 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
     left
     have mem : sa ∈ left ++ sa :: right := by simp
     rw [← hacc] at mem
-    simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at hmatch
-    obtain ⟨⟨⟨kind, _⟩, _⟩, l, hl, hcon, _⟩ := hmatch
-    have nread' : sa.kind ≠ .read := fun h => rd ((beq_iff_eq.mp kind).trans h)
+    have kind := (matched_kind hmatch).1
+    rcases matched_cases hmatch with ⟨_, _, word, _⟩ | ⟨_, located⟩
+    · obtain ⟨o, place⟩ := Access.word_of word
+      exact (congrArg Place.path place).trans rfl
+    obtain ⟨l, hl, here⟩ := List.any_eq_true.mp located
+    have hcon := (Bool.and_eq_true_iff.mp here).1
+    have nread' : sa.kind ≠ .read := fun h => rd (kind.trans h)
     obtain ⟨y, rfl⟩ := bound_event _ _ _ e sa mem hp nread' l hl
     have place : x.access.place = Place.binding d.f.act y := by
       simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places, Loc.known,

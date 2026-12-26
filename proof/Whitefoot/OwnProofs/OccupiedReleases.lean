@@ -952,6 +952,7 @@ private theorem event_takes (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
       binder, covered, tail, List.append_nil, List.nil_append]
     <;> try rfl
   case init => simp [staticTakes]
+  case decide claim => cases claim <;> rfl
   case call => exact args_take _ _ _
   case assign p s =>
     cases targetJudgment c (useLeaves c a s.leaves).1 p <;>
@@ -1043,9 +1044,9 @@ private theorem Matched.taken (h : Matched c val initial bf act as ss dests)
       obtain ⟨ha, hk⟩ := List.mem_filter.mp hz
       rcases List.mem_cons.mp ha with rfl | ha
       · obtain ⟨_, _, hm1⟩ := any_witness hm.1
-        simp only [accessMatches, Bool.and_eq_true] at hm1
-        obtain ⟨l, hl, hg⟩ := List.any_eq_true.mp hm1.2
-        have he : s.kind = .consume := (beq_iff_eq.mp hm1.1.1.1).symm.trans (beq_iff_eq.mp hk)
+        obtain ⟨l, hl, hg⟩ :=
+          List.any_eq_true.mp (matched_storage hm1 (matched_consume hm1 (beq_iff_eq.mp hk)))
+        have he : s.kind = .consume := (matched_kind hm1).1.symm.trans (beq_iff_eq.mp hk)
         refine ⟨s, List.mem_filter.mpr ⟨.head _, by simp [he]⟩, l, hl, ?_, _, (Bool.and_eq_true_iff.mp hg).1⟩
         have hu := List.all_eq_true.mp hc.1 l hl
         rw [he] at hu

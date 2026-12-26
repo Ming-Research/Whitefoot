@@ -713,6 +713,7 @@ import Whitefoot.OwnProofs.ExitRowKept
 import Whitefoot.OwnProofs.ExitGuards
 import Whitefoot.OwnProofs.ExitBinderRows
 import Whitefoot.OwnProofs.ExitBinderSet
+import Whitefoot.OwnProofs.WordsKept
 import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.ExitControlSame
 import Whitefoot.OwnProofs.ExitScopeOwn

@@ -408,7 +408,13 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
   | true =>
     exfalso
     have root : q.root = x.access.place.root := (ov_covers_iff.mp hit).1
-    cases WriteSource.write_origin d x writes with
+    have off : x.access.atWord = false := Access.off_word fun o word => by
+      obtain ⟨p, _, held, get, mem⟩ := entry
+      obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector mem
+      have near := (StackOrder.targetsAt d.reached get targets).2 q (by simp [RefSupport.places, Held.support, mem])
+      rw [root, word] at near
+      exact near
+    cases WriteSource.write_origin d x writes off with
     | own y own =>
       rw [own] at root
       simp [outsideAct, root] at outside
@@ -519,9 +525,7 @@ theorem rowSelectorsApart : RowSelectorsApart := by
   obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).1
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
   have nonread : sa.kind ≠ .read := by
-    have matched := facts.2.1
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-    rw [← matched.1.1.1]
+    rw [← (matched_kind facts.2.1).1]
     exact read
   have holds := (RowEdit.selected_known selected).1
   obtain ⟨post, left, right, events, inside, count⟩ := id atEvent

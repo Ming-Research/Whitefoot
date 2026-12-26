@@ -142,6 +142,95 @@ theorem take_split (I : Inside d pre post e) {p : RPlace Ty} (ready : FirstEvent
     obtain ⟨rfl, after⟩ := after
     exact .inr ⟨l, rfl, after⟩
 
+/-- Reads alone leave every root as it was. -/
+theorem reads_roots (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
+    (reads : ∀ s ∈ left, s.kind = .read) (R : Root) : d.store.root? R = I.s₁.root? R := by
+  have le : (RowEvent.accesses I.acc₁).length ≤ (RowEvent.accesses d.events).length := by
+    have : (RowEvent.accesses d.events).length = _ := count
+    rw [this, I.count₁]
+    exact Nat.le_add_right _ _
+  exact roots_since (gone := []) (N := d.made) I.path₁ (fun i s low high at_ nonread =>
+    absurd (reads s (I.since eq count low high at_)) nonread) d.path le (Nat.le_refl _) R fun _ h => by cases h
+
+/-- Before the first event of a node the store is the one the row starts in. -/
+theorem entry_store (I : Inside d pre post e) (first : pre = []) : I.s₁ = d.m.store := by
+  subst first
+  have start : (Code.rowAt d.R.code d.f.point d.f.act).storeBefore d.st.reach d.f.point d.m.store 0 = some d.m.store :=
+    (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
+      (initial := d.m.store)).storeBefore (point := d.f.point)
+  have here := I.path₁.storeBefore (point := d.f.point)
+  have none_ : (RowEvent.accesses I.acc₁).length = 0 := I.count₁
+  rw [none_] at here
+  exact Option.some.inj (here.symm.trans start)
+
+/-- An access of a cell's word goes on where the store is the one the row
+starts in: the word is there for as long as a handle of the cell is
+(`WordsThere`). -/
+theorem word_goes {kind : AccessKind} {h : RPlace Ty} {claim : Bool}
+    (T : Tries d acc value ⟨kind, [], false, none, some (.word h claim)⟩)
+    (roots : ∀ R, d.store.root? R = d.m.store.root? R) : GoesOn d acc := by
+  obtain ⟨_, _, kind_⟩ := matched_word T.matched rfl
+  have held := T.held
+  simp only [accessHeld, Option.all_some, wordHeld] at held
+  split at held
+  rotate_left
+  · cases held
+  rename_i q _
+  split at held
+  rotate_left
+  · cases held
+  rename_i o get
+  obtain ⟨place, typed⟩ := Bool.and_eq_true_iff.mp held
+  have place := eq_of_beq place
+  obtain ⟨t, address, names⟩ := any_witness typed
+  have types : d.R.rootTy d.st.frames d.store = d.R.rootTy d.st.frames d.m.store := by
+    funext r
+    cases r <;> simp only [Realized.rootTy, stackRootTy, roots]
+  rw [types, RowTail.addressTy_congr (roots q.root) rfl] at address
+  rw [RowTail.get_congr (roots q.root)] at get
+  have there := d.reached.known.words d.running.2.1 d.st (List.mem_of_find?_eq_some d.running.2.2.1) q o t get address
+    names
+  rw [← roots] at there
+  obtain ⟨v, here⟩ := Option.isSome_iff_exists.mp there
+  have found : d.store.get? acc.place = some v := by
+    rw [place]
+    exact here
+  have exist : d.store.placeExists acc.place = true := by
+    rw [place]
+    simp [Store.placeExists, Store.rootExists]
+  have starts := T.starts
+  show ∃ added next t, RowAdvance d.st.reach d.row d.store acc added next t
+  generalize d.row = row at starts ⊢
+  cases row with
+  | read p k =>
+    simp only [Row.attempt, Attempt.access.injEq] at starts
+    obtain ⟨rfl, _⟩ := starts
+    exact ⟨_, _, _, .read rfl (by simp [Access.defined, exist, Store.holds, found, Access.admitted, place]) found⟩
+  | consume p k mark =>
+    simp only [Row.attempt, Attempt.access.injEq] at starts
+    obtain ⟨rfl, _⟩ := starts
+    simp at kind_
+  | write p w next =>
+    simp only [Row.attempt, Attempt.access.injEq] at starts
+    obtain ⟨rfl, _⟩ := starts
+    simp at kind_
+  | claim p u k =>
+    simp only [Row.attempt, Attempt.access.injEq] at starts
+    obtain ⟨rfl, _⟩ := starts
+    have defined : ({ kind := .write, place := p.redirectBy d.st.reach.redirect, claim := true } : Access).defined d.store
+        d.st.reach.writeHolding = true := by
+      simp [Access.defined, exist, Access.admitted, place]
+    cases new : u v with
+    | none => exact ⟨_, _, _, .claim rfl defined found new rfl⟩
+    | some w =>
+      refine ⟨_, _, _, .claim rfl defined found new (?_ : d.store.put _ (some w) = some _)⟩
+      · exact d.store.setRoot (.word o) (some w)
+      · rw [place]
+        exact Store.put_root _ _ _
+  | outside why => cases starts
+  | finish c => cases starts
+
 omit [DecidableEq Ty] in
 theorem source_place {ls : List (Leaf Ty)} {p : RPlace Ty} {m : Spell} (mem : .use p m ∈ ls) :
     p ∈ ls.filterMap (fun | .use q _ => some q | .lit _ => none) :=
@@ -308,6 +397,24 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
       · exact n.syms s hs i hi'
       · rw [List.mem_singleton.mp hs] at hi'
         exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
+  | decide h claim =>
+    have ok : accessRejection d.context (d.after pre) h = none := by simpa [evStep] using clean
+    rcases take_split I (FirstEvent.access ok) (no_part ok) (named h (by simp [Ev.places])) (l₀ := []) (by simp) rfl
+      (by simp) whole eq count T with go | ⟨l, before, rest⟩
+    · exact go
+    cases l with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at rest
+      obtain ⟨rfl, _⟩ := rest
+      have quiet : ∀ s ∈ left, s.kind = .read := by
+        intro s hs
+        rw [before] at hs
+        rcases List.mem_append.mp hs with hs | hs
+        · exact resolveAccesses_read hs
+        · rw [List.mem_singleton.mp hs]
+      have first := Guards.decide_first (Guards.atomicsFormed_of_form d.reached.1.2.1 d.body) d.atNode I.split
+      exact word_goes T fun R => (reads_roots I eq count quiet R).trans (by rw [entry_store I first])
+    | cons x l => simp at rest
   | transfer f n => exact absurd rfl (List.any_eq_false.mp I.ordinary _ I.mem)
   | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
 

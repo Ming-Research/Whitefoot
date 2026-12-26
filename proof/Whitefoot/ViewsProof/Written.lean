@@ -201,7 +201,9 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
   have rows : rowsCover R.tc R.pr R.prog = true := real.2.2.2.2.2.1
   unfold stepActs at acts
   simp only [Bool.and_eq_true] at acts
-  obtain ⟨w, hw, kind, l, hl, _, now', before', selects, stored⟩ := matchedNodeAccess at' rows acts.1.2 at_
+  have off : a.atWord = false := Access.off_word fun o word => by
+    rcases passed with ⟨_, _, root, _⟩ | ⟨_, root, _⟩ <;> rw [word] at root <;> cases root
+  obtain ⟨w, hw, kind, l, hl, _, now', before', selects, stored⟩ := matchedNodeAccess at' rows acts.1.2 at_ off
   obtain rfl := Option.some.inj (before.symm.trans before')
   obtain ⟨b, hb, state, hn, same⟩ := nodeAt?_some at'
   have cells : c.tc = R.tc := by rw [same]

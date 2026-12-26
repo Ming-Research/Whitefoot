@@ -1148,8 +1148,11 @@ private theorem recorded_write {dest : List Place} {before : Nat → Option Stor
   let c := ctxAt R.tc (R.pr fn) b j
   have hat : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) := by
     simp only [nodeAt?, hb, Realized.ins_of_stateAt hb ha, Option.bind_some, id, hj] <;> rfl
+  by_cases word : acc.atWord = true
+  · obtain ⟨o, place⟩ := Access.word_of word
+    exact .inl fun a x eq => by rw [place] at eq; cases eq
   obtain ⟨z, hz, hk, l, hl, hu, now, _, hc⟩ :=
-    matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw])
+    matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw]) (Bool.eq_false_iff.mpr word)
   have hentry : ∀ x, l.root = .refParam x →
       (formationStore m.store now f.act l.known.root).root? (.binding f.act (entryName x)) =
         m.store.root? (.binding f.act (entryName x)) := fun x h => by

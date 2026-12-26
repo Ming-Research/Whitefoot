@@ -139,8 +139,10 @@ private theorem access_origin (d : RowContext C P Ty) {row : List RowEntry} (x :
     obtain ⟨ks, bound⟩ := bound
     exact .statement y binder o proot ⟨ks, kept _ _ bound rfl⟩
 
-/-- Each write of a row has an origin. -/
-theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes : x.access.writes = true) :
+/-- Each write of a row has an origin, but a claim of a cell's word, whose cell
+an event names by the handle it reads [SHARE-3]. -/
+theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes : x.access.writes = true)
+    (off : x.access.atWord = false) :
     Origin d.toRowRun x.access.place := by
   have nonread : x.access.kind ≠ .read := by
     intro read
@@ -148,8 +150,9 @@ theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes 
   obtain ⟨⟨pre, e, sa, at'⟩, facts⟩ := x.positions
   obtain ⟨_, matched, _, _⟩ := facts pre e sa at'
   have static := x.static_at at'
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
-  obtain ⟨⟨⟨kind, _⟩, _⟩, l, loc, _, _, stored⟩ := matched
+  have kind := (matched_kind matched).1
+  obtain ⟨l, loc, here⟩ := List.any_eq_true.mp (matched_storage matched (matched_off matched off))
+  have stored := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2).2
   have nonread' : sa.kind ≠ .read := kind ▸ nonread
   have stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using nonread)
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
@@ -287,8 +290,15 @@ theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (non
     OriginIn d.toRowRun (d.b.structuralRow d.R.tc).row x.access.place := by
   obtain ⟨⟨pre, e, sa, at'⟩, facts⟩ := x.positions
   obtain ⟨_, matched, _, operand⟩ := facts pre e sa at'
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
-  obtain ⟨⟨⟨kind, _⟩, _⟩, l, loc, here, _, stored⟩ := matched
+  have kind := (matched_kind matched).1
+  have off : x.access.atWord = false := Access.off_word fun o root => by
+    unfold RowEdit.addressTy at address
+    obtain ⟨_, ty, _⟩ := Option.bind_eq_some_iff.mp address
+    rw [root] at ty
+    simp [Realized.rootTy, stackRootTy] at ty
+  obtain ⟨l, loc, here⟩ := List.any_eq_true.mp (matched_storage matched (matched_off matched off))
+  obtain ⟨here, more⟩ := Bool.and_eq_true_iff.mp here
+  have stored := (Bool.and_eq_true_iff.mp more).2
   have nonread' : sa.kind ≠ .read := kind ▸ nonread
   have stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using nonread)
   obtain ⟨post, left, right, events, inside, _⟩ := id at'
@@ -526,8 +536,9 @@ theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind 
         x.access.place = k.window.below [Layout.slots, i] := by
   obtain ⟨⟨pre, e, sa, at'⟩, facts⟩ := x.positions
   obtain ⟨_, matched, _, _⟩ := facts pre e sa at'
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
-  obtain ⟨⟨⟨kind', mark'⟩, _⟩, l, loc, here, _⟩ := matched
+  obtain ⟨kind', mark'⟩ := matched_kind matched
+  obtain ⟨l, loc, here⟩ := List.any_eq_true.mp (matched_storage matched (matched_consume matched kind))
+  have here := (Bool.and_eq_true_iff.mp here).1
   rw [kind] at kind'
   rw [mark] at mark'
   obtain ⟨post, left, right, events, inside, count⟩ := id at'

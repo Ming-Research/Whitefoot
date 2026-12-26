@@ -971,6 +971,7 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     erw [direct_args c a args, List.append_nil] at h
     simp [directWrites] at h
   | transfer => simp [Ev.isTransfer] at ordinary
+  | decide => simp [evAccesses, directWrites] at h
   | _ =>
     simp only [evAccesses, direct_append, direct_resolve, direct_leaves,
       List.nil_append] at h

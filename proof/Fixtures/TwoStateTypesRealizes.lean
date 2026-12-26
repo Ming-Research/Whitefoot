@@ -39,7 +39,7 @@ theorem bothTypes_premises (env : Env) (m : Machine Pt)
       (fun _ _ => Sym.own) m :=
   runPremises_of_walk bothTypes_realizes (insOf_eq bothTypes (by decide +kernel)) bothTypes_walk
     (realizedTest_parts bothTypes) (realizedTest_live bothTypes) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
-    (by decide +kernel) env m hr
+    (by decide +kernel) cells_wordless env m hr
 
 /-! ## The second program realizes -/
 
@@ -96,6 +96,6 @@ theorem branchTypes_premises (env : Env) (m : Machine Pt)
       (fun _ _ => Sym.own) m :=
   runPremises_of_walk branchTypes_realizes (insOf_eq branchTypes (by decide +kernel)) branchTypes_walk
     (realizedTest_parts branchTypes) (realizedTest_live branchTypes) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
-    (by decide +kernel) env m hr
+    (by decide +kernel) cells_wordless env m hr
 
 end OwnFixture

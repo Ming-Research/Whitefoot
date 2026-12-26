@@ -245,14 +245,13 @@ theorem answered_place {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
     {x : RowAccess d.toRowRun} {sa : SAccess Ty} {evs : List (InvEv (Loc Ty) String)}
     (atEvent : x.atEvent pre e sa)
     (cert : ∀ l' ∈ sa.locs, RowEditEvents.AnswersIn d.context e sa l' evs)
-    (nr : x.access.kind ≠ .read) :
+    (nr : x.access.kind ≠ .read) (plain : sa.isWord = false) :
     (∃ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t) ∨
       ∃ y0, x.access.place = Place.binding d.f.act y0 ∧ RowEditEvents.BindingWrite d.b e y0 := by
   obtain ⟨_, matched, _, operand⟩ := x.positions.2 pre e sa atEvent
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-  have kind : x.access.kind = sa.kind := matched.1.1.1
+  have kind : x.access.kind = sa.kind := (matched_kind matched).1
   have snr : sa.kind ≠ .read := by rw [← kind]; exact nr
-  obtain ⟨l', hl', selects⟩ := List.any_eq_true.mp matched.2
+  obtain ⟨l', hl', selects⟩ := List.any_eq_true.mp (matched_storage matched plain)
   cases hp : sa.place with
   | none =>
     right
@@ -270,9 +269,10 @@ theorem answered_place {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
     obtain ⟨t, _, ad⟩ := RowEditClass.typed_address typed nr nm
     exact ⟨t, ad⟩
 
-/-- An access that writes or consumes is at a typed address, at a whole binding its event writes,
-or at one of the two places of its window an end take edits. -/
-theorem access_place {d : RowContext C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read) :
+/-- An access of storage that writes or consumes is at a typed address, at a whole binding its event
+writes, or at one of the two places of its window an end take edits. -/
+theorem access_place {d : RowContext C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+    (off : x.access.atWord = false) :
     (∃ e ∈ d.node.evs,
       (∃ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t) ∨
         ∃ y0, x.access.place = Place.binding d.f.act y0 ∧ RowEditEvents.BindingWrite d.b e y0) ∨
@@ -285,7 +285,8 @@ theorem access_place {d : RowContext C P Ty} (x : RowAccess d.toRowRun) (nr : x.
     exact .inr ⟨pre, p, dest, post, sa, events, atEvent, nonread, place⟩
   · obtain ⟨evs, _, ans⟩ := event_answers events
     have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [inside]
-    refine .inl ⟨e, by rw [events]; simp, answered_place atEvent (ans sa mem fun p dest pop => ?_) nr⟩
+    refine .inl ⟨e, by rw [events]; simp, answered_place atEvent (ans sa mem fun p dest pop => ?_) nr
+      (matched_off (x.positions.2 _ _ _ atEvent).2.1 off)⟩
     by_cases read : sa.kind = .read
     · exact .inl read
     · by_cases place : sa.place = none
@@ -376,15 +377,16 @@ bindings. -/
 theorem bound (k : Case d) : k.sa.place = none → k.sa.kind ≠ .read → ∀ l ∈ k.sa.locs, ∃ y, l = bindingLoc y :=
   RowKept.bound_event d.context (d.captures k.pre).input k.pre.length k.e k.sa k.sa_mem
 
-theorem kind_eq (k : Case d) : k.x.access.kind = k.sa.kind := by
-  have matched := k.facts.2.1
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-  exact matched.1.1.1
+theorem kind_eq (k : Case d) : k.x.access.kind = k.sa.kind := (matched_kind k.facts.2.1).1
 
-theorem mark_eq (k : Case d) : k.x.access.updateTarget = k.sa.updateTarget := by
-  have matched := k.facts.2.1
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-  exact matched.1.1.2
+theorem mark_eq (k : Case d) : k.x.access.updateTarget = k.sa.updateTarget := (matched_kind k.facts.2.1).2
+
+/-- It is of storage: one of its locations selects its place. -/
+theorem plain (k : Case d) : k.sa.isWord = false :=
+  matched_plain k.facts.2.1 fun none_ => by
+    obtain ⟨l, _, hl, _⟩ := k.select
+    rw [none_] at hl
+    cases hl
 
 /-- The judgment's answers at the event, for the references that survive it. -/
 theorem certificate (k : Case d) :
@@ -436,7 +438,7 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, AnswersAt d k.x k.h 
         intro w hw b hb eq
         obtain rfl : w = k.x.access.place := List.mem_singleton.mp hw
         obtain ⟨_, _, cert⟩ := k.certificate
-        rcases answered_place k.atEvent cert nr with ⟨t, addr⟩ | ⟨y0, whole, _⟩
+        rcases answered_place k.atEvent cert nr k.plain with ⟨t, addr⟩ | ⟨y0, whole, _⟩
         · obtain ⟨tb, storage⟩ := typedB b (by rw [← yb]; exact hb)
           rw [eq, RowEdit.part_untyped _ storage] at addr
           cases addr
@@ -527,7 +529,7 @@ theorem place_cases (k : Case d)
       k.x.access.place = some t) ∨
     ∃ y0, k.x.access.place = Place.binding d.f.act y0 ∧
       RowEditEvents.BindingWrite d.b k.e y0 := by
-  exact answered_place k.atEvent cert nr
+  exact answered_place k.atEvent cert nr k.plain
 
 /-- The names a whole-binding write may have are none of the names the references' roots read. -/
 theorem binder_ne (k : Case d) (nonread : k.x.access.kind ≠ .read) {y0 : String}

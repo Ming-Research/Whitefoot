@@ -183,7 +183,7 @@ theorem bind_place {x : RowAccess d.toRowRun} {sa : SAccess Ty} {n : String} (ev
     (locs : sa.locs = [bindingLoc n]) :
     x.access.place = Place.binding d.f.act n := by
   obtain ⟨_, matched, _⟩ := x.positions.2 _ _ _ ev
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched (matched_plain matched (by rw [locs]; simp))
   rw [locs] at hl
   obtain rfl : l = bindingLoc n := List.mem_singleton.mp hl
   exact RowTail.bindingLoc_place conc
@@ -797,6 +797,40 @@ theorem Here.storeRef {r : String} {p : RPlace Ty} (H : Here d pre (.storeRef r 
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.storeRef r p]) u prior') :
     BoundaryShaped d (pre ++ [.storeRef r p]) u :=
   H.reads next (fun a ha => by cases ha) rfl rfl cut'
+
+/-- A whole place is below a root the stack types. -/
+theorem whole_root {u : Store} {T : Ty} {Z : Place} (whole : Whole d u T Z) :
+    ∃ t, RowKept.startTy d Z.root = some t := by
+  rcases whole.2 with ty | ⟨_, word⟩
+  · exact root_typed ty
+  · obtain ⟨z, ws, _, rfl, _, base⟩ := wordPos_iff.mp word
+    exact root_typed base
+
+/-- A cell's word, read or claimed: no whole place is in it. -/
+theorem Here.decide {h : RPlace Ty} {claim : Bool} (H : Here d pre (.decide h claim) post s prior)
+    (next : InnerBoundary d (pre ++ [.decide h claim])) {u : Store} {prior' : List RowEvent}
+    (cut' : d.boundary (pre ++ [.decide h claim]) u prior') : BoundaryShaped d (pre ++ [.decide h claim]) u := by
+  have reads : RowEditEvents.AllRead (resolveAccesses d.widths d.context (d.captures pre).input h ++
+      [(⟨.read, resolve (d.captures pre).input h, false, some h, none⟩ : SAccess Ty)]) :=
+    .append (RowEditEvents.allRead_resolveAccesses _ _ h) fun a ha => by rw [List.mem_singleton.mp ha]
+  have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.decide h claim) =
+      (resolveAccesses d.widths d.context (d.captures pre).input h ++
+        [⟨.read, resolve (d.captures pre).input h, false, some h, none⟩]) ++
+      [⟨if claim then .write else .read, [], false, none, some (.word h claim)⟩] := by
+    simp [evAccesses]
+  have at1 := H.reads_keep _ [] _ reads inside (by simpa using H.start)
+  obtain ⟨x, count, ev⟩ := H.access inside
+  obtain rfl := before_eq count (by simpa using at1)
+  obtain ⟨o, place⟩ := Access.word_of (matched_word (x.positions.2 _ _ _ ev).2.1 rfl).2.1
+  obtain rfl := finish cut' inside (by rw [List.length_append]; exact after_eq count)
+  refine H.shaped_of next cut' (d.captures pre).input.live [] (fun n hn => ?_) (fun _ hn => hn)
+    (fun n hn => by cases hn) fun T Z _ whole => Whole.same (RowTail.advance_root x.advance _ fun _ eq => ?_) whole
+  · rcases H.live_from hn with hn | ⟨hn, _⟩
+    · cases hn
+    · exact .inr hn
+  · obtain ⟨t, typed⟩ := whole_root whole
+    rw [← eq, place] at typed
+    simp [RowKept.startTy, Realized.rootTy, stackRootTy] at typed
 
 theorem args_keep (c : Ctx Ty) : ∀ (args : List (Arg Ty)) (a : AState Ty) (rs : List OwnRejection) {y : String},
     y ∈ a.live → y ∈ (RowEditEvents.argsFrom c args a rs).1.live ∨

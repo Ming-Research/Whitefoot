@@ -822,16 +822,15 @@ private theorem match_back {bf : Nat → Option Store} {as : List Access} {xs : 
     · obtain ⟨y, hy, h⟩ := ih hr b hb
       exact ⟨y, List.mem_cons_of_mem _ hy, h⟩
 
-/-- A matched access is at a place one of its locations selects in the store
+/-- A matched access of storage is at a place one of its locations selects in the store
 of its formation: the store before it, with a reference parameter's entry
 target read from the store the step starts from (`formationStore`). -/
 theorem match_loc {now : Store} {a : Access} {x : SAccess Ty}
-    (h : accessMatches tc val entry now act dests a x = true) :
+    (h : accessMatches tc val entry now act dests a x = true) (plain : x.isWord = false) :
     a.kind = x.kind ∧ ∃ l ∈ x.locs,
       concretizesB tc val (formationStore entry now act l.known.root) act l a.place = true := by
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at h
-  obtain ⟨⟨⟨hk, _⟩, _⟩, l, hl, hc, _⟩ := h
-  exact ⟨hk, l, hl, hc⟩
+  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp (matched_storage h plain)
+  exact ⟨(matched_kind h).1, l, hl, (Bool.and_eq_true_iff.mp here).1⟩
 
 variable [DecidableEq Ty]
 
@@ -1735,7 +1734,7 @@ private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
       ArgTemp c.body x := by
   rcases track_cases _ as b ht with ⟨w, hw, hwk, hwr⟩ | ⟨hbt, hnc⟩
   · obtain ⟨sa, hsa, _, hma⟩ := match_back hm w hw
-    obtain ⟨hk, l, hl, hc⟩ := match_loc hma
+    obtain ⟨hk, l, hl, hc⟩ := match_loc hma (matched_off hma (Access.off_binding hwr))
     have hnd' := hnd sa hsa l hl
     have hlr := binding_of_conc hpass hc hwr hnd'
     rcases writes_owned hb htemp hinv hok hcl htt hsa (hk.symm.trans hwk) hl hnd' hlr with h | h | h | h
@@ -1759,7 +1758,7 @@ private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
           have hacc : (⟨.consume, resolve a p, false, some p, none⟩ : SAccess Ty) ∈ evAccesses kw c a k e :=
             operand_accesses c a k e hp (by simp [leafAccesses])
           obtain ⟨w, hw, _, hmw⟩ := matched_mem hm _ hacc
-          obtain ⟨hk, l, hl, hc⟩ := match_loc hmw
+          obtain ⟨hk, l, hl, hc⟩ := match_loc hmw rfl
           have hres : resolve a p = [bindingLoc x] := by
             rw [hpe]
             rfl

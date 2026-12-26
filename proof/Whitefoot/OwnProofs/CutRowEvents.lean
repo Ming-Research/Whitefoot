@@ -335,6 +335,12 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransf
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
     exact .inl ⟨_, rfl⟩
   | atomicBegin x p g => exact .inl ⟨_, by simpa [evWrites] using mem⟩
+  | decide h claim =>
+    cases claim with
+    | false => simp [evWrites] at mem
+    | true =>
+      obtain rfl := List.mem_singleton.mp (show w ∈ [Written.word _] by simpa [evWrites] using mem)
+      exact .inr fun v leaves => word_owned leaves
   | _ => simp [evWrites] at mem
 
 end Values

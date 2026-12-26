@@ -16,7 +16,7 @@ the machine left there decides whether the next one is defined.
 `RowPart` is a row cut after some of its accesses: the machine before it, the
 store and the records at the cut, what the row does from there, and what it
 attempted up to there and attempts next (`attemptRealizes`). Every cut of a
-completed row that makes no claim gives one (`RowPart.ofRun`), and so does
+completed row that claims nothing but cells' words gives one (`RowPart.ofRun`), and so does
 every cut of any row under `RowsAttemptTheirNode` (`RowPart.ofPrefix`), so
 what is proved of a `RowPart` holds of both.
 
@@ -263,8 +263,10 @@ def cut (d : RowPart C P Ty) {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) : RowPart C P Ty :=
   { d with row, store := s, events := acc, path }
 
-/-- A cut of a completed row that makes no claim. -/
-def ofRun (d : RowDone C P Ty) (claimless : ∀ x v, RowEvent.access x v ∈ d.events → x.claim = false)
+/-- A cut of a completed row that claims nothing but cells' words. -/
+def ofRun (d : RowDone C P Ty) (marked : ∀ (i : Nat) x sa, (RowEvent.accesses d.events)[i]? = some x →
+      (nodeAccesses (keyWidths (d.R.val d.m d.f)) (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs)[i]? = some sa →
+        x.claim = true → sa.isWord = true)
     {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) : RowPart C P Ty where
   R := d.R
@@ -290,7 +292,7 @@ def ofRun (d : RowDone C P Ty) (claimless : ∀ x v, RowEvent.access x v ∈ d.e
   attempts := by
     have at_ := d.nodeAtRow
     rw [d.full] at at_
-    exact attempts_of_realized d.R d.reached d.running d.point at_ d.ran claimless
+    exact attempts_of_realized d.R d.reached d.running d.point at_ d.ran marked
   agrees := d.agrees
   shared := d.shared
   history := d.history
@@ -384,21 +386,33 @@ theorem here : attemptRealizes d.context d.R.prog d.R.nodeOf d.st.reach d.st.fra
     d.f.act (rowStoreBefore d.R.code d.m d.st d.f) d.input d.node d.row d.store d.events = true :=
   Row.attempts_here (d.path.attemptsAll d.attempts)
 
-/-- The node's access the next one of the row realizes. -/
+/-- The node's access the next one of the row realizes. Only an access of a
+cell's word is a claim [SHARE-3]. -/
 theorem next {a : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access a value) :
-    a.claim = false ∧ ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
+    ∃ sa, (a.claim = true → sa.isWord = true) ∧
+      (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
       accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act [a.place] a sa = true ∧
       accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
         a sa = true ∧
       value.all (fun v => (nodeWriteAt d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f)
-        (RowEvent.accesses d.events) 0 0 d.input d.node.evs d.made).any (·.stores d.R.tc v)) = true := by
+        (RowEvent.accesses d.events) 0 0 d.input d.node.evs d.made).any (·.stores d.R.tc v)) = true ∧
+      (d.row.claimed d.st.reach d.store).all (fun v => (nodeWriteAt d.widths d.context
+        (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses d.events) 0 0 d.input d.node.evs d.made).any
+          (·.stores d.R.tc v)) = true := by
   have h := d.here
   unfold attemptRealizes at h
-  simp only [starts, Bool.and_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨_, plain, any⟩ := h
-  obtain ⟨sa, at_, fits⟩ := any_witness any
+  simp only [starts, Bool.and_eq_true] at h
+  obtain ⟨sa, at_, fits⟩ := any_witness h.2
   simp only [Bool.and_eq_true] at fits
-  exact ⟨plain, sa, at_, fits.1.1, fits.1.2, fits.2⟩
+  obtain ⟨⟨⟨⟨mark, matched⟩, held⟩, stores⟩, claims⟩ := fits
+  exact ⟨sa, fun claim => by simpa [claim] using mark, at_, matched, held, stores, claims⟩
+
+/-- An access that realizes one of storage is no claim. -/
+theorem _root_.Kernel.unclaimed {a : Access} {sa : SAccess Ty} (marked : a.claim = true → sa.isWord = true)
+    (plain : sa.isWord = false) : a.claim = false :=
+  Bool.eq_false_iff.mpr fun claim => by
+    rw [marked claim] at plain
+    cases plain
 
 theorem outside {why : String} (starts : d.row.attempt d.st.reach = .outside why) :
     stuckOwner why ≠ some .ownership := by

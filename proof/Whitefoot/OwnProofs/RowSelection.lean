@@ -46,7 +46,7 @@ theorem state_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (wr : x.a
     (∃ q ∈ rowHoles d.m.store d.b d.f.act [], q.covers x.access.place = true ∧
       ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty q = true) ∨
     ∃ y ∈ d.b.atomicBinders, RootPoints d.m.store d.f.act y (.state o) := by
-  cases WriteSource.write_origin d x wr with
+  cases WriteSource.write_origin d x wr (Access.off_word fun o' word => by cases root.symm.trans word) with
   | entry e mem writes q selected cover => exact .inl (RowKept.entry_covered d mem writes selected cover)
   | own y own => cases root.symm.trans own
   | statement y binder o' here bound =>

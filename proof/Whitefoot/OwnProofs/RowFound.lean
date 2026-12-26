@@ -18,36 +18,24 @@ place (`write_sound`). Nothing here asks the running frame's agreement.
 namespace Kernel
 namespace HandleTypes
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty} {H : List (ObjId × Ty)}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty} {H : List (ObjId × ObjKind × Ty)}
 
 /-- The types of the roots a row reads and writes at: a frame's binding's, a
 state's of the list, and a constant's, which may be any. -/
-def Known (d : RowRun C P Ty) (H : List (ObjId × Ty)) (r : Root) (T : Ty) : Prop :=
+def Known (d : RowRun C P Ty) (H : List (ObjId × ObjKind × Ty)) (r : Root) (T : Ty) : Prop :=
   TypedRoot d.R H d.m.strands r T ∨ ∃ c, r = .constant c
 
 /-- Below every root with a type the store holds only handles of the list, at
 their types. -/
-def Sound (d : RowRun C P Ty) (H : List (ObjId × Ty)) (u : Store) : Prop :=
+def Sound (d : RowRun C P Ty) (H : List (ObjId × ObjKind × Ty)) (u : Store) : Prop :=
   ∀ r T, Known d H r T → Good d.R.tc H u r T
-
-theorem sound_start (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m) : Sound d H d.m.store := by
-  intro r T known
-  rcases known with root | ⟨c, rfl⟩
-  · exact typed.roots r T root
-  · refine good_root fun v here => ?_
-    rcases registry.plain _ v here with ⟨_, _, eq⟩ | ⟨k, _, eq⟩ | empty
-    · cases eq
-    · cases k <;> cases eq
-    · cases v with
-      | owned v => exact (bare_of_handles empty).good
-      | _ => exact goodHeld_plain fun _ eq => nomatch eq
 
 theorem strand_mem (d : RowRun C P Ty) : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
 
 /-- The type a stack gives a binding is its frame's function's declaration. -/
-theorem root_decl {a : ActId} {x : String} {T : Ty} {u : Store}
-    (h : d.R.rootTy d.st.frames u (.binding a x) = some T) :
-    ∃ g ∈ d.st.frames, g.act = a ∧ ∃ fn k b, d.R.nodeOf g.point = some (fn, k) ∧ d.R.prog[fn]? = some b ∧
+theorem root_decl {R : Realized C P Ty} {gs : List (Frame P)} {a : ActId} {x : String} {T : Ty} {u : Store}
+    (h : R.rootTy gs u (.binding a x) = some T) :
+    ∃ g ∈ gs, g.act = a ∧ ∃ fn k b, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
       b.decl? x = some (T, .own) := by
   simp only [Realized.rootTy, stackRootTy] at h
   split at h
@@ -61,21 +49,47 @@ theorem root_decl {a : ActId} {x : String} {T : Ty} {u : Store}
     · cases h
   · cases h
 
-/-- A root with a type on the row's stack is known at that type. -/
-theorem known_of (typed : Typed d.R H d.m) {r : Root} {T : Ty}
-    (h : d.R.rootTy d.st.frames d.m.store r = some T) : Known d H r T := by
+/-- A root with a type on a strand's stack has that type in the machine, but a
+constant's. -/
+theorem root_known {R : Realized C P Ty} {m : Machine P} {st : Strand P} (mem : st ∈ m.strands) (typed : Typed R H m)
+    {r : Root} {T : Ty} (h : R.rootTy st.frames m.store r = some T) :
+    TypedRoot R H m.strands r T ∨ ∃ c, r = .constant c := by
   cases r with
   | binding a x =>
     obtain ⟨g, hg, act, fn, k, b, point, body, decl⟩ := root_decl h
-    exact .inl ⟨d.st, strand_mem d, g, hg, act, fn, k, point, .inl ⟨b, body, decl⟩⟩
+    exact .inl ⟨st, mem, g, hg, act, fn, k, point, .inl ⟨b, body, decl⟩⟩
   | state o =>
-    have names := WaitingKept.named_binder (R := d.R) (strand_mem d) (fun _ mem => mem) h
-    obtain ⟨t, eq, mem⟩ := typed.binders o _ names
+    have names := WaitingKept.named_binder (R := R) mem (fun _ inside => inside) h
+    obtain ⟨t, eq, listed⟩ := typed.binders o _ names
     obtain rfl := (Prod.mk.inj (Option.some.inj eq)).1
-    exact .inl mem
+    exact .inl listed
   | constant c => exact .inr ⟨c, rfl⟩
   | word _ => simp [Realized.rootTy, stackRootTy] at h
   | frozen _ => simp [Realized.rootTy, stackRootTy] at h
+
+/-- A root with a type on the row's stack is known at that type. -/
+theorem known_of (typed : Typed d.R H d.m) {r : Root} {T : Ty}
+    (h : d.R.rootTy d.st.frames d.m.store r = some T) : Known d H r T :=
+  root_known (strand_mem d) typed h
+
+/-- Below a root that is no binding and no object's the store holds no
+handle. -/
+theorem constant_bare {R : Realized C P Ty} {m : Machine P} (registry : HandleMoves.Registry m) {r : Root} {T : Ty}
+    (constant : ∃ c, r = .constant c) : Good R.tc H m.store r T := by
+  obtain ⟨c, rfl⟩ := constant
+  refine good_root fun v here => ?_
+  rcases registry.plain _ v here with ⟨_, _, eq⟩ | ⟨k, _, eq⟩ | empty
+  · cases eq
+  · cases k <;> cases eq
+  · cases v with
+    | owned v => exact (bare_of_handles empty).good
+    | _ => exact goodHeld_plain fun _ eq => nomatch eq
+
+theorem sound_start (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m) : Sound d H d.m.store := by
+  intro r T known
+  rcases known with root | ⟨c, rfl⟩
+  · exact typed.roots r T root
+  · exact constant_bare registry ⟨c, rfl⟩
 
 /-- A root that is no constant is known at one type. -/
 theorem known_same (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') {r : Root}
@@ -94,7 +108,7 @@ theorem known_same (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H �
     exact (named.decl d.reached body decl).1
   | state o =>
     rcases known_of typed h with mem | ⟨_, eq⟩
-    · exact once o T T' root mem
+    · exact (Prod.mk.inj (once o _ _ root mem)).2
     · cases eq
   | _ => exact root.elim
 
@@ -212,11 +226,11 @@ theorem before_at {x : RowAccess d} {n : Nat} {u : Store} (count : (RowEvent.acc
 
 theorem kind_at {x : RowAccess d} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (ev : x.atEvent pre e sa) :
     x.access.kind = sa.kind :=
-  (RowOwners.match_loc (x.positions.2 _ _ _ ev).2.1).1
+  (matched_kind (x.positions.2 _ _ _ ev).2.1).1
 
 /-- What the accesses `rs` of the event after `pre`, made after its accesses
 `left`, find at the written places of a type is of the list. -/
-def Founds (d : RowRun C P Ty) (H : List (ObjId × Ty)) (pre : List (Ev Ty)) (left rs : List (SAccess Ty)) : Prop :=
+def Founds (d : RowRun C P Ty) (H : List (ObjId × ObjKind × Ty)) (pre : List (Ev Ty)) (left rs : List (SAccess Ty)) : Prop :=
   ∀ (i : Nat) sa, rs[i]? = some sa → ∀ p t h, sa.place = some p → d.b.placeTy d.R.tc p = some t →
     foundAt d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses + left.length + i) = some h →
       GoodHeld d.R.tc H t h

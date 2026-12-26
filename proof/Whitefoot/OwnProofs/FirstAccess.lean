@@ -189,6 +189,19 @@ theorem head_flatMap {α β : Type} {g : α → List β} {y : β} : ∀ {xs : Li
     · obtain ⟨z, mem, hz⟩ := head_flatMap h
       exact ⟨z, List.mem_cons_of_mem _ mem, hz⟩
 
+/-- The first access of an event is not of a cell's word: the handle is read
+before it. -/
+theorem first_plain {k : Nat} {e : Ev Ty} (head : (evAccesses kw c a k e).head? = some sa) : sa.isWord = false := by
+  cases word : sa.isWord with
+  | false => rfl
+  | true =>
+    obtain ⟨h, claim, rfl, _⟩ := word_event (List.mem_of_mem_head? head) word
+    simp only [evAccesses] at head
+    rcases head_append head with first | ⟨_, first⟩
+    · exact word.symm.trans (OffWord.resolve sa (List.mem_of_mem_head? first))
+    · obtain rfl := Option.some.inj first
+      cases word
+
 /-- The word at a base cut from a place is read at a place rooted as it is. -/
 theorem word_first (through : holderOf c p = none) (parts : namesPart p = false)
     (owner : ∀ x, ownRoot c p = some x → x ∈ a.live) (plain : .deref ∉ p.steps)
@@ -738,7 +751,7 @@ theorem quiet_step {k : Nat} {e : Ev Ty} (h : evAccesses kw c a k e = []) (goes 
     rfl
   | storeRef => rfl
   | call f args ws d again => cases again <;> simp [Ev.endsStep, Ev.isTailCall] at goes tail
-  | init | assign | swap | read | formRef | formEntries | pop => simp [evAccesses] at h
+  | init | assign | swap | read | formRef | formEntries | pop | decide => simp [evAccesses] at h
   | _ => simp [Ev.endsStep] at goes
 
 omit [DecidableEq Ty] in
@@ -1014,7 +1027,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
   | finish => trivial
   | outside why => exact d.outside starts
   | access acc value =>
-    obtain ⟨plain, sa, index, matched, held, _⟩ := d.next starts
+    obtain ⟨sa, marked, index, matched, held, _⟩ := d.next starts
     have head : (evAccesses d.widths d.context (d.after pre) pre.length e).head? = some sa := by
       rw [split, at_.2] at index
       unfold nodeAccesses at index
@@ -1026,10 +1039,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         unfold after at inside
         rw [inside] at index
         simpa using index
-    have kind : acc.kind = sa.kind := by
-      have h := matched
-      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at h
-      exact h.1.1.1
+    have kind : acc.kind = sa.kind := (matched_kind matched).1
     have live_holds : ∀ {x : String}, x ∈ (d.after pre).live → d.store.holds (Place.binding d.f.act x) = true := by
       intro x hx
       obtain ⟨t, decl⟩ := own_decl (ready.own x hx)
@@ -1052,6 +1062,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         cases steps <;> rfl
       simp only [path] at under
       simp [underRow, Loc.root] at under
+    have plain : acc.claim = false := unclaimed marked (first_plain head)
     have bound : ∀ {x : String}, acc.place = Place.binding d.f.act x →
         (acc.kind ≠ .write → d.store.holds (Place.binding d.f.act x) = true) →
         ∃ added next t, RowAdvance d.st.reach d.row d.store acc added next t :=
@@ -1165,14 +1176,12 @@ theorem argument_there (d : RowPart C P Ty) (transfers : transfersFollowTailCall
     refine Occupancy.advance_present d.f.act move (live := fun x => x = tempName "arg" i)
       (fun x hx => by rw [hx]; exact before) _ (Or.inr ⟨rfl, fun kind place => ?_⟩)
     obtain ⟨v, starts, _⟩ := move.attempted
-    obtain ⟨_, sa, index, matched, _⟩ := (d.cut path).next starts
+    obtain ⟨sa, _, index, matched, _⟩ := (d.cut path).next starts
     have here : ((List.range d.b.params.length).flatMap (AttemptsRealized.passAccesses d.context))[
         (RowEvent.accesses acc).length]? = some sa := by
       rw [← d.transfer_accesses moves]
       exact index
-    have first : sa.kind = .consume := by
-      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-      exact matched.1.1.1.symm.trans kind
+    have first : sa.kind = .consume := (matched_kind matched).1.symm.trans kind
     obtain ⟨k, hk, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? here)
     rcases pass_access (c := d.context) (List.mem_range.mp hk) mem with rfl | ⟨_, rfl⟩
     · have name : tempName "arg" k = tempName "arg" i :=
@@ -1192,17 +1201,15 @@ theorem transfer_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCa
   | finish => trivial
   | outside why => exact d.outside starts
   | access acc value =>
-    obtain ⟨plain, sa, index, matched, _⟩ := d.next starts
+    obtain ⟨sa, marked, index, matched, _⟩ := d.next starts
     rw [d.transfer_accesses moves] at index
-    have kind : acc.kind = sa.kind := by
-      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-      exact matched.1.1.1
+    have kind : acc.kind = sa.kind := (matched_kind matched).1
     obtain ⟨i, hi, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? index)
     have lt := List.mem_range.mp hi
     rcases pass_access (c := d.context) lt mem with rfl | ⟨_, rfl⟩
-    · exact binding_defined (d.active transfers) starts plain (at_binding matched rfl)
+    · exact binding_defined (d.active transfers) starts (unclaimed marked rfl) (at_binding matched rfl)
         fun _ => d.argument_there transfers moves d.path i lt d.made (Nat.le_refl _) index
-    · exact binding_defined (d.active transfers) starts plain (at_binding matched rfl) fun nw => absurd kind nw
+    · exact binding_defined (d.active transfers) starts (unclaimed marked rfl) (at_binding matched rfl) fun nw => absurd kind nw
 
 /-- A row that has made no access goes on. -/
 theorem start_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true)
@@ -1218,7 +1225,7 @@ theorem start_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCalls
   | finish => simp only [Row.StartsDefined, starts]
   | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
   | access acc value =>
-    obtain ⟨_, sa, index, _⟩ := d.next starts
+    obtain ⟨sa, _, index, _⟩ := d.next starts
     rw [none_, ← List.head?_eq_getElem?] at index
     obtain ⟨pre, e, post, k, split, fold, head, quiet, count⟩ := first_event d.node.evs 0 index goes ends
     rw [Nat.zero_add] at count

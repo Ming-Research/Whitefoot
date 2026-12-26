@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.WaitingAbove
+import Whitefoot.OwnProofs.WordsThere
 
 /-!
 # The facts of the machines a run passes, proved in one induction
@@ -65,19 +66,19 @@ private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHa
     (o : ObjId) (cap : beginCapture R.code m st = some (f, after, o)) :
     m.walks.any (·.1 == o) = true ∧ ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
       beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true := by
-  have typed : ∀ {H : List (ObjId × Ty)}, HandleTypes.Trail R m H →
-      ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
+  have typed : ∀ {H : List (ObjId × ObjKind × Ty)}, HandleTypes.Trail R m H →
+      ∃ u, (o, .shared, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
     have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) trail
       passed live
     HandleTypes.begin_typed rows bare count.registry (trail.once bare.1) (count.typed _ rfl) mem live cap
   refine ⟨?_, fun t created => ?_⟩
   · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
     obtain ⟨u, listed, _⟩ := typed trail
-    obtain ⟨w, walk⟩ := (trail.walked bare.1).1 o u listed
+    obtain ⟨w, walk⟩ := (trail.walked bare.1).1 o _ listed
     exact List.any_eq_true.mpr ⟨_, walk, beq_self_eq_true o⟩
-  · obtain ⟨H, trail, listed⟩ := HandleTypes.Trail.of_created created
+  · obtain ⟨H, k, trail, listed⟩ := HandleTypes.Trail.of_created created
     obtain ⟨u, listed', fits⟩ := typed trail
-    rw [trail.once bare.1 o t u listed listed']
+    rw [(Prod.mk.inj (trail.once bare.1 o _ _ listed listed')).2]
     exact fits
 
 private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)

@@ -281,8 +281,8 @@ private theorem local_location {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {
   have covered := d.accessesUnderRow d.reached.1.2.2.2.2.2.1
   have allowed := List.all_eq_true.mp covered sa (List.mem_of_getElem? (x.static_at position))
   have matchAccess := (x.positions.2 pre e sa position).2.1
-  simp only [accessMatches, Bool.and_eq_true] at matchAccess
-  obtain ⟨⟨⟨kind, _⟩, _⟩, locations⟩ := matchAccess
+  have kind := (matched_kind matchAccess).1
+  have locations := matched_storage matchAccess (matched_off matchAccess (Access.off_binding localRoot))
   obtain ⟨l, mem, locHolds⟩ := List.any_eq_true.mp locations
   have concrete := (Bool.and_eq_true_iff.mp locHolds).1
   have hrow := List.all_eq_true.mp allowed l mem
@@ -291,7 +291,7 @@ private theorem local_location {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {
   have actual : r.root = .binding d.f.act name :=
     (ov_covers_iff.mp cover).1.symm.trans localRoot
   rw [Joins.known_root] at hr
-  refine ⟨l, mem, (beq_iff_eq.mp kind).symm, ?_⟩
+  refine ⟨l, mem, kind.symm, ?_⟩
   cases hl : l.root with
   | binding binder =>
     rw [hl] at hr

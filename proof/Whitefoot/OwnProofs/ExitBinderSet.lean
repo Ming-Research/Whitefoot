@@ -171,27 +171,30 @@ theorem mem_nodeAccessesFrom (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (k : Nat) (
     · obtain ⟨e', he', k', st', h'⟩ := mem_nodeAccessesFrom c es _ _ sa h
       exact ⟨e', List.mem_cons_of_mem _ he', k', st', h'⟩
 
-/-- Every static access of a self transfer names whole bindings. -/
+/-- Every static access of a self transfer names whole bindings, and none is of
+a cell's word. -/
 theorem transfer_place (c : Ctx Ty) (st : AState Ty) (k fn n : Nat) :
-    ∀ sa ∈ evAccesses kw c st k (Ev.transfer fn n), sa.place = none := by
+    ∀ sa ∈ evAccesses kw c st k (Ev.transfer fn n), sa.place = none ∧ sa.isWord = false := by
   intro sa hsa
   simp only [evAccesses, List.mem_flatMap, List.mem_range] at hsa
   obtain ⟨i, _, hsa⟩ := hsa
   rcases List.mem_cons.mp hsa with rfl | hsa
-  · rfl
+  · exact ⟨rfl, rfl⟩
   · split at hsa <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hsa <;>
-      first | (subst hsa; rfl) | (rcases hsa with rfl | rfl <;> rfl)
+      first | (subst hsa; exact ⟨rfl, rfl⟩) | (rcases hsa with rfl | rfl <;> exact ⟨rfl, rfl⟩)
 
 omit [DecidableEq Ty] in
 /-- A machine access that writes or consumes and matches a static access that
 names a whole binding is at that binding of the activation. -/
 theorem whole_of_match {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {dests : List Place} {a : Access} {sa : SAccess Ty} {ns : String → Prop}
-    (hw : WholeNames.WholeIn ns sa) (hp : sa.place = none)
+    (hw : WholeNames.WholeIn ns sa) (hp : sa.place = none) (plain : sa.isWord = false)
     (hm : accessMatches c.tc val entry now act dests a sa = true) (nr : a.kind ≠ .read) :
     ∃ y, a.place = Place.binding act y ∧ ns y := by
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hm
-  obtain ⟨⟨⟨hk, _⟩, _⟩, l, hl, hcon, _⟩ := hm
+  have hk := (matched_kind hm).1
+  have found := matched_storage hm plain
+  simp only [Bool.and_eq_true, List.any_eq_true] at found
+  obtain ⟨l, hl, hcon, _⟩ := found
   have hk' : sa.kind ≠ .read := fun h => nr (hk.trans h)
   obtain ⟨y, rfl, hy⟩ := hw hp hk' l hl
   refine ⟨y, ?_, hy⟩
@@ -237,9 +240,9 @@ theorem transfer_whole {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
     rw [one] at he
     have e_eq : e = Ev.transfer fn b.params.length := List.mem_singleton.mp he
     subst e_eq
-    have place := transfer_place c st' k' fn b.params.length sa hse
+    obtain ⟨place, plain⟩ := transfer_place c st' k' fn b.params.length sa hse
     have whole := WholeNames.allWhole_event c st' k' (Ev.transfer fn b.params.length) sa hse
-    obtain ⟨y, hy, hname⟩ := whole_of_match whole place hmatch nr
+    obtain ⟨y, hy, hname⟩ := whole_of_match whole place plain hmatch nr
     rw [hcb] at hname
     exact ⟨y, hy, hname⟩
   · have cm := acts.2
@@ -293,7 +296,7 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node)
-    (hnone : ∀ s', R.rootTy st.frames s' r = none)
+    (hnone : ∀ s', R.rootTy st.frames s' r = none) (off : ∀ o, r ≠ .word o)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
     (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, ∀ (h : RPlace Ty) (g : List (RPlace Ty)),
       e ≠ Ev.atomicBegin y h g) :
@@ -326,7 +329,7 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
         store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-    refine RowRoots.root_same d r ?_ hnone
+    refine RowRoots.root_same d r off ?_ hnone
     intro e he y hy heq
     have hyb := hbin y heq
     have own := Guards.own_of_formed formed

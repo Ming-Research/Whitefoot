@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.StrandCount
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.ExitQueue
+import Whitefoot.OwnProofs.WordsKept
 import Whitefoot.StateProof.Edges
 
 /-!
@@ -236,10 +237,12 @@ theorem cells_lawful (reach : R.Reached m) : LawfulCells R.tc := by
   unfold RealizesProgram at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
-/-- A creation gives a walk that visits its state or value exactly. -/
+/-- A creation gives a walk that visits its state or value exactly, and nothing
+in a value that holds no handle. -/
 theorem creation_visits {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
     (running : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.create k w v d n)) : Visits (w v) v := by
+    (res : R.result m st f = .ok store evs (.create k w v d n)) :
+    Visits (w v) v ∧ ∀ u : Owned, u.handles = [] → w u = [] := by
   obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
   have hc := J.control
   unfold controlMatches at hc
@@ -249,7 +252,7 @@ theorem creation_visits {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d 
   split at hk
   · simp only [Bool.and_eq_true, beq_iff_eq] at hk
     rw [hk.1.1.1.2]
-    exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
+    exact ⟨ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2, fun u none_ => ReleaseWalks.releaseWalk_bare none_⟩
   · contradiction
 
 /-- The places a row leaves to its control to write own nothing, where they
@@ -354,7 +357,7 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
   · exact return_quiet reach run running stack res hq root
 
 /-- A row takes the handles its control carries from the store. -/
-theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
+theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
     (keeps : RowsKeepHandles R)
     (count : Count R (fun _ => 0) m hist) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
@@ -385,21 +388,15 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Re
       have adm := row_admitted exec c hc write
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
-  have untyped : ∀ r, (∀ s', R.rootTy st.frames s' r = none) → (∀ y, r ≠ .binding f.act y) →
-      RootKept.Same r m.store store := fun r none_ away =>
-    BinderSet.row_keeps reach running res rf.point rf.body rf.hn none_ (fun y eq => (away y eq).elim)
-      fun y eq => (away y eq).elim
-  have value : ∀ (k : ObjKind) o, k ≠ .shared → RootKept.Same (k.root o) m.store store := by
-    intro k o ne
-    cases k with
-    | shared => exact (ne rfl).elim
-    | frozen => exact untyped (.frozen o) (fun _ => rfl) fun _ eq => nomatch eq
-    | word => exact untyped (.word o) (fun _ => rfl) fun _ eq => nomatch eq
+  have value : ∀ o, RootKept.Same (.frozen o) m.store store := fun o =>
+    BinderSet.row_keeps reach running res rf.point rf.body rf.hn (r := .frozen o) (fun _ => rfl) (fun _ eq => nomatch eq)
+      (fun _ eq => nomatch eq) fun _ eq => nomatch eq
+  have word : ∀ o, WordsKept.Kept o m.store store := WordsKept.row_words reach running res rf.point rf.body rf.hn
   have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
       ({ m with store := store } : Machine P) Θ := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
       (fun a x v ne _ root => (outside a x ne).symm.trans root) (fun a x v ne _ _ root => Eq.trans (outside a x ne) root)
-      (fun k o v root => ?_) (fun o away _ => Home.same fun k => ?_) (fun r v root => ?_) (count.out mem still) typed
+      (fun k o v root => ?_) (fun o away _ => fun ⟨k, there⟩ => ⟨k, ?_⟩) (fun r v root => ?_) (count.out mem still) typed
     · have eq := perm.count_eq o
       rw [List.count_append] at eq
       show (storeHandles m.store).count o + 0 = (storeHandles store).count o + ctl.carriedHandles.count o
@@ -407,21 +404,35 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Re
     · have ha : a ∈ store.acts := ha
       rw [kept.acts] at ha
       exact .inl ha
-    · by_cases state : k = .shared
-      · subst state
+    · cases k with
+      | shared =>
         by_cases ho : o ∈ st.holding
-        · exact .inr ⟨rfl, ho⟩
+        · exact .inr (.inl ⟨rfl, ho⟩)
         · exact .inl ((apart o ho).symm.trans root)
-      · exact .inl ((value k o state).symm.trans root)
-    · by_cases state : k = .shared
-      · subst state
-        exact apart o away
-      · exact value k o state
+      | frozen => exact .inl ((value o).symm.trans root)
+      | word =>
+        rcases word o with same | ⟨was, z, now, bare⟩
+        · exact .inl (Eq.trans (Eq.symm same) root)
+        · refine .inr (.inr ⟨was, z, Option.some.inj (Eq.trans (Eq.symm root) now), fun w walk => ?_⟩)
+          obtain ⟨x, found, rfl⟩ := Option.map_eq_some_iff.mp walk
+          have mem := List.mem_of_find?_eq_some found
+          show (x.2 z).Perm z.handles
+          rw [count.registry.bare x.1 x.2 mem z bare, bare]
+    · cases k with
+      | shared => exact (congrArg Option.isSome (apart o away)).trans there
+      | frozen => exact (congrArg Option.isSome (value o)).trans there
+      | word =>
+        show (store.root? (.word o)).isSome = true
+        rcases word o with same | ⟨_, z, now, _⟩
+        · exact (congrArg Option.isSome same).trans there
+        · rw [now]
+          rfl
     · cases r with
       | binding a x => exact .inr (.inl ⟨a, x, rfl⟩)
       | state o => exact .inr (.inr ⟨.shared, o, rfl⟩)
       | constant c => exact .inl ((ConstantsKept.execRow_consts _ _ exec c).symm.trans root)
-      | _ => exact .inl ((untyped _ (fun _ => rfl) fun _ eq => nomatch eq).symm.trans root)
+      | frozen o => exact .inr (.inr ⟨.frozen, o, rfl⟩)
+      | word o => exact .inr (.inr ⟨.word, o, rfl⟩)
   exact ((base.trans (.emit _ _ _)).trans (.claims _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
 
 end CountRows

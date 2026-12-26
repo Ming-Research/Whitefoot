@@ -137,7 +137,7 @@ end Results
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m M1 m₂ : Machine P}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
   {evs : List RowEvent} {r : List Owned} {fn j : Nat} {b : Body Ty} {node : Node Ty} {env : Env}
-  {accs : List Access} {eff e : List Effect} {hist hist' : Option (List (ObjId × Ty))}
+  {accs : List Access} {eff e : List Effect} {hist hist' : Option (List (ObjId × ObjKind × Ty))}
 
 /-- No binding of the returning activation owns anything. -/
 theorem ret_quiet {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
@@ -178,7 +178,7 @@ theorem Taken.unnamed {ctl : Control P} (T : Taken R m st f callers u evs ctl M1
 /-- A returned value holds only handles of the list, at the type its function
 returns. -/
 theorem Taken.returned {v : Owned} (T : Taken R m st f callers u evs (.ret [v]) M1 fn j b node hist hist' m₂)
-    {H : List (ObjId × Ty)} (eq : hist' = some H) {t : Ty} (result : b.result = some t) :
+    {H : List (ObjId × ObjKind × Ty)} (eq : hist' = some H) {t : Ty} (result : b.result = some t) :
     GoodHeld R.tc H t (.owned v) := by
   obtain ⟨_, s, r, last⟩ := T.row.rf.edge
   intro o u held
@@ -190,7 +190,7 @@ theorem Taken.returned {v : Owned} (T : Taken R m st f callers u evs (.ret [v]) 
 /-- The result a completed strand leaves for its join has the type of the
 binding that receives it. -/
 theorem Taken.joined {v : Owned} (T : Taken R m st f [] u evs (.ret [v]) M1 fn j b node hist hist' m₂)
-    (back : Whole R st.id m m₂ hist') {H : List (ObjId × Ty)} (eq : hist' = some H) {a : ActId} {x : String}
+    (back : Whole R st.id m m₂ hist') {H : List (ObjId × ObjKind × Ty)} (eq : hist' = some H) {a : ActId} {x : String}
     (to : st.resultTo = some (Place.binding a x)) (link : ∃ z ∈ m.strands, Linked z a st.id) {t : Ty}
     (root : TypedRoot R H m₂.strands (.binding a x) t) : GoodHeld R.tc H t (.owned v) := by
   obtain ⟨z, hz, link⟩ := link
@@ -279,7 +279,7 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned}
       obtain ⟨t₂, same, mem'⟩ := (back.typed H eq).binders o _ binder
       obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj same)
       obtain ⟨_, grows⟩ := T.grows H eq
-      obtain rfl := grows.once o _ _ mem' root
+      obtain ⟨_, rfl⟩ := Prod.mk.inj (grows.once o _ _ mem' root)
       exact ⟨t₀, typeUnder_walk (fun w hw => by
         rw [at_] at hw ⊢
         rw [dropped]
@@ -607,7 +607,7 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     intro a b k h eq
     omega
   exact {
-    registry := ⟨h.registry.state, h.registry.registered, h.registry.plain⟩
+    registry := ⟨h.registry.state, h.registry.registered, h.registry.plain, h.registry.bare⟩
     active := h.active
     shared := h.shared
     balance := fun o => (h.balance o).trans (shift _ _ _ _ (sum o))

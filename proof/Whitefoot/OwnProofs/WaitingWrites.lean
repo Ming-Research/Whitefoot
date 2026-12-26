@@ -248,6 +248,9 @@ theorem foot_outside (d : RowDone C P Ty) (stack : d.st.frames = d.f :: callers)
     have order := StackOrder.activationOrder d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
     rw [stack] at order
     exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt le ((List.pairwise_cons.mp order).1 x hx).2)
+  word o root := by
+    rw [root] at foot
+    exact foot
   statement y binder o ks bound root := by
     rw [root] at foot
     obtain ⟨x, hx, opened⟩ := foot

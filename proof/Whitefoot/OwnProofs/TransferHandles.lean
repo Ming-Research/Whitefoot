@@ -95,7 +95,7 @@ theorem transfer_entry : ∀ (is : List Nat) (n m : Nat) {sa : SAccess Ty} {w : 
 end
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
-  {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P} {H : List (ObjId × Ty)}
+  {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P} {H : List (ObjId × ObjKind × Ty)}
 
 /-- The binding of a parameter's entry target has no type. -/
 theorem entry_unnamed {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : Nat} {x : String} {T : Ty} :
@@ -176,7 +176,7 @@ theorem transfer_typed (reach : R.Reached m) (typed : Typed R H m) (running : Ru
   obtain ⟨tail, split⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
   have here := access_here acc move split
   obtain ⟨sa, _, static, fits⟩ := placed_at _ _ _ _ matched here
-  have kind := (RowOwners.match_loc fits).1
+  have kind := (matched_kind fits).1
   cases hk : x.kind with
   | read =>
     rw [RowShape.advance_read move hk]

@@ -422,7 +422,7 @@ theorem types_at (noBegin : d.node.beginsAtomic = false) (x : RowAccess d.toRowR
 
 theorem kind_eq {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEvent pre e sa) :
     x.access.kind = sa.kind :=
-  (RowOwners.match_loc (x.positions.2 _ _ _ ev).2.1).1
+  (matched_kind (x.positions.2 _ _ _ ev).2.1).1
 
 /-- Reads leave the store as it is. -/
 theorem Here.reads_keep (H : Here d pre e post s prior) {u : Store} :
@@ -609,8 +609,10 @@ theorem source_stored {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEve
   by_cases read : x.access.kind = .read
   · exact (x.read_source ev hp read).resolve_left fun h => Bool.false_ne_true (nl.symm.trans h)
   · have matched := (x.positions.2 _ _ _ ev).2.1
-    simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
-    obtain ⟨_, l, hl, _, _, stored⟩ := matched
+    obtain ⟨⟨_, _, _, _, inside, _⟩, _⟩ := ev
+    have found := matched_storage matched (placed_plain (by rw [inside]; simp) hp)
+    simp only [Bool.and_eq_true, List.any_eq_true] at found
+    obtain ⟨l, hl, _, _, stored⟩ := found
     exact ⟨l, hl, (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using read)⟩
 
 /-- The whole places a written place `p` of the event can lie under, where the
@@ -959,7 +961,7 @@ theorem path_root {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act
     {acc : Access} {sa : SAccess Ty} (matched : accessMatches tc val entry now act dests acc sa = true)
     {p : RPlace Ty} (locs : sa.locs = [Loc.path p]) {y : String} (root : p.root = .binding y)
     (plain : .deref ∉ p.steps) : acc.place.root = .binding act y := by
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched (matched_plain matched (by rw [locs]; simp))
   rw [locs] at hl
   obtain rfl := List.mem_singleton.mp hl
   have nd : (Loc.path p).known.hasDeref = false := by

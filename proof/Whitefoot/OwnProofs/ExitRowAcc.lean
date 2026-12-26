@@ -16,9 +16,9 @@ namespace RowRoots
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A row keeps a root that no event of its node writes whole and the stack gives no
+/-- A row keeps a root that is no cell's word, that no event of its node writes whole and the stack gives no
 type, and none of its writes or consumptions is at it. -/
-theorem root_accesses (d : RowWhole C P Ty) (r0 : Root)
+theorem root_accesses (d : RowWhole C P Ty) (r0 : Root) (off : ∀ o, r0 ≠ .word o)
     (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName d.b e y →
       r0 ≠ Root.binding d.f.act y)
     (hty : ∀ s, d.R.rootTy d.st.frames s r0 = none) :
@@ -33,7 +33,7 @@ theorem root_accesses (d : RowWhole C P Ty) (r0 : Root)
   let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
   have hne : a.kind ≠ .read → a.place.root ≠ r0 := by
     intro nr h
-    rcases root_class x nr with ⟨e, he, y, hpl, hy⟩ | hty'
+    rcases root_class x nr (Access.off_word fun o eq => off o (h.symm.trans eq)) with ⟨e, he, y, hpl, hy⟩ | hty'
     · have h1 : a.place.root = Root.binding d.f.act y := congrArg Place.root hpl
       exact hwhole e he y hy (h.symm.trans h1)
     · have h2 : d.R.rootTy d.st.frames s a.place.root = none := by
@@ -72,7 +72,7 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (tr : node.transfers = false)
-    (hnone : ∀ s', R.rootTy st.frames s' r = none)
+    (hnone : ∀ s', R.rootTy st.frames s' r = none) (off : ∀ o, r ≠ .word o)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
     (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, ∀ (h : RPlace Ty) (g : List (RPlace Ty)),
       e ≠ Ev.atomicBegin y h g) :
@@ -102,7 +102,7 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-  refine RowRoots.root_accesses d r ?_ hnone
+  refine RowRoots.root_accesses d r off ?_ hnone
   intro e he y hy heq
   have hyb := hbin y heq
   have own := Guards.own_of_formed formed

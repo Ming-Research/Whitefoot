@@ -456,21 +456,27 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
   have atEvent : x.atEvent pre e sa := ⟨post, left, right, events, inside, count⟩
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
   have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by rw [inside]; simp
-  have matched := facts.2.1
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-  have kind : x.access.kind = sa.kind := matched.1.1.1
-  have mark : x.access.updateTarget = sa.updateTarget := matched.1.1.2
+  obtain ⟨kind, mark⟩ := matched_kind facts.2.1
   have snr : sa.kind ≠ .read := fun h => nonread (kind.trans h)
   obtain ⟨evs, sv, ans⟩ := RowEditAccess.event_answers events
   have cert := ans sa mem popOnly
   have passed := fun ev (he : ev ∈ evs) => (sv h hc.2.1 hc.2.2.1 ev he).2 k hk
   have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
+  by_cases word : sa.isWord = true
+  · have at_ := (matched_word facts.2.1 word).2.1
+    obtain ⟨_, typed, _⟩ := reads_typed reads
+    obtain ⟨o, place⟩ := Access.word_of at_
+    have misses : x.access.place.covers q = false := untyped_misses (word_untyped d x.before at_) typed
+    exact ⟨misses, reads_after x reads wf (word_roots nonread at_) nonread misses
+      (fun _ => ⟨fun _ eq => by rw [place] at eq; cases eq, fun _ eq => by rw [place] at eq; cases eq⟩)
+      (.inr (.inl (by rw [place])))⟩
+  have plain : sa.isWord = false := Bool.eq_false_iff.mpr word
   have compare := compare_under d vals facts.2.2.2.2.1 facts.2.2.2.2.2.1 (StatesApart.at_access d x)
-  obtain ⟨l', y, hl', selects, here⟩ := select_at events inside count nonread popOnly carried
+  obtain ⟨l', y, hl', selects, here⟩ := select_at events inside count nonread popOnly plain carried
   have mine := selects_plain (access_plain events mem popOnly snr hl') vals q selects
   have key := reads_selects reads
   have answers := cert l' hl'
-  have place := RowEditAccess.answered_place atEvent cert nonread
+  have place := RowEditAccess.answered_place atEvent cert nonread plain
   obtain ⟨tq, typedQ, _⟩ := reads_typed reads
   have law := RowEditAccess.lawful d
   have apart : ∀ {l0 : Loc Ty} {y0 : Sel} {a : Place}, l0.selectsUnder d.R.tc v x.before d.f.act (G.atKey q) y0 →

@@ -9,9 +9,10 @@ Each write or consumption of a row is of a whole binding of the running
 activation that one of the node's events writes whole
 (`WholeNames.allWhole_event`), or of a root the stack types (`rootTy`): a
 written place is at a typed address of the place's type or at the length word
-of a storage whose parent is one (`RowEdit.editTyped`). So a root that no
-event of the node writes whole, and that the stack gives no type, holds what it
-held when the row ends (`RowRun.root_same`).
+of a storage whose parent is one (`RowEdit.editTyped`). A claim writes the word
+of a decision cell. So a root that is no cell's word, that no event of the node
+writes whole, and that the stack gives no type, holds what it held when the row
+ends (`root_same`).
 -/
 
 namespace Kernel
@@ -19,14 +20,21 @@ namespace RowRoots
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- Each write or consumption of a row is of a whole binding of the running
-activation that an event of the node writes whole, or of a root the stack
-types. -/
-theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read) :
+/-- Each write or consumption of a row that realizes an access of storage is of
+a whole binding of the running activation that an event of the node writes
+whole, or of a root the stack types. -/
+theorem root_class_of {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+    {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)} {sa : SAccess Ty}
+    (hevs : d.node.evs = pre ++ e :: post)
+    (hacc : evAccesses d.widths (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j)
+      (pre.foldl (fun s ev => (evStep (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) s ev).1) d.input) pre.length e =
+        left ++ sa :: right)
+    (hmatch : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store x.before d.f.act d.ctl.pendingDest x.access sa = true)
+    (hheld : accessHeld (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) (d.R.val d.m d.f) d.m.store x.before
+      (d.R.rootTy d.st.frames x.before) d.f.act x.prior x.access sa = true) (plain : sa.isWord = false) :
     (∃ e ∈ d.node.evs, ∃ y, x.access.place = Place.binding d.f.act y ∧
       WholeNames.Ev.WholeName d.b e y) ∨
     d.R.rootTy d.st.frames x.before x.access.place.root ≠ none := by
-  obtain ⟨pre, e, post, left, sa, right, hevs, hacc, _, hmatch, hheld⟩ := x.matched
   have hee : e ∈ d.node.evs := by simp [hevs]
   cases hp : sa.place with
   | none =>
@@ -34,8 +42,10 @@ theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acce
     refine ⟨e, hee, ?_⟩
     have mem : sa ∈ left ++ sa :: right := by simp
     rw [← hacc] at mem
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hmatch
-    obtain ⟨⟨⟨hk, _⟩, _⟩, l, hl, hcon, _⟩ := hmatch
+    have hk := (matched_kind hmatch).1
+    have found := matched_storage hmatch plain
+    simp only [Bool.and_eq_true, List.any_eq_true] at found
+    obtain ⟨l, hl, hcon, _⟩ := found
     have hk' : sa.kind ≠ .read := fun h => nr (hk.trans h)
     obtain ⟨y, rfl, hy⟩ := WholeNames.allWhole_event _ _ _ e sa mem hp hk' l hl
     refine ⟨y, ?_, hy⟩
@@ -80,9 +90,18 @@ theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acce
         simp [RowEdit.addressTy, hn] at ht
     · contradiction
 
-/-- A row keeps a root that no event of its node writes whole and that the
-stack gives no type. -/
-theorem root_same (d : RowWhole C P Ty) (r0 : Root)
+/-- `root_class_of` an access that is not of a cell's word. -/
+theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+    (off : x.access.atWord = false) :
+    (∃ e ∈ d.node.evs, ∃ y, x.access.place = Place.binding d.f.act y ∧
+      WholeNames.Ev.WholeName d.b e y) ∨
+    d.R.rootTy d.st.frames x.before x.access.place.root ≠ none := by
+  obtain ⟨_, _, _, _, _, _, hevs, hacc, _, hmatch, hheld⟩ := x.matched
+  exact root_class_of x nr hevs hacc hmatch hheld (matched_off hmatch off)
+
+/-- A row keeps a root that is no cell's word, that no event of its node writes
+whole and that the stack gives no type. -/
+theorem root_same (d : RowWhole C P Ty) (r0 : Root) (off : ∀ o, r0 ≠ .word o)
     (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName d.b e y →
       r0 ≠ Root.binding d.f.act y)
     (hty : ∀ s, d.R.rootTy d.st.frames s r0 = none) : RootKept.Same r0 d.m.store d.store := by
@@ -95,7 +114,7 @@ theorem root_same (d : RowWhole C P Ty) (r0 : Root)
   · let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
     have hne : a.place.root ≠ r0 := by
       intro h
-      rcases root_class x nr with ⟨e, he, y, hpl, hy⟩ | hty'
+      rcases root_class x nr (Access.off_word fun o eq => off o (h.symm.trans eq)) with ⟨e, he, y, hpl, hy⟩ | hty'
       · have h1 : a.place.root = Root.binding d.f.act y := congrArg Place.root hpl
         exact hwhole e he y hy (h.symm.trans h1)
       · have h2 : d.R.rootTy d.st.frames s a.place.root = none := by
