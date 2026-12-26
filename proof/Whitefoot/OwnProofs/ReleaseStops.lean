@@ -676,7 +676,7 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
             ⟨reach, run, StrandJoins.reached_joins starts reach, found, open_, headers, readOnly, received, graph,
               copies⟩
             running frames ran step owned hsite group
-    · simp only [stepStrand, live, found, open_, more, due, mode, reduceCells, Bool.false_eq_true,
+    · simp only [stepStrand, live, found, open_, more, due, mode, reduceCells_nil, Bool.false_eq_true,
         ↓reduceIte] at step
       split at step
       · cases step

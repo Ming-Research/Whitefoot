@@ -280,17 +280,17 @@ theorem Quiet.releasePlace {walk : Owned → List ObjId} (hp : Local o p)
       · exact .emit _ _ _ (by simp [Kind])
   · cases run
 
-private theorem copies (i : Nat) :
+private theorem copies (x : CellPart) :
     ∀ k ∈ (ids.map fun j => ((j, 0) : ActId)).map
-        (fun a => EvKind.access { kind := .read, place := copyPlace a i }), Kind N o ids k := by
+        (fun a => EvKind.access { kind := .read, place := x.copy a }), Kind N o ids k := by
   intro k mem
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
   obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
-  exact Or.inr ⟨j, hj, Local.copy _ _⟩
+  exact Or.inr ⟨j, hj, Local.copyOf _ _⟩
 
-theorem Quiet.reduce {i : Nat} {cl : Cell}
+theorem Quiet.reduce {cl : CellPart}
     (target : Local o (cl.cell.redirectBy r.redirect))
-    (run : reduceCell m s r (ids.map fun j => (j, 0)) i cl = .ok n) :
+    (run : reduceCell m s r (ids.map fun j => (j, 0)) cl = .ok n) :
     Quiet N o ids m n := by
   unfold reduceCell at run
   dsimp only at run
@@ -302,29 +302,23 @@ theorem Quiet.reduce {i : Nat} {cl : Cell}
         intro k mem
         rcases List.mem_cons.mp mem with rfl | h
         · exact Or.inl target
-        · exact copies i _ h
+        · exact copies cl _ h
     · cases run
   · split at run
-    · exact .trans (.emit _ _ _ (copies i)) (.write (.inl target) rfl run)
+    · exact .trans (.emit _ _ _ (copies cl)) (.write (.inl target) rfl run)
     · cases run
-      exact .emit _ _ _ (copies i)
+      exact .emit _ _ _ (copies cl)
 
 theorem Quiet.reductions {i : Nat} {cells : List Cell}
-    (targets : ∀ cl ∈ cells, Local o (cl.cell.redirectBy r.redirect))
+    (targets : ∀ cl ∈ cells, ∀ (x : CellPart) (j : Nat), x.Of j cl → Local o (x.cell.redirectBy r.redirect))
     (run : reduceCells m s r (ids.map fun j => (j, 0)) i cells = .ok n) :
     Quiet N o ids m n := by
-  induction cells generalizing m i with
-  | nil =>
-    simp only [reduceCells, Except.ok.injEq] at run
-    cases run
-    exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at run
-    split at run
-    · rename_i t first
-      exact (Quiet.reduce (targets cl List.mem_cons_self) first).trans
-        (ih (fun c hc => targets c (List.mem_cons_of_mem _ hc)) run)
-    · cases run
+  refine reduceCells_keeps run (fun ks reads => .emit _ _ _ fun k mem => ?_) (fun a b x at_ h first => ?_)
+  · obtain ⟨act, ha, i', rfl⟩ := reads k mem
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
+    exact Or.inr ⟨j, hj, Local.copy _ _⟩
+  · obtain ⟨j, c, at_, of_⟩ := at_
+    exact h.trans (Quiet.reduce (targets c (List.mem_of_getElem? at_) x _ of_) first)
 
 theorem Quiet.results {js : List StrandId}
     (safe : Redirects o r.redirect) (sub : ∀ j ∈ js, j ∈ ids)
