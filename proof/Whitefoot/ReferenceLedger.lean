@@ -127,7 +127,8 @@ def Ledger.leave (L : Ledger) (w : RefFlow) (f : Frame SourcePt) : Ledger :=
 /-- Whether an activation is the first of one of the members `ms`. -/
 def firstAmong (ms : List (StrandId × MemberKey)) (act : ActId) : Bool := act.2 == 0 && ms.any (·.1 == act.1)
 
-/-- A ledger after a step of `m` that gives `n`. -/
+/-- A ledger after a step of `m` that gives `n`, whose members after those of
+`m` are the ones the step began. -/
 def Ledger.step (prm : RowParams) (src : Source) (m : Machine SourcePt) (s : StepSource) (n : Machine SourcePt)
     (L : Ledger) : Ledger :=
   match rowFrame? m s with
@@ -142,11 +143,11 @@ def Ledger.step (prm : RowParams) (src : Source) (m : Machine SourcePt) (s : Ste
       { refs := fun act r =>
           if act ∈ m.store.acts then
             if act = f.act then some (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r) else L.refs act r
-          else if firstAmong n.members act then left.refs f.act r
+          else if firstAmong (n.members.drop m.members.length) act then left.refs f.act r
           else none
         headers := fun act key =>
           if act ∈ m.store.acts then left.headers act key
-          else if firstAmong n.members act then left.headers f.act key
+          else if firstAmong (n.members.drop m.members.length) act then left.headers f.act key
           else none }
 
 /-- The ledgers that the executions to a machine leave. -/

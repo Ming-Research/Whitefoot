@@ -1336,6 +1336,9 @@ import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
+import Whitefoot.ConcurrencyProof.StandingFrames
+import Whitefoot.ConcurrencyProof.FlowRows
+import Whitefoot.ReferenceLedgerProof
 import Whitefoot.SourceSiblings
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof

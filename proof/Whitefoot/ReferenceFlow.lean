@@ -260,11 +260,13 @@ def FnReads.rebinds (c : FnReads) (loop : SPos) (r : String) : Bool :=
 /-- A point as the ways of a function's references tell it apart from the
 others of its statement: 0 for where the statement begins, 1 for a join of the
 call it started, 2 for its completion, the number of an edge of its test for
-the phase that takes the edge (`leavePhase`), and 3 for any other. -/
+the phase that takes the edge (`leavePhase`), 4 for the last statement of a run
+where the run has been launched and takes that statement's edge
+(`runLeavePhase`), and 3 for any other. -/
 abbrev FlowNode := SPos × Nat
 
 def flowPhase (ph : Nat) : Nat :=
-  if ph = 0 then 0 else if ph = 5 ∨ ph = 6 then 1 else if ph = 7 ∨ ph = 8 ∨ ph = 18 then 2 else 3
+  if ph = 0 then 0 else if ph = 5 ∨ ph = 6 then 1 else if ph = 7 ∨ ph = 8 then 2 else if ph = 18 then 4 else 3
 
 /-- The node of a point: a stage of a return's list of results is no edge of a
 test. -/
@@ -283,7 +285,8 @@ def testEdges (s : Tree) : Nat := max 2 (max (blocksOf s).length (armsOf s).leng
 
 /-- Whether a statement goes on by the edge its test chooses. -/
 def testsValue (s : Tree) : Bool :=
-  ["value_if", "if_stmt", "match_stmt", "for_stmt"].contains s.prod || (s.prod == "let_stmt" && (valueForm? s).isSome)
+  ["value_if", "if_stmt", "match_stmt", "for_stmt"].contains s.prod ||
+    (s.prod == "let_stmt" && !((formOf s).any fun x => x.2 == "tuple" || x.2 == "destructure") && (valueForm? s).isSome)
 
 /-- Where control goes from a statement at its end or by its jump. -/
 def onwardOf (f : SourceFn) (p : SPos) (s : Tree) : List (Option Arrival) :=
@@ -296,7 +299,7 @@ def onwardOf (f : SourceFn) (p : SPos) (s : Tree) : List (Option Arrival) :=
     (enclosingLoop f.body p (labelOf s.kids)).toList.map fun q =>
       if (stmtAt f.body q).map (·.stmt.prod) == some "for_stmt" then some ((q, 3), []) else enterWith f.body q 0
   else if s.prod == "loop_stmt" || s.prod == "atomic_stmt" then [enterWith f.body p 0]
-  else if testsValue s then (List.range (testEdges s)).map (testEdge f.body p s next)
+  else if testsValue s then enterWith f.body p 0 :: (List.range (testEdges s)).map (testEdge f.body p s next)
   else [next]
 
 /-- Where control goes once the calls joined at the site of the one a statement
@@ -329,17 +332,20 @@ def FnReads.flowEdges (c : FnReads) (n : FlowNode) : List FlowNode :=
         (if k = 0 ∧ t.stmt.prod = "for_stmt" then []
           else to (ss.flatMap (onwardOf c.f p)) ++
             ss.flatMap fun s => if testsValue s then (List.range (testEdges s)).map fun i => (p, leavePhase i) else []) ++
-        if k = 0 ∧ c.keepsReferences p = true then [(p, 0), (p, 2)] else [])
+        (if k = 4 then to [next] else []) ++
+        if k = 0 ∧ c.keepsReferences p = true then [(p, 0), (p, 4)] else [])
 
 /-- The loop whose header control has passed when it goes on from a node: an
 ordinary one from its body's first statement, a counted one from its own later
-points. -/
+points. Past a run that has been launched, the header of a loop that is its last
+statement stays with the member. -/
 def FnReads.headerAt (c : FnReads) (n : FlowNode) : Option SPos :=
   if n.2 = 0 then
     let b := n.1.dropLast
     if isLoopBody c.f.body b && (blockAt c.f.body b).any fun ss => firstRunnable ss 0 == n.1.getLast? then
       some b.dropLast
     else none
+  else if n.2 = 4 then none
   else if (stmtAt c.f.body n.1).any (·.stmt.prod == "for_stmt") then some n.1
   else none
 
@@ -527,7 +533,7 @@ def of (c : FnReads) : RefFlow :=
   if names.isEmpty then ⟨c, [], []⟩
   else
     let nodes : List FlowNode := (fnPositions c.f).flatMap fun p =>
-      [(p, 0), (p, 1), (p, 2), (p, 3)] ++
+      [(p, 0), (p, 1), (p, 2), (p, 3), (p, 4)] ++
         (((stmtAt c.f.body p).toList.flatMap fun t => List.range (testEdges t.stmt)).map fun k => (p, leavePhase k))
     let steps := nodes.map fun n => (n, c.stepAt names n, c.flowEdges n)
     let froms := nodes.map fun n => (n, steps.filterMap fun (m, i, tos) => if tos.contains n then some (m, i) else none)

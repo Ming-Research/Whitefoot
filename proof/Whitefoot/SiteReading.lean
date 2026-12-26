@@ -509,7 +509,9 @@ end MemberCtx
 /-- The view of a member of a site, inside the members `outer`, with whether
 its obligations are proved. A statement of a run that moves a part out of a
 binding (`partMove?`), whose owner the machine ends in a row of its own [WIN-3],
-or that binds a reference variable (`MemberCtx.bindsReference`) has none. -/
+or that binds a reference variable (`MemberCtx.bindsReference`) has none. Nor
+has an invariant: it is erased [GRAM-13], so control never reaches it and a run
+that began with one would not be launched. -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember) :
     Option (Member SitePlace × Bool) :=
   let c := MemberCtx.of prm src f outer m
@@ -517,7 +519,9 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
   | .statement _ p =>
     match posInfo f p with
     | none => none
-    | some pi => if (partMove? pi.scope pi.stmt).isSome || c.bindsReference then none else some (c.view, c.proved)
+    | some pi =>
+      if (partMove? pi.scope pi.stmt).isSome || (c.bindsReference || pi.stmt.prod == "invariant_stmt") then none
+      else some (c.view, c.proved)
   | .iteration _ => if c.bindsReference then none else some (c.view, c.proved)
 
 end Kernel
