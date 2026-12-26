@@ -126,6 +126,7 @@ proved of it and which are open. Every statement that needs one takes
 | `const_names` | a named const's name holds none of the characters a transfer puts in each name it makes: a space, `#`, `?`, `^`, `&` | L3 |
 | `int_no_referent` | an integer type has no referent, so formation refuses a referent selection of a range clause's bound variable | L3 |
 | `int_no_element`, `int_no_field`, `int_no_payload` | an integer type has no elements, fields or payload fields, so nothing goes on below a measure ([2031.md](LEAN-L8/2031.md)) | L3 |
+| `referent_plain` | a type with a referent has no range and no variants, so a new reference is in its type's range ([2153.md](S5-PREMISES/2153.md)) | L3 |
 | `element_len` | a type with elements has the measure `len`, so a range's length read has a type wherever its elements do | L3 |
 | `slot_outside` | a subscript outside the measure `len` selects no slot, and that lookup reads only what the measure reads, so the offsets below the length are all a widened position can select. A storage may have slots past `len`, which only a row names (`rowSlots`) | L3 |
 
@@ -527,8 +528,8 @@ Three assumptions that these statements share are stronger since #1205:
   in `Step.lean`, whose `execRow` puts `some v`), and an operand that holds no
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
-  acts gives it for a row's writes (#2153, #2154, #2025), and the steps about a call
-  for theirs (#2063, #1995).
+  acts gives it for a row's writes (#2181, #2182, #2154, #2025), and the steps about a call
+  for theirs (#2180, #1995).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
@@ -2377,9 +2378,9 @@ every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
-(#1993 and #2063, open), and one a row makes in place, of an operation table's
+(#1993 and #2180, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #2010, #2025, #2026, #2161, #2153 and #2154) gives only the evaluation of the call's
+its parts are #2010, #2025, #2026, #2161, #2181, #2182 and #2154) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -3128,7 +3129,7 @@ none yet.
 **What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
 of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1993 and #2063, open):
+`EntriesAndReturns` (#1993 and #2180, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,

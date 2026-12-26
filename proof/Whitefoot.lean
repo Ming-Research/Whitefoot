@@ -1442,6 +1442,7 @@ import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later
+import Whitefoot.DescribeProof.Formed.Entered
 import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Released
 import Whitefoot.DescribeProof.Formed.Order
@@ -1454,13 +1455,18 @@ import Whitefoot.DescribeProof.Expressions.UpdateKept
 import Whitefoot.DescribeProof.Expressions.ReadsValid
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Expressions.RowReads
+import Whitefoot.DescribeProof.Expressions.Walking
 import Whitefoot.DescribeProof.Expressions.Evaluated
 import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.Expressions.Atoms
+import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
+import Whitefoot.DescribeProof.StartEdges
+import Whitefoot.DescribeProof.TakenFrom
+import Whitefoot.DescribeProof.StartsPrecede
 import Whitefoot.DescribeProof.RootTypes.Kept
 import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.DescribeProof.RootTypes.Code

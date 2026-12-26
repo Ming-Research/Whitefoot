@@ -26,17 +26,18 @@ sites meet two for every source: that they separate as OWN-7's judgment does, or
 where the two accesses are never both made (`siteCode_separatesAsOwn7`), and the
 one about the parts of a window that a call moves (`siteCode_widenedApart`),
 since the places below two parameters that this reading answers apart
-(`rowSeparates`) name no such part. Of the
-third, `LaunchFactsHold`, what is left is that the derivation's answers are true,
-that two accesses answered never both made are not both made and that two
-offsets of one key are one number (`SiteAnswersHold`), that the places the row
-keeps apart are apart (`SiteParametersApart`) and that the references are well
-formed (`SiteReferencesHold`).
+(`rowSeparates`) name no such part. Of the third, `LaunchFactsHold`, what is
+left is that the derivation's answers are true, that two accesses answered never
+both made are not both made and that two offsets that are one value have one
+number (`SiteAnswersHold`), that the places the row keeps apart are apart
+(`SiteParametersApart`) and that the references are well formed
+(`SiteReferencesHold`).
 
-A place of this reading selects by its root and its offsets alone
-(`concretize_plain`): a container the member itself writes keeps the slots its
-offsets name, so the element an access reaches is the one the launch's store
-names (`concretize_kept`, `withSteps_element`).
+A place of this reading selects by its root and its offsets alone, one through
+ranges too (`concretize_kept`): a container the member itself writes keeps the
+slots its offsets name. Of a place with no range the path is named besides
+(`concretize_plain`), so the element an access reaches is the one the launch's
+store names (`withSteps_element`).
 -/
 
 namespace Kernel
@@ -389,14 +390,14 @@ theorem siteCode_widenedApart (c : SiteCode) (env : Env) :
 
 /-- Each answer the derivation gives about two places of two members of a
 launched site is true of the values the two members read, two of their offsets
-with one key (`SiteOffset.key`) have one number, and two accesses that both
-members make are not answered never both made. The first is the soundness
-of the derivation (#2088) at the state of the launch with that of each member
-where it makes its access (`pairMerged`), which the runs of the symbolic code
-describe (#1881); the third is the same of a relation no state makes true, since
-each of the two runs stands where its access is made (`SiteValue`); and the second is what those states
-say of the values of [STATE-3] that a key names; `SiteValue.same` proves it of
-an offset the launch itself gives. -/
+that are one value (`sameOffsets`) have one number, and two accesses that both
+members make are not answered never both made. The first is the soundness of the
+derivation (#2088) at the state of the launch with that of each member where it
+makes its access (`pairMerged`), which the runs of the symbolic code describe
+(#1881). The third is the same of a relation no state makes true, since each of
+the two runs stands where its access is made (`SiteValue`). The second is what
+those states say of values that [STATE-3] makes one; `SiteValue.same` proves it
+of an offset the launch itself gives. -/
 def SiteAnswersHold (c : SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
     (siteReading c env).Compared c.judges m₀ f p q ask l l' v v' →

@@ -26,9 +26,9 @@ is nothing to be apart (`neverBoth`): two iterations that write one place each
 under its own condition may be told apart by the conditions alone [PAR-1].
 
 Steps below two ranges are compared only where the ranges are one [OWN-7], that
-is where their ends are values that [STATE-3] makes one with no proof. Each end
-has a key for that (`valueKey`), and two offsets of one key have one symbol
-(`sameOffsets`).
+is where their ends are values that [STATE-3] makes one with no proof. Each
+value gets a number for that (`valueNumber`), and two offsets of one number have
+one symbol (`sameOffsets`).
 
 `separate` is OWN-7's `judgeLoc` with these answers, or that the two accesses are
 never both made, so that the premise of part L12's race statement that says so
@@ -98,6 +98,11 @@ def launch : Option (State (siteStateSetting src) × Option (String × String)) 
     | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
     | _, _ => none
   | none => none
+
+/-- Whether a name is one the launch gives both members: any its state has but
+the binder's value and version, which each iteration has its own of. -/
+def shares {σ : StateSetting} (launch : State σ × Option (String × String)) (x : String) : Bool :=
+  launch.1.has x && !(launch.2.any fun (v, ver) => x == v || x == ver)
 
 /-- The binding that names offset `i` of a place of one of the two. -/
 def offsetName (second : Bool) (i : Nat) : String := s!"{sideTag second}offset {i}"
@@ -181,7 +186,7 @@ def products : List (String × List (String × Bool)) :=
   | some (st, some (binder, ver)) =>
     let states := s.states prm src false
     let begins := states.lookup { fn := l.f.name, pos := l.loop ++ [0, 0] }
-    let shared := fun x => st.has x && x != binder && x != ver
+    let shared := SitePair.shares (st, some (binder, ver))
     ((states.filter fun x => (SoloMember.iteration l.loop).holds l.f.name x.1).flatMap fun (_, here) =>
       here.nodes.filterMap fun n =>
         match n.kind with
@@ -258,40 +263,67 @@ def sitePairOf (src : Source) (p q : SitePlace) : Option SitePair :=
 
 /-! ## Offsets that are one value -/
 
-/-- What makes a value of a state the one it is, for [STATE-3]: a literal; one
-row's result at operands, in either order where the row takes them so; the
-read of a version the launch has along one path; or a value the launch has
-(`shared`). Two values with one key are one value, with no proof. It is
-none of a value that each member has its own of, as a binder and what a join
-gives are, and of one made of such a value. Each part begins with its kind and the number of what
-follows, so that no two values have one key by their spelling. -/
-def valueKey {σ : StateSetting} (shared : String → Bool) (here : State σ) : Nat → String → Option (List String)
-  | 0, _ => none
-  | fuel + 1, x =>
-    let x := here.canon x
-    let known := if shared x then some ["launch", x] else none
-    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
-    match kind with
-    | some (.val (.lit (.int bits signed n))) => some ["literal", toString bits, toString signed, toString n]
-    | some (.val (.row r args)) =>
-      (args.mapM (valueKey shared here fuel)).map fun ks =>
-        let ks := if σ.commutes r then ks.mergeSort fun a b => a == b || decide (a < b) else ks
-        "row" :: r :: toString ks.length :: ks.flatten
-    | some (.val (.read ver path)) =>
-      if !shared ver then known
-      else
-        let step : SStep → Option (List String) := fun
-          | .field f => some ["field", f]
-          | .payload v f => some ["payload", v, f]
-          | .index i => (valueKey shared here fuel i).map ("index" :: ·)
-        (path.mapM step).map fun ks => "read" :: ver :: toString ks.length :: ks.flatten
-    | _ => known
+/-- What a numbering of values has so far: the number, if one, of each value of
+the state read now, and what makes each numbered value the one it is, by its
+number. That speaks of other values by their numbers, so it stays as short as
+what is written. -/
+structure Numbering where
+  known : List (String × Option Nat) := []
+  made : List (List String) := []
 
-/-- What the launch of a site gives each member, with the binder's value and
-version left out, which each iteration has its own of. -/
+/-- The number of the values that `made` describes: the one it has, or the
+next. -/
+def numberOf (made : List String) : StateM Numbering (Option Nat) :=
+  modifyGet fun s =>
+    match s.made.idxOf? made with
+    | some n => (some n, s)
+    | none => (some s.made.length, { s with made := s.made ++ [made] })
+
+/-- The number of a value of a state, which each value of another member that is
+one with it has too, with no proof [STATE-3]: a literal, one row's result at
+numbered operands, in either order where the row takes them so, the read of a
+version the launch has along a numbered path, or a value the launch has
+(`shared`). A value that each member has its own of, as a binder and what a join
+gives are, has none, nor has one made of such a value. The launch may have two
+results of one row at two literals that are equal, so what a value is made of
+comes before the launch's name for it. Each value is gone through once, however
+many others it is an operand of. -/
+def valueNumber {σ : StateSetting} (shared : String → Bool) (here : State σ) :
+    Nat → String → StateM Numbering (Option Nat)
+  | 0, _ => pure none
+  | fuel + 1, x => do
+    let x := here.canon x
+    if let some known := (← get).known.lookup x then return known
+    let given : StateM Numbering (Option Nat) := if shared x then numberOf ["launch", x] else pure none
+    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
+    let found ← match kind with
+      | some (.val (.lit (.int bits signed n))) =>
+        numberOf ["literal", toString bits, toString signed, toString n]
+      | some (.val (.row r args)) => do
+        let ks ← args.mapM (valueNumber shared here fuel)
+        match ks.mapM id with
+        | some ns =>
+          let ns := if σ.commutes r then ns.mergeSort fun a b => decide (a ≤ b) else ns
+          numberOf ("row" :: r :: ns.map toString)
+        | none => given
+      | some (.val (.read ver path)) => do
+        let step : SStep → StateM Numbering (Option (List String)) := fun
+          | .field f => pure (some ["field", f])
+          | .payload v f => pure (some ["payload", v, f])
+          | .index i => do
+            let k ← valueNumber shared here fuel i
+            return k.map fun n => ["index", toString n]
+        let steps ← path.mapM step
+        match steps.mapM id with
+        | some ks => if shared ver then numberOf ("read" :: ver :: ks.flatten) else given
+        | none => given
+      | _ => given
+    modify fun s => { s with known := (x, found) :: s.known }
+    return found
+
+/-- What the launch of a site gives each member (`SitePair.shares`). -/
 def SitePair.sharedAt (prm : RowParams) (src : Source) (s : SitePair) : Option (String → Bool) :=
-  (s.launch prm src).map fun (launch, binder) x =>
-    launch.has x && !(binder.any fun (v, ver) => x == v || x == ver)
+  (s.launch prm src).map SitePair.shares
 
 /-- What the launch gives the member a place is of (`SitePair.sharedAt`), and
 the states of that member's points; none for a place whose offsets are all
@@ -313,16 +345,15 @@ def SiteOffset.valueWith {A : Type} {σ : StateSetting} (states : Option ((Strin
   let here ← states.lookup { fn := p.fn, pos := at_ }
   return f shared here (here.nodes.length + 1) (← o.value? p.fn states)
 
-/-- The key of an offset of a place (`valueKey`). -/
-def SiteOffset.key {σ : StateSetting} (states : Option ((String → Bool) × List (SPt × State σ))) (p : SitePlace)
-    (o : SiteOffset) : Option (List String) :=
-  match o with
-  | .lit n => some ["literal", toString 64, toString false, toString (n : Int)]
-  | _ => (o.valueWith states p valueKey).join
-
-/-- The keys of the offsets of a place. -/
-def SitePlace.keys (prm : RowParams) (src : Source) (p : SitePlace) : List (Option (List String)) :=
-  p.offsets.map (SiteOffset.key (p.states prm src) p)
+/-- The number of each offset of a place (`valueNumber`), each in the state it is
+evaluated in. -/
+def SitePlace.numbers (prm : RowParams) (src : Source) (p : SitePlace) : StateM Numbering (List (Option Nat)) :=
+  let states := p.states prm src
+  p.offsets.mapM fun
+    | .lit n => numberOf ["literal", toString 64, toString false, toString (n : Int)]
+    | o => do
+      modify fun s => { s with known := [] }
+      (o.valueWith states p valueNumber).getD (pure none)
 
 /-- Whether a place goes through a range. -/
 def SitePlace.ranged (p : SitePlace) : Bool := p.place.steps.any selectsRun
@@ -332,8 +363,11 @@ one that is the same value, if one is. It is read only of two places through
 ranges: at any other step OWN-7's judgment separates nothing by it. -/
 def sameOffsets (prm : RowParams) (src : Source) (p q : SitePlace) : List (Option Nat) :=
   if p.ranged && q.ranged then
-    let keys := p.keys prm src
-    (q.keys prm src).map fun key => key.bind fun k => keys.findIdx? (· == some k)
+    let both : StateM Numbering (List (Option Nat) × List (Option Nat)) := do
+      let ps ← p.numbers prm src
+      return (ps, ← q.numbers prm src)
+    let (ps, qs) := Id.run (StateT.run' both {})
+    qs.map fun k => k.bind fun n => ps.findIdx? (· == some n)
   else []
 
 /-- A state with each offset of a place named (`SitePair.offsetName`), or none
