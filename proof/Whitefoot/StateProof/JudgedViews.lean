@@ -14,7 +14,7 @@ at an arrival the state covers and operands that hold values of their types:
 - of a subscript of a run and of a run's endpoints, the comparison asked, of
   the elements the reference holds (`asked_length`, `asked_two`);
 - of a call and of a type invariant, that the obligations hold in the frame of
-  the view (`callArgView_views`, `carried_holds`).
+  the view (`required_holds`, `carried_holds`).
 -/
 
 namespace Kernel
