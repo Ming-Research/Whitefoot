@@ -280,6 +280,76 @@ theorem windows_slot_admitted (shown : List RowRegion) (ty : (windows shown).Ty)
 
 end LengthBesideElement
 
+/-! ## A length beside a segment
+
+`rows` reads a segment through `a`, and a call writes the count of segments
+through `b`. In the store the segment's slots are told by the boundaries, and
+the count says only whether the segment is there. -/
+namespace LengthBesideSegment
+
+open RelProbe StateProbe StateCounter
+
+def segment : RowRegion := { path := [], selection := .segment "i" }
+
+/-- The integer a word holds. -/
+def number : Option Owned → Option Int
+  | some (.int _ _ z) => some z
+  | _ => none
+
+/-- Where segment `z` begins and ends among the elements, by the ends of the
+first and the second. -/
+def bounds (first second : Option Owned) (z : Int) : Option (Int × Int) :=
+  if z = 0 then (number first).map (0, ·)
+  else if z = 1 then (number first).bind fun lo => (number second).map (lo, ·)
+  else none
+
+/-- The slots of segment `z`: word 0 counts the segments, words 1 and 2 are the
+ends of the two there may be, and the elements lie after them. -/
+def segmentSlots (w : Owned) (z : Int) : Option (List Nat) :=
+  if lengthAdmits (w.at? [0]) z then
+    (bounds (w.at? [1]) (w.at? [2]) z).map fun (lo, hi) => (List.range' lo.toNat (hi - lo).toNat).map (· + 3)
+  else none
+
+def segments : StateSetting :=
+  { IndexSupport.layout with
+    rowPaths := fun _ x => if x == "a" then [segment] else []
+    rowWrites := fun _ => []
+    layoutSupport := fun _ _ _ => [[1], [2]]
+    rowSlots := fun _ w sel idx => match sel with
+      | .segment x => (idx x).bind (segmentSlots w)
+      | _ => none }
+
+def storage : T := T.arr u64
+
+def sig : EntrySig segments :=
+  { fn := "rows", params := [("a", T.ref storage, true), ("b", T.ref storage, true), ("i", u64, false)],
+    ctx := { params := [("a", T.ref storage), ("b", T.ref storage), ("i", u64)] },
+    contract := { params := ["a", "b", "i"], result := "out", requires := [], ensures := [] } }
+
+/-- `rows` entered at the segment `i` of two, of one element and of two. -/
+def entered (i : Int) : ArrivalAt segments :=
+  let s := storeOf [("w", .owned (projV [2, 1, 3, 5, 6, 7])), ("a", .ref (pl "w")), ("b", .ref (pl "w")), ("i", o i)]
+  { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
+    place := fun r => some (pl (if r == "a^" || r == "b^" then "w" else r)) }
+
+/-- The arrival at which the storage counts `n` segments. -/
+def counting (i n : Int) : ArrivalAt segments :=
+  { entered i with store := (entered i).store.setRoot (rootOf "w") (some (.owned (projV [n, 1, 3, 5, 6, 7]))) }
+
+def body : State segments := entryRoots segments sig
+
+/-- Whether a call's write of word `k` through `b` is apart from the segment `a`
+shows. -/
+def apart (i : Int) (k : Nat) : Bool := placeApart body (entered i) "b^" ((pl "w").below [k]) (atCall := true)
+
+/-- Whether the segment is found where it was after a call that leaves `n`. -/
+def found (i n : Int) : Bool := lookupsKept body (entered i) (counting i n) [("b^", (pl "w").below [0])]
+
+#guard !apart 1 0
+#guard found 1 1
+
+end LengthBesideSegment
+
 /-! ## A step's own write beside a lookup
 
 `put` has the row `reads(a[i]), writes(b[j])` and is entered with one window of

@@ -81,20 +81,54 @@ def unmet {σ : StateSetting} {T K : Type} [ContractReads K] [DecidableEq σ.Ty]
   (if ((readFn d).refParams.all fun x =>
       samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true then [] else ["contract"])
 
-local instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty :=
+/-- The regions a function's row reads and writes, each with its parameter. -/
+structure Rows where
+  reads : List (String × RowRegion) := []
+  writes : List (String × RowRegion) := []
+
+/-- The setting of a source's types with these rows of the one function judged,
+or with the rows the fixture reads of the text, which name no part of a window,
+page, segment or run. -/
+def atRows (d : TypeDecls) (rows : Option Rows) : StateSetting :=
+  { sourceStateSettingOf d with
+    rowPaths := match rows with
+      | some r => fun _ x => (r.reads.filter (·.1 == x)).map (·.2)
+      | none => (sourceStateSettingOf d).rowPaths
+    rowWrites := match rows with
+      | some r => fun _ => r.writes
+      | none => (sourceStateSettingOf d).rowWrites }
+
+local instance (d : TypeDecls) (rows : Option Rows) : DecidableEq (atRows d rows).Ty :=
   inferInstanceAs (DecidableEq Whitefoot.Ty)
+
+/-- What the fixture reads of a source, in the setting with these rows. -/
+def paramsAt {d : TypeDecls} (rows : Option Rows) (sp : SourceStateParams (sourceStateSettingOf d)) :
+    SourceStateParams (atRows d rows) :=
+  { entry := fun f => (sp.entry f).map fun e =>
+      { fn := e.fn, params := e.params, contract := e.contract, ctx := e.ctx, ranges := e.ranges }
+    declared := fun x => (sp.declared x).map fun f =>
+      { params := f.params, contract := f.contract, resultTy := f.resultTy, ctx := f.ctx }
+    litTy := sp.litTy
+    exprTy := sp.exprTy
+    refOf := sp.refOf
+    stateOf := sp.stateOf
+    headerInvariants := sp.headerInvariants
+    localInvariant := sp.localInvariant
+    rowReading := fun _ _ _ => none }
 
 /-- What a boundary of the function `name` of a program does not meet, and
 whether `callReading` refuses the program with the boundary: none where the
 text does not read. `carried` gives the types' invariants, which the fixture's
-reading of a tree leaves out. -/
+reading of a tree leaves out, and `rows` the regions of the function's row
+where that reading does not tell them. -/
 def judged {T K : Type} [ContractReads K] (text name : String) (tyOf : T → Whitefoot.Ty) (b : Boundary T K)
-    (carried : List (Whitefoot.Ty × String × Stated) := []) : Option (List String × Bool) :=
+    (carried : List (Whitefoot.Ty × String × Stated) := []) (rows : Option Rows := none) :
+    Option (List String × Bool) :=
   (DeclaredPlaces.treeOf text).bind fun tree =>
     let decls := { typeDeclsOf tree with invariants := carried }
     let src := readSource tree
-    let sp := sourceParams src (fnInfos tree src decls) decls
-    let toSetting : T → (sourceStateSettingOf decls).Ty := tyOf
+    let sp := paramsAt rows (sourceParams src (fnInfos tree src decls) decls)
+    let toSetting : T → (atRows decls rows).Ty := tyOf
     (src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name).bind fun d =>
       (sp.entry (readFn d)).map fun sig =>
         let one : Source := { src with decls := [d], fns := [readFn d] }
@@ -157,6 +191,36 @@ def given : List RelClause := [promise (under (.deref (.name "g")))]
     some (["contract"], false)
 -- The clauses the declaration writes alone: no invariant's read is there.
 #guard judged text "lower" id (lower [requirement (below (.name "i"))] []) carried == some (["contract"], false)
+
+/-! ### The kinds of an entry's steps
+
+One spelling writes a field, a measure and a part of a window, and one an
+element and a segment. The row of `part` names the last element of a window
+through `a`. The setting gives that region, and a boundary that takes the step
+for a field leaves the part out of EFF-5's comparison. -/
+
+/-- A function whose row is `row`, over two windows and two positions. -/
+def rowText (row : String) : String := DeclaredPlaces.program
+  ("fn part(a: &Array<u64, 4>, b: &Array<u64, 4>, i: u64, j: u64) -> made: u64 " ++ row ++
+    " {\n  return 1_u64;\n}\n\n") []
+
+/-- The boundary of that function with these entries. -/
+def parted (reads : List (String × List RStep)) (writes : List (String × List RStep) := []) :
+    Boundary Whitefoot.Ty RelClause :=
+  { params := [⟨"a", .ref, .array .u64 4⟩, ⟨"b", .ref, .array .u64 4⟩, ⟨"i", .owned, .int .u64⟩, ⟨"j", .owned, .int .u64⟩],
+    results := [.int .u64],
+    row := (reads.map fun (x, steps) => ⟨.reads, x, steps⟩) ++ writes.map fun (x, steps) => ⟨.writes, x, steps⟩,
+    waits := false, requires := [], ensures := [], supplied := false }
+
+/-- The region `sel` of a referent. -/
+def region (sel : SRowSelection) : RowRegion := { path := [], selection := sel }
+
+def lastRows : Rows := { reads := [("a", region (.window "last")), ("a", region (.measure "len"))] }
+
+#guard judged (rowText "reads(a.last), reads(a.len)") "part" id
+  (parted [("a", [.part .last]), ("a", [.measure "len"])]) [] lastRows == some ([], true)
+#guard judged (rowText "reads(a.last), reads(a.len)") "part" id
+  (parted [("a", [.field "last"]), ("a", [.measure "len"])]) [] lastRows == some ([], true)
 
 end Altered
 
