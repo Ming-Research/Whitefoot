@@ -248,7 +248,7 @@
 {"cell": "path/segments/shrink/segment-range/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-user-pop-through-segment-range"], "accept": ["ref2-pos-before-segments-shrink-through-segment-range"]}
 {"cell": "path/segments/write/all/segment", "refuse": ["ref2-neg-segments-element-through-segment-after-a-write-through-all"], "accept": ["ref2-pos-before-segments-write-through-all"]}
 {"cell": "path/segments/write/all/segment-range", "refuse": ["ref2-neg-segments-element-through-segment-range-after-a-write-through-all"], "accept": ["ref2-pos-before-segments-write-through-all"]}
-{"cell": "path/segments/write/all/all", "refuse": ["ref2-neg-segments-element-through-all-after-a-write-through-all"], "accept": ["ref2-pos-before-segments-write-through-all"]}
+{"cell": "path/segments/write/all/all", "refuse": ["ref2-neg-segments-element-through-all-after-a-write-through-all", "ref2-neg-box-through-all-after-its-element-replaced-through-another-formation", "ref2-neg-box-through-all-after-an-unknown-element-replaced-through-another-formation"], "accept": ["ref2-pos-before-segments-write-through-all", "ref2-pos-before-writes-beside-two-formations-of-all"]}
 {"cell": "path/segments/write/all/all-range", "refuse": ["ref2-neg-segments-element-through-all-range-after-a-write-through-all"], "accept": ["ref2-pos-before-segments-write-through-all"]}
 {"cell": "path/segments/write/all-range/segment", "refuse": ["ref2-neg-segments-element-through-segment-after-a-write-through-all-range"], "accept": ["ref2-pos-before-segments-write-through-all-range"]}
 {"cell": "path/segments/write/all-range/segment-range", "refuse": ["ref2-neg-segments-element-through-segment-range-after-a-write-through-all-range"], "accept": ["ref2-pos-before-segments-write-through-all-range"]}
@@ -301,7 +301,7 @@
 {"cell": "step/range/write/above", "refuse": ["ref2-neg-range-after-its-container-is-written"], "accept": ["ref2-pos-before-step-writes"]}
 {"cell": "step/page/write/above", "refuse": ["ref2-neg-page-after-its-container-is-written"], "accept": ["ref2-pos-before-step-writes"]}
 {"cell": "step/segment/write/above", "refuse": ["ref2-neg-segment-after-its-container-is-written"], "accept": ["ref2-pos-before-step-writes"]}
-{"cell": "step/all/write/above", "refuse": ["ref2-neg-all-after-its-container-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/all/write/above", "refuse": ["ref2-neg-all-after-its-container-is-written", "ref2-neg-all-after-its-container-is-written-and-all-is-formed-again"], "accept": ["ref2-pos-before-step-writes", "ref2-pos-before-writes-beside-two-formations-of-all"]}
 {"cell": "step/key/write/above", "refuse": ["ref2-neg-entry-after-its-map-is-cleared"], "accept": ["ref2-pos-before-step-writes"]}
 {"cell": "step/entries/write/above", "refuse": ["ref2-neg-entries-after-their-map-is-cleared"], "accept": ["ref2-pos-before-step-writes"]}
 {"cell": "step/state/write/above", "refuse": ["share-neg-state-written-whole-stale-reference"], "accept": ["ref2-pos-before-step-writes"]}
