@@ -13,32 +13,36 @@ import Whitefoot.ConcurrencyProof.StepReasons
 
 namespace Kernel
 
-theorem rowTakesActs_of_parts (references : ReferencesSelect) (writes : WritesTakeActs)
+theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) (writes : WritesTakeActs)
     (expressions : ExpressionsTakeActs) (started : StartedCallsPrecede) (parts : HeaderPartsFollow)
     (forms : FormsTakeActs) : RowTakesActs := by
   intro covered formed typed others R w permits src env h free m prior so
+  have ways := ways covered formed typed
   exact {
     toFormsTake :=
-      forms covered formed typed references writes expressions others started parts R w permits src env h free m prior so
-    calls := (expressions covered formed typed references writes others R w permits src env h free m prior so).calls }
+      forms covered formed typed ways references writes expressions others started parts R w permits src env h free m
+        prior so
+    calls :=
+      (expressions covered formed typed ways references writes others R w permits src env h free m prior so).calls }
 
 theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
-    (joins : JoinsAndHeaders) (references : ReferencesSelect) (calls : CallsKeepReads)
-    (roots : InvariantRootsLive) (invariants : InvariantsReadThere) (returns : ReturnsReadThere) :
-    ClauseReadsAvailable := by
+    (joins : JoinsAndHeaders) (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
+    (calls : CallsKeepReads) (roots : InvariantRootsLive) (invariants : InvariantsReadThere)
+    (returns : ReturnsReadThere) : ClauseReadsAvailable := by
   intro covered formed R w permits src env h free m prior so
   exact {
     toEntryReads := ⟨fun _ _ _ _ _ here formed same meets _ =>
       ClauseReads.reads_at_entry h.reads h.laws so.execution (h.ownership.counted free) here formed same meets⟩
     toReturnReads := returns covered formed typed others rows R w permits src env h free m prior so
     toInvariantReads :=
-      invariants covered formed typed others rows joins references calls roots R w permits src env h free m prior so }
+      invariants covered formed typed others rows joins (ways covered formed typed) references referents calls roots R w
+        permits src env h free m prior so }
 
 /-- Each step is of the group of its row's point, and a stop for an
 operation's domain is a row's or a guard's (`StepReasons.stop_operations`). -/
 theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : TakingFormsReachEdges)
     (sharing : SharingFormsReachEdges) (returning : ReturningFormsReachEdges) : FormsReachEdges := by
-  intro covered formed typed references writes expressions others R w permits src env h free m prior so
+  intro covered formed typed ways references writes expressions others R w permits src env h free m prior so
   have each : ∀ group, GroupTakesEdges group R src env m prior := fun group => by
     have of : GroupReachesEdges group := by
       cases group
@@ -46,7 +50,7 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
       · exact taking
       · exact sharing
       · exact returning
-    exact of covered formed typed references writes expressions others R w permits src env h free m prior so
+    exact of covered formed typed ways references writes expressions others R w permits src env h free m prior so
   exact {
     goes := fun described s f ready => (each _).goes described s f ready rfl
     enters := (each .sharing).enters rfl
@@ -58,11 +62,13 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
       · exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
-  intro covered formed typed references writes expressions others started parts R w permits src env h free m prior so
-  have step := steps covered formed typed references writes expressions others R w permits src env h free m prior so
+  intro covered formed typed ways references writes expressions others started parts R w permits src env h free m prior
+    so
+  have step :=
+    steps covered formed typed ways references writes expressions others R w permits src env h free m prior so
   exact {
-    arrives := arrivals covered formed typed references writes expressions others started parts steps R w permits src env
-      h free m prior so
+    arrives := arrivals covered formed typed ways references writes expressions others started parts steps R w permits
+      src env h free m prior so
     ends := step.ends
     stops := step.stops }
 

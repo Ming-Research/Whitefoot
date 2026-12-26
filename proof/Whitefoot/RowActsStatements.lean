@@ -11,7 +11,7 @@ proved.
 
 - `ExpressionsTakeActs`: one walk, from an arrival part of the way along an edge
   (#2153), and the walk of a call's arguments (#2154).
-- `ReferencesSelect` (`DescribeStatements.lean`, #2096): one reference.
+- `ReferencesSelect` (`DescribeStatements.lean`, #2161): one reference.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
   versions still follow the store after an act that changes it.
 - `FormsTakeActs`: each form of a statement, from those before it. It is cut
@@ -455,14 +455,15 @@ structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine S
   follows : ∀ s f, Ready m s f → ∀ act, act.changesStore = true → FollowsAfter R src m prior s f act
 
 def WritesTakeActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → ReferencesSelect → OthersAndAtomic → EveryDescribed WritesTake
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → OthersAndAtomic →
+    EveryDescribed WritesTake
 
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
 root's version, which is the source's (`SourceRootsTyped`). -/
 def ExpressionsTakeActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → OthersAndAtomic →
-    EveryDescribed ExpressionsTake
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    WritesTakeActs → OthersAndAtomic → EveryDescribed ExpressionsTake
 
 /-! ## The forms of a statement -/
 
@@ -769,8 +770,8 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
 /-- What every group is proved from: the parts of `RowTakesActs` before the
 forms. -/
 def GroupReachesEdges (group : RowGroup) : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → EveryDescribed (GroupTakesEdges group)
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed (GroupTakesEdges group)
 
 /-- The jumps, and the statements of one expression that enters no function
 and makes no object (#2025). -/
@@ -802,8 +803,8 @@ the arrival has the complete values the row can read at a walk
 does not change it (`FollowsAfter`). The four groups of forms give it
 (`formsReachEdges_of_groups`). -/
 def FormsReachEdges : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → EveryDescribed StepsTakeEdges
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed StepsTakeEdges
 
 /-- From the step that executed a row to the strand's next arrival, the
 releases it owes, its wait and the steps of other sources leave what its edge's
@@ -814,13 +815,15 @@ that the loop writes in part follows the store by `HeaderPartsFollow`. There too
 arguments of a call started before the loop stand for what they did, since the
 start precedes the loop's entry (`StartedCallsPrecede`). -/
 def EdgesReachArrivals : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow → FormsReachEdges → EveryDescribed ArrivalsReached
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow →
+    FormsReachEdges → EveryDescribed ArrivalsReached
 
 /-- Each form of a statement's row takes the acts of its edge, to its next
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow → EveryDescribed FormsTake
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow →
+    EveryDescribed FormsTake
 
 end Kernel
