@@ -178,6 +178,7 @@ import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
+import Whitefoot.StateProof.Header.Differs
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
@@ -1427,6 +1428,7 @@ import Whitefoot.DescribeProof.SiteTargets
 import Whitefoot.DescribeProof.SiteOnward
 import Whitefoot.DescribeProof.SiteReturns
 import Whitefoot.DescribeProof.AlikeContents
+import Whitefoot.DescribeProof.AlikeOverlay
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
