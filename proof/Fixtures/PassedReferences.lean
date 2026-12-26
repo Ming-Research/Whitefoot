@@ -1,0 +1,274 @@
+import Fixtures.OwnershipCases
+import Fixtures.TakenParts
+import Fixtures.TemporaryBases
+
+/-!
+# The references a call passes, along real runs
+
+`RowsPassArguments` (`Whitefoot/EntryReturnStatements.lean`) says of each
+reference a call passes that it is live where the arguments have been evaluated
+(`LiveReference`), that what it refers to is of its parameter's type in the
+store the call's row leaves (`captureTyped`), and that this is what was there
+when the arguments had been evaluated. Here the acts that evaluate the arguments
+of every call a program's run makes are taken one by one, and each clause is
+decided of each reference passed. The two ways a reference is live are told
+apart: a reference read from a variable is one a valid binding holds, and one the
+statement forms is live by the act that made it alone.
+
+A program is run as it is written, whatever acceptance says of it. The last part
+has the programs chapter 7 refuses.
+-/
+
+namespace PassedReferences
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
+
+/-! ## The clauses -/
+
+/-- An act that was taken, with the state, the arrival and the valuation before
+it. -/
+structure Taken (σ : StateSetting) where
+  st : State σ
+  a : ArrivalAt σ
+  v : SValuation
+  act : Act σ
+
+/-- The acts taken one after another, and what they lead to. -/
+def takeAll {σ : StateSetting} [DecidableEq σ.Ty] (history : HistoryOf σ) (later : SValuation) :
+    State σ → List (Act σ) → ArrivalAt σ → SValuation → Option (List (Taken σ) × State σ × ArrivalAt σ × SValuation)
+  | st, [], a, v => some ([], st, a, v)
+  | st, act :: acts, a, v => do
+    let (b, w) ← TemporaryBases.takeOne history later st act a v
+    let (steps, last) ← takeAll history later (st.perform act) acts b w
+    return (⟨st, a, v, act⟩ :: steps, last)
+
+/-- The reference an act starts from: that of a run, or of a part. -/
+def startsFrom {σ : StateSetting} : Act σ → Option String
+  | .refPart _ ref .. => some ref
+  | act => act.parentRun?
+
+/-- `LiveReference.made`, of a value that holds `h`: one of the acts gave it its
+name and none since ends it. What that act starts from is live there, held or
+made in turn. -/
+def madeB {σ : StateSetting} [DecidableEq σ.Ty] : Nat → List (Taken σ) → String → Held → Bool
+  | 0, _, _, _ => false
+  | n + 1, steps, x, h =>
+    (List.range steps.length).any fun i => (steps[i]?).any fun s =>
+      !s.st.has x && (s.st.perform s.act).has x && s.act.givesReference &&
+        ((steps.drop (i + 1)).all fun later => !(later.act.ends later.st later.v later.a).any h.endedBy) &&
+        (startsFrom s.act).all fun parent => heldReferenceValid s.st s.a s.v parent ||
+          (contentIn (evalAll σ s.v s.st) (s.st.canon parent)).any (madeB n (steps.take i) (s.st.canon parent))
+
+/-- What is found of a reference a call passes. -/
+structure Found where
+  param : String
+  /-- A valid binding holds it. -/
+  held : Bool
+  /-- An act of the statement made it, and none since ended it. -/
+  made : Bool
+  /-- What it refers to is of the parameter's type, in the mode of the entry. -/
+  typed : Bool
+  /-- What it refers to is what was there after the arguments. -/
+  same : Bool
+  /-- The call passes it under the parameter's name. -/
+  passed : Bool
+  deriving BEq, Repr
+
+/-- Changes a control makes: to the mode the entry reads a parameter in, and to
+what the row's store has at a place. -/
+structure Change where
+  mode : Option RangeMode → Option RangeMode := id
+  store : Option Held → Option Held := id
+
+/-- What is found of the references each call of a program's run passes, by the
+function called. -/
+def passed (prm : RowParams) (text : String) (change : Change := {}) : Except String (List (String × List Found)) := do
+  let r ← followRun prm text
+  let code : SourceCode := { source := r.src, params := prm }
+  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
+      show Except String (List (String × List Found)) from do
+    let some f := atPoint k.prev | return []
+    let some (_, before, info) := r.sym.owedCalls.find? (·.1 == SPt.of f.point) | return []
+    let some strand := k.prev.strand? [] | return []
+    let .ok store _ (.call _ args _ _) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | return []
+    let st ← r.stateOf f
+    let at_ := s!"{f.point.fn} {f.point.pos} {f.point.phase}"
+    let some (k', g) := (r.carries.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
+      (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | .error s!"{at_} does not go on"
+    let some (steps, now, b, w) := takeAll recorded (r.value k' g) st before (r.read k f) (r.value k f)
+      | let first := (List.range before.length).find? fun n =>
+          (takeAll recorded (r.value k' g) st (before.take (n + 1)) (r.read k f) (r.value k f)).isNone
+        .error s!"{at_}: act {first} of {before.length} is not taken"
+    let ranges := (((r.src.fn? info.callee).bind r.params.entry).map (·.ranges)).getD []
+    let each ← info.refs.mapM fun ((x, ref) : String × String) => show Except String Found from do
+      let name := now.canon ref
+      let some h := contentIn (evalAll _ w now) name | .error s!"{at_}: {x} has no value"
+      let some rty := (now.tyOf name).bind (tracedOf r.d).referent | .error s!"{at_}: {x} is no reference"
+      let base := match h with
+        | .ref p _ => some p
+        | .range p _ _ => some p.toPlace
+        | .owned _ => none
+      return {
+        param := x
+        held := heldReferenceValid now b w ref
+        made := madeB 8 steps name h
+        typed := base.any fun q => captureTyped (tracedOf r.d) rty (change.mode (ranges.lookup x)) store q h
+        same := (heldPlaces h).all fun q => sameHeld (b.store.get? q) (change.store (store.get? q))
+        passed := args.any fun (y, u) => y == x && sameHeld (some u) (some h) }
+    return if each.isEmpty then [] else [(info.callee, each)]
+  return found.flatten
+
+/-- A reference a variable holds, and one the statement forms, of which every
+other clause holds. -/
+def held (x : String) : Found := { param := x, held := true, made := false, typed := true, same := true, passed := true }
+def made (x : String) : Found := { held x with held := false, made := true }
+
+/-- Fails the build unless what is found is `want`. -/
+def expectPassed (what : String) (want : List (String × List Found))
+    (found : Except String (List (String × List Found))) : IO Unit :=
+  expectRun what (· == want) found
+
+def here (text : String) := passed DeclaredPlaces.params text
+
+/-! ## Programs -/
+
+def seeDecl := "fn see(slot: &u64) -> made: u64 reads(slot) {\n  let n = slot^;\n  return n;\n}\n\n"
+def runDecl := "fn first(run: &[u64]) -> made: u64 pure {\n  return 4_u64;\n}\n\n"
+def takeDecl := "fn take(slot: &u64, purse: Purse) -> made: u64 reads(slot) {\n" ++
+  "  let Purse(count: c, token: t) = move purse;\n  let Token(number: n, mark: m) = move t;\n  let k = slot^;\n  return k;\n}\n\n"
+
+def pair := "  let s = Pair(left: 1_u64, right: 2_u64);"
+def cells := "  let v = array_filled::<u64, 4>(value: 1_u64);"
+
+def variable_ := program (pairDecl ++ seeDecl) [pair, "  let r = &s.left;", "  let a = see(slot: r);", "  let e = a;"]
+def temporary := program (pairDecl ++ seeDecl) [pair, "  let a = see(slot: &s.left);", "  let e = a;"]
+def below := program (pairDecl ++ seeDecl) [pair, "  let r = &s;", "  let a = see(slot: &r^.right);", "  let e = a;"]
+def run_ := program runDecl [cells, "  let a = first(run: &v[1_u64..3_u64]);", "  let e = a;"]
+def runBelow := program runDecl [cells, "  let r = &v[0_u64..3_u64];", "  let a = first(run: &r^[1_u64..2_u64]);", "  let e = a;"]
+def emptyRun := program runDecl [cells, "  let a = first(run: &v[0_u64..0_u64]);", "  let e = a;"]
+
+/-- An assignment to the place passed, which is no in-place update. -/
+def assigned := program (pairDecl ++ seeDecl) [pair, "  set s.left = see(slot: &s.left);", "  let e = s.left;"]
+
+/-- The place a variable referred to is referred to again, once the variable
+refers to another. -/
+def again := program seeDecl ["  let x = 1_u64;", "  let y = 2_u64;", "  let r = &x;", "  let d = r^;", "  set r = &y;",
+  "  let a = see(slot: &x);", "  let e = a;"]
+
+/-- A later argument moves another binding, or the one referred to. -/
+def beside (moved : String) := program (purseDecl ++ takeDecl) ["  let s = make_purse(first: 6_u64);",
+  "  let o = make_purse(first: 7_u64);", s!"  let a = take(slot: &s.count, purse: move {moved});", "  let e = a;"]
+
+def tokenDecl := "fn keep(slot: &u64, token: Token) -> made: u64 reads(slot) {\n" ++
+  "  let Token(number: n, mark: m) = move token;\n  let k = slot^;\n  return k;\n}\n\n"
+
+/-- A later argument moves a part of another binding. -/
+def partBeside := program (purseDecl ++ tokenDecl) ["  let s = make_purse(first: 6_u64);",
+  "  let o = make_purse(first: 7_u64);", "  let a = keep(slot: &s.count, token: move o.token);", "  let e = a;"]
+
+def renewDecl := "fn renew(old: Token, slot: &u64) -> made: Token reads(slot) {\n  let n = slot^;\n  return move old;\n}\n\n"
+
+/-- An in-place update takes a part of `s` beside a reference to another part of
+it, or to another binding. -/
+def updated (other : String) := program (purseDecl ++ renewDecl) ["  let s = make_purse(first: 6_u64);", "  let k = 5_u64;",
+  s!"  set s.token = renew(old: move s.token, slot: &{other});", "  let e = s.count;"]
+
+def swapDecl := "fn remake(slot: &u64, purse: Purse) -> made: Purse reads(slot) {\n  let n = slot^;\n  return move purse;\n}\n\n"
+
+/-- The result goes to the binding an argument moved. -/
+def refilled := program (purseDecl ++ swapDecl) ["  let s = make_purse(first: 6_u64);", "  let k = 5_u64;",
+  "  set s = remake(slot: &k, purse: move s);", "  let e = s.count;"]
+
+/-- A call in an atomic block, passed a reference into the object's state. -/
+def inAtomic := waiting seeDecl ["  let a = 1_u64;", "  let p = &a;", "  let cell = shared_new::<u64>(value: 3_u64);",
+  "  atomic value = &cell {", "    let b = see(slot: &value^);", "    set value^ = b;", "  }", "  let e = a;", "  let z = e;"]
+
+#eval expectPassed "a variable's reference" [("see", [held "slot"])] (here variable_)
+#eval expectPassed "a temporary reference" [("see", [made "slot"])] (here temporary)
+#eval expectPassed "a part below a reference" [("see", [made "slot"])] (here below)
+#eval expectPassed "a run" [("first", [made "run"])] (here run_)
+#eval expectPassed "a run of a run" [("first", [made "run"])] (here runBelow)
+#eval expectPassed "an empty run" [("first", [made "run"])] (here emptyRun)
+#eval expectPassed "an assignment to the place passed" [("see", [made "slot"])] (here assigned)
+#eval expectPassed "a reference formed again" [("see", [made "slot"])] (here again)
+#eval expectPassed "beside another binding's move" [("take", [made "slot"])] (here (beside "o"))
+#eval expectPassed "beside a move of another binding's part" [("keep", [made "slot"])] (here partBeside)
+#eval expectPassed "an update beside a sibling" [("renew", [made "slot"])] (here (updated "s.count"))
+#eval expectPassed "an update beside another binding" [("renew", [made "slot"])] (here (updated "k"))
+#eval expectPassed "a result for the binding moved" [("remake", [made "slot"])] (here refilled)
+#eval expectPassed "in an atomic block" [("see", [made "slot"])] (passed atomicParams inAtomic)
+
+/-! ## Controls: each clause is false where it should be -/
+
+-- The binding referred to is moved by a later argument.
+#eval expectPassed "beside its own binding's move"
+  [("take", [{ made "slot" with made := false, typed := false, same := true }])] (here (beside "s"))
+-- A reference to one place is not read as a run.
+#eval expectPassed "a place in a run's mode" [("see", [{ made "slot" with typed := false }])]
+  (passed DeclaredPlaces.params temporary { mode := fun _ => some .contiguous })
+#eval expectPassed "other contents" [("see", [{ made "slot" with same := false }])]
+  (passed DeclaredPlaces.params temporary { store := fun _ => none })
+
+/-! ## Programs chapter 7 refuses -/
+
+open OwnFixture in
+/-- `f(r: &v[0..0], x: move v)`, or with `move w`. -/
+def runBeside (moved : String) : Lowered :=
+  let two := lit (full [strct [strct [u 1], u 2], strct [strct [u 3], u 4]])
+  { prog := [{
+      locals := [("v", "Array<Outer>", .own), ("w", "Array<Outer>", .own), ("k", "u64", .own)],
+      nodes := [
+        nd [.init "v" (.leaf two)] [1],
+        nd [.init "w" (.leaf two)] [2],
+        nd [.call 1 [.ref (at_ "v" [.range "Array<Outer>" 0 0]), .own (mv (B moved))] [] (some "k") false] [3],
+        nd [.scopeExit [["v", "w", "k"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("r", "Range<Outer>", .ref), ("x", "Array<Outer>", .own)], locals := [("n", "u64", .own)],
+      result := some "u64",
+      nodes := [
+        nd [.init "n" (.leaf (lit (u 4)))] [1],
+        nd [.scopeExit [["r", "x"]]] [2],
+        nd [.ret (some (.leaf (bare (B "n")))) none] []] }],
+    facts := [(0, .le 0 0), (0, .leLen 0 (B "v"))] }
+
+open OwnFixture in
+/-- `keep(slot: &x.label, token: move y.inner)`, `y` being `x` or another. -/
+def partOf (moved : String) : Lowered :=
+  { prog := [{
+      locals := [("x", "Outer", .own), ("y", "Outer", .own), ("k", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.init "y" (.leaf (lit (strct [strct [u 1], u 2])))] [2],
+        nd [.call 1 [.ref (at_ "x" [.field 1]), .own (mv (at_ moved [.field 0]))] [] (some "k") false] [3],
+        nd [.scopeExit [["x", "y", "k"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("slot", "u64", .ref), ("token", "Inner", .own)], locals := [("n", "u64", .own)],
+      result := some "u64", row := [rowReads "slot"],
+      nodes := [
+        nd [.init "n" (.leaf (bare (via "slot")))] [1],
+        nd [.scopeExit [["slot", "token"]]] [2],
+        nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
+
+def expectRules (what : String) (low : OwnFixture.Lowered) (want : List String) : IO Unit :=
+  expectRun what (· == want) (.ok (TakenParts.rejectedBy low))
+
+#eval expectRules "an empty run beside a move of another window" (runBeside "w") []
+#eval expectRules "an empty run beside a move of its base" (runBeside "v") ["REF-2"]
+#eval expectRules "a part of another binding moved" (partOf "y") []
+#eval expectRules "a sibling moved" (partOf "x") ["REF-2"]
+-- An in-place update beside a reference to its own target.
+#eval expectRules "an update beside its target" (TakenParts.updateBeside [.field 0] []) ["REF-2"]
+-- The run of the source's form of the third, of which the row ends `s` first.
+#eval expectPassed "a sibling moved, as it runs" [] (here (program (purseDecl ++ tokenDecl)
+  ["  let s = make_purse(first: 6_u64);", "  let a = keep(slot: &s.count, token: move s.token);", "  let e = a;"]))
+
+/-! ## References to the entries of a map -/
+
+def entries := "fn glance(slots: &Entries<u8>) -> made: u64 pure {\n  return 4_u64;\n}\n\n" ++
+  "const name: Array<u8, 1> =[97_u8];\n\n"
+#eval expectPassed "entries" [("glance", [held "slots"])] (passed atomicParams (waiting entries
+  ["  let store = shared_map_new::<u8>(capacity: 1_u64);", "  let keys = key_set_new(capacity: 1_u64);",
+   "  let key = &name[0_u64..1_u64];", "  let index = key_set_insert(keys: &keys, key: key);",
+   "  atomic slots = &store[keys] {", "    let a = glance(slots: slots);", "  }"]))
+
+end PassedReferences
