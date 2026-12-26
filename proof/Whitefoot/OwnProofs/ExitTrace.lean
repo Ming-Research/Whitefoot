@@ -390,6 +390,15 @@ private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame
     cases hc
     simp only [Machine.emit, h.1, ↓reduceIte]
     exact ⟨rfl, h.2.args _ args⟩
+  case tail entry args rel =>
+    simp only [applyControl] at hc
+    split at hc
+    · cases hc
+    split at hc
+    · cases hc
+    cases hc
+    simp only [Machine.emit, h.1, ↓reduceIte]
+    exact ⟨rfl, h.2.args _ args⟩
   case ret => exact h.ret hc
   case create =>
     simp only [applyControl] at hc

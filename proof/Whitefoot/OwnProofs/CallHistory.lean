@@ -1315,11 +1315,11 @@ theorem Realized.StepFrom.rowBound {ctl : Control P}
   rw [Machine.afterRow_counts, StackOrder.frameOrigin h.1 mem f top, ids f top, ← ids g hg]
   exact StackOrder.counted h.1 mem hg
 
-/-- The number used by the call is fresh even after the row has run.
+/-- The number a call or a self-tail transfer would use is fresh even after the row has run.
 No current frame has it and no old binding can survive under it. -/
-theorem Realized.StepFrom.callFresh {entry resume : P} {args : List (String × Held)} {dests : List Place}
+theorem Realized.StepFrom.callFresh {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
-    (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
+    (hr : R.result m st f = .ok store evs ctl) :
     let a : ActId := (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts)
     a ∉ store.acts ∧ (∀ x, store.root? (.binding a x) = none) ∧
       (∀ x v, (.binding a x, v) ∉ store.roots) ∧ (∀ g ∈ st.frames, g.act ≠ a) := by
@@ -1346,6 +1346,19 @@ call begins. -/
 theorem basesOutside (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) (b : Body Ty) :
+    BasesOutside b (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args := by
+  have passed : StackOrder.ArgumentsOutside (f.origin, (m.counts f.origin).acts) args :=
+    (ExitHistory.row_landing reach run hr (StateRuns.top_frame reach run).2.1).2
+  rw [Machine.afterRow_counts]
+  intro x t _ base elems keys mem
+  exact List.all_eq_true.mp (passed _ mem elems rfl).2 base
+    (by simp [Held.support, Held.base, RefSupport.places])
+
+/-- A range the row passes to a self-tail transfer has its base outside the
+activation the transfer begins. -/
+theorem tailBasesOutside (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (hr : R.result m st f = .ok store evs (.tail entry args rel)) (b : Body Ty) :
     BasesOutside b (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args := by
   have passed : StackOrder.ArgumentsOutside (f.origin, (m.counts f.origin).acts) args :=
     (ExitHistory.row_landing reach run hr (StateRuns.top_frame reach run).2.1).2

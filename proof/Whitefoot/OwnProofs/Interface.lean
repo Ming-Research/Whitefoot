@@ -3114,6 +3114,17 @@ def CallEntryAgrees : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.call entry args dests resume) → R.AllAgree m'
 
+/-- A realized row step that ends in a self-tail transfer keeps the
+invariant: the activation that replaces the running one agrees with the
+entry state of the function, and every frame below waits for it as it waited
+for the replaced one. -/
+def TailStepAgrees : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (entry : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.tail entry args rel) → R.AllAgree m'
+
 /-- Block F, part 3 (#930): a realized row step that returns keeps the
 invariant: the caller resumes with its result written. -/
 def ReturnAgrees : Prop :=
@@ -3322,6 +3333,16 @@ def CallEntryShares : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.call entry args dests resume) → R.AllShare m'
 
+/-- A realized row step that ends in a self-tail transfer keeps the second
+invariant: the new activation's frame on entry to its body, and every frame
+below, which goes on waiting. -/
+def TailStepShares : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (entry : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.tail entry args rel) → R.AllShare m'
+
 /-- Part 5c5: a realized row step that returns keeps the second invariant:
 the caller resumes with its result written. -/
 def ReturnShares : Prop :=
@@ -3445,14 +3466,14 @@ realized step ends with, or one that starts or joins a strand, shares a
 handle, or begins or completes an atomic statement (`stepRealizes_controls`). -/
 theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
-    (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
+    (hCall : CallEntryAgrees) (hTail : TailStepAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
     (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hShareStep : ShareStepAgrees)
     (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees) (hHost : HostStepsAgree)
     (hInput : InputStepAgrees) (hEnd : EndExecutionStepAgrees) (hCallHost : HostCallStepAgrees)
     (hResume : HostResumeAgrees)
     (sStart : StartShares) (sOwed : OwedStepShares) (sGoto : GotoStepShares)
     (sExit : ScopeExitStepShares) (sCreate : CreateStepShares) (sCall : CallEntryShares)
-    (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
+    (sTail : TailStepShares) (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
     (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sBeginStep : AtomicBeginStepShares)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
@@ -3502,6 +3523,9 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
         | call entry args dests resume =>
           exact ⟨hCall C P Ty R m₁ m₂ s st f callers store evs entry args dests resume hfrom hpend hmode hfr hres,
             sCall C P Ty R m₁ m₂ s st f callers store evs entry args dests resume hfrom hpend hmode hfr hres⟩
+        | tail entry args rel =>
+          exact ⟨hTail C P Ty R m₁ m₂ s st f callers store evs entry args rel hfrom hpend hmode hfr hres,
+            sTail C P Ty R m₁ m₂ s st f callers store evs entry args rel hfrom hpend hmode hfr hres⟩
         | ret r =>
           exact ⟨hRet C P Ty R m₁ m₂ s st f callers store evs r hfrom hpend hmode hfr hres,
             sRet C P Ty R m₁ m₂ s st f callers store evs r hfrom hpend hmode hfr hres⟩
@@ -3551,21 +3575,22 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
 whose extra trace premises the induction does not need. -/
 theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
-    (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
+    (hCall : CallEntryAgrees) (hTail : TailStepAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
     (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hShareStep : ShareStepAgrees)
     (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees) (hHost : HostStepsAgree)
     (hInput : InputStepAgrees) (hEnd : EndExecutionStepAgrees) (hCallHost : HostCallStepAgrees)
     (hResume : HostResumeAgrees)
     (sStart : StartShares) (sOwed : OwedStepShares) (sGoto : GotoStepShares)
     (sExit : ScopeExitStepShares) (sCreate : CreateStepShares) (sCall : CallEntryShares)
-    (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
+    (sTail : TailStepShares) (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
     (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sBeginStep : AtomicBeginStepShares)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
     (sResume : HostResumeShares) (hStates : StepsKeepStates) : FramesAgree := by
   intro C P Ty _ _ R m hp
-  exact (allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hRet hOther hStartStep hJoinStep
-    hShareStep hBeginStep hEndStep hHost hInput hEnd hCallHost hResume sStart sOwed sGoto sExit sCreate sCall sRet sOther sStartStep
+  exact (allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hTail hRet hOther hStartStep hJoinStep
+    hShareStep hBeginStep hEndStep hHost hInput hEnd hCallHost hResume sStart sOwed sGoto sExit sCreate sCall sTail
+    sRet sOther sStartStep
     sJoinStep sShareStep sBeginStep sEndStep sHost sInput sEnd sCallHost
     sResume hStates R m (Realized.reached_of_premises hp)).agree
 
