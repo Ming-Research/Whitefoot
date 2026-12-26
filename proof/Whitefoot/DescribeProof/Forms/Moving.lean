@@ -358,7 +358,7 @@ theorem does_ahead_declare (row : AtReads R src env m prior s f st0 strand fn st
           at value
         simp only [Option.bind_some, Store.root?_setRoot_self] at value
         rw [value] at hist
-        exact ⟨fresh, hist⟩
+        exact ⟨fresh, hist.1⟩
     obtain ⟨fresh, hist⟩ := fresh
     have off : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → q.root ≠ .binding f.readAct root := by
       intro r mem q at_ same
