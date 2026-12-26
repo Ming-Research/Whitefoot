@@ -694,6 +694,7 @@ theorem word_before (w : Wrote tc rt s D t) {x : Sel}
         cases nil_
       · exact Or.inr (below cov)
       · rw [List.drop_eq_getElem_cons inside, at_] at ty
+        generalize ts.drop (k + 1) = more at ty
         have elem : ∃ e, tc.elem b = some e := by
           cases ty with
           | field => rcases hw with hw | ⟨_, hw⟩ <;> cases hw
