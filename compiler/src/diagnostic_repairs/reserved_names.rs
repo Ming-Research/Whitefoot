@@ -77,6 +77,7 @@ fn is_lower_word(spelling: &str) -> bool {
 }
 
 fn description(rules: RuleSet, spelling: &str, reservation: Reservation) -> Option<String> {
+    let reserving = rules.select("OP-1, FORM-3", "OP-7, TYPE-6");
     match reservation {
         Reservation::GrammarWord(terminal) => {
             let places = occupants(rules, terminal)
@@ -100,13 +101,13 @@ fn description(rules: RuleSet, spelling: &str, reservation: Reservation) -> Opti
                 .collect::<Vec<_>>();
             (!spellings.is_empty()).then(|| {
                 format!(
-                    "it is a mode word, the mode suffix of the operation spellings {}, and no declaration may use a mode word [OP-1, FORM-3]",
+                    "it is a mode word, the mode suffix of the operation spellings {}, and no declaration may use a mode word [{reserving}]",
                     series(&spellings)
                 )
             })
         }
         Reservation::LowerName(ReservedNameClass::DotlessOperation) => Some(format!(
-            "it is the name of the operation family `{spelling}`, which an IDENT callee spelled `{spelling}` resolves to, and no declaration may use a dotless operation name [OP-1, FORM-3]"
+            "it is the name of the operation family `{spelling}`, which an IDENT callee spelled `{spelling}` resolves to, and no declaration may use a dotless operation name [{reserving}]"
         )),
     }
 }
@@ -355,6 +356,18 @@ mod tests {
             Some(
                 "`band` is reserved: it is the name of the operation family `band`, which an IDENT callee spelled `band` resolves to, and no declaration may use a dotless operation name [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `band_value`"
             )
+        );
+    }
+
+    /// The draft states an operation name's reservation in OP-7 and rejects
+    /// the declaration under TYPE-6.
+    #[test]
+    fn the_draft_reserves_an_operation_name_by_its_own_rules() {
+        let sentence =
+            reserved_name_fix(RuleSet::Draft, "strict", |_| false).expect("reserved");
+        assert!(
+            sentence.contains(" [OP-7, TYPE-6]; ") && !sentence.contains("FORM-3"),
+            "{sentence}"
         );
     }
 
