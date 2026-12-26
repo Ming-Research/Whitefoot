@@ -19,7 +19,7 @@ The probes are the fragments F2, F3 and F4 of
 `research/investigations/spec-redesign/SKELETON.md`, the exchange of
 `CHAPTER-11.md` (#309), #216's write under another outer subscript,
 STATE-6's path that no relation names, SKELETON.md's S2, a write through a
-joined reference, a join's input check and a state form whose margin is 0
+joined reference, reads beside writes at constant positions (STATE-3), a join's input check and a state form whose margin is 0
 (STATE-4), a call's writes through a reference parameter
 (CALL-6), an exit's view of its result and a parameter the body set (REL-3),
 a routed postcondition's state at an exit (REL-6, CALL-6), and the entry of
@@ -600,6 +600,67 @@ def wrong : St := written.setRoot "s" "s0"
 #guard built.WellFormed && onE.WellFormed && offE.WellFormed && joined.WellFormed && written.WellFormed
 
 end S2
+
+/-! ## A read beside a write at constant positions
+
+The write's case is settled by the steps of the two paths alone where each
+comparison is of one step with itself, of two different fields or of two
+literals [STATE-3]. The read of the new version is then one value with the
+older version's read, or with the written value, with no proof. A read whose
+case only a fact or a condition settles is one with neither. -/
+
+namespace Beside
+
+def entry : St :=
+  (stateAtEntry stSetting (sig [("a", T.arr u64, false), ("i", u64, false), ("j", u64, false)])).applyAll
+    ([.read "vi" "i" [], .read "vj" "j" [], .lit "nine" (u 9) u64] ++
+      (List.range 6).map fun k => .lit s!"at {k}" (u k) u64)
+
+/-- The elements 0 to 5 and the one at `i`, read under names that begin with `tag`. -/
+def reads (tag : String) : List (Act stSetting) :=
+  .read s!"{tag} i" "a" [.index "vi"] :: (List.range 6).map fun k => .read s!"{tag} {k}" "a" [.index s!"at {k}"]
+
+/-- The elements among 0 to 5 whose second read is one value with the first. -/
+def kept (st : St) : List Nat := (List.range 6).filter fun k => st.oneValue 8 s!"old {k}" s!"new {k}"
+
+/-- Those the transfer names as the older value. -/
+def named (st : St) : List Nat := (List.range 6).filter fun k => st.canon s!"old {k}" == st.canon s!"new {k}"
+
+/-- A write of element 2, and one of the element at `j`. -/
+def at2 : St := entry.applyAll (reads "old" ++ [.write "a" [.index "at 2"] (.value "nine") "a1"] ++ reads "new")
+def atJ : St := entry.applyAll (reads "old" ++ [.write "a" [.index "vj"] (.value "nine") "a1"] ++ reads "new")
+
+#guard kept at2 == [0, 1, 3, 4, 5] && named at2 == [0, 1, 3, 4, 5]
+#guard at2.oneValue 8 "new 2" "nine" && at2.canon "new 2" == at2.canon "nine"
+#guard kept atJ == [] && named atJ == []
+-- `i` and `j` are no literals, so their comparisons with anything else settle nothing.
+#guard !at2.oneValue 8 "old i" "new i" && !atJ.oneValue 8 "old i" "new i" && !atJ.oneValue 8 "new i" "nine"
+#guard at2.WellFormed && atJ.WellFormed
+
+/-- A call that writes the elements from `lo` below `hi`. -/
+def run (lo hi : String) : St :=
+  let st := entry.applyAll (reads "old" ++ [.form "ra" "a" [] (T.ref (T.arr u64)) none])
+  let a0 := (st.rootVer "a").getD ""
+  let row : RowRegion := { path := [], selection := .interval lo hi }
+  ((st.addNode "a1" (.ver (.region a0 a0 ⟨"a", "ra", none⟩ row)) (T.arr u64)).setRoot "a" "a1").applyAll (reads "new")
+
+#guard kept (run "at 2" "at 4") == [0, 1, 4, 5]
+#guard kept (run "at 2" "at 2") == [0, 1, 2, 3, 4, 5]
+-- One end that is a literal separates what lies beyond it.
+#guard kept (run "at 2" "vj") == [0, 1] && kept (run "vj" "at 4") == [4, 5] && kept (run "vj" "vi") == []
+
+/-- `r` refers to `s` or to `t`, and `lo` is written through it: `s.hi` is
+the older read whichever `r` names, while `s.lo` is one with neither. -/
+def through : St :=
+  S2.joined.applyAll [.read "old lo" "s" [.field "lo"], .read "old hi" "s" [.field "hi"], .read "vr" "r" [],
+    .read "vy" "y" [], .through "vr" [.field "lo"] (.value "vy") "W", .read "new lo" "s" [.field "lo"],
+    .read "new hi" "s" [.field "hi"]]
+
+#guard through.oneValue 8 "old hi" "new hi" && through.canon "old hi" == through.canon "new hi"
+#guard !through.oneValue 8 "old lo" "new lo" && !through.oneValue 8 "new lo" "vy"
+#guard through.WellFormed
+
+end Beside
 
 /-! ## J1: a join's input check and a state form whose margin is 0
 

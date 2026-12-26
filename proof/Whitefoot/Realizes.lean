@@ -274,7 +274,7 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc
   | .start _ args _ => args.flatMap (leafSiblings c)
   | _ => []
 
--- spec OP-4 8e17f409bb7def50
+-- spec OP-4 1ef4cff8277c0fbb
 -- spec WIN-4 56f19b02bc1b8760
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and

@@ -365,17 +365,15 @@ theorem read_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SVa
         (ver := joinedVer j r) (by rw [hcan, hSt]; exact hi.typed)
     refine ⟨n, hn, hname, hnty, hk, ?_⟩
     rw [hcan] at hread
-    rcases hread with hrk | ⟨_, m', hm', hmn', hmk'⟩
-    · have hnc : nodeContent σ v (evalAll σ v J) J.tyOf n = some c := by
-        rw [node_eq hrk]
-        show readContent σ (evalAll σ v J) J.tyOf (joinedVer j r) p = some c
-        rw [readContent_at hr.content hr.type, readContent_sub v hP.wf hP.jwf hP.sub hi.version hi.subs]
-        exact hi.read
-      rw [node_content hP.jwf v (hsubT n hn), evalNode_val hrk, hnc]
-      exact filter_some_of (by rw [hnty]; exact hi.ranged)
-    · have h1 := node_unique hP.jwf (hsubS m hmS) (hsubT m' hm') (hmn.trans hmn'.symm)
-      rw [h1, hmk'] at hmk
-      cases hmk
+    have hrk := (holdsRead_sub hsubT hread).stop (wf_parts hP.jwf).1 (hsubS m hmS) hmn hmk (fun _ _ _ h => by cases h)
+      (fun _ _ _ _ h => by cases h) (fun _ h => by cases h)
+    have hnc : nodeContent σ v (evalAll σ v J) J.tyOf n = some c := by
+      rw [node_eq hrk]
+      show readContent σ (evalAll σ v J) J.tyOf (joinedVer j r) p = some c
+      rw [readContent_at hr.content hr.type, readContent_sub v hP.wf hP.jwf hP.sub hi.version hi.subs]
+      exact hi.read
+    rw [node_content hP.jwf v (hsubT n hn), evalNode_val hrk, hnc]
+    exact filter_some_of (by rw [hnty]; exact hi.ranged)
   refine ⟨hfound, fun f hf => ?_⟩
   obtain ⟨n, hn, hname, _, _, hc⟩ := hfound
   rcases (readInto_spec hP.laws (readable_within hP.jwf hS) hhas hal hne r p).facts f hf with

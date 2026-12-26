@@ -126,6 +126,7 @@ import Whitefoot.StateSummaries
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Values

@@ -1214,7 +1214,8 @@ theorem addValue_mem {st : State σ} {name : String} {v : SVal} {ty : σ.Ty} {fa
 /-- The read of a payload field of a version, where no node reads that field
 of it, is a value of the field's type. -/
 theorem readVer_payload {s : State σ} {nm W variant fl : String} {ty t : σ.Ty} {i : Nat}
-    (hty : s.tyOf W = some ty) (hpf : σ.payloadField ty variant fl = some (i, t))
+    (hty : s.tyOf W = some ty) {y nw : String} {tw : σ.Ty} (hW : s.node? W = some ⟨nw, .ver (.value y), tw⟩)
+    (hpf : σ.payloadField ty variant fl = some (i, t))
     (hno : ∀ n ∈ s.nodes, n.kind ≠ .val (.read W [.payload variant fl])) :
     s.readVer nm W [.payload variant fl] = s.addValue nm (.read W [.payload variant fl]) t := by
   have hc : SPath.canonical [SStep.payload variant fl] s.canon = [SStep.payload variant fl] := rfl
@@ -1223,8 +1224,10 @@ theorem readVer_payload {s : State σ} {nm W variant fl : String} {ty t : σ.Ty}
     show (σ.payloadField ty variant fl).bind (fun p => pathTy σ p.2 []) = some t
     rw [hpf]
     rfl
-  unfold State.readVer
+  rw [Growing.readVer_eq]
   simp only [hc, hp]
+  rw [Growing.olderRead_stop hW (fun _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)]
+  unfold State.olderAt
   split
   · rename_i y heq
     exfalso
@@ -1277,7 +1280,8 @@ theorem nodeRoots_mono {s t : State σ} (h : ∀ n ∈ s.nodes, n ∈ t.nodes) {
 /-- What one field binder's step adds: the read of the field, a value version
 of it, and a root of the binder's own at that version. -/
 theorem routeStep_spec {site W variant : String} (hsite : ExitName site) {s : State σ} {b : FieldBind}
-    {ty t : σ.Ty} {i : Nat} (hty : s.tyOf W = some ty) (hpf : σ.payloadField ty variant b.field = some (i, t))
+    {ty t : σ.Ty} {i : Nat} (hty : s.tyOf W = some ty) {y nw : String} {tw : σ.Ty}
+    (hW : s.node? W = some ⟨nw, .ver (.value y), tw⟩) (hpf : σ.payloadField ty variant b.field = some (i, t))
     (hno : ∀ n ∈ s.nodes, n.kind ≠ .val (.read W [.payload variant b.field])) :
     ∃ nm ver R, ExitName nm ∧ ExitName ver ∧ nm ∉ s.nodes.map (·.name) ∧
       ver ∉ nm :: s.nodes.map (·.name) ∧ s.rootVer R = none ∧ R ∉ s.nodeRoots ∧
@@ -1330,7 +1334,7 @@ theorem routeStep_spec {site W variant : String} (hsite : ExitName site) {s : St
       (s2.unused s!"{site} root {b.bound}" s2.nodeRoots) nm
       (s2.unused s!"{site} version {b.bound}" [s2.unused s!"{site} root {b.bound}" s2.nodeRoots]) := by
     simp only [routeStep]
-    rw [hnm, readVer_payload hty hpf hno, hs2]
+    rw [hnm, readVer_payload hty hW hpf hno, hs2]
   generalize hR : s2.unused s!"{site} root {b.bound}" s2.nodeRoots = R at hx3 hfR hfr hstep0
   obtain ⟨_, hf3, _⟩ := unused_fresh s2 s!"{site} version {b.bound}" [R]
   generalize hV : s2.unused s!"{site} version {b.bound}" [R] = ver at hx3 hf3 hstep0
@@ -1481,7 +1485,7 @@ theorem ViewInv.step {st V s : State σ} {site x W variant : String} {ty t : σ.
     have hbf : b.field = b'.field := (SStep.payload.inj (List.cons.inj hq).1).2
     exact hf (List.mem_map.2 ⟨b', hb', hbf.symm⟩)
   obtain ⟨nm, ver, R, hxn, hxv, hnm, hver, hsR, hRn, hn, hm, hrne, hrs, hrr, ha, hj, hk, hfacts⟩ :=
-    routeStep_spec (b := b) hsite hty hpf hno
+    routeStep_spec (b := b) hsite hty (node?_of_mem h.nr h.whole) hpf hno
   generalize routeStep site W variant s b = s' at hn hm hrne hrs hrr ha hj hk hfacts ⊢
   have hsub : ∀ n ∈ s.nodes, n ∈ s'.nodes := by
     intro n hn'
