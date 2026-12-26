@@ -425,7 +425,7 @@ fn a_header_s_nested_read_follows_the_writes_of_its_body() {
 /// the draft's a local invariant over one is judged, owing that the outer
 /// subscript is in bounds [REL-6], which the types of `x` and `y` show; a
 /// step scaled by a literal or naming a plain invariant is no form of the
-/// draft's [PRF-1] and stops.
+/// draft's grammar [GRAM-4].
 #[test]
 fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
     let head = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], c: &[u64], p: &Paged<u64>, x: Array<Slots<u8, 8>, 9>, y: Array<Slots<u8, 8>, 4>";
@@ -440,10 +440,30 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
         ("x[y[0_u64].len].len", Accepted),
     ] {
         for (statement, rule, drafted) in [
-            (format!("  invariant low: 0_u64 <= {read};\n"), "INV-1", judged),
-            (format!("  invariant low: 0_u64 <= 2_u64 * {read} + 1_u64;\n"), "INV-1", judged),
-            (format!("  invariant low: 0_u64 <= 1_u64 {{\n    use 2 times (0_u64 <= {read});\n  }}\n"), "PRF-1", Stops),
-            (format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: 0_u64 <= {read}\n  ) {{\n    invariant again: 0_u64 <= k {{\n      use low;\n    }}\n  }}\n"), "INV-1", Stops),
+            (
+                format!("  invariant low: 0_u64 <= {read};\n"),
+                "INV-1",
+                judged,
+            ),
+            (
+                format!("  invariant low: 0_u64 <= 2_u64 * {read} + 1_u64;\n"),
+                "INV-1",
+                judged,
+            ),
+            (
+                format!(
+                    "  invariant low: 0_u64 <= 1_u64 {{\n    use 2 times (0_u64 <= {read});\n  }}\n"
+                ),
+                "PRF-1",
+                Rejected("GRAM-4", "2"),
+            ),
+            (
+                format!(
+                    "  for (\n    k in 0_u64..4_u64,\n    invariant low: 0_u64 <= {read}\n  ) {{\n    invariant again: 0_u64 <= k {{\n      use low;\n    }}\n  }}\n"
+                ),
+                "INV-1",
+                Rejected("GRAM-4", ";"),
+            ),
         ] {
             let source = format!("{}{MAIN}", function("probe", head, "u64", "pure", bounds, &format!("{statement}  return 0_u64;\n")));
             for rules in [RuleSet::Active, RuleSet::Draft] {

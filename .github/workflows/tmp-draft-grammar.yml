@@ -52,5 +52,5 @@ jobs:
           ulimit -c 0
           perl ../.github/run-check.pl trial perl ../.github/shard-tests.pl ${{ matrix.group }} ${{ matrix.shard }} cargo > "$RUNNER_TEMP/log" 2>&1 && status=0 || status=$?
           grep -E '^test .*FAILED|^test result' "$RUNNER_TEMP/log" || true
-          sed -n '/^failures:/,$p' "$RUNNER_TEMP/log" | cut -c1-1200 | head -1500
+          sed -n '/Running/,$p' "$RUNNER_TEMP/log" | grep -vE '\.\.\. ok|^== RUNNING|^ *$' | cut -c1-700 | head -1800
           exit $status

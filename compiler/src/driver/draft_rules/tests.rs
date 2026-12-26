@@ -1390,13 +1390,30 @@ fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
 #[test]
 fn the_draft_cites_the_specific_pending_read() {
     for (case, read, join) in [
-        ("neg-different-pending-starts", "later", "let extra = later;"),
-        ("neg-proof-only-loop-header", "pending", "let seen = pending;"),
-        ("neg-pending-target-before-step", "pending", "let seen = pending;"),
-        ("neg-one-pending-range-header", "earlier", "join:"),
+        (
+            "cases/wait3-neg-different-pending-starts",
+            "later",
+            "let extra = later;",
+        ),
+        (
+            "cases/wait3-neg-proof-only-loop-header",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "next/cases/wait3-neg-pending-target-before-step-comparison-step",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "cases/wait3-neg-one-pending-range-header",
+            "earlier",
+            "join:",
+        ),
     ] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/conformance/cases").join(format!("wait3-{case}.wf"));
+            .join("../tests/conformance")
+            .join(format!("{case}.wf"));
         let source = std::fs::read_to_string(path).unwrap();
         let (failure, at) = rejected(&source, RuleSet::Draft);
         let text = failure.to_string();

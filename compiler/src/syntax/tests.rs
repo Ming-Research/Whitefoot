@@ -2,7 +2,9 @@
 
 use crate::lexer::{LexLimits, LexOutcome, LexedBundle, lex};
 use crate::syntax::terminal::{ALL_FIXED_TERMINALS, FixedTerminal, TerminalPredicate};
-use crate::{ACTIVE_KERNEL_SPEC_HASH, SourceBundle, SourceId, SourceInput, SourceLimits, SpecHash};
+use crate::{
+    ACTIVE_KERNEL_SPEC_HASH, RuleSet, SourceBundle, SourceId, SourceInput, SourceLimits, SpecHash,
+};
 
 use crate::{
     TerminalInvocationFailure, TerminalIssueOwner, TerminalLimit, TerminalLimits, TerminalOutcome,
@@ -39,15 +41,25 @@ fn lexed(bundle: &SourceBundle) -> Result<LexedBundle, String> {
 
 #[test]
 fn every_fixed_predicate_is_retained_without_identifier_priority() {
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        let fixed: Vec<_> = ALL_FIXED_TERMINALS
+            .into_iter()
+            .filter(|terminal| terminal.in_grammar(rules))
+            .collect();
+        every_fixed_predicate_is_retained_under(rules, &fixed);
+    }
+}
+
+fn every_fixed_predicate_is_retained_under(rules: RuleSet, fixed: &[FixedTerminal]) {
     let mut source = Vec::new();
-    for (index, terminal) in ALL_FIXED_TERMINALS.iter().enumerate() {
+    for (index, terminal) in fixed.iter().enumerate() {
         if index != 0 {
             source.push(b' ');
         }
         source.extend_from_slice(terminal.spelling_bytes());
     }
     let inputs = [SourceInput::new("fixed.wf", &source)];
-    let Ok(bundle) = source_bundle(&inputs) else {
+    let Ok(bundle) = SourceBundle::with_limits_under(&inputs, SOURCE_LIMITS, rules) else {
         panic!("test source bundle must be constructible");
     };
     let Ok(lexed) = lexed(&bundle) else {
@@ -55,14 +67,14 @@ fn every_fixed_predicate_is_retained_without_identifier_priority() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        rules.grammar_hash(),
         TerminalLimits { max_tokens: 128 },
     ) else {
         panic!("fixed terminal inventory must classify");
     };
 
-    assert_eq!(classified.tokens().len(), ALL_FIXED_TERMINALS.len());
-    for (actual, expected) in classified.tokens().iter().zip(ALL_FIXED_TERMINALS) {
+    assert_eq!(classified.tokens().len(), fixed.len());
+    for (actual, expected) in classified.tokens().iter().zip(fixed.iter().copied()) {
         assert!(
             actual
                 .terminals()

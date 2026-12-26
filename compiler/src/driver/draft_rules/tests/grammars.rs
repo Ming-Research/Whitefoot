@@ -21,8 +21,8 @@ fn accepted(source: &str, rule_set: RuleSet) -> bool {
     }
 }
 
-/// A truth operation in a clause is the draft's form, a step that names a
-/// scalar fact alone the active one's, and a comparison clause both ones'.
+/// A truth operation in a clause is the draft's form, a step of a
+/// decimal multiplicity the active one's, and a comparison clause both ones'.
 /// Each source keeps each rule set's verdict in either order, so a parse kept
 /// for one grammar is never taken for the other.
 #[test]
@@ -35,18 +35,8 @@ fn a_source_is_read_by_the_grammar_of_its_rules_in_either_order() {
 }}
 {MAIN}"
     );
-    let named = format!(
-        "fn pick(a: u64, b: u64) -> result: u64 pure contract {{
-  requires a < b;
-}} {{
-  invariant below: a < b;
-  invariant again: a <= b {{
-    use below;
-  }}
-  return b;
-}}
-{MAIN}"
-    );
+    let named = include_str!("../../../../../tests/conformance/cases/prf1-pos-explicit-factor.wf")
+        .to_owned();
     let shared = format!(
         "fn pick(a: u64, b: u64) -> result: u64 pure contract {{
   requires a < b;
