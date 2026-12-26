@@ -1446,6 +1446,8 @@ import Whitefoot.DescribeProof.Forms.Placed
 import Whitefoot.DescribeProof.Forms.Made
 import Whitefoot.DescribeProof.Forms.HandleSlot
 import Whitefoot.DescribeProof.Forms.ObjectRows
+import Whitefoot.DescribeProof.Forms.StartArgs
+import Whitefoot.DescribeProof.Forms.StartEnd
 import Whitefoot.DescribeProof.Forms.ObjectArgs
 import Whitefoot.DescribeProof.Forms.ObjectForms
 import Whitefoot.DescribeProof.Forms.ObjectGoes

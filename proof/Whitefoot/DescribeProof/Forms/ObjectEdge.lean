@@ -38,9 +38,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt
 
 /-- A row whose edge's acts lead to the machine after the step took that edge. -/
 theorem object_edge (taken : ObjectTaken R src m prior s f st0 inputs m1 n e.acts a out)
-    (running : m.strand? s = some strand)
-    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (quiet : ∀ entry args dest next rel, c ≠ .start entry args dest next rel)
+    (gives : R.StartGives src m s f (st0.applyAll e.acts) out)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (noCall : e.call = none) (noExit : e.exit = none) (noState : e.opens = [])
@@ -54,27 +52,24 @@ theorem object_edge (taken : ObjectTaken R src m prior s f st0 inputs m1 n e.act
         f.readAct) = true)
     {st1 : Strand SourcePt} (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
-  obtain ⟨st2, callers, found', mode, owes, frames⟩ := taken.strand
+  obtain ⟨st2, callers, kids, found', mode, owes, frames⟩ := taken.strand
   obtain rfl : st1 = st2 := Option.some.inj (found.symm.trans found')
-  have is : g = { f with point := n } := by
+  have is : g = { f with point := n, children := kids } := by
     unfold Strand.goesOn at on
     rw [mode, frames] at on
     exact (Option.some.inj on).symm
   subst is
+  have near : ({ f with point := n, children := kids } : Frame SourcePt).readAct = f.readAct := near
   have emptied : m1.store.emptied st1.owedPlaces = m1.store := by
     rw [owes]
     rfl
   unfold Reader.EdgeTaken Reader.EdgeTakenBy
   rw [near]
   refine ⟨inputs, fn, e, st0, e.acts, [], a, out, fn_, edge_, dst, noCall, noExit, taken.along.state,
-    taken.along.stands, started, ?_, (List.append_nil _).symm, taken.along.taken, early,
+    taken.along.stands, started, gives, (List.append_nil _).symm, taken.along.taken, early,
     fun _ mem => absurd mem List.not_mem_nil, taken.holds, fun gone' perm => ?_,
     fun _ _ _ _ mem => absurd mem List.not_mem_nil, fun r _ => taken.places r, fun r mem => ?_, ?_,
     fun v holds covers => ?_⟩
-  · intro strand' store evs entry args dest next rel at_ ran
-    obtain rfl := Option.some.inj (running.symm.trans at_)
-    obtain ⟨_, _, eq⟩ := RowResult.ok.inj (row.symm.trans ran)
-    exact absurd eq (quiet _ _ _ _ _)
   · obtain rfl := List.perm_nil.1 perm
     exact ⟨a, .nil _ _ taken.valid⟩
   · rw [noState] at mem
@@ -524,7 +519,8 @@ theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePrem
   have wf : (st0.applyAll [.leave (referentName b)]).WellFormed = true := acts_wellFormed h.laws H.wellFormed formed
   have keeps : ∀ v, out v → ∃ v0, inputs v0 ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v0 ∧
       KeepsInputs st0 v0 v := fun v admitted => fromAct_keeps (from_one taken.along.taken v admitted)
-  refine object_edge (by rw [acts]; exact taken) H.at_ ran (fun _ _ _ _ _ is => nomatch is) H.fn_ edge_ noCall noExit
+  refine object_edge (by rw [acts]; exact taken)
+    (no_start H.at_ ran (fun _ _ _ _ _ is => nomatch is) _) H.fn_ edge_ noCall noExit
     noState H.started (fun root mem pos there => ?_) (fun v admitted covers => ?_) dst
     (((SourcePt.reading_plain caller).1 f.act).trans H.own.symm) (fun v admitted => ?_) found on
   · rw [acts] at mem

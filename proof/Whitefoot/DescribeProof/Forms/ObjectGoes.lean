@@ -182,8 +182,8 @@ theorem taken_goes (making : Making R src f fn s0 pi rd fuel written ak op tag x
     R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   have within : Within (acts ++ [.own name ty] ++ after) :=
     within_append (within_append (atom_rootless making.gives).within (within_one rfl)) each
-  refine object_edge (e := handleEdge f.point q (acts ++ [.own name ty] ++ after) owns (some (acts, x))) taken H.at_ ran
-    quiet H.fn_ making.mem rfl rfl (within.opens (roots := []) (List.append_nil _).symm) H.started
+  refine object_edge (e := handleEdge f.point q (acts ++ [.own name ty] ++ after) owns (some (acts, x))) taken
+    (no_start H.at_ ran quiet _) H.fn_ making.mem rfl rfl (within.opens (roots := []) (List.append_nil _).symm) H.started
     (fun root mem => ?_) ?_ rfl (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm)
     (by simpa only [handleEdge] using slots) found on
   · exact nomatch making.quiet _ mem

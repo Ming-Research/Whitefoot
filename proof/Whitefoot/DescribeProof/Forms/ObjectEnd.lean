@@ -68,8 +68,8 @@ structure ObjectTaken (m1 : Machine SourcePt) (n : SourcePt) (acts : List (Act (
     (∀ x ∈ gone, (st0.applyAll acts).formal? x = none) →
       versionsFollow (R.setting src) ((st0.applyAll acts).applyAll (gone.map Act.leave)) v
         { a with store := m1.store } = true
-  strand : ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.owedPlaces = [] ∧
-    st1.frames = { f with point := n } :: callers
+  strand : ∃ st1 callers kids, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.owedPlaces = [] ∧
+    st1.frames = { f with point := n, children := kids } :: callers
 
 /-- An arrival that has the validity of the machine's trace and, wherever its roots
 are placed and its references name places, the machine's store. -/
@@ -82,8 +82,8 @@ theorem object_taken {Z : Root → Prop} {acts : List (Act (R.setting src))} {a 
     (kept : SameOn Z a.store m1.store) (constants : ∀ x, Z (.constant x))
     (placed : ∀ r ∈ (st0.applyAll acts).roots, ∀ p, a.place r.1 = some p → Z p.root)
     (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts → ExitFacts.rootsOf ts v.support Z)
-    (strand : ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.owedPlaces = [] ∧
-      st1.frames = { f with point := n } :: callers) :
+    (strand : ∃ st1 callers kids, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.owedPlaces = [] ∧
+      st1.frames = { f with point := n, children := kids } :: callers) :
     ObjectTaken R src m prior s f st0 inputs m1 n acts a out where
   along
   places
@@ -142,7 +142,7 @@ theorem created_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
   refine ⟨a1, out, object_taken (Z := (· ≠ .state (f.origin, (m.counts f.origin).creations)))
     (fun _ _ => by rw [history]; exact (reads _ _).1) along1 (fun r => (congrFun same r).trans (places r))
     (by rw [stored]; exact kept) (fun _ e => nomatch e)
-    (fun r mem p there => placed r mem p (by rw [← same]; exact there)) ?_ ⟨_, callers, found, ?_, ?_, rfl⟩⟩
+    (fun r mem p there => placed r mem p (by rw [← same]; exact there)) ?_ ⟨_, callers, f.children, found, ?_, ?_, rfl⟩⟩
   · rw [stored]
     exact unnamed_put put unnamed
   · exact run.2.2.2.2.1
@@ -173,7 +173,7 @@ theorem shared_taken {w : Witness R} {permits : HostPermits} (h : DescribePremis
   refine ⟨a1, out, object_taken (Z := fun _ => True) (fun _ _ => by rw [history]; exact (reads _ _).1) along1
     (fun r => (congrFun same r).trans (places r)) (by rw [stored]; exact .refl _) (fun _ => trivial)
     (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
-    ⟨_, callers, found, ?_, ?_, rfl⟩⟩
+    ⟨_, callers, f.children, found, ?_, ?_, rfl⟩⟩
   · exact run.2.2.2.2.1
   · exact owes_none run.2.2.2.1
 

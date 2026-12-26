@@ -83,6 +83,16 @@ theorem away_unreferred {owed : List RowEvent} (logged : ExitHistory.Logged t (m
     logged _ held ts (emptied_reference refers _ (reference_whole there refers)) targets
   exact un i ev at_ _ ts _ kind q (.inl sel)
 
+/-- A row that ends otherwise starts no call. -/
+theorem no_start (found : m.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
+    (quiet : ∀ entry args dest next rel, c ≠ .start entry args dest next rel) (st : State (R.setting src)) :
+    R.StartGives src m s f st out := by
+  intro strand' store evs entry args dest next rel at_ ran
+  obtain rfl := Option.some.inj (found.symm.trans at_)
+  obtain ⟨_, _, eq⟩ := RowResult.ok.inj (row.symm.trans ran)
+  exact absurd eq (quiet _ _ _ _ _)
+
 /-- A row that goes on by an edge starts no call. -/
 theorem quiet_starts (found : m.strand? s = some strand)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)

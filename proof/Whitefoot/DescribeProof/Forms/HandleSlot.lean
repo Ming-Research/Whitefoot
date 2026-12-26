@@ -152,7 +152,7 @@ theorem created_kept {w : Witness R} {permits : HostPermits} (h : DescribePremis
       ((sameOn_fewer (sameOn_put put) fun _ z => z.2).trans (sameOn_fewer kept fun _ z => z.1))
       (fun _ => ⟨(fun wrong => nomatch wrong), (fun wrong => nomatch wrong)⟩)
       (fun r mem p there => ?_) (fun r v ts there targets => ?_)
-      ⟨_, callers, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩
+      ⟨_, callers, f.children, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩
     · rw [slot_roots] at mem
       rw [valid r mem, trace, afterRow_events]
       refine (valid_created_apart fun i ts b last q names => ⟨?_, last_apart apart.traced last q names⟩).symm
@@ -191,7 +191,7 @@ theorem shared_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨put, trace, found⟩ := share_leaves hfrom run frames row
   refine ⟨object_taken (Z := (· ≠ .binding f.act x)) (fun r mem => ?_)
     (along.step (taken_own formed (typed _) a held)) places (sameOn_put put) (fun _ wrong => nomatch wrong)
-    (fun r mem p there => ?_) apart.held ⟨_, callers, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩, ?_⟩
+    (fun r mem p there => ?_) apart.held ⟨_, callers, f.children, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩, ?_⟩
   · rw [slot_roots] at mem
     rw [valid r mem, trace, afterRow_events]
     exact (valid_shared_apart fun _ _ _ last => last_apart apart.traced last).symm
