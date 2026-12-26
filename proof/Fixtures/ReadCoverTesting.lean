@@ -110,6 +110,46 @@ def pageFormed (seen : List PathAccess) : ViewsFixture.Both where
   ([[rd (par "p" [.measure "len"])], [rd (par "p" [.page "i"])], []].map fun seen => (pageFormed seen).refusedBy)
   [[], ["accesses"], ["accesses"]]
 
+/-! ## The length of selected map entries -/
+
+/-- `f(es: &Entries<u8>, i: u64)`, whose body reads `es^.len` [PRE-1, MSR-1],
+called with `&table[keys]`. The row and the view name one path. -/
+def entriesCounted (row : List RowEntry) (row9 : EffRow) (seen : List PathAccess) : ViewsFixture.Both where
+  low := { prog := [{
+      locals := [("table", "Map<u8>", .own), ("keys", "KeySet", .own), ("picked", "Entries<u8>", .ref)],
+      syms := [(9, "keys")],
+      nodes := [
+        nd [.init "table" (.leaf (lit (.emptyMap 0))),
+          .init "keys" (.leaf (lit (Prelude.KeySet.owned ⟨5, 37, [[], [0, 255]]⟩)))] [1],
+        nd [.formEntries "picked" (B "table") (B "keys") 9] [2],
+        nd [.call 1 [.ref (via "picked"), .own (lit (u 0))] [] none false] [3],
+        nd [.scopeExit [["table", "keys", "picked"]]] [4],
+        nd [retStatus 0] []] },
+      { params := [("es", "Entries<u8>", .ref), ("i", "u64", .own)], locals := [("n", "u64", .own)], row,
+        syms := [(.at 100, "i")],
+        nodes := [
+          nd [.init "n" (.leaf (bare (via "es" [.measure Layout.len])))] [1],
+          nd [.scopeExit [["n", "i"]]] [2],
+          nd [retUnit] []] }] }
+  prog := [
+    fn 0 (bnd [] []) [step 1, step 2,
+      (callTo 1 [.ref [own "table" [.index "keys"]], litArg] 0 [(0, own "keys")], [3], []), step 4, done],
+    fn 1 (bnd [refP "es" "Entries<u8>", valP "i" "u64"] row9) [step 1 seen, step 2, done]]
+  nodes := [[0, 1, 2, 3, 4], [0, 1, 2]]
+
+def countRead : List PathAccess := [rd (par "es" [.measure "len"])]
+
+/- The run reads the one number, under the path that names it, whether the row
+says `es.len` or `es` [EFF-1]. -/
+#eval expectEq "the length of selected entries read: under `reads(es.len)`, under `reads(es)`"
+  ([entriesCounted [rowReads "es" [.measure Layout.len]] [ent .reads "es" [.measure "len"]] countRead,
+    entriesCounted [rowReads "es"] [ent .reads "es" []] countRead].map fun x => ReadCover.verdicts x)
+  (List.replicate 2 ([], [], true, [], some (1, 1, 1)))
+#eval expectEq "the length of selected entries read, a view that says an entry is read"
+  (entriesCounted [rowReads "es"] [ent .reads "es" [.index "i"]] [rd (par "es" [.index "i"])]).refusedBy ["accesses"]
+#eval expectEq "the length of selected entries read under an empty row"
+  (ReadCover.rowVerdicts (entriesCounted [] [] countRead)) ([], false, ["EFF-2"])
+
 /-! ## The same hidden in a guard and below a loop's target -/
 
 /-- `ReadCover.guardedElement` whose guard reads `r^.cap` in place of `r^[i]`. -/
