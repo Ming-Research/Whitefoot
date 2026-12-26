@@ -336,7 +336,7 @@ theorem valid {r : Root} {w : Held} {ts : List Place} (held : s.root? r = some w
     refValid tr' r = true := by
   obtain ⟨i, last⟩ := h.recorded r w ts held targets
   obtain ⟨x, a, rfl⟩ := h.trace
-  apply Creation.valid_push last old _ (by simp [Creation.last_push, Creation.written])
+  refine Creation.valid_push last old _ (by simp [Creation.last_push, Creation.written]) ?_
   intro ev he
   change some (.write q : InvEv Place Root) = some ev at he
   cases he
