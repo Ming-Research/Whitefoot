@@ -256,7 +256,7 @@ theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBindi
   refine ⟨⟨fun k => ?_, fun whole => ?_⟩, C.plain, ten, fun f' fn' => ?_⟩
   · rw [C.owes five six, owes_point (n := { pt with phase := ph }) C.fn C.plain ten]
     refine and_congr_left fun _ => ?_
-    exact owed_plain (by omega) (by omega)
+    exact owed_plain (phase := ph) (by omega) (by omega)
   · have starts := C.starts_whole whole
     obtain ⟨_, _, not4, not9, _⟩ := whole
     rcases h with ⟨_, four | nine | no⟩ | ⟨rfl, _⟩
@@ -458,8 +458,9 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
       { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
         phase := (stmtContinuation info f pt.pos a).1.2 } := fun a h => goes (continues (after h).1)
   have given : pi.stmt.prod = "give_stmt" → ∀ {q : SPos} {x : String}, enclosingInit f.body pt.pos = some (q, x) →
-      ∀ {a}, followingWith f.body q = some a → Goes f.body pt.pos a.1 := fun prod init h =>
-    goes_give C.at' (C.prod.symm.trans prod) init h
+      ∀ {a}, followingWith f.body q = some a → Goes f.body pt.pos a.1 := by
+    intro prod q x init a h
+    exact goes_give C.at' (C.prod.symm.trans prod) init h
   -- The edges.
   have edge_ : ∀ {est own first target}, (∀ a, target = some a → Goes f.body pt.pos a.1 ∧
       (leavesAtomic f.body pt.pos a.1.1 a.1.2 = false ∨ t.stmt.prod ≠ "return_stmt" ∧ t.stmt.prod ≠ "let_stmt")) →
@@ -483,10 +484,9 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
     edge_ fun a h => ⟨goes_enter C.at' h, .inl (enter_stays C.at' h)⟩
   have jumpGive : pi.stmt.prod = "give_stmt" → ∀ {q x}, enclosingInit f.body pt.pos = some (q, x) → ∀ {est own first},
       RowFinishes (Onward src pt0 act)
-        (edge (fun q _ => q) prm info f act pt.pos pt.phase est (followingWith f.body q) first own) :=
-    fun prod init => edge_ fun a h => ⟨given prod init h, .inr (by
-      rw [← C.prod, prod]
-      decide)⟩
+        (edge (fun q _ => q) prm info f act pt.pos pt.phase est (followingWith f.body q) first own) := by
+    intro prod q x init est own first
+    exact edge_ fun a h => ⟨given prod init h, .inr (by rw [← C.prod, prod]; decide)⟩
   have jumpBreak : pi.stmt.prod = "break_stmt" →
       ∀ {q}, enclosingLoop f.body pt.pos (labelOf pi.stmt.kids) = some q → ∀ {est own first},
       RowFinishes (Onward src pt0 act)
@@ -579,8 +579,9 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
             phase := (stmtContinuation info f pt.pos a).1.2 } ∧
         (sourceOwing src).whole
           { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
-            phase := (stmtContinuation info f pt.pos a).1.2 } := fun prod kids start a h =>
-    ⟨resumed a h, C.goes_whole C.fn rfl (continues (after h).1) (whole_start C.at' C.carried prod kids start)⟩
+            phase := (stmtContinuation info f pt.pos a).1.2 } := by
+    intro prod c rest r kids start a h
+    exact ⟨resumed a h, C.goes_whole C.fn rfl (continues (after h).1) (whole_start C.at' C.carried prod kids start)⟩
   clear edge_ tests completing next_
   simp only [stmtRow]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
@@ -599,8 +600,8 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
     | exact toTwelve (leaves (.inr ⟨by assumption, _, by assumption⟩))
     | (refine fromThirteen (by assumption) (by first | exact .inl (by assumption) | exact .inr (by assumption)) ?_
        by_cases starts : startsWhole f.body = true
-       · exact .inl ⟨if_pos starts, starts⟩
-       · exact .inr ⟨if_neg starts, starts⟩)
+       · exact .inl ⟨ite_eq_left starts, starts⟩
+       · exact .inr ⟨ite_eq_right starts, starts⟩)
     | exact .finish _ (own (by omega))
     | exact .finish _ (chosen (by assumption))
     | exact .finish _ (goes (goes_enter C.at' (by assumption)))
@@ -651,8 +652,9 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
 theorem no_callee {e : Tree} {ck : List Tree} {k : Held → Row SourcePt} (kids : e.kids = [.node "call" ck])
     (none_ : ck.find? (·.prod == "callee") = none) :
     withExpr prm src act scope fuel e k = .outside "a call with no callee" := by
+  have node : (Tree.node "call" ck).kids = ck := rfl
   have unnamed : resolveCall prm src (.node "call" ck) = .unresolved "a call with no callee" := by
-    simp only [resolveCall, (rfl : (Tree.node "call" ck).kids = ck), none_]
+    simp only [resolveCall, node, none_]
   simp only [withExpr, kids, unnamed]
 
 /-- A binding statement's row starts the call the statement binds. -/
@@ -791,6 +793,8 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
   have early11 : (leavePhase 0 ≤ 11) = False := eq_false (by decide)
   have early5 : (leavePhase 0 ≤ 5) = False := eq_false (by decide)
   have early6 : (leavePhase 0 ≤ 6) = False := eq_false (by decide)
+  have no0 : ((0 : Nat) == 1) = false := rfl
+  have no11 : ((11 : Nat) == 1) = false := rfl
   have plainCall : callOf prm src e = none := callOf_none call
   have noObject : objectOf prm src e = none := objectOf_none call
   have phases : (pt.phase = 0 ∨ pt.phase = 11) ∨ pt.phase = 5 ∨ pt.phase = 6 := by omega
@@ -813,7 +817,7 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
               | none => .outside whyNormalExit := by
         rcases begins with h | h <;>
           simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn,
-            (rfl : (0 == 1) = false), (rfl : (11 == 1) = false), Bool.false_eq_true, Option.isNone_some, ↓reduceIte] <;>
+            no0, no11, Bool.false_eq_true, Option.isNone_some, ↓reduceIte] <;>
           rfl
       rw [row, name, next_]
       apply RowFinishes.of_withArgs
@@ -828,7 +832,7 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
       have row : stmtRow (fun q _ => q) prm src info pt act f pi = .outside "a call with no callee" := by
         rcases begins with h | h <;>
           simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn, noObject,
-            no_callee inner none_, (rfl : (0 == 1) = false), (rfl : (11 == 1) = false), Bool.false_eq_true,
+            no_callee inner none_, no0, no11, Bool.false_eq_true,
             ↓reduceIte]
       rw [row]
       exact .outside _
@@ -947,7 +951,8 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (steady : 
         · rw [at'] at at''
           cases at''
           exact other
-        · omega
+        · exact h.elim (fun h => .inr (.inr (.inr (.inr (.inr (.inl h))))))
+            fun h => .inr (.inr (.inr (.inr (.inr (.inr h)))))
       | none =>
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
@@ -967,8 +972,8 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (steady : 
               m.stmt := by
             refine ⟨hf, plain, rfl, rfl, plain, ?_, ?_, at', moved, ?_⟩
             · by_cases second : pt.phase = afterPartMove
-              · exact .inr ⟨if_pos second, second⟩
-              · exact .inl (if_neg second).symm
+              · exact .inr ⟨ite_eq_left second, second⟩
+              · exact .inl (ite_eq_right second).symm
             · show (if pt.phase = afterPartMove then 0 else pt.phase) ≠ memberReturnPhase
               split
               · decide
