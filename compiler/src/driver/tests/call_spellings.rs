@@ -132,7 +132,7 @@ fn main() -> status: std::process::ExitStatus pure {
     .expect_err("a function declaration is no assignable storage");
     assert_eq!(failure.rule_id(), Some("TYPE-5"), "{failure}");
     let detail = failure.to_string();
-    assert!(detail.contains(": UnresolvedUse\n"), "{detail}");
+    assert!(detail.contains(": UndeclaredSetTarget\n"), "{detail}");
     assert!(detail.contains("\n  spelling: target\n"), "{detail}");
     assert!(!detail.contains("\n  root_class:"), "{detail}");
 }

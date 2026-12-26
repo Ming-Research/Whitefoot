@@ -1075,7 +1075,7 @@ fn probe(xs: &Array<u64, 1>) -> result: unit reads(xs) contract {{
 
 #[test]
 fn written_premise_measure_subscripts_receive_their_own_range_verdict() {
-    for (index, expected) in [(0, None), (4, Some(SemanticRule::Rel6))] {
+    for (index, expected) in [(0, None), (4, Some(SemanticRule::Prf1))] {
         // The two measures cancel in the last step, but their subscripts
         // still owe their own bounds. The element `c` is bounded by a range
         // clause, which the steps' instance gives and the basis does not, so

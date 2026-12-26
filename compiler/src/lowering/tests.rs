@@ -2504,6 +2504,8 @@ fn rebound(k: &[u8]) -> result: unit reads(k) waits {
                 })
                 .collect::<Vec<_>>()
         };
+        // The statement that matches the entry and inserts one where there is
+        // none selects it twice, and both selections may insert.
         assert_eq!(
             flags("main"),
             [
@@ -2513,6 +2515,7 @@ fn rebound(k: &[u8]) -> result: unit reads(k) waits {
                 (false, true),
                 (false, true),
                 (true, false),
+                (false, true),
                 (false, true),
                 (false, false),
                 (false, false),

@@ -179,9 +179,9 @@ impl One {
     /// place derived by its row's Domain cell as well as by a fact [OP-17]:
     /// the atom or the cell's relation, or the cell alone where every operand
     /// is constant and the cell equals the domain, the atom then having the
-    /// cell's value. A multiplication
-    /// of two values is derived where the products of their intervals'
-    /// endpoints lie in the type's range.
+    /// cell's value. A multiplication of two values is derived where the
+    /// products of their intervals' endpoints lie in the type's range, and
+    /// by the relation over the multiple where one interval is one value.
     fn with_cells(
         &mut self,
         state: &mut State<'_>,
@@ -208,8 +208,19 @@ impl One {
                                     .is_some_and(|product| (range.0..=range.1).contains(&product))
                             })
                         });
+                        // An operand whose interval is one value is constant.
+                        let one = |interval: Option<(i128, i128)>| interval.filter(|(low, high)| low == high).map(|(value, _)| Num::from(value));
+                        let scaled = |value: ValueId, by: &Num| {
+                            let mut product = Sum::constant(Num::ZERO);
+                            product.add_term(value, by);
+                            within_range(&product, range)
+                        };
                         if within {
                             Some(Relation::True)
+                        } else if let Some(by) = one(ia) {
+                            Some(scaled(b, &by))
+                        } else if let Some(by) = one(ib) {
+                            Some(scaled(a, &by))
                         } else if state.is_symbolic_constant(a) || state.is_symbolic_constant(b) {
                             Some(within_range(&Sum::term(state.product(a, b)?), range))
                         } else {
