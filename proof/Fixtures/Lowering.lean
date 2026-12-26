@@ -1874,9 +1874,9 @@ def Report.rowStatements (r : Report) : List Finding :=
 def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) : Bool :=
   objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o) &&
     s.roots.all fun (r, v) =>
-      match r with
-      | .state o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
-      | _ => true
+      match r.object? with
+      | some o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
+      | none => true
 
 /-- `EndsByHost`, decided. -/
 def endsByHost (t : Array Event) : Bool :=
