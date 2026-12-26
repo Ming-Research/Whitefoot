@@ -17,7 +17,8 @@ cases state it; "same" is the verdict before.
 | `define w = a^[b^[i].len].len;`, used in a `requires`, an `ensures`, a range clause or not at all | unsupported | unsupported | accept; reject REL-6 with no bound | accept [REL-1, REL-2] |
 | `define at = b^[i].len;` with `a^[at].len` in a `requires` or an `ensures` | unsupported | accept | same | accept |
 | a nested subscript written in a range clause, in its ranges or its conclusion, below its binder included | accept | accept | same | accept |
-| `define at = i + 1_u64;` with `source^[at].len`; the same with `i - 1_u64`, `iand(i, 1_u64)`, `i +wrap 1_u64` and `cvt::<u8, u64>(i)` | unsupported | accept | same | accept |
+| `define at = i + 1_u64;` with `source^[at].len`; the same with `i - 1_u64`, `iand(i, 1_u64)` and `cvt::<u8, u64>(i)` | unsupported | accept | same | accept |
+| `define at = i +wrap 1_u64;`, and the same over a definition that reads a nested subscript | unsupported | accept; unsupported over the nested one | reject REL-1, over a plain read since #1839 | reject REL-1 |
 | the same definition with no bound on `at` | unsupported | reject REL-6 | same | reject REL-6 |
 | `define at = i * 2_u64;` with `source^[at].len` | unsupported | unsupported, the new checker forming no value | accept | accept [REL-2] |
 | `define at = 10_u64 - i;` with `source^[at].len`, `i <= 10_u64` required | unsupported | unsupported, the new checker forming no value | accept | accept [REL-2] |

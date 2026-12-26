@@ -936,17 +936,9 @@ impl<'unit> Checker<'_, 'unit> {
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         self.types
             .check_range_referent_places(check_context, expression, bindings)?;
-        if !self.types.declarations.validate_clause_computation(
-            ClauseKind::Postcondition(record),
-            definition,
-            expression,
-        )? {
-            self.types.declarations.validate_clause_definition_datum(
-                ClauseKind::Postcondition(record),
-                definition,
-                expression,
-            )?;
-        }
+        self.types
+            .declarations
+            .validate_clause_definition(ClauseKind::Postcondition(record), definition)?;
         let checked = self.check_statement(
             FunctionContext {
                 check_context,
@@ -1081,7 +1073,11 @@ impl<'unit> Checker<'_, 'unit> {
                 .children_with(contract, Production::ContractDefine)?
             {
                 let formed = match stopped.reached(self.types, check_context, definition)? {
-                    Some(stop) => Err(CheckStop::Unsupported(stop)),
+                    Some(stop) => self
+                        .types
+                        .declarations
+                        .validate_clause_definition(ClauseKind::Postcondition(record), definition)
+                        .and(Err(CheckStop::Unsupported(stop))),
                     None => self.postcondition_definition(
                         FunctionContext {
                             check_context,

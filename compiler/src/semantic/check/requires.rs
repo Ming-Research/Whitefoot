@@ -705,7 +705,11 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(block, Production::ContractDefine)?
         {
             let formed = match stopped.reached(self.types, check_context, definition)? {
-                Some(stop) => Err(CheckStop::Unsupported(stop)),
+                Some(stop) => self
+                    .types
+                    .declarations
+                    .validate_clause_definition(ClauseKind::Requires, definition)
+                    .and(Err(CheckStop::Unsupported(stop))),
                 None => self.requires_definition(
                     context,
                     definition,
@@ -868,17 +872,9 @@ impl<'unit> Checker<'_, 'unit> {
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         self.types
             .check_range_referent_places(check_context, expression, bindings)?;
-        if !self.types.declarations.validate_clause_computation(
-            ClauseKind::Requires,
-            definition,
-            expression,
-        )? {
-            self.types.declarations.validate_clause_definition_datum(
-                ClauseKind::Requires,
-                definition,
-                expression,
-            )?;
-        }
+        self.types
+            .declarations
+            .validate_clause_definition(ClauseKind::Requires, definition)?;
         let checked = self
             .check_statement(
                 context,
@@ -1201,6 +1197,22 @@ impl<'unit> DeclarationInventory<'unit> {
             _ => self.invalid_clause(clause, entry),
         }
     }
+    /// Validates the written form of the contract definition `definition`,
+    /// which no definition it names decides.
+    pub(super) fn validate_clause_definition(
+        &self,
+        clause: ClauseKind<'_>,
+        definition: NodeId,
+    ) -> Result<(), CheckStop> {
+        let expression = self
+            .tree
+            .first_child_with(definition, Production::Expr)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        if self.validate_clause_computation(clause, definition, expression)? {
+            return Ok(());
+        }
+        self.validate_clause_definition_datum(clause, definition, expression)
+    }
     /// Validates a clause computation, reporting whether the expression was
     /// one of the two spellings [FN-8] admits for it.
     ///
@@ -1209,7 +1221,7 @@ impl<'unit> DeclarationInventory<'unit> {
     /// [GRAM-5] gives those two spellings distinct `expr` shapes. `Ok(false)`
     /// means the expression is neither, leaving each caller to say whether
     /// its position admits a bare atom.
-    pub(super) fn validate_clause_computation(
+    fn validate_clause_computation(
         &self,
         clause: ClauseKind<'_>,
         entry: NodeId,
@@ -1332,7 +1344,7 @@ impl<'unit> DeclarationInventory<'unit> {
     /// reads a measure member and selects nothing. A construction reaching
     /// here stays refused, because [FN-8] names construction inadmissible and
     /// its operands are not the expression.
-    pub(super) fn validate_clause_definition_datum(
+    fn validate_clause_definition_datum(
         &self,
         clause: ClauseKind<'_>,
         entry: NodeId,
