@@ -516,6 +516,7 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
@@ -1249,6 +1250,7 @@ import Whitefoot.LaunchPlacesProof
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
+import Whitefoot.StateCallLengths
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
@@ -1304,6 +1306,7 @@ import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later

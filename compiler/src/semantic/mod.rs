@@ -16,6 +16,7 @@ pub(crate) mod kernel;
 mod loop_permission;
 pub(crate) mod model;
 mod obligations;
+pub(crate) mod overlap;
 pub(crate) mod permission;
 mod permission_ledger;
 mod place_graph;
@@ -64,15 +65,10 @@ pub(crate) use analysis_form::{ProgramAnalysis, remove_parameters_of_one_definit
 #[cfg(test)]
 pub(crate) use analysis_form::AnalysisInputs;
 
-/// The permission table the overlap lowering reads. It is the same table the
-/// ledger renders; nothing derives a second judgment from it.
-pub(crate) use permission::FunctionPermissions;
-
-/// One counted loop's [PAR-2] verdict and, where the loop is permitted and
-/// eligible, the two identities actualizing it needs. Lowering reads these; it
-/// never derives a verdict of its own from them.
-pub(crate) use loop_permission::{
-    IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, LoopPermission,
+/// The table the overlap lowering reads, whichever checker permits.
+pub(crate) use overlap::{
+    ConditionalCall, FunctionOverlap, IndexedCall, IndexedFamilyKind, IndexedReduction,
+    LoopActualization, LoopCombine, LoopOverlap, ProgramOverlap, Site, Split, conditional_call,
 };
 
 pub(crate) use model::{

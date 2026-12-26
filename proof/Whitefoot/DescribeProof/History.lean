@@ -56,13 +56,14 @@ theorem valid_after_change {held : Held} {ev : InvEv Place Root}
   · intro valid
     have old := valid_before same valid
     obtain ⟨i, last⟩ := last old
-    obtain ⟨targets, support, _⟩ := (valid_of_push last quiet valid).2 ev kind
+    obtain ⟨targets, support, _⟩ := (valid_of_push last quiet valid).2.1 ev kind
     refine ⟨old, ?_⟩
     simp only [Held.endedBy, targets, support, Bool.or_false]
   · rintro ⟨valid, spared⟩
     obtain ⟨i, last⟩ := last valid
     simp only [Held.endedBy, Bool.or_eq_false_iff] at spared
-    refine Creation.valid_push last valid e same fun ev' h => ?_
+    refine Creation.valid_push last valid e same (fun ev' h => ?_)
+      (Creation.completes_none fun o ends => by simp [invEvOf, ends] at kind)
     rw [kind] at h
     cases h
     refine ⟨spared.1, spared.2, ?_⟩
@@ -81,11 +82,45 @@ theorem valid_after_bind {q : Root} {ts : List Place} {b : RefSupport} (kind : e
   · exact valid_before same
   · intro valid
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-    refine Creation.valid_push last valid e same fun ev h => ?_
+    refine Creation.valid_push last valid e same (fun ev h => ?_)
+      (Creation.completes_none fun o ends => by simp [kind] at ends)
     rw [none_] at h
     cases h
 
 end Trace
+
+/-- A reference valid after events that put none into its root was valid before
+them, and no event among them that binds nothing ends it. -/
+theorem valid_since {r : Root} : ∀ (new : List Event) (t : History),
+    (∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → q ≠ r) → refValid (t ++ new.toArray) r = true →
+      refValid t r = true ∧ ∀ i ts base, lastBind t r = some (i, ts, base) → ∀ e ∈ new, Unbinding e →
+        Spares r ts base e ∧ completesState r ts base e = false
+  | [], t, _, valid => ⟨by simpa using valid, fun _ _ _ _ _ mem => by cases mem⟩
+  | e :: new, t, apart, valid => by
+    rw [ConsumeKeeps.append_cons_toArray] at valid
+    obtain ⟨old, rest⟩ := valid_since new (t.push e) (fun x hx => apart x (List.mem_cons_of_mem _ hx)) valid
+    by_cases quiet : Unbinding e
+    · have same : lastBind (t.push e) r = lastBind t r := last_unbinding quiet
+      obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
+      have before := same.symm.trans last
+      obtain ⟨valid', spares⟩ := valid_of_push before quiet old
+      refine ⟨valid', fun j us c last' x hx plain => ?_⟩
+      rcases List.mem_cons.mp hx with rfl | hx
+      · rw [before] at last'
+        cases last'
+        exact spares
+      · exact rest j us c (same.trans last') x hx plain
+    · have binds : ∃ q ts b, e.kind = .refBind q ts b :=
+        Classical.byContradiction fun none_ => quiet fun q ts b kind => none_ ⟨q, ts, b, kind⟩
+      obtain ⟨q, us, c, kind⟩ := binds
+      have other := apart e List.mem_cons_self q us c kind
+      have same : lastBind (t.push e) r = lastBind t r := by
+        rw [Creation.last_push, kind]
+        simp [other]
+      refine ⟨(valid_after_bind kind other).symm.trans old, fun j vs d last' x hx plain => ?_⟩
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact (quiet plain).elim
+      · exact rest j vs d (same.trans last') x hx plain
 
 /-- Which references are valid after the event of a change of the store at
 `p`, and after that of the reference it puts there, if any. -/
