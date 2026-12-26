@@ -189,12 +189,14 @@ def Subject.value (S : Subject σ) (x : Visit) (w : Wit) : SValuation :=
 
 /-- What the run carries from machine to machine: the machine, the records,
 each activation's witness, the value a call gave a member whose statement's
-edge has not ended, the arrivals so far and what is wrong with them. -/
+edge has not ended, what a call gave that returned where a member ends, the
+arrivals so far and what is wrong with them. -/
 structure Carried where
   prev : Option (Machine SourcePt) := none
   records : ArrivalState SourcePt := []
   wits : List (ActId × Wit) := []
   owed : List (ActId × Owned) := []
+  kept : List (ActId × Store × Owned) := []
   visits : List Visit := []
   problems : List String := []
 
@@ -219,7 +221,7 @@ def Subject.arrive (S : Subject σ) (raw : Machine SourcePt) (k : Carried) (a : 
   let pt := a.frame.point
   let here := PointReading.statement pt
   let launch := !pt.returnsMember && (k.wits.lookup act).any (·.last == here)
-  let given := k.prev.bind fun prev => S.returned prev a
+  let given := (k.prev.bind fun prev => S.returned prev a) <|> k.kept.lookup act
   let owed := (given.map fun x => (act, x.2)).toList ++ k.owed
   let old := (k.wits.lookup act).getD { last := here }
   let visit := fun (w : Wit) =>
@@ -239,6 +241,7 @@ def Subject.arrive (S : Subject σ) (raw : Machine SourcePt) (k : Carried) (a : 
           [s!"{es.length} edges from {old.last.pos}, {old.last.phase} to {pt.pos}, {pt.phase}, state {st.isSome}"])
   { k with
     records
+    kept := k.kept.filter (·.1 != act)
     owed := if midCall pt then owed else owed.filter (·.1 != act)
     wits := (act, w) :: k.wits.filter (·.1 != act)
     visits := k.visits ++ [visit w]
@@ -248,7 +251,9 @@ def Subject.arrive (S : Subject σ) (raw : Machine SourcePt) (k : Carried) (a : 
 iteration of a counted loop, the source updates the binder and tests the range
 before it goes on, at points where no strand of the machine stands: they are
 read in the machine the iteration ended in and, where the step begins the next
-iteration or leaves the loop, in the machine it leads to. -/
+iteration or leaves the loop, in the machine it leads to. A call that is the
+last statement of a member returns where the member ends: what it gave is the
+source's at the next statement, whose arrival gets it. -/
 def Subject.passes (S : Subject σ) (prev : Option (Machine SourcePt)) (m : Machine SourcePt) (k : Carried)
     (a : StepArrival SourcePt) : Carried :=
   let ended := a.stepped.bind fun f => (memberEnd? f.point).bind fun w =>
@@ -263,7 +268,11 @@ def Subject.passes (S : Subject σ) (prev : Option (Machine SourcePt)) (m : Mach
       if S.between a.frame.point then k
       else S.arrive m k (at_ a.frame 2)
     | _, _ => k
-  if S.between a.frame.point then k else S.arrive m k a
+  if S.between a.frame.point then
+    match prev.bind fun prev => S.returned prev a with
+    | some given => { k with kept := (a.frame.readAct, given) :: k.kept }
+    | none => k
+  else S.arrive m k a
 
 /-- The arrivals of the run in order. -/
 def Subject.run (S : Subject σ) : Carried :=
@@ -500,10 +509,14 @@ def armText : String := text [] ["  let left = 0_u64;", "  let right = 0_u64;", 
 def loopText : String := text [] ["  let left = 0_u64;", "  let right = 0_u64;", "  for (i in 0_u64..2_u64) {",
   "    store(slot: &left, value: i);", "    store(slot: &right, value: 5_u64);", "  }", "  let sum = left +wrap right;"]
 
-/-- A site that ends the scope of the bindings its members write. -/
-def scopeText : String := text [] ["  let one = 0_u64;", "  if one == 0_u64 {", "    let left = 0_u64;",
-  "    let right = 0_u64;", "    store(slot: &left, value: 3_u64);", "    store(slot: &right, value: 5_u64);", "  }",
-  "  let sum = one +wrap one;"]
+/-- A conditional whose arm ends the scope of the bindings its last two
+statements write, before a last statement of the program. -/
+def scopeBefore (last : String) : String := text [] ["  let one = 0_u64;", "  if one == 0_u64 {", "    let left = 0_u64;",
+  "    let right = 0_u64;", "    store(slot: &left, value: 3_u64);", "    store(slot: &right, value: 5_u64);", "  }", last]
+
+/-- A site that ends the scope of the bindings its members write. The
+conditional is in no site: the statement after it writes what it reads. -/
+def scopeText : String := scopeBefore "  set one = 1_u64;"
 
 /-- A site whose first statement is at a join: at both of that member's points
 the record keeps the edge the join took. -/
@@ -604,6 +617,8 @@ def programs : List (String × String) := [
   ("a loop with a local", text [] (array "a" 4 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"])),
   ("a loop over an empty range", text [] [array "a" 3, "  for (i in 2_u64..2_u64) {", "    set a[i] = 1_u64;", "  }",
     "  let x = 1_u64;", "  let y = 2_u64;"]),
+  ("a site of calls in a conditional that is a member", scopeBefore "  let sum = one +wrap one;"),
+  ("a loop whose iterations end in a call", text [] (array "a" 3 :: times 3 ["    store(slot: &a[i], value: i);"])),
   ("two loops, each a site inside a member", text []
     ([array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"])),
   ("a loop through a reference beside another", given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
