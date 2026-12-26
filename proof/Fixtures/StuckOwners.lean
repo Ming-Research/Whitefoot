@@ -79,7 +79,7 @@ def textOf : ReasonText → String
 -- The name of a domain failure is its operation's, whatever it is.
 #guard stuckOwner (domainFailureText "/") == some .operations
 #guard stuckOwner "no function main" == some .form
-#guard stuckOwner "no function of the site" == some .contexts
+#guard stuckOwner "a site in no function of the source" == some .contexts
 
 -- A form the document admits and no row runs is no chapter's to exclude: a
 -- call in a guard, a supplied definition the code does not link, and the

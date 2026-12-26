@@ -401,7 +401,8 @@ def RowParams.Owes (prm : RowParams) (src : Source) (act : ActId) (e : Place × 
 carried by a control came from, before considering any particular program.
 A self-tail transfer goes to the entry of the function that holds it and owes
 the releases of a return there [FN-10]. A start of a supplied function takes
-the walk of the instance its call names. -/
+the walk of the instance its call names. No row of the construct table
+launches a site. -/
 def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
   | .start entry args dest _ walk =>
@@ -415,6 +416,7 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail entry _ rel => ∃ f, src.fn? pt.fn = some f ∧ entry = mk (entryWith f).1 (entryWith f).2 ∧
       ∃ q gone, rel = prm.release q act gone
+  | .overlap _ _ _ => False
   | ctl => ctl.Plain
 
 /-- The same of the row of one statement, whose atomic header is read from
@@ -432,6 +434,7 @@ private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowPar
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail entry _ rel => entry = mk (entryWith f).1 (entryWith f).2 ∧ ∃ q gone, rel = prm.release q act gone
+  | .overlap _ _ _ => False
   | ctl => ctl.Plain
 
 /-- When the row of one statement can join. -/
@@ -727,7 +730,7 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : RowP
     RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) := by
   apply (sourceRowWith_fromSource mk prm src info pt act).mono
   intro ctl h
-  cases ctl <;> first | exact h | exact h.1 | exact True.intro
+  cases ctl <;> first | exact h | exact h.1 | exact True.intro | exact h.elim
 
 /-- The join controls of a construct row, including those in its read and
 consumption continuations, satisfy the source's join conditions. -/
