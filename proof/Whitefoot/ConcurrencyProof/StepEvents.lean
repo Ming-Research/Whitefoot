@@ -21,11 +21,11 @@ namespace StepEvents
 variable {C P : Type} {s : StrandId} {x : Strand P} {a m n : Machine P}
 
 /-- What an event says of the record `x` that strand `s` had before the step
-that makes it: an atomic statement takes effect where `x` has begun one on that
-object, one completes where `x` holds its object, no member but the root ends
+that makes it: an atomic statement takes effect where `x` has begun one that
+names the object, one completes where `x` holds its object, no member but the root ends
 the execution, and only the host terminates it. -/
 def Fits (s : StrandId) (x : Strand P) : EvKind → Prop
-  | .atomicEffect o => ∃ h seen next, x.mode = .atomic o h seen next
+  | .atomicEffect o _ => ∃ t h seen next, x.mode = .atomic t h seen next ∧ o ∈ h.held t
   | .atomicEnd o => o ∈ x.holding
   | .ended => s = [] ∨ x.member = false
   | .hostTermination _ => False
@@ -72,10 +72,15 @@ theorem cons {k : EvKind} {ks : List EvKind} (h : Fits s x k) (hs : ∀ k ∈ ks
   · exact h
   · exact hs k' rest
 
-theorem point {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
-    (mode : x.mode = .atomic o h seen next) : Fits s x (.atomicEffect o) := by
-  show ∃ h seen next, x.mode = .atomic o h seen next
-  exact ⟨h, seen, next, mode⟩
+theorem point {t : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P} {reads : List Access}
+    (mode : x.mode = .atomic t h seen next) :
+    ∀ k ∈ h.effects t ++ reads.map EvKind.access, Fits s x k := by
+  intro k hk
+  rcases List.mem_append.mp hk with hk | hk
+  · obtain ⟨o, named, _, rfl⟩ := Atomic.effects_of hk
+    exact ⟨t, h, seen, next, mode, named⟩
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+    trivial
 
 theorem completes {o : ObjId} (held : o ∈ x.holding) : Fits s x (.atomicEnd o) := held
 
@@ -503,7 +508,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     split at ok
     · contradiction
     · split at ok
-      · next made => cases ok; exact (h.begins made).set _
+      · next made => cases ok; exact (beginStatements_keeps (R := Before s x a) (fun _ kept one => kept.begins one) h made).set _
       · contradiction
   case atomicEnd =>
     split at ok
@@ -596,8 +601,7 @@ theorem strandStep [Code C P] {c : C} {env : Env} {es : List Effect}
       all_goals first
         | contradiction
         | (cases ok; exact (h.emit _).set _)
-        | (cases ok; exact (h.emit _ (Fits.cons (Fits.point mode)
-            (Fits.mapped _ fun _ => by trivial))).set _)
+        | (cases ok; exact (h.emit _ (Fits.point mode)).set _)
         | (cases ok; exact h.set _)
 
 /-- A step makes its events as the strand it concerns, or is the host's

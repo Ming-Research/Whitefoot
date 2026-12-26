@@ -59,7 +59,7 @@ private theorem no_free {xs : List Event} (h : ∀ e ∈ xs, ∀ n, e.kind ≠ .
 /-- Events other than issuance, handle ends and frees. -/
 private def quiet : EvKind → Prop
   | .access _ | .refBind .. | .scopeEnd _ | .ended | .endOfLife .. => True
-  | .start _ | .join _ | .atomicEffect _ | .atomicEnd _ => True
+  | .start _ | .join _ | .atomicEffect _ _ | .atomicEnd _ => True
   | _ => False
 
 private theorem emit_quiet (hm : ReleaseTrace m) (s : StrandId) (ks : List EvKind)

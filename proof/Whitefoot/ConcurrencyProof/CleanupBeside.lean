@@ -327,7 +327,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
         (RowEvent.accesses evs)) = m₁ at control store same
       cases ctl with
       | share o d next => exact selected_counts h acc live counted handles
-      | atomicBegin o hd next => exact selected_counts h acc live counted handles.1
+      | atomicBegin o hd next => exact fun i mem => selected_counts h acc live counted (handles i mem).1
       | close p d next =>
         intro o get
         simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached] at control

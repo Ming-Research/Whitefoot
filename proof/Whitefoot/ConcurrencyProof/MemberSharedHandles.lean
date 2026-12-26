@@ -535,16 +535,16 @@ theorem usesPlace (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ ste
     have eq := named rfl
     have sel := (rows _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.2.1
     exact selects all (eq ▸ sel)
-  | begin ran all =>
+  | begin ran selected all =>
     have eq := named rfl
-    have sel := (rows _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.2.1.1
+    have sel := ((rows _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.2.1 _ selected).1
     exact selects all (eq ▸ sel)
   | create absent =>
     have eq := named rfl
     exact absurd (eq ▸ absent) there
-  | effect mode =>
+  | effect mode selected =>
     have eq := named rfl
-    exact absurd (.inr (by rw [mode, eq]; simp [Mode.begun])) (I.noStatement (o := o) look')
+    exact absurd (.inr (by rw [mode, ← eq]; exact List.contains_iff_mem.mpr selected)) (I.noStatement (o := o) look')
   | complete held =>
     have eq := named rfl
     exact absurd (.inl (eq ▸ held)) (I.noStatement (o := o) look')
@@ -580,7 +580,7 @@ theorem after (running : n.ended = none) : SharedHandlesKept n z where
       rw [born I.reach I.step absent there]
       exact I.origin
     | held look holds => exact .inr (I.within look holds)
-    | test look mode => exact absurd (begun_holds mode) (I.noStatement look)
+    | test look mode named => exact absurd (begun_holds mode named) (I.noStatement look)
     | over owes shared =>
       obtain ⟨s, x, eq, look, over⟩ := owes
       refine .inl ((K.owed x (List.mem_of_find?_eq_some look) i shared (over_owes over)).mpr ?_)

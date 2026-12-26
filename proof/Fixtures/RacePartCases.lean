@@ -137,15 +137,15 @@ def failsAlong (p : Step Pt → Bool) (c : Script) (env : Env) (sched : List Str
 
 -- Without the statements' ends, nothing orders the creation of the frozen
 -- object or the root's write of the state before what the context does.
-#guard !everyStep (handlesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+#guard !everyStep (handlesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ _ => true | _ => false))
   frozenThroughState {}
-#guard !everyStep (statesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+#guard !everyStep (statesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ _ => true | _ => false))
   frozenThroughState {}
 
 -- The same trace has lost the order of the handle's way through the state.
-#guard !everyStep (statementUsesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+#guard !everyStep (statementUsesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ _ => true | _ => false))
   frozenThroughState {}
-#guard !everyStep (creationsSettled ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+#guard !everyStep (creationsSettled ∘ without (fun | .atomicEnd _ | .atomicEffect _ _ => true | _ => false))
   frozenThroughState {}
 
 -- Without the ends alone, a claim still orders the two accesses to the state

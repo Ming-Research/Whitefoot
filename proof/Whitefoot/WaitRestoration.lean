@@ -313,7 +313,7 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
     ∀ ty n test, (f.point, next, .guard ty (.condition n test)) ∈ view.edges →
       meaning.stateType o = some ty ∧
       ∃ v reads, stateValue m o = some v ∧
-        evalTest [o] (h.test []) m.store [] = .ok (test (meaning.guardArguments f.point f.act m.store) v, reads)
+        evalTest (h.held o) (h.test []) m.store [] = .ok (test (meaning.guardArguments f.point f.act m.store) v, reads)
   transfers : ∀ (env : Env) m m' s, Reaches c env.unordered (Machine.start c) m →
     stepBy c env.unordered m s = some m' →
     ∀ f entry args dest next walk, activeRow c m s f (.start entry args dest next walk) →

@@ -155,7 +155,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
     · cases run
     · split at run
       · rename_i w begin
-        exact r.turn.quiet (r.quiet.trans (.beginAtomic begin)) r.beginAtomic run
+        exact r.turn.quiet (r.quiet.trans (.beginAll begin)) r.beginAtomic run
       · cases run
   | atomicEnd pt =>
     simp only [applyControl] at run

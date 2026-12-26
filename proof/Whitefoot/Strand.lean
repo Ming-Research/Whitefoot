@@ -52,7 +52,7 @@ inductive Mode (P : Type) where
 /-- Whether a strand's mode is an atomic statement on `o` that has begun and
 not yet taken effect. -/
 def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
-  | .atomic t _ _ _ => t == o
+  | .atomic t h _ _ => (h.held t).contains o
   | _ => false
 
 /-- A step a strand owes before its next row: a release [EXEC-6], with the

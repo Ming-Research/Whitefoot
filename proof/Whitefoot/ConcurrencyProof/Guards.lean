@@ -41,13 +41,13 @@ def ends (w : ObjId) : EvKind → Bool
 
 /-- Whether an event is an atomic statement's effect or adds a handle. -/
 def loud : EvKind → Bool
-  | .atomicEffect _ | .share _ | .atomicBegin _ => true
+  | .atomicEffect _ _ | .share _ | .atomicBegin _ => true
   | _ => false
 
 /-- Whether an event is none of those and neither ends a handle nor is of a
 close or a completion, which end one. -/
 def dull : EvKind → Bool
-  | .atomicEffect _ | .share _ | .atomicBegin _ | .handleEnd _ | .close _ | .atomicEnd _ => false
+  | .atomicEffect _ _ | .share _ | .atomicBegin _ | .handleEnd _ | .close _ | .atomicEnd _ => false
   | _ => true
 
 theorem dull_loud {k : EvKind} (h : dull k = true) : loud k = false := by
@@ -64,16 +64,16 @@ def Paired (ks : List EvKind) : Prop :=
 /-- The kinds of the events recorded. -/
 def kinds (m : Machine P) : List EvKind := m.trace.toList.map (·.kind)
 
-/-- A record that holds at most one object and, in an atomic statement, has a
+/-- A record that holds no object twice and, in an atomic statement, has a
 frame and one value for each word of the guard it has read, each a one-word
 cell's. -/
 structure Fine (x : Strand P) : Prop where
-  held : x.holding.length ≤ 1
+  held : x.holding.Nodup
   waits : ∀ o h seen next, x.mode = .atomic o h seen next →
     x.frames ≠ [] ∧ seen.length ≤ h.words.length ∧
       ∀ i p, i < seen.length → h.words[i]? = some p → ∃ w, p.root = .word w
 
-theorem Fine.of {x : Strand P} (held : x.holding.length ≤ 1)
+theorem Fine.of {x : Strand P} (held : x.holding.Nodup)
     (h : ∀ o a seen next, x.mode ≠ .atomic o a seen next) : Fine x :=
   ⟨held, fun o a seen next e => absurd e (h o a seen next)⟩
 
@@ -349,26 +349,45 @@ theorem begin {o : ObjId} (ok : beginStatement m y o = .ok n) : Log (· = .atomi
     · cases ok
   · cases ok
 
-/-- An atomic statement's effect and the reads of its test. -/
-theorem effect (y : StrandId) (o : ObjId) (reads : List Access) :
-    Log (· = .atomicEffect o) m (m.emit y (.atomicEffect o :: reads.map .access)) := by
+/-- The beginning of a statement on each object it names. -/
+theorem begins : ∀ {os : List ObjId} {m : Machine P}, beginStatements m y os = .ok n →
+    Log (fun k => ∃ o ∈ os, k = .atomicBegin o) m n
+  | [], m, ok => by
+    cases ok
+    exact refl
+  | o :: os, m, ok => by
+    simp only [beginStatements] at ok
+    split at ok
+    · cases ok
+    · rename_i first
+      exact ((begin first).mono fun _ e => ⟨o, List.mem_cons_self, e⟩).trans
+        ((begins ok).mono fun _ ⟨i, mem, e⟩ => ⟨i, List.mem_cons_of_mem _ mem, e⟩)
+
+/-- An atomic statement's effect on each object it names and the reads of its
+test. -/
+theorem effect (y : StrandId) (h : Atomic) (o : ObjId) (reads : List Access) :
+    Log (fun k => ∃ i ∈ h.held o, ∃ point, k = .atomicEffect i point) m
+      (m.emit y (h.effects o ++ reads.map .access)) := by
   have read : ∀ {k : EvKind}, k ∈ reads.map EvKind.access → ∃ a, k = .access a := fun h => by
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp h
     exact ⟨a, rfl⟩
   refine ⟨_, .emit y _ fun k hk w => ?_, fun k hk l => ?_, fun o' h => ?_⟩
-  · rcases List.mem_cons.mp hk with rfl | h
-    · exact ⟨rfl, rfl⟩
+  · rcases List.mem_append.mp hk with h | h
+    · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of h
+      exact ⟨rfl, rfl⟩
     · obtain ⟨a, rfl⟩ := read h
       exact ⟨rfl, rfl⟩
-  · rcases List.mem_cons.mp hk with rfl | h
-    · rfl
+  · rcases List.mem_append.mp hk with h | h
+    · exact Atomic.effects_of h
     · obtain ⟨a, rfl⟩ := read h
       cases l
-  · rcases h with h | h <;> rcases List.mem_cons.mp h with e | h
-    · cases e
+  · rcases h with h | h <;> rcases List.mem_append.mp h with h | h
+    · obtain ⟨_, _, _, e⟩ := Atomic.effects_of h
+      cases e
     · obtain ⟨a, e⟩ := read h
       cases e
-    · cases e
+    · obtain ⟨_, _, _, e⟩ := Atomic.effects_of h
+      cases e
     · obtain ⟨a, e⟩ := read h
       cases e
 
@@ -540,7 +559,7 @@ theorem launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReac
     refine Log.trans ?_ (launch s o site cells r rest _ (i + 1))
     unfold startNext
     refine Log.trans (u := startBase m s o site cells r i entry given) ?_ (emit s _ fun k hk => ?_)
-    · exact born rfl rfl rfl rfl (.of (Nat.zero_le _) fun _ _ _ _ e => by cases e)
+    · exact born rfl rfl rfl rfl (.of List.nodup_nil fun _ _ _ _ e => by cases e)
     · rcases List.mem_cons.mp hk with rfl | later
       · rfl
       · exact args _ _ k later
@@ -681,10 +700,10 @@ theorem rowLog {q : EvKind → Prop} {m : Machine P} {r : StrandReach} {row : Ro
 
 /-! ## A strand's step -/
 
-theorem run_fine {x : Strand P} (h : x.mode = .run) (held : x.holding.length ≤ 1) : Fine x :=
+theorem run_fine {x : Strand P} (h : x.mode = .run) (held : x.holding.Nodup) : Fine x :=
   .of held fun _ _ _ _ e => by rw [h] at e; cases e
 
-theorem goto_fine {x : Strand P} (p : P) (h : x.mode = .run) (held : x.holding.length ≤ 1) : Fine (x.goto p) :=
+theorem goto_fine {x : Strand P} (p : P) (h : x.mode = .run) (held : x.holding.Nodup) : Fine (x.goto p) :=
   run_fine ((FrameReach.goto_fields x p).2.2.2.trans h) (by
     unfold Strand.goto
     split <;> exact held)
@@ -695,12 +714,12 @@ variable {env : Env} {m n : Machine P} {st : Strand P} {e : List Effect}
 /-- The event by which a control adds a handle. -/
 def AddsBy (ctl : Control P) (k : EvKind) : Prop :=
   (∃ o dest next, ctl = .share o dest next ∧ k = .share o) ∨
-    ∃ o h next, ctl = .atomicBegin o h next ∧ k = .atomicBegin o
+    ∃ t h next, ctl = .atomicBegin t h next ∧ ∃ o ∈ h.held t, k = .atomicBegin o
 
 /-- A control's step adds no effect of an atomic statement, and a handle only
 where the control says so. -/
 theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access}
-    {eff : List Effect} (run : st.mode = .run) (short : st.holding.length ≤ 1)
+    {eff : List Effect} (run : st.mode = .run) (short : st.holding.Nodup)
     (frames : st.frames = f :: fs)
     (h : applyControl env m st f fs ctl accs eff = .next n e) : Log (AddsBy ctl) m n := by
   cases ctl <;> simp only [applyControl] at h
@@ -766,7 +785,7 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
   case start entry args dest next walk =>
     cases h
     refine Log.put (Log.trans ?_ (.emit _ _ fun k hk => ?_)) (by exact run_fine run short)
-    · exact .born rfl rfl rfl rfl (run_fine rfl (Nat.zero_le _))
+    · exact .born rfl rfl rfl rfl (run_fine rfl List.nodup_nil)
     · rcases List.mem_cons.mp hk with rfl | later
       · rfl
       · exact Log.args _ _ k later
@@ -823,7 +842,7 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     · split at h
       · rename_i hb
         cases h
-        refine ((Log.begin hb).mono fun _ e => .inr ⟨_, _, _, rfl, e⟩).trans (.set ?_)
+        refine ((Log.begins hb).mono fun _ e => .inr ⟨_, _, _, rfl, e⟩).trans (.set ?_)
         refine ⟨short, fun o a seen next' eq => ?_⟩
         cases eq
         exact ⟨by rw [frames]; simp, Nat.zero_le _, fun i _ lt => absurd lt (Nat.not_lt_zero i)⟩
@@ -832,7 +851,7 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     split at h
     · rename_i hc
       cases h
-      exact (Log.complete hc).trans (.set (run_fine run (Nat.zero_le _)))
+      exact (Log.complete hc).trans (.set (run_fine run List.nodup_nil))
     · cases h
   case host fn args waits dest writes next =>
     split at h
@@ -904,8 +923,9 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
     (h : stepStrand c env m s = .next n e) :
     Log (RowAdds c m s) m n ∨ (∃ x o a seen next reads, m.strand? s = some x ∧
       x.mode = .atomic o a seen next ∧ seen.length = a.words.length ∧
-      evalTest [o] (a.test (seen.map (·.1))) m.store [] = .ok (true, reads) ∧ Log (· = .atomicEffect o) m n ∧
-      (m.record = true → kinds n = kinds m ++ (.atomicEffect o :: reads.map .access))) := by
+      evalTest (a.held o) (a.test (seen.map (·.1))) m.store [] = .ok (true, reads) ∧
+      Log (fun k => ∃ i ∈ a.held o, ∃ point, k = .atomicEffect i point) m n ∧
+      (m.record = true → kinds n = kinds m ++ (a.effects o ++ reads.map .access))) := by
   obtain ⟨hend, ⟨x, look, live⟩, room⟩ := stepStrand_next_shape h
   have fx : Fine x := fine x (List.mem_of_find?_eq_some look)
   simp only [stepStrand, hend, look, live, room, Bool.false_eq_true, ↓reduceIte] at h
@@ -997,7 +1017,7 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
           · rename_i reads ok
             cases h
             refine .inr ⟨x, o, a, seen, next, reads, look, hm, all, ok,
-              (Log.effect _ _ _).trans (.set (goto_fine next (by rfl) (Nat.le_refl _))), fun rec => ?_⟩
+              (Log.effect _ _ _ _).trans (.set (goto_fine next (by rfl) (a.held_nodup o))), fun rec => ?_⟩
             exact emit_kinds m x.id _ rec
           · split at h
             · cases h
@@ -1018,7 +1038,8 @@ theorem Log.commits {q : EvKind → Prop} (es : List Effect) : Log q n (commit n
 statement, one its strand waits at, or adds a handle. -/
 def Loud (c : C) (m : Machine P) (src : StepSource) (k : EvKind) : Prop :=
   ∃ s, src = .strand s ∧ (RowAdds c m s k ∨
-    ∃ x o a seen next, m.strand? s = some x ∧ x.mode = .atomic o a seen next ∧ k = .atomicEffect o)
+    ∃ x o a seen next, m.strand? s = some x ∧ x.mode = .atomic o a seen next ∧
+      ∃ i ∈ a.held o, ∃ point, k = .atomicEffect i point)
 
 /-- A step of any source counts claims and handles by what it records, and
 keeps each record `Fine`. -/
@@ -1084,7 +1105,7 @@ theorem sourceLog (fine : ∀ y ∈ m.strands, Fine y) {src : StepSource} (step 
 theorem fine_start : ∀ y ∈ (Machine.start c : Machine P).strands, Fine y := by
   intro y hy
   rw [List.mem_singleton.mp hy]
-  exact run_fine rfl (Nat.zero_le _)
+  exact run_fine rfl List.nodup_nil
 
 theorem fine_reaches (reach : Reaches c env (Machine.start c) m) : ∀ y ∈ m.strands, Fine y := by
   suffices ∀ {a b : Machine P}, Reaches c env a b → (∀ y ∈ a.strands, Fine y) → ∀ y ∈ b.strands, Fine y from
@@ -1182,20 +1203,21 @@ end Guards
 open Guards in
 /-- [SHARE-3]: a statement takes effect at a step at which its guard is true. -/
 theorem guardHoldsAtEffect : GuardHoldsAtEffect := by
-  intro C P _ c env m m' s o reach step mem
+  intro C P _ c env m m' s o point reach step mem
   have recorded : m.record = true := (FrameReach.struct_reaches reach).inv.record
   obtain ⟨n, e, raw⟩ := stepBy_next step
-  have kind : EvKind.atomicEffect o ∈ (stepEvents m n).map (·.kind) := by
+  have kind : EvKind.atomicEffect o point ∈ (stepEvents m n).map (·.kind) := by
     rw [ReplaySteps.commitOf step raw] at mem
     exact List.mem_map.mpr ⟨_, mem, rfl⟩
   rcases strandLog (fine_reaches reach) raw with
     ⟨ks, d, no, _⟩ | ⟨x, o', a, seen, next, reads, look, mode, len, ok, _, added⟩
   · rw [step_kinds (d.log recorded)] at kind
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, ⟨_, _, _, _, e⟩ | ⟨_, _, _, _, e⟩⟩ := no _ kind rfl <;> cases e
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, ⟨_, _, _, _, e⟩ | ⟨_, _, _, _, _, _, e⟩⟩ := no _ kind rfl <;> cases e
   · rw [step_kinds (added recorded)] at kind
-    rcases List.mem_cons.mp kind with same | read
-    · cases same
-      exact ⟨x, a, seen, next, reads, look, mode, len, ok⟩
+    rcases List.mem_append.mp kind with taken | read
+    · obtain ⟨i, named, _, same⟩ := Atomic.effects_of taken
+      cases same
+      exact ⟨x, o', a, seen, next, reads, look, mode, named, len, ok⟩
     · obtain ⟨_, _, no⟩ := List.mem_map.mp read
       cases no
 
@@ -1289,7 +1311,7 @@ theorem guardChangesOnlyByWrites : GuardChangesOnlyByWrites := by
     cases r with
     | binding act name => exact List.contains_iff_mem.mpr (w'.inv.bound act name hr)
     | _ => rfl
-  have test' : evalTest [o] (h.test (seen.map (·.1))) m'.store [] = .ok (false, reads) :=
+  have test' : evalTest (h.held o) (h.test (seen.map (·.1))) m'.store [] = .ok (false, reads) :=
     (evalTest_same roots test same).2
   -- No word it read has been claimed.
   have counted : ∀ p v k, (p, (v, k)) ∈ h.words.zip seen →

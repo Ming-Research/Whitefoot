@@ -244,7 +244,7 @@ def rowSourcesB (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       ctl.guardWords.all (handleSourceB m seen) &&
         match ctl with
         | .share o _ _ => seen.contains o
-        | .atomicBegin o _ _ => seen.contains o && m.liveRoot o (.state o)
+        | .atomicBegin o h _ => (h.held o).all fun i => seen.contains i && m.liveRoot i (.state i)
         | _ => true) &&
     (RowEvent.places evs ++ ctl.places ++
       ctl.passes.flatMap (Held.sources m.store (ctl.argumentReads m f evs))).all
@@ -268,9 +268,9 @@ def rowsStayLocalAt (c : C) (env : Env) (m : Machine P) : Bool :=
     match st.mode, st.pending, st.frames with
     | .atomic o h seen _, _, f :: _ =>
       if seen.length == h.words.length then
-        match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+        match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
         | .ok (_, reads) =>
-            ((stepBy c env m st.id).isNone || (readHandles? m [o] reads []).isSome) &&
+            ((stepBy c env m st.id).isNone || (readHandles? m (h.held o) reads []).isSome) &&
             reads.all fun r => localB [m.store] f.act st.reach.redirect r.place
         | .error _ => true
       else match h.words[seen.length]? with

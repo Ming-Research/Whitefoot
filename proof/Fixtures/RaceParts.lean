@@ -136,9 +136,9 @@ def Made.where' (d : Made) (t : Array Event) (p : EvKind → Bool) : List Nat :=
 
 /-- The step's leading uses (`LeadingUse`). -/
 def Made.leading (d : Made) (t : Array Event) : List Nat :=
-  let creations := d.where' t (fun | .create _ => true | _ => false)
+  let firsts := d.where' t (fun | .create _ | .atomicEnd _ => true | _ => false)
   (d.where' t fun k => k.isUse && (match k with | .handleEnd _ => false | _ => true)).filter fun k =>
-    creations.all (k ≤ ·)
+    firsts.all (k ≤ ·)
 
 /-- The second half of `StepConflictsOrdered` for a class of roots, over the
 uses of a step that `uses` gives. -/

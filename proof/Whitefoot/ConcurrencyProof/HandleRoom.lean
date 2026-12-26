@@ -523,7 +523,7 @@ theorem ends_le (premises : HandlePremises c env) (h : Beside c env.unordered a 
     rw [counted_at premises (reachN h) aliveN]
     rcases shape with count | ⟨going', X, strands, same⟩
     · have short := (Guards.fine_reaches h.reachU x (List.mem_of_find?_eq_some look)).held
-      have le : x.holding.count o ≤ x.holding.length := List.count_le_length
+      have le : x.holding.count o ≤ 1 := List.nodup_iff_count.mp short o
       have there : n.strand? s = some x := (h.flip (fun m => m.strand? s) h.strand).trans look
       have holds : 0 < x.holding.count o := by omega
       have pos' := held_by_strand (List.mem_of_find?_eq_some there) (.inl (List.count_pos_iff.mp holds))

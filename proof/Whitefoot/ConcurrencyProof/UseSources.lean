@@ -118,13 +118,14 @@ theorem completes (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
 
 /-- A strand that makes a statement's effect waits at the statement. -/
 theorem effects (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
-    (he : e ∈ stepEvents m n) (kind : e.kind = .atomicEffect o) :
-    ∃ s x hd seen next, src = .strand s ∧ m.strand? s = some x ∧ x.mode = .atomic o hd seen next := by
+    (he : e ∈ stepEvents m n) {point : Bool} (kind : e.kind = .atomicEffect o point) :
+    ∃ s x t hd seen next, src = .strand s ∧ m.strand? s = some x ∧ x.mode = .atomic t hd seen next ∧
+      o ∈ hd.held t := by
   rcases sourceOf reach step he with ⟨s, x, _, rfl, look, from_⟩ | ⟨hs, kept⟩
   · rw [kind] at from_
     cases from_ with
     | idle h _ _ => exact (idle_none h (o := o) (v := false) rfl).elim
-    | effect mode => exact ⟨s, x, _, _, _, rfl, look, mode⟩
+    | effect mode named => exact ⟨s, x, _, _, _, _, rfl, look, mode, named⟩
   · rw [kind] at kept
     exact (idle_none kept.1 (o := o) (v := false) rfl).elim
 
@@ -266,12 +267,12 @@ theorem finds (premises : HandlePremises c env) (reach : Reaches c env.unordered
 /-- An event that uses an object, neither bounds its life nor only counts a
 handle is a statement's effect or completion. -/
 theorem statement (use : k.objectUse = some (o, v)) (inside : k.boundsLife = false)
-    (more : k.countsHandles = false) : k = .atomicEffect o ∨ k = .atomicEnd o := by
+    (more : k.countsHandles = false) : (∃ point, k = .atomicEffect o point) ∨ k = .atomicEnd o := by
   cases k <;> first
     | (cases use; done)
     | (cases inside; done)
     | (cases more; done)
-    | (cases use; exact .inl rfl)
+    | (cases use; exact .inl ⟨_, rfl⟩)
     | (cases use; exact .inr rfl)
 
 end Kernel.UseSources

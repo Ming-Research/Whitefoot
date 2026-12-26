@@ -280,9 +280,9 @@ def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
     (node : Node Ty),
     Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false → st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
-    h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll [o]
+    h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll (h.held o)
       (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
 
 end

@@ -887,7 +887,7 @@ theorem ctlAtomicBegin_strands {o : ObjId} {hd : Atomic} {n : P}
   · cases h
   · split at h
     · cases h
-      rw [setStrand_strands, OwnStep.begin_strands (by assumption)]
+      rw [setStrand_strands, OwnStep.begins_strands (by assumption)]
     · cases h
 
 /-- An atomic statement's end leaves its strand holding no object, at the

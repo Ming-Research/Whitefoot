@@ -291,7 +291,7 @@ def firstAt (m : Machine Pt) (p : Event → Bool) : Option Nat :=
 /-- Whether an event is strand `s`'s statement taking effect. -/
 def effectBy (s : StrandId) (e : Event) : Bool :=
   e.strand == s && match e.kind with
-    | .atomicEffect _ => true
+    | .atomicEffect _ _ => true
     | _ => false
 
 /-- Whether an event is strand `s`'s statement beginning. -/

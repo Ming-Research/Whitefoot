@@ -203,7 +203,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (keep hm (OwnStep.begin_strands (by assumption))) ⟨hs, hk⟩)
+         exact set (keep hm (OwnStep.begins_strands (by assumption))) ⟨hs, hk⟩)
   | atomicEnd next =>
     simp only [applyControl] at h
     split at h
@@ -434,6 +434,15 @@ private theorem begin_fine {o : ObjId} (h : beginStatement m s o = .error why) :
     | (cases h; done)
     | (cases h; decide +kernel)
 
+private theorem begins_fine : ∀ {os : List ObjId} {m : Machine P}, beginStatements m s os = .error why → Fine why
+  | [], m, h => by simp [beginStatements] at h
+  | o :: os, m, h => by
+    simp only [beginStatements] at h
+    split at h
+    · cases h
+      exact begin_fine (by assumption)
+    · exact begins_fine h
+
 private theorem results_fine {r : StrandReach} :
     ∀ {ids : List StrandId} {m : Machine P}, joinResults m s r ids = .error why → Fine why
   | [], m, h => by simp [joinResults] at h
@@ -513,7 +522,7 @@ private theorem control_fine {env : Env} {st : Strand P} {f : Frame P} {callers 
     | (cases h; exact writes_fine (by assumption))
     | (cases h; exact create_fine (by assumption))
     | (cases h; exact share_fine (by assumption))
-    | (cases h; exact begin_fine (by assumption))
+    | (cases h; exact begins_fine (by assumption))
     | (cases h; exact complete_fine (by assumption))
     | (cases h; decide +kernel)
 

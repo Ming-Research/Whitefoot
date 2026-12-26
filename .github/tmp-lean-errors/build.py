@@ -1,0 +1,120 @@
+"""Judge every module of the Lean models past errors (temporary, W1980)."""
+import hashlib, json, os, pathlib, re, shutil, subprocess, sys, time
+root = pathlib.Path('proof').resolve()
+lib = root / '.lake/build/lib/lean'
+state = pathlib.Path(os.environ['STATE']).resolve()
+state.mkdir(parents=True, exist_ok=True)
+driver = str(pathlib.Path('.github/tmp-lean-errors/Frontend.lean').resolve())
+limit = time.time() + 60 * int(os.environ.get('MINUTES', '70'))
+src, imports, sha = {}, {}, {}
+for d in ('Whitefoot', 'WhitefootProof', 'Fixtures', 'SpecText'):
+    for p in list((root / d).rglob('*.lean')) + [root / (d + '.lean')]:
+        if p.exists():
+            m = '.'.join(p.relative_to(root).with_suffix('').parts)
+            t = p.read_text()
+            src[m] = p
+            sha[m] = hashlib.sha1(p.read_bytes()).hexdigest()
+            imports[m] = re.findall(r'^import (?:all )?([\w.«»]+)', t, re.M)
+for m in imports: imports[m] = [i for i in imports[m] if i in src]
+order, seen = [], set()
+def visit(m):
+    if m in seen: return
+    seen.add(m)
+    for i in imports[m]: visit(i)
+    order.append(m)
+sys.setrecursionlimit(10000)
+for m in sorted(src): visit(m)
+closure = {}
+for m in order: closure[m] = set(imports[m]).union(*[closure[i] for i in imports[m]])
+kept = {}
+rec = root / '.lake/whitefoot-sources'
+if rec.exists():
+    for l in rec.read_text().splitlines():
+        h, p = l.split(' ', 1); kept['.'.join(pathlib.Path(p).with_suffix('').parts)] = h
+def olean(m): return lib / (m.replace('.', '/') + '.olean')
+base = {m for m in order if kept.get(m) == sha[m] and olean(m).exists()}
+base = {m for m in base if closure[m] <= base}
+sf = state / 'state.json'
+old = json.loads(sf.read_text()) if sf.exists() else {}
+weight = {}
+tf = root / 'whitefoot-times'
+if tf.exists():
+    for l in tf.read_text().splitlines():
+        ms, p = l.split(' ', 1); weight['.'.join(pathlib.Path(p).with_suffix('').parts)] = int(ms) / 1000
+rest = {}
+users = {m: [] for m in order}
+for m in order:
+    for i in imports[m]: users[i].append(m)
+for m in reversed(order): rest[m] = weight.get(m, 5) + max([rest[u] for u in users[m]], default=0)
+print(f'{len(order)} modules, {len(base)} of the kept build, {len(old)} of earlier runs, '
+      f'{sum(weight.get(m, 5) for m in order if m not in base):.0f} s of work at most', flush=True)
+iface, done, new = {m: 'base' for m in base}, set(base), {}
+todo = [m for m in order if m not in base]
+running, compiled = {}, 0
+env = dict(os.environ, LEAN_NUM_THREADS='1')
+env['LEAN_PATH'] = str(lib)
+def files(m):
+    n = m
+    return state / f'{n}.olean', state / f'{n}.hash', state / f'{n}.log'
+def place(m):
+    o = olean(m); o.parent.mkdir(parents=True, exist_ok=True)
+    for old_file in o.parent.glob(o.stem + '.*'):
+        if old_file.name[len(o.stem):] in ('.olean', '.ir', '.olean.server', '.olean.private', '.ir.sig'): old_file.unlink()
+    for f in state.glob(m + '.*'):
+        s = f.name[len(m):]
+        if s in ('.olean', '.ir', '.olean.server', '.olean.private', '.ir.sig'): os.link(f, o.parent / (o.stem + s))
+def save(): sf.write_text(json.dumps({**{m: e for m, e in old.items() if m not in new}, **new}))
+def finish(m, code, secs):
+    global compiled
+    o, h, l = files(m)
+    ok = o.exists() and h.exists()
+    if ok:
+        iface[m] = h.read_text(); place(m)
+        new[m] = dict(sha=sha[m], deps={d: iface[d] for d in closure[m]}, hash=iface[m], code=code, secs=secs)
+    else: new.pop(m, None); old.pop(m, None)
+    return ok
+failed = set()
+last = time.time()
+while todo or running:
+    for m in sorted([m for m in todo if all(i in done for i in imports[m])], key=lambda m: -rest[m]):
+        if any(i in failed for i in closure[m]): todo.remove(m); failed.add(m); done.add(m); continue
+        e = old.get(m)
+        if e and e['sha'] == sha[m] and e['deps'] == {d: iface[d] for d in closure[m]} and files(m)[0].exists():
+            iface[m] = e['hash']; new[m] = e; place(m); done.add(m); todo.remove(m); continue
+        if len(running) >= os.cpu_count() or time.time() > limit: continue
+        todo.remove(m)
+        o, h, l = files(m)
+        for f in (o, h, l): f.unlink(missing_ok=True)
+        p = subprocess.Popen(['timeout', '1200', 'lean', '--run', driver, m, str(src[m].relative_to(root)), str(o), str(h)],
+                             cwd=root, env=env, stdout=l.open('w'), stderr=subprocess.STDOUT)
+        running[m] = (p, time.time())
+    if not running and time.time() > limit: break
+    time.sleep(0.05)
+    for m, (p, t) in list(running.items()):
+        if p.poll() is not None:
+            del running[m]; compiled += 1
+            if not finish(m, p.returncode, time.time() - t):
+                failed.add(m); print(f'NO OLEAN {m} (exit {p.returncode})', flush=True)
+            done.add(m)
+            if len(failed) and compiled == len([f for f in failed if files(f)[2].exists()]) and compiled >= 3: sys.exit('the driver fails: ' + files(m)[2].read_text()[:3000])
+    if time.time() - last > 30:
+        last = time.time(); save()
+        print(f'{len(done)} done, {len(todo)} left; running ' + ' '.join(running), flush=True)
+save()
+live = {f'{m}' for m in new}
+bad = 0
+for m in order:
+    l = files(m)[2]
+    if m in base or not l.exists() or (m not in new and m not in failed): continue
+    text = l.read_text()
+    text = '\n'.join(x for x in text.split('\n'))
+    if not text.strip(): continue
+    bad += 1
+    print(f'===== {src[m].relative_to(root)}')
+    parts = re.split(r'(?m)^(?=\S+\.lean:\d+:\d+: )', text)
+    real = [q for q in parts if q.strip() and "declaration uses `sorry`" not in q and "declaration uses 'sorry'" not in q]
+    for q in real[:40]: print(q[:2600].rstrip() + (' ...CUT' if len(q) > 2600 else ''))
+    if len(real) > 40: print(f'... {len(real) - 40} more messages')
+print(f'===== {compiled} modules compiled, {bad} with messages, {len(todo)} not reached, {len(failed)} without an olean: ' + ' '.join(sorted(todo)[:40]))
+for f in state.iterdir():
+    if f.name != 'state.json' and not any(f.name.startswith(m + '.') and f.name[len(m) + 1:].split('.')[0] in ('olean', 'ir', 'hash', 'log') for m in new): f.unlink()

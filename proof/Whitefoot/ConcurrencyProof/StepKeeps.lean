@@ -63,7 +63,7 @@ structure Fit (x : Strand P) : Prop where
 /-- The step from `u` to `n` makes the event of a statement on `k` that takes
 effect or completes. -/
 def Told (u n : Machine P) (k : ObjId) : Prop :=
-  ∃ e ∈ stepEvents u n, e.kind = .atomicEffect k ∨ e.kind = .atomicEnd k
+  ∃ e ∈ stepEvents u n, (∃ point, e.kind = .atomicEffect k point) ∨ e.kind = .atomicEnd k
 
 /-- What the record `X` that a step from `u` to `n` leaves of a strand keeps
 of its record `x` at `u`, `o` being the origin it ran in. -/
@@ -231,8 +231,8 @@ theorem completes {z : StrandId} : ∀ {os : List ObjId} {m n : Machine P} {ps :
       · obtain ⟨e, he, kind⟩ := each k' hk
         exact ⟨e, List.mem_append_right _ (List.mem_append_right _ he), kind⟩
 
-/-- The beginning of a statement makes its one event. -/
-theorem begins {z : StrandId} {k : ObjId} (hr : m.record = true) (ok : beginStatement m z k = .ok n) :
+/-- The beginning of a statement on one object makes its one event. -/
+theorem begin {z : StrandId} {k : ObjId} (hr : m.record = true) (ok : beginStatement m z k = .ok n) :
     ∃ e, n.trace.toList = m.trace.toList ++ [e] ∧ e.kind = .atomicBegin k := by
   unfold beginStatement at ok
   split at ok
@@ -242,6 +242,32 @@ theorem begins {z : StrandId} {k : ObjId} (hr : m.record = true) (ok : beginStat
       exact ⟨_, PlaceFrame.emit_trace (m.setObj k { ob with handles := ob.handles + 1 }) z [.atomicBegin k] hr, rfl⟩
     · cases ok
   · cases ok
+
+/-- The beginning of a statement makes the event of each object it names. -/
+theorem begins {z : StrandId} : ∀ {os : List ObjId} {m n : Machine P}, m.record = true →
+    beginStatements m z os = .ok n →
+    ∃ new, n.trace.toList = m.trace.toList ++ new ∧ ∀ k ∈ os, ∃ e ∈ new, e.kind = .atomicBegin k
+  | [], m, n, _, ok => by
+    cases ok
+    exact ⟨[], by simp, fun _ h => by cases h⟩
+  | k :: os, m, n, hr, ok => by
+    simp only [beginStatements] at ok
+    split at ok
+    · cases ok
+    rename_i m₁ first
+    obtain ⟨e, tr₁, kind⟩ := begin hr first
+    have hr' : m₁.record = true := by
+      simp only [beginStatement] at first
+      repeat' split at first
+      all_goals first
+        | contradiction
+        | (cases first; exact (Machine.emit_record _ _ _).trans hr)
+    obtain ⟨new, tr₂, each⟩ := begins hr' ok
+    refine ⟨e :: new, by rw [tr₂, tr₁]; simp, fun k' hk => ?_⟩
+    rcases List.mem_cons.mp hk with rfl | hk
+    · exact ⟨e, List.mem_cons_self, kind⟩
+    · obtain ⟨e', he, kind'⟩ := each k' hk
+      exact ⟨e', List.mem_cons_of_mem _ he, kind'⟩
 
 /-- The last return of a strand whose result goes nowhere leaves it no result
 it did not have. -/
@@ -393,7 +419,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       cases lt
     · rcases h with h | h
       · exact .inl (.inl h)
-      · obtain rfl : k = j := by simpa [Mode.begun] using h
+      · have named : j ∈ hd.held k := List.contains_iff_mem.mp h
         refine .inr ?_
         obtain ⟨old, tr⟩ := trace
         simp only [applyControl] at ok
@@ -402,11 +428,12 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
         split at ok
         · rename_i b began
           cases ok
-          obtain ⟨e, tr', kind⟩ := begins record began
+          obtain ⟨new, tr', each⟩ := begins record began
+          obtain ⟨e, he, kind⟩ := each j named
           have ev : stepEvents u (b.setStrand { ({ x with steps := x.steps + 1 } : Strand P) with
-              mode := .atomic k hd [] next }) = old ++ [e] :=
+              mode := .atomic k hd [] next }) = old ++ new :=
             StepCounts.stepEvents_append (by rw [← List.append_assoc, ← tr]; exact tr')
-          exact ⟨e, by rw [ev]; simp, kind⟩
+          exact ⟨e, by rw [ev]; exact List.mem_append_right _ he, kind⟩
         · cases ok
     · rcases h with h | h
       · exact .inl (.inl h)
@@ -483,7 +510,7 @@ theorem statements {k : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next :
     {es : List Effect} (look : u.strand? s = some x) (fx : Fit x) (record : u.record = true)
     (hp : x.pending = []) (hm : x.mode = .atomic k hd seen next)
     (ok : atomicStep u { x with steps := x.steps + 1 } k hd seen next = .next m₂ es) : Kept u m₂ s := by
-  have empty : x.holding = [] := fx.idle k (by rw [hm]; simp [Mode.begun])
+  have empty : x.holding = [] := fx.idle k (by rw [hm]; exact List.contains_iff_mem.mpr (hd.target_mem_held k))
   have emits : ∀ ks, (u.emit x.id ks).strands = u.strands := fun ks => Machine.emit_strands _ _ _
   simp only [atomicStep] at ok
   split at ok
@@ -519,7 +546,7 @@ theorem statements {k : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next :
       · rename_i reads _
         cases ok
         refine .set look (L := u.strands) look (X := Strand.goto { x with
-            steps := x.steps + 1, mode := .run, holding := [k], readOnly := hd.readOnly } next)
+            steps := x.steps + 1, mode := .run, holding := hd.held k, readOnly := hd.readOnly } next)
           (by (rw [Strands.setStrand_strands, emits]) <;> rfl) (StepWalk.goto_id _ _) ?_
         refine ⟨goto_result _ _, ⟨fun _ => HeldLive.goto_mode _ _, fun j h => ?_⟩, fun i hi => .inl ?_,
           fun j => ?_, fun p h => ?_, fun j h => .inl ?_, fun j h => .inl ?_, fun _ h => (goto_value _ _).trans h⟩
@@ -528,28 +555,28 @@ theorem statements {k : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next :
         · rw [goto_kids] at hi
           exact less_kids (md := .run) rfl i hi
         · rw [HeldLive.goto_holding]
-          by_cases e : j = k
-          · subst e
-            refine .inr ⟨{ strand := x.id, kind := .atomicEffect j, origin := u.originOf x.id }, ?_, .inl rfl⟩
+          by_cases named : j ∈ hd.held k
+          · obtain ⟨point, mem⟩ := Atomic.effect_mem named
+            refine .inr ⟨{ strand := x.id, kind := .atomicEffect j point, origin := u.originOf x.id }, ?_,
+              .inl ⟨point, rfl⟩⟩
             unfold stepEvents
-            show _ ∈ (u.emit x.id (.atomicEffect j :: reads.map EvKind.access)).trace.toList.drop _
+            show _ ∈ (u.emit x.id (hd.effects k ++ reads.map EvKind.access)).trace.toList.drop _
             rw [PlaceFrame.emit_trace u x.id _ record, ← Array.length_toList, List.drop_left]
-            exact List.mem_cons_self
-          · exact .inl ⟨fun h => absurd (List.mem_singleton.mp h) e, fun h => by rw [empty] at h; cases h⟩
+            exact List.mem_map_of_mem (f := fun k => ({ strand := x.id, kind := k, origin := u.originOf x.id } : Event))
+              (List.mem_append_left _ mem)
+          · exact .inl ⟨fun h => absurd h named, fun h => by rw [empty] at h; cases h⟩
         · rw [HeldLive.goto_mode] at h
           exact h.not_run.elim
         · rcases h with h | h
           · rw [HeldLive.goto_holding] at h
-            rw [List.mem_singleton.mp h]
-            exact .inr (by rw [hm]; simp [Mode.begun])
+            exact .inr (by rw [hm]; exact List.contains_iff_mem.mpr h)
           · rw [HeldLive.goto_mode] at h
             simp [Mode.begun] at h
         · rcases h with h | h
           · rw [empty] at h
             cases h
           · rw [hm] at h
-            obtain rfl : k = j := by simpa [Mode.begun] using h
-            exact .inl (by rw [HeldLive.goto_holding]; exact List.mem_singleton.mpr rfl)
+            exact .inl (by rw [HeldLive.goto_holding]; exact List.contains_iff_mem.mp h)
       · split at ok
         · cases ok
           refine .set look (L := u.strands) look

@@ -260,6 +260,11 @@ theorem beginStatement_kept {m m' : Machine P} {s : StrandId} {o : ObjId}
     · cases h
   · cases h
 
+theorem beginStatements_kept {m m' : Machine P} {s : StrandId} {os : List ObjId}
+    (h : beginStatements m s os = .ok m') : m'.kept = m.kept :=
+  beginStatements_keeps (R := fun n => n.kept = m.kept)
+    (fun _ kept one => (beginStatement_kept one).trans kept) rfl h
+
 theorem completeStatement_kept {s : StrandId} :
     ∀ {os : List ObjId} {m m' : Machine P} {ps : List Pending},
       completeStatement m s os = .ok (m', ps) → m'.kept = m.kept
@@ -459,7 +464,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
     · split at h
       · rename_i n' hc
         cases h
-        (rw [setStrand_kept, beginStatement_kept hc]) <;> kept_close
+        (rw [setStrand_kept, beginStatements_kept hc]) <;> kept_close
       · cases h
   | atomicEnd next =>
     simp only [applyControl] at h

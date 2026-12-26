@@ -404,6 +404,17 @@ theorem Congr.beginAtomic (h : R a b) (o : ObjId) :
     · exact .error _
   · exact .error _
 
+theorem Congr.beginAll (h : R a b) (os : List ObjId) :
+    Write R (beginStatements a s os) (beginStatements b s os) := by
+  induction os generalizing a b with
+  | nil => exact .ok h
+  | cons o os ih =>
+    simp only [beginStatements]
+    rcases (c.beginAtomic h o).out with
+      ⟨_, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
+    · exact .error _
+    · exact ih he
+
 theorem Congr.endOne (h : R a b) (o : ObjId) (r : Option Place) :
     Work R (endHandle a s o r) (endHandle b s o r) := by
   simp only [endHandle, c.obj h]
@@ -736,13 +747,13 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) 
       · exact c.install h ⟨_, rfl, hk⟩ rfl
       · exact c.install (c.emit h _) ⟨_, rfl, hk⟩ rfl
     · exact .stop _
-  | atomicBegin o =>
+  | atomicBegin o hd =>
     simp only [applyControl, changeSteps_reach]
     by_cases ht : (!st.reach.holding.isEmpty) = true
     · erw [ite_eq_left ht, ite_eq_left ht]
       exact .stop _
     · erw [ite_eq_right ht, ite_eq_right ht]
-      rcases (c.beginAtomic h o).out with
+      rcases (c.beginAll h (hd.held o)).out with
         ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
       · exact .stop _
       · exact c.install he ⟨_, rfl, hk⟩ rfl

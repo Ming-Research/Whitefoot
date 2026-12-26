@@ -58,6 +58,49 @@ structure Atomic where
   readOnly : Bool := false
   words : List Place := []
   test : List Held → Test := fun _ => .result true
+  /-- The objects the statement names beside its target, each of which settles
+  once [SHARE-2], in the order the row read their handles. One may be named
+  twice, or be the target. -/
+  beside : List ObjId := []
+
+/-- The objects of a list that are not among `seen`, each once, in order. -/
+def freshObjects (seen : List ObjId) : List ObjId → List ObjId
+  | [] => []
+  | o :: os => if seen.contains o then freshObjects seen os else o :: freshObjects (o :: seen) os
+
+/-- The objects a statement on `target` names, the target first, each once:
+the statement counts as one handle of each [EXEC-2]. -/
+def Atomic.held (h : Atomic) (target : ObjId) : List ObjId := target :: freshObjects [target] h.beside
+
+theorem freshObjects_not_seen {o : ObjId} : ∀ {os seen : List ObjId}, o ∈ freshObjects seen os → o ∉ seen
+  | [], _, h => by cases h
+  | x :: xs, seen, h => by
+    simp only [freshObjects] at h
+    split at h
+    · exact freshObjects_not_seen h
+    · rename_i new
+      rcases List.mem_cons.mp h with rfl | rest
+      · simpa using new
+      · exact fun mem => freshObjects_not_seen rest (List.mem_cons_of_mem _ mem)
+
+theorem freshObjects_nodup : ∀ (os seen : List ObjId), (freshObjects seen os).Nodup
+  | [], _ => List.nodup_nil
+  | x :: xs, seen => by
+    simp only [freshObjects]
+    split
+    · exact freshObjects_nodup xs seen
+    · exact List.nodup_cons.mpr
+        ⟨fun mem => freshObjects_not_seen mem (List.mem_cons_self ..), freshObjects_nodup xs _⟩
+
+theorem Atomic.held_nodup (h : Atomic) (target : ObjId) : (h.held target).Nodup :=
+  List.nodup_cons.mpr
+    ⟨fun mem => freshObjects_not_seen mem (List.mem_cons_self ..), freshObjects_nodup _ _⟩
+
+theorem Atomic.target_mem_held (h : Atomic) (target : ObjId) : target ∈ h.held target :=
+  List.mem_cons_self ..
+
+theorem Atomic.held_ne_nil (h : Atomic) (target : ObjId) : h.held target ≠ [] := by
+  simp [Atomic.held]
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
 /-- Where control goes after a step, over the program's points `P`. -/
@@ -228,7 +271,14 @@ structure StrandReach where
 /-- The objects a write, consumption or claim is admitted under: a statement
 whose handle is read-only holds its object's state for reads only. -/
 def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
-  if r.readOnly then [] else r.holding
+  if r.readOnly then [] else r.holding.take 1
+
+/-- What a statement may write it holds. -/
+theorem StrandReach.writeHolding_sub {r : StrandReach} {o : ObjId} (h : o ∈ r.writeHolding) : o ∈ r.holding := by
+  unfold StrandReach.writeHolding at h
+  split at h
+  · cases h
+  · exact List.mem_of_mem_take h
 
 /-- Why a write is not defined: its place does not exist or does not admit
 it. A row's write and a lifecycle step's write (`lifecycleWrite`) give this

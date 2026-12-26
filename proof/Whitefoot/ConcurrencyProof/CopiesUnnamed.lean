@@ -263,7 +263,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (still hm (OwnStep.begin_strands (by assumption)) (.ofBegin (by assumption)))
+         exact set (still hm (OwnStep.begins_strands (by assumption)) (.ofBegins (by assumption)))
            ⟨result, True.intro⟩)
   | atomicEnd next =>
     simp only [applyControl] at h

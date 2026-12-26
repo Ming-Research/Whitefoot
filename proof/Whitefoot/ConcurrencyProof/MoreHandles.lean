@@ -655,6 +655,60 @@ theorem beginAtomic (h : Fewer g T V a b) (s : StrandId) (o : ObjId) :
         h.setObj ⟨l₁, l₂, (by show y.handles + 1 = x.handles + 1 + _; omega), l₄, l₅, l₆⟩
       exact .ok (set.emit s [.atomicBegin o])
 
+/-- The first machine has every handle that the ends of `os` need. -/
+def _root_.Kernel.MoreHandles.Enough (m : Machine P) (os : List ObjId) : Prop :=
+  ∀ o, os.count o ≤ m.outstanding o
+
+theorem _root_.Kernel.MoreHandles.Enough.head {m : Machine P} {o : ObjId} {os : List ObjId}
+    (h : Enough m (o :: os)) : 0 < m.outstanding o := by
+  have := h o
+  rw [List.count_cons_self] at this
+  omega
+
+/-- A begin on one object leaves each object at least the handles it had. -/
+theorem _root_.Kernel.MoreHandles.Enough.begun {m n : Machine P} {s : StrandId} {o : ObjId} {os : List ObjId}
+    (h : Enough m (o :: os)) (e : beginStatement m s o = .ok n) : Enough n os := by
+  intro i
+  have le : m.outstanding i ≤ n.outstanding i := by
+    simp only [beginStatement] at e
+    split at e
+    · rename_i ob found
+      split at e
+      · cases e
+        rw [HandleCount.outstanding_emit]
+        by_cases same : i = o
+        · subst same
+          rw [outstanding_some found, outstanding_some (FrameReads.obj?_set found _)]
+          exact Nat.le_succ _
+        · unfold Machine.outstanding
+          rw [FrameStep.obj?_setObj_other m _ same]
+          exact Nat.le_refl _
+      · cases e
+    · cases e
+  have all := h i
+  rw [show o :: os = [o] ++ os from rfl, List.count_append] at all
+  omega
+
+theorem beginAll (h : Fewer g T V a b) (s : StrandId) (os : List ObjId) :
+    Res (Enough a os) (Fewer g T V) (beginStatements a s os) (beginStatements b s os) := by
+  induction os generalizing a b with
+  | nil => exact .ok h
+  | cons o os ih =>
+    simp only [beginStatements]
+    rcases (h.beginAtomic s o).out with ⟨_, _, ha, hb⟩ | ⟨_, ha, no⟩ | ⟨_, _, he, ha, hb⟩
+    · simp only [ha, hb]
+      exact .error _ _
+    · simp only [ha]
+      exact .needs _ _ fun e => no e.head
+    · simp only [ha, hb]
+      rcases (ih he).out with ⟨_, _, hm, hn⟩ | ⟨_, hm, no⟩ | ⟨_, _, hg, hm, hn⟩
+      · simp only [hm, hn]
+        exact .error _ _
+      · simp only [hm]
+        exact .needs _ _ fun e => no (e.begun ha)
+      · simp only [hm, hn]
+        exact .ok hg
+
 theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Place) :
     Res (0 < a.outstanding o) (Owing g T V) (endHandle a s o r) (endHandle b s o r) := by
   simp only [endHandle]
@@ -693,16 +747,6 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
         have hidden : g.entry (.endOfLife o none) = true := h.kinds o (fun plain => same plain.1) _
         simp only [kind, Bool.false_eq_true, ↓reduceIte]
         split <;> split <;> exact .ok ⟨next, by simp [hidden]⟩
-
-/-- The first machine has every handle that the ends of `os` need. -/
-def _root_.Kernel.MoreHandles.Enough (m : Machine P) (os : List ObjId) : Prop :=
-  ∀ o, os.count o ≤ m.outstanding o
-
-theorem _root_.Kernel.MoreHandles.Enough.head {m : Machine P} {o : ObjId} {os : List ObjId}
-    (h : Enough m (o :: os)) : 0 < m.outstanding o := by
-  have := h o
-  rw [List.count_cons_self] at this
-  omega
 
 theorem _root_.Kernel.MoreHandles.Enough.tail {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
     {ps : List Pending} {os : List ObjId} (h : Enough m (o :: os)) (e : endHandle m s o r = .ok (n, ps)) :
@@ -1218,7 +1262,7 @@ the second machine's store after the row's accesses, `st` the strand. -/
 def CtlClear (a : Machine P) (t : Store) (st : Strand P) : Control P → Prop
   | .share o _ _ => 0 < a.outstanding o
   | .close p _ _ => ∀ o, t.get? (st.reached p) = some (.owned (.handle o)) → 0 < a.outstanding o
-  | .atomicBegin o _ _ => 0 < a.outstanding o
+  | .atomicBegin o hd _ => Enough a (hd.held o)
   | .atomicEnd _ => Enough a st.holding
   | _ => True
 
@@ -1403,14 +1447,14 @@ theorem ctlScopeExit (ends : List String) (rel : List (Place × (Owned → List 
   · exact .stops
 
 theorem ctlAtomicBegin (o : ObjId) (hd : Atomic) (next : P) :
-    Ans g T V (0 < a.outstanding o) (applyControl env a { st with steps := k } f fs (.atomicBegin o hd next) xs es)
+    Ans g T V (Enough a (hd.held o)) (applyControl env a { st with steps := k } f fs (.atomicBegin o hd next) xs es)
       (applyControl env b st f fs (.atomicBegin o hd next) xs es) := by
   simp only [applyControl, StepCongr.changeSteps_reach]
   by_cases ht : (!st.reach.holding.isEmpty) = true
   · erw [ite_eq_left ht, ite_eq_left ht]
     exact .stops
   · erw [ite_eq_right ht, ite_eq_right ht]
-    rcases (h.beginAtomic st.id o).out with ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨_, _, he, hl, hr⟩
+    rcases (h.beginAll st.id (hd.held o)).out with ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨_, _, he, hl, hr⟩
     · simp only [hl, hr]
       exact .stops
     · simp only [hl]
@@ -1614,7 +1658,7 @@ end
 def _root_.Kernel.MoreHandles.AtomicClear (g : Gone) (b : Machine P) (o : ObjId) (hd : Atomic)
     (seen : List (Held × Nat)) : Prop :=
   (∀ p, hd.words[seen.length]? = some p → g.root p.root = false) ∧
-    (hd.words[seen.length]? = none → ∀ v reads, evalTest [o] (hd.test (seen.map (·.1))) b.store [] =
+    (hd.words[seen.length]? = none → ∀ v reads, evalTest (hd.held o) (hd.test (seen.map (·.1))) b.store [] =
       .ok (v, reads) → ∀ x ∈ reads, g.root x.place.root = false)
 
 theorem claimCount (h : Fewer g T V a b) (w : ObjId) :
@@ -1662,10 +1706,10 @@ theorem atomic (h : Fewer g T V a b) (st : Strand P) (k : Nat) (o : ObjId) (hd :
     simp only [atomicStep, word, h.busy]
     split
     · exact .stops
-    · have t := test (g := g) [o] (hd.test (seen.map (·.1))) b.store []
+    · have t := test (g := g) (hd.held o) (hd.test (seen.map (·.1))) b.store []
       rw [← h.store] at t
-      generalize left : evalTest [o] (hd.test (seen.map (·.1))) a.store [] = x at t ⊢
-      generalize right : evalTest [o] (hd.test (seen.map (·.1))) b.store [] = y at t ⊢
+      generalize left : evalTest (hd.held o) (hd.test (seen.map (·.1))) a.store [] = x at t ⊢
+      generalize right : evalTest (hd.held o) (hd.test (seen.map (·.1))) b.store [] = y at t ⊢
       cases t with
       | error => exact .stops
       | needs _ y names =>

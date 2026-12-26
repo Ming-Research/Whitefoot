@@ -430,6 +430,43 @@ theorem Re.beginAtomic (h : Re u d a b) (fine : Fine u d a) {o : ObjId}
       exact ⟨_, rfl, (h.setObj o { ob with handles := ob.handles + 1 }).emit s [.atomicBegin o]⟩
     · cases ok
 
+theorem Fine.begun (h : Fine u d a) {o : ObjId} (ok : beginStatement a s o = .ok m) : Fine u d m := by
+  intro i e
+  have old := h i e
+  have le : a.outstanding i ≤ m.outstanding i := by
+    simp only [beginStatement] at ok
+    split at ok
+    · rename_i ob found
+      split at ok
+      · cases ok
+        unfold Machine.outstanding
+        rw [HeldLive.obj?_emit]
+        by_cases same : i = o
+        · subst same
+          rw [HeldLive.obj?_setObj_self, found]
+          exact Nat.le_succ _
+        · rw [FrameStep.obj?_setObj_other _ _ same]
+          exact Nat.le_refl _
+      · cases ok
+    · cases ok
+  omega
+
+/-- What makes the first machine's begins succeed makes the second's. -/
+theorem Re.beginAll (h : Re u d a b) (fine : Fine u d a) {os : List ObjId}
+    (ok : beginStatements a s os = .ok m) : ∃ n, beginStatements b s os = .ok n ∧ Re u d m n := by
+  induction os generalizing a b with
+  | nil =>
+    simp only [beginStatements, Except.ok.injEq] at ok
+    exact ⟨b, rfl, ok ▸ h⟩
+  | cons o os ih =>
+    simp only [beginStatements] at ok ⊢
+    split at ok
+    · cases ok
+    · rename_i a' first
+      obtain ⟨b', hb, he⟩ := h.beginAtomic fine first
+      rw [hb]
+      exact ih he (fine.begun first) ok
+
 /-- An object's record with one of its handles ended. -/
 def less (ob : Obj) : Obj := { ob with handles := ob.handles - 1, ended := ob.ended + 1 }
 
@@ -912,14 +949,14 @@ theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
       · exact h.install no rfl
       · exact (h.emit _ _).install no rfl
     · exact goes_stop
-  | atomicBegin o =>
+  | atomicBegin o hd =>
     simp only [applyControl]
     split
     · exact goes_stop
-    · cases hl : beginStatement a st.id o with
+    · cases hl : beginStatements a st.id (hd.held o) with
       | error => exact goes_stop
       | ok m =>
-        obtain ⟨n, hr, he⟩ := h.beginAtomic fine hl
+        obtain ⟨n, hr, he⟩ := h.beginAll fine hl
         simp only [hr]
         exact he.install no rfl
   | atomicEnd next =>

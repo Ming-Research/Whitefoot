@@ -97,18 +97,19 @@ theorem test_admitted {hs : List ObjId} (T : Test) : ∀ {s : Store} {acc : List
     intro s acc b reads ok
     cases ok
 
-/-- A statement takes effect only where no other strand holds its object. -/
+/-- A statement takes effect only where no other strand holds an object it
+names. -/
 theorem test_alone (step : stepAt c env u (.strand s) = some n) (look : u.strand? s = some x)
-    (owes : x.pending = []) {h : Atomic} {seen : List (Held × Nat)} {next : P}
-    (mode : x.mode = .atomic o h seen next) (all : h.words[seen.length]? = none) :
+    (owes : x.pending = []) {t : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
+    (mode : x.mode = .atomic t h seen next) (named : o ∈ h.held t) (all : h.words[seen.length]? = none) :
     ∀ z ∈ u.strands, z.id ≠ s → o ∉ z.holding := by
   intro z hz ne held
   obtain ⟨b, es, raw⟩ := stepBy_next (step : stepBy c env u s = some n)
   obtain ⟨hend, ⟨y, look', active⟩, room⟩ := stepStrand_next_shape raw
   cases Option.some.inj (look.symm.trans look')
   have id : x.id = s := StepWalk.found_id look
-  have other : u.strands.any (fun y => y.id != x.id && y.holding.contains o) = true :=
-    List.any_eq_true.mpr ⟨z, hz, by simp [id, ne, held]⟩
+  have other : (h.held t).any (fun i => u.strands.any fun y => y.id != x.id && y.holding.contains i) = true :=
+    List.any_eq_true.mpr ⟨o, named, List.any_eq_true.mpr ⟨z, hz, by simp [id, ne, held]⟩⟩
   simp only [stepStrand, hend, look, active, room, owes, mode, Bool.false_eq_true, ↓reduceIte, atomicStep, all,
     other] at raw
   cases raw
@@ -117,8 +118,8 @@ theorem test_alone (step : stepAt c env u (.strand s) = some n) (look : u.strand
 inductive StateUse (u n : Machine P) (src : StepSource) (o : ObjId) (a : Access) : Prop
   | made (absent : u.obj? o = none) (there : n.obj? o ≠ none)
   | held {x : Strand P} (look : u.strand? src.concerns = some x) (holds : o ∈ x.reach.holding)
-  | test {x : Strand P} {h : Atomic} {seen : List (Held × Nat)} {next : P}
-      (look : u.strand? src.concerns = some x) (mode : x.mode = .atomic o h seen next) (reads : a.kind = .read)
+  | test {x : Strand P} {t : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
+      (look : u.strand? src.concerns = some x) (mode : x.mode = .atomic t h seen next) (named : o ∈ h.held t) (reads : a.kind = .read)
       (alone : ∀ z ∈ u.strands, z.id ≠ src.concerns → o ∉ z.holding)
   | over (owes : Owing u src o) (shared : ∃ ob, u.obj? o = some ob ∧ ob.kind = .shared)
 
@@ -149,10 +150,10 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     | word _ _ _ root' => cases root'.symm.trans root
     | @test o' h seen' next reads prior _ rest owes mode all tested split _ =>
       have at_ : a ∈ reads := by rw [split]; exact List.mem_append_right _ List.mem_cons_self
-      obtain rfl : o = o' := List.mem_singleton.mp (admitted_state
+      have named : o ∈ h.held o' := (admitted_state
         (test_admitted _ tested (fun _ h => absurd h List.not_mem_nil) a at_) root)
-      exact .test look mode (test_kind _ tested (fun _ h => absurd h List.not_mem_nil) a at_)
-        (test_alone step look owes mode all)
+      exact .test look mode named (test_kind _ tested (fun _ h => absurd h List.not_mem_nil) a at_)
+        (test_alone step look owes mode named all)
     | @release p walk rest owes =>
       rcases (inv reach).owes x mem (.release p walk) (by rw [owes]; exact List.mem_cons_self) with
         ⟨i, b, found, dead, _, eq⟩ | ⟨_, adm⟩
@@ -175,7 +176,7 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
 inductive ObjectUse (u n : Machine P) (src : StepSource) (o : ObjId) (k : EvKind) : Prop
   | made (eq : k = .create o) (absent : u.obj? o = none) (there : n.obj? o ≠ none)
   | counts (eq : k = .share o ∨ k = .atomicBegin o ∨ k = .handleEnd o ∨ k = .close o) (counted : HeldLive.Counted u o)
-  | statement {x : Strand P} (eq : k = .atomicEffect o ∨ k = .atomicEnd o)
+  | statement {x : Strand P} (eq : (∃ point, k = .atomicEffect o point) ∨ k = .atomicEnd o)
       (look : u.strand? src.concerns = some x)
       (holds : HeldLive.Holds x o) (counted : HeldLive.Counted u o)
   | over {b : Bool} (eq : k = .endOfLife o b) (owes : Owing u src o)
@@ -243,19 +244,19 @@ theorem objectUse (moves : HandlesMove) (reach : Reaches c env (Machine.start c)
   | share _ counted =>
     obtain rfl := named rfl
     exact .counts (.inl rfl) counted
-  | begin ran =>
+  | begin ran selected =>
     obtain rfl := named rfl
     have id : x.id = s := StepWalk.found_id look
     have rows := local'.1 u x _ _ _ _ _ (by rw [id]; exact ⟨reach, n, step, .refl _⟩) mem ran.mode ran.owes
       ran.frames ran.row
-    exact .counts (.inr (.inl rfl)) (root_counted rows.2.2.2.1.2)
+    exact .counts (.inr (.inl rfl)) (root_counted (rows.2.2.2.1 _ selected).2)
   | create fresh there =>
     obtain rfl := named rfl
     exact .made rfl fresh there.there
-  | effect mode =>
+  | effect mode selected =>
     have eq := named rfl
-    have holds : HeldLive.Holds x o := .inr (by rw [mode, eq]; simp [Mode.begun])
-    exact .statement (.inl (by rw [eq])) look holds (heldCounted counted (all x mem o holds) mem holds)
+    have holds : HeldLive.Holds x o := .inr (by rw [mode, ← eq]; exact List.contains_iff_mem.mpr selected)
+    exact .statement (.inl ⟨_, by rw [eq]⟩) look holds (heldCounted counted (all x mem o holds) mem holds)
   | complete held =>
     obtain rfl := named rfl
     exact .statement (.inr rfl) look (.inl held) (heldCounted counted (all x mem _ (.inl held)) mem (.inl held))

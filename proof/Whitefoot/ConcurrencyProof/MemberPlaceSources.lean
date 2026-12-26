@@ -401,6 +401,10 @@ private theorem beginAdvance {o : ObjId} (h : beginStatement m s o = .ok n) :
     · contradiction
   · contradiction
 
+private theorem beginsAdvance {os : List ObjId} (h : beginStatements m s os = .ok n) :
+    Advances s m n :=
+  beginStatements_keeps (R := fun u => Advances s m u) (fun _ kept one => kept.trans (beginAdvance one)) (.refl m) h
+
 private def Ends (m : Machine P) (qs : List Pending) : Prop :=
   ∀ q ∈ qs, ∃ o r, q = .endOfLife o r ∧ EmptyObject m o
 
@@ -1030,7 +1034,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     split at step <;> try contradiction
     next v e =>
       cases step
-      exact h.finish b l (beginAdvance e) _ rfl fl kept (by simp [empty])
+      exact h.finish b l (beginsAdvance e) _ rfl fl kept (by simp [empty])
   case atomicEnd =>
     split at step <;> try contradiction
     next v pend e =>

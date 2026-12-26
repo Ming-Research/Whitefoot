@@ -337,8 +337,9 @@ private theorem Kept.ret (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
       | (rename_i he; cases hc; have kept := (h.drop st.id f.act).pairs he; exact kept)
       | (cases hc; refine Kept.emit ?_ _ _ (by simp); exact h)
 
-private theorem Kept.beginAtomic (h : Kept m) {o : ObjId}
-    (he : beginStatement m s o = .ok n) : Kept n := by
+private theorem Kept.beginAtomic (h : Kept m) {os : List ObjId}
+    (he : beginStatements m s os = .ok n) : Kept n := by
+  refine beginStatements_keeps (R := Kept) (fun _ h he => ?_) h he
   simp only [beginStatement] at he
   repeat' split at he
   all_goals first

@@ -19,7 +19,7 @@ variable {C P : Type}
 /-- The functions that a row at this point and activation may install. -/
 def FixedControl (hdr : P → ActId → Atomic) (W : Owned → List ObjId)
     (pt : P) (act : ActId) : Control P → Prop
-  | .atomicBegin _ h _ => h = hdr pt act
+  | .atomicBegin _ h _ => h = { hdr pt act with beside := h.beside }
   | .create _ w _ _ _ => w = W
   | .start _ _ _ _ walk => ∀ w, walk = some w → w = W
   | .scopeExit _ rel _ | .tail _ _ rel => ∀ e ∈ rel, e.2 = W
@@ -47,7 +47,12 @@ theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List O
   apply (sourceRowWith_fromSource (fun q _ => q) prm src info pt act).mono
   intro ctl h
   cases ctl <;> try exact True.intro
-  case atomicBegin => exact h
+  case atomicBegin o hd next =>
+    have eq : hd = atomicHeaderBy info prm src pt act := h
+    have none_ : hd.beside = (atomicHeaderBy info prm src pt act).beside := by rw [eq]
+    show hd = { atomicHeaderBy info prm src pt act with beside := hd.beside }
+    rw [none_]
+    exact eq
   case tail => cases h
   case create =>
     obtain ⟨path, eq⟩ := h
@@ -108,7 +113,7 @@ variable {hdr : P → ActId → Atomic} {W : Owned → List ObjId}
   {a m n : Machine P} {s : StrandId} {ps : List Pending}
 
 private def Header (hdr : P → ActId → Atomic) (fs : List (Frame P)) : Mode P → Prop
-  | .atomic _ h _ _ => ∃ f rest, fs = f :: rest ∧ h = hdr f.point f.act
+  | .atomic _ h _ _ => ∃ f rest, fs = f :: rest ∧ h = { hdr f.point f.act with beside := h.beside }
   | _ => True
 
 private def Queue (W : Owned → List ObjId) (ps : List Pending) : Prop :=
@@ -137,7 +142,8 @@ private theorem Fixed.equal (h : Fixed hdr W m) : m.fixUp hdr W = m := by
       cases e : x.mode <;> rw [e] at good
       case atomic =>
         obtain ⟨f, rest, hf, hh⟩ := good
-        rw [hf, hh]
+        rw [hf]
+        exact congrArg (fun h => Mode.atomic _ h _ _) hh.symm
         rfl
       all_goals cases x.frames <;> rfl
     have hp : x.pending.map (pending W) = x.pending := by

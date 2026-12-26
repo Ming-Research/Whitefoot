@@ -133,6 +133,10 @@ theorem Only.begun {y : StrandId} {o : ObjId} (h : Only K m.store) (ok : beginSt
   rw [StackOrder.begin_store ok]
   exact h
 
+theorem Only.begins {y : StrandId} {os : List ObjId} (h : Only K m.store) (ok : beginStatements m y os = .ok n) :
+    Only K n.store :=
+  beginStatements_keeps (R := fun u => Only K u.store) (fun _ kept one => kept.begun one) h ok
+
 theorem write_obj {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : ObjId) : n.obj? o = m.obj? o := by
   simp only [lifecycleWrite] at ok
@@ -783,7 +787,7 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
     · split at ok
       · rename_i begun
         cases ok
-        have next := h.begun begun
+        have next := h.begins begun
         exact next
       · cases ok
   | atomicEnd next =>

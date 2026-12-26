@@ -74,13 +74,14 @@ theorem test_reads {hs : List ObjId} (t : Test) : ∀ {s : Store} {acc out : Lis
     simp only [evalTest] at ok
     cases ok
 
-/-- What the point of strand `s`'s statement on object `o` finds at `m` and
-leaves at `n`, its guard's test reading `reads`. -/
-structure Point (m n : Machine P) (s : StrandId) (o : ObjId) (reads : List Access) : Prop where
-  guard : m.guardReads s = some { object := o, words := [], reads }
-  alone : ∀ z ∈ m.strands, z.id ≠ s → o ∉ z.holding
+/-- What the point of strand `s`'s statement, whose target is object `o` and
+whose header is `hd`, finds at `m` and leaves at `n`, its guard's test reading
+`reads`. -/
+structure Point (m n : Machine P) (s : StrandId) (o : ObjId) (hd : Atomic) (reads : List Access) : Prop where
+  guard : m.guardReads s = some { objects := hd.held o, words := [], reads }
+  alone : ∀ i ∈ hd.held o, ∀ z ∈ m.strands, z.id ≠ s → i ∉ z.holding
   reading : ∀ a ∈ reads, a.kind = .read
-  kinds : (stepEvents m n).map (·.kind) = .atomicEffect o :: reads.map EvKind.access
+  kinds : (stepEvents m n).map (·.kind) = hd.effects o ++ reads.map EvKind.access
   acts : m.stepActs n s = []
   store : n.store = m.store
   objects : ∀ k, n.obj? k = m.obj? k
@@ -92,10 +93,10 @@ structure Point (m n : Machine P) (s : StrandId) (o : ObjId) (reads : List Acces
 /-- What the machine the point builds is to the one it is taken from. -/
 theorem pointOf {X : Strand P} {es : List Effect} (record : m.record = true) (going : m.ended = none)
     (look : m.strand? s = some x) (owes : x.pending = []) (mode : x.mode = .atomic o hd [] next)
-    (words : hd.words = []) (tested : evalTest [o] (hd.test []) m.store [] = .ok (true, reads))
-    (alone : ∀ z ∈ m.strands, z.id ≠ s → o ∉ z.holding) (named : X.id = s) :
-    Point m (commit ((m.emit s (.atomicEffect o :: reads.map EvKind.access)).setStrand X) es) s o reads := by
-  have store : (commit ((m.emit s (.atomicEffect o :: reads.map EvKind.access)).setStrand X) es).store = m.store :=
+    (words : hd.words = []) (tested : evalTest (hd.held o) (hd.test []) m.store [] = .ok (true, reads))
+    (alone : ∀ i ∈ hd.held o, ∀ z ∈ m.strands, z.id ≠ s → i ∉ z.holding) (named : X.id = s) :
+    Point m (commit ((m.emit s (hd.effects o ++ reads.map EvKind.access)).setStrand X) es) s o hd reads := by
+  have store : (commit ((m.emit s (hd.effects o ++ reads.map EvKind.access)).setStrand X) es).store = m.store :=
     FrameStep.emit_store _ _ _
   refine {
     guard := ?_
@@ -133,7 +134,7 @@ theorem pointOf {X : Strand P} {es : List Effect} (record : m.record = true) (go
 
 theorem point (guards : GuardsNameNoWord c) (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m (.strand s) = some n) (look : m.strand? s = some x)
-    (mode : x.mode = .atomic o hd seen next) : ∃ reads, Point m n s o reads := by
+    (mode : x.mode = .atomic o hd seen next) : ∃ reads, Point m n s o hd reads := by
   obtain ⟨words, rfl⟩ := noWords guards reach look mode
   have owes : x.pending = [] := Classical.byContradiction fun h => by
     have := StepKeeps.owesRuns reach look h
@@ -153,10 +154,10 @@ theorem point (guards : GuardsNameNoWord c) (reach : Reaches c env (Machine.star
   split at raw
   · cases raw
   · rename_i free
-    have alone : ∀ z ∈ m.strands, z.id ≠ x.id → o ∉ z.holding := fun z hz ne held =>
-      free (List.any_eq_true.mpr ⟨z, hz, by
+    have alone : ∀ i ∈ hd.held o, ∀ z ∈ m.strands, z.id ≠ x.id → i ∉ z.holding := fun i named z hz ne held =>
+      free (List.any_eq_true.mpr ⟨i, named, List.any_eq_true.mpr ⟨z, hz, by
         rw [Bool.and_eq_true]
-        exact ⟨bne_iff_ne.mpr ne, List.contains_iff_mem.mpr held⟩⟩)
+        exact ⟨bne_iff_ne.mpr ne, List.contains_iff_mem.mpr held⟩⟩⟩)
     split at raw
     · cases raw
     · rename_i reads tested
@@ -168,16 +169,16 @@ theorem point (guards : GuardsNameNoWord c) (reach : Reaches c env (Machine.star
 
 namespace Point
 
-variable (G : Point m n s o reads)
+variable (G : Point m n s o hd reads)
 include G
 
 /-- An event of the point is the statement's effect or a read of its test. -/
 theorem event {e : Event} (he : e ∈ stepEvents m n) :
-    e.kind = .atomicEffect o ∨ ∃ a ∈ reads, e.kind = .access a := by
+    (∃ i ∈ hd.held o, ∃ point, e.kind = .atomicEffect i point) ∨ ∃ a ∈ reads, e.kind = .access a := by
   have mem : e.kind ∈ (stepEvents m n).map (·.kind) := List.mem_map_of_mem he
   rw [G.kinds] at mem
-  rcases List.mem_cons.mp mem with h | h
-  · exact .inl h
+  rcases List.mem_append.mp mem with h | h
+  · exact .inl (Atomic.effects_of h)
   · obtain ⟨a, ha, k⟩ := List.mem_map.mp h
     exact .inr ⟨a, ha, k.symm⟩
 
@@ -185,21 +186,21 @@ theorem event {e : Event} (he : e ∈ stepEvents m n) :
 theorem read {a : Access} (ha : a ∈ reads) : ∃ e ∈ stepEvents m n, e.kind = .access a := by
   have mem : EvKind.access a ∈ (stepEvents m n).map (·.kind) := by
     rw [G.kinds]
-    exact List.mem_cons_of_mem _ (List.mem_map_of_mem ha)
+    exact List.mem_append_right _ (List.mem_map_of_mem ha)
   obtain ⟨e, he, k⟩ := List.mem_map.mp mem
   exact ⟨e, he, k⟩
 
 /-- The point is a shared effect. -/
-theorem effect : ∃ e ∈ stepEvents m n, e.kind = .atomicEffect o := by
-  have mem : EvKind.atomicEffect o ∈ (stepEvents m n).map (·.kind) := by
+theorem effect : ∃ e ∈ stepEvents m n, e.kind = .atomicEffect o true := by
+  have mem : EvKind.atomicEffect o true ∈ (stepEvents m n).map (·.kind) := by
     rw [G.kinds]
-    exact List.mem_cons_self
+    exact List.mem_append_left _ List.mem_cons_self
   obtain ⟨e, he, k⟩ := List.mem_map.mp mem
   exact ⟨e, he, k⟩
 
 /-- The point writes nothing. -/
 theorem still {e : Event} (he : e ∈ stepEvents m n) {a : Access} (k : e.kind = .access a) : a.writes = false := by
-  rcases G.event he with h | ⟨a', ha, h⟩
+  rcases G.event he with ⟨_, _, _, h⟩ | ⟨a', ha, h⟩
   · rw [h] at k
     cases k
   · rw [h] at k
@@ -227,7 +228,7 @@ theorem bindings (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
         rw [List.foldl_cons, one]
         exact ih x fun e he => h e (List.mem_cons_of_mem _ he)
     refine fold _ _ fun e he => ?_
-    rcases G.event he with k | ⟨a, ha, k⟩
+    rcases G.event he with ⟨_, _, _, k⟩ | ⟨a, ha, k⟩
     · constructor
       · unfold Event.rebinds
         rw [k]

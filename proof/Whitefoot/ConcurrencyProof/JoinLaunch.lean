@@ -748,8 +748,9 @@ private theorem shared (h : Keeps m n) {hs : List ObjId} {x : ObjId} {p : Place}
   split at ok <;> try contradiction
   exact ((h.obj _ _).emit _ _).write ok
 
-private theorem beginAtomic (h : Keeps m n) {x : ObjId}
-    (ok : beginStatement n s x = .ok u) : Keeps m u := by
+private theorem beginAtomic (h : Keeps m n) {xs : List ObjId}
+    (ok : beginStatements n s xs = .ok u) : Keeps m u := by
+  refine beginStatements_keeps (R := fun v => Keeps m v) (fun _ h ok => ?_) h ok
   unfold beginStatement at ok
   repeat' split at ok
   all_goals first | contradiction | (cases ok; exact (h.obj _ _).emit _ _)
@@ -1279,7 +1280,7 @@ private theorem atomic {i : ObjId} {header : Atomic} {seen : List (Held × Nat)}
     split at step <;> try contradiction
     · cases step
       exact (h.emit _ _).set _ (Thread.goto (t := {t with
-        mode := .run, holding := [i], readOnly := header.readOnly}) ht next)
+        mode := .run, holding := header.held i, readOnly := header.readOnly}) ht next)
     · split at step <;> try contradiction
       cases step
       exact h.set _ ht
