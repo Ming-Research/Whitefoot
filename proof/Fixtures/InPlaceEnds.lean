@@ -59,32 +59,16 @@ def whole : String :=
     ["  let x = attempt(n: 0_u64);", "  let r = &x;", "  match r^ {", "    Ok(value: v) => {",
      "      set x = added(a: 1_u64, b: 2_u64);", "    }", "    Err(..) => {", "    }", "  }"]
 
-/-- Where a program's run stops, and why. -/
-def stops (text : String) : String :=
-  match treeOf text with
-  | none => "no tree"
-  | some tree =>
-    let c : SourceCode := { source := readSource tree, params := InPlaceResults.params }
-    match (machines c).getLast? with
-    | none => "no machine"
-    | some m =>
-      let at_ := (m.strand? []).bind fun st => st.frames.head?.map fun f => (f.point.fn, f.point.pos, f.point.phase)
-      let why := match stepStrand c {} m [] with
-        | .stop (.stuck why) => why
-        | _ => "not stuck"
-      s!"{at_.map fun x => x.1} {at_.map fun x => x.2.1} {at_.map fun x => x.2.2}: {why}"
+/-- The binding of the matched payload, at the position of its arm. -/
+def payload (at_ : Nat) : String := s!"v@[{at_}, 0]"
 
-#eval show IO Unit from do
-  for (what, text, at_) in [("element", element, 3), ("whole", whole, 2)] do
-    IO.println s!"{what}: tree {(treeOf text).isSome}; failures {failures text}; stops {stops text}"
-    for arm in [0, 1] do
-      IO.println s!"  arm {arm}: {ended text [at_, arm, 0]}"
-  let some tree := treeOf element | throw (IO.userError "no tree")
-  let c := Kernel.srcCode InPlaceResults.params (reading tree) (readSource tree)
-  for (_, i) in c.table do
-    match i with
-    | .continuation q _ _ after => IO.println s!"call at {q.pos}: {after.length} acts after, reads {readAfter c q}"
-    | _ => pure ()
-  throw (IO.userError "probe")
+-- The binding is valid before the row and not after its events, and the target's
+-- subscript reads it after the call.
+#guard ended element [3, 0, 0] == [([payload 3], [payload 3])]
+-- Where the target reads nothing, the binding ends as well.
+#guard ended whole [2, 0, 0] == [([payload 2], [])]
+-- The runs agree with their code at each arrival: the check reads no arrival
+-- inside a row.
+#guard (failures element).isEmpty && (failures whole).isEmpty
 
 end InPlaceEnds
