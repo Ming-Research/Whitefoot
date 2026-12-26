@@ -110,8 +110,8 @@ fn a_step_that_names_a_plain_loop_invariant_over_a_nested_subscript_is_refused()
     ]);
 }
 
-/// A loop with a separation certificate leaves its function to the active
-/// verdict [PAR-3], and the active checker judged neither form.
+/// The active checker judged neither form, so its verdict does not stand for a
+/// function left to it.
 #[test]
 fn a_function_kept_on_the_active_verdict_stops_at_a_nested_invariant() {
     assert_verdicts(&[

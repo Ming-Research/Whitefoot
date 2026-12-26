@@ -243,6 +243,9 @@ the work-branch and merge boundary.
   downstream programs, the run that shows it can fail there, and the time
   building and validating the form add to a downstream check, against a
   criterion fixed before timing.
+- [Function parameters and three rare forms in the new checker](investigations/formal-contracts/README.md):
+  which functions it decides once it reads a parameter's contract, and what
+  long equalities need.
 - [One relation formation for the five sites](investigations/relation-formation/README.md):
   the shared formation of the draft's REL-1 compared with the active checker's over the
   conformance corpus, the relations each refuses, the three compiler limits,

@@ -6,17 +6,14 @@
 //! where an entry former stands, [CONST-2] what defines a constant.
 
 use super::expansion::Modules;
-use super::{MAIN, judge};
+use super::{KEPT, LOOSE, MAIN, judge};
+use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailure, CompilerLimits, RuleSet};
 
 const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
 
-/// An equality of more parts than the new checker lists [OP-16], which leaves
-/// its function to the active verdict.
-const KEEPS_ACTIVE: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
-";
+/// The parameters that, with [`KEPT`], leave a function to the active verdict.
+const HELD: &str = "loose: Loose, out: &[u64]";
 
 #[derive(Debug)]
 enum Expect {
@@ -400,8 +397,15 @@ fn a_call_through_a_formal_gains_only_what_its_postcondition_states() {
 #[test]
 fn a_false_moved_clause_beside_a_limit_is_never_accepted() {
     let kept = |parameters: &str, row: &str, clauses: &str, body: &str| {
-        probe(parameters, row, clauses, &format!("{KEEPS_ACTIVE}{body}"))
+        let parameters = if parameters.is_empty() { HELD.to_owned() } else { format!("{parameters}, {HELD}") };
+        let row = if row == "pure" { "writes(out)".to_owned() } else { format!("{row}, writes(out)") };
+        format!("{LOOSE}{}", probe(&parameters, &row, clauses, &format!("{KEPT}{body}")))
     };
+    // Without a false clause the active verdict stands, and accepts.
+    let plain = kept("n: u64", "pure", "", "");
+    let (verdict, made) = decisions(|| judge(&format!("{}\n{MAIN}", plain.trim_end()), RuleSet::Draft));
+    assert!(verdict.is_ok(), "{plain}{verdict:?}");
+    assert!(made.iter().any(|(name, decision)| name == "probe" && matches!(decision, Decision::Kept { .. })), "{made:?}");
     let low = "struct Low {\n  value: u64;\n  invariant low(v): v.value <= table[1_u64];\n}\n\n";
     let rows = "rows: &Array<u64, 4>";
     let range = "forall low(j in 0_u64..4_u64): rows^[j] <= table[j]";
@@ -456,14 +460,14 @@ fn a_false_moved_clause_beside_a_limit_is_never_accepted() {
         (
             "postcondition",
             format!(
-                "fn probe() -> r: u64 pure contract {{\n  ensures r <= table[1_u64];\n}} {{\n{KEEPS_ACTIVE}  return 6_u64;\n}}\n"
+                "{LOOSE}fn probe({HELD}) -> r: u64 writes(out) contract {{\n  ensures r <= table[1_u64];\n}} {{\n{KEPT}  return 6_u64;\n}}\n"
             ),
             NotAccepted,
         ),
         (
             "range postcondition",
             format!(
-                "fn probe() -> r: Array<u64, 4> pure contract {{\n  ensures forall low(j in 0_u64..4_u64): r[j] <= table[j];\n}} {{\n{KEEPS_ACTIVE}  return array_filled::<u64, 4>(value: 3_u64);\n}}\n"
+                "{LOOSE}fn probe({HELD}) -> r: Array<u64, 4> writes(out) contract {{\n  ensures forall low(j in 0_u64..4_u64): r[j] <= table[j];\n}} {{\n{KEPT}  return array_filled::<u64, 4>(value: 3_u64);\n}}\n"
             ),
             NotAccepted,
         ),
@@ -488,7 +492,7 @@ fn a_false_moved_clause_beside_a_limit_is_never_accepted() {
         (
             "a construction",
             format!(
-                "{low}fn probe() -> r: Low pure {{\n{KEEPS_ACTIVE}  return Low(value: 6_u64);\n}}\n"
+                "{LOOSE}{low}fn probe({HELD}) -> r: Low writes(out) {{\n{KEPT}  return Low(value: 6_u64);\n}}\n"
             ),
             NotAccepted,
         ),
