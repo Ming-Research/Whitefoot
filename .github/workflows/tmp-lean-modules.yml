@@ -13,10 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.DescribeProof.Forms.PartsTaken Whitefoot.DescribeProof.Forms.PartMoves Whitefoot.DescribeProof.Forms.Holding
-        Whitefoot.DescribeProof.Forms.EndedOwners Whitefoot.DescribeProof.Forms.Moving
-        Whitefoot.DescribeProof.Forms.Simple Whitefoot.DescribeProof.Forms.Writing
-        Whitefoot.DescribeProof.Forms.Counted Fixtures.ClauseReadInstances Fixtures.FunctionEnds
+        Whitefoot.DescribeProof.Forms.Returning.Several Whitefoot.DescribeProof.Forms.PlainRows Fixtures.EdgesTaken
     steps:
       - uses: actions/checkout@v7
         with:

@@ -207,12 +207,12 @@ def expect (what : String) (found want : List (Option Step)) : IO Unit :=
 #eval expect "a missing release" (stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 (acts := unconsumed))
   [some { returned with state := false, versions := false }]
 
-def listed : Step := { returned with full := [hiddenName "ret0" [1], hiddenName "ret1" [1]] }
+def both : Step := { returned with full := [hiddenName "ret0" [1], hiddenName "ret1" [1]] }
 
-#eval expect "two values" (stepsOf (releasing ["s"]) HiddenSlots.listed "read_purse" [1] 0) [some listed]
+#eval expect "two values" (stepsOf (releasing ["s"]) HiddenSlots.listed "read_purse" [1] 0) [some both]
 #eval expect "another second value"
   (stepsOf (releasing ["s"]) HiddenSlots.listed "read_purse" [1] 0 (store := other (hiddenName "ret1" [1])))
-  [some { listed with slots := false }]
+  [some { both with slots := false }]
 
 /-! ## A return that joins, and one out of an atomic block -/
 
@@ -345,12 +345,6 @@ def matched : String := program folderDecl ["  let k = 0_u64;", "  let o = make_
 
 /-- A `for` of two rounds. -/
 def counted : String := program "" ["  let k = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set k = i;", "  }", "  let e = k;"]
-
-/-- The acts without those that consume a value. -/
-def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
-  acts.filter fun
-    | .write _ _ .consumed _ => false
-    | _ => true
 
 def taken : Step := plain ([2], 0) ([2, 1, 0], 0)
 

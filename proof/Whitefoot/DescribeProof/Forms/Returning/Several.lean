@@ -246,9 +246,11 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
           (st0.applyAll (parts.flatMap (·.1))).roots := by
         rw [State.applyAll_append]
         exact StateProof.addValue_roots _ _ _ _
+      have before : ∀ r ∈ (st0.applyAll (parts.flatMap (·.1) ++ [packing fn s!"{pos}.{0} {"values"}" parts ty])).roots,
+          r ∈ (st0.applyAll (parts.flatMap (·.1))).roots := fun r mem => by rw [← roots]; exact mem
       refine h.does row (.inl rfl) edges rootless (along.step taken)
-        ⟨stood.path, fun r mem => stood.valid r (by rw [← roots]; exact mem),
-          fun r mem => stood.entries r (by rw [← roots]; exact mem)⟩ fun x rs is same v holds _ => ?_
+        ⟨stood.path, fun r mem => stood.valid r (before r mem), fun r mem => stood.entries r (before r mem)⟩
+        fun x rs is same v holds _ => ?_
       obtain rfl := Option.some.inj is
       have got := content v holds
       have back : rs = ws := by
