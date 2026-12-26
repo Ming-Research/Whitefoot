@@ -1,0 +1,362 @@
+import Whitefoot.DescribeProof.Forms.Coded
+import Whitefoot.DescribeProof.Forms.NamesKept
+import Whitefoot.DescribeProof.RootTypes.Kept
+
+/-!
+# The types of the roots along a walk's points (#2031)
+
+`code_induction` is `states_induction` with each point's entry kept: a point's
+state comes from the states its entry takes, but for the reads of measures
+that end each transfer (`From`). A walk's points are one after another in the
+table, so the state of each follows from the one the walk starts in
+(`chain_walked`): each act has made the types `want` has, the roots that are
+still to leave are the ones not gone, and a value has the type it had
+(`Stable`).
+-/
+
+namespace Kernel.DescribeProof.RootTypes
+
+open StateProof StateProof.Extend StateProof.Growing StateProof.ValueActs
+open _root_.Kernel.DescribeProof.Formed
+
+variable {σ : StateSetting}
+
+/-! ## Where a point's state comes from -/
+
+/-- What holds of `a`, and is kept by the reads of measures, holds of `b`. -/
+def Measured (a b : State σ) : Prop := ∀ Q : State σ → Prop, (∀ t, Q t → Q t.readMeasures) → Q a → Q b
+
+theorem Measured.refl (a : State σ) : Measured a a := fun _ _ h => h
+
+theorem Measured.more {a b : State σ} (h : Measured a b) : Measured a b.readMeasures := fun Q hQ ha => hQ b (h Q hQ ha)
+
+/-- How a point's state arises from the states its entry takes, of each of
+which `P` holds. -/
+def From (c : SrcCode σ) (derives : State σ → Obligation → Bool) (P : SPt → State σ → Prop) (st : State σ) :
+    Into σ SPt → Prop
+  | .entry sig => sig.formed = true ∧ Measured (stateAtEntry σ sig) st
+  | .step q acts => ∃ s, stateAt c derives q = some s ∧ P q s ∧ s.actsFormed acts = true ∧
+      Measured (s.applyAll acts) st
+  | .join j _ ins => ∃ fs sts, joinFormed j fs sts = true ∧
+      (∀ s ∈ sts, ∃ x ∈ ins, ∃ t, stateAt c derives x.1 = some t ∧ P x.1 t ∧ t.actsFormed x.2 = true ∧
+        s = t.applyAll x.2) ∧ Measured (Kernel.join σ j fs sts) st
+  | .header q acts h => ∃ nexts s, stateAt c derives q = some s ∧ P q s ∧ s.actsFormed acts = true ∧
+      h.formedIn (s.applyAll acts) nexts = true ∧ Measured (Kernel.header σ derives (s.applyAll acts) h) st
+  | .continuation q before info after => ∃ s, stateAt c derives q = some s ∧ P q s ∧ s.actsFormed before = true ∧
+      info.formedIn (s.applyAll before) = true ∧
+      (callContinuation σ (s.applyAll before) info).actsFormed after = true ∧
+      Measured ((callContinuation σ (s.applyAll before) info).applyAll after) st
+  | .invariant q acts inv site => ∃ s, stateAt c derives q = some s ∧ P q s ∧ s.actsFormed acts = true ∧
+      Measured ((s.applyAll acts).localInvariant derives inv site) st
+
+theorem From.more {c : SrcCode σ} {derives : State σ → Obligation → Bool} {P : SPt → State σ → Prop} {st : State σ}
+    {into : Into σ SPt} (h : From c derives P st into) : From c derives P st.readMeasures into := by
+  cases into with
+  | entry sig => exact ⟨h.1, h.2.more⟩
+  | step q acts =>
+    obtain ⟨s, h1, h2, h3, h4⟩ := h
+    exact ⟨s, h1, h2, h3, h4.more⟩
+  | join j f ins =>
+    obtain ⟨fs, sts, h1, h2, h3⟩ := h
+    exact ⟨fs, sts, h1, h2, h3.more⟩
+  | header q acts hd =>
+    obtain ⟨n, s, h1, h2, h3, h4, h5⟩ := h
+    exact ⟨n, s, h1, h2, h3, h4, h5.more⟩
+  | continuation q before info after =>
+    obtain ⟨s, h1, h2, h3, h4, h5, h6⟩ := h
+    exact ⟨s, h1, h2, h3, h4, h5, h6.more⟩
+  | invariant q acts inv site =>
+    obtain ⟨s, h1, h2, h3, h4⟩ := h
+    exact ⟨s, h1, h2, h3, h4.more⟩
+
+/-- A property of a point and its state holds of every state a formed code
+computes, where it holds of the state a point's entry gives once it holds of
+the states the entry takes. -/
+theorem code_induction {c : SrcCode σ} {derives : State σ → Obligation → Bool} (formed : CodeFormed σ c derives)
+    (P : SPt → State σ → Prop)
+    (each : ∀ p ∈ SymCode.order c, ∀ st, stateAt c derives p = some st → From c derives P st (SymCode.into c p) →
+      P p st) :
+    ∀ p st, stateAt c derives p = some st →
+      p ∈ SymCode.order c ∧ From c derives P st (SymCode.into c p) ∧ P p st := by
+  have all : ∀ p st, stateAt c derives p = some st → p ∈ SymCode.order c ∧
+      From c derives P st (SymCode.into c p) := by
+    refine states_induction formed (fun p st => p ∈ SymCode.order c ∧ From c derives P st (SymCode.into c p))
+      (fun p st h => ⟨h.1, h.2.more⟩) ?_ ?_ ?_ ?_ ?_ ?_
+    · intro p mem sig hi hf
+      rw [hi]
+      exact ⟨mem, hf, .refl _⟩
+    · intro p mem q acts s hi hs hP hf
+      rw [hi]
+      exact ⟨mem, s, hs, each q hP.1 s hs hP.2, hf, .refl _⟩
+    · intro p mem j f ins fs sts hi _ _ hf inputs
+      rw [hi]
+      refine ⟨mem, fs, sts, hf, fun s hs => ?_, .refl _⟩
+      obtain ⟨x, hx, t, h1, hP, h2, h3⟩ := inputs s hs
+      exact ⟨x, hx, t, h1, each x.1 hP.1 t h1 hP.2, h2, h3⟩
+    · intro p mem q acts h nexts s hi hs hP hf hh
+      rw [hi]
+      exact ⟨mem, nexts, s, hs, each q hP.1 s hs hP.2, hf, hh, .refl _⟩
+    · intro p mem q before info after s hi hs hP hf hh ha
+      rw [hi]
+      exact ⟨mem, s, hs, each q hP.1 s hs hP.2, hf, hh, ha, .refl _⟩
+    · intro p mem q acts inv site s hi hs hP hf
+      rw [hi]
+      exact ⟨mem, s, hs, each q hP.1 s hs hP.2, hf, .refl _⟩
+  intro p st h
+  obtain ⟨mem, from_⟩ := all p st h
+  exact ⟨mem, from_, each p mem st h from_⟩
+
+/-! ## What a value's type is kept by -/
+
+/-- The type of the value a name stands for in a state. -/
+def valueTy (st : State σ) (x : String) : Option σ.Ty := st.tyOf (st.canon x)
+
+/-- `T` has what `st` has: its nodes, and its names of values. -/
+structure Keeps (st T : State σ) : Prop where
+  nodes : NodesKept st T
+  names : FormsProof.KeepsNames st T
+
+theorem Keeps.refl (st : State σ) : Keeps st st := ⟨(Adds.refl st).kept, .refl st⟩
+
+theorem Keeps.trans {a b c : State σ} (h : Keeps a b) (h' : Keeps b c) : Keeps a c :=
+  ⟨fun x n hx => h'.nodes x n (h.nodes x n hx), h.names.trans h'.names⟩
+
+theorem known_of_ty {st : State σ} {x : String} {ty : σ.Ty} (h : valueTy st x = some ty) :
+    FormsProof.Known st x := by
+  cases ha : st.aliases.lookup x with
+  | some y => exact .inr (by rw [ha]; rfl)
+  | none =>
+    refine .inl ?_
+    have hx : st.canon x = x := canon_of_free ha
+    unfold valueTy at h
+    rw [hx] at h
+    exact has_of_tyOf h
+
+theorem Keeps.value {st T : State σ} (h : Keeps st T) {x : String} {ty : σ.Ty} (hx : valueTy st x = some ty) :
+    valueTy T x = some ty := by
+  unfold valueTy
+  rw [h.names.canon (known_of_ty hx)]
+  exact h.nodes.tyOf ty hx
+
+theorem keeps_act (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (hf : act.formedIn st = true) :
+    Keeps st (st.perform act) :=
+  ⟨(perform_addsWF hl w act hf).1.kept, FormsProof.keepsNames_act hl w.wellFormed hf⟩
+
+theorem keeps_acts (hl : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, WF st → st.actsFormed acts = true →
+    Keeps st (st.applyAll acts)
+  | [], st, _, _ => .refl st
+  | act :: acts, st, w, hf => by
+    have hf' : (act.formedIn st && (st.perform act).actsFormed acts) = true := hf
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 hf'
+    exact (keeps_act hl w h1).trans (keeps_acts hl (acts := acts) (perform_wf hl w h1) h2)
+
+theorem keeps_measures (hl : StateLaws σ) {st : State σ} (w : WF st) : Keeps st st.readMeasures :=
+  ⟨(readMeasures_more hl w).quiet.adds.kept, FormsProof.keepsNames_readMeasures st⟩
+
+theorem invariant_quiet (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ} (w : WF st)
+    (inv : LocalInvariant) (site : String) : QuietWF st (st.localInvariant derives inv site) := by
+  unfold State.localInvariant
+  split
+  · dsimp only
+    have h := valuesFor_inv hl w (Stated.rel inv.rel).names (fun _ => none) (some (Stated.rel inv.rel).readUses)
+    generalize st.valuesFor (Stated.rel inv.rel).names (fun _ => none) (some (Stated.rel inv.rel).readUses) = p at h ⊢
+    obtain ⟨t, m⟩ := p
+    have h2 := addMapped_wf h.wf site (.rel inv.rel) m .invariant none (Or.inl rfl)
+    exact ⟨h.quiet.trans h2.1.quiet, h2.2⟩
+  · exact ⟨Quiet.refl st, w⟩
+
+theorem keeps_invariant (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ} (w : WF st)
+    (inv : LocalInvariant) (site : String) : Keeps st (st.localInvariant derives inv site) :=
+  ⟨(invariant_quiet hl derives w inv site).1.adds.kept, FormsProof.keepsNames_invariant derives st inv site⟩
+
+/-- What holds of a state holds of every state that has what it has. -/
+def Stable (Q : State σ → Prop) : Prop := ∀ s T, Keeps s T → Q s → Q T
+
+theorem stable_true : Stable (σ := σ) fun _ => True := fun _ _ _ _ => trivial
+
+/-! ## The acts that let roots leave -/
+
+/-- The acts by which roots leave. -/
+def leaving (gone : List String) : List (Act σ) := gone.map .leave
+
+theorem leaving_wanted {want : String → σ.Ty → Prop} : ∀ (gone : List String) (st : State σ),
+    AllWanted want st (leaving gone)
+  | [], _ => trivial
+  | _ :: gone, _ => ⟨fun _ _ h => h.elim, leaving_wanted gone _⟩
+
+theorem applyAll_append (st : State σ) (xs ys : List (Act σ)) : st.applyAll (xs ++ ys) = (st.applyAll xs).applyAll ys :=
+  List.foldl_append
+
+/-- After roots leave, each of them is gone and every other is as it was. -/
+theorem rootAt_leaving : ∀ (gone : List String) (st : State σ) (r : String),
+    rootAt (st.applyAll (leaving gone)) r = if r ∈ gone then none else rootAt st r
+  | [], st, r => by simp [leaving, State.applyAll]
+  | g :: gone, st, r => by
+    have step : st.applyAll (leaving (g :: gone)) = (st.leave g).applyAll (leaving gone) := rfl
+    rw [step, rootAt_leaving gone, rootAt_leave]
+    by_cases h1 : r ∈ gone
+    · simp [h1]
+    · by_cases h2 : r = g
+      · simp [h2]
+      · simp [h1, h2]
+
+/-! ## A walk -/
+
+/-- What the acts still to make at a point do from its state `s`: `core`, which
+let no root leave, make the types `want` has, and then the roots `rest` leave.
+Each root of `gone` leaves then or has left, and `Q` holds once the core is
+made. -/
+structure Pending (want : String → σ.Ty → Prop) (gone : List String) (Q : State σ → Prop) (s : State σ)
+    (acts : List (Act σ)) : Prop where
+  wf : WF s
+  typed : Typed want s
+  parts : ∃ core rest, acts = core ++ leaving rest ∧ Plain core ∧ AllWanted want s core ∧
+    (∀ r ∈ gone, r ∈ rest ∨ rootAt (s.applyAll core) r = none) ∧ Q (s.applyAll core)
+
+/-- Each state on the way through the acts has the types `want` has. -/
+theorem Pending.along (hl : StateLaws σ) {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop}
+    {s : State σ} {acts : List (Act σ)} (h : Pending want gone Q s acts) {pre post : List (Act σ)}
+    (e : acts = pre ++ post) (hf : s.actsFormed acts = true) : Typed want (s.applyAll pre) := by
+  obtain ⟨core, rest, e', _, all, _⟩ := h.parts
+  have whole : AllWanted want s (pre ++ post) := by
+    rw [← e, e']
+    exact AllWanted.append.2 ⟨all, leaving_wanted _ _⟩
+  rw [e, FormsProof.actsFormed_append, Bool.and_eq_true] at hf
+  exact Typed.applyAll hl h.wf hf.1 (AllWanted.append.1 whole).1 h.typed
+
+/-- After the acts the roots `gone` are gone. -/
+theorem Pending.done (hl : StateLaws σ) {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop}
+    (stable : Stable Q) {s : State σ} {acts : List (Act σ)} (h : Pending want gone Q s acts)
+    (hf : s.actsFormed acts = true) : WF (s.applyAll acts) ∧ Q (s.applyAll acts) ∧
+      ∀ r ty, rootAt (s.applyAll acts) r = some ty → want r ty ∧ r ∉ gone := by
+  have typed := h.along hl (List.append_nil acts).symm hf
+  obtain ⟨core, rest, e, _, all, left, q⟩ := h.parts
+  subst e
+  have hf' := hf
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at hf'
+  have w := applyAll_wf hl h.wf hf'.1
+  refine ⟨applyAll_wf hl h.wf hf, ?_, fun r ty hr => ⟨typed r ty hr, fun mem => ?_⟩⟩
+  · rw [applyAll_append]
+    exact stable _ _ (keeps_acts hl w hf'.2) q
+  · rw [applyAll_append, rootAt_leaving] at hr
+    rcases left r mem with h1 | h1
+    · simp [h1] at hr
+    · rw [h1] at hr
+      split at hr <;> cases hr
+
+/-- The acts still to make at a point, in whatever state it has. -/
+def Ready (c : SrcCode σ) (derives : State σ → Obligation → Bool) (want : String → σ.Ty → Prop) (gone : List String)
+    (Q : State σ → Prop) (x : SPt × List (Act σ)) : Prop :=
+  ∀ s, stateAt c derives x.1 = some s → Pending want gone Q s x.2
+
+/-- Each invariant statement of a walk takes an earlier point of it by acts
+that keep the types `want` has, and so does its end, where the roots `gone`
+have left once the last acts are made. -/
+theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop} (stable : Stable Q)
+    (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
+    ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
+      (∀ x ∈ (passChain f inv base label start passed j pts).1,
+        ∀ st, stateAt c derives x.1 = some st → From c derives (fun _ _ => True) st x.2) →
+      (∀ x ∈ pts, ∀ q now i site, x.2 = .invariant q now i site → Ready c derives want [] (fun _ => True) (q, now)) →
+      Ready c derives want gone Q start →
+      (∀ x ∈ (passChain f inv base label start passed j pts).1, ∀ q now i site, x.2 = .invariant q now i site →
+        Ready c derives want [] (fun _ => True) (q, now)) ∧
+      Ready c derives want gone Q (passChain f inv base label start passed j pts).2.1 := by
+  intro passed
+  induction passed with
+  | nil => exact fun start j pts _ old known => ⟨by simpa [passChain] using old, by simpa [passChain] using known⟩
+  | cons p rest ih =>
+    intro start j pts from_ old known
+    cases p with
+    | header q => exact ⟨by simpa [passChain] using old, by simpa [passChain] using known⟩
+    | invariant ipos =>
+      cases found : inv ipos with
+      | none =>
+        have step : passChain f inv base label start (.invariant ipos :: rest) j pts =
+            passChain f inv base label start rest (j + 1) pts := by
+          simp only [passChain, found]
+        rw [step] at from_ ⊢
+        exact ih start (j + 1) pts from_ old known
+      | some i =>
+        obtain ⟨keep, plain, step⟩ : ∃ keep : Act σ → Bool, (∀ a, lets a = false → keep a = false) ∧
+            passChain f inv base label start (.invariant ipos :: rest) j pts =
+              passChain f inv base label
+                ({ base with tag := s!"{label} invariant {j}" }, (start.2.partition keep).1) rest (j + 1)
+                (pts ++ [({ base with tag := s!"{label} invariant {j}" },
+                  .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}")]) := by
+          refine ⟨fun | .leave r => (rootsBefore f ipos).contains r | _ => false, fun a h => ?_, ?_⟩
+          · cases a <;> first | rfl | exact absurd h (by simp [lets])
+          · rw [passChain]
+            simp only [found]
+            rfl
+        -- The acts split into those made now and the roots that leave later.
+        have parts : ∀ core left, start.2 = core ++ leaving left → Plain core →
+            (start.2.partition keep).1 = leaving (left.filter fun r => keep (.leave r)) ∧
+              (start.2.partition keep).2 = core ++ leaving (left.filter fun r => !keep (.leave r)) := by
+          intro core left e none'
+          rw [List.partition_eq_filter_filter, e]
+          have h1 : core.filter keep = [] := List.filter_eq_nil_iff.2 fun a ha => by simp [plain a (none' a ha)]
+          have h2 : core.filter (not ∘ keep) = core := List.filter_eq_self.2 fun a ha => by simp [plain a (none' a ha)]
+          simp only [List.filter_append, h1, h2, List.nil_append, leaving, List.filter_map]
+          exact ⟨rfl, rfl⟩
+        have first : Ready c derives want [] (fun _ => True) (start.1, (start.2.partition keep).2) := by
+          intro s hs
+          have K := known s hs
+          obtain ⟨core, left, e, none', all, _⟩ := K.parts
+          exact ⟨K.wf, K.typed, core, _, (parts core left e none').2, none', all, fun _ h => by simp at h, trivial⟩
+        rw [step] at from_ ⊢
+        obtain ⟨new, list, _⟩ := passChain_facts f inv base label rest
+          ({ base with tag := s!"{label} invariant {j}" }, (start.2.partition keep).1) (j + 1)
+          (pts ++ [({ base with tag := s!"{label} invariant {j}" },
+            .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}")])
+        have here : Ready c derives want gone Q
+            ({ base with tag := s!"{label} invariant {j}" }, (start.2.partition keep).1) := by
+          intro st hst
+          obtain ⟨s, hs, _, hf, m⟩ := from_ ({ base with tag := s!"{label} invariant {j}" },
+            .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}") (by rw [list]; simp) st hst
+          have K := known s hs
+          obtain ⟨core, left, e, none', all, off, q⟩ := K.parts
+          obtain ⟨e1, e2⟩ := parts core left e none'
+          have now := (first s hs).done hl stable_true hf
+          dsimp only at now
+          rw [e2] at hf m now
+          have hf' := hf
+          rw [FormsProof.actsFormed_append, Bool.and_eq_true] at hf'
+          have w1 := applyAll_wf hl K.wf hf'.1
+          have w2 := now.1
+          let G : State σ → Prop := fun t => WF t ∧ Typed want t ∧
+            (∀ r ∈ gone, r ∈ (left.filter fun r => keep (.leave r)) ∨ rootAt t r = none) ∧ Q t
+          have g : G st := by
+            refine m G (fun t ⟨h1, h2, h3, h4⟩ => ?_) ?_
+            · have quiet := fun r => rootAt_measures hl h1 r
+              refine ⟨(readMeasures_more hl h1).wf, fun r ty hr => h2 r ty ((quiet r).symm.trans hr), fun r hr => ?_,
+                stable _ _ (keeps_measures hl h1) h4⟩
+              exact (h3 r hr).imp_right fun h => (quiet r).trans h
+            · have quiet := fun r => rootAt_invariant hl derives w2 i s!"invariant {ipos}" r
+              refine ⟨(invariant_quiet hl derives w2 _ _).2, fun r ty hr =>
+                (now.2.2 r ty ((quiet r).symm.trans hr)).1, fun r hr => ?_,
+                stable _ _ (keeps_invariant hl derives w2 _ _) ?_⟩
+              · rcases off r hr with h | h
+                · cases hk : keep (.leave r) with
+                  | true => exact .inl (List.mem_filter.2 ⟨h, hk⟩)
+                  | false =>
+                    refine .inr ((quiet r).trans ?_)
+                    rw [applyAll_append, rootAt_leaving, ite_eq_left (List.mem_filter.2 ⟨h, by simp [hk]⟩)]
+                · refine .inr ((quiet r).trans ?_)
+                  rw [applyAll_append, rootAt_leaving, h]
+                  split <;> rfl
+              · rw [applyAll_append]
+                exact stable _ _ (keeps_acts hl w1 hf'.2) q
+          exact ⟨g.1, g.2.1, [], _, e1, plain_nil, trivial, g.2.2.1, g.2.2.2⟩
+        refine ih _ (j + 1) _ from_ ?_ here
+        intro x hx q now i' site e
+        rcases List.mem_append.1 hx with hx | hx
+        · exact old x hx q now i' site e
+        · rw [List.mem_singleton] at hx
+          subst hx
+          simp only [Into.invariant.injEq] at e
+          obtain ⟨rfl, rfl, _, _⟩ := e
+          exact first
+
+end Kernel.DescribeProof.RootTypes
