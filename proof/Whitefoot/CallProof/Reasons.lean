@@ -299,10 +299,10 @@ variable {C : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId
 
 /-- Where a step is stuck for a reason of chapter 9: in its row, in the test of
 the guard its strand is at, or at a return whose results are not one for each
-destination. -/
+destination. A strand whose row it is runs its row next. -/
 theorem step_reason (h : stepStrand c env m s = .stop (.stuck why)) :
     ¬ L6Stuck why ∨ ∃ st : Strand P, m.strand? s = some st ∧
-      ((∃ f fs, st.mode = .run ∧ st.frames = f :: fs ∧
+      ((∃ f fs, (m.ended = none ∧ st.completed = false ∧ st.pending = []) ∧ st.mode = .run ∧ st.frames = f :: fs ∧
           (execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why ∨
             ∃ store evs rs, execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.ret rs) ∧
               dueOf st.resultTo fs f ≠ [] ∧ rs.length ≠ (dueOf st.resultTo fs f).length)) ∨
@@ -310,17 +310,21 @@ theorem step_reason (h : stepStrand c env m s = .stop (.stuck why)) :
   unfold stepStrand at h
   split at h
   · cases h
-  · split at h
+  · rename_i going
+    split at h
     · cases h
     · rename_i st here
       split at h
       · cases h
-      · split at h
+      · rename_i live
+        split at h
         · cases h
         · dsimp only at h
           split at h
           · exact .inl (pending_other h)
-          · split at h
+          · rename_i owes
+            have next := And.intro going (And.intro (Bool.eq_false_iff.mpr live) owes)
+            split at h
             · rename_i mode
               unfold rowStep at h
               split at h
@@ -329,11 +333,11 @@ theorem step_reason (h : stepStrand c env m s = .stop (.stuck why)) :
                 split at h
                 · rename_i w stuck
                   cases h
-                  exact .inr ⟨st, here, .inl ⟨f, fs, mode, frames, .inl stuck⟩⟩
+                  exact .inr ⟨st, here, .inl ⟨f, fs, next, mode, frames, .inl stuck⟩⟩
                 · rename_i store evs ctl ran
                   rcases control_reason h with other | ⟨rs, rfl, due, count⟩
                   · exact .inl other
-                  · exact .inr ⟨st, here, .inl ⟨f, fs, mode, frames, .inr ⟨store, evs, rs, ran, due, count⟩⟩⟩
+                  · exact .inr ⟨st, here, .inl ⟨f, fs, next, mode, frames, .inr ⟨store, evs, rs, ran, due, count⟩⟩⟩
             · refine .inl ?_
               split at h
               · cases h
