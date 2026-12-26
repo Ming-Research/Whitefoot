@@ -1,0 +1,16 @@
+fn probe(start: u64) -> result: u64 pure {
+  doc "REF-2: The round that declares the referent ends.";
+  let seen = 0_u64;
+  let spare = start;
+  let last = &spare;
+  for (i in 0_u64..2_u64) {
+    set seen = last^;
+    let y = i;
+    set last = &y;
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

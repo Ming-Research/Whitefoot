@@ -125,9 +125,6 @@ impl RecordKind {
 /// A goal the walk may form with no checker record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum DraftKind {
-    /// [REL-4] a call requirement's reads are defined where the call owes
-    /// it: each subscript of a read lies below its base's length.
-    RequirementReads,
     /// The kinds a record covers: a goal of one of them with no record is a
     /// defect of the walk or of the records.
     IntegerDomain,
@@ -153,11 +150,11 @@ pub(crate) enum DraftKind {
     /// exit its route selects, which the active checker's range judgment
     /// judges with no record.
     RangePostcondition,
-    /// The function's own requirement or postcondition the active formation
-    /// stops at ([`crate::semantic::model::MovedClause`]), or a callee's,
+    /// The function's own requirement or postcondition only the new checker
+    /// has a form of ([`crate::semantic::model::MovedClause`]), or a callee's,
     /// which nothing of the active checker judges: the bounds of each
     /// subscript the requirement reads, at the entry after the earlier
-    /// requirements [REL-3, REL-4],
+    /// requirements [REL-3, REL-4], or a type invariant's at its declaration,
     MovedRequirementReads,
     /// a callee's requirement, owed at the call [REL-3],
     MovedRequirement,
@@ -165,6 +162,15 @@ pub(crate) enum DraftKind {
     MovedPostconditionReads,
     /// its instance, at each exit its route selects [REL-3, REL-4, REL-6].
     MovedPostcondition,
+    /// The same of a loop header invariant, at each input of its header in
+    /// its loop's batch [REL-3, STATE-5]: the bounds of each subscript it
+    /// reads, and
+    MovedHeaderReads,
+    /// its instance;
+    MovedHeaderInvariant,
+    /// and the bounds of each subscript a local invariant reads, at its point:
+    /// its record owes the instance.
+    MovedLocalReads,
 }
 
 impl DraftKind {
@@ -177,8 +183,7 @@ impl DraftKind {
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 10] = [
-    DraftKind::RequirementReads,
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 12] = [
     DraftKind::CarriedInvariant,
     DraftKind::RangeEndpoints,
     DraftKind::RangeRequirement,
@@ -188,6 +193,9 @@ pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 10] = [
     DraftKind::MovedRequirement,
     DraftKind::MovedPostconditionReads,
     DraftKind::MovedPostcondition,
+    DraftKind::MovedHeaderReads,
+    DraftKind::MovedHeaderInvariant,
+    DraftKind::MovedLocalReads,
 ];
 
 /// One record's key in the draft's ledger: DIAG-2's terminal-root identity
@@ -214,8 +222,6 @@ pub(crate) struct Formed {
     pub(crate) clause: Option<String>,
     /// The node the goal of a clause without a record is formed from.
     pub(crate) relation: Option<NodePath>,
-    /// The draft-only goals forming this one reached.
-    pub(crate) drafts: Vec<(DraftKind, Formed)>,
     /// A carried invariant's instance over the value the site names, where it
     /// names one.
     pub(crate) stated: Option<Stated>,
@@ -581,7 +587,6 @@ fn domain_goal(
             site: Some(site),
             clause: None,
             relation: None,
-            drafts: Vec::new(),
             stated: None,
         }));
     }
@@ -702,7 +707,6 @@ fn bounds_goal(
         site: Some(site),
         clause: None,
         relation: None,
-        drafts: Vec::new(),
         stated: None,
     }))
 }
@@ -771,7 +775,6 @@ fn range_goal(
         site: Some(site),
         clause: None,
         relation: None,
-        drafts: Vec::new(),
         stated: None,
     }))
 }

@@ -144,7 +144,7 @@ theorem entry_fit_except {n j : Nat} {holes : List Path} {s : Sparse}
   cases hq : s.find? j with
   | none =>
     have eq : some (Owned.agg false 0 .nil) = some w := by
-      rw [← read]; simp [Sparse.get, hq, Sparse.unpack]
+      rw [← read]; simp [Sparse.get, hq, Sparse.unpack, Sparse.absent, Sparse.fits_numbers s 0 fits]
     rw [← Option.some.inj eq]
     exact fitsF_with_holes tc n e _ _ absent
   | some qs =>
@@ -174,7 +174,7 @@ theorem storage_fit_except {n : Nat} {ex : List Path}
   · obtain ⟨cap, s, rfl, absent, fits⟩ := keyed_fit_except hf top he keyed
     exact ⟨.inl keyed, fun j w ha kept => entry_fit_except absent fits (map_read.symm.trans ha) kept⟩
   simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, keyed] at hf
-  obtain ⟨hw, hs⟩ := hf.2
+  obtain ⟨hw, hs, _⟩ := hf.2
   refine ⟨.inr hw, ?_⟩
   intro j w ha kept
   split at hs

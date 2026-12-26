@@ -43,7 +43,7 @@ name. Overlap of other statements under PAR-1 is outside this derivation.
 
 The parts of the model this reads that are not built yet stand in here, each
 on the side that refuses more: a member's obligations [DER-1] are proved only
-when its callee has no contract and its arguments select no step, which part
+when its callee has no requirement and its arguments select no step, which part
 L9 replaces; a call's boundary reaches a one-word cell [TYPE-12] unless every
 parameter and result type of its callee is a scalar, which part L3 replaces;
 and the derivation's answers to the overlap judgment's questions (`Query`)
@@ -275,17 +275,21 @@ def boundaryNodesOf (src : Source) (name : String) : List BNode :=
 
 /-- Whether the stand-in for part L9 proves every obligation of a call of
 function `name` with these arguments [DER-1]: its declaration has no
-contract, and no argument selects a step, whose evaluation may be partial. -/
+requirement, and no argument selects a step, whose evaluation may be partial.
+A postcondition is the callee's to prove and no obligation of the call
+[CALL-6]. -/
 def obligationsFree (src : Source) (name : String) (args : List (String × Tree)) : Bool :=
   (match src.fnDecl? name with
-   | some d => !hasNode d.kids "contract_block"
+   | some d => !(d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "requires_clause")
    | none => false) &&
     args.all fun (_, a) => !(a.subtrees.any (·.prod == "psuffix"))
 
 /-- The view of the statement at a position of a function, when it is a call
 of a function of the source as a whole statement: its accesses, whether it
-contains a waiting step, a waiting call here [WAIT-1], its boundary nodes and whether it leaves other than by its
-normal continuation, with whether the stand-in proves its obligations. -/
+contains a waiting step, a waiting call here [WAIT-1], its boundary nodes and
+whether it leaves other than by its normal continuation, with whether the
+stand-in proves its obligations: it proves none of a statement that moves a
+part out of a binding, of which the site makes no member (`siteMember`). -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Option (Member SitePlace × Bool) :=
   match posInfo f pos with
   | none => none
@@ -299,7 +303,7 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Opti
         | some (g, as) =>
           some ({ accesses := treeAccesses prm src pi.scope ((s.tokens.length + 1) * 128) s,
                   mayWait := g.waits, calls := boundaryNodesOf src g.name, leaves := leavesStatement s },
-                obligationsFree src g.name as)
+                obligationsFree src g.name as && (partMove? pi.scope s).isNone)
         | none => none
       | [] => none
 
@@ -322,6 +326,7 @@ def siteCells : TypeCells String where
   segmented := fun _ => false
   handle := fun _ => false
   primitive := fun _ => true
+  scalar := fun _ v => v.isInt 64 false
   releaseAction := fun _ => false
   word := "u64"
 
@@ -377,6 +382,21 @@ structure SourceSite where
 def SourceSite.positions (s : SourceSite) : List SPos :=
   (List.range s.count).map fun k => s.first.dropLast ++ [s.first.getLast?.getD 0 + k]
 
+/-- Whether the statement at `p` of a site is its last or goes on at the next
+one directly: its normal edge passes no join, invariant or header. The machine
+goes from each member to the next, so what stood between them it would never
+run. -/
+def SourceSite.leadsOn (s : SourceSite) (f : SourceFn) (p : SPos) : Bool :=
+  s.positions.getLast? == some p ||
+    decide (followingWith f.body p = some ((p.dropLast ++ [p.getLast?.getD 0 + 1], 0), []))
+
+/-- Whether each statement of a site but the last goes on at the next one
+directly (`SourceSite.leadsOn`). -/
+def SourceSite.direct (src : Source) (s : SourceSite) : Bool :=
+  match src.fn? s.fn with
+  | some f => s.positions.all (s.leadsOn f)
+  | none => false
+
 /-- The views of a site's members, when each of its statements is a call
 statement. -/
 def SourceSite.members (prm : RowParams) (src : Source) (s : SourceSite) : Option (List (Member SitePlace × Bool)) :=
@@ -393,14 +413,13 @@ def runPermitted (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
 
 /-- How many statements from index `i` of the block at `b` of `f` the
 longest permitted run holds, or 1 when no run of two can start there. An
-extension needs a direct normal successor to the next member, so a join
-[WAIT-3] stays in the starter between sites. -/
+extension needs a direct normal successor to the next member
+(`SourceSite.direct`), so a join [WAIT-3] stays in the starter between
+sites. -/
 def runLength (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (i len : Nat) : Nat :=
   (List.range (len - i + 1)).foldl (fun best count =>
-    let next := i + best
-    if best + 1 == count &&
-        following f.body (b ++ [next - 1]) == some (b ++ [next], 0) &&
-        runPermitted prm src ⟨f.name, b ++ [i], count⟩ then count
+    let s : SourceSite := ⟨f.name, b ++ [i], count⟩
+    if best + 1 == count && s.direct src && runPermitted prm src s then count
     else best) 1
 
 /-- The sites of the block at `b` of `f`, which holds `len` statements: from
@@ -418,7 +437,7 @@ def blockSites (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (len :
 /-- The position of every block of a function: its body, and each block of
 each of its statements. -/
 def SourceFn.blockPositions (f : SourceFn) : List SPos :=
-  [] :: (positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []).flatMap fun q =>
+  [] :: (bodyPositions f.body).flatMap fun q =>
     match stmtAt f.body q with
     | some s => (List.range (blocksOf s).length).map fun k => q ++ [k]
     | none => []
@@ -436,13 +455,8 @@ def sitesOf (prm : RowParams) (src : Source) : List SourceSite :=
 
 /-! ## The code with its sites -/
 
-/-- Phase after the call of an overlap member, which is no phase of the
-source's own rows: those are 0 to 9, `afterPartMove` to 17, and 20 and up. The
-member returns to the machine, which resumes the site only after all the members have
-returned. -/
-def memberReturnPhase : Nat := 10
-
-/-- The member's first point keeps the caller for operand selection alone. -/
+/-- The member's first point keeps the caller, in whose activation its
+operands are selected. -/
 def SourceSite.entry (s : SourceSite) (caller : ActId) (p : SPos) : SourcePt :=
   { fn := s.fn, pos := p, caller := some caller }
 
@@ -458,7 +472,9 @@ def memberBindings (caller : ActId) (pi : PosInfo) : List (String × Held) :=
 /-- Check the same whole-statement call shape as the permission view,
 including for a site supplied independently of the judgment. A member that
 moves a part of a binding is refused: the view resolves no such place, and
-the binding it ends is released in a row of its own [WIN-3]. -/
+the binding it ends is released in a row of its own [WIN-3]. So is one that
+does not lead to the next directly (`SourceSite.leadsOn`), as where a started
+call is joined between them [WAIT-3]. -/
 def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn)
     (caller : ActId) (p : SPos) : Except String (SourcePt × List (String × Held)) :=
   match posInfo f p with
@@ -471,14 +487,15 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn)
       | some _ => .error "a member that moves a part of a binding"
       | none =>
         if pi.stmt.prod == "expr_stmt" && (callOf prm src (.node "expr" [call])).isSome then
-          .ok (s.entry caller p, memberBindings caller pi)
+          if s.leadsOn f p then .ok (s.entry caller p, memberBindings caller pi)
+          else .error "a member that the next does not directly follow"
         else .error "a member that is no call of a function of the source"
 
 /-- Launch the statements in source order. The starter takes the final
 statement's normal edge once all members have completed. -/
 def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) : Row SourcePt :=
   match src.fn? s.fn with
-  | none => .outside "no function of the site"
+  | none => .outside "a site in no function of the source"
   | some f =>
     match s.positions.mapM (siteMember prm src s f act) with
     | .error why => .outside why
@@ -489,19 +506,33 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) : Ro
         let next := stmtContinuation posInfo f last target
         .finish (.overlap ms [] { fn := s.fn, pos := next.1.1, phase := next.1.2 })
 
+/-- The point at which the member at `pt`, a call of `g`, returns. -/
+def memberReturn (prm : RowParams) (g : SourceFn) (fn : String) (pos : SPos) (caller : ActId) : SourcePt :=
+  { fn, pos, phase := if (prm.discarded { fn, pos } g).isSome then discardPhase else memberReturnPhase,
+    caller := some caller }
+
+theorem memberReturn_returns (prm : RowParams) (g : SourceFn) (fn : String) (pos : SPos) (caller : ActId) :
+    (memberReturn prm g fn pos caller).returnsMember = true := by
+  simp only [memberReturn, SourcePt.returnsMember]
+  split <;> rfl
+
 /-- Evaluate a member's call in the saved caller's activation. Its
 continuation returns from the member and leaves the source edge to the
-starter. -/
+starter. As at the launch (`siteMember`), a statement that moves a part of a
+binding is refused. -/
 def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : ActId) : Row SourcePt :=
   match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
   | none => .outside whyNormalExit
   | some pi =>
     if pi.stmt.prod == "expr_stmt" then
-      match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
-      | some (g, args) =>
-        let resume := pi.next.map fun _ => { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase }
-        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
-      | none => .outside "a member with no call of a function of the source"
+      match partMove? pi.scope pi.stmt with
+      | some _ => .outside "a member that moves a part of a binding"
+      | none =>
+        match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
+        | some (g, args) =>
+          let resume := pi.next.map fun _ => memberReturn prm g pt.fn pt.pos caller
+          callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
+        | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
 /-- A source's code, `base`, with runs of its statements made overlap
@@ -511,12 +542,11 @@ structure SiteCode where
   sites : List SourceSite
 
 /-- An ordinary point can start a site. The member's phase-zero entry
-and its return belong to the site containing its statement. Only the
-entry carries the caller. -/
+and its return belong to the site containing its statement. Both, and no
+other point, carry the caller. -/
 def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option SourceSite :=
   c.sites.find? fun s => s.fn == pt.fn &&
-    if pt.caller.isSome then pt.phase == 0 && s.positions.contains pt.pos
-    else if pt.phase == memberReturnPhase then s.positions.contains pt.pos
+    if pt.caller.isSome then (pt.phase == 0 || pt.returnsMember) && s.positions.contains pt.pos
     else s.first == pt.pos && pt.phase == 0
 
 /-- The member runs its statement in the current store, selecting the
@@ -526,10 +556,10 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
   | none => sourceRowOf c.base.params c.base.source posInfo pt act
   | some s =>
     match pt.caller with
-    | some caller => memberCallRow c.base.params c.base.source pt caller
-    | none =>
-      if pt.phase == memberReturnPhase then .finish (.ret [])
-      else siteRow c.base.params c.base.source s act
+    | some caller =>
+      if pt.returnsMember then .finish (.ret [])
+      else memberCallRow c.base.params c.base.source pt caller
+    | none => siteRow c.base.params c.base.source s act
 
 instance : Code SiteCode SourcePt where
   entry c := c.base.source.entryPt
@@ -543,10 +573,11 @@ def siteCodeOf (base : SourceCodeK) : SiteCode :=
 def SiteCode.judges (c : SiteCode) : Judges SitePlace :=
   judgesOf (c.sites.flatMap fun s => (s.members c.base.params c.base.source).getD [])
 
-/-- The view of each site of a code, by the origin that reaches it and how
-many sites that origin reached before: the entry's first activation, the
-root context's, reaches the code's sites in their order; any other key has
-the view of a site with no member. -/
+/-- The view of each site of a code whose entry reaches the code's sites in
+their order, each once, and calls no function with a site: the first overlap
+case is one. The key, an origin and how many sites it reached before, names a
+site of no other code, so statements about any source read the view at the
+launch (`viewsAt`, `LaunchViews.lean`). -/
 def SiteCode.views (c : SiteCode) : Views SitePlace := fun o n =>
   if o.isEmpty then
     match c.sites[n]? with

@@ -278,7 +278,7 @@ pub(crate) enum Node {
     OverCeiling(Unread),
     /// The integer `constant + sum coefficient * value`, exact whatever its
     /// size: an element's slot in the base of a slice [REF-4], the slot a
-    /// storage row's Result value cell names, or a range clause's subscript.
+    /// storage row's Result value cell names, or a relation's subscript.
     /// It is no value of the program, so nothing is owed for it and no type
     /// bounds it. [`super::State::sum`] alone builds one: its terms are
     /// sorted, none is a sum or an integer constant, and a sum that is one

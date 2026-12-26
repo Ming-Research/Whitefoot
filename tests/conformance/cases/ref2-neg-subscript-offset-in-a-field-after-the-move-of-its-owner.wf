@@ -1,0 +1,27 @@
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+nocopy struct Both {
+  a: Own;
+  b: u64;
+}
+
+fn probe(start: Own, other: Own) -> result: Both pure {
+  doc "REF-2, GRAM-13: The first field moves w, and the next one uses a subscript offset through a reference into w.";
+  let w = move start;
+  let o = move other;
+  let a = array_filled::<u64, 4>(value: 3_u64);
+  let r = &w.n;
+  if 4_u64 <= r^ {
+    return Both(a: move w, b: 0_u64);
+  }
+  return Both(a: move w, b: a[r^]);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1226,6 +1226,36 @@ pub(crate) struct SourceProofOutcome {
 }
 
 impl SourceProofOutcome {
+    /// The outcome of a proof the flow has no value for: no step and no
+    /// target is derived.
+    pub(crate) fn without_a_value(
+        proof: &super::model::CheckedSourceProof,
+        source_ordinal: u32,
+        certificate_written: bool,
+    ) -> Self {
+        Self {
+            node_path: proof.node_path.clone(),
+            use_node_paths: proof.uses.iter().map(|step| step.node_path.clone()).collect(),
+            source_ordinal,
+            name: proof.name.clone(),
+            certificate_written,
+            check: SourceProofCheck {
+                premises: vec![false; proof.uses.len()],
+                first_unproved_premise: (!proof.uses.is_empty()).then_some(0),
+                combination: false,
+                target_failure: None,
+                source_failure: None,
+                source_failure_use_index: None,
+                certificate_failure: None,
+                certificate_failure_use_index: None,
+                residual_failure: None,
+                redundant: false,
+                target_refuted: false,
+            },
+            lost_header: None,
+        }
+    }
+
     pub(crate) fn rejection_node_path(&self) -> &NodePath {
         let Some(index) = self.check.failure_use_index() else {
             return &self.node_path;

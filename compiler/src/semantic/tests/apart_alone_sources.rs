@@ -104,14 +104,15 @@ fn a_result_defined_only_through_earlier_iterations_separates_nothing() {
 /// The same difference, stored and read back.
 #[test]
 fn a_stored_result_defined_only_through_earlier_iterations_separates_nothing() {
-    let guarded = "      if stored <= 5_u64 {\n        set out^[at] = k;\n      }\n";
+    let guarded = "      let probe = opaque_u64(value: stored);\n      if probe <= 5_u64 {\n        set out^[at] = k;\n      }\n";
     let stored = |value: &str| {
         format!(
             "    let cells = array_filled::<u64, 1>(value: 0_u64);\n    set cells[0_u64] = {value};\n    let stored = cells[0_u64];\n"
         )
     };
-    not_apart(&scattered(&stored("k"), guarded));
-    not_apart(&scattered(&stored("done - k"), guarded));
+    let opaque = "\nfn opaque_u64(value: u64) -> result: u64 pure {\n  return value;\n}\n";
+    not_apart(&(scattered(&stored("k"), guarded) + opaque));
+    not_apart(&(scattered(&stored("done - k"), guarded) + opaque));
 }
 
 /// A window that `done` calls filled: as many elements as `counted` says the

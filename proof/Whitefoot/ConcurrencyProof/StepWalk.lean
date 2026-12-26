@@ -372,6 +372,8 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     R a m → joinResults m y r ids = .ok n → (∃ x, a.strand? s = some x ∧ r = x.reach) → R a n
   /-- The counts of the ordered effects. -/
   commit : ∀ {a m : Machine P} {es : List Effect}, Q a m → Q a (commit m es)
+  /-- The record of a site's launch. -/
+  note : ∀ {a m : Machine P} {o : StrandId} {site : Nat} {pt : P}, R a m → R a (m.noteLaunch o site pt)
   /-- A step that sets no record: the end of the execution, and the host's. -/
   finish : ∀ {a m : Machine P}, R a m → Q a m := by exact fun h => h
 
@@ -840,18 +842,18 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
       rfl rfl (Nat.le_refl _)
     split at ok
     · cases ok
-      exact w.set (w.launch g ho ⟨x, hs⟩) hs hid owesNone
+      exact w.set (w.note (w.launch g ho ⟨x, hs⟩)) hs hid owesNone
         (.of_eq hfr) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
     · cases ok
       refine w.set ?_ hs hid owesNone ?_ (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
-      · refine w.emit (w.inOrder g ho ⟨x, hs⟩) ?_ ?_
+      · refine w.note (w.emit (w.inOrder g ho ⟨x, hs⟩) ?_ ?_)
         · intro k hk
           obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
           exact fixedArgs frame.act args _ hb
         · intro k hk
           obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
           exact stillArgs frame.act args _ hb
-      · rw [ho]
+      · rw [ho, Machine.noteLaunch_counts]
         exact StepWalk.FramesFrom.inOrder e _ _ _ _ _ _
   case create =>
     split at ok
@@ -927,7 +929,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
       · cases ok
       · cases ok
         exact w.set (w.emit g (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) hs hid owesNone
-          (.of_eq hfr) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
+          (.here e rfl) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
     · split at ok
       · cases ok
       · rename_i _ hw
@@ -945,7 +947,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
         (by simp [lifecycleWrite_counts hw]) (by simp [lifecycleWrite_counts hw]))
         hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
     · cases ok
-  case endExecution fn args status =>
+  case endExecution fn args status dest =>
     split at ok
     · cases ok
     · cases ok
