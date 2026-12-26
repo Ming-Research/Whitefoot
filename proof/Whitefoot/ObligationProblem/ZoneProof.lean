@@ -537,7 +537,8 @@ inductive PartBelow (σ : StateSetting) : σ.Ty → Nat → Path → σ.Ty → P
   | slot {ty e el : σ.Ty} {k n : Nat} {p : Path} :
       σ.element ty = some e → PartBelow σ e n p el → PartBelow σ ty (n + 1) ((σ.slotsPath ty ++ [k]) ++ p) el
 
-theorem PartBelow.at_nil {ty el : σ.Ty} {n : Nat} {p : Path} (h : PartBelow σ ty n p el) (hp : p = []) : n = 0 ∧ el = ty := by
+theorem PartBelow.at_nil {ty el : σ.Ty} {n : Nat} {p : Path} (h : PartBelow σ ty n p el) (hp : p = []) :
+    n = 0 ∧ el = ty := by
   cases h with
   | nil => exact ⟨rfl, rfl⟩
   | field _ _ => simp at hp
@@ -690,7 +691,7 @@ theorem below_put (laws : StateLaws σ) {ty el : σ.Ty} {n : Nat} {p : Path} (h 
     refine step (st := .elems fun x => σ.slot ty o x = some k) (by simp) ⟨he, k, rfl, fun _ h => h⟩ he
       (fun s hs => ?_) hl.at_nil ih hw
     obtain ⟨x, rfl, hx⟩ := hs
-    exact ⟨.index x, rfl, by simp only [ObservationStep.part, he, hx]⟩
+    exact ⟨.index x, rfl, by simp only [ObservationStep.part, he, hx]; rfl⟩
 
 /-- Along each path the new value holds what the old one did, or what is put,
 from the step the part lies at on. -/
