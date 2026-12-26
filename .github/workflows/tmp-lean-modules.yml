@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.ReadRecords.HeadersProof
+        Whitefoot.ReadRecords.BodiesProof
     steps:
       - uses: actions/checkout@v7
         with:

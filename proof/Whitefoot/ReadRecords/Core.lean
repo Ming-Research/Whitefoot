@@ -107,6 +107,9 @@ structure Where where
   file : FileId
   role : Role := .body
 
+/-- The number decimal digits write. -/
+def decimalOf (ds : List Char) : Nat := ds.foldl (fun n c => n * 10 + (c.toNat - '0'.toNat)) 0
+
 /-! ## Children -/
 
 def children (n : Tree) (p : String) : List Tree := n.kids.filter (·.prod == p)

@@ -17,9 +17,9 @@ decimal digits. -/
 def bodyInt (cs : List Char) : Option Int :=
   match cs with
   | '-' :: ds => if ds.isEmpty || !ds.all Char.isDigit then none
-      else some (-(Int.ofNat ((charsText ds).toNat?.getD 0)))
+      else some (-(Int.ofNat (decimalOf ds)))
   | ds => if ds.isEmpty || !ds.all Char.isDigit then none
-      else some (Int.ofNat ((charsText ds).toNat?.getD 0))
+      else some (Int.ofNat (decimalOf ds))
 
 /-- A `literal` token's value. -/
 def literalValue (t : Tok) : Option CVTok :=

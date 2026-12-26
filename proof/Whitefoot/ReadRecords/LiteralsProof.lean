@@ -75,10 +75,10 @@ theorem split_parts {cs b : List Char} {s : String} (h : splitSuffix cs = some (
     cases h
     rw [charsText_chars]
     constructor
-    · have := congrArg List.reverse rev
-      rw [List.reverse_reverse] at this
-      rw [this]
-      simp
+    · have back := congrArg List.reverse rev
+      rw [List.reverse_reverse] at back
+      refine back.trans ?_
+      simp only [List.reverse_append, List.reverse_cons, List.append_assoc, List.cons_append, List.nil_append]
     · intro m
       have m := List.mem_reverse.mp m
       have := List.all_eq_true.mp (List.all_takeWhile (p := (· != '_')) (l := cs.reverse)) _ m
@@ -88,7 +88,7 @@ theorem joined (a b : String) : (s!"{a}_{b}").toList = a.toList ++ '_' :: b.toLi
   simp [toString]
 
 theorem joined_int (i : Int) (b : String) : (s!"{i}_{b}").toList = (toString i).toList ++ '_' :: b.toList := by
-  simp
+  simp [toString]
 
 /-- A literal's body and suffix spell it. -/
 theorem spelled_back {text s : String} {b : List Char} (h : splitSuffix text.toList = some (b, s)) :
@@ -446,7 +446,7 @@ theorem literal_value {t : Tok} (h : satisfies t .literal = true) : ∃ v, liter
         have ok : (ds.isEmpty || !ds.all Char.isDigit) = false := by simp [ne, all]
         rw [hb]
         cases neg with
-        | true => exact ⟨_, by simp only [↓reduceIte, bodyInt, ok, Bool.false_eq_true]⟩
+        | true => exact ⟨-(Int.ofNat (decimalOf ds)), by simp only [↓reduceIte, bodyInt, ok, Bool.false_eq_true]⟩
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
           unfold bodyInt

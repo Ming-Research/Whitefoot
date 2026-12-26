@@ -63,9 +63,6 @@ theorem getLast_concat {q : Modules.Path} {s : String} (h : q.comps.getLast? = s
   unfold pathDomain
   rw [h, Option.getD_some, spelling_typeId]
 
-theorem parts_length {k : Tree} {x : Tok} {ns : List Tok} (h : (ns ++ [x]).length = 1) : ns = [] := by
-  simpa using h
-
 /-- The head of a callee's tokens. -/
 theorem callee_head {w : Where} {c : CalleeParts} (p : Parts c) (b : Binders) (args : Got (List STok))
     (ha : ClauseOk w.file args) :
@@ -111,7 +108,7 @@ theorem callee_head {w : Where} {c : CalleeParts} (p : Parts c) (b : Binders) (a
         have cov := p.coversCall (w := w) (r := r) hl
         have dom : pathDomain (pathOf c.path) = if c.pack.isSome then .typeName else .callable := by
           cases p with
-          | @group k x pk _ _ name word front _ =>
+          | @group _ x pk _ _ name word front _ =>
             have hp : c.path = c.names ++ [x] := by simp [CalleeParts.path, pk, name]
             rw [hp, getLast_concat (front_last front), word.typeId, pk]
             rfl
@@ -132,8 +129,8 @@ theorem clauseAt_ok : ∀ (fuel : Nat) (w : Where) (b : Binders) (n : Tree), ((�
     n.size ≤ fuel → ClauseOk w.file (clauseAt fuel w b n)
   | fuel, w, b, .leaf t, _, _ => by
     cases fuel <;> (simp only [clauseAt]; exact clause_plain (by simp))
-  | 0, _, _, .node _ _, _, sz => by
-    have := size_pos' (.node _ _)
+  | 0, _, _, .node p ks, _, sz => by
+    have := size_pos' (.node p ks)
     omega
   | fuel + 1, w, b, .node p kids, h, sz => by
     have h : Good (.node p kids) := by
@@ -237,6 +234,19 @@ theorem readClause_ok {w : Where} {b : Binders} {n : Tree} (h : Good n)
     simp only [hq, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
     exact ⟨_, rfl, ok.fine, trivial, fun r hr q hq => ok.paths r hr q (by simpa [Clause.toks] using hq)⟩
 
+theorem clauses_ok {w : Where} {own : Binders} {c : Tree} (h : Good c) (hq : c.prod = "contract_block") :
+    ContractOk w.file (gather (readClause { w with role := .contract } own) (c.kids.filter (·.prod != ""))) := by
+  have all := gather_all (f := w.file) (read := readClause { w with role := .contract } own)
+    (ns := c.kids.filter (·.prod != "")) (P := fun _ => True) (C := fun r v => PathsCovered w.file r v.toks) (by
+      intro k hk
+      obtain ⟨mem, ne⟩ := List.mem_filter.mp hk
+      have ne : k.prod ≠ "" := by simpa using ne
+      have among := h.among hq mem ne ["contract_define", "requires_clause", "ensures_clause"] (by decide +kernel)
+      exact readClause_ok (w := { w with role := .contract }) (h.kid mem ne) (by simpa using among))
+  refine ⟨all.1, fun r hr q hq => ?_⟩
+  obtain ⟨v, hv, hq⟩ := List.mem_flatMap.mp hq
+  exact all.2.2 r hr v hv q hq
+
 theorem readContract_ok {w : Where} {b : Binders} {n : Tree} (h : Good n) :
     ContractOk w.file (readContract w b (child? n "contract_block")) := by
   cases hc : child? n "contract_block" with
@@ -244,19 +254,7 @@ theorem readContract_ok {w : Where} {b : Binders} {n : Tree} (h : Good n) :
   | some c =>
     have f := h.child hc
     unfold readContract
-    dsimp only
-    have all := gather_all (f := w.file) (read := readClause { w with role := .contract }
-        { b with values := b.values ++ ((c.kids.filter (·.prod != "")).filter (·.prod == "contract_define")).filterMap
-          fun c => (leaf? c .ident).map (·.text) }) (ns := c.kids.filter (·.prod != "")) (P := fun _ => True)
-      (C := fun r v => PathsCovered w.file r v.toks) (by
-        intro k hk
-        obtain ⟨mem, ne⟩ := List.mem_filter.mp hk
-        have ne : k.prod ≠ "" := by simpa using ne
-        have among := f.good.among f.prod mem ne ["contract_define", "requires_clause", "ensures_clause"] (by decide +kernel)
-        exact readClause_ok (w := { w with role := .contract }) (f.good.kid mem ne) (by simpa using among))
-    refine ⟨all.1, fun r hr q hq => ?_⟩
-    obtain ⟨v, hv, hq⟩ := List.mem_flatMap.mp hq
-    exact all.2.2 r hr v hv q hq
+    exact clauses_ok f.good f.prod
 
 theorem signature_paths {f : FileId} {r : RecordView} {row : List STok} {cs : List Clause}
     (hr : PathsCovered f r row) (hc : PathsCovered f r (cs.flatMap Clause.toks)) :

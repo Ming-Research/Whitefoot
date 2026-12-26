@@ -127,6 +127,25 @@ def armHead (n : Tree) : Option ArmHead :=
   | none, none, some x => some (.name x.text)
   | none, none, none => if writes n "else" then some .otherwise else none
 
+/-- An arm's head with the arm's span. -/
+def readHead (w : Where) (n : Tree) : Got (Option (ArmHead × Modules.Site)) :=
+  match armHead n with
+  | some h => (some (h, nodeSpan w.file n), {})
+  | none => missing w n
+
+/-- A counted loop, `inner` being its block: its label, its binder and its two
+bounds. -/
+def readCounted (w : Where) (n : Tree) (inner : Nat) : Got (Option StmtKind) :=
+  match child? n "for_binding" with
+  | some b =>
+    match leaf? b .ident, children b "atom" with
+    | some x, [lo, hi] =>
+      let lo := readAtom w lo
+      let hi := readAtom w hi
+      ((lo.1.bind fun lo => hi.1.map fun hi => .forLoop (labelOf n) x.text lo hi inner), lo.2 ++ hi.2)
+    | _, _ => missing w b
+  | none => missing w n
+
 mutual
 /-- The statements of a list of `stmt` nodes of one block. -/
 def blockAt : Nat → Where → List Nat → Nat → List Tree → Block
@@ -150,14 +169,7 @@ def stmtAt : Nat → Where → List Nat → Nat → Tree → Block
         (blockAt fuel w (scope ++ [k]) (k + 1) (children n "stmt")).after (some (.loop (labelOf n) k)) scope n w
           (headerProofs w n)
       else if n.prod == "for_stmt" then
-        let bounds := match child? n "for_binding" with
-          | some b => match leaf? b .ident, children b "atom" with
-            | some x, [lo, hi] =>
-              let lo := readAtom w lo
-              let hi := readAtom w hi
-              ((lo.1.bind fun lo => hi.1.map fun hi => StmtKind.forLoop (labelOf n) x.text lo hi k), lo.2 ++ hi.2)
-            | _, _ => missing w b
-          | none => missing w n
+        let bounds := readCounted w n k
         (blockAt fuel w (scope ++ [k]) (k + 1) (children n "stmt")).after bounds.1 scope n w
           (bounds.2 ++ headerProofs w n)
       else if n.prod == "invariant_stmt" then { next := k, met := readProof w n }
@@ -192,9 +204,7 @@ def matchAt : Nat → Where → List Nat → Nat → Tree → Block
   | fuel + 1, w, scope, k, n =>
     let e := exprOf w n
     let arms := Modules.indexed (children n "arm")
-    let heads := gather (fun a => match armHead a with
-      | some h => (some (h, nodeSpan w.file a), {})
-      | none => missing w a) (arms.map (·.2))
+    let heads := gather (readHead w) (arms.map (·.2))
     let read : List ArmW := (Modules.indexed heads.1).map fun (i, h, site) => { head := h, inner := k + i, site }
     let inside := arms.foldl (init := ({ next := k + arms.length } : Block)) fun b (i, a) =>
       let r := blockAt fuel w (scope ++ [k + i]) b.next (children a "stmt")

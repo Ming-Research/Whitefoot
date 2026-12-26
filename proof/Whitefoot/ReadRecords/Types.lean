@@ -16,7 +16,7 @@ open Modules (Site Use Role WTok ArgumentSites CTerm ConstW TyW)
 /-! ## Const arguments [CONST-1] -/
 
 def constTerm (t : Tok) : CTerm :=
-  if satisfies t .digits then .num (t.text.toNat?.getD 0) else .name t.text
+  if satisfies t .digits then .num (decimalOf t.text.toList) else .name t.text
 
 /-- An operator's bare spelling, its one character, and its mode word. -/
 def operatorParts (s : String) : String × String :=
