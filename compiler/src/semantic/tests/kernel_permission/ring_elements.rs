@@ -1,0 +1,80 @@
+//! [REF-1, PAR-1] the new checker's permission of forming a reference to an
+//! element of a ring: which slot the element is in depends on the ring's
+//! `head`, so the formation reads the element and cannot change order with a
+//! statement that turns the ring.
+
+use super::{MAIN, concrete, concrete_of, grants, judged_under, kind, only_loop, report};
+use crate::RuleSet;
+
+const ITEM: &str = "struct Item {\n  a: u64;\n  b: u64;\n}\n\n";
+
+/// A function over a ring of items with an element and a free slot.
+fn over_ring(name: &str, body: &str) -> String {
+    format!(
+        "fn {name}(r: &Ring<Item, 4>, other: &Ring<Item, 4>, s: &Slots<Item, 4>, item: Item) -> result: unit writes(r), writes(other), writes(s) contract {{\n  requires 0_u64 < r^.len;\n  requires r^.len < r^.cap;\n  requires 0_u64 < other^.len;\n  requires other^.len < other^.cap;\n  requires 0_u64 < s^.len;\n}} {{\n  place_back(window: other, value: item);\n  set s^[0_u64].b = 3_u64;\n  let start = 0_u64;\n{body}  return unit;\n}}\n\n"
+    )
+}
+
+const FRONT: &str = "  place_front(window: r, value: item);\n";
+const FORM: &str = "  let e = &r^[0_u64];\n";
+const PARTED: &str = "  if start == 0_u64 {\n  }\n";
+
+#[test]
+fn forming_a_ring_element_reference_keeps_its_order_with_a_turn_of_the_ring() {
+    let write = "  set r^[0_u64].a = 2_u64;\n";
+    let bodies = [
+        ("front_then_form", format!("{FRONT}{FORM}"), "place_front", "let e", false),
+        ("form_then_front", format!("{FORM}{FRONT}"), "let e", "place_front", false),
+        ("front_then_field", format!("{FRONT}  let e = &r^[0_u64].a;\n"), "place_front", "let e", false),
+        ("form_then_write", format!("{FORM}{write}"), "let e", "set r^", false),
+        ("form_then_sibling", format!("  let e = &r^[0_u64].b;\n{write}"), "let e", "set r^", true),
+        ("front_then_other", format!("{FRONT}  let e = &other^[0_u64];\n"), "place_front", "let e", true),
+        ("both_formed", format!("{FORM}  let f = &r^[0_u64];\n"), "let e", "let f", true),
+        ("two_rings", format!("{FORM}  let f = &other^[0_u64];\n"), "let e", "let f", true),
+        // The reference `e` already names its slot, so a field of it is
+        // found without `head`.
+        ("projected_then_front", format!("{FORM}{PARTED}  let f = &e^.a;\n{FRONT}"), "let f", "place_front", true),
+        ("slots_formed", "  let e = &s^[0_u64];\n  set s^[0_u64].a = 2_u64;\n".to_owned(), "let e", "set s^", true),
+    ];
+    let functions = concrete(&format!(
+        "{ITEM}{}",
+        bodies.iter().map(|(name, body, ..)| over_ring(name, body)).collect::<String>()
+    ));
+    let wrong = bodies
+        .iter()
+        .filter(|(name, _, first, second, granted)| grants(&functions, name, first, second) != *granted)
+        .map(|(name, ..)| format!("{name}: {}", report(&functions, name)))
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// [EFF-2, EFF-5] a call of a function that only forms the reference reads
+/// the element through the row the draft makes that function declare.
+#[test]
+fn a_call_that_forms_a_ring_element_reference_keeps_its_order_too() {
+    let forms = "fn forms(r: &Ring<Item, 4>, i: u64) -> result: unit reads(r[i]) contract {\n  requires i < r^.len;\n} {\n  let e = &r^[i];\n  return unit;\n}\n\n";
+    let call = "  forms(r: r, i: 0_u64);\n";
+    let source = format!(
+        "{ITEM}{forms}{}{}{}{MAIN}",
+        over_ring("front_then_call", &format!("{FRONT}{call}")),
+        over_ring("call_then_front", &format!("{call}{FRONT}")),
+        over_ring("call_beside_other", &format!("{FRONT}  forms(r: other, i: 0_u64);\n")),
+    );
+    let (outcome, groups) = judged_under(&source, RuleSet::Draft);
+    assert_eq!(outcome, "accepted", "the fixture is accepted");
+    let functions = concrete_of(groups);
+    for (name, first, second, granted) in [
+        ("front_then_call", "place_front", "forms", false),
+        ("call_then_front", "forms", "place_front", false),
+        ("call_beside_other", "place_front", "forms", true),
+    ] {
+        assert_eq!(grants(&functions, name, first, second), granted, "{}", report(&functions, name));
+    }
+}
+
+/// [PAR-2] iteration i forms a reference to element i alone.
+#[test]
+fn a_loop_writing_its_own_ring_element_through_a_reference_keeps_its_permission() {
+    let functions = concrete("fn each(r: &Ring<u64, 4>) -> result: unit writes(r) {\n  let count = r^.len;\n  for (i in 0_u64..count) {\n    let e = &r^[i];\n    set e^ = i;\n  }\n  return unit;\n}\n");
+    assert_eq!(kind(&only_loop(&functions, "each").verdict), "granted", "{}", report(&functions, "each"));
+}
