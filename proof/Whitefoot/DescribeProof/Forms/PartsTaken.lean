@@ -214,7 +214,7 @@ theorem moves_owned (I : Inside d pre post e) (ends : e.endsStep = false) {p : R
       refine (operands_all args (.start I.inv I.good.liveNodup) ?_ ok).2 _ hy p rfl
       rintro x hx q m rfl
       exact rooted q (List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, hx, rfl⟩))
-  | _ => first | exact absurd ends (by simp [Ev.endsStep]) | exact absurd mem (by simp [Ev.operands])
+  | _ => first | (simp [Ev.endsStep] at ends; done) | (simp [Ev.operands] at mem; done)
 
 /-! ## An owner that is not live -/
 
@@ -794,7 +794,7 @@ theorem holdAll {prm : RowParams} {src : Source} {act : ActId} {scope : List (St
     ∀ held : List (String × Tree), WholeWrites (Kernel.holdAll prm src act scope fuel pos held next)
   | [] => rest
   | (_, a) :: held =>
-    (operands.operands prm src act scope fuel).1 a _ _ fun _ => .write _ _ _ (holdAll rest held)
+    (operands.operands prm src act scope fuel).1 a _ (fun _ => next) fun _ => .write _ _ _ (holdAll rest held)
 
 /-- The row that takes a part move's operands writes only the bindings it holds
 them in. -/
