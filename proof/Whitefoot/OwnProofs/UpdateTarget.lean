@@ -127,7 +127,7 @@ theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached pr
   obtain rfl := Option.some.inj atNode'
   let d : RowWhole C P Ty := StepRow.whole
     { R, m := prev, strand := sid, st := caller, f := site, fn := fi, j := k, b, node, input, output
-      store := post, events, ctl := .call entry actual [q] g.point, reached := before, running := run, point, body
+      store := post, events, ctl := .call entry actual [q] g.point, runs := before.bare, running := run, point, body
       atNode, ordinary, state := start, out, result := res }
   have source := row_source d last (resume := g.point) rfl
   change Source b site.act _ (StateHeld.Opened R g) prev.store q at source

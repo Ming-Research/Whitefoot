@@ -31,6 +31,7 @@ mod nested_map_key_sets;
 mod nested_subscripts;
 mod node_forms;
 mod node_limit;
+mod permissions;
 mod postcondition_subscripts;
 mod range_clauses;
 mod refusals;
