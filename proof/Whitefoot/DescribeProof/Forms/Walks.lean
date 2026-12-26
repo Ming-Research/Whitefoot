@@ -1,4 +1,4 @@
-import Whitefoot.RowActsStatements
+import Whitefoot.DescribeProof.Walks
 import Whitefoot.SourceRowsProof
 
 /-!
@@ -49,28 +49,6 @@ theorem Ends.gives (x : α) : Ends (P := P) r fun k => k x := fun s =>
 theorem Ends.outside (why : String) : Ends (P := P) r fun _ : α → Row P => .outside why := fun _ =>
   ⟨.stops why, fun _ _ => rfl, trivial⟩
 
-/-- A walk after a walk: the second begins from the value and in the store the
-first gives. -/
-theorem Walks.andThen {W : (α → Row P) → Row P} {V : α → (β → Row P) → Row P} {s s' : Store}
-    {events : List RowEvent} {x : α} {fin : WalkEnd β} (first : Walks r s W (.gives s' events x))
-    (second : Walks r s' (V x) fin) :
-    Walks r s (fun k => W fun x => V x k)
-      (match fin with
-       | .gives s'' more y => .gives s'' (events ++ more) y
-       | .stops why => .stops why) := by
-  have one : ∀ k acc, execRow r (W k) s acc = execRow r (k x) s' (acc ++ events) := first
-  cases fin with
-  | gives s'' more y =>
-    have two : ∀ k acc, execRow r (V x k) s' acc = execRow r (k y) s'' (acc ++ more) := second
-    intro k acc
-    show execRow r (W fun x => V x k) s acc = execRow r (k y) s'' (acc ++ (events ++ more))
-    rw [one, two, List.append_assoc]
-  | stops why =>
-    have two : ∀ k acc, execRow r (V x k) s' acc = .stuck why := second
-    intro k acc
-    show execRow r (W fun x => V x k) s acc = .stuck why
-    rw [one, two]
-
 theorem Ends.andThen {W : (α → Row P) → Row P} {V : α → (β → Row P) → Row P} (first : Ends r W)
     (second : ∀ x, Ends r (V x)) : Ends r fun k => W fun x => V x k := by
   intro s
@@ -78,7 +56,7 @@ theorem Ends.andThen {W : (α → Row P) → Row P} {V : α → (β → Row P) �
   cases fin with
   | gives s' events x =>
     obtain ⟨fin, two, pass'⟩ := second x s'
-    refine ⟨_, Walks.andThen one two, ?_⟩
+    refine ⟨_, Walks.bind (V := V) one two, ?_⟩
     cases fin with
     | gives s'' more y =>
       have pass : ∀ k, RowPrefix r (W k) s (k x) s' events := pass
