@@ -79,6 +79,18 @@ draft stops at the product's formation. `forall ...: a^[k] != b` over
 `Option<u32>` is refused by the active rules at RANGE-1, as is `a^ unchanged`
 in an interface member's postcondition.
 
+The plan for the product, by reading the draft: at a symbolic instance a
+product by a constant expression over const generics [REL-2] is a term, one
+for every order and grouping of its factors. OP-17 already gives the body's
+exact product `r == c * x` for a constant operand, and REL-2 counts a const
+generic as a constant, so a body needs no new fact. Two ways were left out:
+
+- the same for a product of two run-time values: STATE-3 and OP-17 make such
+  a result a value of its own with the hull of its operands' intervals, and
+  nothing asked for more;
+- distributing where both factors are sums: the terms double at each factor of
+  `(n + 1) * (m + 1) * ...`.
+
 ## Not tried
 
 The implication between a parameter's contract and the actual's [REL-6], range
