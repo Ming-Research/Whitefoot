@@ -17,7 +17,8 @@ row of the machine made or gave: `(f.origin, (m.counts f.origin).creations)`, or
 the object the row's control names.
 
 What the edge's state reads is the same in both, since no root of it is placed at
-the state of an object that was not made yet (`made_reads`).
+the state of an object that was not made yet (`made_reads`), and the arrival has at
+each ordinary root what the machine does (`made_holds`).
 -/
 
 namespace Kernel
@@ -33,14 +34,6 @@ section Machine
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
 
-/-- The machine's trace after a row is the one its records make. -/
-theorem afterRow_records (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    (m.afterRow s store evs).trace = (m.emit s (evs.map RowEvent.toEvKind)).trace := by
-  unfold Machine.afterRow
-  rw [ExitSeparate.noteClaims_trace]
-  unfold Machine.emit
-  split <;> rfl
-
 /-- The step of a creation leaves the store of its row with the handle of the new
 object at the event's binding, but for the object's own state, and its trace. -/
 theorem create_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
@@ -50,12 +43,13 @@ theorem create_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code 
       store.put d (some (.owned (.handle (f.origin, (m.counts f.origin).creations)))) = some after ∧
       SameOn (· ≠ .state (f.origin, (m.counts f.origin).creations)) after m'.store ∧
       m'.trace = Creation.createdTrace (m.afterRow s store evs).trace s ((m.afterRow s store evs).originOf s)
-        (f.origin, (m.counts f.origin).creations) d := by
+        (f.origin, (m.counts f.origin).creations) d ∧
+      m'.strand? s = some { st with steps := st.steps + 1, frames := { f with point := n } :: callers } := by
   have step := WaitingCreate.step_of hfrom run hfr hres
   obtain ⟨name, _, _, _, rfl, _⟩ := WaitingCreate.destination hfrom.1 run hres
   have stored := step.stored
   rw [Place.binding, Store.put_root] at stored
-  refine ⟨name, _, rfl, Store.put_root _ _ _, ?_, step.trace⟩
+  refine ⟨name, _, rfl, Store.put_root _ _ _, ?_, step.trace, step.strand⟩
   rw [← Option.some.inj stored]
   refine ⟨fun r apart => ?_, fun _ _ _ => Iff.rfl⟩
   by_cases here : r = .binding f.act name
@@ -71,7 +65,8 @@ theorem share_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q
     store.put d (some (.owned (.handle o))) = some m'.store ∧
       m'.trace = Creation.appendEvents (Creation.appendEvents (m.afterRow s store evs).trace s
         ((m.afterRow s store evs).originOf s) [.share o]) s ((m.afterRow s store evs).originOf s)
-        [Creation.written d] := by
+        [Creation.written d] ∧
+      m'.strand? s = some { st with steps := st.steps + 1, frames := { f with point := n } :: callers } := by
   obtain rfl : st.id = s := ExitOthers.strand_id hfrom.2.2.1
   have straight : st.redirect = [] :=
     (exitStackOrigins C P Ty Q m st.id st hfrom.1 run.2.1 hfrom.2.2.1).1
@@ -86,8 +81,13 @@ theorem share_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q
   obtain ⟨stored, traced⟩ :=
     RowControl.share_ok ((Machine.afterRow_record _ _ _ _).trans hfrom.2.1.1) ok
   rw [Machine.afterRow_store] at stored
-  rw [eq]
-  exact ⟨stored, traced⟩
+  have found := RowControl.acting_found hfrom eq
+    ((OwnStep.share_strands ok).trans (Machine.afterRow_strands m st.id store evs)) rfl
+  refine ⟨?_, ?_, found⟩
+  · rw [eq]
+    exact stored
+  · rw [eq]
+    exact traced
 
 /-- The object a creation makes has no record yet. -/
 theorem made_absent (hfrom : Q.StepFrom m s st m') : m.obj? (f.origin, (m.counts f.origin).creations) = none := by
@@ -259,6 +259,61 @@ theorem made_reads {store : Store} {v : SValuation} (cover : CoversUnder σ st a
   ⟨Others.untouched_of_kept (a' := { a with store }) kept
     (fun x _ _ _ => (kept.root (.constant x) fun e => nomatch e).symm) cover placed,
     Others.versionsFollow_same (a' := { a with store }) rfl rfl kept cover placed⟩
+
+/-- A store that gets an owned value at a binding holds no reference that it did
+not. -/
+theorem unnamed_put {Z : Root → Prop} {s t : Store} {act : ActId} {x : String} {w : Owned}
+    (put : s.put (Place.binding act x) (some (.owned w)) = some t)
+    (unnamed : ∀ r v ts, s.root? r = some v → v.targets = some ts → ExitFacts.rootsOf ts v.support Z) :
+    ∀ r v ts, t.root? r = some v → v.targets = some ts → ExitFacts.rootsOf ts v.support Z := by
+  rw [Place.binding, Store.put_root] at put
+  obtain rfl := Option.some.inj put
+  intro r v ts look targets
+  by_cases here : r = .binding act x
+  · rw [here, Store.root?_setRoot_self] at look
+    cases look
+    cases targets
+  · rw [Store.root?_setRoot_other _ _ here] at look
+    exact unnamed r v ts look targets
+
+/-- The arrival has at each ordinary root what the store holds that differs from
+its own at the state of an object no reference names. -/
+theorem made_holds {store : Store} (kept : SameOn (· ≠ .state o) a.store store)
+    (placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ .state o)
+    (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
+      ExitFacts.rootsOf ts v.support (· ≠ .state o)) : Reader.holdsAt st store a = true := by
+  have self : ∀ h : Option Held, sameHeld h h = true := fun h => by
+    cases h with
+    | none => rfl
+    | some h => cases h <;> simp [sameHeld, Held.same]
+  simp only [Reader.holdsAt, List.all_eq_true, Bool.or_eq_true, Option.all_eq_true, Bool.and_eq_true]
+  intro r mem
+  refine .inr fun p at_ h found => ?_
+  have there : a.store.get? p = some h := (kept.get? p.path (placed r mem p at_)).symm.trans found
+  refine ⟨by rw [there]; exact self _, .inr fun q sel => ?_⟩
+  have away : q.root ≠ .state o := by
+    obtain ⟨root, path⟩ := p
+    cases path with
+    | nil =>
+      have look : a.store.root? root = some h := there
+      cases h with
+      | owned w => exact absurd sel List.not_mem_nil
+      | ref z b => exact (unnamed _ _ _ look rfl).1 q sel
+      | range b es keys => exact (unnamed _ _ _ look rfl).1 q sel
+    | cons i path =>
+      have look : a.store.get? ⟨root, i :: path⟩ = some h := there
+      cases whole : a.store.root? root with
+      | none => simp [Store.get?, whole] at look
+      | some v =>
+        cases v with
+        | owned v =>
+          simp only [Store.get?, whole, Option.map_eq_some_iff] at look
+          obtain ⟨w, _, rfl⟩ := look
+          exact absurd sel List.not_mem_nil
+        | ref z b => simp [Store.get?, whole] at look
+        | range b es keys => simp [Store.get?, whole] at look
+  rw [show store.get? q = a.store.get? q from kept.get? q.path away]
+  exact self _
 
 end Reads
 
