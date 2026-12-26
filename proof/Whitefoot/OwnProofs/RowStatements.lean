@@ -16,7 +16,9 @@ writes the store after its row.
   binding's name (`trackedAt`), and every other one it holds is held after the
   event too.
 * An end leaves the frame at the node after it, judged at the state the event
-  leaves, in which no reference rooted at the statement's state is valid.
+  leaves, in which no reference rooted at the statement's state is valid. The
+  completion ends the references into the object's state, and none of those the
+  strand's frames hold valid is one (`ended_unused`).
 -/
 
 namespace Kernel
@@ -25,7 +27,43 @@ namespace RowControl
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) {callers : List (Frame P)}
   {m' : Machine P}
 
+/-! ## A row of one event that accesses nothing -/
+
+/-- The row of a node whose one event accesses nothing leaves the store and the
+trace as they were. -/
+theorem event_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (stands : e.standsAlone = true)
+    (nothing : nodeAccesses d.widths d.context d.input [e] = []) : d.store = d.m.store ∧ d.events = [] := by
+  have only : d.node.evs = [e] := StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) stands
+  have acts := d.toRowWhole.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have access := acts.1.2
+  rw [only, nothing] at access
+  have quiet : RowEvent.accesses d.events = [] := by
+    cases accs : RowEvent.accesses d.events with
+    | nil => rfl
+    | cons a as => simp [accs, accessesMatch] at access
+  exact silent_row d.result quiet
+
 /-! ## The end of an atomic statement -/
+
+/-- A reference a completion finds valid, whose selection lies in no object's
+state, is valid after it. -/
+private theorem completed_valid {n : Machine P} (logged : ExitHistory.Logged n.store n.trace) {trace : History}
+    (events : ∃ evs : List Event, trace = n.trace ++ evs.toArray ∧
+      ∀ e ∈ evs, ConsumeKeeps.CompletionKind e.kind)
+    {act : ActId} {name : String} (away : ∀ o, ¬ ExitFacts.selectsState n.store act name o) (held : Held)
+    (ts : List Place) (root : n.store.root? (.binding act name) = some held) (targets : held.targets = some ts)
+    (valid : refValid n.trace (.binding act name) = true) : refValid trace (.binding act name) = true := by
+  obtain ⟨evs, rfl, kinds⟩ := events
+  obtain ⟨i, _, last, _⟩ := logged _ held ts root targets
+  refine ConsumeKeeps.refValid_extend_completion (fun q hq o same => away o ⟨held, ts, root, targets, ?_⟩) evs kinds
+    _ i last valid
+  rcases List.mem_append.mp hq with target | support
+  · exact .inl (.inl ⟨q, target, same⟩)
+  · rcases List.mem_append.mp support with base | selector
+    · obtain ⟨b, isBase, rfl⟩ := List.mem_map.mp base
+      exact .inl (.inr ⟨b, Option.mem_toList.mp isBase, same⟩)
+    · exact .inr ⟨q, selector, same⟩
 
 theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
@@ -43,12 +81,23 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
   · rename_i mc ps ends
     cases control
     obtain ⟨ext, none⟩ := complete_extends ends
+    obtain ⟨unused, belowUnused⟩ := ended_unused d.toRowWhole frames ctl
+    have still : d.store = d.m.store := by
+      have acts := d.toRowWhole.stepChecks.1
+      simp only [stepActs, Bool.and_eq_true] at acts
+      have matched := acts.2
+      rw [ctl] at matched
+      obtain ⟨x, last⟩ := HoldingChanges.controlMatches_atomicEnd matched
+      exact (event_silent d last rfl rfl).1
+    have logged : ExitHistory.Logged (rowMachine d).store (rowMachine d).trace := by
+      rw [Machine.afterRow_store]
+      exact ExitHistory.recordedAfter d.reached d.running d.ran
     have strands := ext.strands.trans (Machine.afterRow_strands d.m d.strand d.store d.events)
     have store : m'.store = d.store := by
       rw [eq]
       exact ext.store.trans (Machine.afterRow_store d.m d.strand d.store d.events)
     have events : ∃ evs : List Event, m'.trace = (rowMachine d).trace ++ evs.toArray ∧
-        ∀ e ∈ evs, ConsumeKeeps.InertKind e.kind := by
+        ∀ e ∈ evs, ConsumeKeeps.CompletionKind e.kind := by
       rw [eq]
       exact ext.trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
     refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
@@ -58,8 +107,17 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
     rw [owes]
     refine advance d h frames (cs := d.f.children) goes.1 (acting_found h eq strands rfl) rfl ?_ ?_
     · rw [store]
-      exact ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after
-    · exact waits_inert d (store.trans (Machine.afterRow_store _ _ _ _).symm) events below
+      refine ConsumeKeeps.frameAgrees_kept (fun _ hq => hq) (fun g mem valid held ts root => ?_) after
+      refine completed_valid logged events (fun o uses => unused g mem valid o ?_) held ts
+        (by rw [Machine.afterRow_store]; exact root)
+      rw [Machine.afterRow_store] at uses
+      exact uses
+    · refine ConsumeKeeps.suspendedAgree_kept (R := d.R) (store.trans (Machine.afterRow_store _ _ _ _).symm) callers []
+        d.f (fun g mem fn j b a point body state x hx valid held ts root => ?_) below
+      refine completed_valid logged events (fun o uses => belowUnused g mem fn j b a point body state x hx valid o ?_)
+        held ts root
+      rw [Machine.afterRow_store, still] at uses
+      exact uses
   · cases control
 
 /-! ## A join -/
@@ -68,20 +126,7 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
 as they were. -/
 theorem join_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (join : e = .join ∨ ∃ x, e = .joinOne x) :
     d.store = d.m.store ∧ d.events = [] := by
-  have only : d.node.evs = [e] :=
-    StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) (by rcases join with rfl | ⟨x, rfl⟩ <;> rfl)
-  have acts := d.toRowWhole.stepChecks.1
-  simp only [stepActs, Bool.and_eq_true] at acts
-  have access := acts.1.2
-  have nothing : nodeAccesses d.widths d.context d.input d.node.evs = [] := by
-    rw [only]
-    rcases join with rfl | ⟨x, rfl⟩ <;> rfl
-  rw [nothing] at access
-  have quiet : RowEvent.accesses d.events = [] := by
-    cases accs : RowEvent.accesses d.events with
-    | nil => rfl
-    | cons a as => simp [accs, accessesMatch] at access
-  exact silent_row d.result quiet
+  rcases join with rfl | ⟨x, rfl⟩ <;> exact event_silent d last rfl rfl
 
 theorem join_agrees (others : OtherStrandsAgree) (h : d.R.StepFrom d.m d.strand d.st m')
     (frames : d.st.frames = d.f :: callers) (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers)
