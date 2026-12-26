@@ -25,9 +25,8 @@ use super::super::alone::{Cut, Judged, Layer, Loop, Pause, Start, Walked, copied
 use super::super::members::Tree;
 use super::super::{Permissions, apart, judge};
 use super::{Kind, Layers};
-use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRegionId, IrStep};
-use crate::semantic::overlap::Site;
+use crate::semantic::overlap::{SharedWrite, Site};
 use crate::semantic::overlap::storage::{
     CallStorageConflict, CallStorageEffects, CallStoragePair, CalleeBoundary, End, EndKind, EndsApart, PairSide,
     StoragePlace, statement_storage, storage_pairs,
@@ -45,7 +44,7 @@ struct Question<'l> {
 enum Asked {
     /// Which cells of a loop, of this number among the function's, are
     /// shared: the writes found so far.
-    Cells { number: usize, shared: Vec<NodePath> },
+    Cells { number: usize, shared: Vec<SharedWrite> },
     /// Which ends of the storage of a run's statements meet: the first
     /// conflict found so far of each pair of them.
     Ends { members: Vec<IrRegionId>, described: Described, pairs: Vec<CallStoragePair> },
@@ -201,16 +200,15 @@ impl<'f> Layers<'_, 'f> {
         for question in questions {
             match question.of {
                 Asked::Cells { number, shared } if question.answered => {
-                    for cell in &mut permissions.loops[number].cells {
-                        cell.shared = shared.contains(&cell.node);
-                    }
+                    permissions.loops[number].shared = shared;
                 }
                 Asked::Ends { pairs, .. } if question.answered => permissions.storage.extend(pairs),
                 Asked::Ends { described, .. } => {
                     let asked = Counter::new(false);
                     permissions.storage.extend(described.pairs(|_, _| Always { apart: false, asked: &asked }));
                 }
-                // Each cell is shared where nothing says otherwise.
+                // Every accumulating write is shared where nothing says
+                // otherwise.
                 Asked::Cells { .. } => {}
             }
         }
@@ -315,7 +313,11 @@ impl<'f> Layers<'_, 'f> {
     ) -> Result<(), StateFailure> {
         match (&mut question.of, &question.cut.layer) {
             (Asked::Cells { shared, .. }, Layer::Loop(counted)) => {
-                shared.extend(self.cells(judged, *counted, summaries)?);
+                for write in self.cells(judged, *counted, summaries)? {
+                    if !shared.contains(&write) {
+                        shared.push(write);
+                    }
+                }
             }
             (Asked::Ends { members, described, pairs }, _) => {
                 let (missing, failure) = (Counter::new(0), RefCell::new(None));
@@ -352,7 +354,7 @@ impl<'f> Layers<'_, 'f> {
         judged: &mut Judged<'_, '_, 'f>,
         Loop { id, region, certified }: Loop,
         summaries: &mut Summaries<'_, '_>,
-    ) -> Result<Vec<NodePath>, StateFailure> {
+    ) -> Result<Vec<SharedWrite>, StateFailure> {
         let alone = self.alone;
         if !certified {
             return judge::shared(alone.tree, judged.state, region, summaries);

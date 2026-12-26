@@ -10,7 +10,7 @@ use super::super::overlap::storage::{
     CallStorageEffects, CalleeBoundary, EndKind, EndsApart, PairSide, StoragePlace, statement_storage, storage_pairs,
 };
 use super::super::overlap::{
-    IndexedFamilyKind, LoopActualization, Permitted, PermittedLoop, ProgramOverlap, Site, Split,
+    IndexedFamilyKind, LoopActualization, Permitted, PermittedLoop, ProgramOverlap, SharedWrite, Site, Split,
 };
 use super::super::places::PlaceMap;
 use super::with_semantics;
@@ -41,17 +41,21 @@ fn table(program: &CheckedProgram, function: &CheckedFunction, permitted: Permit
     ProgramOverlap::of(&program.data.functions, &program.data.boundaries, each)
 }
 
-/// Every `set` and every other call of `statements`, at any depth, in source
-/// order, by the node a checker names the write by.
-fn writes(statements: &[CheckedStatement], found: &mut Vec<NodePath>) {
+/// Every `set`, and every reference argument of every other call, of
+/// `statements`, at any depth, in source order.
+fn writes(statements: &[CheckedStatement], boundaries: &[CalleeBoundary], found: &mut Vec<SharedWrite>) {
     for statement in statements {
         if let CheckedStatement::Set { node_path, .. } = statement {
-            found.push(node_path.clone());
+            found.push(SharedWrite { node: node_path.clone(), argument: None });
         } else if let Some(call) = statement_value(statement).and_then(call_projection) {
-            found.push(call.call.clone());
+            let modes = &boundaries[call.target.0 as usize].parameter_modes;
+            found.extend((0..modes.len()).filter(|position| modes[*position].is_reference()).map(|position| SharedWrite {
+                node: call.call.clone(),
+                argument: Some(position),
+            }));
         }
         for nested in nested_bodies(statement) {
-            writes(nested, found);
+            writes(nested, boundaries, found);
         }
     }
 }
@@ -70,7 +74,7 @@ fn split(items: &str, shared: &[usize], outlives: bool) -> Split {
             })
             .expect("split has a counted loop");
         let mut written = Vec::new();
-        writes(inside, &mut written);
+        writes(inside, &program.data.boundaries, &mut written);
         let permitted = Permitted {
             loops: vec![PermittedLoop {
                 statement: statement.clone(),
@@ -121,14 +125,14 @@ fn looped(body: &str) -> String {
         ("", "", "8_u64")
     };
     format!(
-        "struct Cell {{\n  x: u64;\n  y: u64;\n}}\n\nfn add(cells: &Array<u64, 8>, at: u64) -> result: unit writes(cells) contract {{\n  requires at < 8_u64;\n}} {{\n  set cells^[at] = cells^[at] +wrap 1_u64;\n  return unit;\n}}\n\nfn forward(counts: &Array<u64, 8>, at: u64) -> result: unit writes(counts) contract {{\n  requires at < 8_u64;\n}} {{\n  add(cells: counts, at: at);\n  return unit;\n}}\n\nfn first(counts: &Array<u64, 8>) -> result: u64 reads(counts) {{\n  return counts^[0_u64];\n}}\n\nfn split(a: &[u64]{parameter}) -> result: u64 reads(a){row} {{\n  let count = a^.len;\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n  let one = Cell(x: 0_u64, y: 0_u64);\n  let total = 0_u64;\n  let other = 0_u64;\n  for (k in 0_u64..count) {{\n    let at = a^[k];\n    if at < {bound} {{\n{body}    }}\n  }}\n  return total +wrap other;\n}}\n"
+        "struct Cell {{\n  x: u64;\n  y: u64;\n}}\n\nfn add(cells: &Array<u64, 8>, at: u64) -> result: unit writes(cells) contract {{\n  requires at < 8_u64;\n}} {{\n  set cells^[at] = cells^[at] +wrap 1_u64;\n  return unit;\n}}\n\nfn forward(counts: &Array<u64, 8>, at: u64) -> result: unit writes(counts) contract {{\n  requires at < 8_u64;\n}} {{\n  add(cells: counts, at: at);\n  return unit;\n}}\n\nfn bump(cells: &Array<u64, 8>, sum: &u64, at: u64) -> result: unit writes(cells), writes(sum) contract {{\n  requires at < 8_u64;\n}} {{\n  set cells^[at] = cells^[at] +wrap 1_u64;\n  set sum^ = sum^ +wrap 1_u64;\n  return unit;\n}}\n\nfn tally(cells: &Array<u64, 8>, run: &[u64], at: u64) -> result: unit writes(cells), writes(run) contract {{\n  requires at < 8_u64;\n}} {{\n  set cells^[at] = cells^[at] +wrap 1_u64;\n  let count = run^.len;\n  for (i in 0_u64..count) {{\n    set run^[i] = run^[i] +wrap 1_u64;\n  }}\n  return unit;\n}}\n\nfn first(counts: &Array<u64, 8>) -> result: u64 reads(counts) {{\n  return counts^[0_u64];\n}}\n\nfn split(a: &[u64]{parameter}) -> result: u64 reads(a){row} {{\n  let count = a^.len;\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n  let spare = array_filled::<u64, 8>(value: 0_u64);\n  let one = Cell(x: 0_u64, y: 0_u64);\n  let total = 0_u64;\n  let other = 0_u64;\n  for (k in 0_u64..count) {{\n    let at = a^[k];\n    if at < {bound} {{\n{body}    }}\n  }}\n  return total +wrap other;\n}}\n"
     )
 }
 
 /// Each shape a split has.
 #[test]
 fn a_loop_splits_by_the_cells_its_iterations_share() {
-    let cases: [(&str, &[usize], &str); 11] = [
+    let cases: [(&str, &[usize], &str); 12] = [
         ("set hist[at] = k;", &[], "map"),
         ("set total = total +wrap at;", &[0], "+wrap"),
         ("set hist[at] = hist[at] +wrap 1_u64;", &[0], "map; [] +wrap"),
@@ -145,6 +149,8 @@ fn a_loop_splits_by_the_cells_its_iterations_share() {
         ("let next = hist[at] +wrap 1_u64;\nset hist[at] = next;", &[0], "map; [] +wrap"),
         ("add(cells: &hist, at: at);", &[0], "map; [] +wrap by 1 call"),
         ("forward(counts: &hist, at: at);", &[0], "map; [] +wrap by 1 call"),
+        // The second argument is of a cell no other iteration writes.
+        ("bump(cells: &hist, sum: &total, at: at);", &[0], "map; [] +wrap by 1 call"),
         (
             "set total = total +wrap at;\nset hist[at] = imax(hist[at], k);",
             &[0, 1],
@@ -163,7 +169,7 @@ fn a_loop_splits_by_the_cells_its_iterations_share() {
 /// for something a private block does not hold.
 #[test]
 fn a_loop_with_an_update_no_split_recombines_is_undescribed() {
-    let cases: [(&str, &str, &[usize]); 13] = [
+    let cases: [(&str, &str, &[usize]); 15] = [
         ("two scalars", "set total = total +wrap at;\nset other = other +wrap at;", &[0, 1]),
         ("two operations of one scalar", "set total = total +wrap at;\nset total = total *wrap at;", &[0, 1]),
         ("a scalar that is only written", "set total = k;", &[0]),
@@ -184,6 +190,8 @@ fn a_loop_with_an_update_no_split_recombines_is_undescribed() {
             "let moved = at;\nlet old = hist[moved];\nset moved = 0_u64;\nset hist[moved] = old +wrap 1_u64;",
             &[1],
         ),
+        ("a scalar updated through one argument of a call beside an array", "bump(cells: &hist, sum: &total, at: at);", &[0, 1]),
+        ("a run updated through one argument of a call beside an array", "tally(cells: &hist, run: &spare[0_u64..4_u64], at: at);", &[0, 1]),
         ("a write the body does not hold beside one it does", "set hist[at] = hist[at] +wrap 1_u64;\nlet begins = first(counts: &hist);", &[0, 1]),
     ];
     for (why, body, shared) in cases {

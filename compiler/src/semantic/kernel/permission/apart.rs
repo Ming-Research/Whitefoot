@@ -41,6 +41,7 @@ use super::judge::{Decide, Members, iteration_roots, mets, pairs, shared_cells};
 use super::members::Tree;
 use super::{AccessSite, Apart, Disposition, Overlapping, Read, Verdict};
 use crate::NodePath;
+use crate::semantic::overlap::SharedWrite;
 use crate::ir::{IrRegionId, IrRootId};
 use crate::semantic::model::CheckedLoopId;
 use crate::semantic::range_facts::CheckedApart;
@@ -60,15 +61,14 @@ pub(super) fn judge(
 }
 
 /// The writes that accumulate a cell two iterations of the loop of `region`
-/// may both access, by their source nodes, with what its certificate's steps
-/// separate; none where the certificate does not hold in the state `judged`.
+/// may both access, with what its certificate's steps separate; none where the certificate does not hold in the state `judged`.
 /// A call's accesses are no such write, as the certificate separates them all.
 pub(super) fn shared(
     read: Read<'_>,
     tree: &Tree<'_>,
     (region, id): (IrRegionId, CheckedLoopId),
     judged: &mut Judged<'_, '_, '_>,
-) -> Result<Option<Vec<NodePath>>, StateFailure> {
+) -> Result<Option<Vec<SharedWrite>>, StateFailure> {
     let Some(certificate) = read.function.range_facts.loops.get(&id).and_then(|counted| counted.apart.as_ref()) else {
         return Ok(None);
     };
@@ -104,7 +104,7 @@ fn attempt(
     judged: &mut Judged<'_, '_, '_>,
     certificate: &CheckedApart,
     asks: bool,
-) -> Result<(Apart, Option<Vec<NodePath>>), StateFailure> {
+) -> Result<(Apart, Option<Vec<SharedWrite>>), StateFailure> {
     let gap = |why: String| Ok((Apart::Gap(why), None));
     let function = read.function;
     // The unit's contract table keeps a certificate that has steps, whether or
@@ -220,7 +220,7 @@ struct Separation<'a, 'f> {
     /// Whether the cells two iterations may share are asked for.
     asks: bool,
     /// Those of the last derivation, where it held.
-    shared: Option<Vec<NodePath>>,
+    shared: Option<Vec<SharedWrite>>,
 }
 
 impl Owed for Separation<'_, '_> {

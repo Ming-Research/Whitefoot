@@ -4,6 +4,7 @@
 //! releases and the other borrows.
 
 use super::{Apart, BOUNDED_APART, FunctionRecord, MAIN, concrete, concrete_of, function, judged, kind, only_loop, report};
+use crate::semantic::overlap::Split;
 use crate::lowering::tests::overlap_storage::{DISPLACED_OWNERS, IGNORED_OWNING_RANGE, OWNING_RANGE_VISIT, SWAPPED_SIBLINGS};
 
 /// Whether two iterations may share each cell the loop number `at` of `name`
@@ -11,7 +12,7 @@ use crate::lowering::tests::overlap_storage::{DISPLACED_OWNERS, IGNORED_OWNING_R
 fn shared(functions: &[FunctionRecord], name: &str, at: usize) -> Vec<bool> {
     let counted = &function(functions, name).1.loops[at];
     assert_eq!(kind(&counted.verdict), "granted", "{}", report(functions, name));
-    counted.cells.iter().map(|cell| cell.shared).collect()
+    counted.cells.iter().map(|cell| counted.shared.iter().any(|write| write.node == cell.node)).collect()
 }
 
 /// A cell each iteration has to itself is accumulated in place; one two
@@ -57,6 +58,30 @@ fn a_certified_loop_shares_the_cells_its_certificate_does_not_separate() {
     let functions = judged(&format!("{source}{MAIN}")).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
     assert_eq!(only_loop(&functions, "scatter_bounded").apart, Some(Apart::Holds), "{}", report(&functions, "scatter_bounded"));
     assert_eq!(shared(&functions, "scatter_bounded", 0), [false, true], "{}", report(&functions, "scatter_bounded"));
+}
+
+/// [PAR-4] a call may accumulate through two arguments, and each is answered
+/// apart: the array the split describes says nothing of the scalar beside it,
+/// so with both shared no split describes the loop, and with the second a cell
+/// of each iteration's own the array alone is reduced.
+#[test]
+fn each_argument_a_call_accumulates_through_is_answered_apart() {
+    let source = |total: &str| {
+        format!(
+            "fn bump(hist: &Array<u64, 8>, total: &u64, at: u64) -> result: unit writes(hist), writes(total) contract {{\n  requires at < 8_u64;\n}} {{\n  set hist^[at] = hist^[at] +wrap 1_u64;\n  set total^ = total^ +wrap 1_u64;\n  return unit;\n}}\n\nfn count(a: &Array<u64, 8>) -> result: u64 reads(a) {{\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n  let sums = array_filled::<u64, 8>(value: 0_u64);\n  let total = 0_u64;\n  for (k in 0_u64..8_u64) {{\n    let at = a^[k];\n    if at < 8_u64 {{\n      bump(hist: &hist, total: {total}, at: at);\n    }}\n  }}\n  return total +wrap hist[0_u64] +wrap sums[0_u64];\n}}\n"
+        )
+        .replace("return total +wrap hist[0_u64] +wrap sums[0_u64];", "let both = total +wrap hist[0_u64];\n  return both +wrap sums[0_u64];")
+    };
+    for (total, arguments, families) in [("&total", vec![Some(0), Some(1)], None), ("&sums[k]", vec![Some(0)], Some(1))] {
+        let functions = concrete(&source(total));
+        let shown = report(&functions, "count");
+        let counted = only_loop(&functions, "count");
+        assert_eq!(kind(&counted.verdict), "granted", "{total}: {shown}");
+        assert_eq!(counted.shared.iter().map(|write| write.argument).collect::<Vec<_>>(), arguments, "{total}: {shown}");
+        let [_, new] = function(&functions, "count").0.overlaps.as_ref().expect("both tables of the function");
+        let split = &new.loops[0].split;
+        assert_eq!((*split != Split::Undescribed).then(|| split.indexed().len()), families, "{total}: {split:?}");
+    }
 }
 
 /// [PAR-1] an answer rests on nothing that an iteration before establishes in

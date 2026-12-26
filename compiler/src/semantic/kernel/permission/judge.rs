@@ -49,7 +49,7 @@ use super::{
     AccessSite, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Read, Resting, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
-use crate::NodePath;
+use crate::semantic::overlap::SharedWrite;
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
 
 /// The permissions of one function of `program`.
@@ -116,6 +116,7 @@ pub(crate) fn permissions(
             node,
             verdict: settled.unwrap_or_else(unjudged),
             cells: written.cells,
+            shared: written.shared,
             outlives: written.outlives,
             apart: None,
         });
@@ -138,6 +139,8 @@ fn unjudged() -> Verdict {
 pub(super) struct Written {
     /// The cells they accumulate.
     pub(super) cells: Vec<Cell>,
+    /// The writes that accumulate them.
+    pub(super) shared: Vec<SharedWrite>,
     /// Whether they write any such place.
     pub(super) outlives: bool,
 }
@@ -161,6 +164,7 @@ pub(super) fn iterations(
     let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], Some(summaries))?;
     let written = Written {
         cells: cells(tree, &member, &own, &tags),
+        shared: accumulating_writes(tree, &member, &own, &tags),
         outlives: member.iter().any(|met| met.access.kind.writes() && !within(met, &own)),
     };
     let members = Members::Iterations(&counted);
@@ -169,14 +173,13 @@ pub(super) fn iterations(
 }
 
 /// The writes that accumulate a cell two iterations of the counted loop of
-/// `region` may both access, which has no separation certificate, by their
-/// source nodes.
+/// `region` may both access, which has no separation certificate.
 pub(super) fn shared(
     tree: &Tree<'_>,
     state: &mut State<'_>,
     region: IrRegionId,
     summaries: &mut Summaries<'_, '_>,
-) -> Result<Vec<NodePath>, StateFailure> {
+) -> Result<Vec<SharedWrite>, StateFailure> {
     let Iterations::Counted(counted) = state.counted_loop(region)? else {
         return Ok(Vec::new());
     };
@@ -188,8 +191,7 @@ pub(super) fn shared(
 }
 
 /// The writes among the accesses `member` of one iteration of `counted` that
-/// accumulate a cell another iteration may access too, by their source nodes:
-/// those of the pairs that the pair judgment leaves alone as accumulating one
+/// accumulate a cell another iteration may access too: those of the pairs that the pair judgment leaves alone as accumulating one
 /// cell, where the two are not disjoint. A write found once is not asked of
 /// again.
 pub(super) fn shared_cells(
@@ -199,7 +201,7 @@ pub(super) fn shared_cells(
     own: &HashSet<IrRootId>,
     member: &[Met],
     (tags, decide): (&Tags, Decide<'_>),
-) -> Result<Vec<NodePath>, StateFailure> {
+) -> Result<Vec<SharedWrite>, StateFailure> {
     let members = Members::Iterations(counted);
     let mut pairing = Pairing::new(state, counted.entry, members, own, decide);
     let mut shared = Vec::new();
@@ -211,8 +213,8 @@ pub(super) fn shared_cells(
             let writes = [one, other]
                 .into_iter()
                 .filter(|met| met.access.kind.writes())
-                .map(|met| tree.origin(met.point))
-                .filter(|node| !shared.contains(node))
+                .map(|met| written(tree, met))
+                .filter(|write| !shared.contains(write))
                 .collect::<Vec<_>>();
             if !writes.is_empty() && pairing.disposition(one, other)?.is_some() {
                 shared.extend(writes);
@@ -827,6 +829,28 @@ impl Walked<'_, '_, '_, '_> {
     }
 }
 
+/// The write `met` is.
+fn written(tree: &Tree<'_>, met: &Met) -> SharedWrite {
+    SharedWrite {
+        node: tree.origin(met.point),
+        argument: met.access.argument.map(|argument| argument as usize),
+    }
+}
+
+/// Every write of `member` that accumulates a cell it does not create.
+fn accumulating_writes(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) -> Vec<SharedWrite> {
+    let mut writes = Vec::new();
+    for met in member {
+        if met.access.kind.writes() && !within(met, own) && tags.contains_key(&(met.point, met.index)) {
+            let write = written(tree, met);
+            if !writes.contains(&write) {
+                writes.push(write);
+            }
+        }
+    }
+    writes
+}
+
 /// The cells `member` accumulates, by the first write of each [PAR-4]; a
 /// root the member creates, one of `own`, is its own storage and no cell.
 fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) -> Vec<Cell> {
@@ -841,7 +865,6 @@ fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) 
         let cell = Cell {
             node: tree.origin(met.point),
             accumulation: accumulation.clone(),
-            shared: true,
         };
         if !cells.contains(&cell) {
             cells.push(cell);

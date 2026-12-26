@@ -24,7 +24,7 @@ use super::recognize::{
     same_update_path, statement_value,
 };
 use super::storage::target_places;
-use super::{IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, Split};
+use super::{IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, SharedWrite, Split};
 use crate::NodePath;
 use crate::semantic::model::{
     BindingId, CheckedArrayRoot, CheckedContainerRoot, CheckedExpression, CheckedFunction,
@@ -55,15 +55,14 @@ impl<'f> Splits<'f> {
     }
 
     /// How the counted loop over `binder` with the body `body` splits, where
-    /// `shared` names each statement or call that writes a cell two
-    /// iterations may both write, and `outlives` says whether the body writes
+    /// `shared` names each write of a cell two iterations may both write, and `outlives` says whether the body writes
     /// storage that is not its iteration's own.
     pub(in crate::semantic) fn split(
         &self,
         places: &PlaceMap,
         binder: BindingId,
         body: &[CheckedStatement],
-        shared: &[NodePath],
+        shared: &[SharedWrite],
         outlives: bool,
     ) -> Split {
         if !outlives {
@@ -78,9 +77,9 @@ impl<'f> Splits<'f> {
         }
         updates.collect(body);
         updates.keep(shared);
-        let accounted = |node: &NodePath| {
-            scalar.updates.contains(node)
-                || updates.families.iter().any(|family| family.writes.contains(node))
+        let accounted = |write: &SharedWrite| {
+            scalar.updates.contains(write)
+                || updates.families.iter().any(|family| family.writes.contains(write))
         };
         if !shared.iter().all(accounted) {
             return Split::Undescribed;
@@ -137,7 +136,7 @@ impl<'f> Splits<'f> {
 #[derive(Default)]
 struct Scalar {
     cell: Option<(BindingId, LoopCombine)>,
-    updates: Vec<NodePath>,
+    updates: Vec<SharedWrite>,
 }
 
 /// One array with one field path below its elements, updated cell by cell.
@@ -148,8 +147,8 @@ struct Family {
     fields: Vec<u32>,
     value_type: CheckedType,
     kind: Option<IndexedFamilyKind>,
-    /// The statements and calls that update it.
-    writes: Vec<NodePath>,
+    /// What updates it.
+    writes: Vec<SharedWrite>,
     calls: Vec<IndexedCall>,
 }
 
@@ -218,7 +217,10 @@ impl<'s, 'f> Updates<'s, 'f> {
                     return false;
                 }
                 scalar.cell = combined;
-                scalar.updates.push(node_path.clone());
+                scalar.updates.push(SharedWrite {
+                    node: node_path.clone(),
+                    argument: None,
+                });
             }
             nested_bodies(statement)
                 .into_iter()
@@ -241,12 +243,15 @@ impl<'s, 'f> Updates<'s, 'f> {
                 root.path.truncate(position);
                 root.ty = index.base_type;
                 let family = self.family(root, binding, origin, fields, target.ty);
-                self.families[family].writes.push(node_path.clone());
+                self.families[family].writes.push(SharedWrite {
+                    node: node_path.clone(),
+                    argument: None,
+                });
             }
             if let Some(value) = statement_value(statement)
                 && let Some(call) = call_projection(value)
             {
-                self.collect_call(&call, statement);
+                self.collect_call(&call);
             }
             for nested in nested_bodies(statement) {
                 self.collect(nested);
@@ -302,7 +307,7 @@ impl<'s, 'f> Updates<'s, 'f> {
         known
     }
 
-    fn collect_call(&mut self, call: &CallProjection<'_>, statement: &CheckedStatement) {
+    fn collect_call(&mut self, call: &CallProjection<'_>) {
         let Some(function) = self.splits.functions.get(call.target.0 as usize) else {
             return;
         };
@@ -354,11 +359,10 @@ impl<'s, 'f> Updates<'s, 'f> {
                     updated.value_type,
                 );
                 let family = &mut self.families[family];
-                family.writes.push(call.call.clone());
-                // A `set` is a write of its own beside the call it evaluates.
-                if !matches!(statement, CheckedStatement::Set { .. }) {
-                    family.writes.push(statement.statement_path().clone());
-                }
+                family.writes.push(SharedWrite {
+                    node: call.call.clone(),
+                    argument: Some(argument),
+                });
                 family.calls.push(IndexedCall {
                     call: call.call.clone(),
                     function: call.target,
@@ -412,7 +416,7 @@ impl<'s, 'f> Updates<'s, 'f> {
     /// Keeps the families that a write of `shared` updates, and every other
     /// one of their roots: a private block stands for the whole root, so its
     /// other updates write there too.
-    fn keep(&mut self, shared: &[NodePath]) {
+    fn keep(&mut self, shared: &[SharedWrite]) {
         let selected = self
             .families
             .iter()

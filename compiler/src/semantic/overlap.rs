@@ -208,13 +208,24 @@ pub(crate) struct Permitted {
     pub(crate) loops: Vec<PermittedLoop>,
 }
 
+/// One write of a cell that two iterations may both write: a `set`, or what a
+/// call writes through one of its reference arguments. A call is no one write:
+/// it may update a described array through one argument and something else
+/// through another.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SharedWrite {
+    /// The `set` or the call.
+    pub(crate) node: NodePath,
+    /// The position of the call's argument.
+    pub(crate) argument: Option<usize>,
+}
+
 /// One counted loop whose iterations may overlap.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PermittedLoop {
     pub(crate) statement: NodePath,
-    /// The statements and calls that write a cell two iterations may both
-    /// write.
-    pub(crate) shared: Vec<NodePath>,
+    /// The writes of a cell two iterations may both write.
+    pub(crate) shared: Vec<SharedWrite>,
     /// Whether the body writes storage that is not its iteration's own.
     pub(crate) outlives: bool,
     pub(crate) written_places: Vec<ResolvedPlace>,

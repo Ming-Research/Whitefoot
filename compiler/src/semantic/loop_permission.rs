@@ -161,7 +161,7 @@ use super::overlap::recognize::{
     same_update_path, statement_value, visit_read_bindings,
 };
 use super::overlap::storage::entered_maps;
-use super::overlap::{IndexedCall, IndexedFamilyKind, IndexedReduction, LoopCombine};
+use super::overlap::{IndexedCall, IndexedFamilyKind, IndexedReduction, LoopCombine, SharedWrite};
 use super::permission::{
     Footprint, HandleWrite, Program, binding_read_projection, collect_operand_reads, key_places,
     match_referents, place_offsets, set_target_place, target_offsets,
@@ -187,9 +187,9 @@ pub(crate) struct LoopPermission {
     pub(crate) split_advice: SplitAdvice,
     /// Whether a permitted loop carries an indexed root.
     pub(crate) indexed: bool,
-    /// The statements and calls of a permitted loop that write a cell two
-    /// iterations may both write.
-    pub(crate) shared: Vec<NodePath>,
+    /// The writes of a permitted loop to a cell two iterations may both
+    /// write.
+    pub(crate) shared: Vec<SharedWrite>,
     /// Whether the body writes storage that is not its iteration's own.
     pub(crate) outlives: bool,
     /// Resolved places written by the body, retained for capture permissions
@@ -770,8 +770,8 @@ struct IndexedAccumulator {
     kind: Option<IndexedFamilyKind>,
     updates: usize,
     statement: NodePath,
-    /// Every `set` and call that updates it.
-    writes: Vec<NodePath>,
+    /// Every write that updates it.
+    writes: Vec<SharedWrite>,
     calls: Vec<IndexedCall>,
 }
 
@@ -823,7 +823,7 @@ struct Survey<'check, 'run> {
     accumulates: Vec<Accumulate>,
     indexed: Vec<IndexedAccumulator>,
     /// The updates of the indexed roots whose cells two iterations may share.
-    shared_updates: Vec<NodePath>,
+    shared_updates: Vec<SharedWrite>,
     indexed_denial: Option<LoopDenial>,
     indexed_temporaries: Vec<(BindingId, NodePath, bool)>,
     /// Unlike the retained write set, this records repeated commits too.
@@ -931,7 +931,7 @@ impl<'check, 'run> Survey<'check, 'run> {
                 }) {
                     let existing = &mut self.indexed[position];
                     existing.needs_reduction |= map.is_none() || existing.map != map;
-                    existing.writes.push(node_path.clone());
+                    existing.writes.push(SharedWrite { node: node_path.clone(), argument: None });
                     self.retain_indexed_owner(position, root, binding);
                 } else {
                     self.indexed.push(IndexedAccumulator {
@@ -945,7 +945,7 @@ impl<'check, 'run> Survey<'check, 'run> {
                         kind: None,
                         updates: 0,
                         statement: node_path.clone(),
-                        writes: vec![node_path.clone()],
+                        writes: vec![SharedWrite { node: node_path.clone(), argument: None }],
                         calls: Vec::new(),
                     });
                 }
@@ -1120,7 +1120,10 @@ impl<'check, 'run> Survey<'check, 'run> {
                     });
                 self.retain_indexed_owner(position, root, binding);
                 self.indexed[position].needs_reduction = true;
-                self.indexed[position].writes.push(call.call.clone());
+                self.indexed[position].writes.push(SharedWrite {
+                    node: call.call.clone(),
+                    argument: Some(argument),
+                });
                 self.indexed[position].calls.push(mapping);
                 mapped.push((position, family.kind));
             }
@@ -2933,7 +2936,10 @@ impl<'check, 'run> Survey<'check, 'run> {
             shared: if permitted {
                 self.accumulates
                     .into_iter()
-                    .map(|accumulate| accumulate.statement)
+                    .map(|accumulate| SharedWrite {
+                        node: accumulate.statement,
+                        argument: None,
+                    })
                     .chain(self.shared_updates)
                     .collect()
             } else {

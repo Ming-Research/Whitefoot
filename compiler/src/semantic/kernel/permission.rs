@@ -57,7 +57,7 @@ use super::state::accesses::AccessKind;
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::overlap::storage::{CallStoragePair, CalleeBoundary};
-use crate::semantic::overlap::{Permitted, PermittedLoop};
+use crate::semantic::overlap::{Permitted, PermittedLoop, SharedWrite};
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
 
@@ -196,7 +196,7 @@ impl Permissions {
                 .filter(|counted| counted.verdict == Verdict::Granted)
                 .map(|counted| PermittedLoop {
                     statement: counted.node.clone(),
-                    shared: counted.cells.iter().filter(|cell| cell.shared).map(|cell| cell.node.clone()).collect(),
+                    shared: counted.shared.clone(),
                     outlives: counted.outlives,
                     // #2079 takes them out of what lowering reads.
                     written_places: Vec::new(),
@@ -221,6 +221,11 @@ pub(crate) struct LoopPermission {
     /// The cells the iterations accumulate, each with the access that
     /// writes it first [PAR-4].
     pub(crate) cells: Vec<Cell>,
+    /// The writes that accumulate a cell two iterations may both access, so
+    /// that iterations overlapped each need one of their own: every one that
+    /// accumulates, also where the loop is not granted or nothing shows that
+    /// no two iterations do.
+    pub(crate) shared: Vec<SharedWrite>,
     /// Whether an iteration writes storage it does not create.
     pub(crate) outlives: bool,
     /// The loop's separation certificate's verdict, where it carries one
@@ -316,10 +321,6 @@ pub(crate) struct Cell {
     /// The source node of the first write that accumulates it.
     pub(crate) node: NodePath,
     pub(crate) accumulation: Accumulation,
-    /// Whether two iterations may both access it, so that iterations
-    /// overlapped each need one of their own: also where the loop is not
-    /// granted or nothing shows that they do not.
-    pub(crate) shared: bool,
 }
 
 /// How a cell is accumulated.
