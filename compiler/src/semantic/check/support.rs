@@ -11,6 +11,11 @@ use crate::{
 use super::CheckStop;
 
 impl<'unit> DeclarationInventory<'unit> {
+    /// Whether `node` is `top` or a node below it.
+    pub(super) fn below(&self, top: NodeId, node: NodeId) -> Result<bool, CheckStop> {
+        Ok(self.tree.path(node)?.components().starts_with(self.tree.path(top)?.components()))
+    }
+
     pub(super) fn identifier(&self, node: NodeId) -> Result<String, CheckStop> {
         let terminal = self
             .tree
@@ -221,6 +226,101 @@ impl<'unit> DeclarationInventory<'unit> {
             .find(|usage| usage.role() == role)
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
     }
+    /// The rule a rejection cites: `active` under the active specification,
+    /// `draft` where the draft states the failed condition in another rule.
+    pub(super) fn cited(&self, active: SemanticRule, draft: SemanticRule) -> SemanticRule {
+        self.rule_set().select(active, draft)
+    }
+    /// `issue`, an active rejection of how a relation is written: under the
+    /// draft's rules it cites [REL-5] with the relation's place and
+    /// `condition`, the ordinal of the condition it fails. A value a
+    /// certificate step writes is the step's to form [PRF-1].
+    pub(super) fn unformed(&self, issue: SemanticIssue, condition: u32) -> SemanticIssue {
+        if self.rule_set() == crate::RuleSet::Active {
+            return issue;
+        }
+        let SemanticLocation::SourceNode(path, _) = &issue.location;
+        let mut at = self.tree.node_with_path(path);
+        let mut place = None;
+        while let Some(node) = at
+            && place.is_none()
+        {
+            let production = self.tree.production(node).ok();
+            if production == Some(crate::Production::ProofUse) {
+                return SemanticIssue { rule: SemanticRule::Prf1, ..issue };
+            }
+            place = production.and_then(super::super::Unformed::place);
+            at = self.tree.parent(node).ok().flatten();
+        }
+        // A postcondition's route is refused at a binding of the body that
+        // has one of its names.
+        let place = place.or(Some(super::super::RelationPlace::Postcondition));
+        SemanticIssue {
+            rule: SemanticRule::Rel5,
+            unformed: Some(super::super::Unformed { place, condition }),
+            ..issue
+        }
+    }
+    /// [`Self::unformed`] for a judgment's outcome.
+    pub(super) fn formed<T>(&self, judged: Result<T, CheckStop>, condition: u32) -> Result<T, CheckStop> {
+        judged.map_err(|stop| match stop {
+            CheckStop::Issue(issue) => CheckStop::source_issue(self.unformed(*issue, condition)),
+            stop => stop,
+        })
+    }
+    /// Whether the reference `value` holds is no implicit read [TYPE-7] where a
+    /// value is required: it names a run, or it is formed there by `&`, and
+    /// condition 1 judges a reference binding alone.
+    pub(super) fn is_no_implicit_read(&self, value: &super::TypedExpression) -> bool {
+        self.names_run(value.mode)
+            || self.rule_set() == crate::RuleSet::Draft
+                && value.reference_value
+                && !matches!(value.expression, crate::semantic::model::CheckedExpression::Binding { .. })
+    }
+    /// Whether a reference of `mode` is judged as naming a run and no one
+    /// value: a position that requires a value of its element type is then no
+    /// implicit read [TYPE-7], and `^` gives no such value. The active rules'
+    /// judgments do not tell the two apart outside a call's arguments.
+    pub(super) fn names_run(&self, mode: crate::semantic::model::CheckedMode) -> bool {
+        self.rule_set() == crate::RuleSet::Draft && mode.is_range()
+    }
+    /// The draft's [TYPE-7] condition 1 at a position that takes an owned
+    /// value of type `required`: a reference variable that names one is an
+    /// implicit read, not a value of another type. The active specification refuses each as every other
+    /// wrong operand there.
+    pub(super) fn reject_reference_operand(
+        &self,
+        node: NodeId,
+        value: &super::TypedExpression,
+        required: crate::semantic::model::CheckedType,
+    ) -> Result<(), CheckStop> {
+        if self.rule_set() != crate::RuleSet::Draft
+            || !value.reference_value
+            || self.is_no_implicit_read(value)
+            || value.expression.ty() != required
+        {
+            return Ok(());
+        }
+        self.issue_node(
+            SemanticRule::Type7,
+            node,
+            SemanticIssueKind::MissingDereference {
+                mechanical_fix: super::repairs::writer_references::dereference(
+                    &self.tree.source_spelling(node)?,
+                ),
+            },
+        )
+    }
+    /// The rule that judges the argument list written at `node` for a
+    /// nominal's parameters: [TYPE-5], and under the draft [FN-2] where a
+    /// type writes the list and not a construction.
+    pub(super) fn nominal_argument_rule(&self, node: NodeId) -> Result<SemanticRule, CheckStop> {
+        Ok(if self.tree.production(node)? == crate::Production::Type {
+            self.cited(SemanticRule::Type5, SemanticRule::Fn2)
+        } else {
+            SemanticRule::Type5
+        })
+    }
     pub(super) fn issue_value(
         &self,
         rule: SemanticRule,
@@ -233,6 +333,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 location: SemanticLocation::SourceNode(path.clone(), coordinate),
                 kind,
                 request: None,
+                unformed: None,
             }),
             _ => CheckStop::Compiler(SemanticCompilerFailure::InvalidCanonicalTree),
         }
@@ -258,6 +359,7 @@ impl<'unit> DeclarationInventory<'unit> {
             location: SemanticLocation::SourceNode(path, coordinate),
             kind,
             request: None,
+            unformed: None,
         }))
     }
     /// One node a rejection payload names, with its complete source extent,

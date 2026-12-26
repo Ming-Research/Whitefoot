@@ -1,9 +1,7 @@
-use crate::{ACTIVE_KERNEL_SPEC_HASH, SpecHash};
+use crate::RuleSet;
 
-/// Exact numbered specification owning this terminal contract.
-pub const TERMINAL_CONTRACT_SPEC_HASH: SpecHash = ACTIVE_KERNEL_SPEC_HASH;
-
-/// One exact raw-token spelling produced by a fixed grammar atom in the active specification.
+/// One exact raw-token spelling produced by a fixed grammar atom of the active
+/// grammar or of the redesigned one; [`FixedTerminal::in_grammar`] says which.
 ///
 /// Every v0.60 fixed atom is exactly one raw formed token [GRAM-1]: the last
 /// compound atom, `&uniq`, retired with the permission marker, so no variant
@@ -12,7 +10,9 @@ pub const TERMINAL_CONTRACT_SPEC_HASH: SpecHash = ACTIVE_KERNEL_SPEC_HASH;
 /// view nominals [TYPE-2]; nothing in the inventory competes with TYPEID.
 ///
 /// The declaration order is the stable dense predicate index and is kept equal
-/// to first grammar-occurrence order, which [`ALL_FIXED_TERMINALS`] carries.
+/// to the active grammar's first-occurrence order, which
+/// [`ALL_FIXED_TERMINALS`] carries, followed by the atoms only the redesigned
+/// grammar has.
 /// v0.70 opens [GRAM-2]'s `item` with the `public` item marker and the file
 /// alias header, so `public`, `alias`, `=`, `pkg`, `::` and `;` take the first
 /// six slots and every other index moves; v0.72's alias header also admits the
@@ -244,10 +244,19 @@ pub enum FixedTerminal {
     Reads,
     /// `writes`.
     Writes,
+    /// `band`.
+    Band,
+    /// `bor`.
+    Bor,
+    /// `bxor`.
+    Bxor,
+    /// `bnot`.
+    Bnot,
 }
 
-/// Every fixed raw-token predicate in the active specification, in first occurrence order.
-pub const ALL_FIXED_TERMINALS: [FixedTerminal; 111] = [
+/// Every fixed raw-token predicate of the two grammars: the active one's in
+/// first occurrence order, then those only the redesigned one has.
+pub const ALL_FIXED_TERMINALS: [FixedTerminal; 115] = [
     FixedTerminal::Public,
     FixedTerminal::Alias,
     FixedTerminal::Equal,
@@ -359,6 +368,10 @@ pub const ALL_FIXED_TERMINALS: [FixedTerminal; 111] = [
     FixedTerminal::Pure,
     FixedTerminal::Reads,
     FixedTerminal::Writes,
+    FixedTerminal::Band,
+    FixedTerminal::Bor,
+    FixedTerminal::Bxor,
+    FixedTerminal::Bnot,
 ];
 
 impl FixedTerminal {
@@ -482,6 +495,10 @@ impl FixedTerminal {
             Self::Alias => "alias",
             Self::Pkg => "pkg",
             Self::Std => "std",
+            Self::Band => "band",
+            Self::Bor => "bor",
+            Self::Bxor => "bxor",
+            Self::Bnot => "bnot",
         }
     }
 
@@ -491,13 +508,25 @@ impl FixedTerminal {
         self.spelling().as_bytes()
     }
 
-    /// Finds the fixed predicate with exactly these raw-token bytes.
+    /// Finds the fixed predicate of the grammar `rules` read with exactly
+    /// these raw-token bytes.
     #[must_use]
-    pub fn from_spelling(spelling: &[u8]) -> Option<Self> {
+    pub fn from_spelling(rules: RuleSet, spelling: &[u8]) -> Option<Self> {
         ALL_FIXED_TERMINALS
             .iter()
             .copied()
             .find(|terminal| terminal.spelling_bytes() == spelling)
+            .filter(|terminal| terminal.in_grammar(rules))
+    }
+
+    /// Whether the grammar `rules` read writes this atom. A spelling the
+    /// other grammar alone fixes is an ordinary name [FORM-3].
+    #[must_use]
+    pub const fn in_grammar(self, rules: RuleSet) -> bool {
+        match rules {
+            RuleSet::Active => !matches!(self, Self::Band | Self::Bor | Self::Bxor | Self::Bnot),
+            RuleSet::Draft => !matches!(self, Self::Held),
+        }
     }
 
     /// Reports whether this is one of the sixteen GRAM-1 operator forms.
@@ -704,11 +733,12 @@ fn lower_word(spelling: &[u8]) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
 }
 
-/// Tests `IDENT` membership, excluding only fixed lowercase spellings. Retired
+/// Tests `IDENT` membership, excluding only the fixed lowercase spellings of
+/// the grammar `rules` read. Retired
 /// source atoms are ordinary identifiers again.
 #[must_use]
-pub fn is_identifier(spelling: &[u8]) -> bool {
-    lower_word(spelling) && FixedTerminal::from_spelling(spelling).is_none()
+pub fn is_identifier(rules: RuleSet, spelling: &[u8]) -> bool {
+    lower_word(spelling) && FixedTerminal::from_spelling(rules, spelling).is_none()
 }
 
 /// Tests active specification `TYPEID` membership.
@@ -859,6 +889,7 @@ mod tests {
         ALL_FIXED_TERMINALS, ALL_TERMINAL_PREDICATES, EXTERNAL_TERMINAL_PREDICATES, FixedTerminal,
         TerminalPredicate, TerminalSet, is_identifier, is_literal, is_operation_name, is_string,
     };
+    use crate::RuleSet;
 
     #[test]
     fn fixed_inventory_is_unique_and_round_trips() {
@@ -869,7 +900,12 @@ mod tests {
         assert_eq!(spellings.len(), ALL_FIXED_TERMINALS.len());
         for terminal in ALL_FIXED_TERMINALS {
             assert_eq!(
-                FixedTerminal::from_spelling(terminal.spelling_bytes()),
+                [RuleSet::Active, RuleSet::Draft]
+                    .into_iter()
+                    .find_map(|rules| FixedTerminal::from_spelling(
+                        rules,
+                        terminal.spelling_bytes()
+                    )),
                 Some(terminal)
             );
         }
@@ -925,8 +961,8 @@ mod tests {
         assert_eq!(FixedTerminal::Unchanged as u8, 103);
         assert_eq!(FixedTerminal::Forall as u8, 106);
         assert_eq!(FixedTerminal::Not as u8, 107);
-        assert_eq!(TerminalPredicate::Identifier.index(), 111);
-        assert_eq!(TerminalPredicate::Digits.index(), 117);
+        assert_eq!(TerminalPredicate::Identifier.index(), 115);
+        assert_eq!(TerminalPredicate::Digits.index(), 121);
     }
 
     /// The inventory holds every predicate, once.
@@ -983,7 +1019,13 @@ mod tests {
                 .first()
                 .is_some_and(u8::is_ascii_lowercase)
             {
-                assert!(!is_identifier(terminal.spelling_bytes()));
+                for rules in [RuleSet::Active, RuleSet::Draft] {
+                    assert_eq!(
+                        is_identifier(rules, terminal.spelling_bytes()),
+                        !terminal.in_grammar(rules),
+                        "{terminal:?} under {rules:?}"
+                    );
+                }
             }
         }
         for spelling in [
@@ -997,9 +1039,9 @@ mod tests {
             b"traps",
             b"trap",
         ] {
-            assert!(is_identifier(spelling));
+            assert!(is_identifier(RuleSet::Active, spelling));
         }
-        assert!(is_identifier(b"check"));
+        assert!(is_identifier(RuleSet::Active, b"check"));
     }
 
     #[test]

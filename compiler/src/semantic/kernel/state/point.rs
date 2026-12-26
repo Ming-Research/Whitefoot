@@ -36,6 +36,13 @@ pub(crate) enum Below {
     Binder,
 }
 
+impl Below {
+    /// How a clause's reads are resolved at the values `bound`.
+    const fn of(bound: &[ValueId]) -> Self {
+        if bound.is_empty() { Self::State } else { Self::Bound }
+    }
+}
+
 /// What a relation's affine sum is the value of.
 #[derive(Clone, Copy)]
 pub(crate) enum SumOf {
@@ -286,11 +293,7 @@ impl State<'_> {
         offset: &Shared<Linear<Read>>,
         evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
-        let below = if bound.is_empty() {
-            Below::State
-        } else {
-            Below::Bound
-        };
+        let below = Below::of(bound);
         if let Some(value) = evaluated.get(&(offset.address(), below)) {
             return Ok(*value);
         }
@@ -334,8 +337,8 @@ impl State<'_> {
                     None => {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
-                            let ty = operations::operand_type(&application.row, position);
-                            let Some(value) = self.linear_in(point, operand, ty, evaluated)? else {
+                            let of = operations::operand_of(&application.row, position);
+                            let Some(value) = self.linear_in(point, operand, of, evaluated)? else {
                                 return Ok(None);
                             };
                             operands.push(value);
@@ -354,6 +357,7 @@ impl State<'_> {
             // read, in a certificate's step and a subscript as in a relation.
             Root::ConstGeneric(declaration, ty) => return self.const_generic(*declaration, *ty).map(Some),
             Root::DerivedConst(id, ty) => return self.derived_const(*id, *ty).map(Some),
+            Root::Float { ty, bits } => return self.float_constant(*ty, *bits),
             Root::Const(declaration) => {
                 let version = self.declared_constant(*declaration)?;
                 return self.read_from(ReadBase::Value(version), &read.steps, subscripts);
@@ -495,7 +499,7 @@ impl State<'_> {
         let (at, mut path) = match &base {
             ReadBase::Value(value) => match self.values.named(*value) {
                 Some(named) => (named, Vec::new()),
-                None if steps.is_empty() => return Ok(Some(*value)),
+                None if matches!(steps, [] | [ReadStep::WholeSelection]) => return Ok(Some(*value)),
                 None => return Ok(None),
             },
             ReadBase::Root { root, path, .. } => {
@@ -560,7 +564,10 @@ impl State<'_> {
                         Step::Index(index)
                     }
                 }
-                ReadStep::Referent | ReadStep::WholeSelection => return Ok(None),
+                // The whole selection is the value it selects [MSR-3],
+                // whatever its type.
+                ReadStep::WholeSelection => continue,
+                ReadStep::Referent => return Ok(None),
             };
             at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);
@@ -613,7 +620,7 @@ impl State<'_> {
     /// [`super::facts::ClauseRoot`] says, a leading `^` selecting a reference
     /// parameter's referent; a row's application at its operands' values; and every
     /// other root as [`Self::read_binding`] reads it at `at`. A bound
-    /// variable names no value here.
+    /// variable names no value here, in an operand neither.
     pub(crate) fn clause_read(
         &mut self,
         at: Point,
@@ -621,14 +628,16 @@ impl State<'_> {
         read: &Read,
         subscripts: &[ValueId],
     ) -> Result<Option<ValueId>, StateFailure> {
-        self.clause_read_in(at, roots, read, subscripts, &mut Evaluated::new())
+        self.clause_read_in(at, roots, &[], read, subscripts, &mut Evaluated::new())
     }
 
-    /// [`Self::clause_read`], within the resolution that has `evaluated`.
+    /// [`Self::clause_read`], within the resolution that has `evaluated`, a
+    /// bound variable in an operand being its value in `bound`.
     fn clause_read_in(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
+        bound: &[ValueId],
         read: &Read,
         subscripts: &[ValueId],
         evaluated: &mut Evaluated,
@@ -642,15 +651,14 @@ impl State<'_> {
         match &read.root {
             Root::Bound(_) => Ok(None),
             Root::Apply(application) => {
-                let key = (application.address(), Below::State);
+                let key = (application.address(), Below::of(bound));
                 let applied = match evaluated.get(&key) {
                     Some(value) => *value,
                     None => {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
-                            let ty = operations::operand_type(&application.row, position);
-                            let Some(value) =
-                                self.clause_linear(at, roots, &[], operand, SumOf::Operand(ty), evaluated)?
+                            let of = operations::operand_of(&application.row, position);
+                            let Some(value) = self.clause_linear(at, roots, bound, operand, of, evaluated)?
                             else {
                                 return Ok(None);
                             };
@@ -717,7 +725,7 @@ impl State<'_> {
     }
 
     /// [`Self::clause_value`], within the resolution that has `evaluated`.
-    fn clause_value_in(
+    pub(crate) fn clause_value_in(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
@@ -741,7 +749,7 @@ impl State<'_> {
                 subscripts.push(index);
             }
         }
-        self.clause_read_in(at, roots, read, &subscripts, evaluated)
+        self.clause_read_in(at, roots, bound, read, &subscripts, evaluated)
     }
 
     /// What an affine sum of a range clause's reads is at the values `bound`
@@ -776,15 +784,16 @@ impl State<'_> {
         linear: &Linear<Read>,
         ty: Option<IntegerType>,
     ) -> Result<Option<ValueId>, StateFailure> {
-        self.linear_in(point, linear, ty, &mut Evaluated::new())
+        self.linear_in(point, linear, SumOf::Operand(ty), &mut Evaluated::new())
     }
 
-    /// [`Self::linear_value`], within the resolution that has `evaluated`.
+    /// The value of an affine sum of reads at `point`, as [`Self::sum_of`]
+    /// gives one, within the resolution that has `evaluated`.
     fn linear_in(
         &mut self,
         point: Point,
         linear: &Linear<Read>,
-        ty: Option<IntegerType>,
+        of: SumOf,
         evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
@@ -796,7 +805,7 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.sum_of(&terms, &linear.constant, SumOf::Operand(ty))
+        self.sum_of(&terms, &linear.constant, of)
     }
 
     /// The value of `terms + constant` as what `of` says it is. A subscript

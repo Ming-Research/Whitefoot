@@ -8,11 +8,17 @@
 //! state, a result ordinal, or a construction's field operands.
 
 use std::collections::HashMap;
+use std::sync::PoisonError;
 
+use super::super::analysis_form::self_call::{self, ContractInputs};
+use super::super::kernel::derive::Outcome;
+use super::super::kernel::derive::instances::Ceiling;
+use super::super::kernel::invariant::constant::{self, Constructed, Found, Owing, Part};
+use super::super::kernel::state::Types;
 use super::super::kernel::certificate::recording::{self as certificate_recording, TypeInvariantName};
 use super::super::kernel::relation::Selected;
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, Shadow, recorded};
+use super::relation_shadow::{Decided, Judged, RelationSite, Shadow, recorded};
 use super::requires::{ClauseKind, ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
 use crate::semantic::goal::{
@@ -84,7 +90,7 @@ impl<'unit> Checker<'_, 'unit> {
                 );
             }
             if tree.has_fixed(template.node, FixedTerminal::Opaque)? {
-                return self.types.declarations.issue_node(
+                let refused = self.types.declarations.issue_node(
                     SemanticRule::Type11,
                     first,
                     SemanticIssueKind::InvalidTypeInvariant {
@@ -92,6 +98,7 @@ impl<'unit> Checker<'_, 'unit> {
                         mechanical_fix: TYPE11_DROP_OPAQUE,
                     },
                 );
+                return self.types.declarations.formed(refused, 4);
             }
             for field in tree.children_with(template.node, Production::Field)? {
                 if tree.has_fixed(field, FixedTerminal::Public)?
@@ -103,7 +110,7 @@ impl<'unit> Checker<'_, 'unit> {
                         .tree
                         .direct_token_with(field, crate::TerminalPredicate::Identifier)?
                         .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-                    return self.types.declarations.issue_node(
+                    let refused = self.types.declarations.issue_node(
                         SemanticRule::Type11,
                         field,
                         SemanticIssueKind::TypeInvariantWritableField {
@@ -114,6 +121,7 @@ impl<'unit> Checker<'_, 'unit> {
                             mechanical_fix: super::repairs::INVARIANT_FIELD_READONLY,
                         },
                     );
+                    return self.types.declarations.formed(refused, 4);
                 }
             }
             if generic {
@@ -126,7 +134,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let mut names = Vec::with_capacity(invariants.len());
             let mut formed = Vec::with_capacity(invariants.len());
-            for invariant in invariants {
+            for &invariant in &invariants {
                 let range = self
                     .types
                     .declarations
@@ -151,6 +159,11 @@ impl<'unit> Checker<'_, 'unit> {
                     certificate_recording::record_type_invariant(named);
                 }
                 let shadow = self.shadow_type_invariant(check_context, invariant, range, nominal);
+                // [REL-1, REL-2] the draft's relations are wider than the
+                // active ones: one that it forms and the active formation
+                // refuses or stops at has no active template, and the new
+                // checker alone judges it, from the unit's contract table.
+                let judged = Judged { check_context, bindings: None, node: invariant, postcondition: None };
                 if let Some(range) = range {
                     let formed = self.form_range_type_invariant(
                         check_context,
@@ -159,12 +172,13 @@ impl<'unit> Checker<'_, 'unit> {
                         range,
                         nominal,
                     );
-                    let clause = recorded(shadow, formed)?;
-                    self.types
-                        .range_type_invariants
-                        .entry(nominal)
-                        .or_default()
-                        .push(clause);
+                    if let Some(clause) = self.invariant_outcome(template.declaration, judged, shadow, formed)? {
+                        self.types
+                            .range_type_invariants
+                            .entry(nominal)
+                            .or_default()
+                            .push(clause);
+                    }
                     continue;
                 }
                 let template_invariant = self.form_type_invariant(
@@ -174,16 +188,7 @@ impl<'unit> Checker<'_, 'unit> {
                     name,
                     nominal,
                 );
-                // [REL-1, REL-2] the draft's relations are wider than the
-                // active TYPE-11 comparison: one of those it forms and TYPE-11
-                // refuses has no active template, and the new checker alone
-                // judges it.
-                let wider = self.types.declarations.rule_set() == crate::RuleSet::Draft
-                    && shadow.as_ref().is_some_and(Shadow::formed);
-                match recorded(shadow, template_invariant) {
-                    Err(CheckStop::Issue(issue)) if wider && issue.rule == SemanticRule::Type11 => {}
-                    template => formed.push(template?),
-                }
+                formed.extend(self.invariant_outcome(template.declaration, judged, shadow, template_invariant)?);
             }
             if !formed.is_empty()
                 && let Some(record) = self.types.nominals.get_mut(nominal.0 as usize)
@@ -191,8 +196,36 @@ impl<'unit> Checker<'_, 'unit> {
                 record.type_invariant = true;
             }
             self.types.type_invariants.insert(nominal, formed);
+            self.types.judge_invariant_reads(template.node, &invariants, nominal)?;
         }
         Ok(())
+    }
+
+    /// [`Checker::decided`] for an invariant of the struct `declaration`,
+    /// each field it selects judged first where the new checker decides it:
+    /// `None` there.
+    fn invariant_outcome<T>(
+        &mut self,
+        declaration: DeclarationId,
+        judged: Judged<'_>,
+        shadow: Option<Shadow>,
+        active: Result<T, CheckStop>,
+    ) -> Result<Option<T>, CheckStop> {
+        let check_context = CheckContext {
+            writing_module: self
+                .types
+                .declarations
+                .resolved
+                .declaration(declaration)
+                .and_then(crate::DeclarationRecord::module),
+            ..*judged.check_context
+        };
+        let judged = Judged { check_context: &check_context, ..judged };
+        match self.decided(judged, shadow, active)? {
+            Decided::Active(value) => Ok(Some(value)),
+            Decided::Moves(_) => Ok(None),
+            Decided::Inactive(stop) => Err(stop),
+        }
     }
 
     /// The name `invariant` declares, whose range clause is `range`.
@@ -209,14 +242,15 @@ impl<'unit> Checker<'_, 'unit> {
     /// [TYPE-11] the rejection of `invariant`, whose name an earlier one of
     /// its struct has.
     fn repeated_type_invariant_name<T>(&self, invariant: NodeId) -> Result<T, CheckStop> {
-        self.types.declarations.issue_node(
+        let refused = self.types.declarations.issue_node(
             SemanticRule::Type11,
             invariant,
             SemanticIssueKind::InvalidTypeInvariant {
                 reason: "another type invariant of its struct has its name",
                 mechanical_fix: TYPE11_RENAME_THE_INVARIANT,
             },
-        )
+        );
+        self.types.declarations.formed(refused, 4)
     }
 
     /// The new formation of `invariant` over a value of `nominal` [REL-3],
@@ -273,7 +307,8 @@ impl<'unit> Checker<'_, 'unit> {
     /// the unit's contract table, which is filled before any function's
     /// sources are formed. The struct's own symbolic instance is among them,
     /// so a form refused there is rejected whatever instances the unit has; one
-    /// refused at a concrete instance is inactive there [REL-3].
+    /// refused at a concrete instance is inactive there [REL-3]. What the
+    /// active ones read is judged at each instance.
     pub(super) fn form_generic_invariants(&self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
         if self.types.declarations.rule_set() != crate::RuleSet::Draft {
             return Ok(());
@@ -299,8 +334,10 @@ impl<'unit> Checker<'_, 'unit> {
                         node: tree.path(invariant)?.clone(),
                     });
                     let shadow = self.shadow_type_invariant(check_context, invariant, range, nominal);
+                    self.judge_invariant_access(check_context, template.declaration, invariant, shadow.as_ref())?;
                     recorded(shadow, Ok(()))?;
                 }
+                self.types.judge_invariant_reads(template.node, &invariants, nominal)?;
             }
         }
         Ok(())
@@ -362,7 +399,7 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .declarations
             .tree
-            .first_child_with(invariant, Production::ClauseExpr)?
+            .relation(invariant)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         self.types.declarations.validate_clause_condition(
             ClauseKind::Requires,
@@ -797,11 +834,13 @@ impl<'unit> Checker<'_, 'unit> {
 impl Checker<'_, '_> {
     /// [TYPE-11] each struct construction a `const` initializer writes owes
     /// its struct's type invariants over the written field values, which
-    /// decide it exactly, and forms a value whose type is within the carrying
+    /// decide it exactly. Under the draft's rules the new checker judges each
+    /// over the constructed value [REL-3], whose type is within the carrying
     /// limit [INV-2]. Judged once the invariants are formed, since an
     /// invariant may name a constant.
     pub(super) fn judge_constant_invariants(&self, items: &[NodeId]) -> Result<(), CheckStop> {
-        if self.types.type_invariants.is_empty() && self.types.declarations.rule_set() == crate::RuleSet::Active {
+        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
+        if self.types.type_invariants.is_empty() && !draft {
             return Ok(());
         }
         for node in self.types.declarations.constant_order(items)? {
@@ -824,7 +863,11 @@ impl Checker<'_, '_> {
                 .tree
                 .first_child_with(node, Production::Cvalue)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            self.judge_constant_value(value_node, &constant.value)?;
+            if draft {
+                self.types.judge_constructions(value_node, constant)?;
+            } else {
+                self.judge_constant_value(value_node, &constant.value)?;
+            }
         }
         Ok(())
     }
@@ -859,7 +902,6 @@ impl Checker<'_, '_> {
         for (child, child_value) in nested.iter().zip(nested_values) {
             self.judge_constant_value(*child, child_value)?;
         }
-        self.types.judge_constant_limit(node, value.ty())?;
         let CheckedValue::Struct {
             ty: CheckedType::Nominal(nominal),
             ..
@@ -867,9 +909,6 @@ impl Checker<'_, '_> {
         else {
             return Ok(());
         };
-        if self.unformed_type_invariant(*nominal)? {
-            return self.types.declarations.unsupported(crate::UnsupportedSemanticFeature::UnjudgedConstantInvariant, node);
-        }
         for clause in self
             .types
             .range_type_invariants
@@ -929,7 +968,7 @@ impl Checker<'_, '_> {
                         .node_with_path(&invariant.clause)
                         .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     let expression = tree
-                        .first_child_with(clause, Production::ClauseExpr)?
+                        .relation(clause)?
                         .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
                     tree.source_spelling(expression)?
                 }
@@ -950,26 +989,6 @@ impl Checker<'_, '_> {
             );
         }
         Ok(())
-    }
-
-    /// Whether the struct `nominal` declares an invariant with no active
-    /// template, one of a generic struct or of a relation wider than TYPE-11's
-    /// comparison, that is active at this instance [REL-3]. Only the new checker
-    /// judges it, and it judges no constant.
-    fn unformed_type_invariant(&self, nominal: NominalId) -> Result<bool, CheckStop> {
-        let template = self
-            .types
-            .source_nominal_instances
-            .get(nominal.0 as usize)
-            .and_then(Option::as_ref)
-            .and_then(|(template, _)| self.types.nominal_templates.get(*template));
-        let Some(template) = template else {
-            return Ok(false);
-        };
-        let declared = self.types.declarations.tree.children_with(template.node, Production::TypeInvariant)?.len();
-        let formed = self.types.type_invariants.get(&nominal).map_or(0, Vec::len)
-            + self.types.range_type_invariants.get(&nominal).map_or(0, Vec::len);
-        Ok(formed + self.inactive_invariants(nominal) < declared)
     }
 
     /// One relation datum's mathematical value over a constant struct value
@@ -1014,6 +1033,126 @@ impl Checker<'_, '_> {
     }
 }
 
+impl TypeContext<'_> {
+    /// [REL-3, INV-2] what the constructions `constant`'s declaration writes at
+    /// `node`, its `cvalue`, owe under the draft's rules, nested ones first. A
+    /// `cvalue` that names another constant writes none: that constant's
+    /// declaration judged its own.
+    fn judge_constructions(&self, node: NodeId, constant: &CheckedConstant) -> Result<(), CheckStop> {
+        let mut constructions = Vec::new();
+        // A limit is met after what the constructions before it owe.
+        let limited = self.constructions(node, &constant.value, &mut Vec::new(), &mut constructions);
+        let (nodes, constructed): (Vec<_>, Vec<_>) = constructions.into_iter().unzip();
+        if !constructed.is_empty() {
+            self.judge_constructed(node, constant.declaration, &nodes, &constructed)?;
+        }
+        limited
+    }
+
+    /// Lists each construction of a struct's value written at or below `node`,
+    /// where `path` leads from the constant's value to `value`.
+    fn constructions(
+        &self,
+        node: NodeId,
+        value: &CheckedValue,
+        path: &mut Vec<Part>,
+        listed: &mut Vec<(NodeId, Constructed)>,
+    ) -> Result<(), CheckStop> {
+        let written = self.declarations.tree.children_with(node, Production::Cvalue)?;
+        let (values, selects) = match value {
+            CheckedValue::Struct { fields, .. } => (fields, None),
+            CheckedValue::Array { elements, .. } => (elements, None),
+            CheckedValue::Enum { variant, fields, .. } => (fields, Some(*variant)),
+            _ => return Ok(()),
+        };
+        let part = |ordinal: u32| match (value, selects) {
+            (_, Some(variant)) => Part::Payload { variant, field: ordinal },
+            (CheckedValue::Array { .. }, None) => Part::Element(u64::from(ordinal)),
+            _ => Part::Field(ordinal),
+        };
+        if written.len() != values.len() {
+            return Ok(());
+        }
+        for (ordinal, (child, value)) in (0..).zip(written.iter().zip(values)) {
+            path.push(part(ordinal));
+            self.constructions(*child, value, path, listed)?;
+            path.pop();
+        }
+        self.judge_constant_limit(node, value.ty())?;
+        if let CheckedValue::Struct { ty: CheckedType::Nominal(nominal), .. } = value {
+            let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+            if contracts.invariants(*nominal).iter().any(|invariant| !invariant.inactive) {
+                listed.push((node, Constructed { path: path.clone(), nominal: *nominal }));
+            }
+        }
+        Ok(())
+    }
+
+    /// Judges the invariants `constructed` owe, each written at its node of
+    /// `nodes`, by the one derivation [DER-1].
+    fn judge_constructed(
+        &self,
+        node: NodeId,
+        declaration: DeclarationId,
+        nodes: &[NodeId],
+        constructed: &[Constructed],
+    ) -> Result<(), CheckStop> {
+        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        let callees = self_call::alone();
+        let form = self_call::empty_form(
+            declaration,
+            self.declarations.tree.path(node)?,
+            &ContractInputs {
+                callees: &callees,
+                contracts: &contracts,
+                constants: &self.checked_constants,
+                nominals: &self.nominals,
+                elements: &self.elements,
+                derived_consts: &self.derived_consts,
+                supplied: &|_: FunctionId| false,
+            },
+        )?;
+        let types = Types {
+            nominals: &self.nominals,
+            elements: &self.elements,
+            derived_consts: &self.derived_consts,
+            constants: &self.checked_constants,
+        };
+        let judged = constant::judge((&form, self_call::ALONE, &callees), &contracts, types, declaration, constructed);
+        let Ok(owing) = judged else {
+            return self.declarations.unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause, node);
+        };
+        let Some(Owing { constructed, invariant, found }) = owing else {
+            return Ok(());
+        };
+        let at = *nodes.get(constructed).ok_or(SemanticCompilerFailure::ObligationContract)?;
+        let disposition = match found {
+            Found::Not(Outcome::Refuted) => crate::DerivedDisposition::Refuted,
+            Found::Not(Outcome::OverCeiling(Ceiling::Atoms)) => crate::DerivedDisposition::OverAtoms,
+            Found::Not(Outcome::OverCeiling(Ceiling::Instances)) => crate::DerivedDisposition::OverInstances,
+            Found::Not(Outcome::Open { .. } | Outcome::Proved) => crate::DerivedDisposition::Unproved,
+            Found::Unformed => return self.declarations.unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause, at),
+        };
+        let instance = constant::instance(&invariant, &self.declarations.tree.source_spelling(at)?);
+        self.declarations.issue_node(
+            SemanticRule::Rel6,
+            at,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::TypeInvariant,
+                clause: self.declarations.node_location(&invariant.node)?,
+                atom: instance.clone(),
+                disposition,
+                mechanical_fix: if disposition == crate::DerivedDisposition::Refuted {
+                    super::repairs::constant_construction_invariant(&instance)
+                } else {
+                    super::repairs::unproved_constant_invariant(&instance)
+                },
+                instance,
+            },
+        )
+    }
+}
+
 /// The field a projection of struct-field steps reaches in a constant value.
 fn constant_projection<'value>(
     value: &'value CheckedValue,
@@ -1051,15 +1190,16 @@ impl TypeContext<'_> {
         invariant: NodeId,
         expanded: ExpandedClauseExpression,
     ) -> Result<RelationTemplate, CheckStop> {
-        let invalid = |reason, mechanical_fix| {
-            self.declarations.issue_node(
+        let invalid = |condition, reason, mechanical_fix| {
+            let refused = self.declarations.issue_node(
                 SemanticRule::Type11,
                 invariant,
                 SemanticIssueKind::InvalidTypeInvariant {
                     reason,
                     mechanical_fix,
                 },
-            )
+            );
+            self.declarations.formed(refused, condition)
         };
         let ExpandedClauseExpression::Operation {
             row:
@@ -1072,18 +1212,21 @@ impl TypeContext<'_> {
         } = expanded
         else {
             return invalid(
+                1,
                 "its relation is not one comparison between two sides",
                 TYPE11_STATE_ONE_COMPARISON,
             );
         };
         let Some(normalized) = super::ensures::normalized_relation(operation) else {
             return invalid(
+                1,
                 "its relation is not one comparison between two sides",
                 TYPE11_STATE_ONE_COMPARISON,
             );
         };
         let [left, right] = arguments.as_slice() else {
             return invalid(
+                1,
                 "its relation is not one comparison between two sides",
                 TYPE11_STATE_ONE_COMPARISON,
             );
@@ -1093,18 +1236,21 @@ impl TypeContext<'_> {
             Checker::postcondition_relation_term(right, operand_type),
         ) else {
             return invalid(
+                1,
                 "a side is not one datum displaced by a constant",
                 TYPE11_ONE_DATUM_A_SIDE,
             );
         };
         if left.parameter.is_some() || right.parameter.is_some() {
             return invalid(
+                1,
                 "a side is not one datum displaced by a constant",
                 TYPE11_ONE_DATUM_A_SIDE,
             );
         }
         if !left.datum.is_exit_state() && !right.datum.is_exit_state() {
             return invalid(
+                4,
                 "no side names a field or measure of its binder",
                 TYPE11_NAME_THE_BINDER,
             );

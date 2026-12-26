@@ -57,6 +57,7 @@ fn write(value: u32, content: u32) -> IrInstruction {
         displaces_live_value: false,
         releases_displaced_storage: false,
         atomic_read_out: false,
+        written_places: crate::semantic::CheckedPlaces::default(),
     })
 }
 

@@ -163,7 +163,7 @@ def stateWrittenWhole (answered kept : Bool) : Lowered := {
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
         nd [.init "n" (.leaf (lit (u 0)))] [2],
-        nd [.call 1 [.ref (B "h"), .ref (B "n")] [] none false] [3],
+        nd [.call 1 [.ref (B "h"), .ref (B "n")] [] [] false] [3],
         nd [.scopeExit [["h", "n"]]] [4],
         nd [retStatus 0] []] },
     { params := [("p", "Shared<Outer>", .ref), ("q", "u64", .ref)],
@@ -172,7 +172,7 @@ def stateWrittenWhole (answered kept : Bool) : Lowered := {
         nd [.atomicBegin "v" (via "p") []] [1],
         nd ((if kept then [.formRef "r" (via "v" [.field 1])] else []) ++
           [.assign (via "v") (.leaf (lit (strct [strct [u 3], u 4]))), .scopeExit []]) [2],
-        nd (if kept then [.read (via "r")] else [.call 2 [.ref (via "q")] [] none false]) [3],
+        nd (if kept then [.read (via "r")] else [.call 2 [.ref (via "q")] [] [] false]) [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v", "r"]]] [5],
         nd [retUnit] []] },

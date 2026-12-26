@@ -37,8 +37,18 @@ structure SPt where
   tag : String := ""
   deriving DecidableEq, Repr, Hashable
 
-/-- The machine point of the symbolic code at a point of the rows. -/
-def SPt.of (pt : SourcePt) : SPt := { fn := pt.fn, pos := pt.pos, phase := pt.phase }
+/-- The point of the symbolic code at a point of the rows. An overlap member is
+its statement: at its entry the statement's point, and at its return the point
+after the statement's call, which is the call of its one edge
+(`SymEdge.callPoint`). -/
+def SPt.of (pt : SourcePt) : SPt :=
+  { fn := pt.fn, pos := pt.pos, phase := if pt.caller.isSome && pt.phase == memberReturnPhase then 0 else pt.phase,
+    tag := if pt.caller.isSome && pt.phase == memberReturnPhase then "call 0" else "" }
+
+/-- A point that is no member's is its own. -/
+theorem SPt.of_plain {pt : SourcePt} (h : pt.caller = none) :
+    SPt.of pt = { fn := pt.fn, pos := pt.pos, phase := pt.phase } := by
+  simp [SPt.of, h]
 
 /-- The point after an edge's call, from which the edge's walk goes on. -/
 def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }
@@ -68,19 +78,25 @@ def passChain {σ : StateSetting} (f : SourceFn) (inv : SPos → Option LocalInv
     | none => passChain f inv base label start rest (j + 1) pts
 
 /-- A state in which a relation is read before it enters a state: the point
-before it with the acts that reach it, and the relations read. The machine
+before it with the acts that reach it, the relations read, and the steps of a
+local invariant's certificate, which are judged in the same state [PRF-1], or
+at a counted loop's header those of its separation certificate [PAR-3]. A
+step's reads are made for chapter 7 alone (`InvariantReadsListed`): no state
+keeps what a step states. The machine
 passes an invariant statement or a loop's header without stopping, so the
 reads are made in the state at the end of the edge that reaches it. -/
 structure ReadSite (σ : StateSetting) where
   input : SPt × List (Act σ)
   clauses : List Stated
+  steps : List ProofUse := []
 
 /-- The local invariants among a chain's points, each read in the state
 before it. -/
 def localReads {σ : StateSetting} (pts : List (SPt × Into σ SPt)) : List (ReadSite σ) :=
   pts.filterMap fun (_, into) =>
     match into with
-    | .invariant p acts inv _ => some { input := (p, acts), clauses := [.rel inv.rel] }
+    | .invariant p acts inv _ =>
+      some { input := (p, acts), clauses := [.rel inv.rel], steps := inv.certificate.getD [] }
     | _ => none
 
 /-- A header supplies a version for each written root whose binding it does
@@ -112,7 +128,8 @@ operands give. These include object handles, starting calls' results at their
 joins, atomic statements' states, header versions and counted binders. A
 header's summaries are named by the header, its entering input and the input
 the edge brings (`passes`), whose own references give their values. `reads`
-covers local invariants up to the header and the header's own batch. `afterHeader` covers
+covers local invariants up to the header and the header's own batch, the steps
+of its loop's separation certificate with it. `afterHeader` covers
 the local invariants that follow it. -/
 structure Arrive (σ : StateSetting) where
   src : SourcePt
@@ -139,11 +156,15 @@ structure Arrive (σ : StateSetting) where
   reads : List (ReadSite σ) := []
   afterHeader : List (ReadSite σ) := []
 
+-- spec PRF-1 653094dd6b4bb89c
 /-- The arrival with the header it passes: the header's relations read in
 the state at the end of the incoming edge, before the header's own values
 change, and the local invariants after the header. A counted loop's
-invariants read its binder there as the incoming edge leaves it. -/
-def Arrive.withHeader {σ : StateSetting} (a : Arrive σ) (last : SPt × List (Act σ)) :
+invariants read its binder there as the incoming edge leaves it. `steps` are
+those of the loop's separation certificate. PRF-1 judges them for any two
+iterations, so they are read with the invariants, on the edge that enters the
+loop and on each that goes round to it. -/
+def Arrive.withHeader {σ : StateSetting} (a : Arrive σ) (last : SPt × List (Act σ)) (steps : List ProofUse) :
     Option ((HeaderInfo × (SPt × List (Act σ))) × List (ReadSite σ)) → Arrive σ
   | none => a
   | some ((h, entering), rest) =>
@@ -151,7 +172,7 @@ def Arrive.withHeader {σ : StateSetting} (a : Arrive σ) (last : SPt × List (A
       owns := a.owns ++ h.owns
       headerStart := some a.owns.length
       passes := some (h, entering, last)
-      reads := a.reads ++ [{ input := last, clauses := h.stated }]
+      reads := a.reads ++ [{ input := last, clauses := h.stated, steps }]
       afterHeader := rest }
 
 /-- How an arrival over the edge sets the valuation, but for what it reads and
@@ -262,7 +283,7 @@ def forkOf (prm : RowParams) (src : Source) (f : SourceFn) (srcs : List SourcePt
     let phase := match stmtAt f.body pos with
       | some s0 =>
         let s := s0.stmt
-        if (testKind? s).isSome then testPhase prm src (scopeAt f pos) s else 0
+        if (testKind? s).isSome then testPhase prm src f.name (scopeAt f pos) s else 0
       | none => 0
     some { fn := f.name, pos, phase }
 
@@ -443,6 +464,11 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
     else none
   | none => none
 
+/-- The steps of the separation certificate of the loop `q` whose header a chain
+ends at, where there is one and it has a certificate [PAR-3]. -/
+def separationSteps {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : Option SPos) : List ProofUse :=
+  ((q.bind (sp.separation f)).map (·.steps)).getD []
+
 /-- The parts of one function's symbolic code. -/
 structure FnCode (σ : StateSetting) where
   table : List (SPt × Into σ SPt) := []
@@ -587,7 +613,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let arrives : List ((SourcePt × SourcePt) × Arrive σ) := chains.map fun (e, vs, last, hdr) =>
       let hr := hdr.bind fun (q, _) => headers.lookup q
       let a : Arrive σ := { e.arrive (joinOf e) with reads := localReads vs }
-      ((e.src, e.dst), a.withHeader last hr)
+      ((e.src, e.dst), a.withHeader last (separationSteps sp f (hdr.map (·.1))) hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     let exits := (ending.filter fun e => live.contains e.src).filterMap SymEdge.exitPoints
     { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1) ++ exits.flatMap (·.1),
@@ -629,7 +655,6 @@ instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where
   into c q := ((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])
   order c := c.order
   nextInputs c q := (c.nexts.lookup q).getD []
-  formed _ _ := none
 
 namespace FnCode
 

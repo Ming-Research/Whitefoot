@@ -1,0 +1,255 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsToward
+import Whitefoot.DescribeProof.RootTypes.Arrive
+import Whitefoot.DescribeProof.RootTypes.Placed
+import Whitefoot.DescribeProof.RootTypes.Rowed
+import Whitefoot.SourceRootTypes
+
+/-!
+# The roots of a state have the source's types (#2031)
+
+What each edge of a function does to the types of the roots (`walk_ok`) is
+what the walk over the function's code asks (`WalkOk`). So each state of the
+code of an accepted program, and each on the way through the acts of an edge,
+has the types its point wants (`Coded`), which are the source's
+(`sourceRootsTyped`). Each root of such a state is one the source or the
+machine names (`roots_named`).
+-/
+
+namespace Kernel.DescribeProof.RootTypes
+
+open StateProof StateProof.Growing StateProof.ValueActs
+open StateProof.Extend hiding Plain
+open _root_.Kernel.DescribeProof.Formed (liveEdges exitEdges live_edge exit_edge fnPoints edge_at symEdges_fine
+  buildFn_table same_of_nodup_map tagClass_empty)
+
+variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+  {bound : List (String × Owned)} {f : SourceFn}
+  {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ}
+  {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+
+/-! ## The edges of a function -/
+
+theorem at_position {e : SymEdge σ} (h : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f)) :
+    e.src.pos ∈ fnPositions f := by
+  obtain ⟨pt, mem, he⟩ := List.mem_flatMap.1 h
+  have same : e.src = pt := ((symEdges_fine (f := f) (pt := pt) prm sp src).2.1 e he).1
+  obtain ⟨pos, here, at_⟩ := List.mem_flatMap.1 mem
+  obtain ⟨phase, _, at_⟩ := List.mem_map.1 at_
+  rw [same, ← at_]
+  exact here
+
+theorem source_same {a b : SourcePt} (h1 : a.fn = b.fn) (h2 : a.pos = b.pos) (h3 : a.phase = b.phase)
+    (h4 : a.caller = b.caller) : a = b := by
+  obtain ⟨_, _, _, _⟩ := a
+  obtain ⟨_, _, _, _⟩ := b
+  cases h1
+  cases h2
+  cases h3
+  cases h4
+  rfl
+
+/-- No slot leaves at a statement's first row. -/
+theorem leaving_first (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) :
+    leavingSlots prm src f pos 0 = false := by
+  unfold leavingSlots
+  cases stmtAt f.body pos with
+  | none => rfl
+  | some s0 =>
+    rw [Option.bind_some]
+    cases h : listStage? prm src f.name s0.stmt 0 with
+    | none => rfl
+    | some x =>
+      have first := (stage_return h).2.2 rfl
+      show (false || x.2.2) = false
+      rw [first] <;> rfl
+
+/-- The sources of edges that go to phase 1 of a statement that takes a call's
+result there are one point. -/
+theorem one_source (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {e e' : SymEdge σ}
+    (he : e ∈ liveEdges prm sp src f) (he' : e' ∈ liveEdges prm sp src f) (same : e.dst = e'.dst)
+    (one : e.dst.phase = 1) {s0 : Tree} (hs : stmtAt f.body e.dst.pos = some s0)
+    (taking : Taking (rowStmt f e.dst.pos s0)) : e.src = e'.src := by
+  obtain ⟨mem, none_⟩ := live_edge he
+  obtain ⟨mem', none'⟩ := live_edge he'
+  obtain ⟨at_, fn, caller, _⟩ := edge_at prm sp src f mem
+  obtain ⟨at', fn', caller', _⟩ := edge_at prm sp src f mem'
+  obtain ⟨⟨here, first⟩, _⟩ := takes_back reads hf at_ none_ one hs taking
+  rw [same] at one hs taking
+  obtain ⟨⟨here', first'⟩, _⟩ := takes_back reads hf at' none' one hs taking
+  have pos : e.src.pos = e'.src.pos := by rw [← here, ← here', same]
+  exact source_same (fn.trans fn'.symm) pos (by rw [first, first', pos]) (caller.trans caller'.symm)
+
+/-! ## What each edge does -/
+
+/-- What the edges of a function do to the types of its roots. -/
+theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) (entry : sp.entry f = some sig) (formed : sig.formed = true)
+    (counts : AllCount f settled) :
+    WalkOk prm sp src f settled sig c derives (Want prm sp src f) (Clean prm sp src f) (Reached prm sp src f)
+      (fun e => goneAt prm src f e.src.pos e.src.phase) := by
+  have second : ∀ e ∈ liveEdges prm sp src f, leavingSlots prm src f e.dst.pos e.dst.phase = true →
+      ∀ m ∈ heldMoves prm src f e.dst.pos e.dst.phase, MovesParts σ prm src f e.dst.pos m := fun e he leaves => by
+    obtain ⟨mem, none_⟩ := live_edge he
+    exact ((symEdges_land prm sp src e (edge_at prm sp src f mem).1 none_).second leaves).2
+  have row : ∀ e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f), ∀ st,
+      At (Want prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st →
+      RowGood (Want prm sp src f e.src.pos e.src.phase) (goneAt prm src f e.src.pos e.src.phase) st e :=
+    fun e mem st h => row_good reads laws hf map (at_position mem) h.wf h.typed h.res e (edge_at prm sp src f mem).1
+  refine { cleanWant := fun pos phase r ty h => h.want pos phase
+           stable := fun _ _ => reached_stable
+           entry := fun r ty h => want_entry reads laws hf entry formed h
+           resFirst := fun st => ?_
+           resHeader := fun e he headed st => ⟨second e he, fun one s0 hs taking => ?_⟩
+           resJoin := fun e he e' he' same apart st => ⟨second e he, fun one s0 hs taking => ?_⟩
+           edge := fun e he st _ h => ?_
+           left := fun e he r ty want off => ?_
+           exit := fun e he st _ h => ⟨fun hf' => ?_, fun c called s => ?_⟩
+           start := fun e he x hx st _ h _ => (row e (live_edge he).1 st h).start x hx
+           binder := fun e he q o b own headed opened counted => ?_ }
+  · rw [entry_phase]
+    exact ⟨fun leaves => absurd ((leaving_first prm src f _).symm.trans leaves) (by decide),
+      fun one => absurd one (by decide)⟩
+  · obtain ⟨mem, none_⟩ := live_edge he
+    obtain ⟨_, passed, _⟩ := takes_back reads hf (edge_at prm sp src f mem).1 none_ one hs taking
+    rw [passed] at headed
+    exact absurd rfl headed
+  · exact absurd (one_source reads hf he he' same one hs taking) apart
+  · obtain ⟨mem, none_⟩ := live_edge he
+    have at_ := (edge_at prm sp src f mem).1
+    have R := row e mem st h
+    refine ⟨fun called => ?_, fun c called _ => R.before c called, fun c called f1 f2 => ?_⟩
+    · obtain ⟨core, rest, acts, plain, all, off⟩ := R.acts called
+      refine ⟨core, rest, acts, plain, fun f1 => ⟨all f1, fun r hr => .inl (off r hr), second e he,
+        fun one s0 hs taking => ?_⟩⟩
+      obtain ⟨_, _, c, call, _⟩ := takes_back reads hf at_ none_ one hs taking
+      cases called.symm.trans call
+    · obtain ⟨core, rest, acts, plain, all, off⟩ := R.after c called f1 f2
+      refine ⟨core, rest, acts, plain, fun f3 => ⟨all f3, fun r hr => .inl (off r hr), second e he,
+        fun one s0 hs taking => ?_⟩⟩
+      obtain ⟨_, _, c', call, name, gives⟩ := takes_back reads hf at_ none_ one hs taking
+      cases called.symm.trans call
+      have w := (call_typed laws h.wf h.typed f1 (R.before c called) f2).1
+      have val := callContinuation_value laws (applyAll_wf laws h.wf f1) f2
+      rw [name] at val
+      exact gives _ ((keeps_acts laws w f3).value val)
+  · rcases want_left want off with clean | ⟨stays, some_⟩
+    · exact .inl clean
+    · obtain ⟨passed, here, slots⟩ := slots_carried (edge_at prm sp src f (live_edge he).1).1 stays some_
+      refine .inr ⟨passed, ?_⟩
+      rw [here]
+      exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots]; exact want.slot s⟩
+  · have R := row e (exit_edge he).1 st h
+    cases called : e.call with
+    | none => exact (R.acts called).wanted hf'
+    | some c => exact R.before c called
+  · have mem := (exit_edge he).1
+    exact (row e mem st h).exit (exit_edge he).2 c called s
+  · obtain ⟨s0, x, hs, is, one, root⟩ := headerInfo_counts counts opened b counted
+    unfold entersOwn at own
+    rw [Bool.and_eq_true] at own
+    have here : e.src.pos = q := eq_of_beq own.1
+    have zero : e.src.phase = 0 := eq_of_beq own.2
+    subst here
+    have B := binder_bound reads hf hs is one zero (edge_at prm sp src f (live_edge he).1).1
+      (fun none_ => by rw [none_] at headed; cases headed)
+    refine ⟨B.1, ⟨[], B.2.1⟩, fun st _ h formed' => ?_⟩
+    rw [root]
+    exact B.typed laws h.wf formed'
+
+theorem entry_formed (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig) :
+    sig.formed = true := by
+  have mem : (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) : SPt × Kernel.Into σ SPt) ∈
+      (buildFn prm sp src f settled).table := by
+    rw [buildFn_table prm sp src f settled entry]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ List.mem_cons_self))))
+  obtain ⟨st, hst⟩ := P.stated _ mem
+  exact (P.came mem hst).1
+
+/-! ## The program's code -/
+
+/-- What an accepted program's code has of a function's roots: the types its
+points want, in the state of each of its rows and in each state on the way
+through a list of acts. -/
+structure Coded (R : Reader) (src : SourceProgram) (f : SourceFn) : Prop where
+  rows : ∀ pt : SourcePt, pt.fn = f.name → ∀ st, stateAt (R.symbolic src) (R.derives src) (SPt.of pt) = some st →
+    pt.caller = none → WF st ∧ Typed (Want (R.params src) (R.stateParams src) (R.source src) f pt.pos pt.phase) st
+  along : ∀ p st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) → p.fn = f.name →
+    acts = pre ++ post → WF (st.applyAll pre) ∧
+      Typed (Want (R.params src) (R.stateParams src) (R.source src) f p.pos p.phase) (st.applyAll pre)
+
+/-- The same of a function's part of the code. -/
+theorem part_coded (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) {f : SourceFn} (hf : f ∈ (R.source src).fns) :
+    (∀ pt : SourcePt, pt.fn = f.name → ∀ st, stateAt (R.symbolic src) (R.derives src) (SPt.of pt) = some st →
+      pt.caller = none → WF st ∧
+        Typed (Want (R.params src) (R.stateParams src) (R.source src) f pt.pos pt.phase) st) ∧
+    ∀ x, PartList R src f x → Fine f (Want (R.params src) (R.stateParams src) (R.source src) f) x := by
+  obtain ⟨settled, sig, entry, counts, P, tables, nexts, starts⟩ := part_placed R src accepts reads laws hf
+  obtain ⟨rootTy, pageTy, map⟩ := map_read reads hf
+  have O := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry (entry_formed P entry) counts
+  obtain ⟨inTable, inNexts, inStarts⟩ := lists_typed laws P entry O
+  refine ⟨fun pt fn st h own => ?_, ?_⟩
+  · rw [SPt.of_plain own] at h
+    have at_ := (base_all laws P entry O _ st h fn).1 (.inl tagClass_empty) st h
+    exact ⟨at_.wf, at_.typed⟩
+  · rintro x (⟨t, ht, hx⟩ | ⟨n, hn, y, hy, rfl⟩ | ⟨s, hs, rfl⟩)
+    · exact inTable t (tables ▸ ht) x hx
+    · exact inNexts n (nexts ▸ hn) y hy
+    · exact inStarts s (starts ▸ hs)
+
+theorem coded (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) {f : SourceFn} (hf : f ∈ (R.source src).fns) : Coded R src f := by
+  refine ⟨(part_coded R src accepts reads laws hf).1, fun p st acts pre post mem fn eq => ?_⟩
+  obtain ⟨g, hg, part⟩ := transfers_parts R src mem
+  obtain ⟨here, along⟩ := (part_coded R src accepts reads laws hg).2 _ part
+  have same : g = f := same_of_nodup_map reads.functionKeys g hg f hf (here.symm.trans fn)
+  subst same
+  exact along st rfl (transfers_formed R src accepts reads p st acts mem) pre post eq
+
+/-- `SourceRootsTyped` holds. -/
+theorem sourceRootsTyped : SourceRootsTyped := by
+  intro R src accepts reads laws f hf rootTy pageTy pages given p st acts pre post mem fn eq
+  obtain ⟨w, typed⟩ := (coded R src accepts reads laws hf).along p st acts pre post mem fn eq
+  exact roots_typed reads hf ⟨pages, given⟩ w typed
+
+/-! ## The names of the roots -/
+
+/-- A root of a state at a point: a binding, a reference's referent, a root the
+machine makes for itself, or the slot of a value a part move holds there. -/
+def Named (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) (r : String) : Prop :=
+  r ∈ bindingRoots f ∨ (∃ b, r = referentName b) ∨ (∃ w ∈ machineWords, ∃ q, r = binderName w q) ∨
+    ∃ m ∈ heldMoves prm src f pos phase, ∃ x ∈ m.held, r = binderName x.1 pos
+
+theorem want_named {pos : SPos} {phase : Nat} {st : State σ} (w : WF st) (typed : Typed (Want prm sp src f pos phase) st) :
+    ∀ r ver, st.rootVer r = some ver → Named prm src f pos phase r := by
+  intro r ver hv
+  obtain ⟨ty, ht⟩ := Writes.version_typed w hv
+  have want := typed r ty (rootTyOf_some hv ht)
+  by_cases slot : Slot r
+  · obtain ⟨m, hm, x, hx, e, _⟩ := want.slot slot
+    exact .inr (.inr (.inr ⟨m, slots_held hm, x, hx, e⟩))
+  · rcases want.kind slot with h | h | h
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr (.inl h))
+
+/-- Each root of the state before a row of an accepted program, and of each
+state on the way through a list of acts, has one of these names. No row makes a
+constant's root. -/
+theorem roots_named (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) {f : SourceFn} (hf : f ∈ (R.source src).fns) :
+    (∀ pt : SourcePt, pt.fn = f.name → pt.caller = none → ∀ st,
+      stateAt (R.symbolic src) (R.derives src) (SPt.of pt) = some st →
+      ∀ r ver, st.rootVer r = some ver → Named (R.params src) (R.source src) f pt.pos pt.phase r) ∧
+    ∀ p st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) → p.fn = f.name →
+      acts = pre ++ post →
+      ∀ r ver, (st.applyAll pre).rootVer r = some ver → Named (R.params src) (R.source src) f p.pos p.phase r := by
+  have C := coded R src accepts reads laws hf
+  refine ⟨fun pt fn own st h => ?_, fun p st acts pre post mem fn eq => ?_⟩
+  · obtain ⟨w, typed⟩ := C.rows pt fn st h own
+    exact want_named w typed
+  · obtain ⟨w, typed⟩ := C.along p st acts pre post mem fn eq
+    exact want_named w typed
+
+end Kernel.DescribeProof.RootTypes

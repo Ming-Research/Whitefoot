@@ -244,7 +244,7 @@ def Control.serialKind {P : Type} : Control P → SerialKind
   | .atomicEnd _ => .rows
   | .host _ _ _ _ _ _ => .rows
   | .input _ _ => .rows
-  | .endExecution _ _ _ => .rows
+  | .endExecution _ _ _ _ => .rows
 
 /-- The kind of a source's next step at `m`, read as `stepStrand` reads it. A
 strand that takes no step is given `rows`. -/

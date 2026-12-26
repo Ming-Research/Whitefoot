@@ -64,10 +64,12 @@ def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
     | .unit, .unit => true
     | w, .array t n => w.arraySlots.any fun ps =>
       ps.length == n && ps.toList.all fun p => p.any (integerTyped t)
-    | w, .named ["[]", e] =>
-      match w, List.lookup e intTyNames with
-      | .agg false 0 ps, some t => ps.toList.all fun p => p.any (integerTyped t)
-      | _, _ => false
+    | w, .named ("[]" :: p) =>
+      match w with
+      | .agg false 0 ps => ps.toList.all fun x => x.any fun x => srcTypedIn d fuel x (namedType p)
+      | _ => false
+    | w, .named ("Array" :: n :: e :: p) => w.arraySlots.any fun ps =>
+      some ps.length == n.toNat? && ps.toList.all fun x => x.any fun x => srcTypedIn d fuel x (namedType (e :: p))
     | .handle _, .named ["Shared", e] => (List.lookup e intTyNames).isSome
     | _, .named ["Shared", _] => false
     | w, .named [n] =>
@@ -84,6 +86,7 @@ def srcTyped (w : Owned) (ty : Whitefoot.Ty) (d : TypeDecls := {}) : Bool := src
 /-- An array's `len` is its length, a constant measure. -/
 def srcMeasureFacts : Whitefoot.Ty → String → Term → Term → List Rel
   | .array _ n, "len", _, res => [.cmp .eq res (.lit 64 false n)]
+  | ty, "len", _, res => ((namedArray ty).map fun (n, _) => Rel.cmp .eq res (.lit 64 false n)).toList
   | _, _, _, _ => []
 
 /-- An operation row's Result value at machine values: the provisional row
@@ -99,7 +102,7 @@ def arrayCells : TypeCells Whitefoot.Ty where
   dropStatus _ := .unavailable
   fields _ := []
   variants _ := []
-  elem ty := (elementTy ty).map Whitefoot.Ty.int
+  elem := elementTy
   window _ := false
   subscript _ := directSubscript
   rangeKind ty := (elementTy ty).map fun _ => .contiguous
@@ -108,6 +111,7 @@ def arrayCells : TypeCells Whitefoot.Ty where
   segmented _ := false
   handle _ := false
   primitive _ := false
+  scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .int .u64
 
@@ -136,6 +140,8 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     partSteps := d.partSteps
     -- The nesting `srcTyped` admits.
     partDepth := 16 }
+
+instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
 
 /-- The setting of the fragment's cases. -/
 abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}
@@ -193,6 +199,20 @@ def localInv (rels : List Written) (pos : SPos) : Option LocalInvariant :=
     | some (.rel r) => some { name := w.name, rel := r, certificate := none }
     | _ => none
 
+/-- A loop's separation certificate, its measures read: its two names and the
+loop's binder are `u64`s, and another name has its type in scope at the loop. -/
+def separationOf (fi : FnInfo) (pos : SPos) (d : TypeDecls) : Option SeparationCertificate := do
+  let s ← stmtAt fi.fn.body pos
+  let c ← RelRead.separation s.stmt
+  let counted := [c.lower, c.higher] ++ bindsIn s.stmt 0
+  let tyOf : String → Option Whitefoot.Ty := fun x =>
+    if counted.contains x then some (Whitefoot.Ty.int .u64) else (fi.scopeTys pos).lookup x
+  let read := Term.measures (fragmentSettingOf d) tyOf
+  return { c with steps := c.steps.map fun
+    | .cmp op a b => .cmp op (read a) (read b)
+    | .named n args => .named n (args.map read)
+    | .scaled m op a b => .scaled m op (read a) (read b) }
+
 /-- What the library's symbolic code reads of a fragment source, each
 function's relations read once: its entry, its declared functions, typing
 by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment's
@@ -221,6 +241,7 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
     localInvariant := fun f pos => localInv (relsOf f) pos,
+    separation := fun f pos => (rels.lookup f.name).bind fun (fi, _) => separationOf fi pos d,
     rowReading := fun st r args =>
       if (rowKeyParts r).1 == "array_filled" then some .always
       else (readOccurrence kernelTy? st r args).map (.occurrence (Inventory.of []) []) }

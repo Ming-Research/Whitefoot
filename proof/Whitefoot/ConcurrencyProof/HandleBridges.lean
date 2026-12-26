@@ -42,7 +42,7 @@ private theorem cells_within {g : Owned → List ObjId} (each : ∀ v, ∀ o ∈
       ∀ o ∈ (match c.2 with
         | .nil => []
         | _ => g (.agg false 1 c.2)), o ∈ s.handles
-  | .nil, _, _, mem => by simp [Sparse.cells] at mem
+  | .nil _, _, _, mem => by simp [Sparse.cells] at mem
   | .cell gap ps tail, start, c, mem => by
     intro o here
     simp only [Sparse.handles, List.mem_append]
@@ -80,8 +80,8 @@ private theorem walk_within (n : Nat) : ∀ (t : Ty) (v : Owned), ∀ o ∈ walk
       | some e =>
         simp only [elem] at mem
         split at mem
-        · simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
-            using keyed_within tc.entryOrder (ih e) _ o mem
+        · simp only [Parts.handles, Owned.handles, List.nil_append, List.mem_append]
+          exact .inl (keyed_within tc.entryOrder (ih e) _ o mem)
         · obtain ⟨i, _, here⟩ := List.mem_flatMap.mp mem
           split at here
           · rename_i w found
@@ -108,11 +108,16 @@ theorem keptRowsMakeNoHandle : KeptRowsMakeNoHandle := by
   have look := strand?_of_nodup (strandIds_nodup reach) mem
   have perm := (keeps m₀ st.id st f fn j s' evs ctl
     ⟨reach, ReadyArrivalsProof.running_of_step step, look, pending, mode, callers, frames⟩ point row).1
-  have same : ctl.handles = ctl.carriedHandles := by
-    cases ctl <;> first
-      | exact absurd carried Bool.false_ne_true
-      | simp [Control.handles, Control.passes, Control.carriedHandles, List.flatMap_map, Held.handleList]
-  rw [same]
-  exact Nat.le_of_eq (perm.count_eq o)
+  -- What a control passes to the host is counted as carried, and `Control.handles` leaves it out.
+  have within : ctl.handles.count o ≤ ctl.carriedHandles.count o := by
+    cases ctl with
+    | overlap | tail => exact absurd carried Bool.false_ne_true
+    | host | endExecution => simp [Control.handles, Control.passes]
+    | _ =>
+      refine Nat.le_of_eq (congrArg (List.count o) ?_)
+      simp [Control.handles, Control.passes, Control.carriedHandles, List.flatMap_map, Held.handleList]
+  have kept := perm.count_eq o
+  rw [List.count_append] at kept ⊢
+  omega
 
 end Kernel

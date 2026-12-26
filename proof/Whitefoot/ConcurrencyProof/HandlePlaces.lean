@@ -32,8 +32,15 @@ theorem owned_path {o : ObjId} : ∀ v : Owned, o ∈ v.handles → ∃ path, v.
     obtain ⟨i, w, part, path, found⟩ := parts_path ps h
     exact ⟨i :: path, by simp only [Owned.at?, part]; exact found⟩
   | .keyed s, h => by
-    obtain ⟨i, w, part, path, found⟩ := sparse_path s h
-    exact ⟨i :: path, by simp only [Owned.at?, part]; exact found⟩
+    obtain ⟨i, ps, stored, j, w, part, path, found⟩ := sparse_path s h
+    have here : s.get i = some (.agg false 1 ps) := by
+      unfold Sparse.get
+      rw [stored]
+      cases ps with
+      | nil => cases part
+      | vacant _ => rfl
+      | full _ _ => rfl
+    exact ⟨i :: j :: path, by simp only [Owned.at?, here, part]; exact found⟩
   | .int _ _ _, h => by simp [Owned.handles] at h
   | .float _ _, h => by simp [Owned.handles] at h
   | .unit, h => by simp [Owned.handles] at h
@@ -51,27 +58,16 @@ theorem parts_path {o : ObjId} : ∀ ps : Parts, o ∈ ps.handles →
       exact ⟨i + 1, w, part, rest⟩
 
 theorem sparse_path {o : ObjId} : ∀ s : Sparse, o ∈ s.handles →
-    ∃ i w, s.get i = some w ∧ ∃ path, w.at? path = some (.handle o)
-  | .nil, h => by simp [Sparse.handles] at h
+    ∃ i ps, s.find? i = some ps ∧ ∃ j w, ps.get? j = some (some w) ∧ ∃ path, w.at? path = some (.handle o)
+  | .nil _, h => by simp [Sparse.handles] at h
   | .cell k ps tail, h => by
     rcases List.mem_append.mp h with h | h
-    · obtain ⟨i, w, part, path, found⟩ := parts_path ps h
-      refine ⟨k, .agg false 1 ps, ?_, i :: path, by simp only [Owned.at?, part]; exact found⟩
-      have here : (Sparse.cell k ps tail).find? k = some ps := by simp [Sparse.find?]
-      unfold Sparse.get
-      rw [here]
-      cases ps with
-      | nil => cases part
-      | vacant _ => rfl
-      | full _ _ => rfl
-    · obtain ⟨i, w, part, rest⟩ := sparse_path tail h
-      refine ⟨i + (k + 1), w, ?_, rest⟩
-      have here : (Sparse.cell k ps tail).find? (i + (k + 1)) = tail.find? i := by
-        simp only [Sparse.find?]
-        rw [ite_eq_right (by omega), ite_eq_right (by omega), Nat.add_sub_cancel]
-      unfold Sparse.get at part ⊢
-      rw [here]
-      exact part
+    · exact ⟨k, ps, by simp [Sparse.find?], parts_path ps h⟩
+    · obtain ⟨i, qs, stored, rest⟩ := sparse_path tail h
+      refine ⟨i + (k + 1), qs, ?_, rest⟩
+      simp only [Sparse.find?]
+      rw [ite_eq_right (by omega), ite_eq_right (by omega), Nat.add_sub_cancel]
+      exact stored
 end
 
 section

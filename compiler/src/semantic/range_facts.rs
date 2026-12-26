@@ -204,11 +204,20 @@ pub(crate) struct CheckedApart {
     pub(crate) uses: Vec<CheckedRangeUse>,
 }
 
-/// The range clauses one counted loop's header carries.
+/// The range clauses one loop's header carries, and its moved invariants.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct CheckedRangeLoop {
     pub(crate) invariants: Vec<CheckedRangeClause>,
+    /// The node of each header invariant the new checker alone judges, a
+    /// range clause or not ([`crate::semantic::model::MovedClause`]).
+    pub(crate) moved: Vec<NodePath>,
     pub(crate) apart: Option<CheckedApart>,
+}
+
+impl CheckedRangeLoop {
+    pub(crate) fn states_something(&self) -> bool {
+        !self.invariants.is_empty() || !self.moved.is_empty() || self.apart.is_some()
+    }
 }
 
 /// One counted loop whose certificate holds [RANGE-5]: every element write

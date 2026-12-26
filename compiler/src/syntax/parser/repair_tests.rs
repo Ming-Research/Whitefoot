@@ -320,7 +320,7 @@ fn a_fixed_word_in_a_name_slot_offers_the_reserved_name_rename() {
         );
         let sentence = issue
             .mechanical_fix
-            .and_then(|fix| fix.sentence(source.as_bytes()))
+            .and_then(|fix| fix.sentence(crate::RuleSet::Active, source.as_bytes()))
             .expect("the rename has words");
         assert!(
             sentence.starts_with(&format!(

@@ -20,15 +20,15 @@ use aggregate::RangeOperand;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
-use crate::syntax::views::PlaceSuffix;
+use crate::syntax::views::{PlaceSuffix, RelationForm};
 use crate::{
     DeclarationClass, DeclarationId, DeclarationRole, LexicalUseRole, Production, ResolvedTarget,
-    SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
+    SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
 };
 
 use super::super::model::{
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, IntegerType,
-    MeasureCell, WindowShape,
+    MeasureCell, MovedClause, WindowShape,
 };
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::super::range_facts::{
@@ -38,7 +38,8 @@ use super::super::range_facts::{
     RangeComparison,
 };
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, recorded_optional};
+use super::ensures::ResultDatum;
+use super::relation_shadow::{Judged, RelationSite, range_formed};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
 /// How a function's type parameters stand in the clauses formed for it
@@ -64,9 +65,6 @@ struct RangeNames {
     binders: HashMap<DeclarationId, u32>,
     /// A certificate's two iterations.
     iterations: HashMap<DeclarationId, u32>,
-    /// Whether the term is formed in a clause's guard or conclusion, and not
-    /// in its ranges or as an argument of a `use` step.
-    in_relation: bool,
     generic: RangeGeneric,
     /// Set when a term's type leaves the clause stating nothing at this
     /// concrete instance.
@@ -123,21 +121,14 @@ impl Checker<'_, '_> {
             .tree
             .children_with(clause, Production::RangeBinder)?
         {
-            let endpoints = self
-                .types
-                .declarations
-                .tree
-                .children_with(binder, Production::Atom)?;
-            let [start, end] = endpoints.as_slice() else {
-                return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-            };
+            let [start, end] = self.types.declarations.tree.range_ends(binder)?;
             // A binder's endpoints see the binders before it and never itself.
             let start = self
-                .range_atom(context, *start, bindings, &names)?
-                .integer(self, *start, &names)?;
+                .range_end(context, start, bindings, &names)?
+                .integer(self, start, &names)?;
             let end = self
-                .range_atom(context, *end, bindings, &names)?
-                .integer(self, *end, &names)?;
+                .range_end(context, end, bindings, &names)?
+                .integer(self, end, &names)?;
             let bound = self
                 .types
                 .declarations
@@ -149,8 +140,8 @@ impl Checker<'_, '_> {
             binders.push(CheckedRangeBinder { start, end });
         }
         if binders.len() > 2 {
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                5,
                 clause,
                 "a range clause binds more than two variables",
                 "state the fact over at most two bound variables, or split it into facts over fewer",
@@ -163,12 +154,11 @@ impl Checker<'_, '_> {
         let colon_start = usize::try_from(tree.token_subcoordinate(colon, 0, 1)?.start().value())
             .map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
         let mut relations = Vec::new();
-        for relation in tree.children_with(clause, Production::RangeRelation)? {
+        for relation in tree.range_relations(clause)? {
             relations.push((relation, tree.byte_range(relation)?.0 < colon_start));
         }
         let mut guards = Vec::new();
         let mut conclusions = Vec::new();
-        names.in_relation = true;
         for (relation, is_guard) in relations {
             if is_guard
                 && self
@@ -177,8 +167,8 @@ impl Checker<'_, '_> {
                     .tree
                     .has_fixed(relation, FixedTerminal::Unchanged)?
             {
-                return self.invalid_range(
-                    SemanticRule::Range1,
+                return self.unformed_range(
+                    2,
                     relation,
                     "unchanged occurs in a range guard",
                     "state unchanged as a range postcondition conclusion",
@@ -212,11 +202,16 @@ impl Checker<'_, '_> {
     /// function's postconditions, in source order: each range postcondition,
     /// which the range judgment owes at the function's exits, and each
     /// [FN-9] relation whose two sides are range terms.
+    ///
+    /// The active formation names one field of a route, so a clause of
+    /// several is the new formation's alone: its range clause joins `moved`,
+    /// and it gives no range fact here.
     pub(super) fn check_range_postconditions(
         &mut self,
         context: FunctionContext<'_, '_>,
         selectors: &[CheckedPostconditionSelector],
         bindings: &HashMap<DeclarationId, LocalBinding>,
+        moved: &mut Vec<MovedClause>,
     ) -> Result<Vec<CheckedRangePostcondition>, CheckStop> {
         let FunctionContext {
             check_context,
@@ -235,7 +230,10 @@ impl Checker<'_, '_> {
                 .iter()
                 .position(|record| record.block == selector.block)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let datums = Checker::postcondition_result_datums(&records[index], function, selector);
+            let several_fields = records[index].fields.len() > 1;
+            let datums =
+                self.types
+                    .postcondition_result_datums(&records[index], function, selector)?;
             let check_context = &CheckContext {
                 active_postcondition: Some(super::PostconditionCheckContext {
                     record: index,
@@ -283,8 +281,17 @@ impl Checker<'_, '_> {
                     range,
                     Some(selector),
                 );
-                let formed = self.check_range_clause(context, range, bindings);
-                if let Some(clause) = recorded_optional(shadow, formed)? {
+                let formed = if several_fields {
+                    self.types.declarations.unsupported(
+                        crate::semantic::UnsupportedSemanticFeature::RelationForm,
+                        range,
+                    )
+                } else {
+                    self.check_range_clause(context, range, bindings)
+                };
+                let settled =
+                    self.postcondition_outcome(context, selector, bindings, range_formed(shadow, formed), moved)?;
+                if let Some(clause) = settled.flatten() {
                     out.push(CheckedRangePostcondition {
                         clause,
                         route,
@@ -292,11 +299,8 @@ impl Checker<'_, '_> {
                         owed: true,
                     });
                 }
-            } else if let Some(expression) = self
-                .types
-                .declarations
-                .tree
-                .first_child_with(clause, Production::ClauseExpr)?
+            } else if !several_fields
+                && let Some(expression) = self.types.declarations.tree.relation(clause)?
                 && let Some(clause) = self.range_relation_clause(context, expression, bindings)?
             {
                 out.push(CheckedRangePostcondition {
@@ -325,17 +329,21 @@ impl Checker<'_, '_> {
             ..RangeNames::default()
         };
         let tree = &self.types.declarations.tree;
-        let Some(operator) = tree.first_child_with(expression, Production::ClauseOp)? else {
+        let RelationForm::Comparison {
+            left,
+            operator,
+            right,
+        } = tree.relation_form(expression)?
+        else {
             return Ok(None);
         };
-        if tree
-            .first_child_with(operator, Production::CompareOp)?
-            .is_none()
-        {
-            return Ok(None);
-        }
-        let relation = match self.range_comparison(context, expression, operator, bindings, &names)
-        {
+        let relation = match self.range_comparison(
+            context,
+            expression,
+            [left, operator, right],
+            bindings,
+            &names,
+        ) {
             Ok(relation) => relation,
             Err(CheckStop::Issue(_)) => return Ok(None),
             Err(stop) => return Err(stop),
@@ -356,14 +364,6 @@ impl Checker<'_, '_> {
             contract_reads: names.contract_reads.into_inner(),
             carried: false,
         }))
-    }
-
-    /// [REF-2] whether a range term may read only through a valid reference.
-    /// The draft's [REL-4] says that a guard's or a conclusion's read owes
-    /// nothing, and its [REF-2] refuses every use of an invalid reference;
-    /// until #2036 settles which holds there, the draft's rules let it pass.
-    fn range_read_needs_valid_reference(&self, names: &RangeNames) -> bool {
-        !names.in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
     }
 
     /// How the function's type parameters stand in its range clauses.
@@ -413,7 +413,7 @@ impl Checker<'_, '_> {
         };
         if first.spelling() == second.spelling() {
             return self.invalid_range(
-                SemanticRule::Range5,
+                self.types.declarations.cited(SemanticRule::Range5, SemanticRule::Par3),
                 node,
                 "a certificate names its two iterations alike",
                 "give the two iterations of `apart` distinct names",
@@ -425,6 +425,15 @@ impl Checker<'_, '_> {
         };
         names.iterations.insert(first.id(), 0);
         names.iterations.insert(second.id(), 1);
+        let site = RelationSite {
+            site: Site::LocalInvariant,
+            check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            iterations: Some([first.id(), second.id()]),
+            binder: None,
+        };
+        let judged = |node| Judged { check_context, bindings: Some(bindings), node, postcondition: None };
         let mut uses = Vec::new();
         for step in self
             .types
@@ -434,14 +443,9 @@ impl Checker<'_, '_> {
         {
             // [PRF-1] The draft's certificate also takes a comparison and a
             // multiplied one; the new checker reads them from the written
-            // steps.
+            // steps, and what they read is judged here.
             if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-                let premise = self
-                    .types
-                    .declarations
-                    .tree
-                    .first_child_with(step, Production::UsePremise)?
-                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+                let premise = self.types.declarations.tree.step_premise(step)?;
                 if self
                     .types
                     .declarations
@@ -449,6 +453,9 @@ impl Checker<'_, '_> {
                     .first_child_with(premise, Production::AtomList)?
                     .is_none()
                 {
+                    if self.types.declarations.tree.first_child_with(premise, Production::AffineExpr)?.is_some() {
+                        self.judge_premise_reads(site, judged(premise))?;
+                    }
                     continue;
                 }
             }
@@ -459,18 +466,13 @@ impl Checker<'_, '_> {
                 .has_fixed(step, FixedTerminal::Times)?
             {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     step,
                     "a certificate step repeats a premise",
                     "write each instance as its own `use NAME(arguments);` step",
                 );
             }
-            let premise = self
-                .types
-                .declarations
-                .tree
-                .first_child_with(step, Production::UsePremise)?
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            let premise = self.types.declarations.tree.step_premise(step)?;
             let Some(list) = self
                 .types
                 .declarations
@@ -478,7 +480,7 @@ impl Checker<'_, '_> {
                 .first_child_with(premise, Production::AtomList)?
             else {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     step,
                     "a certificate step does not instantiate a range fact",
                     "write `use NAME(arguments);` naming a range fact and one term per bound variable",
@@ -493,13 +495,16 @@ impl Checker<'_, '_> {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             };
             // [RANGE-1] a use of a fact that states nothing at this concrete
-            // instance instantiates nothing.
+            // instance instantiates nothing, and one of a fact the new
+            // checker alone judges is that checker's: only what the step's
+            // values read is judged here.
             if self.body.unformed_range_facts.contains(&declaration) {
+                self.judge_premise_reads(site, judged(premise))?;
                 continue;
             }
             let Some(arity) = facts.get(&declaration).copied() else {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     premise,
                     "the named fact is not a range fact this loop may use",
                     "name a range `requires` of this function or a range invariant of an enclosing counted loop",
@@ -512,7 +517,7 @@ impl Checker<'_, '_> {
                 .children_with(list, Production::Atom)?;
             if atoms.len() != arity {
                 return self.invalid_range(
-                    SemanticRule::Range4,
+                    self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                     premise,
                     "the step gives a different number of terms than the fact has bound variables",
                     "give one term for each bound variable of the fact, in order",
@@ -553,7 +558,7 @@ impl Checker<'_, '_> {
             .has_fixed(step, FixedTerminal::Times)?
         {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 step,
                 "a certificate step repeats a premise",
                 "write each instance as its own `use NAME(arguments);` step",
@@ -566,7 +571,7 @@ impl Checker<'_, '_> {
             .first_child_with(premise, Production::AtomList)?
         else {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 premise,
                 "a range fact needs an instance",
                 "write `use NAME(arguments);` with one term per bound variable",
@@ -593,7 +598,7 @@ impl Checker<'_, '_> {
             .map(|clause| clause.binders.len());
         let Some(arity) = arity else {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 premise,
                 "the named fact is not a range fact this proof may use",
                 "name a range requirement or a range invariant of an enclosing loop",
@@ -606,7 +611,7 @@ impl Checker<'_, '_> {
             .children_with(list, Production::Atom)?;
         if atoms.len() != arity {
             return self.invalid_range(
-                SemanticRule::Range4,
+                self.types.declarations.cited(SemanticRule::Range4, SemanticRule::Prf2),
                 premise,
                 "the step gives a different number of terms than the fact has bound variables",
                 "give one term for each bound variable of the fact, in order",
@@ -766,7 +771,7 @@ impl Checker<'_, '_> {
                 };
                 (
                     node,
-                    SemanticRule::Range5,
+                    self.types.declarations.cited(SemanticRule::Range5, SemanticRule::Par3),
                     SemanticIssueKind::UndischargedApart {
                         pair,
                         disposition: None,
@@ -798,6 +803,19 @@ impl Checker<'_, '_> {
         )
     }
 
+    /// [`Self::invalid_range`] for a clause that is not formed [RANGE-1], which
+    /// fails `condition` of the draft's [REL-5].
+    fn unformed_range<Value>(
+        &self,
+        condition: u32,
+        node: NodeId,
+        reason: &'static str,
+        mechanical_fix: &'static str,
+    ) -> Result<Value, CheckStop> {
+        let refused = self.invalid_range(SemanticRule::Range1, node, reason, mechanical_fix);
+        self.types.declarations.formed(refused, condition)
+    }
+
     /// [RANGE-1] a guard and a conclusion are each one comparison or one
     /// variant relation; an unchanged relation is a postcondition conclusion.
     fn range_relation(
@@ -807,54 +825,37 @@ impl Checker<'_, '_> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         names: &RangeNames,
     ) -> Result<Vec<CheckedRangeRelation>, CheckStop> {
-        if let Some(variant) = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(node, Production::RangeVariant)?
-        {
-            return self.range_variant(context, node, variant, bindings, names);
+        match self.types.declarations.tree.relation_form(node)? {
+            RelationForm::Variant {
+                operand,
+                named,
+                negated,
+            } => {
+                let operand = self.range_expression(context, operand, bindings, names)?;
+                let name = self
+                    .types
+                    .declarations
+                    .deferred_use_at(named, crate::DeferredUseRole::TestedVariant)?
+                    .spelling()
+                    .to_owned();
+                // e's versioned tag [RANGE-2] compared with V's
+                // declaration-order number.
+                operand.variant_relation(self, node, &name, negated)
+            }
+            RelationForm::Unchanged(selection) => {
+                self.range_unchanged(context, node, selection, bindings, names)
+            }
+            RelationForm::Comparison {
+                left,
+                operator,
+                right,
+            } => self.range_comparison(context, node, [left, operator, right], bindings, names),
+            RelationForm::Affine(_) | RelationForm::Domain { .. } | RelationForm::Truth { .. } => {
+                self.types
+                    .declarations
+                    .unsupported(UnsupportedSemanticFeature::RelationForm, node)
+            }
         }
-        if self
-            .types
-            .declarations
-            .tree
-            .has_fixed(node, FixedTerminal::Unchanged)?
-        {
-            return self.range_unchanged(context, node, bindings, names);
-        }
-        self.range_comparison(context, node, node, bindings, names)
-    }
-
-    /// [RANGE-1] `e is V` or `e is not V` in the guard or conclusion `node`:
-    /// e's versioned tag [RANGE-2] compared with V's declaration-order number.
-    fn range_variant(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        node: NodeId,
-        variant: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        names: &RangeNames,
-    ) -> Result<Vec<CheckedRangeRelation>, CheckStop> {
-        let expression = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(node, Production::AffineExpr)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let operand = self.range_expression(context, expression, bindings, names)?;
-        let negated = self
-            .types
-            .declarations
-            .tree
-            .has_fixed(variant, FixedTerminal::Not)?;
-        let name = self
-            .types
-            .declarations
-            .deferred_use_at(variant, crate::DeferredUseRole::TestedVariant)?
-            .spelling()
-            .to_owned();
-        operand.variant_relation(self, node, &name, negated)
     }
 
     /// [RANGE-1] form opaque identity of one exit selection and its entry selection.
@@ -862,20 +863,20 @@ impl Checker<'_, '_> {
         &mut self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
+        selection: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         names: &RangeNames,
     ) -> Result<Vec<CheckedRangeRelation>, CheckStop> {
         if context.check_context.active_postcondition.is_none() {
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                2,
                 node,
                 "unchanged occurs outside a range postcondition",
                 "state unchanged in an ensures forall conclusion",
             );
         }
-        let mut selected = node;
+        let mut selected = selection;
         for production in [
-            Production::AffineExpr,
             Production::AffineTerm,
             Production::AffineFactor,
             Production::Atom,
@@ -892,8 +893,8 @@ impl Checker<'_, '_> {
                         .direct_token_indices(selected)?
                         .is_empty())
             {
-                return self.invalid_range(
-                    SemanticRule::Range1,
+                return self.unformed_range(
+                    2,
                     node,
                     "unchanged does not follow a single element place",
                     "write an element place followed by unchanged",
@@ -911,8 +912,8 @@ impl Checker<'_, '_> {
             ..
         } = &mut exit
         else {
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                2,
                 node,
                 "unchanged does not select an element",
                 "select an element of a written reference parameter",
@@ -930,8 +931,8 @@ impl Checker<'_, '_> {
             _ => false,
         };
         if !writable || matches!(projection.last(), Some(CheckedRangeProjection::Measure(_))) {
-            return self.invalid_range(
-                SemanticRule::Range1, node,
+            return self.unformed_range(
+                2, node,
                 "unchanged is not an element projection of a written reference parameter",
                 "select an element of a reference parameter whose row writes it; state measures with comparisons",
             );
@@ -953,30 +954,16 @@ impl Checker<'_, '_> {
         }])
     }
 
-    /// One comparison of two range terms: the `affine_expr` children of
-    /// `node` around the `compare_op` under `operator`.
+    /// The comparison at `node` of two range terms: its left side, its
+    /// `compare_op` and its right side.
     fn range_comparison(
         &mut self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
-        operator: NodeId,
+        [left, operator, right]: [NodeId; 3],
         bindings: &HashMap<DeclarationId, LocalBinding>,
         names: &RangeNames,
     ) -> Result<Vec<CheckedRangeRelation>, CheckStop> {
-        let expressions = self
-            .types
-            .declarations
-            .tree
-            .children_with(node, Production::AffineExpr)?;
-        let [left, right] = expressions.as_slice() else {
-            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-        };
-        let operator = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(operator, Production::CompareOp)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let [token] = self
             .types
             .declarations
@@ -994,9 +981,23 @@ impl Checker<'_, '_> {
             b">=" => RangeComparison::GreaterEqual,
             _ => return Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
         };
-        let left = self.range_expression(context, *left, bindings, names)?;
-        let right = self.range_expression(context, *right, bindings, names)?;
+        let left = self.range_expression(context, left, bindings, names)?;
+        let right = self.range_expression(context, right, bindings, names)?;
         self.range_comparison_operands(context, node, comparison, left, right, names)
+    }
+
+    /// One end of a bound variable's range [`crate::syntax::views::SyntaxView::range_ends`].
+    fn range_end(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        names: &RangeNames,
+    ) -> Result<RangeOperand, CheckStop> {
+        match self.types.declarations.tree.production(node)? {
+            Production::Atom => self.range_atom(context, node, bindings, names),
+            _ => self.range_expression(context, node, bindings, names),
+        }
     }
 
     fn range_expression(
@@ -1086,8 +1087,8 @@ impl Checker<'_, '_> {
         {
             return self.range_atom(context, atom, bindings, names);
         }
-        self.invalid_range(
-            SemanticRule::Range1,
+        self.unformed_range(
+            1,
             node,
             "a range term calls a function",
             "write range terms from literals, consts, integer values, measures and element reads",
@@ -1110,8 +1111,8 @@ impl Checker<'_, '_> {
             let CheckedValue::Integer { ty, bits } =
                 self.types.declarations.parse_literal(atom, literal)?
             else {
-                return self.invalid_range(
-                    SemanticRule::Range1,
+                return self.unformed_range(
+                    1,
                     atom,
                     "a range term is a literal that is not an integer",
                     "write integer literals with a concrete suffix such as `_u64`",
@@ -1125,8 +1126,8 @@ impl Checker<'_, '_> {
             .tree
             .has_fixed(atom, FixedTerminal::Move)?
         {
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                1,
                 atom,
                 "a range term consumes the value it reads",
                 "read the value without `move`",
@@ -1138,8 +1139,8 @@ impl Checker<'_, '_> {
             .tree
             .first_child_with(atom, Production::Place)?
         else {
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                1,
                 atom,
                 "a range term is a borrow rather than a value",
                 "read the value or the element instead of borrowing it",
@@ -1200,7 +1201,9 @@ impl Checker<'_, '_> {
         {
             // [FN-9] the routed ordinal's whole-value binder supplies no
             // datum in its own clause.
-            let Some((ordinal, ty)) = Checker::active_result_datum(check_context, &spelling) else {
+            let Some(&ResultDatum { ordinal, ty, .. }) =
+                Checker::active_result_datum(check_context, &spelling)
+            else {
                 return self
                     .types
                     .declarations
@@ -1221,8 +1224,8 @@ impl Checker<'_, '_> {
                 .declarations
                 .use_at(check_context, pbase, LexicalUseRole::PlaceBase)?;
         let ResolvedTarget::Source { declaration, class } = usage.target() else {
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                1,
                 place,
                 "a range term names something that is not a value",
                 "name an integer value, a const, a bound variable or a storage place",
@@ -1270,8 +1273,8 @@ impl Checker<'_, '_> {
             };
             let constant = self.types.constant(constant)?;
             let CheckedValue::Integer { ty, bits } = &constant.value else {
-                return self.invalid_range(
-                    SemanticRule::Range1,
+                return self.unformed_range(
+                    1,
                     place,
                     "a range term names a const that is not an integer",
                     "name an integer const",
@@ -1280,16 +1283,16 @@ impl Checker<'_, '_> {
             return Ok(CheckedRangeTerm::Constant(integer_value(*ty, *bits)).into());
         }
         if class != DeclarationClass::Value {
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                1,
                 place,
                 "a range term names something that is not a value",
                 "name an integer value, a const, a bound variable or a storage place",
             );
         }
         let Some(local) = bindings.get(&declaration) else {
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                1,
                 place,
                 "a range term names a value that is not live here",
                 "name a parameter or a value bound before this clause",
@@ -1304,7 +1307,6 @@ impl Checker<'_, '_> {
                 self.types.declarations.tree.place_suffix(*first)?,
                 PlaceSuffix::Dereference
             )
-            && self.range_read_needs_valid_reference(names)
         {
             self.check_reference_valid(local, place)?;
         }
@@ -1315,8 +1317,8 @@ impl Checker<'_, '_> {
             && local.mode == CheckedMode::Own
             && !suffixes.is_empty()
         {
-            return self.invalid_range(
-                SemanticRule::Range1,
+            return self.unformed_range(
+                1,
                 place,
                 "a range postcondition reads storage of a parameter the call consumes",
                 "take the parameter by reference, or state the fact over a result",
@@ -1363,8 +1365,8 @@ impl Checker<'_, '_> {
             match self.types.declarations.tree.place_suffix(suffix)? {
                 PlaceSuffix::Dereference => {
                     let Selected::Holder { mode, ty } = selected else {
-                        return self.invalid_range(
-                            SemanticRule::Range1,
+                        return self.unformed_range(
+                            1,
                             suffix,
                             "a range term dereferences a value that is not a reference",
                             "write `^` only after a reference binding",
@@ -1381,8 +1383,8 @@ impl Checker<'_, '_> {
                     };
                 }
                 PlaceSuffix::Range { .. } => {
-                    return self.invalid_range(
-                        SemanticRule::Range1,
+                    return self.unformed_range(
+                        1,
                         suffix,
                         "a range term forms a range of elements",
                         "read one element by its index",
@@ -1413,8 +1415,8 @@ impl Checker<'_, '_> {
                             // [RANGE-1] `s[d][k]` reads element k of segment
                             // d, and `s[d].len` is that segment's length.
                             let Some(&next) = suffixes.get(index + 1) else {
-                                return self.invalid_range(
-                                    SemanticRule::Range1,
+                                return self.unformed_range(
+                                    1,
                                     suffix,
                                     "a range term selects a segment without reading it",
                                     "read an element `s[d][k]` or the length `s[d].len`",
@@ -1440,8 +1442,8 @@ impl Checker<'_, '_> {
                                 PlaceSuffix::Member(_) => {
                                     let name = self.member_name(next)?;
                                     if name != "len" || index + 2 != last {
-                                        return self.invalid_range(
-                                            SemanticRule::Range1,
+                                        return self.unformed_range(
+                                            1,
                                             next,
                                             "a range term selects a field of a segment",
                                             "read an element `s[d][k]` or the length `s[d].len`",
@@ -1453,8 +1455,8 @@ impl Checker<'_, '_> {
                                     }
                                     .into())
                                 }
-                                _ => self.invalid_range(
-                                    SemanticRule::Range1,
+                                _ => self.unformed_range(
+                                    1,
                                     next,
                                     "a range term dereferences a segment",
                                     "read an element `s[d][k]` or the length `s[d].len`",
@@ -1462,8 +1464,8 @@ impl Checker<'_, '_> {
                             };
                         }
                         _ => {
-                            return self.invalid_range(
-                                SemanticRule::Range1,
+                            return self.unformed_range(
+                                1,
                                 suffix,
                                 "a range term subscripts a value that is not a run of elements",
                                 "subscript an array, a Slots or Paged window, a range reference's run or a Segments value",
@@ -1543,8 +1545,8 @@ impl Checker<'_, '_> {
                         }
                     }
                     let Selected::Value(value) = selected else {
-                        return self.invalid_range(
-                            SemanticRule::Range1,
+                        return self.unformed_range(
+                            1,
                             suffix,
                             "a range term selects a field of a reference or a run",
                             "dereference the reference with `^` first",
@@ -1563,8 +1565,8 @@ impl Checker<'_, '_> {
                 ty,
                 names,
             )),
-            _ => self.invalid_range(
-                SemanticRule::Range1,
+            _ => self.unformed_range(
+                1,
                 place,
                 "a range term reads a place that is not an integer value, a measure or an element",
                 "bind the integer in a `let` before the clause, or read one integer element",
@@ -1604,8 +1606,8 @@ impl Checker<'_, '_> {
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
             return Ok((CheckedRangeStep::Field(ordinal), ty));
         }
-        self.invalid_range(
-            SemanticRule::Range1,
+        self.unformed_range(
+            1,
             suffix,
             "a range term selects a field the selected type does not declare",
             "select a declared struct field or a Box's `.inner` content",
@@ -1638,8 +1640,8 @@ impl Checker<'_, '_> {
                     | CheckedType::Buffer { element }
                     | CheckedType::Segments { element } => element,
                     _ => {
-                        return self.invalid_range(
-                            SemanticRule::Range1,
+                        return self.unformed_range(
+                            1,
                             suffix,
                             "a range term subscripts a value that is not indexable",
                             "subscript an array, a window or a Segments value",
@@ -1663,8 +1665,8 @@ impl Checker<'_, '_> {
                 self.types.declarations.tree.place_suffix(suffix)?,
                 PlaceSuffix::Member(_)
             ) {
-                return self.invalid_range(
-                    SemanticRule::Range1,
+                return self.unformed_range(
+                    1,
                     suffix,
                     "a range term selects below an element with an unsupported step",
                     "select struct fields or Box content, optionally ending in a measure",
@@ -1680,8 +1682,8 @@ impl Checker<'_, '_> {
                     unreachable!()
                 };
                 if member.variant.is_none() {
-                    return self.invalid_range(
-                        SemanticRule::Range1,
+                    return self.unformed_range(
+                        1,
                         suffix,
                         "a range payload needs its variant",
                         "select `.Variant.field`",
@@ -1695,8 +1697,8 @@ impl Checker<'_, '_> {
                 let count = variants.len() as u32;
                 let Some(variant) = variants.iter().find(|variant| variant.name == variant_name)
                 else {
-                    return self.invalid_range(
-                        SemanticRule::Range1,
+                    return self.unformed_range(
+                        1,
                         suffix,
                         "a range payload selects an undeclared variant",
                         "select a declared variant and its field",
@@ -1709,8 +1711,8 @@ impl Checker<'_, '_> {
                     .enumerate()
                     .find(|(_, field)| field.name == name)
                 else {
-                    return self.invalid_range(
-                        SemanticRule::Range1,
+                    return self.unformed_range(
+                        1,
                         suffix,
                         "a range payload selects an undeclared field",
                         "select a field of this variant",
@@ -1735,8 +1737,8 @@ impl Checker<'_, '_> {
             }
             if matches!(self.types.declarations.tree.place_suffix(suffix)?, PlaceSuffix::Member(member) if member.variant.is_some())
             {
-                return self.invalid_range(
-                    SemanticRule::Range1,
+                return self.unformed_range(
+                    1,
                     suffix,
                     "a variant-qualified field requires an enum",
                     "select a struct field without a variant qualifier",
@@ -1775,8 +1777,8 @@ impl Checker<'_, '_> {
                     .measured()
                     .is_some_and(|kind| measure.cell(kind) == MeasureCell::Absent)
                 {
-                    return self.invalid_range(
-                        SemanticRule::Range1,
+                    return self.unformed_range(
+                        1,
                         suffix,
                         "the selected type has no such measure",
                         "select a measure present in the type's measure table",

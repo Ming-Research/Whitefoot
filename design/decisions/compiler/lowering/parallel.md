@@ -53,6 +53,11 @@ No two members of an overlap group pair a released place with an overlapping bor
 - replaced: Comparing places with an unproved overlap oracle was on main; the owner changed it, because it serialized sibling calls on proved-disjoint ranges of an owning-element run, and Snowghost's layout lost its four-thread parallelism.
 - replaced: Ordering a loaded owner slot against every overlapping release, below it as well, was on main; the owner changed it, because storage below the slot lies in the block it points to, a release frees only its own subtree, and the rule serialized Snowghost's sibling-field swaps.
 
+### decision lowering-reads-one-table-no-checker-forms
+Lowering reads overlaps, loop splits and storage conflicts from one table formed from the checked body; a checker only says what is permitted, which cells iterations share and which storage is apart.
+- rejected: an agent proposed moving the active checker's code that forms this data to other files as it is; the architect rejected it for the owner, because loop data is tangled with the old judgment and its proofs, so the active checker still could not be deleted cleanly at the switch.
+- rejected: an agent proposed the same table with the new checker's answers left to the switch; the architect rejected it for the owner, because the missing answers would surface while verdicts change too, and the cause of a difference would be harder to find.
+
 ### decision permission-evidence-is-pair-scoped
 Permission reads the recorded separations and what each proof rests on, and asks a certificate, a fixed number of times, which inner layers it holds beside; an answer only takes permission away.
 - rejected: an agent proposed a function-wide EFF-5 ledger of footprints; the owner rejected it, because a union of footprints loses the statement each came from, and the independence of adjacent pairs is not transitive.
@@ -72,6 +77,10 @@ A range split enters through the runtime query and the overlapping splitter, whi
 ### decision paged-growth-releases-its-owner
 A written `&Box<Paged<T>>`, `grow_paged` included, releases its owner place, and cell, element, page and run references borrow places below it, under the general overlap boundary.
 - replaced: A pair of Paged-specific IR cuts was on main; the owner changed it, because the cuts also kept apart borrows with no overlapping release, while the general released-and-borrowed boundary orders growth against every borrow it affects.
+
+### decision split-loop-writes-are-read-from-its-instructions
+What a split loop may write is recorded on its own instructions where the analysis phase is built, and a chunk's borrows are narrowed by asking the shared graph of places, which lists no path.
+- replaced: Reading the list of written places the active loop permission kept was on main; the architect changed it for the owner, because the paths double at each joined level, and the switch deletes the module that kept the list.
 
 ### decision indexed-reductions-use-private-cells
 A split indexed reduction gives each leaf private identity-filled cells or false-filled mark masks, combined in leaf order after the join, with no synchronization.

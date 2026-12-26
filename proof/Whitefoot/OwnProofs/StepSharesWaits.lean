@@ -784,14 +784,16 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
 
 /-- Every other step. -/
 theorem _root_.Kernel.otherStepsShare : OtherStepsShare := by
-  intro C P Ty _ _ R m m' s st hfrom hp hrow
+  intro C P Ty _ _ R m m' s st hfrom hp hrow runs
   have reach := hfrom.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
-  rcases shape.mode with hm | ⟨g, rest, ids, next, hfr, hm, joins⟩ | ⟨g, rest, o, hd, seen, next, hfr, hm, _, waits⟩
+  rcases shape.mode with hm | ⟨g, rest, ids, next, hfr, hm, joins⟩ | ⟨g, rest, o, hd, seen, next, hfr, hm, _, waits⟩ |
+      ⟨g, rest, k, dest, writes, produced, _, hm⟩
   · exact (hrow ⟨hm, row_of_stepFrom hfrom hp hm⟩).elim
   · exact joining_shares hfrom hp hfr hm joins
   · exact atomic_shares hfrom hp hfr hm waits
+  · exact (runs ⟨_, _, _, _, _, hm⟩).elim
 
 end StepShares
 end Kernel

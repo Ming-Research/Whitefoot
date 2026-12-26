@@ -350,12 +350,10 @@ fn a_statement_the_certificate_does_not_compare_keeps_its_run() {
 /// run of `settled` and `other` is untouched.
 #[test]
 fn ensures_used_only_outside_the_run_costs_nothing() {
-    let judged = permissions(
-        &called(
-            "        let mid = other(value: at);\n        invariant small: one < 4_u64;\n        let q = base + one;\n        if q < out^.len {\n          let two = peek(cell: &out^[q]);\n        }\n",
-        ),
-        "spread",
-    );
+    let program = called(
+        "        let mid = other(value: at);\n        invariant small: one < 4_u64;\n        let q = base + one;\n        let probe = opaque_u64(value: q);\n        if probe < out^.len {\n          let two = peek(cell: &out^[q]);\n        }\n",
+    ) + "\nfn opaque_u64(value: u64) -> result: u64 pure {\n  return value;\n}\n";
+    let judged = permissions(&program, "spread");
     assert_eq!(loops(&judged), [true], "{judged:?}");
     assert!(together(&judged, ["settled", "other"]), "{judged:?}");
 }
@@ -1009,7 +1007,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 fn asked(source: &str, ask: AskCertificates<'_>) -> FunctionPermissions {
     accepted(source, |data| {
         let functions = &data.functions;
-        let table = analyze_permission(
+        let (table, _) = analyze_permission(
             functions,
             &signatures_of(functions),
             &NoHandles,

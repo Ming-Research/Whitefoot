@@ -45,7 +45,7 @@ use crate::{
     SemanticLocation, SemanticUnsupported, SourceIssue, SourceIssueKind, SourceOrigin,
     SourceProofObligation, StaticObligationDisposition, SyntaxCoordinate, SyntaxIssue,
     SyntaxRepair, TerminalIssue, UndischargedCallRequirementDetail,
-    UndischargedPostconditionDetail, UnsupportedSemanticFeature,
+    UndischargedPostconditionDetail, Unformed, UnsupportedSemanticFeature,
 };
 
 /// How a caller asks for compiler stops to be printed.
@@ -983,7 +983,7 @@ impl FieldValue for SyntaxRepair {
             Some(source) => bundle.file(source)?.bytes(),
             None => &[],
         };
-        self.sentence(bytes).map(Value::Text)
+        self.sentence(bundle.rule_set(), bytes).map(Value::Text)
     }
 }
 
@@ -1118,14 +1118,15 @@ pub fn rejection_kinds() -> Vec<&'static str> {
 /// alone asks for, an expansion beyond the limit [FN-12], a relation not
 /// formed [REL-5], a relation instance not derived [REL-6], a goal of the new
 /// checker's not derived [OP-17, OP-4, REF-4], a certificate rejected at its
-/// steps or as a whole [PRF-1, PRF-2], a type that carries an
-/// invariant on too many paths [INV-2] and a type that contains itself
-/// [TYPE-2].
+/// steps or as a whole [PRF-1, PRF-2], a range step a relation writes over a
+/// base with no range kind [REF-4], a type that carries an invariant on too
+/// many paths [INV-2] and a type that contains itself [TYPE-2].
 #[cfg(test)]
 pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &[
     "CarriedInvariantOverLimit",
     "ExpansionBeyondLimit",
     "NominalContainsItself",
+    "RangeStepOverNoRun",
     "RejectedCertificate",
     "RelationNotFormed",
     "UndischargedRelation",
@@ -1194,8 +1195,8 @@ variant_names! {
     }
     RelationRefusal {
         Product, NotAValue, NotAnInteger, NotARelation, BareTruth, RelationAsValue, TooManyNodes, NoSuchStep,
-        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
-        ConflictingVariants,
+        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderOperand,
+        BinderUnread, ManyBinders, ConflictingVariants,
     }
     ReservedDeclarationRole {
         Function, NamedConst, Parameter, Let, ContractDefinition, ForBinder, AtomicBinder,
@@ -1208,13 +1209,14 @@ variant_names! {
     }
     StaticObligationDisposition { Refuted, Unproved }
     UnsupportedSemanticFeature {
-        Generics, PreludeNominalValues, ReferenceFormation, CompositeValues,
+        Generics, PreludeNominalValues, ReferenceFormation, CompositeValues, RelationForm,
         RecursiveNominalLayout, OwnershipJoin, OperationFamily,
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
         ContractConsistency,
-        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedConstantInvariant,
+        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedClause,
         UnjudgedSeparationCertificate,
+        UnjudgedBinding,
     }
 }
 
@@ -1278,8 +1280,10 @@ impl Report for SemanticIssue {
             location: _,
             kind,
             request,
+            unformed,
         } = self;
         let name = kind.report(fields);
+        report_unformed(*unformed, fields);
         fields.field("requested_at", &request.map(|at| Related { at, node: at }));
         name
     }
@@ -1378,6 +1382,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     EscapingReference { mechanical_fix };
     RangeOverRing { mechanical_fix };
     RangeOverEntries { mechanical_fix };
+    RangeStepOverNoRun { base, mechanical_fix };
     MoveOutOfSlot { mechanical_fix };
     MissingDereference { mechanical_fix };
     RangeReferentUse { mechanical_fix };
@@ -1499,6 +1504,19 @@ report_kind_fn!(report_resolution_kind, RESOLUTION_KINDS, ResolutionIssueKind;
     UndeclaredSetTarget { spelling, mechanical_fix };
 );
 
+/// The place and the condition of a relation that is not formed [REL-5], where
+/// the kind does not carry them.
+fn report_unformed(unformed: Option<Unformed>, fields: &mut Fields<'_>) {
+    let Some(Unformed { place, condition }) = unformed else {
+        return;
+    };
+    match place {
+        Some(place) => fields.field("place", &place),
+        None => fields.field("place", "ContractBlock"),
+    }
+    fields.field("condition", &condition);
+}
+
 /// The rule and origin are the envelope's; the kind carries the payload.
 impl Report for ResolutionIssue {
     fn report(&self, fields: &mut Fields<'_>) -> &'static str {
@@ -1506,7 +1524,9 @@ impl Report for ResolutionIssue {
             rule: _,
             origin: _,
             kind,
+            unformed,
         } = self;
+        report_unformed(*unformed, fields);
         if matches!(
             kind,
             ResolutionIssueKind::UnresolvedUse {
@@ -1617,16 +1637,22 @@ impl Report for SemanticUnsupported {
                 &"not yet supported: a type's invariant owed here, in a function that holds a form the new checker does not judge",
             );
         }
-        if *feature == UnsupportedSemanticFeature::UnjudgedConstantInvariant {
+        if *feature == UnsupportedSemanticFeature::UnjudgedClause {
             fields.field(
                 "reason",
-                &"not yet supported: a constant whose type declares an invariant that only the new checker judges",
+                &"not yet supported: the compiler does not yet judge this clause, or the function that relies on it, under these rules",
             );
         }
         if *feature == UnsupportedSemanticFeature::UnjudgedSeparationCertificate {
             fields.field(
                 "reason",
                 &"not yet supported: a separation certificate of a form the new checker does not judge",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedBinding {
+            fields.field(
+                "reason",
+                &"not yet supported: a supplied function whose contract, or its formal's, has a clause the new checker does not judge",
             );
         }
         feature.name()

@@ -47,7 +47,7 @@ has "$inventory" 'length > 0 and all(.[]; (.group | length) > 0 and (.shard | le
 groups=$(make -C "$here/.." --no-print-directory --silent check-groups)
 has "$groups" 'length > 0 and all(.[]; type == "string")' 'check-groups is not a list of group names'
 has "$groups" "(. | length) == (. | unique | length) and . == ($inventory | map(.group) | reduce .[] as \$g ([]; if index(\$g) then . else . + [\$g] end))" 'check-groups differs from the groups of check-parts'
-# The numbered parts of a group (`1/4`, `walk-2/3`) together cover its tests
+# The numbered parts of a group (`1/4`, `walk-2/2`) together cover its tests
 # only when they are exactly i/N for i = 1..N with one N for each kind of part,
 # so a mistyped or missing number in the Makefile fails here and not by running
 # less than the group's tests. Both numbered kinds must exist.
@@ -58,7 +58,7 @@ has "$inventory" "$numbered | map(.kind) | unique == [\"corpus:walk-\", \"unit:\
 has "$inventory" "$numbered | group_by(.kind) | all(.[]; ([.[].n] | unique | length) == 1 and ([.[].i] | sort) == [range(1; .[0].n + 1)])" 'the numbered parts of a group are not exactly 1/N to N/N'
 output "$linux"
 has "$matrix" "length == ($inventory | length) and all(.[]; .os == \"ubuntu-24.04\")" 'Linux does not run every part of the inventory'
-has "$matrix" 'map(select(.group == "unit") | .shard) | sort == ["1/4","2/4","3/4","4/4"]' 'the shared unit setup requires four Linux parts'
+has "$matrix" 'map(select(.group == "unit") | .shard) | sort == ["1/5","2/5","3/5","4/5","5/5"]' 'the shared unit setup requires five Linux parts'
 # Each job's stage seconds and budgets are keyed by its name (`<name> (<os>)`,
 # the unit of .github/junit.py stages), and the engine refuses an artifact that
 # gives one step two budgets, so no two jobs of a run share a name. A name ends
@@ -90,7 +90,7 @@ scoped() {
 }
 scoped docs/manual/01-program.md proof/Whitefoot.lean
 has "$matrix" 'map(.group) | unique == ["corpus","static"]' 'a manual edit needs the corpus'
-has "$matrix" 'map(select(.group == "corpus") | .shard) | sort == ["receipts","rest","walk-1/3","walk-2/3","walk-3/3"]' 'scoping lost a corpus part'
+has "$matrix" 'map(select(.group == "corpus") | .shard) | sort == ["receipts","rest","walk-1/2","walk-2/2"]' 'scoping lost a corpus part'
 for path in tests/conformance/manifest.jsonl .github/workflows/gate.yml unforeseen/input.txt; do
     scoped proof/Whitefoot.lean "$path"
     has "$matrix" "map(del(.os)) == $inventory" "$path did not keep the whole inventory"
@@ -222,7 +222,7 @@ docs_tip=$(docs_git rev-parse HEAD)
     sh "$script" "$linux" --run "$docs_tip" "$docs_base") > "$work/out" || fail 'could not select a manual change by its net diff'
 matrix=$(sed -n 's/^matrix=//p' "$work/out")
 has "$matrix" 'map(.group) | unique == ["corpus","static"]' 'a manual and proof change by its net diff needs static and the corpus'
-has "$matrix" 'map(select(.group == "corpus") | .shard) | sort == ["receipts","rest","walk-1/3","walk-2/3","walk-3/3"]' 'the net diff lost a corpus part'
+has "$matrix" 'map(select(.group == "corpus") | .shard) | sort == ["receipts","rest","walk-1/2","walk-2/2"]' 'the net diff lost a corpus part'
 grep -q '^skipped=\["runtime","unit"\]$' "$work/out" || fail 'the net diff did not name the skipped groups'
 # The same edit made in a compiler file next to it needs everything.
 printf 'edited\n' >> "$docs_repo/compiler/example.rs"
@@ -321,9 +321,9 @@ done < "$work/parts"
 # kind share one label, so a part is not budgeted as a whole group.
 gate_make check-group GROUP=unit || fail 'check-group unit failed'
 [ "$(sed -n '1s/ .*//p' "$work/make.out")" = check/unit ] || fail "a whole unit group runs under $(sed -n '1p' "$work/make.out")"
-gate_make check-group GROUP=corpus SHARD=walk-2/3 || fail 'check-group corpus walk-2/3 failed'
+gate_make check-group GROUP=corpus SHARD=walk-2/2 || fail 'check-group corpus walk-2/2 failed'
 [ "$(sed -n '1s/ .*//p' "$work/make.out")" = check/corpus-walk ] || fail "a walk part runs under $(sed -n '1p' "$work/make.out")"
-grep -q 'SHARD=walk-2/3' "$work/make.out" || fail 'check-group does not hand its part to the group recipe'
+grep -q 'SHARD=walk-2/2' "$work/make.out" || fail 'check-group does not hand its part to the group recipe'
 
 # Observe the whole corpus recipe's environment at its stage runner.
 # An ambient shard must never reduce the cases of a whole-group check.
@@ -332,7 +332,7 @@ cat > "$work/corpus-environment" <<'STANDIN'
 printf '%s\n' "${WHITEFOOT_CONFORMANCE_SHARD-unset}"
 STANDIN
 chmod +x "$work/corpus-environment"
-WHITEFOOT_CONFORMANCE_SHARD=1/3 make -s -C "$root/compiler" --no-print-directory test-corpus \
+WHITEFOOT_CONFORMANCE_SHARD=1/2 make -s -C "$root/compiler" --no-print-directory test-corpus \
     SHARD=all CHECK_RUN="$work/corpus-environment" NO_CORE_DUMPS= > "$work/corpus-environment.out" \
     || fail 'could not read the whole corpus environment'
 [ "$(cat "$work/corpus-environment.out")" = unset ] \
@@ -340,8 +340,8 @@ WHITEFOOT_CONFORMANCE_SHARD=1/3 make -s -C "$root/compiler" --no-print-directory
 
 # A part the group does not have, a list of parts, an empty part and a group
 # with no parts are refused before any stage starts and print no label.
-for pair in 'unit 0/4' 'unit 5/4' 'unit walk-1/3' 'unit receipts' 'unit 1/3' 'corpus 1/4' 'corpus walk-4/3' 'corpus walk-1/4' \
-    'corpus walk-1/3,receipts' 'corpus rest/3' 'static 1/4' 'runtime all2' 'unit 1/4 2/4'; do
+for pair in 'unit 0/5' 'unit 6/5' 'unit walk-1/2' 'unit receipts' 'unit 1/4' 'corpus 1/2' 'corpus walk-3/2' 'corpus walk-1/3' \
+    'corpus walk-1/2,receipts' 'corpus rest/2' 'static 1/5' 'runtime all2' 'unit 1/5 2/5'; do
     group=${pair%% *}
     shard=${pair#* }
     if gate_make check-group GROUP="$group" SHARD="$shard"; then
@@ -376,30 +376,30 @@ unit_profile() (
     [ "$(cat "$work/profile.out")" = "test-build-$group $expected
 test-$group $expected" ] || fail "unexpected gate profile for $group $shard on $environment/$os: $(cat "$work/profile.out")"
 )
-unit_profile unit 1/4 github-hosted Linux 'off s'
-for shard in 2/4 3/4 4/4; do
+unit_profile unit 1/5 github-hosted Linux 'off s'
+for shard in 2/5 3/5 4/5 5/5; do
     unit_profile unit "$shard" github-hosted Linux 'off unset'
 done
-for shard in 1/4 2/4; do
+for shard in 1/5 2/5; do
     unit_profile unit "$shard" self-hosted Linux 'unset unset'
     unit_profile unit "$shard" '' Linux 'unset unset'
     unit_profile unit "$shard" github-hosted macOS 'unset unset'
 done
 unit_profile unit all github-hosted Linux 'unset unset'
 unit_profile unit all github-hosted macOS 'unset unset'
-for shard in walk-1/3 walk-2/3 walk-3/3 receipts rest; do
+for shard in walk-1/2 walk-2/2 receipts rest; do
     unit_profile corpus "$shard" github-hosted Linux 'off unset'
 done
-unit_profile corpus walk-2/3 self-hosted Linux 'unset unset'
-unit_profile corpus walk-2/3 '' Linux 'unset unset'
-unit_profile corpus walk-2/3 github-hosted macOS 'unset unset'
+unit_profile corpus walk-2/2 self-hosted Linux 'unset unset'
+unit_profile corpus walk-2/2 '' Linux 'unset unset'
+unit_profile corpus walk-2/2 github-hosted macOS 'unset unset'
 unit_profile corpus all github-hosted Linux 'unset unset'
 
 # The toolchain wait runs where a group's tests begin if the group compiles
 # first, and before its stage starts otherwise. The build comes
 # first, then the wait, then the tests. `make -n` prints the commands.
 for group in unit corpus; do
-    if [ "$group" = unit ]; then shard=2/4; else shard=walk-2/3; fi
+    if [ "$group" = unit ]; then shard=2/5; else shard=walk-2/2; fi
     make -n -C "$root" --no-print-directory "_check-$group" SHARD="$shard" CHECK_RUN=echo NO_CORE_DUMPS= TOOLCHAIN_READY='echo TOOLCHAIN-WAIT' > "$work/make.out" 2> "$work/make.err" \
         || fail "a dry run of _check-$group failed: $(cat "$work/make.err")"
     build=$(grep -n "compiler/test-build-$group" "$work/make.out" | head -1 | cut -d: -f1)

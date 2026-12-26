@@ -63,7 +63,7 @@ fn logged(store: Shared<Log>, store_map: Shared<ConcurrentHashMap<u64>>, logging
   return unit;
 }
 
-fn run(ledger: &Shared<LedgerCounts>, ledger_map: &Shared<ConcurrentHashMap<u64>>, store: &Shared<Log>, store_map: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(ledger), reads(store), reads(ledger_map), reads(store_map) waits {
+fn run(ledger: &Shared<LedgerCounts>, ledger_map: &Shared<ConcurrentHashMap<u64>>, store: &Shared<Log>, store_map: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(ledger), reads(ledger_map), reads(store), reads(store_map) waits {
   for @start (index in 0_u64..3_u64) {
     let first = shared_share::<LedgerCounts>(shared: ledger);
     let first_map = shared_share::<ConcurrentHashMap<u64>>(shared: ledger_map);

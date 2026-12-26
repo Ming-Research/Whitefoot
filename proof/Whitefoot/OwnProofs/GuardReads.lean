@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.PlaceReads
+import Whitefoot.OwnProofs.ReferenceReads
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.StepSharesWaits
@@ -29,17 +30,17 @@ namespace GuardReads
 
 open PlaceReads
 
-/-- An evaluation whose attempts are each defined where they pass the check has
-only defined reads. -/
+/-- An evaluation whose attempts are each defined, and at no one-word cell,
+where they pass the check has only defined reads. -/
 theorem reads_of_attempts {holding : List ObjId} {s : Store} {check : Test → List Access → Bool}
     (each : ∀ p k acc, check (.read p k) acc = true →
-      ({ kind := .read, place := p } : Access).defined s holding = true) :
+      (∀ w, p.root ≠ .word w) ∧ ({ kind := .read, place := p } : Access).defined s holding = true) :
     ∀ (t : Test) (acc : List Access), t.attemptsAll holding check s acc = true → t.ReadsDefined holding s := by
   intro t
   induction t with
   | read p k ih =>
     intro acc all
-    have defined := each p k acc (by
+    obtain ⟨cell, defined⟩ := each p k acc (by
       simp only [Test.attemptsAll, Bool.and_eq_true] at all
       exact all.1)
     have held : s.holds p = true := by
@@ -48,10 +49,10 @@ theorem reads_of_attempts {holding : List ObjId} {s : Store} {check : Test → L
       simpa using (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts).1).2
     obtain ⟨h, get⟩ := Option.isSome_iff_exists.mp held
     cases root : p.root with
-    | word w => exact .inl ⟨w, root⟩
+    | word w => exact absurd root (cell w)
     | _ =>
       simp only [Test.attemptsAll, root, defined, get, Bool.and_eq_true] at all
-      exact .inr ⟨h, defined, get, ih h _ all.2⟩
+      exact ⟨cell, h, defined, get, ih h _ all.2⟩
   | result b => exact fun _ _ => True.intro
   | outside why => exact fun _ _ => True.intro
 
@@ -67,12 +68,22 @@ theorem binding_exists (roots : RootsExist s) {x : String} (h : s.holds (Place.b
     roots _ v (ov_root?_mem (show s.root? (.binding act x) = some v from hv))
   simpa [Store.placeExists, Place.binding] using there
 
+/-- The base of a run of elements lies at a root of a type. -/
+theorem base_rooted {t : Ty} {base : RunBase} {es : List Place}
+    (placed : RowEdit.selectionPlaced tc s rt t (.elems base es) = true) : ∃ T, rt base.toPlace.root = some T := by
+  rw [selectionPlaced_elems] at placed
+  simp only [RowEdit.selectionTyped, Bool.and_eq_true] at placed
+  cases stored : RowEdit.storageAt tc s rt base.toPlace with
+  | none => simp [stored] at placed
+  | some u => exact RowEdit.Placed.rooted (.inl ⟨u, (RowEdit.storage_facts stored).1⟩)
+
 /-- A valid reference variable of a frame that agrees holds a selection whose
-places exist and fit. -/
+places exist and fit, and what it reaches lies at a root of a type. -/
 theorem holder_good (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
     (shared : frameShared tc val s rt b act G a) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
     ∃ v sel, s.root? (.binding act z.name) = some v ∧ v.sel? = some sel ∧ v.targets = some sel.places ∧
-      ∀ d ∈ sel.places, s.placeExists d = true ∧ s.holds d = true ∧ Sound tc s rt [] d := by
+      (∀ d ∈ sel.places, s.placeExists d = true ∧ s.holds d = true ∧ Sound tc s rt [] d) ∧
+        ∀ d ∈ sel.reach, ∃ T, rt d.root = some T := by
   obtain ⟨v, ts, root, targets, _, exist, _, fits⟩ := holder_of_frameAgrees agree mem valid
   obtain ⟨⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩, _⟩ := SharesKept.holder_of_frame shared mem valid
   have same : w.held = v := Option.some.inj (known.symm.trans root)
@@ -85,28 +96,44 @@ theorem holder_good (agree : frameAgrees tc val s trace rt b act [] releasing a 
   obtain rfl := Option.some.inj (typed.symm.trans typed')
   have places := (RowFormedStep.held_parts selects).1
   obtain rfl := Option.some.inj (targets.symm.trans places)
-  refine ⟨v, sel, root, selects, places, fun d hd => ?_⟩
-  have there := List.all_eq_true.mp exist d hd
-  exact ⟨there, holds_of_holdsFitExcept_nil (fit d hd), good_of_placed (each d hd) there (fit d hd)⟩
+  refine ⟨v, sel, root, selects, places, fun d hd => ?_, fun d hd => ?_⟩
+  · have there := List.all_eq_true.mp exist d hd
+    exact ⟨there, holds_of_holdsFitExcept_nil (fit d hd), good_of_placed (each d hd) there (fit d hd)⟩
+  · cases sel with
+    | one q => exact (each d hd).rooted
+    | elems base es =>
+      rcases ov_reach_elems.mp hd with inside | ⟨_, rfl⟩
+      · exact (each d inside).rooted
+      · exact base_rooted placed
 
 end Frame
 
 end GuardReads
 
-open GuardReads PlaceReads in
-/-- SHARE-2, OWN-17 and REF-2: no evaluation of a waiting guard is stuck at a
-read. -/
-theorem guardReadsDefined : GuardReadsDefined := by
-  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
+open GuardReads in
+/-- What a strand's frame has where it evaluates the guard of an atomic
+statement: its node begins the statement and does nothing else, the frame
+agrees with the state on entry to the node, and the statement's binding names
+the state of the object, of the type it declares, which holds a value. -/
+theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
+    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
+    (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (words : h.words[seen.length]? = none)
+    (others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false) (hf : st.frames = f :: callers) :
+    ∃ fn j b node a G x p guard t, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+      b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
+      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
+      frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a ∧
+      m.store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩ []) ∧ b.decl? x = some (t, .ref) ∧
+      R.rootTy st.frames m.store (.state o) = some t ∧ holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
-  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   -- the node the strand waits at begins the statement, and nothing else
   obtain ⟨free, wait⟩ : st.holding = [] ∧ Strands.AtomicWait R.prog R.nodeOf f next := by
-    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨g, rest, o', h', seen', next', hf', hm', free, wait⟩
+    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨g, rest, o', h', seen', next', hf', hm', free, wait⟩ |
+      ⟨_, _, _, _, _, _, _, hm'⟩
     · rw [hm] at hm'
       cases hm'
     · rw [hm] at hm'
@@ -116,8 +143,10 @@ theorem guardReadsDefined : GuardReadsDefined := by
       rw [hf] at hf'
       cases hf'
       exact ⟨free, wait⟩
+    · rw [hm] at hm'
+      cases hm'
   have stack := agreed.agree.2 live s st hs
-  rw [hf] at stack
+  rw [show st.awaited = [] by simp [Strand.awaited, hm], hf] at stack
   obtain ⟨⟨fn, j, b, a, point, body, state, agree⟩, _⟩ := stack
   rw [← hf] at agree
   obtain ⟨fn', j', b', node, point', body', atNode, _, x, p, guard, last⟩ := wait
@@ -127,7 +156,6 @@ theorem guardReadsDefined : GuardReadsDefined := by
   obtain rfl := Option.some.inj body'
   obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
   have only := StepShares.single_of formed last rfl
-  have input := Realized.ins_of_stateAt body state
   obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := (agreed.share live s st hs f top).1
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
@@ -151,6 +179,34 @@ theorem guardReadsDefined : GuardReadsDefined := by
     simp only [hp, hm, words, Option.isSome_none, others, Bool.or_self, Bool.false_or, hf, List.head?_cons,
       Option.bind_some, statement, decl] at fit
     exact fit
+  rw [hp] at agree
+  exact ⟨fn, j, b, node, a, G, x, p, guard, t, free, point, body, atNode, state, only, agree, shared, saved, decl,
+    stateTy, fit⟩
+
+open GuardReads PlaceReads in
+/-- What each read a waiting guard attempts is of. Its header's test passes a
+check at each point it reaches, and a read that passes is defined and of no
+one-word cell. Where it reads a whole binding of the activation that holds a
+reference, the reference is valid in the trace or the binding is the
+statement's own, which `atomicBindingValid` gives. -/
+theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
+    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (headers : HeadersMatchTheirStatements R)
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (live : m.ended = none) (hs : m.strand? s = some st)
+    (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (words : h.words[seen.length]? = none)
+    (others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false) (hf : st.frames = f :: callers) :
+    ∃ check : Test → List Access → Bool, (h.test (seen.map (·.1))).attemptsAll [o] check m.store [] = true ∧
+      ∀ q k acc, check (.read q k) acc = true → (∀ w, q.root ≠ .word w) ∧
+        ({ kind := .read, place := q } : Access).defined m.store [o] = true ∧
+        ∀ y held, q = Place.binding f.act y → m.store.get? q = some held → held.targets = none ∨
+          refValid m.trace (.binding f.act y) = true ∨ Pr.BeginAt R f y := by
+  have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
+  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
+  obtain ⟨fn, j, b, node, a, G, x, p, guard, t, free, point, body, atNode, state, only, agree, shared, saved, decl,
+    stateTy, fit⟩ := waiting_at reach live hs hp hm words others hf
+  obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
+  have input := Realized.ins_of_stateAt body state
   have present : m.store.placeExists ⟨.state o, []⟩ = true := by
     have held := fit
     unfold holdsFitExcept at held
@@ -163,17 +219,32 @@ theorem guardReadsDefined : GuardReadsDefined := by
       | range => simp [root, exemptUnder] at held
   -- what each reference variable the guard may read holds
   have holds : ∀ y, FirstEvent.Valid (a.bindRef x [.path ⟨.state x, []⟩]).holders y →
-      ∃ v sel, m.store.root? (.binding f.act y) = some v ∧ v.sel? = some sel ∧ ∀ d ∈ sel.places,
-        m.store.placeExists d = true ∧ m.store.holds d = true ∧ Sound R.tc m.store (R.rootTy st.frames m.store) [] d ∧
-          ExitFacts.stateHeld [o] d.root := by
+      ∃ v sel, m.store.root? (.binding f.act y) = some v ∧ v.sel? = some sel ∧ (∀ d ∈ sel.places,
+        m.store.placeExists d = true ∧ m.store.holds d = true ∧ Sound R.tc m.store (R.rootTy st.frames m.store) [] d) ∧
+          ∀ d ∈ sel.reach, ExitFacts.stateHeld [o] d.root ∧ ∀ w, d.root ≠ .word w := by
     rintro y ⟨z, found, valid⟩
     have name : z.name = y := by simpa using List.find?_some found
     rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with old | new
     · have old : z ∈ a.holders := (List.mem_filter.mp old).1
-      obtain ⟨v, sel, root, selects, places, good⟩ := holder_good agree shared old valid
-      refine ⟨v, sel, name ▸ root, selects, fun d hd => ⟨(good d hd).1, (good d hd).2.1, (good d hd).2.2, ?_⟩⟩
-      have away := (((stateRootsHeld C P Ty R m s st reach live hs f top).2 fn j b a point body state).1 z old valid
-        v sel.places root places).1 d hd
+      obtain ⟨v, sel, root, selects, places, good, rooted⟩ := holder_good agree shared old valid
+      refine ⟨v, sel, name ▸ root, selects, good, fun d hd => ⟨?_, fun w word => ?_⟩⟩
+      rotate_left
+      · obtain ⟨T, typed⟩ := rooted d hd
+        rw [word] at typed
+        cases show (none : Option Ty) = some T from typed
+      have all := ((stateRootsHeld C P Ty R m s st reach live hs f top).2 fn j b a point body state).1 z old valid
+        v sel.places root places
+      have away : ExitFacts.stateHeld st.holding d.root := by
+        cases sel with
+        | one q => exact all.1 d hd
+        | elems base es =>
+          rcases ov_reach_elems.mp hd with inside | ⟨_, rfl⟩
+          · exact all.1 d inside
+          · refine all.2 base.toPlace ?_
+            have based : v.base = some base := by
+              cases v <;> simp only [Held.sel?, Option.some.injEq, Sel.elems.injEq, reduceCtorEq] at selects
+              rw [Held.base, selects.1]
+            simp [RefSupport.places, Held.support, based]
       rw [free] at away
       cases root : d.root with
       | state o' =>
@@ -182,9 +253,12 @@ theorem guardReadsDefined : GuardReadsDefined := by
       | _ => exact True.intro
     · rw [List.mem_singleton.mp new] at name
       obtain rfl : x = y := name
-      refine ⟨_, _, saved, rfl, fun d hd => ?_⟩
+      refine ⟨_, _, saved, rfl, fun d hd => ?_, fun d hd => ?_⟩
+      rotate_left
+      · rw [List.mem_singleton.mp hd]
+        exact ⟨List.mem_singleton_self o, fun w word => by simp at word⟩
       rw [List.mem_singleton.mp hd]
-      refine ⟨present, holds_of_holdsFitExcept_nil fit, root_good rfl fun u ty => ?_, List.mem_singleton_self o⟩
+      refine ⟨present, holds_of_holdsFitExcept_nil fit, root_good rfl fun u ty => ?_⟩
       obtain rfl := Option.some.inj (stateTy.symm.trans ty)
       exact ⟨present, fit⟩
   -- each live binding fits the type it declares
@@ -239,7 +313,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
       List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
     have ready := FirstEvent.access ok
     simp only [Bool.and_eq_true, List.all_eq_true] at checked
-    obtain ⟨⟨named, captured⟩, _⟩ := checked
+    obtain ⟨⟨⟨named, captured⟩, _⟩, _⟩ := checked
     have valid : ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
         FirstEvent.Valid (a.bindRef x [.path ⟨.state x, []⟩]).holders y := by
       rintro y (through | key)
@@ -259,12 +333,12 @@ theorem guardReadsDefined : GuardReadsDefined := by
         have full : m.store.holds (Place.binding f.act y) = true := by
           simp [Store.holds, Store.get?, Place.binding, root]
         exact ⟨binding_exists roots full, full⟩
-      selected := fun y through z hz d hd _ => by
+      selected := fun y through z hz d hd _ _ => by
         obtain ⟨v, sel, root, selects, good⟩ := holds y (ready.1 y through)
         have hz : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := hz
         rw [root, Option.bind_some, selects] at hz
         obtain rfl := Option.some.inj hz
-        exact .inl (good d hd).2.2.1
+        exact .inl (good.1 d hd).2.2
       syms := fun e he i hi y hy => by
         have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
           ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
@@ -290,7 +364,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   -- each read of the guard is one of its places' reads
   have header := headers m s st f callers o h seen next fn j (ctxAt R.tc (R.pr fn) b j) a node reach.2.2.1
     live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
-  refine reads_of_attempts (fun q k acc ok => ?_) _ [] header.2
+  refine ⟨_, header.2, fun q k acc ok => ?_⟩
   simp only [guardRealizes] at ok
   obtain ⟨sa, index, ok⟩ := any_witness ok
   obtain ⟨matched, held⟩ := Bool.and_eq_true_iff.mp ok
@@ -298,18 +372,91 @@ theorem guardReadsDefined : GuardReadsDefined := by
   simp only [guardReads, only, Ev.guardAccesses] at member
   obtain ⟨g, inside, member⟩ := List.mem_flatMap.mp member
   obtain ⟨ground, parts, steps, rooted, valid⟩ := judged g inside
+  -- a reference that it reads is one the guard's place goes through
+  have begins : Pr.BeginAt R f x := ⟨fn, j, b, node, point, body, atNode, p, guard, by rw [only]; rfl⟩
+  have kept : ∀ z ∈ a.holders, z.invalid = none → refValid m.trace (.binding f.act z.name) = true := by
+    intro z mem valid
+    obtain ⟨_, _, _, _, _, _, valid, _⟩ := holder_of_frameAgrees agree mem valid
+    exact valid
+  have valid_ : ∀ y held, q = Place.binding f.act y → m.store.get? q = some held → held.targets = none ∨
+      refValid m.trace (.binding f.act y) = true ∨ Pr.BeginAt R f y := by
+    intro y held_ at_ get
+    rcases List.mem_append.mp member with resolving | itself
+    rotate_left
+    · rw [valueRead_mem itself] at held
+      obtain ⟨w, owned⟩ := (place_itself (acc := { kind := .read, place := q }) law (ground q) roots (by simp) parts
+        rooted held).2.1
+      have owned : m.store.get? q = some (.owned w) := owned
+      rw [owned] at get
+      cases get
+      exact .inl rfl
+    cases targets : held_.targets with
+    | none => exact .inl rfl
+    | some ts =>
+      refine .inr ?_
+      have keyed : ∀ i, .key i ∈ g.steps → ∀ x, (ctxAt R.tc (R.pr fn) b j).body.keyVar? i = some x →
+          KeyTyped (ctxAt R.tc (R.pr fn) b j) x := by
+        intro i hi x var
+        have keys := keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
+          (show Ev.atomicBegin _ _ guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)
+          (List.mem_append_right _ inside)
+        unfold keysTyped at keys
+        have key := List.all_eq_true.mp keys _ hi
+        have var : b.keyVar? i = some x := var
+        simp only [var, Option.bind_some] at key
+        split at key
+        · rename_i t decl
+          exact ⟨t, decl, key⟩
+        · cases key
+      have names := reference_named (acc := { kind := .read, place := q }) at_
+        (by rw [← at_, get]; simp) (fun v owned => by
+          rw [← at_, get] at owned
+          cases owned
+          cases targets) rooted keyed resolving matched held
+      rcases names with through | ⟨e, he, _, i, hi, z, found⟩
+      · obtain ⟨z, found, ok⟩ := valid y through
+        have name : z.name = y := by simpa using List.find?_some found
+        rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with old | new
+        · rw [← name]
+          exact .inl (kept z (List.mem_filter.mp old).1 ok)
+        · rw [List.mem_singleton.mp new] at name
+          rw [← name]
+          exact .inr begins
+      · simp only [Bool.and_eq_true, List.all_eq_true] at checked
+        obtain ⟨⟨⟨_, captured⟩, _⟩, _⟩ := checked
+        have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
+          ⟨g, List.mem_append_right _ inside, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
+        have found : b.syms.find? (·.1 == i) = some (z, y) := found
+        rw [found] at alive
+        have alive : a.readable y = true := alive
+        rcases Bool.or_eq_true_iff.mp alive with alive | valid
+        · -- a live binding holds an owned value
+          have alive := List.contains_iff_mem.mp alive
+          obtain ⟨t, decl⟩ := own_decl (owned y alive)
+          have fit := live_fit fits alive decl
+          unfold holdsFitExcept at fit
+          rw [← at_, get] at fit
+          cases held_ with
+          | owned v => cases targets
+          | ref => simp [exemptUnder] at fit
+          | range => simp [exemptUnder] at fit
+        · obtain ⟨z, found, ok⟩ := any_witness valid
+          have name : z.name = y := by simpa using List.find?_some found
+          rw [← name]
+          exact .inl (kept z (List.mem_of_find?_eq_some found) (Option.isNone_iff_eq_none.mp ok))
   have found : There (ctxAt R.tc (R.pr fn) b j) m.store f.act (boundSoFar f.act []) g q := by
     rcases List.mem_append.mp member with resolving | itself
     · exact resolved_there (acc := { kind := .read, place := q }) law (fun _ => ground q)
-        (fun k z ref _ selects within _ => by
+        (fun k base es ref _ selects within _ => by
           obtain ⟨v, sel, bound, selected, good⟩ := holds k (valid k (.inr ref))
-          have selects : (m.store.root? (.binding f.act k)).bind Held.sel? = some z := selects
+          have selects : (m.store.root? (.binding f.act k)).bind Held.sel? = some (.elems base es) := selects
           rw [bound, Option.bind_some, selected] at selects
           obtain rfl := Option.some.inj selects
-          exact ⟨(good _ within).1, (good _ within).2.1⟩)
-        parts steps rooted (by simp) resolving matched held
-    · rw [List.mem_singleton.mp itself] at held
-      have found := (place_itself (acc := { kind := .read, place := q }) law (ground q) (by simp) parts rooted held).1
+          exact ⟨(good.1 _ within).1, (good.1 _ within).2.1⟩)
+        roots parts (no_deref steps) rooted (by simp) resolving matched held
+    · rw [valueRead_mem itself] at held
+      have found := (place_itself (acc := { kind := .read, place := q }) law (ground q) roots (by simp) parts rooted
+        held).1
       exact ⟨found.1.origin, found.2⟩
   obtain ⟨origin, exist, full⟩ := found
   have admits : ({ kind := .read, place := q } : Access).admitted [o] = true := by
@@ -322,13 +469,32 @@ theorem guardReadsDefined : GuardReadsDefined := by
       have selects : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := selects
       rw [bound, Option.bind_some, selected] at selects
       obtain rfl := Option.some.inj selects
-      have within := (good d hd).2.2.2
+      have within := (good.2 d hd).1
       rw [← root] at within
       cases at_ : q.root with
       | state o' =>
         rw [at_] at within
         exact List.contains_iff_mem.mpr within
       | _ => simp
-  simp [Access.defined, exist, full, admits]
+  refine ⟨fun w word => ?_, by simp [Access.defined, exist, full, admits], valid_⟩
+  rcases origin with ⟨y, root⟩ | ⟨y, _, root⟩ | ⟨y, z, through, selects, d, hd, root⟩
+  · rw [root] at word
+    cases word
+  · rw [root] at word
+    cases word
+  · obtain ⟨v, sel, bound, selected, good⟩ := holds y (valid y through)
+    have selects : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := selects
+    rw [bound, Option.bind_some, selected] at selects
+    obtain rfl := Option.some.inj selects
+    exact (good.2 d hd).2 w (root.symm.trans word)
+
+/-- SHARE-2, OWN-17 and REF-2: no evaluation of a waiting guard is stuck at a
+read. None is of a one-word cell: a guard reads bindings, constants and what
+its reference variables select, and a selected place lies at a root of a type,
+which a cell's word is not. -/
+theorem guardReadsDefined : GuardReadsDefined := by
+  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
+  obtain ⟨_, all, each⟩ := GuardReads.attempts_checked reach headers named live hs hp hm words others hf
+  exact GuardReads.reads_of_attempts (fun q k acc ok => ⟨(each q k acc ok).1, (each q k acc ok).2.1⟩) _ [] all
 
 end Kernel

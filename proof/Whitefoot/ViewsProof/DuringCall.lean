@@ -309,8 +309,8 @@ theorem separatedBefore_reached {a q a' q' : RPlace T} (ra : a'.root = a.root) (
 
 /-- OWN-7 for two locations as the calls that name them reach them: where the
 judgment separates the two at a state whose answers are true, what they select
-with a last `next` as `free` and a last `last` as `filled` does not overlap,
-given that two places of different roots the state answers apart are apart
+with a last `next` as `free` and a last `last` as `filled` is apart, the base
+of a range that selects nothing included, given that two places of different roots the state answers apart are apart
 when read so. -/
 theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cells : LawfulCells tc)
     (answers : ∀ q : Query T, q.isApart = false → pr q = true → q.holds tc val st act = true)
@@ -323,7 +323,7 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
     (tr : r.duringCall.targetHeld tc val st act targets = true) {x y : Sel}
     (hx : l.duringCall.select tc val st act targets = some x)
     (hy : r.duringCall.select tc val st act targets = some y) :
-    ∀ p ∈ x.places, ∀ q ∈ y.places, p.overlaps q = false := by
+    x.Apart y := by
   have truly : ∀ q, answersAt tc pr val st act q = true → q.holds tc val st act = true := by
     intro q h
     unfold answersAt at h
@@ -334,7 +334,7 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
     | false =>
       rw [a] at h
       exact answers q a h
-  refine locationsApart cells truly held ?_ hl hr tl tr hx hy
+  refine locationsApart (RowComparison.Facts.sameStore cells held truly).rows ?_ hl hr tl tr hx hy
   cases l with
   | path p =>
     cases r with

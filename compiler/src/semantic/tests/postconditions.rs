@@ -257,7 +257,7 @@ fn distinct_fields(owner: Pair) -> result: u64 pure contract {
 /// wrapper publishes the resulting concrete `.inner.len` relation.
 #[test]
 fn a_box_content_actual_preserves_an_imported_length_postcondition() {
-    let source = br#"fn append_one(values: &Slots<u8, 4>) -> result: unit writes(values.next), writes(values.len) contract {
+    let source = br#"fn append_one(values: &Slots<u8, 4>) -> result: unit writes(values.len), writes(values.next) contract {
   requires values^.len == 0_u64;
   requires 1_u64 <= values^.cap;
   ensures values^.len == 1_u64;
@@ -266,7 +266,7 @@ fn a_box_content_actual_preserves_an_imported_length_postcondition() {
   return unit;
 }
 
-fn through_box(slots: &Box<Slots<u8, 4>>) -> result: unit writes(slots.inner.next), writes(slots.inner.len) contract {
+fn through_box(slots: &Box<Slots<u8, 4>>) -> result: unit writes(slots.inner.len), writes(slots.inner.next) contract {
   requires slots^.inner.len == 0_u64;
   requires 1_u64 <= slots^.inner.cap;
   ensures slots^.inner.len == 1_u64;

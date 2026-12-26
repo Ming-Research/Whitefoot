@@ -1,4 +1,5 @@
 import Whitefoot.Statements
+import Whitefoot.Scalars
 
 /-!
 # The cells of the type property table that chapter 7 reads (TYPE-12)
@@ -66,10 +67,8 @@ state type of a shared object a handle of the type names, and `none` for a
 type that names no shared object [SHARE-1]: the type of the place an atomic
 statement's binding names [SHARE-2]. `content` is, for a handle of a frozen
 object or a one-word cell, the kind of that object and the type of what it
-holds, and `scalar` says whether a value with no parts is a value of a
-primitive type, by width, signedness and range [TYPE-12]. What the entry
-receives is judged by both (`StartTyped`), and cells that leave them out
-admit no such object and no scalar there. `size` is the const argument that a
+holds. What the entry receives is judged by it (`StartTyped`), and cells that
+leave it out admit no such object there. `size` is the const argument that a
 type's constant `len` or `cap` equals in every state [TYPE-12], and `none` for
 a type whose storage has no constant measure. `noValue` says whether the type
 is an enum that declares no variant, which has no value: its `fields` and
@@ -88,6 +87,10 @@ structure TypeCells (Ty : Type) where
   segmented : Ty → Bool
   handle : Ty → Bool
   primitive : Ty → Bool
+  /-- Whether a scalar is a value of a primitive type: an integer of its
+  width, signedness and range, a float of its format, or `unit` [TYPE-1]. It
+  has no default, so a table cannot leave the check out. -/
+  scalar : Ty → Owned → Bool
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
@@ -98,7 +101,6 @@ structure TypeCells (Ty : Type) where
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
   content : Ty → Option (ObjKind × Ty) := fun _ => none
-  scalar : Ty → Owned → Bool := fun _ _ => false
   size : Ty → Option Nat := fun _ => none
   noValue : Ty → Bool := fun _ => false
   /-- The order in which a release takes the values of a map's entries, an
@@ -107,6 +109,13 @@ structure TypeCells (Ty : Type) where
   entryOrder : EntryOrder := {}
   /-- A handle through which the object's state is only read [SHARE-1]. -/
   readOnly : Ty → Bool := fun _ => false
+  /-- Whether a reference to the type names a run of elements, whose length
+  the reference holds and no place does [REF-4]. Realization lists no read of
+  that length (`lengthOmitted`), so a type set here whose reference holds one
+  place, such as an array, would let a step leave out the read of its `len`
+  word; one left unset would leave a program that reads the length outside
+  the statements of part L4. -/
+  run : Ty → Bool := fun _ => false
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed
@@ -119,11 +128,10 @@ theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (
   unfold TypeCells.declaredNodrop TypeCells.drop
   cases tc.dropStatus t <;> decide
 
-/-- Whether a storage of type `t` has part `i` beside its slots: a descriptor
-word, or the boundaries of a run of segments [OP-13], which a map's storage
-never has. -/
-def TypeCells.partBeside {Ty : Type} (tc : TypeCells Ty) (t : Ty) (i : Nat) : Bool :=
-  decide (i < Layout.slots) || (tc.segmented t && !tc.keyed t && i == Layout.bounds)
+/-- Whether part `i` of a storage of type `t` holds the boundaries of a run of
+segments [OP-13], which a map's storage never has. -/
+def TypeCells.boundsPart {Ty : Type} (tc : TypeCells Ty) (t : Ty) (i : Nat) : Bool :=
+  tc.segmented t && !tc.keyed t && i == Layout.bounds
 
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds

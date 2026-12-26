@@ -96,7 +96,7 @@ def wrongAtomic (what : String) (block : List String) : List String :=
     wrongCode what tree c ++
       (codeProblems firstCaseParams src c firstCaseDerives ++
         (runProblemsOf { source := src, params := firstCaseParams }
-          ({ src, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding } :
+          ({ src, sym := c, derives := firstCaseDerives, hist := ValidityDigest.ofTrace, referent := referentBinding } :
             FactsSpec firstCaseStateSetting)).take 2).map (s!"{what}: " ++ ·)
 
 #eval show IO Unit from do

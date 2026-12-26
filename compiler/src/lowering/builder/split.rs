@@ -679,6 +679,12 @@ pub(in crate::lowering) fn payload_family_decline_detail() -> String {
     "declined: indexed private blocks require a struct-field root path".to_owned()
 }
 
+/// What the ledger says of a loop not split because its body writes a cell
+/// two iterations may share by no update the split knows.
+pub(in crate::lowering) fn undescribed_split_decline_detail() -> String {
+    "declined: the body updates storage its iterations share in no form a split recombines".to_owned()
+}
+
 /// What the ledger says of a reduction not split because its accumulator is
 /// kept in a slot of the frame.
 pub(in crate::lowering) fn accumulator_decline_detail() -> String {

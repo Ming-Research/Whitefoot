@@ -35,8 +35,8 @@ CHECK_GROUPS := static unit corpus runtime
 # the shared proof-receipt test alone (`receipts`) or every other test
 # (`rest`); `all` is the whole group, which every group accepts and `make
 # check` runs. .github/shard-tests.pl runs the parts.
-CHECK_SHARDS_unit := 1/4 2/4 3/4 4/4
-CHECK_SHARDS_corpus := walk-1/3 walk-2/3 walk-3/3 receipts rest
+CHECK_SHARDS_unit := 1/5 2/5 3/5 4/5 5/5
+CHECK_SHARDS_corpus := walk-1/2 walk-2/2 receipts rest
 SHARD ?= all
 
 # A command that waits for the host's LLVM toolchain, which the workflow
@@ -128,7 +128,7 @@ ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
 ifneq ($(SHARD),all)
 _check-unit: export CARGO_PROFILE_GATE_LTO := off
 endif
-ifeq ($(SHARD),1/4)
+ifeq ($(SHARD),1/5)
 # The shared corpus part's smaller cold build more than pays for the slower run.
 _check-unit: export CARGO_PROFILE_GATE_OPT_LEVEL := s
 endif

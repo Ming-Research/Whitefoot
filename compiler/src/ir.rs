@@ -695,6 +695,9 @@ pub enum IrGlobalValue {
     /// One struct-typed rodata constant [CONST-2 candidate]: complete field
     /// values in declared order.
     Struct(Vec<IrGlobalValue>),
+    /// One enum-typed constant [CONST-2]: the tag of its variant and that
+    /// variant's complete payload in declared order.
+    Enum { tag: u32, fields: Vec<IrGlobalValue> },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

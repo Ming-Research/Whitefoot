@@ -102,9 +102,11 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
 /// the third, `release_map_reserve` takes the map itself, which is an ordinary
 /// value in the draft [SHARE-1, PRE-2]. In the fourth, a cancellation state is
 /// `nocopy`: it settles once in the draft, so a program must hold no copy of
-/// one to make a state of its own from [SHARE-2, TYPE-12, PRE-2]. The switch
+/// one to make a state of its own from [SHARE-2, TYPE-12, PRE-2]. In the
+/// fifth, `cancel_fire` reads its source: its body changes the state behind
+/// the source's handle and not the source [EFF-2, SHARE-3, PRE-2]. The switch
 /// to the draft (#480) writes them in `lib/std` and removes this table.
-const DRAFT_PARTS: [(&str, &str); 4] = [
+const DRAFT_PARTS: [(&str, &str); 5] = [
     ("reads(cancel), reads(source)", "reads(source), reads(cancel)"),
     ("reads(cancel), reads(address)", "reads(address), reads(cancel)"),
     (
@@ -114,6 +116,10 @@ const DRAFT_PARTS: [(&str, &str); 4] = [
     (
         "public opaque struct CancelState {",
         "public opaque nocopy struct CancelState {",
+    ),
+    (
+        "cancel_fire(source: &CancelSource) -> result: unit writes(source) waits",
+        "cancel_fire(source: &CancelSource) -> result: unit reads(source) waits",
     ),
 ];
 
@@ -131,10 +137,29 @@ static DRAFT_TEXTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(
 
 /// The records of [`RECORDS`] as `rule_set` states them.
 fn records_under(rule_set: crate::RuleSet) -> impl Iterator<Item = (&'static str, &'static str)> {
-    RECORDS.iter().enumerate().map(move |(index, (path, text))| match rule_set {
-        crate::RuleSet::Active => (*path, *text),
-        crate::RuleSet::Draft => (*path, DRAFT_TEXTS[index].as_str()),
-    })
+    RECORDS
+        .iter()
+        .enumerate()
+        .filter(move |(_, (path, _))| {
+            record_module(path).is_none_or(|(module, _)| offers(&module.join("::"), rule_set))
+        })
+        .map(move |(index, (path, text))| match rule_set {
+            crate::RuleSet::Active => (*path, *text),
+            crate::RuleSet::Draft => (*path, DRAFT_TEXTS[index].as_str()),
+        })
+}
+
+/// Whether the library under `rule_set` has the module at `path`. The draft
+/// states no snapshot export, so its library has no `std::snapshot` [PRE-2].
+fn offers(path: &str, rule_set: crate::RuleSet) -> bool {
+    rule_set == crate::RuleSet::Active || path != "snapshot"
+}
+
+/// Each of [`RECORDS`] as the draft states it, by its path below the library's
+/// own root, where the library's own graph [`GRAPH`] places it.
+#[cfg(test)]
+pub(crate) fn draft_records() -> impl Iterator<Item = (&'static str, &'static str)> {
+    records_under(crate::RuleSet::Draft).map(|(path, text)| (path.trim_start_matches("std/"), text))
 }
 
 /// The symbol of the build's definition of the host function whose symbol
@@ -172,21 +197,23 @@ pub(crate) const MODULES: &[(&str, &[&str])] = &[
     ("collections::ordered_map", &[]),
 ];
 
-/// The standard library's modules as registered modules: its graph's rows
-/// in order, `offset` places after the modules that precede them [MOD-10].
-pub(crate) fn modules(offset: usize) -> Vec<crate::ModuleRecord> {
+/// The standard library's modules under `rule_set` as registered modules: its
+/// graph's rows in order, `offset` places after the modules that precede them
+/// [MOD-10].
+pub(crate) fn modules(offset: usize, rule_set: crate::RuleSet) -> Vec<crate::ModuleRecord> {
     let path = |text: &str| -> Vec<String> { text.split("::").map(str::to_owned).collect() };
-    MODULES
+    let rows: Vec<_> = MODULES
         .iter()
+        .filter(|(module, _)| offers(module, rule_set))
+        .collect();
+    rows.iter()
         .map(|(module, dependencies)| {
             crate::ModuleRecord::in_package(
                 crate::Package::Standard,
                 path(module),
                 dependencies
                     .iter()
-                    .filter_map(|dependency| {
-                        MODULES.iter().position(|(other, _)| other == dependency)
-                    })
+                    .filter_map(|dependency| rows.iter().position(|(other, _)| other == dependency))
                     .filter_map(|index| crate::ModuleId::from_index(offset + index))
                     .collect(),
             )
@@ -246,7 +273,7 @@ pub(crate) fn bundle_part<'input>(
     if written.is_empty() {
         return None;
     }
-    let library = modules(1);
+    let library = modules(1, rule_set);
     let mut modules = vec![crate::ModuleRecord::new(
         Vec::new(),
         (1..=library.len())
@@ -569,25 +596,73 @@ mod tests {
     }
 
     /// [PRE-2] Under the draft's rules the record of each host module the
-    /// draft's appendix B states is that text, and no other record changes,
-    /// `std::snapshot`'s among them, which the draft leaves out.
+    /// draft's appendix B states is that text, no other record changes, and
+    /// the appendix states every host module there is: `std::snapshot`, which
+    /// it leaves out, is none.
     #[test]
     fn the_host_modules_are_the_drafts_text_under_its_rules() {
         let appendix = include_str!("../../spec/next/kernel-appendix.md");
-        let mut hosts = 0;
-        for ((path, active), (_, draft)) in RECORDS.iter().zip(super::records_under(crate::RuleSet::Draft)) {
+        let mut hosts = Vec::new();
+        for (path, draft) in super::records_under(crate::RuleSet::Draft) {
+            let (_, active) = RECORDS
+                .iter()
+                .find(|(record, _)| *record == path)
+                .expect("the draft's library is the active one's modules");
             let stated = path
                 .strip_prefix("std/")
                 .and_then(|record| appendix.split(&format!(", the record `{record}`:\n\n```\n")).nth(1))
                 .and_then(|rest| rest.split("```\n").next());
             if let Some(stated) = stated {
                 assert_eq!(draft, stated, "{path} is the draft's text");
-                hosts += 1;
+                hosts.push(
+                    super::record_module(path)
+                        .expect("a library path")
+                        .0
+                        .join("::"),
+                );
             } else {
                 assert_eq!(draft, *active, "{path} has one text");
             }
         }
-        assert_eq!(hosts, HOST_MODULES.iter().filter(|module| **module != "snapshot").count());
+        let rows = appendix.matches(", the record `").count();
+        assert_eq!(
+            hosts.len(),
+            rows,
+            "each record the appendix states is carried"
+        );
+        let modules = super::modules(0, crate::RuleSet::Draft);
+        let registered: Vec<&str> = HOST_MODULES
+            .iter()
+            .copied()
+            .filter(|host| {
+                modules
+                    .iter()
+                    .any(|module| module.is_at(crate::Package::Standard, &[(*host).to_owned()]))
+            })
+            .collect();
+        assert_eq!(registered, hosts);
+        assert!(!hosts.contains(&"snapshot".to_owned()));
+    }
+
+    /// [PRE-2, MOD-13] a program naming `std::snapshot` is accepted by the
+    /// active rules and refused at the path it writes by the draft's, whose
+    /// library has no such module.
+    #[test]
+    fn a_draft_program_names_no_snapshot_module() {
+        let source = b"alias SnapshotJob = std::snapshot::Job;\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+        let inputs = [crate::SourceInput::new("snapshot.wf", source)];
+        if let Err(failure) = crate::check(&inputs, crate::CompilerLimits::default()) {
+            panic!("the active rules accept the program:\n{failure}");
+        }
+        let failure = crate::driver::check_under(
+            &inputs,
+            crate::CompilerLimits::default(),
+            crate::RuleSet::Draft,
+        )
+        .expect_err("the draft's library has no std::snapshot")
+        .to_string();
+        assert!(failure.contains("snapshot.wf:1:"), "{failure}");
+        assert!(failure.contains("std::snapshot"), "{failure}");
     }
 
     /// [PRE-2] the checker's self-changing host handles are exactly the rows

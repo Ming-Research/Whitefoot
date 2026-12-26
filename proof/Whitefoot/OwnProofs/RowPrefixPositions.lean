@@ -162,9 +162,25 @@ theorem RowAccess.positions {d : RowRun C P Ty} (x : RowAccess d) :
   simp only [accessHeld, hp] at held
   split at held
   · rename_i sel he
-    obtain ⟨mem, typed⟩ := Bool.and_eq_true_iff.mp held
+    obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp held).imp_left Bool.and_eq_true_iff.mp
     have resolved := RowEdit.fresh_resolves he
     exact ⟨sel, resolved, List.contains_iff_mem.mp mem, he, typed⟩
+  · cases held
+
+/-- A read of a written place is at a place one of its locations could be
+written at, or at the length of selected entries. -/
+theorem RowAccess.read_source {d : RowRun C P Ty} (x : RowAccess d) {pre : List (Ev Ty)} {e : Ev Ty}
+    {sa : SAccess Ty} (at' : x.atEvent pre e sa) {p : RPlace Ty} (hp : sa.place = some p)
+    (read : x.access.kind = .read) :
+    RowEdit.lengthPlace d.context.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = true ∨
+      ∃ l ∈ sa.locs, l.stored d.context.tc (d.R.val d.m d.f) (formationStore d.m.store x.before d.f.act l.known.root)
+        d.f.act x.access.place = true := by
+  have held := (x.positions.2 pre e sa at').2.2.1
+  simp only [accessHeld, hp] at held
+  split at held
+  · have source := (Bool.and_eq_true_iff.mp held).2
+    simp only [read, bne_self_eq_false, Bool.false_or, Bool.or_eq_true, List.any_eq_true] at source
+    exact source
   · cases held
 
 /-! ## Checks that relate two positions in an event -/
@@ -214,7 +230,7 @@ theorem RowRun.preparation_positions (d : RowRun C P Ty)
     (checked : (!d.node.evs.any Ev.checksSavedSelections ||
       eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
         d.input 0 0 d.node.evs) = true) (pre : List (Ev Ty))
-    (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
+    (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : List String)
     (post : List (Ev Ty)) (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
     d.preparedAt pre fn args writes dest := by
   let a := d.captures pre

@@ -79,7 +79,7 @@ theorem own_unread {s t : StrandId} {holding : List ObjId} {a : ActId} {x : Stri
 theorem evApart_of_harmless {Z : Root → Prop} {d : Root} {e : Event} (h : ConsumeKeeps.Harmless d e)
     (hd : ¬ Z d) : EvApart Z e := by
   have h' : ConsumeKeeps.InertKind e.kind ∨ ConsumeKeeps.ConsumeKind d e.kind := h
-  refine ⟨fun q ts b hk => ?_, fun a hk _ hz => ?_, fun rs hk => ?_⟩
+  refine ⟨fun q ts b hk => ?_, fun a hk _ hz => ?_, fun rs hk => ?_, fun o hk => ?_⟩
   · rw [hk] at h'
     exact (h'.elim id id : False).elim
   · rw [hk] at h'
@@ -87,6 +87,8 @@ theorem evApart_of_harmless {Z : Root → Prop} {d : Root} {e : Event} (h : Cons
     · exact h'
     · obtain ⟨_, _, hr⟩ := h'
       exact hd (hr ▸ hz)
+  · rw [hk] at h'
+    exact (h'.elim id id : False).elim
   · rw [hk] at h'
     exact (h'.elim id id : False).elim
 

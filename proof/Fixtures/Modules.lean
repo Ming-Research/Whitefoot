@@ -1054,7 +1054,7 @@ def noHeapProgram : Program :=
              (noHeapAt 361 391),
            stmt (.call (callW (here "place_back") (noHeapAt 394 430)
              [("window", .borrow (place "r" (noHeapAt 413 415))), ("value", lit "3" "u64" (noHeapAt 424 429))])) (noHeapAt 394 431),
-           stmt (.letE "seen" (.atom (rd "r" (noHeapAt 445 453) [.index (.lit 0 "u64" (noHeapAt 447 452))]))) (noHeapAt 434 454),
+           stmt (.letE "seen" (.atom (rd "r" (noHeapAt 445 453) [.index (lit "0" "u64" (noHeapAt 447 452))]))) (noHeapAt 434 454),
            stmt (.ifS (.infix "==" (rd "seen" (noHeapAt 460 464)) (lit "3" "u64" (noHeapAt 468 473)) (noHeapAt 460 473)) 0 1)
              (noHeapAt 457 475),
            exitWith "1" (noHeapAt 491 522) [1],

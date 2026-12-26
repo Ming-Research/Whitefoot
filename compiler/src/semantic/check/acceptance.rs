@@ -179,7 +179,7 @@ impl<'unit> DeclarationInventory<'unit> {
             }
         }
     }
-    fn source_location(&self, path: &NodePath) -> Result<SemanticLocation, CheckStop> {
+    pub(super) fn source_location(&self, path: &NodePath) -> Result<SemanticLocation, CheckStop> {
         let node = self
             .tree
             .node_with_path(path)
@@ -225,6 +225,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 mechanical_fix: format!("{repair}{facts}"),
             },
             request: None,
+            unformed: None,
         })
     }
     fn undischarged_loop_invariant(
@@ -283,6 +284,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     },
                 },
                 request: None,
+                unformed: None,
             });
         }
         let incoming_edge = if outcome.proof.base {
@@ -315,6 +317,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
     fn undischarged_source_proof(
@@ -352,6 +355,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     mechanical_fix,
                 },
                 request: None,
+                unformed: None,
             });
         }
         if !outcome.certificate_written {
@@ -374,6 +378,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     mechanical_fix: repairs::local_invariant(repair, &outcome.name),
                 },
                 request: None,
+                unformed: None,
             });
         }
         let failure_obligation = |failure| match failure {
@@ -449,6 +454,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 mechanical_fix: mechanical_fix.to_owned(),
             },
             request: None,
+            unformed: None,
         })
     }
 }
@@ -634,6 +640,7 @@ impl<'unit> TypeContext<'unit> {
                 | SemanticRule::Hold1
                 | SemanticRule::Op11
                 | SemanticRule::Own1
+                | SemanticRule::Own17
                 | SemanticRule::Ref2
                 | SemanticRule::Ref4
                 | SemanticRule::Share2,
@@ -664,7 +671,7 @@ impl<'unit> TypeContext<'unit> {
         let mut callees = std::collections::HashMap::new();
         crate::semantic::range_judgment::for_each_call(
             function.body.as_deref().unwrap_or_default(),
-            &mut |callee, call| {
+            &mut |callee, call, _| {
                 callees.insert(call.clone(), callee);
             },
         );
@@ -930,7 +937,8 @@ impl<'unit> TypeContext<'unit> {
                 | SemanticRule::Op11
                 | SemanticRule::Share2
                 | SemanticRule::Ref2
-                | SemanticRule::Own1,
+                | SemanticRule::Own1
+                | SemanticRule::Own17,
                 family,
             ) => separation_kind(function, rule, family, residual)?,
             (SemanticRule::Ref4, ObligationFamily::RangeFormation) => {
@@ -947,6 +955,7 @@ impl<'unit> TypeContext<'unit> {
             location,
             kind,
             request: None,
+            unformed: None,
         })
     }
     fn undischarged_call_requirement(
@@ -999,6 +1008,7 @@ impl<'unit> TypeContext<'unit> {
                     disposition: static_disposition,
                 },
                 request: None,
+                unformed: None,
             });
         }
         let requires_clause = self.declarations.node_location(&outcome.requires_clause)?;
@@ -1037,6 +1047,7 @@ impl<'unit> TypeContext<'unit> {
                     mechanical_fix,
                 },
                 request: None,
+                unformed: None,
             });
         }
         let signature = self
@@ -1092,6 +1103,7 @@ impl<'unit> TypeContext<'unit> {
                 },
             )),
             request: None,
+            unformed: None,
         })
     }
     /// [REF-1, DIAG-1] read existing capture provenance only after the
@@ -1147,18 +1159,19 @@ impl<'unit> TypeContext<'unit> {
     /// `selector`.
     pub(super) fn no_selected_exit(
         &self,
-        rule: SemanticRule,
         selector: &NodePath,
     ) -> Result<SemanticIssue, CheckStop> {
-        Ok(SemanticIssue {
-            rule,
+        let issue = SemanticIssue {
+            rule: SemanticRule::Fn9,
             location: self.declarations.source_location(selector)?,
             kind: SemanticIssueKind::NoSelectedNormalExit {
                 residual: "no selected normal exit",
                 mechanical_fix: repairs::NO_SELECTED_EXIT,
             },
             request: None,
-        })
+            unformed: None,
+        };
+        Ok(self.declarations.unformed(issue, 7))
     }
 
     /// [FN-9] the first failed exit of one relation, or its missing exit.
@@ -1199,7 +1212,7 @@ impl<'unit> TypeContext<'unit> {
                     node: self.declarations.source_location(&proof.block)?,
                 }));
             }
-            return self.no_selected_exit(SemanticRule::Fn9, &proof.selector);
+            return self.no_selected_exit(&proof.selector);
         };
         let (disposition, repair) = match exit.disposition {
             PostconditionDisposition::Discharged => {
@@ -1258,6 +1271,7 @@ impl<'unit> TypeContext<'unit> {
                 },
             )),
             request: None,
+            unformed: None,
         })
     }
     /// [FN-9] the functions whose `ensures` a writer can add to: every one
@@ -1308,7 +1322,7 @@ fn separation_kind(
                 mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
             }
         }
-        (SemanticRule::Ref2 | SemanticRule::Own1, ObligationFamily::ReferencePreservation(query)) => {
+        (SemanticRule::Ref2 | SemanticRule::Own1 | SemanticRule::Own17, ObligationFamily::ReferencePreservation(query)) => {
             let use_site = function
                 .call_separations
                 .get(query as usize)

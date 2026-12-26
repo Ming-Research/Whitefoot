@@ -692,6 +692,7 @@ fn with_refused_comparison(fixture: &Fixture, concrete: bool) -> Outcome {
         formed: Err(refused.clone()),
         shape: Err(refused),
         subscripts: Vec::new(),
+        payloads: Vec::new(),
     };
     let steps = fixture.kept.contracts.steps(function, &written).expect("the steps are posed");
     fixture.judge_at("enough", concrete, |own| *own = steps).0

@@ -143,7 +143,7 @@ theorem state_apart {o : ObjId} {holding : List ObjId} (fresh : o ∉ holding) (
       EvApart (Readable id holding) e := by
   intro e he
   rcases List.mem_cons.mp he with rfl | he
-  · refine ⟨?_, ?_, ?_⟩
+  · refine ⟨?_, ?_, ?_, fun _ eq => by cases eq⟩
     · intro _ _ _ eq
       cases eq
     · intro _ eq
@@ -151,7 +151,7 @@ theorem state_apart {o : ObjId} {holding : List ObjId} (fresh : o ∉ holding) (
     · intro _ eq
       cases eq
   · obtain rfl := List.mem_singleton.mp he
-    refine ⟨?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, fun _ eq => by cases eq⟩
     · intro _ _ _ eq
       cases eq
     · intro _ eq _

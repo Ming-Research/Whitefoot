@@ -98,7 +98,7 @@ def BoundarySelected (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (p
     Prop :=
   ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
     ∃ w, RowSelected d.toRowRun h s prior w ∧ KeySetsHeld d s w.held ∧
-      ((w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+      ((w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
         heldFits d.R.tc s (boundarySelectionHoles d pre h.name) d.b h.name w.held = true)
 
 end Boundaries

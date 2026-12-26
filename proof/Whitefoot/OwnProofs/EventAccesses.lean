@@ -188,7 +188,8 @@ theorem captured {A B : List (SAccess Ty)} (eq : evAccesses oneRead d.context (d
       (evAccesses oneRead d.context (d.after pre) 0 e) = true := kept
   rw [eq] at kept
   have found' : d.b.syms.find? (·.1 == i) = some y := found
-  have named := (I.typed.2 p hp).typed
+  have named : stepsTyped d.context.tc d.context.body p = true :=
+    (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) I.mem).2.1 p hp
   have written : ∀ k, s ≠ .keys k := by
     rintro k rfl
     obtain ⟨_, steps⟩ := slot_path_typed named (List.any_eq_true.mpr ⟨_, hs, rfl⟩)
@@ -206,6 +207,7 @@ end Inside
 
 /-! ## A place that can still be used -/
 
+omit [DecidableEq Ty] in
 /-- A reference a map's key in a named place is read through holds a value
 before the event, so it is valid there. -/
 theorem named_keys {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (inv : RowOwners.RInv c a) (named : Named c a p) :
@@ -273,15 +275,28 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
       acc.place ∈ z.places → sa.locs = resolve (d.after pre) (keyPlace k) → ∀ g ∈ K, g.covers acc.place = false) :
     There d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place ∧
       acc.admitted d.st.reach.holding = true := by
-  obtain ⟨kind, l, hl, conc⟩ := RowOwners.match_loc matched
+  have kind := (RowOwners.match_loc matched).1
+  have locs : ¬ KeyByte sa →
+      RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = true ∨ Stands d left acc.place := by
+    intro byte
+    have named : acc.kind ≠ .read ∨ (∃ p, sa.place = some p) ∨ ∃ x, sa.locs = [bindingLoc x] := by
+      rcases resolve_reads mem byte with ⟨x, locs, _⟩ | ⟨_, _, _, eq, _⟩
+      · exact .inr (.inr ⟨x, locs⟩)
+      · exact .inr (.inl ⟨_, by rw [eq]; rfl⟩)
+    rcases access_stored (c := d.context) matched held named with len | ⟨l, hl, stores⟩
+    · exact .inl len
+    · exact .inr ⟨l, U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
+        (fun x cap => (U.captured x cap).2.1) mem byte hl, _, under l hl, stores⟩
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  have typed : ∀ k, KeyRef d.context p k → KeyTyped d.context k :=
+    fun k ⟨i, step, var, _⟩ => U.named.keyed i (written_sub step) k var
   have there := resolved_there (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
     (fun byte => ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
-      (beside byte) (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.typed
-        (fun x cap => (U.captured x cap).2.1) mem byte hl) (under l hl) conc)
-    (fun k z ref fresh sel within locs => selected_there I.path₁ I.S I.B U.carries
-      (RowTail.holder_some ref.holder).1 (U.valid k (.inr ref)) sel within (byte k z ref fresh within locs)
-      (U.key_placed ref (locs ▸ hl)) (under l hl) conc)
-    U.parts U.named.typed U.named.root
+      (beside byte) (locs byte))
+    (fun k base es ref fresh sel within same => selected_there I.path₁ I.S I.B U.carries (typed k ref)
+      (U.valid k (.inr ref)) sel within (byte k (.elems base es) ref fresh within same)
+      (U.key_placed ref (same ▸ hl)) (under l hl) conc)
+    (roots_exist d) U.parts U.named.direct U.named.root
     (fun ls m w eq _ => beside (by rintro ⟨_, _, _, h⟩; rw [eq] at h; cases h)) mem matched held
   exact ⟨there, read_admitted I.ordinary I.path₁ I.S I.B U.carries.refs U.valid there.1
     (kind.trans (resolveAccesses_read mem))⟩
@@ -318,14 +333,18 @@ theorem itself {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
       (∃ w, d.store.get? acc.place = some (.owned w)) ∧
       ((∀ i, p.steps.getLast? ≠ some (.measure i)) → ∀ t, d.b.placeTy d.R.tc p = some t →
         holdsFitExcept d.R.tc d.store t acc.place K = true) := by
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  have locs : RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = true ∨
+      Stands d left acc.place := by
+    rcases access_stored (c := d.context) matched held (.inr (.inl ⟨p, rfl⟩)) with len | ⟨l, hl, stores⟩
+    · exact .inl len
+    · exact .inr ⟨l, U.located hl (plain held), _, under l hl, stores⟩
   exact place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
     (ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured beside
-      (U.located hl (plain held)) (under l hl) conc) beside U.parts U.named.root held
+      locs) (roots_exist d) beside U.parts U.named.root held
 
 /-- The strand may write or consume the place itself, where the row covers it
 and no location of it is a read-only state. -/
-theorem writes {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
+theorem writes {kind : AccessKind} {mark : Bool} {key : Option KeyRead} (nonread : kind ≠ .read)
     (under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true)
     (kept : ∀ l ∈ resolve (d.after pre) p, ∀ x, l.root = .state x → d.b.readsOnly d.R.tc x = false)
     {acc : Access} {dests : List Place}
@@ -335,9 +354,10 @@ theorem writes {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
       acc ⟨kind, resolve (d.after pre) p, mark, some p, key⟩ = true)
     (origin : OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place.root) :
     acc.admitted d.st.writes = true := by
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  have same : acc.kind = kind := (RowOwners.match_loc matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored matched (by rw [same]; exact nonread)
   exact write_admitted I.ordinary I.path₁ I.S I.B U.carries.refs I.states I.headers
-    (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (plain held)).2 (under l hl) conc
+    (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (plain held)).2 (under l hl) stores
 
 /-- A read of the place's resolution goes on. -/
 theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p)
@@ -365,7 +385,7 @@ theorem takes {kind : AccessKind} {mark : Bool} {key : Option KeyRead} (nw : kin
     have write : (kind != .read) = true := by simpa using nr
     have under := I.under inside
     simp only [write] at under
-    exact U.writes under (I.writable inside nr) T.matched T.held origin
+    exact U.writes nr under (I.writable inside nr) T.matched T.held origin
 
 end Usable
 
@@ -397,7 +417,7 @@ theorem bound_goes (I : Inside d pre post e) {acc : Access} {value : Option Held
 /-! ## The operands of an event -/
 
 section Operand
-variable {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty}
+variable {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty}
 
 omit [DecidableEq Ty] in
 /-- An operand's own access comes after the reads of its resolution. -/
@@ -428,11 +448,34 @@ theorem operand_access {x : Arg Ty} {left right : List (SAccess Ty)} {sa : SAcce
     | use p m =>
       cases m with
       | bare =>
-        obtain ⟨reads, at_⟩ := one (kind := .read) (by simp) eq
-        exact ⟨reads, p, rfl, at_⟩
+        have eq : resolveAccesses kw c a p ++ valueRead kw c a p = left ++ sa :: right := eq
+        rcases valueRead_cases kw c a p with none_ | read
+        · rw [none_, List.append_nil] at eq
+          exact ⟨fun s hs => resolveAccesses_read (eq ▸ List.mem_append_left _ hs), p, rfl, .inl (by rw [eq]; simp)⟩
+        · rw [read] at eq
+          obtain ⟨reads, at_⟩ := one (kind := .read) (by simp) eq
+          exact ⟨reads, p, rfl, at_⟩
       | move =>
         obtain ⟨reads, at_⟩ := one (kind := .consume) (by simp) eq
         exact ⟨reads, p, rfl, at_⟩
+
+omit [DecidableEq Ty] in
+/-- The operand that makes an access, and the accesses of the operands before
+it. -/
+theorem attempted_operand {xs : List (Arg Ty)} {left right : List (SAccess Ty)} {sa : SAccess Ty}
+    (inside : xs.flatMap (RowTail.argAccesses kw c a) = left ++ sa :: right) :
+    ∃ l x r left' p, xs = l ++ x :: r ∧ left = l.flatMap (RowTail.argAccesses kw c a) ++ left' ∧
+      (∀ s ∈ left', s.kind = .read) ∧ FirstEvent.argPlace x = some p ∧ (sa ∈ resolveAccesses kw c a p ∨
+        ∃ kind, kind ≠ .write ∧ sa = ⟨kind, resolve a p, false, some p, none⟩) := by
+  obtain ⟨l, x, r, left', right', hx, one, len⟩ := flatMap_at _ xs left.length sa (by
+    rw [inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    rfl)
+  have before : left = l.flatMap (RowTail.argAccesses kw c a) ++ left' := by
+    have whole := inside
+    rw [hx, List.flatMap_append, List.flatMap_cons, one, List.append_assoc, ← List.append_assoc] at whole
+    exact (List.append_inj_left whole (by rw [List.length_append]; omega)).symm
+  obtain ⟨reads, p, hp, at_⟩ := operand_access one
+  exact ⟨l, x, r, left', p, hx, before, reads, hp, at_⟩
 
 omit [DecidableEq Ty] in
 /-- An operand makes the reads of its place's resolution. -/
@@ -487,20 +530,20 @@ theorem operand_keys {z : FirstEvent.Acc Ty} {x : Arg Ty} (clean : (FirstEvent.a
     exact formation_keys none_
 
 /-- The same of each argument of an accepted call, in the state before them. -/
-theorem args_keys {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dest : Option String}
-    (h : (callStep c a args ws dest).2 = []) :
+theorem args_keys {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dests : List String}
+    (h : (callStep c a args ws dests).2 = []) :
     ∀ x ∈ args, ∀ p, FirstEvent.argPlace x = some p → ∀ y, KeyRef c p y → FirstEvent.Valid a.holders y := by
   refine (operands (fun a x => ∀ p, FirstEvent.argPlace x = some p → ∀ y, KeyRef c p y → FirstEvent.Valid a.holders y)
     (fun r all p hp y ref => r.valid y (all p hp y ref)) (FirstEvent.argStep c) (fun z x =>
       ⟨(FirstEvent.argument c z x).1, fun h => ⟨((FirstEvent.argument c z x).2 h).1, fun p hp => operand_keys h hp⟩⟩)
     args (a, []) ?_).2
   unfold callStep at h
-  cases dest <;> exact (List.append_eq_nil_iff.mp h).1
+  exact (List.append_eq_nil_iff.mp h).1
 
 end Operand
 
 /-- What an operand takes, one of its accesses consumes. -/
-theorem taken_access {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Arg Ty)} {y : String}
+theorem taken_access {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Arg Ty)} {y : String}
     (taken : y ∈ l.flatMap (takes c)) : ∃ sa ∈ l.flatMap (RowTail.argAccesses kw c a), sa.kind = .consume ∧
       Strikes sa y := by
   obtain ⟨z, hz, taken⟩ := List.mem_flatMap.mp taken
@@ -520,7 +563,7 @@ theorem taken_access {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Ar
 
 /-- An operand judged after others is as the boundary left it, but for the
 bindings those took. -/
-theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWidths → Nat → List (SAccess Ty)}
+theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
       xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
@@ -575,7 +618,7 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Ke
     exact I.captured one mem later sits consumes strikes.hit cap
 
 /-- Each access of an event's operands goes on. -/
-theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWidths → Nat → List (SAccess Ty)}
+theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
       xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
@@ -584,14 +627,7 @@ theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWi
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
     (inside : xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right')
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) : GoesOn d acc := by
-  obtain ⟨l, x, r, left', right'', hx, one, len⟩ := flatMap_at _ xs left.length sa (by
-    rw [inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-    rfl)
-  have before : left = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left' := by
-    have whole := inside
-    rw [hx, List.flatMap_append, List.flatMap_cons, one, List.append_assoc, ← List.append_assoc] at whole
-    exact (List.append_inj_left whole (by rw [List.length_append]; omega)).symm
-  obtain ⟨reads, p, hp, at_⟩ := operand_access one
+  obtain ⟨l, x, r, left', p, hx, before, reads, hp, at_⟩ := attempted_operand inside
   obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hp
   have mem : sa ∈ accs d pre e := by rw [eq]; simp
   rcases at_ with res | ⟨kind, nw, rfl⟩

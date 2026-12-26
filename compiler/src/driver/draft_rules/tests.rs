@@ -14,6 +14,7 @@ mod changed_places;
 mod computed_values;
 mod condition_corners;
 mod conditions;
+mod constant_product_corners;
 mod constants;
 mod contract_check_corners;
 mod contract_subscript_corners;
@@ -21,13 +22,19 @@ mod contradictory_contracts;
 mod corners;
 mod effect_order;
 mod expansion;
+mod function_parameters;
 mod given_and_ranged;
+mod grammars;
 mod join_part_places;
 mod join_parts;
 mod joined_references;
+mod library;
+mod library_programs;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
+mod moved_clause_corners;
+mod moved_clauses;
 mod misplaced_types;
 mod measures;
 mod nested_definitions;
@@ -38,44 +45,73 @@ mod node_forms;
 mod node_limit;
 mod permissions;
 mod postcondition_subscripts;
+mod products;
 mod range_clauses;
+mod range_disequalities;
+mod range_relation_corners;
+mod range_relations;
 mod refusals;
+mod relation_place_corners;
+mod relation_places;
+mod relation_shape_corners;
 mod relation_subscripts;
 mod requirement_subscripts;
 mod result_names;
 mod ring_element_corners;
 mod ring_elements;
+mod row_length_corners;
+mod row_lengths;
 mod self_containment;
 mod sources;
+mod supplied_function_corners;
 mod truth_values;
 mod type_invariants;
+mod value_equality;
+mod value_equality_corners;
 mod variants;
 mod window_measures;
 
 use super::{check_under, compile_under};
+use crate::semantic::draft_decisions::{Decision, keeping};
 use crate::{
     CompilationFailure, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
 };
 
-/// An equality of more parts than the new checker lists [OP-16], which leaves
-/// its function to the active verdict, and a write of the range `out`.
-const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
-  for (spot in 0_u64..2_u64) {
+/// The type of a parameter `loose`, which has [`judge`] leave its function to
+/// the active verdict.
+const LOOSE: &str = "struct Loose {
+  cells: Array<u64, 2>;
+}
+
+";
+
+/// An obligation of a function with a parameter of the type [`LOOSE`]
+/// declares, which the active checker discharges: a write of the range `out`.
+const KEPT: &str = "  for (spot in 0_u64..2_u64) {
     if spot < out^.len {
       set out^[spot] = spot;
     }
   }
 ";
 
+/// The verdict on `source`. A function with a parameter named `loose` keeps
+/// the active verdict, as one the new checker does not decide does.
 fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
-    check_under(
-        &[SourceInput::new("draft.wf", source.as_bytes())],
-        CompilerLimits::default(),
-        rule_set,
-    )
+    keeping("loose", || {
+        check_under(
+            &[SourceInput::new("draft.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            rule_set,
+        )
+    })
+}
+
+/// Whether `function` keeps the active verdict in every decision of `made`,
+/// and there is one.
+fn stays_active(made: &[(String, Decision)], function: &str) -> bool {
+    let mut own = made.iter().filter(|(name, _)| name == function).peekable();
+    own.peek().is_some() && own.all(|(_, decision)| matches!(decision, Decision::Kept { .. }))
 }
 
 /// The bytes `failure` cites of the one source it was checked from.
@@ -834,15 +870,15 @@ fn main() -> status: std::process::ExitStatus pure {
 /// [OWN-13] a match through a reference reads a map entry whose value is not
 /// copy in place and binds its payload as a reference, in a statement's
 /// block and in a callee, under either rule set; a match on a local map's
-/// entry is an own-mode place, which [OWN-1] refuses since it would take the
-/// value out of the map.
+/// entry is an own-mode place, whose bare use [OWN-16] refuses since it would
+/// take the value out of the map.
 #[test]
 fn a_match_through_a_reference_reads_an_entry_in_place() {
     let source = format!("{ENTRY_MATCHED_THROUGH_A_REFERENCE}{MAIN}");
     assert_accepted(&source, RuleSet::Active);
     assert_accepted(&source, RuleSet::Draft);
     let (failure, at) = rejected(ENTRY_MATCHED_AS_AN_OWN_PLACE, RuleSet::Draft);
-    assert_eq!(failure.rule_id(), Some("OWN-1"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("OWN-16"), "{failure}");
     assert!(at.starts_with("table[a]"), "{failure}");
 }
 
@@ -1026,8 +1062,14 @@ fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
         let (failure, cited) = rejected(&source, RuleSet::Draft);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains("\n  condition: 1\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  condition: 1\n  reason: BareTruth\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{contract}{text}");
     }
     for contract in [
@@ -1055,7 +1097,10 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
         assert_eq!(failure.rule_id(), Some("REL-5"), "{items}{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains("\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{text}");
     }
 }
@@ -1088,14 +1133,15 @@ fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
 }
 
 /// [REL-1, OP-16] the draft reads `!=` of two Bools in a range relation as
-/// the complement of their equality, so the relation forms and the draft's
-/// rules give the active checker's rejection of it.
+/// the complement of their equality, so the relation forms, where the active
+/// formation refuses it.
 #[test]
 fn draft_rules_form_a_range_disequality_of_two_bools() {
     let source =
         include_str!("../../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
-    let (failure, _) = rejected(source, RuleSet::Draft);
+    let (failure, _) = rejected(source, RuleSet::Active);
     assert_eq!(failure.rule_id(), Some("RANGE-1"), "{failure}");
+    assert_accepted(source, RuleSet::Draft);
 }
 
 /// [REL-3] a generic function's relation is formed at its symbolic instance,
@@ -1215,6 +1261,45 @@ fn draft_rules_cite_an_earlier_rule_at_the_same_node() {
             "{name} in the draft's spelling: draft {draft:?} at `{}`",
             &respelled[draft_at]
         ));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [TYPE-7] a reference not followed by `^`, or a run read whole, is rejected
+/// with its own reason and repair, where the active checker stops earlier in
+/// the relation at a form the draft admits, here the operation `iand`, as
+/// where it stops at the same place, and in a definition.
+#[test]
+fn the_draft_says_how_to_read_a_reference_a_relation_reads_whole() {
+    let mut wrong = Vec::new();
+    for (clauses, cited, kind, fix) in [
+        ("  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= n;\n", "n", "MissingDereference", "write `n^`"),
+        ("  requires m <= n;\n", "n", "MissingDereference", "write `n^`"),
+        ("  define sum = iand(m, 3_u64) + n;\n  requires sum <= m;\n", "n", "MissingDereference", "write `n^`"),
+        ("  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs.len;\n", "xs.len", "MissingDereference", "write `xs^.len`"),
+        (
+            "  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs;\n",
+            "xs",
+            "MissingDereference",
+            "read one element of the run, such as `xs^[i]`, or its length `xs^.len`",
+        ),
+        (
+            "  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs^;\n",
+            "xs^",
+            "RangeReferentUse",
+            "read one element of the run, such as `xs^[i]`, or its length `xs^.len`",
+        ),
+    ] {
+        let source = format!(
+            "fn probe(xs: &[u64], m: u64, n: &u64) -> r: unit pure contract {{\n{clauses}}} {{\n  return unit;\n}}\n{MAIN}"
+        );
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        let text = format!("{failure}\n");
+        if (failure.rule_id(), failure.kind_name(), at) != (Some("TYPE-7"), Some(kind), cited)
+            || !text.contains(&format!("\n  mechanical_fix: {fix}\n"))
+        {
+            wrong.push(format!("{clauses}{text}"));
+        }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -1388,13 +1473,30 @@ fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
 #[test]
 fn the_draft_cites_the_specific_pending_read() {
     for (case, read, join) in [
-        ("neg-different-pending-starts", "later", "let extra = later;"),
-        ("neg-proof-only-loop-header", "pending", "let seen = pending;"),
-        ("neg-pending-target-before-step", "pending", "let seen = pending;"),
-        ("neg-one-pending-range-header", "earlier", "join:"),
+        (
+            "cases/wait3-neg-different-pending-starts",
+            "later",
+            "let extra = later;",
+        ),
+        (
+            "cases/wait3-neg-proof-only-loop-header",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "cases/wait3-neg-pending-target-before-step",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "cases/wait3-neg-one-pending-range-header",
+            "earlier",
+            "join:",
+        ),
     ] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/conformance/cases").join(format!("wait3-{case}.wf"));
+            .join("../tests/conformance")
+            .join(format!("{case}.wf"));
         let source = std::fs::read_to_string(path).unwrap();
         let (failure, at) = rejected(&source, RuleSet::Draft);
         let text = failure.to_string();

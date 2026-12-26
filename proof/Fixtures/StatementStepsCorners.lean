@@ -363,7 +363,7 @@ private def Made.failures (t : Made) : List String :=
       let prm := FirstCaseCorners.releasing t.handles
       let c := srcCode prm (stateParamsOf prm src) src
       (runProblemsOf { source := src, params := prm }
-        ({ src, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding } :
+        ({ src, sym := c, derives := firstCaseDerives, hist := ValidityDigest.ofTrace, referent := referentBinding } :
           FactsSpec firstCaseStateSetting)).take 2 ++
         codeProblems prm src c firstCaseDerives ++ unnoticedOf prm src c firstCaseDerives).map (s!"{t.what}: " ++ ·)
 

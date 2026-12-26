@@ -7,9 +7,8 @@
 //! does not judge. A postcondition no exit selects [REL-5] is judged in
 //! `variants`.
 
-use super::{MAIN, assert_accepted, cited_span, judge, rejected, span};
+use super::{KEPT, LOOSE, MAIN, assert_accepted, cited_span, judge, rejected, span};
 use crate::{CompilationFailureKind, RuleSet};
-use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
 
 /// What the draft's acceptance did with each function of `source`, by name,
@@ -364,18 +363,19 @@ fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
     let source = certified
         .replacen(
             "  for (\n    k in 0_u64..n,\n    apart(i, j) {\n    }\n  ) {\n",
-            &format!("{UNLISTED}  for (k in 0_u64..n) {{\n"),
+            &format!("{KEPT}  for (k in 0_u64..n) {{\n"),
             1,
         );
     assert!(!source.contains("apart"), "{source}");
     let (active, active_cited) = rejected(&source, RuleSet::Active);
     assert_eq!(active.kind_name(), Some("InvalidPostconditionReturn"), "{active}");
+    let source = LOOSE.to_owned() + &source.replacen("fn forward(", "fn forward(loose: Loose, ", 1);
     let ((draft, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
     assert_eq!(draft.rule_id(), Some("FN-9"), "{draft}");
     assert_eq!(draft.kind_name(), Some("InvalidPostconditionReturn"), "{draft}");
     assert_eq!(cited, active_cited, "{draft}");
     assert!(
-        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
+        matches!(of(&decisions, "forward")[..], [Decision::Kept { .. }]),
         "{decisions:?}"
     );
     let (verdict, decisions) = decided(&certified);
@@ -509,10 +509,10 @@ fn a_rejected_separation_certificate_is_reported_where_its_loop_begins() {
     let early = "  let early = n + 1_u64;\n";
     let inner = "    let inner = n + 2_u64;\n";
     for (name, text, rule, cited) in [
-        ("the certificate alone", source("", "", "5_u64"), "RANGE-5", "apart(i, j)"),
+        ("the certificate alone", source("", "", "5_u64"), "PAR-3", "apart(i, j)"),
         ("a goal before the loop", source(early, "", "5_u64"), "OP-17", "n + 1_u64"),
-        ("a goal of the body", source("", inner, "5_u64"), "RANGE-5", "apart(i, j)"),
-        ("a postcondition", source("", "", "n"), "RANGE-5", "apart(i, j)"),
+        ("a goal of the body", source("", inner, "5_u64"), "PAR-3", "apart(i, j)"),
+        ("a postcondition", source("", "", "n"), "PAR-3", "apart(i, j)"),
     ] {
         let ((failure, at), decisions) = decisions(|| rejected(&text, RuleSet::Draft));
         assert_eq!(failure.rule_id(), Some(rule), "{name}: {failure}");
@@ -622,19 +622,12 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
 }
 
-/// An equality of more parts than the new checker lists [OP-16], which leaves
-/// its function to the active verdict.
-const UNLISTED: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
-";
-
 /// A function that keeps the active verdict, with `parameters` and `before`
 /// its other parameters and its first statements.
 fn kept(parameters: &str, row: &str, before: &str) -> String {
     format!(
-        "fn kept({parameters}, out: &[u64], count: u64) -> result: unit {row} {{
-{before}{UNLISTED}  for (k in 0_u64..count) {{
+        "{LOOSE}fn kept(loose: Loose, {parameters}, out: &[u64], count: u64) -> result: unit {row} {{
+{before}{KEPT}  for (k in 0_u64..count) {{
     if k < out^.len {{
       set out^[k] = k;
     }}
@@ -683,9 +676,9 @@ fn take_leaf(leaf: Leaf) -> result: unit pure {
     for (name, function) in [
         (
             "a part broken before a call",
-            kept("pair: Pair", "writes(out)", "  set pair.leaf.v = 99_u64;\n  take(pair: pair);\n"),
+            kept("both: Pair", "writes(out)", "  set both.leaf.v = 99_u64;\n  take(pair: both);\n"),
         ),
-        ("a part whole at a call", kept("pair: Pair", "writes(out)", "  take(pair: pair);\n")),
+        ("a part whole at a call", kept("both: Pair", "writes(out)", "  take(pair: both);\n")),
         (
             "a generic struct's own",
             kept("below: Below<u8>", "writes(out)", "  set below.v = 99_u64;\n  take_below(below: below);\n"),
@@ -697,7 +690,7 @@ fn take_leaf(leaf: Leaf) -> result: unit pure {
         assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{name}: {failure}");
         assert!(failure.to_string().contains("UnjudgedTypeInvariant"), "{name}: {failure}");
         assert!(
-            matches!(of(&decisions, "kept")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
+            matches!(of(&decisions, "kept")[..], [Decision::Kept { .. }]),
             "{name}: {decisions:?}"
         );
     }
@@ -731,11 +724,11 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
 }
 
 ";
-    let function = kept("pair: Pair<Bool>", "writes(out)", "  take(pair: pair);\n");
+    let function = kept("both: Pair<Bool>", "writes(out)", "  take(pair: both);\n");
     let (verdict, decisions) = decisions(|| judge(&format!("{pair}{taken}{function}{MAIN}"), RuleSet::Draft));
     assert!(verdict.is_ok(), "{verdict:?}");
     assert!(
-        matches!(of(&decisions, "kept")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
+        matches!(of(&decisions, "kept")[..], [Decision::Kept { .. }]),
         "{decisions:?}"
     );
     let constant = "const turned: Pair<f32> = Pair<f32>(first: 2.0_f32, second: 1.0_f32);\n";
@@ -743,46 +736,99 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
     assert!(verdict.is_ok(), "{verdict:?}");
 }
 
-/// [INV-2, CONST-2] The new checker judges no constant, so a constant whose
-/// type declares an invariant that only the new checker forms stops as
-/// unsupported, with that reason, whether or not its value breaks the
-/// invariant. One whose invariant the active checker forms is judged.
+/// [INV-2, REL-3, CONST-2] A constant's construction owes each invariant its
+/// struct declares, in every form the new checker forms one: a generic
+/// struct's, one of three data, a range clause, and one that reads another
+/// constant's element. Each is proved of the values the declaration gives or
+/// rejected at REL-6 at the construction, nested ones first.
 #[test]
-fn a_constant_of_an_invariant_only_the_new_checker_judges_stops_as_unsupported() {
-    let below = |value: u64| {
-        format!(
-            "struct Below<T> {{
-  value: T;
-  v: u64;
-  invariant small(below): below.v <= 9_u64;
-}}
+fn a_constant_owes_the_invariants_its_values_type_declares() {
+    let declared = "const table: Array<u64, 3> =[4_u64, 8_u64, 15_u64];
 
-const low: Below<u8> = Below<u8>(value: 1_u8, v: {value}_u64);
-{MAIN}"
-        )
-    };
-    for value in [3, 99] {
-        let failure = judge(&below(value), RuleSet::Draft).expect_err("no checker judges the constant");
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{value}: {failure}");
-        let text = failure.to_string();
-        assert!(text.contains("UnjudgedConstantInvariant"), "{value}: {text}");
-        assert!(
-            text.contains("a constant whose type declares an invariant that only the new checker judges"),
-            "{value}: {text}"
-        );
-    }
-    let plain = |value: u64| below(value).replace("Below<T>", "Below").replace("Below<u8>", "Below").replace("value: T;", "value: u8;");
-    assert_accepted(&plain(3), RuleSet::Draft);
-    let (failure, _) = rejected(&plain(99), RuleSet::Draft);
-    assert_eq!(failure.kind(), CompilationFailureKind::Source, "{failure}");
+struct Pair {
+  low: u64;
+  high: u64;
+  invariant ordered(p): p.low <= p.high;
 }
 
-/// [REL-3, REL-6] A range clause of the function's own contract that the
-/// new formation cannot form, an equality of more parts than it lists,
-/// leaves the function the active verdict: a false postcondition is
-/// rejected, and a requirement is no fact the walk silently lacks.
+struct Below<T> {
+  value: T;
+  v: u64;
+  invariant small(b): b.v <= 9_u64;
+}
+
+struct Split {
+  whole: u64;
+  left: u64;
+  right: u64;
+  invariant adds(s): s.left + s.right == s.whole;
+}
+
+struct Filled {
+  cells: Array<u64, 3>;
+  most: u64;
+  invariant(f): forall under(k in 0_u64..f^.cells.len): f^.cells[k] <= f^.most;
+}
+
+struct Fits {
+  size: u64;
+  invariant fits(f): f.size <= table[1_u64];
+}
+
+struct Two {
+  first: Pair;
+  second: Array<Pair, 2>;
+}
+
+";
+    let cases = [
+        ("Pair", "Pair(low: 2_u64, high: 3_u64)", "Pair(low: 3_u64, high: 2_u64)", "3_u64 <= 2_u64"),
+        ("Below<u8>", "Below<u8>(value: 1_u8, v: 9_u64)", "Below<u8>(value: 1_u8, v: 99_u64)", "99_u64 <= 9_u64"),
+        (
+            "Split",
+            "Split(whole: 5_u64, left: 2_u64, right: 3_u64)",
+            "Split(whole: 5_u64, left: 2_u64, right: 2_u64)",
+            "2_u64 + 2_u64 == 5_u64",
+        ),
+        (
+            "Filled",
+            "Filled(cells:[1_u64, 5_u64, 3_u64], most: 5_u64)",
+            "Filled(cells:[1_u64, 5_u64, 3_u64], most: 4_u64)",
+            "<= 4_u64",
+        ),
+        ("Fits", "Fits(size: 8_u64)", "Fits(size: 9_u64)", "9_u64 <= table[1_u64]"),
+        (
+            "Two",
+            "Two(first: Pair(low: 1_u64, high: 1_u64), second:[Pair(low: 0_u64, high: 1_u64), Pair(low: 6_u64, high: 7_u64)])",
+            "Two(first: Pair(low: 1_u64, high: 1_u64), second:[Pair(low: 0_u64, high: 1_u64), Pair(low: 8_u64, high: 7_u64)])",
+            "8_u64 <= 7_u64",
+        ),
+    ];
+    for (ty, holds, fails, instance) in cases {
+        let of = |value: &str| format!("{declared}const it: {ty} = {value};\n{MAIN}");
+        assert_accepted(&of(holds), RuleSet::Draft);
+        let source = of(fails);
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{ty}: {failure}");
+        assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{ty}: {failure}");
+        assert!(fails.contains(at), "{ty}: {at}: {failure}");
+        assert!(failure.to_string().contains(instance), "{ty}: {failure}");
+        // Each change the repair names, carried out: `holds` above writes
+        // values that satisfy the invariant, and here no struct states it.
+        // The closed derivation has no counterexample to a range clause.
+        let values = if ty == "Filled" { "write values it follows from" } else { "write values that satisfy it" };
+        let repair = format!("{values}, or declare the constant with a struct that states no such invariant");
+        assert!(failure.to_string().contains(&repair), "{ty}: {failure}");
+        let plain = declared.lines().filter(|line| !line.starts_with("  invariant")).collect::<Vec<_>>().join("\n");
+        assert_accepted(&format!("{plain}\nconst it: {ty} = {fails};\n{MAIN}"), RuleSet::Draft);
+    }
+}
+
+/// [REL-1, REL-3, REL-6] A range clause of the function's own contract may be
+/// guarded by an equality of arrays too long to list: a false postcondition is
+/// rejected, and a requirement is a fact of the body.
 #[test]
-fn a_range_clause_of_the_contract_that_is_not_formed_keeps_the_active_verdict() {
+fn a_range_clause_guarded_by_a_long_array_s_equality_is_judged() {
     let guarded = |clause: &str| {
         format!(
             "fn probe(rows: &[Array<u32, 5000>], marks: &[u64], row: Array<u32, 5000>) -> result: u64 pure contract {{
@@ -796,10 +842,7 @@ fn a_range_clause_of_the_contract_that_is_not_formed_keeps_the_active_verdict() 
     };
     for (clause, accepted) in [("ensures", false), ("requires", true)] {
         let (verdict, decisions) = decided(&guarded(clause));
-        assert!(
-            matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
-            "{clause}: {decisions:?}"
-        );
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted }], "{clause}: {decisions:?}");
         assert_eq!(verdict.is_ok(), accepted, "{clause}: {verdict:?}");
     }
 }

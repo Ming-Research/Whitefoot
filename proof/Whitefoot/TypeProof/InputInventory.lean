@@ -131,7 +131,7 @@ theorem subscriptSelectsRun_eq {t : Ty} (h : Known key t) (page : Bool) :
   simp only [subscriptSelectsRun, A.row t h]
 
 theorem subscriptFault_eq {t : Ty} (h : Known key t) (page : Bool) (use : SubscriptUse)
-    (i : Modules.IndexW) (offset : Option MT) :
+    (i : Modules.AtomW) (offset : Option MT) :
     subscriptFault ia page t use i offset = subscriptFault ib page t use i offset := by
   simp only [subscriptFault, offsetTypes_eq A h, subscriptSelectsRun_eq A h]
 

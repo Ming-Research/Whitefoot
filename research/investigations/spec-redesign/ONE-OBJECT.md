@@ -493,9 +493,8 @@ the guard into the block. The branch's `cancel-guard-*-flag-*` cases test that
 form and have no counterpart here.
 
 The Lean model judges the form in SHARE-2 and in the property table. Its
-execution model runs no statement of several objects and makes no cancellation
-state, so such a statement stops at a reason `StuckOwners.lean` lists as not
-modeled.
+execution model runs no statement of several objects, so such a statement stops
+at a reason `StuckOwners.lean` lists as not modeled (#1980).
 
 ### Repairs of parts 2 and 3
 

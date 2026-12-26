@@ -3,7 +3,7 @@
 Bounded facts over many elements of storage, how they are written, carried across calls, joins and writes, and how the range judgment proves them.
 
 ### decision range-fact-two-binders
-A range fact binds one or two variables and states guarded affine relations over constants, bound variables, live integers, measures, element reads and integer values below an element.
+A range fact binds one or two variables; the active rules admit guarded affine relations over integers, measures and element reads in it, the draft any relation a contract may state.
 - rejected: an agent proposed arbitrary nesting or alternation of quantifiers; the owner rejected it, because the facts the level cascade and scatter producers need are pointwise or pairwise, and every further binder multiplies the instances a derivation forms.
 - rejected: an agent proposed three or more bound variables, such as distinctness within each segment; the owner rejected it, because a left inverse over two variables states the same distinctness at a fraction of the instances.
 
@@ -153,6 +153,10 @@ A range guard or conclusion may state that an enum datum holds a variant, `e is 
 Each conclusion of a range clause holds where its own reads and the reads of the clause's ranges and guards are defined, not the reads of the other conclusions.
 - replaced: one shared definedness condition for each clause instance was on main; the owner changed it, because a clause listing each branch variant's target bound was accepted and claimed nothing, since no element holds every variant.
 - rejected: an agent proposed asking writers to split such a clause into one clause per variant; the owner rejected it, because it multiplies instances and leaves the vacuous form silently accepted.
+
+### decision range-reads-need-valid-references
+In the draft, each read of a range clause names a live variable through valid references; only a subscript out of range or another variant's payload makes a conclusion state nothing.
+- replaced: a guard's or conclusion's read through an ended reference stating nothing was on main; the overseer changed it for the owner, because a wrong condition would pass silently, ordinary invariants refuse the same read, and REF-2 would need an exception.
 
 ### decision impossible-conclusion-error
 A conclusion whose instance needs two variants of one element, or a variant its guard excludes, is a hard error, elements being compared only as identically written projections.

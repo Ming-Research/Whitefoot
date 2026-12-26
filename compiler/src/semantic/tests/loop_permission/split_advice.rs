@@ -17,7 +17,7 @@ pub(super) fn advice_shape(advice: &SplitAdvice) -> (&'static str, usize) {
 
 /// The advice of the one loop of `main`, asserted to be refused by condition
 /// one for carrying `accumulators` accumulators.
-pub(super) fn advice_of_many(source: &[u8], accumulators: usize) -> LoopPermission {
+pub(super) fn advice_of_many(source: &[u8], accumulators: usize) -> Judged {
     let table = permission_of(source);
     let judged = only_loop(&table, "main").clone();
     let LoopDenial::ManyAccumulators {

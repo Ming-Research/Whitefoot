@@ -629,8 +629,8 @@ private def constParameter (t : TyW) (header : Bool) : String :=
 
 `fn f(a: &Array<u8, 4>, m: &ConcurrentHashMap<u64>, x: &P, v: &Run<u8>, key: &[u8], pages: &Run<u8>, …) { let y = <atom>; }` -/
 
-private def named (x : String) (s : Site) : IndexW := .name x s
-private def number (n : Nat) (sfx : String) (s : Site) : IndexW := .lit n sfx s
+private def named (x : String) (s : Site) : AtomW := .read (place x s [])
+private def number (n : Nat) (sfx : String) (s : Site) : AtomW := .lit (toString n) [.prim sfx] s
 private def offsetAt : Site := cat 123 124
 private def endAt : Site := cat 125 126
 private def typedPlace (a : AtomW) : String :=
@@ -640,11 +640,12 @@ private def typedPlace (a : AtomW) : String :=
     { name := "key", kind := "&", ty := .run :: tyP "u8" }, { name := "pages", kind := "&", ty := runU8 },
     { name := "p64", kind := "&", ty := tyP "u64" },
     { name := "p32", kind := "&", ty := tyP "u32" }, { name := "n64", ty := tyP "u64" },
-    { name := "n32", ty := tyP "u32" }, { name := "n8", ty := tyP "u8" }]
+    { name := "n32", ty := tyP "u32" }, { name := "n8", ty := tyP "u8" },
+    { name := "b", kind := "&", ty := tyN "Array" [tyP "u64", cTerm (.num 4)] }]
   let f := unitDecl "f" [] 100 [stmt (.letE "y" (.atom a)) (cat 118 128)] ps
-  " ".intercalate ((reports (constructed [structOf "P" [("size", tyP "u8")] 10, .decl f, mainWith []])).map placed)
-private def subscript (x : String) (i : IndexW) : String := typedPlace (.borrow (place x (cat 120 127) [.referent, .index i]))
-private def ranged' (lo hi : IndexW) : String := typedPlace (.borrow (place "a" (cat 120 127) [.referent, .range lo hi]))
+  " ".intercalate ((reports (constructed [structOf "P" [("size", tyP "u8"), ("wide", tyP "u64")] 10, .decl f, mainWith []])).map placed)
+private def subscript (x : String) (i : AtomW) : String := typedPlace (.borrow (place x (cat 120 127) [.referent, .index i]))
+private def ranged' (lo hi : AtomW) : String := typedPlace (.borrow (place "a" (cat 120 127) [.referent, .range lo hi]))
 #eval agree [
   ("a reference to u64", subscript "a" (named "p64" offsetAt), "TYPE-7 123..124"),
   ("a reference to u32", subscript "a" (named "p32" offsetAt), "OP-4 123..124"),
@@ -670,6 +671,32 @@ private def ranged' (lo hi : IndexW) : String := typedPlace (.borrow (place "a" 
   ("start, a u8 literal", ranged' (number 0 "u8" offsetAt) (number 3 "u64" endAt), "TYPE-5 123..124"),
   ("end, an undeclared name", ranged' (number 0 "u64" offsetAt) (named "nothing" endAt), "TYPE-5 125..126"),
   ("both u64", ranged' (named "n64" offsetAt) (number 3 "u64" endAt), "")]
+
+/-! ### Offsets with steps of their own [GRAM-5]
+
+With `b: &Array<u64, 4>` and `P`'s field `wide: u64`, an offset is any atom, judged by its own type; each failure
+stands at the atom that has it, once. -/
+
+private def innerAt : Site := cat 124 125
+private def stepped (x : String) (steps : List PStep) (s : Site := offsetAt) : AtomW := rd x s (.referent :: steps)
+private def keyPart (x : String) : AtomW :=
+  .borrow (place x offsetAt [.referent, .range (number 0 "u64" innerAt) (number 2 "u64" innerAt)])
+#eval agree [
+  ("a[p64^]", subscript "a" (stepped "p64" []), ""),
+  ("a[x^.wide]", subscript "a" (stepped "x" [.field "wide"]), ""),
+  ("a[b^[1]]", subscript "a" (stepped "b" [.index (number 1 "u64" innerAt)]), ""),
+  ("a[b^[b^[n64]]]", subscript "a" (stepped "b" [.index (stepped "b" [.index (named "n64" innerAt)] innerAt)]), ""),
+  ("a[p64^ .. x^.wide]", ranged' (stepped "p64" []) (stepped "x" [.field "wide"] endAt), ""),
+  ("m[&key^[0 .. 2]]", subscript "m" (keyPart "key"), ""),
+  ("a[p32^]", subscript "a" (stepped "p32" []), "OP-4 123..124"),
+  ("a[x^.size], a u8", subscript "a" (stepped "x" [.field "size"]), "OP-4 123..124"),
+  ("a[b^[p32^]]", subscript "a" (stepped "b" [.index (stepped "p32" [] innerAt)]), "OP-4 124..125"),
+  ("a[b^[nothing]]", subscript "a" (stepped "b" [.index (named "nothing" innerAt)]), "TYPE-5 124..125"),
+  ("a[n64^], no reference", subscript "a" (stepped "n64" []), "TYPE-7 123..124"),
+  ("a[p64^ .. x^.size]", ranged' (stepped "p64" []) (stepped "x" [.field "size"] endAt), "TYPE-5 125..126"),
+  ("m[&b^[0 .. 2]], a run of u64", subscript "m" (keyPart "b"), "OP-4 123..124"),
+  ("m[key^[0 .. 2]], a run read", subscript "m" (stepped "key" [.range (number 0 "u64" innerAt) (number 2 "u64" innerAt)]),
+    "TYPE-7 123..124")]
 
 private def one64 (s : Site) : AtomW := lit "1" "u64" s
 private def store (x : String) (steps : List PStep) (scope : List Nat := []) : StmtW :=
@@ -871,8 +898,8 @@ private def classed (body : List StmtW) : String :=
   let d : ItemView := .decl { kind := .constDecl, name := "D", constTy := tyP "u8", cvalue := [.num 1 "u8"], site := cat 40 49 }
   " ".intercalate ((reports (constructed [constU64 "C" [.num 1 "u64"] 20, d,
     .decl { f with header := { f.header with row := writes "a" } }, mainWith []])).map placed).eraseDups
-private def offsetOf (x : String) (i : IndexW) : String := classed [bound "y" (borrowOf x [.index i])]
-private def endpoints (lo hi : IndexW) : String := classed [bound "y" (borrowOf "a" [.range lo hi])]
+private def offsetOf (x : String) (i : AtomW) : String := classed [bound "y" (borrowOf x [.index i])]
+private def endpoints (lo hi : AtomW) : String := classed [bound "y" (borrowOf "a" [.range lo hi])]
 #eval agree [
   ("a const generic u64", offsetOf "a" (named "N" offsetAt), ""),
   ("a const generic u8", offsetOf "a" (named "K" offsetAt), "OP-4 123..124"),

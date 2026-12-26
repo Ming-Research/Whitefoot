@@ -364,4 +364,166 @@ private def reached (variant : String) : String :=
   " ".intercalate ((reports p rootMod).map placed)
 #eval agree [("Far::Neg()", reached "Neg", ""), ("Far::Pos()", reached "Pos", "TYPE-5 102..114")]
 
+/-! ## Offsets that are places with steps of their own [GRAM-5, OP-4, TYPE-5, TYPE-7]
+
+`fn f<T, I: Int, const N: u64>(a: &Array<u8, 4>, b: &Array<u64, 4>, m: &ConcurrentHashMap<u64>, x: &P, key: &[u8],
+v: &Run<u8>, p64: &u64, n64: u64, n32: u32, ks: KeySet, kr: &KeySet, h: H, e: Array<Two, 2>)`, with
+`struct P { size: u8; wide: u64; }` and `struct H { keys: KeySet; }`. Each offset is an atom judged by its own type;
+the whole list of reports is compared, so a failure reported twice differs. -/
+
+private def offA : Site := cat 123 124
+private def offB : Site := cat 125 126
+private def inA : Site := cat 134 135
+private def inB : Site := cat 136 137
+private def deepA : Site := cat 138 139
+private def word (n : Nat) (s : Site) : AtomW := lit (toString n) "u64" s
+private def offsetBody (body : List StmtW) : String :=
+  let gs : List Generic := [{ name := "T" }, { name := "I", bound := some "Int" }, { name := "N", kind := "const", ty := tyP "u64" }]
+  let ps : List Param := [{ name := "a", kind := "&", ty := tyN "Array" [tyP "u8", cTerm (.num 4)] },
+    { name := "b", kind := "&", ty := tyN "Array" [tyP "u64", cTerm (.num 4)] },
+    { name := "m", kind := "&", ty := tyN "ConcurrentHashMap" [tyP "u64"] }, { name := "x", kind := "&", ty := tyN "P" },
+    { name := "key", kind := "&", ty := .run :: tyP "u8" }, { name := "v", kind := "&", ty := runU8 },
+    { name := "p64", kind := "&", ty := tyP "u64" }, { name := "n64", ty := tyP "u64" }, { name := "n32", ty := tyP "u32" },
+    { name := "ks", ty := tyN "KeySet" }, { name := "kr", kind := "&", ty := tyN "KeySet" }, { name := "h", ty := tyN "H" },
+    { name := "e", ty := tyN "Array" [tyN "Two", cTerm (.num 2)] }]
+  let f := unitDecl "f" gs 100 body ps
+  let table : ItemView := .decl (constItem "tab" (tyN "Array" [tyP "u64", cTerm (.num 2)]) [.list 2, .num 1 "u64", .num 2 "u64"] (cat 50 58))
+  let row := [.lit "writes", .binder "a"] ++ [.lit "writes", .binder "b"]
+  " ".intercalate (((reports (constructed [two, structOf "P" [("size", tyP "u8"), ("wide", tyP "u64")] 30,
+    structOf "H" [("keys", tyN "KeySet")] 40, table, .decl { f with header := { f.header with row } }, mainWith []])).filter
+      fun r => 100 ≤ r.site.start).map placed)
+private def boundTo (a : AtomW) : StmtW := stmt (.letE "y" (.atom a)) (cat 118 142)
+private def ofPlace (x : String) (steps : List PStep) : AtomW := .borrow (place x (cat 120 141) (.referent :: steps))
+private def under (x : String) (i : AtomW) : String := offsetBody [boundTo (ofPlace x [.index i])]
+private def bAt (i : AtomW) (s : Site := offA) : AtomW := rd "b" s [.referent, .index i]
+private def keyRun (x : String) : AtomW := .borrow (place x offA [.referent, .range (word 0 inA) (word 2 inB)])
+
+#eval agree [
+  ("a[b^.len], a measure", under "a" (rd "b" offA [.referent, .field "len"]), ""),
+  ("a[tab[1]], a constant table", under "a" (rd "tab" offA [.index (word 1 inA)]), ""),
+  ("a[b^[N]]", under "a" (bAt (rd "N" inA)), ""),
+  ("a[b^[0..2][1]]", under "a" (rd "b" offA [.referent, .range (word 0 inA) (word 2 inB), .index (word 1 deepA)]), ""),
+  ("a[b^[0..2].len]", under "a" (rd "b" offA [.referent, .range (word 0 inA) (word 2 inB), .field "len"]), ""),
+  ("a[b^[b^[p64^]]]", under "a" (bAt (rd "b" inA [.referent, .index (rd "p64" deepA [.referent])])), ""),
+  ("a[&n64]", under "a" (.borrow (place "n64" offA)), "OP-4 123..124"),
+  ("a[b^], the whole array", under "a" (rd "b" offA [.referent]), "OP-4 123..124"),
+  ("a[key^], a complete run", under "a" (rd "key" offA [.referent]), "TYPE-7 123..124"),
+  ("a[x^.absent]", under "a" (rd "x" offA [.referent, .field "absent"]), "TYPE-5 123..124"),
+  ("a[x.wide], no referent step", under "a" (rd "x" offA [.field "wide"]), "TYPE-7 123..124"),
+  ("a[b^[n32]]", under "a" (bAt (rd "n32" inA)), "OP-4 134..135"),
+  ("a[b^[p64]]", under "a" (bAt (rd "p64" inA)), "TYPE-7 134..135"),
+  ("a[b^[0..n32][0]]", under "a" (rd "b" offA [.referent, .range (word 0 inA) (rd "n32" inB), .index (word 0 deepA)]), "TYPE-5 136..137"),
+  ("a[b^[b^[n32]]]", under "a" (bAt (rd "b" inA [.referent, .index (rd "n32" deepA)])), "OP-4 138..139"),
+  ("two failures in one range, in order", offsetBody [boundTo (ofPlace "a" [.range (bAt (rd "n32" inA)) (bAt (rd "p64" inB) offB)])],
+    "OP-4 134..135 TYPE-7 136..137"),
+  ("names of two depths and the base's, each once", offsetBody [boundTo (.borrow (place "none" (cat 120 141)
+    [.index (rd "gone" offA [.index (rd "lost" inA)])]))], "TYPE-5 134..135 TYPE-5 123..124 TYPE-5 120..141")]
+
+-- A key is a byte run formed in place, of any storage that gives one, or a
+-- key-set place, which only a borrow's complete place takes [OP-4, TYPE-12].
+#eval agree [
+  ("&m[&key^[0..2]]", under "m" (keyRun "key"), ""),
+  ("&m[&a^[0..2]], of an array", under "m" (keyRun "a"), ""),
+  ("&m[&v^[0..2]], a run across pages", under "m" (keyRun "v"), "OP-4 123..124"),
+  ("&m[&key^[n32..2]]", under "m" (.borrow (place "key" offA [.referent, .range (rd "n32" inA) (word 2 inB)])), "TYPE-5 134..135"),
+  ("&m[kr^], a key set below a reference", under "m" (rd "kr" offA [.referent]), ""),
+  ("&m[h.keys], a key set in a field", under "m" (rd "h" offA [.field "keys"]), ""),
+  ("m[kr^], read", offsetBody [boundTo (rd "m" (cat 120 141) [.referent, .index (rd "kr" offA [.referent])])], "OP-4 123..124"),
+  ("&a[kr^]", under "a" (rd "kr" offA [.referent]), "OP-4 123..124")]
+
+-- `move ks` hands over the set's value and names no key-set place, so it is no
+-- offset of the map: tests/conformance/next/cases/
+-- share-neg-map-moved-key-set-offset-one-object.wf is refused by OP-4.
+#eval agree [
+  ("&m[ks]", under "m" (rd "ks" offA), ""),
+  ("&m[move ks]", under "m" (.move (place "ks" offA)), "OP-4 123..124"),
+  ("&m[move h.keys]", under "m" (.move (place "h" offA [.field "keys"])), "OP-4 123..124")]
+
+-- An offset's failure is reported once wherever its place stands, and a place
+-- that is written reads its offsets, a measure among them [TYPE-2, SET-1].
+private def lost : AtomW := bAt (rd "lost" inA)
+private def setAt (i : AtomW) (v : AtomW) : StmtW :=
+  stmt (.assign (place "a" (cat 120 127) [.referent, .index i]) (.atom v) true) (cat 118 142)
+#eval agree [
+  ("an operand", offsetBody [stmt (.letE "y" (.infix "+" (rd "a" (cat 120 127) [.referent, .index lost]) (lit "1" "u8" (cat 128 129))
+    (cat 120 141))) (cat 118 142)], "TYPE-5 134..135"),
+  ("a target", offsetBody [setAt lost (lit "1" "u8" (cat 128 129))], "TYPE-5 134..135"),
+  ("a loop's endpoint", offsetBody [stmt (.forLoop none "i" (word 0 (cat 119 120)) lost 0) (cat 118 142)], "TYPE-5 134..135"),
+  ("a scrutinee", offsetBody [stmt (.matchS (.atom (rd "e" (cat 120 127) [.index lost])) []) (cat 118 142)], "TYPE-5 134..135"),
+  ("a borrowed length", offsetBody [boundTo (rd "b" (cat 120 127) [.referent, .range (word 0 offB) lost, .field "len"])], "TYPE-5 134..135"),
+  ("a target at a measure", offsetBody [setAt (rd "b" offA [.referent, .field "len"]) (lit "1" "u8" (cat 128 129))], ""),
+  ("a target at an element", offsetBody [setAt (bAt (rd "p64" inA [.referent])) (lit "1" "u8" (cat 128 129))], "")]
+
+-- A generic numeric literal needs a parameter with a numeric bound [FORM-5, FN-2],
+-- and its suffix is resolved as a type name is [TYPE-5, TYPE-6]; the same literals in a `let` are the control.
+private def hasReport (all one : String) : String := if (all.splitOn one).length > 1 then "true" else all
+private def generic (T : String) (s : Site := offA) : AtomW := .lit "0" (tyN T) s
+#eval agree [
+  ("let y = 0_I", offsetBody [boundTo (generic "I")], ""),
+  ("let y = 0_T", offsetBody [boundTo (generic "T")], "FN-2 123..124"),
+  ("a[0_I]", under "a" (generic "I"), "OP-4 123..124"),
+  ("a[0_T] reports FN-2", hasReport (under "a" (generic "T")) "FN-2 123..124", "true"),
+  ("a[b^[0_T]] reports FN-2", hasReport (under "a" (bAt (generic "T" inA))) "FN-2 134..135", "true"),
+  ("a target a[0_T]", hasReport (offsetBody [setAt (generic "T") (lit "1" "u8" (cat 128 129))]) "FN-2 123..124", "true"),
+  ("a range's bound 0_T", hasReport (offsetBody [boundTo (ofPlace "a" [.range (word 0 inA) (generic "T")])]) "FN-2 123..124", "true"),
+  ("a destructured e[0_T]", hasReport (offsetBody [stmt (.letDestr (here "Two") [] [] true
+    (place "e" (cat 120 127) [.index (generic "T")]) false) (cat 118 142)]) "FN-2 123..124", "true")]
+#eval agree [
+  ("let y = 0_Nope reports TYPE-5", hasReport (offsetBody [boundTo (generic "Nope")]) "TYPE-5 123..124", "true"),
+  ("a[0_Nope] reports TYPE-5", hasReport (under "a" (generic "Nope")) "TYPE-5 123..124", "true")]
+
+-- The same literal is judged in every statement form that writes a place, and at
+-- any depth, as often as in a `let`: once for a missing bound, and for an
+-- undeclared suffix as the `let` beside it is. Each row counts the reports at
+-- the literal; the reports elsewhere are not compared.
+private def timesReported (all one : String) : String := toString ((all.splitOn one).length - 1)
+private def aAt (i : AtomW) (s : Site := cat 120 127) : AtomW := rd "a" s [.referent, .index i]
+private def writtenIn (i : AtomW) : List (String × StmtW) := [
+  ("a let", stmt (.letE "y" (.atom (aAt i))) (cat 118 142)),
+  ("an operand", stmt (.letE "y" (.infix "+" (lit "1" "u8" (cat 128 129)) (aAt i) (cat 120 141))) (cat 118 142)),
+  ("an assigned value", stmt (.assign (place "n64" (cat 119 120)) (.atom (aAt i)) true) (cat 118 142)),
+  ("a loop's endpoint", stmt (.forLoop none "i" (word 0 (cat 119 120)) (aAt i) 0) (cat 118 142)),
+  ("a scrutinee", stmt (.matchS (.atom (aAt i)) []) (cat 118 142)),
+  ("a condition", stmt (.ifS (.atom (aAt i)) 0 1) (cat 118 142)),
+  ("a returned value", stmt (.ret [.atom (aAt i)]) (cat 118 142)),
+  ("a call's argument", stmt (.call { callee := here "f", args := [("a", aAt i)], site := cat 119 141 }) (cat 118 142)),
+  ("a moved place", stmt (.letE "y" (.atom (.move (place "e" (cat 120 127) [.index i])))) (cat 118 142))]
+#eval agree ((writtenIn (generic "T")).map fun (name, s) =>
+  (name ++ ", 0_T", timesReported (offsetBody [s]) "FN-2 123..124", "1"))
+#eval agree ((writtenIn (bAt (generic "T" inA))).map fun (name, s) =>
+  (name ++ ", 0_T one deeper", timesReported (offsetBody [s]) "FN-2 134..135", "1"))
+#eval agree ((writtenIn (bAt (generic "Nope" inA))).map fun (name, s) =>
+  (name ++ ", 0_Nope one deeper", timesReported (offsetBody [s]) "TYPE-5 134..135",
+    timesReported (offsetBody [boundTo (generic "Nope" inA)]) "TYPE-5 134..135"))
+-- The controls: a bound parameter's literal is refused by OP-4 alone, and a
+-- `u64` literal in the same places by nothing at the literal.
+#eval agree ((writtenIn (bAt (generic "I" inA))).map fun (name, s) =>
+  (name ++ ", 0_I one deeper", timesReported (offsetBody [s]) "FN-2 134..135" ++ timesReported (offsetBody [s]) "OP-4 134..135", "01"))
+#eval agree ((writtenIn (bAt (word 1 inA))).map fun (name, s) =>
+  (name ++ ", 1_u64 one deeper", timesReported (offsetBody [s]) "134..135", "0"))
+#eval agree [
+  ("a key's bound 0_T", timesReported (under "m" (.borrow (place "key" offA [.referent, .range (generic "T" inA) (word 2 inB)]))) "FN-2 134..135", "1"),
+  ("a target's inner range bound", timesReported (offsetBody [setAt (rd "b" offA [.referent, .range (word 0 inA) (generic "T" inB),
+    .index (word 0 deepA)]) (lit "1" "u8" (cat 128 129))]) "FN-2 136..137", "1"),
+  ("&m[move kr^], through a reference", under "m" (.move (place "kr" offA [.referent])), "OP-4 123..124")]
+
+-- A private field read in an offset is reached from its own module alone [MOD-5].
+private def privateOffset (nested : Bool) (field : String) : String :=
+  let at_ (a b : Nat) : Site := ⟨dataIface, a, b⟩
+  let fields : List FieldView := [{ name := "shown", ty := tyP "u64", isPublic := true, site := at_ 45 50 },
+    { name := "hidden", ty := tyP "u64", site := at_ 51 56 }]
+  let types : List ItemView := [.decl { kind := .struct, name := "Item", isPublic := true, site := at_ 40 44, fields }]
+  let read (s : Site) : AtomW := rd "x" s [.referent, .field field]
+  let f := unitDecl "f" [] 100 [boundTo (if nested then ofPlace "b" [.index (bAt (read inA))] else ofPlace "b" [.index (read inA)])]
+    [{ name := "x", kind := "&", ty := tyN "Item" }, { name := "b", kind := "&", ty := tyN "Array" [tyP "u64", cTerm (.num 4)] }]
+  let user : FileId := ([], "main.wf")
+  let p := moduleProgram [[], ["data"]] [user, rootIface, graphFile, dataIface] (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := types }),
+     (user, { items := caseAliases (cat 0 1) (cat 1 2) ++ [pathAlias "Item" true ["data", "Item"] user 2 3, .decl f, mainWith []] }),
+     (rootIface, rootInterface rootIface)]
+  " ".intercalate ((reports p rootMod).map placed)
+#eval agree ([false, true].flatMap fun nested => [
+  (s!"a public field, nested {nested}", privateOffset nested "shown", ""),
+  (s!"a private field, nested {nested}", privateOffset nested "hidden", "MOD-5 134..135")])
+
 end Kernel.Modules.Fixtures.DraftAgreementTesting

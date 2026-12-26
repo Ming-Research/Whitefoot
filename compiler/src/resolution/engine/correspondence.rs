@@ -183,12 +183,16 @@ pub(super) fn check_correspondence<'a>(
         );
         if expected != written {
             issues.push(ResolutionIssue {
-                rule: ResolutionRule::Mod7,
+                rule: classified
+                    .source_bundle()
+                    .rule_set()
+                    .select(ResolutionRule::Mod7, ResolutionRule::Mod15),
                 origin: declarations[*definition].origin().clone(),
                 kind: ResolutionIssueKind::Correspondence {
                     spelling: declarations[*definition].spelling().to_owned(),
                     reason: "the definition repeats its interface declaration's complete signature and contract: equal parameters, results, generics, effect row and clauses, compared by resolved identity",
                 },
+                unformed: None,
             });
         }
     }
@@ -237,20 +241,13 @@ impl Tables<'_> {
                     .get(&(token.id().source().ordinal(), token.id().start().value()))
             })
             .ok_or(ResolutionCompilerFailure::InvalidRoleShape)?;
-        let expression = self
-            .child(node, Production::Expr)
-            .ok_or(ResolutionCompilerFailure::InvalidRoleShape)?;
-        let children = self
+        let expression = *self
             .topology
-            .node_children(expression)
-            .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?;
-        if let [atom] = children
-            && self
-                .topology
-                .node(*atom)
-                .is_some_and(|record| record.production == Production::Atom)
-        {
-            let atom = self.atom(*atom, scope)?;
+            .node_children(node)
+            .and_then(|children| children.first())
+            .ok_or(ResolutionCompilerFailure::InvalidRoleShape)?;
+        if let Some(atom) = self.sole_atom(expression)? {
+            let atom = self.atom(atom, scope)?;
             scope.expansions.insert(binder.id(), atom);
             return Ok(());
         }
@@ -260,6 +257,41 @@ impl Tables<'_> {
         self.walk(expression, false, tokens, scope)?;
         tokens.push(Token::Close);
         Ok(())
+    }
+
+    /// The atom that is all a definition's `expression` writes: an `expr` of
+    /// one child, or the draft's `relation` of one affine factor.
+    fn sole_atom(&self, expression: NodeId) -> Result<Option<NodeId>, ResolutionCompilerFailure> {
+        let mut node = expression;
+        loop {
+            let production = self
+                .topology
+                .node(node)
+                .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?
+                .production;
+            if production == Production::Atom {
+                return Ok(Some(node));
+            }
+            let direct = self.direct.get(node.index()).map_or(&[][..], Vec::as_slice);
+            let children = self
+                .topology
+                .node_children(node)
+                .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?;
+            let ([child], []) = (children, direct) else {
+                return Ok(None);
+            };
+            if !matches!(
+                production,
+                Production::Expr
+                    | Production::Relation
+                    | Production::AffineExpr
+                    | Production::AffineTerm
+                    | Production::AffineFactor
+            ) {
+                return Ok(None);
+            }
+            node = *child;
+        }
     }
 
     /// The number of the atom at `node`: that of the erased `define` it
@@ -276,18 +308,6 @@ impl Tables<'_> {
         self.inside(node, false, &mut tokens, scope)?;
         tokens.push(Token::Close);
         Ok(scope.atoms.number(tokens))
-    }
-
-    fn child(&self, node: NodeId, production: Production) -> Option<NodeId> {
-        self.topology
-            .node_children(node)?
-            .iter()
-            .copied()
-            .find(|child| {
-                self.topology
-                    .node(*child)
-                    .is_some_and(|record| record.production == production)
-            })
     }
 
     /// The erased `define` a bare atom names, when it names one: an `atom`

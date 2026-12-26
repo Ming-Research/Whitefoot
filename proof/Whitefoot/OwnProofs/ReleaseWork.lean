@@ -39,7 +39,7 @@ theorem empty_cell {k ps tail} :
 
 private theorem empty_find : ∀ {s : Sparse} {i : Nat} {ps : Parts}, EmptySparse s →
     s.find? i = some ps → EmptyParts ps
-  | .nil, _, _, _, hf => by simp [Sparse.find?] at hf
+  | .nil _, _, _, _, hf => by simp [Sparse.find?] at hf
   | .cell k qs tail, i, ps, he, hf => by
     obtain ⟨hq, ht⟩ := empty_cell.mp he
     simp only [Sparse.find?] at hf
@@ -57,9 +57,9 @@ theorem empty_entry {s : Sparse} {i : Nat} {x : Owned} (he : EmptySparse s)
   cases hf : s.find? i with
   | none =>
     rw [hf] at hg
-    have hx : Owned.agg false 0 .nil = x := Option.some.inj hg
+    have hx : Sparse.absent s.numbers i = x := Option.some.inj hg
     subst hx
-    exact empty_agg.mpr ⟨rfl, by simp [EmptyParts, Parts.handles, Parts.allocations]⟩
+    simp [Owned.releaseWork, Sparse.absent_handles, Sparse.absent_allocations]
   | some ps =>
     rw [hf] at hg
     have hp := empty_find he hf

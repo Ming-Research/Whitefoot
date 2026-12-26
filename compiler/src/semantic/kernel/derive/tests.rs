@@ -8,11 +8,12 @@
 use std::collections::BTreeMap;
 
 use super::super::number::Num;
-use super::super::relation::Shared;
+use super::super::relation::{Relation, Shared};
 use super::super::state::StateFailure;
 use super::instances::{
-    ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral,
+    ATOMS, AtInstance, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Stated, Template, TemplateLiteral,
 };
+use super::held::Held;
 use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
@@ -289,6 +290,43 @@ fn a_domain_atom_contradicts_its_other_polarity() {
     assert!(!contradictory(&other_row));
 }
 
+/// [DER-1] step 3: an exclusion and the negation of an exclusion with the
+/// same set are contradictory together where their expressions agree at every
+/// solution, by an equality too, whichever comes first; for another set or
+/// another value they are not. The theory step finds it asked of the whole
+/// set and of literals added one by one, with no case tried.
+#[test]
+fn an_exclusion_contradicts_its_negation() {
+    let (v, w) = (0, 1);
+    let outside = Literal::excluded(x(v), [n(1), n(4)]);
+    let within = |value, set: [i128; 2]| Literal::included(value, set.map(n));
+    let one_more = Literal::equal(&x(w), &lin(&[(v, 1)], 0));
+    let cases = [
+        (vec![outside.clone(), within(x(v), [1, 4])], true),
+        (vec![outside.clone(), one_more.clone(), within(x(w), [1, 4])], true),
+        (vec![outside.clone(), within(x(w), [1, 4]), one_more], true),
+        (vec![outside.clone(), within(x(v), [1, 5])], false),
+        (vec![outside, within(x(w), [1, 4])], false),
+    ];
+    let atoms = plain(2);
+    let theory = Theory { atoms: &atoms };
+    for (literals, expected) in cases {
+        for literals in [literals.clone(), literals.into_iter().rev().collect()] {
+            let units = literals.iter().cloned().map(Unit::given).collect::<Vec<_>>();
+            let whole = theory.contradiction(&units, &mut TheoryWork::default()).is_some();
+            assert_eq!(whole, expected, "{literals:?}");
+            let bounded = theory.bounds(&units, &x(v), &mut TheoryWork::default());
+            assert_eq!(bounded.is_none(), expected, "{literals:?}");
+            let mut held = Held::new(&atoms);
+            let mut added = false;
+            for unit in &units {
+                added = added || held.add([(&unit.literal, &unit.tags)], false, None, &mut TheoryWork::default()).is_some();
+            }
+            assert_eq!(added, expected, "one by one: {literals:?}");
+        }
+    }
+}
+
 /// [DER-1] step 3: the components of two domain atoms are the same where they
 /// agree at every solution, whether an equality or two reads at one subscript
 /// makes them so, given or in the one case left of a choice; a trial's
@@ -322,6 +360,68 @@ fn a_domain_atom_s_operands_are_compared_over_the_solutions() {
     }
     let apart = opposed(lin(&[(0, 1)], 2), x(1));
     assert!(!contradictory(&problem([apart.as_slice(), &[next]].concat(), Vec::new())));
+}
+
+/// [REL-1, DER-1] the equality of two values compared whole is one atom in
+/// either order of the two, holds where they are one value at every solution,
+/// and follows from nothing else: not from two others that share a value.
+#[test]
+fn a_whole_equality_holds_of_one_value_and_follows_from_no_two_others() {
+    let whole = |left, right, equal| Literal::whole(x(left), x(right), equal);
+    let one = |left, right| Literal::equal(&x(left), &x(right));
+    let decided = [
+        (vec![whole(0, 1, true), whole(1, 0, false)], true),
+        (vec![whole(0, 0, false)], true),
+        (vec![whole(0, 1, false), one(0, 1)], true),
+        (vec![whole(0, 1, true), whole(0, 2, false), one(1, 2)], true),
+        // The value the two are of stands on the other side after the equality.
+        (vec![whole(0, 1, true), whole(1, 2, false), one(0, 2)], true),
+        (vec![whole(0, 1, false)], false),
+        (vec![whole(0, 1, true), Literal::below(&x(0), &x(1))], false),
+        (vec![whole(0, 1, true), whole(1, 2, true), whole(0, 2, false)], false),
+        (vec![whole(0, 1, true), whole(2, 3, false), one(0, 2)], false),
+    ];
+    for (literals, expected) in decided {
+        for first in 0..literals.len() {
+            let mut literals = literals.clone();
+            literals.rotate_left(first);
+            let units = literals.iter().cloned().map(Unit::given).collect::<Vec<_>>();
+            let atoms = plain(4);
+            let theory = Theory { atoms: &atoms }.contradiction(&units, &mut TheoryWork::default());
+            assert_eq!(theory.is_some(), expected, "{literals:?}");
+            // The last literal as the one case left of a choice.
+            let mut given_first = literals.clone();
+            let last = given_first.pop().expect("a literal");
+            let left = vec![Choice { alternatives: vec![vec![last], vec![Literal::at_most(&c(1), &c(0))]], join: None }];
+            for (literals, choices) in [(literals.clone(), Vec::new()), (given_first, left)] {
+                let problem = Problem { atoms: atoms.clone(), given: given(literals), choices, ..Problem::default() };
+                assert_eq!(contradictory(&problem), expected, "{:?} {:?}", problem.given, problem.choices);
+            }
+        }
+    }
+}
+
+/// [DER-1] step 4: a domain atom names its operands, so the choice of a join
+/// that defines one of them is near.
+#[test]
+fn a_domain_atom_makes_the_join_of_an_operand_near() {
+    let (joined, other, first, second) = (0, 1, 2, 3);
+    let passed = |value| vec![Literal::equal(&x(joined), &x(value))];
+    let problem = |known: Vec<Literal>| Problem {
+        atoms: plain(4),
+        given: given(known),
+        choices: vec![join_choice(1, 0, vec![joined], vec![passed(first), passed(second)])],
+        ..Problem::default()
+    };
+    let whole = |left, right, equal| Literal::whole(x(left), x(right), equal);
+    let table = |left, right, positive| Literal::domain(4, [x(left), x(right)], positive);
+    for of in [&whole as &dyn Fn(AtomId, AtomId, bool) -> Literal, &table] {
+        let denied = of(joined, other, false);
+        assert!(contradictory(&problem(vec![denied.clone(), of(first, other, true), of(second, other, true)])));
+        assert!(!contradictory(&problem(vec![denied, of(first, other, true)])));
+    }
+    // A whole equality's two values stand in either order.
+    assert!(contradictory(&problem(vec![whole(other, joined, false), whole(first, other, true), whole(other, second, true)])));
 }
 
 /// [DER-1] step 3: each inequality is tightened as it is written and
@@ -802,6 +902,14 @@ impl Reads for Versions<'_> {
         Ok(x(AtomId::try_from(atom).expect("an atom")))
     }
 
+    fn applied(&mut self, _: u32, _: &[Lin], _: &mut AtInstance) -> Result<Lin, StateFailure> {
+        Err(StateFailure("these clauses apply no row".to_owned()))
+    }
+
+    fn relation(&mut self, _: &Relation<usize>, _: &[Lin]) -> Result<Vec<Literal>, StateFailure> {
+        Err(StateFailure("these clauses state comparisons alone".to_owned()))
+    }
+
     fn selected(&mut self, read: u32, position: usize) -> Result<Vec<Lin>, StateFailure> {
         Ok(self
             .0
@@ -849,13 +957,14 @@ fn clause(conclusions: Vec<Conclusion>) -> Clause {
 /// `-a[j + offset] <= 0`, defined where `defined` holds.
 fn nonnegative(offset: i128, defined: Vec<TemplateLiteral>) -> Conclusion {
     Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(read_at_bound(offset), n(-1))],
                 constant: n(0),
             },
             rel: Rel::Le,
-        },
+            whole: None,
+        }),
         defined,
         unchanged: false,
     }
@@ -914,13 +1023,14 @@ fn a_fact_with_257_instances_is_over_the_instances_ceiling() {
 #[test]
 fn instances_are_formed_in_two_rounds_and_no_third() {
     let ascending = clause(vec![Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(read_at_bound(0), n(1)), (read_at_bound(1), n(-1))],
                 constant: n(0),
             },
             rel: Rel::Le,
-        },
+            whole: None,
+        }),
         defined: Vec::new(),
         unchanged: false,
     }]);
@@ -947,6 +1057,7 @@ fn each_conclusion_holds_only_where_its_reads_are_defined() {
             constant: n(1),
         },
         rel: Rel::Le,
+        whole: None,
     };
     let fact = clause(vec![nonnegative(0, vec![live])]);
     for (length, refuted) in [(0, false), (1, true)] {
@@ -1025,13 +1136,14 @@ fn a_disequality_proves_the_disjunction_of_its_two_sides() {
 fn a_range_fact_is_instanced_at_the_read_it_selects() {
     for value in [2, 1] {
         let fact = clause(vec![Conclusion {
-            literal: TemplateLiteral {
+            stated: Stated::Literal(TemplateLiteral {
                 lin: Template {
                     terms: vec![(read_at_bound(0), n(1))],
                     constant: n(-value),
                 },
                 rel: Rel::Eq,
-            },
+                whole: None,
+            }),
             defined: Vec::new(),
             unchanged: false,
         }]);
@@ -1050,13 +1162,14 @@ fn a_range_fact_is_instanced_at_the_read_it_selects() {
 fn a_range_fact_under_a_condition_makes_a_join_near_once_it_takes_part() {
     let (v, t, s_) = (1, 2, 3);
     let mut fact = clause(vec![Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(read_at_bound(0), n(1)), (Key::Atom(v), n(-1))],
                 constant: n(0),
             },
             rel: Rel::Le,
-        },
+            whole: None,
+        }),
         defined: Vec::new(),
         unchanged: false,
     }]);
@@ -1094,7 +1207,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
     for (length, over) in [(300_i128, false), (4097, true)] {
         let conclusions = (0..length)
             .map(|element| Conclusion {
-                literal: TemplateLiteral {
+                stated: Stated::Literal(TemplateLiteral {
                     lin: Template {
                         terms: vec![
                             (
@@ -1118,7 +1231,8 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
                         constant: n(0),
                     },
                     rel: Rel::Eq,
-                },
+                    whole: None,
+                }),
                 defined: Vec::new(),
                 unchanged: false,
             })
@@ -1171,13 +1285,14 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
 #[test]
 fn instances_of_two_rounds_count_together_against_the_ceiling() {
     let reaching = clause(vec![Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(read_at_bound(0), n(1)), (read_at_bound(1000), n(-1))],
                 constant: n(0),
             },
             rel: Rel::Le,
-        },
+            whole: None,
+        }),
         defined: Vec::new(),
         unchanged: false,
     }]);
@@ -1197,7 +1312,7 @@ fn instances_of_two_rounds_count_together_against_the_ceiling() {
 fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
     let mut conclusions = vec![nonnegative(0, Vec::new())];
     conclusions.extend((1..=15).map(|base| Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(
                     Key::Read {
@@ -1209,7 +1324,8 @@ fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
                 constant: n(0),
             },
             rel: Rel::Le,
-        },
+            whole: None,
+        }),
         defined: Vec::new(),
         unchanged: false,
     }));
@@ -1444,6 +1560,7 @@ fn the_shortcut_holds_the_negation_s_alternatives_as_its_one_choice() {
             }],
             rules: Vec::new(),
             named: Vec::new(),
+            unlisted: false,
         };
         super::problem::hold(&mut problem, negated.clone(), true);
         let part = super::shortcut::part(&problem, &negated).expect("a part");
@@ -1496,6 +1613,7 @@ fn the_shortcut_takes_no_literal_of_a_case() {
             conclusions: vec![none],
         }],
         named: Vec::new(),
+        unlisted: false,
     };
     let negated = vec![vec![Literal::at_most(&c(1), &x(x0))]];
     super::problem::hold(&mut problem, negated.clone(), true);

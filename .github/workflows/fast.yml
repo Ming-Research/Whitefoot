@@ -8,8 +8,8 @@
 # gate's correctness groups `static` and `runtime` when it is given them as
 # checks, and the Lean models' check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
-# divided over six machines while there is room (the jobs `proof-start` and
-# `proof-part`), and `proof` alone judges the check. Every other check is the full workflows' (gate.yml,
+# divided over six or three machines while there is room (the jobs `proof-start`
+# and `proof-part`), and `proof` alone judges the check. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml, map-sanitizers.yml and
 # design-readiness.yml), which the check before a merge runs once on the commit
 # to merge.
@@ -604,9 +604,9 @@ jobs:
           if-no-files-found: ignore
 
   # Where a Lean check starts from, and how many machines build it. A build
-  # estimated at 600 seconds or more is divided over at most six machines, as
+  # estimated at 600 seconds or more is divided over six or three machines, as
   # proof.yml divides a formal check's (decision
-  # `wide-fast-lean-checks-build-on-six-machines` in
+  # `wide-fast-lean-checks-build-on-the-machines-that-are-free` in
   # design/decisions/development/verification.md):
   #
   #   proof-start  chooses the kept build to start from, estimates what is left
@@ -619,7 +619,8 @@ jobs:
   #                build
   #
   # A formal check goes first: a fast one is divided only where its own first job
-  # got a machine at once and few others are divided (.github/proof-room.sh).
+  # got a machine at once and the runs of this workflow hold few enough jobs
+  # (.github/proof-room.sh).
   proof-start:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
@@ -633,7 +634,7 @@ jobs:
       parts: ${{ steps.divide.outputs.parts || '[]' }}
       targets: ${{ steps.divide.outputs.targets }}
       estimates: ${{ steps.divide.outputs.estimates }}
-    # Listing the cache's entries, the runs and the artifacts needs the read scope.
+    # Listing the cache's entries, the runs and their jobs needs the read scope.
     permissions:
       contents: read
       actions: read
@@ -709,6 +710,9 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
 
       # `room` is set where the build is divided and there are machines for it.
+      # The fast workflow holds at most 72 jobs with the parts of a check, which
+      # leaves the rest of GitHub's 120 to a check before a merge and to others
+      # (research/investigations/test-economy/lean-split-fast.md).
       - name: Divide the build and look for room
         id: room
         if: ${{ steps.size.outputs.large == 'true' }}
@@ -716,22 +720,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ steps.start.outputs.key }}
         run: |
-          GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" 6 600
+          divide() {
+            rm -f "$RUNNER_TEMP/split"
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" "$1" 600
+          }
+          divide 6
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
-          if [ "$parts" != '[]' ] && bash "$RUNNER_TEMP/proof-room.sh" 8 30 30; then
-            echo "room=true" >> "$GITHUB_OUTPUT"
+          if [ "$parts" != '[]' ]; then
+            : > "$RUNNER_TEMP/machines"
+            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 72 30 6 3; then
+              machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
+              if [ "$machines" != 6 ]; then divide "$machines"; fi
+              echo "room=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
-
-      # The mark by which other checks count this one (.github/proof-room.sh).
-      # Without it they count one too few, which stops nothing.
-      - name: Mark the check as divided
-        if: ${{ steps.room.outputs.room == 'true' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
-        with:
-          name: lean-parts
-          path: ${{ runner.temp }}/split
-          retention-days: 1
 
       # `began` is before any part makes a file.
       - name: Give the parts

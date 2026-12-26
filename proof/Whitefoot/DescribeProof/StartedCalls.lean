@@ -194,7 +194,7 @@ theorem formed_into {c : SrcCode σ} {derives : State σ → Obligation → Bool
   have here := formed.2 q (DescribeProof.Formed.states_fed c derives q T state).1
   simp only [SymCode.formedAt, Bool.and_eq_true] at here
   refine ⟨fun p acts mem st at_ => ?_, _, here.2⟩
-  have one := List.all_eq_true.1 here.1 (p, acts) mem
+  have one := List.all_eq_true.1 here.1.1 (p, acts) mem
   change (stateAt c derives p).all (·.actsFormed acts) = true at one
   rw [at_] at one
   exact one
@@ -245,7 +245,10 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_2 => cases made
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
-      replace joined : joinFormed j fs sts = true := joined
+      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted)) = true := joined
+      replace joined : joinFormed j fs sts = true := by
+        simp only [Bool.and_eq_true] at joined
+        exact joined.1
       rw [Option.some.injEq] at made
       subst made
       -- Every input's state is well formed.
@@ -292,7 +295,7 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
         simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed_
         obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed_
         simpa using (names _ (List.mem_of_getElem? place)).1
-      obtain ⟨u, hu, rfl⟩ := from_
+      obtain ⟨u, hu, _, rfl⟩ := from_
       have formedActs := formedEach _ (List.mem_of_getElem? input) st at_
       obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedActs u hu
       have grown := Grows.acts laws (wf _ _ at_) formedActs
@@ -346,15 +349,15 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
 /-- A call's return keeps what a name of its caller holds. -/
 theorem holds_return (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) {p q : SPt} {a b : ArrivalAt σ}
-    {ended : σ.History} {prior after : SValuation → Prop} {x : String} {h : Held}
-    (back : SymReturn c derives p a prior ended q b after)
+    {a1 a2 : ArrivalAt σ} {prior args after : SValuation → Prop} {x : String} {h : Held}
+    (back : SymReturn c derives p a prior a1 args a2 q b after)
     (holds : NameHolds c derives p prior x h) : NameHolds c derives q after x h := by
   intro T state w from_
   obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made formed.1 state)
   obtain ⟨_, nexts, formedIn⟩ := formed_into formed state
   subst eq
   cases back with
-  | mk _ _ pre post info st _ a1 a2 _ _ args _ params result into at_ taken _ _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken _ _ _ _ rest =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
@@ -440,6 +443,7 @@ theorem edge_of_step {p q : SPt} {a b : ArrivalAt (R.setting src)} {before after
 theorem leads_of_way {passes : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt} {a b : ArrivalAt (R.setting src)}
     {before after : SValuation → Prop} (way : R.StepWay src passes p a before q b after) : R.Leads src p q := by
   induction way with
+  | here p a inputs _ _ => exact .here p
   | last p q a b before after step _ => exact .on p q q (edge_of_step step) (.inl rfl) (.here q)
   | more p q r a b d before here after step _ tag _ ih => exact .on p q r (edge_of_step step) (.inr (.inl tag)) ih
 
@@ -480,9 +484,9 @@ theorem step_kept (known : CodeKnown R src) {p0 : SPt} {acts0 : List (Act (R.set
   exact ⟨sub, each y x named⟩
 
 theorem return_kept (known : CodeKnown R src) {p q : SPt} {a b : ArrivalAt (R.setting src)}
-    {ended : (R.setting src).History} {before after : SValuation → Prop} {info : CallInfo (R.setting src)}
+    {a1 a2 : ArrivalAt (R.setting src)} {before given after : SValuation → Prop} {info : CallInfo (R.setting src)}
     {args : List (String × Held)}
-    (back : SymReturn (R.symbolic src) (R.derives src) p a before ended q b after)
+    (back : SymReturn (R.symbolic src) (R.derives src) p a before a1 given a2 q b after)
     (kept : R.ArgumentsKept src p before info args) : R.ArgumentsKept src q after info args := fun y x h named passed =>
   FormsProof.holds_return known.laws known.formed known.states back (kept y x h named passed)
 

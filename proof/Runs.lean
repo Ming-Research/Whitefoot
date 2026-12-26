@@ -3,6 +3,7 @@ import Fixtures.Provisional
 import Fixtures.FragmentRelations
 import Fixtures.SourceStates
 import Fixtures.SourcedReads
+import Whitefoot.StateJudgments
 import Whitefoot.ObligationProblem.Derives
 import SpecText
 import Overlay
@@ -11,6 +12,7 @@ import Fixtures.OwnershipCases
 import Fixtures.EntryArguments
 import Fixtures.Probes
 import Fixtures.CallFragment
+import Fixtures.CallForms
 import WhitefootProof.Parser
 import Fixtures.ConcurrencyCases
 import Whitefoot.RelayCase
@@ -497,13 +499,17 @@ setting `σ`; the fragment's has no references, the first case's has. The
 relations are the fragment's (`Owed`): a case that writes none, as the first
 case, has none. `referent` names, for a root that stands for what a reference
 of the activation refers to, the binding that holds the reference
-(`placesAt`), and `history` is what STATE-1 reads of the trace. -/
+(`placesAt`). `past` gives what STATE-1 reads of a trace, `keepsTrace` says
+whether a run has to keep its trace for it, and `history` is what it gives at
+the machine the monitor observes (`Case.seenAt`). -/
 structure Case (σ : StateSetting) where
   code : SourceCode
   fns : List Fixture.FnInfo
   rels : List (String × List Owed)
   count : Nat
   referent : String → Option String
+  past : Array Event → σ.History
+  keepsTrace : Bool
   history : σ.History
   targets : Std.HashMap SPt (StateTarget σ)
   hops : Std.HashMap (SourcePt × SourcePt) (Hop σ)
@@ -514,6 +520,9 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
+  /-- Each invariant's relation that acceptance refuses as not formed in the
+  state it is read in (`formationRejections`), and how many it judged. -/
+  formation : Unit → List String × Nat
 
 /-- Each pair of points between which a symbolic code does not have exactly
 one edge. A join knows its input by the point an arrival comes from
@@ -529,8 +538,8 @@ def edgesTogether {σ : StateSetting} (sym : SrcCode σ) : List String :=
 model's rules under `derives`, numbered, and each edge with the point it
 arrives at. -/
 def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
-    (derives : State σ → Obligation → Bool) (referent : String → Option String) (history : σ.History)
-    (fns : List Fixture.FnInfo) (rels : List (String × List Owed)) (count : Nat) : Case σ :=
+    (derives : State σ → Obligation → Bool) (referent : String → Option String)
+    (past : Array Event → σ.History) (keepsTrace : Bool) (fns : List Fixture.FnInfo) (rels : List (String × List Owed)) (count : Nat) : Case σ :=
   let states : Std.HashMap SPt (State σ) := (statesOf sym derives).foldl (fun m (q, st) => m.insert q st) {}
   let targets : Std.HashMap SPt (StateTarget σ) :=
     states.toList.zipIdx.foldl (fun m ((q, st), i) =>
@@ -546,10 +555,24 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
       | [e] => some e
       | _ => none
     (i + 2 * xs.length, m.insert (s, d) { edge, opens := sym.opens s, target := targets[SPt.of d]? })) (start, {})
-  { code, fns, rels, count, referent, history, targets, hops, entryReads,
+  { code, fns, rels, count, referent, past, keepsTrace, history := past #[], targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
-      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points) }
+      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points)
+    formation := fun _ =>
+      let sites := sym.invariantSites derives fun q => states[q]?
+      ((unformedAt sites code.source.namesAt).map fun r =>
+        let why := match r.fault with
+          | .unformed f => s!"condition {f.condition}, {f.form}"
+          | .shadowing x => s!"the bound variable {x} shadows a name in scope"
+          | .repeated x => s!"the bound variable {x} is declared twice in its clause"
+          | _ => "it has no state"
+        s!"{r.point.fn} at {r.point.pos}: {why}",
+        sites.foldl (fun n (_, _, _, ss) => n + ss.length) 0) }
+
+/-- The case with the history of machine `m`'s trace. -/
+def Case.seenAt {P : Type} {σ : StateSetting} (c : Case σ) (m : Machine P) : Case σ :=
+  { c with history := c.past m.trace }
 
 /-- Prepare a case's relations and states from its derivation tree, with the
 struct and enum types it declares where it is given them. -/
@@ -558,7 +581,7 @@ def Case.of (tree : Tree) (d : Fixture.TypeDecls := {}) : Case (Fixture.sourceSt
   let fns := Fixture.fnInfos tree src d
   let written := fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare i w
-  Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns d) Fixture.srcDerives referentBinding ()
+  Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns d) Fixture.srcDerives referentBinding (fun _ => ()) false
     fns (fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name))) owed.length
 
 /-- A point of a watched program, with what the walk to it passed. -/
@@ -759,7 +782,7 @@ def checkReads {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst
     if b.checks.isEmpty then (cv, w)
     else
       let held := w.holds c act store entry
-      if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots held b.roots k) then (cv, w)
+      if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots held b.roots k) && !c.keepsTrace then (cv, w)
       else
         let (a, v) := w.atPoint c act dst store entry
         let cv := if SourcedReads.constantsFold σ.toRelSetting entry store then cv
@@ -792,7 +815,8 @@ theorem fragment_constants_kept (s t : Store) :
 
 /-- Decide STATE-1 at an arrival of an activation at a point, under the
 witness valuation, unless the last arrival decided there had the same
-roots' contents and the same witness. -/
+roots' contents and the same witness, which tells nothing of a history the
+state reads. -/
 def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : SourcePt)
     (target : Option (StateTarget σ)) (w : Witness) (store entry : Store) : Cover × Witness :=
   let cv := { cv with arrivals := cv.arrivals + 1 }
@@ -802,7 +826,7 @@ def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : 
     let again := match w.seen[t.index]? with
       | some (k, g) => g == w.gen && sameRoots (w.holds c act store entry) t.roots k
       | none => false
-    if again then ({ cv with again := cv.again + 1 }, w)
+    if again && !c.keepsTrace then ({ cv with again := cv.again + 1 }, w)
     else
       let (a, v) := w.atPoint c act dst store entry
       let cv :=
@@ -1035,6 +1059,7 @@ def enterAt {σ : StateSetting} (c : Case σ) (g : Kernel.Frame WPt) (store : St
 /-- The monitor's record at an execution's start: what each strand's first
 arrival owes, and STATE-1 decided there. -/
 def startWatch {σ : StateSetting} (c : Case σ) (m : Machine WPt) (w : Watch) : Watch :=
+  let c := c.seenAt m
   let arrivals := startArrivals m
   arrivals.foldl (init := { w with seen := w.seen + arrivals.length }) fun w a => enterAt c a.frame m.store w
 
@@ -1079,8 +1104,8 @@ def checkUntouched {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : W
       else
         match c.targets[SPt.of wit.last]?, List.lookup act w.entries with
         | some t, some entry =>
-          let (a, v) := wit.atPoint c act wit.last m.store entry
-          let (a', _) := wit.atPoint c act wit.last m'.store entry
+          let (a, v) := wit.atPoint (c.seenAt m) act wit.last m.store entry
+          let (a', _) := wit.atPoint (c.seenAt m') act wit.last m'.store entry
           let joining := (m.strands.find? fun st => st.frames.any (·.act == act)).any fun st =>
             match st.mode with
             | .joining _ _ _ => true
@@ -1117,6 +1142,7 @@ point; a call's, at the callee's entry; and a return's, at the caller's
 continuation, the call's result being the value returned. -/
 def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) : Watch :=
   let w := checkUntouched c m m' w
+  let c := c.seenAt m'
   let arrivals := stepArrivals m m'
   let w := { w with seen := w.seen + arrivals.length }
   let (result, w) : Option Held × Watch :=
@@ -1163,7 +1189,7 @@ def watchRun {σ : StateSetting} (c : Case σ) : Outcome WPt × Watch :=
         match pick code {} m with
         | some m' => watchFrom n m' (observe c m m' w)
         | none => (.stopped (stopsOf code {} m) m, w)
-  let m := Machine.start code false
+  let m := Machine.start code c.keepsTrace
   watchFrom budget m (startWatch c m (Watch.initial c))
 
 /-- The monitor over the machines of an execution listed from its start, each
@@ -1292,6 +1318,7 @@ def monitoredRunProblems (what text : String) : List String :=
     let (outcome, w) := watchRun c
     (c.premises ()).1.map (s!"the {what} probe: a premise does not hold: " ++ ·) ++
       w.cover.failures.toList.map (s!"the {what} probe: " ++ ·) ++
+      w.cover.drifted.toList.map (s!"the {what} probe: a version does not follow the store: " ++ ·) ++
       w.failures.toList.map (s!"the {what} probe: " ++ ·) ++
       (match outcome with
        | .ended .. => []
@@ -1423,7 +1450,7 @@ def repeatedEdgeProblems : List String :=
     let twice := { sym with arrivals := sym.arrivals.map fun (key, xs) =>
       (key, if key == arm then xs ++ xs.map ({ · with choice := some 2 }) else xs) }
     let judge := fun (s : SrcCode _) =>
-      let c := Case.ofSym (Fixture.codeOf src) s Fixture.srcDerives referentBinding () [] [] 0
+      let c := Case.ofSym (Fixture.codeOf src) s Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
       ((c.premises ()).1.length, (watchRun c).2.cover.failures.size)
     let (clean, repeated) := (judge sym, judge twice)
     (if clean == (0, 0) then [] else [s!"the repeated edge probe: the code as it is has the problems {clean}"]) ++
@@ -1466,6 +1493,46 @@ def fieldReturnProbe : String :=
   declaredProbeMain ["  let p = make_pair(first: 1_u64);", "  loop {", "    set p.left = 4_u64;",
     "    return std::process::exit_status(code: 0_u8);", "  }"]
 
+/-- A loop over reference parameters whose body sets one field of a pair,
+runs `extra` and ends in two calls that each write through another parameter:
+the back edge follows the second call's return, and the field the loop leaves
+alone holds what it held on entering. -/
+def partLoopProbe (extra : List String) : String :=
+  "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n" ++
+  "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {\n  set slot^ = value;\n  return unit;\n}\n\n" ++
+  "fn turn(p: &Pair, a: &u64, b: &u64) -> result: unit writes(p), writes(a), writes(b) {\n" ++
+    "  for (i in 0_u64..3_u64) {\n" ++ "".intercalate (extra.map (· ++ "\n")) ++
+    "    store(slot: a, value: i);\n    store(slot: b, value: 5_u64);\n  }\n  return unit;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n  let p = Pair(left: 1_u64, right: 7_u64);\n" ++
+    "  let a = 0_u64;\n  let b = 0_u64;\n  turn(p: &p, a: &a, b: &b);\n  let kept = p.right;\n" ++
+    "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- The versions the monitor reports not to follow the store in the loop over
+one field of a parameter where the loop's header lists the other field: the
+header's version then takes the field the loop leaves alone from the store and
+keeps the written one as it was on entering. Of the code as it is it reports
+none. -/
+def partHeaderProblems : List String :=
+  let text := partLoopProbe ["    set p^.left = i;"]
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let src := readSource tree
+    let d := Fixture.typeDeclsOf tree
+    let sym := Fixture.srcCode src (Fixture.fnInfos tree src d) d
+    let other := fun (h : HeaderInfo) =>
+      { h with writes := h.writes.map fun (r, c) =>
+          (r, if c.path == [.field "left"] then { c with path := [.field "right"] } else c) }
+    let changed := { sym with table := sym.table.map fun (q, i) =>
+      (q, match i with | .header e acts h => .header e acts (other h) | i => i) }
+    let judge := fun (s : SrcCode _) =>
+      let case_ := Case.ofSym (Fixture.codeOf src) s Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
+      (watchRun case_).2.cover.drifted.size
+    let (clean, wrong) := (judge sym, judge changed)
+    (if clean == 0 then [] else [s!"the part header probe: {clean} versions of the code as it is do not follow the store"]) ++
+      (if wrong > 0 then []
+        else ["the part header probe: a header that lists the other field has every version follow the store"])
+  | _ => ["the part header probe: part L2's syntactic stages reject its source"]
+
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
 value, whose arm binds both payload fields, then one that binds one of them in
 an arm that holds only an invariant on it, which reads the binder before it
@@ -1498,6 +1565,9 @@ def declaredTypeProbeProblems : List String :=
   monitoredRunProblems "field" fieldProbe ++
   monitoredRunProblems "field in a loop" fieldLoopProbe ++
   monitoredRunProblems "field before a return" fieldReturnProbe ++
+  monitoredRunProblems "one field of a parameter in a loop" (partLoopProbe ["    set p^.left = i;"]) ++
+  monitoredRunProblems "one field of a parameter by a call in a loop" (partLoopProbe ["    store(slot: &p^.left, value: i);"]) ++
+  partHeaderProblems ++
   (["0_u64", "6_u64"].flatMap fun first =>
     (["m", "o.choice", s!"choose(count: {first})"].flatMap fun scrutinee =>
       monitoredRunProblems s!"payload of {scrutinee} from {first}" (payloadProbe scrutinee first)) ++
@@ -1686,7 +1756,8 @@ def rebindingCase (to : String) : Except String (Case firstCaseStateSetting) := 
   if !h.summaries.any (·.1 == r) then throw "its loop header has no summary of r"
   let h := { h with summaries := h.summaries.map fun (x, ls) => (x, ls.filter (·.root == t)) }
   let sym := { sym with table := sym.table.map fun (q, i) => if q == H then (q, .header p acts h) else (q, i) }
-  return Case.ofSym { source := src, params := firstCaseParams } sym derives referentBinding () [] [] 0
+  return Case.ofSym { source := src, params := firstCaseParams } sym derives referentBinding ValidityDigest.ofTrace true
+    [] [] 0
 
 /-- A read through a reference a loop binds again has the source its header
 records [STATE-5]: with the body binding `r` to `t` every premise and arrival
@@ -1726,7 +1797,7 @@ stand for what a reference refers to placed by `referent`. The first case
 writes no relation. -/
 def firstCaseOf (sym : SrcCode firstCaseStateSetting) (referent : String → Option String) :
     Case firstCaseStateSetting :=
-  Case.ofSym firstWatched.code sym firstCaseDerives referent () [] [] 0
+  Case.ofSym firstWatched.code sym firstCaseDerives referent ValidityDigest.ofTrace true [] [] 0
 
 /-- The machines of the first case's execution as `run` picks its steps, on the
 code the monitor runs. -/
@@ -1961,6 +2032,8 @@ def main : IO UInt32 := do
   -- and how long deciding them took.
   let mut premisePoints := 0
   let mut premiseMs := 0
+  let mut formationJudged := 0
+  let mut formationMs := 0
   for line in manifest.splitOn "\n" do
     if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
     let json ← match Lean.Json.parse line with
@@ -1982,6 +2055,12 @@ def main : IO UInt32 := do
       for f in premiseFails do
         problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
       premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
+      let formationStarted ← IO.monoMsNow
+      let (unformed, judged) := c.formation ()
+      formationJudged := formationJudged + judged
+      for f in unformed do
+        problems := problems.push s!"{id} ({kind}): acceptance refuses an invariant as not formed [REL-5]: {f}"
+      formationMs := formationMs + ((← IO.monoMsNow) - formationStarted)
       for (_, os) in c.rels do
         for o in os do
           written := written.push (id, o.written)
@@ -2087,6 +2166,10 @@ def main : IO UInt32 := do
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed")
+  IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
+    s!"are read in, in {formationMs} ms")
+  if formationJudged == 0 then
+    problems := problems.push "no invariant's formation was judged in a state"
   if monitored != runCases + acceptCases then
     problems := problems.push
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
@@ -2164,6 +2247,17 @@ def main : IO UInt32 := do
       IO.println s!"runs: {secondFile}, the second whole program, ends with status 0"
     else problems := problems.push s!"{secondFile}: secondCaseCode ends with another status"
   | _ => problems := problems.push s!"{secondFile}: secondCaseCode does not end with a status"
+  -- Programs that call supplied and host functions, transfer to themselves or
+  -- return a call in a result list (`Fixtures/CallForms.lean`).
+  for name in CallForms.caseNames do
+    match (Kernel.Modules.Runs.expectations manifest).lookup name with
+    | none => problems := problems.push s!"calls: {name}: the manifest has no such case"
+    | some expect =>
+      let status := ((expect.getObjValAs? Int "exit").toOption).getD 0
+      let text ← IO.FS.readFile (Kernel.Modules.Runs.casesDir / s!"{name}.wf")
+      let found := CallForms.caseProblems name text status
+      if found.isEmpty then IO.println s!"runs: {name}, with its supplied and host calls, ends with status {status}"
+      problems := problems ++ found.toArray
   let (firstProblems, firstPoints, firstNotes) := firstCaseProblems
   IO.println (s!"states: the premises of StepStaysCovered decided at {firstPoints} points of the " ++
     "first concurrent case's symbolic code, which both schedules run")

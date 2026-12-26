@@ -1,0 +1,21 @@
+fn joined<fn join(to: &Slots<u64, 8>, from: &Slots<u64, 8>) -> result: unit writes(to), writes(from) contract {
+  requires from^.len <= to^.cap - to^.len;
+  ensures to^.len == entry(to)^.len + entry(from)^.len;
+}>(to: &Slots<u64, 8>, from: &Slots<u64, 8>) -> result: unit writes(to), writes(from) contract {
+  requires from^.len <= to^.cap - to^.len;
+  ensures to^.len == entry(to)^.len + entry(from)^.len;
+} {
+  join(to: to, from: from);
+  return unit;
+}
+
+fn use_append(to: &Slots<u64, 8>, from: &Slots<u64, 8>) -> result: unit writes(to), writes(from) contract {
+  requires from^.len <= to^.cap - to^.len;
+} {
+  joined::<fn append::<Slots<u64, 8>, Slots<u64, 8>>>(to: to, from: from);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

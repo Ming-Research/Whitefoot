@@ -7,9 +7,9 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 # Runs that read an execution, and the executions before it (part L8)
 
 A run that reads an execution (`Reader.Traced`) is a run (`traced_run`) and
-reads every longer execution (`traced_later`). An execution that reaches no
-parallel group reached none before (`noMember_before`), and its records are
-those of its beginning (`arrivalRecords_append`).
+reads every longer execution (`traced_later`). An execution that takes no
+parallel group's permission took none before (`noneTaken_before`), and its
+records are those of its beginning (`arrivalRecords_append`).
 -/
 
 namespace Kernel
@@ -24,10 +24,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 theorem return_run {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] {c : C}
     {derives : State σ → Obligation → Bool} {p q : P} {a b : ArrivalAt σ} {before after : SValuation → Prop}
-    {ended : σ.History} (run : SymRun σ c derives p a before) (back : SymReturn c derives p a before ended q b after) :
+    {a1 a2 : ArrivalAt σ} {args : SValuation → Prop} (run : SymRun σ c derives p a before)
+    (back : SymReturn c derives p a before a1 args a2 q b after) :
     SymRun σ c derives q b after := by
   cases back with
-  | mk _ _ pre post info st _ a1 a2 _ _ args _ params result into at_ acts returned entry posts invs rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ acts returned entry posts invs rest =>
     exact .continuation q p pre post info st a a1 a2 b before args after params result into at_ run acts returned
       entry posts invs rest
 
@@ -35,12 +36,22 @@ theorem traced_run {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (h : R.Traced src s act ms p a inputs) :
     R.Run src p a inputs := by
   induction h with
-  | entry ms p sig a into arrival _ => exact .entry p sig a into arrival
+  | entry ms p sig a into arrival _ _ => exact .entry p sig a into arrival
   | along ms p q a b before after _ _ run _ => exact run
-  | returned ms p q a b before after ended _ back _ ih => exact return_run ih back
+  | returned ms p q a b before after a1 args a2 _ back _ ih => exact return_run ih back
   | later m ms p a inputs _ ih => exact ih
-  | settles m prior f a inputs _ _ _ keeps took ih =>
+  | settles m prior f a inputs _ _ _ keeps _ took ih =>
     exact .others _ a _ inputs ih keeps.1 keeps.2.1 took keeps.2.2
+
+/-- A way whose arrivals meet one condition is a way under any weaker one. -/
+theorem stepWay_mono {passes more : SPt → ArrivalAt (R.setting src) → Prop} (weaker : ∀ p a, passes p a → more p a)
+    {p q : SPt} {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
+    (way : R.StepWay src passes p a before q b after) : R.StepWay src more p a before q b after := by
+  induction way with
+  | here p a inputs tag holds => exact .here p a inputs tag (weaker _ _ holds)
+  | last p q a b before after step holds => exact .last p q a b before after step (weaker _ _ holds)
+  | more p q r a b d before here after step holds tag _ ih =>
+    exact .more p q r a b d before here after step (weaker _ _ holds) tag ih
 
 /-- A run that reads an execution reads every longer one. -/
 theorem traced_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
@@ -49,26 +60,24 @@ theorem traced_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.se
   | [] => h
   | m :: more => .later m (more ++ ms) p a inputs (traced_later h more)
 
-/-! ## No parallel group before -/
+/-! ## No permission taken before -/
 
-/-- An execution up to a machine reached no parallel group where it reached
-none up to a later one. -/
-theorem noMember_before {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: m0 :: before)) (none_ : NoMember m) : NoMember m0 := by
-  have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
-      Execution (R.started src start received) env (m0 :: before) := ex
+/-- An execution up to a machine took no group's permission where it took none
+up to a later one. -/
+theorem noneTaken_before {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: m0 :: before)) (none_ : NoneTaken m) : NoneTaken m0 := by
+  have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧ Execution (R.started src start received) env (m0 :: before) := ex
   obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
   have grow := members_of_reaches reach ((Reaches.refl m0).tail step)
-  have none' : m.members = [] := none_
-  rw [none'] at grow
-  exact List.eq_nil_of_subset_nil grow
+  exact fun x hx => none_ x (grow hx)
 
 /-! ## The records of the execution's beginning -/
 
 section Records
 
-variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+  {opens : P → List (String × String)}
 
 theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalState P) (m : Machine P) (i : Nat),
     i < rest.length →

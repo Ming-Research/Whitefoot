@@ -26,7 +26,7 @@ fn each(cases: &[(&str, String, Option<&str>)]) {
                 let before = &source[..span(&failure).start];
                 let cited = source[span(&failure)].starts_with("apart(");
                 let loop_header = before.lines().rev().map(str::trim).find(|line| line.contains(" in "));
-                if failure.rule_id() != Some("RANGE-5") || !cited || loop_header != Some(*header) {
+                if failure.rule_id() != Some("PAR-3") || !cited || loop_header != Some(*header) {
                     wrong.push(format!("{name}: {failure}"));
                 }
             }

@@ -147,7 +147,6 @@ pub(crate) fn judge(
             let results = Results {
                 value,
                 list: written.first().is_some_and(|contract| contract.result_list),
-                route: None,
             };
             let Some(value) = results.result(&mut state, route.ordinal)? else {
                 continue;
@@ -228,9 +227,9 @@ fn requirements(walk: &mut Walk<'_>, state: &mut State<'_>, entry: Point) -> Res
 }
 
 fn route_of(contract: &Contract) -> Option<Route> {
-    contract.route.map(|route| Route {
+    contract.route.map(|tag| Route {
         ordinal: contract.ordinal,
-        tag: route.tag,
+        tag,
     })
 }
 

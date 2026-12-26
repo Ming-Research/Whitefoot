@@ -1,0 +1,223 @@
+import Fixtures.OverlapStates
+
+/-!
+# More programs with overlap sites, executed in order
+
+The programs here put a site where `Fixtures/OverlapStates.lean` puts none:
+beside another site, at a join both of whose arms end in one, before a trailing
+invariant, and at the end of a loop that writes a part of a reference
+parameter's referent. Each runs with statements that keep their calls' results
+and with statements that release them. At every arrival:
+
+- the edges of the symbolic code lead there from the activation's arrival
+  before it, and the state there covers it [STATE-1] (`Subject.failures`);
+- the version of each root follows the store (`versionsFollow`) [STATE-3,
+  STATE-5].
+
+The controls are a header that lists another field than the one its loop writes,
+and a state that keeps a version from before an assignment.
+The last part supplies sites whose members do not follow each other directly
+[PAR-1, WAIT-3].
+-/
+
+namespace OverlapStatesTesting
+
+open Kernel Fixture OverlapStatesProbe
+
+/-! ## The check of a run -/
+
+/-- The arrivals at which the edges lead to a valuation under which a root's
+version does not follow the store. -/
+def drifted {σ : StateSetting} [DecidableEq σ.Ty] (S : Subject σ) : List String :=
+  S.steps.filterMap fun s =>
+    match s.value, S.state (SPt.of s.here.frame.point) with
+    | some v, some st =>
+      if versionsFollow σ st v (S.read s.here) then none else some s!"a version does not follow the store at {label s.here}"
+    | _, _ => none
+
+/-- A subject with these sites in place of the judgment's. -/
+def withSites {σ : StateSetting} (S : Subject σ) (sites : List SourceSite) : Subject σ :=
+  { S with code := { S.code with sites } }
+
+/-- What fails of a run whose members are to begin at `entries`, in order. -/
+def failuresOf {σ : StateSetting} [DecidableEq σ.Ty] (S : Subject σ) (entries : List (String × SPos)) : List String :=
+  let begun := (membersOf S.run.visits).filterMap fun (fn, p, phase) => if phase == 0 then some (fn, p) else none
+  let ms := inOrder S.code
+  S.failures ++ drifted S ++ rowFailures ms S.code ++ frameFailures ms ++
+    if begun == entries then [] else [s!"the members begun are {begun}"]
+
+/-- A program under the sites the judgment derives, which are to be `sites`,
+with its statements' results kept and released. -/
+def derived (what source : String) (sites : List SourceSite) (entries : List (String × SPos)) : List String :=
+  match DeclaredPlaces.treeOf source with
+  | none => [s!"{what}: the source has no tree"]
+  | some tree =>
+    ((if (subject tree).code.sites == sites then [] else [s!"the sites are {reprStr (subject tree).code.sites}"]) ++
+      failuresOf (subject tree) entries ++
+      (failuresOf (subjectReleasing tree) entries).map ("released: " ++ ·)).map (s!"{what}: " ++ ·)
+
+/-! ## Sites beside other sites, joins and invariants -/
+
+def two : List String := ["  let left = 0_u64;", "  let right = 0_u64;"]
+
+/-- Three calls that each write a binding of their own. -/
+def threeText : String := text [] (two ++ ["  let last = 0_u64;", "  store(slot: &left, value: 3_u64);",
+  "  store(slot: &right, value: 5_u64);", "  store(slot: &last, value: 7_u64);", "  let sum = left +wrap last;"])
+
+/-- Four calls, the third of which writes what the first does: the last
+member of one site leads to the launch of the other. -/
+def adjacentText : String := text [] (two ++ ["  store(slot: &left, value: 3_u64);", "  store(slot: &right, value: 5_u64);",
+  "  store(slot: &left, value: 4_u64);", "  store(slot: &right, value: 6_u64);", "  let sum = left +wrap right;"])
+
+/-- Both arms of a conditional end in a site, and one begins at their join. -/
+def armsText (first : String) : String := text [] ([s!"  let left = {first};", "  let right = 0_u64;",
+  "  if left == 0_u64 {", "    store(slot: &left, value: 1_u64);", "    store(slot: &right, value: 2_u64);",
+  "  } else {", "    store(slot: &left, value: 3_u64);", "    store(slot: &right, value: 4_u64);", "  }",
+  "  store(slot: &left, value: 5_u64);", "  store(slot: &right, value: 6_u64);", "  let sum = left +wrap right;"])
+
+/-- A site followed by the invariant that ends its block, whose scope the
+way from the last member leaves too. -/
+def trailingText : String := text [] ["  let one = 0_u64;", "  if one == 0_u64 {", "    let left = 0_u64;",
+  "    let right = 0_u64;", "    store(slot: &left, value: 3_u64);", "    store(slot: &right, value: 5_u64);",
+  "    invariant kept: one == 0_u64;", "  }", "  let sum = one +wrap one;"]
+
+/-- A site at the end of an arm at the end of a loop's body. -/
+def armInLoopText : String := text [] (two ++ ["  for (i in 0_u64..2_u64) {", "    if i == 1_u64 {",
+  "      store(slot: &left, value: i);", "      store(slot: &right, value: 5_u64);", "    }", "  }",
+  "  let sum = left +wrap right;"])
+
+/-- An ordinary loop whose body ends in a site that writes the body's own
+bindings: the back edge leaves their scope. -/
+def backEdgeText : String := text [] ["  let k = 0_u64;", "  loop {", "    if k == 2_u64 {", "      break;", "    }",
+  "    set k = k +wrap 1_u64;", "    let left = 0_u64;", "    let right = 0_u64;", "    store(slot: &left, value: k);",
+  "    store(slot: &right, value: 5_u64);", "  }"]
+
+def at_ (first : SPos) (count : Nat := 2) : SourceSite := { fn := "main", first, count }
+def main (ps : List SPos) : List (String × SPos) := ps.map ("main", ·)
+
+#eval show IO Unit from do
+  let bad := derived "three members" threeText [at_ [3] 3] (main [[3], [4], [5]]) ++
+    derived "two sites in a row" adjacentText [at_ [2], at_ [4]] (main [[2], [3], [4], [5]]) ++
+    derived "a site after sites in both arms, the first taken" (armsText "0_u64") [at_ [3], at_ [2, 0, 0], at_ [2, 1, 0]]
+      (main [[2, 0, 0], [2, 0, 1], [3], [4]]) ++
+    derived "a site after sites in both arms, the second taken" (armsText "1_u64")
+      [at_ [3], at_ [2, 0, 0], at_ [2, 1, 0]] (main [[2, 1, 0], [2, 1, 1], [3], [4]]) ++
+    derived "a site before a trailing invariant" trailingText [at_ [1, 0, 2]] (main [[1, 0, 2], [1, 0, 3]]) ++
+    derived "a site in an arm that ends a loop's body" armInLoopText [at_ [2, 0, 0, 0, 0]]
+      (main [[2, 0, 0, 0, 0], [2, 0, 0, 0, 1]]) ++
+    derived "a site before a back edge that leaves a scope" backEdgeText [at_ [1, 0, 4]]
+      (main [[1, 0, 4], [1, 0, 5], [1, 0, 4], [1, 0, 5]])
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-! ## Loops that write a part of a parameter's referent -/
+
+/-- A loop over the parameters `p`, `a` and `b` that runs `extra`, then the
+two calls `calls`, whose return the back edge follows. -/
+def partText (extra calls : List String) : String :=
+  "struct Pair {\n  left: u64;\n  right: u64;\n}\n\nstruct Outer {\n  mark: u64;\n  pair: Pair;\n}\n\n" ++
+  "".intercalate (stores.map (· ++ "\n")) ++
+  "fn bump(p: &Outer, value: u64) -> result: unit writes(p.pair.left) {\n  set p^.pair.left = value;\n  return unit;\n}\n\n" ++
+  "fn turn(p: &Outer, a: &u64, b: &u64) -> result: unit writes(p), writes(a), writes(b) {\n" ++
+  "  for (i in 0_u64..2_u64) {\n" ++ "".intercalate ((extra ++ calls).map ("    " ++ · ++ "\n")) ++ "  }\n  return unit;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n  let inner = Pair(left: 1_u64, right: 7_u64);\n" ++
+  "  let p = Outer(mark: 9_u64, pair: inner);\n  let a = 0_u64;\n  let b = 0_u64;\n  turn(p: &p, a: &a, b: &b);\n" ++
+  "  let kept = p.pair.right;\n  return std::process::exit_status(code: 0_u8);\n}\n"
+
+def outside : List String := ["store(slot: a, value: i);", "store(slot: b, value: 5_u64);"]
+
+/-- The run of such a loop with its last two statements, from index `first`,
+supplied as a site. -/
+def part (what : String) (extra calls : List String) (first : Nat) : List String :=
+  match DeclaredPlaces.treeOf (partText extra calls) with
+  | none => [s!"{what}: the source has no tree"]
+  | some tree =>
+    let sites : List SourceSite := [{ fn := "turn", first := [0, 0, first], count := 2 }]
+    let entries := [("turn", [0, 0, first]), ("turn", [0, 0, first + 1])]
+    (failuresOf (withSites (subject tree) sites) (entries ++ entries) ++
+      (failuresOf (withSites (subjectReleasing tree) sites) (entries ++ entries)).map ("released: " ++ ·)).map
+        (s!"{what}: " ++ ·)
+
+#eval show IO Unit from do
+  let bad := part "a field below a field" ["set p^.pair.left = i;"] outside 1 ++
+    part "a write on one way through the body" ["if i == 0_u64 {", "  set p^.pair.left = 4_u64;", "}"] outside 1 ++
+    part "two fields at two depths" ["set p^.mark = i;", "set p^.pair.right = i;"] outside 2 ++
+    part "a field set whole beside a part of it" ["set p^.pair.left = i;", "set p^.pair = Pair(left: 2_u64, right: i);"]
+      outside 2 ++
+    part "a call given the whole referent that writes a part" ["bump(p: p, value: i);"] outside 1 ++
+    part "a loop in the loop" ["for (j in 0_u64..2_u64) {", "  set p^.pair.left = j;", "}"] outside 1 ++
+    part "members that write the parts" [] ["store(slot: &p^.pair.left, value: i);", "store(slot: &p^.mark, value: 5_u64);"] 0
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-- The run of a loop that sets `pair.left`, with two changes made to its
+symbolic code.
+
+- The header lists `pair.right` instead. Its state does not cover the arrival,
+  since STATE-1 compares a version with the store at the places the function's
+  row names, so `Subject.failures` reports the step.
+- The state after the assignment keeps the version its referent had before it,
+  and has no row to compare it at. The state covers the arrival then and every
+  step passes, so `drifted` alone reports it. -/
+def partControl : List String :=
+  match DeclaredPlaces.treeOf (partText ["set p^.pair.left = i;"] outside) with
+  | none => ["the source has no tree"]
+  | some tree =>
+    let S := withSites (subject tree) [{ fn := "turn", first := [0, 0, 1], count := 2 }]
+    let other := fun (h : HeaderInfo) => { h with writes := h.writes.map fun (r, c) =>
+      (r, if c.path == [.field "pair", .field "left"] then { c with path := [.field "pair", .field "right"] } else c) }
+    let sym := { S.F.sym with table := S.F.sym.table.map fun (q, i) =>
+      (q, match i with | .header e acts h => .header e acts (other h) | i => i) }
+    let wrong := { S with F := { S.F with sym }, states := Kernel.statesOf sym srcDerives }
+    let after := SPt.of { fn := "turn", pos := [0, 0, 1] }
+    let old := (S.state (SPt.of { fn := "turn", pos := [0, 0, 0] })).bind fun st => (S.state after).map fun now =>
+      now.roots.foldl (init := now) fun now (r, _) =>
+        match now.formal? r, now.rootVer r, st.rootVer r with
+        | some _, some new, some ver =>
+          if new == ver then now
+          else { now.setRoot r ver with
+            known := now.known.map fun (x, d) => (x, if x == r then { d with reads := [], writes := [] } else d) }
+        | _, _, _ => now
+    let stale := { S with states := (old.map (after, ·)).toList ++ S.states }
+    (if (drifted S).isEmpty then [] else ["the code as it is drifts"]) ++
+      (if wrong.failures.isEmpty then ["a header that lists the other field goes unnoticed"] else []) ++
+      (if (drifted stale).isEmpty then ["a version kept from before the assignment goes unnoticed"] else []) ++
+      stale.failures.map ("with the version from before the assignment: " ++ ·)
+
+#eval show IO Unit from do
+  unless partControl.isEmpty do throw (IO.userError ("\n".intercalate partControl))
+
+/-! ## Supplied sites whose members do not follow each other -/
+
+/-- How the program with the supplied sites ends in order. -/
+def endOf (source : String) (sites : List SourceSite) : String :=
+  match DeclaredPlaces.treeOf source with
+  | none => "the source has no tree"
+  | some tree =>
+    let code : SiteCode := { base := { source := readSource tree, params := overlapCaseParams }, sites }
+    match Kernel.run code {} 2000 with
+    | .ended _ _ => "ended"
+    | .stopped stops _ => toString (stops.filterMap fun (_, s) => match s with | .stuck why => some why | _ => none)
+    | .outOfFuel _ => "out of fuel"
+
+/-- A started call that is joined after the second of three calls. -/
+def joinedLast : String := "".intercalate ((stores ++ ["fn give_back(x: u64) -> result: u64 pure waits {", "  return x;", "}", "",
+  "fn main() -> status: std::process::ExitStatus pure waits {", "  let left = 0_u64;", "  let right = 0_u64;",
+  "  let last = 0_u64;", "  let x = spawn give_back(x: 7_u64);", "  store(slot: &left, value: 1_u64);",
+  "  store(slot: &right, value: 2_u64);", "  store(slot: &last, value: x);",
+  "  return std::process::exit_status(code: 0_u8);", "}"]).map (· ++ "\n"))
+
+/-- Two calls with an invariant statement between them. -/
+def invariantBetween : String := text [] (two ++ ["  let one = 0_u64;", "  store(slot: &left, value: 1_u64);",
+  "  invariant kept: one == 0_u64;", "  store(slot: &right, value: 2_u64);"])
+
+def apart : String := "[a member that the next does not directly follow]"
+
+-- The join after the last member is no member's to pass, so the first two
+-- calls are a site; the three are none.
+#guard endOf joinedLast [] == "ended"
+#guard endOf joinedLast [at_ [4]] == "ended"
+#guard endOf joinedLast [at_ [4] 3] == apart
+#guard endOf invariantBetween [] == "ended"
+#guard endOf invariantBetween [at_ [3]] == apart
+#guard endOf invariantBetween [at_ [3] 3] == apart
+
+end OverlapStatesTesting

@@ -161,7 +161,7 @@ private def swapped (second : String) := exec "swap" [boxU8]
 #guard left (swapped "a") ["a", "b"] == some (.unit, [own (rebox (byte 1)), own (rebox (byte 2))])
 
 private def segments (ns : List Nat) : Option (List Nat × Option Held) := do
-  let from_ := Held.range (here "ns") ((List.range ns.length).map fun i => (here "ns").below (Layout.slotPath i))
+  let from_ := Held.range (here "ns").run ((List.range ns.length).map fun i => (here "ns").below (Layout.slotPath i))
   let (v, m) ← exec "box_segments_filled" [u8] [("ns", .fullArray (ns.map word))] [ref "ns" from_, value (byte 7)]
   let .agg true 0 (.full inner .nil) := v | none
   let some (.agg _ _ slots) := inner.at? [Layout.slots] | none
@@ -217,7 +217,7 @@ private def held97 : KeySet := { keys := [[97]], bytes := 5 }
 
 -- A new key takes the index `len` had; a key the set holds keeps its own.
 private def insertKey (n : Nat) := left (exec "key_set_insert" [] [("ks", held97.owned), ("k", .fullArray [byte n])]
-  [borrow "ks", ref "k" (.range (here "k") [(here "k").below (Layout.slotPath 0)])]
+  [borrow "ks", ref "k" (.range (here "k").run [(here "k").below (Layout.slotPath 0)])]
   { inputs := { maps := { cost := fun _ fresh =>
       if fresh.isEmpty then {} else { required := [2], moves := [.acquire 2] } } } }) ["ks"]
 #guard insertKey 97 == some (word 0, [own held97.owned])

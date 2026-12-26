@@ -33,9 +33,10 @@ depends on (`Here.protects`). It
 is asked of structural entries only, since a write at a primitive type has no
 place below it and is at no key set. A key set the frame's own arguments were
 passed with is kept by the condition its call began under (`entryKeysApart`,
-`Here.key_kept`) [EFF-5, PRE-1]. A place the row's control writes later can have such a type:
-that no valid reference selects a place inside it follows from the values the
-store holds (`RowEdits.dest_above`, `Here.selects_no_dest`).
+`Here.key_kept`) [EFF-5, PRE-1]. No valid reference selects a place inside one
+the row's control writes later (`Here.selects_no_dest`): where such a place has
+a primitive type, this follows from the values the store holds
+(`RowEdits.dest_above`).
 -/
 
 namespace Kernel
@@ -71,9 +72,8 @@ theorem written_entry {q : Place} (empty : noPreparedRefs s act = true) (hq : q 
       | some v =>
         have ok := List.all_eq_true.mp empty _ (ov_root?_mem hr)
         rw [hr] at hp
-        obtain ⟨z, hz, _⟩ := heldRowPlaces_target hp
         cases v with
-        | owned o => simp [Held.targets] at hz
+        | owned o => simp at hp
         | ref q => simp [Held.targets, Creation.argument_name] at ok
         | range o es => simp [Held.targets, Creation.argument_name] at ok
   · simp [hw] at hm
@@ -220,26 +220,6 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
         simp only [eq]
   | _ => rfl
 
-/-- What the entries, or the structural ones, of a frame of the running strand
-select only narrows at the strand's row. -/
-theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} {above : Frame P} {fa ja : Nat}
-    {b part : Body Ty} (of : CallScope.Part R.tc b part) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
-    (mem : above ∈ st.frames) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some b) :
-    WritesNarrow (writeEntryPlaces m.store part above.act) (writeEntryPlaces u part above.act) := by
-  have strand : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
-  have top : f ∈ st.frames := by
-    obtain ⟨_, _, _, _, _, callers, stack⟩ := run
-    rw [stack]
-    exact List.mem_cons_self
-  have rows := reached_rows reach
-  have hb := List.mem_of_getElem? body
-  have names := reached_names reach hb
-  refine narrow_of_within of rows hb names ((within_writes of rows hb names).row of body reach run ?_ res)
-  intro act
-  rw [(ExitActs.frames_unique reach strand strand top mem act).2]
-  exact ⟨ja, point⟩
-
 /-- A frame still waits as it must after the strand's row, where the row
 leaves its entry copies, its argument temporaries and what its valid
 references hold as they were. -/
@@ -258,8 +238,8 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
   | some ba =>
     refine ⟨fn, r, fa, ja, w.point, pointA, ?_⟩
     rw [Machine.afterRow_store]
-    have whole := above_narrow (R := R) .whole reach run res mem pointA body
-    have parts := above_narrow (R := R) .structural reach run res mem pointA body
+    have whole := row_narrow (R := R) .whole reach run res mem pointA body
+    have parts := row_narrow (R := R) .structural reach run res mem pointA body
     exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same nd (holders fn r b a w) whole parts held
 
 omit [Code C P] [DecidableEq Ty] in
@@ -498,7 +478,8 @@ theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body
 /-- Frame `g`, at node `r` of body `b` in state `a`, waits below the frame
 `above`, and each place an entry of the running row covers is under one
 `above` may write, or in a root the frames from `g` down do not name, and so
-for the structural entries of the two. -/
+for the structural entries of the two. None of those places is in a named
+constant. -/
 structure Here (d : RowDone C P Ty) (callers : List (Frame P)) (above g : Frame P) (rest : List (Frame P))
     (fn r : Nat) (b : Body Ty) (a : AState Ty) : Prop where
   stack : d.st.frames = d.f :: callers
@@ -506,6 +487,7 @@ structure Here (d : RowDone C P Ty) (callers : List (Frame P)) (above g : Frame 
   waits : Waits d.R d.m g above fn r b a
   apart : ∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above (g :: rest) p
   structural : ∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) p
+  writes : ∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c
 
 /-- A place shorter than a key set's slots that covers them covers the set. -/
 private theorem above_slots {x y : Place} (cover : x.covers (y.below [Layout.slots]) = true)
@@ -588,12 +570,15 @@ a key set it depends on. -/
 theorem protects {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
     (root : d.m.store.root? (.binding g.act z.name) = some v) {w : Place}
     (hw : Writes d.R d.m (parts d.R) above w) :
-    (∀ q ∈ v.targets.getD [], machineRel.properPrefix w q = false) ∧ (∀ o, v.base = some o → w.covers o = false) ∧
+    (∀ q ∈ v.targets.getD [], machineRel.properPrefix w q = false) ∧ (∀ o ∈ v.base, w.covers o.toPlace = false) ∧
       ∀ y ∈ v.selectors, w.covers y = false := by
   have all := List.all_eq_true.mp (h.waits.structural w hw).2 v
     (List.mem_filterMap.mpr ⟨z, mem, by simp [valid, root]⟩)
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at all
-  refine ⟨all.1.1, fun o base => by simpa [base] using all.1.2, fun y hy => ?_⟩
+  refine ⟨all.1.1, fun o base => ?_, fun y hy => ?_⟩
+  · have away := all.1.2
+    rw [Option.mem_def.mp base] at away
+    exact away
   refine Bool.eq_false_iff.mpr fun hit => ?_
   have some_ := List.any_eq_true.mpr ⟨y, hy, hit⟩
   rw [all.2] at some_
@@ -623,8 +608,7 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
     have shape : Shaped d q := by
       rcases types q hq with address | word
       · exact .inl address
-      · obtain ⟨c, i, t, eq, _, storage⟩ := wordPos_iff.mp word
-        exact .inr (.inl ⟨c, i, t, eq, storage⟩)
+      · exact .inr (.inr (.inr word))
     refine ⟨h.outside named, .inr ⟨shape, fun p entry _ x cover lt hit => ?_⟩⟩
     rcases h.structural p entry with ⟨o, ho, top⟩ | off
     · have no := (h.protects mem valid root ho).1 q (by rw [targets]; exact hq)
@@ -649,14 +633,15 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
       cases no
     · exact off (by rw [← (ov_covers_iff.mp (ov_covers_trans hit over)).1]; exact named)
 
-/-- A key set an argument of the frame was passed with is kept [PRE-1]: it is
-apart from what the frame may write, and so from what the running row does. -/
-theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
-    (foot : Foot d.R (g :: rest) y.root) : (limits d).kept (y.below [Layout.slots]) := by
+/-- A key set an argument of the frame was passed with is apart from what the
+frame may write [PRE-1], and so from each place under one the frame above it
+writes. -/
+theorem entry_key_apart {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
+    (foot : Foot d.R (g :: rest) y.root) (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) :
+    q.covers y = false := by
   obtain ⟨away, clear⟩ := passed y entry
-  refine ⟨h.outside foot, .inl fun p covered _ x cover lt hit => ?_⟩
-  have top := ov_covers_trans hit (above_slots cover lt)
-  rcases h.apart p covered with ⟨w, hw, over⟩ | off
+  refine Bool.eq_false_iff.mpr fun top => ?_
+  rcases place with ⟨w, hw, over⟩ | off
   · have wy := ov_covers_trans over top
     have wroot : y.root = w.root := (ov_covers_iff.mp wy).1
     have cov := (h.waits.allows w hw).1
@@ -690,6 +675,14 @@ theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passe
       cases no
   · exact off (by rw [← (ov_covers_iff.mp top).1]; exact foot)
 
+/-- So the row that runs keeps it. -/
+theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
+    (foot : Foot d.R (g :: rest) y.root) : (limits d).kept (y.below [Layout.slots]) := by
+  refine ⟨h.outside foot, .inl fun p covered _ x cover lt hit => ?_⟩
+  have no := h.entry_key_apart entry passed foot (h.apart p covered)
+  rw [ov_covers_trans hit (above_slots cover lt)] at no
+  cases no
+
 /-- Each key set a valid reference of the frame depends on is kept [PRE-1]. One
 its own arguments were passed with is apart from what the frame may write; one
 a dependency of the variable selects has a key set's type, and no place the
@@ -705,7 +698,7 @@ theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
   rcases keys z mem valid v root y hy with entry | ⟨dep, _, _, val, _, reads⟩
   · exact h.entry_key_kept entry passed foot
   · obtain ⟨t, typed, key⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
-    refine ⟨out, .inr ⟨.inr (.inr ⟨y, t, rfl, typed, key⟩), fun p entry _ x cover lt hit => ?_⟩⟩
+    refine ⟨out, .inr ⟨.inr (.inr (.inl ⟨y, t, rfl, typed, key⟩)), fun p entry _ x cover lt hit => ?_⟩⟩
     have top := ov_covers_trans hit (above_slots cover lt)
     rcases h.structural p entry with ⟨o, ho, over⟩ | off
     · have no := (h.protects mem valid root ho).2.2 y hy
@@ -804,11 +797,11 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
           rw [nil, ← sameRoot]
           rfl
         rw [eq] at hl
-        rcases RowOwners.dest_holds d hl with ⟨y, own⟩ | empty | ⟨u', prim', shape⟩
+        rcases RowOwners.dest_holds d hl with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
         · exact (out.own y (congrArg Place.root own)).elim
         · rw [empty] at value
           cases value
-        · exact RowOwners.primitive_quiet law prim' (shape v value)
+        · exact (copied.value v value).2
   · left
     refine ⟨out, fun p entry nc => ?_⟩
     cases over : p.overlaps (Place.binding g.act x) with
@@ -856,7 +849,7 @@ theorem entry_no_begin {k : Nat} {x : String} {t : Ty} (param : b.params[k]? = s
 
 theorem holder_no_begin {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
     (root : d.m.store.root? (.binding g.act z.name) = some v)
-    (hq : q ∈ v.targets.getD [] ∨ v.base = some q) {o : ObjId}
+    (hq : q ∈ v.targets.getD [] ∨ v.basePlace = some q) {o : ObjId}
     (state : q.root = .state o) : d.node.beginsAtomic = false := by
   refine Bool.eq_false_iff.mpr fun begins => ?_
   have all := (Bool.and_eq_true_iff.mp (h.outside_state begins)).2
@@ -956,11 +949,11 @@ theorem carries (left : ∀ q ∈ L, Left d q)
       · cases v with
         | ref | range => rfl
         | owned v =>
-          rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
+          rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
           · exact (out y own).elim
           · rw [empty] at value
             cases value
-          · exact RowOwners.primitive_quiet (lawful d.toRowWhole) prim (shape v value)
+          · exact (copied.value v value).2
       · rcases (left q hole).2.2 with apart | quiet
         · rw [(chain d).value apart] at value
           have was := List.all_eq_true.mp (Bool.and_eq_true_iff.mp own).2 q hole
@@ -1015,13 +1008,20 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
       rw [same, path]
     rcases types x hx with address | word
     case inr =>
-      obtain ⟨c, i, T, rfl, _, storage⟩ := wordPos_iff.mp word
-      obtain ⟨address, plain, _⟩ := RowEdit.storage_facts storage
-      exact dest_above (respects d) hq (outside _ cover (.inl ⟨_, hx, rfl⟩)) (keptTargets _ hx) cover lt address
+      obtain ⟨c, ws, T, rfl, path, address⟩ := wordPos_iff.mp word
+      obtain ⟨plain, ⟨i, rfl, _⟩ | ⟨n, e, rfl, el, keyed, _⟩⟩ := wordPath_shape path
+      rotate_left
+      · have out := outside _ cover (.inl ⟨_, hx, rfl⟩)
+        have kept := keptTargets _ hx
+        rw [below_two] at cover ne lt kept
+        rcases cover_one ((cover_one cover).resolve_right (fun eq => ne eq.symm)) with above | rfl
+        · exact dest_above (respects d) h.writes hq out kept cover lt address above (.inl plain)
+        · exact dest_table (respects d) h.writes hq out kept cover lt address plain el keyed
+      exact dest_above (respects d) h.writes hq (outside _ cover (.inl ⟨_, hx, rfl⟩)) (keptTargets _ hx) cover lt address
         ((cover_one cover).resolve_right (fun eq => ne eq.symm)) (.inl plain)
     obtain ⟨T, address⟩ := address
-    exact dest_above (respects d) hq (outside x cover (.inl ⟨x, hx, rfl⟩)) (keptTargets x hx) cover lt address cover
-      (.inr lt)
+    exact dest_above (respects d) h.writes hq (outside x cover (.inl ⟨x, hx, rfl⟩)) (keptTargets x hx) cover lt
+      address cover (.inr lt)
   | range o es =>
     have ho : o ∈ w.held.base := by
       rw [held]
@@ -1030,7 +1030,7 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
     have cover : q.covers o = true := inside
     obtain ⟨T, storage⟩ := base o ho
     obtain ⟨address, plain, _⟩ := RowEdit.storage_facts storage
-    exact dest_above (respects d) hq (outside o cover (.inr ⟨o, ho, rfl⟩)) (keptBase o ho)
+    exact dest_above (respects d) h.writes hq (outside o cover (.inr ⟨o, ho, rfl⟩)) (keptBase o ho)
       (ov_covers_trans cover (ov_covers_below o _))
       (Nat.lt_of_le_of_lt (ov_covers_iff.mp cover).2.length_le below_lt) address cover (.inl plain)
 
@@ -1057,8 +1057,8 @@ theorem pending {holes : List Place}
     (old : d.R.PendingHeld d.m g rest (holes ++ above.dests) above) :
     (d.R.valuedAt d.m).PendingHeld (d.m.afterRow d.strand d.store d.events) g rest
       (d.ctl.pendingDest ++ holes ++ above.dests) above := by
-  obtain ⟨inner, ready⟩ := old
-  constructor
+  obtain ⟨inner, ready, distinct⟩ := old
+  refine ⟨?_, ?_, distinct⟩
   · refine ⟨fn, r, b, a, h.waits.point, h.waits.body, h.waits.state, fun z mem valid v root => ?_⟩
     rw [Machine.afterRow_store] at root
     obtain ⟨fn', r', b', a', point, body, state, all⟩ := inner
@@ -1078,11 +1078,11 @@ theorem pending {holes : List Place}
       rw [h.selects_no_dest mem valid known later]
       rfl
     · exact List.all_eq_true.mp (all z mem valid v root) q hole
-  · intro q hq
-    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready q hq
+  · intro i q hq
+    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready i q hq
     refine ⟨fa, ja, ba, t, point, body, result, ?_⟩
     rw [Machine.afterRow_store]
-    exact h.position hq position
+    exact h.position (List.mem_of_getElem? hq) position
 
 end Here
 

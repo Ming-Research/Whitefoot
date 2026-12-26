@@ -9,10 +9,10 @@ each value and version a node the state names. This file gives the nodes'
 forms, which no other chapter reads, and `StateSetting`: what the state reads
 from other chapters beyond what the relation language reads (`RelSetting`,
 part L7). Each field names the rule that states it and the part of the model
-that defines it. Until a setting is built from those parts' definitions,
-every statement of part L8 quantifies over all settings, and a fixture gives
-a setting of its own; `research/investigations/spec-redesign/LEAN-L8.md`
-names the part that fills each field.
+that defines it. Every statement of part L8 quantifies over all settings. A
+program's is `ChapterInput.chapterSetting` (`ChapterSetting.lean`), built from
+those parts' definitions; `research/investigations/spec-redesign/LEAN-L8/1880.md`
+says where each field comes from. A fixture may give a setting of its own.
 -/
 
 namespace Kernel
@@ -139,8 +139,9 @@ abbrev RangeMode := RangeKind
 elements, or the place `below` what the reference value `parent` refers to:
 a run, and `below` starts with the offset of one of its elements [REF-4], or
 one place a header saved. An
-interval uses the values of its two endpoints at formation. A
-subrange also records the earlier selection it slices. A loop's header knows
+interval uses the values of its two endpoints at formation, and records the
+reference value it is taken through, if any: to an earlier selection it slices,
+or to the one place whose elements it selects. A loop's header knows
 a run, or a place at or below a known one, only as the reference its holder
 has in the iteration (`saved`), with the kind of the run where it is one. -/
 inductive Capture where
@@ -357,8 +358,9 @@ structure RefTarget where
   ver : String
   path : SPath
   capture : Capture := .plain
-  /-- For a reference to one place below a projected formal, the capture
-  mapping the formal's logical slots to physical places. -/
+  /-- For a path below a projected formal, the capture mapping the formal's
+  logical slots to physical places. A run taken of another reference lies in
+  that one and has none. -/
   projection : Option String := none
   choice : Option TargetChoice := none
   deriving DecidableEq, Repr
@@ -436,10 +438,11 @@ inductive TableOperand where
   | ref (targets : List TableTarget)
   deriving DecidableEq
 
-/-- A call of an operation table row through its record [OP-17]: the row and
-the operands, in the order of the record's parameters. The operands are
-values and versions of the state before the call. -/
+/-- A call of an operation table row through its record [OP-17]: the record,
+the row and the operands, in the order of the record's parameters. The operands
+are values and versions of the state before the call. -/
 structure TableCall where
+  callee : String
   op : String
   operands : List TableOperand
   deriving DecidableEq
@@ -554,9 +557,12 @@ inductive Ver where
   deriving DecidableEq
 
 /-- One lookup in a storage layout. Range capture offsets use their
-own ordered list and do not query the layout of the backing object. -/
+own ordered list and do not query the layout of the backing object. A segment
+is looked up at its position, as an element is, and any other selector of a
+row by itself. -/
 inductive LayoutQuery where
   | slot (index : Int)
+  | segment (index : Int)
   | rowSlots (sel : SRowSelection)
   | measure (name : String)
 
@@ -565,13 +571,22 @@ def LayoutQuery.lookup (z : Int) : Option String → LayoutQuery
   | none => .slot z
   | some m => .measure m
 
+/-- The query of a row's selector, where `idx` gives the positions: a segment's
+at the integer its position has. -/
+def LayoutQuery.group (idx : String → Option Int) : SRowSelection → LayoutQuery
+  | .segment x =>
+    match idx x with
+    | some z => .segment z
+    | none => .rowSlots (.segment x)
+  | sel => .rowSlots sel
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
   /-- The base, ordered elements and selecting key sets of the last range
   binding. A setting without binding history cannot witness a capture absent
   from the store. -/
-  rangeBinding : History → Root → Option (Place × List Place × List Place) := fun _ _ => none
+  rangeBinding : History → Root → Option (RunBase × List Place × List Place) := fun _ _ => none
   /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
   truth : Ty
   /-- The cells used by L4 to resolve REF-4 selectors, when this
@@ -643,6 +658,11 @@ structure StateSetting extends RelSetting where
   [OP-17] (L5). A construction gives no window, and its result as
   `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
+  /-- The reference parameters of a function that is the record of an operation
+  table row, in the order of the windows `rowStored` gives, each with the place
+  of its operand among the row's [OP-17] (L5, L6). A setting that says nothing
+  has no fact of what a row keeps (`StateLaws.row_keeps`). -/
+  rowRefs : String → List (String × Nat) := fun _ => []
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String
@@ -670,6 +690,12 @@ structure StateSetting extends RelSetting where
   /-- How many of the integers and measures of a joined value's type a join
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
+
+/-- Whether a subscript of a type selects one element: it does unless the type
+is a run of segments, where it selects a segment [TYPE-12, REF-4]. A setting
+that gives no cells has no such type. -/
+def StateSetting.selectsElement (σ : StateSetting) (ty : σ.Ty) : Bool :=
+  σ.rangeCells.all fun tc => !tc.segmented ty
 
 -- spec STATE-3 615ddf22e2e33a95
 /-- Whether the results of row `r` at two lists of operands are one value:

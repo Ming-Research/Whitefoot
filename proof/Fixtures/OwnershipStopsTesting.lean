@@ -34,7 +34,7 @@ def missed (L : Lowered) : List String :=
   let premises : List (String × Bool) :=
     [("accepted", accepted cells L.pr L.prog), ("programFormed", programFormed cells L.pr L.prog),
      ("programArgsApart", programArgsApart cells L.pr L.prog),
-     ("EntryRealized", entryHasNoParameter L.prog),
+     ("EntryRealized", entryHasNoParameter L.prog), ("entryReturnsOne", entryReturnsOne L.prog),
      ("statementsLive", ms.all statementObjectsLiveB),
      ("no race", ms.all fun m => m.record && !racesE m.trace.toList),
      ("RowsAttemptTheirNode", (OwnStops.unattempted L 60 (Machine.start L) []).isEmpty),
@@ -44,9 +44,11 @@ def missed (L : Lowered) : List String :=
      ("readOnlyStatesKept", readOnlyStatesKept cells L.pr L.prog),
      ("resultsReceived", resultsReceived cells L.prog),
      ("programReleasesOwners", programReleasesOwners cells L.pr L.prog),
-     ("releaseInputsFormed", releaseInputsFormed L.prog)]
+     ("releaseInputsFormed", releaseInputsFormed L.prog),
+     ("literalsWithoutHandles", literalsWithoutHandles L.prog)]
   let ofRun := ["realizes", "CapturesKept", "ApartGround", "JoinsTakeUnboundStarts", "RowsKeepHandles",
-    "ExitsWalkTheirType", "StartsWalkTheirType"]
+    "RowsKeepHandleTypes",
+    "ExitsWalkTheirType", "StartsWalkTheirType", "ReturnedCopiesOwnNothing"]
   let report := checkRun L
   (premises.filterMap fun (n, ok) => if ok then none else some n) ++ premisesMissed L ++
     ofRun.filter fun n => !(report.of n).isEmpty
@@ -57,7 +59,7 @@ def missed (L : Lowered) : List String :=
 `block`, with its header's `readOnly` as given. -/
 def inStatement (readOnly : Bool) (block : List (Ev T)) (rest : OwnProgram T := []) (handle : T := "Shared") :
     Lowered :=
-  { prog := { result := some "Status",
+  { prog := { results := ["Status"],
               locals := [("h", handle, .own), ("v", "u64", .ref), ("x", "u64", .own)],
               nodes := [
                 nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
@@ -79,8 +81,8 @@ def assignsState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
 writes it. -/
 def updatesState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
   inStatement readOnly [.update (via "v") 1 [] []]
-    [{ params := [("x", "u64", .own)], result := some "u64",
-       nodes := [nd [.ret (some (.leaf (bare (B "x")))) none] []] }] handle
+    [{ params := [("x", "u64", .own)], results := ["u64"],
+       nodes := [nd [.ret [.leaf (bare (B "x"))] none] []] }] handle
 
 /-- The block copies the state of a read-only handle. -/
 def readsState : Lowered :=
@@ -91,32 +93,32 @@ subscript is read from, or another one. The binding is no integer, which the
 analysis would refuse to consume. -/
 def movesSubscript (moved : String) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("a", "Slots<u64>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
         syms := [(0, "i")],
         nodes := [
           nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
           nd [.init "i" (.leaf (lit (boxed (u 0))))] [2],
           nd [.init "j" (.leaf (lit (boxed (u 0))))] [3],
-          nd [.call 1 [.own (mv (B moved)), .own (bare (at_ "a" [.index "Slots<u64>" 0]))] [] none false] [4],
+          nd [.call 1 [.own (mv (B moved)), .own (bare (at_ "a" [.index "Slots<u64>" 0]))] [] [] false] [4],
           nd [.scopeExit [["a", "i", "j"]]] [5],
           nd [retStatus 0] []] },
       { params := [("b", "Box<u64>", .own), ("n", "u64", .own)],
-        result := some "unit",
+        results := ["unit"],
         nodes := [nd [.scopeExit [["b", "n"]]] [1], nd [retUnit] []] }] }
 
 /-- A function that returns a box, declaring its result or not. -/
 def makesBox (declared : Bool) : Body T :=
-  { result := if declared then some "Box<u64>" else none,
-    nodes := [nd [.ret (some (.leaf (lit (boxed (u 1))))) none] []] }
+  { results := if declared then ["Box<u64>"] else [],
+    nodes := [nd [.ret [.leaf (lit (boxed (u 1)))] none] []] }
 
 /-- A call of it whose result no destination receives, or `x` does. -/
 def callsForBox (declared : Bool) (dest : Option String) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("x", "Box<u64>", .own)],
         nodes := [
-          nd [.call 1 [] [] dest false] [1],
+          nd [.call 1 [] [] dest.toList false] [1],
           nd [.scopeExit [["x"]]] [2],
           nd [retStatus 0] []] },
       makesBox declared] }
@@ -125,14 +127,14 @@ def callsForBox (declared : Bool) (dest : Option String) : Lowered :=
 the start carries no walk for one. -/
 def startsForBox (declared : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
       makesBox declared] }
 
 /-- The block passes the state to a callee whose row writes it. -/
 def passesState (readOnly : Bool) (handle : T := "Shared") : Lowered :=
-  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] none false]
-    [{ params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
+  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] [] false]
+    [{ params := [("p", "u64", .ref)], results := ["unit"], row := [rowWrites "p"],
        nodes := [nd [.assign (via "p") (.leaf (lit (u 2))), .scopeExit []] [1], nd [retUnit] []] }] handle
 
 /-- The block writes the state through another reference to it. -/
@@ -146,7 +148,7 @@ consumes. -/
 def consumesState (readOnly : Bool) : Lowered :=
   let slots : T := "Slots<u64>"
   { inStatement readOnly [] with prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("h", "Shared<Slots<u64>>", .own), ("v", slots, .ref)],
         nodes := [
           nd [.share "h" (.leaf (lit (full [u 1]))) slots] [1],
@@ -156,14 +158,14 @@ def consumesState (readOnly : Bool) : Lowered :=
           nd [.scopeExit [["v"]]] [5],
           nd [.scopeExit [["h"]]] [6],
           nd [retStatus 0] []] },
-      { params := [("old", slots, .own)], result := some slots,
-        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+      { params := [("old", slots, .own)], results := [slots],
+        nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 /-- An update whose target is the binding its other argument's subscript is
 read from, or another one. -/
 def updatesSubscript (target : String) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("a", "Slots<u64>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
         syms := [(0, "i")],
         nodes := [
@@ -173,14 +175,14 @@ def updatesSubscript (target : String) : Lowered :=
           nd [.update (B target) 1 [.own (bare (at_ "a" [.index "Slots<u64>" 0]))] []] [4],
           nd [.scopeExit [["a", "i", "j"]]] [5],
           nd [retStatus 0] []] },
-      { params := [("old", "Box<u64>", .own), ("n", "u64", .own)], result := some "Box<u64>",
-        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+      { params := [("old", "Box<u64>", .own), ("n", "u64", .own)], results := ["Box<u64>"],
+        nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 /-- An assignment that moves into a slot the binding its subscript is read
 from, or another one: the value is evaluated before the place. -/
 def assignsAtSubscript (moved : String) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("a", "Slots<Box<u64>>", .own), ("i", "Box<u64>", .own), ("j", "Box<u64>", .own)],
         syms := [(0, "i")],
         nodes := [
@@ -199,11 +201,9 @@ def thirdBoxed : Owned := .agg false 2 (.full (boxed (u 5)) .nil)
 
 /-- The events `use` on the entry of a map `m` that a key of two bytes names,
 `m[k^]`, with the functions `rest`. The entry's type is an enum of an empty
-variant and one with a box, or, for `Three`, of a third variant too. It has no
-copy: `resultsLandDead` admits no update of a target that has it and is not
-primitive. -/
+variant and one with the type `e`, or, for `Three`, of a third variant too. -/
 def onEntry (use : RPlace T → List (Ev T)) (e : T) (rest : OwnProgram T := []) : Lowered :=
-  { prog := { result := some "Status",
+  { prog := { results := ["Status"],
               locals := [("m", s!"Map<{e}>", .own), ("bytes", "Array<u8>", .own), ("k", "Range<u8>", .ref)],
               syms := [(5, "k")],
               nodes := [
@@ -218,8 +218,8 @@ def onEntry (use : RPlace T → List (Ev T)) (e : T) (rest : OwnProgram T := [])
 /-- A map's entry updated by a function that returns `v`. -/
 def updatesEntry (v : Owned) (e : T := "Box<u64>") : Lowered :=
   onEntry (fun p => [.update p 1 [] []]) e
-    [{ params := [("x", s!"Option<{e}>", .own)], result := some s!"Option<{e}>",
-       nodes := [nd [.scopeExit [["x"]]] [1], nd [.ret (some (.leaf (lit v))) none] []] }]
+    [{ params := [("x", s!"Option<{e}>", .own)], results := [s!"Option<{e}>"],
+       nodes := [nd [.scopeExit [["x"]]] [1], nd [.ret [.leaf (lit v)] none] []] }]
 
 /-- A map's entry assigned `v`. -/
 def assignsEntry (v : Owned) (e : T := "Box<u64>") : Lowered :=
@@ -230,7 +230,7 @@ the window `w`, and a read of `w.len` in the same node. The value `v` that `e`
 holds may be of the other variant, whose field is a word. -/
 def selectsThenReads (v : Owned) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("e", "Either", .own), ("w", "Slots<u8>", .own)],
         nodes := [
           nd [.init "e" (.leaf (lit v))] [1],
@@ -256,13 +256,13 @@ where
 /-- The code with a declared result in each function, as each returns a
 status. -/
 def declaring (L : Lowered) : Lowered :=
-  { L with prog := L.prog.map fun b => { b with result := some "Status" } }
+  { L with prog := L.prog.map fun b => { b with results := ["Status"] } }
 
 /-- An exchange of a pair's fields, with a change of its row, which reads
 both and then writes both. -/
 def exchanges (change : Row Pt → Row Pt) : Lowered :=
   { prog := [{
-      result := some "Status",
+      results := ["Status"],
       locals := [("p", "Pair", .own)],
       nodes := [
         nd [.init "p" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
@@ -275,7 +275,7 @@ def exchanges (change : Row Pt → Row Pt) : Lowered :=
 length first, with a change of that row. -/
 def formsPage (change : Row Pt → Row Pt) : Lowered :=
   { prog := [{
-      result := some "Status",
+      results := ["Status"],
       locals := [("y", "Paged<u64>", .own), ("s", "Range<u64>", .ref)],
       nodes := [
         nd [.init "y" (.leaf (lit (full [u 2, u 3])))] [1],
@@ -290,11 +290,11 @@ def nowhere (p : Place) : Place := ⟨p.root, [7]⟩
 /-- The block passes the state to a callee that updates it in place, so the
 callee's own callee's return writes it. -/
 def updatesThrough (readOnly : Bool) (handle : T := "Shared") : Lowered :=
-  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] none false]
-    [{ params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
+  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] [] false]
+    [{ params := [("p", "u64", .ref)], results := ["unit"], row := [rowWrites "p"],
        nodes := [nd [.update (via "p") 2 [] []] [1], nd [retUnit] []] },
-     { params := [("x", "u64", .own)], result := some "u64",
-       nodes := [nd [.ret (some (.leaf (bare (B "x")))) none] []] }] handle
+     { params := [("x", "u64", .own)], results := ["u64"],
+       nodes := [nd [.ret [.leaf (bare (B "x"))] none] []] }] handle
 
 def suspects : List (String × Lowered) :=
   [("a read-only header, a block that assigns the state", assignsState true),
@@ -364,14 +364,16 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
    some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret)]
 
 -- One premise alone refuses each suspect, so without it the suspect is a
--- counterexample, but for a map whose entries have a third variant: its value
--- has no shape, which typing and realization both read (`fitsF`).
+-- counterexample, but for two kinds whose value has no shape of the entry's
+-- type, which typing and realization both read (`fitsF`): an update whose
+-- callee returns a value with the heap flag, typed where it returns, and a
+-- map whose entries have a third variant.
 #eval expectEq "the premise that refuses each suspect" (suspects.map fun (_, L) => missed L)
   [["HeadersMatchTheirStatements"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"], ["resultsReceived"],
    ["resultsReceived"], ["resultsReceived"], ["readOnlyStatesKept"], ["readOnlyStatesKept"],
    ["readOnlyStatesKept"], ["readOnlyStatesKept"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"],
    ["programPlacesNamed"], ["RowsAttemptTheirNode"], ["RowsAttemptTheirNode"], ["RowsAttemptTheirNode"],
-   ["RowsAttemptTheirNode"], ["readOnlyStatesKept"], ["callsTyped"], ["realizes"],
+   ["RowsAttemptTheirNode"], ["readOnlyStatesKept"], ["callsTyped"], ["callsTyped", "realizes"],
    ["callsTyped", "realizes"], ["callsTyped", "realizes"]]
 
 -- A code a premise refuses is stuck and not listed.
@@ -382,15 +384,16 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
 /-! ## What the statement of the handles takes of the rows
 
 `HandleStopsExcluded` takes three facts of the construct table's rows. Each
-code here fails one of them, meets every other premise and is stuck at a
+code here fails one of them, meets every other premise of it and is stuck at a
 release for a reason of the group of handles, so the statement is false
 without that fact. Beside each is the same program without the fault. -/
 
 /-- `y` receives a handle of the object `h` names: a further one, or a literal
-that repeats `h`'s, which no step gave (`RowsKeepHandles`). -/
+that repeats `h`'s, which no step gave (`RowsKeepHandles`) and which no
+program holds (`literalsWithoutHandles`). -/
 def repeatsHandle (literal : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("h", "Shared", .own), ("y", "Shared", .own)],
         nodes := [
           nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
@@ -398,15 +401,31 @@ def repeatsHandle (literal : Bool) : Lowered :=
           nd [.scopeExit [["h", "y"]]] [3],
           nd [retStatus 0] []] }] }
 
+/-- An operation takes the handle `h` and gives two in one value: the one it
+took, twice, or the one it took and the further handle `g`
+(`RowsKeepHandles`). Each is a handle its operand held at the same type. -/
+def resultRepeats (twice : Bool) : Lowered :=
+  { prog := [
+      { results := ["Status"],
+        locals := [("h", "Shared", .own), ("g", "Shared", .own), ("p", "RingSlots", .own)],
+        nodes := [
+          nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+          nd [.handle "g" (B "h")] [2],
+          nd [.init "p" (.op "RingSlots" (mv (B "h") :: if twice then [] else [mv (B "g")]))] [3],
+          nd [.scopeExit [["h", "g", "p"]]] [4],
+          nd [retStatus 0] []] }]
+    patch := [((0, 2), patchRow (fun _ _ => .owned (.agg false 0
+      (.full (.handle ([], 0)) (.full (.handle ([], 0)) .nil)))) id)] }
+
 /-- A context whose result, a handle, no binding receives. Its start carries
 the walk of the result's type, or one that ends a handle of an object that was
 never made (`StartsWalkTheirType`). -/
 def startsForHandle (other : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
-      { locals := [("h", "Shared", .own)], result := some "Shared",
-        nodes := [nd [.share "h" (.leaf (lit (u 0))) "u64"] [1], nd [.ret (some (.leaf (mv (B "h")))) none] []] }]
+      { locals := [("h", "Shared", .own)], results := ["Shared"],
+        nodes := [nd [.share "h" (.leaf (lit (u 0))) "u64"] [1], nd [.ret [.leaf (mv (B "h"))] none] []] }]
     patch := if other then [((0, 0), patchRow (fun _ v => v) fun
       | .start entry args dest next _ => .start entry args dest next (some fun _ => [([], 9)])
       | ctl => ctl)] else [] }
@@ -417,13 +436,15 @@ scope exit walks a value the row has emptied as if it still held a handle
 def walksEmptied (asHeld : Bool) : Lowered :=
   let L := OwnCounter.walkOnShell
   { L with
-    prog := L.prog.map fun b => { b with result := some "Status" }
+    prog := L.prog.map fun b => { b with results := ["Status"] }
     patch := if asHeld then L.patch else [] }
 
 #eval expectEq "a handle ended that is not there: the stop, its group and the premise that refuses it"
-  ([repeatsHandle true, walksEmptied true, startsForHandle true].map fun L =>
+  ([repeatsHandle true, resultRepeats true, walksEmptied true, startsForHandle true].map fun L =>
     ((OwnStops.stop L).map fun (why, site) => (why, reprStr site, reprStr (siteGroup site why)), missed L))
   [(some ("the end of a handle of an object that has none", reprStr StopSite.release, reprStr StopGroup.handles),
+     ["literalsWithoutHandles", "RowsKeepHandles"]),
+   (some ("the end of a handle of an object that has none", reprStr StopSite.release, reprStr StopGroup.handles),
      ["RowsKeepHandles"]),
    (some ("the end of a handle of an object that has none", reprStr StopSite.release, reprStr StopGroup.handles),
      ["ExitsWalkTheirType"]),
@@ -431,9 +452,9 @@ def walksEmptied (asHeld : Bool) : Lowered :=
      ["StartsWalkTheirType"])]
 
 #eval expectEq "the same programs without the fault"
-  ([repeatsHandle false, walksEmptied false, startsForHandle false].map fun L =>
+  ([repeatsHandle false, resultRepeats false, walksEmptied false, startsForHandle false].map fun L =>
     ((OwnStops.stop L).map (·.1), missed L))
-  (List.replicate 3 (none, []))
+  (List.replicate 4 (none, []))
 
 /-! ## Rows that depart from their node -/
 
@@ -492,8 +513,8 @@ def guardTesting (test : ObjId → Test) : Lowered :=
 #eval expectEq "transfers with no tail call before them" ([
     [nd [.transfer 0 0] []],
     [nd [] [1], nd [.transfer 0 0] [], nd [] [] (some 1)],
-    [nd [.call 0 [] [] none true, .init "x" (.leaf (lit (u 1)))] [1], nd [.transfer 0 0] []],
-    [nd [.call 0 [] [] none true, .scopeExit []] [1], nd [.transfer 0 0] []]].map fun nodes =>
+    [nd [.call 0 [] [] [] true, .init "x" (.leaf (lit (u 1)))] [1], nd [.transfer 0 0] []],
+    [nd [.call 0 [] [] [] true, .scopeExit []] [1], nd [.transfer 0 0] []]].map fun nodes =>
       transfersFollowTailCalls [({ nodes } : Body T)])
   [false, false, false, true]
 
@@ -513,5 +534,60 @@ def rangeEnd (live : Bool) : OwnProgram T :=
   (programPlacesNamed cells (fun _ _ _ => false)
     [({ params := [("p", "u64", .ref)], nodes := [nd [.read ⟨.refParam "p", []⟩] []] } : Body T)])
   false
+
+/-! ## A subscript read through a reference
+
+`f(move s, a[r^])`, where `r` refers to the content of a box. An offset is a
+value of an integer binding (`Ev.offsets`), so `r^` is a read of its own and
+its symbol names no binding. -/
+
+/-- The events `use` on the element of `a` that symbol 0 selects, where `r`
+refers to the content of `s` and symbol 0 is read as `syms` gives. -/
+def subscriptThrough (syms : List (Sym × String)) (use : List (Ev T)) : Lowered :=
+  { prog := [
+      { results := ["Status"],
+        locals := [("a", "Slots<u64>", .own), ("s", "Box<u64>", .own), ("j", "Box<u64>", .own), ("r", "u64", .ref),
+          ("x", "u64", .own)],
+        syms,
+        nodes := [
+          nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+          nd [.init "s" (.leaf (lit (boxed (u 0))))] [2],
+          nd [.init "j" (.leaf (lit (boxed (u 0))))] [3],
+          nd [.formRef "r" (at_ "s" [.field 0])] [4],
+          nd use [5],
+          nd [.scopeExit [["a", "s", "j", "r", "x"]]] [6],
+          nd [retStatus 0] []] },
+      { params := [("b", "Box<u64>", .own), ("n", "u64", .own)],
+        results := ["unit"],
+        nodes := [nd [.scopeExit [["b", "n"]]] [1], nd [retUnit] []] }] }
+
+/-- The element, read as a value. -/
+def offsetRead : Arg T := .own (bare (at_ "a" [.index "Slots<u64>" 0]))
+
+/-- What chapter 7 says of a program, and whether its form names its places. -/
+def judged (L : Lowered) : List String × Bool := (OwnCounter.rejectionsOf L, programPlacesNamed cells L.pr L.prog)
+
+-- `let x = a[r^];`: `r^` is read before the element, which meets every premise.
+#eval expectEq "a subscript read through a reference"
+  (let L := subscriptThrough [] [.read (via "r"), .init "x" (.leaf (bare (at_ "a" [.index "Slots<u64>" 0])))]
+   (judged L, missed L, (OwnStops.stop L).map (·.1)))
+  (([], true), [], none)
+
+-- A symbol read from `r` itself hides that the move of `s` ends `r`: the
+-- analysis accepts it, as `r` is readable before the call and no operand
+-- consumes it. The condition refuses it whatever the call moves, and accepts
+-- a symbol of an owned binding.
+#eval expectEq "a subscript whose symbol is a reference variable"
+  (["s", "j"].map fun moved =>
+    judged (subscriptThrough [(0, "r")] [.call 1 [.own (mv (B moved)), offsetRead] [] [] false]))
+  [([], false), ([], false)]
+
+-- The events have one place for `r^`, before the call, where it is still
+-- valid, though the row moves `s` first. Read after the move, it is refused.
+#eval expectEq "a reference read before and after the move that ends it"
+  ([[.read (via "r"), .call 1 [.own (mv (B "s")), offsetRead] [] [] false],
+    [.call 1 [.own (mv (B "s")), offsetRead] [] [] false, .read (via "r")]].map fun use =>
+      judged (subscriptThrough [] use))
+  [([], true), (["REF-2 at node 4"], true)]
 
 end OwnStopsTesting

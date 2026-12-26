@@ -73,6 +73,10 @@ impl<'f> State<'f> {
                         None => below.extend(elements),
                     },
                     (Step::Field(field), CheckedValue::Struct { fields, .. }) => below.extend(fields.get(*field as usize)),
+                    // A value that holds another variant has no such payload.
+                    (Step::Payload { variant, field }, CheckedValue::Enum { variant: held, fields, .. }) if variant == held => {
+                        below.extend(fields.get(*field as usize));
+                    }
                     _ => {}
                 }
             }
@@ -133,6 +137,7 @@ impl<'f> State<'f> {
             .map(|held| match held {
                 CheckedValue::Integer { ty, bits } if !tag => Some(integer_value(*ty, *bits)),
                 CheckedValue::Bool(truth) if tag => Some(i128::from(truth_tag(*truth))),
+                CheckedValue::Enum { variant, .. } if tag => Some(i128::from(*variant)),
                 _ => None,
             })
             .collect::<Option<Vec<_>>>();

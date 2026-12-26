@@ -1,0 +1,43 @@
+fn fill(out: &[u64], value: u64) -> r: unit writes(out) {
+  for (at in 0_u64..out^.len) {
+    set out^[at] = value;
+  }
+  return unit;
+}
+
+fn probe(bits: &[u64], w: &Slots<u64, 4>, words: u64, count: u64) -> r: unit writes(bits), writes(w) contract {
+  requires words <= 65536_u64;
+  requires count <= 4294967296_u64;
+  requires w^.len == 1_u64;
+} {
+  doc "The box moved before the loop, so the certificate's comparison step reads a variable that is not live, although the comparison holds of any value.";
+  let total = words * count;
+  if bits^.len == total {
+  } else {
+    return unit;
+  }
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let old = &boxed.inner;
+  let slot = &w^[0_u64];
+  release::<Box<Array<u64>>>(value: move boxed);
+  clear(window: w);
+  for (
+    i in 0_u64..count,
+    apart(a, b) {
+      use words times (a + 1_u64 <= b);
+      use (boxed.inner[0_u64] <= boxed.inner[0_u64]);
+    }
+  ) {
+    let start = words * i;
+    let end = start + words;
+    invariant within: end <= total {
+      use words times (i + 1_u64 <= count);
+    }
+    fill(out: &bits^[start..end], value: i);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

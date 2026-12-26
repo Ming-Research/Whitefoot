@@ -630,6 +630,7 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
             shape: None,
             multiplicity: None,
             subscripts: Vec::new(),
+            payloads: Vec::new(),
         },
     };
     let (_, node) = invariant_point(&fixture.kept, "fits");

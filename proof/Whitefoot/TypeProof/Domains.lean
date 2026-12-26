@@ -345,7 +345,7 @@ def shape (d : DeclView) : Bool :=
     (if c.bare.isEmpty && c.member.isNone then pathShape c.callee else typePath c.callee) &&
     c.member.all (token [.ident, .typeid]) && items c.bare && items c.targs) &&
   d.stmts.all fun s =>
-    (s.exprs.flatMap Modules.ExprW.atoms).all (fun
+    s.literalAtoms.all (fun
       | .lit text suffix _ => literal text suffix
       | _ => true) &&
     match s.kind with

@@ -55,7 +55,7 @@ made their correction.
 | `memberEnds` | `NonCompletingIteration` | `Control.waits` does not list the step that ends the execution, so `SitesFaithful` lets a permitted member take it; after a member that does not complete it ends an execution that in order never ends | `Control.waits` lists `Control.endExecution`, the end being a waiting host call [HOST-2]; item 494's branch makes the same edit |
 | `lateRelease` | `NonCompletingIteration` as this table proposes to correct it at `laterMemberState` | A later member that received an object's one handle ends it, and the object's state is released, though no strand holds the object and no late member created it | The states compared are those of objects no strand holds, that no late origin created and none of whose handles a late origin ended |
 | `shortOrder` | `PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState` | An order of the inputs with no entry left gives every strand its turn, so an execution may take more ordered effects than the order names; `MemberReordering` exchanges entries and adds none, and under the one-entry order no execution that overlaps nothing takes the first member's host effect | The three simulation statements and the reordering piece take `OrdersCover env m`, which EXEC-7 gives (the inputs of an execution are exactly these orders) and `InputsDetermineContexts` already takes |
-| `terminatedLocal` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | The host terminates the execution once a count of host effects has taken effect, whatever the strands hold; taken, both members of `localWrite` complete and the host terminates before the starter's join, which would drop their activations, while executed in order each member's activation goes at its return, so no final that overlaps nothing holds the same store | The statements that start from an execution of the permitted choice, and the pieces, take `¬ HostTerminated m`; no statement yet says what overlap permission promises of an execution the host terminates, and an observation of part L6 asks part L12's owner for one, with this case and `terminatedHosts` as its witnesses |
+| `terminatedLocal` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | The host terminates the execution once a count of host effects has taken effect, whatever the strands hold; taken, both members of `localWrite` complete and the host terminates before the starter's join, which would drop their activations, while executed in order each member's activation goes at its return, so no final that overlaps nothing holds the same store | The statements that start from an execution of the permitted choice, and the pieces, take `¬ HostTerminated m`; of an execution the host terminated `TerminatedFollowsInOrder` speaks, which compares only the history and the end, and `Fixtures/HostTermination.lean` checks this case and `terminatedHosts` against it (`LEAN-L12/2091.md`) |
 | `terminatedHosts` | `NonCompletingIteration`, `HostEffectsFollowSharedState`, `TakenReordersToSerial` | The termination's count includes the second member's host effect, taken while the first member, which the termination then cuts short, has not taken its own; executed in order the first member executes first, so every execution that overlaps nothing and has ended holds the first member's host event, which no history of the taken execution merged with late host events holds | the same |
 | `divergentCell` | `SerialMatchesInOrder` (b), `HostEffectsFollowSharedState`, `NonCompletingIteration` | A member branches on its cell's value and never returns, so `CellsAccumulate`, which compares runs that return, asks nothing of it; taken, its copy starts at the identity and it makes another host call than in order | The statements take `MemberSite.Contributions`, which compares the two runs alone at every prefix, through `ChoiceFaithful` (section 3) |
 | `copyRead` | `SerialMatchesInOrder` (b), `PermissionKeepsInOrder` (b) | A member reads the reserved name of its copy, a binding that exists only when the site is taken | `CopyNamesApart`, through `ChoiceFaithful` |
@@ -207,14 +207,17 @@ reach every block that uses them.
 
 ## 3. The corrected premises
 
-Block A made these corrections. `StepsFaithful` gathers the six facts an
-execution gives of its own steps (`CoveredIn`, `SitesFaithfulIn`,
-`RowsStayLocalIn`, `HandlesCountedIn` at every machine it passed,
-`FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table of premises lists each premise with the part that gives
-it. Each has a decidable form, now in `proof/Whitefoot/PremiseForms.lean`
-with a soundness lemma in `PremiseFormsProof.lean`, that
-`proof/Fixtures/ConcurrencyPremises.lean` checks true of the accurate scripts
-at every machine an execution passes through, under both choices.
+Block A made these corrections. `StepsFaithful` gathers the seven facts an
+execution gives of its own steps (`CoveredIn`, `PositionReadsApart`,
+`SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn` at every machine it
+passed, `FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table
+of premises lists each premise with the part that gives it. Each but
+`PositionReadsApart` has a decidable form, now in
+`proof/Whitefoot/PremiseForms.lean` with a soundness lemma in
+`PremiseFormsProof.lean`, that `proof/Fixtures/ConcurrencyPremises.lean` checks
+true of the accurate scripts at every machine an execution passes through,
+under both choices. `PositionReadsApart` holds of every view there
+(`SitesOf.positionsApart`): the forms' places have no position words.
 
 **The cover is a fact of one execution.** A premise over every execution of
 one choice cannot be discharged by an induction on the length of an
@@ -225,7 +228,9 @@ hand. Its `AccessCovered` also applies to prospective accesses (section 4).
 `OwnRoot` uses the actual root's origin. For a root outside this member,
 the check first excludes every sibling's roots, then looks for a non-private
 view access with sufficient write strength. An unresolved path still
-passes that last path test. A resolved path must cover the concrete place.
+passes that last path test. A resolved path must cover the concrete place,
+or, for a read, one of the words that say where that place is
+(`FootAccess.Covers`, [1920.md](S5-PREMISES/1920.md)).
 
 The view covers program accesses. EXEC-2 also gives the machine a
 separate step to release the object after the last handle ends. STOR-8
@@ -352,7 +357,10 @@ with the second invariant (`Realized.AgreedRun`) at every reached machine,
 and L2's `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType`.
 A reachable machine there is one with the facts of the machines passed
 (`Realized.Reached`), which `reached_of_realizes` gives together with the count,
-from which functions wait and the fit of the states' contents besides.
+from which functions wait, the fit of the states' contents, that the rows keep
+the types of the handles they hand on (`RowsKeepHandleTypes`) and that no literal
+holds a handle (`literalsWithoutHandles`) besides
+([#1952](LEAN-L4/1952.md)).
 
 **Separation at a certified loop.** Part L10 merged after this note was
 first written (PR693): `SeparationSound` now takes the views and admits the
@@ -377,6 +385,7 @@ that take it are as they were. `SoloAccessesApart.lean` proves what this
 gives of the machine (`SoloAccessesApart`): accesses of two different
 members' runs alone from a taken launch, one of them a write, do not overlap
 where no cell of the site covers both. It takes `SeparationSound`,
+`PositionReadsApart`,
 `ObligationsSound`, `PermittedChoice` and `SitesFaithfulIn`, and no fact of
 a member before either. `Fixtures/SoloMembers.lean` shows, for members apart
 from the machine, that an interleaving then makes no other accesses, so that
@@ -1066,7 +1075,9 @@ has a cell number. The launch fixes its place and every denotation of
 that place. Its concrete cover would put the access under that cell.
 An unresolved access cannot supply that cover. For the ordinary pair
 the two covers descend from disjoint denotations
-(`ov_apart_of_covers` in `OwnProofs/Overlap.lean`).
+(`ov_apart_of_covers` in `OwnProofs/Overlap.lean`), or a read's from a
+word of its place, which the other's written place does not overlap
+(`PositionReadsApart`).
 
 `redirected_away` proves the required exclusion for any operand passed
 through a redirect list containing that cell, provided the original
@@ -2002,7 +2013,7 @@ statement before block A's correction; section 1 gives each correction.
 | `FrozenNeverChanges` | true; proved (#1130) | the instance of `FrozenRootKept`, which `MemberObjectPlaces.lean` proves from its step law: a strand's step changes a frozen root only by the object's death, a creation of an absent object or a claim of a word, and a host step keeps it | nothing | 50, as written |
 | `AtomicExclusive` | true | invariant: a member that has not completed has a starter that is joining it and whose reach it copied; a holder's id prefixes its members' | `ReachableWellFormed` | 500 |
 | `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3, which the walk of an ordinary run carries (`Ordinary.logged`) | proved (#830) from its own premises, `StartArgsAreValues` and `RowsStayLocalIn` | 700; the walk was there, and the theorem is about 25 |
-| `PermissionSeparates` | false (`coverGap`, `ownGap`, `copyListed`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | proved (#830) from its own premises, `CopiesUnnamedIn` among them; it takes no open statement | 700; about 1,200 in `LaunchAccesses.lean` and `StepEvents.lean` |
+| `PermissionSeparates` | false (`coverGap`, `ownGap`, `copyListed`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound`, `PositionReadsApart` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | proved (#830) from its own premises, `CopiesUnnamedIn` among them; it takes no open statement | 700; about 1,200 in `LaunchAccesses.lean` and `StepEvents.lean` |
 | `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles, `wordWitness`, `wordContext`) | By four statements of one step, two of which rest on three more ([section 7](#the-three-parts-of-race-freedom)). Bindings use isolation, `PermissionSeparates` and the start and join orders. States use `AtomicExclusive` and the order from completion to the next point. For frozen values and words use handle sources, counts and the order from each handle end to the end of life. Word reads and claims also have the shared order and the PAR-1 boundary check. | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 130 for the composition; about 3,700 for #1931 with its fixtures; the rest a guess: 1,700 to 2,500 for #1949 and #1950, and #1932 |
 | `PermissionKeepsInOrder` | (a) false (`markRelease`, `copyWrite`, `frozenTarget`), (b) false (`hostBetween`, `shortOrder`, `terminatedLocal`, `copyRead`, `copyWrite`, `nestedRelease`, `cutBeforeJoin`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
 | `HostEffectsFollowSharedState` | false (`shortOrder`, `terminatedHosts`, `divergentCell`) | the same simulation, on every prefix | the same | |
@@ -3362,7 +3373,7 @@ along the run), which `z`'s activation is not. Two accesses that lie outside
 both members' own storage are covered by the views of the two members
 (`ObligationsSound`, taken at the key `JoinAvailable.children` gives, since a
 solo run from the launch does not depend on the key that names its position)
-and kept apart by `SeparationSound` under the site's pair judgment, as
+and kept apart by `SeparationSound` and `PositionReadsApart` under the site's pair judgment, as
 `Ordinary.differentRuns` does for an actual write (`viewsApart`, which
 `SoloAccessesApart.lean` also uses); its `permittedPairs`,
 `differentRoots`, `sameView` and `notOtherRoot` are no longer private for it.
@@ -4265,9 +4276,9 @@ that excludes a waiting step from a member.
 The source-derived code has no member whose first frame is a function body: a
 member's entry is its call statement's row (`memberCallRow`, which gives a
 call), so a callee's transfer is from the callee's frame, ending that frame's
-activation and not the member's. The source rows give no transfer at all yet
-(`Rows.lean`: a `musttail` call waits for the machine's transfer), so the
-hand-written `tailMarkNested` is the positive control: the member calls a
+activation and not the member's. The source rows give that transfer for
+`return musttail f(..)` (`tailRow`, `Rows.lean`). The hand-written
+`tailMarkNested` is the positive control: the member calls a
 function that transfers, the premise holds, and the two choices end alike.
 `tailMark`, `tailNoTouch` and `tailMembers` fail it (`firstFramesHold`) while
 every other premise holds (`proof` run

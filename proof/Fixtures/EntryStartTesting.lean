@@ -67,7 +67,8 @@ def hosted (name : String) : Ty := .named (.host name) [] [] []
 
 -- A map's entries and capacity, and a set of keys.
 def mapWith (cap v : Owned) : Owned :=
-  .agg true 0 (.full .unit (.full cap (.full .unit (.full (.keyed (.cell 3 (.full v .nil) .nil)) .nil))))
+  .agg true 0 (.full .unit (.full cap (.full .unit
+    (.full (.keyed (.cell 3 (.full v .nil) (.nil false))) (.full (.keyed (.nil true)) .nil)))))
 #guard value (.prelude "ConcurrentHashMap" [.u64]) (mapWith (u 0) (u 5))
 #guard !value (.prelude "ConcurrentHashMap" [.u64]) (mapWith (u 0) (.int 8 false 5))
 #guard !value (.prelude "ConcurrentHashMap" [.u64]) (mapWith (.int 8 false 0) (u 5))
@@ -170,7 +171,7 @@ def segmentsValue (v : Owned) : Bool :=
 #guard segmentsValue (L3.segmentsMake [2, 0, 3] (u 5))
 #guard segmentsValue (segmentRunOf 1 [0, 2] [u 5, u 6])
 
-/-- Whether the shape alone admits the value and the start's typing refuses
+/-- Whether the fit admits the value and the start's typing refuses
 it, in its cell too. -/
 def refusedSegments (v : Owned) : Bool :=
   fitsTy actual segments v && !value segments v && !value (.prelude "Box" [segments]) (boxed v)
@@ -243,13 +244,13 @@ def readsAt (i : Nat) : Lowered :=
       params := [("r", "Range<u8>", .ref)], locals := [("y", "u8", .own)], row := [rowReads "r"],
       nodes := [
         nd [.init "y" (.leaf (bare (via "r" [.index "Range<u8>" i])))] [1],
-        nd [.ret (some (.agg false 0 [bare (B "y")])) none] []] }] }
+        nd [.ret [.agg false 0 [bare (B "y")]] none] []] }] }
 
 /-- Slot `i` of the caller's binding `k`. -/
 def slotOf (i : Nat) : Place := (lent "k").below [Layout.slots, i]
 
 def passesRange (base : Place) (elems : List Place) : EntryStart :=
-  { args := [("r", .range base elems), (entryName "r", .range base elems)],
+  { args := [("r", .range base.run elems), (entryName "r", .range base.run elems)],
     caller := [("k", storage 3 3 0 [some (.int 8 false 4), some (.int 8 false 6), some (.int 8 false 8)])] }
 
 -- A range over the last two of three bytes: offset 1 is the last of them.

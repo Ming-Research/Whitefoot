@@ -63,7 +63,7 @@ def passed (readsKey : Bool) : Lowered :=
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
         nd [.init "bytes" (.leaf (lit source))] [2],
-        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] none false] [3],
+        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] [] false] [3],
         nd [.scopeExit [["table", "bytes"]]] [4],
         nd [retStatus 0] []] },
     { params := [("m", "Map<u8>", .ref), ("k", "Range<u8>", .ref)],
@@ -78,7 +78,7 @@ def passed (readsKey : Bool) : Lowered :=
 
 /-- The locations and the key reads of the first `n` accesses of the use's
 node, with `kw` reads of each key's bytes. -/
-private def listed (kw : KeyWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
+private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
   let L := keyed use 1 3
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let first := (nodeAccesses kw c a node.evs).take n
@@ -312,7 +312,7 @@ private def segmentFormed (reads : Place → Place → (Nat → Row Pt) → Row 
     facts := [(0, .ltLen 5 (at_ "run" [.field 0]))],
     patch := [((0, 2), fun _ =>
       let run := (Place.binding main "run").below [0]
-      reads (Place.binding main "i") run fun n => .write (Place.binding main "s") (.range run [run.below [Layout.slots, n]] []) (.finish (.goto (0, 3))))] }
+      reads (Place.binding main "i") run fun n => .write (Place.binding main "s") (.range run.run [run.below [Layout.slots, n]] []) (.finish (.goto (0, 3))))] }
 
 /-- The index, then the run's boundaries. -/
 private def segmentReads : Place → Place → (Nat → Row Pt) → Row Pt :=
@@ -360,7 +360,7 @@ private def allFormed (reads : Place → Row Pt → Row Pt) : Lowered :=
     patch := [((0, 2), fun _ =>
       let run := (Place.binding main "run").below [0]
       reads run (.write (Place.binding main "s")
-        (.range run [run.below [Layout.slots, 0], run.below [Layout.slots, 1]] []) (.finish (.goto (0, 3)))))] }
+        (.range run.run [run.below [Layout.slots, 0], run.below [Layout.slots, 1]] []) (.finish (.goto (0, 3)))))] }
 
 private def allRead : Lowered := allFormed fun run k => .read (run.below [Layout.cap]) fun _ => k
 

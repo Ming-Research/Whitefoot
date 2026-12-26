@@ -188,9 +188,10 @@ Conformance has only the `runnable` manifest status and pass or fail outcomes; a
 - rejected: an agent proposed failing the verdict ledger's check on each unsupported stop under the draft's rules; the owner rejected it, because the walk still fails every manifest case on one, and a check red on each case the draft's rules cannot yet judge could not be in the gate.
 
 ### decision the-ledger-holds-only-targets-the-draft-reaches
-The verdict ledger holds an entry only where the draft front end reaches its target; a target it cannot yet reach waits as a checked ready line in `tests/conformance/next/ready/`.
+The verdict ledger holds a target exactly where the draft front end reaches it: one not yet reached waits in `tests/conformance/next/ready/`, and a ready line that is reached fails the ledger test.
 - replaced: Keeping ready lines in the research records was on main; the architect changed it for the owner, because no check read them, and stale lines and lines that contradicted each other were found.
 - rejected: an agent proposed holding every target in the ledger and listing, not failing, each entry whose draft verdict differs from its target, as unsupported stops are listed; the owner rejected it, because that adds a pending state beside decision conformance-cases-are-only-runnable.
+- replaced: Listing a reached ready line without failing, with a reason to keep it in its `waits`, was on main; the architect changed it for the owner, because a line whose target is reached could otherwise be forgotten among the ready lines.
 
 ### decision a-reached-target-keeps-its-entry-beside-a-ready-line
 Where the draft front end reaches another verdict than the redesigned rules give, the ledger keeps it, paired with the obligation that differs where one exists, beside a ready line with their target.
@@ -285,7 +286,8 @@ The gate runs its selected groups on Linux; a manual run started with its `macos
 - rejected: an agent proposed a daily scheduled macOS run of the main line as well; the owner rejected it, because the scheduled commit is seldom the one a downstream needs, so it cannot replace the release run, and its failures need someone to watch them.
 
 ### decision slowest-gate-groups-run-in-parts-on-linux
-A selected unit group runs as four Linux parts and corpus as five, each building for itself; macOS and local runs run groups whole, and the verdict requires every selected matrix job.
+A selected unit group runs as five Linux parts and corpus as four, each building for itself; macOS and local runs run groups whole, and the verdict requires every selected matrix job.
+- replaced: Running four unit and five corpus parts was on main; the architect changed it for the owner, because a merge waits for the slowest job, a unit part, and a walk job moved to unit shortens it (data: `research/investigations/test-economy/corpus-walk-and-unit-part-balance.md`).
 - replaced: Running each group whole on Linux was on main; the owner changed it, because the corpus group took 438 s and the unit group 402 s in a recorded gate run, so the slowest group kept the push-to-result time over six minutes (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed building once and sharing the test binaries as an artifact that the part jobs download; the owner rejected it, because the build job, the upload and the download would all lie on the critical path, and the build is most of a part's time.
 - rejected: an agent proposed caching the Cargo dependencies, the build directory and LLVM between pushes; the owner rejected it, because a cold run took 228 s and a warm one 225 s, which saves nothing (data: `research/investigations/test-economy/time-budgets.md`).
@@ -359,11 +361,12 @@ A formal Lean check estimated at 300 s or more builds on eight machines; a last 
 - rejected: a reviewer agent proposed GitHub's `fail-fast` to stop the other parts; the architect rejected it for the owner, because a download or machine fault would stop them too and lose what they built (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
 
-### decision wide-fast-lean-checks-build-on-six-machines
-A fast Lean check estimated at 600 s or more builds on six machines while they are free and under eight others are divided; the job `proof` joins and judges it, and any other uses one machine.
+### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
+A fast Lean check of an estimated 600 s or more, given its machine at once, builds on six, else three, while `fast.yml` then holds at most 72 jobs; `proof` judges it, any other uses one.
 - replaced: Building every fast Lean check on one machine was on main; the architect changed it for the owner, because a check of 1,710 s is estimated to take 1,070 s on six (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed four machines with fourteen checks divided at once; the architect rejected it for the owner, because a check saves less, closer to the 20% it must save to merge (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed eight machines with six checks divided at once; the architect rejected it for the owner, because it saves about as much time as six with more jobs over the 120 GitHub runs at once (data: `research/investigations/test-economy/lean-split-fast.md`).
+- replaced: At most eight divided checks at once, six machines or one, was on main; the architect changed it for the owner, because 73 of 80 long checks met the limit while GitHub's machines were mostly free (data: `research/investigations/test-economy/lean-split-fast.md`).
 
 ### decision lean-compiles-each-module-with-one-thread
 Every Lean build compiles each module with one thread, so that two machines make the same bytes for a module; Lake still compiles several modules at once.

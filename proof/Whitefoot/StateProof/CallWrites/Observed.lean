@@ -316,8 +316,8 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
           · have hi' : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi' h => hi ⟨lo, hi', h⟩
             rw [observe_group i sel o base ty _ hi'] at H
             rw [observe_group i sel o base ty _ hi', observe_group i sel o base ty _ hi']
-            obtain ⟨hl, hw⟩ := hwords (.rowSlots sel) fun x hx => H x (List.mem_append_left _ hx)
-            have hl' : σ.rowSlots ty a sel i = σ.rowSlots ty b sel i := hl.2 i
+            obtain ⟨hl, hw⟩ := hwords (.group i sel) fun x hx => H x (List.mem_append_left _ hx)
+            have hl' : σ.rowSlots ty a sel i = σ.rowSlots ty b sel i := group_slots hl
             rw [hw, ← hl', hslots _ fun x hx => H x (List.mem_append_right _ hx)]
 
 /-- An observation of a whole content. -/

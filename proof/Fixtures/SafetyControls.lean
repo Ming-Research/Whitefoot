@@ -51,11 +51,11 @@ open ReadyArrivalsProof
 
 /-- Chapter 9 reads no type here, since no function is given to it. -/
 local instance : TypeSys String where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 local instance : ContractReads Unit := ⟨fun _ => []⟩
 
@@ -136,7 +136,7 @@ def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
   bodies _ := []
   ownType _ _ := none
   answers _ _ _ _ := false
-  bodyTypes := inferInstance
+  bodyTypes _ := inferInstance
   Clause := Unit
   clauseReads := inferInstance
   functions _ := []
@@ -149,7 +149,7 @@ def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
 /-- That reader in the first case's setting. -/
 def reader (c : SourceCodeK)
     (sp : SourceStateParams firstCaseStateSetting := stateParamsOf c.params c.source) : Reader :=
-  readerOver firstCaseStateSetting sp firstCaseDerives (fun _ => ()) c
+  readerOver firstCaseStateSetting sp firstCaseDerives ValidityDigest.ofTrace c
 
 /-! ## A code with no site and its source's code -/
 
@@ -200,7 +200,7 @@ theorem firstCase_meets (env : Env) :
   refine ⟨?_, ?_, ?_⟩
   · intro m reach s why stuck
     exact (safe m (reaches_nil reach)).1 s why ((stepStrand_nil m s).symm.trans stuck)
-  · intro ms ex x hx
+  · intro ms ex _ x hx
     exact firstCaseArrivalsCovered env ms (execution_unordered ms ((executionFrom_start ms).mp ex)) x hx
   · intro m reach
     exact (safe m (reaches_nil reach)).2
@@ -407,7 +407,7 @@ def headersPass {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obl
     match x.2 with
     | .header e eacts h =>
       match stateAt c derives e with
-      | some est => (headerRejection derives h (SymCode.formed c x.1) (est.applyAll eacts)
+      | some est => (headerRejection derives h (est.applyAll eacts)
           ((SymCode.nextInputs c x.1).filterMap fun (p, acts) =>
             (stateAt c derives p).map (·.applyAll acts))).isNone
       | none => true
@@ -597,6 +597,7 @@ def lendingStates (src : Source) : SourceStateParams lendingSetting where
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
   rowReading _ _ _ := none
 
 def lendingReader : Reader :=
@@ -969,6 +970,7 @@ def carryingStates : SourceStateParams carryingSetting where
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
   rowReading _ _ _ := none
 
 /-- The map that gives `Shared<u8>` the cells' type for it and any type that
@@ -1161,7 +1163,7 @@ host is permitted. -/
 theorem wrongOutcome_not_hostMeets (permits : HostPermits)
     (arguments : Nat → ActId → Store → List (RootEntry firstCaseStateSetting.toRelSetting))
     (inputTy : Nat → Option MT) :
-    ¬ HostMeets permits firstCaseStateSetting (fun _ => ()) readDeclaration arguments inputTy OneCall.mk
+    ¬ HostMeets permits firstCaseStateSetting ValidityDigest.ofTrace readDeclaration arguments inputTy OneCall.mk
       (answering (.owned .unit)) (Machine.start OneCall.mk) := by
   intro h
   have met := (h.outcomes (Machine.start OneCall.mk) [] _ _ _ _ "read" [] true _ [] 1 _ _ _

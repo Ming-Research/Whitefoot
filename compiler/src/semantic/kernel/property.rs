@@ -824,6 +824,13 @@ impl<V: Types> Resolver<'_, V> {
         Some(true)
     }
 
+    /// Whether a range step forms a reference over a place of the type
+    /// [REF-4]: its Reference origin cell gives a range kind.
+    pub(crate) fn has_range_kind(&self, ty: V::Ty) -> Option<bool> {
+        let (_, row) = self.described(ty)?;
+        Some(row.cells.reference_origin.iter().any(|origin| *origin != ReferenceOrigin::None))
+    }
+
     /// Whether the type's own storage is on the heap [PROG-5]: its Storage
     /// cell holds a cell's storage.
     pub(crate) fn heap_storage(&self, ty: V::Ty) -> Option<bool> {

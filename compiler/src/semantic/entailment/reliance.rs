@@ -81,7 +81,7 @@ pub(super) fn permission_site(statement: &CheckedStatement) -> Option<&NodePath>
         // A conditional member is named by its inner call, but PAR-1 needs
         // the state before the entire statement, not the arm's stronger
         // condition. The inner Evaluate has a different site.
-        CheckedStatement::Match { .. } => super::super::permission::conditional_call(statement)
+        CheckedStatement::Match { .. } => super::super::overlap::conditional_call(statement)
             .map(|conditional| conditional.site),
         _ => None,
     }

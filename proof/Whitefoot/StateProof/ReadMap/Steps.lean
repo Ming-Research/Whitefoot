@@ -544,7 +544,7 @@ theorem op_index_proj {z : Int} {rest : ObservationPath} {ty el : σ.Ty} {a b : 
 vector at the rewrite, whose projected observations along `L` agree: the
 elements the store holds at the range's places are owned values or nothing. -/
 def RangeRel (L : ObservationPath) (ty : σ.Ty) (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
-  ∃ (s : Store) (b : Place) (es ks : List Place) (ps : Parts) (r : Root) (e1 e2 : Bool) (el : σ.Ty),
+  ∃ (s : Store) (b : RunBase) (es ks : List Place) (ps : Parts) (r : Root) (e1 e2 : Bool) (el : σ.Ty),
     o1 = some (.through s (.range b es ks), ty, e1) ∧
     o2 = some (.held r (.owned (.agg false 0 ps)), σ.projectionTy ty, e2) ∧
     σ.element ty = some el ∧ ps.length = es.length ∧

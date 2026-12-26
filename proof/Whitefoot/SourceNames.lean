@@ -13,23 +13,42 @@ that moves a part (`posInfo_plain`, `leaving_plain`, `partMove_plain`).
 
 namespace Kernel
 
+/-- Each token of a tree has a text of `Q`. -/
+def Tree.Every (Q : String → Prop) (n : Tree) : Prop := ∀ t ∈ n.tokens, Q t.text
+
 /-- No token of a tree is a name of the machine's copies. -/
-def Tree.Clean (n : Tree) : Prop := ∀ t ∈ n.tokens, PlainName t.text
+abbrev Tree.Clean (n : Tree) : Prop := n.Every PlainName
+
+/-- The names of a function's parameters and the tokens of its body are of
+`Q`. -/
+structure FnNamesOf (Q : String → Prop) (f : SourceFn) : Prop where
+  params : ∀ p ∈ f.params, Q p
+  body : ∀ s ∈ f.body, s.Every Q
 
 /-- The names of a function's parameters and the tokens of its body are none
 of the machine's copies' names. -/
-structure FnNames (f : SourceFn) : Prop where
-  params : ∀ p ∈ f.params, PlainName p
-  body : ∀ s ∈ f.body, s.Clean
+abbrev FnNames (f : SourceFn) : Prop := FnNamesOf PlainName f
+
+/-- Each binding a scope gives has a name of `Q`. -/
+def ScopeOf (Q : String → Prop) (scope : List (String × String)) : Prop := ∀ e ∈ scope, Q e.2
 
 /-- Each binding a scope gives has a plain name. -/
-def ScopePlain (scope : List (String × String)) : Prop := ∀ e ∈ scope, PlainName e.2
+abbrev ScopePlain (scope : List (String × String)) : Prop := ScopeOf PlainName scope
 
-def NamesPlain (names : List String) : Prop := ∀ x ∈ names, PlainName x
+def NamesOf (Q : String → Prop) (names : List String) : Prop := ∀ x ∈ names, Q x
+
+abbrev NamesPlain (names : List String) : Prop := NamesOf PlainName names
+
+/-- The binding a name of `Q` stands for at a position has a name of `Q`. -/
+class BinderClosed (Q : String → Prop) : Prop where
+  binder : ∀ {x : String}, Q x → ∀ pos : SPos, Q (binderName x pos)
+
+instance : BinderClosed PlainName := ⟨binder_plain⟩
 
 namespace SourceNames
 
-theorem lookup_mem {x r : String} : ∀ {l : List (String × String)}, List.lookup x l = some r → ∃ e ∈ l, e.2 = r
+theorem lookup_mem {B : Type} {x : String} {r : B} :
+    ∀ {l : List (String × B)}, List.lookup x l = some r → ∃ e ∈ l, e.2 = r
   | [], h => by simp [List.lookup] at h
   | (a, b) :: l, h => by
     simp only [List.lookup] at h
@@ -41,13 +60,15 @@ theorem lookup_mem {x r : String} : ∀ {l : List (String × String)}, List.look
 
 /-! ## Trees -/
 
+variable {Q : String → Prop}
+
 private theorem mem_tokens {t : Tok} : ∀ {ns : List Tree}, t ∈ Tree.tokensList ns ↔ ∃ n ∈ ns, t ∈ n.tokens
   | [] => by simp [Tree.tokensList]
   | n :: ns => by
     rw [show Tree.tokensList (n :: ns) = n.tokens ++ Tree.tokensList ns from rfl, List.mem_append, mem_tokens]
     simp
 
-theorem kid {n k : Tree} (h : n.Clean) (hk : k ∈ n.kids) : k.Clean := by
+theorem kid {n k : Tree} (h : n.Every Q) (hk : k ∈ n.kids) : k.Every Q := by
   cases n with
   | leaf t => cases hk
   | node p ks =>
@@ -56,51 +77,46 @@ theorem kid {n k : Tree} (h : n.Clean) (hk : k ∈ n.kids) : k.Clean := by
     show t ∈ Tree.tokensList ks
     exact mem_tokens.mpr ⟨k, hk, ht⟩
 
-theorem node {p : String} {ks : List Tree} (h : ∀ k ∈ ks, k.Clean) : (Tree.node p ks).Clean := by
+theorem node {p : String} {ks : List Tree} (h : ∀ k ∈ ks, k.Every Q) : (Tree.node p ks).Every Q := by
   intro t ht
   have ht : t ∈ Tree.tokensList ks := ht
   obtain ⟨k, hk, hkt⟩ := mem_tokens.mp ht
   exact h k hk t hkt
 
-theorem single {p : String} {k : Tree} (h : k.Clean) : (Tree.node p [k]).Clean :=
+theorem single {p : String} {k : Tree} (h : k.Every Q) : (Tree.node p [k]).Every Q :=
   node fun x hx => by
     obtain rfl := List.mem_singleton.mp hx
     exact h
 
-theorem leaf {t : Tok} (h : (Tree.leaf t).Clean) : PlainName t.text :=
+theorem leaf {t : Tok} (h : (Tree.leaf t).Every Q) : Q t.text :=
   h t (by show t ∈ [t]; exact List.mem_singleton.mpr rfl)
 
-theorem of_leaf {t : Tok} (h : PlainName t.text) : (Tree.leaf t).Clean := by
+theorem of_leaf {t : Tok} (h : Q t.text) : (Tree.leaf t).Every Q := by
   intro u hu
   have hu : u ∈ [t] := hu
   obtain rfl := List.mem_singleton.mp hu
   exact h
 
-theorem found {n k : Tree} {q : Tree → Bool} (h : n.Clean) (e : n.kids.find? q = some k) : k.Clean :=
+theorem found {n k : Tree} {q : Tree → Bool} (h : n.Every Q) (e : n.kids.find? q = some k) : k.Every Q :=
   kid h (List.mem_of_find?_eq_some e)
 
-theorem first {n k : Tree} {r : List Tree} (h : n.Clean) (e : n.kids = k :: r) : k.Clean :=
+theorem first {n k : Tree} {r : List Tree} (h : n.Every Q) (e : n.kids = k :: r) : k.Every Q :=
   kid h (by rw [e]; exact List.mem_cons_self)
 
-private theorem second {n k k' : Tree} {r : List Tree} (h : n.Clean) (e : n.kids = k :: k' :: r) : k'.Clean :=
+private theorem second {n k k' : Tree} {r : List Tree} (h : n.Every Q) (e : n.kids = k :: k' :: r) : k'.Every Q :=
   kid h (by rw [e]; exact List.mem_cons_of_mem _ List.mem_cons_self)
 
-private theorem foundIn {ks : List Tree} {k : Tree} {q : Tree → Bool} (h : ∀ k ∈ ks, k.Clean)
-    (e : ks.find? q = some k) : k.Clean := h k (List.mem_of_find?_eq_some e)
+private theorem foundIn {ks : List Tree} {k : Tree} {q : Tree → Bool} (h : ∀ k ∈ ks, k.Every Q)
+    (e : ks.find? q = some k) : k.Every Q := h k (List.mem_of_find?_eq_some e)
 
-private theorem orElse {o : Option Tree} {k : Tree} (hk : k.Clean) (ho : ∀ y, o = some y → y.Clean) :
-    (o.getD k).Clean := by
+private theorem orElse {o : Option Tree} {k : Tree} (hk : k.Every Q) (ho : ∀ y, o = some y → y.Every Q) :
+    (o.getD k).Every Q := by
   cases o with
   | none => exact hk
   | some y => exact ho y rfl
 
-private theorem headOr {l : List Tree} {k : Tree} (hk : k.Clean) (hl : ∀ y ∈ l, y.Clean) : (l.headD k).Clean := by
-  cases l with
-  | nil => exact hk
-  | cons y ys => exact hl y List.mem_cons_self
-
-theorem filtered {n k : Tree} {q : Tree → Bool} {r : List Tree} (h : n.Clean) (e : n.kids.filter q = k :: r) :
-    k.Clean :=
+theorem filtered {n k : Tree} {q : Tree → Bool} {r : List Tree} (h : n.Every Q) (e : n.kids.filter q = k :: r) :
+    k.Every Q :=
   kid h (List.mem_filter.mp (show k ∈ n.kids.filter q by rw [e]; exact List.mem_cons_self)).1
 
 private theorem firstLeaf {ks : List Tree} {t : Tok} (e : firstLeaf? ks = some t) : Tree.leaf t ∈ ks := by
@@ -110,23 +126,23 @@ private theorem firstLeaf {ks : List Tree} {t : Tok} (e : firstLeaf? ks = some t
     exact List.mem_cons_self
   · cases e
 
-theorem stmt {n : Tree} (h : n.Clean) : n.stmt.Clean := by
+theorem stmt {n : Tree} (h : n.Every Q) : n.stmt.Every Q := by
   unfold Tree.stmt
   split
   · exact kid h List.mem_cons_self
   · exact h
 
-theorem value {s v : Tree} (h : s.Clean) (e : valueForm? s = some v) : v.Clean := by
+theorem value {s v : Tree} (h : s.Every Q) (e : valueForm? s = some v) : v.Every Q := by
   unfold valueForm? at e
   split at e
   · exact found h e
   · cases e
 
-private theorem braced {n x : Tree} {b : List Tree} (h : n.Clean) (hb : b ∈ bracedBlocks n.kids) (hx : x ∈ b) :
-    x.Clean :=
+private theorem braced {n x : Tree} {b : List Tree} (h : n.Every Q) (hb : b ∈ bracedBlocks n.kids) (hx : x ∈ b) :
+    x.Every Q :=
   kid h (DeliveryProof.mem_bracedBlocks hb hx)
 
-private theorem firstBraced {n x : Tree} (h : n.Clean) (hx : x ∈ (bracedBlocks n.kids).headD []) : x.Clean := by
+private theorem firstBraced {n x : Tree} (h : n.Every Q) (hx : x ∈ (bracedBlocks n.kids).headD []) : x.Every Q := by
   cases e : bracedBlocks n.kids with
   | nil =>
     rw [e] at hx
@@ -135,7 +151,7 @@ private theorem firstBraced {n x : Tree} (h : n.Clean) (hx : x ∈ (bracedBlocks
     rw [e] at hx
     exact braced h (by rw [e]; exact List.mem_cons_self) hx
 
-private theorem form {s : Tree} (h : s.Clean) : ∀ b ∈ formBlocks s, ∀ x ∈ b, x.Clean := by
+private theorem form {s : Tree} (h : s.Every Q) : ∀ b ∈ formBlocks s, ∀ x ∈ b, x.Every Q := by
   intro b hb x hx
   unfold formBlocks at hb
   dsimp only at hb
@@ -153,7 +169,7 @@ private theorem form {s : Tree} (h : s.Clean) : ∀ b ∈ formBlocks s, ∀ x �
     | (obtain rfl := List.mem_singleton.mp hb
        exact firstBraced h hx)
 
-theorem blocks {s : Tree} (h : s.Clean) : ∀ b ∈ blocksOf s, ∀ x ∈ b, x.Clean := by
+theorem blocks {s : Tree} (h : s.Every Q) : ∀ b ∈ blocksOf s, ∀ x ∈ b, x.Every Q := by
   intro b hb
   unfold blocksOf at hb
   dsimp only at hb
@@ -161,8 +177,8 @@ theorem blocks {s : Tree} (h : s.Clean) : ∀ b ∈ blocksOf s, ∀ x ∈ b, x.C
   · exact form (value (stmt h) (by assumption)) b hb
   · exact form (stmt h) b hb
 
-theorem stmtAt : ∀ {pos : SPos} {ss : List Tree} {s : Tree}, (∀ x ∈ ss, x.Clean) →
-    Kernel.stmtAt ss pos = some s → s.Clean
+theorem stmtAt : ∀ {pos : SPos} {ss : List Tree} {s : Tree}, (∀ x ∈ ss, x.Every Q) →
+    Kernel.stmtAt ss pos = some s → s.Every Q
   | [], _, _, _, h => by simp [Kernel.stmtAt] at h
   | [i], _, _, clean, h => by
     simp only [Kernel.stmtAt] at h
@@ -179,7 +195,7 @@ theorem stmtAt : ∀ {pos : SPos} {ss : List Tree} {s : Tree}, (∀ x ∈ ss, x.
 
 /-! ## The names a statement binds -/
 
-theorem bindsAfter {s : Tree} (h : s.Clean) : NamesPlain (Kernel.bindsAfter s) := by
+theorem bindsAfter {s : Tree} (h : s.Every Q) : NamesOf Q (Kernel.bindsAfter s) := by
   intro x hx
   unfold Kernel.bindsAfter at hx
   dsimp only at hx
@@ -212,7 +228,7 @@ theorem bindsAfter {s : Tree} (h : s.Clean) : NamesPlain (Kernel.bindsAfter s) :
         exact leaf (kid c (by rw [eq]; simp))
       · cases hx
 
-theorem armBinders {arm : Tree} (h : arm.Clean) : ∀ p ∈ Kernel.armBinders arm, PlainName p.2 := by
+theorem armBinders {arm : Tree} (h : arm.Every Q) : ∀ p ∈ Kernel.armBinders arm, Q p.2 := by
   intro p hp
   unfold Kernel.armBinders at hp
   split at hp
@@ -227,7 +243,7 @@ theorem armBinders {arm : Tree} (h : arm.Clean) : ∀ p ∈ Kernel.armBinders ar
     · cases e
   · cases hp
 
-theorem armsOf {s : Tree} (h : s.Clean) : ∀ a ∈ Kernel.armsOf s, a.Clean := by
+theorem armsOf {s : Tree} (h : s.Every Q) : ∀ a ∈ Kernel.armsOf s, a.Every Q := by
   intro a ha
   unfold Kernel.armsOf at ha
   dsimp only at ha
@@ -240,7 +256,7 @@ theorem armsOf {s : Tree} (h : s.Clean) : ∀ a ∈ Kernel.armsOf s, a.Clean := 
     rw [e] at ha
     exact kid (value (stmt h) e) ha
 
-theorem atomicTargets {s : Tree} (h : s.Clean) : ∀ p ∈ Kernel.atomicTargets s, PlainName p.1 := by
+theorem atomicTargets {s : Tree} (h : s.Every Q) : ∀ p ∈ Kernel.atomicTargets s, Q p.1 := by
   intro p hp
   unfold Kernel.atomicTargets at hp
   dsimp only at hp
@@ -255,11 +271,11 @@ theorem atomicTargets {s : Tree} (h : s.Clean) : ∀ p ∈ Kernel.atomicTargets 
     · cases e
   · cases e
 
-theorem target {s t : Tree} {x : String} {r : List (String × Tree)} (h : s.Clean)
-    (e : Kernel.atomicTargets s = (x, t) :: r) : PlainName x :=
+theorem target {s t : Tree} {x : String} {r : List (String × Tree)} (h : s.Every Q)
+    (e : Kernel.atomicTargets s = (x, t) :: r) : Q x :=
   atomicTargets h (x, t) (by rw [e]; exact List.mem_cons_self)
 
-theorem bindsIn {s : Tree} (h : s.Clean) (k : Nat) : NamesPlain (Kernel.bindsIn s k) := by
+theorem bindsIn {s : Tree} (h : s.Every Q) (k : Nat) : NamesOf Q (Kernel.bindsIn s k) := by
   intro x hx
   unfold Kernel.bindsIn at hx
   dsimp only at hx
@@ -287,12 +303,12 @@ theorem binder {s : Tree} (h : s.Clean) (k : Nat) : PlainName ((Kernel.bindsIn s
   | nil => exact plainName_of (by decide +kernel)
   | cons x xs => exact bindsIn h k x (by rw [e]; exact List.mem_cons_self)
 
-theorem boundIn {s : Tree} (h : s.Clean) (k : Nat) (blk : SPos) : ScopePlain (Kernel.boundIn s k blk) := by
+theorem boundIn [BinderClosed Q] {s : Tree} (h : s.Every Q) (k : Nat) (blk : SPos) : ScopeOf Q (Kernel.boundIn s k blk) := by
   intro e he
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
-  exact binder_plain (bindsIn h k x (List.mem_reverse.mp hx)) _
+  exact BinderClosed.binder (bindsIn h k x (List.mem_reverse.mp hx)) _
 
-theorem scopeNames {scope : List (String × String)} (h : ScopePlain scope) : NamesPlain (scope.map (·.2)) := by
+theorem scopeNames {scope : List (String × String)} (h : ScopeOf Q scope) : NamesOf Q (scope.map (·.2)) := by
   intro x hx
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
   exact h e he
@@ -323,14 +339,14 @@ theorem spawned {s : Tree} {x : String} {ck : List Tree} (h : s.Clean) (e : spaw
 
 /-! ## Scopes -/
 
-private theorem append {a b : List (String × String)} (ha : ScopePlain a) (hb : ScopePlain b) :
-    ScopePlain (a ++ b) := fun e he => (List.mem_append.mp he).elim (ha e) (hb e)
+private theorem append {a b : List (String × String)} (ha : ScopeOf Q a) (hb : ScopeOf Q b) :
+    ScopeOf Q (a ++ b) := fun e he => (List.mem_append.mp he).elim (ha e) (hb e)
 
-private theorem appended {a b : List String} (ha : NamesPlain a) (hb : NamesPlain b) : NamesPlain (a ++ b) :=
+private theorem appended {a b : List String} (ha : NamesOf Q a) (hb : NamesOf Q b) : NamesOf Q (a ++ b) :=
   fun e he => (List.mem_append.mp he).elim (ha e) (hb e)
 
-private theorem lets : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (String × String)),
-    (∀ s ∈ ss, s.Clean) → ScopePlain env → ScopePlain (letsBefore ss b j i env)
+private theorem lets [BinderClosed Q] : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (String × String)),
+    (∀ s ∈ ss, s.Every Q) → ScopeOf Q env → ScopeOf Q (letsBefore ss b j i env)
   | [], _, _, _, _, _, h => by
     simp only [letsBefore]
     exact h
@@ -340,12 +356,12 @@ private theorem lets : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (
     · refine lets rest b (j + 1) i _ (fun x hx => clean x (List.mem_cons_of_mem _ hx)) (append ?_ h)
       intro e he
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
-      exact binder_plain (bindsAfter (clean s List.mem_cons_self) x (List.mem_reverse.mp hx)) _
+      exact BinderClosed.binder (bindsAfter (clean s List.mem_cons_self) x (List.mem_reverse.mp hx)) _
     · exact h
 
-private theorem scopeIn {keeps : Tree → SPos → List (String × String)} (hk : ∀ s q, ScopePlain (keeps s q)) :
+private theorem scopeIn [BinderClosed Q] {keeps : Tree → SPos → List (String × String)} (hk : ∀ s q, ScopeOf Q (keeps s q)) :
     ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
-    (∀ s ∈ ss, s.Clean) → ScopePlain env → ScopePlain (Kernel.scopeIn keeps ss b pos env)
+    (∀ s ∈ ss, s.Every Q) → ScopeOf Q env → ScopeOf Q (Kernel.scopeIn keeps ss b pos env)
   | [], _, _, _, _, h => by
     simp only [Kernel.scopeIn]
     exact h
@@ -367,13 +383,28 @@ private theorem scopeIn {keeps : Tree → SPos → List (String × String)} (hk 
 
 variable {f : SourceFn}
 
-private theorem params (hf : FnNames f) : ScopePlain (f.params.reverse.map fun p => (p, p)) := by
+private theorem params (hf : FnNamesOf Q f) : ScopeOf Q (f.params.reverse.map fun p => (p, p)) := by
   intro e he
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp he
   exact hf.params p (List.mem_reverse.mp hp)
 
-theorem scopeAt (hf : FnNames f) (pos : SPos) : ScopePlain (Kernel.scopeAt f pos) :=
+theorem scopeAt [BinderClosed Q] (hf : FnNamesOf Q f) (pos : SPos) : ScopeOf Q (Kernel.scopeAt f pos) :=
   scopeIn (fun _ _ _ he => by cases he) pos f.body [] _ hf.body (params hf)
+
+/-- The names a declaration's reading gives are texts of its tokens. -/
+theorem readFn_names {d : Tree} (h : d.Every Q) : FnNamesOf Q (readFn d) := by
+  refine ⟨fun x hx => ?_, fun s hs => ?_⟩
+  · unfold readFn at hx
+    dsimp only at hx
+    obtain ⟨p, hp, e⟩ := List.mem_filterMap.mp hx
+    obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp e
+    split at hp
+    · rename_i pl at_
+      exact leaf (kid (kid (found h at_) (List.mem_filter.mp hp).1) (firstLeaf ht))
+    · cases hp
+  · unfold readFn at hs
+    dsimp only at hs
+    exact firstBraced h (List.mem_filter.mp hs).1
 
 /-- A binding the construct table makes for itself has a plain name. -/
 theorem hidden (x : String) (pos : SPos) : PlainName (hiddenName x pos) :=
@@ -584,16 +615,16 @@ theorem update (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : up
     have names := call hs called (found h at_)
     have both : PlainName x ∧ ∀ a ∈ rest, PlainName a.1 :=
       ⟨names (x, a) List.mem_cons_self, fun a ha => names a (List.mem_cons_of_mem _ ha)⟩
-    repeat' split at eq
-    all_goals first
-      | (cases eq; done)
-      | (cases eq
-         exact both)
+    split at eq
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
+      exact both
+    · cases eq
   · cases eq
 
 /-! ## Moves of a part -/
 
-private theorem folded {A B : Type} {I : B → Prop} {f : B → A → B} :
+/-- What each step of a fold keeps, the fold keeps. -/
+theorem folded {A B : Type} {I : B → Prop} {f : B → A → B} :
     ∀ (l : List A) (b : B), I b → (∀ b, ∀ a ∈ l, I b → I (f b a)) → I (l.foldl f b)
   | [], _, h, _ => h
   | a :: l, b, h, step =>
@@ -688,9 +719,9 @@ private theorem word {w : String} (h : PlainName w) : (wordLeaf w).Clean := of_l
 
 private theorem moveWord : PlainName "move" := plainName_of (by decide +kernel)
 
-private theorem rowExprs {s : Tree} (h : s.Clean) : ∀ e ∈ Kernel.rowExprs s, e.Clean := by
+theorem rowExprs_clean {s : Tree} (h : s.Clean) : ∀ e ∈ rowExprs s, e.Clean := by
   intro e he
-  unfold Kernel.rowExprs at he
+  unfold rowExprs at he
   split at he
   all_goals first
     | (cases he; done)
@@ -729,7 +760,7 @@ private theorem withRowExprs {s : Tree} {es : List Tree} (h : s.Clean) (hes : �
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hx
     have kc := kid h hk
     split
-    · exact headOr kc (flattened hes)
+    · exact orElse kc fun y e => flattened hes y (List.mem_of_find?_eq_some e)
     · split
       · exact node (refilled _ _ (fun z hz => kid kc hz) hes)
       · split
@@ -874,7 +905,7 @@ theorem partMove_plain {scope : List (String × String)} {s : Tree} {m : PartMov
   | cons owner owners =>
     have e := Option.some.inj e
     subst e
-    have kept := folded (I := Kept) (Kernel.rowExprs s) ([], [])
+    have kept := folded (I := Kept) (rowExprs s) ([], [])
       (f := fun (done, held) e =>
         let ops := operandsOf e
         let (ops', held) := (ops.drop (updateOperands s)).foldl (init := (ops.take (updateOperands s), held))
@@ -884,7 +915,7 @@ theorem partMove_plain {scope : List (String × String)} {s : Tree} {m : PartMov
         (done ++ [Kernel.withOperands e ops'], held))
       ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩ fun st e he h' => by
         obtain ⟨done, held⟩ := st
-        have ec := rowExprs h e he
+        have ec := rowExprs_clean h e he
         have inner := folded (I := Kept) ((operandsOf e).drop (updateOperands s))
           ((operandsOf e).take (updateOperands s), held)
           (f := fun (done, held) a =>
@@ -910,8 +941,8 @@ end SourceNames
 theorem ScopePlain.append {a b : List (String × String)} (ha : ScopePlain a) (hb : ScopePlain b) :
     ScopePlain (a ++ b) := fun e he => (List.mem_append.mp he).elim (ha e) (hb e)
 
-theorem ScopePlain.lookup {scope : List (String × String)} (h : ScopePlain scope) {x r : String}
-    (e : List.lookup x scope = some r) : PlainName r := by
+theorem ScopeOf.lookup {Q : String → Prop} {scope : List (String × String)} (h : ScopeOf Q scope) {x r : String}
+    (e : List.lookup x scope = some r) : Q r := by
   obtain ⟨p, hp, rfl⟩ := SourceNames.lookup_mem e
   exact h p hp
 

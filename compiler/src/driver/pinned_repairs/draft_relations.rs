@@ -4,9 +4,25 @@
 //! reason a relation is not formed, its rejected source a conformance case
 //! the active checker refuses at the same relation where one writes it, or
 //! a source of its own where the case also declares a row its body does not
-//! need [EFF-2], which the alternatives could not keep.
+//! need [EFF-2], which the alternatives could not keep. A relation of too many
+//! nodes has its pairs in `draft_oversized`. The last pairs are of a
+//! range step over a base with no range kind [REF-4] and of a reference or a
+//! run a relation reads whole [TYPE-7].
 
 use super::RepairPair;
+
+/// A program whose one requirement compares with the place given, after an
+/// operation the active formation refuses before it reads the place.
+macro_rules! read_whole {
+    ($relation:literal) => {
+        concat!(
+            "fn probe(xs: &[u64], n: &u64, p: &Paged<u64>, m: u64) -> result: unit pure contract {\n  requires 4_u64 <= xs^.len;\n  requires 0_u64 < p^.pages.len;\n  requires 0_u64 < p^.pages[0_u64].len;\n  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= ",
+            $relation,
+            ";\n} {\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
+        )
+        .as_bytes()
+    };
+}
 
 pub(super) const DRAFT_RELATIONS: &[RepairPair] = &[
     RepairPair {
@@ -147,10 +163,6 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
-    // No repair: the accepted form writes `is True`, which the active grammar
-    // does not admit in a clause. The accepted program is a control, a
-    // definition that names a comparison. The switch (#480) adds the repair,
-    // and this pair then carries it out.
     RepairPair {
         name: "draft-relation-bare-truth.wf",
         rejected: br#"fn guarded(flag: Bool) -> result: unit pure contract {
@@ -169,10 +181,11 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  condition: 1\n",
             "\n  reason: BareTruth\n",
             "\n  form: flag\n",
+            "\n  mechanical_fix: name the truth value the relation states: write it followed by `is True`, or by `is False` for its negation\n",
         ],
-        repaired: &[br#"fn guarded(low: u64, high: u64) -> result: unit pure contract {
-  define ordered = low < high;
-  requires ordered;
+        repaired: &[
+            br#"fn guarded(flag: Bool) -> result: unit pure contract {
+  requires flag is True;
 } {
   return unit;
 }
@@ -180,10 +193,19 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+            br#"fn guarded(flag: Bool) -> result: unit pure contract {
+  requires flag is False;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
     },
-    // No repair either: the accepted form applies `bxor` and `bnot` to
-    // relations. The accepted program compares two truth values.
     RepairPair {
         name: "draft-relation-as-value.wf",
         rejected: br#"fn agree(low: u64, high: u64, flag: Bool) -> result: unit pure contract {
@@ -203,64 +225,11 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  condition: 1\n",
             "\n  reason: RelationAsValue\n",
             "\n  form: below == flag\n",
+            "\n  mechanical_fix: combine relations with truth rows, each side being a relation such as `flag is True`: write `bnot(bxor(a, b))` for `a == b`, and `bxor(a, b)` for `a != b`\n",
         ],
-        repaired: &[br#"fn agree(below: Bool, flag: Bool) -> result: unit pure contract {
-  requires below == flag;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    // No repair either: the active rules accept the relation. The accepted
-    // program names a smaller definition, which has 2047 nodes.
-    RepairPair {
-        name: "draft-relation-too-many-nodes.wf",
-        rejected: br#"fn doubled(i: u64) -> result: unit pure contract {
-  define d0 = i;
-  define d1 = d0 + d0;
-  define d2 = d1 + d1;
-  define d3 = d2 + d2;
-  define d4 = d3 + d3;
-  define d5 = d4 + d4;
-  define d6 = d5 + d5;
-  define d7 = d6 + d6;
-  define d8 = d7 + d7;
-  define d9 = d8 + d8;
-  define d10 = d9 + d9;
-  define d11 = d10 + d10;
-  requires d11 <= d11;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "REL-5",
-        sentences: &[
-            "]: RelationNotFormed\n",
-            "\n  condition: 1\n",
-            "\n  reason: TooManyNodes\n",
-            "\n  form: d11\n",
-        ],
-        repaired: &[br#"fn doubled(i: u64) -> result: unit pure contract {
-  define d0 = i;
-  define d1 = d0 + d0;
-  define d2 = d1 + d1;
-  define d3 = d2 + d2;
-  define d4 = d3 + d3;
-  define d5 = d4 + d4;
-  define d6 = d5 + d5;
-  define d7 = d6 + d6;
-  define d8 = d7 + d7;
-  define d9 = d8 + d8;
-  define d10 = d9 + d9;
-  requires d10 <= d10;
+        repaired: &[br#"fn agree(low: u64, high: u64, flag: Bool) -> result: unit pure contract {
+  define below = low < high;
+  requires bnot(bxor(below, flag is True));
 } {
   return unit;
 }
@@ -532,6 +501,48 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
+        name: "draft-relation-binder-operand.wf",
+        rejected: br#"fn low(cells: &[u64], high: u64) -> result: unit pure contract {
+  requires forall fits(k in 0_u64..cells^.len): imin(k, high) <= 4_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  condition: 1\n",
+            "\n  reason: BinderOperand\n",
+            "\n  mechanical_fix: apply the operation to an element the range variable selects, such as `v^[k]`, or compare the range variable itself: it has no integer type, so it is no operand of an operation\n",
+        ],
+        repaired: &[
+            br#"fn low(cells: &[u64], high: u64) -> result: unit pure contract {
+  requires forall fits(k in 0_u64..cells^.len): imin(cells^[k], high) <= 4_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn low(cells: &[u64], high: u64) -> result: unit pure contract {
+  requires forall fits(k in 0_u64..cells^.len) when 4_u64 < high: k <= 4_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
         name: "draft-relation-conflicting-variants.wf",
         rejected: br#"enum Instr {
   Jump(t: u64);
@@ -574,5 +585,276 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#],
+    },
+    RepairPair {
+        name: "draft-syntax-relation-conjunction.wf",
+        rejected: br#"fn probe(low: u64, high: u64, open: Bool) -> result: unit pure contract {
+  requires low < high && open is True;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-1",
+        sentences: &["\n  mechanical_fix: there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]\n"],
+        repaired: &[br#"fn probe(low: u64, high: u64, open: Bool) -> result: unit pure contract {
+  requires band(low < high, open is True);
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-syntax-value-conjunction.wf",
+        rejected: br#"fn both(a: Bool, b: Bool) -> result: Bool pure {
+  return a && b;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "GRAM-5",
+        sentences: &["\n  mechanical_fix: there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]\n"],
+        repaired: &[br#"fn both(a: Bool, b: Bool) -> result: Bool pure {
+  return band(a, b);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-syntax-relation-disjunction.wf",
+        rejected: br#"fn probe(low: u64, high: u64, open: Bool) -> result: unit pure contract {
+  requires low < high || open is True;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "FORM-1",
+        sentences: &["\n  mechanical_fix: there is no `||`: over values write `bor(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `bor(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]\n"],
+        repaired: &[br#"fn probe(low: u64, high: u64, open: Bool) -> result: unit pure contract {
+  requires bor(low < high, open is True);
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-syntax-value-disjunction.wf",
+        rejected: br#"fn both(a: Bool, b: Bool) -> result: Bool pure {
+  return a || b;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "FORM-1",
+        sentences: &["\n  mechanical_fix: there is no `||`: over values write `bor(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `bor(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]\n"],
+        repaired: &[br#"fn both(a: Bool, b: Bool) -> result: Bool pure {
+  return bor(a, b);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-syntax-definition-operand.wf",
+        rejected: br#"fn wide(value: u8, limit: u64) -> result: unit pure contract {
+  define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));
+  requires wide <= limit;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "GRAM-9",
+        sentences: &["\n  mechanical_fix: bind the inner operation with a preceding `define` of this contract block, an affine expression or a call of a total operation, and write its name in the atom position: split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [REL-1, GRAM-9]\n"],
+        repaired: &[br#"fn wide(value: u8, limit: u64) -> result: unit pure contract {
+  define inner = cvt::<u8, u32>(value);
+  define wide = cvt::<u32, u64>(inner);
+  requires wide <= limit;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-range-step-over-a-struct.wf",
+        rejected: br#"struct Row {
+  small: u64;
+}
+
+fn probe(a: Row) -> result: unit pure contract {
+  requires a[0_u64..1_u64].len == 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REF-4",
+        sentences: &[
+            "]: RangeStepOverNoRun\n",
+            "\n  base: Row\n",
+            "\n  mechanical_fix: delete the range step: a relation reads the value itself, or a field, an element or a measure its type has\n",
+        ],
+        repaired: &[br#"struct Row {
+  small: u64;
+}
+
+fn probe(a: Row) -> result: unit pure contract {
+  requires a.small == 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-range-step-over-an-integer.wf",
+        rejected: br#"fn probe(a: u64) -> result: unit pure contract {
+  requires a[0_u64..1_u64].len == 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REF-4",
+        sentences: &[
+            "]: RangeStepOverNoRun\n",
+            "\n  base: u64\n",
+            "\n  mechanical_fix: delete the range step: a relation reads the value itself, or a field, an element or a measure its type has\n",
+        ],
+        repaired: &[br#"fn probe(a: u64) -> result: unit pure contract {
+  requires a == 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-relation-reference.wf",
+        rejected: read_whole!("n"),
+        rule: "TYPE-7",
+        sentences: &["]: MissingDereference\n", "\n  mechanical_fix: write `n^`\n"],
+        repaired: &[read_whole!("n^")],
+    },
+    RepairPair {
+        name: "draft-relation-length-of-a-reference.wf",
+        rejected: read_whole!("xs.len"),
+        rule: "TYPE-7",
+        sentences: &["]: MissingDereference\n", "\n  mechanical_fix: write `xs^.len`\n"],
+        repaired: &[read_whole!("xs^.len")],
+    },
+    RepairPair {
+        name: "draft-relation-range-reference.wf",
+        rejected: read_whole!("xs"),
+        rule: "TYPE-7",
+        sentences: &["]: MissingDereference\n", "\n  mechanical_fix: read one element of the run, such as `xs^[i]`, or its length `xs^.len`\n"],
+        repaired: &[read_whole!("xs^[j]"), read_whole!("xs^.len")],
+    },
+    RepairPair {
+        name: "draft-relation-run.wf",
+        rejected: read_whole!("xs^"),
+        rule: "TYPE-7",
+        sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of the run, such as `xs^[i]`, or its length `xs^.len`\n"],
+        repaired: &[read_whole!("xs^[j]"), read_whole!("xs^.len")],
+    },
+    RepairPair {
+        name: "draft-relation-page.wf",
+        rejected: read_whole!("p^.pages[0_u64]"),
+        rule: "TYPE-7",
+        sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of the run, such as `p^.pages[0_u64][i]`, or its length `p^.pages[0_u64].len`\n"],
+        repaired: &[read_whole!("p^.pages[0_u64][0_u64]"), read_whole!("p^.pages[0_u64].len")],
+    },
+    RepairPair {
+        name: "draft-relation-pages.wf",
+        rejected: read_whole!("p^.pages"),
+        rule: "TYPE-7",
+        sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of a page, such as `p^.pages[k][i]`, or the number of pages `p^.pages.len`\n"],
+        repaired: &[read_whole!("p^.pages[0_u64][0_u64]"), read_whole!("p^.pages.len")],
+    },
+    RepairPair {
+        name: "draft-invariant-run.wf",
+        rejected: br#"fn probe(xs: &[u64], m: u64) -> result: unit pure contract {
+  requires 1_u64 <= xs^.len;
+  requires m == 0_u64;
+} {
+  invariant below: m <= xs^;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-7",
+        sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of the run, such as `xs^[i]`, or its length `xs^.len`\n"],
+        repaired: &[
+            br#"fn probe(xs: &[u64], m: u64) -> result: unit pure contract {
+  requires 1_u64 <= xs^.len;
+  requires m == 0_u64;
+} {
+  invariant below: m <= xs^[0_u64];
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn probe(xs: &[u64], m: u64) -> result: unit pure contract {
+  requires 1_u64 <= xs^.len;
+  requires m == 0_u64;
+} {
+  invariant below: m <= xs^.len;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
     },
 ];

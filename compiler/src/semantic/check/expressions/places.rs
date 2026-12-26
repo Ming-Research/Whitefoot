@@ -275,7 +275,7 @@ impl<'unit> Checker<'_, 'unit> {
         let copy = place.measure.is_some() || self.types.is_copy_type(check_context, place.ty)?;
         if copy && options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.misspelled_use_rule(node, options.consumes)?,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -389,6 +389,10 @@ impl<'unit> Checker<'_, 'unit> {
                 }],
             });
         }
+        if copy {
+            self.body
+                .note_commit_copy(use_node, &place.resolved.identity);
+        }
         let read_out = !copy
             && options.explicit_move
             && self.body.take_commit_read_out(&place.resolved.identity);
@@ -460,7 +464,7 @@ impl<'unit> Checker<'_, 'unit> {
                 || !self.types.declarations.tree.place_has_dereference(node)?
             {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Own1,
+                    self.misspelled_use_rule(node, options.consumes)?,
                     use_node,
                     self.ownership_issue(
                         check_context,
@@ -1659,7 +1663,7 @@ impl<'unit> TypeContext<'unit> {
                     // enum still cannot be abandoned by this consume.
                     if let Some(obligation) = self.linear_release_obligation(check_context, ty)? {
                         return self.declarations.issue_node(
-                            SemanticRule::Prov6,
+                            self.declarations.cited(SemanticRule::Prov6, SemanticRule::Prov7),
                             place_node,
                             SemanticIssueKind::LinearValuePartiallyConsumed {
                                 obligation,
@@ -2429,10 +2433,18 @@ impl<'unit> DeclarationInventory<'unit> {
         caret: NodeId,
     ) -> Result<(), CheckStop> {
         use crate::syntax::views::PlaceSuffix;
-        let place = self
+        // The steps inside an entry former apply before those after it
+        // [MSR-3].
+        let mut place = self
             .tree
             .parent(caret)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        if self.tree.production(place)? == Production::Pbase {
+            place = self
+                .tree
+                .parent(place)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        }
         let suffixes = self.tree.children_with(place, Production::Psuffix)?;
         let position = suffixes
             .iter()
@@ -2453,13 +2465,43 @@ impl<'unit> DeclarationInventory<'unit> {
                 _ => {}
             }
         }
+        // A relation can write neither the alias nor a borrow, which the
+        // active rule names wherever the run is used.
+        let mechanical_fix = if self.rule_set() == crate::RuleSet::Draft && self.in_a_relation(place)? {
+            let pbase = self
+                .tree
+                .first_child_with(place, Production::Pbase)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            super::super::repairs::writer_references::run_in_relation(
+                &super::super::repairs::writer_references::referent(&self.tree.source_spelling(pbase)?),
+            )
+        } else {
+            super::super::repairs::RUN_READ_WHOLE.to_owned()
+        };
         self.issue_node(
             SemanticRule::Type7,
             place,
-            SemanticIssueKind::RangeReferentUse {
-                mechanical_fix: "write `let q = r;` to alias the reference, `&r^[i]` to borrow one element, or `&r^[a..b]` to borrow a subrange",
-            },
+            SemanticIssueKind::RangeReferentUse { mechanical_fix },
         )
+    }
+
+    /// Whether `node` is written in a contract, an invariant or a
+    /// certificate, whose expressions are a relation's [REL-1].
+    fn in_a_relation(&self, node: NodeId) -> Result<bool, CheckStop> {
+        let mut at = self.tree.parent(node)?;
+        while let Some(above) = at {
+            if matches!(
+                self.tree.production(above)?,
+                Production::ContractBlock
+                    | Production::HeaderInvariant
+                    | Production::InvariantStmt
+                    | Production::ApartClause
+            ) {
+                return Ok(true);
+            }
+            at = self.tree.parent(above)?;
+        }
+        Ok(false)
     }
 
     /// The measure a written `psuffix` run ends with [OP-15, MSR-1], if any.

@@ -2,6 +2,8 @@ import Lean
 import Std.Data.HashMap.Lemmas
 import Fixtures.Dedup
 import Fixtures.Provisional
+import Whitefoot.SourceRowsRealize
+import Whitefoot.TypingWalk
 
 /-!
 # Part L2's own rows meet chapter 9's realization
@@ -9,7 +11,8 @@ import Fixtures.Provisional
 One small source, read by part L2's front end (`judgeRecord`, `readSource`) and run by its
 rows (`sourceRowWith`) under fixture parameters, with a fixture program, bodies and layout of
 chapter 9's view of it. The `example`s prove that every point the layout places realizes its
-node (`NodeRealized`) and that the rows follow the bodies' structural graph
+node (`NodeRealized`), with the evaluation of an operand that the safety theorem's realization has
+(`sourceOperand`), and that the rows follow the bodies' structural graph
 (`ControlCellsStructural`); the `#guard`s run the failure path on the machine. The source holds:
 
 - `run`'s parameter `buf`, whose value the fixture's release names where it leaves scope at the
@@ -79,7 +82,8 @@ def boolExpr (b : Bool) : Lean.Expr :=
 /-- The term of a function of a source. -/
 def fnExpr (f : SourceFn) : Lean.Expr :=
   Lean.mkAppN (Lean.mkConst ``SourceFn.mk) #[Lean.mkStrLit f.name, stringsExpr f.params, stringsExpr f.results,
-    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams, stringsExpr f.resultTypes]
+    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams,
+    stringsExpr f.rangeParams, stringsExpr f.resultTypes]
 
 /-- The term of a source. -/
 def sourceExpr (s : Source) : Lean.Expr :=
@@ -243,13 +247,34 @@ def layout : List (SourcePt × String × Nat) :=
    (⟨"main", [1, 0, 0], 0, none⟩, "main", 3), (⟨"main", [1, 1, 0], 0, none⟩, "main", 4),
    (⟨"main", [1, 1, 0, 0, 0], 0, none⟩, "main", 5), (⟨"main", [2], 0, none⟩, "main", 9)]
 
+/-- `main`'s function of the source. -/
+def srcMain : SourceFn := (src.fn? "main").getD default
+
+/-- The inner match's statement. -/
+def innerStmt : Tree := ((stmtAt srcMain.body [1, 1, 0]).map Tree.stmt).getD default
+
+/-- What the inner match's row reads of its statement: the bindings in scope by source name, the
+bound on its nesting, and its scrutinee. -/
+def innerScope : List (String × String) := scopeAt srcMain [1, 1, 0]
+
+def innerFuel : Nat := innerStmt.tokens.length * 4 + 8
+
+def innerExpr : Tree := (innerStmt.kids.find? (·.prod == "expr")).getD default
+
+/-- The hidden slot the result of a statement's call is taken from at phase 1. -/
+def resultSlot (pos : SPos) (act : ActId) : Place := Place.binding act (hiddenName "result" pos)
+
+/-- The source as a site code with no site, as the safety theorem takes it. -/
+def siteCode : SiteCode := ⟨{ source := src, params := prm }, []⟩
+
 /-- The variant a value of `Res` is, by its tag. -/
 def resVariant : FTy → Owned → Option String
   | .result _ _, .agg _ 0 _ => some "Ok"
   | .result _ _, .agg _ 1 _ => some "Err"
   | _, _ => none
 
-/-- The realization: the layout, each function's first point, and the tags `Res` declares. -/
+/-- The realization: the layout, each function's first point, the tags `Res` declares, and the
+evaluation of an operand the safety theorem's realization has (`sourceOperand`). -/
 def real : Realization FTy SourcePt where
   site := siteIn layout
   entry n :=
@@ -262,6 +287,7 @@ def real : Realization FTy SourcePt where
   variantOf := resVariant
   okTag := 0
   errTag := 1
+  operand := sourceOperand siteCode
 
 /-! ## Rows by reduction -/
 
@@ -310,17 +336,40 @@ macro "row_step" : tactic =>
     | refine ReachesWith.outside _ ?_
     | split))
 
-/-- The reading of a literal's text fails for no reason chapter 9's judgments exclude. -/
-theorem literalValue_error {t : Tok} {why : String} (h : literalValue t = .error why) : ¬ L6Stuck why := by
-  unfold literalValue at h
-  repeat' (first | split at h | (cases h <;> (unfold L6Stuck; decide)))
-
 /-- The fixture's operation rows fail for no reason chapter 9's judgments exclude. -/
 theorem operation_error {row : String} {targs : List String} {vs : List Owned} {why : String}
     (h : prm.operation row targs vs = .error why) : ¬ L6Stuck why := by
   change fixtureOperation row targs vs = .error why at h
   unfold fixtureOperation at h
   repeat' (first | split at h | (cases h <;> (unfold L6Stuck; decide)))
+
+/-- A guard's test stops where the row that evaluates it does, or at a step no test has. -/
+theorem rowTest_ends {row : Row Bool} (h : RowEnds (fun _ => True) (fun why => ¬ L6Stuck why) row) :
+    TestEnds (fun why => ¬ L6Stuck why) (rowTest row) := by
+  have other : ¬ L6Stuck "a guard that writes, consumes or claims" := by unfold L6Stuck; decide
+  induction h with
+  | read p k _ ih => exact .read p _ ih
+  | consume _ _ _ _ => exact .outside _ other
+  | write _ _ _ _ _ => exact .outside _ other
+  | claim _ _ _ _ _ => exact .outside _ other
+  | outside why h => exact .outside why h
+  | finish c _ =>
+    cases c
+    case goto b => exact .result b
+    all_goals exact .outside _ other
+
+/-- The guard of an atomic statement stops for no reason chapter 9's judgments exclude: its test is
+taken apart as the row that evaluates it is. -/
+macro "guard_auto" : tactic =>
+  `(tactic| (refine fun _ => (?_ : TestEnds _ _)
+             first
+              | exact TestEnds.result _
+              | (refine rowTest_ends ?_
+                 (repeat' row_step) <;> first
+                  | exact True.intro
+                  | (unfold L6Stuck; decide)
+                  | exact literalValue_error ‹_›
+                  | exact operation_error ‹_›)))
 
 /-- What a row's steps leave: an end's control, or why a step is not defined. -/
 macro "row_close" : tactic =>
@@ -338,11 +387,19 @@ macro "row_close" : tactic =>
     | exact operation_error ‹_›
     | exact Or.inr (by unfold L6Stuck; decide)
     | exact Or.inr (literalValue_error ‹_›)
-    | exact Or.inr (operation_error ‹_›))
+    | exact Or.inr (operation_error ‹_›)
+    | guard_auto)
 
 /-- Prove a row goal: take each of the row's steps, split each match it is stuck at, and close
 what is left. -/
 macro "row_auto" : tactic => `(tactic| ((repeat' row_step) <;> row_close))
+
+/-- `row_auto` for a match's selection of a value: where no arm selects it, that it selects none is
+by computation. -/
+macro "no_arm_auto" : tactic =>
+  `(tactic| ((repeat' row_step) <;> first
+    | exact Or.inl ⟨rfl, _, rfl, rfl⟩
+    | row_close))
 
 /-! ## Rows and their ends -/
 
@@ -389,17 +446,6 @@ theorem rowEnds_mono {P : Type} {ctl ctl' : Control P → Prop} {out out' : Stri
   | claim p u k _ ih => exact RowEnds.claim p u k ih
   | outside why hw => exact RowEnds.outside why (ho why hw)
   | finish c hc' => exact RowEnds.finish c (hc c hc')
-
-/-- A row that is not defined, for a reason, ends as `RowEnds` says of that reason. -/
-theorem rowEnds_outside {P : Type} {ctl : Control P → Prop} {out : String → Prop} {row : Row P}
-    {why : String} (h : RowEnds ctl out row) (hr : row = .outside why) : out why := by
-  subst hr
-  cases h with
-  | outside _ hw => exact hw
-
-theorem rowEnds_never {P : Type} {ctl : Control P → Prop} {row : Row P} {why : String}
-    (h : RowEnds ctl (fun _ => False) row) (hr : row = .outside why) : False :=
-  rowEnds_outside h hr
 
 theorem eq_single : ∀ rs : List Held, rs.length = 1 → ∃ x, rs = [x]
   | [x], _ => ⟨x, rfl⟩
@@ -486,87 +532,57 @@ theorem node_retEnds {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act
 
 /-- The forwarding construct: its row consumes the call's result and dispatches on it. -/
 theorem node_propagate {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
-    {m : PassMode} {t : FTy} {tmp place : Place} {rest : Row SourcePt} {onErr : Held → Row SourcePt}
+    {m : PassMode} {t : FTy} {place : Place} {rest : Row SourcePt} {onErr : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .propagate m t)
-    (hrow : Code.rowAt code pt act = .consume tmp
+    (ho : real.operand pt act = fun k => .consume (resultSlot pt.pos act) fun h => k (none, h))
+    (hrow : Code.rowAt code pt act = .consume (resultSlot pt.pos act)
       (propagateCont (forwardOutcome real.okTag real.errTag) (fun x => .write place (.owned x) rest) onErr))
     (hrest : RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) rest)
     (hret : ReturnsWith code real f b act fun rs => onErr (rs.headD (.owned .unit))) :
     NodeRealized code prog real f b pt act i := by
-  have hx : ∃ (ev : (Held → Row SourcePt) → Row SourcePt) (onOk : Owned → Row SourcePt)
-      (onErr' : Held → Row SourcePt),
-      Code.rowAt code pt act = ev (propagateCont (forwardOutcome real.okTag real.errTag) onOk onErr') ∧
-      Evaluates (fun _ => True) ev ∧
-      (∃ (dest : Place) (rest' : Row SourcePt), (∀ x, onOk x = .write dest (.owned x) rest') ∧
-        RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) rest') ∧
-      ∃ ret : List Held → Row SourcePt, (∀ h, onErr' h = ret [h]) ∧ ReturnsWith code real f b act ret :=
-    ⟨fun k => .consume tmp k, fun x => .write place (.owned x) rest, onErr, hrow,
-      fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here h trivial,
-      ⟨place, rest, fun _ => rfl, hrest⟩, fun rs => onErr (rs.headD (.owned .unit)), fun _ => rfl, hret⟩
+  have hx : ForwardingRow code real f b pt act (fun k => .consume (resultSlot pt.pos act) fun h => k h)
+      (fun x => .write place (.owned x) rest) onErr :=
+    ⟨hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here h trivial, ⟨place, rest, fun _ => rfl, hrest⟩,
+      fun rs => onErr (rs.headD (.owned .unit)), fun _ => rfl, hret⟩
   unfold NodeRealized
-  simp only [ite_eq_right hi, ite_eq_right hr, hn]
-  exact hx
+  simp only [ite_eq_right hi, ite_eq_right hr, hn, ho]
+  exact ⟨_, _, hx⟩
 
 /-- A match whose scrutinee is a call's result: its row consumes the result and selects. -/
 theorem node_matchConsume {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
-    {t : FTy} {arms : List (List Label)} {hasElse : Bool} {tmp : Place} {sel : Held → Row SourcePt}
+    {t : FTy} {arms : List (List Label)} {hasElse : Bool} {sel : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .matchOn t arms hasElse)
-    (hrow : Code.rowAt code pt act = .consume tmp sel)
-    (harm : ∀ v : Owned, sel (.owned v) = .outside whyNoArm →
-      armSelects (real.variantOf t v) v.intValue arms hasElse = false)
-    (hends : ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel h)) :
+    (ho : real.operand pt act = fun k => .consume (resultSlot pt.pos act) fun h => k (none, h))
+    (hrow : Code.rowAt code pt act = .consume (resultSlot pt.pos act) sel)
+    (hends : ∀ h, RowEnds ownedByNoKind (NoArmFor real t arms hasElse h) (sel h)) :
     NodeRealized code prog real f b pt act i := by
-  have hx : ∃ (ev : (Held → Row SourcePt) → Row SourcePt) (sel' : Held → Row SourcePt),
-      Code.rowAt code pt act = ev sel' ∧ Evaluates (fun _ => True) ev ∧
-      (∀ v : Owned, sel' (.owned v) = .outside whyNoArm →
-        armSelects (real.variantOf t v) v.intValue arms hasElse = false) ∧
-      ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel' h) :=
-    ⟨fun k => .consume tmp k, sel, hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here h trivial,
-      harm, hends⟩
+  have hx : MatchRow code real pt act t arms hasElse (fun k => .consume (resultSlot pt.pos act) fun h => k (none, h))
+      (fun x => sel x.2) :=
+    ⟨hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here (none, h) trivial, fun x => hends x.2⟩
   unfold NodeRealized
-  simp only [ite_eq_right hi, ite_eq_right hr, hn]
-  exact hx
+  simp only [ite_eq_right hi, ite_eq_right hr, hn, ho]
+  exact ⟨_, hx⟩
 
 /-- A match whose scrutinee enters no function: its row is the scrutinee's evaluation by
 `withExpr`, handed to the selection, each of whose ends no judgment of chapter 9 excludes. -/
 theorem node_matchExpr {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
-    {t : FTy} {arms : List (List Label)} {hasElse : Bool} {scope : List (String × String)} {fuel : Nat}
-    {e : Tree} {sel : Held → Row SourcePt}
+    {t : FTy} {arms : List (List Label)} {hasElse : Bool} {sel : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .matchOn t arms hasElse)
-    (hrow : Code.rowAt code pt act = withExpr prm src act scope fuel e sel)
-    (hev : ∀ k : Held → Row SourcePt,
-      ReachesWith (fun _ => True) k (fun why => ¬ L6Stuck why) (withExpr prm src act scope fuel e k))
+    (ho : real.operand pt act =
+      fun k => withExpr prm src act innerScope innerFuel innerExpr fun h => k (none, h))
+    (hrow : Code.rowAt code pt act = withExpr prm src act innerScope innerFuel innerExpr sel)
+    (hev : ∀ k : Option Place × Held → Row SourcePt, ReachesWith (fun _ => True) k (fun why => ¬ L6Stuck why)
+      (withExpr prm src act innerScope innerFuel innerExpr fun h => k (none, h)))
     (hall : ∀ h, RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (sel h)) :
     NodeRealized code prog real f b pt act i := by
-  have harm : ∀ v : Owned, sel (.owned v) = .outside whyNoArm →
-      armSelects (real.variantOf t v) v.intValue arms hasElse = false := fun v hv =>
-    absurd (show L6Stuck whyNoArm by unfold L6Stuck; decide) (rowEnds_outside (hall (.owned v)) hv)
-  have hx : ∃ (ev : (Held → Row SourcePt) → Row SourcePt) (sel' : Held → Row SourcePt),
-      Code.rowAt code pt act = ev sel' ∧ Evaluates (fun _ => True) ev ∧
-      (∀ v : Owned, sel' (.owned v) = .outside whyNoArm →
-        armSelects (real.variantOf t v) v.intValue arms hasElse = false) ∧
-      ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel' h) :=
-    ⟨fun k => withExpr prm src act scope fuel e k, sel, hrow, hev, harm,
-      fun h => rowEnds_mono (fun _ hc => hc) (fun _ hw => Or.inr hw) (hall h)⟩
+  have hx : MatchRow code real pt act t arms hasElse
+      (fun k => withExpr prm src act innerScope innerFuel innerExpr fun h => k (none, h)) (fun x => sel x.2) :=
+    ⟨hrow, hev, fun x => rowEnds_mono (fun _ hc => hc) (fun _ hw => Or.inr hw) (hall x.2)⟩
   unfold NodeRealized
-  simp only [ite_eq_right hi, ite_eq_right hr, hn]
-  exact hx
+  simp only [ite_eq_right hi, ite_eq_right hr, hn, ho]
+  exact ⟨_, hx⟩
 
 /-! ## Each point -/
-
-/-- `main`'s function of the source. -/
-def srcMain : SourceFn := (src.fn? "main").getD default
-
-/-- The inner match's statement. -/
-def innerStmt : Tree := ((stmtAt srcMain.body [1, 1, 0]).map Tree.stmt).getD default
-
-/-- What the inner match's row reads of its statement: the bindings in scope by source name, the
-bound on its nesting, and its scrutinee. -/
-def innerScope : List (String × String) := scopeAt srcMain [1, 1, 0]
-
-def innerFuel : Nat := innerStmt.tokens.length * 4 + 8
-
-def innerExpr : Tree := (innerStmt.kids.find? (·.prod == "expr")).getD default
 
 theorem read_0 (act : ActId) : NodeRealized code prog real fnRead bodyRead ⟨"read", [0], 0, none⟩ act 0 :=
   node_retEnds (by decide) (by decide) rfl (by unmemo; row_auto)
@@ -578,7 +594,7 @@ theorem run_0 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run"
   node_source (by decide) (by decide) rfl rfl rfl (by unmemo; row_auto)
 
 theorem run_0_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 1, none⟩ act 1 := by
-  apply node_propagate (by decide) (by decide) rfl
+  apply node_propagate (by decide) (by decide) rfl (by rfl)
   · unmemo; rfl
   · row_auto
   · first | intro rs hlen | (unfold ReturnsWith; intro rs hlen)
@@ -617,23 +633,15 @@ theorem main_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"m
 /-- The match on `run`'s result: a value of neither variant selects no arm, and the value of
 each variant goes on in its arm. -/
 theorem main_1_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1], 1, none⟩ act 2 := by
-  apply node_matchConsume (by decide) (by decide) rfl
+  apply node_matchConsume (by decide) (by decide) rfl (by rfl)
   · unmemo; rfl
-  · intro v hv
-    cases v
-    case agg hp t ps =>
-      rcases t with _ | _ | t
-      · exact (rowEnds_never (ctl := ownedByNoKind) (by row_auto) hv).elim
-      · exact (rowEnds_never (ctl := ownedByNoKind) (by row_auto) hv).elim
-      · rfl
-    all_goals rfl
   · intro h
     cases h
     case owned v =>
       cases v
-      case agg hp t ps => rcases t with _ | _ | t <;> row_auto
-      all_goals row_auto
-    all_goals row_auto
+      case agg hp t ps => rcases t with _ | _ | t <;> no_arm_auto
+      all_goals no_arm_auto
+    all_goals no_arm_auto
 
 /-- The call's result leaves scope on the edge into each arm, in a row of its own. -/
 theorem main_1_leave0 (act : ActId) :
@@ -650,7 +658,7 @@ theorem main_1_0_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain �
 /-- The match on `k +wrap 1_u8`: its evaluation reads `k`, reads the literal and computes, over
 every continuation. -/
 theorem main_1_1_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 1, 0], 0, none⟩ act 4 := by
-  apply node_matchExpr (scope := innerScope) (fuel := innerFuel) (e := innerExpr) (by decide) (by decide) rfl
+  apply node_matchExpr (by decide) (by decide) rfl (by rfl)
   · unmemo; rfl
   · intro k
     row_auto

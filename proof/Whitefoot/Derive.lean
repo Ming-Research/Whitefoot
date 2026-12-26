@@ -73,6 +73,18 @@ def Tree.tokensList : List Tree → List Tok
   | n :: ns => Tree.tokens n ++ Tree.tokensList ns
 end
 
+mutual
+/-- The nodes and leaves of a tree, counted. -/
+def Tree.size : Tree → Nat
+  | .leaf _ => 1
+  | .node _ kids => Tree.sizeList kids + 1
+
+/-- The nodes and leaves of a list of trees, counted. -/
+def Tree.sizeList : List Tree → Nat
+  | [] => 0
+  | n :: ns => Tree.size n + Tree.sizeList ns
+end
+
 /-- The production of a node, empty for a leaf. -/
 def Tree.prod : Tree → String
   | .leaf _ => ""

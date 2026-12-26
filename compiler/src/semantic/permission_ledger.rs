@@ -17,8 +17,8 @@
 //! but the last, with non-call statements left in place — and that narrowing
 //! happens after this ledger is rendered, so a `run`
 //! line states what the judgment permits and not what the emitter actualizes.
-//! Storage-conflict text is prepared here and retained on its pair; lowering
-//! emits it through the actualization ledger only when that pair ends a group.
+//! The text of a storage conflict that ends a group is no part of this ledger
+//! ([`super::overlap::storage`]).
 //!
 //! A `loop` line is the same statement for a counted loop, whose iterations
 //! are judged by their own rule rather than as a pair. It names the condition
@@ -42,79 +42,17 @@
 //! text, renders text, and returns it to the caller to print on the developer
 //! channel.
 
-use crate::NodePath;
-
 use super::loop_permission::{
     IterationProof, LoopDenial, LoopPermission, LoopVerdict, SplitAdvice,
 };
-use super::permission::{
-    Access, Denial, ExitKind, PairSide, PermissionMetadata, PermissionVerdict, StoragePlace,
-};
+use super::overlap::storage::{LedgerSource, PairSide};
+use super::permission::{Access, Denial, ExitKind, PermissionMetadata, PermissionVerdict};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 /// One rendered line of the ordinary permission ledger.
 pub(crate) struct LedgerLine {
     /// The rendered line, identical in both channels.
     pub(crate) text: String,
-}
-
-/// The source facts one ledger line needs, supplied by the checker because
-/// only the checker still holds the syntax tree and the source bundle.
-pub(crate) trait LedgerSource {
-    /// Why a node path could not be resolved.
-    type Error;
-
-    /// The name a reader is shown for one node's source, and its one-based
-    /// line. That is the host path the driver read the bytes from, not the
-    /// bundle's own portable key, because every consumer of this pair prints
-    /// it for a person to open.
-    fn location(&self, path: &NodePath) -> Result<(String, u64), Self::Error>;
-
-    /// The exact canonical source spelling of one node.
-    fn spelling(&self, path: &NodePath) -> Result<String, Self::Error>;
-}
-
-/// Preserve source citations for the later lowering boundary. These are not
-/// permission verdicts and are not printed just because a pair was analyzed.
-pub(crate) fn prepare_storage_ledger<Source: LedgerSource>(
-    metadata: &mut PermissionMetadata,
-    source: &Source,
-) -> Result<(), Source::Error> {
-    for permissions in &mut metadata.functions {
-        for pair in &mut permissions.storage_pairs {
-            let Some(conflict) = &pair.conflict else {
-                continue;
-            };
-            let (path, line) = source.location(&pair.first)?;
-            let (_, second_line) = source.location(&pair.second)?;
-            let (releasing, borrowing) = match conflict.releasing {
-                PairSide::First => ("s1", "s2"),
-                PairSide::Second => ("s2", "s1"),
-            };
-            pair.ledger = format!(
-                "PAR actualization  {path}:{line}  pair({}, {}) through line {second_line}  narrowed: release/borrow conflict; {releasing} releases {} overlapping {} borrowed by {borrowing}",
-                pair.first_name,
-                pair.second_name,
-                storage_place(&conflict.released, source)?,
-                storage_place(&conflict.borrowed, source)?,
-            );
-        }
-    }
-    Ok(())
-}
-
-fn storage_place<Source: LedgerSource>(
-    place: &StoragePlace,
-    source: &Source,
-) -> Result<String, Source::Error> {
-    let spelling = source.spelling(&place.source)?;
-    Ok(if place.place.is_none() {
-        format!("unknown storage at {spelling}")
-    } else if place.owner {
-        format!("owner storage at {spelling}")
-    } else {
-        format!("storage at {spelling}")
-    })
 }
 
 /// Renders the whole permission table as ledger lines in source order.
@@ -399,9 +337,9 @@ fn loop_detail<Source: LedgerSource>(
     // so the line carries it rather than leaving a reader to infer it from
     // silence.
     let carried = match judged.combines.as_slice() {
-        [] if !judged.indexed.is_empty() => "indexed constant marks".to_owned(),
+        [] if judged.indexed => "indexed constant marks".to_owned(),
         [] => "no accumulator".to_owned(),
-        combines if !judged.indexed.is_empty() => {
+        combines if judged.indexed => {
             format!("indexed reductions under {}", combines.join(", "))
         }
         combines => format!("one accumulator under {}", combines.join(", ")),

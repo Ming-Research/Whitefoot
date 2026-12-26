@@ -11,8 +11,8 @@ A row of a running frame takes from the store the handles its control carries
 write loses no handle: a creation's, a further handle's or a joined result's
 binding (`dest_quiet`), and the places a return writes (`return_dest_quiet`).
 The rest reads from the realization of the step what the control needs: the
-names a call binds are distinct, a return has at most one result, of the
-function's result type, a creation gives its state's walk, and the releases of
+names a call binds are distinct, a return has one value for each result of
+its function and of its type, a creation gives its state's walk, and the releases of
 a scope exit meet the values their walks fit.
 -/
 
@@ -187,41 +187,53 @@ theorem argument_names (reach : R.Reached m) (running : RunningFrame R.code R.en
       exact names _
     · contradiction
 
-/-- A return has at most one result. -/
-theorem return_length {r : List Owned} (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.ret r)) : r = [] ∨ ∃ v, r = [v] := by
-  obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
+/-- A return has one value for each result of its function, and at most one
+where the function declares none. -/
+theorem return_length {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached m)
+    (running : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs (.ret r))
+    (point : (R.nodeOf f.point).map Prod.fst = some fn) (body : R.prog[fn]? = some b) :
+    r.length = b.results.length ∨ (b.results = [] ∧ r.length ≤ 1) := by
+  obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
+  rw [J.point] at point
+  obtain rfl := Option.some.inj point
+  obtain rfl := Option.some.inj (J.body.symm.trans body)
   have hc := J.control
   unfold controlMatches at hc
   generalize nodeReleases _ a node.evs = pair at hc
   obtain ⟨rels, ends⟩ := pair
   have hk := (Bool.and_eq_true_iff.mp hc).2
-  have le : r.length ≤ 1 := by
-    split at hk
-    · rw [beq_iff_eq.mp hk]
-      exact (show ∀ {α : Type} (src : Option α), src.toList.length ≤ 1 by
-        intro α src
-        cases src <;> simp) _
-    · contradiction
-  match r, le with
-  | [], _ => exact .inl rfl
-  | [v], _ => exact .inr ⟨v, rfl⟩
-  | _ :: _ :: _, le => simp at le
+  split at hk
+  · rename_i ss _ last
+    have len : r.length = ss.length := beq_iff_eq.mp hk
+    have typed := (callsTyped_at reach.1.2.2.2.1 J.body (List.mem_of_getElem? J.atNode) (Ev.mem_of_getLast? last)).1
+    simp only [evTyped, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at typed
+    rw [len]
+    exact typed.elim .inr fun h => .inl h.1
+  · contradiction
 
-/-- A return's result fits the result type of the function that returns. -/
-theorem return_fits {v : Owned} {fn : Nat} {b : Body Ty} {t : Ty} (reach : R.Reached m)
+/-- Each value a return carries fits the result it is returned for. -/
+theorem return_fits {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached m)
     (running : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.ret [v])) (point : (R.nodeOf f.point).map Prod.fst = some fn)
-    (body : R.prog[fn]? = some b) (result : b.result = some t) : fitsTy R.tc t v = true := by
+    (res : R.result m st f = .ok store evs (.ret r)) (point : (R.nodeOf f.point).map Prod.fst = some fn)
+    (body : R.prog[fn]? = some b) : ∀ x ∈ r.zip b.results, fitsTy R.tc x.2 x.1 = true := by
   obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
   rw [J.point] at point
   obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (J.body.symm.trans body)
-  have fits := J.returns
-  unfold retFits at fits
-  have same : (ctxAt R.tc (R.pr fn') b' j).body.result = some t := result
-  simp only [same] at fits
-  exact fits
+  exact fun x mem => List.all_eq_true.mp J.returns x mem
+
+/-- The one value of a function with one result. -/
+theorem return_one {r : List Owned} {fn : Nat} {b : Body Ty} {t : Ty} (reach : R.Reached m)
+    (running : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs (.ret r)) (point : (R.nodeOf f.point).map Prod.fst = some fn)
+    (body : R.prog[fn]? = some b) (result : b.results = [t]) : ∃ v, r = [v] ∧ fitsTy R.tc t v = true := by
+  have len := return_length reach running res point body
+  have fits := return_fits reach running res point body
+  rw [result] at len fits
+  match r, len, fits with
+  | [v], _, fits => exact ⟨v, rfl, fits (v, t) (by simp)⟩
+  | [], len, _ => simp at len
+  | _ :: _ :: _, len, _ => simp at len
 
 theorem quiet_count {t : Store} {d : Place} (h : Quiet t d) (o : ObjId) : heldCount o (t.get? d) = 0 := by
   cases hv : t.get? d with
@@ -231,7 +243,7 @@ theorem quiet_count {t : Store} {d : Place} (h : Quiet t d) (o : ObjId) : heldCo
     rw [no_held_handles (h v hv)]
     rfl
 
-theorem cells_lawful (reach : R.Reached m) : LawfulCells R.tc := by
+theorem cells_lawful {K : Machine P → Prop} (reach : R.ReachedWith K m) : LawfulCells R.tc := by
   have all := reach.1
   unfold RealizesProgram at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
@@ -358,10 +370,12 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
   · exact return_quiet reach run running stack res hq (.inl ⟨o, root⟩)
 
 /-- A row takes the handles its control carries from the store. -/
-theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepHandles R)
-    (count : Count R (fun _ => 0) m) (running : RunningFrame R.code R.env m s st f)
-    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
-    Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) := by
+theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
+    (keeps : RowsKeepHandles R)
+    (count : Count R (fun _ => 0) m hist) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
+    (typed : Θ.holds m.store → Θ.holds store) :
+    Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) Θ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
   have id : st.id = s := ExitOthers.strand_id running.2.2.1
   have fid : f.act.1 = s :=
@@ -388,11 +402,11 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
   have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
-      ({ m with store := store } : Machine P) := by
+      ({ m with store := store } : Machine P) Θ := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
       (fun a x v ne _ root => (outside a x ne).symm.trans root) (fun a x v ne _ _ root => Eq.trans (outside a x ne) root)
       (fun o v root => ?_) (fun o away _ root => (congrArg Option.isSome (apart o away)).trans root)
-      (fun r v root => ?_) (count.out mem still)
+      (fun r v root => ?_) (count.out mem still) typed
     · have eq := perm.count_eq o
       rw [List.count_append] at eq
       show (storeHandles m.store).count o + 0 = (storeHandles store).count o + ctl.carriedHandles.count o

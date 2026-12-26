@@ -191,7 +191,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_subscript_below_a_rebound_offset_reads_no_rebound_element() {
     assert_rule_at(
-        br#"fn claim(rows: &Slots<Slots<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+        br#"fn claim(rows: &Slots<Slots<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
   requires 0_u64 < rows^.len;
   requires rows^.len < rows^.cap;
@@ -222,7 +222,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn an_entry_image_place_is_judged_against_its_entry_length() {
     let appended =
-        br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+        br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i == rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;

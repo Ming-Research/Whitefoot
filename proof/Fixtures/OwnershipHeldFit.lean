@@ -23,7 +23,7 @@ def stateOverField (n : Nat) (asWindow : Bool) : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (storage n 1 0 [some (u 7)]))) "WindowRecord"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v" [.field Layout.slots, .field 0]), .own (mv (B "h"))] [] none false] [3],
+        nd [.call 1 [.ref (via "v" [.field Layout.slots, .field 0]), .own (mv (B "h"))] [] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -108,7 +108,7 @@ def stateOverSlot : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v"), .ref slot] [slot] none false] [3],
+        nd [.call 1 [.ref (via "v"), .ref slot] [slot] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -288,7 +288,7 @@ private def isolate : Option (List Bool) := do
   let here := Root.binding f.act "w"
   let q : Place := ⟨.state o, []⟩
   let other : Place := ⟨.state (o.1, o.2 + 1), []⟩
-  let e := m.store.setRoot incoming (some (.range q []))
+  let e := m.store.setRoot incoming (some (.range q.run []))
   let u := m.store.setRoot here (some (.ref other))
   let v := m.store.setRoot (.binding (f.act.1, f.act.2 + 1) "w") (some (.ref q))
   let noRow := { c with body := { c.body with row := [] } }
@@ -329,8 +329,8 @@ private def rangeOrigins : List Bool :=
   let other : Place := ⟨.state ([2], 0), []⟩
   let ranges := fun (p r : Held) => ({ roots := [
     (.binding act (entryName "p"), p), (.binding act (entryName "r"), r)] } : Store)
-  let saved := ranges (.range first []) (.range base [base.below [0], last.below [1]])
-  let empty := ranges (.range base []) (.range base [])
+  let saved := ranges (.range first.run []) (.range base.run [base.below [0], last.below [1]])
+  let empty := ranges (.range base.run []) (.range base.run [])
   let bind := fun (s : Store) (x : String) (q : Place) =>
     s.setRoot (.binding act x) (some (.ref q))
   let check := fun (s : Store) (res : RowResult Pt) =>
@@ -359,7 +359,7 @@ private def holderOrigins : Option (List Bool) := do
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let ctx := { c with body := { c.body with row := [] } }
-  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
+  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨⟨.state o, []⟩, false⟩ []))
   let unpassed := entry.setRoot (.binding f.act (entryName "p")) none
   let input := fun (invalid : Option String) =>
     { a with holders := [{ name := "p", targets := [], invalid := some "ended" },
@@ -425,7 +425,7 @@ def deeperShadow (mismatch : Bool) : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
+        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -434,7 +434,7 @@ def deeperShadow (mismatch : Bool) : Lowered :=
       row := [rowReads "p"],
       nodes := [
         nd [.read (via "p")] [1],
-        nd [.call 2 [.own (mv (B "cell"))] [] none false] [2],
+        nd [.call 2 [.own (mv (B "cell"))] [] [] false] [2],
         nd [.scopeExit [["cell", "p"]]] [3],
         nd [retUnit] []] },
     { params := [("cell", handle, .own)],
@@ -452,7 +452,7 @@ reference into the state. -/
 def handleOnlyShadow (mismatch : Bool) : Lowered :=
   let l := deeperShadow mismatch
   let caller := l.prog.getD 0 {}
-  let caller := { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] none false] [3]) }
+  let caller := { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] [] false] [3]) }
   { l with prog := l.prog.set 0 caller }
 
 /-- At function 2's begin: the type of what binding `x` of the frame at
@@ -495,7 +495,7 @@ def statementsInTurn : Lowered :=
       nd [.atomicBegin "v" (B "h") []] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
-      nd [.call 2 [.own (mv (B "h"))] [] none false] [5],
+      nd [.call 2 [.own (mv (B "h"))] [] [] false] [5],
       nd [.scopeExit [["h"]]] [6],
       nd [retStatus 0] []] }
   { l with prog := l.prog.set 0 first }
@@ -606,7 +606,7 @@ private def formedHole : Lowered :=
     { locals := [("a", "Array<u64>", .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (storage 1 1 0 [none])))] [1],
-        nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" 0])] [] none false] [2],
+        nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" 0])] [] [] false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "u64", .ref)], row := [rowReads "p"],
@@ -688,7 +688,7 @@ def popBeside (row : List RowEntry) (ws : List (RPlace T) := [B "v"]) : Lowered 
       locals := [("v", "Slots<u64>", .own)],
       nodes := [
         nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.index "Slots<u64>" 1])] ws none false] [2],
+        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.index "Slots<u64>" 1])] ws [] false] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
@@ -806,7 +806,7 @@ def popBesideNested : Lowered :=
         nd [.init "v" (.leaf (lit (strct
           [storage 2 2 0 [some (u 1), some (u 2)], storage 2 2 0 [some (u 3), some (u 4)]])))] [1],
         nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.field 1, .index "Ring<u64>" 0])]
-          [at_ "v" [.field 0]] none false] [2],
+          [at_ "v" [.field 0]] [] false] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "RingPair", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
@@ -1067,8 +1067,8 @@ def formedInUpdateTarget (emptied : Bool) : Lowered :=
         nd [.formRef "r" (at_ "x" [.field 0]), .update (B "x") 1 [] []] [2],
         nd [.scopeExit [["x", "r"]]] [3],
         nd [retStatus 0] []] },
-    { params := [("v", "Outer", .own)], result := some "Outer",
-      nodes := [nd [.ret (some (.leaf (mv (B "v")))) none] []] }],
+    { params := [("v", "Outer", .own)], results := ["Outer"],
+      nodes := [nd [.ret [.leaf (mv (B "v"))] none] []] }],
     patch := if emptied then [((0, 0), patchRow (fun p h =>
       match p.root, p.path, h with
       | .binding _ "x", [], .owned _ => .owned (strct [])

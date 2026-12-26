@@ -3,9 +3,10 @@ use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use std::collections::{HashMap, HashSet};
-use std::sync::PoisonError;
 
 use crate::syntax::NodeId;
+use crate::syntax::terminal::FixedTerminal;
+use crate::syntax::views::RelationForm;
 use crate::{
     DeclarationClass, DeclarationId, LexicalUseRole, Production, ResolvedTarget,
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
@@ -18,7 +19,7 @@ use super::super::super::entailment::affine::{
 use super::super::super::model::{
     CheckedAffineExpression, CheckedAffineExpressionKind, CheckedAffineRelation, CheckedExpression,
     CheckedMeasure, CheckedMode, CheckedProofMultiplicity, CheckedProofUse, CheckedProofUseSource,
-    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, MovedClause, NominalId, WindowShape,
+    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, NominalId, WindowShape,
 };
 use super::super::super::{RelationPlace, SemanticUnsupported};
 use super::super::references::RequiredReferent;
@@ -28,8 +29,8 @@ use super::super::super::kernel::certificate::recording::{
     self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
 };
 use super::super::super::kernel::relation::recording::Site;
-use super::super::super::kernel::relation::{DomainSide, FormationFailure, Formed, Operand, Read, Root, Version};
-use super::super::relation_shadow::{RelationSite, recorded};
+use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
+use super::super::relation_shadow::{Decided, Judged, RelationSite, Shadow};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
 
@@ -94,31 +95,21 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(relation)
     }
 
-    /// Leaves the local invariant of `function` at `node`, whose relation or
-    /// a step of whose certificate the flow has no value for, to the new
-    /// checker, which formed it: a function that keeps the active verdict
-    /// reports `stop`.
-    fn move_local_invariant(
+    /// What the active checker reads of a relation one of the local
+    /// invariant's own parts writes, at `judged.node`. Where the new checker
+    /// alone judges the part, `stopped` keeps its stop, the first.
+    fn local_part<T>(
         &mut self,
-        function: crate::semantic::model::FunctionId,
-        node: &crate::NodePath,
-        stop: SemanticUnsupported,
-    ) -> Result<(), CheckStop> {
-        let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(contract) = contracts.local_invariant(function, node) else {
-            return Err(CheckStop::Unsupported(stop));
-        };
-        let Ok(Formed::Plain(relation)) = &contract.formed else {
-            return Err(CheckStop::Unsupported(stop));
-        };
-        self.body.moved_invariants.push(MovedClause {
-            place: RelationPlace::LocalInvariant,
-            node: node.clone(),
-            relation: relation.clone(),
-            subscripts: contract.subscripts.clone(),
-            stop,
-        });
-        Ok(())
+        judged: Judged<'_>,
+        shadow: Option<Shadow>,
+        active: Result<T, CheckStop>,
+        stopped: &mut Option<SemanticUnsupported>,
+    ) -> Result<Decided<T>, CheckStop> {
+        let decided = self.decided(judged, shadow, active)?;
+        if let Decided::Moves(stop) = &decided {
+            *stopped = stopped.take().or_else(|| Some(stop.clone()));
+        }
+        Ok(decided)
     }
 
     pub(super) fn check_local_invariant(
@@ -150,17 +141,16 @@ impl<'unit> Checker<'_, 'unit> {
         if certificate_recording::active() || self.keeps_contracts() {
             self.shadow_certificate(context, node, &name, bindings, None);
         }
-        let shadow = self.shadow_relation(
-            RelationSite {
-                site: Site::LocalInvariant,
-                check_context,
-                function: Some(context.function),
-                bindings: Some(bindings),
-                iterations: None,
-                binder: None,
-            },
-            node,
-        );
+        let site = RelationSite {
+            site: Site::LocalInvariant,
+            check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            iterations: None,
+            binder: None,
+        };
+        let judged = |node| Judged { check_context, bindings: Some(bindings), node, postcondition: None };
+        let shadow = self.shadow_relation(site, node);
         let mut stopped = None;
         let formed = self.check_local_relation(
             context,
@@ -171,7 +161,26 @@ impl<'unit> Checker<'_, 'unit> {
             AffineProofOwner::InvariantTarget,
             &mut stopped,
         );
-        let target = recorded(shadow, formed)?;
+        let target = match self.local_part(judged(node), shadow, formed, &mut stopped)? {
+            Decided::Active(target) => Some(target),
+            Decided::Moves(_) => None,
+            // [REL-3] it owes nothing here and states no fact, and its
+            // certificate has no target: the block keeps no statement of it.
+            Decided::Inactive(_) => {
+                let node_path = self.types.declarations.tree.path(node)?.clone();
+                self.deactivate(context.function.id, RelationPlace::LocalInvariant, &node_path);
+                self.body.inactive_invariants.insert(declaration.id());
+                let inactive = CheckedSourceProof {
+                    node_path,
+                    declaration: declaration.id(),
+                    name,
+                    target: None,
+                    uses: Vec::new(),
+                };
+                return Ok(Checker::continuing_statement(CheckedStatement::Proof(inactive), EffectSet::NONE));
+            }
+        };
+        let target_moves = target.is_none();
         let premise_nodes = self
             .types
             .declarations
@@ -179,25 +188,12 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(node, Production::ProofUse)?;
         let mut uses = Vec::with_capacity(premise_nodes.len());
         for premise_node in premise_nodes {
-            // [GRAM-4] the premise the use cites is a `use_premise` node: a
-            // relation premise delimits its relation with parentheses and
-            // carries two affine expressions around a `compare_op`; a named
-            // premise is exactly the one IDENT it cites.
-            let premise_children = self
-                .types
-                .declarations
-                .tree
-                .children_with(premise_node, Production::UsePremise)?;
-            let [premise] = premise_children.as_slice() else {
-                return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-            };
-            let premise = *premise;
-            let relation_form = !self
-                .types
-                .declarations
-                .tree
-                .children_with(premise, Production::AffineExpr)?
-                .is_empty();
+            // [GRAM-4] a relation premise delimits its relation with
+            // parentheses and carries two affine expressions around a
+            // `compare_op`; a named premise is the one IDENT it cites, with
+            // its instance where it is one of a range fact.
+            let premise = self.types.declarations.tree.step_premise(premise_node)?;
+            let relation_form = self.types.declarations.tree.relation(premise)?.is_some();
             let range_instance = self
                 .types
                 .declarations
@@ -213,7 +209,8 @@ impl<'unit> Checker<'_, 'unit> {
                     .invariant_use_multiplicity(check_context, premise_node, bindings)?
             };
             let source = if relation_form {
-                CheckedProofUseSource::Relation(self.check_local_relation(
+                let shadow = self.shadow_premise(site, premise)?;
+                let formed = self.check_local_relation(
                     context,
                     premise,
                     bindings,
@@ -221,7 +218,13 @@ impl<'unit> Checker<'_, 'unit> {
                     loop_depth,
                     AffineProofOwner::ProofUse,
                     &mut stopped,
-                )?)
+                );
+                match self.local_part(judged(premise), shadow, formed, &mut stopped)? {
+                    Decided::Active(relation) => CheckedProofUseSource::Relation(relation),
+                    Decided::Moves(_) => CheckedProofUseSource::Moved,
+                    // [PRF-1] an inactive step states nothing.
+                    Decided::Inactive(_) => continue,
+                }
             } else {
                 let usage = self.types.declarations.use_at(
                     check_context,
@@ -238,16 +241,27 @@ impl<'unit> Checker<'_, 'unit> {
                     .first_child_with(premise, Production::AtomList)?
                     .is_some();
                 if instance || self.body.range_facts.declares(declaration) {
-                    match self.check_local_range_use(
+                    let shadow = if instance { self.shadow_premise(site, premise)? } else { None };
+                    let formed = self.check_local_range_use(
                         context,
                         premise_node,
                         premise,
                         declaration,
                         bindings,
-                    )? {
-                        Some(instance) => CheckedProofUseSource::Range(instance),
-                        None => continue,
+                    );
+                    match self.local_part(judged(premise), shadow, formed, &mut stopped)? {
+                        Decided::Active(Some(instance)) => CheckedProofUseSource::Range(instance),
+                        // The fact has no active form, so nothing has judged
+                        // what the step's values read.
+                        Decided::Active(None) => {
+                            self.judge_premise_reads(site, judged(premise))?;
+                            continue;
+                        }
+                        Decided::Moves(_) => CheckedProofUseSource::Moved,
+                        Decided::Inactive(_) => continue,
                     }
+                } else if self.body.inactive_invariants.contains(&declaration) {
+                    continue;
                 } else if self.body.computed_invariants.contains(&declaration) {
                     return self
                         .types
@@ -266,7 +280,10 @@ impl<'unit> Checker<'_, 'unit> {
 
         let node_path = self.types.declarations.tree.path(node)?.clone();
         if let Some(stop) = stopped {
-            self.move_local_invariant(context.function.id, &node_path, stop)?;
+            // Where the target has an active form, its records owe its reads.
+            let kept = (stop, !target_moves);
+            let clause = self.moved_clause(context.function.id, RelationPlace::LocalInvariant, &node_path, kept)?;
+            self.body.moved_invariants.push(clause);
             self.body.computed_invariants.insert(declaration.id());
         }
         Ok(Checker::continuing_statement(
@@ -372,25 +389,22 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<WrittenStep> {
         let tree = &self.types.declarations.tree;
-        let premises = tree.children_with(step, Production::UsePremise).ok()?;
-        let [premise] = premises.as_slice() else {
-            return None;
-        };
-        let premise = *premise;
+        let premise = tree.step_premise(step).ok()?;
         let decimal = tree
             .direct_token_with(step, crate::syntax::terminal::TerminalPredicate::Digits)
             .ok()?
             .is_some();
-        let multiplied = !tree.direct_identifiers(step).ok()?.is_empty();
-        let comparison = !tree.children_with(premise, Production::AffineExpr).ok()?.is_empty();
+        let multiplied = !decimal && tree.has_fixed(step, FixedTerminal::Times).ok()?;
+        let comparison = tree.relation(premise).ok()?.is_some();
         let applied = tree.first_child_with(premise, Production::AtomList).ok()?;
         let written = if decimal {
             WrittenPremise::Retired(Retired::DecimalMultiplicity)
         } else if comparison {
-            let (formed, subscripts) = self.form_in(site, premise);
+            let (formed, text) = self.form_in(site, premise);
             WrittenPremise::Comparison {
                 formed,
-                subscripts,
+                subscripts: text.subscripts,
+                payloads: text.payloads,
                 shape: self.written_comparison_in(site, premise),
             }
         } else if multiplied {
@@ -541,27 +555,34 @@ impl<'unit> Checker<'_, 'unit> {
         loop_depth: usize,
         owner: AffineProofOwner,
     ) -> Result<CheckedAffineRelation, CheckStop> {
-        let expressions = self
-            .types
-            .declarations
-            .tree
-            .children_with(node, Production::AffineExpr)?;
-        let [left_node, right_node] = expressions.as_slice() else {
-            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+        let tree = &self.types.declarations.tree;
+        let relation = tree
+            .relation(node)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let RelationForm::Comparison {
+            left: left_node,
+            operator,
+            right: right_node,
+        } = tree.relation_form(relation)?
+        else {
+            return self
+                .types
+                .declarations
+                .unsupported(crate::UnsupportedSemanticFeature::RelationForm, node);
         };
         // [DIAG-1] Only this relation's places participate in TYPE-7
         // preflight. Each step forms after the target and its multiplier.
-        for &side in &expressions {
+        for side in [left_node, right_node] {
             self.types
                 .check_range_referent_places(context.check_context, side, bindings)?;
         }
         let normalization = self
             .types
             .declarations
-            .ordered_relation_normalization(owner, node)?;
+            .ordered_relation_normalization(owner, node, operator)?;
         let left = self.check_affine_expression(
             context,
-            *left_node,
+            left_node,
             bindings,
             allowed_values,
             loop_depth,
@@ -569,7 +590,7 @@ impl<'unit> Checker<'_, 'unit> {
         )?;
         let right = self.check_affine_expression(
             context,
-            *right_node,
+            right_node,
             bindings,
             allowed_values,
             loop_depth,
@@ -907,7 +928,7 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .declarations
             .tree
-            .has_fixed(atom, crate::syntax::terminal::FixedTerminal::Move)?
+            .has_fixed(atom, FixedTerminal::Move)?
         {
             return self.types.declarations.invalid_affine_proof(
                 owner,
@@ -1450,11 +1471,8 @@ impl<'unit> DeclarationInventory<'unit> {
         &self,
         owner: AffineProofOwner,
         node: NodeId,
+        operator: NodeId,
     ) -> Result<OrderedRelationNormalization, CheckStop> {
-        let operator = self
-            .tree
-            .first_child_with(node, Production::CompareOp)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let [relation_token] = self.tree.direct_token_indices(operator)? else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
@@ -1630,12 +1648,10 @@ impl<'unit> TypeContext<'unit> {
         };
         Ok(CheckedProofMultiplicity::Literal(factor))
     }
-    /// The named form of the multiplicity, `use n times X;`.
+    /// The named form of the multiplicity, `use n times (a <= b);`.
     ///
-    /// A `proof_use` owns at most one direct IDENT and it is exactly this
-    /// multiplicity, because the premise it cites is a `use_premise` node of
-    /// its own. The value must be readable where the certificate is checked
-    /// and unsigned: nonnegativity is what makes scaling a premise sound, and
+    /// The value must be readable where the certificate is checked and
+    /// unsigned: nonnegativity is what makes scaling a premise sound, and
     /// taking it from the written type keeps it structural.
     fn invariant_use_value_multiplicity(
         &self,
@@ -1643,7 +1659,11 @@ impl<'unit> TypeContext<'unit> {
         node: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<CheckedProofMultiplicity, CheckStop> {
-        if self.declarations.tree.direct_identifiers(node)?.is_empty() {
+        if !self
+            .declarations
+            .tree
+            .has_fixed(node, FixedTerminal::Times)?
+        {
             return Ok(CheckedProofMultiplicity::Literal(1));
         }
         let usage = self

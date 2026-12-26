@@ -10,6 +10,7 @@ mod commit;
 mod loops;
 mod matches;
 mod proofs;
+mod refused_references;
 mod results;
 
 use crate::syntax::NodeId;
@@ -27,6 +28,7 @@ use super::{CheckStop, Checker, EffectSet, LocalBinding};
 pub(super) use atomic::{SHARE2_PROVE_THE_HANDLE_PLACES_APART, SHARE2_WAIT_OUTSIDE_THE_BLOCK};
 pub(super) use commit::CommitReadOut;
 use loops::{LoopContext, LoopTransferState};
+pub(super) use refused_references::RefusedReferences;
 
 pub(super) struct BlockResult {
     pub(super) statements: Vec<CheckedStatement>,
@@ -143,7 +145,7 @@ impl<'unit> Checker<'_, 'unit> {
                     if direct_give {
                         SemanticRule::Give1
                     } else {
-                        SemanticRule::Fn1
+                        self.types.declarations.cited(SemanticRule::Fn1, SemanticRule::Fn11)
                     },
                     statement,
                     if direct_give {
@@ -160,7 +162,12 @@ impl<'unit> Checker<'_, 'unit> {
             direct_give = checked.direct_give;
             give_states.extend(checked.give_states);
             loop_transfers.extend(checked.loop_transfers);
-            statements.push(checked.statement);
+            // An invariant inactive at this instance is no proof point [REL-3].
+            let inactive = matches!(&checked.statement, CheckedStatement::Proof(proof)
+                if self.body.inactive_invariants.contains(&proof.declaration));
+            if !inactive {
+                statements.push(checked.statement);
+            }
         }
         if can_continue {
             all_paths_deliver = false;
@@ -189,7 +196,9 @@ impl<'unit> Checker<'_, 'unit> {
             let path = self.types.declarations.tree.path(node)?.clone();
             self.body.entry_reference_statements.insert(path);
         }
-        self.check_statement_body(context, node, bindings, counters, scope)
+        self.judge_refused_references(|checker| {
+            checker.check_statement_body(context, node, bindings, counters, scope)
+        })
     }
 
     fn check_statement_body(
@@ -305,9 +314,10 @@ impl<'unit> Checker<'_, 'unit> {
                         },
                     );
                 }
-                self.types.declarations.check_return_implicit_read(
+                self.check_return_implicit_read(
                     context,
                     expression_node,
+                    function.result,
                     bindings,
                 )?;
                 let mut value =
@@ -327,6 +337,7 @@ impl<'unit> Checker<'_, 'unit> {
                         ),
                         kind: SemanticIssueKind::ReturnMismatch,
                         request: None,
+                        unformed: None,
                     }));
                 }
                 let drops =
@@ -429,7 +440,7 @@ impl<'unit> Checker<'_, 'unit> {
                     Some(earlier) if earlier == delivered => {}
                     Some((mode, ty)) => {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Give1,
+                            self.types.declarations.cited(SemanticRule::Give1, SemanticRule::Give2),
                             node,
                             SemanticIssueKind::type_mismatch(
                                 self.types.checked_value_name(mode, ty)?,
@@ -679,21 +690,16 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let contract_definition =
             self.types.declarations.tree.production(node)? == Production::ContractDefine;
-        let expression_owner = if contract_definition {
-            node
+        let tree = &self.types.declarations.tree;
+        let expression_node = if contract_definition {
+            tree.definition(node)?
         } else {
-            self.types
-                .declarations
-                .tree
-                .first_child_with(node, Production::OrdinaryLetRhs)?
+            tree.first_child_with(node, Production::OrdinaryLetRhs)?
+                .map(|right| tree.first_child_with(right, Production::Expr))
+                .transpose()?
+                .flatten()
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?
         };
-        let expression_node = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(expression_owner, Production::Expr)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         // An `ordinary_let_rhs` is always self-typed [TYPE-5], so it is
         // checked with no expectation and the binder takes what it produces.
         let value = self.check_expression(context, expression_node, bindings, scope.loops.len())?;

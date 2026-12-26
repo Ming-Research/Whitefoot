@@ -1711,3 +1711,127 @@ fn a_condition_of_shared_truth_rows_grows_at_most_five_fold_when_it_doubles() {
 fn a_condition_over_an_enum_s_equality_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("enum-equality", enum_equality);
 }
+
+/// `k` joins that each may set a struct's two fields to the length and the
+/// capacity of a window the arm reads: the length's bound gives each join the
+/// order of the two fields [STATE-2, STATE-4].
+fn measured_pair(k: usize) -> (String, usize) {
+    let parameters = (0..k).map(|i| format!("a{i}: &Slots<u64>")).collect::<Vec<_>>().join(", ");
+    let effects = (0..k).map(|i| format!("reads(a{i}.cap), reads(a{i}.len)")).collect::<Vec<_>>().join(", ");
+    let mut probe = Probe::new(&parameters, &[]);
+    probe.line(1, "let s0 = Both(n: 0_u64, most: 0_u64);");
+    for i in 1..=k {
+        let last = i - 1;
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("let m{i} = a{last}^.len;"));
+        probe.line(2, &format!("let k{i} = a{last}^.cap;"));
+        probe.line(2, &format!("give Both(n: m{i}, most: k{i});"));
+        probe.line(1, "} else {");
+        probe.line(2, &format!("give s{last};"));
+        probe.line(1, "}");
+        probe.goal(1, &format!("s{i}.n <= s{i}.most"));
+    }
+    let (text, goals) = probe.finish();
+    let pure = format!("fn probe({parameters}) -> result: unit pure");
+    assert!(text.contains(&pure));
+    let text = text.replacen(&pure, &format!("fn probe({parameters}) -> result: unit {effects}"), 1);
+    (format!("struct Both {{\n  n: u64;\n  most: u64;\n}}\n\n{text}"), goals)
+}
+
+#[test]
+fn fields_set_to_a_length_and_its_capacity_grow_the_work_at_most_five_fold_when_the_joins_double() {
+    grows_at_most_five_fold_over("measured-pair", measured_pair, PART_LENGTHS);
+}
+
+/// `k` joins that each may choose another window, with an invariant in the
+/// arm that reads its length: no statement reads a length, so each bound is
+/// one a relation's read states [STATE-2].
+fn lengths_relations_read(k: usize) -> (String, usize) {
+    let parameters = (0..=k).map(|i| format!("a{i}: &Slots<u64>")).collect::<Vec<_>>().join(", ");
+    let mut probe = Probe::new(&parameters, &[]);
+    probe.line(1, "let w = a0;");
+    for i in 1..=k {
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("set w = a{i};"));
+        probe.line(2, &format!("invariant seen{i}: 0_u64 <= w^.len;"));
+        probe.line(1, "}");
+        probe.goal(1, "w^.len <= w^.cap");
+    }
+    probe.finish()
+}
+
+#[test]
+fn lengths_only_relations_read_grow_the_work_at_most_five_fold_when_the_joins_double() {
+    grows_at_most_five_fold_over("lengths-relations-read", lengths_relations_read, PART_LENGTHS);
+}
+
+const PERHAPS: &str = "fn perhaps(n: u64) -> result: Option<Ring<u64, 8>> pure contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n} {\n  let made = ring_new::<u64, 8>();\n  return Some<Ring<u64, 8>>(value: move made);\n}\n\n";
+
+/// `k` calls whose routed postcondition each reads the head of the ring it
+/// returns, and after each a join that takes that result or the one before:
+/// each such read states its bound where the result holds the ring [STATE-2].
+fn routed_reads(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("", &[]);
+    probe.line(1, "let s0 = perhaps(n: 0_u64);");
+    for i in 1..=k {
+        let last = i - 1;
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("release::<Option<Ring<u64, 8>>>(value: move s{last});"));
+        probe.line(2, &format!("let r{i} = perhaps(n: {i}_u64);"));
+        probe.line(2, &format!("give move r{i};"));
+        probe.line(1, "} else {");
+        probe.line(2, &format!("give move s{last};"));
+        probe.line(1, "}");
+    }
+    probe.line(1, &format!("let view = &s{k};"));
+    probe.line(1, "match view^ {");
+    probe.line(2, "Some(value: x) => {");
+    probe.goal(3, "x^.head <= 8_u64");
+    probe.line(2, "}");
+    probe.line(2, "None() => {");
+    probe.line(2, "}");
+    probe.line(1, "}");
+    let (text, goals) = probe.finish();
+    (format!("{PERHAPS}{text}"), goals)
+}
+
+#[test]
+fn heads_routed_postconditions_read_grow_the_work_at_most_five_fold_when_the_joins_double() {
+    grows_at_most_five_fold_over("routed-reads", routed_reads, PART_LENGTHS);
+}
+
+/// `k` calls of the function `callee` declares, each result matched apart.
+fn separate_results(callee: &str, k: usize) -> String {
+    let mut probe = Probe::new("", &[]);
+    for i in 1..=k {
+        probe.line(1, &format!("let r{i} = perhaps(n: {i}_u64);"));
+        probe.line(1, &format!("let v{i} = &r{i};"));
+        probe.line(1, &format!("match v{i}^ {{"));
+        probe.line(2, "Some(value: x) => {");
+        probe.goal(3, "x^.head <= 8_u64");
+        probe.line(2, "}");
+        probe.line(2, "None() => {");
+        probe.line(2, "}");
+        probe.line(1, "}");
+    }
+    format!("{callee}{}", probe.finish().0)
+}
+
+/// [STATE-2, CALL-6] what a routed postcondition's read of a head adds, its
+/// bound included, is one amount for each call: the literals beyond those of
+/// the same calls with no postcondition. The calls themselves grow the work
+/// faster than that, with or without it.
+#[test]
+fn a_routed_postcondition_s_read_of_a_head_adds_at_most_two_and_a_half_fold_when_the_calls_double() {
+    let bare = PERHAPS.replace(" contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n} {", " {");
+    assert_ne!(bare, PERHAPS);
+    let literals = |callee: &str, k: usize| {
+        let walked = judged(&separate_results(callee, k), Shortcuts::Off);
+        let proved = walked.invariants.iter().filter(|(_, outcome)| *outcome == Outcome::Proved).count();
+        assert_eq!(proved, k, "{:?}", walked.invariants);
+        counts(&walked.work)[2]
+    };
+    let added = PART_LENGTHS.map(|k| literals(PERHAPS, k).saturating_sub(literals(&bare, k)));
+    assert!(added[0] > 0, "the postcondition adds nothing: {added:?}");
+    assert!(added.windows(2).all(|pair| 2 * pair[1] <= 5 * pair[0]), "the added literals: {added:?}");
+}

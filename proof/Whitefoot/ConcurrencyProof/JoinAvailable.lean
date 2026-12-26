@@ -612,8 +612,8 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
     intro eq
     rw [eq] at kz
     exact different (kz.trans lw.symm)
-  obtain ⟨_, u, hu, ownU, wu, locU⟩ := ac.resolve_left oldA
-  obtain ⟨_, v, hv, ownV, wv, locV⟩ := dc.resolve_left oldD
+  obtain ⟨_, u, hu, ownU, wu, locU⟩ := (ac.ofWrite aw).resolve_left oldA
+  obtain ⟨_, v, hv, ownV, wv, locV⟩ := (dc.ofWrite dw).resolve_left oldD
   rw [ko, ks] at hu locU
   rw [lo, ls] at hv locV
   obtain ⟨sep, valid, ok, back⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
@@ -705,8 +705,8 @@ theorem writesApart (facts : MemberFacts c env J V den T m) (launch : b.Occurs c
     intro eq
     rw [eq] at kz
     exact different (kz.trans lw.symm)
-  obtain ⟨_, fa, hu, ownU, wu, locU⟩ := ac.resolve_left oldA
-  obtain ⟨_, fb, hv, ownV, wv, locV⟩ := dc.resolve_left oldD
+  obtain ⟨_, fa, hu, ownU, wu, locU⟩ := (ac.ofWrite aw).resolve_left oldA
+  obtain ⟨_, fb, hv, ownV, wv, locV⟩ := (dc.ofWrite dw).resolve_left oldD
   rw [ko, ks] at hu locU
   rw [lo, ls] at hv locV
   obtain ⟨sep, valid, ok, back⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
@@ -1739,11 +1739,11 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
       apply defined _ ((targets.2 cl hc).2 a ha).2.1
       rw [atTarget ha]
       exact agree
-  · intro cl hc keyed
+  · intro cl hc
     obtain ⟨_, paused⟩ := wait.paused
     have current : m.strand? b.starter.id = some st := paused.id.symm ▸ wait.current
     have typed := (lawful facts wait.launch cl hc).2.2 m st ids ⟨facts.reached, .refl _⟩
-      current yframes yreach wait.waiting keyed
+      current yframes yreach wait.waiting
     cases family : cl.family with
     | op => exact typed
     | mark v =>

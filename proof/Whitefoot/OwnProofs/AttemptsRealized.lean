@@ -214,7 +214,7 @@ before its own, so the entry of an attempted write is the same whether the
 accesses given are those made so far or all of the completed row's. -/
 
 section
-variable {Ty : Type} {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {before : Nat → Option Store} {part rest : List Access}
+variable {Ty : Type} {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {before : Nat → Option Store} {part rest : List Access}
 
 theorem found_prefix {i : Nat} (h : i < part.length) :
     foundAt before (part ++ rest) i = foundAt before part i := by
@@ -225,9 +225,9 @@ theorem leaf_prefix (l : Leaf Ty) (n : Nat) (h : n + (leafAccesses kw c st l).le
   cases l with
   | lit v => rfl
   | use p m =>
-    have pos : 0 < (leafAccesses kw c st (.use p m)).length := by cases m <;> simp [leafAccesses]
+    have pos := leaf_pos kw c st p m
     simp only [leafValue]
-    exact found_prefix (by omega)
+    rw [found_prefix (by omega)]
 
 theorem leaves_prefix : ∀ (ls : List (Leaf Ty)) (n : Nat),
     n + (ls.flatMap (leafAccesses kw c st)).length ≤ part.length →
@@ -239,7 +239,7 @@ theorem leaves_prefix : ∀ (ls : List (Leaf Ty)) (n : Nat),
     rw [leaf_prefix l n (by omega), leaves_prefix ls _ (by omega)]
 
 /-- The accesses that take an argument. -/
-def argAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
+def argAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
   | .own l => leafAccesses kw c st l
   | .ref p => resolveAccesses kw c st p
 
@@ -669,7 +669,7 @@ theorem entry_index {w : Written Ty} {rest : List (SAccess Ty)} (all : ∀ sa �
     simp only [writeEntryAt, no, Bool.false_eq_true, ↓reduceIte] at h
     exact entry_index all xs ws (fun y hy => quiet y (List.mem_cons_of_mem _ hy)) h
 
-variable [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {before : Nat → Option Store} {accs : List Access}
+variable [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {before : Nat → Option Store} {accs : List Access}
 
 /-- The event a node's entry is of, and where. -/
 theorem write_event {w : Written Ty} : ∀ (es : List (Ev Ty)) (k n m : Nat) (st : AState Ty),

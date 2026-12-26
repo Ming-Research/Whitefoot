@@ -1,0 +1,28 @@
+struct Wide {
+  runa: Array<u8, 512>;
+  runb: Array<u8, 512>;
+  runc: Array<u8, 512>;
+  rund: Array<u8, 512>;
+  rune: Array<u8, 512>;
+  runf: Array<u8, 512>;
+  rung: Array<u8, 512>;
+  runh: Array<u8, 512>;
+  last: u64;
+}
+
+fn need(a: Wide, b: Wide) -> r: unit pure contract {
+  requires a.last == b.last;
+} {
+  return unit;
+}
+
+fn probe(a: Wide, b: Wide) -> r: unit pure {
+  if a.last == b.last {
+    need(a: a, b: b);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

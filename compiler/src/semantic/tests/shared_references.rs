@@ -12,7 +12,7 @@ const PUT: &str = "fn put(first: &u64, second: &u64) -> result: unit writes(firs
 
 /// The structs of a descent through one of two fields at each level, down to
 /// `leaf`.
-pub(super) fn field_types(levels: usize, leaf: &str) -> String {
+pub(crate) fn field_types(levels: usize, leaf: &str) -> String {
     (1..=levels)
         .map(|level| {
             let below = if level == 1 {
@@ -26,7 +26,7 @@ pub(super) fn field_types(levels: usize, leaf: &str) -> String {
 }
 
 /// The references `name` takes at each level of that descent.
-pub(super) fn field_steps(levels: usize, name: &str) -> String {
+pub(crate) fn field_steps(levels: usize, name: &str) -> String {
     (0..levels)
         .rev()
         .map(|level| {

@@ -298,7 +298,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     // [DIAG-1] fixes this order: complete unit-wide FN-8 admission precedes
     // declaration inventory, and only complete inventory permits lexical
     // resolution.
-    if let Some(issue) = check_clause_blocks(topology, &scopes)? {
+    if let Some(issue) = check_clause_blocks(topology, &scopes, syntax.classified_bundle().source_bundle().rule_set())? {
         return Err(BuildStop::Issue(Box::new(issue)));
     }
     // [GRAM-2]'s whole-unit heap-declaration position rule. The parser is
@@ -307,10 +307,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     if let Some(issue) = check_heap_declaration(
         topology,
         &scopes,
-        syntax
-            .classified_bundle()
-            .source_bundle()
-            .is_module_program(),
+        syntax.classified_bundle().source_bundle(),
     )? {
         return Err(BuildStop::Issue(Box::new(issue)));
     }
@@ -535,6 +532,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
         let declaration_index = DeclarationIndex::build(&declarations);
         let modules = ModuleView {
             modules: bundle.modules(),
+            rules: bundle.rule_set(),
         };
         // [MOD-7] an interface declaration and its definition are one
         // function; [MOD-4] every alias target resolves before inventory, so
@@ -565,7 +563,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
             &declaration_by_role,
             &prelude.builtins,
             &alias_issues,
-            bundle.modules(),
+            &modules,
         )? {
             return Err(BuildStop::Issue(Box::new(issue)));
         }
@@ -578,13 +576,18 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
             &uses,
         )?;
         if let Some(issue) = unresolved {
-            return Err(BuildStop::Issue(Box::new(set_target_attribution(
-                topology,
-                &scopes,
-                &roles,
-                &bare_set_targets,
-                issue,
-            )?)));
+            // The draft leaves the lookup of a `set` target's base to
+            // [TYPE-5], at the use.
+            let issue = match modules.rules {
+                crate::RuleSet::Active => {
+                    set_target_attribution(topology, &scopes, &roles, &bare_set_targets, issue)?
+                }
+                crate::RuleSet::Draft => {
+                    let issue = function_binding_attribution(topology, &scopes, &roles, issue)?;
+                    invariant_read_attribution(topology, &roles, issue)
+                }
+            };
+            return Err(BuildStop::Issue(Box::new(issue)));
         }
         if let Some(issue) = resolve_route_variants(
             topology,
@@ -971,7 +974,101 @@ fn set_target_attribution(
             ),
             spelling,
         },
+        unformed: None,
     })
+}
+
+/// The draft's [FN-3] condition 1 is reported at the use itself: the complete
+/// function argument or binding entry whose function's lookup fails, written
+/// generic arguments included, and not at the function's name alone.
+fn function_binding_attribution(
+    topology: &FinalizedTopology,
+    scopes: &ScopeBuild,
+    roles: &[ClassifiedRole],
+    issue: ResolutionIssue,
+) -> Result<ResolutionIssue, ResolutionCompilerFailure> {
+    if issue.rule != super::ResolutionRule::Fn3 {
+        return Ok(issue);
+    }
+    let Some(mut node) = roles
+        .iter()
+        .find(|role| {
+            matches!(
+                role.kind,
+                RawRoleKind::LexicalUse(LexicalUseRole::FunctionBinding)
+            ) && role.origin == issue.origin
+        })
+        .map(|role| role.owner)
+    else {
+        return Ok(issue);
+    };
+    loop {
+        let record = topology
+            .node(node)
+            .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?;
+        if !matches!(
+            record.production,
+            Production::FunctionArg | Production::FnBind
+        ) {
+            node = record
+                .parent
+                .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?;
+            continue;
+        }
+        let FinalizedExtent::Source { source, start, end } = record.extent else {
+            return Err(ResolutionCompilerFailure::InvalidCanonicalTree);
+        };
+        let coordinate = crate::SyntaxCoordinate::new(source, start, end);
+        return Ok(ResolutionIssue {
+            origin: SourceOrigin {
+                node: scopes.path(node)?.clone(),
+                coordinate,
+                extent: coordinate,
+                role_ordinal: 0,
+                subtoken_ordinal: 0,
+            },
+            ..issue
+        });
+    }
+}
+
+/// The draft's [REL-5] condition 1 judges the lookup of the root of an
+/// invariant's read, wherever in the relation the read stands, and names the
+/// invariant's place; a step's formation is its certificate's [PRF-1].
+fn invariant_read_attribution(
+    topology: &FinalizedTopology,
+    roles: &[ClassifiedRole],
+    issue: ResolutionIssue,
+) -> ResolutionIssue {
+    let Some(role) = roles.iter().find(|role| {
+        role.origin == issue.origin
+            && matches!(
+                role.kind,
+                RawRoleKind::LexicalUse(LexicalUseRole::PlaceBase | LexicalUseRole::InvariantValue)
+            )
+    }) else {
+        return issue;
+    };
+    let mut at = Some(role.owner);
+    while let Some(record) = at.and_then(|node| topology.node(node)) {
+        match record.production {
+            Production::ProofUse => {
+                return ResolutionIssue { rule: super::ResolutionRule::Prf1, ..issue };
+            }
+            Production::HeaderInvariant | Production::InvariantStmt | Production::TypeInvariant => {
+                return ResolutionIssue {
+                    rule: super::ResolutionRule::Rel5,
+                    unformed: Some(crate::semantic::Unformed {
+                        place: crate::semantic::Unformed::place(record.production),
+                        condition: 1,
+                    }),
+                    ..issue
+                };
+            }
+            _ => at = record.parent,
+        }
+    }
+    issue
 }
 
 #[allow(clippy::too_many_arguments)]

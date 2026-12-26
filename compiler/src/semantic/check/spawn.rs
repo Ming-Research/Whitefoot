@@ -511,19 +511,16 @@ impl DeclarationInventory<'_> {
                 Production::ProofUse => {
                     let range = self
                         .tree
-                        .first_child_with(current, Production::UsePremise)?
-                        .map(|premise| self.tree.first_child_with(premise, Production::AtomList))
-                        .transpose()?
-                        .flatten()
+                        .first_child_with(self.tree.step_premise(current)?, Production::AtomList)?
                         .is_some();
                     return Ok(Some(if range {
-                        SemanticRule::Range4
+                        self.cited(SemanticRule::Range4, SemanticRule::Prf2)
                     } else {
                         SemanticRule::Prf1
                     }));
                 }
                 Production::RangeClause => return Ok(Some(SemanticRule::Range1)),
-                Production::ApartClause => return Ok(Some(SemanticRule::Range5)),
+                Production::ApartClause => return Ok(Some(self.cited(SemanticRule::Range5, SemanticRule::Par3))),
                 Production::HeaderInvariant | Production::InvariantStmt => {
                     return Ok(Some(SemanticRule::Inv1));
                 }

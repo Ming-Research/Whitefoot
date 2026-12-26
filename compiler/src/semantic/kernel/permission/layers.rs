@@ -30,6 +30,11 @@
 //! Those inside one permission are judged together, and each half of them apart
 //! where that fails. One inside no permission is judged before the crossing
 //! pairs inside its own statements, which then are inside a permission too.
+//!
+//! What lowering asks beside the permissions is answered last, of all that
+//! stay (`answers`).
+
+mod answers;
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
@@ -45,6 +50,7 @@ use super::{Apart, Overlapping, Permissions, Read, Resting, Verdict, apart};
 use crate::NodePath;
 use crate::ir::IrRegionId;
 use crate::semantic::model::CheckedLoopId;
+use crate::semantic::overlap::storage::CalleeBoundary;
 
 /// A counted loop, by its region and its id.
 type CountedLoop = (IrRegionId, CheckedLoopId);
@@ -190,8 +196,9 @@ impl<'a, 'f> Layers<'a, 'f> {
         self.loops.push(None);
     }
 
-    /// Judges what is left and gives `permissions` the verdicts and the runs.
-    pub(super) fn judge(mut self, summaries: &mut Summaries<'_, '_>, permissions: &mut Permissions) {
+    /// Judges what is left and gives `permissions` the verdicts, the runs and
+    /// what lowering asks of them, with the callees' boundaries `rows`.
+    pub(super) fn judge(mut self, rows: &[CalleeBoundary], summaries: &mut Summaries<'_, '_>, permissions: &mut Permissions) {
         self.items
             .sort_by_key(|item| (item.region().0, matches!(item.kind, Kind::Loop(..))));
         // A walk that fails here fails again below, where it is reported.
@@ -220,6 +227,7 @@ impl<'a, 'f> Layers<'a, 'f> {
         let failed = self.level(None, false, summaries).and_then(|()| self.outermost_crossing(summaries)).err();
         if failed.is_some() {
             self.granted.clear();
+            self.crossed.clear();
         }
         for item in &self.items {
             let (judged, verdict) = match item.kind {
@@ -245,6 +253,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             }
         }
         permissions.runs.sort_by(|left, right| left[0].components().cmp(right[0].components()));
+        self.answer(rows, summaries, permissions);
     }
 
     /// Whether the members to be judged alone hold the function's instructions

@@ -16,6 +16,7 @@ driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by
 driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_access_list_covers_the_old_checkers_footprints	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::the_table_lowering_reads_is_the_same_from_either_checker	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::apart_certificates_keep_their_verdict	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus	-	checks every conformance case with the new checker's recordings

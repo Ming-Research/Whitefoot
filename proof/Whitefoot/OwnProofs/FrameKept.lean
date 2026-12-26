@@ -109,7 +109,7 @@ theorem passed_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
 
 /-- A location rooted at a statement's state selects through a reference the
 statement's binding holds. -/
-theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List Place} {base : Option Place}
+theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List Place} {base : Option RunBase}
     {x : String} {r : Root} (resolved : Joins.Resolved l) (holds : locHolds tc val s act l ts base = true)
     (root : l.root = .state x) (sel : ExitHistory.Selects ts base r) :
     ∃ q ks, s.root? (.binding act x) = some (.ref q ks) := by
@@ -122,9 +122,9 @@ theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List
     rw [empty] at atRoot
     rcases sel with ⟨q, hq, _⟩ | ⟨q, hq, _⟩
     · obtain ⟨p, hp, _⟩ := atRoot.1 q hq
-      exact ov_mem_none hp
+      exact ov_cell_none hp
     · rcases atRoot.2 q hq with ⟨p, hp, _⟩ | ⟨es, eq⟩
-      · exact ov_mem_none hp
+      · exact ov_cell_none hp
       · cases eq
   simp only [rootSel] at found
   split at found

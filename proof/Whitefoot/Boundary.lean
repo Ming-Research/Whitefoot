@@ -35,11 +35,16 @@ inductive Cat where
   deriving DecidableEq, Repr
 
 /-- One row entry: its category, the reference parameter its path is rooted
-at, and the steps below that root. -/
+at, and the steps below that root. A measure step names the descriptor word
+that supports the measure [EFF-1, OP-15], so an entry that writes the page count
+`pages.len` ends at the step of the length, as one that writes `len` does.
+`pageCount` tells the two apart where the spelling or the measure written
+matters; every comparison of places reads the steps alone. -/
 structure Entry where
   cat : Cat
   root : String
   steps : List RStep
+  pageCount : Bool := false
   deriving DecidableEq, Repr
 
 /-- An effect row, its entries in written order; `[]` is `pure`. -/

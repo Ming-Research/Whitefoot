@@ -127,6 +127,25 @@ def writesThrough (held : String) : Source :=
 #guard sitesOf overlapCaseParams (writesThrough "u64") == [{ fn := "main", first := [2], count := 2 }]
 #guard sitesOf overlapCaseParams (writesThrough "Shared<u64>") == []
 
+/-! ## A call whose callee has a requirement is no member -/
+
+/-- The case with a contract of these clauses on `store`. -/
+def contracted (clauses : List String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes (overlapCaseLines.flatMap fun l =>
+    if l == "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {" then
+      ["fn store(slot: &u64, value: u64) -> result: unit writes(slot) contract {"] ++ clauses ++ ["} {"]
+    else [l]))))
+
+-- Every source below makes the case's accesses, so only the requirement of
+-- the callee, which the stand-in does not prove, refuses the overlap; a
+-- postcondition is no obligation of the call [PAR-1, CALL-6].
+#guard [(["  ensures slot^ == value;"], true),
+    (["  requires value <= 9_u64;"], false),
+    (["  requires value <= 9_u64;", "  ensures slot^ == value;"], false)].all fun (clauses, free) =>
+  (callViews (contracted clauses)).map (·.map fun (x, ok) => (x.accesses, ok)) ==
+      some (caseViews.map fun (accesses, _) => (accesses, free)) &&
+    sitesOf overlapCaseParams (contracted clauses) == if free then overlapCaseSites else []
+
 /-! ## A site forced onto a control gives another result -/
 
 /-- A control's code with the run of its two calls forced into a site, which
@@ -134,12 +153,15 @@ the judgment refuses. -/
 def forced (src : Source) : SiteCode :=
   ⟨{ source := src, params := overlapCaseParams }, overlapCaseSites⟩
 
-/-- The machine a control's source executed in order ends at. -/
-def controlEnd (src : Source) : Option (Machine SourcePt) :=
+/-- The machine a source executed in order ends at within `n` steps. -/
+def controlEndWithin (n : Nat) (src : Source) : Option (Machine SourcePt) :=
   let c : SourceCodeK := { source := src, params := overlapCaseParams }
-  match runFrom c ({} : Env) 40 (Machine.start c) with
+  match runFrom c ({} : Env) n (Machine.start c) with
   | .ended _ m => some m
   | _ => none
+
+/-- The machine a control's source executed in order ends at. -/
+def controlEnd (src : Source) : Option (Machine SourcePt) := controlEndWithin 40 src
 
 /-- Whether every interleaving of a control's forced site under `env`, with
 every order open, ends within 20 steps alike the control's source in order
@@ -208,5 +230,53 @@ def endedByHost7 (m : Machine SourcePt) : Bool :=
     m.store.get? overlapCaseRight == some (.owned (.int 64 false 5))) 20
   (Machine.start overlapCaseCode)
 #guard !anyWithin overlapCaseCode overlapTaken.unordered (·.endedByHost) 20 (Machine.start overlapCaseCode)
+
+/-! ## A site whose members do not follow each other -/
+
+/-- Two adjacent calls, the second of which reads a started call's result, so
+that the join stands between them [WAIT-3]. -/
+def joinedBetween : Source :=
+  readSource (.node "program" (judgedItems (linesBytes [
+    "fn give_back(x: u64) -> result: u64 pure waits {",
+    "  return x;",
+    "}",
+    "",
+    "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {",
+    "  set slot^ = value;",
+    "  return unit;",
+    "}",
+    "",
+    "fn main() -> status: std::process::ExitStatus pure waits {",
+    "  let left = 0_u64;",
+    "  let right = 0_u64;",
+    "  let x = spawn give_back(x: 7_u64);",
+    "  store(slot: &left, value: 1_u64);",
+    "  store(slot: &right, value: x);",
+    "  return std::process::exit_status(code: 0_u8);",
+    "}"])))
+
+/-- The source's code with the two calls supplied as a site. -/
+def joinedSite : SiteCode :=
+  ⟨{ source := joinedBetween, params := overlapCaseParams }, [{ fn := "main", first := [3], count := 2 }]⟩
+
+/-- The stops of a run in order, and where it stands. -/
+def stopped (c : SiteCode) : Option (List (StrandId × Stop) × List (List SourcePt)) :=
+  match Kernel.run c {} 2000 with
+  | .stopped stops m => some (stops, m.strands.map fun st => st.frames.map (·.point))
+  | _ => none
+
+-- The judgment derives no such site, and the source runs to its end. The
+-- supplied one does not launch: the machine would go from the first member to
+-- the second and never join the started call between them.
+#guard sitesOf overlapCaseParams joinedBetween == []
+#guard (controlEndWithin 2000 joinedBetween).isSome
+#guard match Code.rowAt joinedSite { fn := "main", pos := [3] } ([], 0) with
+  | .outside why => why == "a member that the next does not directly follow"
+  | _ => false
+#guard match stopped joinedSite with
+  | some (stops, points) => points.contains [{ fn := "main", pos := [3] }] && stops.any fun
+      | ([], .stuck why) => why == "a member that the next does not directly follow"
+      | _ => false
+  | none => false
 
 end OverlapCaseProbe

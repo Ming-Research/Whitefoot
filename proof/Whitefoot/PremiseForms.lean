@@ -58,8 +58,10 @@ structure SitesOf (Q : Type) where
   place : StrandId → Nat → Nat → Q → Option Place
 
 /-- Which concrete place each place of a view stands for, as `Denotes`
-reads it: the one `place` gives. -/
-def SitesOf.denotes (S : SitesOf Q) : Denotes Q := fun o n k q x => S.place o n k q = some x
+reads it: the one `place` gives. The forms read no position words, so what
+they decide covered is covered by a place. -/
+def SitesOf.denotes (S : SitesOf Q) : Denotes Q := fun o n =>
+  { place := fun k q x => S.place o n k q = some x, words := fun _ _ _ => False }
 
 /-! ## The effect cover -/
 
@@ -69,9 +71,10 @@ def pathCoversB (S : SitesOf Q) (k : MemberKey) (u : FootAccess Q) (p : Place) :
   | none => true
   | some q => (S.place k.origin k.site k.index q).any (·.covers p)
 
-/-- `AccessCovered` decided: the access is of the member's own storage, or no
-member of its site owns the root and the member's view has a non-private
-access that covers it, a write for a write. -/
+/-- `AccessCovered` decided where the view's places have no words
+(`SitesOf.denotes`): the access is of the member's own storage, or no member
+of its site owns the root and the member's view has a non-private access
+whose place covers it, a write for a write. -/
 def accessCoveredB (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
   ownRootB y a.place.root ||
     (m.members.all fun (z, l) =>

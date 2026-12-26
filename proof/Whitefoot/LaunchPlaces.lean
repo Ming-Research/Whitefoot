@@ -9,7 +9,8 @@ file gives the one reading the composition uses (`launchDenotes`): the view's
 place is resolved at the point the site is launched from, by the state OWN-7's
 judgment reads there, and selects its machine places in the store of the
 launching machine, a last `next` or `last` standing for what the call may
-reach (`Loc.duringCall`) [PAR-1, WIN-2]. `ContextPremises` states with it
+reach (`Loc.duringCall`) [PAR-1, WIN-2], and selected entries of a map for
+the map's numbers too, where their length is (`Sel.reach`) [REF-4]. `ContextPremises` states with it
 both that each access of a member is covered and that what the judges separate
 is apart.
 
@@ -23,6 +24,9 @@ conditions on a reader and the executions of its code:
 - `WidenedApartHolds`: where two places of different roots are separated by
   the state's answer that they are apart, that answer is true of the paths
   `Loc.duringCall` gives too.
+
+`launchWordsApart` proves from the same and `WritesSpareWords` that no place
+one member writes overlaps a word another finds its places through.
 
 That two places of different roots are apart is itself a statement of
 non-overlap, whose ground is the function's effect row and what every caller
@@ -81,9 +85,10 @@ structure Stands (l : Loc T) : Prop where
   held : l.heldAt (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) = true
   target : l.targetHeld (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) = true
 
-/-- A location selects machine place `x` in the launch's store. -/
+/-- A location selects machine place `x` in the launch's store, or `x` holds
+the map's numbers beside the entries it selects (`Sel.reach`). -/
 def Selects (l : Loc T) (x : Place) : Prop :=
-  ∃ sel, l.select (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) = some sel ∧ x ∈ sel.places
+  ∃ sel, l.select (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) = some sel ∧ x ∈ sel.reach
 
 /-- A question of the state is true in the launch's store. -/
 def Holds (q : Query T) : Prop :=
@@ -93,12 +98,30 @@ end LaunchReading
 
 /-- What place `q` of a view stands for, for member `k`, at machine `m₀`,
 whose frame `f` launches the site: the machine places the location `q` names
-at the launch's point selects in `m₀`'s store, with a last `next` as `free`
+at the launch's point selects in `m₀`'s store (`Selects`), with a last `next` as `free`
 and a last `last` as `filled` (`Loc.duringCall`), where the member lists `q`
-and the location stands there. -/
-def launchDenotes (r : LaunchReading P Q T) : Machine P → Frame P → Nat → Q → Place → Prop :=
-  fun m₀ f k q x => (r.views f.point).Lists k q ∧
-    ∃ l, r.loc f.point q = some l ∧ r.Stands m₀ f l.duringCall ∧ r.Selects m₀ f l.duringCall x
+and the location stands there. Its words are those of `Loc.positionReads`, of
+a location that selects something there. -/
+def launchDenotes (r : LaunchReading P Q T) : Machine P → Frame P → PlaceReading Q := fun m₀ f =>
+  { place := fun k q x => (r.views f.point).Lists k q ∧
+      ∃ l, r.loc f.point q = some l ∧ r.Stands m₀ f l.duringCall ∧ r.Selects m₀ f l.duringCall x
+    words := fun k q w => (r.views f.point).Lists k q ∧
+      ∃ l, r.loc f.point q = some l ∧ r.Stands m₀ f l.duringCall ∧
+        (∃ sel, l.duringCall.select (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) = some sel) ∧
+        ∃ wl ∈ l.duringCall.positionReads (r.states f.point).tc, r.Selects m₀ f wl w }
+
+/-- No place the view of the site `f` launches writes is a word that a place
+of the view is found through, or lies under one: a program writes no `head`,
+`cap` or boundary, for a path through a measure is read only, whether its
+steps show the measure or a reference parameter names it [TYPE-2, EFF-1]. It
+asks this of the places and not of the steps, since a parameter's root does
+not show what its caller passed. A write over the whole storage is another
+matter: the judgment refuses it beside a read below the storage
+(`launchWordsApart`). -/
+def WritesSpareWordsAt (r : LaunchReading P Q T) (m₀ : Machine P) (f : Frame P) : Prop :=
+  ∀ k k' p q w y, (launchDenotes r m₀ f).words k p w → launchDenotes r m₀ f k' q y →
+    (∃ v ∈ ((r.views f.point).member k').accesses, v.own = false ∧ v.place = some q ∧ v.use.writes = true) →
+    w.covers y = false
 
 /-- Two members of the view at `pt` access places that name `l` and `l'`
 there, and the judges separate the two places. -/
@@ -113,8 +136,7 @@ def SeparatesAt (J : Judges Q) (r : LaunchReading P Q T) (pt : P) : Prop :=
 
 /-- `SeparatesAt` at each point a source's code launches a site from. -/
 def SeparatesAsOwn7 (c : SiteCode) (J : Judges Q) (r : LaunchReading SourcePt Q T) : Prop :=
-  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none → pt.phase ≠ memberReturnPhase →
-    SeparatesAt J r pt
+  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none → SeparatesAt J r pt
 
 /-- What the state at a launch says is true at the launching machine `m₀`.
 
@@ -160,6 +182,10 @@ only: it takes nothing of another machine of the execution, and not that the
 execution's later steps have no race. -/
 def LaunchFactsHold (J : Judges Q) (r : LaunchReading P Q T) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → LaunchFactsHoldAt J r m₀ f
+
+/-- `WritesSpareWordsAt` at each launching machine. -/
+def WritesSpareWords (r : LaunchReading P Q T) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → WritesSpareWordsAt r m₀ f
 
 /-- `WidenedApartHoldsAt` at each launching machine. -/
 def WidenedApartHolds (J : Judges Q) (r : LaunchReading P Q T) : Prop :=

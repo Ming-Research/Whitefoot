@@ -152,25 +152,36 @@ theorem settle_pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bo
 
 /-! ## What a shorter anchor still selects -/
 
-def Under (o : Option Sel) (q : Place) : Prop := ∃ p ∈ ovPlaces o, p.covers q = true
+def Under (o : Option Sel) (q : Place) : Prop := ∃ p, ovCell o p ∧ p.covers q = true
 
-def UnderBase (o : Option Sel) (q : Place) : Prop := Under o q ∨ ∃ es, o = some (.elems q es)
+def UnderBase (o : Option Sel) (q : RunBase) : Prop := Under o q ∨ ∃ es, o = some (.elems q es)
 
-def Encloses (o : Option Sel) (ts : List Place) (base : Option Place) : Prop :=
+def Encloses (o : Option Sel) (ts : List Place) (base : Option RunBase) : Prop :=
   (∀ q ∈ ts, Under o q) ∧ ∀ q, base = some q → UnderBase o q
+
+/-- A place under a selection lies under one it reaches. -/
+theorem Under.reach {o : Option Sel} {q : Place} (h : Under o q) :
+    ∃ p ∈ ovReach o, p.covers q = true := by
+  obtain ⟨a, ha, cov⟩ := h
+  obtain ⟨p, hp, le⟩ := ov_cell_reach ha
+  exact ⟨p, hp, ov_covers_trans le cov⟩
+
+theorem Under.of_mem {o : Option Sel} {p q : Place} (h : p ∈ ovPlaces o)
+    (cov : p.covers q = true) : Under o q := ⟨p, .inl h, cov⟩
 
 def Resolved (l : Loc Ty) : Prop := ∀ s ∈ l.known.steps, s ≠ .deref
 
 section
 variable {tc : TypeCells Ty} {v : Valuation} {st : Store} {act : ActId}
-  {a : RPlace Ty} {ts : List Place} {base : Option Place}
+  {a : RPlace Ty} {ts : List Place} {base : Option RunBase}
 
 omit [DecidableEq Ty] in
 theorem under_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : Bool} {q : Place} :
     concretizesB tc v st act (.cover a t s crossed) q = true ↔ Under (concretize tc v st act a) q := by
-  unfold concretizesB Under
-  rw [List.any_eq_true]
-  cases concretize tc v st act a <;> rfl
+  show (concretize tc v st act a).any (fun x => x.holds q) = true ↔ Under (concretize tc v st act a) q
+  cases concretize tc v st act a with
+  | none => exact ⟨fun h => by simp at h, fun ⟨_, h, _⟩ => absurd h ov_cell_none⟩
+  | some x => exact ov_holds_iff
 
 omit [DecidableEq Ty] in
 theorem cover_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : Bool} :
@@ -199,13 +210,13 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
       | one q =>
         simp [locSelects, h, Sel.matchesCapture] at hs
         obtain ⟨rfl, rfl⟩ := hs
-        exact ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, fun _ e => by cases e⟩
+        exact ⟨fun x hx => .of_mem hx (ov_covers_refl x), fun _ e => by cases e⟩
       | elems b es =>
         simp [locSelects, h] at hs
         have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2
         have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es)
           (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
-        refine ⟨fun x hx => ⟨x, hprefix.places_subset hx, ov_covers_refl x⟩, ?_⟩
+        refine ⟨fun x hx => .of_mem (hprefix.places_subset hx) (ov_covers_refl x), ?_⟩
         intro q hq
         rw [hb] at hq
         cases hq
@@ -214,12 +225,12 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
 theorem under_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Place}
     (h : Under (ovStep tc v st o s) q) : Under o q := by
   obtain ⟨x, hx, hxq⟩ := h
-  obtain ⟨y, hy, hyx⟩ := ov_step_covers o s (.inl hs) x hx
+  obtain ⟨y, hy, hyx⟩ := ov_step_cell hs hx
   exact ⟨y, hy, ov_covers_trans hyx hxq⟩
 
 /-- A new range starts at a selected place. A subrange retains its base
 even if it selects no elements. -/
-theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Place}
+theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : RunBase}
     (h : UnderBase (ovStep tc v st o s) q) : UnderBase o q := by
   rcases h with h | ⟨xs, e⟩
   · exact .inl (under_step hs h)
@@ -230,11 +241,11 @@ theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Place
     cases sel with
     | one p =>
       rcases ov_one_shape (tc := tc) (val := v) (st := st) p s hs with
-        h | ⟨_, _, h⟩ | ⟨_, h, _⟩ <;> rw [h] at e <;> cases e
-      exact .inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩
+        h | ⟨_, _, h⟩ | ⟨_, _, h, _⟩ <;> rw [h] at e <;> cases e
+      exact .inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _))
     | elems p ps =>
       rcases ov_elems_shape (tc := tc) (val := v) (st := st) p ps s hs with
-        h | ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> rw [h] at e <;> cases e
+        h | ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> rw [h] at e <;> cases e
       exact .inr ⟨_, rfl⟩
 
 theorem enclose_prefix (ss : List (StepR Ty)) (o : Option Sel)
@@ -288,7 +299,7 @@ def StableAt (t : Nat × String) (P : Loc Ty → Prop) : Prop :=
 def Stable (P : Loc Ty → Prop) : Prop := ∀ {t}, StableAt t P
 
 theorem stable_holds (tc : TypeCells Ty) (v : Valuation) (st : Store) (act : ActId)
-    (ts : List Place) (base : Option Place) :
+    (ts : List Place) (base : Option RunBase) :
     Stable (fun l => Resolved l ∧ locHolds tc v st act l ts base = true) := by
   intro t l p _ h hr hp _
   have hd := h.1
@@ -789,7 +800,7 @@ theorem Good.window (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty) (k
   exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Good.call (ha : Good allow a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
-    (d : Option String) : Good allow (callStep c a args ws d).1 := by
+    (d : List String) : Good allow (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : Good allow z.1 := by
@@ -803,11 +814,9 @@ theorem Good.call (ha : Good allow a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : 
   | mk s rs =>
     have hw : Good allow (ws.foldl (writeEffect c) s) :=
       fold_inv (Good allow) (show Good allow s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (Good allow) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply Good.bind
-      apply Good.write
-      exact fold_inv (Good allow) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (Good allow) (fold_inv (Good allow) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem Good.pop (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     Good allow (popStep c a p x).1 := by
@@ -947,7 +956,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
@@ -955,7 +964,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
   | swap => simp only [evStep]; split <;> first | exact ha | exact ((ha.write _ _).write _ _).withBoundWrites _
   | read | test | storeRef | branch | transfer | join => exact ha
   | start _ args _ => exact ha.leaves c args
-  | joinOne => exact (ha.write _ _).bind _
+  | joinOne | input => exact (ha.write _ _).bind _
   | handle => exact (ha.write _ _).bind _
   | atomicBegin x hp gd =>
     simp only [evStep]
@@ -1001,7 +1010,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     apply fold_inv (Good allow) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
   | scopeExit => exact (ha.invalidate _ _ _).exit _
@@ -2110,7 +2119,7 @@ omit [DecidableEq Ty] in
 identities valued as the location's symbols at their positions
 (`headerVal`). -/
 theorem locHolds_atHeader {tc : TypeCells Ty} {v : Valuation} {st : Store} {act : ActId} (h : Nat) (g : String)
-    (l : Loc Ty) (ts : List Place) (base : Option Place) :
+    (l : Loc Ty) (ts : List Place) (base : Option RunBase) :
     locHolds tc (headerVal h g l.known v) st act (l.atHeader h g) ts base = locHolds tc v st act l ts base := by
   have hag := headerVal_agrees h g l.known v 0 [] l.known.steps rfl rfl
   have hb : (l.atHeader h g).boundedAt tc (headerVal h g l.known v) st act = l.boundedAt tc v st act := by

@@ -111,7 +111,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // makes the element exist at the return; the residual spells the entry
         // image and the repair names which value is meant.
         name: "bounds-of-an-entry-image-place-refuted.wf",
-        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i == rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
@@ -130,7 +130,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  residual: i < entry(rows)^.len\n  disposition: Refuted\n",
             "\n  mechanical_fix: `i < entry(rows)^.len` is false at the `return` on line 8, which selects this postcondition, with `rows^.len` at its function-entry value: index within the storage, or change the statements or requirements that fix the index\n",
         ],
-        repaired: &[br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+        repaired: &[br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
@@ -150,7 +150,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // image's length: the repair asks for the bound at entry, which a
         // requirement gives, or a test made before the body changes it.
         name: "bounds-of-an-entry-image-place-unproved.wf",
-        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
 } {
@@ -173,7 +173,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  mechanical_fix: add `requires i < rows^.len;` to the `contract` of `grow_claim`, which each caller then establishes, or establish it with `rows^.len` at its function-entry value before the `return` on line 8 and every other `return` that selects this postcondition, which a test made after the body changes it does not\n",
         ],
         repaired: &[
-            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
@@ -187,7 +187,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
 } {
@@ -258,7 +258,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }
 
-fn claim(rows: &Slots<Slots<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+fn claim(rows: &Slots<Slots<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
   requires 0_u64 < rows^.len;
   requires rows^.len < rows^.cap;
@@ -285,7 +285,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }
 
-fn claim(rows: &Slots<Slots<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+fn claim(rows: &Slots<Slots<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
   requires 0_u64 < rows^.len;
   requires rows^.len < rows^.cap;

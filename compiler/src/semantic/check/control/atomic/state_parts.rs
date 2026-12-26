@@ -228,7 +228,7 @@ fn states_invariants(
             ..
         } => {
             !invariants.is_empty()
-                || loops.get(id).is_some_and(|range| !range.invariants.is_empty())
+                || loops.get(id).is_some_and(|range| !range.invariants.is_empty() || !range.moved.is_empty())
                 || states_invariants(body, loops)
         }
         CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {

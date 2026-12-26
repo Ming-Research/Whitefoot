@@ -585,7 +585,7 @@ theorem launch_open (occ : b.Occurs c env n) : b.before.ended = none ∧ b.start
       obtain ⟨rfl, rfl⟩ := List.cons.inj (frames.symm.trans frames')
       rw [row] at row'
       cases row'
-      rcases how with ⟨_, _, _, eq⟩ | ⟨_, _, _, eq⟩ <;> cases eq
+      rcases how with ⟨_, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
 
 /-- The interval from a launch to a machine of the execution with the
 strands of its last one. -/

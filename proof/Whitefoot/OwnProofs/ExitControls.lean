@@ -67,6 +67,9 @@ def ControlEdge (nodeOf : NodeMap P Ty) (fn : Nat) (node : Node Ty) : Control P 
   | .share _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .atomicBegin _ _ n => EdgeTo nodeOf fn node n ∧ ∃ x h gd, node.evs.getLast? = some (Ev.atomicBegin x h gd)
   | .atomicEnd n => EdgeTo nodeOf fn node n ∧ ∃ x, node.evs.getLast? = some (Ev.atomicEnd x)
+  | .input _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
+  | .host _ _ _ _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
+  | .endExecution .. => LastPlain node
   | _ => False
 
 omit [DecidableEq Ty] in
@@ -84,11 +87,23 @@ theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     (typed : ∀ f k, node.evs.getLast? = some (.transfer f k) → f = fn)
     (h : controlMatches cx fn prog nodeOf val st0 node.evs store act ctl = true) :
     ControlEdge nodeOf fn node ctl := by
+  have h0 := h
   unfold controlMatches at h
   generalize nodeReleases cx st0 node.evs = r at h
   obtain ⟨rels, ends⟩ := r
   simp only [hnd, Option.map_some, Option.getD_some] at h
   cases ctl
+  case input dest n =>
+    obtain ⟨_, _, hl, _, next⟩ := controlMatches_input h0
+    exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'), next.at_node hnd⟩
+  case host name args waits dest writes n =>
+    obtain ⟨next, last⟩ := controlMatches_host h0
+    refine ⟨?_, next.at_node hnd⟩
+    rcases last with ⟨_, _, _, _, hl, _⟩ | ⟨_, _, _, _, hl, _⟩
+    all_goals exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
+  case endExecution name args status dest =>
+    obtain ⟨_, _, _, _, hl, _⟩ := controlMatches_end h0
+    exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
   case goto n =>
     show LastPlain node ∧
       ((∃ f k, node.evs.getLast? = some (Ev.transfer f k) ∧ nodeOf n = some (fn, 0)) ∨

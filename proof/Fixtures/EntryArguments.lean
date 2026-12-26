@@ -47,7 +47,7 @@ def object (t : T) (n : Nat) (v : Owned) : StartObject := ⟨.shared, n, v, rele
 
 /-- `main(x: u8)` returns the status `x`. -/
 def readsNumber : Lowered :=
-  { prog := [{ params := [("x", "u8", .own)], nodes := [nd [.ret (some (.agg false 0 [bare (B "x")])) none] []] }] }
+  { prog := [{ params := [("x", "u8", .own)], nodes := [nd [.ret [.agg false 0 [bare (B "x")]] none] []] }] }
 
 def number (n : Nat) : EntryStart := { args := [("x", .owned (.int 8 false n))] }
 
@@ -65,7 +65,7 @@ def writesThrough : Lowered :=
       nodes := [
         nd [.init "y" (.leaf (bare (via "r")))] [1],
         nd [.assign (via "r") (.leaf (lit (.int 8 false 9)))] [2],
-        nd [.ret (some (.agg false 0 [bare (B "y")])) none] []] }] }
+        nd [.ret [.agg false 0 [bare (B "y")]] none] []] }] }
 
 def oneByte : EntryStart := { args := passes "r" (lent "k"), caller := [("k", .int 8 false 4)] }
 
@@ -303,8 +303,8 @@ example : ¬ StartFormed cells readsState.prog[0]? (oneState "u64" (u 5)) := by
   exact absurd fits (by decide +kernel)
 
 theorem unitState_formed : (oneState "u64" .unit).Formed := formed_of_check (by decide +kernel)
--- The same where both types are primitive, so that the shape fits.
-#guard fitsTy cells "u64" .unit
+-- The same where both types are primitive.
+#guard !fitsTy cells "u64" .unit
 example : ¬ StartFormed cells releasesHandle.prog[0]? (oneState "u64" .unit) := by
   intro ⟨_, _, _, objectTy, typed, _⟩
   obtain ⟨v, mem, arg⟩ := typed.args _ rfl "h" "Shared" List.mem_cons_self
@@ -354,8 +354,8 @@ def ringAt (head : Owned) : Owned :=
 def oneRing (head : Owned) : EntryStart := { args := [("r", .owned (ringAt head))] }
 
 #guard exitOf (ran readsRing (oneRing (u 0))) == some 0
--- A head that is no `u64` fits the ring's shape and stops the machine.
-#guard fitsTy cells "Ring<u64>" (ringAt (.int 8 false 0))
+-- A head that is no `u64` is no value of the ring and stops the machine.
+#guard !fitsTy cells "Ring<u64>" (ringAt (.int 8 false 0))
 #guard (ran readsRing (oneRing (.int 8 false 0))).ended.isNone
 theorem narrowHead_formed : (oneRing (.int 8 false 0)).Formed := formed_of_check (by decide +kernel)
 example : ¬ StartFormed cells readsRing.prog[0]? (oneRing (.int 8 false 0)) := by
@@ -371,7 +371,7 @@ example : ¬ StartFormed cells readsRing.prog[0]? (oneRing (.int 8 false 0)) := 
 def passesStatus : Lowered :=
   { prog := [
       { params := [("s", "Status", .own)],
-        nodes := [nd [.call 1 [.own (bare (B "s"))] [] none false] [1], nd [retStatus 0] []] },
+        nodes := [nd [.call 1 [.own (bare (B "s"))] [] [] false] [1], nd [retStatus 0] []] },
       { params := [("t", "Status", .own)], nodes := [nd [retUnit] []] }] }
 
 def oneStatus (heap : Bool) : EntryStart := { args := [("s", .owned (.agg heap 0 (.full (.int 8 false 3) .nil)))] }
@@ -448,7 +448,7 @@ def mapCells : TypeCells T :=
 /-- A map of the given capacity that holds a handle at key 3. -/
 def handleMap (cap : Owned) : Owned :=
   .agg true 0 (.full .unit (.full cap (.full .unit
-    (.full (.keyed (.cell 3 (.full aHandle .nil) .nil)) .nil))))
+    (.full (.keyed (.cell 3 (.full aHandle .nil) (.nil false))) (.full (.keyed (.nil true)) .nil)))))
 
 #guard judged mapCells .shared "u64" "Map" (handleMap (u 8))
 #guard !judged mapCells .shared "u8" "Map" (handleMap (u 8))
@@ -523,6 +523,14 @@ theorem mixed_ref {x : String} {t : T}
   · exact h
   · cases h
 
+/-- Object 0 of `mixedStart` starts with the state type every pair listed
+names. -/
+theorem mixed_started {l : List (ObjId × T)}
+    (all : l.all (fun p => decide (p = (([], 0), "u64"))) = true) {o : ObjId} {u : T} (mem : (o, u) ∈ l) :
+    StartedAs (P := Pt) (⟨mixed, mixedStart, mixedStart_formed⟩ : Started Lowered) startTypes o u := by
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (of_decide_eq_true (List.all_eq_true.mp all _ mem))
+  exact ⟨0, _, rfl, rfl, rfl⟩
+
 /-- What part L4 asks of an entry's start is met by one that passes a
 reference, a number and a handle. -/
 theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
@@ -550,6 +558,23 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
       cases get
       exact ⟨rfl, "u64", rfl, by decide +kernel, rfl⟩
     | i + 1, get => simp at get
+  heldByCaller := by
+    intro x t v type mem o u held
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    obtain rfl : "u8" = t := Option.some.inj type
+    exact mixed_started (by decide +kernel) held
+  heldByObjects := by
+    intro i t x type get o v held
+    have get : [object "u64" 1 (u 5)][i]? = some x := get
+    match i, type, get with
+    | 0, type, get =>
+      cases get
+      obtain rfl : "u64" = t := Option.some.inj type
+      exact mixed_started (by decide +kernel) held
+    | i + 1, _, get => simp at get
+  heldByArgs := by
+    intro o u held
+    exact mixed_started (l := handlesPassed cells mixed.prog 0 mixedStart.args) (by decide +kernel) held
   args := by
     intro b body
     obtain rfl := Option.some.inj body
@@ -604,6 +629,18 @@ example : ¬ Realized mixed wrongType wrongType_formed := by
   have eq : v = .agg false 0 .nil := by simpa using here
   subst eq
   exact absurd fits (by decide +kernel)
+
+-- A handle whose type names another state type than its object's: `Shared`
+-- names a `u64`, and the object starts as a `u8`.
+def otherState : EntryStart := { mixedStart with objects := [object "u8" 1 (.int 8 false 5)] }
+theorem otherState_formed : otherState.Formed := formed_of_check (by decide +kernel)
+example : ¬ EntryRealized (P := Pt) (⟨mixed, otherState, otherState_formed⟩ : Started Lowered) cells mixed.prog
+    { startTypes with object := fun i => if i == 0 then some "u8" else none } := by
+  intro h
+  have passed : (([], 0), "u64") ∈ handlesPassed cells mixed.prog 0 otherState.args := by decide +kernel
+  obtain ⟨i, _, _, _, type⟩ := h.heldByArgs _ _ passed
+  have type : (if i == 0 then some "u8" else none) = some "u64" := type
+  split at type <;> simp at type
 
 -- An object that is not a shared one.
 def frozenObject : EntryStart := { mixedStart with objects := [{ object "u64" 1 (u 5) with kind := .frozen }] }

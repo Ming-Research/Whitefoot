@@ -13,6 +13,11 @@ The draft judges two accesses disjoint under the facts before the first member a
 - replaced: judging both accesses only in the state before the first member, in the draft, was on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
 - rejected: an agent proposed using the branch conditions only for loops that carry `apart`; the overseer rejected it for the owner, because the same loop would be proved with `apart` and not run in parallel without it, two judgments of one thing.
 
+### decision recorded-facts-are-promised-where-no-members-overlap
+The draft promises that a fact recorded at a point holds at every arrival there of an execution that overlaps no members, and says nothing of the facts in an execution that overlaps some.
+- replaced: the promise about every execution, in the draft, was on main; the owner changed it, because a member may arrive before an earlier one has written what its fact says, and this is the smallest change and adds no exception.
+- rejected: an agent proposed keeping the promise for every execution and saying of an overlapped member that only the facts before the group and its own hold at its arrival; the owner rejected it, because it adds a special case to the rule and a second state, with its own proof, for members.
+
 ### decision nested-layers-share-no-earlier-fact
 Overlapped layers that lie in one another rest on no fact an earlier member of any of them establishes, and where two cannot both overlap the outer one does.
 - rejected: an agent proposed keeping the inner layer's permission in such a conflict; the owner rejected it, because the outer loop would then not run in parallel, and the inner work would be handed out again in each of its iterations.

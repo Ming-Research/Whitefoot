@@ -31,7 +31,7 @@ theorem start_binding (outside : passedRefsOutside s act = true) {r : SRoot} {z 
     (start : rootSel s act r = some z) (root : selRoot z = .binding act x) : r = .binding x := by
   have ok : RootOK act r (selRoot z) := by
     cases z with
-    | one q => exact ov_root_ok outside r q (by rw [start]; simp [ovPlaces, Sel.places])
+    | one q => exact ov_root_ok outside r q (by rw [start]; exact ov_reach_one.mpr rfl)
     | elems b es => exact RowComparison.root_base outside r start
   rw [root] at ok
   cases r with
@@ -76,7 +76,7 @@ theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.dec
     · obtain ⟨q0, hq0⟩ := some_target hw
       obtain ⟨z, start, roots⟩ := known_start (fun bad => resolved _ bad rfl)
         (fun _ hz => start_rooted wf hz) holds hq0
-      have away : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → (Place.binding act x).covers q = false := by
+      have away : ∀ q, (q ∈ w.targets ∨ w.held.basePlace = some q) → (Place.binding act x).covers q = false := by
         intro q hq
         cases under : (Place.binding act x).covers q with
         | false => rfl

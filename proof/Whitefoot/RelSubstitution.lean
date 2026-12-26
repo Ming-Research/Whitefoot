@@ -4,8 +4,8 @@ import Whitefoot.RelFrames
 /-!
 # The substitution theorems of part L7
 
-Proofs of `InstanceIsSubstitution` and `OwedInstancesHold`
-(`RelStatements.lean`). The core is a simulation between two frames: when
+Proofs of `InstanceIsSubstitution`, `OwedInstancesHold` and
+`FormalBindingRefines` (`RelStatements.lean`). The core is a simulation between two frames: when
 each name a term contains reads in the first frame as its image reads in the
 second, the term and its image have one type and one value, and their reads
 are read alike by every later step and every relation (`sim_of`,
@@ -4667,5 +4667,28 @@ theorem owedInstancesHold : OwedInstancesHold := by
   refine ⟨fun σ D st k clauses f hD hder hm => owed_point D st k f hD hm 0 clauses hder, ?_⟩
   intro σ D st c args caller callee ctx hmeas hparams hform hD hder hmod hargs
   exact call_holds hmeas hparams hform hD hder hmod hargs
+
+open RelSubst in
+/-- A binding judged as one call refines (`FormalBindingRefines`): each state
+describes every frame its call has, so what is derived there holds in it. -/
+theorem formalBindingRefines : FormalBindingRefines := by
+  intro σ D before after formal actual unwritten hD hcall hexit hbefore hafter g hg
+  refine ⟨fun r hr => ?_, fun f hf e he hv => ?_⟩
+  · have hr' : r.substMany (actual.params.zip (formal.params.map Term.name)) ∈
+        actual.requires.map (·.substMany (actual.params.zip (formal.params.map Term.name))) :=
+      List.mem_map.2 ⟨r, hr, rfl⟩
+    obtain ⟨i, hi⟩ := mem_zipIdx _ 0 _ hr'
+    have hmem : Obligation.holds .requirement i
+        (r.substMany (actual.params.zip (formal.params.map Term.name))) none ∈
+        owedAtCall actual (formal.params.map Term.name) :=
+      List.mem_map.2 ⟨(r.substMany (actual.params.zip (formal.params.map Term.name)), i), hi, rfl⟩
+    exact hD before _ g (hcall _ hmem) (hbefore g hg)
+  · obtain ⟨i, hi⟩ := mem_zipIdx formal.ensures 0 e he
+    have hmem : ((e.atResult formal.result).2,
+        owedFrom .postcondition i [(e.atResult formal.result).1]) ∈ (bindingOwed formal actual).2 :=
+      List.mem_map.2 ⟨(e, i), hi, rfl⟩
+    exact owed_point D (after (e.atResult formal.result).2) .postcondition f hD
+      (hafter _ g f hg hf hv) i [(e.atResult formal.result).1] (hexit _ hmem) _
+      (List.mem_singleton.2 rfl)
 
 end Kernel
