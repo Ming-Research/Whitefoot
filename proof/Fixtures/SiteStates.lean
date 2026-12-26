@@ -75,4 +75,61 @@ def boundInBody : Source :=
   IO.println s!"refused: {refused}"
   unless problems.isEmpty do throw <| IO.userError (" | ".intercalate problems)
 
+/-! ## What the branches of an input state
+
+The relation `e != c`, asked by an invariant one statement after the joins of
+the two values, so that both joins are in its problem. DER-1 probes a join's
+choice, and what a case says is what the facts under that input state. -/
+
+def branchParams (src : Source) : SourceStateParams (siteStateSetting src) :=
+  { siteStateParams src with
+    localInvariant := fun f q => (stmtAt f.body q).bind fun s =>
+      if s.stmt.prod == "invariant_stmt" then RelRead.localInvariant s.stmt else none }
+
+/-- `x` takes its value from one of two branches on `at_ < 10`. -/
+def chosen (x at_ : String) (first second : List String) : List String :=
+  [s!"  let {x} = 0_u64;", s!"  if {at_} < 10_u64 \{"] ++ first ++ ["  } else {"] ++ second ++ ["  }"]
+
+/-- How many invariants of the program that gives `e` and `c` their values by
+`body` are owed, and how many of them the derivation refuses. -/
+def refusedOf (body : List String) : Nat × Nat :=
+  let src := programOf (["fn same(k: u64) -> result: u64 pure contract {", "  ensures result == k;", "} {", "  return k;", "}",
+    "fn pair(i: u64, j: u64, w: u64) -> result: unit pure contract {", "  requires i < j;", "  requires j <= 20_u64;",
+    "  requires w <= 20_u64;", "} {"] ++ body ++ ["  let gap = 0_u64;", "  invariant told: e != c;", "  return unit;", "}"])
+  match src.fn? "pair" with
+  | none => (0, 0)
+  | some f =>
+    let c := settledFn secondCaseParams (branchParams src) src (stepBound f) f
+    let code : SrcCode (siteStateSetting src) :=
+      { table := c.table, nexts := c.nexts, order := topo c.table, arrivals := c.arrivals, joins := c.joins,
+        predecessors := c.preds, opened := c.opened, starts := c.starts, objects := c.objects,
+        entryReads := c.entryReads, exits := c.exits, unsettled := if c.settled then [] else [f.name] }
+    let owed := code.table.filter fun x => match x.2 with
+      | .invariant .. => true
+      | _ => false
+    (owed.length, (invariantRejections code (siteDerives src)).length)
+
+def bySum (x at_ : String) : List String := [s!"    let m = {at_} + 0_u64;", s!"    set {x} = m;"]
+def byCall (x at_ : String) : List String := [s!"    let m = same(k: {at_});", s!"    set {x} = m;"]
+def evens : List String := ["  let e = i * 2_u64;"]
+
+#eval show IO Unit from do
+  let derived : List (String × List String) := [
+    ("both by a branch's sum", chosen "e" "i" ["    set e = i;"] (bySum "e" "i") ++ chosen "c" "j" ["    set c = j;"] (bySum "c" "j")),
+    ("both by what a call ensures",
+      chosen "e" "i" ["    set e = i;"] (byCall "e" "i") ++ chosen "c" "j" ["    set c = j;"] (byCall "c" "j")),
+    ("one branch", chosen "e" "i" ["    set e = i;"] (bySum "e" "i") ++ ["  let c = j;"]),
+    ("a branch inside a branch", chosen "e" "i" ["    set e = i;"]
+      (["    if w < 5_u64 {", "      set e = i;", "    } else {"] ++ bySum "e" "i" ++ ["    }"]) ++ ["  let c = j;"]),
+    ("1 or 3 against an even value", evens ++ chosen "c" "j" ["    set c = 1_u64;"] ["    set c = 3_u64;"])]
+  let refused : List (String × List String) := [
+    ("one branch off by one", chosen "e" "i" ["    set e = i;"] ["    let m = i + 1_u64;", "    set e = m;"] ++ ["  let c = j;"]),
+    ("two branches off by one", chosen "e" "i" ["    set e = i;"] ["    let m = i + 1_u64;", "    set e = m;"] ++
+      chosen "c" "j" ["    set c = j;"] (bySum "c" "j")),
+    ("1 or 4 against an even value", evens ++ chosen "c" "j" ["    set c = 1_u64;"] ["    set c = 4_u64;"])]
+  let problems := (derived.map fun x => (x, (1, 0))).append (refused.map fun x => (x, (1, 1))) |>.filterMap fun ((what, body), listed) =>
+    let got := refusedOf body
+    if got == listed then none else some s!"{what}: owed and refused {got}"
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
 end SiteStates
