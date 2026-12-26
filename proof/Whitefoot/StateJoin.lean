@@ -248,6 +248,14 @@ def measureAt? (st : State σ) (ver : String) (p : SPath) (m : String) : Option 
           | _ => false
     | _ => false).map (·.name)
 
+/-- The value a state names that is the length of the run the reference held by
+a version refers to, where it names one. -/
+def extentOf? (st : State σ) (ver : String) : Option String :=
+  (st.nodes.find? fun n =>
+    match n.kind with
+    | .val (.extent y) => st.valueOf ver == some y && σ.sameTy n.ty (σ.int 64 false)
+    | _ => false).map (·.name)
+
 /-- Whether a state holds, with no condition, a fact of a value's type that
 names a value: the state read it on every path to its point. -/
 def readPlain (st : State σ) (x : String) : Bool :=
@@ -514,7 +522,7 @@ def margin (bs : List Bounded) (recorded : Lin → Option Int) (f : Form) : Opti
           if c > 0 then { terms := [(.name b.v, 1), (.name x, -1)] } else { terms := [(.name x, 1), (.name b.v, -1)] }
         acc.bind fun m => (recorded moved).map (m + ·)) (some 0)
 
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 -- spec STATE-4 6139c70a70b99e3d
 -- spec STATE-4 ec5f0bdf18f4547e
 -- spec STATE-2 2217806ccd090fbe
@@ -661,6 +669,29 @@ def bindingPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining :
     else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
   else acc
 
+/-- The length of a joined run reference at the end of each remaining input
+that names it and holds its type's facts with no condition. -/
+def lengthEnds {σ : StateSetting} (remaining : List (Nat × State σ)) (r : String) : List (Nat × String) :=
+  remaining.filterMap fun (i, s) =>
+    ((s.rootVer r).bind s.extentOf?).bind fun y => if s.readPlain y then some (i, y) else none
+
+/-- The length of a joined run reference as a bounded place, where some
+remaining input names it: the length of the joined reference where every
+remaining input has a value for it, else its value at the fork among those
+that give no state form. -/
+def lengthPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
+    (acc : JoinPlaced σ) : JoinPlaced σ :=
+  if remaining.any fun q => ((q.2.rootVer r).bind q.2.extentOf?).isSome then
+    let x0 := (fork.rootVer r).bind fork.extentOf?
+    if (lengthEnds remaining r).length == remaining.length then
+      let name := acc.1.unused (joinedVer j r ++ " value")
+      let st := acc.1.readInto name r []
+      let length := st.unused (name ++ ".len")
+      let st := st.addValue length (.extent (st.canon name)) (σ.int 64 false)
+      (st, acc.2.1 ++ [({ x0, v := st.canon length, ends := lengthEnds remaining r } : Bounded)], acc.2.2)
+    else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
+  else acc
+
 /-- Each measure some remaining input reads of a read of a root's version of
 a type, with the path of that read, of those a join bounds. -/
 def measuredPlaces {σ : StateSetting} (remaining : List (Nat × State σ)) (r : String) (ty : σ.Ty) :
@@ -690,17 +721,17 @@ def measurePlace {σ : StateSetting} (j : String) (fork : State σ) (remaining :
     (st, acc.2.1 ++ [({ x0, v := st.canon measured, ends := measureEnds remaining r pm.1 pm.2 } : Bounded)], acc.2.2)
   else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
 
-/-- The bounded places of one joined root: its binding, and each measure of
-a read of its version. -/
+/-- The bounded places of one joined root: its binding, the length of the run
+it refers to, and each measure of a read of its version. -/
 def joinPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ))
     (acc : JoinPlaced σ) (rv : String × String) : JoinPlaced σ :=
   match acc.1.tyOf rv.2 with
   | some ty =>
     (measuredPlaces remaining rv.1 ty).foldl (measurePlace j fork remaining rv.1)
-      (bindingPlace j fork remaining acc rv.1 ty)
+      (lengthPlace j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty))
   | none => acc
 
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 /-- The places the join bounds, with their joined values: each binding whose
 value is an integer or a truth value and whose remaining inputs pass
 different versions, and each measure that some remaining input reads of the
@@ -714,13 +745,15 @@ gives no state form, the rule recording no bound of that place. A joined
 value's type facts enter with no condition, so it must have a content at
 each arrival [STATE-2's type row]: the input taken gives it one where that
 input read the place on every path, and nothing gives one where it did not,
-a consumed binding or a part the arrival does not have. -/
+a consumed binding or a part the arrival does not have. The length of a run
+reference is one of the measures; its value is of a kind of its own here
+(`SVal.extent`), so it has a stage of its own (`lengthPlace`). -/
 def joinPlaces {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ))
     (joined : List (String × String)) (st : State σ) : JoinPlaced σ :=
   joined.foldl (joinPlace j fork remaining) (st, [], [])
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 -- spec STATE-4 ec5f0bdf18f4547e
 /-- The state at a join `j` before it bounds the parts of its joined values
 (`join`), from the state where its inputs fork and each input's
@@ -816,7 +849,7 @@ def partAt? (st : State σ) (ver : String) : PartKey → Option String
   | (p, some m) => st.measureAt? ver p m
 
 /-- Whether a value is made by a join: a read of a joined version, or a
-measure of one. -/
+measure or the run length of one. -/
 def joinMade (st : State σ) (x : String) : Bool :=
   let read := fun y =>
     match st.node? y with
@@ -828,6 +861,7 @@ def joinMade (st : State σ) (x : String) : Bool :=
   read x ||
     match st.node? x with
     | some ⟨_, .val (.measure y _), _⟩ => read y
+    | some ⟨_, .val (.extent y), _⟩ => read y
     | _ => false
 
 -- spec STATE-4 b7bbd941d7e6f331
@@ -1084,7 +1118,7 @@ def verBounds (σ : StateSetting) (fork : State σ) (remaining : List (Nat × St
 def addPart {σ : StateSetting} (ver : String) (st : State σ) (b : (PartForm × Int) × Nat) : State σ :=
   st.addRead s!"{ver} parts {b.2}" [] (.rel (.cmp .le b.1.1.F.toTerm (.lit 128 true b.1.2))) .join b.1.1.route
 
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 -- spec STATE-4 6139c70a70b99e3d
 /-- The state with the bounds of the parts of one joined version, a payload's
 under the variant that has it. Where there are none the parts are not
@@ -1096,7 +1130,7 @@ def verParts (σ : StateSetting) (fork : State σ) (remaining : List (Nat × Sta
     (verPlaced remaining st ver).1
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 /-- The state at a join `j`, any point other than a loop header that two or
 more edges reach: the joined versions and values with their bounds
 (`joinWhole`), and then the bounds of the parts of the joined values. -/

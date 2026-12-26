@@ -64,8 +64,8 @@ pub(crate) fn read(
 /// relation makes, each from the point `at` gives it: what [`read`] gives of
 /// a program's read. `value` gives what a read names. `routed` is the result a
 /// route restricts, by its ordinal, with its value and the variant the route
-/// names: a read of it is one only where the value holds the variant, and
-/// states its bound there.
+/// names. A read below a payload, that one or one its steps enter, states its
+/// bound where the value holds the innermost variant.
 pub(crate) fn relation_reads(
     state: &mut State<'_>,
     reads: &[Read],
@@ -99,9 +99,25 @@ pub(crate) fn relation_reads(
         };
         let mut below = Vec::new();
         super::contracts::read_reads(read, &mut below);
-        let guard = routed
-            .filter(|(ordinal, ..)| below.iter().any(|part| part.root == Root::Result(*ordinal)))
-            .map(|(_, result, variant)| (result, variant));
+        let entered = below.iter().find_map(|part| {
+            let last = part.steps.iter().rposition(|step| matches!(step, ReadStep::Payload { .. }))?;
+            Some((part, last))
+        });
+        let guard = match entered {
+            Some((part, last)) => {
+                let holder = Read {
+                    steps: part.steps[..last].to_vec(),
+                    ..part.clone()
+                };
+                let (Some(holder), ReadStep::Payload { variant, .. }) = (value(state, &holder)?, &part.steps[last]) else {
+                    continue;
+                };
+                Some((holder, *variant))
+            }
+            None => routed
+                .filter(|(ordinal, ..)| below.iter().any(|part| part.root == Root::Result(*ordinal)))
+                .map(|(_, result, variant)| (result, variant)),
+        };
         let point = at(read);
         if state.first_bounded(point, measured, bound, guard) {
             let fact = at_most(measured, bound);

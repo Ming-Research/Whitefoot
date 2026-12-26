@@ -271,3 +271,45 @@ them. R-own proves both and keeps every count (arm R-own). On the final
 code, R-own included, the corpus gives every obligation the outcome main's
 compiler gives (run 47994800947, above); the corpus test and the tripwire
 test run in the full check before the merge.
+
+## Which forms a measure's bound gives
+
+Measurements of 2026-12-25 for #2036, which asked whether the bound a
+measure's cell states (`len <= cap`) gives a join its forms [STATE-4]. The
+chains are written in `item_2036_measure_choice_work` and
+`item_2036_relation_reads_work` of
+`compiler/src/semantic/tests/kernel_derive/probes.rs` at `d917ff17c`; two of
+them stay there as tests. The counts are the literals handed to the theory
+step, with the shortcuts off.
+
+**Every form but a state form (taken).** Each count is the one before the
+change, `0799a5719` (run 51884346627), then the one after, `d917ff17c` (run
+51884349836). The last column is the largest growth per doubling after it.
+
+| Chain | 8 | 16 | 32 | 64 | Growth |
+| --- | --- | --- | --- | --- | --- |
+| field, one window, read in the arm | 2150, 2798 | 8382, 10246 | 33134, 38966 | 131790, 151702 | 3.89 |
+| field, one window, read before | 2150, 2978 | 8382, 11082 | 33134, 42650 | 131790, 167226 | 3.92 |
+| pair, one window, read in the arm | 1994, 3171 | 7210, 10643 | 27242, 38259 | 105706, 144179 | 3.77 |
+| pair, one window, read before | 1994, 2977 | 7210, 10097 | 27242, 36625 | 105706, 138833 | 3.79 |
+| pair, a window each, read in the arm | 2134, 3379 | 7810, 11891 | 29722, 44275 | 115786, 170483 | 3.85 |
+| pair, a window each, read before | 2134, 3451 | 7810, 12035 | 29722, 44563 | 115786, 171059 | 3.84 |
+| relations, one window | 1217, 1346 | 3993, 4250 | 14153, 14666 | 52905, 53930 | 3.68 |
+| relations, a window each | 2064, 2536 | 7968, 9680 | 31296, 37792 | 124032, 149312 | 3.95 |
+| relations, a chosen window | 3019, 3315 | 11803, 12779 | 46651, 50139 | 185467, 198587 | 3.96 |
+| q-box-steps | 12491, 16560 | 48747, 63840 | 192299, 250560 | 763563, 992640 | 3.96 |
+| q-box-steps, read in the arm | 13343, 17512 | 51863, 67280 | 204167, 263584 | 809831, 1043264 | 3.96 |
+| q-box-reads | 12491, 16560 | 48747, 63840 | 192299, 250560 | 763563, 992640 | 3.96 |
+| q-own-steps | 8053, 8424 | 31725, 32472 | 125917, 127416 | 501693, 504696 | 3.96 |
+| q-own-ladder | 2785, 3144 | 9433, 10160 | 34249, 35712 | 129961, 132896 | 3.72 |
+
+**State forms too.** At `1a773203b` (run 51881933008), before a relation's
+reads were counted, q-box-steps and q-box-reads each took 20590, 120462 and
+889582 literals at 8, 16 and 32: 5.9 and then 7.4 times per doubling, past the
+5 allowed.
+
+**No form at all.** At `e70ba4bb3` (run 51878980879) the work was not
+measured. Of the 102 programs tried, two that were accepted were refused: a
+length and its capacity set into two fields over three joins, where a branch
+chose the window. An invariant in each branch made them accepted again (run
+51880162032).

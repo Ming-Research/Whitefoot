@@ -1801,7 +1801,37 @@ fn routed_reads(k: usize) -> (String, usize) {
     (format!("{PERHAPS}{text}"), goals)
 }
 
+/// `k` calls whose routed postcondition each reads a head, with no join.
+fn separate_reads(k: usize, contract: &str) -> String {
+    let mut probe = Probe::new("", &[]);
+    for i in 1..=k {
+        probe.line(1, &format!("let r{i} = perhaps(n: {i}_u64);"));
+        probe.line(1, &format!("let v{i} = &r{i};"));
+        probe.line(1, &format!("match v{i}^ {{"));
+        probe.line(2, "Some(value: x) => {");
+        probe.goal(3, "x^.head <= 8_u64");
+        probe.line(2, "}");
+        probe.line(2, "None() => {");
+        probe.line(2, "}");
+        probe.line(1, "}");
+    }
+    format!("{contract}{}", probe.finish().0)
+}
+
 #[test]
-fn heads_routed_postconditions_read_grow_the_work_at_most_two_and_a_half_fold_when_they_double() {
-    grows_at_most("routed-reads", routed_reads, PART_LENGTHS, 25);
+fn item_2036_routed_work() {
+    let mut table = String::new();
+    let bare = PERHAPS.replace(" contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n} {", " {");
+    let other = PERHAPS.replace("got.head <= 100_u64", "0_u64 <= n");
+    assert!(bare != PERHAPS && other != PERHAPS);
+    for (name, contract) in [("head", PERHAPS), ("bare", bare.as_str()), ("other", other.as_str())] {
+        for k in [8, 16, 32, 64] {
+            for (shape, source) in [("joined", routed_reads(k).0.replace(PERHAPS, contract)), ("separate", separate_reads(k, contract))] {
+                let walked = judged(&source, Shortcuts::Off);
+                let proved = walked.invariants.iter().filter(|(_, outcome)| *outcome == Outcome::Proved).count();
+                table.push_str(&format!("== {shape} {name} | {k} | {proved} of {} | {:?} | joins {:?}\n", walked.invariants.len(), counts(&walked.work), counts(&walked.joins)));
+            }
+        }
+    }
+    panic!("\n{table}");
 }

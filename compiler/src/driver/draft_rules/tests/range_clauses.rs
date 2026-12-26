@@ -496,6 +496,14 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
             &format!("  match w^ {{\n    One(window: x) => {{\n      invariant last: x^.head <= {most};\n    }}\n    Nothing() => {{\n    }}\n  }}\n"),
         )
     };
+    let element = |most: &str| {
+        chosen(
+            &format!("enum Held {{\n  One(window: Slots<u64, 8>);\n  Nothing();\n}}\n\nfn within(hs: &Array<Held, 1>) -> result: unit pure contract {{\n  requires forall small(k in 0_u64..1_u64) when hs^[0_u64] is One: hs^[0_u64].One.window.len <= {most};\n}} {{\n  return unit;\n}}\n\n"),
+            "Array<Held, 1>",
+            pure,
+            "  within(hs: w);\n",
+        )
+    };
     assert_verdicts(&[
         ("a head", local("Ring<u64, 8>", "w^.head <= 8_u64"), true),
         ("a head, one less", local("Ring<u64, 8>", "w^.head <= 7_u64"), false),
@@ -511,6 +519,8 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
         ("a subscript, one less", subscript("8", "  requires w^.len < 8_u64;\n"), false),
         ("a payload's head", payload("8_u64"), true),
         ("a payload's head, one less", payload("7_u64"), false),
+        ("a length below a payload the clause names", element("8_u64"), true),
+        ("a length below a payload the clause names, one less", element("7_u64"), false),
     ]);
 }
 

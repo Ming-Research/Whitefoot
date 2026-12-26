@@ -19,6 +19,7 @@ use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 
 mod levels;
+mod near;
 mod properties;
 mod reference;
 
