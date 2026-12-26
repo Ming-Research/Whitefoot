@@ -119,14 +119,16 @@ def pastAt (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget)
 
 /-- What is known of a reference that holds `h` and of its target whatever the store holds.
 
-- `proj`: a target taken of another reference has the projection its root has.
+- `proj`: a target has the projection its root has, but for the run a parameter was passed
+  itself.
 - `proper`: no element of a run is the whole that the run is taken of.
 - `apart`, `source`: the elements of the run held, or of the one a part is taken of, lie
   apart.
 - `slots`: the elements of a run lie in slots of the storage the target's path names.
 - `sunk`: so does the one place held, unless it is the place the path names. -/
 structure Fixed (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (h : Held) (ty : σ.Ty) : Prop where
-  proj : tg.capture ≠ .plain → tg.projection = st.projectionOf tg.root
+  proj : ((∃ m, tg.capture = .formal m) ∧ tg.path = [] ∧ (st.projectionOf tg.root).isSome = true) ∨
+    tg.projection = st.projectionOf tg.root
   proper : ∀ b es ks, h = .range b es ks → ∀ e ∈ es, b.toPlace ≠ e
   apart : ∀ b es ks, h = .range b es ks → placesApart es = true
   source : ∀ par way b es ks, tg.capture = .element par way → contentIn (evalAll σ v st) par = some (.range b es ks) →
@@ -139,7 +141,7 @@ structure Fixed (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTa
 theorem Fixed.move {A B : State σ} {u w : SValuation} {tg : RefTarget} {h : Held} {ty : σ.Ty}
     (alike : TargetAlike A B u w tg) (was : Fixed σ A u tg h ty) : Fixed σ B w tg h ty := by
   have past : ∀ q, pastAt σ B w tg q = pastAt σ A u tg q := alike.past_
-  refine ⟨fun ne => (was.proj ne).trans alike.proj.symm, was.proper, was.apart, ?_, ?_, ?_⟩
+  refine ⟨by rw [alike.proj]; exact was.proj, was.proper, was.apart, ?_, ?_, ?_⟩
   · intro par way b es ks hc hg
     rw [(alike.taken par (by rw [hc]; exact List.mem_append_right _ List.mem_cons_self)).1] at hg
     exact was.source par way b es ks hc hg

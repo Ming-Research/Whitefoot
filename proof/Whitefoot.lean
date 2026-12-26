@@ -1420,6 +1420,9 @@ import Whitefoot.DescribeProof.HeldReferences.Put
 import Whitefoot.DescribeProof.HeldReferences.Access
 import Whitefoot.DescribeProof.HeldReferences.Written
 import Whitefoot.DescribeProof.HeldReferences.Opened
+import Whitefoot.DescribeProof.HeldReferences.Resolved
+import Whitefoot.DescribeProof.HeldReferences.Formed
+import Whitefoot.DescribeProof.HeldReferences.Parts
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Took
