@@ -189,7 +189,7 @@ omit [DecidableEq T] in
 theorem stepsDuringCall_take : ∀ (s : List (StepR T)) (n : Nat), Reached (s.take n) ((stepsDuringCall s).take n)
   | [], _ => .inl rfl
   | _ :: _, 0 => .inl rfl
-  | [_], _ + 1 => .inr rfl
+  | [_], _ + 1 => .inr (by simp [stepsDuringCall])
   | _ :: _ :: _, 1 => .inl rfl
   | a :: t :: ss, n + 2 => by
     rcases stepsDuringCall_take (t :: ss) (n + 1) with h | h
@@ -235,10 +235,12 @@ def answersAt (tc : TypeCells T) (pr : Query T → Bool) (val : Valuation) (st :
     (q : Query T) : Bool :=
   if q.isApart then q.holds tc val st act else pr q
 
+omit [DecidableEq T] in
 theorem answersAt_partIndex : partIndex (answersAt tc pr val st act) = partIndex pr := by
   funext base w i
   cases w <;> rfl
 
+omit [DecidableEq T] in
 theorem answersAt_partRange : partRange (answersAt tc pr val st act) = partRange pr := by
   funext base w lo hi
   cases w <;> rfl
@@ -272,11 +274,11 @@ theorem judge_reached {p q p' q' : RPlace T} (rp : p'.root = p.root) (rq : q'.ro
   rw [rp, rq, roots]
   by_cases same : p.root = q.root
   · have eq : (p.root == q.root) = true := beq_iff_eq.mpr same
-    rw [if_pos eq] at h ⊢
+    rw [ite_eq_left eq] at h ⊢
     rw [answersAt_steps]
     exact judgeSteps_reached hp hq h
   · have ne : ¬(p.root == q.root) = true := fun e => same (beq_iff_eq.mp e)
-    rw [if_neg ne] at h ⊢
+    rw [ite_eq_right ne] at h ⊢
     cases sep : rootsApartFor p q with
     | true => rfl
     | false =>
@@ -301,7 +303,9 @@ theorem separatedBefore_reached {a q a' q' : RPlace T} (ra : a'.root = a.root) (
   rw [ha.length, hq.length] at apart
   simp only [separatedBefore, Bool.and_eq_true, beq_iff_eq] at h ⊢
   rw [ha.length, hq.length, ra, rq, ha.deref, hq.deref]
-  exact ⟨h.1, judge_reached ra rq (ha.take _) (hq.take _) h.2 apart⟩
+  exact ⟨h.1, judge_reached (p := a.take (min a.steps.length q.steps.length))
+    (q := q.take (min a.steps.length q.steps.length)) (p' := a'.take (min a.steps.length q.steps.length))
+    (q' := q'.take (min a.steps.length q.steps.length)) ra rq (ha.take _) (hq.take _) h.2 apart⟩
 
 /-- OWN-7 for two locations as the calls that name them reach them: where the
 judgment separates the two at a state whose answers are true, what they select
@@ -336,13 +340,14 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
     cases r with
     | path q =>
       show judge tc _ p.duringCall q.duringCall = .disjoint
-      exact judge_reached rfl rfl (.inr rfl) (.inr rfl) hj fun d n a => apart ⟨d, n, a⟩
+      exact judge_reached (p := p) (q := q) rfl rfl (.inr rfl) (.inr rfl) hj fun d n a => apart ⟨d, n, a⟩
     | cover b u s' _ =>
       have sep : separatedBefore tc pr b p = true := by
         by_cases h : separatedBefore tc pr b p = true
         · exact h
         · simp [judgeLoc, h] at hj
-      exact if_pos (separatedBefore_reached (a' := b) (q' := p.duringCall) rfl rfl (.inl rfl) (.inr rfl) sep
+      exact ite_eq_left (separatedBefore_reached (a := b) (q := p) (a' := b) (q' := p.duringCall)
+        rfl rfl (.inl rfl) (.inr rfl) sep
         fun d n a => apart ⟨d, n, a⟩)
   | cover a t s _ =>
     cases r with
@@ -351,7 +356,8 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
         by_cases h : separatedBefore tc pr a q = true
         · exact h
         · simp [judgeLoc, h] at hj
-      exact if_pos (separatedBefore_reached (a' := a) (q' := q.duringCall) rfl rfl (.inl rfl) (.inr rfl) sep
+      exact ite_eq_left (separatedBefore_reached (a := a) (q := q) (a' := a) (q' := q.duringCall)
+        rfl rfl (.inl rfl) (.inr rfl) sep
         fun d n a => apart ⟨d, n, a⟩)
     | cover b u s' _ =>
       by_cases eq : t = u
@@ -364,7 +370,8 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
           by_cases h : separatedBefore tc pr a b = true
           · exact h
           · simp [judgeLoc, eq, h] at hj
-        exact (if_neg ne).trans (if_pos (separatedBefore_reached (a' := a) (q' := b) rfl rfl (.inl rfl) (.inl rfl) sep
+        exact (ite_eq_right ne).trans (ite_eq_left (separatedBefore_reached (a := a) (q := b) (a' := a)
+          (q' := b) rfl rfl (.inl rfl) (.inl rfl) sep
           fun d n a => apart ⟨d, n, a⟩))
 
 end
