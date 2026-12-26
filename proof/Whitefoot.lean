@@ -848,6 +848,7 @@ import Whitefoot.OwnProofs.StateOrigins
 import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StateRuns
 import Whitefoot.OwnProofs.StateHeld
+import Whitefoot.OwnProofs.BegunFrames
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingAbove
@@ -1335,6 +1336,7 @@ import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
+import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
@@ -1342,6 +1344,9 @@ import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.EntryRecords
+import Whitefoot.DescribeProof.HeaderCounters
+import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals

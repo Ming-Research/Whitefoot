@@ -335,9 +335,12 @@ def Act.writes {σ : StateSetting} : Act σ → Bool
   | .write .. | .through .. => true
   | _ => false
 
-/-- Whether an act changes the store: a write, or a binding's coming to exist. -/
+/-- Whether an act changes the store and says what it leaves there: a write of
+a value, a consumption, or a binding's coming to exist. An effect stands for
+whatever a call leaves [EFF-1], and no act of the function's own is one. -/
 def Act.changesStore {σ : StateSetting} : Act σ → Bool
-  | .write .. | .through .. | .declare .. => true
+  | .write _ _ w _ | .through _ _ w _ => decide (w ≠ .effect)
+  | .declare .. => true
   | _ => false
 
 /-- Whether what an act writes has the type of the place it is written at, in
@@ -399,8 +402,8 @@ def KeepsReferences {σ : StateSetting} (st : State σ) (act : ActId) (s t : Sto
   its place's type (`Act.WritesTyped`). Where the arrival's store
   has the references the row's has after that access (`KeepsReferences`), the
   arrival has the validity its records leave (`ValidOn`).
-- `follows`: the versions follow the store after each act that changes it.
-  `FormsTakeActs` owes the same of the acts that do not. -/
+- `follows`: the versions follow the store after each act that changes it
+  (`Act.changesStore`). `FormsTakeActs` owes the same of the acts that do not. -/
 structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   takes : ∀ s f strand, Ready m s f → m.strand? s = some strand →

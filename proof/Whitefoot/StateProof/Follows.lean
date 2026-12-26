@@ -12,7 +12,8 @@ the place `p` changes the store's side at the paths whose places `p` covers and
 at none other (`node_kept`). The root it is attributed to takes the same value
 at the same path of its version (`follow_own`). For another parameter's
 referent these paths are the ones `versionsFollow` admits, since a place the
-written root's reference refers to covers `p` (`follow_other`). So nothing here
+written root's reference refers to covers `p` (`follow_other`). A write at a
+root the state observes no referent at changes none (`Beside`). So nothing here
 asks that the write be apart from what another root reads. A declared binding is
 apart from every referent (`FreshPlacement`).
 -/
@@ -450,10 +451,15 @@ theorem captures_kept {st S : State σ} {u : SValuation} (hw : st.WellFormed = t
   simp only [formals r some_, formal, Option.bind_some, same.content _ known, capture, Option.map_some]
 
 /-- Whether a place is apart from every place the reference parameters were
-given to refer to, whatever the state observes of them. A binding of the
-activation is: what a caller passes lies outside the activation. -/
+given to refer to, whatever the state observes of them. -/
 def OutsideReferents (st : State σ) (a : ArrivalAt σ) (p : Place) : Prop :=
   ∀ r ∈ st.roots, ∀ d, st.formal? r.1 = some d → ∀ c, a.capture d = some c → ∀ e ∈ heldPlaces c, p.overlaps e = false
+
+/-- Whether each root the state observes no referent at is apart from every
+place the reference parameters were given to refer to. A binding of the
+activation is: what a caller passes lies outside the activation. -/
+def Beside (st : State σ) (a : ArrivalAt σ) : Prop :=
+  ∀ r ver, (r, ver) ∈ st.roots → st.formal? r = none → ∀ p, a.place r = some p → OutsideReferents st a p
 
 /-- The versions follow the store after a write under a valuation that covers
 the arrival it leaves, where they did before it. -/
@@ -461,8 +467,16 @@ theorem follows_wrote (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt 
     {ty : σ.Ty} {p0 p : Place} {q : Path} {h : Option Held} (W : Wrote st S a u root old ty p0 p q h)
     (hw : st.WellFormed = true) (hc : CoversUnder σ st a u) (rooted : st.formalsRooted = true)
     (put : a.store.put p h = some a'.store) (attributed : attributedWrite st a root p true = true)
-    (beside : st.formal? root = none → OutsideReferents st a p)
+    (beside : Beside st a)
     (after : CoversUnder σ S a' u) (before : versionsFollow σ st u a = true) : versionsFollow σ S u a' = true := by
+  have under : st.formal? root = none → p0.covers p = true := by
+    intro own
+    have lands := W.lands
+    unfold Lands at lands
+    rw [show st.projectionOf root = none by simp [State.projectionOf, own]] at lands
+    dsimp only at lands
+    rw [lands]
+    exact covers_append p0 q
   have formals : ∀ r, S.formal? r = st.formal? r := formal?_of_eq W.rooted.known W.rooted.names
   have kept := captures_kept hw W.same (fun r _ => formals r) W.keeps
   rw [versionsFollow_eq] at before ⊢
@@ -516,8 +530,8 @@ theorem follows_wrote (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt 
       | none =>
         have cap : a.capture d = some c :=
           (parameters_held hc rooted there formal' d.parameter List.mem_cons_self).2.trans F.parameter
-        have apart := beside target (r, o) there d formal' c cap e' inside
-        rw [overlaps_of_common cov above] at apart
+        have apart := beside root old (mem_of_lookup _ W.rootVer) target p0 W.place (r, o) there d formal' c cap e' inside
+        rw [overlaps_of_common (covers_trans (under target) cov) above] at apart
         cases apart
       | some d0 =>
         have placed := mem_of_lookup _ W.rootVer
@@ -589,7 +603,7 @@ theorem follows_write (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : Co
     (formed : (Act.write root place w ver).formedIn st = true) (known : w ≠ .effect)
     (taken : ActTaken σ st v a a' (.write root place w ver)) (keeps : KeepsInputs st v u)
     (after : CoversUnder σ (st.perform (.write root place w ver)) a' u)
-    (outside : st.formal? root = none → ∀ p, placeUnder σ st v root place = some p → OutsideReferents st a p)
+    (beside : Beside st a)
     (before : versionsFollow σ st v a = true) :
     versionsFollow σ (st.perform (.write root place w ver)) u a' = true := by
   obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, _, _, _⟩ := taken
@@ -601,17 +615,16 @@ theorem follows_write (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : Co
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact formed.2
   obtain ⟨_, _, _, _, W⟩ := write_wrote laws hw hcu formed he hpl hp hg (fun e => absurd e known) hput
-  exact follows_wrote laws W hw hcu rooted hput hattr (fun own => outside own p hp) after (versionsFollow_val he before)
+  exact follows_wrote laws W hw hcu rooted hput hattr beside after (versionsFollow_val he before)
 
 theorem follows_through (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
     (formed : (Act.through ref place w ver).formedIn st = true) (known : w ≠ .effect)
     (taken : ActTaken σ st v a a' (.through ref place w ver)) (keeps : KeepsInputs st v u)
     (after : CoversUnder σ (st.perform (.through ref place w ver)) a' u)
-    (outside : ∀ t ∈ st.targetsOf st.nodes.length ref, st.formal? t.root = none → ∀ p,
-      throughPlace σ st v a.store ref t place = some p → OutsideReferents st a p)
+    (beside : Beside st a)
     (before : versionsFollow σ st v a = true) :
     versionsFollow σ (st.perform (.through ref place w ver)) u a' = true := by
-  obtain ⟨t, p, c, mem, hsel, hone, _, hp, hg, hput, hsame, hattr, _, _, _⟩ := taken
+  obtain ⟨t, p, c, _, hsel, hone, _, hp, hg, hput, hsame, hattr, _, _, _⟩ := taken
   have he := evalAll_kept (wellFormed_iff.1 hw) keeps
   have hpl : u.place = v.place := after.2.1.trans (hsame.2.1.trans hc.2.1.symm)
   have htook : u.took = v.took := after.1.trans (hsame.2.2.1.trans hc.1.symm)
@@ -626,7 +639,7 @@ theorem follows_through (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : 
     exact formed.1.2
   obtain ⟨pre, post, hts, hno⟩ := selected_split hone
   obtain ⟨_, _, _, _, W⟩ := through_wrote hw hcu formed hts hsel hno he hpl hholds hp hg (fun e => absurd e known) hput
-  exact follows_wrote laws W hw hcu rooted hput hattr (fun own => outside t mem own p hp) after
+  exact follows_wrote laws W hw hcu rooted hput hattr beside after
     (versionsFollow_val he before)
 
 /-- A declared binding's place is under no referent, so the store holds at each
