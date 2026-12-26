@@ -215,8 +215,8 @@ theorem ofLife {o : ObjId} {r : Option Place} (ok : endOfLife m y o r = .ok (n, 
               refine first.trans fun old => ?_
               exact KindsAll.emit (more True.intro (more True.intro none_)) (KindsAll.of_trace rfl old)
 
-theorem ofReduce {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
-    (ok : reduceCell m y r acts i c = .ok n) : RefsOpen m n := by
+theorem ofReduce {r : StrandReach} {acts : List ActId} {c : CellPart}
+    (ok : reduceCell m y r acts c = .ok n) : RefsOpen m n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -229,17 +229,13 @@ theorem ofReduce {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
     · cases ok
       exact emit (maps fun _ => True.intro)
 
-theorem ofReduces {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → RefsOpen m n
-  | [], _, _, ok => by
-    cases ok
-    exact same rfl
-  | _ :: cs, m, i, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i b first
-      exact (ofReduce first).trans (ofReduces ok)
-    · cases ok
+theorem ofReduces {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
+    (ok : reduceCells m y r acts i cells = .ok n) : RefsOpen m n :=
+  reduceCells_keeps (R := RefsOpen m) ok
+    (fun _ reads => emit fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact True.intro)
+    (fun _ _ _ _ before first => before.trans (ofReduce first))
 
 theorem ofResults {r : StrandReach} : ∀ {ids : List StrandId} {m : Machine P}, joinResults m y r ids = .ok n →
     (∀ st ∈ m.strands, ∀ h, st.result = some h → h.Plain) → RefsOpen m n

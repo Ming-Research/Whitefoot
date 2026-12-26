@@ -274,6 +274,8 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
             sourceRowOf (R.params src) (R.source src) posInfo g.point g.act ∧
               execRow strand1.reach (sourceRowOf (R.params src) (R.source src) posInfo g.point g.act) made.store [] =
                 .ok store events ctl := by
+          have row : execRow strand1.reach (Code.rowAt (R.code src) g.point g.act) made.store [] =
+              .ok store events ctl := row
           rcases G.row with code | code
           · exact ⟨code, by rw [← code]; exact row⟩
           · rw [code] at row

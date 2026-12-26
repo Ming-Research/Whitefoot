@@ -10,7 +10,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::collections::hash_map::DefaultHasher;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -144,10 +144,43 @@ const WRITTEN_DEPTH: usize = 6;
 
 thread_local! {
     static WRITING: Cell<usize> = const { Cell::new(0) };
+    /// The number of each value written so far, by its address, while a text
+    /// is [`written_whole`].
+    static WHOLE: RefCell<Option<HashMap<usize, usize>>> = const { RefCell::new(None) };
+}
+
+/// The debug form of `value` with nothing left out: a shared value is written
+/// where it is first met, with a number, and by that number wherever it is
+/// met again. Two values with one text are equal, which an identity made of
+/// the text needs [MOD-8].
+pub(crate) fn written_whole(value: &impl fmt::Debug) -> String {
+    let outer = WHOLE.replace(Some(HashMap::new()));
+    let written = format!("{value:?}");
+    WHOLE.set(outer);
+    written
+}
+
+/// The number of the value at `address` in the text being written whole, and
+/// whether it is first met here; `None` in any other text.
+fn numbered(address: usize) -> Option<(usize, bool)> {
+    WHOLE.with_borrow_mut(|whole| {
+        let numbers = whole.as_mut()?;
+        let next = numbers.len();
+        let number = *numbers.entry(address).or_insert(next);
+        Some((number, number == next))
+    })
 }
 
 impl<T: fmt::Debug> fmt::Debug for Shared<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match numbered(self.address()) {
+            Some((number, true)) => {
+                write!(formatter, "shared {number} = ")?;
+                return self.0.value.fmt(formatter);
+            }
+            Some((number, false)) => return write!(formatter, "shared {number}"),
+            None => {}
+        }
         let depth = WRITING.get();
         if depth == WRITTEN_DEPTH {
             return formatter.write_str("..");
@@ -156,5 +189,33 @@ impl<T: fmt::Debug> fmt::Debug for Shared<T> {
         let written = self.0.value.fmt(formatter);
         WRITING.set(depth);
         written
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Shared, written_whole};
+
+    #[derive(Debug, Hash)]
+    struct Link(u32, Vec<Shared<Link>>);
+
+    /// A chain in which each link names the one below it twice.
+    fn chain(links: u32, last: u32) -> Shared<Link> {
+        let mut link = Shared::new(Link(last, Vec::new()));
+        for at in 0..links {
+            link = Shared::new(Link(at, vec![link.clone(), link]));
+        }
+        link
+    }
+
+    /// The debug form stops at a depth, where two chains that differ below it
+    /// read alike; the whole text tells them apart, and grows by the link.
+    #[test]
+    fn a_text_written_whole_differs_wherever_the_value_does() {
+        let (one, other) = (chain(20, 1), chain(20, 2));
+        assert_eq!(format!("{one:?}"), format!("{other:?}"));
+        assert_ne!(written_whole(&one), written_whole(&other));
+        assert_eq!(written_whole(&one), written_whole(&chain(20, 1)));
+        assert!(written_whole(&one).len() < 2_000);
     }
 }

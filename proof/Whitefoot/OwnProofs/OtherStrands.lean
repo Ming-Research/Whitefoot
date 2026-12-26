@@ -943,7 +943,7 @@ private theorem joining_quiet (reach : R.Reached m) (found : m.strand? s = some 
     split at step
     · rename_i m₄ joined
       cases step
-      simp only [reduceCells] at reduced
+      simp only [reduceCells_nil] at reduced
       cases reduced
       have start : Quiet (Readable t other.holding) m (m.emit s (ids.map EvKind.join)) := by
         refine (Quiet.refl (ExitHistory.recording reach)).emit s _ fun k hk => ?_

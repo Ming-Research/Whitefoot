@@ -1562,7 +1562,7 @@ def MemberNeeds (c : C) (env : Env) (n : Machine P) (y : StrandId) (p : Place) :
 /-- The reduction accesses are determined at the launch, before the
 children have done anything. -/
 def TargetsProtected (c : C) (env : Env) (m : Machine P) (y : StrandId) (b : MemberSite P) : Prop :=
-  ∀ cl ∈ b.cells, ∀ a ∈ cl.reductionAccesses b.starter.reach,
+  ∀ x : CellPart, b.Uses c env x → ∀ a ∈ x.reductionAccesses b.starter.reach,
     OutsidePreserves c env b.start m y a.place
 
 /-- The starter waits at this very launch. Each completed child has
@@ -1663,7 +1663,7 @@ def MemberSite.Joining (b : MemberSite P) (u : Machine P) (z : StrandId) (r : St
     parent.reach = b.starter.reach ∧ child.reach.holding = parent.reach.holding ∧
     child.reach.readOnly = parent.reach.readOnly ∧ parent.reach.redirect <:+ child.redirect ∧
     child.redirect <:+ r.redirect ∧
-    ∀ i cl, b.cells[i]? = some cl → (cl.cell, copyPlace (z, 0) i) ∈ child.redirect
+    ∀ i cl, b.cells[i]? = some cl → (cl.places, copyPlace (z, 0) i) ∈ child.redirect
 
 section
 variable {Q : Type} [Code C P]
@@ -1798,7 +1798,8 @@ def MemberOrdinaryPlaces : Prop :=
       (∀ n, MemberPosition c env m y k st start n → MemberSources c env V den start m n y →
         ∀ p, MemberNeeds c env n y p → OrdinaryRoot p.root → OutsideFootprint c env start m y p) ∧
       (∀ b ids n, MemberWaiting c env m y k st b ids n → Reaches c env start b.before →
-        b.Targets V den T → ∀ cl ∈ b.cells, OutsideFootprint c env b.start m y (b.starter.reached cl.cell))
+        b.Targets c env V den T → ∀ x : CellPart, b.Uses c env x →
+          OutsideFootprint c env b.start m y (b.starter.reached x.cell))
 
 /-- #1122. Follow handle reads from ordinary places. For frozen and word
 needs also pass the lifetime fact that makes the position's agreement apply. -/
@@ -1887,7 +1888,7 @@ structure JoinLaunch (b : MemberSite P) (ids : List StrandId) (n after : Machine
       (∃ child, b.start.strand? z = some child ∧ child.id = z ∧ child.frames = [frame] ∧
         child.starter = b.starter.id ∧ child.member = true ∧ child.pending = [] ∧
         child.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
-          (cl.cell, copyPlace (z, 0) i)) ++ b.starter.reach.redirect ∧
+          (cl.places, copyPlace (z, 0) i)) ++ b.starter.reach.redirect ∧
         child.mode = .run ∧ child.completed = false ∧
         child.reach.holding = b.starter.reach.holding ∧ child.reach.readOnly = b.starter.reach.readOnly) ∧
       ∀ name : String, name.startsWith copyPrefix = false →
@@ -1937,23 +1938,30 @@ structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → 
   waiting : st.mode = .joining ids b.cells b.next
   frame : ∃ fs, st.frames = b.frame :: fs
   reach : st.reach = b.starter.reach
-  apart : b.cells.Pairwise fun x z => (st.reached x.cell).overlaps (st.reached z.cell) = false
-  targets : ∀ cl ∈ b.cells,
-    let p := st.reached cl.cell
-    cl.family.Lawful (T cl.cell) ∧ cl.family.Holds (T cl.cell) (m.store.get? p) ∧
+  apart : ∀ x x' : CellPart, b.Uses c env x → b.Uses c env x' → x ≠ x' →
+    (st.reached x.cell).overlaps (st.reached x'.cell) = false
+  targets : ∀ x : CellPart, b.Uses c env x →
+    let p := st.reached x.cell
+    x.family.Lawful (T x.cell) ∧ x.family.Holds (T x.cell) (m.store.get? p) ∧
     PlaceAgrees m.store b.store p ∧
     (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) ∧
-    ∀ a ∈ cl.reductionAccesses st.reach,
+    ∀ a ∈ x.reductionAccesses st.reach,
       a.defined m.store (if a.writes then st.writes else st.reach.holding) = true
   /-- A target that is a map entry receives only entries [PRE-1, PAR-4]. -/
-  entries : ∀ cl ∈ b.cells, cl.family.WritesTaken (m.store.takesAt (st.reached cl.cell)) (T cl.cell)
+  entries : ∀ x : CellPart, b.Uses c env x →
+    x.family.WritesTaken (m.store.takesAt (st.reached x.cell)) (T x.cell)
+  /-- What the join combines are parts some member accumulated into. -/
+  joined : ∀ x ∈ joinedParts m.store (ids.map fun z => (z, 0)) 0 b.cells, b.Uses c env x
+  /-- Every copy still holds the start of a part the join leaves out. -/
+  idle : ∀ x : CellPart, x.In b.cells → x ∉ joinedParts m.store (ids.map fun z => (z, 0)) 0 b.cells →
+    ∀ z ∈ ids, m.store.get? (x.copy (z, 0)) = x.family.initialCopy
   children : ∀ z ∈ ids,
     ∃ (child : Strand P) (key : MemberKey) (u : Machine P), child.completed = true ∧ child.resultTo = none ∧
       (z, key) ∉ b.before.members ∧ MemberPosition c env m z key child b.start u ∧
-      ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        let p := copyPlace (z, 0) i
-        m.store.get? p = u.store.get? p ∧ cl.family.Holds (T cl.cell) (m.store.get? p) ∧
-        (m.store.get? p = none ∨ ∃ v, m.store.get? p = some (.owned v) ∧ T cl.cell v)
+      ∀ x : CellPart, x.In b.cells →
+        let p := x.copy (z, 0)
+        m.store.get? p = u.store.get? p ∧ x.family.Holds (T x.cell) (m.store.get? p) ∧
+        (m.store.get? p = none ∨ ∃ v, m.store.get? p = some (.owned v) ∧ T x.cell v)
 
 /-- #1128. Protect the targets through the children and recover each
 returned copy, including the identity of a child that made no update. -/
@@ -1963,12 +1971,12 @@ def MemberJoinAvailable : Prop :=
     ∀ y k st b ids n, JoinReady c env m y k st b ids n → JoinAvailable c env T m y st b ids
 
 /-- Read a column before the join drops the activations. -/
-def returnedCopies (s : Store) (ids : List StrandId) (i : Nat) : List (Option Held) :=
-  ids.map fun z => s.get? (copyPlace (z, 0) i)
+def returnedCopies (s : Store) (ids : List StrandId) (x : CellPart) : List (Option Held) :=
+  ids.map fun z => s.get? (x.copy (z, 0))
 
 /-- The committed machine and its resumed strand. Reduction specifies
 the value for every matching chain, independently of building a chain. -/
-structure JoinReduced (T : Place → Owned → Prop) (m : Machine P) (y : StrandId) (st : Strand P)
+structure JoinReduced [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop) (m : Machine P) (y : StrandId) (st : Strand P)
     (b : MemberSite P) (ids : List StrandId) (next : Machine P) (t : Strand P) : Prop where
   current : next.strand? y = some t
   resumed : t = Strand.goto { st with mode := .run, steps := st.steps + 1 } b.next
@@ -1981,17 +1989,17 @@ structure JoinReduced (T : Place → Owned → Prop) (m : Machine P) (y : Strand
   acts : ∀ a, a ∈ next.store.acts ↔ a ∈ m.store.acts ∧ a ∉ ids.map (fun z => (z, 0))
   dropped : ∀ z ∈ ids, ∀ name, next.store.root? (.binding (z, 0) name) = none
   unchanged : ∀ p : Place, (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) →
-    (∀ cl ∈ b.cells, p.overlaps (st.reached cl.cell) = false) → PlaceAgrees m.store next.store p
-  endpoint : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-    let p := st.reached cl.cell
-    ∀ last, cl.family.CopyChain (T cl.cell) (returnedCopies m.store ids i) (m.store.get? p) last →
+    (∀ x : CellPart, b.Uses c env x → p.overlaps (st.reached x.cell) = false) → PlaceAgrees m.store next.store p
+  endpoint : ∀ x : CellPart, b.Uses c env x →
+    let p := st.reached x.cell
+    ∀ last, x.family.CopyChain (T x.cell) (returnedCopies m.store ids x) (m.store.get? p) last →
       next.store.get? p = last
 
 /-- #1129. No replay or chain is required to take the raw join step. -/
 def MemberJoinReduce : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop)
     (m : Machine P) y st b ids, JoinAvailable c env T m y st b ids →
-      ∃ raw t, stepStrand c env m y = .next raw [] ∧ JoinReduced T m y st b ids (commit raw []) t
+      ∃ raw t, stepStrand c env m y = .next raw [] ∧ JoinReduced c env T m y st b ids (commit raw []) t
 
 /-- Object `o` lives at a machine the starter reaches from the cut `q` by
 steps alone, each taken at a machine whose running origin lies in child `z`'s
@@ -2024,9 +2032,9 @@ structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : Place → Owned �
   counts : ∀ o, z <+: o → q.counts o = b.start.counts o
   arguments : (z, 0) ∈ q.store.acts ∧ ∀ name : String, name.startsWith copyPrefix = false →
     q.store.get? (Place.binding (z, 0) name) = varied.get? (Place.binding (z, 0) name)
-  copies : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-    let p := b.starter.reached cl.cell
-    q.store.placeExists p = true ∧ q.store.get? p = varied.get? (copyPlace (z, 0) i)
+  copies : ∀ x : CellPart, b.Uses c env x →
+    let p := b.starter.reached x.cell
+    q.store.placeExists p = true ∧ q.store.get? p = varied.get? (x.copy (z, 0))
   places : ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
     e.kind = .access a → v.objectReleaseAt i = false →
     (∀ j, j < b.cells.length → a.place.root ≠ (copyPlace (z, 0) j).root) →
@@ -2040,7 +2048,7 @@ default alone, since every index names a child [PRE-1]. -/
 inductive HeldShape where
   | whole (h : Held)
   | agg (heap : Bool) (tag : Nat) (width : Nat)
-  | map (numbers : Bool)
+  | map (numbers : EntryDefault)
 
 /-- The shape of a held value (`HeldShape`). -/
 def Held.shape : Held → HeldShape
@@ -2093,31 +2101,31 @@ structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : St
   isolated : ∀ a : ActId, z <+: a.1 → a ∈ v.store.acts → a = (z, 0)
   entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)
   observed : ∀ p : Place, OrdinaryRoot p.root → (∀ name, p.root ≠ .binding (z, 0) name) →
-    (∀ cl ∈ b.cells, (b.starter.reached cl.cell).covers p = false) →
+    (∀ x : CellPart, b.Uses c env x → (b.starter.reached x.cell).covers p = false) →
     ReplayCompared z current.reach.holding (fun _ => True) p.root →
     (∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
       e.kind = .access a → a.writes = true → a.place.covers p = false) →
     (∀ act name, p.root = .binding act name → (act ∈ b.start.store.acts ↔ act ∈ v.store.acts)) →
     q.store.observe p = out.store.observe p
   counts : ∀ o, out.counts o = if z.isPrefixOf o then v.counts o else q.counts o
-  targets : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-    out.store.get? (b.starter.reached cl.cell) = v.store.get? (copyPlace (z, 0) i)
-  present : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-    out.store.placeExists (b.starter.reached cl.cell) = v.store.placeExists (copyPlace (z, 0) i)
+  targets : ∀ x : CellPart, b.Uses c env x →
+    out.store.get? (b.starter.reached x.cell) = v.store.get? (x.copy (z, 0))
+  present : ∀ x : CellPart, b.Uses c env x →
+    out.store.placeExists (b.starter.reached x.cell) = v.store.placeExists (x.copy (z, 0))
   other : ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
     (∀ name, p.root ≠ .binding (z, 0) name) →
-    (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+    (∀ x : CellPart, b.Uses c env x → p.overlaps (b.starter.reached x.cell) = false) →
     (¬ InFootprint b.start v p → PlaceAgrees q.store out.store p) ∧
     (∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
       e.kind = .access a → v.objectReleaseAt i = false → a.writes = true →
       a.place.covers p = true → PlaceAgrees v.store out.store p)
   born : ∀ o : ObjId, z <+: o.1 → out.obj? o = v.obj? o
   untouched : ∀ p : Place, ¬ OrdinaryRoot p.root →
-    (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+    (∀ x : CellPart, b.Uses c env x → p.overlaps (b.starter.reached x.cell) = false) →
     ReplayCompared z current.reach.holding (fun o => (out.obj? o).all Obj.live = true) p.root →
     ¬ InFootprint b.start v p → PlaceAgrees q.store out.store p
   written : ∀ p : Place, ¬ OrdinaryRoot p.root →
-    (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+    (∀ x : CellPart, b.Uses c env x → p.overlaps (b.starter.reached x.cell) = false) →
     ReplayCompared z current.reach.holding
       (fun o => (v.obj? o).all Obj.live = true ∧ (out.obj? o).all Obj.live = true) p.root →
     ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
@@ -2228,10 +2236,10 @@ nor ends shows on the starter what it showed on entry, though the child may
 have written below it: the starter's writes mirror the child's, and its
 writes at the targets lie below such a place. A word not born in the child's
 subtree that the starter has not recorded dead is as at `q`. -/
-structure ReplayStorage (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
+structure ReplayStorage [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
     (u w : Machine P) : Prop where
-  copies : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-    PlaceProjects w.store (b.starter.reached cl.cell) u.store (copyPlace (z, 0) i)
+  copies : ∀ x : CellPart, b.Uses c env x →
+    PlaceProjects w.store (b.starter.reached x.cell) u.store (x.copy (z, 0))
   ahead : ∀ i (e : Event) (a : Access), u.trace.size ≤ i → v.trace[i]? = some e →
     e.kind = .access a → v.objectReleaseAt i = false →
     (∀ j, j < b.cells.length → a.place.root ≠ (copyPlace (z, 0) j).root) →
@@ -2239,11 +2247,11 @@ structure ReplayStorage (b : MemberSite P) (z : StrandId) (v q : Machine P) (cur
       (fun o => (u.obj? o).all Obj.live = true ∧ (w.obj? o).all Obj.live = true) a.place.root →
     PlaceAgrees w.store u.store a.place
   untouched : ∀ p : Place, (∀ name, p.root ≠ .binding (z, 0) name) →
-    (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+    (∀ x : CellPart, b.Uses c env x → p.overlaps (b.starter.reached x.cell) = false) →
     ReplayCompared z current.reach.holding (fun o => (w.obj? o).all Obj.live = true) p.root →
     ¬ InFootprint b.start u p → PlaceAgrees q.store w.store p
   written : ∀ p : Place, (∀ name, p.root ≠ .binding (z, 0) name) →
-    (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+    (∀ x : CellPart, b.Uses c env x → p.overlaps (b.starter.reached x.cell) = false) →
     ReplayCompared z current.reach.holding
       (fun o => (u.obj? o).all Obj.live = true ∧ (w.obj? o).all Obj.live = true) p.root →
     ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
@@ -2255,7 +2263,7 @@ structure ReplayStorage (b : MemberSite P) (z : StrandId) (v q : Machine P) (cur
   words : ∀ o : ObjId, ¬ z <+: o.1 → (w.obj? o).all Obj.live = true →
     w.store.root? (.word o) = q.store.root? (.word o)
   observed : ∀ p : Place, OrdinaryRoot p.root → (∀ name, p.root ≠ .binding (z, 0) name) →
-    (∀ cl ∈ b.cells, (b.starter.reached cl.cell).covers p = false) →
+    (∀ x : CellPart, b.Uses c env x → (b.starter.reached x.cell).covers p = false) →
     ReplayCompared z current.reach.holding (fun _ => True) p.root →
     (∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
       e.kind = .access a → a.writes = true → a.place.covers p = false) →
@@ -2272,10 +2280,11 @@ def Pending.replayed (z : StrandId) (m : Machine P) : Pending → Bool
 
 /-- The place on the starter's stack that a place child `z` reaches stands
 for: a place under the child's copy of cell `i` is the same suffix under the
-cell, as the starter reaches it; any other place is itself. -/
+place whose value it holds, as the starter reaches it; any other place is
+itself. -/
 def MemberSite.onStack (b : MemberSite P) (z : StrandId) (p : Place) : Place :=
   match ((List.range b.cells.length).zip b.cells).find? (fun (i, _) => p.root == (copyPlace (z, 0) i).root) with
-  | some (_, cl) => (Place.mk cl.cell.root (cl.cell.path ++ p.path)).redirectBy b.starter.reach.redirect
+  | some (_, cl) => (cl.places.above p.path).redirectBy b.starter.reach.redirect
   | none => p
 
 /-- A step child `z` owes as the starter owes it beside the child: the
@@ -2305,7 +2314,7 @@ structure ReplayRunning (b : MemberSite P) (z : StrandId) (q : Machine P) (curre
       (t.pending.filter (Pending.replayed z u)).map (Pending.onStack b z)
   member : t.member = true
   redirect : t.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
-    (cl.cell, copyPlace (z, 0) i)) ++ b.starter.reach.redirect
+    (cl.places, copyPlace (z, 0) i)) ++ b.starter.reach.redirect
   own : ∀ a : ActId, z <+: a.1 → (a ∈ w.store.acts ↔ a ∈ u.store.acts)
   others : ∀ a : ActId, ¬ z <+: a.1 → (a ∈ w.store.acts ↔ a ∈ q.store.acts)
   frames : ∀ a : ActId, z <+: a.1 → a ∈ u.store.acts →
@@ -2339,7 +2348,7 @@ structure ReplayAt [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : Strand
       ∀ a : ActId, z <+: a.1 → a ∈ u.store.acts → a = (z, 0))
   counts : ∀ o, w.counts o = if z.isPrefixOf o then u.counts o else q.counts o
   entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)
-  storage : ReplayStorage b z v q current u w
+  storage : ReplayStorage c env b z v q current u w
 
 /-- #1166. The position at the child's turn, before either execution takes a
 step. The two launches give the child's frame, reach and copies, and the
@@ -2370,7 +2379,7 @@ def MemberReplayAccess : Prop :=
         (∀ f fs store evs ctl, t.mode = .run → t.frames = f :: fs →
           execRow t.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl →
           ∃ store' evs', execRow s.reach (Code.rowAt c f.point f.act) w.store [] = .ok store' evs' ctl) ∧
-        ReplayStorage b z v q current u' w'
+        ReplayStorage c env b z v q current u' w'
 
 /-- #1614. The steps a running child owes. The starter's cleanup of objects
 older than the replay ends after finitely many steps; the child's cleanup of
@@ -2394,12 +2403,12 @@ def MemberReplayCleanup : Prop :=
         ∃ s₁, w₁.strand? b.starter.id = some s₁ ∧ (s₁.pending.head?.all (Pending.replayed z w₁)) = true) ∧
       ∀ x xs u', t.pending = x :: xs → stepBy c env.solo u z = some u' →
         (Pending.replayed z u x = false →
-          ReplayStorage b z v q current u' w ∧
+          ReplayStorage c env b z v q current u' w ∧
           ∃ t', u'.strand? z = some t' ∧
             t'.pending.filter (Pending.replayed z u') = xs.filter (Pending.replayed z u)) ∧
         (Pending.replayed z u x = true → ∀ s ys, w.strand? b.starter.id = some s →
           s.pending = Pending.onStack b z x :: ys →
-          ∃ w', stepBy c env.solo w b.starter.id = some w' ∧ ReplayStorage b z v q current u' w' ∧
+          ∃ w', stepBy c env.solo w b.starter.id = some w' ∧ ReplayStorage c env b z v q current u' w' ∧
             ∃ t' s', u'.strand? z = some t' ∧ w'.strand? b.starter.id = some s' ∧
               s'.pending.filter (Pending.replayed z w') =
                 (t'.pending.filter (Pending.replayed z u')).map (Pending.onStack b z))
@@ -2422,7 +2431,7 @@ def MemberReplayRelease : Prop :=
       Pending.replayed z u (.release p walk) = true →
       ∀ s ys, w.strand? b.starter.id = some s →
         s.pending = Pending.onStack b z (.release p walk) :: ys →
-        ∃ w', stepBy c env.solo w b.starter.id = some w' ∧ ReplayStorage b z v q current u' w' ∧
+        ∃ w', stepBy c env.solo w b.starter.id = some w' ∧ ReplayStorage c env b z v q current u' w' ∧
           ∃ t' s', u'.strand? z = some t' ∧ w'.strand? b.starter.id = some s' ∧
             s'.pending.filter (Pending.replayed z w') =
               (t'.pending.filter (Pending.replayed z u')).map (Pending.onStack b z)
@@ -2457,11 +2466,11 @@ def MemberReplayStorage : Prop :=
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
     ∀ out, StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q out →
       ReplayAt c env b z varied v q current rest v out →
-      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        out.store.get? (b.starter.reached cl.cell) = v.store.get? (copyPlace (z, 0) i)) ∧
+      (∀ x : CellPart, b.Uses c env x →
+        out.store.get? (b.starter.reached x.cell) = v.store.get? (x.copy (z, 0))) ∧
       ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
         (∀ name, p.root ≠ .binding (z, 0) name) →
-        (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+        (∀ x : CellPart, b.Uses c env x → p.overlaps (b.starter.reached x.cell) = false) →
         (¬ InFootprint b.start v p → PlaceAgrees q.store out.store p) ∧
         (∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
           e.kind = .access a → v.objectReleaseAt i = false → a.writes = true →
@@ -2476,10 +2485,10 @@ inductive JoinSegments [Code C P] (c : C) (env : Env) (T : Place → Owned → P
   | nil (q) : JoinSegments c env T m y st b [] q q
   | cons (z zs q out u) :
       StepsAlone c env.solo y (fun a => z <+: a.originOf y) q out →
-      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        let p := st.reached cl.cell
-        cl.family.Leaves (T cl.cell) cl.family.initialCopy (q.store.get? p)
-          (m.store.get? (copyPlace (z, 0) i)) (out.store.get? p)) →
+      (∀ x : CellPart, b.Uses c env x →
+        let p := st.reached x.cell
+        x.family.Leaves (T x.cell) x.family.initialCopy (q.store.get? p)
+          (m.store.get? (x.copy (z, 0))) (out.store.get? p)) →
       JoinSegments c env T m y st b zs out u →
       JoinSegments c env T m y st b (z :: zs) q u
 
@@ -2489,13 +2498,13 @@ also covers enclosing aggregates and other protected places. -/
 structure JoinOrdered [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop) (m : Machine P)
     (y : StrandId) (st : Strand P) (b : MemberSite P) (ids : List StrandId)
     (start after next : Machine P) (t : Strand P) (u : Machine P) : Prop where
-  initial : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-    m.store.get? (st.reached cl.cell) = after.store.get? (st.reached cl.cell)
+  initial : ∀ x : CellPart, b.Uses c env x →
+    m.store.get? (st.reached x.cell) = after.store.get? (st.reached x.cell)
   segments : JoinSegments c env T m y st b ids after u
   counts : ∀ o, y <+: o → m.counts o = u.counts o
   control : ∃ s, u.strand? y = some s ∧ MemberControl next u t s ∧
-    ((∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-      next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
+    ((∀ x : CellPart, b.Uses c env x →
+      next.store.get? (st.reached x.cell) = u.store.get? (st.reached x.cell)) →
     ∀ p, MemberRetained next u s p → OutsidePreserves c env start next y p →
       PlaceAgrees next.store u.store p)
 
@@ -2510,7 +2519,7 @@ def MemberJoinOrder : Prop :=
       MemberPosition c env b.before y k b.starter start n →
       stepBy c env.solo n y = some after → JoinLaunch b ids n after →
       JoinAvailable c env T m y st b ids → stepBy c env m y = some next →
-      JoinReduced T m y st b ids next t →
+      JoinReduced c env T m y st b ids next t →
       ∃ u, JoinOrdered c env T m y st b ids start after next t u
 
 /-! ### The six parts of the ordered replay
@@ -2535,7 +2544,7 @@ structure JoinOrderInputs {Q : Type} [Code C P] (c : C) (env : Env) (J : Judges 
   launched : JoinLaunch b ids n after
   available : JoinAvailable c env T m y st b ids
   step : stepBy c env m y = some next
-  reduced : JoinReduced T m y st b ids next t
+  reduced : JoinReduced c env T m y st b ids next t
 
 /-- What one child's isolated returns `u` and `v` share when its copies
 start from `s` and from `t`, as `MemberSite.Contributions` relates them. -/
@@ -2545,9 +2554,9 @@ def JoinContribution (b : MemberSite P) (T : Place → Owned → Prop) (z : Stra
     v.objects = u.objects ∧ v.store.acts = u.store.acts ∧
     (∀ p : Place, (∀ a n, p.root = .binding a n → ¬ z <+: a.1) →
       v.store.get? p = u.store.get? p) ∧
-    ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-      let p := copyPlace (z, 0) i
-      cl.family.Leaves (T cl.cell) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p)
+    ∀ x : CellPart, x.In b.cells →
+      let p := x.copy (z, 0)
+      x.family.Leaves (T x.cell) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p)
 
 /-- The children replayed on the starter's isolated stack from the launch
 `after`, in entry order: `done` are replayed and `rest` remain at `q`. An
@@ -2567,10 +2576,10 @@ inductive JoinPrefix [Code C P] (c : C) (env : Env) (T : Place → Owned → Pro
       JoinReplayInput c env T b ids after z varied v q current frames →
       JoinContribution b T z b.start.store varied u v →
       JoinReplayed c env b z v q current frames out →
-      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        let p := st.reached cl.cell
-        cl.family.Leaves (T cl.cell) cl.family.initialCopy (q.store.get? p)
-          (m.store.get? (copyPlace (z, 0) i)) (out.store.get? p)) →
+      (∀ x : CellPart, b.Uses c env x →
+        let p := st.reached x.cell
+        x.family.Leaves (T x.cell) x.family.initialCopy (q.store.get? p)
+          (m.store.get? (x.copy (z, 0))) (out.store.get? p)) →
       JoinPrefix c env T m st b ids after (done ++ [z]) rest out
 
 /-- At a cut `q` whose next child is `z`: the child's activation and
@@ -2626,11 +2635,11 @@ def AbsentStateRootsEmpty : Prop :=
 /-- What the two launches give before any child is replayed: the targets
 at the isolated launch, the starter's frames, the children's fresh origins
 and the counts beneath the starter outside the children's subtrees. -/
-structure JoinStarted (m : Machine P) (y : StrandId) (st : Strand P) (b : MemberSite P)
+structure JoinStarted [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandId) (st : Strand P) (b : MemberSite P)
     (ids : List StrandId) (after : Machine P) : Prop where
-  initial : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-    m.store.get? (st.reached cl.cell) = after.store.get? (st.reached cl.cell) ∧
-    after.store.placeExists (st.reached cl.cell) = true
+  initial : ∀ x : CellPart, b.Uses c env x →
+    m.store.get? (st.reached x.cell) = after.store.get? (st.reached x.cell) ∧
+    after.store.placeExists (st.reached x.cell) = true
   frames : st.frames = b.starter.frames
   fresh : ∀ z ∈ ids, ∀ o, z <+: o → after.counts o = b.start.counts o
   outside : ∀ o, y <+: o → (∀ z ∈ ids, ¬ z <+: o) → m.counts o = after.counts o
@@ -2641,7 +2650,7 @@ def MemberJoinStart : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
-    JoinStarted m y st b ids after
+    JoinStarted c env m y st b ids after
 
 /-- A machine of an execution, or of one strand's run alone from one. -/
 def SoloReached [Code C P] (c : C) (env : Env) (u : Machine P) : Prop :=
@@ -2720,8 +2729,8 @@ structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
     e.kind = .access a → u.objectReleaseAt i = true → ∀ o, a.place.root = .state o →
       o ∉ b.starter.reach.holding ∧ (b.start.obj? o = none → z <+: o.1)
   /-- No access overlaps a target of the site. -/
-  targets : ∀ a, ChildAccess b u a → ∀ cl ∈ b.cells,
-    a.place.overlaps (b.starter.reached cl.cell) = false
+  targets : ∀ a, ChildAccess b u a → ∀ x : CellPart, x.In b.cells →
+    a.place.overlaps (b.starter.reached x.cell) = false
   /-- No ordinary access is to storage a sibling owns. -/
   siblings : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
     ∀ z' ∈ ids, z' ≠ z → ¬ OwnRoot z' a.place.root
@@ -2733,7 +2742,7 @@ structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
   the site's original cells: the child's redirects send each place under a
   cell to its copy, whose root is not the cell's. -/
   cells : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root → ¬ OwnRoot z a.place.root →
-    ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true
+    ∀ cl ∈ b.cells, cl.places.covers a.place ≠ true
 
 /-- #1595, #1644 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
 accesses lie over its whole isolated run from the actual launch. -/
@@ -2809,8 +2818,8 @@ def MemberJoinObjects : Prop :=
         JoinOrdinaryInput b q z u → JoinObjectInput c env b z q u) ∧
     ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
       MemberControl next u t s →
-      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
+      (∀ x : CellPart, b.Uses c env x →
+        next.store.get? (st.reached x.cell) = u.store.get? (st.reached x.cell)) →
       ∀ p : Place, ¬ OrdinaryRoot p.root → MemberRetained next u s p →
         OutsidePreserves c env start next y p → PlaceAgrees next.store u.store p
 
@@ -2841,8 +2850,8 @@ def MemberJoinStorage : Prop :=
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
       MemberControl next u t s →
-      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
+      (∀ x : CellPart, b.Uses c env x →
+        next.store.get? (st.reached x.cell) = u.store.get? (st.reached x.cell)) →
       ∀ p : Place, OrdinaryRoot p.root → MemberRetained next u s p →
         OutsidePreserves c env start next y p → PlaceAgrees next.store u.store p
 
@@ -2912,8 +2921,8 @@ def JoinFrozenAgree : Prop :=
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
       MemberControl next u t s →
-      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
+      (∀ x : CellPart, b.Uses c env x →
+        next.store.get? (st.reached x.cell) = u.store.get? (st.reached x.cell)) →
       ∀ (o : ObjId) (p : Place), p.root = .frozen o → MemberRetained next u s p →
         OutsidePreserves c env start next y p → PlaceAgrees next.store u.store p
 
@@ -2927,8 +2936,8 @@ def JoinWordsAgree : Prop :=
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
       MemberControl next u t s →
-      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
+      (∀ x : CellPart, b.Uses c env x →
+        next.store.get? (st.reached x.cell) = u.store.get? (st.reached x.cell)) →
       ∀ (o : ObjId) (p : Place), p.root = .word o → MemberRetained next u s p →
         OutsidePreserves c env start next y p → PlaceAgrees next.store u.store p
 

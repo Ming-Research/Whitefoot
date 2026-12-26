@@ -613,7 +613,7 @@ theorem record_first (m : Machine SourcePt) (prior : List (Machine SourcePt)) {s
     exact into_first _ _ (fun r hr => by rw [none_] at hr; cases hr) r h
 
 /-- An activation no machine up to the newest had numbered was in none before. -/
-theorem unallocated {c : SiteCode} {a : ActId} : ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt),
+theorem unallocated {C : Type} [Code C SourcePt] {c : C} {a : ActId} : ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt),
     Execution c env (m :: prior) → ¬ FrameStep.Allocated m a →
       ∀ n later, (n :: later) <:+ (m :: prior) → ¬ FrameStep.Allocated n a := by
   intro prior
