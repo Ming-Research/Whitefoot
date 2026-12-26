@@ -937,6 +937,9 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let liveness = self.check_commit_read(&place.resolved.members, node);
         let copy = self.types.is_copy_type(check_context, place.root.ty)?;
+        if copy {
+            self.body.note_commit_copy(node, &place.resolved.identity);
+        }
         let read_out = liveness.is_ok()
             && options.explicit_move
             && !copy
@@ -1225,12 +1228,15 @@ impl<'unit> Checker<'_, 'unit> {
             .body
             .note_capture(self.captured_of(offset_node, &offset.expression), bindings);
         let range_element = match &indexed {
-            CheckedIndexedPlace::Range(range) => Some(
-                range.resolved.members.below(
-                    std::iter::once(PlaceStep::Index(captured))
-                        .chain(range_path.iter().map(CheckedPlaceStep::place_step)),
-                ),
-            ),
+            CheckedIndexedPlace::Range(range) => {
+                let mut element = range.resolved.clone();
+                element.append_step(PlaceStep::Index(captured));
+                for step in range_path.iter().map(CheckedPlaceStep::place_step) {
+                    element.append_step(step);
+                }
+                self.body.note_commit_copy(use_node, &element.identity);
+                Some(element.members)
+            }
             _ => None,
         };
         // The storage a range selects may lie in what an update of this

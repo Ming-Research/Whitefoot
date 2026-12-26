@@ -389,6 +389,10 @@ impl<'unit> Checker<'_, 'unit> {
                 }],
             });
         }
+        if copy {
+            self.body
+                .note_commit_copy(use_node, &place.resolved.identity);
+        }
         let read_out = !copy
             && options.explicit_move
             && self.body.take_commit_read_out(&place.resolved.identity);
