@@ -120,7 +120,8 @@ the three programs and the standard library (run 51868632724): both print the
 same for every graph. So none of the three
 works refuses a program there that main accepts. Nor does the one identity of a
 formation of `all`: with it the compiler prints the same as main `1aa6f7789`
-for all of them (run 51871869472).
+for all of them (run 51871869472). Nor does asking a window's bound over the
+argument, compared with the commit before it (run 51877913872).
 
 Two research graphs name directories that do not exist, so neither compiler
 judged them: Firn's `hash-map-release` and Snowghost's `incremental/x12`.
