@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.PartReads
+import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.Forms.Returning.Aside
 
 /-!
@@ -72,7 +73,8 @@ name of the read has the payload. -/
 theorem aside_part (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
     {v u : Owned} {ty : (R.setting src).Ty} {y : PartTaken (R.setting src)}
     (edge : OnEdge R src f st0 (done ++ [y.act])) (along : Along R src m prior s f st0 inputs done a held)
-    (aside : Aside R src m s f st0 acc done a o ver v ty) {variant field : String} (step : y.step = .payload variant field)
+    (aside : Aside R src m s f st0 acc done a o ver v ty) {variant field : String}
+    (step : y.step = .payload variant field)
     (reads : y.act = .read y.name o [y.step]) (steps : StepsTo (R.setting src) ty v y.step y.index)
     (part : (partsOf v)[y.index]? = some (some u)) :
     ∃ out, ActsTaken (R.setting src) (st0.applyAll done) [y.act] a a held out ∧
@@ -102,7 +104,8 @@ theorem aside_part (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
     exact row.formed _ after there
   rw [actsFormed_append, Bool.and_eq_true] at formed
   have wf := acts_wellFormed row.laws row.wellFormed formed.1
-  have reads : (Act.read name o [.payload variant field] : Act (R.setting src)).formedIn (st0.applyAll done) = true := by
+  have reads : (Act.read name o [.payload variant field] : Act (R.setting src)).formedIn (st0.applyAll done) =
+      true := by
     have reads := formed.2
     unfold State.actsFormed at reads
     exact (Bool.and_eq_true_iff.1 reads).1
@@ -275,7 +278,8 @@ theorem does_binds_beside (row : AtReads R src env m prior s f st0 strand fn stm
         (fun z mem w holds covers => by
           rw [State.applyAll_append] at covers ⊢
           exact value_kept row.laws taken (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
-            (fun act mem => by rw [List.mem_singleton.1 mem]; rfl) (values z (List.mem_cons_of_mem _ mem)) w holds covers)
+            (fun act mem => by rw [List.mem_singleton.1 mem]; rfl) (values z (List.mem_cons_of_mem _ mem)) w holds
+              covers)
         (.step path move) (by rw [store]; exact beside') vacant'
         (by rw [State.applyAll_append]; exact valid'.2 valid)
         fun c out t acc along places path beside valid kept => rest c out t acc along places path beside valid

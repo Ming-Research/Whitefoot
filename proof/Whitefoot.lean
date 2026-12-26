@@ -1465,6 +1465,7 @@ import Whitefoot.DescribeProof.Forms.PlainRows
 import Whitefoot.DescribeProof.Forms.ArmEdges
 import Whitefoot.DescribeProof.Forms.PlaceMatched
 import Whitefoot.DescribeProof.Forms.AsideParts
+import Whitefoot.DescribeProof.Forms.ValueMatched
 import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Closed
