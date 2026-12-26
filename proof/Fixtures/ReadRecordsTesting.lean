@@ -50,6 +50,11 @@ def defined (generics param clause : String) : String :=
 -- one spelling, two parameters: the definition exchanges the two names
 #guard correspondence (declared "T: Int, U: Int" "T" "requires x > 0_T;") (defined "U: Int, T: Int" "U" "requires x > 0_T;")
   == some ["MOD-15"]
+-- a generic literal is one atom, so its definition is erased [MOD-15]
+#guard correspondence (declared "T: Int" "T" "define low = 0_T; requires x > low;") (defined "U: Int" "U" "requires x > 0_U;")
+  == some []
+#guard correspondence (declared "T: Int" "T" "define low = 0_T; requires x > low;") (defined "U: Int" "U" "requires x > 1_U;")
+  == some ["MOD-15"]
 -- the same names, and a renaming with no such literal
 #guard correspondence (declared "T: Int" "T" "requires x > 0_T;") (defined "T: Int" "T" "requires x > 0_T;") == some []
 #guard correspondence (declared "T: Int" "T" "requires x > 0_T;") (defined "T: Int" "T" "requires x > 1_T;") == some ["MOD-15"]
@@ -69,11 +74,21 @@ among the functions, in a contract and in an invariant as in a type. -/
 def domainsOf (src : String) : List Domain :=
   (usesOf src).filterMap fun (d, q, _) => if q == pathOf (.ident "p") ["D"] then some d else none
 
+/-- The single names a function's contract writes that it does not declare,
+each with its domain. -/
+def headerNames (src : String) : List (Domain × String) :=
+  (recordOf src).decls.flatMap fun d => d.clientNames.filterMap fun (u, _) => match u.kind with
+    | .path dom q => q.single?.map (dom, ·)
+    | _ => none
+
 #guard domainsOf "struct S { a: A<fn p::D>; }" == [.callable]
 #guard domainsOf "fn f() -> r: unit pure { let x = g::<fn p::D>(); }" == [.callable]
 #guard domainsOf "fn f(a: u8) -> r: unit pure contract { requires g::<fn p::D>(a) == a; } { }" == [.callable]
 #guard domainsOf "fn f(a: u8) -> r: unit pure { invariant i: g::<fn p::D>(a) < a; }" == [.callable]
 #guard domainsOf "struct S { a: u8; invariant i(s): g::<fn p::D>(s) < s; }" == [.callable]
+-- one name is looked up as a function there too, and the suffix of a generic literal as a type
+#guard headerNames "fn f(a: u8) -> r: unit pure contract { requires g::<fn D>(a) == 0_E; } { }" ==
+  [(.callable, "g"), (.callable, "D"), (.typeName, "E")]
 -- the group before a member is one, and so is a construction's type
 #guard domainsOf "fn f(a: u8) -> r: unit pure contract { requires g::<fn p::D::m>(a) == a; } { }" == [.typeName]
 #guard domainsOf "fn f(a: u8) -> r: unit pure contract { requires p::D(b: a) == a; } { }" == [.typeName]
