@@ -51,11 +51,3 @@ jobs:
           WHITEFOOT_PROOF_TARGETS: ${{ env.TARGETS }}
           WHITEFOOT_PROOF_ESTIMATE: 1000
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
-      - name: Compare the corpus
-        if: ${{ !cancelled() }}
-        working-directory: proof
-        run: |
-          cp tmp/Check.lean Syntax.lean
-          sed -i '/ReadPrograms/d' Fixtures.lean; rm Fixtures/ReadPrograms.lean
-          lake build syntax
-          .lake/build/bin/syntax

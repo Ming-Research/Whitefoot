@@ -160,7 +160,7 @@ operation table's dotless names they meet. The table itself gives an
 operation's result. -/
 def l3Fixture : Kernel.L3Params :=
   { opNames := ["iadd", "isub", "imul", "idiv", "irem", "ineg", "iand", "ior", "ixor", "ishl", "ishr", "imin",
-      "imax", "cvt", "reinterpret"],
+      "imax", "cvt", "reinterpret", "band", "bor", "bxor", "bnot"],
     opKind := fun n =>
       if ["box_new", "slots_new", "box_slots_new", "box_paged_new", "ring_new"].contains n then some .construction
       else if n == "place_back" then some .other else none,

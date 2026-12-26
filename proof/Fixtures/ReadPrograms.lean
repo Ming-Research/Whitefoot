@@ -125,15 +125,20 @@ def introduces (args : String) (header : String := "T") : String :=
 #guard accepted "fn both_of(a: Bool, b: Bool) -> r: Bool pure { return band(a, b); }"
 #guard refusal "fn both_of(a: Bool, b: u8) -> r: Bool pure { return band(a, b); }" == some ("TYPE-5", some "condition 4")
 
+#eval ["fn both_of(a: Bool, b: Bool) -> r: Bool pure { return band(a, b); }",
+  "fn both_of(a: Bool, b: u8) -> r: Bool pure { return band(a, b); }"].map refusal
+
 /-! ## PRE-1's functions
 
 `Prelude.readFunction` reads the bodyless declarations of the PRE-1 fence for
-the supplied boundary. `readItem` gives the same names and headers. -/
+the supplied boundary. `readItem` gives the same names and headers, and the written place of each
+type parameter besides. -/
 
-/-- The name and header `readItem` gives a fence's declaration. -/
+/-- The name and header `readItem` gives a fence's declaration, without the
+places of its type parameters. -/
 def fenceHeader (item : Tree) : Option (String × Sig) :=
   match (ReadRecords.readItem mainFile item).1 with
-  | .decl d => some (d.name, d.header)
+  | .decl d => some (d.name, { d.header with generics := d.header.generics.map ({ · with site := none }) })
   | _ => none
 
 def fenceItems : List Tree := ((Prelude.parseFence Prelude.functionLines).map Tree.kids).getD []
