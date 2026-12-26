@@ -154,9 +154,7 @@ fn constant_facts(state: &mut State<'_>, value: ValueId) -> Vec<Fact> {
 }
 
 /// [MSR-1] a measure read of the place's first `keep` steps: the constant
-/// its cell fixes. What its cell states of it beside another measure of the
-/// value holds of every read of the measure, and the derivation gives it
-/// where it reads one (`Former::measured`).
+/// its cell fixes. Its bound by the measure beside it is [`at_most`]'s.
 fn measure_facts(
     state: &mut State<'_>,
     point: Point,
