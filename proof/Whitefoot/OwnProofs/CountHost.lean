@@ -226,7 +226,7 @@ theorem dest_empty (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
         agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
         history := run }
     have hd : q ∈ d.ctl.pendingDest := hq
-    rcases RowOwners.dest_holds d hd with ⟨y, own⟩ | empty | ⟨t, prim, shape⟩
+    rcases RowOwners.dest_holds d hd with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
     · exact quiet_count (dest_quiet reach run running stack res hq (x := y) (by rw [own]; rfl)) o
     · rw [show u.get? q = none from empty]
       rfl
@@ -237,7 +237,7 @@ theorem dest_empty (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
         | ref | range => rfl
         | owned v =>
           show v.handles.count o = 0
-          rw [no_handles (RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value))]
+          rw [no_handles (copied.value v value).2]
           rfl
 
 /-- What a host call's premise says of the values one row passes. -/
