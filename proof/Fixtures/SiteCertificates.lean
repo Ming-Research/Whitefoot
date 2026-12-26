@@ -13,9 +13,9 @@ namespace SiteCertificates
 open Kernel
 
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
-its certificate. -/
-def fill (steps body : List String) : Source :=
-  readSource (.node "program" (judgedItems (linesBytes ([
+its certificate. The lines `after` follow it. -/
+def fill (steps body : List String) (before after : List String := []) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes (before ++ [
     "fn fill(a: &Array<u64, 64>, words: u64, count: u64) -> result: unit writes(a) contract {",
     "  requires 1_u64 <= words;",
     "  requires words <= 65536_u64;",
@@ -28,7 +28,7 @@ def fill (steps body : List String) : Source :=
     "  ) {"] ++ body.map ("    " ++ ·) ++ [
     "  }",
     "  return unit;",
-    "}"]))))
+    "}"] ++ after))))
 
 def row : List String := ["use words times (p + 1_u64 <= q);"]
 def guarded (x : String) : List String := ["if " ++ x ++ " < 64_u64 {", "  set a^[" ++ x ++ "] = i;", "}"]

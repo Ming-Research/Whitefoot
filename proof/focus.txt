@@ -1,7 +1,3 @@
-+Whitefoot.SiteLaunches
-+Whitefoot.SafetyProof
-+Fixtures.SourceHandles
-+Fixtures.LaunchConditions
-+Fixtures.SiteCertificates
-+Fixtures.ReaderConditions
-+Whitefoot.SourceSitesFormed
++Fixtures.DerivedSites
++Fixtures.SiteLaunches
++Fixtures.MemberProbe

@@ -1,0 +1,184 @@
+import Fixtures.DerivedSites
+import Whitefoot.RaceByEvents
+import Whitefoot.SiteLaunches
+
+/-! # The place a view names for an offset its iteration computes
+
+In `for (i in 0..2) { let k = i + 1; set a[k] = i; }` the view of an iteration
+writes `a[k]`, and `k` has no value at the launch. The second iteration's place
+stands for the element that iteration writes when it runs (`second_element`),
+and for no other of the array: the value of `k` is the one its own run reads
+(`SiteValue`), and `a` is selected in the launch's store. -/
+
+namespace SiteLaunches
+
+open Kernel
+
+/-- The loop's code, with its derived site. -/
+def code : SiteCode :=
+  ⟨{ source := DerivedSites.mainOf (DerivedSites.array "a" 3 :: DerivedSites.times 2 ["    let k = i + 1_u64;", "    set a[k] = i;"]),
+     params := secondCaseParams }, [{ fn := "main", first := [1], form := .loop }]⟩
+
+#guard sitesOf secondCaseParams code.base.source == code.sites
+
+def env : Env := { overlap := fun _ _ => true }
+
+/-- The machine after `n` steps of the root's strand. -/
+def ahead : Nat → Machine SourcePt → Machine SourcePt
+  | 0, m => m
+  | n + 1, m => ((stepBy code env m []).map (ahead n)).getD m
+
+theorem ahead_reaches : ∀ (n : Nat) (m : Machine SourcePt), Reaches code env m (ahead n m)
+  | 0, m => .refl m
+  | n + 1, m => by
+    unfold ahead
+    cases h : stepBy code env m [] with
+    | none => exact .refl m
+    | some m' => exact .step _ m' _ (.strand []) h (ahead_reaches n m')
+
+/-- Whether the root's strand stands at the launch of a site. -/
+def launches (m : Machine SourcePt) : Bool :=
+  match m.strand? [] with
+  | some st =>
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: _ =>
+      match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+      | .ok _ _ (.overlap ..) => true
+      | _ => false
+    | _, _, _ => false
+  | none => false
+
+/-- The frame the root's strand runs. -/
+def frameOf (m : Machine SourcePt) : Frame SourcePt :=
+  ((m.strand? []).bind (·.frames.head?)).getD { point := { fn := "", pos := [] }, act := ([], 0), origin := [] }
+
+theorem atSite_of_launches {m : Machine SourcePt} (h : launches m = true) :
+    ∃ st members cells next, m.strand? [] = some st ∧ st.id = [] ∧ st.frames.head? = some (frameOf m) ∧
+      AtSite code m st (frameOf m) members cells next := by
+  unfold launches at h
+  cases there : m.strand? [] with
+  | none => simp [there] at h
+  | some st =>
+    have id : st.id = [] := by simpa using List.find?_some there
+    simp only [there] at h
+    split at h
+    · rename_i f callers pending mode frames
+      have frame : frameOf m = f := by simp [frameOf, there, frames]
+      split at h
+      · rename_i store evs members cells next row
+        refine ⟨st, members, cells, next, rfl, id, by rw [frame, frames]; rfl, ?_⟩
+        rw [frame]
+        exact ⟨by rw [id]; exact there, pending, mode, ⟨callers, frames⟩, store, evs, row⟩
+      · cases h
+    · cases h
+
+/-- How many steps the root's strand takes to the launch, and the second
+iteration's to its write. -/
+def toLaunch : Nat := ((List.range 20).find? fun n => launches (ahead n (Machine.start code))).getD 0
+
+def atLaunch : Machine SourcePt := ahead toLaunch (Machine.start code)
+
+def started : Machine SourcePt := (stepBy code env atLaunch []).getD atLaunch
+
+/-- The strand of the second iteration. -/
+def second : StrandId := ((started.members.find? (·.2.index == 1)).map (·.1)).getD []
+
+/-- The place the view of an iteration names. -/
+def element : SitePlace :=
+  { place := ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩
+    offsets := [.value (binderName "k" [1, 0, 0]) [1, 0, 1]], fn := "main", path := [.iteration [1]] }
+
+/-- A strand's run alone, with what it read last of the offset. -/
+def alone : Nat → Machine SourcePt → List (Option Nat) → Machine SourcePt × List (Option Nat)
+  | 0, m, seen => (m, seen)
+  | n + 1, m, seen =>
+    match stepBy code env.solo m second with
+    | some m' => alone n m' (seenAt second element.fn element.offsets m' seen)
+    | none => (m, seen)
+
+theorem alone_seen : ∀ (n : Nat) (m : Machine SourcePt) (seen : List (Option Nat)),
+    OffsetsSeen code env second element.fn element.offsets started m seen →
+    OffsetsSeen code env second element.fn element.offsets started (alone n m seen).1 (alone n m seen).2
+  | 0, _, _, h => h
+  | n + 1, m, seen, h => by
+    unfold alone
+    cases step : stepBy code env.solo m second with
+    | none => exact h
+    | some m' => exact alone_seen n m' _ (.step h step)
+
+def firstSeen : List (Option Nat) := seenAt second element.fn element.offsets started []
+
+def toWrite : Nat :=
+  ((List.range 20).find? fun n => lastRead second element.fn element.offsets (alone n started firstSeen).1).getD 0
+
+def writing : Machine SourcePt × List (Option Nat) := alone toWrite started firstSeen
+
+/-- The element of the array at an index. -/
+def slot (i : Nat) : Place := (Place.binding ([], 0) (binderName "a" [0])).below (Layout.slotPath i)
+
+def reading : LaunchReading SourcePt SitePlace String := siteReading code env
+
+/-- The value the second iteration computes. -/
+def two : Valuation := fun s => if s == .at 0 then 2 else 0
+
+/-- The writes of the array that the second iteration's next step makes. -/
+def written : List Place :=
+  ((stepBy code env.solo writing.1 second).map fun m => (stepEvents writing.1 m).filterMap fun e =>
+    match e.kind with
+    | .access a => if a.writes && a.place.root == (slot 0).root then some a.place else none
+    | _ => none).getD []
+
+theorem any_some {A : Type} {o : Option A} {p : A → Bool} (h : o.any p = true) : ∃ x, o = some x ∧ p x = true := by
+  cases o with
+  | none => cases h
+  | some x => exact ⟨x, rfl, h⟩
+
+theorem launching : LaunchingAt code env atLaunch (frameOf atLaunch) := by
+  obtain ⟨st, members, cells, next, _, _, _, site⟩ :=
+    atSite_of_launches (show launches atLaunch = true by decide +kernel)
+  refine ⟨ahead_reaches _ _, fun race => ?_, st, members, cells, next, site⟩
+  have clean : racesE atLaunch.trace.toList = false := by decide +kernel
+  rw [racesE_of_races race] at clean
+  cases clean
+
+theorem starts : MemberStarts code env atLaunch (frameOf atLaunch) 1 second started := by
+  obtain ⟨st, _, _, _, there, id, frame, _⟩ :=
+    atSite_of_launches (show launches atLaunch = true by decide +kernel)
+  constructor
+  · refine ⟨st, by rw [id]; exact there, frame, ?_⟩
+    have some_ : (stepBy code env atLaunch []).isSome = true := by decide +kernel
+    rw [id]
+    obtain ⟨m, step⟩ := Option.isSome_iff_exists.mp some_
+    simp only [started, step, Option.getD_some]
+  · have found : (started.members.any fun x =>
+        x.1 == second && !atLaunch.members.contains x && x.2.taken && x.2.index == 1) = true := by decide +kernel
+    obtain ⟨⟨y, key⟩, mem, ok⟩ := List.any_eq_true.mp found
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at ok
+    obtain ⟨⟨⟨rfl, new⟩, taken⟩, index⟩ := ok
+    exact ⟨key, mem, new, taken, index⟩
+
+/-- The view's `a[k]` stands, for the second iteration, for the element that
+iteration writes when it reaches the statement: the array's last. -/
+theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 element (slot 2) ∧
+    written = [slot 2] := by
+  refine ⟨⟨?_, element.loc, two, rfl, .inr ⟨second, started, writing.1, writing.2, starts, alone_seen _ _ _ .start, ?_, ?_⟩,
+    ⟨by decide +kernel, by decide +kernel⟩, ?_⟩, by decide +kernel⟩
+  · have listed : (((reading.views (frameOf atLaunch).point).member 1).accesses.any (·.place == some element)) = true := by
+      decide +kernel
+    obtain ⟨u, mem, same⟩ := List.any_eq_true.mp listed
+    exact ⟨u, mem, beq_iff_eq.mp same⟩
+  · decide +kernel
+  · intro i hi
+    have only : i = 0 := Nat.lt_one_iff.mp hi
+    subst only
+    decide +kernel
+  · have selected : ((element.loc.duringCall.select (reading.cells (frameOf atLaunch).point) two
+        (reading.store atLaunch (frameOf atLaunch)) (frameOf atLaunch).act
+        (reading.targets atLaunch (frameOf atLaunch))).any fun sel =>
+          sel.reach.any fun x => reading.place (frameOf atLaunch).point (frameOf atLaunch).act x == slot 2) = true := by
+      decide +kernel
+    obtain ⟨sel, here, inside⟩ := any_some selected
+    obtain ⟨x, mem, same⟩ := List.any_eq_true.mp inside
+    exact ⟨sel, here, x, mem, (beq_iff_eq.mp same).symm⟩
+
+end SiteLaunches
