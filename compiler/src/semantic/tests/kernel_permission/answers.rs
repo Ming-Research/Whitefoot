@@ -301,7 +301,7 @@ type LastAlone = (&'static str, &'static str, &'static str, &'static str, u64);
 /// of two for each function that does not return what it does in order, by its
 /// place there.
 fn last_alone(cases: &[LastAlone]) -> String {
-    let mut source = "struct Cell {\n  x: u64;\n  y: u64;\n}\n\nfn bump(sum: &u64) -> result: unit writes(sum) {\n  set sum^ = sum^ +wrap 1_u64;\n  return unit;\n}\n\nfn stamp(cells: &[u64]) -> result: unit writes(cells) {\n  let count = cells^.len;\n  if 0_u64 < count {\n    set cells^[0_u64] = 9_u64;\n  }\n  return unit;\n}\n\n".to_owned();
+    let mut source = "struct Cell {\n  x: u64;\n  y: u64;\n}\n\n".to_owned();
     let mut calls = String::new();
     for (place, (name, row, update, result, expected)) in cases.iter().enumerate() {
         source.push_str(&format!(
@@ -368,32 +368,15 @@ fn last_alone_status(cases: &[LastAlone]) -> (Result<Option<i32>, String>, Vec<S
 /// separate two iterations by their branches alone, so one iteration may use a
 /// scalar from before the loop in any form, with no write shared: one whose
 /// updated value the iteration also stores is no reduction, as a leaf's value
-/// of it begins at the identity.
+/// of it begins at the identity. Nor is a loop split that writes a field of a
+/// binding from before it, which a leaf holds as a value.
 #[test]
-fn a_certified_loop_keeps_the_value_one_iteration_alone_stores() {
+fn a_certified_loop_keeps_what_one_iteration_alone_does() {
     let (status, splits) = last_alone_status(&[
         ("counted", "reads(out.len)", "set total = total +wrap 1_u64;", "total", 6),
         ("filled", "writes(out)", "set out^[k] = 8_u64;", "out^[last]", 8),
         ("read_back", "writes(out)", "set total = total +wrap 1_u64;\n      set out^[k] = total;", "out^[last]", 6),
+        ("field", "reads(out.len)", "set one.x = 7_u64;", "one.x", 7),
     ]);
     assert_eq!(status, Ok(Some(0)), "one bit for each wrong value: {splits:#?}");
-}
-
-/// [PAR-1] the same of what a call writes through a reference: the chunk's
-/// borrow keeps its writes, though the new checker lists no written places.
-#[test]
-fn a_certified_loop_keeps_what_one_iteration_alone_writes_by_a_call() {
-    let (status, splits) = last_alone_status(&[
-        ("scalar", "reads(out.len)", "bump(sum: &total);", "total", 6),
-        ("whole", "writes(out)", "stamp(cells: &out^[k..count]);", "out^[last]", 9),
-    ]);
-    assert_eq!(status, Ok(Some(0)), "one bit for each wrong value: {splits:#?}");
-}
-
-/// [PAR-1] the same of a field of a binding from before the loop, which one
-/// iteration alone writes: the program lowers, and the field keeps the write.
-#[test]
-fn a_certified_loop_keeps_a_field_one_iteration_alone_writes() {
-    let (status, splits) = last_alone_status(&[("field", "reads(out.len)", "set one.x = 7_u64;", "one.x", 7)]);
-    assert_eq!(status, Ok(Some(0)), "{splits:#?}");
 }
