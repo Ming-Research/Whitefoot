@@ -345,6 +345,15 @@ theorem no_join {f : SourceFn} {p : SPos} {ph : Nat} (fits : Fits f.body p ph)
     cases start
   exact ⟨fun h => no (.inl h), fun h => no (.inr h)⟩
 
+/-- The launch of a counted loop and the exit past it make no join. -/
+theorem launch_quiet : Quiet loopLaunchPhase := by
+  unfold Quiet
+  decide
+
+theorem leave_quiet : Quiet (leavePhase 1) := by
+  unfold Quiet
+  decide
+
 /-! ## The rows outside any member -/
 
 /-- Each row outside any member changes what is owed a join as its control
@@ -377,14 +386,14 @@ theorem plain_onward (accepts : sourceRejections c.base.params c.base.source ty 
         · split
           · refine readRefs_finishes _ (fun refs => .finish _ ?_) _ _
             have there : Next c.base.source pt { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase } :=
-              C.next five six fn rfl (goes_own others (by unfold Quiet; decide))
+              C.next five six fn rfl (goes_own others launch_quiet)
             refine ⟨⟨fun k => ?_, ?_, rfl⟩, .inr ⟨_, _, rfl, isLoop_site loop _ _ _ _⟩, there.2⟩
             · rw [owes_plain plain]
               exact there.1.1 k
             · rw [whole_plain plain]
               exact there.1.2.1
           · exact .finish _ (up (.goto _) (C.next five six fn plain
-              (goes_own others (own_quiet (by unfold leavePhase; omega)))))
+              (goes_own others leave_quiet)))
         · exact .outside _
     · split
       · rename_i leave
@@ -471,7 +480,7 @@ theorem member_onward (accepts : sourceRejections c.base.params c.base.source ty
     rw [none_.1, none_.2] at starts
     rcases starts with starts | starts <;> cases starts
   refine w.row_finishes act (fun _ h => ?_) (finishes_and (plain_onward accepts formed follow texts steady) straight)
-  exact control_onward hw role near near still h.1.1 h.1.2 h.2
+  exact control_onward (q := { pt with caller := none }) hw role near near still h.1.1 h.1.2 h.2
 
 theorem memberCall_onward {caller : ActId} (called : pt.caller = some (.call caller))
     (held : c.callHeld pt.fn pt.pos = true) :
@@ -694,7 +703,7 @@ theorem run_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Source
     · obtain ⟨p, _, made⟩ := each e he
       obtain ⟨pi, _, ⟨_, _, entry⟩ | entry⟩ := siteMember_entry made
       · rw [entry]
-        exact (inside_clear (Option.some_ne_none _)).1
+        exact (inside_clear (pt := s.entry act p) (Option.some_ne_none _)).1
       · rw [entry]
         exact (inside_clear (next_starter _ _)).1
     · obtain ⟨p, hp, made⟩ := each e he
