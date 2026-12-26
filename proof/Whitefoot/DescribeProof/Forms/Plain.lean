@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
@@ -145,6 +146,64 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
     · refine ⟨first, fun second => ?_⟩
       rw [ite_eq_right first, ite_eq_left second] at group
       cases opening : openingGroup prm sp src m.stmt <;> simp [opening] at group
+
+section Begins
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
+  {st0 : State (R.setting src)} {inputs : SValuation → Prop} {pi : PosInfo} {rd : ActReads (R.setting src)}
+  {fuel : Nat} {written : Tree → Tree} {of_ : RowGroup}
+
+/-- A strand that stands at a statement's row stands as a form is read by. -/
+theorem Here.atPoint (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env)
+    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ [])
+    (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 of_ pi rd fuel written) :
+    AtPoint R src m s f st0 strand fn f.point pi rd fuel := by
+  obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads arms
+  rw [read.edges] at some_ listed
+  exact {
+    ready := h.ready
+    at_ := h.at_
+    fn_ := h.fn_
+    plain := h.reach_plain
+    named := h.named
+    pos := rfl
+    released := fun pt gone _ mem => premises.reads.places.releases.leaving pt f.readAct gone mem
+    bindings := fun q ph => leaving_own (params_own premises.reads h.mem) _ _ q ph
+    scope := read.scope
+    fuels := read.fuels
+    next := read.next
+    laws := premises.laws
+    wellFormed := h.wellFormed
+    formed := fun acts after mem => by
+      have all := h.formed _ mem
+      rw [actsFormed_append, Bool.and_eq_true] at all
+      exact all.1
+    listed, some_ }
+
+/-- No act is taken yet, and the row that comes to be executed is the
+statement's. -/
+theorem Here.begun (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (validity : ReadsTrace (R.setting src) (R.history src))
+    (row : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
+    (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 of_ pi rd fuel written) :
+    Begun R src m prior s f st0 inputs strand fn f.point pi [] (R.reading src m prior s f) inputs := by
+  refine ⟨h.along, ?_⟩
+  have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand) validity
+  rw [row, read.row f.act, ← h.own] at stood
+  exact stood
+
+/-- What a form is read by that evaluates trees of its statement. -/
+theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
+    (writes : WritesTake R src env m prior)
+    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ [])
+    (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 of_ pi rd fuel written) :
+    AtRow R src env m prior s f st0 strand fn f.point pi rd fuel written :=
+  { h.atPoint premises arms read with expressions, writes, reads := read.reads }
+
+end Begins
 
 /-- The phases of the plain group. -/
 theorem plain_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s phase = .plain) :
