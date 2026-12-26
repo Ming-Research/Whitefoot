@@ -54,7 +54,7 @@ theorem record_access (d : RowRun C P Ty) {ev : RowEvent} (mem : ev ∈ d.events
 /-- At a node whose only event is an atomic begin, an event boundary after
 an access of the row is the node's end, holding every access of the row. -/
 theorem begin_boundary {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {n : String} {q : RPlace Ty}
-    {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n q g]) {pre : List (Ev Ty)} {s : Store}
+    {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g]) {pre : List (Ev Ty)} {s : Store}
     {prior tail : List RowEvent} (cut : d.toRowRun.boundary pre s prior)
     (htail : prior = (x.prior ++ x.added) ++ tail) :
     pre = d.node.evs ∧ (RowEvent.accesses prior).length = (RowEvent.accesses d.events).length := by
@@ -86,7 +86,7 @@ theorem begin_boundary {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {n : S
 binder write unbound by it: the begin records the binder's binding at its
 last access [SHARE-2]. -/
 theorem begin_binder_named {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
-    {n : String} {q : RPlace Ty} {g : List (RPlace Ty)}
+    {n : String} {q : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n q g]) (survives : x.SurvivesTo h)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) : n ≠ h.name := by
   intro eq
@@ -115,7 +115,7 @@ it selects is no object's state: the reference was valid when the row
 started, and a begin has no other statement's state to use
 (`atomicSources`). -/
 theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
-    {n : String} {q : RPlace Ty} {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n q g])
+    {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
     (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (read : x.access.kind ≠ .read) {held : Held} {ts : List Place}
     (root : x.before.root? (.binding d.f.act h.name) = some held) (places : held.targets = some ts) :

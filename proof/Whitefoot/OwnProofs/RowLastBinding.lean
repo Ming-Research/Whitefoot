@@ -196,7 +196,7 @@ theorem atomic_right_nil {L : List (SAccess Ty)} {r w sa : SAccess Ty} {left rig
     cases this
 
 theorem RowAccess.atomic_last {d : RowRun C P Ty} (x : RowAccess d) (matched : x.Matched)
-    {z : String} {q : RPlace Ty} {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin z q g])
+    {z : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin z q g])
     {ts : List Place} {base : RefSupport}
     (record : RowEvent.refBind (.binding d.f.act z) ts base ∈ x.added) :
     (RowEvent.accesses x.prior).length + 1 = (RowEvent.accesses d.events).length := by
@@ -256,7 +256,7 @@ theorem atomic_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 node.evs store act ctl = true) {x : String}
-    {h : RPlace Ty} {g : List (RPlace Ty)} (hl : node.evs = [.atomicBegin x h g]) :
+    {h : RPlace Ty} {g : AtomicHead Ty} (hl : node.evs = [.atomicBegin x h g]) :
     ∃ o, ctl.waitingBinder node = some (x, ⟨.state o, []⟩) ∧
       store.root? (.binding act x) = some (.ref ⟨.state o, []⟩) := by
   have hl' : node.evs.getLast? = some (.atomicBegin x h g) := by rw [hl]; rfl

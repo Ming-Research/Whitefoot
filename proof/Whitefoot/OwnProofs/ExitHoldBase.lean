@@ -430,7 +430,7 @@ theorem da_head {g g' : Frame P} {rest : List (Frame P)} {st st' : Strand P}
 omit [DecidableEq Ty] in
 /-- A node whose last event begins a statement is in a body with atomic events. -/
 theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String} {h : RPlace Ty}
-    {gd : List (RPlace Ty)} (hn : b.nodes[j]? = some node)
+    {gd : AtomicHead Ty} (hn : b.nodes[j]? = some node)
     (hl : node.evs.getLast? = some (Ev.atomicBegin x h gd)) : b.hasAtomic = true := by
   unfold Body.hasAtomic
   exact List.any_eq_true.mpr ⟨node, List.mem_of_getElem? hn,

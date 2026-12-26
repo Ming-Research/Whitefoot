@@ -168,7 +168,7 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
 /-! ## The begin of an atomic statement -/
 
 /-- The row of a begin writes its statement's binding alone. -/
-theorem begin_roots (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_roots (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) :
     ∀ r, r ≠ .binding d.f.act n → d.store.root? r = d.m.store.root? r := by
   intro r ne
@@ -191,7 +191,7 @@ theorem begin_roots (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : L
 theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (hfr : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
-    (state : R.stateAt fn j = some a) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+    (state : R.stateAt fn j = some a) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : node.evs = [.atomicBegin n p guard]) {h : Holder Ty} (mem : h ∈ a.holders) (valid : h.invalid = none) :
     h.name ≠ n := by
   intro named
@@ -212,7 +212,7 @@ theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
 
 /-- On entry to a begin no valid reference depends on a key set in state
 (`atomicSelectors`) [PRE-1, WAIT-1]. -/
-theorem begin_stateless (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_stateless (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) {h : Holder Ty} (mem : h ∈ d.input.holders)
     (valid : h.invalid = none) {held : Held} (root : d.m.store.root? (.binding d.f.act h.name) = some held) {q : Place}
     (hq : q ∈ held.selectors) (o : ObjId) : q.root ≠ .state o := by
@@ -229,7 +229,7 @@ theorem begin_stateless (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard
 
 /-- A begin keeps what each valid reference's key sets are known by: none lies
 in state, and only the statement's binding changes. -/
-theorem begin_keys (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_keys (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) (binder : n ∈ d.b.atomicBinders) (user : machineName n = false)
     (wf : rangesWellFormed d.m.store = true) {G : TargetMap} {h : Holder Ty} (mem : h ∈ d.input.holders)
     (valid : h.invalid = none) (named : h.name ≠ n)
@@ -658,7 +658,7 @@ theorem effect_saved (reach : R.Reached m) (live : m.ended = none) (hs : m.stran
     {node : Node Ty} (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (atNode : b.nodes[j]? = some node) (nextAt : R.nodeOf next = some (fn, k))
     (edge : k ∈ node.succ ∨ node.back = some k) (atomic : b.hasAtomic = true) {x : String} {p : RPlace Ty}
-    {guard : List (RPlace Ty)} (only : node.evs = [.atomicBegin x p guard]) :
+    {guard : AtomicHead Ty} (only : node.evs = [.atomicBegin x p guard]) :
     m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) := by
   obtain ⟨before, _⟩ := atomicStackHolds C P Ty R m s st reach live hs
   rw [hfr] at before

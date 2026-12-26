@@ -187,7 +187,7 @@ theorem openAfter_stays : ∀ (evs : List (Ev Ty)) {x : String} {out : Option St
     subst keep
     exact openAfter_stays es (fun y hy => ok y (List.mem_cons_of_mem _ hy)) h2
 
-theorem begin_open {o out : Option String} {x : String} {p : RPlace Ty} {g : List (RPlace Ty)}
+theorem begin_open {o out : Option String} {x : String} {p : RPlace Ty} {g : AtomicHead Ty}
     (h : [Ev.atomicBegin x p g].foldlM (fun o e => Ev.openAfter o e) o = some out) :
     o = none ∧ out = some x := by
   cases o with
@@ -415,7 +415,7 @@ theorem running_label (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
   · exact ⟨none, hl⟩
   · exact ⟨some x, hl⟩
 
-theorem begin_binder (d : RowWhole C P Ty) {x : String} {p : RPlace Ty} {g : List (RPlace Ty)}
+theorem begin_binder (d : RowWhole C P Ty) {x : String} {p : RPlace Ty} {g : AtomicHead Ty}
     (he : Ev.atomicBegin x p g ∈ d.node.evs) : x ∈ d.b.atomicBinders :=
   List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode, List.mem_filterMap.mpr ⟨_, he, rfl⟩⟩
 
@@ -472,7 +472,7 @@ theorem last_append (r : Root) (s a : StrandId) :
     all_goals rfl
 
 /-- A statement's binding is no machine name. -/
-theorem binder_user (d : RowWhole C P Ty) {y : String} {q : RPlace Ty} {g : List (RPlace Ty)}
+theorem binder_user (d : RowWhole C P Ty) {y : String} {q : RPlace Ty} {g : AtomicHead Ty}
     (he : Ev.atomicBegin y q g ∈ d.node.evs) : machineName y = false := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
   have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
@@ -2641,7 +2641,7 @@ theorem alone_labels (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : 
 control names, which the strand holds at the next point. -/
 theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
     (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) {x : String} {q : RPlace Ty}
-    {gs : List (RPlace Ty)} (mem : Ev.atomicBegin x q gs ∈ d.node.evs) :
+    {gs : AtomicHead Ty} (mem : Ev.atomicBegin x q gs ∈ d.node.evs) :
     originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
   have only := alone d mem rfl
   have hx := begin_binder d mem

@@ -1127,7 +1127,7 @@ theorem RowRun.source_name_written (d : RowRun C P Ty) {x : String}
   exact d.source_binding_written hb
 
 theorem RowRun.atomic_only (d : RowRun C P Ty) {x : String}
-    {p : RPlace Ty} {g : List (RPlace Ty)} (h : Ev.atomicBegin x p g ∈ d.node.evs) :
+    {p : RPlace Ty} {g : AtomicHead Ty} (h : Ev.atomicBegin x p g ∈ d.node.evs) :
     d.node.evs = [.atomicBegin x p g] := by
   have alone : d.node.evs.any Ev.standsAlone = true := List.any_eq_true.mpr ⟨_, h, rfl⟩
   have hf := d.binding_formed

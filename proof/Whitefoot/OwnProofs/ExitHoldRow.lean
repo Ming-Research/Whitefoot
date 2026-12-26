@@ -164,7 +164,7 @@ omit [Code C P] [DecidableEq Ty] in
 /-- The statement a node's last event begins is the only statement a frame at the node
 begins. -/
 theorem beginAt_eq {g : Frame P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {x x' : String}
-    {h : RPlace Ty} {gd : List (RPlace Ty)} (hg : R.nodeOf g.point = some (fn, j))
+    {h : RPlace Ty} {gd : AtomicHead Ty} (hg : R.nodeOf g.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (hlast : node.evs.getLast? = some (Ev.atomicBegin x h gd)) (hB : BeginAt R g x') : x' = x := by
   obtain ⟨fn2, j2, b2, node2, hn2, hb2, hnd2, h2, gd2, hl2⟩ := hB
@@ -317,7 +317,7 @@ theorem row_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
     rw [eb, ← e2]
     exact hx'
   have nb : ∀ y, Root.binding a x = Root.binding f.act y → ∀ e ∈ node.evs,
-      ∀ (h : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin y h g := by
+      ∀ (h : RPlace Ty) (g : AtomicHead Ty), e ≠ Ev.atomicBegin y h g := by
     intro y heq e he h g
     obtain ⟨e1, e2⟩ := Root.binding.inj heq
     have hp := pr_frame reach hpr hmem hfm e1.symm

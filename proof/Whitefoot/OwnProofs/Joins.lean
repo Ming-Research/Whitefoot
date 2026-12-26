@@ -1063,7 +1063,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
   | handle => exact (ha.write _ _).bind _
   | atomicBegin x hp gd =>
     simp only [evStep]
-    refine ha.bindRef x fun l hl => ?_
+    refine AState.bindStates_keeps ha fun s hs y hy => hs.bindRef y.1 fun l hl => ?_
     rw [List.mem_singleton.mp hl]
     exact ⟨fun s hs => by simp [Loc.known] at hs, he.2, trivial, by simp [PartFree, Loc.known], trivial⟩
   | atomicEnd => exact ha.invalidate _ _ _

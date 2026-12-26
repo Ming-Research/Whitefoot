@@ -535,7 +535,7 @@ theorem inherited (d : RowWhole C P Ty) {a : ActId} {name : String}
 
 /-- The holder an atomic begin binds selects the state of its statement. -/
 private theorem atomic_holder {c : Ctx Ty} {st : AState Ty} {x : String} {p : RPlace Ty}
-    {gs : List (RPlace Ty)} {g : Holder Ty}
+    {gs : AtomicHead Ty} {g : Holder Ty}
     (hg : g ∈ (evStep c st (.atomicBegin x p gs)).1.holders) (name : g.name = x) :
     g.targets = [Loc.path ⟨.state x, []⟩] := by
   have bound : g ∈ (st.bindRef x [Loc.path ⟨.state x, []⟩]).holders := by

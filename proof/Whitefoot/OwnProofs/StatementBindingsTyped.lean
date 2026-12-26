@@ -174,7 +174,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List Row
 omit [Code C P] [DecidableEq Ty] in
 /-- A node's events end their step only last, so a begin is its last event. -/
 theorem begins_last (rf : RowFacts R f u ctl fn j b node) {e : Ev Ty} (he : e ∈ node.evs) {y : String}
-    {h : RPlace Ty} {gd : List (RPlace Ty)} (hb : e = Ev.atomicBegin y h gd) :
+    {h : RPlace Ty} {gd : AtomicHead Ty} (hb : e = Ev.atomicBegin y h gd) :
     node.evs.getLast? = some e := by
   rcases Guards.split_last node.evs with h0 | ⟨pre, a, hpa⟩
   · rw [h0] at he

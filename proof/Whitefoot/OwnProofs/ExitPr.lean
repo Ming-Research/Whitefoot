@@ -34,7 +34,7 @@ def OpenAt (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
 /-- The frame is at a node whose last event begins the statement that binds `x`. -/
 def BeginAt (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
   ∃ fn j b node, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
-    ∃ (h : RPlace Ty) (gd : List (RPlace Ty)), node.evs.getLast? = some (Ev.atomicBegin x h gd)
+    ∃ (h : RPlace Ty) (gd : AtomicHead Ty), node.evs.getLast? = some (Ev.atomicBegin x h gd)
 
 /-- The strand waits at the begin of the statement that binds `x`, with its frame `g`. -/
 def Wt (R : Realized C P Ty) (y : Strand P) (g : Frame P) (x : String) : Prop :=

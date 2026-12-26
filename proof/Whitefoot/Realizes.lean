@@ -460,8 +460,8 @@ def evAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty
   | .joinOne _ | .input .. => []
   | .handle _ h => resolveAccesses kw c st h ++ [⟨.read, resolve st h, false, some h, none⟩]
   | .atomicBegin x h g =>
-    ((g.named x h).flatMap fun (_, q) => resolveAccesses kw c st q ++ [⟨.read, resolve st q, false, some q, none⟩]) ++
-      (g.named x h).map fun (y, _) => ⟨.write, [bindingLoc y], false, none, none⟩
+    ((g.named x h).flatMap fun y => resolveAccesses kw c st y.2 ++ [⟨.read, resolve st y.2, false, some y.2, none⟩]) ++
+      (g.named x h).map fun y => ⟨.write, [bindingLoc y.1], false, none, none⟩
   | .atomicEnd _ => []
 
 /-- The accesses of a node's events from the one at index `k` on, each judged
@@ -885,7 +885,8 @@ def Ev.names : Ev Ty → List String
   | .join => []
   | .joinOne x | .input x _ => [x]
   | .handle x h => x :: h.root.name?.toList
-  | .atomicBegin x h g => ((g.named x h).flatMap fun (y, q) => y :: q.root.name?.toList) ++ g.guard.flatMap fun q => q.root.name?.toList
+  | .atomicBegin x h g =>
+    ((g.named x h).flatMap fun y => y.1 :: y.2.root.name?.toList) ++ g.guard.flatMap fun q => q.root.name?.toList
   | .atomicEnd x => [x]
 
 /-- The reference variables whose loop-head identities (`Sym.header`) the
@@ -1323,8 +1324,8 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
       tc.handle th && (tc.state th).isSome && (tx == th || readOnlyHandleOf tc tx th)
     | _, _ => false
   | .atomicBegin x h g =>
-    ((g.named x h).all fun (y, q) =>
-      match b.decl? y, b.placeTy tc q with
+    ((g.named x h).all fun y =>
+      match b.decl? y.1, b.placeTy tc y.2 with
       | some (tx, .ref), some th => tc.handle th && tc.state th == some tx
       | _, _ => false) &&
       g.guard.all (stepsTyped tc b) && g.guard.all (layoutTyped tc b)
@@ -1558,9 +1559,7 @@ def Body.isRefParam (b : Body Ty) (x : String) : Bool :=
 
 /-- The bindings of a body's atomic statements. -/
 def Body.atomicBinders (b : Body Ty) : List String :=
-  b.nodes.flatMap fun node => node.evs.flatMap fun
-    | .atomicBegin x h g => (g.named x h).map (·.1)
-    | _ => []
+  b.nodes.flatMap fun node => node.evs.flatMap Ev.begun
 
 /-- Whether a node is the end of the atomic statement whose binding is `x`,
 and nothing else. -/
@@ -2948,20 +2947,25 @@ def atomicBindMatches (act : ActId) (evs : List (Ev Ty)) (r : Root) (ts : List P
     Bool :=
   match evs.getLast? with
   | some (.atomicBegin x h g) =>
-    ((g.named x h).any fun (y, _) => r == .binding act y) && base == ⟨none, []⟩ &&
+    ((g.named x h).any fun y => r == .binding act y.1) && base == ⟨none, []⟩ &&
       (match ts with
        | [⟨.state _, []⟩] => true
        | _ => false)
   | _ => false
 
-/-- An atomic begin stands alone and binds its state anew [SHARE-2],
-even when the store still holds the same reference from an earlier visit.
-This binding has no written formation path in the source captures. -/
-def atomicBindingRecorded (act : ActId) (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
+/-- An atomic begin stands alone and binds each of its states anew [SHARE-2],
+even when the store still holds the same reference from an earlier visit, and
+what it records of a binding is what the row leaves there (`store`). These
+bindings have no written formation path in the source captures. -/
+def atomicBindingRecorded (act : ActId) (evs : List (Ev Ty)) (store : Store) (rows : List RowEvent) : Bool :=
   match evs with
-  | [.atomicBegin x h g] => (g.named x h).all fun (y, _) => rows.any fun
-    | .refBind r ts base => r == .binding act y && atomicBindMatches act evs r ts base
-    | .access .. => false
+  | [.atomicBegin x h g] =>
+    ((g.named x h).all fun y => rows.any fun
+      | .refBind r ts base => r == .binding act y.1 && atomicBindMatches act evs r ts base
+      | .access .. => false) &&
+    rows.all fun
+      | .refBind r ts _ => store.root? r == ts.head?.map (.ref ·)
+      | .access .. => true
   | _ => true
 
 /-- Every record names a binding of this activation [REF-3]. Source
@@ -2970,7 +2974,7 @@ Equal page lengths can hide a read of the other arm of a join [REF-4]. -/
 def refBindsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (rows : List RowEvent) (captures : List (RefCapture Ty)) : Bool :=
   let accs := RowEvent.accesses rows
-  atomicBindingRecorded act evs rows &&
+  atomicBindingRecorded act evs store rows &&
   (captures.all fun b => b.formed.any fun (_, _, reads) => runReadsMatch accs reads) &&
   (!evs.any (fun e => match e with | .call .. | .update .. => true | _ => false) ||
     callRunReadsMatch c val store act accs st0 0 0 evs) &&
@@ -4098,6 +4102,29 @@ def rowStateFit {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (st :
   | some (c, _, node), .ok store _ ctl => openStateFit c st store act node ctl
   | _, _ => true
 
+/-- The objects whose states the bindings `ys` name in a store, each with the
+declaration of the binding. -/
+def Body.statesNamed (b : Body Ty) (s : Store) (act : ActId) (ys : List String) :
+    List (ObjId × Option (Ty × BindMode)) :=
+  ys.filterMap fun y => match s.root? (.binding act y) with
+    | some (.ref ⟨.state o, []⟩ _) => some (o, b.decl? y)
+    | _ => none
+
+/-- Whether the statement bindings of a running frame that name one object
+are declared alike, those a begin writes among them: an object keeps the type
+it was created with [SHARE-1], so states of different types that a statement
+opens are of different objects. A row without a result makes no claim. -/
+def rowNamesAlike {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (st : Store) (act : ActId)
+    (res : RowResult P) : Bool :=
+  match at?, res with
+  | some (c, _, node), .ok store _ ctl =>
+    let named := c.body.statesNamed st act c.body.atomicBinders ++
+      match ctl with
+      | .atomicBegin .. => c.body.statesNamed store act (node.evs.flatMap Ev.begun)
+      | _ => []
+    named.all fun p => named.all fun q => p.1 != q.1 || p.2 == q.2
+  | _, _ => true
+
 /-- `stepRealizes` with the node and the state on entry to it given: what
 `stepRealizes` asks once `nodeAt?` has given them. -/
 def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (val : Valuation)
@@ -4601,6 +4628,12 @@ structure MachineFacts {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCel
   outsideState : OutsideState c env tc pr prog nodeOf m
   /-- The states of the objects fit their creation types. -/
   contents : ContentsFit c env tc pr prog nodeOf m
+  /-- The statement bindings of a running frame that name one object are
+  declared alike (`rowNamesAlike`). -/
+  namesAlike : ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), RunningFrame c env m s st f →
+    nodeOf f.point = some (fn, j) →
+    rowNamesAlike (nodeAt? tc prog pr fn j) m.store f.act
+      (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true
 
 /-- Every machine an execution passes on its way to `m`, by whatever path and
 `m` included, has the facts of `MachineFacts`. It says nothing of a later

@@ -806,6 +806,16 @@ theorem swapOperandAccess {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
   | none => rfl
   | some r => simp [swapOperandRejection, he] at h
 
+/-- The bindings an event begins an atomic statement with, in written order. -/
+def Ev.begun : Ev Ty → List String
+  | .atomicBegin x h g => (g.named x h).map (·.1)
+  | _ => []
+
+/-- The state after an atomic statement's bindings `ns` are bound, each to its
+object's whole state [SHARE-2]. -/
+def AState.bindStates (a : AState Ty) (ns : List (String × RPlace Ty)) : AState Ty :=
+  ns.foldl (fun s y => s.bindRef y.1 [.path ⟨.state y.1, []⟩]) a
+
 /-- The bindings of the atomic statement whose target's binding is `x`. -/
 def Body.statementBinders (b : Body Ty) (x : String) : List String :=
   x :: b.nodes.flatMap fun node => node.evs.flatMap fun
@@ -907,8 +917,8 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .joinOne x | .input x _ => ((writeEffect c st (wholeOf x)).bind x, [])
   | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
   | .atomicBegin x h g =>
-    let st' := (g.named x h).foldl (fun s (y, _) => s.bindRef y [.path ⟨.state y, []⟩]) st
-    (st', (g.named x h).filterMap (fun (_, q) => accessRejection c st q) ++ g.guard.filterMap (accessRejection c st'))
+    let st' := st.bindStates (g.named x h)
+    (st', (g.named x h).filterMap (fun y => accessRejection c st y.2) ++ g.guard.filterMap (accessRejection c st'))
   | .atomicEnd x =>
     (st.invalidate c (.other fun t => (c.body.statementBinders x).any fun y => t.root == .state y)
       "its atomic statement completed", [])
@@ -1396,7 +1406,7 @@ def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
   | .formRange r p _ _ => ([r], [p.root], p.steps.length + 1)
   | .formEntries r p keys _ => ([r], [p.root, keys.root], p.steps.length + 1 + keys.steps.length)
   | .selectRef p _ bs => (bs.map (·.1), [p.root], bs.length * (p.steps.length + 1))
-  | .atomicBegin x h g => ((g.named x h).map (·.1), (g.named x h).map fun (y, _) => .state y, 0)
+  | .atomicBegin x h g => ((g.named x h).map (·.1), (g.named x h).map (.state ·.1), 0)
   | _ => ([], [], 0)
 
 -- spec REF-1 23cf75bd3b605832

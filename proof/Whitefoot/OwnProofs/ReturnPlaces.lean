@@ -181,7 +181,7 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
       good.resolve_root (p := p) (fun z eq =>
         (RowTail.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (by simp [Ev.places]) z eq).elim) hl y
         ((Joins.known_root l).symm.trans known)
-    have noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs := by
+    have noBegin : ∀ (p : RPlace Ty) (g : AtomicHead Ty), Ev.atomicBegin y p g ∉ d.node.evs := by
       intro p' g mem
       rw [d.toRowRun.atomic_only mem] at last
       cases last

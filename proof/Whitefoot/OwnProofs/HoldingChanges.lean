@@ -192,7 +192,7 @@ omit [DecidableEq Ty] in
 /-- A node with an atomic begin or end is a node of a body with atomic
 events. -/
 theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String} {h : RPlace Ty}
-    {gd : List (RPlace Ty)}
+    {gd : AtomicHead Ty}
     (hnd : b.nodes[j]? = some node) (he : Ev.atomicBegin x h gd ∈ node.evs) : b.hasAtomic = true := by
   unfold Body.hasAtomic
   rw [List.any_eq_true]

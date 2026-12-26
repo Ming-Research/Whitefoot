@@ -332,7 +332,7 @@ private theorem refs_outside (reach : R.ReachedWith K m) (live : m.ended = none)
 omit [Code C P] [DecidableEq Ty] in
 /-- The control of a node with a begin is the begin's. -/
 private theorem begin_control {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : Hold.RowFacts R f u ctl fn j b node)
-    {x : String} {h : RPlace Ty} {g : List (RPlace Ty)} (mem : Ev.atomicBegin x h g ∈ node.evs) :
+    {x : String} {h : RPlace Ty} {g : AtomicHead Ty} (mem : Ev.atomicBegin x h g ∈ node.evs) :
     ∃ o hd n, ctl = .atomicBegin o hd n := by
   have last : node.evs.getLast? = some (.atomicBegin x h g) := by
     cases hl : node.evs.getLast? with

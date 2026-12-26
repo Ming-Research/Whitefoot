@@ -489,7 +489,7 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
 /-! ## The begin -/
 
 /-- The row of a begin leaves its statement's binding valid. -/
-private theorem row_valid (d : RowDone C P Ty) {place : RPlace Ty} {guard : List (RPlace Ty)}
+private theorem row_valid (d : RowDone C P Ty) {place : RPlace Ty} {guard : AtomicHead Ty}
     (last : d.node.evs.getLast? = some (.atomicBegin x place guard)) :
     refValid (RowControl.rowMachine d).trace (.binding d.f.act x) = true := by
   have only := StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) rfl

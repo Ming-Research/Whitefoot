@@ -90,9 +90,10 @@ def frameRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat 
   | none => false
 
 /-- Whether the row of running frame `f` begins a statement only where no
-frame of the strand names state (`rowOutsideState`) and leaves the state its
-statement has open whole (`rowStateFit`), with the states on entry read from
-`ins`: the facts of `MachineFacts` a row shows. -/
+frame of the strand names state (`rowOutsideState`), leaves the state its
+statement has open whole (`rowStateFit`) and names each object at one type
+(`rowNamesAlike`), with the states on entry read from `ins`: the facts of
+`MachineFacts` a row shows. -/
 def frameFactsB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
     (nodeOf : P → Option (Nat × Nat)) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) (st : Strand P) (f : Frame P) : Bool :=
@@ -101,6 +102,8 @@ def frameFactsB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat →
     rowOutsideState (nodeAtIns tc prog pr ins fn j) (nodeAtIns tc prog pr ins) nodeOf m.store f.act st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) &&
       rowStateFit (nodeAtIns tc prog pr ins fn j) m.store f.act
+        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) &&
+      rowNamesAlike (nodeAtIns tc prog pr ins fn j) m.store f.act
         (execRow st.reach (Code.rowAt c f.point f.act) m.store [])
   | none => true
 
@@ -248,12 +251,14 @@ theorem frameFactsB_spec {ins : Nat → Body Ty → List (Option (AState Ty))}
     rowOutsideState (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) nodeOf m.store f.act st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       rowStateFit (nodeAt? tc prog pr fn j) m.store f.act
+        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+      rowNamesAlike (nodeAt? tc prog pr fn j) m.store f.act
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   have hnodes : nodeAtIns tc prog pr ins = nodeAt? tc prog pr :=
     funext fun fn => funext (nodeAtIns_eq hins fn)
   unfold frameFactsB at h
   rw [point, hnodes] at h
-  exact Bool.and_eq_true_iff.mp h
+  simpa only [Bool.and_eq_true, and_assoc] using h
 
 /-- What `realizedAt` checked of the strand of a running frame. -/
 theorem realizedAt_strand {ins : Nat → Body Ty → List (Option (AState Ty))} {env : Env} {m : Machine P}
@@ -656,6 +661,8 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
       rowOutsideState (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) nodeOf m.store f.act st.frames
           (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
         rowStateFit (nodeAt? tc prog pr fn j) m.store f.act
+          (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+        rowNamesAlike (nodeAt? tc prog pr fn j) m.store f.act
           (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
     intro s st f fn j run point
     have here := walk_live_node hw hfree (reaches_unordered reach) run.2.1
@@ -670,7 +677,7 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
   refine ⟨statementObjectsLive_of_walk hw hfree hlive env m reach,
     fun s st f fn j run point => (rows s st f fn j run point).1,
     ⟨fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
-      fun s st f fn j run point => (rows s st f fn j run point).2⟩,
+      fun s st f fn j run point => (rows s st f fn j run point).2.1⟩,
     fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt⟩⟩
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture

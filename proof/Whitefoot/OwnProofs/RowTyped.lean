@@ -207,14 +207,14 @@ private abbrev beginReads (d : RowRun C P Ty) (h : RPlace Ty) : List (SAccess Ty
   resolveAccesses d.widths d.context (d.captures []).input h ++
     [⟨.read, resolve (d.captures []).input h, false, some h, none⟩]
 
-private theorem begin_inside (d : RowRun C P Ty) (x : String) (h : RPlace Ty) (g : List (RPlace Ty)) :
+private theorem begin_inside (d : RowRun C P Ty) (x : String) (h : RPlace Ty) (g : AtomicHead Ty) :
     evAccesses d.widths d.context (d.captures []).input ([] : List (Ev Ty)).length (.atomicBegin x h g) =
       beginReads d h ++ [bindWrite x] := by
   simp [evAccesses, bindWrite, beginReads]
 
 /-- The reads of a begin leave a sound store and find the object it hands its
 control. Nothing here asks the running frame's agreement. -/
-theorem begin_reads {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : List (RPlace Ty)}
+theorem begin_reads {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin x h g]) (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d) :
     ∃ u, d.snapshot ((d.captures []).accesses + (beginReads d h).length) = some u ∧ Sound d H u ∧
@@ -268,7 +268,7 @@ theorem begin_reads {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : List (
 
 /-- The object a begin names is of the list, at the type of the state its handle's
 type names. -/
-theorem begin_held {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : List (RPlace Ty)}
+theorem begin_held {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin x h g]) (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d) {o : ObjId} {hd : Atomic} {n : P}
     (is : d.ctl = .atomicBegin o hd n) {th u : Ty} (place : d.b.placeTy d.R.tc h = some th)
@@ -286,7 +286,7 @@ theorem begin_held {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : List (R
 
 /-- The node of a begin reads the handle and binds a reference: its store stays
 sound, and it hands its control the object of the handle it read. -/
-theorem begin_kept {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {g : List (RPlace Ty)}
+theorem begin_kept {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin x h g]) (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d.toRowRun) :
     Sound d.toRowRun H d.store ∧ ∀ p ∈ handlesCarried d.R.tc d.R.prog d.b (.atomicBegin x h g) d.ctl, p ∈ H := by

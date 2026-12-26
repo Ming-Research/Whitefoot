@@ -1183,7 +1183,7 @@ theorem cert_selectRef (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (v
     exact ref_binder_cert facts (List.mem_map.mpr ⟨(x, i), hb, rfl⟩) _ _ rfl l' hl'
 
 theorem cert_atomicBegin (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (h : RPlace Ty)
-    (g : List (RPlace Ty)) (facts : EvFacts c a (.atomicBegin x h g)) :
+    (g : AtomicHead Ty) (facts : EvFacts c a (.atomicBegin x h g)) :
     ∃ evs, Survives c a (.atomicBegin x h g) evs ∧
       ∀ sa ∈ evAccesses kw c a k (.atomicBegin x h g), ∀ l' ∈ sa.locs,
         AnswersIn c (.atomicBegin x h g) sa l' evs := by

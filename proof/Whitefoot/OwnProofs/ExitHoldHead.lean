@@ -49,7 +49,7 @@ theorem label_out {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String}
 omit [DecidableEq Ty] in
 /-- A node that begins a statement is closed on entry and its successors are open at it. -/
 theorem begin_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String} {x : String}
-    {h : RPlace Ty} {gd : List (RPlace Ty)}
+    {h : RPlace Ty} {gd : AtomicHead Ty}
     (closed : b.atomicsClosed = true) (formed : b.edgesFormed = true) (atomic : b.hasAtomic = true)
     (hn : b.nodes[j]? = some node) (hl : (b.opensOnEntry[j]?).bind id = some o)
     (steps : ∀ e ∈ node.evs.dropLast, e.endsStep = false)

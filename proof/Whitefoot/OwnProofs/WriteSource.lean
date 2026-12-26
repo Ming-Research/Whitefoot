@@ -74,7 +74,7 @@ private def BinderKept (d : RowRun C P Ty) (y : String) (u : Store) : Prop :=
 /-- The one event of a node that binds the binding of an atomic statement is
 the statement's begin. -/
 private theorem binder_step (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b.atomicBinders)
-    (noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs)
+    (noBegin : ∀ (p : RPlace Ty) (g : AtomicHead Ty), Ev.atomicBegin y p g ∉ d.node.evs)
     (x : RowAccess d) (before : BinderKept d y x.before) : BinderKept d y x.after := by
   intro held ts get targets
   have claims : ∀ a value, RowEvent.access a value ∈ x.added → a.claim = true →
@@ -103,7 +103,7 @@ private theorem binder_step (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b
 /-- A reference a statement's binding holds at a boundary of a row that begins
 no statement is the one it held when the row started. -/
 theorem binder_start (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b.atomicBinders)
-    (noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs)
+    (noBegin : ∀ (p : RPlace Ty) (g : AtomicHead Ty), Ev.atomicBegin y p g ∉ d.node.evs)
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) {q : Place}
     {ks : List Place} (get : s.root? (.binding d.f.act y) = some (.ref q ks)) :
     d.m.store.root? (.binding d.f.act y) = some (.ref q ks) :=
@@ -126,7 +126,7 @@ private theorem access_origin (d : RowContext C P Ty) {row : List RowEntry} (x :
   · obtain ⟨post, left, right, events, inside, _⟩ := at'
     have binder := written_state d events (show sa ∈ _ by rw [inside]; simp) nonread' loc root
     rw [root] at bound
-    have noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs := by
+    have noBegin : ∀ (p : RPlace Ty) (g : AtomicHead Ty), Ev.atomicBegin y p g ∉ d.node.evs := by
       intro p g mem
       have place := (RowShares.begin_write d (d.toRowRun.atomic_only mem) x nonread).1
       rw [place] at proot
@@ -181,7 +181,7 @@ private theorem window_origin (d : RowContext C P Ty) {row : List RowEntry} {pre
   · have binder := written_state d events inside (fun h => by cases h) (List.mem_map.mpr ⟨loc, member, rfl⟩)
       (show (loc.extend [.part k.windowTy .last]).known.root = .state y by
         rw [← root]; cases loc <;> rfl)
-    have noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs := by
+    have noBegin : ∀ (p : RPlace Ty) (g : AtomicHead Ty), Ev.atomicBegin y p g ∉ d.node.evs := by
       intro p g mem
       have only := d.toRowRun.atomic_only mem
       rw [events] at only

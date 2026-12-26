@@ -135,11 +135,11 @@ theorem allWhole_leaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) :
 /-! ## The events -/
 
 /-- `y` is a name an event writes whole: one of its value writes, a reference
-variable it binds, the binding its atomic statement's begin binds, a machine
+variable it binds, a binding an atomic statement's begin binds, a machine
 name, or a parameter of the body a self transfer hands an argument to. -/
 abbrev Ev.WholeName (b : Body Ty) (e : Ev Ty) (y : String) : Prop :=
   y ∈ e.valueWrites ∨ y ∈ e.boundRefs ∨
-    (∃ (h : RPlace Ty) (g : List (RPlace Ty)), e = Ev.atomicBegin y h g) ∨
+    y ∈ e.begun ∨
     machineName y = true ∨
     ∃ (f n i : Nat) (t : Ty) (m : BindMode), e = Ev.transfer f n ∧ b.params[i]? = some (y, t, m)
 
@@ -277,8 +277,8 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     exact .append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil)
   | atomicBegin x h g =>
     simp only [evAccesses]
-    exact .append (.of_reads (allReads_resolve _ _ _))
-      (.cons wholeIn_placed (.cons (wholeIn_binding (Or.inr (Or.inr (Or.inl ⟨h, g, rfl⟩)))) .nil))
+    exact .append (.flatMap fun y _ => .append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil))
+      (.map fun y mem => wholeIn_binding (Or.inr (Or.inr (Or.inl (List.mem_map.mpr ⟨y, mem, rfl⟩)))))
   | atomicEnd x =>
     simp only [evAccesses]
     exact .nil

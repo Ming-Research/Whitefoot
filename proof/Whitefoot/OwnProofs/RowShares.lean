@@ -1945,7 +1945,7 @@ theorem select_at {pre post : List (Ev Ty)} {e : Ev Ty} {x : RowAccess d.toRowRu
 write of its binder keeps a witness for every carried holder, and gives the
 binder one. -/
 structure Obligations (d : RowContext C P Ty) (G : TargetMap) : Prop where
-  beginKeeps : ∀ (pre : List (Ev Ty)) (n : String) (p : RPlace Ty) (guard : List (RPlace Ty))
+  beginKeeps : ∀ (pre : List (Ev Ty)) (n : String) (p : RPlace Ty) (guard : AtomicHead Ty)
     (post : List (Ev Ty)) (s : Store) (prior : List RowEvent) (x : RowAccess d.toRowRun) (sa : SAccess Ty),
     d.node.evs = pre ++ .atomicBegin n p guard :: post → d.boundary pre s prior →
     x.atEvent pre (.atomicBegin n p guard) sa → x.access.kind ≠ .read →
@@ -1953,7 +1953,7 @@ structure Obligations (d : RowContext C P Ty) (G : TargetMap) : Prop where
     ∀ h, h ∈ (d.captures pre).input.holders → h.invalid = none →
       h.name ∉ refWrites (.atomicBegin n p guard) → ∀ w, WitnessIn d G x.before h w →
       ∃ w', WitnessIn d G x.after h w'
-  beginBinds : ∀ (pre : List (Ev Ty)) (n : String) (p : RPlace Ty) (guard : List (RPlace Ty))
+  beginBinds : ∀ (pre : List (Ev Ty)) (n : String) (p : RPlace Ty) (guard : AtomicHead Ty)
     (post : List (Ev Ty)) (s s' : Store) (prior later : List RowEvent),
     d.node.evs = pre ++ .atomicBegin n p guard :: post → d.boundary pre s prior →
     d.boundary (pre ++ [.atomicBegin n p guard]) s' later →
@@ -2379,7 +2379,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- An atomic begin is the only event of its node. -/
 theorem begin_alone {d : RowRun C P Ty} {pre post : List (Ev Ty)} {n : String} {p : RPlace Ty}
-    {guard : List (RPlace Ty)} (events : d.node.evs = pre ++ .atomicBegin n p guard :: post) :
+    {guard : AtomicHead Ty} (events : d.node.evs = pre ++ .atomicBegin n p guard :: post) :
     pre = [] ∧ post = [] ∧ d.node.evs = [.atomicBegin n p guard] := by
   have only := d.atomic_only (x := n) (p := p) (g := guard) (by rw [events]; simp)
   have len := congrArg List.length (events.symm.trans only)
@@ -2389,14 +2389,14 @@ theorem begin_alone {d : RowRun C P Ty} {pre post : List (Ev Ty)} {n : String} {
   exact ⟨rfl, rfl, only⟩
 
 /-- The binder of an atomic begin is one of its body's atomic binders. -/
-theorem binder_mem {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem binder_mem {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) : n ∈ d.b.atomicBinders := by
   unfold Body.atomicBinders
   exact List.mem_flatMap.mpr ⟨d.whole, List.mem_of_getElem? d.atWhole,
     List.mem_filterMap.mpr ⟨.atomicBegin n p guard, d.mem_whole (by rw [only]; simp), rfl⟩⟩
 
 /-- The holder an atomic begin binds goes through its statement's root. -/
-theorem begin_holder (c : Ctx Ty) (a : AState Ty) (n : String) (p : RPlace Ty) (guard : List (RPlace Ty)) :
+theorem begin_holder (c : Ctx Ty) (a : AState Ty) (n : String) (p : RPlace Ty) (guard : AtomicHead Ty) :
     (∀ h ∈ (evStep c a (.atomicBegin n p guard)).1.holders, h.name = n →
       h.targets = [.path ⟨.state n, []⟩]) ∧
     ∃ h ∈ (evStep c a (.atomicBegin n p guard)).1.holders, h.name = n := by
@@ -2407,7 +2407,7 @@ theorem begin_holder (c : Ctx Ty) (a : AState Ty) (n : String) (p : RPlace Ty) (
   · rfl
 
 /-- An atomic begin's binder is a name the program declares. -/
-theorem binder_user {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem binder_user {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) : machineName n = false := by
   obtain ⟨h, member, named⟩ := (begin_holder d.context d.input n p guard).2
   have out : d.output = (evStep d.context d.input (.atomicBegin n p guard)).1 := by
@@ -2433,7 +2433,7 @@ theorem rootTy_off_state (R : Realized C P Ty) (frames : List (Frame P)) (s u : 
 /-- The binder write of an atomic begin is the node's one access that is not
 a read: it is at the binder, and every access before it reads, so the store
 before it has the row's entry roots. -/
-theorem begin_write (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_write (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) (x : RowAccess d.toRowRun)
     (nonread : x.access.kind ≠ .read) :
     x.access.place = Place.binding d.f.act n ∧ ∀ r, x.before.root? r = d.m.store.root? r := by
@@ -2505,7 +2505,7 @@ theorem begin_write (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard 
 /-- The binder of an atomic begin holds the state its control names, whose
 root type in the store the row leaves is the binder's declared type
 (`ContentsFit.beginType`, `beginAtType`, the creation `WalkOrder.objects` recovers). -/
-theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) :
     ∃ o t, d.store.root? (.binding d.f.act n) = some (.ref ⟨.state o, []⟩) ∧
       d.b.decl? n = some (t, .ref) ∧ d.R.rootTy d.st.frames d.store (.state o) = some t := by
