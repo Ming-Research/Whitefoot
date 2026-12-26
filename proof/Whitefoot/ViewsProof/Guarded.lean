@@ -83,6 +83,7 @@ theorem guardReadsCovered : GuardReadsCovered := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
   -- the node the strand waits at begins the statement, and nothing else
   have wait : Strands.AtomicWait R.prog R.nodeOf f next := by
     rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨_, _, _, _, _, _, hf', hm', _, wait⟩
@@ -111,7 +112,9 @@ theorem guardReadsCovered : GuardReadsCovered := by
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj named)
   -- the read is the next one the statement's guard makes
   have header := headers m s st f callers o h seen next k j (ctxAt R.tc (R.pr k) b j) a node reach.2.2.1
-    live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
+    live hs hp hm words (by rw [alone]; simpa only [List.any_cons, List.any_nil, Bool.or_false] using others) hf point
+    (by simp [nodeAt?, body, input, atNode, ctxAt])
+  rw [alone] at header
   obtain ⟨_, acc, ok⟩ := attempt_checked _ [] header.2 attempts
   simp only [guardRealizes] at ok
   obtain ⟨w, index, ok⟩ := any_witness ok

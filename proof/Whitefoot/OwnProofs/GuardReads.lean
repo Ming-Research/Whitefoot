@@ -149,8 +149,8 @@ theorem guardReadsDefined : GuardReadsDefined := by
     have statement : statementAt R.prog R.nodeOf f = some (b, x, p) := by
       simp [statementAt, point, body, atNode, last]
     unfold guardStateFit at fit
-    simp only [hp, hm, words, Option.isSome_none, others, Bool.or_self, Bool.false_or, hf, List.head?_cons,
-      Option.bind_some, statement, decl] at fit
+    simp only [hp, hm, words, Option.isSome_none, alone, List.any_cons, List.any_nil, others, Bool.or_false,
+      Bool.false_or, hf, List.head?_cons, Option.bind_some, statement, decl] at fit
     exact fit
   have present : m.store.placeExists ⟨.state o, []⟩ = true := by
     have held := fit

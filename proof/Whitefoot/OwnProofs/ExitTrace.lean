@@ -526,7 +526,7 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
       all_goals first
         | (cases step; done)
         | (cases step; exact h)
-        | (cases step; apply Kept.install; exact h.emit _ _ (by simp))
+        | (cases step; apply Kept.install; refine h.emit _ _ ?_; simp; done)
         | (cases step
            apply Kept.install
            refine h.emit _ _ fun k hk => ?_

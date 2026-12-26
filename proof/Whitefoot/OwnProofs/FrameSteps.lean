@@ -446,7 +446,7 @@ private theorem atomic_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {s
   all_goals first
     | (cases step; done)
     | (cases step; rw [installed_trace]; exact Silent.refl _)
-    | (cases step; rw [installed_trace]; exact emit_silent (by rfl) _ _ (by simp))
+    | (cases step; rw [installed_trace]; refine emit_silent (by rfl) _ _ ?_; simp; done)
     | (cases step
        rw [installed_trace]
        refine emit_silent (by rfl) _ _ fun k hk => ?_

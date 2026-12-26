@@ -1029,7 +1029,6 @@ theorem joining_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     rw [hfr']
     exact held.head rfl fun _ key => key.moved (f' := { g with point := next }) rfl hn1 hb hn2
 
-omit [DecidableEq Ty] in
 /-- A guard and the effect of an atomic statement write nothing. -/
 theorem atomic_keys (reach : R.Reached m) (old : KeysHeld R m) {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
