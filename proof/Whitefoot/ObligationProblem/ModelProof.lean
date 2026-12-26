@@ -1706,9 +1706,8 @@ theorem Base.row_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
         exact key _ _ hpart
       refine ⟨q ++ part.path, ?_, r, by rw [← hr, List.append_assoc]⟩
       rw [hxe]
-      unfold RangeSource.versionPath
-      rw [hproj, hb]
-      exact relative_plain hproj b _ _
+      rw [hb]
+      exact versionPath_plain hproj b _ _
   · next old' call i t1 =>
     obtain ⟨⟨t', P'⟩, hrow, he⟩ := Option.map_eq_some_iff.1 h
     cases he
@@ -1734,9 +1733,8 @@ theorem Base.row_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
             rw [Bool.and_eq_true] at hsel'
             obtain ⟨hproj, b, w0, q1, ks, q', el, hb, he, hty, hw0, hl, hbelow⟩ := B.row_place hrow hsel'.1 hcap
             cases he
-            unfold RangeSource.versionPath at hp2
-            rw [hproj, hb] at hp2
-            rw [← Option.some.inj ((relative_plain hproj b _ q1).symm.trans hp2)] at hput
+            rw [hb] at hp2
+            rw [← Option.some.inj ((versionPath_plain hproj b _ q1).symm.trans hp2)] at hput
             have hnil := hbelow [] fun r' _ t el ht => by
               cases ht
               exact List.prefix_refl _
