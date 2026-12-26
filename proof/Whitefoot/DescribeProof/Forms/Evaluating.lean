@@ -113,8 +113,7 @@ theorem rootless_flat {α : Type _} {l : List α} {f : α → List (Act σ)} (h 
   obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 mem
   exact h x hx a mem
 
-theorem reading_rootless (q : PlaceAt) (name : String) : Gives
-    (q.reading (σ := σ) name) fun a => rooting a = false := by
+theorem reading_rootless (q : PlaceAt) (name : String) : Gives (q.reading (σ := σ) name) fun a => rooting a = false := by
   unfold PlaceAt.reading
   split
   · exact gives_some rfl
@@ -194,8 +193,7 @@ theorem walks_eat (rd : ActReads σ) : ∀ fuel, WalksEat rd fuel
       · split
         · exact gives_bind (Q := Eating) (gives_some (eating_one rfl)) fun form h' => gives_some (all form h')
         · exact gives_bind (Q := Eating)
-            (gives_map (gives_any _) fun _ _ => eating_cons rfl (eating_one rfl)) fun form h' => gives_some
-    (all form h')
+            (gives_map (gives_any _) fun _ _ => eating_cons rfl (eating_one rfl)) fun form h' => gives_some (all form h')
       · exact gives_bind (Q := Eating) gives_none fun form h' => gives_some (all form h')
     · cases how with
       | elements | entries =>
