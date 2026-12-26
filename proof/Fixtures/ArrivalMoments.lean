@@ -479,6 +479,20 @@ def dispatched : String := program folderDecl ["  let k = 0_u64;", "  let r = &k
   "  }", "  let o = make_ticket(first: 7_u64);", "  match &o {", "    Blank() => {", "      set k = 1_u64;", "    }",
   "    Issued(serial: n, seat: w) => {", "      let x = n^;", "    }", "  }", "  let e = r^;"]
 
+/-- A return, and a propagation that fails, of a part of an owner that `r`
+refers into. The second row of each has the ending of the part's owner behind
+it, and releases `b`, which `q` refers to. -/
+def partReturned : String := program (purseDecl ++ "fn go(n: u64) -> made: Token pure {\n  let b = 7_u64;\n" ++
+    "  let q = &b;\n  let s = make_purse(first: n);\n  let r = &s.count;\n  return move s.token;\n}\n\n")
+  ["  let t = go(n: 6_u64);", "  let Token(number: n, mark: m) = move t;"]
+
+def partPropagated : String := program (sumDecl ++ "nocopy struct Kept {\n  count: u64;\n  sum: Sum;\n}\n\n" ++
+    "fn keep(n: u64) -> made: Kept pure {\n  let o = Overflow();\n  let e = Err(error: o);\n" ++
+    "  return Kept(count: n, sum: e);\n}\n\n" ++
+    "fn go(n: u64) -> made: Sum pure {\n  let b = 7_u64;\n  let q = &b;\n  let s = keep(n: n);\n  let r = &s.count;\n" ++
+    "  let x = propagate move s.sum;\n  return Ok(value: x);\n}\n\n")
+  ["  let t = go(n: 6_u64);"]
+
 def steppedSteps := stepsOf DeclaredPlaces.params stepped
 def loopedSteps := stepsOf DeclaredPlaces.params looped
 def betweenSteps := stepsOf DeclaredPlaces.params between
@@ -495,6 +509,9 @@ def roundsSteps := stepsOf DeclaredPlaces.params rounds 14
 def droppedSteps := stepsOf DeclaredPlaces.params dropped
 def dispatchedSteps := stepsOf DeclaredPlaces.params dispatched
 
+def partReturnedSteps := stepsOf (releasing ["b"]) partReturned
+def partPropagatedSteps := stepsOf (releasing ["b"]) partPropagated
+
 /-- The steps of the twelve runs. -/
 def allSteps := [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps, propagatedSteps, keptSteps,
   calledSteps, armedSteps, roundsSteps, droppedSteps, dispatchedSteps]
@@ -508,6 +525,24 @@ references valid that the moment's trace does. -/
 #guard allSteps.flatMap (failing (·.moment)) == []
 -- The loop's header is passed as the loop is entered and twice going round.
 #guard (loopedSteps.flatMap fun | .ok s => s.seen.map (·.tag) | .error _ => []).count "header" == 3
+
+/-- The comparisons that fail of a run's arrivals and of what its edges make,
+and whether the run steps from the points asked for. -/
+def problemsOf (steps : List (Except String Step)) (points : List String) : List String :=
+  failing (fun x => x.moment && x.held && x.placed) steps ++
+    (steps.flatMap fun
+      | .ok s => if s.made && s.back then [] else [s!"{s.text}: what the edge makes"]
+      | .error _ => []) ++
+    points.filter fun p => !steps.any fun
+      | .ok s => s.text == p
+      | .error _ => false
+
+/-- Fails the build with the problems found. -/
+def expectMoments (what : String) (found : List String) : IO Unit :=
+  unless found.isEmpty do throw (IO.userError s!"{what}: {found}")
+
+#eval expectMoments "a returned part" (problemsOf partReturnedSteps ["go [4] 0 to [4] 11", "go [4] 11 to [4] 4"])
+#eval expectMoments "a propagated part" (problemsOf partPropagatedSteps ["go [4] 0 to [4] 11", "go [4] 11 to [4] 4"])
 
 def leavingOf (steps : List (Except String Step)) : List (List (Bool × Bool)) :=
   steps.filterMap fun

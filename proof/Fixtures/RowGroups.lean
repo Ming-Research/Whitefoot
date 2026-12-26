@@ -1,5 +1,6 @@
 import Fixtures.ArrivalMoments
 import Fixtures.CountedEndpoints
+import Fixtures.FunctionEnds
 
 /-!
 # The groups of the forms
@@ -32,6 +33,13 @@ def groupsOf (text : String) (fn : String) (points : List (SPos × Nat)) : List 
 -- A propagation at either phase, a return, and a return's phases after it.
 #guard groupsOf ArrivalMoments.propagated "go" [([6], 0), ([6], 1), ([6], 4), ([6], 13), ([7], 0), ([7], 4), ([7], 9)] ==
   [.returning, .returning, .returning, .returning, .returning, .returning, .returning]
+
+-- The second row of a return and of a propagation that move a part.
+#guard groupsOf ArrivalMoments.partReturned "go" [([4], 0), ([4], 11)] == [.taking, .returning]
+#guard groupsOf ArrivalMoments.partPropagated "go" [([4], 0), ([4], 11)] == [.taking, .returning]
+-- A returned list whose first expression is a value and whose second makes an
+-- object: the first expression's row and the return of them all.
+#guard groupsOf FunctionEnds.madeText "go" [([0], 0), ([0], 22), ([0], 17)] == [.returning, .taking, .returning]
 
 /-- The groups of these points of the first case's `main`: an object's
 creation, a start, an atomic statement's entry, end and completion. -/

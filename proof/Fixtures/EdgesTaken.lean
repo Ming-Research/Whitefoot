@@ -1,4 +1,5 @@
 import Fixtures.HiddenSlots
+import Fixtures.SelectedReferences
 
 /-!
 # A step of a strand and the edge it takes
@@ -176,6 +177,85 @@ def returned : Step :=
 -- Another value in the slot is refused, and by the last clause alone.
 #guard stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 (store := other (hiddenName "ret0" [1])) ==
   [some { returned with slots := false }]
+
+/-- The acts without those that consume a root. -/
+def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .write _ _ .consumed _ => false
+    | _ => true
+
+/-- Fails the build with what was found, where the steps are not those
+expected. -/
+def expect (what : String) (found want : List (Option Step)) : IO Unit :=
+  unless found == want do throw (IO.userError s!"{what}: found {reprStr found}")
+
+-- Without the act that consumes `s` the state keeps an owner that is gone.
+#eval expect "a missing release" (stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 (acts := unconsumed))
+  [some { returned with state := false, versions := false }]
+
+def listed : Step := { returned with full := [hiddenName "ret0" [1], hiddenName "ret1" [1]] }
+
+#eval expect "two values" (stepsOf (releasing ["s"]) HiddenSlots.listed "read_purse" [1] 0) [some listed]
+#eval expect "another second value"
+  (stepsOf (releasing ["s"]) HiddenSlots.listed "read_purse" [1] 0 (store := other (hiddenName "ret1" [1])))
+  [some { listed with slots := false }]
+
+/-! ## A return that joins, and one out of an atomic block -/
+
+def idleDecl : String := "fn idle() -> result: unit pure waits {\n  return unit;\n}\n\n"
+
+/-- `go` starts a call as a whole statement and returns. -/
+def joined : String := SelectedReferences.waiting
+  (idleDecl ++ "fn go(n: u64) -> made: u64 pure waits {\n  spawn idle();\n  return n;\n}\n\n") ["  let x = go(n: 7_u64);"]
+
+/-- `go` does so, and returns out of an atomic block. -/
+def leftJoining : String := SelectedReferences.waiting
+  (idleDecl ++ "fn go(cell: Shared<u64>, n: u64) -> made: u64 pure waits {\n  spawn idle();\n" ++
+    "  atomic value = &cell {\n    return n;\n  }\n  return 1_u64;\n}\n\n")
+  ["  let cell = shared_new::<u64>(value: 3_u64);", "  let handle = shared_share::<u64>(shared: &cell);",
+   "  let x = go(cell: move handle, n: 7_u64);"]
+
+def leftParams : RowParams := LeavingAtomic.withVariants [("go", "cell"), ("main", binderName "cell" [0])]
+
+/-- A step between two phases of the return at `pos`, whose value is in its
+slot. -/
+def ending (pos : SPos) (phase next : Nat) (owed : Nat := 0) : Step :=
+  { returned with from_ := (pos, phase), to_ := (pos, next), full := [hiddenName "ret0" pos], owed }
+
+#eval expect "a return that joins" (stepsOf DeclaredPlaces.params joined "go" [1] 0) [some (ending [1] 0 9)]
+#eval expect "another value where the calls are joined"
+  (stepsOf DeclaredPlaces.params joined "go" [1] 0 (store := other (hiddenName "ret0" [1])))
+  [some { ending [1] 0 9 with slots := false }]
+#eval expect "a return to its completion" (stepsOf leftParams leftJoining "go" [1, 0, 0] 0) [some (ending [1, 0, 0] 0 12)]
+#eval expect "a return past its completion" (stepsOf leftParams leftJoining "go" [1, 0, 0] 13)
+  [some (ending [1, 0, 0] 13 14)]
+#eval expect "a join past a completion" (stepsOf leftParams leftJoining "go" [1, 0, 0] 14) [some (ending [1, 0, 0] 14 9)]
+#eval expect "a release past a join" (stepsOf leftParams leftJoining "go" [1, 0, 0] 9)
+  [some (ending [1, 0, 0] 9 4 (owed := 1))]
+#eval expect "another value past a completion"
+  (stepsOf leftParams leftJoining "go" [1, 0, 0] 14 (store := other (hiddenName "ret0" [1, 0, 0])))
+  [some { ending [1, 0, 0] 14 9 with slots := false }]
+
+/-! ## Both ways of a propagation -/
+
+/-- `go` propagates the outcome a call gives, itself or by a binding, a
+failure first and then a success. -/
+def propagating (operand : String) : String := program (sumDecl ++ "fn checked(n: u64) -> made: Sum pure {\n" ++
+    "  if n == 0_u64 {\n    let o = Overflow();\n    return Err(error: o);\n  }\n  return Ok(value: n);\n}\n\n" ++
+    "fn go(n: u64) -> made: Sum pure {\n  let b = 7_u64;\n  let given = checked(n: n);\n" ++
+    s!"  let x = propagate {operand};\n" ++ "  return Ok(value: x);\n}\n\n")
+  ["  let failed = go(n: 0_u64);", "  let passed = go(n: 4_u64);"]
+
+def failing (phase : Nat) : Step := ending [2] phase 4 (owed := 1)
+def passing (phase : Nat) : Step := { returned with from_ := ([2], phase), to_ := ([3], 0), full := [], owed := 0 }
+
+def ofCall : String := propagating "checked(n: n)"
+
+#eval expect "a propagated binding" (stepsOf (releasing ["b"]) (propagating "given") "go" [2] 0)
+  [some (failing 0), some (passing 0)]
+#eval expect "a propagated call" (stepsOf (releasing ["b"]) ofCall "go" [2] 1) [some (failing 1), some (passing 1)]
+#eval expect "another payload" (stepsOf (releasing ["b"]) ofCall "go" [2] 1 (store := other (binderName "x" [2])))
+  [some (failing 1), some { passing 1 with state := false, versions := false }]
 
 /-! ## A scope's exit with a release -/
 
