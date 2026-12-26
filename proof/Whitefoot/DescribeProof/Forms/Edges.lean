@@ -138,7 +138,7 @@ structure RowLeaves {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId
 theorem RowLeaves.same {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {act : ActId} {acc : List RowEvent}
     {st : State σ} {a : ArrivalAt σ} (valid : ValidAs m s act acc st a) (extra : List String) :
     RowLeaves m s act acc a.store st a extra [] [] :=
-  ⟨by rw [List.append_nil]; exact valid, .refl _, fun _ h => by cases h, fun _ h => by cases h⟩
+  ⟨by rw [List.append_nil]; exact valid, .refl _, fun _ h => (by cases h), fun _ h => (by cases h)⟩
 
 /-- Of the releases a row leaves, those of roots that leave scope with the edge
 are not owed. -/
