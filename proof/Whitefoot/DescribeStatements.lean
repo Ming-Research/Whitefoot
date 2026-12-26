@@ -26,7 +26,7 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    its calls keep the ways to what its references select, each live reference has
    one selected target and refers to values of its type, and what the clauses read is
    there. `RowActsStatements.lean` divides `RowTakesActs` into parts (#2161, #2010,
-   #2025, #2026, #2153 and #2154),
+   #2025, #2026, #2181, #2182 and #2154),
    `ClauseReadStatements.lean` divides `ClauseReadsAvailable` (#2028 to #2030), and
    `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
@@ -576,8 +576,8 @@ def ParametersAtEntry {σ : RelSetting} (act : ActId) (params : List (RootEntry 
   ∀ e ∈ params, (∀ w, e.held ≠ .owned w) → e.root = .binding act (entryName e.name)
 
 /-- `atEnd` is the machine in which the call that a row ended with control `c`
-made has ended, whose history the return has and whose store its clauses read
-through the parameters `params`.
+made has ended, whose store the return's clauses read through the parameters
+`params`. The history the return has is that of `Control.goesOnFrom`.
 
 - `body`: the callee ran in the caller's strand, and its last row was executed.
 - `joined`: the call was started [WAIT-3], and the row joins it by its
@@ -603,17 +603,28 @@ inductive CallEnds (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
       atEnd = made.afterRow s store events → (∀ e ∈ params, ∃ w, e.held = .owned w) →
       CallEnds R src prior s made earlier g store events params atEnd c
 
+/-- The machine whose history the arrival after a call has, of the machine
+`made` whose row ended with this control and the one in which the call ended
+(`CallEnds`). A started call can have ended long before the row that joins it
+[WAIT-3], and its caller can have bound a reference since then. It was passed
+no reference and ends none of its caller's, so the caller goes on from what the
+join's own machine counts as valid (`Fixtures/JoinHistories.lean`). -/
+def Control.goesOnFrom {P : Type} (made atEnd : Machine P) : Control P → Machine P
+  | .joinOne _ _ => made
+  | _ => atEnd
+
 namespace Reader
 
 variable (R : Reader)
 
 /-- The arrival `a2` a call at the point `p` leaves, on the way to `q`, has the
-history of the machine `atEnd` in which the call ended, and what that machine
-holds at each place the call writes (`callPlaces`). Its arguments are evaluated
-at `a1`, under the valuations `args`. -/
-abbrev CallLeaves (src : SourceProgram) (atEnd : Machine SourcePt) (p q : SPt) (a1 : ArrivalAt (R.setting src))
-    (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
-  a2.history = R.history src atEnd.trace ∧
+history of the machine `from_` it goes on from (`Control.goesOnFrom`), and at
+each place the call writes (`callPlaces`) what the machine `atEnd` in which the
+call ended holds. Its arguments are evaluated at `a1`, under the valuations
+`args`. -/
+abbrev CallLeaves (src : SourceProgram) (from_ atEnd : Machine SourcePt) (p q : SPt)
+    (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
+  a2.history = R.history src from_.trace ∧
     ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
       R.stateAt src p = some st →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -625,13 +636,15 @@ goes on at `q`, ended. The arrival `a` before it is the reading of the machine
 that made it: the activation can have made other calls there, in other passages
 of a loop, and the history one of those ended with counts other references as
 valid. The arrival `a2` after it has what the machine in which it ended
-(`CallEnds`) gives it (`CallLeaves`). -/
+(`CallEnds`) and the one it goes on from (`Control.goesOnFrom`) give it
+(`CallLeaves`). -/
 def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p q : SPt)
     (a a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
   ∃ prior made earlier g strand store events c atEnd,
     prior <:+ ms ∧ CallRow R src prior s act made earlier g strand store events c ∧ SPt.of g.point = p ∧
     a = R.reading src made earlier s g ∧
-    CallEnds R src prior s made earlier g store events [] atEnd c ∧ R.CallLeaves src atEnd p q a1 args a2
+    CallEnds R src prior s made earlier g store events [] atEnd c ∧
+    R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2
 
 /-- Each reference of the roots of the state at `p` that is valid at `a'` was
 valid at `a`, an earlier arrival of activation `act` there. What other sources
@@ -911,7 +924,8 @@ there.
   reading of the machine that ran it, the row `Moment` names.
 - `returned`: after a call, at its continuation, where the return leads from
   the reading of the machine that made the call, with what the machine in
-  which that call ended gives the arrival after it (`CallEnds`, `CallLeaves`).
+  which that call ended and the one it goes on from give the arrival after it
+  (`CallEnds`, `Control.goesOnFrom`, `CallLeaves`).
 
 An arrival of an earlier passage of a loop is a run's too (`Traced`), and what
 chapter 7 judges at the row's node says nothing of it. -/
@@ -933,7 +947,7 @@ inductive Begins (src : SourceProgram) (m : Machine SourcePt) (prior : List (Mac
       R.Traced src s f.readAct (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) before →
       SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) before
         a1 args a2 start b after →
-      R.CallLeaves src atEnd (SPt.of g.point) start a1 args a2 →
+      R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 →
       Begins src m prior s f start b after
 
 /-- A run of the activation stands at `p` on the way to a machine's arrival:
@@ -1549,7 +1563,9 @@ structure EntryReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ∀ u ∈ entryUses (R.setting src) sig, u.available (R.setting src) (entryFrame (R.setting src) sig a)
 
 /-- At a call's return what the clauses its continuation adds read is
-available, in the machine in which the call ended (`CallEnds`). At another the
+available, in the store of the machine in which the call ended (`CallEnds`) and
+the history of the one it goes on from (`Control.goesOnFrom`): the same but at
+a join, where no clause reads through a reference. At another machine the
 reference a clause reads through may be no longer valid, or not yet made. -/
 structure ReturnReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
@@ -1565,7 +1581,7 @@ structure ReturnReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ReturnArgs (R.setting src) (st.applyAll before) info v params → ResultEntry (R.setting src) info result →
     ConstantsKept (R.setting src).toRelSetting a1.store a2.store →
     (∃ atEnd, CallEnds R src prior s made earlier g store events params atEnd c ∧
-      a2.history = R.history src atEnd.trace ∧
+      a2.history = R.history src (c.goesOnFrom made atEnd).trace ∧
       ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
     PostconditionsAtReturn (R.setting src) info
       (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
@@ -1843,7 +1859,8 @@ structure StartsPrecede (src : SourceProgram) : Prop where
 end Reader
 
 /-- `Reader.StartsPrecede` of every accepted program, by the shape of the code
-that `srcCode` builds of its blocks. #2063 is to prove it. -/
+that `srcCode` builds of its blocks. `DescribeProof/StartsPrecede.lean` proves
+it. -/
 def StartedCallsPrecede : Prop :=
   AcceptedCodeFormed → ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     StateLaws (R.setting src) → R.StartsPrecede src
