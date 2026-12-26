@@ -203,10 +203,13 @@ inductive TargetValue where
 
 /-- How a measure of a place is read [OP-15]: it is a constant of the place's
 type; it is the number of elements of the run the place's last step reaches;
-or it is the word at a path below the place. -/
+it is the number of selected entries of a map the place's last step reaches,
+which the map keeps (`Layout.lengths`); or it is the word at a path below the
+place. -/
 inductive MeasureRead where
   | constant (n : Nat)
   | elements
+  | entries
   | word (path : List Nat)
 
 /-- What the later parts give the rows. -/
@@ -1284,6 +1287,13 @@ def withCount {Q : Type} (k : Held → Row Q) (h : Held) : Row Q :=
   | some (.inr n) => k (.owned (.int 64 false n))
   | _ => .outside "a length of a value that is no range reference"
 
+/-- Go on from the place that holds the number of the map entries a reference
+names, with the key sets that selected them (`Layout.lengths`). -/
+def withEntriesLength {Q : Type} (k : Place → List Place → Row Q) (h : Held) : Row Q :=
+  match h with
+  | .range ⟨m, true⟩ es keys => k (m.below [Layout.lengths, es.length]) keys
+  | _ => .outside "a length of a value that is no reference to selected entries"
+
 /-- Go on from what a run is taken of: the reference a place holds, or the
 place itself. -/
 def withRunBase {Q : Type} (held : Bool) (p : Place) (k : Held → Row Q) : Row Q :=
@@ -1304,7 +1314,7 @@ def withRun {Q : Type} (sub? : Option Subscript) (base lo hi : Held) (k : Held �
       | .ref q _ =>
         match sub? with
         | some sub =>
-          let select := fun h c => k (.range q (slotPlaces sub q h c (offsets lo.toNat hi.toNat)))
+          let select := fun h c => k (.range (Place.run q) (slotPlaces sub q h c (offsets lo.toNat hi.toNat)))
           if sub.reads then
             .read { q with path := q.path ++ [Layout.head] } fun
               | .owned (.int 64 false h) =>
@@ -1328,8 +1338,10 @@ its place, for which this step reads only the words that select it, or, of a
 run of elements, naming those its endpoints select (`withRunOf`), the reads
 its formation makes being REF-1's and REF-4's [GRAM-13]. A place that
 ends in a measure reads only the storage that holds the measure: none for a
-constant, its word for a stored one, and for a run's length the reference to
-the run [OP-15]. -/
+constant, its word for a stored one, for a run's length the reference to
+the run, and for the length of selected entries the reference to them and the
+map's number of them [OP-15]. A borrow of that length names the place of the
+number and keeps the key sets that selected the entries [REF-2]. -/
 def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (Held → Row Q) → Row Q
   | 0, _, _ => .outside "an atom nested deeper than its tokens"
   | fuel + 1, n, k =>
@@ -1342,7 +1354,14 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
       | some run => withRunOf prm src act scope fuel run k
-      | none => withPlace prm src act scope fuel p fun q => k (.ref q)
+      | none =>
+        match measured? prm src p with
+        | some (b, .entries) =>
+          match referentHolder? b with
+          | some holder =>
+            withPlace prm src act scope fuel holder fun q => .read q (withEntriesLength fun p keys => k (.ref p keys))
+          | none => .outside "a length of a place that selects no entries"
+        | _ => withPlace prm src act scope fuel p fun q => k (.ref q)
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => withPlace prm src act scope fuel b fun _ => k (.owned (.int 64 false n))
@@ -1354,6 +1373,11 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
           match referentHolder? b with
           | some holder => withPlace prm src act scope fuel holder fun q => .read q (withCount k)
           | none => .outside "a length of a place that is no run"
+      | some (b, .entries) =>
+        match referentHolder? b with
+        | some holder =>
+          withPlace prm src act scope fuel holder fun q => .read q (withEntriesLength fun p _ => .read p k)
+        | none => .outside "a length of a place that selects no entries"
       | none => withPlace prm src act scope fuel p fun q => .read q k
     | _ => .outside "an atom of no form"
 

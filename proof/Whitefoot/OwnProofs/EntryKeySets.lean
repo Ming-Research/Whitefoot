@@ -157,7 +157,7 @@ theorem key_place (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = 
   have away := (apart q entry).1
   obtain ⟨p, _, e, saved, he⟩ := entry
   obtain ⟨ts, ht⟩ := selectors_targets he
-  refine ⟨(StackOrder.targetsAt reach saved ht).2 q (List.mem_append_right e.base.toList he), away,
+  refine ⟨(StackOrder.targetsAt reach saved ht).2 q (List.mem_append.mpr (.inr he)), away,
     fun o root => ?_⟩
   obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ e ts saved ht
   exact .inl ⟨p.1, k, ts, e.support, last, .inr ⟨q, he, root⟩⟩

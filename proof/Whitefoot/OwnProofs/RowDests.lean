@@ -166,6 +166,24 @@ theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : hol
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
 
+/-- A map's table of numbers has parts, where the map lies under a place that
+has its type's shape. -/
+theorem table_parts (law : LawfulCells tc) {a c : Place} {U T e : Ty} (fit : holdsFitExcept tc s U a [] = true)
+    (ta : RowEdit.addressTy tc s rt a = some U) (top : a.covers c = true)
+    (tw : RowEdit.addressTy tc s rt c = some T) (plain : (tc.primitive T || tc.handle T) = false)
+    (el : tc.elem T = some e) (keyed : tc.keyed T = true) (held : s.holds (c.below [Layout.lengths]) = true) :
+    ∃ v, s.get? (c.below [Layout.lengths]) = some (.owned v) ∧ slotsPart v = true := by
+  have heldC : s.holds c = true := holds_of_below held
+  obtain ⟨hp, tag, parts, value, _, fits⟩ := fit_agg plain
+    (project law fit ta tw top (fun n _ => holds_up heldC n) (.inl heldC))
+  have noHole : (exemptUnder c []).contains [] = false := rfl
+  simp only [fitsF, noHole, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, el] at fits
+  obtain ⟨_, slots⟩ := fits
+  rw [ite_eq_left keyed] at slots
+  split at slots
+  · exact ⟨_, get_part value (i := Layout.lengths) rfl, rfl⟩
+  · contradiction
+
 end Above
 
 /-! ## The places a control writes later -/
@@ -181,14 +199,15 @@ theorem dest_origin (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDe
   simp only [stepActs, Bool.and_eq_true] at acts
   rcases RowOwners.pending_shape acts.2 hq with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, last, _, hit⟩
   · exact .own y (by rw [eq]; rfl)
-  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
+  have stored := (Bool.and_eq_true_iff.mp both).2
   obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
   have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
     (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
   have under : underRow d.context.tc d.context.proves d.context.body.row true l = true :=
     List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 l hl
   have refs := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1
-  rcases WriteSource.location_source d.toRowRun under here (fun name _ => refs name) with
+  rcases WriteSource.location_source d.toRowRun under stored (fun name _ => refs name) with
     ⟨e, mem, hw, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, root, proot, bound⟩
   · exact .entry e mem hw z hz cover
   · exact .own y root
@@ -268,6 +287,23 @@ private theorem target_shape (d : RowDone C P Ty) {a : Place} (mem : a ∈ rowHo
     exact ⟨a, U, ov_covers_refl a,
       address_of_placed (fun c eq => const ⟨c, eq⟩) typedA address under, fit⟩
 
+/-- A place the row's control writes later, above a kept place, held no value
+with parts when the row started. -/
+private theorem dest_parts (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (outside : Outside d q.root)
+    (kept : k.kept z) (above : q.covers z = true) (lt : q.path.length < z.path.length)
+    (start : ∃ v, d.m.store.get? q = some (.owned v) ∧ slotsPart v = true) : False := by
+  obtain ⟨v, value, parts⟩ := (final_chain respects).sameHead kept above lt
+    (Q := fun h => ∃ v, h = some (.owned v) ∧ slotsPart v = true) (fun same old => by
+      cases same with
+      | same => exact old
+      | agg | keyed => exact ⟨_, rfl, rfl⟩) start
+  rcases RowOwners.dest_holds d hq with ⟨y, own⟩ | empty | ⟨t, prim, shape⟩
+  · exact outside.own y (congrArg Place.root own)
+  · rw [empty] at value
+    cases value
+  · rw [slotsPart_of_primitive prim (shape _ value)] at parts
+    cases parts
+
 /-- A place the row's control writes later is above no kept place, where it
 covers a typed address that is below it or has a type with parts. -/
 theorem dest_above (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (outside : Outside d q.root)
@@ -280,18 +316,50 @@ theorem dest_above (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (out
   obtain ⟨a, mem, rfl, _⟩ := entry_hole d.toRowContext he writes hr []
   have top := ov_covers_trans (ov_covers_below a _) over
   obtain ⟨x, U, coverA, addressX, fit⟩ := target_shape d mem ⟨T, address⟩ (ov_covers_trans top cover)
-  have start := above_parts (lawful d.toRowWhole) fit addressX (ov_covers_trans coverA top) address cover plain held
-  obtain ⟨v, value, parts⟩ := (final_chain respects).sameHead kept above lt
-    (Q := fun h => ∃ v, h = some (.owned v) ∧ slotsPart v = true) (fun same old => by
-      cases same with
-      | same => exact old
-      | agg | keyed => exact ⟨_, rfl, rfl⟩) start
-  rcases RowOwners.dest_holds d hq with ⟨y, own⟩ | empty | ⟨t, prim, shape⟩
-  · exact notOwn y own
-  · rw [empty] at value
-    cases value
-  · rw [slotsPart_of_primitive prim (shape _ value)] at parts
-    cases parts
+  exact dest_parts respects hq outside kept above lt
+    (above_parts (lawful d.toRowWhole) fit addressX (ov_covers_trans coverA top) address cover plain held)
+
+/-- A place the row's control writes later is no map's table of numbers above
+a kept place. -/
+theorem dest_table (respects : Respects d k) {c : Place} (hq : c.below [Layout.lengths] ∈ d.ctl.pendingDest)
+    (outside : Outside d c.root) (kept : k.kept z) (above : (c.below [Layout.lengths]).covers z = true)
+    (lt : (c.below [Layout.lengths]).path.length < z.path.length) {T e : Ty}
+    (address : RowEdit.addressTy d.R.tc d.m.store (startTy d.toRowContext) c = some T)
+    (plain : (d.R.tc.primitive T || d.R.tc.handle T) = false) (el : d.R.tc.elem T = some e)
+    (keyed : d.R.tc.keyed T = true) : False := by
+  have notOwn : ∀ y, c.below [Layout.lengths] ≠ Place.binding d.f.act y :=
+    fun y eq => outside.own y (congrArg Place.root eq)
+  have held := (dest_held respects hq kept above lt).resolve_left fun ⟨y, eq⟩ => notOwn y eq
+  obtain ⟨g, he, writes, r, hr, over⟩ := Outside.entry (p := c.below [Layout.lengths]) outside (dest_origin d hq)
+  obtain ⟨a, mem, rfl, _⟩ := entry_hole d.toRowContext he writes hr []
+  have top := ov_covers_trans (ov_covers_below a _) over
+  have shape : ∃ x U, x.covers c = true ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d.toRowContext) x = some U ∧
+      holdsFitExcept d.R.tc d.m.store U x [] = true := by
+    have root : c.root = a.root := (ov_covers_iff.mp top).1
+    by_cases const : ∃ n, a.root = .constant n
+    · obtain ⟨n, eq⟩ := const
+      have decl := address
+      unfold RowEdit.addressTy at decl
+      rw [root, eq] at decl
+      obtain ⟨V, decl, _⟩ := Option.bind_eq_some_iff.mp decl
+      exact ⟨⟨.constant n, []⟩, V, ov_covers_iff.mpr ⟨root.trans eq, List.nil_prefix⟩,
+        by simp [RowEdit.addressTy, decl, RowEdit.route],
+        constant_fit_of d.toRowContext (ConstantsKept.ConstsSame.refl _) decl⟩
+    · obtain ⟨U, typedA, fit⟩ := EntryOccupancy.entry_fit d.toRowContext mem
+      have nc : ∀ n, a.root ≠ .constant n := fun n eq => const ⟨n, eq⟩
+      have low : a.covers (c.below [Layout.lengths, 0]) = true := by
+        rw [below_two]
+        exact ov_covers_trans top (ov_covers_below _ _)
+      have covers := (RowEdit.word_over (wordPath_length plain el keyed) address (placed_position nc typedA)
+        low).resolve_right fun eq => by
+          have len := (ov_covers_iff.mp top).2.length_le
+          rw [eq] at len
+          simp only [Place.below, List.length_append, List.length_cons, List.length_nil] at len
+          omega
+      exact ⟨a, U, covers, address_of_placed nc typedA address covers, fit⟩
+  obtain ⟨x, U, cover, addressX, fit⟩ := shape
+  exact dest_parts respects hq outside kept above lt
+    (table_parts (lawful d.toRowWhole) fit addressX cover address plain el keyed held)
 
 end RowEdits
 end Kernel

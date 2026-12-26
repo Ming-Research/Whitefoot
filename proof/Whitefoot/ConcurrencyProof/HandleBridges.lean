@@ -42,7 +42,7 @@ private theorem cells_within {g : Owned → List ObjId} (each : ∀ v, ∀ o ∈
       ∀ o ∈ (match c.2 with
         | .nil => []
         | _ => g (.agg false 1 c.2)), o ∈ s.handles
-  | .nil, _, _, mem => by simp [Sparse.cells] at mem
+  | .nil _, _, _, mem => by simp [Sparse.cells] at mem
   | .cell gap ps tail, start, c, mem => by
     intro o here
     simp only [Sparse.handles, List.mem_append]
@@ -80,8 +80,8 @@ private theorem walk_within (n : Nat) : ∀ (t : Ty) (v : Owned), ∀ o ∈ walk
       | some e =>
         simp only [elem] at mem
         split at mem
-        · simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
-            using keyed_within tc.entryOrder (ih e) _ o mem
+        · simp only [Parts.handles, Owned.handles, List.nil_append, List.mem_append]
+          exact .inl (keyed_within tc.entryOrder (ih e) _ o mem)
         · obtain ⟨i, _, here⟩ := List.mem_flatMap.mp mem
           split at here
           · rename_i w found
