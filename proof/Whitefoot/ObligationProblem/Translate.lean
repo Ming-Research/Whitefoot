@@ -1137,7 +1137,7 @@ def Env.keepsLead (E : Env σ) (ty : σ.Ty) (path : SPath) (m : List String) (n 
   | .ver (.joined _ ins) => σ.sameTy n.ty ty && ins.all fun y => m.contains y
   | .ver (.header entering pats false) => σ.sameTy n.ty ty && m.contains entering &&
       ((σ.element ty).isNone || !(σ.slotsPath ty).isEmpty) &&
-      pats.all fun c => c.word.isNone && c.above.isNone && leadsPast path c.path
+      pats.all fun c => leadsPast path c.known
   | _ => E.rowKeepsLead ty path m [] n
 
 /-- The versions of a root in which a path leads where it leads in the version
