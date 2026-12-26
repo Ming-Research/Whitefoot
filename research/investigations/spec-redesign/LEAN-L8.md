@@ -531,7 +531,8 @@ Three assumptions that these statements share are stronger since #1205:
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
   `ReadSources` and `CallReadSources`. A content of such a type is an owned
   value [TYPE-12], so it follows where the frame's contents have their types;
-  #2028 owes it of what the invariants read and #2030 of a return's clauses.
+  #2028 owes it of what the invariants read, and `returnsReadThere` proves it of a
+  return's clauses.
 - `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
   questions that name a loop head's identities. `localValuesSound` gives the
   first from `StateLaws`, well-formed states at the running arrivals and the

@@ -17,7 +17,7 @@ proved.
 - `ReturnsGiveGuarantees` (#2063): what its callee guarantees, and the way on
   from the return (`GoesOn`); and the same of a started call that is joined.
   It takes that the references a postcondition reads through are valid when
-  the callee returns (`ReturnedReferencesValid`, #2030).
+  the callee returns (`ReturnedReferencesValid`, proved).
 - `InPlaceCallsDescribed` (#1995): all of it for a call that a row makes in
   place, which enters no body.
 
