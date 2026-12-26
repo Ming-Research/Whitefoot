@@ -59,8 +59,8 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   types : d.ctx.params = sig.params.map fun (x, ty, _) => (x, ty)
   context : ∀ x, x ∈ invariantPositions (R.setting src).toRelSetting sig.ctx ↔
     x ∈ invariantPositions (R.setting src).toRelSetting d.ctx
-  contract : d.contract = { sig.contract with
-    ensures := sig.contract.ensures ++ if t.closes then Prelude.closedInvariants (R.setting src) ty else [] }
+  contract : d.contract = { sig.contract with ensures := sig.contract.ensures ++
+    (if t.closes then Prelude.closedInvariants (R.setting src) ty else []) }
   entered : ∀ e, t.kind = .supplied e →
     (R.layout src).entry t.name = some e ∧ (R.layout src).supplied e = some t.name
   rows : ∀ w ∈ (R.setting src).rowWrites t.name, w.1 ∈ t.referenceParams
@@ -106,7 +106,7 @@ def HostArgumentsAgree : Prop :=
 machine `m₀` in which frame `f₀` of strand `s₀` stands there. -/
 def Reader.enteredWith (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s₀ : StrandId)
     (f₀ : Frame SourcePt) : List (RootEntry (R.setting src).toRelSetting) :=
-  (entryFrame (R.setting src) sig
+  (_root_.Kernel.entryFrame (R.setting src) sig
     (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀)).roots
 
 /-- A library function that is a row of the operation table does what the row's
