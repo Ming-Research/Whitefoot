@@ -86,12 +86,12 @@ def unbound (st : Cx) : Obligation → Bool
   | _ => false
 
 theorem unbound_sound : DerivesSound cx unbound := by
-  intro st o f h hm hr
+  intro st o f _ h hm hr _ _
   unfold unbound at h
   split at h
   · rename_i x y
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-    obtain ⟨v, _, hb, roots, _⟩ := hm
+    obtain ⟨_, hb, roots, _⟩ := hm
     obtain ⟨e, he, rfl⟩ := root_of_read hb h.2 (reads_left hr)
     obtain ⟨r, _, hn, _⟩ := roots e he
     rw [h.1] at hn
@@ -114,13 +114,13 @@ def lengthAsPair (st : Cx) : Obligation → Bool
   | _ => false
 
 theorem lengthAsPair_sound : DerivesSound cx lengthAsPair := by
-  intro st o f h hm hr
+  intro st o f v h hm hr _ _
   unfold lengthAsPair at h
   split at h
   · rename_i x y
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
     obtain ⟨⟨hw, hc⟩, h⟩ := h
-    obtain ⟨v, _, hb, roots, typed, _⟩ := hm
+    obtain ⟨_, hb, roots, typed, _⟩ := hm
     obtain ⟨e, he, rfl⟩ := root_of_read hb hc (reads_left hr)
     obtain ⟨r, ver, hn, hroot, content, ty⟩ := roots e he
     rw [hn, Option.bind_some, hroot, Option.any_some, ty, Option.any_some] at h
@@ -216,7 +216,7 @@ def literals (_ : State fours) : Obligation → Bool
   | _ => false
 
 theorem literals_sound : DerivesSound fours literals := by
-  intro st o f h _ _
+  intro st o f _ h _ _ _ _
   unfold literals at h
   split at h
   · intro _

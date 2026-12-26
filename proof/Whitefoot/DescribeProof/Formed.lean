@@ -1116,7 +1116,7 @@ theorem settledFn_built (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
 
 /-- A function lists the next-header inputs of points of its table, each
 once. -/
-theorem buildFn_nexts (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+theorem nexts_in_table (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
     ((buildFn prm sp src f settled).nexts.map (·.1)).Sublist
       ((buildFn prm sp src f settled).table.map (·.1)) := by
@@ -1236,7 +1236,7 @@ theorem nexts_listed (R : Reader) (src : SourceProgram) (reads : R.Reads src) :
   obtain ⟨settled, t, _, n⟩ := settledFn_built (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   rw [t, n]
-  exact buildFn_nexts _ _ _ f settled entry
+  exact nexts_in_table _ _ _ f settled entry
 
 /-- The table of an accepted program's symbolic code takes states only from
 points of the order, which so has every point of the table. -/

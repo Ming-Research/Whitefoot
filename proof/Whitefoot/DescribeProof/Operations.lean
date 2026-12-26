@@ -109,7 +109,8 @@ theorem range_judged (hl : StateLaws σ) {derives : State σ → Obligation → 
     (lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
       typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true)
     {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
-    {root : String} {path : SPath} {mode : RangeMode} {lo hi : String} {parent : Option String} {l h : Int}
+    (folds : StoresFold a) {root : String} {path : SPath} {mode : RangeMode} {lo hi : String}
+    {parent : Option String} {l h : Int}
     (judged : judgeRange derives st root path (.interval mode lo hi parent) = [])
     (hlo : OperandHolds σ st v lo (.owned (.int 64 false l)))
     (hhi : OperandHolds σ st v hi (.owned (.int 64 false h))) :
@@ -129,7 +130,7 @@ theorem range_judged (hl : StateLaws σ) {derives : State σ → Obligation → 
         | none => [.unread "the length a run is formed in"]) = [] := judged
   obtain ⟨j1, j2⟩ := List.append_eq_nil_iff.1 j
   refine ⟨?_, ?_⟩
-  · have e := asked_two hl sound hw hc hlo hhi (madeName_of (by decide)) (madeName_of (by decide))
+  · have e := asked_two hl sound hw hc folds hlo hhi (madeName_of (by decide)) (madeName_of (by decide))
       (madeName_of (by decide)) (madeName_of (by decide)) j1
     simpa [Cmp.eval] using e
   · intro ref es hp hs hes
@@ -143,7 +144,7 @@ theorem range_judged (hl : StateLaws σ) {derives : State σ → Obligation → 
       cases hcap
       obtain ⟨b, ks, hcont⟩ := runElements_captured hw rfl hes
       by_cases hle : (es.length : Int) ≤ h
-      · have e := asked_length (op := .le) hl sound lengths hw hc hcont hhi hle (madeName_of (by decide))
+      · have e := asked_length (op := .le) hl sound lengths hw hc folds hcont hhi hle (madeName_of (by decide))
           (madeName_of (by decide)) e j2
         simpa [Cmp.eval] using e
       · omega
@@ -156,7 +157,7 @@ undefined. -/
 theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
   intro covered _ R src accepts reads laws sound
   rintro ⟨p, st, acts, pre, rest, post, act, a, a', prior, out, transfer, state, run, rfl, taken, undefined⟩
-  obtain ⟨hw, v, hv, hc⟩ := transfer_covers covered R src accepts reads laws sound
+  obtain ⟨hw, folds, v, hv, hc⟩ := transfer_covers covered R src accepts reads laws sound
     (post := rest ++ act :: post) (by simpa only [List.append_assoc] using transfer) state run taken
   have judged := accepts.states
   unfold stateRejections at judged
@@ -184,7 +185,7 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
         | occurrence inv bounds occ =>
           have read := occurrence _ r args inv bounds occ reading
           obtain ⟨h1, h2, _⟩ := readOccurrence_spec read
-          exact judged_occurrence laws sound ints queries hw hc reading read len holds j
+          exact judged_occurrence laws sound ints queries hw hc folds reading read len holds j
             (domain occ.op occ.targs h1 h2)
     · obtain ⟨mode, root, path, j⟩ : ∃ mode root path,
           judgeRange (R.derives src) (st.applyAll pre) root path (.interval mode lo hi parent) = [] := by
@@ -195,7 +196,7 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
         · cases ends
           exact ⟨_, _, _, act_judged ranges transfer rfl⟩
         · cases ends
-      obtain ⟨h1, h2⟩ := range_judged laws sound reads.lengths hw hc j hlo hhi
+      obtain ⟨h1, h2⟩ := range_judged laws sound reads.lengths hw hc folds j hlo hhi
       rcases bad with bad | ⟨ref, es, hp, hs, hes, bad⟩
       · omega
       · have := h2 ref es hp hs hes
@@ -205,7 +206,7 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
     obtain ⟨r, hr, asked⟩ := subscript_judged subscripts transfer place gives apart
     obtain ⟨ref, captured, e⟩ := lengthAt_run starts hr
     obtain ⟨b, ks, held⟩ := runElements_captured hw captured elements
-    have h := asked_length (op := .lt) laws sound reads.lengths hw hc held offset past (madeName_of (by decide))
+    have h := asked_length (op := .lt) laws sound reads.lengths hw hc folds held offset past (madeName_of (by decide))
       (madeName_of (by decide)) e asked
     have h' : z < es.length := by simpa [Cmp.eval] using h
     omega
