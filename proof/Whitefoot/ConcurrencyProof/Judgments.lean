@@ -129,7 +129,8 @@ theorem word_of_pair {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : Pos
     (valid : sep = J.separate ∨ ∃ l b rels, V o n = .certified l ∧
       judgeProofSteps (J.steps l) b l.steps = .ok rels ∧ sep = J.separateWith rels)
     {acc : Nat → Option AccBy} {u v : FootAccess Q} {p q : Q} {w y : Place} (ne : k ≠ k')
-    (told : u ∈ ((V o n).member k).accesses) (listed : v ∈ ((V o n).member k').accesses) (hu : u.own = false) (hv : v.own = false)
+    (told : u ∈ ((V o n).member k).accesses) (listed : v ∈ ((V o n).member k').accesses)
+    (hu : u.own = false) (hv : v.own = false)
     (pu : u.place = some p) (pv : v.place = some q) (writes : v.use.writes = true)
     (hw : (den o n).words k p w) (hy : den o n k' q y)
     (cell : accumulatingPair acc u.use v.use = true → ∃ c, den o n k p c ∧ y = c)

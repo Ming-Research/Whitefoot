@@ -136,7 +136,8 @@ theorem launchesSeparate {c : SiteCode} {r : LaunchReading SourcePt Q T} (own7 :
 
 /-- `launchWordsApart_of` for a source's code with sites. -/
 theorem launchWordsApart {c : SiteCode} {r : LaunchReading SourcePt Q T}
-    (own7 : SeparatesAsOwn7 c J r) (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r) (spared : WritesSpareWords c env r) :
+    (own7 : SeparatesAsOwn7 c J r) (facts : LaunchFactsHold c env J r)
+    (widened : WidenedApartHolds c env J r) (spared : WritesSpareWords c env r) :
     LaunchWordsApart c env J r.views (launchDenotes r) :=
   launchWordsApart_of (own7_of own7) facts widened spared
 
