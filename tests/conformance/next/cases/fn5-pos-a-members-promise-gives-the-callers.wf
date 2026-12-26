@@ -1,0 +1,30 @@
+interface Make {
+  fn make(value: u64) -> result: u64 pure contract {
+    ensures result == value;
+  };
+}
+
+fn same(value: u64) -> result: u64 pure contract {
+  ensures result == value;
+} {
+  return value;
+}
+
+binding Same : Make {
+  make = same;
+}
+
+fn relay<interface Make>(value: u64) -> result: u64 pure contract {
+  ensures result == value;
+} {
+  let made = Make::make(value: value);
+  return made;
+}
+
+fn use_relay() -> result: u64 pure {
+  return relay::<Same>(value: 1_u64);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
