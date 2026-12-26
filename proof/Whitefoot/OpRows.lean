@@ -382,8 +382,8 @@ def rowSub : ScalarRow where
 def mulHull (c : FactCtx) : Option Itv := hull2 (· * ·) [iv c 0] [iv c 1]
 
 /-- The facts of `*`: the corner hull of a * b; when an operand is the
-constant c, or a const generic c at a symbolic instance, and x is the other,
-r == c * x. -/
+constant c, or its value is, at a symbolic instance, a const generic or a const
+expression c that names one, and x is the other, r == c * x. -/
 def mulFacts (c : FactCtx) : List ResultFact :=
   atIntTy c (fun t => hullFacts t (mulHull c)) ++
     (match c.constInt? 0, c.constInt? 1 with
@@ -393,13 +393,14 @@ def mulFacts (c : FactCtx) : List ResultFact :=
        if c.byGeneric then [.whenC true (.plain (rEq tR (.mul (tOpd 0) (tOpd 1))))] else [])
 
 /-- Where neither operand of `*` is constant: derived when the four products
-of the operands' interval endpoints lie in [m, M], and, where one is a const
-generic at a symbolic instance, otherwise the relation over their product. -/
+of the operands' interval endpoints lie in [m, M], and, where the value of one
+is, at a symbolic instance, a const generic or a const expression that names
+one, otherwise the relation over their product. -/
 def mulProducts (c : FactCtx) (t : IntTy) : DomRoute :=
   if c.byGeneric && !hullWithin t (mulHull c) then .rel (rangeRel t (.mul (tOpd 0) (tOpd 1)))
   else .corners (hullWithin t (mulHull c))
 
--- spec TABLE.operation e97f6e7ce5a6f319
+-- spec TABLE.operation d953f1bd98da9e54
 /-- `*`: defined when m <= a * b <= M, a relation when an operand is constant,
 and otherwise what `mulProducts` says. -/
 def rowMul : ScalarRow where

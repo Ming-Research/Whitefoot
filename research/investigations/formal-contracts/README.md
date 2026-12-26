@@ -82,7 +82,8 @@ in an interface member's postcondition.
 The product, as built: at a symbolic instance a
 product by a constant expression over const generics [REL-2] is a term, one
 for every order and grouping of its factors. A body's exact product by a const
-generic gets `r == n * x` over that term, beside the hull of its operands'
+generic, or by a const expression over such as the `len` of an `Array<u8, n * m>`
+is, gets `r == n * x` over that term, beside the hull of its operands'
 intervals that OP-17 gives now. Its domain is derived where either way
 proves it: the relation over the term, or the four products of the interval
 endpoints. Taking the relation alone, as OP-17 does for a literal, would lose a

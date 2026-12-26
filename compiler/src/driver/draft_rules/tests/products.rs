@@ -77,6 +77,35 @@ fn a_product_of_the_body_is_the_product_a_contract_names() {
     ]);
 }
 
+/// [OP-17, CONST-1] a length that is a const expression over const generics is
+/// such a factor too, where the body reads it; a value the body computes from
+/// a const generic is not.
+#[test]
+fn a_product_by_a_constant_length_is_the_product_a_contract_names() {
+    let by_length = |length: &str, requires: &str, ensures: &str| {
+        format!(
+            "fn probe<const n: u64, const m: u64>(a: Array<u8, {length}>, x: u64) -> r: u64 pure contract {{\n  requires m <= 100_u64;\n{requires}{ensures}}} {{\n  let product = a.len * x;\n  return product;\n}}\n"
+        )
+    };
+    let computed = |requires: &str| {
+        format!(
+            "fn probe<const n: u64>(x: u64) -> r: u64 pure contract {{\n  requires n <= 100_u64;\n{requires}}} {{\n  let more = n + 1_u64;\n  let product = more * x;\n  return product;\n}}\n"
+        )
+    };
+    let product = "  requires (n * m) * x <= 100_u64;\n";
+    let sum = "  requires (n + 1_u64) * x <= 100_u64;\n";
+    assert_programs(vec![
+        ("a product", by_length("n * m", product, ""), Accepted),
+        ("a product, no bound", by_length("n * m", "", ""), Rejected("OP-17", "a.len * x")),
+        ("a product, the result", by_length("n * m", product, "  ensures r == n * m * x;\n"), Accepted),
+        ("a product, another result", by_length("n * m", product, "  ensures r == n * x;\n"), Rejected("REL-6", "")),
+        ("a sum", by_length("n + 1", sum, ""), Accepted),
+        ("a sum, no bound", by_length("n + 1", "", ""), Rejected("OP-17", "a.len * x")),
+        ("a value of the body", computed(sum), Rejected("OP-17", "more * x")),
+        ("a value of the body, by intervals", computed("  requires x <= 100_u64;\n"), Accepted),
+    ]);
+}
+
 /// [STATE-3, OP-17] a product of two run-time values is no sum of products.
 #[test]
 fn a_product_of_two_values_is_not_distributed() {

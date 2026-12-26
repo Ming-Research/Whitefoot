@@ -19,15 +19,10 @@ use super::{State, StateFailure};
 type Terms = (Vec<(ValueId, Num)>, Num);
 
 impl State<'_> {
-    /// Whether `value` is a const generic no integer fixes or is computed from
-    /// such alone.
+    /// Whether `value` is a const generic no integer fixes or a const
+    /// expression that names one, such as an array's length [OP-17, CONST-1].
     pub(crate) fn is_symbolic_constant(&self, value: ValueId) -> bool {
-        match self.values.node(value) {
-            Node::ConstGeneric(_) | Node::DerivedConst(_) => true,
-            Node::Product(factors) => factors.iter().all(|factor| self.is_symbolic_constant(*factor)),
-            Node::Sum { terms, .. } => !terms.is_empty() && terms.iter().all(|(value, _)| self.is_symbolic_constant(*value)),
-            _ => false,
-        }
+        matches!(self.values.node(value), Node::ConstGeneric(_) | Node::DerivedConst(_))
     }
 
     /// The integer `left * right`.
