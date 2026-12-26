@@ -54,29 +54,27 @@ def valued (now head written : Owned) : SValuation :=
     own := fun x => some (.owned (if x == "L w^" then head else if x == "sed" then .unit else written))
     took := fun _ => none, place := (arrival now).place }
 
-def covers (st : State tables) (now : Owned) (v : SValuation) : List String :=
-  (checkCovers tables st (arrival now) v fun _ => "").problems
+def covers (st : State tables) (now : Owned) (v : SValuation) : Bool :=
+  (checkCovers tables st (arrival now) v fun _ => "").problems.isEmpty
 
-def report (now head written : Owned) : List (String × String) :=
+/-- What `HeaderPartsFollow` asks of the two valuations at an arrival whose
+cell holds `now`, and whether the header's versions then follow the store. -/
+def follows (now head written : Owned) : Bool × Bool :=
   let v := valued now head written
-  let next := valued now now written
-  [("input covers", reprStr (covers input now v)),
-   ("input follows", reprStr (versionsFollow tables input v (arrival now))),
-   ("header covers", reprStr (covers atHeader now next)),
-   ("header follows", reprStr (versionsFollow tables atHeader next (arrival now))),
-   ("own", reprStr (sameHeld (next.own "L w^") (rootContent entering (arrival now) "w^")))]
+  let w := valued now now written
+  (covers input now v && versionsFollow tables input v (arrival now) && covers atHeader now w &&
+      sameHeld (w.own "L w^") (rootContent entering (arrival now) "w^") &&
+      entering.nodes.all (fun n =>
+        sameHeld (contentIn (evalAll tables v entering) n.name) (contentIn (evalAll tables w entering) n.name)),
+    versionsFollow tables atHeader w (arrival now))
 
-/-- A cell whose capacity word is not the number of its slots, which the row
-does not grow, and one with more slots than the call asks for. -/
-def torn : Owned := (cell [7, 8] 2).setAt [0, Layout.cap] (some (u64V 3)) |>.getD .unit
-
-#eval IO.println (repr [("wellFormed", entering.WellFormed), ("formed", loop.formedIn entering [input]),
-  ("formal", (entering.formal? "w^").isSome), ("call", call.formedIn called), ("input", input.WellFormed)])
-#eval IO.println (repr (input.nodes.map (·.name)))
--- The execution's own valuation, and those that give the header another cell.
-#eval IO.println (repr (report (cell [7, 8] 5) before (cell [7, 8] 5)))
-#eval IO.println (repr (report (cell [1, 2] 5) torn (cell [1, 2] 5)))
-#eval IO.println (repr (report (cell [1, 2] 5) (cell [] 9) (cell [1, 2] 5)))
+#guard entering.WellFormed && loop.formedIn entering [input] && (entering.formal? "w^").isSome &&
+  call.formedIn called && input.WellFormed
+-- A cell the row grows: the header's version follows the store.
+#guard follows (cell [7, 8] 5) before (cell [7, 8] 5) == (true, true)
+-- A cell with more slots than the call asks for, which the row does not grow:
+-- all that is asked holds, and the header's version does not follow the store.
+#guard follows (cell [1, 2] 5) (cell [] 9) (cell [1, 2] 5) == (true, false)
 
 end HeaderPartsGrown
 
