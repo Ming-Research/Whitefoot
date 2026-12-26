@@ -95,7 +95,6 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     simp only [armEdges]
     refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
     have mem := mem_index hx
-    simp only [armSteps] at mem
     exact made_good (h steps (arm_steps (x := (steps, est)) mem) _)
   have hEnding : ∀ (k : Nat) acts, Good False (Clean σ f rootTy) st acts →
       AllGood (Clean σ f rootTy) st (ending k acts none) := fun _ _ h => ending_good h
@@ -254,7 +253,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     obtain ⟨_, made⟩ := guarded made
     cases made
     rw [found, Option.bind_some] at called
-    refine listed_good laws w val (machine _ (by decide)) fun r x mem => ?_
+    refine listed_good laws w val (machine "%results" (by decide)) fun r x mem => ?_
     obtain ⟨ty, u, ev, path, b⟩ := X.types.listed is tuple c g as found hg r x mem
     cases ev.decl called
     exact ⟨u, path, b.clean reads hf, b.apart reads hf (by decide) _⟩
@@ -295,12 +294,12 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
      done)
   -- The join of a call that ran beside the statements before it.
   · split
-    · next x ck chain key ss found =>
+    · next x ck chain key ss =>
       dsimp only
       split
       · next acts info made =>
         refine hJoin _ _ _ _ _ fun t _ val => ?_
-        have spawned := hSite _ _ _ _ _ found
+        have spawned := hSite _ _ _ _ _ rfl
         obtain ⟨is, k, tk, rest, rhs, e, kids, rfl, right, expr, call⟩ := spawn_let spawned X.self
         obtain ⟨ty, ev, b⟩ := X.types.lets is k tk rest rhs e kids right expr
         obtain ⟨_, _, ck', d', kids', called, given⟩ := start_decl made
@@ -313,15 +312,13 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   · have is := kind_plain dispatched (by decide) (by decide)
     have now := X.now at_
     split
-    · next es h =>
-      exact hApart is now es h
+    · next es => exact hApart is now es rfl
     · split
       · next tuple =>
         split
         · next dc called =>
           split
-          · next acts _ made =>
-            exact hCall _ _ _ _ _ fun t w val => hListed is tuple _ made dc called t w val _
+          · exact hCall _ _ _ _ _ fun t w val => hListed is tuple _ rfl dc called t w val _
           · exact good_nil
         · exact good_nil
       · split
@@ -347,7 +344,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
             obtain ⟨onCall, onObject, onValue⟩ := hBinds now e ty _ ev b x.text (nm "version")
             dsimp only
             split
-            · next called _ _ => exact onCall _ called _ _ _
+            · next called => exact onCall _ called _ _ _
             · exact hStart _ _
             · exact onObject _ _ _
             · split
@@ -373,12 +370,27 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       obtain ⟨onCall, onObject, onValue⟩ := hBinds now e ty _ ev b x (nm "version")
       dsimp only
       split
-      · next called _ => exact onCall _ called _ _ _
+      · next called => exact onCall _ called _ _ _
       · exact onObject _ _ _
       · split
         · next made => exact onValue _ _ _ made _ _
         · exact good_nil
     · exact good_nil
+  -- A return's values.
+  · split
+    · split
+      · split
+        · exact hCallQuiet _ _ _ _ _ rootless_nil
+        · exact hReturningCall _ _ _ _ fun _ => trivial
+      · exact hObjectQuiet _ _ _ _
+      · split
+        · next made => exact hReturningQuiet _ _ (expr_rootless made)
+        · exact good_nil
+    · split
+      · next made =>
+        dsimp only
+        exact hReturningQuiet _ _ (rootless_append (parts_rootless made) (toList_rootless fun _ => rfl))
+      · exact good_nil
   -- A match, on what it evaluates and on the result of its call.
   · have now := X.now at_
     split
@@ -389,7 +401,6 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
         · exact hCallQuiet _ _ _ _ _ rootless_nil
         · refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => hWith _ _ _ _ _ _ fun t w val => ?_
           have mem := mem_index hx
-          simp only [armSteps] at mem
           exact result_arm reads laws hf X.types dispatched found called w val (arm_steps (x := (steps, est)) mem)
       · split
         · next acts v made =>
