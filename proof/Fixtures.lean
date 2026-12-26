@@ -76,6 +76,7 @@ import Fixtures.DerivedObligationsTesting
 import Fixtures.KeptFactsTesting
 import Fixtures.KeptFactsCornersTesting
 import Fixtures.HeaderFactsTesting
+import Fixtures.WindowLaws
 import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins

@@ -112,6 +112,11 @@ proved of it and which are open. Every statement that needs one takes
 | `measures` | a measure's facts hold of the value it measures | L3 |
 | `const_bounds` | a named const's bounds hold its folded value | L3 |
 | `parts_distinct` | two steps that name one part of a value are one step, so a write at one offset leaves every other element as it was | L3 |
+| `run_slots` | A type a run is formed of has its slots at the part `Layout.slots`. A type that forms ranges has the slot of an offset at that offset, in every value and in the cell L4 reads (TYPE-12, WIN-1). | L3 |
+| `slots_aligned` | Where two contents hold the same in the words an offset's slot is found from, the offsets that select a slot in both select one slot exactly where they are equal, whatever the two lengths are. | L3 |
+| `support_beside_len` | The words an offset's slot is found from lie apart from the word of the length, which only bounds the offsets. | L3 |
+| `window_parts` | `next` and `free` hold the slot of no offset below the length, and `last` that of the greatest alone (WIN-2). | L3, with L6's selector interpretation |
+| `row_keeps` | An operation table row leaves each window it is passed as it was at every part a step reaches, and each measure, but where its record's effect row writes (OP-17, EFF-1). `rowRefs` says which parameter names which window. | L5, with L6's effect rows |
 | `part_present` | a value of a type holds a value at each part a step reaches | L3 |
 | `slot_inside` | in a value of a type whose subscript selects one element (`selectsElement`), each offset below the measure `len` selects a slot. The `len` of `Segments` counts segments, which may be empty | L3 |
 | `equal_values` | two values of an equality type are equal where the steps into fields and payload fields reach all they hold, no part having elements, and find the same variants and integers | L3 |
