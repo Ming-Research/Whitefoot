@@ -25,6 +25,10 @@ open StepCounts
 
 variable {P : Type} {m n u : Machine P} {s y : StrandId} {es : List Effect}
 
+theorem emit_ended (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).ended = m.ended := by
+  unfold Machine.emit
+  split <;> rfl
+
 /-! ## Steps that make no host event -/
 
 /-- A strand stopped at a host call. -/
@@ -312,9 +316,9 @@ theorem quietControl {env : Env} {st : Strand P} {f : Frame P} {callers : List (
       h.setCounts rfl
     split at ok
     · cases ok
-      exact .inl ⟨g.launch.set (by exact id), id⟩
+      exact .inl ⟨Calm.set (g.launch.same rfl fun _ => rfl) (by exact id), id⟩
     · cases ok
-      exact .inl ⟨(g.inOrder.emit _ _).set still, id⟩
+      exact .inl ⟨Calm.set ((g.inOrder.emit _ _).same rfl fun _ => rfl) still, id⟩
   case create =>
     split at ok
     · rename_i hc
@@ -686,7 +690,7 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame
       exact (h.calm calm (history_same t no)).good
     · refine h.over (l := [{ strand := st.id, kind := .ended, origin := m.originOf st.id }])
         (history_emit (m := { m with ended := some v }) record _ _) (by simp [wellFormedFrom]) ?_
-      rw [EndOf.emit_ended]
+      rw [emit_ended]
       simp
   cases ctl with
   | host fn args waits dest ws next =>
@@ -774,7 +778,7 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame
         rfl
       · simp [wellFormedFrom, new]
       · show (Machine.emit _ _ _).ended ≠ _
-        rw [EndOf.emit_ended]
+        rw [emit_ended]
         simp
   | _ => exact quiet (by simp) (by simp)
 
