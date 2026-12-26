@@ -337,13 +337,16 @@ theorem linked_fits {K : Machine P → Prop} (reach : R.ReachedWith K m) (nd : (
     obtain rfl := Option.some.inj (found.symm.trans at_)
     exact ⟨g, hg, act, child x (by rw [to, act])⟩
   rcases link with ⟨g, rest, frames, act, mem⟩ | ⟨g, hg, act, mem⟩
-  · rcases shape.mode with mode | ⟨g', rest', ids, next, frames', mode, waits⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩
+  · rcases shape.mode with mode | ⟨g', rest', ids, next, frames', mode, waits⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩ |
+      ⟨_, _, _, _, _, _, _, mode⟩
     · rw [mode] at mem
       cases mem
     · rw [mode] at mem
       obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans frames')
       obtain ⟨_, _, _, _, _, _, _, _, _, children⟩ := waits
       exact take g (by rw [frames]; exact List.mem_cons_self) act (children _ mem)
+    · rw [mode] at mem
+      cases mem
     · rw [mode] at mem
       cases mem
   · exact take g hg act (shape.children g hg _ mem)
