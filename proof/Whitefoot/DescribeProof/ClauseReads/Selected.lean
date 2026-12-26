@@ -110,15 +110,14 @@ structure TargetAlike (A B : State σ) (u w : SValuation) (t : RefTarget) : Prop
   parent : ∀ c, A.projectionOf t.root = some c → contentIn (evalAll σ w B) c = contentIn (evalAll σ u A) c
   path : ∀ y ∈ t.path.subscripts, contentIn (evalAll σ w B) y = contentIn (evalAll σ u A) y
   taken : ∀ y ∈ t.capture.operands, contentIn (evalAll σ w B) y = contentIn (evalAll σ u A) y ∧ B.tyOf y = A.tyOf y
-  formed : B.tyOf t.ver = A.tyOf t.ver
   passed : ∀ c, t.projection = some c → contentIn (evalAll σ w B) c = contentIn (evalAll σ u A) c
 
 /-- A place lies in a slot of the storage the target's path names in both or in neither. -/
 theorem TargetAlike.slot {A B : State σ} {u w : SValuation} {t : RefTarget} (h : TargetAlike A B u w t) (q : Place) :
     t.inSlot σ (contentIndex (evalAll σ w B)) (w.place t.root) (t.projection.bind (contentIn (evalAll σ w B)))
-        (B.tyOf t.ver) q =
+        ((B.rootVer t.root).bind B.tyOf) q =
       t.inSlot σ (contentIndex (evalAll σ u A)) (u.place t.root) (t.projection.bind (contentIn (evalAll σ u A)))
-        (A.tyOf t.ver) q := by
+        ((A.rootVer t.root).bind A.tyOf) q := by
   have parent : t.projection.bind (contentIn (evalAll σ w B)) = t.projection.bind (contentIn (evalAll σ u A)) := by
     cases c : t.projection with
     | none => rfl
@@ -127,8 +126,11 @@ theorem TargetAlike.slot {A B : State σ} {u w : SValuation} {t : RefTarget} (h 
     intro x mem
     unfold contentIndex contentValue
     rw [h.path x mem]
+  have types : (B.rootVer t.root).bind B.tyOf = (A.rootVer t.root).bind A.tyOf := by
+    obtain ⟨k, k', b, hk, hk', _, _, tk, tk'⟩ := h.ver
+    rw [hk, hk', Option.bind_some, Option.bind_some, tk, tk']
   unfold RefTarget.inSlot
-  rw [h.place, h.formed, parent, past_congr t idx]
+  rw [h.place, types, parent, past_congr t idx]
 
 theorem TargetAlike.proj {A B : State σ} {u w : SValuation} {t : RefTarget} (h : TargetAlike A B u w t) :
     B.projectionOf t.root = A.projectionOf t.root := by
@@ -187,7 +189,7 @@ theorem target_move {S A B : State σ} (wS : S.WellFormed = true) (wA : A.WellFo
       hat (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
     obtain ⟨k', hk', tk'⟩ := roots k b hk tk
     refine ⟨place (by rw [hk]; rfl), ⟨k, k', b, hk, hk', vk, wf_rootVer wB _ (mem_of_lookup _ hk'), tk, tk'⟩, (kB _).trans (kA _).symm,
-      fun c hc => cont c ?_, fun y hy => cont y (okt.path y hy), fun y hy => ?_, ?_, ?_⟩
+      fun c hc => cont c ?_, fun y hy => cont y (okt.path y hy), fun y hy => ?_, ?_⟩
     · unfold State.projectionOf at hc
       rw [kA] at hc
       cases hd : S.formal? t.root with
@@ -206,7 +208,6 @@ theorem target_move {S A B : State σ} (wS : S.WellFormed = true) (wA : A.WellFo
         exact has_of_isVal hvl
     · have hy' := okt.operands y (List.mem_append_left _ (List.mem_append_left _ hy))
       exact ⟨cont y hy', types y hy'⟩
-    · exact types t.ver okt.ver
     · intro c hc
       exact cont c (okt.operands c (List.mem_append_left _ (List.mem_append_right _ (by
         rw [hc]

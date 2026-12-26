@@ -1451,7 +1451,7 @@ def ArgumentsLed (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
       σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
         (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1) ∧
   ∀ x tx p b es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some (.range b es ks) →
-    σ.referent tx = some ty → ∀ e ∈ es, (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
+    σ.referent tx = some ty → ∀ e ∈ es, b.covers e = true ∧ (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
 
 /-- What the acts of an activation leave open of the ways to what its
 references select, since the machine did it in another activation.

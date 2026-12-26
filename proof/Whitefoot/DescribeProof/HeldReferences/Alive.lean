@@ -128,7 +128,8 @@ structure Settled (σ : StateSetting) (st : State σ) (v : SValuation) (s : Stor
       (∃ x ∈ anchors h, y.1.covers x = true) → Placed σ s A y
   proper : ∀ b es ks, h = .range b es ks → ∀ e ∈ es, b.toPlace ≠ e
   slots : ∀ b es ks, h = .range b es ks → ∀ e ∈ es, tg.inSlot σ (contentIndex (evalAll σ v st)) (v.place tg.root)
-    (tg.projection.bind (contentIn (evalAll σ v st))) (st.tyOf tg.ver) e = true
+    (tg.projection.bind (contentIn (evalAll σ v st))) ((st.rootVer tg.root).bind st.tyOf)
+      e = true
 
 theorem covers_antisymm {p q : Place} (h : p.covers q = true) (h' : q.covers p = true) : p = q := by
   obtain ⟨r, a⟩ := covers_iff.1 h

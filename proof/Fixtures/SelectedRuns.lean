@@ -77,6 +77,24 @@ def elsewhere : Held → Held
   | .range b es ks => .range { b with path := b.path ++ [0] } es ks
   | h => h
 
+/-- The runs whose selected target has a path, after some acts of an edge: how many
+there are, and those the target still leads to once the array's place holds no value. A
+value has to be there for its slots to be the run's elements (`targetAt`). -/
+def emptied (prm : RowParams) (text : String) : Except String (Nat × List String) := do
+  let r ← followRun prm text
+  let edges ← r.edges
+  let judged := edges.flatMap fun e => e.passed.flatMap fun (n, now, b, w) =>
+    let memo := evalAll _ w now
+    now.roots.flatMap fun (root, ver) =>
+      match (now.tyOf ver).bind (tracedOf r.d).referent, contentIn memo ver with
+      | some ty, some (.range base es ks) =>
+        ((now.targetsOf now.nodes.length ver).filter fun t => t.selected w memo && !t.path.isEmpty &&
+          targetAt (tracedOf r.d) now w b.store t (.range base es ks) ty).map fun t =>
+            ((b.store.put base.toPlace none).any fun s =>
+              !targetAt (tracedOf r.d) now w s t (.range base es ks) ty, s!"{e.edge}, after {n}: {root}")
+      | _, _ => []
+  return (judged.length, (judged.filter (!·.1)).map (·.2))
+
 /-- What is wrong with a program: an act not taken, a live reference that does
 not select its target or refers to no value of its type, and a control that does
 not fail. -/
@@ -194,5 +212,16 @@ private def programs : List (String × String) := [
 #eval show IO Unit from do
   let bad := programs.flatMap fun (what, text) => (wrong text).map fun x => s!"{what}: {x}"
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+-- A run's array has a value at its place.
+#eval show IO Unit from do
+  let text := program (editDecl
+      ["let tail = &part^[i][1_u64..3_u64];", "set tail^[0_u64] = 9_u64;", "let one = &tail^[1_u64];", "return one^;"])
+    (grid ++ ["  let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);", "  let a = grid[1_u64][1_u64];", "  let g = a;"])
+  match emptied DeclaredPlaces.params text with
+  | .error e => throw (IO.userError e)
+  | .ok (n, bad) =>
+    if n == 0 then throw (IO.userError "no run is judged")
+    unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 end SelectedRuns

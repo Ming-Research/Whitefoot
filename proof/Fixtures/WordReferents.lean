@@ -165,7 +165,7 @@ def passed (es : List Place) : ArrivalAt σ :=
 /-- The array is no element of a run of its own elements. -/
 theorem whole_not_led : ¬ ArgumentsLed σ runSig (passed [pl "obj"]) := fun led =>
   absurd (led.2 "r" (T.ref (T.projection u64)) (pl "r") (pl "obj").run [pl "obj"] [] (T.projection u64) (.head _)
-    (by decide +kernel) (by decide +kernel) rfl (pl "obj") (.head _)) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) rfl (pl "obj") (.head _)).2 (by decide +kernel)
 
 -- Each of its slots is one.
 #guard [0, 1].all fun k => (slotUnder σ (T.projection u64) (((pl "obj").below [Layout.slots, k]).path.drop
