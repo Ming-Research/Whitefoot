@@ -257,9 +257,9 @@ fn confirm(middle: u64, low: u64) -> result: u64 pure contract {{
         )
     };
     let inside = straight(
-        "  match check(a: &x) {\n    Active() => {\n      let held = confirm(middle: middle, low: low);\n      ignore(values: &values^[low..count]);\n    }\n    Inactive() => {\n    }\n  }\n",
+        "  match check(a: &x) {\n    Active() => {\n      let kept = confirm(middle: middle, low: low);\n      ignore(values: &values^[low..count]);\n    }\n    Inactive() => {\n    }\n  }\n",
     );
-    let own = straight("  let held = confirm(middle: middle, low: low);\n  ignore(values: &values^[low..count]);\n");
+    let own = straight("  let kept = confirm(middle: middle, low: low);\n  ignore(values: &values^[low..count]);\n");
     let test = ("if at < 8_u64 {", "if at < 4_u64 {");
     let requirement = ("  requires middle <= count;\n", "  requires middle <= count;\n  requires middle <= low;\n");
     let mut found = Vec::new();
