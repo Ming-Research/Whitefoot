@@ -219,6 +219,7 @@ import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
+import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
 import Fixtures.OverlapFacts.InOrder
@@ -248,6 +249,8 @@ import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
+import Fixtures.HeaderInputsTesting
+import Fixtures.HeaderInputsCorners
 import Fixtures.ReferenceContent
 import Fixtures.JoinPartBounds
 import Fixtures.JoinRunLengths

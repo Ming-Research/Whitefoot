@@ -833,6 +833,9 @@ the nearest good instance.
 | `StateLaws.theory_sound` and `sup_holds` ask only of frames with `ConstantsRead` | the laws themselves | `FoldedConst` |
 | `CallInfo.formedIn`: the result is new and no node has a name the continuation gives | `CallContinuationCovered` | `ResultTaken` |
 | `HeaderInfo.formedIn`: no node of the entering state has a name the header gives | `HeaderCoversEveryIteration` | `HeaderNameTaken` |
+| `Into.formedIn` (`HeaderInfo.keptByNexts`): each next-header input has the entering state's nodes, and its version of each formal's referent the loop does not write; and the entering state has each formal's referent root | `SiteStepsTaken` over a loop's back edge | `HeaderInputs` (`Fixtures/HeaderInputsTesting.lean`) |
+| `Into.formedIn` (`State.knownRooted`): each input of a join has each formal's referent root | `SiteStepsTaken` into a join | `JoinInputs` (`Fixtures/HeaderInputsTesting.lean`) |
+| `SymStep.join` and `SymRun.join` admit only a valuation that covers the arrival in the input's state, as a header's do | `SiteStepsTaken` into a join | none: the versions of an input's state follow the store under such a valuation alone |
 | `HeaderInfo.formedIn` requires the entering type at each root of each next-header input | `HeaderCoversEveryIteration` | `HeaderType` keeps the integer entry version and gives only the current version the pair type. Giving both versions that type failed the entry store check before the header in run 48962817370. |
 | `State.WellFormed`, `State.fresh`, `StateLaws.const_names`: no node has a named const's name | `UninhabitedBodyDerivesAll` (`factsHold_of_extends`) | `ConstNamedNode` |
 | `State.WellFormed` (`Stated.scoped`), `State.addRead`: no fact reads a bound variable before its binder | `UninhabitedBodyDerivesAll` (`factsHold_of_extends`) | `UnscopedBinder` |
@@ -3176,21 +3179,25 @@ acceptance derived them (`typeInvariantRejections`).
 its own, run in order or overlapped. The language has no such layer: a member
 is a statement of the activation that reached the site. So a member's entry is
 read as that activation's arrival at the statement, and its return as the point
-after the statement's call, which the symbolic code has already
+after the statement's call, or as the release of the call's results where the
+statement has one (`discardPhase`); the symbolic code has both already
 (`PointReading`, `SPt.of`); the record of its arrivals is that activation's
 (`recordKey`). The second member goes on from what the first left. A member's
 entry runs the statement's own row (`SiteCode.member_row`). The steps that only
-a site makes are `SiteStepsTaken` (#2024, open).
+a site makes are `SiteStepsTaken`, proved in `DescribeProof/SiteReturns.lean`
+(#2024). Of a loop whose back edge follows a site's last member, the proof
+takes `HeaderPartsFollow` (#2128, open), which is of the symbolic code alone.
 
 Members run in order add one fact to what other sources leave alone: whose
 activations a strand's frames read. A strand runs its own origin and that of
 each member it began in order, no other strand runs one of them, and the
 activation that reached a site waits below its members on the same stack
-(`SiteFramesStand`, #2024, open). `OthersAndAtomic` is proved once from it, for
-every execution in which no site's permission is taken (#2021). Two statements,
-one of the executions that reach no site and one of the others, were not kept:
-a machine keeps its members, so the first says nothing of any machine after a
-site, and the second would have proved it all again.
+(`SiteFramesStand`, proved in `DescribeProof/SiteFrames.lean`, #2024).
+`OthersAndAtomic` is proved once from it, for every execution in which no
+site's permission is taken (#2021). Two statements, one of the executions that
+reach no site and one of the others, were not kept: a machine keeps its
+members, so the first says nothing of any machine after a site, and the second
+would have proved it all again.
 
 Each field of the pieces is read at the three points a site adds. "As the
 statement" means that the point, the activation and the state read are those of
@@ -3214,7 +3221,7 @@ the plain statement, so the field asks what it asks of a program with no site.
 | `Reader.StartedHold`, in each field that gives it | as the statement | as the statement: the starts and the points in their reach are those of the activation that reached the site, and a member starts no call whose result a binding takes (`siteMember`) | as at the point after the statement's call, which stands in the same statement |
 | `ReadsThere.entry`, `.returns` | they name no frame, but activations and symbolic points | the same | the same |
 | `ReadsThere.enters`, `.goesOn`, `.invariants`; `JoinsTake.enters`, `.goesOn` | as the statement: the way there passes what lies before it | the first is no arrival; between two members of a site lies no header and no invariant (`runLength`) | says nothing: the way ends at the continuation, which no transfer reaches |
-| `JoinsTake.took` | as the statement | a join is asked of the machine's own point, and a member's takes none, so the record is unchanged | the same |
+| `JoinsTake.took` | as the statement | the first member's: no join is asked, since the activation stood at its statement already and that join's edge is on record. A later one's last point is a member's return, whose edge leads to this member's statement, so the join is asked of that statement (`joinPoint`, `member_record`) | no join is asked: the last point is the member's entry, a point of the same statement (`joinPoint`), or the release, which one edge alone goes to |
 | `JoinsTake.apart` | names no machine | the same | the same |
 | `SelectsReferences` | as the statement | the same: it speaks of a run that stands in the activation that reached the site | the same |
 | `SiteStepsTake.launches` | says nothing: it speaks of the machine after | the first member's: the reading is the one before, the hidden slots hold what they did, and no call is started | says nothing |
@@ -3226,9 +3233,10 @@ member's return as its last point: `FormsTake.arrives` leaves it out,
 way are those of the last statement's edge, of which `ReadsThere` and
 `JoinsTake` speak from the point after the call.
 
-`Fixtures/OverlapStates.lean` checks each step of four programs run in order
-against the acts of the symbolic code, and at every machine the row condition
-of `CallsTake` and `SiteFrames`.
+`Fixtures/OverlapStates.lean` checks each step of six programs run in order,
+with statements that release their results and without, against the acts of the
+symbolic code, and at every machine the row condition of `CallsTake` and
+`SiteFrames`.
 
 No iterations of a loop run as members in the model's code. `siteRow`
 (`SourceSites.lean`) alone makes the control `.overlap`, over a `SourceSite`,
