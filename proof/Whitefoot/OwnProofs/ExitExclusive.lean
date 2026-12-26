@@ -397,6 +397,7 @@ section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
 open Strands in
+omit [DecidableEq Ty] in
 /-- A strand a join waits for runs its own origin. -/
 theorem Strands.Joining.home {m : Machine P} {g : Frame P} {ids : List StrandId} {next : P}
     (h : Joining R.tc R.prog R.nodeOf m.strands g ids next) (here : R.At m) : ∀ i ∈ ids, R.order.home i = i := by

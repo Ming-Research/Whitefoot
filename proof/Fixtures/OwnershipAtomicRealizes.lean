@@ -217,7 +217,7 @@ private def atomicSelection : Option (ActId × Root) := do
 
 -- ExitStackOrigins asks for accessibility of that selection.
 example (act : ActId) (o : ObjId) : ExitFacts.accessible .machine act (.state o) := by
-  simp [ExitFacts.accessible, ActOrder.machine]
+  simp [ExitFacts.accessible]
 
 -- The shared state is accessible across strands, the other strand's
 -- binding of that state is not. A caller cannot reach a callee's binding.

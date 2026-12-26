@@ -281,7 +281,7 @@ private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} 
             rw [Machine.afterRow_strands]
             exact h
           refine post.control (st := { st with steps := st.steps + 1, frames := f :: callers })
-            hp shape.redirect (reach.2.2.1.home mem) (controlMatches_realizable acts.2) ?_ step
+            hp shape.redirect (reach.2.2.1.home (x := st) mem) (controlMatches_realizable acts.2) ?_ step
           intro ends rs next eq
           subst ctl
           exact scope_due reach run res callers

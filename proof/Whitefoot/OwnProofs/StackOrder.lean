@@ -2231,6 +2231,7 @@ theorem destsBelow {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h :
         ∀ b x, d.root = .binding b x → R.order.rank b < R.order.rank g.act :=
   fun g hg d hd => ((reached h).2 st mem).frames.dests g hg d hd
 
+omit [Code C P] [DecidableEq Ty] in
 private theorem Refs.accessible {s : Store} (refs : Refs R.order s) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : s.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible R.order a) := by
