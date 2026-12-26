@@ -3441,31 +3441,6 @@ pub(crate) struct CheckedFunction {
 }
 
 impl CheckedFunction {
-    /// The places `steps` below `root`: below every place a reference
-    /// variable names anywhere in the function [REF-1], or below the root
-    /// itself.
-    pub(crate) fn reached(
-        &self,
-        root: super::places::PlaceRoot,
-        steps: impl IntoIterator<Item = super::places::PlaceStep>,
-    ) -> super::places::Places {
-        let origins = match root {
-            super::places::PlaceRoot::Binding(binding) => self.reference_origins.get(binding.0 as usize),
-            super::places::PlaceRoot::Constant(_) => None,
-        };
-        match origins.filter(|origins| !origins.is_empty()) {
-            Some(origins) => origins.below(steps),
-            None => {
-                let whole = super::places::ResolvedPlace {
-                    root,
-                    path: Vec::new(),
-                    atomic_aliases: Vec::new(),
-                };
-                self.place_sets.one(&whole).below(steps)
-            }
-        }
-    }
-
     /// A declaration's identity and result, with no parameter, clause or
     /// body.
     pub(crate) fn declared(

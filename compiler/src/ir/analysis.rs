@@ -791,9 +791,8 @@ impl IrAnalysisInstruction {
     /// The places the instruction may write, by what the checked tree
     /// resolved of a `set`'s target, a move's source and a call's written
     /// actuals; a `let`'s own storage, a rebound reference variable and what
-    /// a release ends are not among them. Beside what a call writes through an
-    /// actual stand the call and the actual's position.
-    pub(crate) fn written_places(&self) -> impl Iterator<Item = (Option<(IrNodeId, usize)>, &CheckedPlaces)> {
+    /// a release ends are not among them.
+    pub(crate) fn written_places(&self) -> impl Iterator<Item = &CheckedPlaces> {
         let (own, call) = match self {
             Self::Write { written_places, .. } | Self::Take { written_places, .. } => (Some(written_places), None),
             Self::Call { call, .. } | Self::ContextStart { call, .. } | Self::GuardedCall { call, .. } => {
@@ -803,12 +802,10 @@ impl IrAnalysisInstruction {
         };
         let passed = call
             .into_iter()
-            .flat_map(|call| call.arguments.iter().enumerate().map(|argument| (call.site, argument)))
-            .filter_map(|(site, (position, argument))| {
-                Some((Some((site, position)), &argument.reference.as_ref()?.written_places))
-            });
-        let own = own.into_iter().map(|places| (None, places));
-        own.chain(passed).filter(|(_, places)| !places.is_empty())
+            .flat_map(|call| &call.arguments)
+            .filter_map(|argument| argument.reference.as_ref())
+            .map(|reference| &reference.written_places);
+        own.into_iter().chain(passed).filter(|places| !places.is_empty())
     }
 
     /// Every value the instruction defines, contents included.

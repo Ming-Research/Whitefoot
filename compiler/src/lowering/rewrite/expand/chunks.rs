@@ -95,13 +95,10 @@ pub(super) struct Candidate<'p> {
 /// The places the iterations of each of `loops` may write, by what the
 /// function's instructions record: the loops nested in one are part of it,
 /// and what computes its bounds is not. A call that updates an indexed family
-/// of the loop writes the family's cells through that actual and nothing else
-/// its row covers [PAR-2].
-fn written_places(
-    function: &IrFunction,
-    checked: &CheckedFunction,
-    loops: &[(IrRegionId, &LoopPermission)],
-) -> Vec<CheckedPlaces> {
+/// records all its row writes, more than the family's cells; a loop that
+/// names the storage in between at all has no permission [PAR-2], so no
+/// borrow is asked about there.
+fn written_places(function: &IrFunction, loops: &[IrRegionId]) -> Vec<CheckedPlaces> {
     let regions = &function.analysis.regions;
     let within = |mut region: IrRegionId, ancestor: IrRegionId| loop {
         if region == ancestor {
@@ -119,25 +116,13 @@ fn written_places(
         let around = loops
             .iter()
             .zip(&mut written)
-            .filter(|((region, _), _)| regions[region.index()].blocks.contains(&number));
-        for ((region, permission), written) in around {
+            .filter(|(region, _)| regions[region.index()].blocks.contains(&number));
+        for (region, written) in around {
             for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
                 if let IrInstruction::Analysis(instruction) = instruction
                     && within(origin.statement, *region)
                 {
-                    for (passed, places) in instruction.written_places() {
-                        let updated = permission.indexed.iter().filter(|family| {
-                            passed.is_some_and(|(site, position)| {
-                                let site = &function.analysis.nodes[site.index()];
-                                family.calls.iter().any(|call| call.call == *site && call.argument == position)
-                            })
-                        });
-                        let before = written.len();
-                        written.extend(updated.map(|family| checked.reached(family.root.root, family.root.place_path())));
-                        if written.len() == before {
-                            written.push(places.clone());
-                        }
-                    }
+                    written.extend(instruction.written_places().cloned());
                 }
             }
         }
@@ -353,7 +338,6 @@ fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
 /// of the frame.
 pub(super) fn candidates<'p>(
     function: &IrFunction,
-    checked: &CheckedFunction,
     overlap: OverlapLowering,
     permissions: Option<&'p FunctionPermissions>,
     slots: &HashSet<BindingId>,
@@ -411,8 +395,8 @@ pub(super) fn candidates<'p>(
             enclosing: None,
         });
     }
-    let loops = candidates.iter().map(|candidate| (candidate.region, candidate.permission)).collect::<Vec<_>>();
-    for (candidate, written) in candidates.iter_mut().zip(written_places(function, checked, &loops)) {
+    let loops = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
+    for (candidate, written) in candidates.iter_mut().zip(written_places(function, &loops)) {
         candidate.written = written;
     }
     // A candidate inside another is outlined from its chunk: the nearest

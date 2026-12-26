@@ -894,7 +894,7 @@ fn instructions_record_the_places_they_write() {
         let recorded = |name| {
             let (function, form) = named(forms, name);
             let mut texts = Vec::new();
-            for (_, places) in analysis_instructions(form).flat_map(IrAnalysisInstruction::written_places) {
+            for places in analysis_instructions(form).flat_map(IrAnalysisInstruction::written_places) {
                 for place in places.list(Listing::Rejection) {
                     let parameter = function
                         .parameters

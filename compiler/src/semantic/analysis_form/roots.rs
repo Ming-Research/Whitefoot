@@ -253,10 +253,25 @@ impl Builder<'_> {
             .collect()
     }
 
-    /// The places `steps` below `root` a write here may reach
-    /// ([`CheckedFunction::reached`]).
+    /// The places `steps` below `root` a write here may reach: below every
+    /// place a reference variable names anywhere in the function [REF-1], or
+    /// below the root itself.
     pub(super) fn reached(&self, root: CheckedPlaceRoot, steps: impl IntoIterator<Item = PlaceStep>) -> Places {
-        self.function.reached(root, steps)
+        let origins = match root {
+            CheckedPlaceRoot::Binding(binding) => self.function.reference_origins.get(binding.0 as usize),
+            CheckedPlaceRoot::Constant(_) => None,
+        };
+        match origins.filter(|origins| !origins.is_empty()) {
+            Some(origins) => origins.below(steps),
+            None => {
+                let whole = CheckedResolvedPlace {
+                    root,
+                    path: Vec::new(),
+                    atomic_aliases: Vec::new(),
+                };
+                self.function.place_sets.one(&whole).below(steps)
+            }
+        }
     }
 
     /// The roots of the given exact paths.

@@ -519,13 +519,19 @@ const names: Array<u8, 1> =[97_u8];
 type Misuse = (&'static str, &'static str, &'static str, &'static str);
 
 /// Judges each misuse under `rule_set` and returns the lines of every one
-/// whose rejection does not cite `rule` at bytes starting with `cited`.
+/// whose rejection does not cite `rule` at bytes starting with `cited`. Under
+/// the draft a use without `move` is no consumption [EXEC-3], so only its
+/// spelling is refused, by OWN-16 where the active rules cite OWN-1.
 fn misjudged(misuses: &[Misuse], rule_set: RuleSet) -> (usize, String) {
     let mut wrong = 0;
     let mut listed = Vec::new();
     for (what, function, rule, cited) in misuses {
         let source = format!("{DECLARATIONS}\n{TALLY}\n{function}{MAIN}");
         let verdict = verdict(&source, rule_set);
+        let rule = match (rule_set, *rule) {
+            (RuleSet::Draft, "OWN-1") if !cited.contains("move ") => "OWN-16",
+            (_, rule) => rule,
+        };
         if !verdict.starts_with(&format!("{rule} at ")) || !verdict.contains(cited) {
             wrong += 1;
         }
