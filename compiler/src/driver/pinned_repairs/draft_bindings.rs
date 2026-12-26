@@ -1,0 +1,266 @@
+//! The repairs of a function that does not meet the contract of the formal it
+//! is supplied for [REL-6], pinned with the program each one produces under
+//! the draft's rules [`crate::RuleSet::Draft`].
+
+use super::RepairPair;
+
+pub(super) const DRAFT_BINDINGS: &[RepairPair] = &[
+    // A requirement of the supplied function the formal does not give.
+    RepairPair {
+        name: "draft-binding-requirement.wf",
+        rejected: br#"interface Make {
+  fn make(n: u64) -> r: u64 pure;
+}
+
+fn same(n: u64) -> r: u64 pure contract {
+  requires n <= 10_u64;
+} {
+  return n;
+}
+
+binding Bound : Make {
+  make = same;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: n <= 10_u64\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires n <= 10_u64;` to the contract of the formal `make`, which each call through it then establishes; or weaken or remove `requires n <= 10_u64;` (line 6) in the contract of the supplied `same`\n",
+        ],
+        repaired: &[
+            // Required by the formal.
+            br#"interface Make {
+  fn make(n: u64) -> r: u64 pure contract {
+    requires n <= 10_u64;
+  };
+}
+
+fn same(n: u64) -> r: u64 pure contract {
+  requires n <= 10_u64;
+} {
+  return n;
+}
+
+binding Bound : Make {
+  make = same;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            // Removed.
+            br#"interface Make {
+  fn make(n: u64) -> r: u64 pure;
+}
+
+fn same(n: u64) -> r: u64 pure {
+  return n;
+}
+
+binding Bound : Make {
+  make = same;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // A postcondition of the formal the supplied function does not give.
+    RepairPair {
+        name: "draft-binding-postcondition.wf",
+        rejected: br#"interface Make {
+  fn make(n: u64) -> r: u64 pure contract {
+    requires n <= 10_u64;
+    ensures r <= 10_u64;
+  };
+}
+
+fn same(n: u64) -> r: u64 pure contract {
+  ensures r >= n;
+} {
+  return n;
+}
+
+binding Bound : Make {
+  make = same;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  instance: r <= 10_u64\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: state in the contract of the supplied `same` a postcondition from which `ensures r <= 10_u64;` (line 4) follows, and make its body establish it; or weaken or remove `ensures r <= 10_u64;` (line 4) in the contract of the formal `make`\n",
+        ],
+        repaired: &[
+            // Promised by the supplied function.
+            br#"interface Make {
+  fn make(n: u64) -> r: u64 pure contract {
+    requires n <= 10_u64;
+    ensures r <= 10_u64;
+  };
+}
+
+fn same(n: u64) -> r: u64 pure contract {
+  ensures r >= n;
+  ensures r <= n;
+} {
+  return n;
+}
+
+binding Bound : Make {
+  make = same;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            // Weakened.
+            br#"interface Make {
+  fn make(n: u64) -> r: u64 pure contract {
+    requires n <= 10_u64;
+    ensures r >= 0_u64;
+  };
+}
+
+fn same(n: u64) -> r: u64 pure contract {
+  ensures r >= n;
+} {
+  return n;
+}
+
+binding Bound : Make {
+  make = same;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            // Removed.
+            br#"interface Make {
+  fn make(n: u64) -> r: u64 pure contract {
+    requires n <= 10_u64;
+  };
+}
+
+fn same(n: u64) -> r: u64 pure contract {
+  ensures r >= n;
+} {
+  return n;
+}
+
+binding Bound : Make {
+  make = same;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // A read of the formal's postcondition whose bound nothing gives.
+    RepairPair {
+        name: "draft-binding-read.wf",
+        rejected: br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: Option<u64> reads(rows) contract {
+    ensures when Some(value: v): v <= rows^[i].len;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: Option<u64> reads(rows.len) contract {
+  ensures when Some(value: v): v == 0_u64;
+} {
+  if i < rows^.len {
+    return Some<u64>(value: 0_u64);
+  }
+  return None<u64>();
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  instance: i < rows^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the contract of the formal `find`, where the supplied function leaves both sides as they were; or state in the contract of the supplied `first` a postcondition that gives `i < rows^.len`, and make its body establish it\n",
+        ],
+        repaired: &[
+            // Required by the formal.
+            br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: Option<u64> reads(rows) contract {
+    requires i < rows^.len;
+    ensures when Some(value: v): v <= rows^[i].len;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: Option<u64> reads(rows.len) contract {
+  ensures when Some(value: v): v == 0_u64;
+} {
+  if i < rows^.len {
+    return Some<u64>(value: 0_u64);
+  }
+  return None<u64>();
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            // Given by the supplied function.
+            br#"interface Find {
+  fn find(rows: &[Slots<u8, 8>], i: u64) -> r: Option<u64> reads(rows) contract {
+    ensures when Some(value: v): v <= rows^[i].len;
+  };
+}
+
+fn first(rows: &[Slots<u8, 8>], i: u64) -> r: Option<u64> reads(rows.len) contract {
+  ensures when Some(value: v): v == 0_u64;
+  ensures when Some(value: v): i < rows^.len;
+} {
+  if i < rows^.len {
+    return Some<u64>(value: 0_u64);
+  }
+  return None<u64>();
+}
+
+binding Bound : Find {
+  find = first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+];
