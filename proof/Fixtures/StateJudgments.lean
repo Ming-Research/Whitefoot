@@ -119,8 +119,8 @@ def resliced (hi : Nat) : String :=
      "return 0_u64;"]
 
 /-- A subscript through the reference of a run, whose length the judgment
-asks as the value the reference carries. Both are literals, for the reason
-of `resliced`. `between` stands between the run and the subscript. -/
+asks as the value the reference carries. `between` stands between the run and
+the subscript. -/
 def throughRun (sig : String) (between : List String) (i : Nat) : String :=
   fnProgram sig [] (["let part = &v^[1_u64..3_u64];"] ++ between ++ [s!"return part^[{i}_u64];"])
 
