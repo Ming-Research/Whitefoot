@@ -145,6 +145,7 @@ def requirement (s : Stated) : RelClause := { requirement := true, stated := s, 
 
 /-- What chapter 9 reads of the types: `Gauge`'s invariant reads both fields,
 or, where `carries` is false, none is known. -/
+@[instance_reducible]
 def types (carries : Bool) : TypeSys Whitefoot.Ty where
   values _ _ := True
   intRange _ := none
