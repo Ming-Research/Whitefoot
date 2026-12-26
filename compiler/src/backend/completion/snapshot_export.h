@@ -67,11 +67,17 @@ wf_snapshot_owner *wf_snapshot_prepare(uint64_t scratch, uint64_t output, uint32
 void wf_snapshot_discard(wf_snapshot_owner *owner);
 
 /* Ordinary atomic-entry hooks, independent of which calls its body reaches.
- * Begin is idempotent and precedes acquisition, including executor retries;
- * end follows release or a failed acquisition before suspending its context.
- * A successful capture queues activation on this executor until end. */
+ * Begin is idempotent and precedes acquisition; end follows release. A
+ * successful capture queues activation on this executor until end. A
+ * statement that suspends while it waits for a target pauses: its executor
+ * gets its signal mask back, and `*pending`, a word of the statement's frame
+ * that is NULL before the statement, keeps the queued activations until
+ * resume masks the executor that runs it next. Resume precedes every try of
+ * a take and begins the exclusion when none is in force. */
 void wf_snapshot_atomic_begin(void);
 void wf_snapshot_atomic_end(void);
+void wf_snapshot_atomic_pause(void **pending);
+void wf_snapshot_atomic_resume(void **pending);
 
 /* map is the map state pointer, not a Shared owner. Capture returns the same
  * prepared control as its job, NULL on creation failure. No syscall besides

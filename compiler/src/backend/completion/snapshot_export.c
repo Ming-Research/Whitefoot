@@ -149,6 +149,24 @@ void wf_snapshot_atomic_end(void) {
         (long)&snap_saved_mask, 0, sizeof(uint64_t), 0, 0);
 }
 
+/* The jobs stay prepared and unstarted across the suspension: the statement
+ * still holds what their children captured. */
+void wf_snapshot_atomic_pause(void **pending) {
+    if (snap_atomic_depth == 0) abort();
+    *pending = snap_pending;
+    snap_pending = NULL;
+    snap_atomic_depth = 0;
+    (void)wf_fork_capsule_raw(SYS_rt_sigprocmask, SIG_SETMASK,
+        (long)&snap_saved_mask, 0, sizeof(uint64_t), 0, 0);
+}
+
+void wf_snapshot_atomic_resume(void **pending) {
+    if (snap_atomic_depth != 0) return;
+    wf_snapshot_atomic_begin();
+    snap_pending = *pending;
+    *pending = NULL;
+}
+
 typedef struct snap_writer {
     wf_snapshot_owner *owner;
     int output, error;
@@ -872,6 +890,8 @@ void wf_snapshot_take_outcome(wf_snapshot_owner *owner, wf_snapshot_outcome *res
  * different route or fabricate success. */
 void wf_snapshot_atomic_begin(void) {}
 void wf_snapshot_atomic_end(void) {}
+void wf_snapshot_atomic_pause(void **pending) { (void)pending; }
+void wf_snapshot_atomic_resume(void **pending) { (void)pending; }
 wf_snapshot_owner *wf_snapshot_prepare(uint64_t a, uint64_t b, uint32_t *c) {
     (void)a; (void)b; (void)c; abort();
 }

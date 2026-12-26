@@ -33,45 +33,46 @@ impl Rejection {
         }
     }
 
+    /// The condition that fails, in words: [PRF-1]'s, or how the step's name
+    /// is found and how many values its instance takes [PRF-2].
+    pub(crate) fn condition(&self) -> String {
+        match self {
+            Self::Prf1(payload) => payload.condition.describe(),
+            Self::Prf2(payload) => {
+                let found = if payload.found_by.is_empty() {
+                    "no lookup".to_owned()
+                } else {
+                    payload.found_by.iter().map(|lookup| lookup.describe()).collect::<Vec<_>>().join(" and ")
+                };
+                let takes = payload
+                    .takes
+                    .map_or_else(String::new, |takes| format!("; the values its instance takes: {takes}"));
+                format!("the name `{}` is found by {found}{takes}", payload.name)
+            }
+        }
+    }
+
     /// The rejection as the payload lines a writer reads, without its repair.
+    #[cfg(test)]
     pub(crate) fn payload(&self) -> String {
         let mut lines = vec![format!("[{}]", self.rule())];
-        match self {
-            Self::Prf1(payload) => {
-                if let Some(step) = &payload.step {
-                    lines.push(format!("step: {step}"));
-                }
-                lines.push(format!("condition: {}", payload.condition.describe()));
-                if let Condition::Pending(read) = &payload.condition {
-                    lines.push(format!("binding: {}", read.binding));
-                    lines.push(format!("declared_at: {}", read.declaration_text));
-                    lines.push(format!("join: {}", read.join_text));
-                }
-                if let Some(derivation) = &payload.derivation {
-                    lines.push(format!("goal: {}", derivation.goal));
-                    lines.push(format!("disposition: {}", derivation.disposition.describe()));
-                    lines.push(format!("residual: {}", derivation.residual.join(", ")));
-                }
-            }
-            Self::Prf2(payload) => {
-                lines.push(format!("name: {}", payload.name));
-                lines.push(format!(
-                    "found by: {}",
-                    if payload.found_by.is_empty() {
-                        "no lookup".to_owned()
-                    } else {
-                        payload
-                            .found_by
-                            .iter()
-                            .map(|lookup| lookup.describe())
-                            .collect::<Vec<_>>()
-                            .join(" and ")
-                    }
-                ));
-                if let Some(takes) = payload.takes {
-                    lines.push(format!("values its instance takes: {takes}"));
-                }
-            }
+        let Self::Prf1(payload) = self else {
+            lines.push(format!("condition: {}", self.condition()));
+            return lines.join("\n");
+        };
+        if let Some(step) = &payload.step {
+            lines.push(format!("step: {step}"));
+        }
+        lines.push(format!("condition: {}", self.condition()));
+        if let Some(read) = payload.condition.pending() {
+            lines.push(format!("binding: {}", read.binding));
+            lines.push(format!("declared_at: {}", read.declaration_text));
+            lines.push(format!("join: {}", read.join_text));
+        }
+        if let Some(derivation) = &payload.derivation {
+            lines.push(format!("goal: {}", derivation.goal));
+            lines.push(format!("disposition: {}", derivation.disposition.describe()));
+            lines.push(format!("residual: {}", derivation.residual.join(", ")));
         }
         lines.join("\n")
     }
@@ -120,12 +121,22 @@ pub(crate) enum Condition {
     Repeated { earlier: String },
     /// The step is not derived in the entering state.
     Derivation,
-    /// The product of the multiplicity with the term numbered `term` (from
-    /// 1) folds to no exact multiplication.
-    Fold { term: usize },
+    /// The product of the multiplicity with the term numbered `term`, from 1,
+    /// folds to no exact multiplication. With `iteration` the term is one of
+    /// a separation certificate's two names, whose product is one the loop's
+    /// body forms.
+    Fold { term: usize, iteration: bool },
 }
 
 impl Condition {
+    /// The read before its join, where that is what fails.
+    pub(crate) fn pending(&self) -> Option<&super::super::relation::PendingRead> {
+        match self {
+            Self::Pending(read) => Some(read),
+            _ => None,
+        }
+    }
+
     fn describe(&self) -> String {
         match self {
             Self::Pending(_) => "the step reads a result before its join".to_owned(),
@@ -135,7 +146,10 @@ impl Condition {
             Self::Count { steps } => format!("the certificate holds {steps} steps, more than 4096"),
             Self::Repeated { earlier } => format!("the step states what the earlier step {earlier} states"),
             Self::Derivation => "the step is not derived in the entering state".to_owned(),
-            Self::Fold { term } => format!(
+            Self::Fold { term, iteration: true } => format!(
+                "the product of the multiplicity with the step's term {term} is the result of no exact multiplication of the multiplicity and the loop's binder in the loop's body with its domain derived where the body begins"
+            ),
+            Self::Fold { term, iteration: false } => format!(
                 "the product of the multiplicity with the step's term {term} is the result of no exact multiplication applied on every path to the step with its domain derived"
             ),
         }
@@ -302,6 +316,10 @@ pub(crate) enum Alternative {
         term: usize,
         step: String,
     },
+    /// The same where the value is one of a separation certificate's two
+    /// names: form the product with the binder in the loop's body, its domain
+    /// derived where the body begins.
+    BindBodyProduct { multiplicity: String },
     /// A target not derived with its steps: add the step that derives it.
     AddStep { clause: String },
 }
@@ -328,6 +346,7 @@ impl Alternative {
             Self::ReplaceOrDeleteStep { .. } => "replace-or-delete-step",
             Self::SplitStepProblem { .. } => "split-step-problem",
             Self::BindProduct { .. } => "bind-product",
+            Self::BindBodyProduct { .. } => "bind-body-product",
             Self::AddStep { .. } => "add-step",
         }
     }

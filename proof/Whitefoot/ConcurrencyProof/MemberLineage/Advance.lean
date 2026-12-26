@@ -115,7 +115,7 @@ theorem Turn.finish (d : Turn c env last m n st) (upd : Update m n t extra)
     (growth : Growth m n) (roots : Roots n.store) (sound : Sound n t)
     (keep : ∀ x, Active m x → x ≠ st.id → Survives m n x)
     (added : Added c env last m n st extra)
-    (locality : ∃ ids, Trace st.origin ids m n ∧ Changes m n st.origin ids ∧
+    (locality : ∃ ids, Trace Any st.origin ids m n ∧ Changes m n st.origin ids ∧
       (∀ x ∈ ids, Child m st.origin x) ∧ Clear m ids) :
     Advance c env last m n st.id := by
   have g := d.progress upd same records

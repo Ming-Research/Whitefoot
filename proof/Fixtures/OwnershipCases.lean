@@ -17,7 +17,7 @@ puts one conclusion of a statement to the machine.
 
 `lake exe runs` checks each case's record, its kind and the rule the model
 gives, against its case in the overlay `check-spec-next.py --overlay` writes
-(`Runs.lean`); the `#guard`s here check that the model gives each case the
+(`RunChecks/Ownership.lean`); the `#guard`s here check that the model gives each case the
 verdict its record states, that the header summaries of each case's bodies
 settle, and that the lowered code of each runs as the record says.
 -/
@@ -150,7 +150,7 @@ def branchesDisagree : Case where
       locals := [("c", "Slots<u8>", .own), ("flag", "u64", .own), ("taken", "u64", .own),
         ("cond", "bool", .own)],
       nodes := [
-        nd [.init "c" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [1],
+        nd [.init "c" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [1],
         nd [.init "flag" (.leaf (lit (u 1)))] [2],
         nd [.init "taken" (.leaf (lit (u 0)))] [3],
         nd [.init "cond" (.leaf (lit (bool true)))] [4],
@@ -166,11 +166,12 @@ def branchesDisagree : Case where
         nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
 
 /-- `release::<Ticket>` of a type that lacks drop: its parameter is live on
-the edge leaving its scope [PROV-6]. -/
+the edge leaving its scope [PROV-6]. The source of this program,
+`pre1-neg-release-linear`, is refused before its ownership is judged, since
+`release` bounds its parameter by drop [FN-2]. -/
 def releaseLinear : Case where
-  id := some "pre1-neg-release-linear"
+  id := none
   kind := "reject"
-  oldRules := ["PRE-1", "PROV-6"]
   modelRule := some "PROV-6"
   low := { prog := [{
       locals := [("ticket", "Ticket", .own)],
@@ -192,7 +193,7 @@ def partiallyConsumed : Case where
     locals := [("run", "Slots<u8>", .own), ("tickets", "Slots<Ticket>", .own), ("chunk", "Chunk", .own),
       ("page", "Slots<u8>", .own)],
     nodes := [
-      nd [.init "run" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [1],
+      nd [.init "run" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [1],
       nd [.init "tickets" (.leaf (lit (empty 2)))] [2],
       nd [.init "chunk" (.agg false 0 [mv (B "run"), mv (B "tickets")])] [3],
       nd [.init "page" (.leaf (mv (at_ "chunk" [.field 0]))), .scopeExit []] [4],
@@ -355,13 +356,13 @@ def loopRestores : Case where
       locals := [("c", "Slots<u8>", .own), ("i", "u64", .own), ("more", "bool", .own),
         ("taken", "u64", .own), ("values", "Array<u8>", .own)],
       nodes := [
-        nd [.init "c" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [1],
+        nd [.init "c" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [1],
         nd [.init "i" (.leaf (lit (u 0)))] [2],
         nd [.init "more" (.leaf (lit (bool true)))] [3],
         nd [.branch (B "more")] [4, 8] none (some "i"),
         nd [.call 1 [.own (mv (B "c"))] [] (some "taken") false] [5],
-        nd [.init "values" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [6],
-        nd [.assign (B "c") (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [7],
+        nd [.init "values" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [6],
+        nd [.assign (B "c") (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [7],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit [["taken", "values"]]] [] (some 3),
         nd [.scopeExit [["c", "i", "more"]]] [9],
         nd [retStatus 0] []] },
@@ -389,7 +390,7 @@ def setReleasesOld : Case where
 /-- `move holder.bytes` consumes the owner and leaves no part [WIN-3,
 PROV-7]. -/
 def fieldMove : Case where
-  id := some "type10-pos-owned-bytes-field"
+  id := some "type10-pos-owned-bytes-field-test-undecided"
   kind := "accept"
   oldRules := ["TYPE-10", "WIN-3"]
   modelRule := none
@@ -405,11 +406,11 @@ def fieldMove : Case where
       nd [retStatus 42] []] }] }
 
 /-- A write of `a[1]` keeps a reference to `a[1]` valid, and it reads the new
-content [REF-2]; SKELETON's F5, first half. -/
+content [REF-2]; SKELETON's F5, first half. The case is the ledger's, whose
+manifest twin also tests a value the basis decides [OP-5]. -/
 def contentWrite : Case where
-  id := some "ref2-pos-content-write-keeps-validity"
+  id := some "ref2-pos-content-write-keeps-validity-test-deleted"
   kind := "accept"
-  oldRules := ["REF-2", "REF-1", "SET-1"]
   modelRule := none
   low := { prog := [{
     locals := [("a", "Array<u64>", .own), ("p", "u64", .ref), ("seen", "u64", .own)],
@@ -1131,6 +1132,71 @@ def refThenMove : Lowered := { prog := [{
 #guard accepted cells refThenMove.pr refThenMove.prog &&
   !programArgsApart cells refThenMove.pr refThenMove.prog
 
+/-! ## References to an update's target
+
+After `set p = f(move p)` a reference to the target itself reads the value
+the update committed, and one into it is ended [REF-2, OP-12]: the same for a
+target in a slot, beside a slot no fact tells from it, and for one a joined
+reference names. -/
+
+/-- The callee of the updates below. -/
+private def renewed : Body T :=
+  { params := [("old", "Box<u64>", .own)], result := some "Box<u64>",
+    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }
+
+/-- `turn(&v, 0, 1)`, whose body forms a reference to `v^[j]`, or to its
+content where `inside`, updates `v^[i]`, and reads the content through the
+reference. -/
+private def updateBesideSlot (inside : Bool) : Lowered := {
+  prog := [{
+      locals := [("v", "Slots<Box<u64>>", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
+        nd [.call 1 [.ref (B "v"), .own (lit (u 0)), .own (lit (u 1))] [B "v"] none false] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("v", "Slots<Box<u64>>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
+      locals := [("r", if inside then "u64" else "Box<u64>", .ref), ("seen", "u64", .own)],
+      row := [rowWrites "v"],
+      syms := [(100, "i"), (101, "j")],
+      nodes := [
+        nd [.formRef "r" (via "v" (.index "Slots<Box<u64>>" 101 :: if inside then [.field 0] else []))] [1],
+        nd [.update (via "v" [.index "Slots<Box<u64>>" 100]) 2 [] []] [2],
+        nd [.init "seen" (.leaf (bare (via "r" (if inside then [] else [.field 0]))))] [3],
+        nd [.scopeExit [["seen", "r", "i", "j", "v"]]] [4],
+        nd [retUnit] []] },
+    renewed],
+  facts := [(1, .ltLen 100 ⟨.refParam "v", []⟩), (1, .ltLen 101 ⟨.refParam "v", []⟩)] }
+
+/-- An update of what `r` names, `x` or `w` as a branch chose, and then a
+read of the target through `r`, or through a reference to the content of `x`
+formed before where `inside`. -/
+private def updateJoined (inside : Bool) : Lowered := {
+  prog := [{
+      locals := [("x", "Box<u64>", .own), ("w", "Box<u64>", .own), ("c", "bool", .own), ("r", "Box<u64>", .ref),
+        ("part", "u64", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.init "w" (.leaf (lit (boxed (u 2))))] [2],
+        nd [.init "c" (.leaf (lit (bool true)))] [3],
+        nd [.formRef "part" (at_ "x" [.field 0])] [4],
+        nd [.formRef "r" (B "x")] [5],
+        nd [.branch (B "c")] [6, 7],
+        nd [.formRef "r" (B "w")] [7],
+        nd [.update (via "r") 1 [] []] [8],
+        nd [.init "seen" (.leaf (bare (if inside then via "part" else via "r" [.field 0])))] [9],
+        nd [.scopeExit [["x", "w", "c", "r", "part", "seen"]]] [10],
+        nd [retStatus 0] []] },
+    renewed] }
+
+/-- The rules of the rejections the model gives a program. -/
+private def rejectedBy (low : Lowered) : List String := (checkOwnership cells low.pr low.prog).map (·.rule)
+
+#guard (rejectedBy (updateBesideSlot false)) == []
+#guard (rejectedBy (updateBesideSlot true)) == ["REF-2"]
+#guard (rejectedBy (updateJoined false)) == []
+#guard (rejectedBy (updateJoined true)) == ["REF-2"]
+
 /- An accepted case exchanges a place it reaches through a reference as the
 exchange's second operand (`swapSamePlace`). -/
 #guard cases.any fun c => c.kind == "accept" && c.low.prog.any fun b => b.nodes.any fun n => n.evs.any fun
@@ -1372,7 +1438,7 @@ not. -/
 #guard heldAt arrayView (0, 3) fun _ s => s
 #guard !heldAt arrayView (0, 3) fun act s =>
   let v := Place.binding act "values"
-  s.setRoot (.binding act "view") (some (.range v [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
+  s.setRoot (.binding act "view") (some (.range v.run [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
 
 /-- At the first step of `c`'s run at `pt`, the findings of the strand's
 frames (`stackChecks`), in the machine's store with `edit` applied to it. -/

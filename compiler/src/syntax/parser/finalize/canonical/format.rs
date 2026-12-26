@@ -277,6 +277,23 @@ pub(super) fn build_gap_styles(
         if record.production == Production::UsePremise && record.child_count != 0 {
             mark_before(&mut gaps, topology, record.first_terminal, GapStyle::Spaced)?;
         }
+        // [FORM-2] a draft `proof_use` that writes its comparison itself keeps the
+        // same space before the `(` its first `affine_expr` follows.
+        if record.production == Production::ProofUse
+            && let Some(&premise) = topology
+                .node_children(node)
+                .ok_or(CanonicalCompilerFailure::InvalidFinalizedTree)?
+                .first()
+            && let Some(first) = topology
+                .node(premise)
+                .filter(|child| child.production == Production::AffineExpr)
+        {
+            let open = first
+                .first_terminal
+                .checked_sub(1)
+                .ok_or(CanonicalCompilerFailure::InvalidFinalizedTree)?;
+            mark_before(&mut gaps, topology, open, GapStyle::Spaced)?;
+        }
 
         // [FORM-2] a result list and a destructuring binder list each keep
         // one space before their `(`, overriding the generic right attachment

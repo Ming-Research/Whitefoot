@@ -34,11 +34,12 @@ pub(super) fn returned(leaves: &str, ordinal: u32) -> Option<String> {
     path(value.strip_prefix("move ").unwrap_or(value)).filter(|path| path != "unit")
 }
 
-/// The state the atomic statement `written` holds, by its one binding
-/// [SHARE-2]; `None` for a later target, which only the active rules admit.
+/// The state the atomic statement `written` holds by its target `target`, by
+/// that target's binding [SHARE-2].
 pub(super) fn held(written: &str, target: u32) -> Option<String> {
-    let (name, _) = written.strip_prefix("atomic ")?.split_once(" = ")?;
-    (target == 0).then(|| format!("{name}^"))
+    let targets = range_text::items(written.strip_prefix("atomic ")?);
+    let (name, _) = targets.get(target as usize)?.split_once(" = ")?;
+    path(name).map(|name| format!("{name}^"))
 }
 
 fn path(text: &str) -> Option<String> {
@@ -85,9 +86,7 @@ pub(super) fn formed(types: Types<'_>, owed: &Owed, owner: Owner, construct: &st
     let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
     let invariant = &owed.carried.invariant;
     let Some((first, rest)) = owed.identity.path.split_first() else {
-        let declared = invariant.reads.iter().find(|(read, _)| read.root == Root::Parameter(0))?;
-        let binder = *range_text::free_names(&declared.1).first()?;
-        return range_text::over_fields(&invariant.spelling, &invariant.names, binder, &operand);
+        return own(invariant, &operands);
     };
     let step = owned(first)?;
     // `V.f` for a payload field, which the construction labels `f`.
@@ -97,6 +96,16 @@ pub(super) fn formed(types: Types<'_>, owed: &Owed, owner: Owner, construct: &st
     let carrier = path(given.strip_prefix("move ").unwrap_or(given))?;
     let part = owned_parts(owner, types).into_iter().find(|(own, _)| *own == step)?.1;
     instance(types, invariant, rest, part, &carrier)
+}
+
+/// `invariant`, declared by the type a construction with `operands`, each with
+/// its label, forms a value of: with each field it reads as the operand
+/// written for it; `None` where it reads the value whole.
+pub(super) fn own(invariant: &Contract, operands: &[(&str, &str)]) -> Option<String> {
+    let declared = invariant.reads.iter().find(|(read, _)| read.root == Root::Parameter(0))?;
+    let binder = *range_text::free_names(&declared.1).first()?;
+    let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
+    range_text::over_fields(&invariant.spelling, &invariant.names, binder, &operand)
 }
 
 /// The owned-part step a carried invariant's path takes.
@@ -243,6 +252,9 @@ mod tests {
         assert_eq!(returned("return Index(value: 1_u64);", 0), None);
         assert_eq!(returned("break;", 0), None);
         assert_eq!(held("atomic s = &rows[i] {\n  set s^ = x;\n}", 0).as_deref(), Some("s^"));
-        assert_eq!(held("atomic s = &rows[i], t = &x {\n}", 1), None);
+        let two = "atomic s = &rows[i], t = &x when same(a: s^, b: t^) {\n  f(a: s^, b: t^);\n}";
+        assert_eq!(held(two, 0).as_deref(), Some("s^"));
+        assert_eq!(held(two, 1).as_deref(), Some("t^"));
+        assert_eq!(held(two, 2), None);
     }
 }

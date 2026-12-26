@@ -104,14 +104,14 @@ inductive Control (P : Type) where
   /-- Close the handle `handle` holds, consuming it; if it is the last end of
   a shared object's handles, `dest` receives the state [EXEC-2]. -/
   | close (handle : Place) (dest : Place) (next : P)
-  /-- Bindings leave scope: the step records that the roots `ends` leave
-  scope, then releases the values of the places of `rel`, one step each, each
-  ending the handles its value holds in the order its walk gives, the derived
-  walk of the place's type [STOR-3, EXEC-6], then goes on. The root of each
-  place admits its consumption [EXEC-2], so a read-only statement releases
-  nothing of its state [SHARE-2] and nothing releases a frozen value
-  [SHARE-1] but its end of life. -/
-  | scopeExit (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (next : P)
+  /-- Bindings leave scope: the step records that the running activation's
+  bindings named `ends` leave scope, then releases the values of the places of
+  `rel`, one step each, each ending the handles its value holds in the order
+  its walk gives, the derived walk of the place's type [STOR-3, EXEC-6], then
+  goes on. The root of each place admits its consumption [EXEC-2], so a
+  read-only statement releases nothing of its state [SHARE-2] and nothing
+  releases a frozen value [SHARE-1] but its end of life. -/
+  | scopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) (next : P)
   /-- Begin an atomic statement on the object `target`, whose handle the row
   read: from this step the statement counts as one handle of the object
   until it completes [EXEC-2]; its guard's reads of one-word cells are steps
@@ -133,9 +133,12 @@ inductive Control (P : Type) where
   | input (dest : Place) (next : P)
   /-- A waiting host call of `fn` with the argument values `args` whose
   permitted histories end with its context's end event: the call starts, and
-  the context ends the execution with a status [EXEC-8, HOST-2]. The host's
-  termination is a step of the host's (`terminateStep`), not of a row. -/
-  | endExecution (fn : HostFn) (args : List Owned) (status : Held)
+  the context ends the execution with a status [EXEC-8, HOST-2]. `dest` is the
+  place the outcome of a call that completes would go to, where the program
+  names one: this call never completes, so the step writes nothing there. The
+  host's termination is a step of the host's (`terminateStep`), not of a
+  row. -/
+  | endExecution (fn : HostFn) (args : List Owned) (status : Held) (dest : Option Place := none)
 
 -- spec EXEC-1 095cbe38de2d13e3
 -- spec EXEC-5 37d029fb801eee2f
@@ -224,7 +227,7 @@ structure StrandReach where
   readOnly : Bool := false
   redirect : List (Place × Place) := []
 
--- spec SHARE-2 0949f363800acf0b
+-- spec SHARE-2 18ef00b7a68701b6
 /-- The objects a write, consumption or claim is admitted under: a statement
 whose handle is read-only holds its object's state for reads only. -/
 def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
@@ -272,7 +275,7 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
   | .outside why, _, _ => .stuck why
   | .finish c, s, acc => .ok s acc c
 
--- spec SHARE-3 277f656123a3f1c4
+-- spec SHARE-3 e21f139e01feccd2
 /-- Evaluate a guard's test at an atomic statement's point, on the store as
 it is then, for a statement that holds `holding`: its reads, each defined as
 a row's read is, and the value it gives. A one-word cell's word is read only

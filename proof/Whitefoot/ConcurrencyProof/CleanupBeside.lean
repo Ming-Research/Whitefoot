@@ -26,26 +26,25 @@ variable {C P : Type} {g : Gone} {T V : Array Event} {m n k : Machine P}
 /-- An object whose root is gone has no handle left, and the handles gone are
 among those the gone roots held. -/
 structure Accounts (g : Gone) (n : Machine P) : Prop where
-  zero : ∀ r o, g.root r = true → r = .frozen o ∨ r = .word o → n.handlesOf o = 0
+  zero : ∀ r o, g.root r = true → r = .frozen o ∨ r = .word o → n.outstanding o = 0
   less : ∀ o, g.less o ≤ (g.kept.flatMap fun x => x.2.handleList).count o
 
 /-- A stored handle's object has a handle. -/
-theorem stored_counts (live : StoredHandlesLive n) (counted : HandlesCountedIn n) {x : Root × Held} {o : ObjId}
-    (hx : x ∈ n.store.roots) (ho : o ∈ x.2.handleList) : 0 < n.handlesOf o := by
+theorem stored_counts (live : StoredHandlesLive n) (counted : StoredHandlesCounted n) {x : Root × Held} {o : ObjId}
+    (hx : x ∈ n.store.roots) (ho : o ∈ x.2.handleList) : 0 < n.outstanding o := by
   obtain ⟨ob, hob, alive⟩ := live x hx o ho
-  rw [handlesOf_some hob, counted o ob hob alive]
-  have pos : 0 < (n.store.roots.flatMap fun x => x.2.handleList).count o :=
-    List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨x, hx, ho⟩)
-  unfold handlesHeld
+  rw [outstanding_some hob]
+  have most := counted o ob hob alive
+  have pos : 0 < (storeHandles n.store).count o := List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨x, hx, ho⟩)
   omega
 
 section
-variable (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : HandlesCountedIn n)
+variable (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : StoredHandlesCounted n)
 include h acc live counted
 
 omit h live counted in
 theorem shown_of {p : Place} {o : ObjId} (root : p.root = .frozen o ∨ p.root = .word o)
-    (some_ : 0 < n.handlesOf o) : g.root p.root = false := by
+    (some_ : 0 < n.outstanding o) : g.root p.root = false := by
   cases gone : g.root p.root with
   | false => rfl
   | true =>
@@ -54,14 +53,14 @@ theorem shown_of {p : Place} {o : ObjId} (root : p.root = .frozen o ∨ p.root =
 
 omit acc in
 theorem get_counts {p : Place} {v : Held} {o : ObjId} (shown : g.root p.root = false)
-    (get : m.store.get? p = some v) (ho : o ∈ v.handleList) : 0 < n.handlesOf o := by
+    (get : m.store.get? p = some v) (ho : o ∈ v.handleList) : 0 < n.outstanding o := by
   rw [← h.get shown] at get
   obtain ⟨w, stored, has⟩ := Store.handleAtRoot get ho
   exact stored_counts live counted stored has
 
 /-- An object a step selects a handle of still has one. -/
 theorem selected_counts {st : Strand P} {f : Frame P} {src : Place → Prop} {o : ObjId}
-    (sel : SelectsHandle m.store st f src o) : 0 < n.handlesOf o := by
+    (sel : SelectsHandle m.store st f src o) : 0 < n.outstanding o := by
   induction sel with
   | selected _ _ get mem root =>
     refine get_counts h live counted ?_ get mem
@@ -132,11 +131,11 @@ theorem gone_le (G : Root → Bool) (o : ObjId) : ∀ l : List (Root × Held),
 where at the machine `k` after it the gone roots are as they were and every
 stored handle is counted. -/
 theorem enough (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive k)
-    (counted : HandlesCountedIn k) {os : List ObjId} (kept : goneRoots g.root k.store = g.kept)
-    (after : ∀ i, k.handlesOf i + os.count i = m.handlesOf i) : Enough n os := by
+    (counted : StoredHandlesCounted k) {os : List ObjId} (kept : goneRoots g.root k.store = g.kept)
+    (after : ∀ i, k.outstanding i + os.count i = m.outstanding i) : Enough n os := by
   intro i
-  have whole : m.handlesOf i = n.handlesOf i + g.less i := by
-    unfold Machine.handlesOf
+  have whole : m.outstanding i = n.outstanding i + g.less i := by
+    unfold Machine.outstanding
     rcases (h.obj i).out with ⟨hn, hm⟩ | ⟨x, y, hn, hm, l⟩
     · have none : g.less i = 0 := by
         have most := acc.less i
@@ -149,11 +148,11 @@ theorem enough (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesL
         rw [← kept] at pos
         obtain ⟨x, hx, has⟩ := List.mem_flatMap.mp (List.count_pos_iff.mp pos)
         have stored := stored_counts live counted (List.mem_filter.mp hx).1 has
-        have := show m.handlesOf i = 0 by simp [Machine.handlesOf, hm]
+        have := show m.outstanding i = 0 by simp [Machine.outstanding, hm]
         omega
       simp [hn, hm, none]
     · simpa [hn, hm] using l.2.2.1
-  suffices held : g.less i ≤ k.handlesOf i by
+  suffices held : g.less i ≤ k.outstanding i by
     have := after i
     omega
   by_cases zero : g.less i = 0
@@ -164,9 +163,10 @@ theorem enough (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesL
   have pos : 0 < ((goneRoots g.root k.store).flatMap fun x => x.2.handleList).count i := by omega
   obtain ⟨x, hx, has⟩ := List.mem_flatMap.mp (List.count_pos_iff.mp pos)
   obtain ⟨ob, hob, alive⟩ := live x (List.mem_filter.mp hx).1 i has
-  rw [handlesOf_some hob, counted i ob hob alive]
+  have counted := counted i ob hob alive
+  rw [outstanding_some hob]
   unfold goneRoots at most
-  unfold handlesHeld
+  unfold storeHandles at counted
   omega
 
 theorem one_store {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
@@ -179,7 +179,7 @@ theorem one_store {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pendi
 
 theorem complete_after {s : StrandId} : ∀ {os : List ObjId} {m n : Machine P} {ps : List Pending},
     completeStatement m s os = .ok (n, ps) →
-      n.store = m.store ∧ ∀ i, n.handlesOf i + os.count i = m.handlesOf i
+      n.store = m.store ∧ ∀ i, n.outstanding i + os.count i = m.outstanding i
   | [], m, n, ps, ok => by
     simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨rfl, _⟩ := ok
@@ -193,8 +193,8 @@ theorem complete_after {s : StrandId} : ∀ {os : List ObjId} {m n : Machine P} 
     cases ok
     obtain ⟨store, ends⟩ := complete_after rest
     refine ⟨store.trans ((one_store first).trans (Machine.emit_store _ _ _)), fun i => ?_⟩
-    have one := Fewer.handles_after first i
-    rw [handlesOf_emit] at one
+    have one := outstanding_endHandle first i
+    rw [HandleCount.outstanding_emit] at one
     have := ends i
     rw [show o :: os = [o] ++ os from rfl, List.count_append]
     omega
@@ -202,13 +202,13 @@ theorem complete_after {s : StrandId} : ∀ {os : List ObjId} {m n : Machine P} 
 theorem close_after {s : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pending}
     (ok : close m s hs p d = .ok (n, ps)) :
     ∃ o t, m.store.get? p = some (.owned (.handle o)) ∧ m.store.put p none = some t ∧ n.store = t ∧
-      ∀ i, n.handlesOf i + [o].count i = m.handlesOf i := by
+      ∀ i, n.outstanding i + [o].count i = m.outstanding i := by
   simp only [close] at ok
   split at ok <;> try contradiction
   rename_i o t _ _ get put
   refine ⟨o, t, get, put, (one_store ok).trans (Machine.emit_store _ _ _), fun i => ?_⟩
-  have one := Fewer.handles_after ok i
-  rw [handlesOf_emit] at one
+  have one := outstanding_endHandle ok i
+  rw [HandleCount.outstanding_emit] at one
   exact one
 
 /-! ## A step of a strand is one after the cleanups too -/
@@ -218,8 +218,8 @@ variable [Code C P] {c : C} {env : Env} {s : StrandId}
 
 theorem rested {t : Store} {y : StrandId} {ks : List EvKind} {xs : List Access} :
     ((({ m with store := t } : Machine P).emit y ks).noteClaims xs).store = t ∧
-      ∀ i, ((({ m with store := t } : Machine P).emit y ks).noteClaims xs).handlesOf i = m.handlesOf i :=
-  ⟨store_after _ _ _ _ _, fun _ => (handlesOf_claims _ _ _).trans (handlesOf_emit _ _ _ _)⟩
+      ∀ i, ((({ m with store := t } : Machine P).emit y ks).noteClaims xs).outstanding i = m.outstanding i :=
+  ⟨store_after _ _ _ _ _, fun _ => (outstanding_claims _ _ _).trans (HandleCount.outstanding_emit _ _ _ _)⟩
 
 /-- The step of a row that is defined is that of its control. -/
 theorem row_control {st : Strand P} {i : Nat} {f : Frame P} {fs : List (Frame P)} {t : Store}
@@ -240,13 +240,13 @@ theorem row_control {st : Strand P} {i : Nat} {f : Frame P} {fs : List (Frame P)
 
 /-- Where strand `s` takes a step at `m`, that step needs nothing `n` lacks. -/
 theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unordered (Machine.start c) m)
-    (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : HandlesCountedIn n)
+    (h : Fewer g T V n m) (acc : Accounts g n) (live : StoredHandlesLive n) (counted : StoredHandlesCounted n)
     (shown : ∀ y p ps, m.strand? s = some y → y.pending = p :: ps → Shown g p)
     (step : stepAt c env.unordered m (.strand s) = some k) : SourceClear c g n m (.strand s) := by
   have after : Reaches c env.unordered (Machine.start c) k :=
     reaches_append reached (.step m k k _ step (.refl k))
   have live' := (premises.owned k after).live
-  have counted' := premises.counted k after
+  have counted' := (premises.counted k after).stored
   simp only [stepAt] at step
   obtain ⟨u, eff, raw⟩ := stepBy_next step
   have eqn : k = commit u eff := by
@@ -263,7 +263,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
   have taken : StepTaken c env.unordered k m x.id := ⟨reached, k, by rw [id]; exact step, .refl k⟩
   -- The ends of handles a step of the strand makes, from the machine it leaves.
   have ends : ∀ {os : List ObjId}, goneRoots g.root u.store = g.kept →
-      (∀ i, u.handlesOf i + os.count i = m.handlesOf i) → Enough n os := by
+      (∀ i, u.outstanding i + os.count i = m.outstanding i) → Enough n os := by
     intro os kept count
     refine enough (k := k) h acc live' counted' ?_ ?_
     · rw [eqn]
@@ -289,12 +289,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
       refine ends ?_ fun i => ?_
       · show goneRoots g.root u₀.store = g.kept
         rw [ended.store, st, goneRoots_put visible put, h.kept]
-      · have one := count i
-        have same : mid.outstanding i = m.handlesOf i := by
-          unfold Machine.outstanding Machine.handlesOf Machine.obj?
-          rw [objects]
-        rw [same] at one
-        exact one
+      · exact (count i).trans (outstanding_same objects i)
     | endOfLife | drop => exact trivial
   | nil =>
     dsimp only
@@ -335,7 +330,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
       | atomicBegin o hd next => exact selected_counts h acc live counted handles.1
       | close p d next =>
         intro o get
-        simp only [applyControl, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached] at control
+        simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached] at control
         split at control <;> try contradiction
         rename_i u₀ ps made
         cases control
@@ -367,7 +362,7 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
       | _ => exact trivial
     | atomic o hd seen next =>
       dsimp only
-      obtain ⟨framed, bound, _⟩ := Guards.fine_reaches reached x mem o hd seen next mode
+      obtain ⟨framed, bound, _⟩ := (Guards.fine_reaches reached x mem).waits o hd seen next mode
       obtain ⟨f, callers, frames⟩ := List.exists_cons_of_ne_nil framed
       refine ⟨fun p word => ?_, fun none v reads test a ha => ?_⟩
       · exact word_shown h acc live counted

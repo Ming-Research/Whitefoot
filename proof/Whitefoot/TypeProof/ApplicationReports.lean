@@ -21,7 +21,7 @@ theorem staged_mem (hd : (f, d) ∈ moduleDecls p m) {bad : Staged}
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(scope, d, typeDeclState scope inv), ?_, ?_⟩))))
   · exact List.mem_map.mpr ⟨(scope, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩
-  · exact List.mem_append_left _ (List.mem_append_left _ h)
+  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ h))
 
 /-- The filter only drops a resolution candidate with a matching
 CONST-1 payload. Keep the precise occurrence in that case. -/

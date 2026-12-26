@@ -1,4 +1,4 @@
-fn refill(window: &Slots<Slots<u64, 4>, 8>, row: Slots<u64, 4>) -> result: unit writes(window.filled), writes(window.next), writes(window.len) contract {
+fn refill(window: &Slots<Slots<u64, 4>, 8>, row: Slots<u64, 4>) -> result: unit writes(window.filled), writes(window.len), writes(window.next) contract {
   requires window^.len == 2_u64;
   requires window^[1_u64].len == 3_u64;
   requires row.len == 1_u64;

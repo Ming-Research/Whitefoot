@@ -377,12 +377,13 @@ impl Representation<'_, '_> {
                                     read,
                                     inserts,
                                     stable_absence,
+                                    first,
                                 },
                             )?;
                         }
                         IrTableTake::Hold { record, .. } => {
                             self.prepare_hold(out, &table)?;
-                            self.define(out, IrType::Unit, IrOperation::TableHoldTake { record })?;
+                            self.define(out, IrType::Unit, IrOperation::TableHoldTake { record, first })?;
                         }
                     }
                     return Ok(());

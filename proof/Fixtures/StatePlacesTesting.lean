@@ -33,12 +33,12 @@ variable {σ : StateSetting}
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
   | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
   | .word _ => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
-  | .elements => true
+  | .elements | .entries => true
 
 theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
     measureOk σ t m ws how = true := by
   cases how with
-  | elements => rfl
+  | elements | entries => rfl
   | constant n =>
     refine Bool.and_eq_true_iff.mpr ⟨h.1, List.all_eq_true.mpr fun w _ => ?_⟩
     cases ht : σ.typed w t with
@@ -157,9 +157,9 @@ def stepProblems (t : σ.Ty) (last : Bool) (s : Tree) : List String :=
   | [.leaf _, .leaf f] =>
     match (if last then prm.measure src s else none) with
     | some how => bad (measureOk σ t f.text (values t) how) "measure"
-    | none => bad ((prm.step src (.field f.text)).all fun i => (σ.field t f.text).map (·.1) == some i) "field"
+    | none => bad ((prm.step src s).all fun i => (σ.field t f.text).map (·.1) == some i) "field"
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
-    bad ((prm.step src (.payload v.text f.text)).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
+    bad ((prm.step src s).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
   | .leaf _ :: _ :: _ =>
     if hasNode s.kids "range_tail" then []
     else bad ((prm.subscript src s).all fun sub => (List.range 4).all (slotOk σ t sub (values t))) "slot"
@@ -208,10 +208,10 @@ def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
     let parts := (statementsOf f).flatMap fun (pos, s) =>
       let matched := (((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr")).bind fun e => exprTy f pos (dispatchedExpr e)
       let arms := (armsOf s).flatMap fun arm => match firstLeaf? arm.kids with
-        | some n => match prm.callee src [n.text], matched with
-          | .construction tag fields, some t =>
+        | some n => match prm.arm src arm, matched with
+          | some (tag, fields), some t =>
             if n.shape != .upper || variantOk σ t n.text tag fields then [] else [s!"arm {n.text}"]
-          | .construction .., none => [s!"no type of the value matched with {n.text}"]
+          | some _, none => [s!"no type of the value matched with {n.text}"]
           | _, _ => []
         | none => []
       let apart := if hasNode s.stmt.kids "fieldbind_list" && s.stmt.prod == "let_stmt" then
@@ -322,5 +322,71 @@ def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSet
   unrefused "an array from its end"
     (problemsWith rightMeasure fun t w z => (rightSlot t w z).bind fun k => (rightMeasure t "len" w).map fun n => n.toNat - 1 - k)
     ["slot [1_u64]", "slot [2_u64]"]
+
+/-! ## Names that two types declare -/
+
+/-- Two structs with one name for fields at other places, and two enums with
+one name for a variant of another tag and another order. -/
+def sharedText : String := program
+  ("struct Pair {\n  left: u64;\n  right: u64;\n}\n\nstruct Swapped {\n  right: u64;\n  left: u64;\n}\n\n" ++
+    "enum First {\n  Made(a: u64, b: u64);\n}\n\nenum Second {\n  Empty();\n  Made(b: u64, a: u64);\n}\n\n" ++
+    FirstCaseCorners.textOf [
+    "fn of(p: &Pair, s: &Swapped, x: First, y: Second) -> r: u64 reads(p), reads(s) {",
+    "  let a = p^.left;",
+    "  let b = s^.left;",
+    "  let c = x.Made.a;",
+    "  let d = y.Made.a;",
+    "  let z = 0_u64;",
+    "  match x {",
+    "    Made(a: g, b: h) => {",
+    "      set z = g;",
+    "    }",
+    "  }",
+    "  match y {",
+    "    Empty() => {",
+    "    }",
+    "    Made(b: g, a: h) => {",
+    "      set z = h;",
+    "    }",
+    "  }",
+    "  return z;",
+    "}",
+    ""]) []
+
+/-- The problems of that program under these parameters of the rows. -/
+def sharedProblems (prm : RowParams) : List String :=
+  match treeOf sharedText with
+  | none => ["the text derives no tree"]
+  | some tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    let fis := fnInfos tree src d
+    let sp := sourceParams src fis d
+    readingProblems prm src (sourceStateSettingOf d) (samples d 5) sp.exprTy
+      (fun f => (sp.declared f).map (·.resultTy))
+      (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
+
+/-- Rows that find a field by its name, as `Pair` and `First` declare it. -/
+def stepOfFirst (s : Tree) : Option Nat :=
+  match s.kids with
+  | [.leaf _, .leaf f] => indexIn f.text ["left", "right"]
+  | [.leaf _, .leaf _, .leaf _, .leaf f] => indexIn f.text ["a", "b"]
+  | _ => none
+
+/-- Rows that find an arm's variant by its name, as `First` declares it. -/
+def armOfFirst (arm : Tree) : Option (Nat × List String) :=
+  (firstLeaf? arm.kids).map fun n => (0, if n.text == "Made" then ["a", "b"] else [])
+
+-- Each field and variant is that of the type it is taken of.
+#eval FirstCaseCorners.expectNone "a true reading of shared names" (sharedProblems DeclaredPlaces.params)
+
+-- With the other type's answer, the places and the arm of that type alone are refused.
+#eval FirstCaseCorners.expectNone "another type's field"
+  (let found := sharedProblems { DeclaredPlaces.params with step := fun _ s => stepOfFirst s }
+   if found.eraseDups == ["field .left", "payload .Made.a"] then [] else [s!"found {found}"])
+
+#eval FirstCaseCorners.expectNone "another enum's arm"
+  (let found := sharedProblems { DeclaredPlaces.params with arm := fun _ a => armOfFirst a }
+   if found == ["arm Made"] then [] else [s!"found {found}"])
 
 end StatePlacesTesting

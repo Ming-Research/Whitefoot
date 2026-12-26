@@ -344,7 +344,7 @@ fn a_value_read_back_states_what_the_written_value_does_but_has_no_interval() {
         let mut state = kept.state().expect("the state forms").tried(ATOMS, trial);
         let (sources, _) = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
         // The product's domain is the one obligation the sources answer.
-        let [Slot::Other, Slot::One(answer)] = sources.answers.as_slice() else {
+        let [Slot::Condition(None), Slot::One(answer)] = sources.answers.as_slice() else {
             panic!("{:?}", sources.answers);
         };
         if proved {

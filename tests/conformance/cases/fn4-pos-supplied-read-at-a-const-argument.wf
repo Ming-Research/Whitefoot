@@ -1,0 +1,26 @@
+fn note<const cn: u64>(v: &Array<Slots<u64, 4>, 8>, out: &u64) -> result: unit writes(out) contract {
+  requires cn < 8_u64;
+  requires v^[cn].len <= 18446744073709551615_u64;
+} {
+  set out^ = 1_u64;
+  return unit;
+}
+
+fn apply<fn act(v: &Array<Slots<u64, 4>, 8>, out: &u64) -> result: unit writes(out) contract {
+  requires v^[3_u64].len <= 18446744073709551615_u64;
+}>(v: &Array<Slots<u64, 4>, 8>) -> result: unit pure contract {
+  requires v^[3_u64].len <= 18446744073709551615_u64;
+} {
+  let o = 0_u64;
+  act(v: v, out: &o);
+  return unit;
+}
+
+fn top(v: &Array<Slots<u64, 4>, 8>) -> result: unit pure {
+  apply::<fn note::<3>>(v: v);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

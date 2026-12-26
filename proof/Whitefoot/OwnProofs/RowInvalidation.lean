@@ -31,7 +31,7 @@ location.
 
 namespace Kernel.RowInvalidation
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 open RowShares
 
@@ -43,7 +43,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Every record of the row belongs to one of its accesses. -/
 theorem record_access (d : RowRun C P Ty) {ev : RowEvent} (mem : ev ∈ d.events) :
     ∃ y : RowAccess d, ev ∈ y.added := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun _ es => ∀ ev ∈ es, ∃ y : RowAccess d, ev ∈ y.added) (by simp) ?_ ev mem
   intro row s prior a added next t path step rest ih ev hm
@@ -119,7 +119,7 @@ theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (read : x.access.kind ≠ .read) {held : Held} {ts : List Place}
     (root : x.before.root? (.binding d.f.act h.name) = some held) (places : held.targets = some ts) :
-    ∀ z, (z ∈ ts ∨ held.base = some z) → ∀ o, z.root ≠ .state o := by
+    ∀ z, (z ∈ ts ∨ held.basePlace = some z) → ∀ o, z.root ≠ .state o := by
   have named := begin_binder_named only survives free
   obtain ⟨pre', s', prior', cut, member', valid, tail, htail, _⟩ := survives
   have memberIn : h ∈ d.input.holders := by
@@ -132,7 +132,8 @@ theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
       (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
   intro z hz o
-  exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) memberIn
+  have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
+  exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_state d.reached).1 begins memberIn
     valid (((begin_write d only x read).2 _).symm.trans root) (by rw [places]; exact hz) o
 
 /-! ## The accesses of an event that binds references -/
@@ -329,7 +330,7 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
     have binders := binder_mem (d := d.toRowRun) only
     obtain ⟨t, hdecl⟩ := RowEditEvents.atomic_ref d.toRowRun binders
     have outside := begin_not_state only survives free read known.1 known.2.1
-    obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.base = some z := by
+    obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.basePlace = some z := by
       have places := known.2.1
       cases hh : w.held with
       | owned v => rw [hh] at places; cases places

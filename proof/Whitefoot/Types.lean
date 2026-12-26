@@ -182,9 +182,10 @@ inductive DeclKind where
   | enum
   deriving DecidableEq, Repr
 
-/-- A declaration, as chapter 6's rules read it. `changes` is a host opaque
-struct's cell in its module's table of the column Changes by itself (PRE-2);
-it is `false` for every other declaration. -/
+/-- A declaration, as chapter 6's rules read it. `changes` and
+`settles` are a host opaque struct's cells in its module's table of the
+columns Changes by itself and Settles once (PRE-2); each is `false` for every
+other declaration. -/
 structure Decl where
   kind : DeclKind := .struct
   isOpaque : Bool := false
@@ -196,6 +197,7 @@ structure Decl where
   fields : List Field := []
   variants : List Variant := []
   changes : Bool := false
+  settles : Bool := false
   deriving Repr
 
 /-- Every field of a declaration: a struct's fields, or every payload field of
@@ -401,6 +403,9 @@ def Ty.bool : Ty := Ty.prelude "Bool"
 /-- The prelude's `Option<T>`. -/
 def Ty.option (t : Ty) : Ty := Ty.prelude "Option" [t]
 
+/-- The prelude's `Entries<V>`, the entries a key set selects in a map. -/
+def Ty.entries (t : Ty) : Ty := Ty.prelude "Entries" [t]
+
 /-- A readonly measure field of type `u64`. -/
 def measureField (name : String) : Field := { name, ty := Ty.u64, readonly := true }
 
@@ -523,7 +528,8 @@ def handle (modifier : Modifier) (changes : Bool := false) : Decl :=
   { isOpaque := true, modifier, changes }
 
 /-- The host modules' opaque structs as appendix B's records declare them,
-with each one's cell in its module's table of Changes by itself. -/
+with each one's cells in its module's table of Changes by itself and Settles
+once. -/
 def decls : List (DeclId × Decl) :=
   [ (.host "std::time::Clock", handle .nocopy true),
     (.host "std::time::WallClock", handle .nocopy true),
@@ -534,7 +540,8 @@ def decls : List (DeclId × Decl) :=
     (.host "std::time::CancelWatch",
       { isOpaque := true,
         fields := [{ name := "state", ty := Ty.prelude "SharedRead" [.named (.host "std::time::CancelState") [] [] []] }] }),
-    (.host "std::time::CancelState", { isOpaque := true, fields := [{ name := "fired", ty := Ty.bool }] }),
+    (.host "std::time::CancelState",
+      { isOpaque := true, modifier := .nocopy, settles := true, fields := [{ name := "fired", ty := Ty.bool }] }),
     (.host "std::io::HandleFactory", handle .nocopy true),
     (.host "std::io::OutputStream", handle .nocopy),
     (.host "std::io::InputStream", handle .nocopy),

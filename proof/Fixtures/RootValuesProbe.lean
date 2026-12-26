@@ -7,11 +7,9 @@ import Fixtures.Chapter6Testing
 
 /-! # Operation results at every operand, and value binders after their block (#1320)
 
-`bodyTy` types each statement with the locals bound so far, while
-`ExternalResults` checks the supplied operation results with the final
-context. An operation call therefore asks the table only when every
-written operand types as an owned value, the list OP-7 selects a row by;
-then both read the same list. A value initializer's binder is visible
+`bodyTy` types each statement with the locals bound so far. An operation
+call asks the operation table only when every written operand types as an
+owned value, the list OP-7 selects a row by. A value initializer's binder is visible
 only after its complete statement, block included [TYPE-6].
 -/
 
@@ -93,19 +91,6 @@ def refOperand : Program :=
     [stmt (.letE "a" (.atom (lit "1" "u8" (cat 804 808)))) (cat 800 809),
      stmt (.letE "z" (.call refCall)) (cat 810 841)]]
 
-/-- Agree with the operation table at the two-operand lists the final
-context gives. Supply `t` only for a one-operand list. -/
-def badAt (t : Kernel.Ty) : Kernel.L3Params :=
-  { l3Fixture with opResult := fun op targs tys =>
-    if op == "imin" then
-      if tys == [Kernel.Ty.u8] then some t
-      else if tys == [Kernel.Ty.u8, Kernel.Ty.u8] then some Kernel.Ty.u8
-      else none
-    else l3Fixture.opResult op targs tys }
-
-def unscoped : Kernel.Ty := .param 0
-def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.lit 1) (.lit 0)]
-
 -- The table has no row for a one-operand list of `imin`.
 #guard Kernel.opRowType (Kernel.Inventory.ofProgram fixtureParams l3Fixture selfDelivery) []
   "imin" [] [Kernel.Ty.u8] == none
@@ -122,16 +107,12 @@ def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.li
       r.payload.take 3 == ["condition 2", "v", "place base"]
   | _ => false
 #guard unbound selfDelivery ("v", some 0, .block [])
-#guard !hasValue (badAt unscoped) selfDelivery unscoped
-#guard !hasValue (badAt folded) selfDelivery folded
 
 -- A loop's binder is visible only after the statement that opens its
 -- block [TYPE-6], wherever the record places the block's statements, so
 -- a body statement recorded before the loop does not find `x`. The read
 -- is TYPE-5's condition 2, a failed lookup, and the call has no operand
--- list in either context. The program is rejected for that lookup, so
--- neither bad table is judged by acceptance here: the call takes no
--- result from either, and ExternalResults asks neither.
+-- list in either context and so no result.
 #guard !visibleAt loopFirst "x" 0
 #guard match runProbe loopFirst with
   | .reject r => r.rule == "TYPE-5" && r.site == cat 806 807 &&
@@ -141,10 +122,6 @@ def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.li
 #guard operandsFirst loopFirst 0 loopCall == some none
 #guard operandsLast loopFirst 0 loopCall == some none
 #guard unbound loopFirst ("z", some 0, .block [0])
-#guard externalResults fixtureParams (badAt unscoped) loopFirst
-#guard !hasValue (badAt unscoped) loopFirst unscoped
-#guard externalResults fixtureParams (badAt folded) loopFirst
-#guard !hasValue (badAt folded) loopFirst folded
 
 -- A borrowed operand types as a reference, so the call has no operand
 -- list and no result, although `a` is visible: no result comes from an
@@ -156,14 +133,9 @@ def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.li
 #guard operandsLast refOperand 1 refCall == some none
 #guard unbound refOperand ("z", some 1, .block [])
 #guard !boundTo l3Fixture refOperand ("z", some 1, .block []) Kernel.Ty.u8
-#guard externalResults fixtureParams (badAt unscoped) refOperand
-#guard !hasValue (badAt unscoped) refOperand unscoped
-#guard externalResults fixtureParams (badAt folded) refOperand
-#guard !hasValue (badAt folded) refOperand folded
 
--- Controls: with every operand an owned value, the call has its list and
--- the table's result, and a supplier giving either bad result at that list
--- fails ExternalResults.
+-- Control: with every operand an owned value, the call has its list and
+-- the table's result.
 def valueCall : CallW := imin (cat 818 840) (rd "a" (cat 823 824))
 
 def valueOperand : Program :=
@@ -173,14 +145,6 @@ def valueOperand : Program :=
 
 #guard operandsLast valueOperand 1 valueCall == some (some [Kernel.Ty.u8, Kernel.Ty.u8])
 #guard boundTo l3Fixture valueOperand ("z", some 1, .block []) Kernel.Ty.u8
-#guard externalResults fixtureParams l3Fixture valueOperand
-#guard !externalResults fixtureParams
-  { l3Fixture with opResult := fun op targs tys =>
-    if op == "imin" then some unscoped else l3Fixture.opResult op targs tys } valueOperand
-#guard !externalResults fixtureParams
-  { l3Fixture with opResult := fun op targs tys =>
-    if op == "imin" then some folded else l3Fixture.opResult op targs tys } valueOperand
-
 /-! ## Reading a named constant as a whole value
 
 CONST-2 allows the bare read of a copy struct. CONST-1 evaluates the
@@ -284,7 +248,7 @@ private def disagrees (x y : Kernel.CArg) : Bool :=
     let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
     let vs := Kernel.valueTypes cx
     let roots := vs.map (AtInstance (root key.fn))
-    runProbe p == .accept && externalResults fixtureParams l3Fixture p &&
+    runProbe p == .accept &&
       (Kernel.constantScope sc bundleModule "item").any (fun src =>
         Kernel.elabTy! src none src.d.constTy == sumTy) &&
       roots.contains fourTy && !roots.contains sumTy

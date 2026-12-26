@@ -65,7 +65,10 @@ def rangePathEnds : InvEv Place Root → Place → Bool
 release's consumption included, roots leaving scope, or a window-selection
 invalidation, which `opInv` gives [OP-10]; part L5 states which window
 operations make one and what they reach (`WinOp.invalidation`). The effect
-of taking an in-place update's first argument is a write [OP-12]. -/
+of taking an in-place update's first argument is a write [OP-12]: the callee's
+result fills the place again before the next node. The update's own later
+arguments are evaluated before that, and the analysis judges them after a
+consumption (`laterArgumentRejections`). -/
 def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (InvEv Place Root) :=
   match e.kind with
   | .access a =>
@@ -95,11 +98,30 @@ def RefSupport.endedBy (b : RefSupport) (ev : InvEv Place Root) : Bool :=
   | .other hit => b.selectors.any hit
   | _ => b.places.any (rangePathEnds ev)
 
+/-- The strand whose activation a binding belongs to; the other roots belong to
+no activation. -/
+def Root.strand? : Root → Option StrandId
+  | .binding act _ => some act.1
+  | _ => none
+
+/-- Whether the event completes an atomic statement that a reference in root
+`r`, which selects `ts` with the support `base`, was formed under [SHARE-2]:
+the strand of the activation that holds `r` completes the statement on an
+object, and the reference selects a place in the object's state, or its range
+base or a selecting key set lies there. The completion ends the references of
+its own strand alone. Another strand may hold a reference into the same state
+at that moment: one that waits to begin its own statement on the object. -/
+def completesState (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Bool :=
+  match e.kind with
+  | .atomicEnd o => r.strand? == some e.strand && (ts ++ base.places).any fun q => q.root == .state o
+  | _ => false
+
 /-- Whether the reference root `r` holds is valid after the history `h`
 [REF-2]: the trace put one into `r`, and no later event ends it, read by
 `invalidates` over every place it selects and, for a range, over its path
-from its base (`rangePathEnds`), invalidates a selecting key set, or takes
-`r` itself out of scope. -/
+from its base (`rangePathEnds`), invalidates a selecting key set, takes
+`r` itself out of scope, or completes the atomic statement whose state the
+reference lies in (`completesState`). -/
 def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : Root) : Bool :=
   match lastBind h r with
   | none => false
@@ -107,6 +129,7 @@ def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : 
     ((List.range h.size).filter (i < ·)).all fun (k : Nat) =>
       match (h[k]? : Option Event) with
       | some e =>
+        !(completesState r ts base e) &&
         match invEvOf opInv e with
         | some ev =>
           !(ts.any (invalidates machineRel ev)) &&
@@ -140,7 +163,9 @@ reference parameter always; `live` the other bindings, an own-mode local
 while it is live and every reference variable in scope; and `counted` the
 binder of the counted loop whose head `j` is [OWN-11], which `live` then
 leaves out. Each takes its type in the setting by `tyIn`; every other field
-is `c`'s. -/
+is `c`'s. These are the names a relation may be formed over, a reference that
+is not valid among them; `clauseRejections` judges what an invariant's relation
+and its certificate's steps read through one [REF-2]. -/
 def PlaceCtx.atNode {σ : RelSetting} (c : PlaceCtx σ) (tyIn : Ty → σ.Ty) (b : Body Ty)
     (a : Analysis Ty) (j : Nat) : PlaceCtx σ :=
   let st := ((a.pass.ins[j]?).bind id).getD {}

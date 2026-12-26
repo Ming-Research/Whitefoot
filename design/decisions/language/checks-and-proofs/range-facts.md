@@ -20,6 +20,10 @@ A fact active at the end of only some arms of a join stays active after it where
 The derivation runs to completion, and only the problem's size is bounded: more than 4096 atoms, or 256 instances of one fact, rejects the site naming the ceiling.
 - rejected: an agent proposed ceilings on the branches a derivation opens and the inequalities one elimination holds; the owner rejected it, because both count work that depends on the split and elimination order, so two checkers could accept differently.
 
+### decision an-exclusion-counts-its-expression
+In the draft `spec/next/`, an exclusion of values counts one atom for its expression and one for each distinct value it excludes, as in the active language.
+- rejected: an agent proposed counting the excluded values alone, as the new checker did; the overseer rejected it for the owner, because the count would differ from the active language's, and the Lean model's count and its proofs would change.
+
 ### decision tighten-literals-then-rational
 The draft's theory tightens each inequality a literal forms over the integers, a bound whose end a `!=` excludes included, then asks only for a rational solution; the active one skips excluded ends.
 - replaced: tightening an inequality only by the common divisor of its coefficients, in the draft and the new derivation, was on main; the overseer changed it for the owner, because the natural form of growing a full container was refused and a writer had to know to write `< 1` for `== 0`.
@@ -33,7 +37,7 @@ The theory solves a set's equalities over the integers, by integer changes of va
 - rejected: an agent proposed solving equalities over the rationals with each literal tightened in the problem's own atoms; the owner rejected it, because it loses refutations such as `i == 2k, j == 2m + 1, i == j`.
 
 ### decision split-on-any-open-item
-A branch is split on any open item into all of its cases, two reads kept from being one element split over their differing positions, so the verdict is the same in every split order.
+In the active specification's range judgment a branch is split on any open item into all of its cases, two reads over their differing positions, so no split order changes the verdict.
 - replaced: leaving unsplit a pair kept apart at two positions was on main; the owner changed it, because a refutation was found for a pair differing at one position and not at two, and a pair at strided indices was split again without end.
 - rejected: an agent proposed a split order stated in the specification; the owner rejected it, because it would fix the checker's search and keep these differences.
 
@@ -149,6 +153,10 @@ A range guard or conclusion may state that an enum datum holds a variant, `e is 
 Each conclusion of a range clause holds where its own reads and the reads of the clause's ranges and guards are defined, not the reads of the other conclusions.
 - replaced: one shared definedness condition for each clause instance was on main; the owner changed it, because a clause listing each branch variant's target bound was accepted and claimed nothing, since no element holds every variant.
 - rejected: an agent proposed asking writers to split such a clause into one clause per variant; the owner rejected it, because it multiplies instances and leaves the vacuous form silently accepted.
+
+### decision range-reads-need-valid-references
+In the draft, each read of a range clause names a live variable through valid references; only a subscript out of range or another variant's payload makes a conclusion state nothing.
+- replaced: a guard's or conclusion's read through an ended reference stating nothing was on main; the overseer changed it for the owner, because a wrong condition would pass silently, ordinary invariants refuse the same read, and REF-2 would need an exception.
 
 ### decision impossible-conclusion-error
 A conclusion whose instance needs two variants of one element, or a variant its guard excludes, is a hard error, elements being compared only as identically written projections.

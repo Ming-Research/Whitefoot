@@ -5,7 +5,8 @@
 //! subscript, listed as an unsupported stop; no judgment of places and no
 //! goal with no record outside
 //! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
-//! values the state interned, comparing only integers.
+//! values the state interned, comparing integers and the whole values that
+//! an equality does not list the parts of.
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,6 +15,7 @@ use super::separations;
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
 use crate::NodePath;
 use crate::semantic::kernel::invariant::boundary;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
 use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
@@ -59,10 +61,9 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
         let kind = obligations::kind(function, record);
         let answered = match (kind, sources.answers.get(index)) {
-            // No fact source answers a condition [OP-5].
-            (RecordKind::Condition, Some(Slot::Other)) if matches!(record.subject, ObligationSubject::Condition) => {
-                continue;
-            }
+            // [OP-5] a condition is judged, or judged elsewhere, and owes no
+            // goal.
+            (RecordKind::Condition, Some(Slot::Condition(_) | Slot::Unowed)) => continue,
             (
                 RecordKind::Postcondition
                 | RecordKind::CarriedPostcondition
@@ -81,8 +82,8 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             (RecordKind::CertificateBounds, Some(Slot::Certified)) => true,
             // [REL-3, OP-11] the draft's rules do not owe it.
             (RecordKind::CarriedRequirement, Some(Slot::Unowed)) => continue,
-            (RecordKind::Condition | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
-            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
+            (RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
+            | (_, Some(Slot::Condition(_) | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -165,7 +166,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                     check_claim(state, &answer.goal.claim, &mut audit.defects);
                 }
             }
-            Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => {}
+            Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => {}
         }
     }
     if sources.keys.len() != function.obligations.len() {
@@ -179,8 +180,8 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
     audit.defects.extend(carried_records(function, sources));
     for block in state.order().to_vec() {
         let length = form.blocks.get(block).map_or(0, |block| block.instructions.len());
-        for fact in state.facts(Point::at(block, length)?)? {
-            check_fact(state, &fact, &mut audit.defects);
+        for fact in &state.facts_at(Point::at(block, length)?)? {
+            check_fact(state, fact, &mut audit.defects);
         }
     }
     Ok(audit)
@@ -279,7 +280,7 @@ fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
         }
     }
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation, .. } => check_relation(state, relation, defects),
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => check_relation(state, relation, defects),
         Fact::Guarded { fact, .. } => check_fact(state, fact, defects),
         Fact::When { guard, fact } => {
             check_fact(state, guard, defects);
@@ -332,6 +333,11 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
                 check_relation(state, part, defects);
             }
         }
+        Relation::Xor(sides) => {
+            for side in sides.iter() {
+                check_relation(state, side, defects);
+            }
+        }
         Relation::Atom(Atom::Compare(atom)) => {
             for (value, _) in atom.terms() {
                 // A value of an integer type parameter is an integer of the
@@ -341,6 +347,25 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
                     && !matches!(ty, CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_))
                 {
                     defects.push(format!("a comparison reads a value of type {ty:?}"));
+                }
+            }
+        }
+        Relation::Atom(Atom::Whole(atom)) => {
+            for operand in atom.operands() {
+                let value = match operand.terms.as_slice() {
+                    [(value, coefficient)] if *coefficient == Num::ONE && operand.constant.is_zero() => *value,
+                    _ => {
+                        defects.push(format!("a whole equality compares {operand:?}, which is no one value"));
+                        continue;
+                    }
+                };
+                // Only an array is compared whole, but where the parts are
+                // past the ceiling [REL-1, DER-2].
+                if let Some(ty) = state.type_of(value)
+                    && !atom.unlisted()
+                    && !matches!(ty, CheckedType::Array { .. })
+                {
+                    defects.push(format!("a whole equality compares a value of type {ty:?}"));
                 }
             }
         }

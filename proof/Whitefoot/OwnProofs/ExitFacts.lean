@@ -92,15 +92,15 @@ The running frame is still at the source point here. -/
 def ScopeExitRecords : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
-    (fn j : Nat) (o : AState Ty) (store : Store) (evs : List RowEvent) (ends : List Root)
+    (fn j : Nat) (o : AState Ty) (store : Store) (evs : List RowEvent) (ends : List String)
     (rs : List (Place × (Owned → List ObjId))) (n : P),
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → R.outAt fn j = some o →
     R.result m st f = .ok store evs (.scopeExit ends rs n) →
     let trace := (m.afterRow s store evs).trace
-    ExitFacts.records store trace f.act o (· ∉ ends) ∧
+    ExitFacts.records store trace f.act o (· ∉ ends.map (Root.binding f.act)) ∧
       ∀ g ∈ callers, ExitFacts.atFrame R g fun _ a =>
-        ExitFacts.records store trace g.act a (· ∉ ends)
+        ExitFacts.records store trace g.act a (· ∉ ends.map (Root.binding f.act))
 
 /-- A self transfer binds each reference parameter again in this row.
 Every earlier scope end precedes this binding, even for an unchanged target. -/

@@ -1,4 +1,4 @@
-fn call(store: &Shared<ConcurrentHashMap<Box<u64>>>, first: &KeySet, second: &KeySet) -> result: u64 reads(first), reads(second), reads(store) waits {
+fn call(store: &Shared<ConcurrentHashMap<Box<u64>>>, first: &KeySet, second: &KeySet) -> result: u64 reads(store), reads(first), reads(second) waits {
   doc "Two key sets select entries of the one map a statement holds, and may hold one key at different indices.";
   let seen = 0_u64;
   atomic t = &store^ {

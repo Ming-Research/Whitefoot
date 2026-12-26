@@ -17,7 +17,7 @@ variable {Ty : Type} {s : Store} {d : Place} [DecidableEq Ty]
 
 /-- The position comes from the access immediately following target
 resolution. A later move can change other bindings before the call. -/
-theorem update {C P : Type} [Code C P] {r : RowContext C P Ty}
+theorem update {C P : Type} [Code C P] {r : RowDone C P Ty}
     {prior : List RowEvent} {G : TargetMap} {p : RPlace Ty}
     {fn : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {old : Owned}
     (last : r.node.evs = r.node.evs.dropLast ++ [.update p fn args ws])
@@ -53,7 +53,7 @@ theorem update {C P : Type} [Code C P] {r : RowContext C P Ty}
     intro g live valid
     obtain ⟨_, _, x, read, _⟩ := RowComparison.holder good shared live valid
     exact ⟨x, read⟩
-  exact SlotFilled.fresh (r := r) cut held (FirstEvent.access access) (fun name _ => roots name) noPart
+  exact SlotFilled.fresh (r := r.toRowContext) cut held (FirstEvent.access access) (fun name _ => roots name) noPart
     checked mem
 
 end Kernel.CallPosition

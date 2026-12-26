@@ -197,11 +197,7 @@ def readsAgreeB (env : Env) (m n m' : Machine P) (s : StrandId) : Bool :=
       terminatesBy env (n.hostDone + i) == terminatesBy env (m.hostDone + i)
 
 /-- Two lists of events alike (`EventsAlike`). -/
-def eventsAlikeB (l l' : List Event) : Bool :=
-  l.map Event.key == l'.map Event.key &&
-    (l.zip l').all fun (e, e') =>
-      e.scopeRoots.all (fun r => e.scopeRoots.count r == e'.scopeRoots.count r) &&
-        e'.scopeRoots.all fun r => e.scopeRoots.count r == e'.scopeRoots.count r
+def eventsAlikeB : List Event → List Event → Bool := Probe.Determinism.eventsAlike
 
 /-- The conclusion of `FrameRepeats` for the step of `s` from `m` to `m'`,
 taken from `n`. -/
@@ -774,22 +770,39 @@ def serialsMatched (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   let serials := (pathsBy c env serialOk fuel (Machine.start c)).map (·.2)
   serials.any (fun m => noSerialStepB c env m m) && serials.all (serialMatchB c env ins)
 
-/-- The rearrangements that piece 2 (`TakenReordersToSerial`) admits at `m`:
-those whose environment reorders only taken members' places, whose serial
-schedule runs under that environment to the machine found, and after whose
-serial part no strand that is not late has a step where `m` is final and ended
-or owes nothing. -/
-def reorderingsAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
-    List (Env × List StepSource × Machine P × List Event × Machine P) :=
-  (rearrangements c env m fuel).filter fun (env', w₁, m₁, _, _) =>
+/-- Whether piece 2 (`TakenReordersToSerial`) admits a rearrangement at `m`:
+its environment reorders only taken members' places, its serial schedule runs
+under that environment to the machine found, and after its serial part no
+strand that is not late has a step where `m` is final and ended or owes
+nothing. -/
+def reorderingAdmitsB (c : C) (env : Env) (m : Machine P) :
+    Env × List StepSource × Machine P × List Event × Machine P → Bool
+  | (env', w₁, m₁, _, _) =>
     reorderingB m env env' &&
       (afterSources c env' w₁).map (Probe.Determinism.same · m₁) == some true &&
       (!Probe.Determinism.isFinal c env m || !endsComparedB m || noSerialStepB c env' m₁ m₁)
 
-/-- Piece 2 at `m`, with pieces 1 (b) and 3 for the rearrangement it gives. -/
+/-- The rearrangements that piece 2 admits at `m`. -/
+def reorderingsAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
+    List (Env × List StepSource × Machine P × List Event × Machine P) :=
+  (rearrangements c env m fuel).filter (reorderingAdmitsB c env m)
+
+/-- Piece 2 at `m`, with pieces 1 (b) and 3 for the rearrangement it gives.
+Admission is tested with the pieces, so that no rearrangement after the first
+that holds is tested (`piecesAt_eq`). -/
 def piecesAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
-  (reorderingsAt c env m fuel).any fun (env', _, m₁, _, m₂) =>
-    lateLeaveB m m₁ m₂ && serialMatchB c env' (inOrderMachines c env' fuel) m₁
+  (rearrangements c env m fuel).any fun x =>
+    reorderingAdmitsB c env m x &&
+      (lateLeaveB m x.2.2.1 x.2.2.2.2 &&
+        serialMatchB c x.1 (inOrderMachines c x.1 fuel) x.2.2.1)
+
+/-- `piecesAt` asks for an admitted rearrangement of which pieces 1 (b) and 3
+hold. -/
+theorem piecesAt_eq (c : C) (env : Env) (m : Machine P) (fuel : Nat) :
+    piecesAt c env m fuel =
+      (reorderingsAt c env m fuel).any fun (env', _, m₁, _, m₂) =>
+        lateLeaveB m m₁ m₂ && serialMatchB c env' (inOrderMachines c env' fuel) m₁ :=
+  (List.any_filter ..).symm
 
 /-- The conclusions of the three simulation statements at a final `m` of
 the permitted choice under `env`: an environment that reorders only taken

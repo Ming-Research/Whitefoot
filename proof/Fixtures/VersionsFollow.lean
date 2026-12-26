@@ -1,3 +1,4 @@
+import Fixtures.CallPremises
 import Fixtures.StateCounterexamples
 import Whitefoot.DescribeStatements
 
@@ -9,6 +10,10 @@ through `q`. A write through `q` changes the store and leaves the version of
 `p`'s referent as it was, so the two may differ at that field and nowhere
 else (`versionsFollow`). Where the function's row writes nothing through `q`
 they may not differ there either.
+
+The last part takes the acts of an exchange of two elements one at a time: an
+expression writes more than once, and the versions follow the store after each
+act, as `FollowsAfter` (`Whitefoot/RowActsStatements.lean`) says.
 -/
 
 namespace VersionsFollowProbe
@@ -37,5 +42,24 @@ def follows (fn : String) (lo : Int) (pair : Owned) : Bool :=
 #guard follows "setSecond" 5 (pairV 5 2 0)
 #guard !follows "setSecond" 1 (pairV 1 7 0)
 #guard !follows "f" 5 (pairV 5 2 0)
+
+/-! ## The acts of an exchange, one at a time -/
+
+open CallPremises (exchange exchanging taken)
+
+/-- For each act of the exchange of the elements at `i` and `j`: whether it
+writes; whether the versions follow the store after it; and whether they
+would in the state before it. -/
+def eachAct (i j : Int) : Option (List (Bool × Bool × Bool)) := do
+  let (_, seen) ← (exchange true).foldlM (init := (exchanging i j, [])) fun (x, seen) act => do
+    let y ← taken x act
+    let writes := match act with | .through .. => true | _ => false
+    return (y, seen ++ [(writes, versionsFollow _ y.1 y.2.2 y.2.1, versionsFollow _ x.1 y.2.2 y.2.1)])
+  return seen
+
+#guard (let (st, a, v) := exchanging 0 2; versionsFollow _ st v a)
+#guard (eachAct 0 2).any fun acts => acts.all (·.2.1) && acts.countP (·.1) == 2
+-- Without the write the state's version is not what the store holds.
+#guard (eachAct 0 2).any fun acts => acts.all fun (writes, _, before) => before == !writes
 
 end VersionsFollowProbe

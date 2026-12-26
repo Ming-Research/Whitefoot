@@ -4,6 +4,10 @@ fn step(map: &ConcurrentHashMap<u8>, cursor: u64, limit: u64, keys: &KeySet) -> 
   return map_scan_within::<u8>(map: map, cursor: cursor, count: 3_u64, limit: limit, keys: keys);
 }
 
+fn needing(bytes: u64) -> result: ScanStep pure {
+  return Needs(bytes: bytes);
+}
+
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
   let std::process::Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
@@ -103,7 +107,7 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     set code = 10_u8;
   }
   let finish = Next(next: 0_u64);
-  let need = Needs(bytes: 65536_u64);
+  let need = needing(bytes: 65536_u64);
   if finish == need {
     set code = 11_u8;
   }

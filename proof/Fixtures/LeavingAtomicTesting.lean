@@ -25,10 +25,12 @@ namespace LeavingAtomicTesting
 open Kernel FirstCaseCorners
 
 /-- The first case's parameters with a release of each handle named, by
-function and binding, and the provisional operations, places, measures,
+function and binding, which ends the handles of a struct's fields too, and the provisional operations, places, measures,
 variants, outcomes and part moves. -/
 private def paramsOf (handles : List (String × String)) : RowParams :=
   { releasing handles with
+    release := fun pt act gone =>
+      (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, Owned.handles)
     callee := fun src path =>
       match firstCaseParams.callee src path with
       | .unresolved _ => Fixture.callee src path
@@ -38,6 +40,7 @@ private def paramsOf (handles : List (String × String)) : RowParams :=
     measure := Fixture.measuring.measure
     outcome := Fixture.outcome
     step := Fixture.params.step
+    arm := Fixture.params.arm
     remaining := Fixture.params.remaining }
 
 private structure Trial where

@@ -53,7 +53,7 @@ private def suppliedStates (l : Lowered) (j : Nat) (dest : Option (List Nat)) (v
     ctl.pendingDest == (dest.map (q.below ·)).toList &&
     (vacated.all fun p => !s.holds (q.below p)))
   return vs.map fun v =>
-    stepRealizesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 0 m.store f.act
+    rowPassesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 0 m.store f.act
       (rowStoreBefore l m st f) st.frames (.ok (s.setRoot q.root (some (.owned v))) es ctl)
 
 /-! ## A consuming update two fields below the state
@@ -143,11 +143,11 @@ private def slotStates : List Owned :=
 
 The parent creates a word and starts a strand that receives the handle by
 value. The child's parameter and binder declare either the word's type or
-`u8`. Both scalar types accept the stored integer and release nothing, so
-only the declarations differ. By SHARE-2 and EXEC-2 the binder is a
-reference to the state of the object, whose type is fixed at its creation;
-the `u8` declarations disagree with it. The run checks the child's begin
-at each machine where it is next to run, so the finding is counted once. -/
+`u8`. By SHARE-2 and EXEC-2 the binder is a reference to the state of the
+object, whose type is fixed at its creation; the `u8` declarations disagree
+with it, and the `u64` the state holds is no value of the binder's type while
+the statement waits or is open. The run checks the child's begin at each
+machine where it is next to run, so each finding is counted once. -/
 
 private def startedHandle (bad : Bool) : Lowered :=
   let handle := if bad then "Shared<u8>" else "Shared"
@@ -173,7 +173,8 @@ private def startedHandle (bad : Bool) : Lowered :=
     let L := startedHandle bad
     let r := checkRun L
     (premisesHold L, r.exit, (r.of "realizes").eraseDups))
-  [(true, some 0, []), (true, some 0, ["function 1 node 0: creation type"])]
+  [(true, some 0, []), (true, some 0, ["function 1 node 0: creation type",
+    "function 1 node 0: guard state", "function 1 node 1: open state"])]
 
 /-! ## Two objects of different types
 

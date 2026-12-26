@@ -195,10 +195,10 @@ def searchMax (p : Int → Bool) : Nat → Int → Int → Int
       let mid := lo + ((hi - lo + 1).toNat / 2 : Nat)
       if p mid then searchMax p fuel mid hi else searchMax p fuel lo (mid - 1)
 
--- spec OP-18 33101c6bda8a43ba
+-- spec OP-18 dffc836a03b17c5e
 /-- lo, the greatest integer c for which the facts together with v <= c - 1
-are contradictory by the theory step of the one derivation with no branch
-split (`refutes`, part L9). -/
+are contradictory by the theory step of the one derivation with no case
+tried (`refutes`, part L9). -/
 def IsIntervalLo (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (lo : Int) : Prop :=
   refutes (facts ++ [rLe v (tK (lo - 1))]) = true ∧
     ∀ c, lo < c → refutes (facts ++ [rLe v (tK (c - 1))]) = false
@@ -209,13 +209,13 @@ def IsIntervalHi (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (hi
   refutes (facts ++ [rLe (tK (hi + 1)) v]) = true ∧
     ∀ c, c < hi → refutes (facts ++ [rLe (tK (c + 1)) v]) = false
 
--- spec OP-18 33101c6bda8a43ba
+-- spec OP-18 dffc836a03b17c5e
 -- spec OP-18 2181d2a5ae66f9cb
--- spec OP-18 b292938165f34717
+-- spec OP-18 e2203bad0448c273
 /-- The interval of an integer value v of type t at a point whose facts are
 `facts`, searched over t's range [m, M]: the range is among the facts
 [STATE-2], so lo and hi lie in it. At a point whose facts are contradictory
-with no split no interval is read. `IntervalSound` states that this is the
+with no case tried no interval is read. `IntervalSound` states that this is the
 interval where `refutes` is monotone and refutes a bound just outside the
 range but not one at its ends. -/
 def intervalOf (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (t : IntTy) : Option Itv :=
@@ -336,8 +336,10 @@ def reservedIn (role : NameRole) (name : String) : Bool := role.covered && reser
 
 /-! ## OP-4: subscripts -/
 
-/-- How a run selector is used. -/
-inductive RunUse where
+/-- How the place a subscript selects is used: as the complete place of a
+borrow, as the base of its length measure, as the base of a further subscript,
+or otherwise. -/
+inductive SubscriptUse where
   | borrowPlace
   | lengthBase
   | subscriptBase
@@ -345,9 +347,8 @@ inductive RunUse where
   deriving DecidableEq, Repr
 
 /-- A subscript: the base place's type, the offset's type and whether its value
-mode is exact, whether the offset is a place written as the complete place of
-a borrow, whether it selects a run, how a run selector is used, the offset's
-and the base's terms for the bounds obligation, the term its type fixes for the
+mode is exact, whether it selects a run, how the place it selects is used, the
+offset's and the base's terms for the bounds obligation, the term its type fixes for the
 base's length where its state setting gives one, and whether it is an
 assignment target, whose place it forms without reading its value. A
 reference offset has its referent's type, so a byte-run reference `&[u8]` has
@@ -357,9 +358,8 @@ structure SubscriptSite where
   base : Ty
   offset : Ty
   exact : Bool := true
-  offsetBorrowed : Bool := false
   run : Bool := false
-  use : RunUse := .other
+  use : SubscriptUse := .other
   offsetTerm : Term
   baseTerm : Term
   /-- The length a type fixes for every value of it (part L8's `fixedLen`),
@@ -375,6 +375,59 @@ def subscriptBase (inv : Inventory) (t : Ty) : Ty :=
   | true, .named _ (c :: _) _ _ => c
   | _, _ => t
 
+/-- The run a byte-run reference `&[u8]` names. -/
+def byteRunTy : Ty := .run false Ty.u8
+
+-- spec OP-4 8a25a4d6f250f9db
+-- spec OP-4 8a72aca0541d9ae8
+-- spec OP-4 338848a7866c96ea
+/-- What a subscript's types require: the types its base's Subscript cell
+[TYPE-12] admits for the offset, or none where the cell admits no subscript.
+A base that a cell holds is the cell's content, never the cell. A key cell
+takes the byte-run reference `&[u8]`, here by the run it names, or a key-set
+place [OP-4]; every other cell takes `u64`. Typing judges the offset's mode
+and type by it (`subscriptFault`), and `judgeOp4` a site. -/
+def offsetTypes (inv : Inventory) (t : Ty) : Option (List Ty) :=
+  let cells := (rowOf inv t).subscript
+  if cells.all (· == .noSubscript) then none
+  else if cells.contains .key then some [byteRunTy, keySetTy]
+  else some [Ty.u64]
+
+/-- Whether a subscript of a base of the type is a run selector [REF-4]: one
+that selects a segment, or a page where the page selector precedes the
+subscript (`page`). -/
+def subscriptSelectsRun (inv : Inventory) (page : Bool) (t : Ty) : Bool :=
+  page || (rowOf inv t).subscript.contains .segmentOffset
+
+-- spec OP-4 7e48e39d79f30bd8
+-- spec OP-4 338848a7866c96ea
+/-- OP-4's conditions on a subscript's position, with where the failure is and
+what it is: a run selector (`run`) used otherwise than as a borrow's complete
+place, its length's base or a further subscript's base fails at the selector,
+and a key-set offset (`keySet`) whose subscript is not a borrow's complete
+place at the offset. Typing judges a program's places by it
+(`subscriptFault`), and `judgeOp4` a site. -/
+def positionFault (types : List Ty) (run keySet : Bool) (use : SubscriptUse) :
+    Option (String × SubscriptFailure) :=
+  if run && use == .other then some ("selector", .runSelectorUse)
+  else if keySet && use != .borrowPlace then some ("offset", .offset types)
+  else none
+
+-- spec TYPE-12 94d32252d4fa6652
+/-- The type of the place a subscript selects [OP-4]: under a key the entry
+`Option<V>`, and under a key-set place (`keySet`) the entries `Entries<V>`
+[PRE-1]; at an entry offset the entry `Option<V>`; a run of the elements of one
+segment or page [REF-4]; and the element otherwise. -/
+def subscriptType (inv : Inventory) (page keySet : Bool) (t : Ty) : Ty :=
+  let cells := (rowOf inv t).subscript
+  let element := (elementType inv t).getD .unit
+  if subscriptSelectsRun inv page t then .run false element
+  else if cells.contains .key || cells.contains .entryOffset then
+    match t with
+    | .named _ (v :: _) _ _ => if keySet then Ty.entries v else Ty.option v
+    | _ => .unit
+  else element
+
 -- spec OP-4 1c0cac0e07344a56
 -- spec OP-4 98885602a15b9de6
 -- spec OP-4 f370190adba446e8
@@ -389,21 +442,10 @@ def boundsObligation (cells : List SubscriptCell) (s : SubscriptSite) : Rel :=
   if s.run && cells.contains .page then rLt s.offsetTerm (.measure s.baseTerm MeasureCell.pageCount.name)
   else rLt s.offsetTerm (s.lenTerm.getD (.measure s.baseTerm "len"))
 
-/-- The run a byte-run reference `&[u8]` names. -/
-def byteRunTy : Ty := .run false Ty.u8
-
-/-- Whether a key subscript's offset is one its cell names [TYPE-12]: a
-byte-run reference, or a key-set place written as the complete place of a
-borrow [OP-4]. -/
-def keyOffsetAdmitted (s : SubscriptSite) : Bool :=
-  s.offset == byteRunTy || (s.offset == keySetTy && s.offsetBorrowed)
-
--- spec OP-4 8a25a4d6f250f9db
 -- spec OP-4 1dc188f6a7405639
--- spec OP-4 8a72aca0541d9ae8
 -- spec OP-4 7e48e39d79f30bd8
--- spec OP-4 7edcf0623f014c2a
--- spec OP-4 338848a7866c96ea
+-- spec OP-4 e76b1d35fbf6bcd0
+-- spec OP-4 df12ec22157d6592
 -- spec OP-4 072ad8df9353bf66
 -- spec OP-4 c8813c9266860483
 -- spec OP-4 21ab60044be41602
@@ -424,20 +466,22 @@ the same in an assignment target; one not derived is refused with its
 disposition. Every rejection carries a repair. The selected place has the
 cell's element type. -/
 def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : SubscriptSite) : Verdict :=
-  let base := subscriptBase inv s.base
-  let cells := (rowOf inv base).subscript
+  let cells := (rowOf inv (subscriptBase inv s.base)).subscript
   let reject (at_ : String) (f : SubscriptFailure) : Verdict :=
     .reject "OP-4" .semantic at_ (.subscript f) (some .given)
-  if cells.all (· == .noSubscript) || cells.isEmpty then reject "selector" (.noSubscript base)
-  else if s.run && s.use == .other then reject "selector" .runSelectorUse
-  else if cells.contains .key then
-    if keyOffsetAdmitted s then .accept else reject "offset" (.offset [byteRunTy, keySetTy])
-  else if !(s.offset == Ty.u64) || !s.exact then reject "offset" (.offset [Ty.u64])
-  else
-    match derive (boundsObligation cells s) with
-    | .derived => .accept
-    | .refuted => reject "offset" (.bounds .refuted)
-    | .unproved => reject "offset" (.bounds .unproved)
+  match offsetTypes inv (subscriptBase inv s.base) with
+  | none => reject "selector" (.noSubscript (subscriptBase inv s.base))
+  | some types =>
+    match positionFault types s.run (s.offset == keySetTy) s.use with
+    | some (at_, failure) => reject at_ failure
+    | none =>
+      if !types.contains s.offset then reject "offset" (.offset types)
+      else if cells.contains .key then .accept
+      else if !s.exact then reject "offset" (.offset types)
+      else match derive (boundsObligation cells s) with
+        | .derived => .accept
+        | .refuted => reject "offset" (.bounds .refuted)
+        | .unproved => reject "offset" (.bounds .unproved)
 
 /-! ## OP-5: branch conditions -/
 

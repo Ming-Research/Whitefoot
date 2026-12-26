@@ -79,7 +79,7 @@ fn main() -> status: std::process::ExitStatus pure waits {{
 }
 
 #[test]
-fn the_first_group_parks_and_a_later_group_does_not() {
+fn the_first_group_is_acquired_and_a_later_group_taken() {
     with_ir(grouped(false).as_bytes(), |program| {
         assert_eq!(group_takes(program), [(true, 2)]);
     });
@@ -148,7 +148,7 @@ fn a_proof_only_key_set_target_keeps_its_descriptor_and_hold() {
                     ..
                 } => filled.push(*hold),
                 IrInstruction::Define {
-                    operation: IrOperation::TableHoldTake { record },
+                    operation: IrOperation::TableHoldTake { record, .. },
                     ..
                 } => acquired.push(*record),
                 IrInstruction::Define {

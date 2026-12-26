@@ -862,9 +862,16 @@ fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
     let shared = left.len().min(right.len());
     let run = |step: &Step| matches!(step, Step::Range { .. } | Step::Page(_) | Step::All | Step::Entries(_));
     // A path's depth in storage: a run and the element taken of it are one
-    // level, and a run with nothing taken lies half way [REF-2].
+    // level, and a run with nothing taken lies half way [REF-2]. An element
+    // taken of `all` is one of a segment, which is a level of its own.
     let depth = |path: &[Step]| {
-        2 * path.iter().filter(|step| !run(step)).count() + usize::from(path.last().is_some_and(run))
+        let passed = |(at, step): &(usize, &Step)| {
+            let below = path[at + 1..].iter().take_while(|step| **step != Step::All);
+            **step == Step::All && below.into_iter().any(|step| !run(step))
+        };
+        2 * path.iter().filter(|step| !run(step)).count()
+            + 2 * path.iter().enumerate().filter(passed).count()
+            + usize::from(path.last().is_some_and(run))
     };
     let unknown = left.iter().chain(right).any(|step| matches!(step, Step::Tail(_)));
     let open = match question {
@@ -923,12 +930,18 @@ fn each_question_is_answered_as_every_pair_of_paths_does() {
     let mut random = Lcg(1826);
     let mut told = [[0_usize; 3]; 6];
     let mut lacking_differs = [0_usize; 6];
+    // How many cases have an element of `all` on the left, and on the right.
+    let mut of_all = [0_usize; 2];
     for case in 0..3000 {
         let [left, right] = references(&mut random, state.places_mut());
         // The length of a window's part is read from the state.
         let part = |step: &Step| matches!(step, Step::Part { .. });
         if left.paths.iter().chain(&right.paths).any(|(_, path)| path.iter().any(part)) {
             continue;
+        }
+        for (count, side) in of_all.iter_mut().zip([&left, &right]) {
+            let taken = |(_, path): &Listed| path.windows(2).any(|pair| matches!(pair, [Step::All, Step::Index(_)]));
+            *count += usize::from(side.paths.iter().any(taken));
         }
         for (index, question) in questions.into_iter().enumerate() {
             let storage = |(_, path): &&Listed| {
@@ -978,4 +991,5 @@ fn each_question_is_answered_as_every_pair_of_paths_does() {
     eprintln!("answered, open, surely not: {told:?}; {lacking_differs:?} told apart");
     assert!(told.iter().flatten().all(|count| *count >= 50), "{told:?}");
     assert!(lacking_differs.iter().all(|count| *count > 0), "{lacking_differs:?}");
+    assert!(of_all.iter().all(|count| *count >= 20), "{of_all:?}");
 }

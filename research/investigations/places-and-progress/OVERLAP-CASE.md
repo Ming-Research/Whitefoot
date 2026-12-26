@@ -104,6 +104,18 @@ commit `122c98e51` (run 49541640341), printed
 The criterion is met with a wide margin, so the statements can be kernel
 theorems.
 
+**On the corrected rows (#1942).** The rows now give a call's `unit` result a
+binding and a release, and hold a return's result while the edge releases.
+The walk that takes the site passes 1934 machines with 252 ends, its longest
+execution 17 steps. The one that overlaps nothing passes 18, and the code
+without a site 17. `overlapCaseParams` lists no release on an edge that leaves
+a scope: every binding of the case holds a `u64` or `unit`, whose release has
+no other effect. With those releases listed, the walk that takes the site
+passes 40 328 machines, over the criterion's 20 000 (both counts by a
+temporary probe, commit `9889cc9b3`, run 51506434873). So these statements
+are not about code that lists every release the realization asks for;
+realizing overlapped calls is #1890's.
+
 ## Findings
 
 These findings describe the original probe, before the
@@ -477,7 +489,7 @@ completion of the later member on one schedule.
 | A member's views are what its statement reads and writes, its arguments' evaluation and its callee's effect row at its actuals included | the rules of `treeAccesses` over the construct table (`Constructs.lean`); the guards on both programs' views | source reading and run |
 | Two places are compared only by the path judgment of `Places.lean` | `siteSeparate` calls `overlapsR` | source reading |
 | Each member evaluates its own arguments as in the source | `SourceSiteArguments` in `SourceArguments.lean` | proved for source sites (#1231) |
-| A callee's body does only what its effect row says | the walks run the bodies | run on this case. The general statement `CallRowComposes` in [CallStatements.lean](../../../proof/Whitefoot/CallStatements.lean) is open. |
+| A callee's body does only what its effect row says | the walks run the bodies | run on this case. The general statement `CallRowComposes` in [CallStatements.lean](../../../proof/Whitefoot/CallStatements.lean) is proved from the covers of a step's accesses and of what a call writes after its row. |
 | Every execution under an environment that chooses alike at the walked site reaches a machine the walk reaches, or the host's termination of one, the walk's environment naming no termination | `reaches_choice`, `walk_safe_choice` | proved |
 | The case's walks meet that lemma's hypotheses: no row reads an input, no step takes more than one host effect, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken` (`proof/Whitefoot/OverlapCaseWalk.lean`), whose test at each machine includes `checkedAt` | proved |
 | An execution the host did not end, but that ended, ran under an environment that does not terminate before the end, and under such an environment every execution of a walk is one | `notTerminates_of_end`, `reaches_lift` (`proof/Whitefoot/WalkTests.lean`), with the walks' test `hostAtEnd`: no host effect before the end, one at the step that ends | proved |
@@ -605,11 +617,12 @@ checks. No host effect has occurred and the machine records the trace.
 The kernel checks both closures. The native guards in
 `proof/Fixtures/OverlapStall.lean` originally counted 6 machines in order
 and 14 taking the site. With the member call and return rows they check
-7 and 52 respectively. Fuel bounds the gathering alone. The witness for
+7 and 52, and with the release of the value an assignment displaces 9
+and 117. Fuel bounds the gathering alone. The witness for
 the later member uses the original machine. The root initializes the two
 bindings and starts the members. The first calls `spin`, enters the loop
-and writes once. The second calls `store`, writes and returns from both
-frames (`stallSchedule`, `stepsAlong_reaches`).
+and writes once. The second calls `store`, writes, releases the value it
+displaced and returns from both frames (`stallSchedule`, `stepsAlong_reaches`).
 
 The returning case supplies a control under both choices. The root reaches
 the sum before the execution ends. The closure with `starterHeld` fails

@@ -1,34 +1,127 @@
 #![allow(clippy::panic)]
 
 use super::{
-    DecisionKind, GrammarNodeKind, LookaheadPredicate, Production, diagnostic_terminal_order,
-    grammar_node, productions,
+    DecisionKind, GrammarNodeId, GrammarNodeKind, LookaheadPredicate, Production, decisions,
+    grammar_node,
 };
+use crate::RuleSet;
 use crate::syntax::terminal::{
     ALL_FIXED_TERMINALS, ALL_TERMINAL_PREDICATES, FixedTerminal, TerminalPredicate,
 };
 
-use super::generated::{DECISIONS, SELECT_ROWS};
+// The active grammar's tables open the arena, so an index into `DECISIONS`
+// below names an active decision.
+use super::generated::DECISIONS;
 
+const RULE_SETS: [RuleSet; 2] = [RuleSet::Active, RuleSet::Draft];
+
+/// The active grammar's productions.
+fn productions() -> &'static [Production] {
+    super::productions(RuleSet::Active)
+}
+
+/// The active grammar's terminal order.
+fn diagnostic_terminal_order() -> &'static [LookaheadPredicate] {
+    super::diagnostic_terminal_order(RuleSet::Active)
+}
+
+/// An active production's root.
+fn root(production: Production) -> GrammarNodeId {
+    production
+        .root(RuleSet::Active)
+        .expect("the active grammar has the production")
+}
+
+/// The rows of [GRAM-9]'s first table in `specification`: each production it
+/// names, in order.
+fn gram9_owners(specification: &str) -> Vec<String> {
+    let rule = specification
+        .split("\n[GRAM-9] ")
+        .nth(1)
+        .expect("the specification has GRAM-9");
+    let table = rule
+        .split("| Production | Atom-only occurrence |\n| --- | --- |\n")
+        .nth(1)
+        .expect("GRAM-9 has its occurrence table");
+    table
+        .lines()
+        .take_while(|line| line.starts_with('|'))
+        .map(|line| {
+            line.split('`')
+                .nth(1)
+                .expect("a row names its production")
+                .to_owned()
+        })
+        .collect()
+}
+
+/// The name a production has in the specification.
+fn written_name(production: Production) -> String {
+    let mut name = String::new();
+    for character in format!("{production:?}").chars() {
+        if character.is_ascii_uppercase() && !name.is_empty() {
+            name.push('_');
+        }
+        name.push(character.to_ascii_lowercase());
+    }
+    name
+}
+
+/// The occurrences marked atom-only are the ones each specification's GRAM-9
+/// table lists, no more and no fewer.
 #[test]
 fn atom_only_provenance_matches_the_gram9_occurrence_table() {
-    let expected = [
-        (Production::AtomList, 2),
-        (Production::Fieldinit, 1),
-        (Production::InfixTail, 1),
-        (Production::Psuffix, 1),
-        (Production::RangeTail, 1),
-        (Production::ForBinding, 2),
-        (Production::RangeBinder, 2),
-    ];
+    for (rules, specification, expected, total) in [
+        (
+            RuleSet::Active,
+            crate::ACTIVE_KERNEL_SPEC_TEXT,
+            &[
+                (Production::AtomList, 2),
+                (Production::Fieldinit, 1),
+                (Production::InfixTail, 1),
+                (Production::Psuffix, 1),
+                (Production::RangeTail, 1),
+                (Production::ForBinding, 2),
+                (Production::RangeBinder, 2),
+            ],
+            10,
+        ),
+        (
+            RuleSet::Draft,
+            include_str!("../../../../spec/next/kernel-spec.md"),
+            &[
+                (Production::AtomList, 2),
+                (Production::Fieldinit, 1),
+                (Production::InfixTail, 1),
+                (Production::TruthApply, 2),
+                (Production::Psuffix, 1),
+                (Production::RangeTail, 1),
+                (Production::ForBinding, 2),
+            ],
+            10,
+        ),
+    ] {
+        let mut listed = gram9_owners(specification);
+        listed.sort();
+        let mut owners = expected
+            .iter()
+            .map(|(production, _)| written_name(*production))
+            .collect::<Vec<_>>();
+        owners.sort();
+        assert_eq!(owners, listed, "{rules:?}");
+        marks(rules, expected, total);
+    }
+}
+
+fn marks(rules: RuleSet, expected: &[(Production, usize)], total: usize) {
     let mut marked = 0;
-    for &production in productions() {
+    for &production in super::productions(rules) {
         let count = expected
             .iter()
             .find_map(|&(owner, count)| (owner == production).then_some(count))
             .unwrap_or(0);
         let mut atom_references = 0;
-        let mut nodes = vec![production.root()];
+        let mut nodes = vec![production.root(rules).expect("a production of its grammar")];
         while let Some(id) = nodes.pop() {
             let node = grammar_node(id).expect("generated source node");
             // References are leaves of their owner's source EBNF; following
@@ -47,8 +140,8 @@ fn atom_only_provenance_matches_the_gram9_occurrence_table() {
         }
     }
     // `expr` and `affine_factor` both admit calls as alternatives, so their
-    // atom references contribute none of the ten GRAM-9 occurrences.
-    assert_eq!(marked, 10);
+    // atom references contribute none of the GRAM-9 occurrences.
+    assert_eq!(marked, total);
 }
 
 /// An independent linear scan of the provenance rows checks every generated
@@ -77,38 +170,51 @@ fn first_predicate_index_preserves_every_original_row_in_order() {
 /// classification retains `unit`'s simultaneous fixed/literal membership.
 #[test]
 fn indexed_selection_matches_a_linear_scan_for_all_token_pairs() {
-    use crate::syntax::parser::{DecisionSelection, Work, select_arm};
-    use crate::{
-        ACTIVE_KERNEL_SPEC_HASH, ClassifiedToken, CompilerLimits, LexOutcome, SourceBundle,
-        SourceInput, TerminalOutcome, classify_terminals, lex,
-    };
-
     let mut source = ALL_FIXED_TERMINALS
         .into_iter()
         .map(FixedTerminal::spelling)
         .collect::<Vec<_>>()
         .join(" ");
     source.push_str(" name Type @label cvt.wrap 0_u64 \"text\" 17");
+    for rules in RULE_SETS {
+        indexed_selection_matches(&source, rules);
+    }
+}
+
+fn indexed_selection_matches(source: &str, rules: RuleSet) {
+    use crate::syntax::parser::{DecisionSelection, Work, select_arm};
+    use crate::{
+        ClassifiedToken, CompilerLimits, LexOutcome, SourceBundle, SourceInput, TerminalOutcome,
+        classify_terminals, lex,
+    };
+
     let limits = CompilerLimits::default();
-    let bundle = SourceBundle::with_limits(
+    let bundle = SourceBundle::with_limits_under(
         &[SourceInput::new("lookahead.wf", source.as_bytes())],
         limits.source,
+        rules,
     )
     .unwrap();
     let LexOutcome::Complete(lexed) = lex(&bundle, limits.lexer) else {
         panic!("terminal witnesses must lex");
     };
     let TerminalOutcome::Complete(classified) =
-        classify_terminals(&lexed, ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
+        classify_terminals(&lexed, rules.grammar_hash(), limits.terminals)
     else {
         panic!("terminal witnesses must classify");
     };
     for predicate in ALL_TERMINAL_PREDICATES {
-        assert!(
+        let written = match predicate {
+            TerminalPredicate::Fixed(terminal) => terminal.in_grammar(rules),
+            _ => true,
+        };
+        assert_eq!(
             classified
                 .tokens()
                 .iter()
-                .any(|token| token.terminals().contains(predicate))
+                .any(|token| token.terminals().contains(predicate)),
+            written,
+            "{predicate:?} under {rules:?}"
         );
     }
 
@@ -123,7 +229,7 @@ fn indexed_selection_matches_a_linear_scan_for_all_token_pairs() {
             (None, LookaheadPredicate::SourceEnd) => true,
             _ => false,
         };
-        for decision in DECISIONS {
+        for decision in decisions(rules) {
             let mut expected = None;
             for row in decision.rows() {
                 if accepts(row.position(0).unwrap().predicate(), 0)
@@ -139,7 +245,7 @@ fn indexed_selection_matches_a_linear_scan_for_all_token_pairs() {
                     }
                 }
             }
-            let actual = match select_arm(decision, tokens, 0, &mut Work::new(u64::MAX)) {
+            let actual = match select_arm(*decision, tokens, 0, &mut Work::new(u64::MAX)) {
                 Ok(DecisionSelection::NoMatch) => None,
                 Ok(DecisionSelection::Arm(arm)) => Some(Ok(arm)),
                 Ok(DecisionSelection::Conflict) => Some(Err(())),
@@ -211,7 +317,7 @@ fn complete_inventory_is_pinned() {
     // adds its identifier repeat; v0.150 adds one arm-label choice among a
     // variant pattern, literal, named const and `else` [GRAM-4] and no
     // production.
-    assert_eq!(DECISIONS.len(), 186);
+    assert_eq!(decisions(RuleSet::Active).len(), 186);
     // `continue` adds the same statement prefixes and followers as `break`:
     // 72 rows at existing decisions and 29 at its optional label decision.
     // Together these extend the previous 7,816-row inventory by 101.
@@ -248,9 +354,15 @@ fn complete_inventory_is_pinned() {
     // and requires-repeat entry, and `held (` to requires_clause's choice.
     // The new held_clause repeat contributes `, IDENT` and `) ;`: five
     // additional rows. All old pairs survive unchanged under projection.
-    assert_eq!(SELECT_ROWS.len(), 8_502);
+    let rows = |rules| -> usize {
+        decisions(rules)
+            .iter()
+            .map(|decision| decision.rows().len())
+            .sum()
+    };
+    assert_eq!(rows(RuleSet::Active), 8_502);
     let held = LookaheadPredicate::Terminal(TerminalPredicate::Fixed(FixedTerminal::Held));
-    let old_rows = DECISIONS
+    let old_rows = decisions(RuleSet::Active)
         .iter()
         .filter(|decision| decision.production() != Production::HeldClause)
         .flat_map(|decision| decision.rows())
@@ -554,8 +666,8 @@ fn borrow_expr_owns_no_decision() {
 fn active_inventory_has_only_ordinary_function_parameters() {
     assert!(productions().contains(&Production::FnDecl));
     assert!(productions().contains(&Production::FnSig));
-    assert!(FixedTerminal::from_spelling(b"command").is_none());
-    assert!(FixedTerminal::from_spelling(b"as").is_none());
+    assert!(FixedTerminal::from_spelling(RuleSet::Active, b"command").is_none());
+    assert!(FixedTerminal::from_spelling(RuleSet::Active, b"as").is_none());
 }
 
 /// Retired atoms are ordinary names and the current keywords are present.
@@ -584,24 +696,24 @@ fn the_retired_atoms_leave_the_inventory_and_the_new_ones_enter() {
         b"own",
     ] {
         assert!(
-            FixedTerminal::from_spelling(retired).is_none(),
+            FixedTerminal::from_spelling(RuleSet::Active, retired).is_none(),
             "retired atom still in the inventory: {retired:?}"
         );
     }
     assert_eq!(
-        FixedTerminal::from_spelling(b"program"),
+        FixedTerminal::from_spelling(RuleSet::Active, b"program"),
         Some(FixedTerminal::Program)
     );
     assert_eq!(
-        FixedTerminal::from_spelling(b"no_heap"),
+        FixedTerminal::from_spelling(RuleSet::Active, b"no_heap"),
         Some(FixedTerminal::NoHeap)
     );
     assert_eq!(
-        FixedTerminal::from_spelling(b"readonly"),
+        FixedTerminal::from_spelling(RuleSet::Active, b"readonly"),
         Some(FixedTerminal::Readonly)
     );
     assert_eq!(
-        FixedTerminal::from_spelling(b"musttail"),
+        FixedTerminal::from_spelling(RuleSet::Active, b"musttail"),
         Some(FixedTerminal::Musttail)
     );
     for (spelling, terminal) in [
@@ -610,7 +722,10 @@ fn the_retired_atoms_leave_the_inventory_and_the_new_ones_enter() {
         (b"pkg".as_slice(), FixedTerminal::Pkg),
         (b"std".as_slice(), FixedTerminal::Std),
     ] {
-        assert_eq!(FixedTerminal::from_spelling(spelling), Some(terminal));
+        assert_eq!(
+            FixedTerminal::from_spelling(RuleSet::Active, spelling),
+            Some(terminal)
+        );
     }
     for (spelling, terminal) in [
         (b"apart".as_slice(), FixedTerminal::Apart),
@@ -618,9 +733,19 @@ fn the_retired_atoms_leave_the_inventory_and_the_new_ones_enter() {
         (b"not".as_slice(), FixedTerminal::Not),
         (b"unchanged".as_slice(), FixedTerminal::Unchanged),
     ] {
-        assert_eq!(FixedTerminal::from_spelling(spelling), Some(terminal));
+        assert_eq!(
+            FixedTerminal::from_spelling(RuleSet::Active, spelling),
+            Some(terminal)
+        );
     }
-    assert_eq!(ALL_FIXED_TERMINALS.len(), 111);
+    let written = |rules: RuleSet| {
+        ALL_FIXED_TERMINALS
+            .iter()
+            .filter(|terminal| terminal.in_grammar(rules))
+            .count()
+    };
+    assert_eq!(written(RuleSet::Active), 111);
+    assert_eq!(written(RuleSet::Draft), 114);
     // No fixed atom is capitalized any more, so nothing competes with TYPEID.
     assert!(ALL_FIXED_TERMINALS.iter().all(|terminal| {
         !terminal
@@ -632,27 +757,137 @@ fn the_retired_atoms_leave_the_inventory_and_the_new_ones_enter() {
 
 #[test]
 fn fixed_terminal_inventory_follows_first_grammar_occurrence() {
-    let derived = diagnostic_terminal_order()
-        .iter()
-        .filter_map(|predicate| match predicate {
-            LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) => Some(*terminal),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(derived.as_slice(), ALL_FIXED_TERMINALS.as_slice());
+    let derived = |rules| {
+        super::diagnostic_terminal_order(rules)
+            .iter()
+            .filter_map(|predicate| match predicate {
+                LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) => Some(*terminal),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let written = |rules: RuleSet| {
+        ALL_FIXED_TERMINALS
+            .into_iter()
+            .filter(|terminal| terminal.in_grammar(rules))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(derived(RuleSet::Active), written(RuleSet::Active));
+    // The draft writes the same atoms but for the words one grammar alone
+    // fixes; its first occurrences have their own order.
+    let mut draft = derived(RuleSet::Draft);
+    draft.sort_unstable();
+    let mut expected = written(RuleSet::Draft);
+    expected.sort_unstable();
+    assert_eq!(draft, expected);
+}
+
+/// Each grammar holds the productions its own specification's `wf-ebnf`
+/// fences define, in their order, and every node, terminal and decision its
+/// productions reach is its own: a name or word of the other grammar alone is
+/// not in it.
+#[test]
+fn each_grammar_is_its_own_specification_s() {
+    let written = |specification: &str| -> Vec<String> {
+        let mut names = Vec::new();
+        let mut inside = false;
+        for line in specification.lines() {
+            if line.starts_with("```") {
+                inside = line.starts_with("```wf-ebnf ");
+            } else if inside
+                && let Some((name, _)) = line.split_once(":=")
+                && name
+                    .trim()
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+            {
+                names.push(name.trim().to_owned());
+            }
+        }
+        names
+    };
+    for (rules, specification, absent) in [
+        (
+            RuleSet::Active,
+            crate::ACTIVE_KERNEL_SPEC_TEXT,
+            [
+                Production::Relation,
+                Production::TruthCall,
+                Production::TruthRow,
+                Production::TruthApply,
+            ]
+            .as_slice(),
+        ),
+        (
+            RuleSet::Draft,
+            include_str!("../../../../spec/next/kernel-spec.md"),
+            [
+                Production::ClauseExpr,
+                Production::RangeRelation,
+                Production::RangeVariant,
+                Production::HeldClause,
+                Production::UsePremise,
+            ]
+            .as_slice(),
+        ),
+    ] {
+        let own = super::productions(rules);
+        let names = own
+            .iter()
+            .map(|name| written_name(*name))
+            .collect::<Vec<_>>();
+        assert_eq!(names, written(specification), "{rules:?}");
+        for production in absent {
+            assert_eq!(production.root(rules), None);
+            assert_eq!(production.owner(rules), None);
+        }
+        let mut reached = Vec::new();
+        for production in own {
+            assert!(production.owner(rules).is_some(), "{production:?}");
+            let mut stack = vec![production.root(rules).expect("a production of its grammar")];
+            while let Some(id) = stack.pop() {
+                let node = grammar_node(id).expect("generated node must exist");
+                if let GrammarNodeKind::Production(target) = node.kind() {
+                    assert!(own.contains(&target), "{production:?} names {target:?}");
+                }
+                for terminal in node.terminals() {
+                    if let LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) =
+                        terminal
+                    {
+                        assert!(
+                            terminal.in_grammar(rules),
+                            "{production:?} writes {terminal:?}"
+                        );
+                    }
+                }
+                if let Some(decision) = node.decision() {
+                    assert_eq!(decision.node(), id);
+                    reached.push(id);
+                }
+                stack.extend_from_slice(node.children());
+            }
+        }
+        reached.sort_unstable_by_key(|id| id.index());
+        let mut listed = decisions(rules)
+            .iter()
+            .map(|decision| decision.node())
+            .collect::<Vec<_>>();
+        listed.sort_unstable_by_key(|id| id.index());
+        assert_eq!(reached, listed, "{rules:?}");
+    }
 }
 
 #[test]
 fn every_decision_has_two_position_rows_and_complete_arm_coverage() {
-    let mut decisions = 0_usize;
+    let mut walked = 0_usize;
     for production in productions() {
-        let mut stack = vec![production.root()];
+        let mut stack = vec![root(*production)];
         while let Some(node_id) = stack.pop() {
             let Some(node) = grammar_node(node_id) else {
                 panic!("generated node must exist");
             };
             if let Some(decision) = node.decision() {
-                decisions += 1;
+                walked += 1;
                 let mut seen = vec![false; usize::from(decision.arm_count())];
                 for row in decision.rows() {
                     assert!(row.position(0).is_some());
@@ -670,13 +905,13 @@ fn every_decision_has_two_position_rows_and_complete_arm_coverage() {
     // reachable from `item`, so the walk and the table agree on it; a
     // decision in the table that no production reaches would show up as the
     // two counts disagreeing.
-    assert_eq!(decisions, DECISIONS.len());
-    assert_eq!(decisions, 186);
+    assert_eq!(walked, decisions(RuleSet::Active).len());
+    assert_eq!(walked, 186);
 }
 
 #[test]
 fn program_is_one_repeat_decision_over_items() {
-    let Some(root) = grammar_node(Production::Program.root()) else {
+    let Some(root) = grammar_node(root(Production::Program)) else {
         panic!("program root must exist");
     };
     assert_eq!(root.kind(), GrammarNodeKind::RepeatZero);
@@ -689,7 +924,7 @@ fn program_is_one_repeat_decision_over_items() {
 
 #[test]
 fn fn_decl_opens_with_the_ordinary_fn_terminal() {
-    let root = grammar_node(Production::FnDecl.root()).expect("fn_decl root");
+    let root = grammar_node(root(Production::FnDecl)).expect("fn_decl root");
     assert_eq!(root.kind(), GrammarNodeKind::Sequence);
     let first = grammar_node(root.children()[0]).expect("first fn_decl child");
     assert_eq!(first.kind(), GrammarNodeKind::TerminalSequence);
@@ -728,11 +963,13 @@ fn overlaps(left: LookaheadPredicate, right: LookaheadPredicate) -> bool {
 
 #[test]
 fn all_detailed_rows_retain_provenance_and_remain_cross_arm_disjoint() {
-    assert_eq!(DECISIONS.len(), 186);
+    assert_eq!(decisions(RuleSet::Active).len(), 186);
     let mut total_rows = 0_usize;
     let mut saw_atom_only = false;
-    for decision in &DECISIONS {
-        total_rows += decision.rows().len();
+    for (index, decision) in DECISIONS.iter().enumerate() {
+        if index < decisions(RuleSet::Active).len() {
+            total_rows += decision.rows().len();
+        }
         for row in decision.rows() {
             for position in 0..2 {
                 let Some(atom) = row.position(position) else {
@@ -772,7 +1009,7 @@ fn all_detailed_rows_retain_provenance_and_remain_cross_arm_disjoint() {
             }
         }
     }
-    // Count the complete inventory independently by summing each decision's
+    // Count the complete active inventory independently by summing each decision's
     // rows, including the explicit interface import arm [FN-3].
     assert_eq!(total_rows, 8_502);
     assert!(saw_atom_only);

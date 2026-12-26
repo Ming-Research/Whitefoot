@@ -19,8 +19,9 @@ An accepted program has one observable behavior fixed by the language; no build 
 - rejected: an agent proposed dropping the separate licence to merge equal pure calls once a general sentence stands; the owner rejected it, because the condition for which calls may merge would be lost and each compiler writer would derive it anew.
 
 ### decision proved-facts-may-reach-the-backend
-Every fact the checker has discharged may be given to the backend as attributes, flags, metadata or assumptions; a supplied fact adds no runtime branch and changes no verdict [DIAG-2].
+A discharged fact may reach the backend in any form, in an overlapped member only as the overlap judgment derives the member's obligations; it adds no runtime branch and changes no verdict [DIAG-2].
 - replaced: A supply confined to disjointness and independence facts as attributes and metadata, never an assumption, was on main; the owner changed it, because correctness comes first and performance is pursued on top of it, and a proved fact is correct to state in any form the backend reads.
+- replaced: supplying every discharged fact, in overlapped members too, was on main; the architect changed it for the owner, because a fact that rests on an earlier statement or on a loop's invariants may be false when the member arrives.
 
 ### decision the-specification-has-no-ground-ledger
 The specification stands on its own, and the design tree, not an index or ledger in the specification, holds the reasons for its rules.
@@ -77,3 +78,7 @@ In the redesigned specification a contract's or invariant's subscript whose boun
 ### decision a-rule-lists-its-rejection-conditions
 In the redesigned specification a rule whose one judgment fails on several conditions lists them with their sites and fields, and its one Rejection line names the failed condition's site.
 - rejected: an agent proposed splitting each such rule into one rule per condition; the owner rejected it, because it multiplies rule ids and scatters one ordered table of conditions over several rules, so that no rule states their order.
+
+### decision the-first-refused-part-is-reported
+In the draft `spec/next/`, a type refused at a place is reported at itself where its own cell refuses, and otherwise at its first refused part, depth first in declared field order.
+- rejected: an agent proposed reporting the first refused type argument in written order; the overseer rejected it for the owner, because a field that holds no type parameter would need a further rule, and the checker would change.

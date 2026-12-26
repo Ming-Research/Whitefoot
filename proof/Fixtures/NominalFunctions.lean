@@ -196,11 +196,11 @@ private def counted (ty : TyW) : Program :=
     .decl (fnView "count" { u8Sig with generics := [{ name := "n", kind := "const", ty }] }
       [retAtom (lit "0" "u8" (cat 73 76)) (cat 72 77)] (cat 70 71))]
 
--- The model reports nothing for a const parameter's type that is no integer
--- type, and a function argument in that type changes nothing.
+-- A const parameter's type is an integer type [CONST-1 condition 5], and a
+-- function argument in that type changes nothing.
 #guard reported (counted (tyP "u8")) == []
-#guard reported (counted (tyN "Tag" [fnW "one"])) == []
-#guard reported (counted (tyN "Option" [tyP "u8"])) == []
+#guard reported (counted (tyN "Tag" [fnW "one"])) == [("CONST-1", some "condition 5")]
+#guard reported (counted (tyN "Option" [tyP "u8"])) == [("CONST-1", some "condition 5")]
 
 /-- `fn f<T>(x: &T<Run<u8>>)`. -/
 private def applied (args : List TyW) : Program :=

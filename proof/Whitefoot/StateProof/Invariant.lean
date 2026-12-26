@@ -177,6 +177,9 @@ private theorem usesIn_normAt_root : ∀ (e : Bool) (t w : Term) (u : ReadUse),
   | _, .lit _ _ _, _, u, h => by
     have h' : u ∈ ([] : List ReadUse) := h
     simp at h'
+  | _, .flt _ _, _, u, h => by
+    have h' : u ∈ ([] : List ReadUse) := h
+    simp at h'
   | false, .name x, w, u, h => by
     have h' : u ∈ [(⟨[], x, w, none⟩ : ReadUse)] := h
     rw [List.mem_singleton] at h'
@@ -311,7 +314,7 @@ theorem uninhabitedBodyDerivesAll_of (hT : TransfersExtend) : UninhabitedBodyDer
 4's `ValuesForCovered` and `ReadMapMeans`. -/
 theorem localInvariantHolds_of (hT : TransfersExtend) (hV : ValuesForCovered) (hR : ReadMapMeans) :
     LocalInvariantHolds := by
-  intro σ derives st inv site a out laws hsound hw hapart havail hheld v hout hcov
+  intro σ derives st inv site a out laws hsound hw hapart havail hheld hfold v hout hcov
   obtain ⟨havail1, havail2⟩ := havail
   unfold State.localInvariant
   split
@@ -372,7 +375,8 @@ theorem localInvariantHolds_of (hT : TransfersExtend) (hV : ValuesForCovered) (h
       apply hfrw
       unfold State.readsFor
       exact List.mem_append.2 (Or.inr (List.mem_flatMap.2 ⟨_, List.mem_cons.2 (Or.inl rfl), ht'⟩))
-    exact hsound st _ (pointFrame σ st w a) hdo ⟨w, StateProof.coversUnder_models hcw⟩ hfo
+    exact hsound st _ (pointFrame σ st w a) w hdo (StateProof.coversUnder_models hcw) hfo
+      (StateProof.frameSources_of_covers hcw hRS) (StateProof.constantsInStore_stores hfold rfl rfl)
   · exact ⟨v, hcov, fun _ _ => rfl⟩
 
 end Kernel

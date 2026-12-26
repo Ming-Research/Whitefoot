@@ -1,6 +1,7 @@
 fn join(destination: &Slots<u64, 8>, source: &Slots<u64, 8>) -> result: unit writes(destination.free), writes(destination.len), writes(source.filled), writes(source.len) contract {
   requires destination^.len == 3_u64;
   requires source^.len == 2_u64;
+  requires source^.len <= destination^.cap - destination^.len;
 } {
   doc "After the call the destination holds the three elements it had and the source's two, so its first five slots are filled.";
   append(destination: destination, source: source);

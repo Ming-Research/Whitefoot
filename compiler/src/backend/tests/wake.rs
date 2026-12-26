@@ -145,7 +145,7 @@ fn a_multi_statement_nested_guard_registers_the_callback_and_callers_sequence() 
   stopping: Bool;
 }
 
-fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written), reads(progress.failure) {
+fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.written) {
   let covered = progress^.written >= sequence;
   if covered {
     return True();
@@ -160,7 +160,7 @@ fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress
   }
 }
 
-fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.stopping), reads(progress.written), reads(progress.failure) {
+fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.stopping), reads(progress.written) {
   let stopping = progress^.stopping;
   if stopping {
     return True();
@@ -590,7 +590,7 @@ fn group_record_flags(llvm: &str) -> Vec<(String, String)> {
         .filter_map(|pair| {
             let (name, gep) = pair[0]
                 .trim()
-                .split_once(" = getelementptr [2 x { ptr, ptr, i32 }], ptr ")?;
+                .split_once(" = getelementptr [2 x { ptr, ptr, i32, i32 }], ptr ")?;
             let index = gep.strip_suffix(", i32 2")?.rsplit_once(", i32 ")?.1;
             let stored = pair[1].trim().strip_prefix("store i32 ")?;
             let (value, place) = stored.split_once(", ptr ")?;

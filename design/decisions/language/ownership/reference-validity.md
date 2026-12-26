@@ -52,3 +52,7 @@ A move never re-roots a reference: references formed through the old place becom
 - rejected: an agent proposed evaluating the target first and holding its storage valid across the right-hand side; the owner rejected it, because it adds a concept and a refusal, refuses clear programs that regrow or replace the target's storage, and differs from binding first.
 - rejected: an agent proposed forbidding every right-hand side to write, move out of or release a prefix of its target; the owner rejected it, because an ordinary assignment leaves no vacant place during its right-hand side, so the rule refuses safe programs, and it keeps the target evaluated first.
 - rejected: an agent proposed reading the target's subscripts before the right-hand side and locating the place after it; the owner rejected it, because it joins two moments of evaluation and still differs from binding first when the right-hand side changes a subscript's source.
+
+### decision a-parameter-write-spares-other-parameters-references
+A write through one reference parameter ends no reference below another reference parameter, since their roots differ and the caller compared the places the row and contract name.
+- rejected: an agent proposed refusing a read of `r^.a` after a write of `p` unless the row names all of `r`; the overseer rejected it for the owner, because safe programs would be refused and the wider row would refuse safe calls.

@@ -130,24 +130,22 @@ theorem sites_of (above : LevelAbove c env J T L n) (related : LevelRelated c en
   have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
   exact ⟨os, sites, (relatedByRegion C P Q c env J T L m n os above sites).mp ⟨defined, together⟩⟩
 
-/-- A step of kind `others` that a strand takes, or the host for a strand, is
-one below. -/
-theorem others_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n)
-    (early : ¬ AfterIncomplete n (n.originOf src.concerns)) (kind : serialKind c n src = .others)
-    (host : src ≠ .terminate) (step : stepAt c (env.below (L + 1)) n src = some n') :
+/-- A step of a source outside every open site, which is no member of a site of
+the level, launches none and is not the host's termination, is its step below. -/
+theorem source_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n)
+    (early : ¬ AfterIncomplete n (n.originOf src.concerns)) (kind : serialKind c n src ≠ .launch)
+    (host : src ≠ .terminate)
+    (apart : ∀ os : List (LevelSite P), Between c env J T L m n n os →
+      (∀ o ∈ os, o.Outside src) ∧ n.levelMember L src.concerns = false)
+    (step : stepAt c (env.below (L + 1)) n src = some n') :
     ¬ AfterIncomplete m (m.originOf (src.under L n).concerns) ∧
       ∃ m', stepAt c (env.below L) m (src.under L n) = some m' ∧ LevelRelated c env T L m' n' := by
   have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
   have reach := pair.outside.reaches
-  have live := ReadyArrivalsProof.running_of_stepAt step
   obtain ⟨y, look, active, idle⟩ := stepping all reach step host
-  obtain ⟨context, joins⟩ : y.member = false ∧ ∀ ids cells next, y.mode ≠ .joining ids cells next := by
-    cases src with
-    | strand z => exact others_context all reach live look active kind
-    | host z => exact produced_context all reach live look step
-    | terminate => exact absurd rfl host
   obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
-  obtain ⟨out, free⟩ := context_outside ⟨all, pair.outside, live, .refl n, reach, sites, holds⟩ look context joins
+  obtain ⟨out, free⟩ := apart os
+    ⟨all, pair.outside, ReadyArrivalsProof.running_of_stepAt step, .refl n, reach, sites, holds⟩
   have stays : src.under L n = src := by
     cases src with
     | strand z => simp [StepSource.under, show n.levelMember L z = false from free]
@@ -159,8 +157,27 @@ theorem others_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : Lev
       SerialLower.waiting_of_clear (idle ids cells next mode pending)⟩ early).2.1
   rw [stays] at kept ⊢
   obtain ⟨m', below, shared, sites', holds'⟩ := outsideStepLowers C P Q c env J T L m n n' os src faithful pair
-    sites holds host out early (fun launch => by rw [kind] at launch; cases launch) step
+    sites holds host out early (fun launch => absurd launch kind) step
   exact ⟨kept, m', below, related_of ⟨faithful, serial_tail pair.outside early step⟩ shared sites' holds'⟩
+
+/-- A step of kind `others` that a strand takes, or the host for a strand, is
+one below. -/
+theorem others_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n)
+    (early : ¬ AfterIncomplete n (n.originOf src.concerns)) (kind : serialKind c n src = .others)
+    (host : src ≠ .terminate) (step : stepAt c (env.below (L + 1)) n src = some n') :
+    ¬ AfterIncomplete m (m.originOf (src.under L n).concerns) ∧
+      ∃ m', stepAt c (env.below L) m (src.under L n) = some m' ∧ LevelRelated c env T L m' n' := by
+  have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
+  have reach := pair.outside.reaches
+  have live := ReadyArrivalsProof.running_of_stepAt step
+  obtain ⟨y, look, active, _⟩ := stepping all reach step host
+  obtain ⟨context, joins⟩ : y.member = false ∧ ∀ ids cells next, y.mode ≠ .joining ids cells next := by
+    cases src with
+    | strand z => exact others_context all reach live look active kind
+    | host z => exact produced_context all reach live look step
+    | terminate => exact absurd rfl host
+  exact source_lowers faithful pair early (fun launch => by rw [kind] at launch; cases launch) host
+    (fun _ b => context_outside b look context joins) step
 
 /-! ## The host's termination -/
 

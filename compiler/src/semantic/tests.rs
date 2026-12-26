@@ -35,6 +35,7 @@ mod apart_together;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
+mod binding_chains;
 mod boolean_composition;
 mod cells;
 mod checked_division;
@@ -78,6 +79,7 @@ mod operation_table;
 mod options;
 mod ordinary_effects;
 mod originating_acceptance;
+pub(crate) mod overlap;
 mod owned_places;
 mod permission;
 mod place_graph;
@@ -89,11 +91,13 @@ mod range_ordinary;
 mod range_references;
 mod range_type_invariants;
 mod recursive_postconditions;
+mod reference_table;
 mod references;
 mod reinterpret;
 mod requires;
 mod returned_values;
-mod shared_references;
+mod segment_references;
+pub(crate) mod shared_references;
 mod source_proofs;
 mod struct_equality;
 mod suggested_rows;
@@ -308,7 +312,7 @@ fn run_resolved_semantics(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        rule_set.grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -1855,9 +1859,9 @@ fn definition_rank_matches_the_active_specification() {
 }
 
 /// A rule only the draft's rules cite is a rule of the draft in `spec/next/`
-/// and of no active specification, outside the active definition order and
-/// ranked after every active rule; every rule of that order is a rule of the
-/// active specification, as the test above shows.
+/// and of no active specification, outside the active definition order; every
+/// rule of that order is a rule of the active specification, as the test above
+/// shows.
 #[test]
 fn a_draft_only_rule_is_a_rule_of_the_draft_alone() {
     const DRAFT: &str = include_str!("../../../spec/next/kernel-spec.md");
@@ -1879,6 +1883,5 @@ fn a_draft_only_rule_is_a_rule_of_the_draft_alone() {
             rule.id()
         );
         assert!(!active.contains(&rule), "{} is in the active order", rule.id());
-        assert!(rule.definition_rank() >= active.len(), "{}", rule.id());
     }
 }

@@ -32,7 +32,7 @@ that the target exists.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 section
 variable {P : Type}
@@ -459,7 +459,7 @@ theorem suspendedAgree_after {R : Realized C P Ty}
   refine Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') (frames := frames) rfl rfl
     holes f' callers ?_
   intro g hg
-  exact (capturesKept_of_realizes hreal m m' s t t' st st' g g hreach hstep hst
+  exact (capturesKept_step hreal m m' s t t' st st' g g hreach hstep hst
     (by rw [hfr]; exact List.mem_cons_of_mem _ hg) hst' rfl).2.2 f callers f' callers hfr hg hfr' hg
 
 end
@@ -1399,7 +1399,7 @@ theorem argument_keys (r : TransferRow P Ty) {rt : Root → Option Ty}
     Bool.false_or, Bool.and_eq_true] at ho
   apply List.all_eq_true.mpr
   intro q hq
-  have off := List.all_eq_true.mp ho.2 q (List.mem_append_right h.base.toList hq)
+  have off := List.all_eq_true.mp ho.2 q (List.mem_append.mpr (.inr hq))
   simpa only [Store.get?, r.outside_root off] using
     (show selectorBacked (r.m.store.get? q) = true from List.all_eq_true.mp live q hq)
 
@@ -1593,7 +1593,7 @@ theorem fresh (hp : (x, t, .ref) ∈ d.c.body.params) {h : Held}
       have w := d.avoids hm outside base (ev := .write u.place) (.inl rfl)
       have c := d.avoids hm outside base (ev := .consume u.place) (.inr rfl)
       cases kind : u.kind <;> cases mark : u.updateTarget <;>
-        simp [event, RowEvent.toEvKind, invEvOf, kind, mark, w.1, w.2, c.1, c.2]
+        simp [event, RowEvent.toEvKind, completesState, invEvOf, kind, mark, w.1, w.2, c.1, c.2]
 
 end TransferRow
 

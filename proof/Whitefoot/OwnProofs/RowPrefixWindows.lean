@@ -17,7 +17,7 @@ current selections, including the base of an empty range.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 section
 variable {Ty : Type} [DecidableEq Ty]
@@ -28,8 +28,8 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
     (holds : locHolds tc val (formationStore entry now act l.known.root) act l x.places x.base? = true)
     (root : r.root = l.known.root) (pathPrefix : r.steps <+: l.known.steps)
     (selected : concretize tc val (formationStore entry now act r.root) act r = some outer) :
-    (∀ q ∈ x.places, ∃ a ∈ outer.places, a.covers q = true) ∧
-      (∀ b ∈ x.base?, outer.base? = some b ∨ ∃ a ∈ outer.places, a.covers b = true) := by
+    (∀ q ∈ x.places, outer.holds q = true) ∧
+      (∀ b ∈ x.base?, outer.base? = some b ∨ outer.holds b = true) := by
   obtain ⟨rest, steps⟩ := pathPrefix
   have withoutDeref : ∀ step ∈ rest, step ≠ .deref := by
     intro step mem eq
@@ -56,19 +56,11 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
   change Joins.Encloses (concretize tc val st act r) x.places x.base? at outerEncloses
   rw [selected] at outerEncloses
   refine ⟨fun q hq => ?_, fun b hb => ?_⟩
-  · obtain ⟨a, ha, h⟩ := outerEncloses.1 q hq
-    exact ⟨a, by simpa [ovPlaces] using ha, h⟩
-  · rcases outerEncloses.2 b hb with ⟨a, ha, h⟩ | ⟨es, h⟩
-    · exact .inr ⟨a, by simpa [ovPlaces] using ha, h⟩
+  · exact ov_holds_iff.mpr (outerEncloses.1 q hq)
+  · rcases outerEncloses.2 b hb with h | ⟨es, h⟩
+    · exact .inr (ov_holds_iff.mpr h)
     · cases h
       exact .inl rfl
-
-private theorem covered_prefix {c : Ctx Ty} {name : String} {w : Bool}
-    {p : RPlace Ty} {e : RowEntry} (cover : entryCovers c.tc c.proves name w p e = true) :
-    e.path.place = p.take (e.path.place (Ty := Ty)).steps.length ∧
-      (e.path.place (Ty := Ty)).steps.length ≤ p.steps.length := by
-  simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq] at cover
-  exact ⟨ov_judge_same (beq_iff_eq.mp cover.2), cover.1.2⟩
 
 private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {name : String} {p : RPlace Ty} {x outer : Sel} {e : RowEntry} {w : Bool}
@@ -77,7 +69,7 @@ private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Stor
     (cut : AtComparedCut c.tc val entry now act p x)
     (selected : concretize c.tc val entry act e.path.place = some outer) :
     CoveringSelection c val entry now act p x e.path.place w outer := by
-  obtain ⟨path, len⟩ := covered_prefix cover
+  obtain ⟨path, len⟩ := RowComparison.covered_prefix cover
   obtain ⟨l, resolved, holds, choice⟩ := cut
   have nowSelected : concretize c.tc val (formationStore entry now act (e.path.place (Ty := Ty)).root)
       act e.path.place = some outer := by
@@ -129,22 +121,68 @@ private theorem constant_selection {c : Ctx Ty} {val : Valuation} {entry now : S
   rw [root]
   exact ⟨rfl, rfl⟩
 
-omit [DecidableEq Ty] in
-private theorem compared_places {tc : TypeCells Ty} {val : Valuation} {entry : Store}
-    {act : ActId} {r s : RPlace Ty} (h : coveringPathsApart tc val entry act r s = true) :
-    ∃ u v, concretize tc val entry act r = some u ∧ concretize tc val entry act s = some v ∧
-      (Query.apart r s).holds tc val entry act = true := by
-  simp only [coveringPathsApart, Bool.and_eq_true] at h
-  cases hr : concretize tc val entry act r with
-  | none => simp [hr] at h
-  | some u =>
-    cases hs : concretize tc val entry act s with
-    | none => simp [hs] at h
-    | some v => exact ⟨u, v, rfl, rfl, h.2⟩
-
 /-- A comparison can use a shorter right cut if every covering entry that
-actually selects in the entry store already covers the cut. This lets a
-caller omit the unselected suffix on a captured range. -/
+actually selects in the entry store already covers the cut, or takes the
+length of the elements the cut selects. This lets a caller omit the suffix on
+a captured range. -/
+theorem groundedLength {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
+    {p q : RPlace Ty} {x y : Sel} {extra : List (StepR Ty)} {L : Prop} (opened : StatesOpened c.body entry now act)
+    (checked : apartGround c.tc c.proves c.body val entry act p (q.extend extra) = true)
+    (short : ∀ name write e v, entryCovers c.tc c.proves name write (q.extend extra) e = true →
+      concretize c.tc val entry act e.path.place = some v →
+      entryCovers c.tc c.proves name write q e = true ∨
+        (L ∧ RowComparison.LengthEntry entry act (e.path.place (Ty := Ty)) y.places))
+    (px : AtComparedCut c.tc val entry now act p x) (qy : AtComparedCut c.tc val entry now act q y) :
+    p.root ≠ q.root ∧
+      ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
+        CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
+        (Query.apart r s).holds c.tc val entry act = true) ∨
+      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root) ∨
+      (L ∧ ∃ r a u, CoveringSelection c val entry now act p x r a u ∧
+        ∀ w ∈ u.reach, ∀ z ∈ y.places, machineRel.properPrefix w z = false)) := by
+  have root : (q.extend extra).root = q.root := rfl
+  cases hp : p.root <;> cases hq : q.root <;>
+    simp only [apartGround, root, hp, hq, Bool.and_eq_true, Bool.and_false] at checked
+  all_goals try contradiction
+  case refParam.state name binder =>
+    refine ⟨by simp, .inr (.inl ⟨.inl ⟨name, binder, rfl, rfl⟩, ?_⟩)⟩
+    exact StatesApart.rootsBeside opened checked.2.1 checked.2.2
+  case state.refParam binder name =>
+    refine ⟨by simp, .inr (.inl ⟨.inr ⟨name, binder, rfl, rfl⟩, ?_⟩)⟩
+    exact (StatesApart.rootsBeside opened checked.2.1 checked.2.2).swap
+  · obtain ⟨different, rows⟩ := checked.2
+    obtain ⟨e, he, eOk⟩ := List.any_eq_true.mp rows
+    obtain ⟨coverP, others⟩ := Bool.and_eq_true_iff.mp eOk
+    obtain ⟨f, hf, fOk⟩ := List.any_eq_true.mp others
+    obtain ⟨fCovers, apart⟩ := Bool.and_eq_true_iff.mp fOk
+    obtain ⟨coverQ, writes⟩ := Bool.and_eq_true_iff.mp fCovers
+    obtain ⟨u, v, hu, hv, apart, clear, _⟩ := RowComparison.compared_places apart
+    have left := param_selection (w := e.cat == .writes) hp he
+      (by cases hc : e.cat <;> simpa [entryCovers, hc] using coverP) px hu
+    refine ⟨?_, ?_⟩
+    · intro eq
+      simp [SRoot.refParam.inj eq] at different
+    · rcases short _ _ _ _ coverQ hv with cover | ⟨given, len⟩
+      · exact .inl ⟨e.path.place, f.path.place, e.cat == .writes, f.cat == .writes, u, v, left,
+          param_selection hq hf (by cases hc : f.cat <;> simpa [entryCovers, hc] using cover) qy hv,
+          Bool.or_eq_true_iff.mp writes, apart⟩
+      · exact .inr (.inr ⟨given, e.path.place, _, u, left, RowComparison.clear_length clear hu len⟩)
+  · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
+    obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨u, v, hu, hv, apart, _⟩ := RowComparison.compared_places apart
+    exact ⟨by simp, .inl ⟨e.path.place, _, true, false, u, v,
+      param_selection hp he cover px hu, constant_selection hq qy hv, .inl rfl, apart⟩⟩
+  · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
+    obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨u, v, hu, hv, apart, _, clear⟩ := RowComparison.compared_places apart
+    have left := constant_selection hp px hv
+    refine ⟨by simp, ?_⟩
+    rcases short _ _ _ _ cover hu with cover | ⟨given, len⟩
+    · exact .inl ⟨_, e.path.place, false, true, v, u, left, param_selection hq he cover qy hu, .inr rfl,
+        RowComparison.query_of_apart hv hu (RowComparison.query_apart apart hu hv).swap⟩
+    · exact .inr (.inr ⟨given, _, _, v, left, RowComparison.clear_length clear hv len⟩)
+
+/-- The comparison where every covering entry covers the cut itself. -/
 theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {p q : RPlace Ty} {x y : Sel} {extra : List (StepR Ty)} (opened : StatesOpened c.body entry now act)
     (checked : apartGround c.tc c.proves c.body val entry act p (q.extend extra) = true)
@@ -157,41 +195,9 @@ theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {a
         CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
         (Query.apart r s).holds c.tc val entry act = true) ∨
       (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root)) := by
-  have root : (q.extend extra).root = q.root := rfl
-  cases hp : p.root <;> cases hq : q.root <;>
-    simp only [apartGround, root, hp, hq, Bool.and_eq_true, Bool.and_false] at checked
-  all_goals try contradiction
-  case refParam.state name binder =>
-    refine ⟨by simp, .inr ⟨.inl ⟨name, binder, rfl, rfl⟩, ?_⟩⟩
-    exact StatesApart.rootsBeside opened checked.2.1 checked.2.2
-  case state.refParam binder name =>
-    refine ⟨by simp, .inr ⟨.inr ⟨name, binder, rfl, rfl⟩, ?_⟩⟩
-    exact (StatesApart.rootsBeside opened checked.2.1 checked.2.2).swap
-  · obtain ⟨different, rows⟩ := checked.2
-    obtain ⟨e, he, eOk⟩ := List.any_eq_true.mp rows
-    obtain ⟨coverP, others⟩ := Bool.and_eq_true_iff.mp eOk
-    obtain ⟨f, hf, fOk⟩ := List.any_eq_true.mp others
-    obtain ⟨fCovers, apart⟩ := Bool.and_eq_true_iff.mp fOk
-    obtain ⟨coverQ, writes⟩ := Bool.and_eq_true_iff.mp fCovers
-    obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
-    refine ⟨?_, .inl ⟨e.path.place, f.path.place, e.cat == .writes, f.cat == .writes, u, v,
-      ?_, ?_, Bool.or_eq_true_iff.mp writes, apart⟩⟩
-    · intro eq
-      simp [SRoot.refParam.inj eq] at different
-    · exact param_selection hp he (by cases hc : e.cat <;> simpa [entryCovers, hc] using coverP) px hu
-    · have cover := short _ _ _ _ coverQ hv
-      exact param_selection hq hf (by cases hc : f.cat <;> simpa [entryCovers, hc] using cover) qy hv
-  · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
-    obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
-    exact ⟨by simp, .inl ⟨e.path.place, _, true, false, u, v,
-      param_selection hp he cover px hu, constant_selection hq qy hv, .inl rfl, apart⟩⟩
-  · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
-    obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
-    refine ⟨by simp, .inl ⟨_, e.path.place, false, true, v, u,
-      constant_selection hp px hv, param_selection hq he (short _ _ _ _ cover hu) qy hu, .inr rfl, ?_⟩⟩
-    exact RowComparison.apart_of_beside hv hu (RowComparison.swap (RowComparison.query_beside apart hu hv))
+  obtain ⟨ne, found⟩ := groundedLength (L := False) opened checked
+    (fun _ _ _ _ h sel => .inl (short _ _ _ _ h sel)) px qy
+  exact ⟨ne, found.imp_right fun h => h.resolve_right fun none => none.1⟩
 
 end
 
@@ -245,12 +251,12 @@ private theorem read_keeps {r : StrandReach} {row next : Row P} {before after : 
 /-- Each cut in the read block has the incoming store and reference lookup. -/
 theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
     {origin : List RowEvent} (start : RowPrefix d.st.reach
-      (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s origin)
+      d.start d.m.store row s origin)
     (n : Nat) (reads : ∀ i < n, ∃ sa,
       (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses origin).length + i]? = some sa ∧
       sa.kind = .read) :
     ∀ k ≤ n, ∃ row' records, RowPrefix d.st.reach
-      (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row' s records ∧
+      d.start d.m.store row' s records ∧
       (RowEvent.accesses records).length = (RowEvent.accesses origin).length + k ∧
       boundSoFar d.f.act records = boundSoFar d.f.act origin := by
   intro k
@@ -276,7 +282,7 @@ theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
 omit [DecidableEq Ty] in
 private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s : Store}
     {act : ActId} {refs : List (String × Option Sel)} {b : Body Ty} {p : RPlace Ty}
-    {word : Nat} {a : Place}
+    {word : Nat} {a : Place} (other : word ≠ Layout.len)
     (held : ∃ sel, resolvePlaceWith (formationStep tc val s) b (formationStore entry s act p.root)
       act refs (p.extend [.measure word]) = some sel ∧ a ∈ sel.places) :
     ∃ q, resolvePlaceWith (formationStep tc val s) b (formationStore entry s act p.root)
@@ -287,7 +293,9 @@ private theorem measure_selection {tc : TypeCells Ty} {val : Valuation} {entry s
   | none => simp [base] at formed
   | some selection =>
     cases selection with
-    | elems q es => simp [base, formationStep, Sel.stepBound, Sel.stepShaped, selStep] at formed
+    | elems q es =>
+      simp [base, formationStep, Sel.stepBound, Sel.stepShaped, selStep] at formed
+      exact absurd formed.1.1 other
     | one q =>
       simp [base, formationStep, Sel.stepBound, Sel.stepShaped, selStep] at formed
       subst sel
@@ -302,10 +310,11 @@ private theorem measure_at {tc : TypeCells Ty} {val : Valuation} {entry s : Stor
     (held : ∃ sel, resolvePlaceWith (formationStep tc val s) b (formationStore entry s act p.root)
       act refs (p.extend [.measure word]) = some sel ∧ a ∈ sel.places) :
     a = q.below [word] := by
-  obtain ⟨q', base', eq⟩ := measure_selection held
-  rw [base] at base'
-  cases base'
-  exact eq
+  obtain ⟨sel, formed, mem⟩ := held
+  rw [resolve_final_step _ _ _ _ _ _ _ (by simp), base] at formed
+  simp [formationStep, Sel.stepBound, Sel.stepShaped, selStep] at formed
+  subst sel
+  simpa [Sel.places] using mem
 
 /-- The comparison uses the place component of the checked operand. -/
 private theorem operand_selected {d : RowRun C P Ty} {x : RowAccess d} {sa : SAccess Ty}
@@ -490,6 +499,7 @@ structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPla
   lenStore : len.before = s
   lenRefs : boundSoFar d.f.act len.prior = boundSoFar d.f.act prior
   takeStore : take.before = s
+  takeRefs : boundSoFar d.f.act take.prior = boundSoFar d.f.act prior
   accesses : ∀ (x : RowAccess d) (sa : SAccess Ty), x.atEvent pre (.pop p dest) sa →
     sa.kind ≠ .read → sa.place ≠ none →
     (RowEvent.accesses x.prior).length = start + 3 ∨ (RowEvent.accesses x.prior).length = start + 4
@@ -522,8 +532,8 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   let resultType := d.b.placeTy d.R.tc p
   have typed := d.reached.1
   unfold RealizesProgram at typed
-  have typeCheck := callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atNode)
-    (show .pop p dest ∈ d.node.evs by rw [events]; simp)
+  have typeCheck := callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole)
+    (d.mem_whole (show .pop p dest ∈ d.node.evs by rw [events]; simp))
   have someType : ∃ t, resultType = some t := by
     cases ht : resultType with
     | none => simpa [evTyped, ← show resultType = d.b.placeTy d.R.tc p from rfl, ht] using typeCheck.1
@@ -601,9 +611,10 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   obtain ⟨kStore, kRefs⟩ := incoming k (addr.length + 3) (by omega) (by simpa [n, Nat.add_assoc] using kIndex)
   have lengthHeld := operand_selected lFacts.2.2.2 rfl
   rw [lStore, lRefs] at lengthHeld
-  obtain ⟨q, resolved, lPlace⟩ := measure_selection lengthHeld
   have headHeld := operand_selected hFacts.2.2.2 rfl
   rw [hStore, hRefs] at headHeld
+  obtain ⟨q, resolved, _⟩ := measure_selection (by decide) headHeld
+  have lPlace := measure_at resolved lengthHeld
   have capHeld := operand_selected cFacts.2.2.2 rfl
   rw [cStore, cRefs] at capHeld
   have takeHeld := operand_selected kFacts.2.2.2 rfl
@@ -681,7 +692,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     rw [kStore] at before
     exact measure_at resolved ⟨sel, before, mem⟩
   refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
-    kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
+    kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, kRefs, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
     resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
   exact ⟨t, q, last, l.access, h.access, c.access, k.access, w.access, u.access,
     type, resolved, lastSel, block, lPlace, measure_at resolved headHeld, measure_at resolved capHeld,
@@ -719,7 +730,7 @@ theorem rowPrefixWindows : RowPrefixWindows := by
     · intro name write e v cover _
       simpa [RPlace.extend] using cover
   exact ⟨fun pre s prior boundary p dest post events => take_agrees d.toRowRun pre p dest post events s prior boundary,
-    fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_end d.toRowRun)⟩
+    fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_boundary d d.finalBoundary)⟩
 
 end
 

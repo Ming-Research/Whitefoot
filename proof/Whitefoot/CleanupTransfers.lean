@@ -126,7 +126,8 @@ def Strand.untimed (st : Strand P) : Strand P := { st with steps := 0 }
 /-- Two machines hold the same state (`Machine.Alike`) but for the cleanup of
 frozen and one-word objects: which strand's step, of which origin, made each
 of its events, where they stand among a strand's events, and how many steps
-each strand took. The events themselves are the same. -/
+each strand took. The events themselves are the same. The record of launches
+(`Machine.launches`) is left out, as in `Machine.Alike`. -/
 structure Machine.AlikeButCleanup (m n : Machine P) : Prop where
   store : SameStore m.store n.store
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
@@ -349,6 +350,16 @@ def Machine.sourceCleans (m : Machine P) : StepSource → Bool
   | .strand s => m.cleansNext s
   | _ => false
 
+/-- What the count of an object's handles rests on, at every machine an
+execution in any order of effects reaches: the count of a live object is the
+number of handles held; each step's places are sourced, so that a strand that
+takes a further handle of an object holds one; and every handle the store
+holds names a live object. -/
+structure HandlePremises [Code C P] (c : C) (env : Env) : Prop where
+  counted : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → HandlesCountedIn m
+  sourced : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → RowsStayLocalIn c env.unordered m
+  stored : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → StoredHandlesLive m
+
 /-- What the statements below take of the code under one choice of sites, each
 of every machine an execution in any order of effects reaches: no race; each
 live object's handles counted and each step's places sourced, as
@@ -365,6 +376,10 @@ structure CleanupPremises [Code C P] (c : C) (env : Env) : Prop where
   sourced : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → RowsStayLocalIn c env.unordered m
   noShared : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → FrozenHoldsNoShared m
   owned : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → CleanupOwned m
+
+theorem CleanupPremises.handles [Code C P] {c : C} {env : Env} (h : CleanupPremises (P := P) c env) :
+    HandlePremises (P := P) c env :=
+  ⟨h.counted, h.sourced, fun m reach => (h.owned m reach).live⟩
 
 /-- An execution with every order open each step of which is a cleanup step
 of a frozen or one-word object by a strand `who` admits. -/

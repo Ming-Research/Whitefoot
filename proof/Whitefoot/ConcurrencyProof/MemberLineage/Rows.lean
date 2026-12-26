@@ -22,7 +22,7 @@ structure Executing (c : C) (env : Env) (last m n u : Machine P) (st : Strand P)
   turn : Turn c env last m n st
   frames : st.frames = f :: fs
   pending : st.pending = []
-  quiet : Quiet st.origin [] m u
+  quiet : Quiet Any st.origin [] m u
   operands : Operands env m f.origin ctl
   waits : ctl.waits = true → st.member = false
   launch : ∀ entries cells next, ctl = .overlap entries cells next →
@@ -129,7 +129,7 @@ theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env
     have origin : st.origin = f.origin := by rw [Strand.origin, frames]
     have safe := d.ok.safe
     rw [origin] at safe
-    obtain ⟨ops, q⟩ := rowQuiet d.state.roots act safe row src
+    obtain ⟨ops, q⟩ := rowQuiet (N := Any) d.state.roots act safe row src
     rw [← origin] at q
     refine controls m n _ st f fs control _ _
       ⟨d, frames, pending, q, ops, d.contextOfWait sites permitted mode pending frames row, ?_⟩ run

@@ -13,10 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
+use super::shortcut_study::compare_permissions;
+use crate::NodePath;
 use crate::semantic::RelationPlace;
 use crate::semantic::kernel::certificate::{Outcome as Certified, form};
 use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
-use crate::semantic::kernel::certificate::rejection::Rejection;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::property::recording::{Record as PropertyRecord, Recording as Properties};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
@@ -25,6 +26,7 @@ use crate::semantic::kernel::permission::{Accumulation, Apart, Disposition, Over
 use crate::semantic::kernel::sources::obligations::RecordKind;
 use crate::semantic::kernel::sources::{Answer, ExitAnswer, Slot};
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
+use crate::semantic::overlap::{CallStoragePair, FunctionOverlap, LoopActualization, Site, Split};
 use crate::semantic::tests::kernel_derive::redundancy::{Judged, judge_forms};
 
 /// What one case's check recorded, and its first refusal, if any.
@@ -66,7 +68,7 @@ fn case_records(path: &Path) -> CaseRecords {
     let (states, kept) = states.finish();
     // Judged once every recording has finished, so that forming the kept
     // forms' states again records nothing.
-    let redundancy = judge_forms(&kept, &relations, 2).map_err(|failure| failure.0);
+    let redundancy = judge_forms(&kept, 2).map_err(|failure| failure.0);
     CaseRecords {
         case: path.to_path_buf(),
         refusal,
@@ -264,15 +266,19 @@ fn answers_to(slot: &Slot) -> Option<Vec<&Answer>> {
                 .collect(),
         ),
         Slot::Inputs(inputs) => Some(inputs.iter().map(|(_, answer)| answer).collect()),
-        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => None,
+        Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => None,
     }
 }
 
 /// The new checker's outcome for one record: proved by every answer, at a
 /// point whose state is not known to be contradictory, or not. `None` for a
-/// record it did not answer. [`contradiction_unasked`] names the functions
+/// record it did not answer. A condition [OP-5] it admits is as one proved.
+/// [`contradiction_unasked`] names the functions
 /// where a comparison needs the question put.
 fn proved_by_the_new(slot: &Slot) -> Option<bool> {
+    if let Slot::Condition(decided) = slot {
+        return Some(decided.is_none());
+    }
     answers_to(slot).map(|answers| {
         !answers.is_empty()
             && answers
@@ -837,20 +843,7 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
     match verdict {
         Ok(Certified::Holds) => "holds".to_owned(),
         Ok(Certified::Rejected(rejection)) => {
-            let render = rejection.render();
-            let field = |key: &str| render.lines().find_map(|line| line.strip_prefix(key)).unwrap_or_default();
-            let words = match rejection {
-                Rejection::Prf1(_) => field("condition: ").to_owned(),
-                Rejection::Prf2(payload) => format!(
-                    "`{}`, found by {}{}",
-                    payload.name,
-                    field("found by: "),
-                    payload
-                        .takes
-                        .map_or_else(String::new, |takes| format!("; values its instance takes: {takes}"))
-                ),
-            };
-            format!("rejects {}: {words}", rejection.rule())
+            format!("rejects {}: {}", rejection.rule(), rejection.condition())
         }
         Ok(Certified::TargetNotDerived(judgment)) => format!(
             "rejects REL-6: the target is not derived with the steps, {}",
@@ -860,7 +853,7 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
                 Outcome::Open { .. } | Outcome::Proved => "unproved",
             }
         ),
-        Ok(Certified::Unsupported(why)) => format!("not judged: {why}"),
+        Ok(Certified::Unsupported { stage, why }) => format!("not judged {}: {why}", stage.words()),
         Err(NotPosed::Retired(retired)) => format!("not posed: the draft grammar refuses a {retired:?} step"),
     }
 }
@@ -918,7 +911,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
             for row in &sources.certificates {
                 reached.insert(row.node.clone());
                 let words = verdict_words(&row.verdict);
-                let decided = row.verdict.as_ref().ok().filter(|verdict| !matches!(verdict, Certified::Unsupported(_)));
+                let decided = row.verdict.as_ref().ok().filter(|verdict| !matches!(verdict, Certified::Unsupported { .. }));
                 if let Some(verdict) = decided {
                     verdicts.push(verdict.clone());
                 }
@@ -1030,7 +1023,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             })
                             .collect(),
                         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
+                        Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => Vec::new(),
                     };
                     for answer in answers {
                         let outcome = if answer.contradictory == Some(true) {
@@ -1302,7 +1295,16 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
             }
         }
     }
-    eprintln!("the old and the new permission: {counts:?}");
+    let mut listed = Vec::new();
+    for case in corpus() {
+        let compared = compare_permissions(&case.permissions);
+        for (key, count) in compared.counts.into_iter().filter(|(key, _)| key.starts_with("runs")) {
+            *counts.entry(key).or_default() += count;
+        }
+        let differing = compared.lines.into_iter().filter(|line| !line.starts_with("loop: active refused, new refused"));
+        listed.extend(differing.map(|line| format!("{}\t{line}", case_name(case))));
+    }
+    eprintln!("the old and the new permission: {counts:?}\n{}", listed.join("\n"));
     assert!(
         refused.is_empty(),
         "{} permissions the active checker grants are refused by the new one with no ledger pair:\n{}",
@@ -1310,6 +1312,130 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
         refused.join("\n")
     );
     assert!(!counts.is_empty(), "the corpus compares permissions");
+}
+
+/// Where the two tables of lowering's differ over the corpus, by case and
+/// function, each with its reason and the item that takes it.
+const TABLES_DIFFER: &[(&str, &str, &str)] = &[(
+    "par2-pos-runtime-stride-range-helper.wf",
+    "rows",
+    "#480: each iteration fills its own run of `width` elements with one constant through a call. The new checker \
+     permits the loop because the writes mark their cells [PAR-4], and does not prove the runs of two iterations \
+     apart, so the cells count as shared; no split recombines a run a call marks, and the loop is lowered in order",
+)];
+
+/// How the tables of one function compare, in lines.
+#[derive(Default)]
+struct Tables {
+    counts: BTreeMap<String, usize>,
+    differing: Vec<String>,
+}
+
+impl Tables {
+    fn count(&mut self, what: impl Into<String>) {
+        *self.counts.entry(what.into()).or_default() += 1;
+    }
+
+    /// Compares what `active` and `new` say of each loop, each pair and each
+    /// run that both permit; what only the new one permits is counted.
+    fn compare(&mut self, active: &FunctionOverlap, new: &FunctionOverlap, spell: impl Fn(&NodePath) -> String) {
+        let shape = |split: &Split| match split {
+            Split::Nothing => "nothing",
+            Split::Undescribed => "undescribed",
+            Split::Described { actualization: LoopActualization::Reduction { .. }, .. } => "a scalar",
+            Split::Described { indexed, .. } if indexed.is_empty() => "a map",
+            Split::Described { .. } => "families",
+        };
+        for counted in &active.loops {
+            self.count(format!("active loop: {}", shape(&counted.split)));
+        }
+        for counted in &new.loops {
+            let Some(old) = active.loops.iter().find(|old| old.statement == counted.statement) else {
+                self.count(format!("loop only the new one permits: {}", shape(&counted.split)));
+                continue;
+            };
+            self.count(format!("loop both permit: {}", shape(&old.split)));
+            if old.split != counted.split {
+                self.differing.push(format!("loop {}\n    active {:?}\n    new {:?}", spell(&counted.statement), old.split, counted.split));
+            }
+        }
+        for pair in &new.pairs {
+            let nodes = |pair: &[Site; 2]| pair.clone().map(|site| site.statement);
+            match active.pairs.iter().find(|old| nodes(old) == nodes(pair)) {
+                Some(old) if old == pair => self.count("pair both permit"),
+                Some(old) => self.differing.push(format!("pair\n    active {old:?}\n    new {pair:?}")),
+                None => self.count("pair only the new one permits"),
+            }
+        }
+        for run in &new.runs {
+            let known = active.runs.contains(run);
+            self.count(if known { "run both permit" } else { "run the active one has not as it is" });
+        }
+        // Two statements a table lets overlap, in one run or as a pair.
+        let together = |table: &FunctionOverlap| {
+            let groups = table.runs.iter().map(Vec::as_slice).chain(table.pairs.iter().map(<[Site; 2]>::as_slice));
+            let mut held = BTreeSet::new();
+            for group in groups {
+                for (at, first) in group.iter().enumerate().filter(|(_, first)| first.call.is_some()) {
+                    held.extend(group[at + 1..].iter().map(|second| [first, second].map(|site| site.statement.components.clone())));
+                }
+            }
+            held
+        };
+        let boundaries = |table: &FunctionOverlap| {
+            let of = |pair: &CallStoragePair| ([&pair.first, &pair.second].map(|node| node.components.clone()), pair.conflict.clone());
+            table.storage.iter().map(of).collect::<BTreeMap<_, _>>()
+        };
+        let (olds, news) = (boundaries(active), boundaries(new));
+        for pair in together(active).intersection(&together(new)) {
+            let (old, new) = (olds.get(pair), news.get(pair));
+            let conflict = old.is_some_and(Option::is_some);
+            self.count(format!("boundary both have: {}", if conflict { "a conflict" } else { "none" }));
+            if old != new {
+                let [first, second] = pair.clone().map(|components| spell(&NodePath { components }));
+                self.differing.push(format!("boundary of `{first}` and `{second}`\n    active {old:?}\n    new {new:?}"));
+            }
+        }
+    }
+}
+
+/// [PAR-1, PAR-2, PAR-4] what lowering reads is one table whichever checker
+/// answers: for each loop, pair and run of the concrete inventory that both
+/// permit, how the loop splits, which calls the statements hand out, and
+/// which storage keeps two of them in order. The active checker permits no
+/// loop without a split of it. A difference fails unless `TABLES_DIFFER`
+/// lists its function.
+#[test]
+fn the_table_lowering_reads_is_the_same_from_either_checker() {
+    let mut tables = Tables::default();
+    let (mut found, mut listed, mut unplaced) = (Vec::new(), BTreeSet::new(), Vec::new());
+    for case in corpus() {
+        for function in case.permissions.iter().flat_map(|group| &group.functions) {
+            let Some([active, new]) = &function.overlaps else {
+                continue;
+            };
+            if let Ok(permissions) = &function.permissions && permissions.unplaced > 0 {
+                unplaced.push(format!("{}\t{}\t{}", case_name(case), function.function, permissions.unplaced));
+            }
+            tables.compare(active, new, |node| function.spell(node));
+            for line in std::mem::take(&mut tables.differing) {
+                let entry = (case_name(case), function.function.as_str());
+                match TABLES_DIFFER.iter().find(|(name, of, _)| (*name, *of) == entry) {
+                    Some(known) => {
+                        listed.insert(*known);
+                    }
+                    None => found.push(format!("{}\t{}\t{line}", entry.0, entry.1)),
+                }
+            }
+        }
+    }
+    eprintln!("lowering's table from either checker: {:#?}\nends with no place in the state:\n{}", tables.counts, unplaced.join("\n"));
+    assert!(found.is_empty(), "{} differences, the first 60:\n{}", found.len(), found.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    assert_eq!(listed.len(), TABLES_DIFFER.len(), "each listed difference is found: {listed:?}");
+    for reached in ["loop both permit: a map", "loop both permit: a scalar", "loop both permit: families", "pair both permit", "run both permit", "boundary both have: a conflict", "boundary both have: none"] {
+        assert!(tables.counts.contains_key(reached), "the corpus reaches {reached}: {:?}", tables.counts);
+    }
+    assert!(!tables.counts.contains_key("active loop: undescribed"), "each loop the active checker permits has a split: {:?}", tables.counts);
 }
 
 /// [PAR-1, GRAM-13] the new permission's access list holds every place the
@@ -1493,6 +1619,7 @@ const ACCUMULATING: &[(&str, &str)] = &[
     ("par2-neg-indexed-field-sibling-read.wf", "+wrap"),
     ("par2-neg-indexed-copied-cell-twice.wf", "+wrap"),
     ("par2-neg-indexed-contribution-read.wf", "+wrap"),
+    ("par2-neg-indexed-copied-cell-root-read.wf", "+wrap"),
 ];
 
 /// The cases whose loop leaves two iterations' accesses overlapping: a cell
@@ -1502,7 +1629,6 @@ const NOT_ACCUMULATING: &[&str] = &[
     "par2-neg-indexed-temporary-index-write.wf",
     "par2-neg-signed-saturating.wf",
     "par2-neg-indexed-mark-subscript-read.wf",
-    "par2-neg-indexed-copied-cell-root-read.wf",
     "par2-neg-indexed-copied-cell-wrong-cell.wf",
 ];
 
@@ -1607,6 +1733,12 @@ fn the_named_cases_accumulate_as_par4_reads_them() {
         if loops != expected {
             wrong.push(format!("{name}: {loops:?}, where PAR-4 gives {expected:?}"));
         }
+    }
+    // One iteration updates `cells[i]` and `cells[i + 1]` by one row.
+    let shapes = case_loops(cases.get("par2-pos-indexed-shapes.wf").expect("par2-pos-indexed-shapes.wf is in the corpus"));
+    let two = shapes.iter().find(|(function, _, _)| function == "overlapping_maps");
+    if !two.is_some_and(|(_, verdict, cells)| verdict == "granted" && !cells.is_empty() && cells.iter().all(|cell| cell == "+wrap")) {
+        wrong.push(format!("par2-pos-indexed-shapes: overlapping_maps accumulates by +wrap: {shapes:?}"));
     }
     let helpers = cases.keys().filter(|name| name.starts_with("par2-neg-indexed-helper-")).count();
     assert_eq!(helpers, HELPERS.len(), "every helper case is stated");

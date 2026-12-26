@@ -33,3 +33,14 @@ spec/log.md merge=union
 proof/Whitefoot.lean merge=union
 proof/Fixtures.lean merge=union
 tests/conformance/next/ledger/*.jsonl merge=union
+
+# The conformance manifest: each work adds its own case lines, and the union
+# driver keeps both sides' lines. validate_manifest in tests/conformance/runner.py
+# rejects a duplicate case id, a case source without its line (orphan sources),
+# and a case line whose source is gone (missing case sources); load_manifest
+# rejects a coverage annotation in this file. Both run in the
+# conformance stage of the static group of `make check` (`_check-static`), not in
+# `make static`. annotations.jsonl takes no union: its rows change rarely, so a
+# conflict there costs little, and a union of two edits to one rule would be
+# caught only as a duplicate.
+tests/conformance/manifest.jsonl merge=union

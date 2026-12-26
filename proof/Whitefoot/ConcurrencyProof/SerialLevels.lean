@@ -25,6 +25,12 @@ namespace Kernel
 
 variable {C P Q : Type}
 
+theorem SerialReaches.trans [Code C P] {c : C} {env : Env} {a b n : Machine P} (h : SerialReaches c env a b)
+    (j : SerialReaches c env b n) : SerialReaches c env a n := by
+  induction h with
+  | refl => exact j
+  | step m m' m'' s late first _ ih => exact .step m m' n s late first (ih j)
+
 /-- `env`'s choice at the sites that origins of length less than `L` reach,
 and none at the others. -/
 def Env.below (env : Env) (L : Nat) : Env :=
@@ -238,7 +244,7 @@ def Control.serialKind {P : Type} : Control P → SerialKind
   | .atomicEnd _ => .rows
   | .host _ _ _ _ _ _ => .rows
   | .input _ _ => .rows
-  | .endExecution _ _ _ => .rows
+  | .endExecution _ _ _ _ => .rows
 
 /-- The kind of a source's next step at `m`, read as `stepStrand` reads it. A
 strand that takes no step is given `rows`. -/

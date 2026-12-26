@@ -15,6 +15,7 @@ mod expressions;
 mod joins;
 mod proof;
 mod roots;
+pub(crate) mod self_call;
 mod statements;
 
 use std::collections::HashMap;
@@ -116,6 +117,33 @@ pub(crate) struct DraftRun {
     /// checker's: where the function keeps the active verdict, nothing else
     /// judged them.
     pub(crate) unrecorded: Vec<super::kernel::invariant::positions::Unrecorded>,
+    /// The verdict of each separation certificate, by its loop [PAR-3].
+    pub(crate) certificates: std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart>,
+}
+
+/// The verdict of each separation certificate of `function`, by its loop; a
+/// function without one is not walked for it.
+fn certificates(
+    function: &CheckedFunction,
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart> {
+    if function.range_facts.loops.values().all(|counted| counted.apart.is_none()) {
+        return std::collections::BTreeMap::new();
+    }
+    super::kernel::permission::layers::certificates(super::kernel::permission::Read {
+        function,
+        form,
+        contracts: inputs.contracts,
+        names: &super::kernel::sources::Names::of(function, form, inputs),
+        callees: inputs.callees,
+        types: super::kernel::state::Types {
+            nominals: inputs.nominals,
+            elements: inputs.elements,
+            derived_consts: inputs.derived_consts,
+            constants: inputs.constants,
+        },
+    })
 }
 
 /// Why the new checker formed no fact sources of a function.
@@ -141,14 +169,7 @@ pub(crate) fn check_form(
         return Ok(None);
     }
     let form = build(function, inputs)?;
-    if cfg!(debug_assertions) {
-        crate::ir::validate::validate_function(&form).map_err(|violation| {
-            SemanticCompilerFailure::AnalysisForm {
-                function: function.id.0,
-                violation,
-            }
-        })?;
-    }
+    validated(function, &form)?;
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
     #[cfg(test)]
@@ -158,6 +179,7 @@ pub(crate) fn check_form(
             return DraftRun {
                 sources: Err(DraftStop::OverLimit(Box::new(over))),
                 unrecorded: Vec::new(),
+                certificates: std::collections::BTreeMap::new(),
             };
         }
         let judged =
@@ -165,8 +187,21 @@ pub(crate) fn check_form(
         DraftRun {
             sources: judged.map(|(sources, _)| sources).map_err(|_| DraftStop::State),
             unrecorded: super::kernel::invariant::positions::unrecorded(function, &form, inputs),
+            certificates: certificates(function, &form, inputs),
         }
     }))
+}
+
+/// In a build with debug assertions, checks `form`, the analysis phase of
+/// `function`, against the phase's invariants.
+fn validated(function: &CheckedFunction, form: &IrFunction) -> Result<(), SemanticCompilerFailure> {
+    if !cfg!(debug_assertions) {
+        return Ok(());
+    }
+    crate::ir::validate::validate_function(form).map_err(|violation| SemanticCompilerFailure::AnalysisForm {
+        function: function.id.0,
+        violation,
+    })
 }
 
 /// Whether the draft check asks, of each goal the new checker proves,

@@ -40,9 +40,10 @@ private def isEndOfLife (o : ObjId) : Event → Bool
   | _ => false
 
 /-- What fails of the release of the handle the statement at `[at_]` of `main`
-makes: one handle ends between the statement's phase 15 and the next
-statement, whose object lives on there where `lives` says so and has ended its
-life elsewhere, and no object is left at the end of the run. -/
+makes: its hidden slot leaves scope and one handle ends between the statement's
+phase 15 and the next statement; the handle's object lives on there where
+`lives` says so and has ended its life elsewhere; and no object is left at the
+end of the run. -/
 private def releaseProblems (at_ : Nat) (lives : Bool) (ms : List (Machine SourcePt)) : List String :=
   let left := (ms.getLast?.map (·.objects.filter (·.2.live))).getD []
   problem left.isEmpty s!"{left.length} objects live at the end of the run" ++
@@ -52,7 +53,11 @@ private def releaseProblems (at_ : Nat) (lives : Bool) (ms : List (Machine Sourc
       match rest.dropWhile fun m => !rootAt (sp "main" [at_ + 1]) m with
       | [] => ["no statement follows"]
       | next :: _ =>
-        match (next.trace.toList.drop before.trace.size).filterMap handleEnded with
+        let events := next.trace.toList.drop before.trace.size
+        let slot : Root := .binding ([], 0) (hiddenName "result" [at_])
+        problem (events.any fun e => match e.kind with | .scopeEnd roots => roots == [slot] | _ => false)
+          "the slot that holds the handle does not leave scope with its release" ++
+        match events.filterMap handleEnded with
         | [o] => problem (next.trace.toList.any (isEndOfLife o) != lives) "the object does not live as long as its handles"
         | os => [s!"{os.length} handles end at the statement's end"]
 
@@ -60,7 +65,8 @@ private def releaseProblems (at_ : Nat) (lives : Bool) (ms : List (Machine Sourc
 has no type for. -/
 private def endsUntyped (c : Coded) (p : SourcePt) : Bool :=
   ((stateParamsOf c.prm c.src).declared p.fn).isNone &&
-    (p.phase == 4 || (p.phase == 17 && ((c.src.fn? p.fn).bind fun f => leavesVia c.prm f p).isNone))
+    (p.phase == 4 || (p.phase == 17 && ((c.src.fn? p.fn).bind fun f =>
+      (stmtAt f.body p.pos).bind fun s => leavesVia c.prm f s.stmt p []).isNone))
 
 /-- The run of a program with its comparison, at the points of `within`. -/
 private def runProblems (what text : String) (handles : List (String × String)) (status : Int)
@@ -148,6 +154,29 @@ private def create : String := "shared_new::<u8>(value: 4_u8)"
       ["more", "fresh"] (fun ms => problem (made ms == [true, false]) s!"made {made ms}") ++
     byReference "a creation, then a share" "made: Shared<u8>, handle: Shared<u8>" s!"{create}, {share}" "fresh, more"
       ["more", "fresh"] (fun ms => problem (made ms == [false, true]) s!"made {made ms}")
+
+/-- A list that holds a call of a source function and an operation that makes a
+handle: `main` ends with what the call gave, and the handle ends with its
+binding. The symbolic code has no edge for a call in a list, so `pair` is
+reported there and not compared. -/
+private def besideCall (what binds list bound : String) : List String :=
+  let text := mainOf (before := ["fn next(x: u8) -> r: u8 pure {", "  return x +wrap 1_u8;", "}", ""] ++
+      pairOf binds [s!"  return {list};"])
+    [s!"  let ({bound}) = pair(cell: &cell);", "  return std::process::exit_status(code: count);"]
+  match codedOf text (cellOf [("main", binderName "more" [1])]) with
+  | none => [s!"{what}: the text derives no tree"]
+  | some c =>
+    let o := Kernel.run c.code {} 4000
+    let ms := picked c.code {} 4000 (Machine.start c.code)
+    let ended := ((traceOf ms).filterMap handleEnded).length
+    (problem (endsWith (some o) 7) (shown (some o)) ++
+      problem (ended == 2 && made ms == [true]) s!"{ended} handles ended, made {made ms}" ++
+      problem (((ms.getLast?.map (·.objects.filter (·.2.live))).getD []).isEmpty) "an object is live at the end of the run" ++
+      problem ((stopsShort c c.sym).any (·.fn == "pair")) "no point of the list is reported").map (s!"{what}: " ++ ·)
+
+#eval expectNone "a handle beside a call in a result list" <|
+  besideCall "a share, then a call" "handle: Shared<u8>, count: u8" s!"{share}, next(x: 6_u8)" "more, count" ++
+    besideCall "a call, then a share" "count: u8, handle: Shared<u8>" s!"next(x: 6_u8), {share}" "count, more"
 
 /-- `main` gives `pair` a handle of its own, which `pair` releases. -/
 private def byValue (what : String) (before body : List String) (handles : List (String × String) := []) : List String :=

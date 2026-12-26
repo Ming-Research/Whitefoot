@@ -123,6 +123,11 @@ on:
         # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
         required: false
         default: 'github'
+      kind:
+        description: The kind of run the engine asks for (check, precheck or ahead); a run by hand is a check
+        type: string
+        required: false
+        default: check
 
 permissions:
   actions: read
@@ -303,7 +308,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # This bounds a job, never a language verdict. Corpus assertions now share
     # one executable and job; phase logs distinguish construction from runs.
-    timeout-minutes: 15
+    # A macOS group runs whole on a slower host: the unit group builds in 9 to
+    # 12 minutes and then tests for about 11 (research/investigations/macos-gate).
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 40 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -446,7 +453,7 @@ jobs:
           CHECK_GROUP: ${{ matrix.group }}
           CHECK_SHARD: ${{ matrix.shard }}
           TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
-          WHITEFOOT_CHECK_TIMEOUT: 900
+          WHITEFOOT_CHECK_TIMEOUT: ${{ startsWith(matrix.os, 'macos') && 2100 || 900 }}
         run: |
           set -o pipefail
           make check-group GROUP="$CHECK_GROUP" SHARD="$CHECK_SHARD" 2>&1 | perl -MTime::HiRes=time -e '

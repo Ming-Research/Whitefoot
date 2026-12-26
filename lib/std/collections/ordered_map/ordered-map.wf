@@ -395,7 +395,7 @@ fn ordered_map_lookup<interface OrderedKey<K, E>, V, F, R, fn observe(env: &F, k
   return ordered_map_lookup_link::<OrderedKey<K, E>, V, F, R, fn observe>(link: &map^.root, key: key, key_env: key_env, visit_env: visit_env);
 }
 
-fn ordered_map_edit_node<interface OrderedKey<K, E>, V, F, R, fn update(env: &F, key: &K, value: &V) -> result: R reads(key), writes(value), writes(env)>(node: &OrderedNode<K, V>, key: &K, key_env: &E, edit_env: &F) -> result: Result<R, unit> reads(key), reads(key_env), writes(node), writes(edit_env) {
+fn ordered_map_edit_node<interface OrderedKey<K, E>, V, F, R, fn update(env: &F, key: &K, value: &V) -> result: R reads(key), writes(env), writes(value)>(node: &OrderedNode<K, V>, key: &K, key_env: &E, edit_env: &F) -> result: Result<R, unit> reads(key), reads(key_env), writes(node), writes(edit_env) {
   let position = ordered_map_search::<OrderedKey<K, E>, V>(node: node, key: key, env: key_env);
   if position < node^.entries.len {
     let order = OrderedKey<K, E>::compare(env: key_env, left: key, right: &node^.entries[position].pair.key);
@@ -411,14 +411,14 @@ fn ordered_map_edit_node<interface OrderedKey<K, E>, V, F, R, fn update(env: &F,
   return ordered_map_edit_link::<OrderedKey<K, E>, V, F, R, fn update>(link: &node^.entries[previous].after, key: key, key_env: key_env, edit_env: edit_env);
 }
 
-fn ordered_map_edit_link<interface OrderedKey<K, E>, V, F, R, fn update(env: &F, key: &K, value: &V) -> result: R reads(key), writes(value), writes(env)>(link: &Slots<Box<OrderedNode<K, V>>, 1>, key: &K, key_env: &E, edit_env: &F) -> result: Result<R, unit> reads(key), reads(key_env), writes(link), writes(edit_env) {
+fn ordered_map_edit_link<interface OrderedKey<K, E>, V, F, R, fn update(env: &F, key: &K, value: &V) -> result: R reads(key), writes(env), writes(value)>(link: &Slots<Box<OrderedNode<K, V>>, 1>, key: &K, key_env: &E, edit_env: &F) -> result: Result<R, unit> reads(key), reads(key_env), writes(link), writes(edit_env) {
   if link^.len > 0_u64 {
     return ordered_map_edit_node::<OrderedKey<K, E>, V, F, R, fn update>(node: &link^[0_u64].inner, key: key, key_env: key_env, edit_env: edit_env);
   }
   return Err<R, unit>(error: unit);
 }
 
-fn ordered_map_edit<interface OrderedKey<K, E>, V, F, R, fn update(env: &F, key: &K, value: &V) -> result: R reads(key), writes(value), writes(env), const ceiling: u64>(map: &OrderedMap<K, V, ceiling>, key: &K, key_env: &E, edit_env: &F) -> result: Result<R, unit> reads(key), reads(key_env), writes(map), writes(edit_env) {
+fn ordered_map_edit<interface OrderedKey<K, E>, V, F, R, fn update(env: &F, key: &K, value: &V) -> result: R reads(key), writes(env), writes(value), const ceiling: u64>(map: &OrderedMap<K, V, ceiling>, key: &K, key_env: &E, edit_env: &F) -> result: Result<R, unit> reads(key), reads(key_env), writes(map), writes(edit_env) {
   return ordered_map_edit_link::<OrderedKey<K, E>, V, F, R, fn update>(link: &map^.root, key: key, key_env: key_env, edit_env: edit_env);
 }
 

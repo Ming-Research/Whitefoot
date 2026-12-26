@@ -221,28 +221,51 @@ theorem set?_length {ps ps' : Parts} {i : Nat} {x : Option Owned} (h : ps.set? i
 theorem setAt_comm {w w1 w2 : Owned} {i j n : Nat} {y : Option Owned} (hij : i ≠ j)
     (h1 : w.setAt [i] (some (u64V n)) = some w1) (h2 : w1.setAt [j] y = some w2) :
     ∃ u, w.setAt [j] y = some u ∧ u.setAt [i] (some (u64V n)) = some w2 := by
-  obtain ⟨hp, tg, ps, _, rfl, _, _⟩ := setAt_word h1
-  generalize some (u64V n) = x at h1 ⊢
-  obtain ⟨p1, s1, rfl⟩ := setAt_one_agg h1
-  obtain ⟨p2, s2, rfl⟩ := setAt_one_agg h2
-  have hj : j < p1.length := (set?_isSome p1 j y).1 (by rw [s2]; rfl)
-  have hi : i < ps.length := (set?_isSome ps i x).1 (by rw [s1]; rfl)
-  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ((set?_isSome ps j y).2 (by rw [set?_length s1]; exact hj))
-  obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 ((set?_isSome q i x).2 (by rw [← set?_length hq]; exact hi))
-  have he : r = p2 := by
-    refine parts_ext r p2 ?_ fun k => congrArg Option.join ?_
-    · rw [← set?_length hr, ← set?_length hq, ← set?_length s2, set?_length s1]
-    · by_cases hki : k = i
-      · rw [hki, get?_set?_self q i x r hr, get?_set?_ne p1 j y p2 i s2 hij, get?_set?_self ps i x p1 s1]
-      · rw [get?_set?_ne q i x r k hr hki]
-        by_cases hkj : k = j
-        · rw [hkj, get?_set?_self ps j y q hq, get?_set?_self p1 j y p2 s2]
-        · rw [get?_set?_ne ps j y q k hq hkj, get?_set?_ne p1 j y p2 k s2 hkj, get?_set?_ne ps i x p1 k s1 hki]
-  refine ⟨.agg hp tg q, ?_, ?_⟩
-  · rw [setAt_single, hq]
-    rfl
-  · rw [setAt_single, hr, he]
-    rfl
+  cases w
+  case agg hp tg ps =>
+    generalize some (u64V n) = x at h1 ⊢
+    obtain ⟨p1, s1, rfl⟩ := setAt_one_agg h1
+    obtain ⟨p2, s2, rfl⟩ := setAt_one_agg h2
+    have hj : j < p1.length := (set?_isSome p1 j y).1 (by rw [s2]; rfl)
+    have hi : i < ps.length := (set?_isSome ps i x).1 (by rw [s1]; rfl)
+    obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ((set?_isSome ps j y).2 (by rw [set?_length s1]; exact hj))
+    obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 ((set?_isSome q i x).2 (by rw [← set?_length hq]; exact hi))
+    have he : r = p2 := by
+      refine parts_ext r p2 ?_ fun k => congrArg Option.join ?_
+      · rw [← set?_length hr, ← set?_length hq, ← set?_length s2, set?_length s1]
+      · by_cases hki : k = i
+        · rw [hki, get?_set?_self q i x r hr, get?_set?_ne p1 j y p2 i s2 hij, get?_set?_self ps i x p1 s1]
+        · rw [get?_set?_ne q i x r k hr hki]
+          by_cases hkj : k = j
+          · rw [hkj, get?_set?_self ps j y q hq, get?_set?_self p1 j y p2 s2]
+          · rw [get?_set?_ne ps j y q k hq hkj, get?_set?_ne p1 j y p2 k s2 hkj, get?_set?_ne ps i x p1 k s1 hki]
+    refine ⟨.agg hp tg q, ?_, ?_⟩
+    · rw [setAt_single, hq]
+      rfl
+    · rw [setAt_single, hr, he]
+      rfl
+  case keyed s =>
+    obtain ⟨p1, k1, rfl⟩ := Option.map_eq_some_iff.mp
+      (show (Sparse.pack s.numbers i (some (u64V n))).map (fun ps => Owned.keyed (s.put i ps)) = some w1 from h1)
+    obtain ⟨p2, k2, rfl⟩ := Option.map_eq_some_iff.mp
+      (show (Sparse.pack (s.put i p1).numbers j y).map (fun ps => Owned.keyed ((s.put i p1).put j ps)) =
+        some w2 from h2)
+    rw [Sparse.numbers_put] at k2
+    refine ⟨.keyed (s.put j p2), ?_, ?_⟩
+    · show (Sparse.pack s.numbers j y).map (fun ps => Owned.keyed (s.put j ps)) = _
+      rw [k2]
+      rfl
+    · show (Sparse.pack (s.put j p2).numbers i (some (u64V n))).map
+        (fun ps => Owned.keyed ((s.put j p2).put i ps)) = _
+      rw [Sparse.numbers_put, k1]
+      refine congrArg (fun z => some (Owned.keyed z))
+        (Sparse.find_ext _ _ (by simp only [Sparse.numbers_put]) fun k => ?_)
+      simp only [Sparse.find_put]
+      by_cases a : k = i
+      · have b : k ≠ j := fun b => hij (a.symm.trans b)
+        rw [ite_eq_left a, ite_eq_right b, ite_eq_left a]
+      · rw [ite_eq_right a, ite_eq_right a]
+  all_goals simp [Owned.setAt] at h1
 
 /-! ## The overlay of a window stored by the machine's layout -/
 
@@ -268,10 +291,10 @@ theorem roomFrom_same {o h : Owned} {q : Path} {a c : Bool} {b d : Nat} {ps qs :
 /-- The overlay of a window's measure takes its word, the window's slot
 sequence as long as the later one's. -/
 theorem word_overlay {o h : Owned} {t : σ.Ty} {m : String} {s i : Nat} (hs : σ.slotsPath t = [s])
-    (hm : ∀ w, σ.measurePath t w m = some [i]) :
+    (he : (σ.element t).isSome = true) (hm : ∀ w, σ.measurePath t w m = some [i]) :
     overlayPlace σ false o h t { path := [], word := some m } = takeFrom h (roomFrom h o [s]) [i] := by
   simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
-    ChangedPlace.roomsFrom, wildParts, hs, hm, Owned.at?]
+    ChangedPlace.roomsFrom, wildParts, hs, he, hm, Owned.at?]
 
 /-- The overlay of any element takes the slot sequence whole. -/
 theorem slots_overlay {o h : Owned} {t : σ.Ty} {s : Nat} (hs : σ.slotsPath t = [s])
@@ -325,12 +348,13 @@ theorem rebox_take (h w : Owned) (i : Nat) (q : Path) :
   · rw [ite_eq_right hc, ite_eq_right hc]
 
 theorem box_overlay {tb tw : σ.Ty} (hinner : σ.field tb "inner" = some (0, tw)) {m : String} {s i : Nat}
-    (hs : σ.slotsPath tw = [s]) (hm : ∀ w, σ.measurePath tw w m = some [i]) (w w' : Owned) :
+    (hs : σ.slotsPath tw = [s]) (he : (σ.element tw).isSome = true) (hm : ∀ w, σ.measurePath tw w m = some [i])
+    (w w' : Owned) :
     overlayPlace σ false (rebox w) (rebox w') tb { path := [.field "inner"], word := some m } =
       rebox (overlayPlace σ false w w' tw { path := [], word := some m }) := by
-  rw [word_overlay hs hm, ← rebox_take, ← rebox_room]
+  rw [word_overlay hs he hm, ← rebox_take, ← rebox_room]
   simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
-    ChangedPlace.roomsFrom, wildParts, hinner, hs, hm, rebox_at, Owned.at?]
+    ChangedPlace.roomsFrom, wildParts, hinner, hs, he, hm, rebox_at, Owned.at?]
 
 theorem slots_length (v : View) : v.slots.length = v.cap := by simp [View.slots]
 
@@ -379,7 +403,7 @@ theorem grown_overlay {t : σ.Ty} (hσ : MachineWindow σ t) {w w' : Owned} {v :
     rw [ofList_length, slots_length, hps, hlen0]
     exact hle
   generalize Parts.ofList (View.slots { elems := v.elems, cap := c, head := 0 }) = qs at hnew s' h5 hcount
-  rw [word_overlay hσ.slots hσ.cap]
+  rw [word_overlay hσ.slots hσ.element hσ.cap]
   by_cases hl : ps.length = qs.length
   · have hpq : ps = qs := parts_ext _ _ hl fun i => (hjoin i).trans (hnew i).symm
     have e : w2 = w' := by
@@ -427,9 +451,9 @@ theorem front_overlay {t : σ.Ty} (hσ : MachineWindow σ t)
     (at_other h5 (by decide)).trans ((at_other h3 (by decide)).trans (at_set h1))
   have d' : w'.at? [Layout.head] = some (u64V v'.head) := (at_other h5 (by decide)).trans (at_set h3)
   have a1 : overlayPlace σ false w w' t { path := [], word := some "len" } = w1 := by
-    rw [word_overlay hσ.slots hσ.len, roomFrom_same s0 s' hl, takeFrom_of l' h1]
+    rw [word_overlay hσ.slots hσ.element hσ.len, roomFrom_same s0 s' hl, takeFrom_of l' h1]
   have a2 : overlayPlace σ false w1 w' t { path := [], word := some "head" } = w3 := by
-    rw [word_overlay hσ.slots hhead, roomFrom_same s1 s' hl, takeFrom_of d' h3]
+    rw [word_overlay hσ.slots hσ.element hhead, roomFrom_same s1 s' hl, takeFrom_of d' h3]
   show overlayPlace σ false (overlayPlace σ false (overlayPlace σ false w w' t { path := [], word := some "len" }) w' t
     { path := [], word := some "head" }) w' t { path := [.index "*"] } = w'
   rw [a1, a2, slots_overlay hσ.slots hσ.element, takeFrom_of s' h5]
@@ -485,7 +509,7 @@ theorem growTo_changes {tb tw : σ.Ty} (hσ : MachineWindow σ tw) (hinner : σ.
   refine ⟨rebox w', hres, ?_⟩
   rw [rebox_of_unbox hb]
   show overlayPlace σ false (rebox w) (rebox w') tb { path := [.field "inner"], word := some "cap" } = rebox w'
-  rw [box_overlay hinner hσ.slots hσ.cap, grown_overlay hσ hview (hw w hb) hle hst]
+  rw [box_overlay hinner hσ.slots hσ.element hσ.cap, grown_overlay hσ hview (hw w hb) hle hst]
 
 /-- `grow` changes the capacity of the window in its cell and nothing else:
 the cell it leaves is the cell before it with the listed place taken from the

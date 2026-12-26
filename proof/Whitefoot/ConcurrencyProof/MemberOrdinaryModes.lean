@@ -141,8 +141,8 @@ theorem Stage.write (stage : Stage m u a v) (cur : Current m u a) {p : Place} {v
       cases eq
       exact .value owned)
     have same := stage.store refs (by rw [acts]; exact fun _ ne => (ne Iff.rfl).elim)
-    have writable : Writable m u a p :=
-      Writable.admitted (a := { kind := .write, place := p }) loc rfl (Bool.and_eq_true_iff.mp defined).2
+    have granted : Granted m u a p :=
+      Granted.admitted (a := { kind := .write, place := p }) loc rfl (Bool.and_eq_true_iff.mp defined).2
     refine ⟨same.emit cur _ ?_, Machine.emit_strands _ _ _⟩
     intro k mem
     have keys : ∀ x, EvKind.ofWrite x p val = [.access x] := by
@@ -150,7 +150,7 @@ theorem Stage.write (stage : Stage m u a v) (cur : Current m u a) {p : Place} {v
       cases hp : p.path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, owned, hp, RowEvent.toEvKind]
     rw [keys, List.mem_singleton] at mem
     subst k
-    exact ⟨loc, fun _ => .inl writable⟩
+    exact ⟨loc, fun _ => .inl ⟨granted.1, .inl granted.2⟩⟩
   · cases run
 
 /-- Ordered writes of values at selected places, as a return delivers
@@ -255,13 +255,15 @@ theorem Current.pendingStep (cur : Current m u a) {p : Pending} {rest : List Pen
     (step : Kernel.pendingStep u { a with steps := a.steps + 1, pending := rest } p = .next v eff) :
     Move m u v a.id := by
   have owed := cur.state.pending a cur.mem p (by rw [pending]; exact List.mem_cons_self)
+  have look := cur.state.index.lookup a cur.mem
   cases p with
   | release place w =>
     simp only [Kernel.pendingStep] at step
     split at step
     · rename_i t ps run
       cases step
-      obtain ⟨data, fresh⟩ := cur.base.release (p := place) (w := w) owed run
+      obtain ⟨data, fresh⟩ := cur.base.release (p := place) (w := w)
+        ⟨a, _, rest, look, pending, .inl ⟨w, rfl⟩⟩ owed run
       exact cur.pendingResult pending data fresh
     · cases step
   | endOfLife o r =>
@@ -270,7 +272,8 @@ theorem Current.pendingStep (cur : Current m u a) {p : Pending} {rest : List Pen
     · rename_i t ps run
       cases step
       simp only [Owed] at owed
-      obtain ⟨data, fresh⟩ := cur.base.endOfLife (r := r) owed.1 owed.2 run
+      obtain ⟨data, fresh⟩ := cur.base.endOfLife (r := r)
+        (fun ob found => ⟨a, _, rest, look, pending, .inr ⟨ob, o, r, found, rfl, rfl⟩⟩) owed.1 owed.2 run
       exact cur.pendingResult pending data fresh
     · cases step
   | drop act =>

@@ -1,0 +1,22 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "WIN-3: assigning over an owned place releases the old value when it is affine, and the new value occupies the same place.";
+  let b = box_new::<u64>(value: 1_u64);
+  let c = box_new::<u64>(value: 2_u64);
+  set b = move c;
+  let seen = b.inner;
+  let tested = seen == 2_u64;
+  let outcome = seen_at_run(value: tested);
+  if outcome {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  return exit_status(code: 0_u8);
+}

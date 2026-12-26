@@ -79,7 +79,7 @@ fn rests(resting: &Resting, spell: &impl Fn(&NodePath) -> String) -> String {
                 .as_ref()
                 .map_or_else(String::new, |overlapping| format!(": {}", overlap(overlapping, spell)));
             format!(
-                "the certificate of {} does not hold without what the members before establish{pair}",
+                "the separation of {} is not derived without what the members before establish{pair}",
                 spell(of)
             )
         }

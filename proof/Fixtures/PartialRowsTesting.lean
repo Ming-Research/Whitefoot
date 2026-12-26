@@ -130,7 +130,9 @@ def boundary (x : Site) (n : Nat) (s : Store) (acc : List RowEvent) : Bool :=
       | some ts => h.targets.any fun l =>
         let w : RowSelection T := { held := v, targets := ts, loc := l }
         selectedIn cells x.val s trace rt b act (rowEntryTargets entry b act j) h w &&
-          v.qualified cells s rt b h && l.knownTyped cells x.val s rt act && selectorRootsLive s v
+          v.qualified cells s rt b h && l.knownTyped cells x.val s rt act && selectorRootsLive s v &&
+          ts.all fun q => slotFilled cells s rt q ||
+            outsideAct act q && !(rowEntryTargets entry b act j).any (fun t => t.covers q && t != q)
       | none => false
     | none => false
   liveFit cells s b act [] a && entryTargetsFit cells s b act [] && opened && held
@@ -180,9 +182,9 @@ def otherValues (act : ActId) (v : Held) : List Held :=
   let gone := Place.binding act "missing"
   let refs := match v with
     | .owned _ => [Held.ref gone]
-    | .ref p ks => [.ref gone ks, .ref ⟨p.root, []⟩ ks, .ref (p.below [0]) ks, .ref p (p :: ks), .range p [p] ks]
+    | .ref p ks => [.ref gone ks, .ref ⟨p.root, []⟩ ks, .ref (p.below [0]) ks, .ref p (p :: ks), .range p.run [p] ks]
     | .range b es ks =>
-      [.range b [] ks, .range b (es.drop 1) ks, .range b es.reverse ks, .range gone es ks, .range b es (b :: ks), .ref b ks]
+      [.range b [] ks, .range b (es.drop 1) ks, .range b es.reverse ks, .range gone.run es ks, .range b es (b :: ks), .ref b ks]
   (refs ++ [.owned .unit, .owned (u 9), .owned (boxed (u 9)), .owned (empty 2), .owned (.agg false 1 .nil)]).filter
     (· != v)
 
@@ -260,6 +262,12 @@ def selectsByRef : Row Pt :=
       | .ref q _ => .read q fun v => .write (b "x") v (.finish (.scopeExit [] [] (0, 2)))
       | _ => .outside "a reference binding that holds no reference"))
 
+/-- A reference to an element of a window, and a second event that reads
+through it. -/
+def readsSlot : Lowered :=
+  oneNode [("a", "Slots<u64>", .own), ("r", "u64", .ref), ("x", "u64", .own)] [window [u 1, u 2, u 3]]
+    [.formRef "r" (at_ "a" [.index "Slots<u64>" 1]), .init "x" (.leaf (bare (via "r")))]
+
 def severalEvents : List (String × Lowered) :=
   [("a range and its element",
       oneNode [("a", "Slots<u64>", .own), ("r", "Range<u64>", .ref), ("x", "u64", .own)] [window [u 1, u 2, u 3]]
@@ -268,6 +276,7 @@ def severalEvents : List (String × Lowered) :=
    ("a reference bound twice",
       oneNode [("p", "Pair", .own), ("r", "u64", .ref), ("x", "u64", .own)] [pair "p"]
         [.formRef "r" (at_ "p" [.field 0]), .formRef "r" (at_ "p" [.field 1]), .init "x" (.leaf (bare (via "r")))]),
+   ("a reference to a window's slot", readsSlot),
    ("a write through a new reference",
       oneNode [("p", "Pair", .own), ("r", "u64", .ref), ("x", "u64", .own)] [pair "p"]
         [.formRef "r" (at_ "p" [.field 1]), .assign (via "r") (.leaf (lit (u 9))), .init "x" (.leaf (bare (via "r")))]),
@@ -315,6 +324,67 @@ def shown (ps : List (String × Lowered)) (premise : Bool) (rows : Site → List
 -- in each program with several events, so the check above can fail.
 #eval expectEq "programs no change breaks" (severalEvents.filterMap fun (n, L) =>
     if (shown [(n, L)] false fun x => (changed x).map (·.2.2)).isEmpty then some n else none) []
+
+/-- What `boundary` says after the first `n` events of each row taken at
+`point`, in the store the row has there and in that store changed by
+`change`, given the row's activation; `state` gives the row its site. -/
+def changedStore (L : Lowered) (point : Pt) (n : Nat) (change : ActId → Store → Option Store)
+    (state : Site → Site := id) : List (Bool × Option Bool) :=
+  (((sitesOf L).filter (·.frame.point == point)).map state).filterMap fun x =>
+    (x.cutsOf x.row)[(nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length]?.map fun (_, s, acc) =>
+      (x.boundary n s acc, (change x.frame.act s).map fun t => x.boundary n t acc)
+
+/-- The store with the window `a` cut to its first element: the slots after it
+are left without a value, as end takes leave them. -/
+def shortened (act : ActId) (s : Store) : Option Store := do
+  let a := Place.binding act "a"
+  let s ← s.put (a.below (Layout.slotPath 1)) none
+  let s ← s.put (a.below (Layout.slotPath 2)) none
+  guard (s.placeExists (a.below (Layout.slotPath 1)))
+  s.put (a.below [Layout.len]) (some (.owned (u 1)))
+
+-- The slot a valid reference selects still exists once it holds nothing
+-- [WIN-1]. A location that names its index asks for the index below the
+-- window's length already [OP-4].
+#eval expectEq "a window's slot emptied under a reference" (changedStore readsSlot (0, 1) 1 shortened)
+  [(true, some false)]
+
+/-- The site with each reference's location summarized to the window `a` and
+an unknown part of it, as a loop's header has it [REF-1]. -/
+def summarized (x : Site) : Site :=
+  { x with input := { x.input with
+      holders := x.input.holders.map fun h => { h with targets := [.cover (B "a") (2, h.name) [] false] } } }
+
+-- A summarized location names no index, so only the count of the slot among
+-- the filled ones tells the two stores apart.
+#eval expectEq "a window's slot emptied under a summarized reference"
+  (changedStore
+    (oneNode [("a", "Slots<u64>", .own), ("r", "u64", .ref), ("x", "u64", .own)]
+      [window [u 1, u 2, u 3], .formRef "r" (at_ "a" [.index "Slots<u64>" 1])] [.init "x" (.leaf (bare (via "r")))])
+    (0, 2) 0 shortened summarized)
+  [(true, some false)]
+
+-- After an exchange each of its places holds a value [OP-11].
+#eval expectEq "a place of an exchange emptied"
+  (((severalEvents.lookup "an exchange and a read").map fun L =>
+    changedStore L (0, 1) 1 fun act s => s.put ((Place.binding act "p").below [1]) none).getD [])
+  [(true, some false)]
+
+-- Within an atomic statement its state holds a value [SHARE-2].
+#eval expectEq "an open statement's state emptied"
+  (((severalEvents.lookup "a state written and read").map fun L =>
+    changedStore L (0, 2) 1 fun _ s =>
+      (s.roots.find? fun (r, _) => match r with | .state _ => true | _ => false).map fun (r, _) => s.setRoot r none).getD [])
+  [(true, some false)]
+
+-- After a self-tail call's arguments and before its scope exit, no boundary
+-- reads what a temporary holds; the target the parameter was passed is read
+-- [FN-10].
+#eval expectEq "a self-tail call's temporary and its parameter's target"
+  ([tempName "arg" 1, entryName "bytes"].map fun x =>
+    changedStore selfTransferRange.low (1, 1) 1 fun act s =>
+      some (s.setRoot (.binding act x) (some (.ref (Place.binding act "missing")))))
+  [[(true, some true)], [(true, some false)]]
 
 /-- The changes the premise accepts once the row has made the access changed,
 by program and node, and whether a place was changed. -/
@@ -426,6 +496,91 @@ def guardPayload : Lowered :=
 
 def noGuardRead : String := "a guard reads a place that does not exist, holds no value or does not admit it"
 
+/-- An update of a window `w` or `v` whose second argument reads an entry of a
+map. The key's bytes are in `w`, so an update of `w` takes them before the
+argument reads them. The analysis judges the later arguments as after the
+target is taken, where the key's reference is no longer valid. -/
+def updatesKeySource (target : String) : Lowered :=
+  let bytes : Owned := full [.int 8 false 97, .int 8 false 98]
+  { prog := [
+      { result := some "Status",
+        locals := [("m", "Map<u8>", .own), ("w", "Slots<u8>", .own), ("v", "Slots<u8>", .own),
+          ("k", "Range<u8>", .ref)],
+        syms := [(5, "k")],
+        nodes := [
+          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+          nd [.init "w" (.leaf (lit bytes)), .init "v" (.leaf (lit bytes))] [2],
+          nd [.formRange "k" (B "w") 0 2] [3],
+          nd [.update (B target) 1 [.own (bare (at_ "m" [.key 5]))] []] [4],
+          nd [.scopeExit [["m", "w", "v", "k"]]] [5],
+          nd [retStatus 0] []] },
+      { params := [("old", "Slots<u8>", .own), ("n", "Option<u8>", .own)], result := some "Slots<u8>",
+        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "w"))] }
+
+/-- An update of one field whose second argument reads a word of the field
+beside it, `set x.0 = f(move x.0, x.1.len);`. After the target is taken the
+binding `x` has a part with no value. -/
+def updatesBeside : Lowered :=
+  let window : Owned := full [boxed (u 1)]
+  { prog := [
+      { result := some "Status",
+        locals := [("x", "Shelves", .own)],
+        nodes := [
+          nd [.init "x" (.leaf (lit (.agg false 0 (Parts.ofList [some window, some window]))))] [1],
+          nd [.update (at_ "x" [.field 0]) 1 [.own (bare (at_ "x" [.field 1, .measure Layout.len]))] []] [2],
+          nd [.scopeExit [["x"]]] [3],
+          nd [retStatus 0] []] },
+      { params := [("old", "Slots<Box<u64>>", .own), ("n", "u64", .own)], result := some "Slots<Box<u64>>",
+        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+/-- An entry of a map read under a key whose bytes are in one of the two windows
+of `x`, by `use` after a loop that forms the key's reference again. The
+reference names either window there, so its location is the loop head's cover of
+`x`, which holds the place of each byte also once `x` was taken. `made` are the
+bindings `use` initializes. -/
+def keyAfterLoop (use : Leaf T → Ev T) (made : List String := []) : Lowered :=
+  let bytes : Owned := full [.int 8 false 97, .int 8 false 98]
+  let shelves : Src T := .leaf (lit (strct [bytes, bytes]))
+  { prog := [
+      { result := some "Status",
+        locals := [("m", "Map<u8>", .own), ("x", "ByteShelves", .own), ("v", "ByteShelves", .own),
+          ("more", "bool", .own), ("k", "Range<u8>", .ref), ("y", "ByteShelves", .own)],
+        syms := [(5, "k")],
+        nodes := [
+          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+          nd [.init "x" shelves, .init "v" shelves] [2],
+          nd [.init "more" (.leaf (lit (bool true)))] [3],
+          nd [.formRange "k" (at_ "x" [.field 0]) 0 2] [4],
+          nd [.branch (B "more")] [5, 7],
+          nd [.formRange "k" (at_ "x" [.field 1]) 0 2] [6],
+          nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 4),
+          nd [use (bare (at_ "m" [.key 5]))] [8],
+          nd [.scopeExit [["m", "x", "v", "more", "k"] ++ made]] [9],
+          nd [retStatus 0] []] },
+      { params := [("old", "ByteShelves", .own), ("n", "Option<u8>", .own)], result := some "ByteShelves",
+        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
+    facts := [(0, .le 0 2), (0, .leLen 2 (at_ "x" [.field 0])), (0, .leLen 2 (at_ "x" [.field 1]))] }
+
+/-- An update of `target` whose second argument reads the entry. An update of
+`x` takes the key's bytes before the argument reads them, and the analysis alone
+refuses it: the read is at the place its node names, and holds no value. -/
+def updatesLoopKeySource (target : String) : Lowered :=
+  keyAfterLoop fun entry => .update (B target) 1 [.own entry] []
+
+/-- A call that moves `moved` and then reads the entry. -/
+def movesLoopKeySource (moved : String) : Lowered :=
+  keyAfterLoop (fun entry => .call 1 [.own (mv (B moved)), .own entry] [] (some "y") false) ["y"]
+
+-- The key's reference is at the loop head's cover of the whole of `x`.
+#eval expectEq "the location of a key's reference after a loop"
+  ([updatesLoopKeySource "x", movesLoopKeySource "x"].map fun L =>
+    ((sitesOf L).filter (·.frame.point == (0, 7))).map fun s =>
+      (s.input.holders.filter (·.name == "k")).map fun h => h.targets.map fun
+        | .cover anchor (_, name) suffix _ => anchor == B "x" && name == "k" && suffix.isEmpty
+        | .path _ => false)
+  [[[[true]]], [[[true]]]]
+
 /-- Each suspect with the reason it is stuck for and the premises that refuse
 it. -/
 def moreSuspects : List (String × Lowered × String × List String) :=
@@ -437,12 +592,19 @@ def moreSuspects : List (String × Lowered × String × List String) :=
    ("a callee that writes a constant", writesConstant, whyWriteUndefined, ["rowsCover"]),
    ("a guard that reads past the window", guardSlot 2, noGuardRead, ["HeadersMatchTheirStatements"]),
    ("a guard that reads another variant's payload", guardPayload, noGuardRead, ["HeadersMatchTheirStatements"]),
-   ("a guard that reads an uninitialized binding", guardLocal false, noGuardRead, ["accepted"])]
+   ("a guard that reads an uninitialized binding", guardLocal false, noGuardRead, ["accepted"]),
+   ("an update that takes the bytes of an argument's key", updatesKeySource "w", noRead,
+      ["accepted", "RowsAttemptTheirNode"]),
+   ("an update that takes the bytes of a key formed in a loop", updatesLoopKeySource "x", noRead, ["accepted"]),
+   ("a call that first moves the bytes of a key formed in a loop", movesLoopKeySource "x", noRead, ["accepted"])]
 
 /-- The same programs without the fault. -/
 def moreSound : List (String × Lowered) :=
   [("end take", takes (full [u 1, u 2]) ["x"]), ("no statement within", beginsWithin false),
-   ("two calls down", passesTwice false "Shared"), ("guard's slot", guardSlot 1), ("guard's local", guardLocal true)]
+   ("two calls down", passesTwice false "Shared"), ("guard's slot", guardSlot 1), ("guard's local", guardLocal true),
+   ("an update beside the key's bytes", updatesKeySource "v"), ("an update beside its argument", updatesBeside),
+   ("an update beside the bytes of a key formed in a loop", updatesLoopKeySource "v"),
+   ("a call that moves another binding than the key's bytes", movesLoopKeySource "v")]
 
 #eval expectEq "the further faultless programs"
   (moreSound.filterMap fun (n, L) =>
@@ -481,5 +643,40 @@ def anyStop (L : Lowered) : Nat → Machine Pt → Option String
     ((OwnStops.stop L).map (·.1), (missed L).contains "realizes",
       (OwnStops.unattempted L 60 (Machine.start L) []).contains (1, 1)))
   [(some noRead, true, false), (none, false, false)]
+
+/-! ## The premises of an event's later accesses -/
+
+/-- The premises of `missed` that `LaterAccessesDefined` does not take. A
+premise added to that statement is removed here. -/
+def notTakenLater : List String :=
+  ["resultsReceived", "programReleasesOwners", "releaseInputsFormed", "RowsKeepHandles",
+    "ExitsWalkTheirType", "StartsWalkTheirType", "ReturnedCopiesOwnNothing"]
+
+/-- Where a run is stuck for a reason of chapter 7's at an access of an event
+past its first, every boundary before an event of the row holding what
+`Boundary` says: the node, the event and the access, each counted from 0. -/
+def stuckLater (L : Lowered) : List (Pt × Nat × Nat) :=
+  (sitesOf L).flatMap fun x =>
+    match execRow x.strand.reach x.row x.machine.store [] with
+    | .ok .. => []
+    | .stuck why =>
+      if stuckOwner why != some .ownership || x.node.transfers || !(x.broken false x.row).all (·.endsWith why) then [] else
+      let made := (x.cutsOf x.row).length - 1
+      (List.range x.node.evs.length).filterMap fun n =>
+        let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
+        if k < made && made < (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take (n + 1))).length then
+          some (x.frame.point, n, made - k) else none
+
+def allSuspects : List (String × Lowered) := suspects ++ moreSuspects.map fun (n, L, _) => (n, L)
+
+-- The check below reads a stop at a later access: the write of the state is
+-- the fourth access of its event.
+#eval expectEq "a later access under a read-only header" (stuckLater (assignsState true)) [((0, 2), 0, 3)]
+
+-- A code that meets what `LaterAccessesDefined` takes and is stuck at a later
+-- access of an event makes that statement false.
+#eval expectNone "codes that meet the premises of LaterAccessesDefined and are stuck at a later access"
+  (allSuspects.filterMap fun (n, L) =>
+    if !(stuckLater L).isEmpty && (missed L).all notTakenLater.contains then some s!"{n}: {missed L}" else none)
 
 end PartialRowsTesting

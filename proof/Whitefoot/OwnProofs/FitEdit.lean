@@ -333,12 +333,12 @@ theorem window_take (law : LawfulCells tc) {S e : Ty} (he : tc.elem S = some e) 
   | succ m =>
     simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
       Bool.and_eq_true, he, hk, pathsUnder, List.filterMap_nil] at fit ⊢
-    obtain ⟨np, shape, slots⟩ := fit
+    obtain ⟨np, shape, slots, words⟩ := fit
     obtain ⟨⟨size, bound, after⟩, each⟩ := window_iff.mp shape
     have filledLen : ∀ n c, filledEnd tc S n c = n := fun n c => by simp [filledEnd, seg]
     have less : (len - 1).toNat = len.toNat - 1 := by omega
     rw [filledLen] at bound
-    refine ⟨np, window_iff.mpr ⟨⟨?_, ?_, ?_⟩, ?_⟩, slots_vacate 0 _ xs ys set slots⟩
+    refine ⟨np, window_iff.mpr ⟨⟨?_, ?_, ?_⟩, ?_⟩, slots_vacate 0 _ xs ys set slots, ?_⟩
     · rw [RowKept.length_set set]
       exact size
     · rw [filledLen]
@@ -378,6 +378,8 @@ theorem window_take (law : LawfulCells tc) {S e : Ty} (he : tc.elem S = some e) 
             · omega
         rw [eq]
         exact old
+    · simp only [wordsFit, law.word_scalar, Bool.and_eq_true] at words ⊢
+      exact ⟨⟨Owned.isInt_pred pos words.1.1, words.1.2⟩, words.2⟩
 
 /-- The values at a place around a write strictly under it. -/
 theorem put_below {q : Place} {l : Path} {w : Option Held} (hl : l ≠ [])
@@ -645,7 +647,7 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
       obtain rfl := lits 1 _ _ rfl rfl
       obtain rfl := lits 2 _ _ rfl rfl
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at typed
-      obtain ⟨⟨⟨all, after⟩, bound⟩, slots⟩ := typed
+      obtain ⟨⟨⟨⟨all, words⟩, after⟩, bound⟩, slots⟩ := typed
       obtain rfl := literals rest os (by simpa using len) all fun i v o hl ho => lits (i + 4) v o hl ho
       cases sl with
       | lit v =>
@@ -681,7 +683,7 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
             simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
               np, nh, nv, nk, he, Bool.not_false, Bool.true_and, List.map_cons, Parts.ofList, pathsUnder,
               List.filterMap_nil, Bool.and_eq_true]
-            refine ⟨window_iff.mpr ⟨⟨size, bound, after⟩, ?_⟩, each⟩
+            refine ⟨window_iff.mpr ⟨⟨size, bound, after⟩, ?_⟩, each, words⟩
             intro j hj
             obtain ⟨w, hw⟩ := there j hj
             rw [hw]
@@ -768,20 +770,24 @@ theorem source_fit {b : Body Ty} {t : Ty} {src : Src Ty} {vs : List (Option Held
           exact build _ typed
         | cons a l =>
           simp only [hv] at typed ⊢
-          cases hs : (a :: l)[tag]? with
-          | none => simp [hs] at typed
-          | some fs =>
-            simp only [hs] at typed ⊢
-            exact build _ typed
+          cases heap with
+          | true => simp at typed
+          | false =>
+            cases hs : (a :: l)[tag]? with
+            | none => simp [hs] at typed
+            | some fs =>
+              simp only [hs, Bool.false_eq_true, ↓reduceIte] at typed ⊢
+              exact build _ typed
     · cases gives
 
-/-- What an arm's binder takes from a fitting operand fits the binder's
-declared type [OWN-13]. -/
-theorem arm_fit {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs : List (String × Nat)} {cov : List Nat}
-    {T : Ty} {o : Owned} (typed : armFieldsTyped tc b (.use q um) v bs cov = true)
+/-- A fitting operand of an arm is an aggregate that is no storage, and an
+arm's binder is declared with the type of the part it takes [OWN-13]. -/
+theorem arm_shape {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs : List (String × Nat)}
+    {cov : List Nat} {T : Ty} {o : Owned} (typed : armFieldsTyped tc b (.use q um) v bs cov = true)
     (tT : b.placeTy tc q = some T) (fit : ∃ m, fitsF tc m T o [] = true)
     (held : ∀ n, v = some n → ∃ hp ps, o = .agg hp n ps) {x : String} {i : Nat} (mem : (x, i) ∈ bs) :
-    ∃ t, b.decl? x = some (t, .own) ∧ ∀ w, o.at? [i] = some w → ∃ m, fitsF tc m t w [] = true := by
+    tc.elem T = none ∧ (∃ hp tag ps, o = .agg hp tag ps) ∧
+      ∃ t, b.decl? x = some (t, .own) ∧ partTy tc T o i = some t := by
   obtain ⟨m, fit⟩ := fit
   cases m with
   | zero => simp [fitsF] at fit
@@ -831,10 +837,24 @@ theorem arm_fit {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs 
     simp only at here
     split at here
     · rename_i t ht
-      refine ⟨t, ht, fun w hw => ?_⟩
-      obtain ⟨w', hw', hf⟩ := part_fit_except (u := t) fit rfl el ((part i).trans (by simpa using here)) rfl
-      obtain rfl : w' = w := Option.some.inj (hw'.symm.trans hw)
-      exact ⟨m, hf⟩
+      exact ⟨el, ⟨hp, tag, ps, rfl⟩, t, ht, (part i).trans (by simpa using here)⟩
     · cases here
+
+/-- What an arm's binder takes from a fitting operand fits the binder's
+declared type [OWN-13]. -/
+theorem arm_fit {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs : List (String × Nat)} {cov : List Nat}
+    {T : Ty} {o : Owned} (typed : armFieldsTyped tc b (.use q um) v bs cov = true)
+    (tT : b.placeTy tc q = some T) (fit : ∃ m, fitsF tc m T o [] = true)
+    (held : ∀ n, v = some n → ∃ hp ps, o = .agg hp n ps) {x : String} {i : Nat} (mem : (x, i) ∈ bs) :
+    ∃ t, b.decl? x = some (t, .own) ∧ ∀ w, o.at? [i] = some w → ∃ m, fitsF tc m t w [] = true := by
+  obtain ⟨el, ⟨hp, tag, ps, rfl⟩, t, ht, part⟩ := arm_shape typed tT fit held mem
+  refine ⟨t, ht, fun w hw => ?_⟩
+  obtain ⟨m, fit⟩ := fit
+  cases m with
+  | zero => simp [fitsF] at fit
+  | succ m =>
+    obtain ⟨w', hw', hf⟩ := part_fit_except (u := t) fit rfl el part rfl
+    obtain rfl : w' = w := Option.some.inj (hw'.symm.trans hw)
+    exact ⟨m, hf⟩
 
 end Kernel.FitEdit

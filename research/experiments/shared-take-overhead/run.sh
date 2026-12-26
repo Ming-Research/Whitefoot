@@ -128,9 +128,9 @@ if [ "$action" = build ]; then
             if [ "$side" = base ]; then wfc=$BASE_WFC; else wfc=$CAND_WFC; fi
             ll="$out/llvm/${program}_$side.ll"
             "$wfc" --emit-llvm --graph "$here/modules.wfg" --entry "w_$program" -o "$ll"
-            take=$(calls 'call void @wf__shared_take(' "$ll")
-            group=$(calls '@wf__atomic_group_\(acquire\|take\)(' "$ll")
-            acquire=$(calls '@wf__shared_acquire(' "$ll")
+            take=$(calls 'call [a-z0-9]* @wf__shared_take(' "$ll")
+            group=$(calls 'call [a-z0-9]* @wf__atomic_group_\(acquire\|take\)(' "$ll")
+            acquire=$(calls 'call [a-z0-9]* @wf__shared_acquire(' "$ll")
             llvm_record="$llvm_record
   $program $side: wf__shared_take=$take wf__atomic_group_acquire/take=$group wf__shared_acquire=$acquire"
             if [ "$program" = take ] && [ $((take + group)) -eq 0 ]; then

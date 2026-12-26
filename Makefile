@@ -35,8 +35,8 @@ CHECK_GROUPS := static unit corpus runtime
 # the shared proof-receipt test alone (`receipts`) or every other test
 # (`rest`); `all` is the whole group, which every group accepts and `make
 # check` runs. .github/shard-tests.pl runs the parts.
-CHECK_SHARDS_unit := 1/4 2/4 3/4 4/4
-CHECK_SHARDS_corpus := walk-1/3 walk-2/3 walk-3/3 receipts rest
+CHECK_SHARDS_unit := 1/5 2/5 3/5 4/5 5/5
+CHECK_SHARDS_corpus := walk-1/2 walk-2/2 receipts rest
 SHARD ?= all
 
 # A command that waits for the host's LLVM toolchain, which the workflow
@@ -128,7 +128,7 @@ ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
 ifneq ($(SHARD),all)
 _check-unit: export CARGO_PROFILE_GATE_LTO := off
 endif
-ifeq ($(SHARD),1/4)
+ifeq ($(SHARD),1/5)
 # The shared corpus part's smaller cold build more than pays for the slower run.
 _check-unit: export CARGO_PROFILE_GATE_OPT_LEVEL := s
 endif
@@ -164,7 +164,7 @@ _check-runtime:
 # stages left the workflow naming targets that no longer exist.
 static:
 	@$(REVIEW_BASE_SH); \
-	for stage in repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation spec-prose-integrity guidance source-size design-lint safety-claims; do \
+	for stage in repository-invariants test-fast-state test-change-scope spec-archives spec-next reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims; do \
 		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" || exit 1; \
 	done
 
@@ -210,18 +210,19 @@ design-ready: design-log-archived
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
 # The tools and measurement cache tests use isolated temporary state.
-# Run them alongside the file checks in three independent recipes.
+# Run them alongside the file checks in three independent recipes. The recipes
+# are balanced by wall time: the longest is the one with test-proof-check.sh.
 # The recursive make propagates a failure from any recipe.
 .PHONY: _repository-tools _repository-files _repository-cache
 repository-invariants:
 	@$(MAKE) --no-print-directory -j3 _repository-tools _repository-files _repository-cache
 
 _repository-tools:
-	@sh .github/test-run-check.sh
 	@sh .github/host-toolchain.sh --self-test
 	@bash .github/test-proof-check.sh
 
 _repository-cache:
+	@sh .github/test-run-check.sh
 	@bash .github/test-measure-build-cache.sh
 	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
 
@@ -313,6 +314,14 @@ spec-next:
 	@$(PY) .github/check-spec-next.py --self-test
 	@$(PY) .github/check-spec-next.py
 
+# tests/conformance/reference-table.jsonl says which case covers each way an
+# event can end a reference [REF-2]; its head comment defines it. This holds it
+# to the draft, the manifest and the verdict ledger, and names what is missing.
+# The first command is the checker's own tests.
+reference-table:
+	@$(PY) .github/check-reference-table.py --self-test
+	@$(PY) .github/check-reference-table.py
+
 # README.zh-CN.md translates README.md, so a merge that changes one of them
 # changes both (AGENTS.md). Like spec-archives, the script compares with the
 # review base.
@@ -328,10 +337,10 @@ guidance:
 	@$(PY) .github/check-guidance.py
 
 # docs/safety-claims.md names, per safety claim, specification rules and
-# conformance cases. This reads the page, the specification and the manifest
-# and fails when a rule, case, verdict, quotation or make target the page names
-# no longer matches; it runs no compiler. The first command is the checker's
-# own tests.
+# conformance cases. This reads the page, the specification, the manifest and
+# its coverage annotations, and fails when a rule, case, verdict, quotation or
+# make target the page names no longer matches; it runs no compiler. The first
+# command is the checker's own tests.
 safety-claims:
 	@$(PY) .github/check-safety-claims.py --self-test
 	@$(PY) .github/check-safety-claims.py
@@ -453,4 +462,4 @@ install-hooks:
 	git config core.hooksPath governance/hooks
 	@echo "installed governance/hooks (pre-commit, pre-merge-commit)"
 
-.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks
+.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-next reference-table readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks

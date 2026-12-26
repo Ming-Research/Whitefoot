@@ -67,3 +67,61 @@ fn an_inner_loop_rebinding_the_outer_iterations_reference_orders_the_inner_one_o
     let granted = permissions.loops.iter().map(|counted| kind(&counted.verdict) == "granted").collect::<Vec<_>>();
     assert_eq!(granted, [true, false], "{}", report(&functions, "last"));
 }
+
+/// Two key sets, and what reads one and what writes one.
+const SETS: &str = "const letters: Array<u8, 2> =[97_u8, 98_u8];\n\nfn count_of(keys: &KeySet) -> result: u64 reads(keys) {\n  return keys^.len;\n}\n\nfn fill(keys: &KeySet) -> result: unit writes(keys) {\n  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);\n  return unit;\n}\n\n";
+
+/// [PAR-1, SHARE-2, REF-1] a call through a reference variable reads or writes
+/// what the variable may name at the call: the one place a `set` in the same
+/// block gave it, every place a join or a loop's header leaves it, and not a
+/// place it named only before or names only after.
+#[test]
+fn a_call_through_a_rebound_reference_reaches_the_places_it_may_name_there() {
+    let named = |name: &str, row: &str, body: &str| {
+        format!("fn {name}(keys: &KeySet, other: &KeySet, third: &KeySet, flag: Bool, n: u64) -> result: unit {row} {{\n{body}  return unit;\n}}\n\n")
+    };
+    let source = [
+        SETS.to_owned(),
+        named("straight", "reads(keys), writes(other)", "  let chosen = keys;\n  let before = count_of(keys: chosen);\n  set chosen = other;\n  let count = count_of(keys: keys);\n  fill(keys: chosen);\n"),
+        named("before", "reads(other), writes(keys)", "  let chosen = keys;\n  let count = count_of(keys: other);\n  fill(keys: chosen);\n  set chosen = other;\n"),
+        named("back", "reads(other), writes(keys)", "  let chosen = other;\n  let before = count_of(keys: chosen);\n  set chosen = keys;\n  let count = count_of(keys: keys);\n  fill(keys: chosen);\n"),
+        named("branch", "writes(keys), writes(other)", "  let chosen = keys;\n  if flag {\n    set chosen = other;\n  }\n  let count = count_of(keys: keys);\n  fill(keys: chosen);\n"),
+        named("branch_beside_a_third", "reads(third), writes(keys), writes(other)", "  let chosen = keys;\n  if flag {\n    set chosen = other;\n  }\n  let count = count_of(keys: third);\n  fill(keys: chosen);\n"),
+        named("header", "writes(keys), writes(other)", "  let chosen = keys;\n  for (i in 0_u64..n) {\n    let count = count_of(keys: keys);\n    fill(keys: chosen);\n    set chosen = other;\n  }\n"),
+    ]
+    .concat();
+    let functions = concrete(source.strip_suffix('\n').expect("each function ends with an empty line"));
+    for (name, granted) in [
+        ("straight", true),
+        ("before", true),
+        ("back", false),
+        ("branch", false),
+        ("branch_beside_a_third", true),
+        ("header", false),
+    ] {
+        assert_eq!(grants(&functions, name, "let count = count_of", "fill(keys: chosen)"), granted, "{name}: {}", report(&functions, name));
+    }
+}
+
+/// [PAR-1, OWN-7] the payloads of two variants of one enum overlap for a
+/// permission, though a write of one changes no value read from the other
+/// [STATE-3]: one variant's payload may lie where the other's does.
+#[test]
+fn the_payloads_of_two_variants_are_not_apart_for_a_permission() {
+    let functions = concrete(
+        "enum Side {\n  One(foo: u64);\n  Two(left: u64);\n}\n\nfn both(m: &Side, a: &u64, b: &u64) -> result: unit writes(m), writes(a), writes(b) {\n  let p = a;\n  let q = b;\n  match m^ {\n    One(foo: c) => {\n      set p = c;\n    }\n    Two(left: d) => {\n      set q = d;\n    }\n  }\n  set p^ = 1_u64;\n  set q^ = 2_u64;\n  set a^ = 3_u64;\n  return unit;\n}\n",
+    );
+    for (first, second, granted) in [("set p^ = 1_u64", "set q^ = 2_u64", false), ("set q^ = 2_u64", "set a^ = 3_u64", true)] {
+        assert_eq!(grants(&functions, "both", first, second), granted, "{first} and {second}: {}", report(&functions, "both"));
+    }
+}
+
+/// [PAR-1, SHARE-2] two targets of one atomic statement may select one entry
+/// of one map, so writes through them stay in order.
+#[test]
+fn writes_through_two_targets_on_one_object_are_not_apart() {
+    let functions = concrete(
+        "fn put(entries: &Entries<u8>, at: u64, value: u8) -> result: unit writes(entries) {\n  if at < entries^.len {\n    set entries^[at] = Some<u8>(value: value);\n  }\n  return unit;\n}\n\nfn both_sets(store: &Shared<ConcurrentHashMap<u8>>, keys: &KeySet, other: &KeySet) -> result: unit reads(keys), reads(other), reads(store) waits {\n  atomic both = &store^[keys^], one = &store^[other^] {\n    put(entries: both, at: 1_u64, value: 9_u8);\n    put(entries: one, at: 0_u64, value: 4_u8);\n  }\n  return unit;\n}\n",
+    );
+    assert!(!grants(&functions, "both_sets", "put(entries: both", "put(entries: one"), "{}", report(&functions, "both_sets"));
+}
