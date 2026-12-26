@@ -3163,21 +3163,25 @@ acceptance derived them (`typeInvariantRejections`).
 its own, run in order or overlapped. The language has no such layer: a member
 is a statement of the activation that reached the site. So a member's entry is
 read as that activation's arrival at the statement, and its return as the point
-after the statement's call, which the symbolic code has already
+after the statement's call, or as the release of the call's results where the
+statement has one (`discardPhase`); the symbolic code has both already
 (`PointReading`, `SPt.of`); the record of its arrivals is that activation's
 (`recordKey`). The second member goes on from what the first left. A member's
 entry runs the statement's own row (`SiteCode.member_row`). The steps that only
-a site makes are `SiteStepsTaken` (#2024, open).
+a site makes are `SiteStepsTaken`, proved in `DescribeProof/SiteReturns.lean`
+(#2024). Of a loop whose back edge follows a site's last member, the proof
+takes `HeaderPartsFollow` (#2128, open), which is of the symbolic code alone.
 
 Members run in order add one fact to what other sources leave alone: whose
 activations a strand's frames read. A strand runs its own origin and that of
 each member it began in order, no other strand runs one of them, and the
 activation that reached a site waits below its members on the same stack
-(`SiteFramesStand`, #2024, open). `OthersAndAtomic` is proved once from it, for
-every execution in which no site's permission is taken (#2021). Two statements,
-one of the executions that reach no site and one of the others, were not kept:
-a machine keeps its members, so the first says nothing of any machine after a
-site, and the second would have proved it all again.
+(`SiteFramesStand`, proved in `DescribeProof/SiteFrames.lean`, #2024).
+`OthersAndAtomic` is proved once from it, for every execution in which no
+site's permission is taken (#2021). Two statements, one of the executions that
+reach no site and one of the others, were not kept: a machine keeps its
+members, so the first says nothing of any machine after a site, and the second
+would have proved it all again.
 
 Each field of the pieces is read at the three points a site adds. "As the
 statement" means that the point, the activation and the state read are those of
@@ -3213,9 +3217,10 @@ member's return as its last point: `FormsTake.arrives` leaves it out,
 way are those of the last statement's edge, of which `ReadsThere` and
 `JoinsTake` speak from the point after the call.
 
-`Fixtures/OverlapStates.lean` checks each step of four programs run in order
-against the acts of the symbolic code, and at every machine the row condition
-of `CallsTake` and `SiteFrames`.
+`Fixtures/OverlapStates.lean` checks each step of five programs run in order,
+with statements that release their results and without, against the acts of the
+symbolic code, and at every machine the row condition of `CallsTake` and
+`SiteFrames`.
 
 No iterations of a loop run as members in the model's code. `siteRow`
 (`SourceSites.lean`) alone makes the control `.overlap`, over a `SourceSite`,

@@ -20,9 +20,6 @@ namespace SiteResume
 
 open _root_.Kernel.DescribeProof.Formed SiteEdges
 
--- One simplification covers a call statement's phases, not each of which uses
--- every equation.
-
 variable {σ : StateSetting}
 
 /-! ## The points reached -/
