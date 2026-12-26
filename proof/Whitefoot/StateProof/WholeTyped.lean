@@ -13,8 +13,9 @@ selection of slots answers (`Selecting`). The second is what the tokens of the r
 (`RowRegion.Selects`), and what a contract's reads say, which select no group.
 
 - `whole_typed`: the parts shown of one value.
-- `run_typed`: the parts shown of a range's elements. What a selector names there depends
-  on their number alone, so it is taken from the elements before the write.
+- `range_typed`: the parts shown of a range's elements.
+- `run_typed`: the same after a write. What a selector names there depends on the number
+  of elements alone, so it is taken from the elements before the write.
 - `row_selecting`, `region_selecting`: the regions of a parameter select.
 -/
 
@@ -222,11 +223,12 @@ theorem whole_typed (laws : StateLaws σ) (idx : String → Option Int) : ∀ (o
 /-! ## The parts shown of a range -/
 
 /-- What an observation shows of a range whose elements are values of the type is typed,
-where it was typed of as many elements before. -/
-theorem run_typed (laws : StateLaws σ) (idx : String → Option Int) {o : ObservationPath} {ty el : σ.Ty}
-    (he : σ.element ty = some el) {a b : Owned} (count : b.partCount = a.partCount)
+where the measure it starts with is the length and the group it starts with is given. -/
+theorem range_typed (laws : StateLaws σ) (idx : String → Option Int) {o : ObservationPath} {ty el : σ.Ty}
+    (he : σ.element ty = some el) {b : Owned}
     (whole : ∀ i < b.partCount, ∃ c, b.at? [i] = some c ∧ σ.typed c el = true) (sel : Selecting σ idx o ty)
-    (before : ∀ x ∈ observePath σ idx o [] ty (some a) true, x.typed = true) :
+    (length : ∀ m rest, o = .measure m :: rest → (m == "len") = true)
+    (given : ∀ g rest, o = .group g :: rest → (positionsOf σ idx true ty (some b) g).isSome = true) :
     ∀ x ∈ observePath σ idx o [] ty (some b) true, x.typed = true := by
   have index : ∀ rest, Selecting σ idx rest el → ∀ (z : Int),
       ∀ x ∈ observePath σ idx (.index z :: rest) [] ty (some b) true, x.typed = true := by
@@ -243,12 +245,10 @@ theorem run_typed (laws : StateLaws σ) (idx : String → Option Int) {o : Obser
     · rw [ite_eq_right hc] at hx
       exact absent_typed hx
   have offsets : ∀ rest, Selecting σ idx rest el → ∀ ks : Option (List Nat),
-      (∀ x ∈ offsetsPart σ idx rest [] ty a true ks, x.typed = true) →
-        ∀ x ∈ offsetsPart σ idx rest [] ty b true ks, x.typed = true := by
-    intro rest sel ks before x hx
+      ks.isSome = true → ∀ x ∈ offsetsPart σ idx rest [] ty b true ks, x.typed = true := by
+    intro rest sel ks given x hx
     cases ks with
-    | none =>
-      exact absurd (before _ (List.mem_singleton.2 rfl)) Bool.false_ne_true
+    | none => cases given
     | some ks =>
       rcases List.mem_cons.1 hx with rfl | hx
       · rfl
@@ -294,10 +294,9 @@ theorem run_typed (laws : StateLaws σ) (idx : String → Option Int) {o : Obser
             cases hc
           · exact (List.not_mem_nil hx).elim
     | measure m =>
-      rw [observe_measure_range] at hx before
+      rw [observe_measure_range] at hx
       obtain rfl := List.mem_singleton.1 hx
-      have length := before _ (List.mem_singleton.2 rfl)
-      exact length
+      exact length m o rfl
     | index z => exact index o (sel el he) z x hx
     | every =>
       rw [observe_every_range] at hx
@@ -309,12 +308,43 @@ theorem run_typed (laws : StateLaws σ) (idx : String → Option Int) {o : Obser
       have below := sel.2.2 el he
       by_cases hs : ∃ lo hi, g = .interval lo hi
       · obtain ⟨lo, hi, rfl⟩ := hs
-        rw [observe_interval] at hx before
-        exact offsets o below _ before x hx
+        rw [observe_interval] at hx
+        exact offsets o below _ (given _ _ rfl) x hx
       · have hs : ∀ lo hi, g ≠ .interval lo hi := fun lo hi e => hs ⟨lo, hi, e⟩
-        rw [observe_group_range idx g o [] ty _ hs] at hx before
-        rw [laws.projection_row_slots ty el b a g idx he count] at hx
-        exact offsets o below _ before x hx
+        rw [observe_group_range idx g o [] ty _ hs] at hx
+        have given := given _ _ rfl
+        rw [positionsOf_slots hs] at given
+        exact offsets o below _ given x hx
+
+/-- What an observation shows of a range whose elements are values of the type is typed,
+where it was typed of as many elements before. -/
+theorem run_typed (laws : StateLaws σ) (idx : String → Option Int) {o : ObservationPath} {ty el : σ.Ty}
+    (he : σ.element ty = some el) {a b : Owned} (count : b.partCount = a.partCount)
+    (whole : ∀ i < b.partCount, ∃ c, b.at? [i] = some c ∧ σ.typed c el = true) (sel : Selecting σ idx o ty)
+    (before : ∀ x ∈ observePath σ idx o [] ty (some a) true, x.typed = true) :
+    ∀ x ∈ observePath σ idx o [] ty (some b) true, x.typed = true := by
+  have some_ : ∀ rest (ks : Option (List Nat)), (∀ x ∈ offsetsPart σ idx rest [] ty a true ks, x.typed = true) →
+      ks.isSome = true := by
+    intro rest ks before
+    cases ks with
+    | none => exact absurd (before _ (List.mem_singleton.2 rfl)) Bool.false_ne_true
+    | some ks => rfl
+  refine range_typed laws idx he whole sel (fun m rest e => ?_) fun g rest e => ?_
+  · subst e
+    rw [observe_measure_range] at before
+    have length := before _ (List.mem_singleton.2 rfl)
+    exact length
+  · subst e
+    by_cases hs : ∃ lo hi, g = .interval lo hi
+    · obtain ⟨lo, hi, rfl⟩ := hs
+      rw [observe_interval] at before
+      exact some_ rest _ before
+    · have hs : ∀ lo hi, g ≠ .interval lo hi := fun lo hi e => hs ⟨lo, hi, e⟩
+      rw [observe_group_range idx g rest [] ty _ hs] at before
+      rw [positionsOf_slots hs]
+      show (σ.rowSlots (σ.projectionTy ty) b g idx).isSome = true
+      rw [laws.projection_row_slots ty el b a g idx he count]
+      exact some_ rest _ before
 
 /-! ## The regions of a parameter -/
 

@@ -1346,6 +1346,7 @@ import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.WriteActs
 import Whitefoot.RegionReads
+import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.SourceSiblings
@@ -1384,6 +1385,7 @@ import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.CallReadStatements
 import Whitefoot.DescribeProof.ComparedCalls
+import Whitefoot.StateProof.EntryApart
 import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete

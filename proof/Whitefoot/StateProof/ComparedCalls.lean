@@ -425,7 +425,8 @@ private theorem compatible_of (h : ArgumentsApart r m fr fn i site callee args) 
       rw [no]
       rfl
 
-private theorem separated_of : ∀ {parts : List ComparedPart},
+/-- Parts any two of which are compatible are separated. -/
+theorem separated_of : ∀ {parts : List ComparedPart},
     (∀ a ∈ parts, ∀ b ∈ parts, a.compatible b = true) → ComparedPart.separated parts = true
   | [], _ => rfl
   | a :: rest, h => by
