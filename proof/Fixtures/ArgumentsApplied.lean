@@ -416,7 +416,7 @@ theorem resolved : PathsResolveByStep prog real := by
     h.opened, h.selfTail⟩
 
 theorem lawful : LawfulCells cells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c

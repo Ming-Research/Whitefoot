@@ -1,4 +1,5 @@
 import Whitefoot.Value
+import Whitefoot.Scalars
 import Whitefoot.Sparse
 import Whitefoot.Prelude.Maps
 import Whitefoot.Prelude.MapRows
@@ -937,6 +938,9 @@ import Whitefoot.ArgumentPaths
 import Whitefoot.ArgumentStatements
 import Whitefoot.Renaming
 import Whitefoot.CallStatements
+import Whitefoot.MatchProof
+import Whitefoot.CellTypes
+import Whitefoot.OpFit
 import Whitefoot.CallProof.ExecutionEnd
 import Whitefoot.CallProof.HostHistory
 import Whitefoot.CallProof.HostWrites
@@ -949,7 +953,6 @@ import Whitefoot.CallProof.Points
 import Whitefoot.CallProof.Reasons
 import Whitefoot.CallProof.Arms
 import Whitefoot.CallProof.ResultCounts
-import Whitefoot.CallProof.Handoff
 import Whitefoot.CallProof.Progress
 import Whitefoot.CallProof.Forwarding
 import Whitefoot.CallProof.Walks
@@ -1264,6 +1267,12 @@ import Whitefoot.TypeProof.ConstNames
 import Whitefoot.StuckOwners
 import Whitefoot.Attempts
 import Whitefoot.StopStatements
+import Whitefoot.RowStops
+import Whitefoot.RowPoints
+import Whitefoot.TypingWalk
+import Whitefoot.TypingStatements
+import Whitefoot.EventReads
+import Whitefoot.TypingProof
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.RowPart
@@ -1288,6 +1297,7 @@ import Whitefoot.OwnProofs.ExchangeEvents
 import Whitefoot.OwnProofs.PopEvents
 import Whitefoot.OwnProofs.UpdateEvents
 import Whitefoot.OwnProofs.LaterAccesses
+import Whitefoot.OwnProofs.ReadsTyped
 import Whitefoot.OwnProofs.LeftNode
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops

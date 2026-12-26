@@ -37,11 +37,11 @@ strand is stuck for a reason chapter 9's judgments exclude (`L6Stuck`). This
 is the form the first safety theorem (part L14) takes it in. -/
 def CallStepsProgress : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (tc : TypeCells T) (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (why : String),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r →
-    ValuesWellTyped c prog r env → TypeValuesExact r →
+    ValuesWellTyped tc c prog r env → TypeValuesExact tc r →
     ReturnsLeaveNoReleaseWork c env → DestinationsExist c env → ChildrenJoinedBeforeLeave c env →
     Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.stuck why) → ¬ L6Stuck why
 
@@ -239,9 +239,9 @@ its scrutinee's type by exactly one arm, given that the types' values are
 what part L3 says they are and that the labels are of the type's kind
 (`LabelsOfType`). -/
 def MatchSelectsExactlyOne : Prop :=
-  ∀ (T P : Type) [TypeSys T] (r : Realization T P) (t : T) (arms : List (List Label))
-    (hasElse : Bool) (v : Owned),
-    TypeValuesExact r → LabelsOfType t arms → err2Check t arms hasElse = none → TypeSys.values t v →
+  ∀ (T P : Type) [DecidableEq T] [TypeSys T] (tc : TypeCells T) (r : Realization T P) (t : T)
+    (arms : List (List Label)) (hasElse : Bool) (v : Owned),
+    TypeValuesExact tc r → LabelsOfType t arms → err2Check t arms hasElse = none → fitsTy tc t v = true →
     armsSelecting (r.variantOf t v) v.intValue arms hasElse = 1
 
 /-- ERR-3: the forwarding construct dispatches its operand's variant. Read by
