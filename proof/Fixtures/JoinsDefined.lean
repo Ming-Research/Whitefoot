@@ -1,5 +1,6 @@
 import Fixtures.FirstCaseCorners
 import Fixtures.DeclaredPlaces
+import Whitefoot.ConcurrencyProof.OwedJoins
 import Whitefoot.SourceSites
 
 /-!
@@ -22,30 +23,6 @@ it breaks would exclude.
 namespace JoinsDefined
 
 open Kernel FirstCaseCorners
-
-/-- The index a join site stands at in its block, its length at its end. -/
-def siteIndex (body : List Tree) (b : SPos) (ss : List Tree) (s : Nat) (x : String) : Nat :=
-  (siteKey ss (joinSiteOf body b ss s x)).getD ss.length
-
-/-- The binding statements' starting calls that a point still owes a join:
-those before it in its block and in each block around it whose join site lies
-past it. At a join point (phases 5 and 6) control stands at the site: those
-of the site joined before it are gone. -/
-def outstanding (body : List Tree) (pos : SPos) (phase : Nat) : List SPos :=
-  (enclosing pos ++ [pos]).flatMap fun q =>
-    let b := q.dropLast
-    let i := q.getLast?.getD 0
-    match blockAt body b with
-    | none => []
-    | some ss =>
-      let sites : List (Nat × Nat) := ss.zipIdx.filterMap fun (s, j) =>
-        (spawnBinding? s).map fun (x, _) => (j, siteIndex body b ss j x)
-      let here : Option Nat := if q == pos && (phase == 5 || phase == 6) then sites.lookup i else none
-      let owed := sites.filter fun (j, k) =>
-        match here with
-        | some at' => (j < at' && at' < k) || (phase == 5 && k == at' && i ≤ j)
-        | none => j < i && i < k
-      owed.map fun (j, _) => b ++ [j]
 
 private def sorted (xs : List String) : List String := (xs.toArray.qsort (· < ·)).toList
 
