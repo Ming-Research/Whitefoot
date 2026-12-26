@@ -16,6 +16,10 @@ executing. While it waits for a call, that statement is the call. So an access o
 `add` that `forward` called is covered once by the statement of `add` and once by
 `forward`'s call.
 
+The operand beside the present value of a cell in such a statement is told apart,
+as `OperandCovers` tells a member's (`CalleeOperandCovers`), where the cell is what
+one of the function's reference parameters leads to.
+
 A place of a callee's statement is read by the storage before the step that ran
 the statement's row (`Begun`), not by the storage at the member's launch, where
 the activation has no storage yet and an element the callee appends does not
@@ -125,14 +129,30 @@ def CalleeCovers (c : SiteCode) (m m' : Machine SourcePt) (y : StrandId) (f : Fr
   ∀ (i : Nat) (e : Event) (a : Access), m.trace.size ≤ i → m'.trace[i]? = some e → e.kind = .access a →
     m'.objectReleaseAt i = false → y <+: e.origin → calleeAccessCovered c m y f now a = true
 
+/-- Where strand `s` runs next the row of a statement of activation `f` that
+accumulates what the reference parameter `r` leads to, or keeps a result over it,
+each access that evaluates the operand beside that value is of storage of the
+activation or told of the statement and not of that referent. -/
+def CalleeOperandCovers (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∀ (q : SourcePt) (g : SourceFn) (r : String) (t atom : Tree) (st : Strand SourcePt) (h : Frame SourcePt)
+      (fs : List (Frame SourcePt)) (pi : PosInfo) (s' : Store) (evs : List RowEvent) (ctl : Control Held),
+    m.ownRow? y s f.act = some q → c.base.source.fn? q.fn = some g → r ∈ g.refParams →
+    (MemberCtx.body c.base.params c.base.source g r).stmt? q.pos = some t →
+    atom ∈ (MemberCtx.body c.base.params c.base.source g r).operandsAt q.pos t →
+    m.strand? s = some st → st.frames = h :: fs → posInfo g q.pos = some pi →
+    execRow st.reach (c.operandRow q h.act pi atom) m.store [] = .ok s' evs ctl →
+    OperandTold (MemberCtx.body c.base.params c.base.source g r)
+      (fun p z => Begun.stands { point := q, machine := m, strand := s } y f.act p = some z) m
+      (fun z => f.act.holds z = true) q.pos (RowEvent.accesses evs)
+
 /-- Frame `f` is of a function of the source that member `y` began, by its own
 call or through another function, and strand `s` runs under it. -/
 def Machine.CalledBy (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) : Prop :=
   f ∈ m.memberLine y s ∧ f.act ≠ (y, 0) ∧ f.point.inside = none
 
-/-- Each access of a step made under a function a member called is one the
-reading tells of the statement that function is executing, or of storage of its
-own. `run` says it of members overlapped and in order, `alone` of a member that
+/-- Each access of a step made under a function a member called, and each that
+evaluates an operand of a statement of it that accumulates, is one the reading
+tells of the statement that function is executing, or of storage of its own. `run` says it of members overlapped and in order, `alone` of a member that
 runs alone from its launch and of each member it lies in, as `StatementsCovered`
 does.
 
@@ -142,7 +162,7 @@ structure CalleeStatementsCovered (c : SiteCode) (env : Env) : Prop where
       (now : StrandId → Option Begun),
     FollowedRuns c env (Machine.beginning? y f.act) (fun _ => True) (Machine.start c) (fun _ => none) m now →
     ¬ Race m.trace → (y, k) ∈ m.members → m.CalledBy y s f → stepBy c env m s = some m' →
-    CalleeCovers c m m' y f ((m.beginning? y f.act s).or (now s))
+    CalleeCovers c m m' y f ((m.beginning? y f.act s).or (now s)) ∧ CalleeOperandCovers c m y s f
   alone : AfterRaceFree c env fun m => ∀ (y z : StrandId) (k j : MemberKey) (start : Machine SourcePt)
       (f : Frame SourcePt) (now : StrandId → Option Begun),
     MemberStart c env m y k start → (z, j) ∈ start.members → z <+: y →
@@ -150,7 +170,7 @@ structure CalleeStatementsCovered (c : SiteCode) (env : Env) : Prop where
     ∀ (n n' : Machine SourcePt) (at_ : StrandId → Option Begun),
       FollowedRuns c env.solo (Machine.beginning? z f.act) (· = y) start now n at_ →
       n.CalledBy z y f → stepBy c env.solo n y = some n' →
-      CalleeCovers c n n' z f ((n.beginning? z f.act y).or (at_ y))
+      CalleeCovers c n n' z f ((n.beginning? z f.act y).or (at_ y)) ∧ CalleeOperandCovers c n z y f
 
 /-! ## A test of one step -/
 
@@ -163,5 +183,36 @@ theorem calleeCovers_of_test {c : SiteCode} {m m' : Machine SourcePt} {y : Stran
     {now : Option Begun} (h : calleeCoversTest c m m' y f now = true) : CalleeCovers c m m' y f now :=
   fun _ _ a from_ there kind program inside =>
     List.all_eq_true.mp h a (mem_stepAccesses from_ there kind program inside)
+
+/-- Whether the operands of the statement of activation `f` whose row strand `s`
+runs next are as `CalleeOperandCovers` asks. -/
+def calleeOperandCoversTest (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) : Bool :=
+  match m.ownRow? y s f.act, m.strand? s with
+  | some q, some st =>
+    match c.base.source.fn? q.fn, st.frames with
+    | some g, h :: _ =>
+      g.refParams.all fun r =>
+        let x := MemberCtx.body c.base.params c.base.source g r
+        match x.stmt? q.pos, posInfo g q.pos with
+        | some t, some pi =>
+          (x.operandsAt q.pos t).all fun atom =>
+            match execRow st.reach (c.operandRow q h.act pi atom) m.store [] with
+            | .ok _ evs _ =>
+              operandToldTest x (Begun.stands { point := q, machine := m, strand := s } y f.act) m f.act.holds q.pos
+                (RowEvent.accesses evs)
+            | .stuck _ => true
+        | _, _ => true
+    | _, _ => true
+  | _, _ => true
+
+theorem calleeOperandCovers_of_test {c : SiteCode} {m : Machine SourcePt} {y s : StrandId} {f : Frame SourcePt}
+    (h : calleeOperandCoversTest c m y s f = true) : CalleeOperandCovers c m y s f := by
+  intro q g r t atom st top fs pi s' evs ctl own fn param stmt among strand frames info row
+  simp only [calleeOperandCoversTest, own, strand, fn, frames] at h
+  have one := List.all_eq_true.mp h r param
+  simp only [stmt, info] at one
+  have one := List.all_eq_true.mp one atom among
+  simp only [row] at one
+  exact operandTold_of_test one
 
 end Kernel

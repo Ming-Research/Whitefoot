@@ -606,6 +606,29 @@ def atomHolds (i : Nat) (σ : HeldState) (p : SPos) (a : Tree) : Option CellValu
 def touched (i : Nat) (σ : HeldState) (names : List String) : Bool :=
   names.any fun x => c.cells[i]? == some x || σ.held x != .clean
 
+/-- An expression that is a row with an accumulation identity over the present
+value of a cell and an operand that names nothing of the cell: the atom that
+reads the value, whether it comes first, and the operand. -/
+structure RowOver where
+  row : String
+  how : CellBy
+  left : Bool
+  value : Tree
+  operand : Tree
+
+/-- The row over the present value of cell `i` that an expression is, if it is
+one, where the temporaries hold `σ`. -/
+def rowOver? (i : Nat) (σ : HeldState) (p : SPos) (e : Tree) : Option RowOver :=
+  (binaryRow? c.prm c.src e).bind fun (row, a, b) =>
+    match OpFamily.ofSpelling? row, c.cellType i with
+    | some (.op o), some t =>
+      let over := fun (value operand : Tree) => c.atomHolds i σ p value == some .old && !c.touched i σ (c.namedIn p operand)
+      if (CellBy.op o t).family?.isNone then none
+      else if over a b then some { row, how := .op o t, left := true, value := a, operand := b }
+      else if over b a then some { row, how := .op o t, left := false, value := b, operand := a }
+      else none
+    | _, _ => none
+
 /-- What the value of an expression is of cell `i`, where the temporaries hold
 `σ`: clean where it names nothing of the cell, what a whole place holds, or the
 result of a row with an accumulation identity over the present value and an
@@ -616,27 +639,19 @@ def valueAt (i : Nat) (σ : HeldState) (p : SPos) (e : Tree) : Option CellValue 
   else
     match e.kids with
     | [.node "atom" ks] => c.atomHolds i σ p (.node "atom" ks)
-    | _ =>
-      (binaryRow? c.prm c.src e).bind fun (row, a, b) =>
-        match OpFamily.ofSpelling? row, c.cellType i with
-        | some (.op o), some t =>
-          if (CellBy.op o t).family?.isSome &&
-              ((c.atomHolds i σ p a == some .old && !c.touched i σ (c.namedIn p b)) ||
-                (c.atomHolds i σ p b == some .old && !c.touched i σ (c.namedIn p a))) then
-            some (.result (.op o t))
-          else none
-        | _, _ => none
+    | _ => (c.rowOver? i σ p e).map fun over => .result over.how
 
 /-- The whole place a statement gives the value of an expression, an assignment
 its target and a `let` its binding, and the expression. -/
 def assigned? (p : SPos) (n : Tree) : Option (SRoot × Tree) :=
   match n with
-  | .node "set_stmt" (_ :: t :: rest) => (rest.find? (·.prod == "expr")).bind fun e => (c.wholeAt p t).map (·, e)
-  | _ =>
-    let value := (n.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr")
-    match declaredBy c.f p, value with
-    | [r], some e => some (.binding r, e)
-    | _, _ => none
+  | .node "set_stmt" (.leaf _ :: t :: rest) =>
+    (rest.find? (·.prod == "expr")).bind fun e => (c.wholeAt p t).map (·, e)
+  | .node "let_stmt" [.leaf _, .leaf _, .leaf _, .node "ordinary_let_rhs" [e, .leaf _]] =>
+    match declaredBy c.f p with
+    | [r] => if e.prod == "expr" then some (.binding r, e) else none
+    | _ => none
+  | _ => none
 
 /-- Whether a statement writes cell `i`, itself or by a call. -/
 def writesCell (i : Nat) (p : SPos) : Bool :=
@@ -809,6 +824,13 @@ def accumulatesCell (p : SPos) (n : Tree) (i : Nat) : Option Accumulation :=
 /-- What a statement does with the value of each of the cells. -/
 def accumulates (p : SPos) (n : Tree) : List Accumulation :=
   (List.range c.cells.length).filterMap (c.accumulatesCell p n)
+
+/-- The operands beside the present value of a cell in the statements that
+accumulate it or keep a result over it. -/
+def operandsAt (p : SPos) (n : Tree) : List Tree :=
+  (List.range c.cells.length).filterMap fun i =>
+    (c.accumulatesCell p n i).bind fun _ => (c.stateAt i p).bind fun σ =>
+      (c.assigned? p n).bind fun (_, e) => (c.rowOver? i σ p e).map (·.operand)
 
 /-- Whether a statement uses what a temporary holds of cell `i` otherwise than
 [PAR-4] lets it: it names one, and neither accumulates the cell by its value nor

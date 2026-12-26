@@ -7,7 +7,9 @@ Programs whose members call functions run in order, with every site taken, and
 with each member alone from its launch. At every step, for every activation a
 member's call began that stands, the called functions of a called one among them,
 each access is of storage of that activation or covered by one told of the
-statement it executes (`calleeCoversTest`, which proves `CalleeCovers`).
+statement it executes (`calleeCoversTest`, which proves `CalleeCovers`), and what
+evaluates the operand of an accumulating statement touches no cell
+(`calleeOperandCoversTest`).
 
 The controls read the places at another moment. A function that computes the
 subscript of the element it writes is not covered where places are read at the
@@ -77,8 +79,10 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
       | .launch => { b with machine := (l.lookup y).getD b.machine }
     let accs := stepAccesses m m' y
     let bad := accs.filter fun a => !calleeAccessCovered c m y f now a
+    let operand := if calleeOperandCoversTest c m y s f then [] else
+      [s!"member {y}, activation {f.act}: an operand touches what the statement accumulates or storage told of nothing"]
     found ++ {
-      wrong := bad.map fun a => s!"member {y}, activation {f.act} at {reprStr (now.map fun b =>
+      wrong := operand ++ bad.map fun a => s!"member {y}, activation {f.act} at {reprStr (now.map fun b =>
         (b.point.fn, b.point.pos, b.point.phase))}: {if a.writes then "write" else "read"} of {reprStr a.place}"
       outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length }
 

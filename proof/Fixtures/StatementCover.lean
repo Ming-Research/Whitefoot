@@ -7,7 +7,8 @@ Accepted programs run in order, with every site taken, and with each member
 alone from its launch. At every step, each access made for a member is of its
 own storage or told of the statement the member executes
 (`statementCoversTest`, which proves `StatementCovers` for the places `stands`
-gives), and an access of a cell its site's members accumulate, or of its copy,
+gives), what evaluates the operand of an accumulating statement touches no cell
+(`operandCoversTest`), and an access of a cell its site's members accumulate, or of its copy,
 is of a statement that accumulates that cell. Some accesses come after the
 statement's own row: the release of the value an assignment displaced, and what
 a function the statement calls reads and writes.
@@ -93,7 +94,8 @@ structure Found where
   laterAll : Nat := 0
 
 instance : Append Found where
-  append a b := ⟨a.wrong ++ b.wrong, a.touches ++ b.touches, a.rows + b.rows, a.later + b.later, a.laterAll + b.laterAll⟩
+  append a b :=
+    ⟨a.wrong ++ b.wrong, a.touches ++ b.touches, a.rows + b.rows, a.later + b.later, a.laterAll + b.laterAll⟩
 
 /-- The statement of each member that each strand executes. -/
 abbrev Table := List (StrandId × List (StrandId × SourcePt))
@@ -112,9 +114,13 @@ def judge (c : SiteCode) (forced : List String) (t : Table) (m m' : Machine Sour
     let accs := stepAccesses m m' y
     let outside := (accs.filter fun a => !ownRootB y (m.standsFor a.place).root).length
     let own := (m.ownRow? y s).isSome
-    let bad := accs.filter fun a => !accessCoveredTest c (stands m y s pt) m y k pt a
+    let bad := accs.filter fun a => !accessCoveredTest c (stands m y s pt) m y s k pt a
+    let operand := if operandCoversTest c (stands m y s pt) m y s then [] else
+      [s!"member {y} at {reprStr (pt.map (·.pos))}: an operand touches a cell or storage told of nothing"]
     found ++ {
-      wrong := bad.map fun a => s!"member {y} at {reprStr (pt.map fun q => (q.pos, q.phase))}: {if a.writes then "write" else "read"} of {reprStr a.place}"
+      wrong := operand ++ bad.map fun a =>
+        let what := if a.writes then "write" else "read"
+        s!"member {y} at {reprStr (pt.map fun q => (q.pos, q.phase))}: {what} of {reprStr a.place}"
       touches := otherTouches c forced m m' y pt
       rows := if own then outside else 0
       later := if own then 0 else outside

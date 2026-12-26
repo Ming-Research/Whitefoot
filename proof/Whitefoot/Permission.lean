@@ -86,6 +86,17 @@ def Use.cell? : Use → Option Nat
   | .callWrite c _ _ => some c
   | _ => none
 
+/-- Whether an access is a write of a cell that a called function makes. -/
+def Use.byCall : Use → Bool
+  | .callWrite _ _ _ => true
+  | _ => false
+
+theorem Use.byCall_some {u : Use} {i : Nat} (call : u.byCall = true) (cell : u.cell? = some i) :
+    ∃ g x, u = .callWrite i g x := by
+  cases u <;> cases call
+  cases cell
+  exact ⟨_, _, rfl⟩
+
 -- spec PAR-4 1f1578d67fbb5441
 /-- What a callee's body does with the referent of a reference parameter,
 read with that referent in place of the cell's root: an operation

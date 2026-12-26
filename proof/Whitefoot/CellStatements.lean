@@ -345,16 +345,18 @@ structure CellsApart (x : MemberCtx) (den : SitePlace → Place → Prop) (place
 
 theorem SiteCode.tells_accesses {c : SiteCode} {x : MemberCtx} {pt : SourcePt} {a : FootAccess SitePlace}
     (h : a ∈ c.tells x pt) : ∃ p ∈ x.member.positions x.f, a ∈ x.statementAccesses p ∧
-      (p = pt.pos ∨ ∃ s, c.launching? pt = some s ∧ s.regions.any (·.isPrefixOf p) = true) := by
+      ((c.launching? pt = none ∧ p = pt.pos) ∨
+        ∃ s, c.launching? pt = some s ∧ s.regions.any (·.isPrefixOf p) = true) := by
   unfold SiteCode.tells at h
   split at h
   · rename_i s launching
     obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp h
     obtain ⟨at_, within⟩ := List.mem_filter.mp hp
     exact ⟨p, at_, ha, .inr ⟨s, launching, within⟩⟩
-  · split at h
+  · rename_i none_
+    split at h
     · rename_i at_
-      exact ⟨pt.pos, by simpa using at_, h, .inl rfl⟩
+      exact ⟨pt.pos, by simpa using at_, h, .inl ⟨none_, rfl⟩⟩
     · exact absurd h List.not_mem_nil
 
 theorem Place.covers_overlaps {x y z : Place} (cover : x.covers y = true) (touch : y.overlaps z = true) :
@@ -372,13 +374,15 @@ theorem Place.covers_overlaps {x y z : Place} (cover : x.covers y = true) (touch
     · exact .inr ⟨same, b⟩
 
 /-- Where a step's accesses are told of its statement, one that touches a listed
-cell of the member's site, or a copy of it, is of a statement that accumulates
-the cell, keeps its value in a temporary or passes it to a call that writes it: the one at the point, or, in the step that launches a site inside the
-member or joins it, one of that site's. -/
+cell of the member's site, or a copy of it, is the first row of a statement that
+accumulates the cell or keeps its value in a temporary, or launches a site inside
+the member or joins it, one of whose statements does; or it is of a statement that
+passes the cell to a call that writes it. -/
 theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     (site : s ∈ sitesOf base.params base.source) {f : SourceFn} (fn : base.source.fn? s.fn = some f)
-    {m : SoloMember} (member : m ∈ s.solo) {den : Denotes SitePlace} {u u' : Machine SourcePt} {y : StrandId}
-    {k : MemberKey} {pt : Option SourcePt} (covers : StatementCovers (siteCodeOf base) den u u' y k pt)
+    {m : SoloMember} (member : m ∈ s.solo) {den : Denotes SitePlace} {u u' : Machine SourcePt}
+    {y v : StrandId} {k : MemberKey} {pt : Option SourcePt}
+    (covers : StatementCovers (siteCodeOf base) den u u' y v k pt)
     (reading : (siteCodeOf base).ctxOf? u y = some (s.ctx base.params base.source f m)) {places : List Place}
     (length : places.length = (s.cells base.params base.source).length)
     (apart : CellsApart (s.ctx base.params base.source f m) (den k.origin k.site k.index) places)
@@ -387,11 +391,13 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     (kind : e.kind = .access a) (program : u'.objectReleaseAt j = false) (inside : y <+: e.origin)
     (touch : (u.standsFor a.place).overlaps c = true) :
     ∃ q p t l n, pt = some q ∧ (s.ctx base.params base.source f m).stmt? p = some t ∧
-      ((∃ w ∈ (s.ctx base.params base.source f m).accumulates p t, w.cell = n) ∨
+      ((u.atStatement y v = true ∧ (siteCodeOf base).touches f q = true ∧
+          ∃ w ∈ (s.ctx base.params base.source f m).accumulates p t, w.cell = n) ∨
         ∃ a ∈ (s.ctx base.params base.source f m).statementAccesses p, ∃ g z, a.use = .callWrite n g z) ∧
       places[n]? = some l ∧
       l.covers (u.standsFor a.place) = true ∧
-      (p = q.pos ∨ ∃ s', (siteCodeOf base).launching? q = some s' ∧ s'.regions.any (·.isPrefixOf p) = true) := by
+      (((siteCodeOf base).launching? q = none ∧ p = q.pos) ∨
+        ∃ s', (siteCodeOf base).launching? q = some s' ∧ s'.regions.any (·.isPrefixOf p) = true) := by
   have listed : i < places.length := (List.getElem?_eq_some_iff.mp cell).1
   have mem : c ∈ places := List.mem_of_getElem? cell
   have root : (u.standsFor a.place).root = c.root := by
@@ -399,7 +405,7 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     rcases touch with h | h
     · exact h.1.symm
     · exact h.1
-  rcases covers j e a new there kind program inside with own | ⟨_, x, q, ctx, at_, told, htold, notOwn, _, place⟩
+  rcases covers j e a new there kind program inside with own | ⟨_, x, q, ctx, at_, told, htold, when_, notOwn, _, place⟩
   · rw [root] at own
     exact absurd own (outside c mem)
   · cases reading.symm.trans ctx
@@ -418,7 +424,13 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
           rw [← length]
           exact (List.getElem?_eq_some_iff.mp here).1
         obtain ⟨t, stmt, made⟩ := sitesOf_cellStatement site fn member below position told' use
-        exact ⟨q, p, t, z, n, at_, stmt, made.imp id fun ⟨g, y, call⟩ => ⟨told, told', g, y, call⟩, here, cover, where_⟩
+        refine ⟨q, p, t, z, n, at_, stmt, ?_, here, cover, where_⟩
+        rcases when_ with none_ | call | now
+        · rw [use] at none_
+          cases none_
+        · obtain ⟨g, y, call⟩ := Use.byCall_some call use
+          exact .inr ⟨told, told', g, y, call⟩
+        · exact made.imp (fun of => ⟨now.1, now.2, of⟩) fun ⟨g, y, call⟩ => ⟨told, told', g, y, call⟩
 
 #print axioms siteCode_touchesAccumulate
 
