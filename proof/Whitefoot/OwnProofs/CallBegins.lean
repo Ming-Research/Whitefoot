@@ -373,7 +373,8 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
     | binding a x =>
       rw [eq] at near
       have lt := lower caller List.mem_cons_self
-      exact ⟨⟨near.1.trans lt.1, Nat.lt_of_le_of_lt near.2 lt.2⟩, caller, List.mem_cons_self, near.1, near.2⟩
+      have le := ExitFacts.accessible.le near
+      exact ⟨⟨near.1.trans lt.1, Nat.lt_of_le_of_lt le lt.2⟩, caller, List.mem_cons_self, near.1, le⟩
     | state ob =>
       rw [eq] at state
       exact ⟨⟨state, opened ob state⟩, opened ob state⟩

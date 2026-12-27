@@ -75,7 +75,8 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
   obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
-  have running := (Realized.run_running (R := w.realized src env start received) (m := n) (s := s) (st := stₙ) (f := k)).mpr
+  have running := (Realized.run_running (R := w.realized src env start received)
+    (m := n) (s := s) (st := under) (f := k)).mpr
     ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
     returns.running frames waits
