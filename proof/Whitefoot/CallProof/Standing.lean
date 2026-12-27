@@ -225,6 +225,40 @@ theorem begun_back (run : RunTo c env ms (p + 1)) {a b : ActId} (h : BegunFrom c
       (frame_allocated begins.running.1 (List.mem_of_find?_eq_some begins.running.2.2.1)
         (mem_framed.mpr ⟨g, by rw [frames]; exact List.mem_cons_self, rfl⟩)))) begins less
 
+/-- Frames cannot reappear once their activation has been allocated. -/
+theorem framed_back (run : RunTo c env ms (p + 1)) {y : Strand P} (hy : y ∈ (ms (p + 1)).strands)
+    (ha : act ∈ framed y) (al : FrameStep.Allocated (ms p) act) :
+    ∃ z ∈ (ms p).strands, act ∈ framed z := by
+  apply Classical.byContradiction
+  intro was
+  have reach := run.started (Nat.le_succ p)
+  obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
+  have w := FrameReach.struct_reaches reach
+  rcases FrameReach.taken w.inv w.nd w.org step with ⟨same, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
+  · rw [same] at hy
+    exact was ⟨y, hy, ha⟩
+  · rcases moved.strands y hy with eq | ⟨old, _⟩ | born
+    · exact turn_new moved.turn (eq ▸ ha) (fun mem => was ⟨x, List.mem_of_find?_eq_some look, mem⟩) al
+    · exact was ⟨y, old, ha⟩
+    · have bn := FrameReach.Struct.moved_born moved y born
+      unfold framed at ha
+      rw [bn.keys] at ha
+      rw [List.mem_singleton.mp ha] at al
+      exact bn.fresh al.2
+
+theorem frame_between (run : RunTo c env ms p) {e i q : Nat} (lo : e ≤ i) (hi : i ≤ q) (upto : q ≤ p)
+    (first : (ms e).hasFrame act) (last : (ms q).hasFrame act) : (ms i).hasFrame act := by
+  obtain ⟨x, hx, f, hf, eq⟩ := first
+  induction hi with
+  | refl => exact last
+  | @step q le ih =>
+    have start := run.started (show e ≤ p by omega)
+    have al := allocated_along start (run.reaches (show e ≤ q by omega) (by omega))
+      (frame_allocated start hx (mem_framed.mpr ⟨f, hf, eq⟩))
+    obtain ⟨y, hy, h, hh, same⟩ := last
+    obtain ⟨z, hz, mem⟩ := framed_back (run.before upto) hy (mem_framed.mpr ⟨h, hh, same⟩) al
+    exact ih (by omega) ⟨z, hz, mem_framed.mp mem⟩
+
 /-- An activation with a number, in use after a step, was in use before it. -/
 theorem used_back (run : RunTo c env ms (p + 1)) (used : InUse c env ms (p + 1) act)
     (al : FrameStep.Allocated (ms p) act) : InUse c env ms p act := by
@@ -240,21 +274,7 @@ theorem used_back (run : RunTo c env ms (p + 1)) (used : InUse c env ms (p + 1) 
   · generalize last : h.act = b at from_ ha was
     cases from_ with
     | self =>
-      -- A frame of an activation the step gave no number was there before.
-      exfalso
-      obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
-      have w := FrameReach.struct_reaches reach
-      rcases FrameReach.taken w.inv w.nd w.org step with ⟨same, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
-      · rw [same] at hy
-        exact was ⟨y, hy, ha⟩
-      · rcases moved.strands y hy with eq | ⟨old, _⟩ | born
-        · exact turn_new moved.turn (eq ▸ ha) (fun mem => was ⟨x, List.mem_of_find?_eq_some look, mem⟩) al
-        · exact was ⟨y, old, ha⟩
-        · have bn := FrameReach.Struct.moved_born moved y born
-          unfold framed at ha
-          rw [bn.keys] at ha
-          rw [List.mem_singleton.mp ha] at al
-          exact bn.fresh al.2
+      exact (was (framed_back run hy ha al)).elim
     | @step j s st g _ before begins lt =>
       by_cases eq : j = p
       · subst eq
@@ -269,19 +289,7 @@ theorem used_back (run : RunTo c env ms (p + 1)) (used : InUse c env ms (p + 1) 
           obtain ⟨z, hz, f, hf, e⟩ := begins.begun
           exact allocated_along (run.started (Nat.le_succ_of_le less)) (run.reaches less (Nat.le_succ _))
             (frame_allocated (run.started (Nat.le_succ_of_le less)) hz (mem_framed.mpr ⟨f, hf, e⟩))
-        obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
-        have w := FrameReach.struct_reaches reach
-        rcases FrameReach.taken w.inv w.nd w.org step with ⟨same, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
-        · rw [same] at hy
-          exact was ⟨y, hy, ha⟩
-        · rcases moved.strands y hy with eq | ⟨old, _⟩ | born
-          · exact turn_new moved.turn (eq ▸ ha) (fun mem => was ⟨x, List.mem_of_find?_eq_some look, mem⟩) al'
-          · exact was ⟨y, old, ha⟩
-          · have bn := FrameReach.Struct.moved_born moved y born
-            unfold framed at ha
-            rw [bn.keys] at ha
-            rw [List.mem_singleton.mp ha] at al'
-            exact bn.fresh al'.2
+        exact was (framed_back run hy ha al')
 
 /-! ## The strand of each activation -/
 

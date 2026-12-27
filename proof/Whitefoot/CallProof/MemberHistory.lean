@@ -36,7 +36,7 @@ theorem TraceCut.before_other {before : Array Event} {last : StrandId}
   have inside := StrandTrace.inside old.seen
   have atLeast := now.fresh
   have early := cut.earlier (old.endpoint run (Nat.lt_trans less lt)) (now.endpoint run lt) one two
-    (by omega) ne
+    (Nat.lt_of_lt_of_le inside (Nat.le_trans h atLeast)) ne
   have limit := StrandTrace.inside early
   have pre := prefix_of_reaches (run.started (show j ≤ p by omega))
     (run.reaches (show j ≤ p by omega) (Nat.le_refl _))
@@ -108,7 +108,8 @@ theorem MemberInputs.outside (I : MemberInputs c env r J view ms p)
   have path := run.before (Nat.le_of_lt bound)
   obtain ⟨j, st, g, members, cells, next, L⟩ := member_launched path my tk
   obtain ⟨j', st', g', members', cells', next', R⟩ := member_launched path mv tl
-  obtain ⟨rfl, rfl, rfl⟩ := launched_together path R L origin site
+  obtain ⟨sameTime, sameStrand, sameFrame⟩ := launched_together path R L origin site
+  subst j' st' g'
   obtain ⟨_, _, _, _, _, _, row⟩ := L.site
   obtain ⟨_, _, _, _, _, _, row'⟩ := R.site
   rw [row] at row'
@@ -117,7 +118,7 @@ theorem MemberInputs.outside (I : MemberInputs c env r J view ms p)
     intro same
     rw [same] at vz
     have len : v.length = y.length := by rw [L.id, R.id]; simp
-    exact diff (Lineage.equal (Lineage.shorter vz ys len.le) len.ge)
+    exact diff (Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm))
   have free := cut.before_other run lt less made prior distinct (Nat.le_of_lt L.begins.lt)
   have early := Nat.lt_trans L.begins.lt less
   have left := L.within (Nat.lt_trans early lt)
@@ -165,9 +166,11 @@ theorem EarlierWrites.fresh_or_listed
     {j st g members cells next y k} (L : MemberLaunch c env ms p j st g members cells next y k)
     (free : ¬ Race (ms j).trace) :
     FreshIn ms j t n y a ∨ ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
-  apply or_iff_not_imp_left.mpr
-  intro old
-  obtain ⟨u, m, z, w, d, after, pre, made, write, named, under, covers⟩ := not_not.mp old
+  by_cases old : FreshIn ms j t n y a
+  · exact .inl old
+  right
+  unfold FreshIn at old
+  obtain ⟨u, m, z, w, d, after, pre, made, write, named, under, covers⟩ := Classical.byContradiction old
   exact ((history u m pre z w d made write named).2 _ _ _ _ _ _ _ _ L after free under).below_write write covers
 
 /-- Induction for mixed launches. The remaining call step is local to a
