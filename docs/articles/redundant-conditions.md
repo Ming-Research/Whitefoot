@@ -1,4 +1,4 @@
-# A test the compiler can decide is an error
+# Why Whitefoot rejects conditions it can already decide
 
 An agent adds a bounds check before reading a byte. That check belongs in
 the function when the index could be out of range. Give the function a
@@ -50,8 +50,9 @@ example.wf:4:6: error[OP-5]: RedundantCondition
   marker:      ^^^^^^^^^^
   residual: i < b^.len
   decided: True
-  facts: ["Positive: i < b^.len", "i - b^.len <= -1_i64"]
-  mechanical_fix: the condition always holds here: delete the test and its else branch, keep the then branch's statements and delivery in place, and delete any statement that leaves unreachable; it is decided by Positive: i < b^.len; i - b^.len <= -1_i64
+  disposition: redundant
+  facts: ["i < b^.len"]
+  mechanical_fix: `i < b^.len` always holds here: delete the test and its else branch and keep the then branch's statements in place; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`; then delete the statements this leaves unreachable: `return None<u8>();`
 ```
 
 The `requires` clause supplies `i < b^.len` as a fact at function entry.
@@ -73,9 +74,10 @@ fn main() -> status: std::process::ExitStatus pure {
 
 The repaired program passes. Its interface still returns `Option<u8>`.
 
-A condition the compiler decides is false gets the corresponding repair:
-delete the test and its `then` branch, or the whole `if` when it has no
-`else`. [Conformance case for a false condition](../../tests/conformance/cases/op5-neg-redundant-refuted.wf)
+For a comparison it decides is false, the compiler gives the corresponding
+repair. Drop the test and the `then` branch, and keep the `else` body if
+there is one. If computing the condition calls a function, the repair
+must preserve that call. [Conformance case for a false condition](../../tests/conformance/cases/op5-neg-redundant-refuted.wf)
 
 ## 2. Why an error and not a warning
 
@@ -85,15 +87,14 @@ after the contract has ruled it out. The rule also leaves each proof with the
 same facts after the test goes away, since the selected edge only establishes
 what the compiler can already derive there.
 
-The same rule of economy applies to written proofs. Whitefoot rejects
-certificate steps when their target already follows from the facts used to
-decide redundancy.
-
 The specification fixes the reasoning the compiler uses to decide
 redundancy. It calls this the *basis*. The basis uses facts in scope and
 the ranges of their types. The verdict follows from those rules on every
 machine, regardless of elapsed time. The specification also keeps this
 judgment independent of improvements to the reasoning used for other proofs.
+
+Whitefoot uses the same basis for written proofs. It rejects a certificate
+with steps when the basis can already prove the certificate's target.
 
 ## 3. What this is for when an agent writes the code
 
@@ -109,9 +110,9 @@ OP-5 allows a condition whose outcome the basis leaves open. That includes
 tests with two possible outcomes and tests whose outcome follows from facts
 or reasoning outside that judgment.
 
-A call tells the caller only what the callee's contract states. `echo`
-returns its argument, but it promises nothing about it, so testing the result
-is admitted:
+The checker learns facts about a call's result from the function's interface.
+`echo` returns its argument and declares no postcondition relating the two.
+The caller's test of the result is admitted.
 
 ```whitefoot
 fn echo(x: u64) -> r: u64 pure {
@@ -131,8 +132,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
-Where paths meet, a fact survives only if every path brings it. Here the path
-through the outer `if` knows that `x < 8_u64` and the other one does not:
+The path through the outer `if` that reaches the second test has established
+`x < 8_u64`. The path that skips the outer body can reach the same test with
+any `x`, so the test is admitted.
 
 ```whitefoot
 fn choose(x: u64, flag: Bool) -> r: u64 pure {
@@ -152,14 +154,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
-Three more cases, each in the conformance suite:
+The conformance suite covers three more cases.
 
-- A [flag that a loop sets](../../tests/conformance/cases/op5-pos-redundant-loop-carried-flag.wf)
-  is false on entry but not on every iteration, so the test of it at the top
-  of the body is admitted.
-- A [generic body](../../tests/conformance/cases/op5-pos-redundant-generic-instance.wf)
-  is judged once, for its parameters in general. A test that one instance
-  would decide stays, because other instances need it.
+- A flag starts false and the loop can set it to true, so a test at the top
+  of the body is admitted. [Conformance case for a loop flag](../../tests/conformance/cases/op5-pos-redundant-loop-carried-flag.wf)
+- A generic body is judged once using its written parameter bounds. A test
+  can stay even when one concrete instance always takes the same branch.
+  [Conformance case for a generic function](../../tests/conformance/cases/op5-pos-redundant-generic-instance.wf)
 - The basis leaves some always-true conditions open. For example, a write
   to index `2` leaves index `1` alone, but the basis leaves the test open
   when the written index comes from a named constant whose definition it
