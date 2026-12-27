@@ -419,8 +419,8 @@ point. A row that calls, calls the host or joins a started call stands where the
 code goes on by a call's return (`EntryCalls.row_passes`), of which this is not
 to speak. -/
 theorem edgesReachArrivals : EdgesReachArrivals := by
-  intro covered formed typed ways references writes expressions others started parts steps R w permits src env start
-    received h free m prior so s f ready arrives p last _ nocall
+  intro covered formed typed ways references referents alike writes expressions others started parts steps R w permits
+    src env start received h free m prior so s f ready arrives p last _ nocall
   have ex := so.execution
   obtain ⟨made, earlier, g, left, here⟩ := last_left ex last
   subst here
@@ -445,8 +445,8 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     left
   have soMade := soFar_before so left.1
   have describedMade := so.before _ left.1
-  have stepsMade := steps covered formed typed ways references writes expressions others R w permits src env start
-    received h free made earlier soMade
+  have stepsMade := steps covered formed typed ways references referents alike writes expressions others R w permits
+    src env start received h free made earlier soMade
   have stepC : stepBy (R.code src) env made s = some n1 :=
     (stepAt_started (R.started src start received) env made (.strand s)).symm.trans step
   have callRow : CallRow R src prior s f.readAct made earlier g strand store events ctl :=
@@ -581,8 +581,8 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
         unfold Strand.goesOn
         rw [modeM, framesM]
         rfl
-      have stepsZ := steps covered formed typed ways references writes expressions others R w permits src env start
-        received h free z rest (soFar_before so (List.suffix_refl _))
+      have stepsZ := steps covered formed typed ways references referents alike writes expressions others R w permits
+        src env start received h free z rest (soFar_before so (List.suffix_refl _))
       obtain ⟨inputs, _, edge⟩ := stepsZ.enters (so.before _ (List.suffix_refl _)) s g stz callers o hd seen next foundZ
         pendZ modeZ framesZ m stm f
         ((stepAt_started (R.started src start received) env z (.strand s)).symm.trans stepZ) foundM goesOn

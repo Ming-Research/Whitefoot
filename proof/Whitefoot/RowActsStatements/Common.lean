@@ -68,14 +68,20 @@ def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
       referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
 
 /-- The state and the acts still to come on the edge have the place in use. A
-place reached through no reference has its root in the state, and a place with
-steps is one that a later act goes to, or to a part of it. Without the first,
-a name whose binding has left the state, as at the end of an edge that leaves
-its block, would have to be found there. Without the second, so would a
-payload of a value that an act has replaced by one of another variant. -/
+place reached through no reference has its root in the state, a place with
+steps is one that a later act goes to, or to a part of it, and where the code
+does not know the root, every way to the point gives the reference a place.
+Without the first, a name whose binding has left the state, as at the end of an
+edge that leaves its block, would have to be found there. Without the second, so
+would a payload of a value that an act has replaced by one of another variant.
+Without the third, so would the referent of a reference that one arm of a
+conditional put to a binding of its own, whose targets the state has of the other
+arm alone (`copiedUnknown` in `Fixtures/SelectedReferences.lean`). Each act through
+a reference asks the third where it is formed. -/
 def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :=
   (q.through = none → ∀ r, q.root = some r → (st.rootVer r).isSome = true) ∧
-    (q.path = [] ∨ ∃ act ∈ later, ∃ p ∈ q.paths, ∃ more, act.place? = some ⟨p.base, p.path ++ more⟩)
+    (q.path = [] ∨ ∃ act ∈ later, ∃ p ∈ q.paths, ∃ more, act.place? = some ⟨p.base, p.path ++ more⟩) ∧
+      (q.root = none → ∀ ref, q.through = some ref → st.placesKnown ref = true)
 
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
 the edges: the statement's own trees and the reads of the point; the trees

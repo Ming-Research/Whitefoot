@@ -39,12 +39,12 @@ theorem refusesB_sound {σ : StateSetting} {st : State σ} {v : SValuation} {s :
   obtain ⟨h, content⟩ := Option.isSome_iff_exists.1 content
   obtain ⟨ty, type⟩ := Option.isSome_iff_exists.1 type
   obtain ⟨t, type, referent⟩ := Option.bind_eq_some_iff.1 type
-  obtain ⟨target, one, leads⟩ := holds (List.isEmpty_iff.1 none_) h t ty content type referent
+  obtain ⟨⟨target, one, leads⟩, kept⟩ := holds (List.isEmpty_iff.1 none_) h t ty content type referent
   have yes : resolvesB st v s ref = true := by
     unfold resolvesB
     rw [content, type, Option.bind_some, referent, one]
-    show (_ || targetAt σ st v s target h ty) = true
-    rw [leads, Bool.or_true]
+    show (_ || (targetAt σ st v s target h ty && decide (InputsKept st target.cond))) = true
+    rw [leads, decide_eq_true (kept target one), Bool.and_true, Bool.or_true]
   rw [yes] at no
   cases no
 
