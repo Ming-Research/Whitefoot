@@ -94,6 +94,16 @@ def literalRead (sp : SourceStateParams σ) (t : Tok) : Bool :=
   | .ok v => (sp.litTy v).all fun ty => σ.typed v ty
   | .error _ => true
 
+/-- Whether an expression that calls a source function writes one argument for
+each parameter. -/
+def argumentsRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .function name => (src.fn? name).all fun g => (callArgs ck).length == g.params.length
+    | _ => true
+  | _ => true
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -108,6 +118,8 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   noSeparation : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.find? (·.prod == "apart_clause")).isNone) = true
   noCarried : (src.decls.all fun d => (d.kids.filter (·.prod == "type_invariant")).isEmpty) = true
+  arguments : (src.fns.all fun f => (statementsOf f).all fun x =>
+    (rowExprs x.2.stmt).all (argumentsRead prm src)) = true
 
 /-- What the kernel decides, and what holds of a reading at every state,
 value and type, make a reading that is true of a source without invariants and
@@ -226,6 +238,16 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [constants x] at h
     exact absurd h (by simp)
   counts := counts
+  arguments := by
+    intro f hf x hx e he ck kids name g callee found
+    have h := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp facts.arguments f hf) x hx) e he
+    unfold argumentsRead at h
+    rw [kids] at h
+    dsimp only at h
+    rw [callee] at h
+    dsimp only at h
+    rw [found] at h
+    exact beq_iff_eq.mp h
 
 end Facts
 
@@ -446,6 +468,7 @@ theorem firstCaseReadingFacts :
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
   noCarried := by decide +kernel
+  arguments := by decide +kernel
 
 /-- No function of the first case writes a contract, and each has the one
 result its entry names. -/
@@ -538,6 +561,7 @@ theorem secondCaseReadingFacts :
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
   noCarried := by decide +kernel
+  arguments := by decide +kernel
 
 private theorem secondCase_names :
     ((secondCaseSource.decls.filter (·.prod == "fn_decl")).map fun e => (readFn e).name).Nodup := by
