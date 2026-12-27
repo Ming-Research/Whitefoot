@@ -146,7 +146,7 @@ theorem expr_takes (row : AtRow R src env entryStart m prior s f st0 strand fn â
     have present : RowBorrowPresent R src strand f rd fuel (.node "expr" [c]) a.store := by
       intro borrow
       cases c with
-      | leaf => cases isCall
+      | leaf => exact absurd rfl borrow
       | node prod ks =>
         have eq : prod = "call" := isCall
         subst prod
