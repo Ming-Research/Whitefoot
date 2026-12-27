@@ -98,7 +98,7 @@ def Told.sorted (t : Told) : Told :=
 as `alter` gives it. -/
 def told (r : Followed) (alter : String → Held → Held) : Except String Told := do
   let found ← r.carries.mapM fun (k : FactsCarry) => do
-    let some f := atPoint k.prev | return ({} : Told)
+    let some f := StatementInstances.atPoint k.prev | return ({} : Told)
     let st ← r.stateOf f
     let some fn := r.src.fn? f.point.fn | .error s!"no function {f.point.fn}"
     let a := r.read k f
@@ -188,9 +188,10 @@ def branch : String := one "" ["  let a = p;", "  let z = a^;", "  if z == 2_u64
 
 #eval expectTold "branch" (ofP true ["a", "b", "p", "x"]) [] (along ["f"] branch)
 
-/-- A reference each arm assigns, and a copy of it. -/
+/-- Both arms assign the same reference. Even then the source fixes no root for
+the assigned binding or its copy. -/
 def rebound : String := one "" ["  let n = 4_u64;", "  let r = &n;", "  let z = p^;", "  if z == 2_u64 {",
-  "    set r = p;", "  } else {", "    set r = &n;", "  }", "  let c = r;", "  let d = c^;"]
+  "    set r = p;", "  } else {", "    set r = p;", "  }", "  let c = r;", "  let d = c^;"]
 
 #eval expectTold "rebound" (ofP true ["p"]) [("f", "c"), ("f", "r")] (along ["f"] rebound)
 
@@ -233,5 +234,8 @@ def atomic : String := waiting "" ["  let a = 1_u64;", "  let p = &a;", "  let c
     { fn := "main", binding := "value", root := "value^", keyed := false },
     { fn := "main", binding := "w", root := "value^", keyed := false }] []
   (along [] atomic atomicParams)
+
+#eval expectRun "a key set on a reference to a local" (fun t => t.other == [("main", "p")])
+  (along [] atomic atomicParams fun b h => if b == "p" then withKeys [chosen] h else h)
 
 end RootKeys
