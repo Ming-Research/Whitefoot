@@ -304,10 +304,10 @@ theorem under_plain {c : ChangedPlace} (ha : c.above = none) {projected : Bool} 
   obtain ⟨p, w, above⟩ := c
   obtain rfl : above = none := ha
   obtain ⟨a, b, rfl, n⟩ := h
-  obtain ⟨a1, a2, rfl, n⟩ :=
+  obtain ⟨a1, a2, rfl, taken⟩ :=
     TagNames.taken (d := { path := p, word := w })
       (c := { path := SPath.anyOffsets p, word := w }) (takes_same (anyOffsets_twice _) rfl) n
-  exact ⟨a1, a2 ++ b, List.append_assoc _ _ _, n⟩
+  exact ⟨a1, a2 ++ b, List.append_assoc _ _ _, taken⟩
 
 theorem under_cover {c : ChangedPlace} (ha : c.above = none) {R T : SPath} {projected : Bool} {ty t : σ.Ty}
     {s r : Tagged} (steps : TagSteps σ projected ty (R ++ T) s t)
@@ -330,13 +330,13 @@ theorem under_cover {c : ChangedPlace} (ha : c.above = none) {R T : SPath} {proj
       (ChangedPlace.belowAny R { path := SPath.anyOffsets p, word := w }) projected ty) (s ++ r)
     rw [e]
     obtain ⟨a, b, rfl, n⟩ := h
-    obtain ⟨a1, a2, rfl, n⟩ := TagNames.taken (d := { path := p, word := w })
+    obtain ⟨a1, a2, rfl, taken⟩ := TagNames.taken (d := { path := p, word := w })
       (c := { path := SPath.anyOffsets p, word := w, above := some R })
       (takes_same (anyOffsets_twice _) rfl) n
     refine ⟨s ++ a1, a2 ++ b, by simp, ?_⟩
     show ∃ T s1 t r, TagSteps σ projected ty (R ++ T) s1 t ∧ TagNames σ _ (projected && s1.isEmpty) t r ∧
       s ++ a1 = s1 ++ r
-    exact ⟨T, s, t, a1, steps, n, rfl⟩
+    exact ⟨T, s, t, a1, steps, taken, rfl⟩
 
 /-- What an entry names of what a reference holds, its place below the
 location that names the held place names from the root. -/
@@ -605,7 +605,7 @@ theorem walkPath_tags {idx : String → Option Int} : ∀ (P : SPath) (w : Owned
             · next hc =>
               cases h
               obtain rfl : rest = [] := List.isEmpty_iff.1 (Bool.and_eq_true_iff.1 hc).1
-              show TagSteps σ false ty _ (tagsTo (some w) (σ.slotsPath ty ++ [k])) el
+              show TagSteps σ false ty _ (tagsTo (some w) (σ.slotsPath ty ++ [k])) t
               rw [tagsTo_append, tagsTo_cons]
               exact .index he (tagsTo_numbers _ _) (.here _ _)
             · cases h
@@ -618,11 +618,11 @@ theorem address_steps {src : RangeSource} {idx : String → Option Int} {base : 
     (∃ p0 ks el q0 tail t, cap = some (.ref p0 ks) ∧ refTy.bind σ.referent = some el ∧
       src.versionPath base parent p0 = some q0 ∧ q = q0 ++ tail ∧
         TagSteps σ false el path (tagsTo (w.at? q0) tail) t) ∨
-    ∃ b es ks e arr el (i : Nat) x rest q0 tail t, cap = some (.range b es ks) ∧ es[i]? = some e ∧ path = .index x :: rest ∧
+    ∃ b es ks e arr el, ∃ i : Nat, ∃ x rest q0 tail t, cap = some (.range b es ks) ∧ es[i]? = some e ∧ path = .index x :: rest ∧
       refTy.bind σ.referent = some arr ∧ σ.element arr = some el ∧ src.versionPath base parent e = some q0 ∧
         q = q0 ++ tail ∧ TagSteps σ false el rest (tagsTo (w.at? q0) tail) t := by
   have element : src.elementAddress σ idx base parent cap refTy (some w) path = some (p, q) →
-      ∃ b es ks e arr el (i : Nat) x rest q0 tail t, cap = some (.range b es ks) ∧ es[i]? = some e ∧ path = .index x :: rest ∧
+      ∃ b es ks e arr el, ∃ i : Nat, ∃ x rest q0 tail t, cap = some (.range b es ks) ∧ es[i]? = some e ∧ path = .index x :: rest ∧
         refTy.bind σ.referent = some arr ∧ σ.element arr = some el ∧ src.versionPath base parent e = some q0 ∧
           q = q0 ++ tail ∧ TagSteps σ false el rest (tagsTo (w.at? q0) tail) t := by
     clear h
@@ -718,7 +718,7 @@ theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option He
     (kind : (∃ p ks, h = .ref p ks ∧ run = false ∧ refTy.bind σ.referent = some at_) ∨
       ∃ b es ks, h = .range b es ks ∧ run = true ∧ (refTy.bind σ.referent).bind σ.element = some at_)
     {p : Place} (mem : p ∈ heldPlaces h) {q : Path} (path : src.versionPath base parent p = some q) :
-    w.unmapped q = true ∧ ∃ (l : HeaderLoc) root c, c ∈ cs ∧ l.mode.isSome = run ∧ l.changed row = some (root, c) ∧
+    w.unmapped q = true ∧ ∃ l : HeaderLoc, ∃ root c, c ∈ cs ∧ l.mode.isSome = run ∧ l.changed row = some (root, c) ∧
       l.names σ src.projection.isSome w ty at_ q = true := by
   unfold RangeSource.within at within
   rw [some_, Bool.false_or] at within
