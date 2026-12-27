@@ -261,11 +261,12 @@ section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The header of a begun atomic statement is its statement's: at the point it
-is read-only exactly where the statement's handle is [SHARE-2], and each read
-its guard attempts there, completed or stuck, is the next one the statement's
-guard makes (`guardRealizes`). A guard is evaluated once its strand owes
+is read-only exactly where the handle of the statement's target is [SHARE-2],
+and each read its guard attempts there, completed or stuck, is the next one the
+statement's guard makes (`guardRealizes`). A guard is evaluated once its strand owes
 nothing, has read the one-word cells its header lists (a source's statement
-lists none), and no other statement holds the object (`atomicStep`); every step of the block comes after it.
+lists none), and no other statement holds any object the statement names
+(`atomicStep`); every step of the block comes after it.
 `controlMatches` does not read the header a begin carries, so
 `RealizesProgram` compares neither; part L2's construct table owes this. -/
 def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
@@ -274,9 +275,10 @@ def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
     (node : Node Ty),
     Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
-    h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll [o]
+    h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll (h.held o)
       (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
 
 theorem HeadersMatchTheirStatements.readOnly {R : Realized C P Ty} (h : HeadersMatchTheirStatements R) :
