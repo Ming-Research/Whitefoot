@@ -1563,6 +1563,7 @@ import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.DescribeProof.StartsPrecede
 import Whitefoot.DescribeProof.JoinEdges
 import Whitefoot.DescribeProof.JoinStarts
+import Whitefoot.DescribeProof.JoinStore
 import Whitefoot.DescribeProof.RootTypes.Kept
 import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.DescribeProof.RootTypes.Code

@@ -64,18 +64,24 @@ theorem owed_listed {c : SrcCode (R.setting src)} {p : SPt} {before : List (Act 
   · exact List.mem_append_right _ h
 
 /-- The arguments of an accepted call are formed in the state at it. -/
-theorem owed_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
-    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+theorem listed_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {st : State (R.setting src)} (state : R.stateAt src p = some st) :
     info.argumentsFormed (st.applyAll before) = true := by
   have state : (statesOf (R.symbolic src) (R.derives src)).lookup p = some st := state
-  have none' := List.filterMap_eq_nil_iff.1 accepts.complete.2.2.1 _ (owed_listed h)
+  have none' := List.filterMap_eq_nil_iff.1 accepts.complete.2.2.1 _ h
   simp only [state, Option.any_some] at none'
   split at none'
   · rename_i formed
     simp only [Bool.and_eq_true] at formed
     exact formed.1.1.2
   · cases none'
+
+theorem owed_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+    {st : State (R.setting src)} (state : R.stateAt src p = some st) :
+    info.argumentsFormed (st.applyAll before) = true :=
+  listed_formed accepts (owed_listed h) state
 
 /-- No name in scope at an accepted call that has a value is a named
 constant's. -/
