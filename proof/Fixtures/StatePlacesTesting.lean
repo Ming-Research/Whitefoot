@@ -301,15 +301,15 @@ def parts? : Option (Source × List FnInfo × TypeDecls) :=
 
 /-- The problems of the program where its types are declared to the setting as
 `declare` changes them; the rows are `prm`'s and keep the source's. Where not
-`given`, no expression has a type. -/
-def problemsAs (declare : TypeDecls → TypeDecls) (prm : RowParams := DeclaredPlaces.params) (given : Bool := true) :
+`types`, no expression has a type. -/
+def problemsAs (declare : TypeDecls → TypeDecls) (prm : RowParams := DeclaredPlaces.params) (types : Bool := true) :
     List String :=
   match parts? with
   | none => ["the text derives no tree"]
   | some (src, fis, d) =>
     let d := declare d
     let sp := sourceParams src fis d
-    readingProblems prm src (sourceStateSettingOf d) (samples d 5) (fun f pos e => if given then sp.exprTy f pos e else none)
+    readingProblems prm src (sourceStateSettingOf d) (samples d 5) (fun f pos e => if types then sp.exprTy f pos e else none)
       (fun f => (sp.declared f).map (·.resultTy))
       (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
 
