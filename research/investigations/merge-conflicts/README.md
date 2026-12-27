@@ -311,3 +311,15 @@ The complete prose notes are compared separately by
   account and #2192 in the in-place account. The shared field still points
   `ExitSources` to the body-return account. The complete #2181 note replay
   keeps #2200 in the row account and #2192 in the in-place account.
+
+[The CI migration trial](https://github.com/Ming-Research/Whitefoot/actions/runs/52049954296)
+ran `python3 -I proof/test-split-statements.py` on `34620cb120` with Git
+2.56.1 and exited 0. Its five red controls each exited 1. With the tool at
+`02a69c66e0`, an attributed declaration was silently assigned, the complete
+`open` line was missing, and the rename destination was absent from
+`apply.txt`. At `b50abab64c` the doc-comment override was an unknown boundary.
+At `edbf746460` the deletion returned exit 2 with the boundary-order error.
+The fixed tool accepted the explicit empty range and both conflict cases
+returned exit 1 with the stages and conflicted result. The declaration check
+matched the namespace, variable scope, mutual groups and body of all 220
+declarations. The complete prose replay command above exited 0 locally.
