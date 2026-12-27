@@ -1606,6 +1606,7 @@ import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.BodyWrites
+import Whitefoot.DescribeProof.ReturnApart
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteRows
 import Whitefoot.DescribeProof.SiteFrames

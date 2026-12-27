@@ -74,6 +74,41 @@ theorem callEnds_bare {prior : List (Machine SourcePt)} {s : StrandId} {made atE
   | inPlace c callee targs called own r noCall noJoin here first eq _ =>
     exact .inPlace c callee targs called own r noCall noJoin here first eq (fun _ h => by cases h)
 
+/-- The callee's guarantees make the return reads available before
+any act that takes its result. In particular a write back can use this
+comparison without first supplying the rest of the continuation. -/
+theorem return_arguments {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (reads : ReadsThere R src m prior)
+    {s : StrandId} {act : ActId} {g : Frame SourcePt} {made atEnd : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events c)
+    {start : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {st : State (R.setting src)} {inputs args : SValuation → Prop}
+    {a1 a2 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
+    (argued : (∀ dest next, c ≠ .joinOne dest next) →
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (kept : StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params
+      result atEnd)
+    (givenResult : ResultGiven R src info a1 a2 params result) :
+    R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs ∧
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
+      ReturnArgs (R.setting src) (st.applyAll before) info v params := by
+  have traced : R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs := by
+    obtain ⟨more, eq⟩ := row.before
+    have h := traced_later at_.traced (m :: more)
+    rw [row.own, List.cons_append, eq] at h
+    exact h
+  refine ⟨traced, ?_⟩
+  intro v hv covers
+  have given := kept.given v hv covers
+  refine ⟨kept.call v hv covers ?_, given⟩
+  exact reads.returns s act made earlier g strand store events c row start before after info st a1 a2
+    inputs args params result v at_.into at_.state traced at_.taken argued hv covers given givenResult.typed kept.same.2.2.2
+    ⟨atEnd, kept.ended, kept.history, kept.reads⟩ givenResult.posts
+
 /-- The run at a call goes on after it, by the arrival after the call that a
 part gives, to the caller's arrival in the newest machine. -/
 theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
@@ -96,20 +131,11 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     (took : (R.reading src made earlier s g).took = R.tookBefore src prior s f.readAct) :
     R.ReachedFrom src m prior s f start := by
   obtain ⟨b, out, last, to_, acts, keeps, way, entry, place, untouched, follow, slots⟩ := goes.goes
-  have traced : R.Traced src s f.readAct (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs := by
-    obtain ⟨more, eq⟩ := row.before
-    have h := traced_later at_.traced (m :: more)
-    rw [row.own, List.cons_append, eq] at h
-    exact h
+  obtain ⟨traced, returned⟩ := return_arguments reads row at_ argued kept goes.toResultGiven
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
       a1 args a2 start b out := by
-    refine .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
-      params result at_.into at_.state at_.taken (fun v hv covers => ?_) goes.typed goes.posts goes.invariants acts
-    have given := kept.given v hv covers
-    refine ⟨kept.call v hv covers ?_, given⟩
-    exact reads.returns s f.readAct made earlier g strand store events c row start before after info st a1 a2
-      inputs args params result v at_.into at_.state traced at_.taken argued hv covers given goes.typed kept.same.2.2.2
-      ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
+    exact .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
+      params result at_.into at_.state at_.taken returned goes.typed goes.posts goes.invariants acts
   have leaves : R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 := by
     refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
     rw [at_.into] at into
