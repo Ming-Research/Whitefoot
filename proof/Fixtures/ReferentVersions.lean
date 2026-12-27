@@ -10,7 +10,8 @@ and the parameter is to be valid (`ReferentHeld`, `Whitefoot/RowActsStatements.l
 whether or not the function's contract names the referent. Programs are run
 whole here, and before and after each act of each edge the function under test
 takes, both are decided of the parameters. For a call to another function,
-the acts after it start with the store and trace of the callee's return.
+the acts after it start with the trace and result of the callee's return.
+The caller's store takes only the writes of the call (`CallReturned`).
 
 `OwnWrites` is decided beside them: at each place the function's row writes of a
 parameter the version is what the store holds. `versionsFollow` lets the two
@@ -70,6 +71,9 @@ structure Seen where
   unheld : List String
   /-- Those whose version is not the store where the row writes. -/
   unlike : List String
+  /-- The same comparison with the machine before the return writes
+  its result. An update's target can still be vacant there. -/
+  beforeWriteback : List String := []
   /-- The holders read by the remaining acts to reach a place through a reference. -/
   through : List String
   /-- At a read of a holder just before forming a reference to a whole
@@ -127,12 +131,12 @@ def cuts {d : TypeDecls} (edge : String) (later : SValuation) (st : State (trace
   return (passed.reverse, now, b, w)
 
 /-- The callee's last row, before the caller starts its continuation. -/
-def returnedAt (r : Followed) (between : List FactsCarry) : Option (Machine SourcePt) := do
+def returnedAt (r : Followed) (between : List FactsCarry) : Option (Machine SourcePt × Owned) := do
   let (k, f) ← between.reverse.findSome? fun k => (atPoint k.prev).map (k, ·)
   let strand ← k.prev.strand? []
   let code : SourceCode := { source := r.src, params := r.prm }
-  let .ok store events (.ret _) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
-  return k.prev.afterRow [] store events
+  let .ok store events (.ret vs) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+  return (k.prev.afterRow [] store events, packResults vs)
 
 /-- Along the run of a program, what is seen before and after each act of each
 edge the function `fn` takes, by the edge. The arrival after a call, a join or a
@@ -159,11 +163,17 @@ def seen (fn text : String) : Except String (List (String × List Seen)) := do
       let later := r.value k' g
       let (passed, before, b, w) ← cuts edge later st a v e.acts
       let some c := e.call | return (edge, passed)
-      let some last := returnedAt r (rest.take j) | throw s!"{edge}: no return from {c.info.callee}"
-      let atReturn := { b with store := last.store, history := last.trace }
-      let (after, _) ← cuts (edge ++ " after return") later (callContinuation (tracedOf r.d) before c.info)
-        atReturn (placed (renewed before w later) atReturn) c.after
-      return (edge, passed ++ after)
+      let some (last, result) := returnedAt r (rest.take j) | throw s!"{edge}: no return from {c.info.callee}"
+      let writes := callPlaces (tracedOf r.d) before c.info w b.store
+      let some taken := (writes.map (·.2)).foldlM (fun s p => s.put p (last.store.get? p)) b.store
+        | throw s!"{edge}: cannot apply the writes of {c.info.callee}"
+      let atReturn := { b with store := taken, history := last.trace }
+      let next := callContinuation (tracedOf r.d) before c.info
+      let values := placed ((renewed before w later).supply [(c.info.result, some (.owned result))]) atReturn
+      let (after, _) ← cuts (edge ++ " after return") later next atReturn values c.after
+      let first :: more := after | throw s!"{edge}: missing return"
+      let raw := seenOf next values { atReturn with store := last.store } c.after
+      return (edge, passed ++ ({ first with beforeWriteback := raw.unlike } :: more))
     return here ++ along
   return found.flatten
 
@@ -293,7 +303,9 @@ def copiedThenAssigned := calling pairDecl "p: &Pair, q: &Pair" "reads(p), reads
     report "inside, in a loop" "f" insideLoop ++ report "one arm, taken" "f" (oneArm 1) ++
     report "one arm, not taken" "f" (oneArm 2) ++ report "loop" "f" looped ++ report "payload loop" "f" payloadLoop ++
     report "tag loop" "f" tagLoop ++ report "passed" "f" passed ++ report "passed enum" "f" passedEnum ++
-    report "ranges" "f" ranged ++ report "reassigned" "f" reassigned ++ report "updated" "f" updated ++
+    report "ranges" "f" ranged ++ report "reassigned" "f" reassigned ++
+    report "updated" "f" updated (fun ss =>
+      held ss && (ss.flatMap fun edge => edge.2.flatMap (·.beforeWriteback)) == ["p^"]) ++
     report "copied" "f" (copied "&p^") ++ report "copied by name" "f" (copied "p") ++
     report "copied twice" "f" copiedTwice wholeBorrow ++
     report "copied part" "f" copiedPart ++ report "copied element" "f" copiedElement
