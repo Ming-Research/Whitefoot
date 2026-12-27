@@ -142,7 +142,7 @@ theorem scrutinee_row {act : ActId} {scope : List (String × String)} {near : Na
     (is : ScrutineeOf c moved (.node "place" ps)) (measured : measured? prm src (.node "place" ps) = none)
     (k : Held → Row SourcePt) :
     withExpr prm src act scope (near + 1) c k =
-      withPlace prm src act scope near (.node "place" ps) fun q => taking moved q k := by
+      withPlace prm src act scope near (.node "place" ps) fun q => taking moved q.place k := by
   rcases is with ⟨rfl, w, kids⟩ | ⟨rfl, kids⟩
   · unfold withExpr
     rw [kids]
@@ -330,7 +330,7 @@ theorem place_match_takes
   refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_succ near) within rfl place
     begun.along (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
-    fun h b out acc' along taken stood' is_ => ?_
+    fun h b out acc' along taken stood' walk is_ => ?_
   rw [List.nil_append] at along stood' is_
   refine does_taking_known row.plain fun content got exists_ => ?_
   cases content with
@@ -350,7 +350,7 @@ theorem place_match_takes
     gives := place
     along
     valid := stood'.valid
-    path := ⟨_, _, _, stood.path, stood'.path⟩
+    path := ⟨_, _, _, stood.path, stood'.path, walk⟩
     is := fun w holds covers => is_ w holds covers exists_ used }
   have readsN := reads near rfl
   obtain ⟨arm, pat, atArm, atPat, patOf, says, before, known⟩ :=

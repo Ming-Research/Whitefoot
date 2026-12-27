@@ -13,6 +13,10 @@ proved.
 - `ExpressionsTakeActs`: one walk, from an arrival part of the way along an edge
   (#2181, #2182), and the walk of a call's arguments (#2154).
 - `ReferencesSelect` (`DescribeStatements.lean`, #2161): one reference.
+- `ReferentsLedAlike` (#2191): that a subscript below a parameter's referent leads to
+  one slot in the version and in the store.
+- `RootKeysKept`: that a reference to a root the source knows has the key sets the
+  root is reached under.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
   versions still follow the store after an act that changes it.
 - `FormsTakeActs`: each form of a statement, from those before it. It is cut
@@ -93,22 +97,37 @@ def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
         throughPlace σ st v a.store ref t q.path = some p) ∧
       referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
 
+/-- The key sets a place is reached with: those of the reference it is reached
+through, and none where no reference leads to it [REF-2]. -/
+def PlaceAt.Keys (q : PlaceAt) (st : State σ) (v : SValuation) (keys : List Place) : Prop :=
+  match q.through with
+  | none => keys = []
+  | some ref => (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys
+
 /-- The state and the acts still to come on the edge have the place in use. A
-place reached through no reference has its root in the state, and a place with
-steps is one that a later act goes to, or to a part of it. Without the first,
-a name whose binding has left the state, as at the end of an edge that leaves
-its block, would have to be found there. Without the second, so would a
-payload of a value that an act has replaced by one of another variant. -/
+place reached through no reference has its root in the state, a place with
+steps is one that a later act goes to, or to a part of it, and where the code
+does not know the root, every way to the point gives the reference a place.
+Without the first, a name whose binding has left the state, as at the end of an
+edge that leaves its block, would have to be found there. Without the second, so
+would a payload of a value that an act has replaced by one of another variant.
+Without the third, so would the referent of a reference that one arm of a
+conditional put to a binding of its own, whose targets the state has of the other
+arm alone (`copiedUnknown` in `Fixtures/SelectedReferences.lean`). Each act through
+a reference asks the third where it is formed. -/
 def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :=
   (q.through = none → ∀ r, q.root = some r → (st.rootVer r).isSome = true) ∧
-    (q.path = [] ∨ ∃ act ∈ later, ∃ p ∈ q.paths, ∃ more, act.place? = some ⟨p.base, p.path ++ more⟩)
+    (q.path = [] ∨ ∃ act ∈ later, ∃ p ∈ q.paths, ∃ more, act.place? = some ⟨p.base, p.path ++ more⟩) ∧
+      (q.root = none → ∀ ref, q.through = some ref → st.placesKnown ref = true)
 
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
-moves a part (`heldMoves`); and an atomic statement's guard, which reads the
-binding of its block. With each are the position its types are read at and the
-tree the source wrote for one of its trees, by which the reading types it. -/
+moves a part (`heldMoves`), at the phase the symbolic code has the point at;
+and the guard of an atomic statement, which reads the binding of its block,
+where it takes one object, since `stmtEdges` has edges of no other. With each
+are the position its types are read at and the tree the source wrote for one of
+its trees, by which the reading types it. -/
 def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
     List (Tree × ActReads σ × Nat × SPos × (Tree → Tree)) :=
   match stmtAt f.body pt.pos with
@@ -120,16 +139,18 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
       { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos,
         litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src }
     (s, rd, fuel, pt.pos, id) ::
-      ((heldMoves prm src f pt.pos pt.phase).map fun m =>
+      ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
-      (atomicTargets s).map fun (x, _) =>
+      (match s.prod == "atomic_stmt", atomicTargets s with
+      | true, [(x, _)] =>
         let binder := binderName x (pt.pos ++ [0])
         let state := referentName binder
-        (s, { rd with
+        [(s, { rd with
           names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
           place := fun r => if r == binder then some { root := state } else rd.place r,
-          exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }, fuel, pt.pos ++ [0, 0], id)
+          exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }, fuel, pt.pos ++ [0, 0], id)]
+      | _, _ => [])
 
 /-- A place that is a binding, or the referent of one, with no step below it.
 The rows walk such places that the source does not write: the held value a
@@ -371,11 +392,11 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
     (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc ∧ KeepsComplete s0 a.store) →
-    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
+    ∀ fin : WalkEnd KeyedPlace, Walks (Q := SourcePt) strand.reach a.store
         (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
-        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
+        (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
   guards : m.ended = none →
     ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
@@ -400,11 +421,11 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ x p, (x, p) ∈ atomicTargets tree → Walked fn q w p →
     ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
     ∀ later st a held, InRow R src m prior s f [] (acts ++ later) st a held →
-    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
+    ∀ fin : WalkEnd KeyedPlace, Walks (Q := SourcePt) strand.reach a.store
         (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct [] events st a (st.applyAll acts) a1)
-        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
+        (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
   calls : CallsTake R src env start m prior
 
 /-! ## Writes (#2010) -/
@@ -668,12 +689,99 @@ def WritesTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → OthersAndAtomic →
     FramesAgree → ParametersReachStorage → WrittenPlacesLed → EveryDescribed WritesTake
 
+/-! ## Where a parameter's referent is led to -/
+
+/-- Below a parameter's referent, each step of the paths the acts `later` go to leads to
+a place in its version where it leads to one in the store, the same, and to none where
+it leads to none. A state's version of a referent agrees with the store at what the
+contract names alone (`formalAgreement`), so a subscript can lead to a slot in the one
+and to none in the other (`Fixtures/StoreWays.lean`). With no step a path leads to the
+referent itself, which a run has none of. -/
+def ledAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Act σ)) : Bool :=
+  later.all fun act =>
+    match act.place? with
+    | some ⟨.root r, path⟩ => (st.formal? r).isNone || (List.range path.length).all fun n =>
+        placeUnder σ st v r (path.take (n + 1)) ==
+          (formalPlace σ st v a r (path.take (n + 1))).filter a.store.placeExists
+    | _ => true
+
+theorem ledAlike.place {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ} {later : List (Act σ)}
+    (led : ledAlike σ st v a later = true) {act : Act σ} (mem : act ∈ later) {r : String} {path more : SPath}
+    (goes : act.place? = some ⟨.root r, path ++ more⟩) (below : (st.formal? r).isSome = true) (steps : path ≠ []) :
+    placeUnder σ st v r path = (formalPlace σ st v a r path).filter a.store.placeExists := by
+  have each := List.all_eq_true.1 led act mem
+  rw [goes] at each
+  dsimp only at each
+  have some_ : (st.formal? r).isNone = false := by
+    cases h : st.formal? r with
+    | none => rw [h] at below; cases below
+    | some _ => rfl
+  rw [some_, Bool.false_or] at each
+  have long : 0 < path.length := List.length_pos_iff.2 steps
+  have one := List.all_eq_true.1 each (path.length - 1)
+    (List.mem_range.2 (by rw [List.length_append]; omega))
+  rw [Nat.sub_add_cancel long, List.take_left] at one
+  exact eq_of_beq one
+
+/-- Along an edge of an activation, from the state before it and after some of its
+acts, the acts still to come are led below a parameter's referent as the store leads
+them (`ledAlike`). A program that is accepted has the bound of each subscript there
+derived, and a derivation says nothing of a referent that the contract does not name:
+where the bound is a requirement, the row need not read the referent [EFF-2], and what
+keeps the version's length and tags is that the call was apart from what the contract
+reads [EFF-5]. -/
+def LeadsAlike (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
+    ∀ st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      R.stateAt src p = some st → acts = pre ++ post →
+    ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      ledAlike (R.setting src) (st.applyAll pre) v a1 post = true
+
+/-- #2191. -/
+def ReferentsLedAlike : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    EveryDescribed LeadsAlike
+
+/-! ## The key sets of a reference whose root the source knows -/
+
+/-- Where the source knows the root a reference binding refers to (`ActReads.referent`), and
+the binding is valid, the reference it holds depends on the key sets the root is reached
+under and on no others (`rootKeys`): those of what a parameter was passed, and none for a
+root no reference leads to. Such a binding refers to the whole of the root, by a chain of
+references formed of whole places, none of which the source assigns again
+(`referentWithin`), and a reference that a key set chose is of a part [PRE-1, REF-2]. The
+acts form a reference below the root without the binding, and the row forms it through
+the binding, with the key sets the binding holds. -/
+def KeepsRootKeys (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s act pt (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act (SPt.of pt) a inputs →
+    ∀ st acts pre post, (SPt.of pt, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      R.stateAt src (SPt.of pt) = some st → acts = pre ++ post →
+    ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+    ∀ fn, (R.source src).fn? pt.fn = some fn → ∀ tree rd fuel q w,
+      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn pt →
+    ∀ r root p h, rd.referent r = some root → a1.place r = some p →
+      (R.setting src).refValid a1.history p.root = true → a1.store.get? p = some h →
+      h.selectors = rootKeys (st.applyAll pre) a1 root
+
+def RootKeysKept : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    EveryDescribed KeepsRootKeys
+
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
-root's version, which is the source's (`SourceRootsTyped`). -/
+root's version, which is the source's (`SourceRootsTyped`), and where the code
+does not know the root, the type of the reference's referent, which is what the
+store has there (`ReferentsTyped`). A subscript below a parameter's referent leads to
+one slot in the version and in the store (`ReferentsLedAlike`). A reference formed below
+one whose root the source knows has the key sets of that one (`RootKeysKept`). -/
 def ExpressionsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed WritesTake → OthersAndAtomic → EveryDescribed ExpressionsTake
+    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+      OthersAndAtomic → EveryDescribed ExpressionsTake
 
 /-! ## The forms of a statement -/
 
@@ -981,7 +1089,8 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
 forms. -/
 def GroupReachesEdges (group : RowGroup) : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed (GroupTakesEdges group)
+    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ExpressionsTakeActs → OthersAndAtomic → EveryDescribed (GroupTakesEdges group)
 
 /-- The jumps, and the statements of one expression that enters no function
 and makes no object (#2025). -/
@@ -1014,7 +1123,9 @@ does not change it (`FollowsAfter`). The four groups of forms give it
 (`formsReachEdges_of_groups`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed StepsTakeEdges
+    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+      ExpressionsTakeActs → OthersAndAtomic →
+      EveryDescribed StepsTakeEdges
 
 /-- From the step that executed a row to the strand's next arrival, the
 releases it owes, its wait and the steps of other sources leave what its edge's
@@ -1026,14 +1137,16 @@ arguments of a call started before the loop stand for what they did, since the
 start precedes the loop's entry (`StartedCallsPrecede`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow →
+    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ExpressionsTakeActs → OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow →
     FormsReachEdges → EveryDescribed ArrivalsReached
 
 /-- Each form of a statement's row takes the acts of its edge, to its next
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow →
+    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ExpressionsTakeActs → OthersAndAtomic → StartedCallsPrecede → HeaderPartsFollow →
     EveryDescribed FormsTake
 
 end Kernel

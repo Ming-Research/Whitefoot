@@ -383,7 +383,7 @@ theorem Matches.measured_row (is : Matches pi.stmt c) (through : scrutineeThroug
 theorem Matches.through_row (is : Matches pi.stmt c) (through : scrutineeThrough? c = some p)
     (measured : (measured? prm src p).isSome = false) :
     stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
-      withPlace prm src act pi.scope pi.fuel p fun q => .read q
+      withPlace prm src act pi.scope pi.fuel p fun q => .read q.place
         (dispatched prm src act fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next (some q)) := by
   rcases is with ⟨kind, expr⟩ | ⟨kind, bound, _, form, test, expr⟩
   · exact through_match_row kind expr through measured

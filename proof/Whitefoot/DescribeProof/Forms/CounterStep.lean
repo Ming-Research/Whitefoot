@@ -31,12 +31,8 @@ theorem named_covering {st : State σ} {act : Act σ} {name : String} {a : Arriv
     ActsTaken σ st [act] a a prior (FromAct st act a a prior) ∧
       ∀ w, FromAct st act a a prior w →
         contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some h := by
-  refine ⟨taken_here fun v holds covers => (named v ⟨v, holds, covers, fun _ _ => rfl⟩ covers).taken, ?_⟩
-  rintro w ⟨v, batch, holds, covers, fresh, _, _, keeps⟩
-  have one := named (v.supply batch) ⟨v, holds, covers, fun n _ => by rw [evalAll_supply v st batch fresh]⟩
-    (coversUnder_supply batch fresh covers)
-  rw [← keeps _ one.value]
-  exact one.content
+  obtain ⟨taken, says⟩ := named_after named
+  exact ⟨taken, fun w holds => (says w holds).1⟩
 
 /-- The version of a root whose whole read is formed. -/
 private theorem read_version {st : State σ} {name root : String} (formed : (Act.read name root [] : Act σ).formedIn st = true) :
@@ -72,8 +68,8 @@ theorem operands_taken (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed
     whole_place covers plain (by rw [at_ver]; rfl) at_
   obtain ⟨t1, v1⟩ := named_covering (prior := prior) (a := a) (act := .read n1 root []) (name := n1)
     (h := .owned (.int 64 false i)) fun v _ covers => by
-      obtain ⟨taken, content, value, _⟩ := read_taken laws wf reads covers plain (place v covers) got
-      exact ⟨taken, value, content⟩
+      obtain ⟨taken, content, value, typeHolds⟩ := read_taken laws wf reads covers plain (place v covers) got
+      exact ⟨taken, value, content, typeHolds⟩
   obtain ⟨t2, v2⟩ := named_covering (prior := FromAct st (.read n1 root []) a a prior) (a := a) fun v _ _ =>
     lit_named laws wf1 lits (holds_typed laws one) a v
   have type1 : (st.perform (.read n1 root [])).tyOf ((st.perform (.read n1 root [])).canon n1) = some ty := by

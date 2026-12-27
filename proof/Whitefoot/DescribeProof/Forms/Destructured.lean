@@ -208,7 +208,7 @@ theorem apart_row {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn}
     (target : pi.stmt.kids.find? (·.prod == "place") = some p) (one : OneList pi.stmt.kids) :
     ∃ onward : Held → Row SourcePt,
       stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
-        withPlace prm src act pi.scope pi.fuel p (fun q => taking (hasLeaf pi.stmt.kids "move") q onward) ∧
+        withPlace prm src act pi.scope pi.fuel p (fun q => taking (hasLeaf pi.stmt.kids "move") q.place onward) ∧
       ∀ h, (∃ v tag fields, h = .owned v ∧
           prm.callee src (namedType pi.fuel pi.stmt.kids) = .construction tag fields ∧
           onward h = writeAll (fieldWrites act pos fields v (fieldsBound pi.stmt.kids))
@@ -319,10 +319,10 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
   revert stood
   rw [edges, steps, row.scope, fuels]
   intro stood
-  refine does_place row.expressions row.ready row.at_ row.fn_ row.reads within place gives begun.along
+  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within place gives begun.along
     (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
-    fun h b out acc' along taken stood' is => ?_
+    fun h b out acc' along taken stood' walk is => ?_
   rw [List.nil_append] at along stood' is
   refine does_taking_known row.plain fun content got exists_ => ?_
   rcases goes content with ⟨v, tag, fields, rfl, type, writes⟩ | ⟨why, outside, other⟩
@@ -336,7 +336,7 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
     gives
     along
     valid := stood'.valid
-    path := ⟨_, _, _, stood.path, stood'.path⟩
+    path := ⟨_, _, _, stood.path, stood'.path, walk⟩
     is := fun w holds covers => is w holds covers exists_ used }
   -- Each bound field has an index among the type's fields.
   have index : ∀ z ∈ zs, ∃ i, fields.findIdx? (· == z.1.1) = some i := by

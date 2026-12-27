@@ -932,7 +932,7 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
         | some p =>
           if (measured? prm src p).isSome then
             withExpr prm src act pi.scope pi.fuel (dispatchedExpr e) fun h => k (none, h)
-          else withPlace prm src act pi.scope pi.fuel p fun q => .read q fun h => k (some q, h)
+          else withPlace prm src act pi.scope pi.fuel p fun q => .read q.place fun h => k (some q.place, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
       else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pt'.fn pi.stmt) fun h => k (none, h)
 

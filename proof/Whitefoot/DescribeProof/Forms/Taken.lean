@@ -381,14 +381,16 @@ theorem does_place_near (expressions : ExpressionsTake R src env entryStart m pr
     {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
       OnEdge R src f st0 (done ++ acts ++ [act]))
-    {k : Place → Row SourcePt}
+    {k : KeyedPlace → Row SourcePt}
     (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.readAct rd.names near p k) acc done a)
     (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
+      (∃ events, Walks (Q := SourcePt) strand.reach a.store
+        (withPlace (R.params src) (R.source src) f.readAct rd.names near p) (.gives b.store events h)) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
-        b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h) →
+        b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
+          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names near p k)
       a.store acc := by
@@ -407,7 +409,7 @@ theorem does_place_near (expressions : ExpressionsTake R src env entryStart m pr
       (withPlace (R.params src) (R.source src) f.readAct rd.names near p k) a.store (k h) b.store events := passes
   have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
-    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩
+    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩ ⟨events, walk⟩
     (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
@@ -453,18 +455,19 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
     {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
       OnEdge R src f st0 (done ++ acts ++ [act]))
-    {k : Place → Row SourcePt}
+    {k : KeyedPlace → Row SourcePt}
     (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc done a)
     (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
-        b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h) →
+        b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
+          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       a.store acc :=
-  does_place_near expressions ready at_ fn_ reads (Nat.le_refl _) inside place gives along edge uses stood rest
+  does_place_near expressions ready at_ fn_ reads (Nat.le_refl _) inside place gives along edge uses stood
+    fun h b out acc along taken stood _ => rest h b out acc along taken stood
 
 /-- A write whose act names its place, where the store has one there, and its
 content, which has the place's type. What follows is given the act taken by

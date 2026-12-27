@@ -73,7 +73,8 @@ theorem reading_inUse {q : PlaceAt} {name : String} {act : Act σ} (h : q.readin
     simp only [PlaceAt.reading, root, Option.some.injEq] at h
     subst h
     have listed : (⟨.root r, q.path⟩ : ActPath) ∈ q.paths := by simp [PlaceAt.paths, root]
-    refine ⟨⟨fun _ r' same => ?_, .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩⟩, _, listed, rfl⟩
+    refine ⟨⟨fun _ r' same => ?_, .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩,
+      fun none_ => absurd (root.symm.trans none_) (by simp)⟩, _, listed, rfl⟩
     rw [root] at same
     cases same
     have typed : st.capturePath r q.path = true := by
@@ -90,8 +91,13 @@ theorem reading_inUse {q : PlaceAt} {name : String} {act : Act σ} (h : q.readin
       simp only [PlaceAt.reading, root, through, Option.map_some, Option.some.injEq] at h
       subst h
       have listed : (⟨.through ref, q.path⟩ : ActPath) ∈ q.paths := by simp [PlaceAt.paths, through]
-      exact ⟨⟨fun own => absurd (through.symm.trans own) (by simp),
-        .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩⟩, _, listed, rfl⟩
+      refine ⟨⟨fun own => absurd (through.symm.trans own) (by simp),
+        .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩, fun _ ref' same => ?_⟩, _, listed, rfl⟩
+      rw [through] at same
+      cases same
+      cases known : st.placesKnown ref with
+      | true => rfl
+      | false => simp [Act.formedIn, known] at formed
 
 end Part
 
@@ -107,8 +113,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- The row found the place `p` of its statement to be `place`, and `q` as the
 acts reach it, and stands before what it does there, the acts `done` being
-taken. -/
-structure Found (p : Tree) (tag : String) (acts : List (Act (R.setting src))) (q : PlaceAt) (place : Place)
+taken. The walk fixes the keys carried from every reference on the way. -/
+structure Found (p : Tree) (tag : String) (acts : List (Act (R.setting src))) (q : PlaceAt) (place : KeyedPlace)
     (done : List (Act (R.setting src))) (b : ArrivalAt (R.setting src)) (held : SValuation → Prop)
     (acc : List RowEvent) : Prop where
   inside : Walked fn f.point.pos written p
@@ -116,11 +122,13 @@ structure Found (p : Tree) (tag : String) (acts : List (Act (R.setting src))) (q
   gives : placeActs rd tag fuel p = some (acts, q)
   along : Along R src m prior s f st0 inputs done b held
   valid : ValidAs m s f.readAct acc (st0.applyAll done) b
-  path : ∃ (k : Place → Row SourcePt) (t : Store) (before : List RowEvent),
+  path : ∃ (k : KeyedPlace → Row SourcePt) (t : Store) (before : List RowEvent),
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) t before ∧
-    RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k place) b.store acc
-  is : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) b w → q.Is (st0.applyAll done) b w place
+    RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k place) b.store acc ∧
+    ∃ events, Walks (Q := SourcePt) strand.reach t
+      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) (.gives b.store events place)
+  is : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) b w → q.Is (st0.applyAll done) b w place.place
 
 variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- A read at a found place is taken, after other acts that place no root, give
@@ -130,12 +138,12 @@ value is one of the type the reading gives the place. -/
 structure PlaceReads : Prop where
   typed : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
-    ∀ {v}, b.store.get? place = some (.owned v) → ∀ t, rd.exprTy (placeExpr p) = some t →
+    ∀ {v}, b.store.get? place.place = some (.owned v) → ∀ t, rd.exprTy (placeExpr p) = some t →
       (R.setting src).typed v t = true
   whole : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Steady mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
-    ∀ {v}, b.store.get? place = some (.owned v) → ∀ {name act}, q.reading name = some act →
+    ∀ {v}, b.store.get? place.place = some (.owned v) → ∀ {name act}, q.reading name = some act →
     OnEdge R src f st0 (done ++ mid ++ [act]) →
     ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) [act] b b out last ∧
       ∀ w, last w → CoversUnder (R.setting src) (st0.applyAll (done ++ mid ++ [act])) b w →
@@ -145,7 +153,7 @@ structure PlaceReads : Prop where
   part : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Steady mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
-    ∀ {t}, rd.exprTy (placeExpr p) = some t → ∀ {v}, b.store.get? place = some (.owned v) →
+    ∀ {t}, rd.exprTy (placeExpr p) = some t → ∀ {v}, b.store.get? place.place = some (.owned v) →
     ∀ {step i}, StepsTo (R.setting src) t v step i → ∀ {name act}, q.partRead name step = some act →
     OnEdge R src f st0 (done ++ mid ++ [act]) →
     ∃ u, (partsOf v)[i]? = some (some u) ∧
@@ -167,10 +175,10 @@ structure PartTaken (σ : StateSetting) where
 names its part, as a value of the name's type. -/
 theorem parts_taken (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {near : Nat} (reads : PlaceReads R src m prior s f st0 inputs strand fn rd near written) {p : Tree} {tag : String}
-    {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
+    {acts : List (Act (R.setting src))} {q : PlaceAt} {place : KeyedPlace}
     (found : Found R src m prior s f st0 inputs strand fn rd near written p tag acts q place done b held acc)
     {t : (R.setting src).Ty} (type : rd.exprTy (placeExpr p) = some t) {v : Owned}
-    (got : b.store.get? place = some (.owned v)) :
+    (got : b.store.get? place.place = some (.owned v)) :
     ∀ (xs : List (PartTaken (R.setting src))) (mid : List (Act (R.setting src))) {out : SValuation → Prop},
       Steady mid →
       ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →

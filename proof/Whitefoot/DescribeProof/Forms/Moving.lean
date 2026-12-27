@@ -257,11 +257,11 @@ def PlacesAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : 
     ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
     (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc ∧ KeepsComplete s0 a.store) →
-    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
+    ∀ fin : WalkEnd KeyedPlace, Walks (Q := SourcePt) strand.reach a.store
         (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
-        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
+        (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
 
 theorem AtReads.placesAt (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {n : Nat}
     (le : n ≤ fuel) : PlacesAt R src m prior s f strand fn rd written n :=
@@ -277,14 +277,14 @@ theorem does_ahead_place (row : AtReads R src env entryStart m prior s f st0 str
     {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
       OnEdge R src f st0 (done ++ acts ++ [act]))
-    {k : Place → Row SourcePt}
+    {k : KeyedPlace → Row SourcePt}
     (ahead : Ahead R src m s f st0 strand
       (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) acc done a taken s0)
     (rest : ∀ h b out s1 acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 → (∀ r, b.place r = a.place r) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
-        b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h) →
+        b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
+          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
       Does strand.reach Post (R.SiteReached src) (k h) s1 acc) :
     Does strand.reach Post (R.SiteReached src)
       (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc := by
@@ -506,7 +506,7 @@ theorem does_ahead_moved (row : AtReads R src env entryStart m prior s f st0 str
     (edge : OnEdge R src f st0 (done ++ acts ++ [.read name' root q.path]))
     (plain : (st0.applyAll (done ++ acts)).formal? root = none) {k : Held → Row SourcePt}
     (ahead : Ahead R src m s f st0 strand
-      (withPlace (R.params src) (R.source src) f.readAct rd.names n p fun q => .consume q k) acc done a taken s0)
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p fun q => .consume q.place k) acc done a taken s0)
     (rest : ∀ v b out s1 acc h,
       Along R src m prior s f st0 inputs (done ++ acts ++ [.read name' root q.path]) b out →
       Ahead R src m s f st0 strand (k (.owned v)) acc (done ++ acts ++ [.read name' root q.path]) b (h :: taken) s1 →
@@ -517,13 +517,15 @@ theorem does_ahead_moved (row : AtReads R src env entryStart m prior s f st0 str
           ValueTyped (st0.applyAll (done ++ acts ++ [.read name' root q.path])) w name') →
       Does strand.reach Post (R.SiteReached src) (k (.owned v)) s1 acc) :
     Does strand.reach Post (R.SiteReached src)
-      (withPlace (R.params src) (R.source src) f.readAct rd.names n p fun q => .consume q k) s0 acc := by
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p fun q => .consume q.place k) s0 acc := by
   have listed : (⟨.root root, q.path⟩ : ActPath) ∈ q.paths := by
     unfold PlaceAt.paths
     rw [atRoot, through]
     exact List.mem_cons_self
   refine does_ahead_place row recording apart places inside place gives along edge
-    (fun _ => ⟨_, _, listed, rfl, edge⟩) ahead fun h b out s1 acc along ahead same_ is => ?_
+    (fun _ => ⟨_, _, listed, rfl, edge⟩) ahead ?_
+  rintro ⟨h, keys⟩ b out s1 acc along ahead same_ is
+  dsimp only at ahead is ⊢
   obtain ⟨after, onEdge⟩ := edge
   have formed := row.formed _ after onEdge
   rw [actsFormed_append, Bool.and_eq_true] at formed
@@ -542,7 +544,8 @@ theorem does_ahead_moved (row : AtReads R src env entryStart m prior s f st0 str
     | none => rw [at_] at capture; simp at capture
     | some _ => rfl
   have used : q.InUse (st0.applyAll (done ++ acts)) [.read name' root q.path] := by
-    refine ⟨fun _ r eq => ?_, .inr ⟨_, List.mem_cons_self, _, listed, [], ?_⟩⟩
+    refine ⟨fun _ r eq => ?_, .inr ⟨_, List.mem_cons_self, _, listed, [], ?_⟩,
+      fun none_ => absurd (atRoot.symm.trans none_) (by simp)⟩
     · rw [atRoot] at eq
       cases eq
       exact known

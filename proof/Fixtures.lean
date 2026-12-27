@@ -355,6 +355,7 @@ import Fixtures.SelectedReferences
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
+import Fixtures.ReferenceKeys
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
@@ -414,6 +415,9 @@ import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.WordReferents
 import Fixtures.StoreWays
+import Fixtures.LedAlike
 import Fixtures.EndedTemporaries
+import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
+import Fixtures.KnownReferents

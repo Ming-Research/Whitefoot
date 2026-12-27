@@ -47,13 +47,13 @@ theorem past_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
         ValueTyped (st0.applyAll done) w v)
-    {Post : Store → List RowEvent → Control SourcePt → Prop} {k : Place → Row SourcePt}
+    {Post : Store → List RowEvent → Control SourcePt → Prop} {k : KeyedPlace → Row SourcePt}
     (past : Past R src m s f st0 strand x (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc
       done a s0)
     (rest : ∀ q act before b out acc s1, Along R src m prior s f st0 inputs before b out →
       Past R src m s f st0 strand x (k q) acc before b s1 → before ++ [act] = done ++ ws →
-      (b.store.placeExists q = true → ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll before) b w →
-        WrittenAt (st0.applyAll before) w b q (some h) act ∧ WriteStands (st0.applyAll before) w b act) →
+      (b.store.placeExists q.place = true → ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll before) b w →
+        WrittenAt (st0.applyAll before) w b q.place (some h) act ∧ WriteStands (st0.applyAll before) w b act) →
       Does strand.reach Post (R.SiteReached src) (k q) s1 acc) :
     Does strand.reach Post (R.SiteReached src)
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) s0 acc := by

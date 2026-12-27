@@ -82,12 +82,12 @@ theorem through_payloads {rd : ActReads σ} {fuel : Nat} {v : String} {c : Tree}
 /-- An arm of a value that stays at `h` has each binder written with a reference
 to the payload there. -/
 theorem armWrites_through {prm : RowParams} {src : Source} {act : ActId} {pos : SPos} {k : Nat} {a : Tree} {t : Tok}
-    {rest : List Tree} {tag : Nat} {fields : List String} {v : Owned} {h : Place} (kids : a.kids = .leaf t :: rest)
+    {rest : List Tree} {tag : Nat} {fields : List String} {v : Owned} {h : KeyedPlace} (kids : a.kids = .leaf t :: rest)
     (arm : prm.arm src a = some (tag, fields)) :
     armWrites prm src act pos k (some a) (some h) v = (armBinders a).filterMap fun x =>
       (fields.findIdx? (· == x.1)).bind fun i =>
         ((partsOf v)[i]?.bind id).map fun _ =>
-          (Place.binding act (binderName x.2 (pos ++ [k])), Held.ref { h with path := h.path ++ [i] }) := by
+          (Place.binding act (binderName x.2 (pos ++ [k])), (h.below [i]).borrowed) := by
   simp only [armWrites, Option.bind_some, kids, firstLeaf?, arm]
 
 end Part
@@ -110,7 +110,7 @@ structure PlaceForms : Prop where
   part : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Steady mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
-    ∀ {t}, rd.exprTy (placeExpr p) = some t → ∀ {v}, b.store.get? place = some (.owned v) →
+    ∀ {t}, rd.exprTy (placeExpr p) = some t → ∀ {v}, b.store.get? place.place = some (.owned v) →
     ∀ {step i}, StepsTo (R.setting src) t v step i → ∀ {name ty act}, q.partForm name step ty = some act →
     OnEdge R src f st0 (done ++ mid ++ [act]) →
     (∃ u, (partsOf v)[i]? = some (some u)) ∧
@@ -118,7 +118,7 @@ structure PlaceForms : Prop where
         ∀ w, last w → CoversUnder (R.setting src) (st0.applyAll (done ++ mid ++ [act])) b w →
           contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ mid ++ [act])))
               ((st0.applyAll (done ++ mid ++ [act])).canon name) =
-                some (.ref { place with path := place.path ++ [i] }) ∧
+                some (place.below [i]).borrowed ∧
             ValueTyped (st0.applyAll (done ++ mid ++ [act])) w name
 
 /-- Acts that each name a value are taken one after the other, and at the end
@@ -192,7 +192,7 @@ theorem reference_match_takes
     {ps : List Tree} (is : scrutineeThrough? c = some (.node "place" ps))
     (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 0, caller⟩ f.readAct fn pi =
       withPlace (R.params src) (R.source src) f.readAct pi.scope pi.fuel (.node "place" ps) fun q =>
-        .read q (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next
+        .read q.place (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next
           (some q)))
     (measure : rd.measure (.node "place" ps) = none)
     (within : Walked fn f.point.pos written (.node "place" ps))
@@ -317,12 +317,12 @@ theorem reference_match_takes
   have stood := begun.stood
   rw [steps, row.scope, row.fuels] at stood
   rw [steps, row.scope, row.fuels]
-  refine does_place row.expressions row.ready row.at_ row.fn_ row.reads within rfl place
+  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within rfl place
     begun.along (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
-    fun h b out acc' along taken stood' is_ => ?_
+    fun h b out acc' along taken stood' walk is_ => ?_
   rw [List.nil_append] at along stood' is_
-  show Does _ _ _ (taking false h (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt []
+  show Does _ _ _ (taking false h.place (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt []
     pi.next (some h))) _ _
   refine does_taking_known row.plain fun content got exists_ => ?_
   cases content with
@@ -342,7 +342,7 @@ theorem reference_match_takes
     gives := place
     along
     valid := stood'.valid
-    path := ⟨_, _, _, stood.path, stood'.path⟩
+    path := ⟨_, _, _, stood.path, stood'.path, walk⟩
     is := fun w holds covers => is_ w holds covers exists_ used }
   obtain ⟨arm, pat, atArm, atPat, patOf, says, before, known⟩ :=
     selected_says patterns (fits v (reads.typed found got ty typed)) sel
@@ -475,7 +475,7 @@ theorem reference_match_takes
     rw [← eq, isPart]
     exact partForm_quiet form
   obtain ⟨last_, takenF, values⟩ := named_taken row.atReads (done := as)
-    (fun y => .ref { h with path := h.path ++ [y.index] }) (zs.map part) [value, said] steadyV isMiddle shapes
+    (fun y => (h.below [y.index]).borrowed) (zs.map part) [value, said] steadyV isMiddle shapes
     (fun y mem mid out' steady taken' on => by
       obtain ⟨_, form⟩ := formed_ y mem
       exact (forms.part found steady taken' typed got (leads_ y mem) form on).2)
@@ -496,7 +496,7 @@ theorem reference_match_takes
         rw [← eq, quiet, names]
         rfl
     obtain ⟨l1, takenB, _⟩ := named_taken row.atReads (done := as)
-      (fun y => .ref { h with path := h.path ++ [y.index] }) before_ [value, said] steadyV isMiddle
+      (fun y => (h.below [y.index]).borrowed) before_ [value, said] steadyV isMiddle
       (fun y inside => shapes y (by rw [cut]; exact List.mem_append_left _ inside))
       (fun y mem mid out' steady taken' on => by
         have mem : y ∈ zs.map part := by rw [cut]; exact List.mem_append_left _ mem
@@ -520,7 +520,7 @@ theorem reference_match_takes
     exact (shapes y inside).2.2
   have rootlessAll : Rootless ([value, said] ++ (zs.map part).map PartTaken.act) :=
     rootless_append (rootless_append (xs := [value]) (rootless_one (reading_rootless _ _ _ whole)) rootlessS) rootlessF
-  have stood1 : Stood R src m s f st0 strand (.read h (dispatched (R.params src) (R.source src) f.readAct fn
+  have stood1 : Stood R src m s f st0 strand (.read h.place (dispatched (R.params src) (R.source src) f.readAct fn
       ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next (some h))) acc'
       (as ++ [value, said] ++ (zs.map part).map PartTaken.act) b := by
     refine ⟨stood'.path, fun r mem => ?_⟩
@@ -528,14 +528,14 @@ theorem reference_match_takes
     obtain ⟨r', mem', is⟩ := rootless_roots rootlessAll _ r mem
     rw [← is]
     exact stood'.valid r' mem'
-  show Does _ _ _ (.read h _) _ _
+  show Does _ _ _ (.read h.place _) _ _
   refine does_read row.plain stood1 fun h' acc2 got' stood2 => ?_
   obtain rfl := Option.some.inj (got.symm.trans got')
   -- The binders written, each with a reference to the payload of its field.
   obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
       binder = fun z => ⟨z.1.2, binderName z.1.2 (pos ++ [k]), armName pos k s!"payload {z.1.2}",
         armName pos k s!"version {z.1.2}",
-        .ref { h with path := h.path ++ [(fields.findIdx? (· == z.1.1)).getD 0] }⟩ := ⟨_, rfl⟩
+        (h.below [(fields.findIdx? (· == z.1.1)).getD 0]).borrowed⟩ := ⟨_, rfl⟩
   have declares : (zs.map binder).map Binds.act = zs.map (·.2.2) := by
     rw [List.map_map]
     refine List.map_congr_left fun z mem => ?_
