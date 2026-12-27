@@ -411,7 +411,7 @@ def forkLimit (depth : Nat) (hasInvariant : Bool) : Source :=
     "struct Fork" ++ toString (i + 1) ++ " {", s!"  left: Fork{i};", s!"  right: Fork{i};", "}"]
   typedLimit [byType] (leaf ++ forks) (", tree: Fork" ++ toString depth)
 
-/-- The two children share the count at every level. The first leaf
+/- The two children share the count at every level. The first leaf
 of the right subtree is just beyond the join's allowance. -/
 #eval show IO Unit from do
   let src := forkLimit 10 false

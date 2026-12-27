@@ -111,6 +111,8 @@ structure Env (σ : StateSetting) where
   vers : List VerKey := []
   keys : List Key := []
   doms : List (DomKey σ) := []
+  /-- Measures read by the premises of this obligation. -/
+  premiseMeasures : List (Term × String) := []
 
 /-- The first number of a range clause's own atoms, above every atom a list
 numbers. -/
@@ -2015,17 +2017,30 @@ def closedReads (c : RangeClause) : List Term :=
   ((c.binders.flatMap fun b => b.lo.reads ++ b.hi.reads) ++ (c.guards ++ c.concl).flatMap Rel.reads).filter
     fun t => t.names.all fun x => !c.binders.any (·.var == x)
 
+/-- The definedness of a subscript reads the base length even when
+the written term has no measure selection. In a premise these facts
+remain conditional on the measured term being defined, just as for
+the goal (`measureFactsTr`). -/
+def neededMeasures (ts : List Term) : List (Term × String) :=
+  measuresIn ts ++ ts.filterMap fun
+    | .index t _ => some (t, "len")
+    | _ => none
+
+def premiseReads : Stated → List Term
+  | .rel r => r.reads
+  | .range c => closedReads c
+
 /-- An obligation as a goal, with the facts it brings. `shown` says that a
 clause's ranges are known to have values. -/
 def goalTr (E : Env σ) (shown : Bool) : Stated → Tr σ (Goal × List Lit)
   | .rel r => do
     let x ← relTr E { needs := true } r
     let ds ← needOf x
-    let ms ← measureFactsTr E (measuresIn r.reads)
+    let ms ← measureFactsTr E (neededMeasures r.reads ++ E.premiseMeasures)
     return (.rel (Der.bandAll (ds ++ [x.lit])), x.facts ++ ms)
   | .range c => do
     let s ← clauseTr E [] true shown [] c
-    let ms ← measureFactsTr E (measuresIn (closedReads c))
+    let ms ← measureFactsTr E (neededMeasures (closedReads c) ++ E.premiseMeasures)
     if readsOrdered s then return (.clause s, ms) else .error .none
 
 /-! ## The problem -/
@@ -2397,7 +2412,8 @@ def Env.sound (E : Env σ) : Bool :=
 
 def envOf (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
     (goal : Stated) : Env σ :=
-  let E : Env σ := { st, typed, made }
+  let ps := (facts.drop st.facts.length).map (·.stated) ++ held
+  let E : Env σ := { st, typed, made, premiseMeasures := neededMeasures (ps.flatMap premiseReads) }
   ((E.fill facts held shown goal).fill facts held shown goal).fill facts held shown goal
 
 def _root_.Kernel.Stated.isRel : Stated → Bool

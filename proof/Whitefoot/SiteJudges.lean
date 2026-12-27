@@ -257,6 +257,15 @@ def heldRange {σ : StateSetting} (st : State σ) (name fact : String) : Option 
 /-- The name of product `i` at one of the two iterations. -/
 def productName (second : Bool) (i : Nat) : String := s!"{sideTag second}product {i}"
 
+/-- A copy of an element can still read an offset whose binding has
+changed. Save the value under its own name in each consuming state. -/
+def copiedOffsets {σ : StateSetting} (st : State σ) (captured : List LaunchRange) : List String :=
+  if captured.any (fun h => h.origin.lifted.subscripts != 0) then
+    st.nodes.flatMap fun n => match n.kind with
+      | .val (.read _ path) => path.subscripts.filter fun x => (st.litIndex x).isNone && st.isVal x
+      | _ => []
+  else []
+
 /-- A state of two iterations with the certificate's names reading their
 binders, the first name the lower, each of the body's `products`
 (`CertifiedAt.products`) at both, and each value a range fact that a step may name
@@ -272,12 +281,7 @@ def named (captured : List LaunchRange) (products : List (String × List (String
       boundTo (st.applyRow (name ++ " value") r (args.map at_) ty) name (name ++ " value")
   let read := (l.ranges src).flatMap fun (c, fact) => ((heldRange st c.name fact).map (·.2)).getD []
   let read := read ++ captured.flatMap (·.fact.stated.names)
-  -- A copy of an element can still read an offset whose binding has changed.
-  let read := if captured.any (fun h => h.origin.lifted.subscripts != 0) then
-      read ++ st.nodes.flatMap fun n => match n.kind with
-        | .val (.read _ path) => path.subscripts.filter fun x => (st.litIndex x).isNone && st.isVal x
-        | _ => []
-    else read
+  let read := read ++ copiedOffsets st captured
   let st := read.eraseDups.foldl (init := st) fun st v => boundTo st (heldName v) v
   let st := boundTo (boundTo st a (sideTag false ++ binder)) b (sideTag true ++ binder)
   if captured.all (fun h => h.present st) then some st else none
