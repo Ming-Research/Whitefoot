@@ -126,6 +126,7 @@ import Whitefoot.State
 import Whitefoot.StateSources
 import Whitefoot.StateJoin
 import Whitefoot.StateCall
+import Whitefoot.StateListed
 import Whitefoot.StateCode
 import Whitefoot.StateSource
 import Whitefoot.StateSourceEdges

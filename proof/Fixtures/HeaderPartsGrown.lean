@@ -77,18 +77,38 @@ def follows (now head written : Owned) : Bool × Bool :=
 -- arrival.
 #guard follows (cell [1, 2] 5) (cell [] 9) (cell [1, 2] 5) == (false, false)
 
-/-- What the iteration's versions of the cell write that `listed` does not
-take in. The reference refers to the whole of the cell. -/
-def unlisted (listed : List ChangedPlace) : List String :=
-  Fixture.unlistedWrites (input.nodes.take (input.nodes.length - entering.nodes.length)) listed
-    (fun root _ row => if root == "w^" then (row.changed []).map ([·]) else none)
-    ((input.rootVer "w^").getD "") ((entering.rootVer "w^").getD "")
-
 -- The iteration writes the capacity and nothing else that the header has to
--- list, though the call gives the whole cell a version of its own. A list
--- without it lacks the row's change and the place of the header's version.
-#guard (unlisted [capacity]).isEmpty
-#guard (unlisted [{ path := [.field "inner"], word := some "len" }]).length == 2
+-- list, though the call gives the whole cell a version of its own.
+#guard Fixture.listsExactly loop entering input
+#guard ({ loop with writes := [("w^", { path := [.field "inner"], word := some "len" })] } : HeaderInfo).unlisted
+  entering input == ["w^"]
+
+/-! ## A ring's front row -/
+
+namespace Ring
+
+def sig : EntrySig tables :=
+  { fn := "f", params := [("w", T.ref (T.arr u64), true), ("c", u64, false)],
+    ctx := { params := [("w", T.ref (T.arr u64)), ("c", u64)] },
+    contract := { params := ["w", "c"], result := "result", requires := [], ensures := [] } }
+
+def entering : State tables := stateAtEntry tables sig
+def loop : HeaderInfo :=
+  { name := "L", writes := [("w^", { path := [], word := some "len" }), ("w^", { path := [], word := some "head" }),
+      ("w^", { path := [.index "*"] })] }
+
+/-- `place_front(w: w, v: c);`, the loop's body. -/
+def call : CallInfo tables :=
+  { CallValues.calling "place_front" (T.arr u64) "s" with refs := [("w", "&w")], values := [("v", "vc")] }
+def called : State tables :=
+  (header tables (fun _ _ => false) entering loop).readMeasures.applyAll [.read "vc" "c" []]
+def input : State tables := callContinuation tables called call
+
+#guard entering.WellFormed && loop.formedIn entering [input] && call.formedIn called && input.WellFormed
+-- The row keeps the ring's capacity, which the header does not list.
+#guard Fixture.listsExactly loop entering input
+
+end Ring
 
 end HeaderPartsGrown
 

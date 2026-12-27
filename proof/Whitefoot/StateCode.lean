@@ -1,4 +1,4 @@
-import Whitefoot.StateCall
+import Whitefoot.StateListed
 import Whitefoot.Interpreter
 import Whitefoot.Realizes
 import Whitefoot.Interface.Relations
@@ -2205,14 +2205,17 @@ def State.knownRooted {σ : StateSetting} (st : State σ) : Bool :=
 /-- Whether each next-header input keeps what the header takes from the
 entering state: its nodes, and the version of each formal's referent the loop
 does not write [STATE-5]; and that the entering state has the root of each such
-referent, so that both read the referents through the same parameters. A
-header's arrival over a back edge reads all three. -/
+referent, so that both read the referents through the same parameters. The
+header also lists every write an input's versions show (`HeaderInfo.unlisted`):
+its own version has the entering content elsewhere. A header's arrival over a
+back edge reads all four. -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
   entering.knownRooted && nexts.all fun s =>
     entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
       s.roots.contains x) &&
-      State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes
+      State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes &&
+      (h.unlisted entering s).isEmpty
 
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, each

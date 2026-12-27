@@ -95,7 +95,8 @@ def follows (at_ : Place) (now : Owned) : Bool × Bool :=
 
 #guard entering.WellFormed && loop.formedIn entering [input] && atHeader.actsFormed body && input.WellFormed &&
   entering.locations (fun _ => none) "e" == [element] &&
-  loop.writes.contains ("w^", { path := [.field "kids", .index "*", .field "f"] })
+  loop.writes.contains ("w^", { path := [.field "kids", .index "*", .field "f"] }) &&
+  Fixture.listsExactly loop entering input
 -- The saved reference is an element of the run's storage: the header's
 -- version follows the store.
 #guard follows (kid root) (content 1 9 3) == (true, true)
@@ -150,7 +151,8 @@ def follows (at_ : Place) (now : Owned) : Bool × Bool :=
       sameHeld (w.own "H w^") (rootContent entering (arrival at_ now) "w^"),
     versionsFollow nodes atHeader w (arrival at_ now))
 
-#guard entering.WellFormed && loop.formedIn entering [input] && atHeader.actsFormed body && input.WellFormed
+#guard entering.WellFormed && loop.formedIn entering [input] && atHeader.actsFormed body && input.WellFormed &&
+  Fixture.listsExactly loop entering input
 #guard follows (kid root) (content 1 9 3) == (true, true)
 #guard follows (kid (kid root)) (content 1 2 9) == (true, true)
 -- The run's one element is the prefix's own place.

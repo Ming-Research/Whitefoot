@@ -1210,8 +1210,9 @@ def TableOperand.picksOne (v : SValuation) (memo : List (String × Option Held))
 
 /-- Whether the call leaves the path `t` of its `k`-th reference operand no
 content, where the path is the one taken: an operand has another path taken too,
-the reference's locations do not name the window (`RangeSource.within`), or the call has no window to give it and the
-row changes less than its record's effect row writes. The effect row's own
+the reference's locations do not name the window (`RangeSource.within`), or the
+call has no window to give it and the row changes less than its record's effect
+row writes. The effect row's own
 value stands for the whole of what it writes, so it does not say what such a
 call left as it was. -/
 def TableCall.lacks (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))

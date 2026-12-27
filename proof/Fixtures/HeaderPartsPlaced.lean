@@ -72,7 +72,8 @@ def Case.valued (c : Case σ) (held : Held) (now : Owned) : SValuation :=
     took := fun _ => none, place := (c.arrival held now).place }
 
 def Case.formed (c : Case σ) : Bool :=
-  c.entering.WellFormed && c.loop.formedIn c.entering [c.input] && c.atHeader.actsFormed c.body && c.input.WellFormed
+  c.entering.WellFormed && c.loop.formedIn c.entering [c.input] && c.atHeader.actsFormed c.body && c.input.WellFormed &&
+    Fixture.listsExactly c.loop c.entering c.input
 
 /-- What `HeaderPartsFollow` asks at an arrival over the back edge, whose
 iteration wrote `now` through a holder of `held`, and whether the header's

@@ -479,7 +479,8 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
           change (stateAt (R.symbolic src) (R.derives src) b).map (·.applyAll acts) = _
           rw [stateB]
           rfl⟩
-      have nodes := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).2 _ input)).2
+      have nodes := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
+        (List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).2 _ input)).1).2
       rw [← StateProof.Bounds.nodes_same_eq laws _ _ nodes] at hn
       exact List.mem_of_mem_drop hn
     · obtain ⟨ty, param, plain'⟩ := start_values made mem

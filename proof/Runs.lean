@@ -520,6 +520,9 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
+  /-- The headers whose lists of writes the premises judged, each with one of
+  its next-header inputs. -/
+  listings : Nat
   /-- Each invariant's relation that acceptance refuses as not formed in the
   state it is read in (`formationRejections`), and how many it judged. -/
   formation : Unit → List String × Nat
@@ -559,7 +562,8 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
       (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
-        Fixture.writeGaps sym (fun q => states[q]?), points)
+        (if ps.isEmpty then [] else Fixture.listGaps sym (fun q => states[q]?)), points)
+    listings := (sym.nexts.map (·.2.length)).sum
     formation := fun _ =>
       let sites := sym.invariantSites derives fun q => states[q]?
       ((unformedAt sites code.source.namesAt).map fun r =>
@@ -1590,12 +1594,18 @@ def headerPartProblems : List String :=
       let sym := Fixture.srcCode src (Fixture.fnInfos tree src d) d
       let silent := { sym with table := sym.table.map fun (q, i) =>
         (q, match i with | .header e acts h => .header e acts { h with writes := [] } | i => i) }
+      let states := (statesOf sym Fixture.srcDerives).foldl
+        (fun (m : Std.HashMap SPt _) (q, st) => m.insert q st) {}
+      let kept := (Fixture.headerInputs sym (fun q => states[q]?)).flatMap fun (_, _, h, entering, input) =>
+        (Fixture.withoutPlace h).map fun less => !(less.unlisted entering input).isEmpty
       let case_ := Case.ofSym (Fixture.codeOf src) silent Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
       (if (watchRun case_).2.cover.drifted.isEmpty then
         [s!"the header parts, {what} probe: headers that list no write have every version follow the store"]
       else []) ++
       (if (case_.premises ()).1.any fun p => (p.splitOn "the header does not list").length > 1 then []
-      else [s!"the header parts, {what} probe: headers that list no write are taken to list what the inputs write"])
+      else [s!"the header parts, {what} probe: headers that list no write are taken to list what the inputs write"]) ++
+      (if !kept.isEmpty && kept.all id then []
+      else [s!"the header parts, {what} probe: a header without a place it needs is taken to list what the inputs write"])
     | _ => []
 
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
@@ -2097,6 +2107,7 @@ def main : IO UInt32 := do
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
+  let mut listings := 0
   let mut premiseMs := 0
   let mut formationJudged := 0
   let mut formationMs := 0
@@ -2118,6 +2129,7 @@ def main : IO UInt32 := do
       let premisesStarted ← IO.monoMsNow
       let (premiseFails, points) := c.premises ()
       premisePoints := premisePoints + points
+      listings := listings + c.listings
       for f in premiseFails do
         problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
       premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
@@ -2231,7 +2243,8 @@ def main : IO UInt32 := do
       s!"reference: {sources}")
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
-    "transfer formed in the states before it, and each point's state well formed")
+    "transfer formed in the states before it, and each point's state well formed; " ++
+    s!"{listings} inputs of loops' headers judged against the writes the header lists")
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
     s!"are read in, in {formationMs} ms")
   if formationJudged == 0 then
