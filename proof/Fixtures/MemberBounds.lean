@@ -1,0 +1,78 @@
+import Fixtures.LaunchCover
+import Fixtures.RowCover
+
+/-!
+# Bounds at a call member's launch [OP-4, PAR-1]
+
+These machine rows test the hypotheses of the call proofs. The row for
+the read uses the raw slot operation without establishing its domain.
+Chapter 9 checks the row, not the subscript obligation.
+-/
+
+namespace ArgumentRuns.MemberBounds
+
+open Kernel
+open OwnFixture (cells u expectEq)
+open ViewsFixture (refP valP bnd fnName own par rd wr litArg callTo)
+open Probe (v)
+open Probe.Calls (ent)
+
+/-- Two members pass the same ring. One writes element 0 and the other
+reads element 4. The comparison uses the true fact that 0 and 4 differ. -/
+def pair (size : Nat) : Case where
+  prog := [main [node [1], (callTo 1 [.ref [own "a"]], [2], [])],
+    { name := fnName 1, boundary := bnd [refP "w" LaunchCover.ring] [writesAll],
+      body := bodyOf [node [1, 2, 3], (callTo 2 [.ref [par "w"], litArg "zero"], [3], []),
+        (callTo 3 [.ref [par "w"], litArg "j"], [3], []), finished] },
+    { name := fnName 2, boundary := bnd [refP "w" LaunchCover.ring, valP "zero" "u64"]
+        [ent .writes "w" [.index "zero"]], body := bodyOf [finished [wr (elem "zero")]] },
+    { name := fnName 3, boundary := bnd [refP "w" LaunchCover.ring, valP "j" "u64"]
+        [readsAt "j"], body := bodyOf [finished [rd (elem "j")]] }]
+  code := [[initial (window size size), fun a => call 1 [("w", .ref (v a "a"))] (0, 2), exit],
+    [into "w" fun w => .finish (.overlap [((1, 1), bound [("w", .ref w)]),
+        ((1, 2), bound [("w", .ref w)])] [] (1, 3)),
+      into "w" fun w => call 2 [("w", .ref w), ("zero", .owned (u 0))] (1, 4),
+      into "w" fun w => call 3 [("w", .ref w), ("j", .owned (u 4))] (1, 4), leave, leave],
+    [into "w" fun w => withSlot (cells.subscript LaunchCover.ring) w 0 fun p =>
+      .write p (.owned (u 7)) (.finish (.ret []))],
+    [into "w" fun w => withSlot (cells.subscript LaunchCover.ring) w 4 fun p =>
+      .read p fun _ => .finish (.ret [])]]
+  roots := [[(.binding "a", LaunchCover.ring)]] ++ List.replicate 3 [(.refParam "w", LaunchCover.ring)]
+  facts := [((1, 0), .ne (.at 103) (.at 101))]
+  inRun := [(1, 1), (1, 2)]
+  ends := [(1, 4)]
+  launches := [((1, 0), [1, 2])]
+
+/-- Run both calls up to entry, then perform the write before the read. -/
+def witness (x : Case) : Option (List Taken) :=
+  x.runs.find? fun h =>
+    let pts := h.filterMap fun t => t.frame?.map (·.2.point)
+    (pts.filter fun pt => pt.1 ≥ 2 || pt == (1, 1) || pt == (1, 2)) ==
+      [(1, 1), (1, 2), (2, 0), (3, 0)]
+
+def check (size : Nat) : Option (List String × Bool × Bool × Bool × List (Path × Bool)) := do
+  let x := pair size
+  let h ← witness x
+  let b ← (memberBegins (beginnings h)).find? fun p => p.2.index == 1
+  let read ← h.find? fun t => t.frame?.any (·.2.point == (3, 0))
+  let q : RPlace OwnFixture.T := ⟨.refParam "w", [.index LaunchCover.ring (.at 101)]⟩
+  let pt := b.1.frame.point
+  let [u] := ((x.reading.views pt).member b.2.index).accesses | none
+  guard (!u.own && !u.use.writes && u.use.cell?.isNone && (u.place.bind (x.reading.loc pt)) == some (.path q))
+  let seen := (Run.of h).made.filter fun y =>
+    y.strand == b.1.act.1 && y.access.place.root == .binding ([], 0) "a"
+  let hits := seen.map fun y => (y.access.place.path,
+    LaunchCover.covered cells values b.1.before b.1.frame [LaunchCover.reads q] true y.access)
+  return (x.fails h ++ x.refused h, races read.before.trace, races read.after.trace,
+    LaunchCover.stands cells values b.1.before b.1.frame (.path q), hits)
+
+-- The position check in ArgumentRuns reports any row with a position.
+-- Both calls here substitute each parameter's own symbol, with a fixed value.
+#eval expectEq "two indices within the ring" (check 5)
+  (some (["CoverPositionsKeptAt"], false, false, true,
+    [([Layout.head], true), ([Layout.cap], true), (Layout.slotPath 4, true)]))
+#eval expectEq "different indices giving the same slot" (check 4)
+  (some (["RowUntouchedFromOutside", "CoverPositionsKeptAt"], false, true, false,
+    [([Layout.head], false), ([Layout.cap], false), (Layout.slotPath 0, false)]))
+
+end ArgumentRuns.MemberBounds

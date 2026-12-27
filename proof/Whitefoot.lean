@@ -212,7 +212,10 @@ import Whitefoot.StateProof.UnderRow
 import Whitefoot.StateProof.AwayMidRow
 import Whitefoot.StateProof.RowPlaces
 import Whitefoot.StateProof.OwnEntry
+import Whitefoot.StateProof.Reached
 import Whitefoot.StateProof.RowTrail
+import Whitefoot.StateProof.CallSpared
+import Whitefoot.StateProof.CallAttributed
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -264,7 +267,9 @@ import Whitefoot.Concurrency
 import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
 import Whitefoot.LaunchPlaces
+import Whitefoot.SideSymbols
 import Whitefoot.SourceSitesFormed
+import Whitefoot.SiteViewsFormed
 import Whitefoot.SourceSitesFollow
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
@@ -615,6 +620,11 @@ import Whitefoot.FirstCaseProof.DivisionPart4
 import Whitefoot.FirstCaseProof.DivisionPart5
 import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseWhole
+import Whitefoot.MemberRows
+import Whitefoot.MemberRowsProof
+import Whitefoot.SiteJudges
+import Whitefoot.SiteReading
+import Whitefoot.SiteStates
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
@@ -991,6 +1001,7 @@ import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
 import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
+import Whitefoot.CallProof.Widened
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
@@ -1380,6 +1391,7 @@ import Whitefoot.SourceLaunches
 import Whitefoot.SourceSiblings
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
+import Whitefoot.SiteLaunches
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyPremises.Common
 import Whitefoot.SafetyPremises.Ownership
@@ -1508,6 +1520,7 @@ import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.OwnWriteApart
+import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.OwnWriteHistory
 import Whitefoot.DescribeProof.OwnWriteTaken
 import Whitefoot.DescribeProof.OwnWriteTyped
@@ -1533,6 +1546,7 @@ import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.SiteRows
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges

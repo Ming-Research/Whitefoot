@@ -76,6 +76,12 @@ import Fixtures.WaitRestoration
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
+import Fixtures.MemberProbe
+import Fixtures.SiteStates
+import Fixtures.DerivedSites
+import Fixtures.SiteCertificates
+import Fixtures.SiteCornersTesting
+import Fixtures.SiteLaunches
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
@@ -405,8 +411,12 @@ import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
 import Fixtures.RangesBelow
+import Fixtures.CallReach
 import Fixtures.SiblingArguments
 import Fixtures.RowCover
+import Fixtures.MemberReads
+import Fixtures.MemberBounds
+import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
