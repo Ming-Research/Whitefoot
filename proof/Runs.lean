@@ -520,6 +520,9 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
+  /-- The loop headers of the symbolic code whose formation the premises judge,
+  and those of them with a summary of a rebound reference. -/
+  headers : Nat × Nat
   /-- Each invariant's relation that acceptance refuses as not formed in the
   state it is read in (`formationRejections`), and how many it judged. -/
   formation : Unit → List String × Nat
@@ -558,7 +561,13 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
   { code, fns, rels, count, referent, past, keepsTrace, history := past #[], targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
-      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points)
+      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
+        Fixture.writeGaps sym (fun q => states[q]?), points)
+    headers :=
+      let each := sym.table.filterMap fun (q, i) => match i with
+        | .header e _ h => if sym.order.contains q && states.contains e then some h else none
+        | _ => none
+      (each.length, (each.filter (!·.summaries.isEmpty)).length)
     formation := fun _ =>
       let sites := sym.invariantSites derives fun q => states[q]?
       ((unformedAt sites code.source.namesAt).map fun r =>
@@ -1533,6 +1542,70 @@ def partHeaderProblems : List String :=
         else ["the part header probe: a header that lists the other field has every version follow the store"])
   | _ => ["the part header probe: part L2's syntactic stages reject its source"]
 
+/-- A program whose `turn` runs `body` over two reference parameters, a grid
+of a pair, three cells and a choice, and another pair. -/
+def headerPartProgram (body : List String) : String :=
+  "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n" ++
+  "enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++
+  "struct Grid {\n  pair: Pair;\n  cells: Array<u64, 3>;\n  choice: Choice;\n}\n\n" ++
+  "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {\n  set slot^ = value;\n  return unit;\n}\n\n" ++
+  "fn mark(pair: &Pair, value: u64) -> result: unit writes(pair.left) {\n  set pair^.left = value;\n  return unit;\n}\n\n" ++
+  "fn turn(g: &Grid, q: &Pair) -> result: unit writes(g), writes(q) {\n" ++
+    "".intercalate (body.map (· ++ "\n")) ++ "  return unit;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n  let zeros = array_filled::<u64, 3>(value: 0_u64);\n" ++
+    "  let first = Pair(left: 11_u64, right: 17_u64);\n  let choice = Taken(amount: 13_u64, spare: 19_u64);\n" ++
+    "  let g = Grid(pair: first, cells: zeros, choice: choice);\n  let q = Pair(left: 21_u64, right: 27_u64);\n" ++
+    "  turn(g: &g, q: &q);\n  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- Loops that write part of a parameter's referent by each way a body can:
+through another reference, one bound again in the loop, one of either
+parameter, calls that write through a parameter and through a reference, an
+inner loop, a subscript that changes in the loop, a variant and its payload. -/
+def headerPartPrograms : List (String × List String) :=
+  [("a write through a reference", ["  let r = &g^.pair.left;", "  for (i in 0_u64..3_u64) {", "    set r^ = i;", "  }"]),
+   ("a reference bound in the loop", ["  for (i in 0_u64..3_u64) {", "    let r = &g^.pair;", "    set r^.left = i;", "  }"]),
+   ("a reference bound again", ["  let r = &g^.pair.left;", "  for (i in 0_u64..3_u64) {", "    set r^ = i;",
+      "    set r = &q^.left;", "  }"]),
+   ("a reference to either parameter", ["  for (i in 0_u64..3_u64) {", "    let r = &q^.left;", "    if i == 1_u64 {",
+      "      set r = &g^.pair.left;", "    }", "    set r^ = i;", "  }"]),
+   ("a call on a part", ["  for (i in 0_u64..3_u64) {", "    mark(pair: &g^.pair, value: i);", "  }"]),
+   ("a call through a reference", ["  let r = &g^.pair;", "  for (i in 0_u64..3_u64) {", "    mark(pair: r, value: i);",
+      "    store(slot: &r^.left, value: 5_u64);", "  }"]),
+   ("an inner loop", ["  for (i in 0_u64..2_u64) {", "    for (j in 0_u64..2_u64) {", "      set g^.pair.left = j;", "    }",
+      "    set q^.left = i;", "  }"]),
+   ("an inner loop through a reference", ["  let r = &g^.pair;", "  for (i in 0_u64..2_u64) {", "    for (j in 0_u64..2_u64) {",
+      "      set r^.left = j;", "      if j == i {", "        break;", "      }", "    }", "    set r = q;", "  }"]),
+   ("a changing subscript", ["  for (i in 0_u64..3_u64) {", "    set g^.cells[i] = 5_u64;", "  }"]),
+   ("a subscript the body sets", ["  let k = 0_u64;", "  loop {", "    if k == 3_u64 {", "      break;", "    }",
+      "    store(slot: &g^.cells[k], value: 5_u64);", "    set k = k + 1_u64;", "  }"]),
+   ("a variant", ["  for (i in 0_u64..3_u64) {", "    if i == 1_u64 {", "      set g^.choice = Missing();", "    } else {",
+      "      set g^.choice = Taken(amount: i, spare: i);", "    }", "  }"]),
+   ("a payload", ["  for (i in 0_u64..3_u64) {", "    match g^.choice {", "      Missing() => {", "      }",
+      "      Taken(amount: a, ..) => {", "        set g^.choice.Taken.amount = i;", "      }", "    }", "  }"]),
+   ("a part and then the whole", ["  let other = q^;", "  for (i in 0_u64..3_u64) {", "    set g^.pair.left = i;",
+      "    set g^.pair = other;", "  }"])]
+
+/-- Every version follows the store in each program, and in each not every one
+does where the loops' headers list no write: the run then sees the write. -/
+def headerPartProblems : List String :=
+  headerPartPrograms.flatMap fun (what, body) =>
+    let text := headerPartProgram body
+    monitoredRunProblems s!"header parts, {what}" text ++
+    match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+    | .derived tree _ =>
+      let src := readSource tree
+      let d := Fixture.typeDeclsOf tree
+      let sym := Fixture.srcCode src (Fixture.fnInfos tree src d) d
+      let silent := { sym with table := sym.table.map fun (q, i) =>
+        (q, match i with | .header e acts h => .header e acts { h with writes := [] } | i => i) }
+      let case_ := Case.ofSym (Fixture.codeOf src) silent Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
+      (if (watchRun case_).2.cover.drifted.isEmpty then
+        [s!"the header parts, {what} probe: headers that list no write have every version follow the store"]
+      else []) ++
+      (if (case_.premises ()).1.any fun p => (p.splitOn "the header does not list").length > 1 then []
+      else [s!"the header parts, {what} probe: headers that list no write are taken to list what the inputs write"])
+    | _ => []
+
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
 value, whose arm binds both payload fields, then one that binds one of them in
 an arm that holds only an invariant on it, which reads the binder before it
@@ -1995,6 +2068,7 @@ def main : IO UInt32 := do
     ++ armScopeEndProbeProblems
     ++ callAtLoopEndProblems
     ++ declaredTypeProbeProblems
+    ++ headerPartProblems
     ++ headerWritesProbeProblems breakFree
     ++ joinProbeProblems
     ++ OwnFixture.EntryArguments.labelRepeatedProblems labelRepeated
@@ -2032,6 +2106,8 @@ def main : IO UInt32 := do
   -- and how long deciding them took.
   let mut premisePoints := 0
   let mut premiseMs := 0
+  let mut headers := 0
+  let mut summarized := 0
   let mut formationJudged := 0
   let mut formationMs := 0
   for line in manifest.splitOn "\n" do
@@ -2052,6 +2128,8 @@ def main : IO UInt32 := do
       let premisesStarted ← IO.monoMsNow
       let (premiseFails, points) := c.premises ()
       premisePoints := premisePoints + points
+      headers := headers + c.headers.1
+      summarized := summarized + c.headers.2
       for f in premiseFails do
         problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
       premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
@@ -2166,6 +2244,10 @@ def main : IO UInt32 := do
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed")
+  IO.println (s!"states: of those, {headers} are loop headers, {summarized} of them with a summary of a rebound " ++
+    "reference, which describes what each input brings")
+  if headers == 0 then
+    problems := problems.push "no loop header's formation was judged"
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
     s!"are read in, in {formationMs} ms")
   if formationJudged == 0 then

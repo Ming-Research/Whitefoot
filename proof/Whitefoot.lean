@@ -180,7 +180,10 @@ import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
+import Whitefoot.StateProof.Header.SavedNames
+import Whitefoot.StateProof.Header.SavedPaths
 import Whitefoot.StateProof.Header.Summaries
+import Whitefoot.StateProof.Header.SummaryInputs
 import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
@@ -1380,6 +1383,7 @@ import Whitefoot.RowActsStatements
 import Whitefoot.CallReadStatements
 import Whitefoot.DescribeProof.ComparedCalls
 import Whitefoot.ClauseReadStatements
+import Whitefoot.HeaderStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
@@ -1410,6 +1414,12 @@ import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.ClauseReads.RootsLive
+import Whitefoot.DescribeProof.Headers.Apart
+import Whitefoot.DescribeProof.Headers.Binder
+import Whitefoot.DescribeProof.Headers.Chain
+import Whitefoot.DescribeProof.Headers.Entries
+import Whitefoot.DescribeProof.Headers.Took
+import Whitefoot.DescribeProof.Headers.Whole
 import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks

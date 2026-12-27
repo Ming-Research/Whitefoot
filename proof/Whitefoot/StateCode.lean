@@ -1396,9 +1396,10 @@ def windowAlike (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (writt
 versions what it gives at the store's. A version agrees with the store only
 where the state observes the root, so a row, which carries elements from one
 place to another and to its result, could bring into view a part on which the
-two differ. It is asked only where the row gives a value at the version's
-operands: elsewhere the version keeps the value of its own, which is the
-store's (`CallInputs`). The result is compared whole, since the continuation
+two differ. A row that changes less than its record writes gives each window at
+the version's operands (`TableCall.lacks`). Another row is compared only where
+it gives a value there: elsewhere the version keeps the value of its own, which
+is the store's (`CallInputs`). The result is compared whole, since the continuation
 gives its whole content, and a window where it is observed after the call
 (`windowAlike`). The comparison is of the row's operands and what it gives,
 and never of a root after the call. -/
@@ -1407,7 +1408,7 @@ def rowAgrees (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SVal
   (σ.rowOp info.callee).all fun op =>
     let call := tableCall st info op
     let memo := evalAll σ v st
-    (call.gives σ v memo st.tyOf).all fun (ws', r') =>
+    (call.windows.all fun (k, t) => !call.lacks σ v memo st.tyOf k t) && (call.gives σ v memo st.tyOf).all fun (ws', r') =>
       (storeGives σ op a.store params).any fun (ws, r) =>
         decide (r' = r) && call.windows.all fun (k, t) => (t.place v memo).all fun (p, _) => (ws'[k]?).all fun w' =>
           decide ((windowPlaces params)[k]? = some p) &&
@@ -1480,10 +1481,17 @@ root's value present, so only these may empty or fill the root itself. -/
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
   h.writes.any (fun w => w.1 == r && w.2.whole) || h.summaries.any (·.1 == r)
 
+/-- Whether a loop's header has a root: one of the entering state, or its
+counted binder's. -/
+def HeaderInfo.hasRoot {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (r : String) : Prop :=
+  (∃ ver, (r, ver) ∈ entering.roots) ∨ ∃ b, h.counted = some b ∧ b.root = r
+
 -- spec STATE-5 3d121cdac1098a25
-/-- An arrival at a loop's header in a later iteration agrees with an earlier
-one at every place of a root of the entering state but those the header
-lists as changed: its content is the earlier content with the changed
+/-- An arrival at a loop's header in a later iteration has each root of the
+header (`HeaderInfo.hasRoot`) where an earlier one has it: a root the body
+opens may be elsewhere in each iteration, as the state of an atomic statement
+is. It agrees with the earlier one at every place of a root of the entering
+state but those the header lists as changed: its content is the earlier content with the changed
 places, each subscript standing for any value, taken from the later.
 A summarized reference can be rebound as witnessed by `SummaryHolds`.
 Every content the earlier one agrees with so, the later one agrees with
@@ -1493,7 +1501,8 @@ content's presence, so agreement with one earlier content says nothing by
 itself of another. A root's content changes from or to no value only where the loop replaces its
 binding (`HeaderInfo.replacesBinding`), for the same reason. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
-  a'.place = a.place ∧ a'.entry = a.entry ∧ ConstantsKept σ.toRelSetting a.store a'.store ∧
+  (∀ r, h.hasRoot entering r → a'.place r = a.place r) ∧ a'.entry = a.entry ∧
+  ConstantsKept σ.toRelSetting a.store a'.store ∧
   ∀ r ∈ entering.roots, ∀ p, a.place r.1 = some p →
     match entering.formal? r.1 with
     | some d =>
@@ -1872,6 +1881,16 @@ def RowKeeps (σ : StateSetting) : Prop :=
   ∀ (z n n' : Int), (σ.element ty).isSome = true → σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' →
     0 ≤ z → z < n → z < n' → (σ.slot ty a z).isSome = true ∧ (σ.slot ty b z).isSome = true
 
+/-- An operation table row changes, of each window it is passed, the places its
+record lists as changed (`rowChanges`) and nothing else [STATE-3, OP-17]: the
+window after the row is the one before with those places taken from it. The row
+reads the words of a window as numbers and stores them in their own type, so a
+row that answers where a word is no value of its type changes more. -/
+def RowChanges (σ : StateSetting) : Prop :=
+  ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat) (ty : σ.Ty),
+  σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
+  os[i]? = some (ty, a) → ws[k]? = some b → headerOverlay σ false a b ty (σ.changesOf fn x) = b
+
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
 recorded supremum holds where the relations it was computed from hold, each
@@ -2029,6 +2048,11 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ (ps : Parts) (z : Int),
       (σ.slot (σ.projectionTy ty) (.agg false 0 ps) z).map (σ.toRelSetting.slotPath (σ.projectionTy ty)) =
         if 0 ≤ z ∧ z.toNat < ps.length then some [z.toNat] else none
+  /-- A reference type has no owned value: what a binding of it holds is a
+  reference or a run (L3). -/
+  referent_no_value : ∀ (ty u : σ.Ty) (w : Owned), σ.referent ty = some u → σ.typed w ty = false
+  /-- What a reference refers to is no reference: its referent has a value (L3). -/
+  referent_single : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
   /-- An integer type, a range clause's bound variable's among them, has no
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
@@ -2112,6 +2136,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.slot ty a z = some k → k ∈ ks →
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
   row_keeps : RowKeeps σ
+  row_changes : RowChanges σ
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
@@ -2165,6 +2190,55 @@ def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : Sta
     (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
       (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
 
+/-- The locations of a reference value of the state, over every path to the
+point, with those of each value read on the way: a run several paths slice is
+read once. A target a header saved has the location that header gives it, and a
+part of a run, or a place below one of its elements or below a saved reference,
+is below the locations of what it is taken of. The nesting of those, each older
+than its part, is at most the number given. -/
+def State.locationsIn {σ : StateSetting} (st : State σ) :
+    Nat → String → List (String × List HeaderLoc) → List HeaderLoc × List (String × List HeaderLoc)
+  | 0, _, seen => ([], seen)
+  | n + 1, x, seen =>
+    match seen.lookup x with
+    | some ls => (ls, seen)
+    | none =>
+      let (ls, seen) := (st.targetsOf st.nodes.length x).foldl (fun (ls, seen) t =>
+        let below := fun (l : HeaderLoc) =>
+          if l.cover then { l with mode := t.capture.mode? }
+          else { l with steps := l.steps ++ t.capture.steps.map .run, mode := t.capture.mode? }
+        match t.capture, t.capture.parent? with
+        | .saved l, _ => (ls ++ [l], seen)
+        | .element parent path, _ =>
+          let (ps, seen) := st.locationsIn n parent seen
+          (ls ++ (ps.filter (·.root == t.root)).map fun l =>
+            if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none }
+            else { l with steps := l.steps ++ path.shape, mode := none }, seen)
+        | _, some parent =>
+          let (ps, seen) := st.locationsIn n parent seen
+          (ls ++ (ps.filter (·.root == t.root)).map below, seen)
+        | _, none => (ls ++ [below { root := t.root, steps := t.path.shape }], seen)) ([], seen)
+      let ls := ls.eraseDups
+      (ls, (x, ls) :: seen)
+
+/-- The locations of a reference value of the state. -/
+def State.locations {σ : StateSetting} (st : State σ) (x : String) : List HeaderLoc :=
+  (st.locationsIn (st.nodes.length + 1) x []).1
+
+/-- Whether a header's summaries describe what an input brings [REF-1]: each
+summarized root has a version there whose places are known and read through
+the targets, a location of the header describes each of those targets, and one
+takes in each location the reference has there (`HeaderLoc.takesIn`). A target
+has only the path to what it was taken of, so the first does not give the
+second. The summaries are settled over the states of an earlier pass, under a
+derivation that derives nothing, so this asks both of the states the header is
+formed from. -/
+def HeaderInfo.describesInput {σ : StateSetting} (h : HeaderInfo) (input : State σ) : Bool :=
+  h.summaries.all fun (r, ls) => (input.rootVer r).any fun ver =>
+    input.placesKnown ver && input.readsTarget ver &&
+      ((input.targetsOf input.nodes.length ver).all fun t => ls.any (·.describes t)) &&
+      (input.locations ver).all fun d => ls.any (·.takesIn d)
+
 /-- Whether the counted binder's root is its own: no name the invariants read
 but the binder's names it in the state on entering the loop. The binder is a
 binding of the loop [STATE-5], whose name is no name in scope before it
@@ -2197,8 +2271,9 @@ def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : Stat
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, each
 with the referents' roots (`State.knownRooted`), a loop's header with its
-next-header inputs' states and what they keep of the entering state
-(`HeaderInfo.keptByNexts`, `HeaderInfo.keptBy`), and a call. A further
+next-header inputs' states, what they keep of the entering state
+(`HeaderInfo.keptByNexts`, `HeaderInfo.keptBy`) and the references its
+summaries describe there (`HeaderInfo.describesInput`), and a call. A further
 iteration reads the endpoints a counted loop took as it was entered, and what
 the invariants read, the counter apart, so the names that read them stand for
 the same roots there. -/
@@ -2221,7 +2296,8 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
         (nexts.all fun s => s.namedPlacesKnown h.endpoints &&
           (h.endpoints ++ reads.filter fun y => ((h.counted.map (·.name)) != some y)).all fun y =>
             s.names.lookup y == (st.applyAll acts).names.lookup y) &&
-        (h.binderOwn (st.applyAll acts) names && nexts.all (h.keptBy (st.applyAll acts))) &&
+        (h.binderOwn (st.applyAll acts) names && (nexts.all (h.keptBy (st.applyAll acts)) &&
+          (st.applyAll acts :: nexts).all h.describesInput)) &&
         h.keptByNexts (st.applyAll acts) nexts)).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>

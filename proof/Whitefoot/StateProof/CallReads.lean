@@ -1630,6 +1630,7 @@ theorem result_content {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ
       unfold rowAgrees at hrow
       rw [ho, Option.all_some] at hrow
       dsimp only at hrow
+      replace hrow := (Bool.and_eq_true_iff.1 hrow).2
       rw [hgv, Option.all_some] at hrow
       dsimp only at hrow
       unfold rowExecuted at hran
