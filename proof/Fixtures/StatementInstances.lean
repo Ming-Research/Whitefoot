@@ -75,7 +75,7 @@ def resolvesB (st : State σ) (v : SValuation) (s : Store) (ref : String) : Bool
   !(st.holdersOf ref).isEmpty ||
     match contentIn (evalAll σ v st) (st.canon ref), (st.tyOf (st.canon ref)).bind σ.referent,
         (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
-    | some h, some ty, [t] => targetAt σ st v s t h ty
+    | some h, some ty, [t] => targetAt σ st v s t h ty && decide (InputsKept st t.cond)
     | _, _, _ => false
 
 theorem resolvesB_sound {st : State σ} {v : SValuation} {s : Store} {ref : String} (h : resolvesB st v s ref = true) :
@@ -85,7 +85,13 @@ theorem resolvesB_sound {st : State σ} {v : SValuation} {s : Store} {ref : Stri
   rw [none_, content, type, Option.bind_some, referent] at h
   generalize one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = l at h
   match l, one, h with
-  | [t], one, h => exact ⟨t, one, h⟩
+  | [t], one, h =>
+    have h : (targetAt σ st v s t x ty && decide (InputsKept st t.cond)) = true := h
+    rw [Bool.and_eq_true, decide_eq_true_eq] at h
+    refine ⟨⟨t, one, h.1⟩, fun u other => ?_⟩
+    rw [one] at other
+    cases other
+    exact h.2
   | [], _, h => exact absurd h Bool.false_ne_true
   | _ :: _ :: _, _, h => exact absurd h Bool.false_ne_true
 
@@ -200,13 +206,17 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     if newNodesB st v (.form name root path ty extent) && formalValid st a root &&
       extentAt σ st v a root path ty extent &&
       (extent.isNone || st.versionRead root path ||
-        independentRead σ st v a (st.formationTarget name) root path)
+        independentRead σ st v a (st.formationTarget name) root path) &&
+      decide ((contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
+        some (rootKeys st a root))
     then some a else none
   | .refPart name ref path ty =>
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
     | [t] =>
       if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref &&
-        (throughPlace σ st v a.store ref t path).isSome then some a else none
+        (throughPlace σ st v a.store ref t path).isSome &&
+        decide ((contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
+          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors) then some a else none
     | _ => none
   | .atomic root ver ty site =>
     (later.place root).bind fun p =>
@@ -329,7 +339,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
     · rename_i e
       cases h
       simp only [Bool.and_eq_true] at e
-      exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, e.1.2, e.2⟩
+      exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, e.1.1.2, e.1.2, of_decide_eq_true e.2⟩
     · cases h
   | refPart name ref path ty =>
     simp only [takeAct] at h
@@ -339,8 +349,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       · rename_i e
         cases h
         simp only [Bool.and_eq_true, Option.isSome_iff_exists] at e
-        obtain ⟨p, hp⟩ := e.2
-        exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, t, p, ht, hp⟩
+        obtain ⟨p, hp⟩ := e.1.2
+        exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, t, p, ht, hp, of_decide_eq_true e.2⟩
       · cases h
     · cases h
   | atomic root ver ty site =>

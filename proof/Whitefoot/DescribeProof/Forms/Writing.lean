@@ -93,16 +93,21 @@ theorem writing_typed (laws : StateLaws σ) {rd : ActReads σ} {st : State σ} {
       exact fun ty there => (root r ty by_ at_ there).symm ▸ typed
 
 /-- A place that the next act writes is in use: forming the act asks that its
-root is in the state. -/
+root is in the state, or that the reference it goes through has a known place. -/
 theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.writing x ver = some act) {st : State σ}
     (formed : act.formedIn st = true) : q.InUse st [act] := by
   cases through : q.through with
   | some ref =>
     simp only [PlaceAt.writing, through, Option.some.injEq] at writes
     subst writes
-    exact ⟨fun own => absurd (through.symm.trans own) (by simp),
+    refine ⟨fun own => absurd (through.symm.trans own) (by simp),
       .inr ⟨_, List.mem_singleton.2 rfl, ⟨.through ref, q.path⟩, by simp [PlaceAt.paths, through], [],
-        by simp [Act.place?]⟩⟩
+        by simp [Act.place?]⟩, fun _ ref' same => ?_⟩
+    rw [through] at same
+    cases same
+    cases known : st.placesKnown ref with
+    | true => rfl
+    | false => simp [Act.formedIn, known] at formed
   | none =>
     cases root : q.root with
     | none => simp [PlaceAt.writing, through, root] at writes
@@ -110,7 +115,8 @@ theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.
       simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at writes
       subst writes
       refine ⟨fun _ r' same => ?_, .inr ⟨_, List.mem_singleton.2 rfl, ⟨.root r, q.path⟩,
-        by simp [PlaceAt.paths, root], [], by simp [Act.place?]⟩⟩
+        by simp [PlaceAt.paths, root], [], by simp [Act.place?]⟩,
+        fun none_ => absurd (root.symm.trans none_) (by simp)⟩
       rw [root] at same
       cases same
       have typed : st.capturePath r q.path = true := by
@@ -146,12 +152,12 @@ theorem does_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
         ValueTyped (st0.applyAll done) w v)
-    {Post : Store → List RowEvent → Control SourcePt → Prop} {k : Place → Row SourcePt}
+    {Post : Store → List RowEvent → Control SourcePt → Prop} {k : KeyedPlace → Row SourcePt}
     (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc done a)
     (rest : ∀ q act before b out acc, Along R src m prior s f st0 inputs before b out →
       Stood R src m s f st0 strand (k q) acc before b → before ++ [act] = done ++ ws →
-      (b.store.placeExists q = true → ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll before) b w →
-        WrittenAt (st0.applyAll before) w b q (some h) act ∧ WriteStands (st0.applyAll before) w b act) →
+      (b.store.placeExists q.place = true → ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll before) b w →
+        WrittenAt (st0.applyAll before) w b q.place (some h) act ∧ WriteStands (st0.applyAll before) w b act) →
       Does strand.reach Post (R.SiteReached src) (k q) b.store acc) :
     Does strand.reach Post (R.SiteReached src)
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) a.store acc := by
