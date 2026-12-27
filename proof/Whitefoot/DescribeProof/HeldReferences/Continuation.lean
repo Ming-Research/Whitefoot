@@ -75,7 +75,7 @@ theorem result_follows (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed =
   | succ k =>
     rw [n, State.targetsKnown, self, node] at known
     unfold callResult at known
-    split at known <;> cases known
+    cases op : σ.rowOp info.callee <;> rw [op] at known <;> cases known
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt}
