@@ -1408,6 +1408,7 @@ import Whitefoot.KnownReferents
 import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.ReferentVersions
 import Whitefoot.CallReadStatements
 import Whitefoot.DescribeProof.ComparedCalls
 import Whitefoot.ClauseReadStatements
