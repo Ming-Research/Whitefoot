@@ -30,20 +30,6 @@ theorem canonical_join (f : String → String) (a b : SPath) :
   unfold SPath.canonical
   exact List.map_append
 
-/-- A walk with a step leaves the value it starts from. -/
-theorem walk_ne_nil {idx : String → Option Int} {w : Owned} {ty t : σ.Ty} {path : SPath} {r : Path}
-    (walk : walkPath σ idx w ty path = some (r, t)) (steps : path ≠ []) : r ≠ [] := by
-  cases path with
-  | nil => exact absurd rfl steps
-  | cons s rest =>
-    obtain ⟨_, _, _, _, part, tail⟩ := Writes.walk_uncons walk
-    have first := Writes.part_ne_nil part
-    rcases tail with ⟨_, _, _, _, ends⟩ | ⟨_, ends, _⟩
-    · rw [ends]
-      exact fun none_ => first (List.append_eq_nil_iff.1 none_).1
-    · rw [ends]
-      exact first
-
 /-- A part of an aggregate in a value is one in what holds the value. -/
 theorem partAt_below {V W : Owned} {k r : Path} (held : V.at? k = some W) (inside : W.partAt r = true) (some_ : r ≠ []) :
     V.partAt (k ++ r) = true := by
@@ -302,7 +288,7 @@ theorem selected_placed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (cov
     exact value
   obtain ⟨V, k, t, above, same, walk, _⟩ := selected_ref selected owned
   have content := (own_version covers own at_ here).symm.trans (ownedAt_get above)
-  have part := partAt_moved above held inside some_ (walk_ne_nil walk steps) same
+  have part := partAt_moved above held inside some_ (Writes.walk_ne_nil steps walk) same
   have some' : path.isEmpty = false := not_empty (a := []) steps
   unfold placeAtPath
   rw [here, at_]
@@ -364,7 +350,7 @@ theorem root_part {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : 
     unfold placeUnder
     rw [canonical_join]
     exact selected_placed covers formal at_ typed here (fun none_ => part.canonical (List.append_eq_nil_iff.1 none_).2)
-      (part.selected held first leadsTy') held part.value part.inside (walk_ne_nil part.walk part.canonical)
+      (part.selected held first leadsTy') held part.value part.inside (Writes.walk_ne_nil part.canonical part.walk)
   | some d =>
     obtain ⟨leads, alike⟩ := below d formal
     have longer := formal_part leads held type part
@@ -510,7 +496,7 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
           cases Option.some.inj isParent
           exact selected_placed covers formal at_ typed here
             (fun none_ => part.canonical (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 none_).2).2) whole held
-            part.value part.inside (walk_ne_nil part.walk part.canonical)
+            part.value part.inside (Writes.walk_ne_nil part.canonical part.walk)
         | some d =>
           obtain ⟨captured, alike⟩ := alike plain d formal
           obtain ⟨p', there, agrees⟩ := covers.2.2.2.1 (t.root, ver) (StateProof.mem_of_lookup _ at_)
@@ -551,7 +537,7 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         rw [DescribeProof.RootTypes.pathTy_append, below, Option.bind_some]
         exact leads⟩) part.walk part.canonical
       rw [List.append_assoc] at long
-      have inside := partAt_below here part.inside (walk_ne_nil part.walk part.canonical)
+      have inside := partAt_below here part.inside (Writes.walk_ne_nil part.canonical part.walk)
       unfold rangeAddress
       dsimp only
       rw [version, long, Option.bind_some]
@@ -721,7 +707,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m 
 
 /-- The read of a part of the value at a place a row has found is taken after other acts that
 only read, and names the part (`found_read` for the whole value). -/
-theorem found_part (laws : StateLaws (R.setting src)) (well : st0.WellFormed = true)
+theorem found_part_read (laws : StateLaws (R.setting src)) (well : st0.WellFormed = true)
     (selects : SelectsReferences R src env start m prior) (along : Along R src m prior s f st0 inputs done b held)
     {q : PlaceAt} {place : Place}
     (is_ : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) b v →
