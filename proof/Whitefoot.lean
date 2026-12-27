@@ -1014,6 +1014,9 @@ import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
 import Whitefoot.CallProof.RowNodes
 import Whitefoot.CallProof.Kept
+import Whitefoot.CallProof.RangeVerdict
+import Whitefoot.CallProof.RangeElements
+import Whitefoot.CallProof.OwnEntries
 import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.RowComposes
 import Whitefoot.Problem
@@ -1372,6 +1375,7 @@ import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.WriteActs
 import Whitefoot.RegionReads
+import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.SourceSiblings
@@ -1411,6 +1415,7 @@ import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.CallReadStatements
 import Whitefoot.DescribeProof.ComparedCalls
+import Whitefoot.StateProof.EntryApart
 import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
@@ -1489,6 +1494,7 @@ import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
+import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
