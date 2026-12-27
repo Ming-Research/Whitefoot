@@ -1560,6 +1560,7 @@ import Whitefoot.DescribeProof.Returns.Arrival
 import Whitefoot.DescribeProof.Returns.End
 import Whitefoot.DescribeProof.Returns.Parameters
 import Whitefoot.DescribeProof.Returns.Restore
+import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
