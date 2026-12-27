@@ -204,7 +204,9 @@ read premise of `DerivesSound`.
   but for what parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
   piece and the rows that hold in place of that table's. The premises at an
   entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
-  from the open statements of #2162, #2165, #2178, #2179, #2187, #2189 and #2192
+  from the open statements of #2162, #2165, #2179, #2187, #2189 and #2192
+  and the shared `CallWritesApart`. Its first half is proved (#2178) and its
+  second, `CallWritesApartAfter`, is open (#2203)
   ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
