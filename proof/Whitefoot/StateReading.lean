@@ -174,12 +174,22 @@ def throughReferent (f : SourceFn) (pos : SPos) (p : Tree) : Bool :=
       !knownReference f r || (steps.take 1).any isReferentStep
   | _ => true
 
+/-- Whether a borrowed place is the whole run a reference parameter is of,
+through the parameter or a copy of it. -/
+def borrowsRun (f : SourceFn) (pos : SPos) (p : Tree) : Bool :=
+  match p.kids with
+  | [.node "pbase" [.leaf x], s] => isReferentStep s && ((scopeAt f pos).lookup x.text).any fun r =>
+      (referentAt f pos r).any fun root => f.rangeParams.any (referentName · == root)
+  | _ => false
+
 /-- Whether an expression at a position takes no value from such a binding but
 a copy of its reference: the binding is read whole, neither moved nor borrowed,
-and any other place based on it starts from its referent. -/
+and any other place based on it starts from its referent. The referent is
+borrowed whole only where it is no run. -/
 def copiesReferences (f : SourceFn) (pos : SPos) (e : Tree) : Bool :=
   match e.kids with
-  | [.node "atom" [.node "borrow_expr" [_, p]]] | [.node "atom" [.leaf _, p]] => throughReferent f pos p
+  | [.node "atom" [.node "borrow_expr" [_, p]]] => throughReferent f pos p && !borrowsRun f pos p
+  | [.node "atom" [.leaf _, p]] => throughReferent f pos p
   | [.node "atom" [p]] => p.kids.length == 1 || throughReferent f pos p
   | _ => true
 
@@ -194,7 +204,8 @@ with wherever it is in scope.
 
 - `used`: the body only copies it, or goes through it to its referent. A
   reference may be copied, so it is not moved, and none is borrowed [OWN-16,
-  REF-1].
+  REF-1]. A run is only the base of a subscript, a range or a measure, so no
+  borrow is of the whole of one [TYPE-7].
 - `released`: no edge releases it, since a reference owns nothing [STOR-3]. -/
 structure ReferencesRead (src : Source) (prm : RowParams) : Prop where
   used : ∀ f ∈ src.fns, referencesCopied f = true

@@ -10,8 +10,8 @@ whose functions take a reference to a value or to a run, copy it, borrow a bindi
 the reference in a loop, or assign another reference to a parameter.
 
 `ReferencesRead` (`Whitefoot/StateReading.lean`) says how a body may use such a binding.
-Programs that move or borrow one, and an edge that releases one, fail it, and the state
-then says otherwise of the binding.
+Programs that move or borrow one, one that borrows the whole of a run, and an edge that
+releases a reference fail it, and the state then says otherwise of a binding.
 -/
 
 namespace KnownReferents
@@ -98,6 +98,11 @@ def sameName : String := program "fn keep(n: &u64) -> made: u64 reads(n) {\n  le
 
 private def movedOn (decls how : String) : String := program (take ++ decls) (two' ++ ["  let r = &n;", s!"  let e = {how};", "  let g = e;"])
 
+/-- A function that borrows the whole of the run its parameter is of. -/
+private def wholeRun (body : List String) : String := program
+  ("fn fill(part: &[u64]) -> made: u64 reads(part) {\n" ++ "\n".intercalate body ++ "\n  let e = part^.len;\n  return e;\n}\n\n")
+  (two ++ ["  let e = fill(part: &v[0_u64..3_u64]);", "  let g = e;"])
+
 /-- Whether each function of a source only copies what the source fixes the referent of,
 by name. -/
 def uses (text : String) : List (String × Bool) :=
@@ -146,7 +151,9 @@ private def expect (what : String) (got : List (String × List (String × String
   let kept := program "" (two' ++ ["  let r = &n;", "  let e = r^;"])
   let states : List (String × Option (List (String × List (String × String))) × List (String × List (String × String))) :=
     [("moved", otherwise moved, [("main", [("r", "n")])]), ("passed", otherwise passed, [("pass", [("slot", "slot^")])]),
-     ("released", otherwise kept (releasing ["r"]), [("main", [("r", "n")])]), ("kept", otherwise kept, [])]
+     ("released", otherwise kept (releasing ["r"]), [("main", [("r", "n")])]), ("kept", otherwise kept, []),
+     ("run", otherwise (wholeRun ["  let t = &part^;"]), [("fill", [("t", "part^")])]),
+     ("copied run", otherwise (wholeRun ["  let q = part;", "  let t = &q^;"]), [("fill", [("t", "part^")])])]
   let bad := unfinished "copied" copied ++ unfinished "sameName" sameName ++
     expect "copied" (ofText copied)
       [("take", [("slot", "slot^")]), ("pass", [("slot", "slot^")]),
@@ -156,6 +163,10 @@ private def expect (what : String) (got : List (String × List (String × String
     only "moved" (uses moved) [("take", true), ("main", false)] ++
     only "passed" (uses passed) [("take", true), ("pass", false), ("main", true)] ++
     only "borrowed" (uses (movedOn "" "&r")) [("take", true), ("main", false)] ++
+    only "run" (uses (wholeRun ["  let t = &part^;"])) [("fill", false), ("main", true)] ++
+    only "copied run" (uses (wholeRun ["  let q = part;", "  let t = &q^;"])) [("fill", false), ("main", true)] ++
+    only "part of a run" (uses (wholeRun ["  let t = &part^[0_u64..1_u64];", "  let u = &part^[0_u64];"]))
+      [("fill", true), ("main", true)] ++
     only "indexed" (uses (movedOn "" "r[0_u64]")) [("take", true), ("main", false)] ++
     (if released (releasing ["r"]) kept == [("main", ["r"])] then [] else ["a release of `r` is not found"]) ++
     (if (released (releasing ["n"]) sameName) == [("keep", ["n"]), ("main", [])] then [] else
