@@ -55,6 +55,9 @@ theorem jump_finished (premises : DescribePremises w permits src env start recei
   have own := end_places here others premises.laws closed formed places
   have logged := row_logged premises free reach here.ready here.at_ row
   have plain := machine_plain premises free reach
+  have beside : Beside f.readAct (aside ++ []) a.store t := by
+    rw [List.append_nil]
+    exact left.beside
   have taken : ObjectTaken R src m prior s f st0 inputs m1 n acts a out := by
     refine {
       along, places
@@ -73,11 +76,11 @@ theorem jump_finished (premises : DescribePremises w permits src env start recei
       rwa [List.append_nil] at valid
     · intro names
       rw [store]
-      exact end_same (names := []) left.beside (fun _ mem => by cases mem) left.apart
+      exact end_same (names := []) beside (fun _ mem => by cases mem) left.apart
         (fun _ mem => by cases mem) own
     · intro names v cover follows formal
       rw [store]
-      exact end_follows (names := []) cover follows left.beside (fun _ mem => by cases mem) left.apart
+      exact end_follows (names := []) cover follows beside (fun _ mem => by cases mem) left.apart
         (fun _ mem => by cases mem) own formal
   refine object_edge made taken ?_ ?_ premises.validity
     (quiet_starts here.at_ row (q := n) (own := []) (roots := []) (.inl ⟨.inl rfl, rfl⟩) _)
@@ -102,5 +105,57 @@ theorem jump_finished (premises : DescribePremises w permits src env start recei
       cases cross
     · intro pre root post splitAt
       exact (rootless.within.leaves (root := root) (by rw [splitAt]; simp)).elim
+
+/-- A write to one reserved binding preserves validity at the state's
+roots. The prefix through the write includes any new reference binding. -/
+theorem write_slot {startRow next : Row SourcePt} {v : Held} {i : Nat}
+    {st : State (R.setting src)} {Post : Store → List RowEvent → Control SourcePt → Prop} {Site : Prop}
+    (plain : m.Plain) (safe : RowPlain startRow) (straight : strand.reach.redirect = [])
+    (path : RowPrefix strand.reach startRow m.store (.write (listSlot f.readAct i) v next) a.store events)
+    (valid : ValidAs m s f.readAct events st a)
+    (absent : ∀ r ∈ st.roots, r.1 ≠ s!"#list{i}")
+    (rest : ∀ u more, a.store.put (listSlot f.readAct i) (some v) = some u →
+      RowLeaves m s f.readAct (events ++ more) u st a [] [s!"#list{i}"] [] →
+      Does strand.reach Post Site next u (events ++ more)) :
+    Does strand.reach Post Site (.write (listSlot f.readAct i) v next) a.store events := by
+  have reserved : ¬ OpenName s!"#list{i}" := fun h =>
+    h.apart "#list" (List.mem_cons_of_mem _ (by decide +kernel)) (by
+      show "#list".toList <+: ("#list" ++ toString i).toList
+      rw [String.toList_append]
+      exact List.prefix_append _ _)
+  have same : (listSlot f.readAct i).redirectBy strand.reach.redirect = listSlot f.readAct i := by
+    rw [straight]
+    rfl
+  cases hd : ({ kind := .write, place := listSlot f.readAct i } : Access).defined a.store strand.reach.writeHolding with
+  | false =>
+    refine ⟨fun _ _ _ eq => ?_, fun _ eq owner => ?_⟩ <;> simp only [execRow, same, hd] at eq
+    · cases eq
+    · rw [← RowResult.stuck.inj eq, ownership_owns.2.2.2] at owner
+      cases owner
+  | true =>
+    obtain ⟨u, put⟩ : ∃ u, a.store.put (listSlot f.readAct i) (some v) = some u := ⟨_, rfl⟩
+    obtain ⟨more, added⟩ : ∃ more, RowEvent.ofWrite { kind := .write, place := listSlot f.readAct i }
+        (listSlot f.readAct i) v = more := ⟨_, rfl⟩
+    have path' := path.step (.write (a := { kind := .write, place := listSlot f.readAct i }) (by rw [same]) hd put)
+    rw [added] at path'
+    have before := open_apart (act := f.readAct) (prefix_plain safe plain.store path).2.2 reserved
+    have after := open_apart (act := f.readAct) (prefix_plain safe plain.store path').2.2 reserved
+    have kept := sameOn_put put
+    have left : RowLeaves m s f.readAct (events ++ more) u st a [] [s!"#list{i}"] [] := by
+      refine ⟨?_, sameOn_fewer kept (fun r off => off _ List.mem_cons_self),
+        fun x mem => .inr (by rw [List.mem_singleton.1 mem]; exact ⟨reserved, absent⟩), fun _ _ mem => by cases mem⟩
+      rw [List.append_nil]
+      intro r mem
+      refine (valid r mem).trans (valid_records_apart more (fun ev there => ?_)
+        (unreferred_emit (reserved_unreferred plain reserved) before)
+        (fun p ts b there => after p ts b (List.mem_append_right _ there))).symm
+      rw [← added] at there
+      rcases ofWrite_mem there with rfl | ⟨ts, rfl⟩
+      · exact .inr rfl
+      · exact fun eq => absent r mem (Root.binding.inj eq.symm).2
+    have go := rest u more put left
+    refine ⟨fun _ _ _ eq => ?_, fun _ eq => ?_⟩ <;> simp only [execRow, same, hd, put, added] at eq
+    · exact go.1 _ _ _ eq
+    · exact go.2 _ eq
 
 end Kernel.FormsProof.ListStage
