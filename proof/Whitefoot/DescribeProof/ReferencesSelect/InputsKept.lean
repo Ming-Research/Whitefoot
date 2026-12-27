@@ -46,11 +46,11 @@ theorem TakenRecorded.same {f g : String} {t u : String → Option Nat} (h : Tak
   exact h
 
 theorem step_took (known : RunsKnown R src) {p q : SPt} {a b : ArrivalAt (R.setting src)}
-    {before after : SValuation → Prop} (run : R.Run src p a before) (next : R.Run src q b after)
+    {before after : SValuation → Prop} (run : R.Run src p a before) (arrives : R.Run src q b after)
     (step : SymStep (R.symbolic src) (R.derives src) p a before q b after)
     (kept : TakenRecorded R src p.fn a.took) : TakenRecorded R src q.fn b.took := by
   have fn := step_fn known.reads step
-  obtain ⟨T, w, state, _, cover⟩ := known.covered q b after next
+  obtain ⟨T, w, state, _, cover⟩ := known.covered q b after arrives
   obtain ⟨st0, v, at0, hv, here⟩ := known.covered p a before run
   obtain ⟨back, nexts, formedIn⟩ := formed_into known.formed state
   -- The acts of the transfer keep what the arrival took.
