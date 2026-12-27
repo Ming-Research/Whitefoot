@@ -126,8 +126,8 @@ theorem JoinWrite.history {σ : StateSetting} {hist : Array Event → σ.History
     {st : State σ} {act : ActId} {a b : ArrivalAt σ} (before : a.history = hist t) (after : b.history = hist t')
     (write : JoinWrite Z t t' p) (refs : RefsLast st act t a)
     (own : ∀ x, Z (.binding act x))
-    (within : ∀ x held, a.store.get? (Place.binding act x) = some held →
-      refValid t (.binding act x) = true → ∀ q ∈ held.places, Z q.root)
+    (within : ∀ r ∈ st.roots, ∀ held, a.store.get? (Place.binding act r.1) = some held →
+      refValid t (.binding act r.1) = true → ∀ q ∈ held.places, Z q.root)
     (v : Owned) : historyAfter st a b p (some (.owned v)) (.write p) = true := by
   rw [historyAfter, Bool.and_eq_true, Bool.or_eq_true]
   refine ⟨?_, .inr rfl⟩
@@ -141,6 +141,6 @@ theorem JoinWrite.history {σ : StateSetting} {hist : Array Event → σ.History
     obtain ⟨rfl, last⟩ := refs x mem q at_ held there refers
     right
     rw [before, after, (reads t _).1, (reads t' _).1]
-    exact write.valid (own x.1) last (within x.1 held there)
+    exact write.valid (own x.1) last (within x mem held there)
 
 end Kernel.DescribeProof.Arrivals

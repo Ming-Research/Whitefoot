@@ -75,6 +75,33 @@ theorem join_slots (plain : f.point.caller = none) (phase : f.point.phase = 5 �
   simp only [SiteCode.rowAt, noSite, plain, SiteTargets.plainRow_source header.1 header.2]
   exact FirstReads.phase_begins plain (by omega) _
 
+/-- Both a body and a join deliver one owned result this way. Only
+references in the state before the declaration matter to its history. -/
+theorem declare_return {hist : History → σ.History} (trace : ReadsTrace σ hist)
+    (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    {a1 a : ArrivalAt σ} {args : SValuation → Prop} {x root ver : String}
+    {act : ActId} {t t' : History} {Z : Root → Prop} {result : RootEntry σ.toRelSetting} {value : Owned}
+    (decl : (Act.declare x root info.result ver : Act σ).formedIn (callContinuation σ st info) = true)
+    (typed : ResultEntry σ info result) (held : result.held = .owned value)
+    (place : a.place root = some (.binding act root))
+    (fresh : FreshPlacement (callContinuation σ st info) a (.binding act root))
+    (history : a.history = hist t) (write : JoinWrite Z t t' (Place.binding act root))
+    (last : RefsLast (callContinuation σ st info) act t a) (own : ∀ y, Z (.binding act y))
+    (within : ∀ r ∈ (callContinuation σ st info).roots, ∀ h, a.store.get? (Place.binding act r.1) = some h →
+      refValid t (.binding act r.1) = true → ∀ q ∈ h.places, Z q.root) :
+    let b := { a with store := a.store.setRoot (.binding act root) (some (.owned value)), history := hist t' }
+    let S := callContinuation σ st info
+    let d : Act σ := .declare x root info.result ver
+    let prior := FromCall st info a1 a result.held args
+    a.sameBut b ∧ ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
+  intro b S d prior
+  let p := Place.binding act root
+  have put : a.store.put p (some result.held) = some b.store := by rw [held]; rfl
+  have alike : a.sameBut b := ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants put rfl⟩
+  refine ⟨alike, take_result laws wf formed decl typed place fresh put alike ?_⟩
+  rw [held]
+  exact write.history trace history rfl last own within value
+
 theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known : CodeKnown R src)
     (trace : ReadsTrace (R.setting src) (R.history src)) (logged : ExitHistory.Logged m.store m.trace)
     (own : g.readAct = f.readAct) (mine : g.readAct.1 = s)
@@ -114,17 +141,13 @@ theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known 
     unfold FreshPlacement
     rw [quiet.1.roots]
     exact places.fresh new
-  have history : historyAfter S a b p (some result.held) (.write p) = true := by
-    have last : RefsLast S g.readAct made.trace a := by
-      unfold RefsLast
-      rw [quiet.1.roots]
-      exact places.refs
-    rw [held]
-    exact write.history trace rfl rfl last (fun _ => mine) places.within value
-  have put : a.store.put p (some result.held) = some b.store := by rw [held]; rfl
-  have alike : a.sameBut b := ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants put rfl⟩
-  have taken := take_result (args := inputs) (a1 := a) known.laws wf formed decl typed
-    (reading_place (binder_own x g.point.pos)) fresh put alike history
+  have last : RefsLast S g.readAct made.trace a := by
+    unfold RefsLast
+    rw [quiet.1.roots]
+    exact places.refs
+  obtain ⟨alike, taken⟩ := declare_return (args := inputs) (a1 := a) (a := a) trace known.laws wf formed
+    decl typed held (reading_place (binder_own x g.point.pos)) fresh rfl write last (fun _ => mine)
+    (fun r _ => places.within r.1)
   let out := FromAct S d a b (FromCall st info a a result.held inputs)
   refine ⟨b, out, taken, alike, ?_⟩
   have roots : (S.perform d).readMeasures.roots = (root, ver) :: st.roots.filter (·.1 != root) := by

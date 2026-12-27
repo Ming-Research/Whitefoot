@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.DescribeProof.JoinWrite
+import Whitefoot.DescribeProof.JoinDeclaration
 import Whitefoot.OwnProofs.OwedRetire
 
 /-!
@@ -105,7 +105,7 @@ theorem body_write {P : Type} {M : Machine P} {o o' : StrandId} {p : Place} {bef
   · intro e he
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
     obtain ⟨roots, rfl, own⟩ := OwedRetire.activationEnd_own hk
-    refine ⟨fun _ _ _ eq => by cases eq, fun _ eq => by cases eq, ?_, fun _ eq => by cases eq⟩
+    refine ⟨(fun _ _ _ eq => by cases eq), (fun _ eq => by cases eq), ?_, fun _ eq => by cases eq⟩
     intro rs eq r hr kept
     cases eq
     obtain ⟨x, at_⟩ := own r hr
@@ -121,5 +121,81 @@ theorem one_binding_written {d : Place} {rs : List Owned} {empty : List Place}
   have writes := bindings_written (ds := [d]) (rs := rs) (by simpa using whole) sub same size puts
   obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp (size (List.cons_ne_nil _ _))
   exact writes
+
+/-- A declaration at a body return. The destination may be vacant in
+the actual store. Freshness gives agreement with the caller's arrival
+at every root the declaration checks before writing the result. -/
+theorem body_declaration {R : Reader} {src : SourceProgram}
+    {m atEnd : Machine SourcePt} {act : ActId} {x root ver : String}
+    {st : State (R.setting src)} {info : CallInfo (R.setting src)}
+    {a1 a : ArrivalAt (R.setting src)} {args : SValuation → Prop}
+    {result : RootEntry (R.setting src).toRelSetting} {rs : List Owned} {empty : List Place}
+    (trace : ReadsTrace (R.setting src) (R.history src)) (laws : StateLaws (R.setting src))
+    (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (decl : (Act.declare x root info.result ver : Act (R.setting src)).formedIn
+      (callContinuation (R.setting src) st info) = true)
+    (typed : ResultEntry (R.setting src) info result) (held : result.held = .owned (packResults rs))
+    (place : a.place root = some (.binding act root))
+    (history : a.history = R.history src atEnd.trace)
+    (own : act.1 = s) (higher : act.2 < callee.2)
+    (sub : ∀ p ∈ empty, p ∈ [Place.binding act root])
+    (same : SameOn (KeptRoot s holding callee) atEnd.store (a.store.emptied empty))
+    (size : [Place.binding act root] ≠ [] → rs.length = [Place.binding act root].length)
+    (puts : StepShares.Puts (atEnd.store.dropActivation callee)
+      ([Place.binding act root].zip (rs.map Held.owned)) m.store)
+    {M : Machine SourcePt} {o o' : StrandId}
+    (events : m.trace = Creation.appendEvents (Creation.appendEvents atEnd.trace s o (activationEnd M callee))
+      s o' (([Place.binding act root].zip (rs.map Held.owned)).map fun z => .access { kind := .write, place := z.1 }))
+    (logged : ExitHistory.Logged atEnd.store atEnd.trace)
+    (placed : ∀ r ∈ (callContinuation (R.setting src) st info).roots, ∀ p, a.place r.1 = some p →
+      KeptRoot s holding callee p.root ∧
+      ((∃ y, p.root = .binding act y) ∨ (∃ h, atEnd.store.get? p = some h ∧ h.targets.isNone = false) →
+        p = Place.binding act r.1))
+    (within : ∀ y h, atEnd.store.get? (Place.binding act y) = some h →
+      refValid atEnd.trace (.binding act y) = true → ∀ q ∈ h.places, KeptRoot s holding callee q.root) :
+    let b := { a with store := a.store.setRoot (.binding act root) (some (.owned (packResults rs))),
+      history := R.history src m.trace }
+    let S := callContinuation (R.setting src) st info
+    let d : Act (R.setting src) := .declare x root info.result ver
+    let prior := FromCall st info a1 a result.held args
+    a.sameBut b ∧ ActsTaken (R.setting src) S [d] a b prior (FromAct S d a b prior) ∧
+      SameOn (KeptRoot s holding callee) b.store m.store := by
+  have written := one_binding_written (d := Place.binding act root) (rs := rs) rfl sub same size puts
+  obtain ⟨value, rfl⟩ := List.length_eq_one_iff.mp (size (List.cons_ne_nil _ _))
+  intro b S d prior
+  have new := OwnWriteTaken.declared_new decl
+  have mine : ∀ y, KeptRoot s holding callee (.binding act y) := by
+    refine fun y => ⟨own, fun z eq => ?_⟩
+    exact (Nat.ne_of_lt higher) (congrArg Prod.snd (Root.binding.inj eq).1)
+  have fresh : FreshPlacement S a (.binding act root) := by
+    intro r mem p loc
+    refine ov_overlaps_of_root fun eq => ?_
+    rw [(placed r mem p loc).2 (.inl ⟨root, eq⟩)] at eq
+    exact new r mem (Root.binding.inj eq).2
+  have before (p : Place) (read : KeptRoot s holding callee p.root)
+      (off : p.overlaps (.binding act root) = false) : a.store.get? p = atEnd.store.get? p := by
+    rw [← emptied_apart empty a.store (q := p) (by
+      intro q hq
+      obtain rfl := List.mem_singleton.mp (sub q hq)
+      simpa only [Place.overlaps, Bool.or_comm] using off)]
+    exact same.get? p.path read
+  have last : FormsProof.RefsLast S act atEnd.trace a := by
+    intro r mem p loc h there refers
+    have old := (before p (placed r mem p loc).1 (fresh r mem p loc)).symm.trans there
+    obtain rfl := (placed r mem p loc).2 (.inr ⟨h, old, refers⟩)
+    refine ⟨rfl, fun _ => ?_⟩
+    cases ts : h.targets with
+    | none => rw [ts] at refers; cases refers
+    | some xs =>
+      obtain ⟨i, _, bound, _⟩ := logged (.binding act r.1) h xs old ts
+      exact ⟨i, bound⟩
+  have write := body_write (holding := holding) (p := .binding act root) events
+  obtain ⟨alike, taken⟩ := Arrivals.declare_return (a1 := a1) (args := args) trace laws wf formed decl typed held
+    place fresh history write last mine (by
+      intro r mem h there
+      have old := before (.binding act r.1) (mine r.1)
+        (ov_overlaps_of_root fun eq => new r mem (Root.binding.inj eq).2)
+      exact within r.1 h (old.symm.trans there))
+  exact ⟨alike, taken, written⟩
 
 end Kernel.DescribeProof
