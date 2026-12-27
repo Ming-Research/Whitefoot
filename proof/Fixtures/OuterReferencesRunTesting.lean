@@ -70,6 +70,14 @@ def programs : List (Program × Nat) := [
      source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
        ["  let s = &r^[1_u64..3_u64];", "  let e = &s^[0_u64];", "  set e^ = 4_u64;", "  set s^[1_u64] = 5_u64;"] [],
      watch := [("a", [0], cells [0, 4, 5])], among := [([2], 2, .run)] }, 2),
+  ({ name := "a loop that copies a run of one parameter to another",
+     source := programOf (["alias exit_status = std::process::exit_status;",
+       "fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit reads(b), writes(a) {",
+       "  let r = &b^[1_u64..3_u64];"] ++ times 2 ["    let v = r^[i];", "    set a^[i] = v;"] ++
+       ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 3,
+         "  let b = array_filled::<u64, 3>(value: 5_u64);", "  set b[2_u64] = 6_u64;", "  pour(a: &a, b: &b);",
+         "  return exit_status(code: 0_u8);", "}"]),
+     watch := [("a", [0], cells [5, 6, 0])], among := [([1], 1, .loop)] }, 1),
   ({ name := "two loops through references, each a site inside a member",
      source := mainOf ([array "a" 3, array "b" 3, "  let r = &a[1_u64..3_u64];", "  let q = &b;"] ++
        times 2 ["    set r^[i] = i;"] ++ times 2 ["    set q^[i] = 7_u64;"]),

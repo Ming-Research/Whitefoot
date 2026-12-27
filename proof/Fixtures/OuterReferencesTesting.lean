@@ -179,7 +179,26 @@ def questions : List (String × Source × Asked × Bool) := [
       ("  let r = &b^[0_u64..3_u64];" :: times 3 ["    let v = r^[i];", "    set a^[i] = v;"]), .loop [1], true),
   ("a loop that copies a run of a local to a parameter",
     pouring "a: &Array<u64, 3>" "writes(a)"
-      ([array "b" 3, "  let r = &b[0_u64..3_u64];"] ++ times 3 ["    let v = r^[i];", "    set a^[i] = v;"]), .loop [2], true)]
+      ([array "b" 3, "  let r = &b[0_u64..3_u64];"] ++ times 3 ["    let v = r^[i];", "    set a^[i] = v;"]), .loop [2], true),
+  -- What the row does not keep apart, or what is below one parameter.
+  ("the copy of a run to one element of another parameter",
+    pouring "a: &Array<u64, 3>, b: &Array<u64, 3>" "reads(b), writes(a)"
+      ("  let r = &b^[0_u64..3_u64];" :: times 3 ["    let v = r^[i];", "    set a^[0_u64] = v;"]), .loop [1], false),
+  ("the copy of a run to other elements of its own parameter",
+    pouring "a: &Array<u64, 3>, b: &Array<u64, 3>" "writes(a), reads(b)"
+      ("  let r = &a^[1_u64..3_u64];" :: times 2 ["    let v = r^[i];", "    set a^[i] = v;"]), .loop [1], false),
+  ("two runs of two parameters",
+    pouring "a: &Array<u64, 3>, b: &Array<u64, 3>" "writes(a), writes(b)"
+      ["  let r = &a^[0_u64..2_u64];", "  let q = &b^[0_u64..2_u64];", "  set r^[0_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"],
+    .pair [2], true),
+  ("the same where the row names one of the two only, so no caller kept them apart [EFF-5]",
+    pouring "a: &Array<u64, 3>, b: &Array<u64, 3>" "writes(a)"
+      ["  let r = &a^[0_u64..2_u64];", "  let q = &b^[0_u64..2_u64];", "  set r^[0_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"],
+    .pair [2], false),
+  ("the same where the row reads both only",
+    pouring "a: &Array<u64, 3>, b: &Array<u64, 3>" "reads(a), reads(b)"
+      ["  let r = &a^[0_u64..2_u64];", "  let q = &b^[0_u64..2_u64];", "  set r^[0_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"],
+    .pair [2], false)]
 
 /-- A loop over the elements of a run up to its length. -/
 def lengthOfRun : Source :=
@@ -197,7 +216,12 @@ def withoutTypes : List (String × Source × Asked) := [
   ("two calls, each given a run",
     helped ["  let r = &a[0_u64..2_u64];", "  let q = &a[2_u64..4_u64];", "  pad(s: r);", "  pad(s: q);"], .pair [3]),
   ("a loop up to the run's length",
-    lengthOfRun, .loop [6])]
+    lengthOfRun, .loop [6]),
+  -- No reference is named: what is missing is the types and not the place a
+  -- reference leads to.
+  ("the row by the parameter's name", grid (times 3 ["    set m^[k][i] = i;"]), .loop [0]),
+  ("a loop up to the array's length",
+    sixth ["  let n = a.len;", "  for (i in 0_u64..n) {", "    set a[i] = i;", "  }"], .loop [2])]
 
 -- What it does not read of them: the parameter `m`, the binding `n`, and that
 -- a call of `pad` reaches no such cell, as it reads of one of `put`.
@@ -232,6 +256,11 @@ def holding : List (String × List String × List String) := [
     ["let k = 0_u64;", "if i < 10_u64 {", "  set k = 1_u64;", "} else {", "  set k = 1_u64;", "}", "let q = &c[k..64_u64];",
       "if i < 60_u64 {", "  set q^[i] = i;", "}"])]
 
+/-- A certificate over a copy from a run of one parameter to another: it holds. -/
+def copying : Source :=
+  fill [] ["if i < 64_u64 {", "  let v = r^[i];", "  set a^[i] = v;", "}"] (first := ["  let r = &b^[0_u64..64_u64];"])
+    (second := true)
+
 /-- Loops of which two iterations may touch one element, one writing it. -/
 def failing : List (String × List String × List String) := [
   ("one element of runs from half the binder", local_,
@@ -258,6 +287,8 @@ def failing : List (String × List String × List String) := [
       if src.fns.isEmpty then some s!"{what}: does not read"
       else if asked.given src then some s!"{what}: is a site now, so it belongs among the questions"
       else none) ++
+    (if verdictOf copying == some .holds then [] else
+      [s!"a certified copy from a run of one parameter to another: {shown (verdictOf copying)}"]) ++
     (holds.filterMap fun (what, v) => match v with
       | some .holds | some .unread => none
       | _ => some s!"{what}: {shown v}") ++
