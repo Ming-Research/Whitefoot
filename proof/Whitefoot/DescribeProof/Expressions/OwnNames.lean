@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.RootTypes.Proved
 import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.VersionsKept
@@ -245,8 +246,7 @@ theorem reading_root (reads : StateReading source prm sp bound) (hf : fn ∈ sou
         · cases List.mem_singleton.1 listed
           have mem : (x, r) ∈ boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos := mem
           rcases List.mem_append.1 mem with bound | mem
-          · unfold boundIn at bound
-            obtain ⟨_, _, is⟩ := List.mem_map.1 bound
+          · obtain ⟨_, _, is⟩ := List.mem_map.1 bound
             cases is
             exact .inr ⟨_, _, rfl⟩
           · exact in_scope here mem
@@ -260,6 +260,21 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {f : Frame SourcePt} {fn : SourceFn} {acts : List (Act (R.setting src))} {st : State (R.setting src)}
   {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
 
+/-- An in-place call keeps the formals left by its arguments. The state
+where the row resumes is well formed and still has only referents as formals. -/
+theorem _root_.Kernel.EdgeFrom.formals (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (origin : EdgeFrom R src m prior s f st a held) :
+    st.WellFormed = true ∧ Referents st := by
+  cases origin with
+  | point _ _ state _ =>
+    exact ⟨Formed.accepted_wellFormed R src accepts reads laws _ _ state,
+      referents_known R src accepts reads laws _ _ state⟩
+  | called _ before _ _ _ _ _ _ _ _ _ into state =>
+    obtain ⟨_, formed, _, well, roots⟩ := call_continues_of_reads accepts reads laws into state
+    have initial := Formed.accepted_wellFormed R src accepts reads laws _ _ state
+    have args := applyAll_referents laws before initial formed (referents_known R src accepts reads laws _ _ state)
+    exact ⟨well, args.of_known roots.known⟩
+
 /-- Part of the way along an edge, a name that a reading of the point gives a
 root stands for an ordinary root, which is no parameter's referent and no
 temporary of a self-tail call. -/
@@ -272,11 +287,11 @@ theorem _root_.Kernel.OnEdge.named (accepts : R.Accepts src) (reads : R.Reads sr
       ∀ i, r ≠ tempName "arg" i := by
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have root := reading_root reads hf listed scope
-  obtain ⟨st0, before, after, _, transfer, state, rfl, _⟩ := edge
+  obtain ⟨st0, _, before, after, _, transfer, rfl, origin, _⟩ := edge
   have all := transfers_formed R src accepts reads _ st0 _ transfer
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at all
-  have known := applyAll_referents laws before (Formed.accepted_wellFormed R src accepts reads laws _ st0 state)
-    all.1.1 (referents_known R src accepts reads laws _ st0 state)
+  obtain ⟨well, initial⟩ := origin.formals accepts reads laws
+  have known := applyAll_referents laws before well all.1.1 initial
   exact ⟨known.ordinary fun y => root.no_referent reads hf y, root.own reads hf, root.no_temporary reads hf⟩
 
 end DescribeProof

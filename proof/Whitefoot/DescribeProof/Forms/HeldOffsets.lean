@@ -82,7 +82,7 @@ theorem holdOperand_uses (a : Tree) :
           have atom : lo.prod = "atom" := offset.1 rfl
           dsimp only
           split
-          · next dots hi close =>
+          · next dots hi close _ =>
             have upper := held_atom (scope := scope) (ended := ended) (held := mid) hi
             revert upper
             generalize holdAtom scope ended mid hi = second
@@ -198,7 +198,7 @@ theorem spends_offsets (straight : r.redirect = []) (there : scope.lookup x = so
         · obtain ⟨bracket, a, tail, kids, atom, _⟩ := id here
           obtain ⟨args, rfl⟩ : ∃ args, a = .node "atom" args := by
             cases a with
-            | leaf => cases atom
+            | leaf => exact absurd (show "" = "atom" from atom) (by decide)
             | node prod args => exact ⟨args, by rw [show prod = "atom" from atom]⟩
           cases bracket with
           | node =>
@@ -311,7 +311,7 @@ private theorem offset_entries {p b holder : Tree} (used : OffsetIn x (p.kids.dr
         rintro ⟨_, _, _, shape, atom, _⟩
         rw [kids] at shape
         cases shape
-        cases atom)
+        exact absurd (show "" = "atom" from atom) (by decide))
       unfold referentHolder? at ref
       split at ref
       · rename_i is
@@ -330,8 +330,7 @@ private theorem offset_run {p : Tree} {run : RunBorrow} (used : OffsetIn x (p.ki
   · rename_i t lo tail kids
     obtain ⟨node, found, takes⟩ := Option.bind_eq_some_iff.1 takes
     split at takes
-    · rename_i dots hi eq
-      cases takes
+    · cases takes
       rcases offset_last used at_ with base | step
       · left
         dsimp only
@@ -344,7 +343,7 @@ private theorem offset_run {p : Tree} {run : RunBorrow} (used : OffsetIn x (p.ki
         unfold rangeEnds?
         rw [kids]
         dsimp only
-        rw [found, eq]
+        simp only [found]
     · cases takes
   · cases takes
 
@@ -450,6 +449,7 @@ theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExpr
         (done ++ [a'], held))
       (by
         rintro _ ⟨done, held⟩ a _ prior
+        dsimp only [I]
         have uses := holdOperand_uses (scope := scope) (ended := owner :: owners) (held := held) a
         revert uses
         generalize holdOperand scope (owner :: owners) held a = next

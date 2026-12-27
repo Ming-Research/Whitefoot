@@ -50,6 +50,7 @@ theorem later_of_acts (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
     exact fun w holds covers => ⟨w, holds, covers, .refl wf w⟩
   | cons act acts ih =>
     obtain ⟨a', mid, head, rest⟩ := taken_split [act] taken
+    change ActsTaken σ (st.perform act) acts a' b mid out at rest
     intro w holds covers
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have first := still act List.mem_cons_self
