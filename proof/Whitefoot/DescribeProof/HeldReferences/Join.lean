@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.HeldReferences.Edges
+import Whitefoot.StateProof.JoinParts
 
 /-!
 # The reference a joined version holds
@@ -226,5 +227,32 @@ theorem alive_join {j : String} {fork : State σ} {inputs : List (State σ)} {i 
       cases found
       intro eq
       cases eq
+
+/-- At the end of a join the state also records facts about parts of
+the joined values and reads measures. Neither introduces a new version.
+Only the bindings, not temporaries of the incoming edge, carry over. -/
+theorem lasts_join (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+    (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
+    {i : Nat} {S : State σ} (input : inputs[i]? = some S)
+    (common : ∀ r ver, (r, ver) ∈ S.roots → ∀ q ∈ liveInputs σ inputs, (q.2.rootVer r).isSome = true)
+    {a : ArrivalAt σ} {v : SValuation} {made : List String}
+    (cover : CoversUnder σ S a v) (was : Lasts σ S v a made)
+    (after : CoversUnder σ (join σ j fork inputs).readMeasures
+      { a with took := fun z => if z == j then some i else a.took z } (v.atJoin S a j i)) :
+    Lasts σ (join σ j fork inputs).readMeasures (v.atJoin S a j i)
+      { a with took := fun z => if z == j then some i else a.took z } [] := by
+  have fresh : S.namesJoin j = false := by
+    simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed
+    obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed
+    simpa using (names _ (List.mem_of_getElem? input)).1
+  obtain ⟨_, _, take⟩ := FormsProof.join_taken laws formed wfs input (by simp) after
+  have quiet := join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (wellFormed_iff.1 take.jwf)
+  have kept : Kept (joinWhole σ j fork inputs) (join σ j fork inputs) :=
+    foldl_kept (Parts.verParts_kept fork (joinRemaining σ inputs)) _ _
+  have whole := FormsProof.covers_of_kept take.jwf quiet.2.wellFormed quiet.1.adds.extends kept
+    (FormsProof.covers_down laws quiet.2.wellFormed after)
+  obtain ⟨A, al, _⟩ := was
+  exact lasts_measured laws take.jwf quiet.1 quiet.2.wellFormed (fun _ _ => rfl) whole after
+    ⟨A, alive_join take fresh common cover al, by simp⟩
 
 end Kernel.DescribeProof.HeldReferences
