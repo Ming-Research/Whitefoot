@@ -332,7 +332,7 @@ theorem row_ends {source : Source} {sp : SourceStateParams σ} {bound : List (St
           have typed := result ts ws w given typed applies
           exact row_named laws wf formed a len (fun x y mem => content_of_inputs keeps (values x y mem).1) applies
             (Bool.and_eq_true_iff.2 ⟨inTypeRange_of_typed laws typed, typed⟩)
-      exact ⟨.gives a.store [] (.owned w), K.here a.store (.owned w), a, _, taken, rfl,
+      exact ⟨WalkEnd.gives a.store [] (Held.owned w), K.here a.store (Held.owned w), a, _, taken, rfl,
         K.left_kept stand (applyRow_roots _ _ _ _ _), fun v out _ => value v _ (holds v out).1 (holds v out).2⟩
     | error why =>
       have walk : (operated prm row targs hs : (Held → Row Q) → Row Q) = fun _ => .outside why := by
@@ -432,11 +432,11 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
   unfold rowApplied at applied
   unfold exprActs at gives
   dsimp only at applied gives
-  split at applied
+  split at gives
   · next a op b hk =>
+    rw [hk] at applied
+    have applied : some (rowKeyOf (String.join (op.tokens.map (·.text))) [], [a, b]) = some (r, args) := applied
     cases applied
-    rw [hk] at gives
-    try dsimp only at gives
     obtain ⟨⟨as, xa⟩, one, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨⟨bs, xb⟩, two, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨ty, _, gives⟩ := Option.bind_eq_some_iff.1 gives
@@ -444,31 +444,35 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
     refine ⟨_, [], [(as, xa), (bs, xb)], ty, rfl, fun k => ?_, .cons _ one (.cons _ two .nil), by simp, rfl,
       .inl ⟨rfl, fun ck is => ?_⟩⟩
     · unfold withExpr
-      try dsimp only
-      rw [hk]
-      rfl
+      rw [hk] <;> rfl
     · rw [hk] at is
       cases is
-  · next row rest hk =>
+  · next ak hk =>
+    rw [hk] at applied
+    have applied : none = some (r, args) := applied
     cases applied
-    rw [hk] at gives
-    try dsimp only at gives
+  · next row rest hk =>
+    rw [hk] at applied
+    have applied : some (rowKeyOf (String.join (row.tokens.map (·.text))) [], rest.filter (·.prod == "atom")) =
+      some (r, args) := applied
+    cases applied
     obtain ⟨ps, parts, gives⟩ := Option.bind_eq_some_iff.1 gives
     cases Option.some.inj gives
     refine ⟨_, [], ps, truth, rfl, fun k => ?_, parts_of _ 0 _ parts, rfl, rfl, .inl ⟨rfl, fun ck is => ?_⟩⟩
     · unfold withExpr
-      try dsimp only
-      rw [hk]
-      rfl
+      rw [hk] <;> rfl
     · rw [hk] at is
-      cases is
+      simp at is
   · next ck hk =>
-    split at applied
-    · next row target =>
+    rw [hk] at applied
+    have applied : (match resolveCall prm source (.node "call" ck) with
+        | .operation row => some (rowKeyOf row (callTargs ck), (callArgs ck).map Prod.snd)
+        | _ => none) = some (r, args) := applied
+    cases target : resolveCall prm source (.node "call" ck) with
+    | operation row =>
+      rw [target] at applied gives
+      have applied : some (rowKeyOf row (callTargs ck), (callArgs ck).map Prod.snd) = some (r, args) := applied
       cases applied
-      rw [hk] at gives
-      try dsimp only at gives
-      rw [target] at gives
       try dsimp only at gives
       split at gives
       · cases gives
@@ -477,13 +481,29 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
         cases Option.some.inj gives
         refine ⟨row, _, ps, ty, rfl, fun k => ?_, parts_of _ 0 _ parts, rfl, rfl, .inr ⟨ck, hk, target, rfl⟩⟩
         unfold withExpr
-        try dsimp only
-        rw [hk]
-        try dsimp only
-        rw [target]
-        rfl
-    · cases applied
-  · cases applied
+        dsimp only
+        split
+        · next is =>
+          rw [hk] at is
+          simp at is
+        · next is =>
+          rw [hk] at is
+          simp at is
+        · next is =>
+          rw [hk] at is
+          simp at is
+        · next ck' is =>
+          have same : ck' = ck := by
+            rw [hk] at is
+            cases is
+            rfl
+          rw [same, target] <;> rfl
+        · next other => exact absurd hk (other ck)
+    | _ =>
+      rw [target] at applied
+      have applied : none = some (r, args) := applied
+      cases applied
+  · cases gives
 
 /-- **An operation.** An expression that applies a row of the operation table is
 evaluated as its acts are taken, whatever walks it: its name stands for the
