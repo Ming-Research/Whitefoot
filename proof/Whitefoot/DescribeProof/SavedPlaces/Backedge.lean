@@ -7,7 +7,8 @@ import Whitefoot.DescribeProof.SavedPlaces.Entering
 # Places in the version on a further iteration [STATE-5]
 
 When the input version agrees with the store, the overlay has the
-same shapes as that input. This includes a root with no listed writes.
+same shapes as that input. For a shared root we follow just the held
+paths, including slots added by a window growth.
 The comparison uses coverage of the input only.
 -/
 
@@ -61,7 +62,8 @@ theorem shared_named (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {ne
     (finish : contentValue (evalAll σ v I) now = some y) {q : Path} {l : HeaderLoc} {T : SPath} {el : σ.Ty}
     (ny : NamedPlaces.Named σ l (E.projectionOf r).isSome y ty T el q)
     (nx : NamedPlaces.Named σ l (E.projectionOf r).isSome x ty T el q)
-    (fits : ∀ o, contentValue (evalAll σ v E) old = some o → NamedPlaces.GrowthFits o x q) :
+    (fits : ∀ o, contentValue (evalAll σ v E) old = some o →
+      NamedPlaces.GrowthFits (roomsAt σ (h.placesOf r) (E.projectionOf r).isSome ty) o x q) :
     ∃ o, contentValue (evalAll σ v E) old = some o ∧
       NamedPlaces.Named σ l (E.projectionOf r).isSome
         (headerOverlay σ (E.projectionOf r).isSome o x ty (h.placesOf r)) ty T el q := by
@@ -106,9 +108,10 @@ theorem partial_value {S : State σ} {w : SValuation} {old name : String}
     rfl
 
 /-- For an ordinary root, coverage identifies the incoming version
-with the store. Ask for a content only after choosing a held place,
+with the store. A parameter needs the growth condition only at
+held paths. Ask for a content only after choosing a held place,
 so an empty range needs no occupied slot. -/
-theorem ordinary_held (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+theorem partial_held (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
     {a : ArrivalAt σ} {v : SValuation} {r old now : String} {ty : σ.Ty}
     {locs : List HeaderLoc} {base : Option Place} {parent : Option Held}
     {refTy : Option σ.Ty} {g : Held} {z : Option Owned}
@@ -116,7 +119,10 @@ theorem ordinary_held (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {n
     (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
     (next : I ∈ nexts) (cover : CoversUnder σ I a v) (part : h.takesPart r = true)
     (first : E.rootVer r = some old) (last : I.rootVer r = some now) (typed : E.tyOf old = some ty)
-    (plain : I.formal? r = none)
+    (growth : ∀ d, I.formal? r = some d → ∀ p ∈ heldPlaces g, ∀ q,
+      RangeSource.versionPath ⟨r, "", E.projectionOf r, []⟩ base parent p = some q →
+      ∀ o x, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned x) →
+      NamedPlaces.GrowthFits (roomsAt σ (h.placesOf r) (E.projectionOf r).isSome ty) o x q)
     (n : NamesHeld σ locs r (E.projectionOf r) base parent (some ty) refTy g
       [contentValue (evalAll σ v I) now, ownedOf (rootContent I a r)])
     (value : ∀ o x, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned x) →
@@ -131,11 +137,19 @@ theorem ordinary_held (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {n
   rw [List.mem_singleton] at hc
   subst c
   obtain ⟨x, finish, named⟩ := all _ List.mem_cons_self
-  obtain ⟨o, start, overlay⟩ := ordinary_named laws wf wi formed kept next cover part first last typed finish named
-  obtain ⟨b, here, same, _⟩ := HeaderBinder.plain_agrees cover plain last
-  rw [Writes.contentValue_eq] at finish
-  refine ⟨_, value o x start ?_, overlay⟩
-  simp only [rootContent, plain, here, Option.bind_some, same]
-  exact CallWrites.owned_of_some finish
+  cases formal : I.formal? r with
+  | none =>
+    obtain ⟨o, start, overlay⟩ := ordinary_named laws wf wi formed kept next cover part first last typed finish named
+    obtain ⟨b, here, same, _⟩ := HeaderBinder.plain_agrees cover formal last
+    rw [Writes.contentValue_eq] at finish
+    refine ⟨_, value o x start ?_, overlay⟩
+    simp only [rootContent, formal, here, Option.bind_some, same]
+    exact CallWrites.owned_of_some finish
+  | some f =>
+    obtain ⟨w, view, stored⟩ := all _ (List.mem_cons_of_mem _ List.mem_cons_self)
+    have present := CallWrites.owned_of_some view
+    obtain ⟨o, start, overlay⟩ := shared_named laws wf wi formed kept next cover part first last typed
+      finish named stored (fun o ho => growth f formal p hp q path o w ho present)
+    exact ⟨_, value o w start present, overlay⟩
 
 end Kernel.DescribeProof.SavedPlaces

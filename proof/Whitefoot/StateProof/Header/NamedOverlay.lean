@@ -15,19 +15,40 @@ namespace Kernel.StateProof.NamedPlaces
 
 open HeaderPlaces
 
-variable {q : Path}
+variable {q : Path} {R : PlaceSet}
+
+private theorem tags_nil (a b c : Option Owned) : TagsFrom a b c [] := by
+  intro r i s e
+  cases r <;> cases e
 
 /-- Where a step needs a slot beyond the entering sequence, the
 store must have a sequence of the same kind and tag. -/
-def GrowthFits (o x : Owned) (q : Path) : Prop :=
-  ∀ p i s, q = p ++ i :: s → ∀ hp t ps, o.at? p = some (.agg hp t ps) → ps.length ≤ i →
+def GrowthFits (R : PlaceSet) (o x : Owned) (q : Path) : Prop :=
+  ∀ p i s, q = p ++ i :: s → R (tagsTo (some o) p) → ∀ hp t ps, o.at? p = some (.agg hp t ps) → ps.length ≤ i →
     ∃ xs, x.at? p = some (.agg hp t xs) ∧ i < xs.length
 
+/-- A field, payload or element write alone never adds room. -/
+theorem GrowthFits.noMeasures {σ : StateSetting} {cs : List ChangedPlace} {pj : Bool} {ty : σ.Ty}
+    (plain : ∀ c ∈ cs, c.word = none) (o x : Owned) (q : Path) :
+    GrowthFits (roomsAt σ cs pj ty) o x q := by
+  intro _ _ _ _ room
+  obtain ⟨c, mem, at_⟩ := room
+  have impossible : ∀ b t r, TagRooms σ c b t r → False := by
+    intro b t r h
+    cases h with
+    | room word _ _ _ _ _ => rw [plain c mem] at word; cases word
+  unfold FromEach at at_
+  split at at_
+  · exact (impossible _ _ _ at_).elim
+  · obtain ⟨_, _, _, _, _, h, _⟩ := at_
+    exact (impossible _ _ _ h).elim
+
 theorem GrowthFits.child {hp k : Bool} {t u i : Nat} {os xs : Parts} {a b : Owned}
-    (fits : GrowthFits (.agg hp t os) (.agg k u xs) (i :: q))
-    (ha : (os.get? i).join = some a) (hb : (xs.get? i).join = some b) : GrowthFits a b q := by
-  intro p j s eq h v ps found le
-  have step := fits (i :: p) j s (by rw [eq]; rfl) h v ps
+    (fits : GrowthFits R (.agg hp t os) (.agg k u xs) (i :: q))
+    (ha : (os.get? i).join = some a) (hb : (xs.get? i).join = some b) :
+    GrowthFits (placesBelow R [(some t, i)]) a b q := by
+  intro p j s eq room h v ps found le
+  have step := fits (i :: p) j s (by rw [eq]; rfl) (by rw [tagsTo_agg, ha]; exact room) h v ps
   rw [at_cons, at_part, ha, at_cons, at_part, hb] at step
   exact step found le
 
@@ -50,7 +71,7 @@ private theorem needed {a : Option Owned} (st : Stands a q)
 
 theorem path_overlay (q : Path) {N R : PlaceSet} {o y z x : Owned}
     (ends : DiffersAt N R o y) (laid : DiffersAt N R o z) (takes : TakesAt N z x) (roomy : Roomy R z x)
-    (fits : GrowthFits o x q) (sy : Stands (some y) q) (sx : Stands (some x) q) :
+    (fits : GrowthFits R o x q) (sy : Stands (some y) q) (sx : Stands (some x) q) :
     Stands (some z) q ∧ TagsFrom (some y) (some x) (some z) q ∧
       ((y.at? q).isSome = true → (x.at? q).isSome = true → (z.at? q).isSome = true) := by
   by_cases here : N []
@@ -58,7 +79,7 @@ theorem path_overlay (q : Path) {N R : PlaceSet} {o y z x : Owned}
     subst z
     exact ⟨sx, fun _ _ _ _ => .inr rfl, fun _ h => h⟩
   cases q with
-  | nil => exact ⟨stands_nil _, by intro r i s e; cases r <;> cases e, fun _ _ => rfl⟩
+  | nil => exact ⟨stands_nil _, tags_nil _ _ _, fun _ _ => rfl⟩
   | cons i q =>
     obtain ⟨hp, t, ys, ey, ly⟩ := sy [] i q rfl
     obtain ⟨k, u, xs, ex, lx⟩ := sx [] i q rfl
@@ -71,7 +92,7 @@ theorem path_overlay (q : Path) {N R : PlaceSet} {o y z x : Owned}
       · rcases grows with e | ⟨_, le⟩ <;> omega
       rcases len with eq | ⟨room, _⟩
       · omega
-      obtain ⟨ps, same, lt⟩ := fits [] i q rfl hp t os rfl (Nat.le_of_not_gt old)
+      obtain ⟨ps, same, lt⟩ := fits [] i q rfl room hp t os rfl (Nat.le_of_not_gt old)
       change some (Owned.agg k u xs) = some (.agg hp t ps) at same
       have le := roomy [] hp t zs ps room (.nil _) (.nil _) rfl same
       omega
@@ -107,7 +128,7 @@ theorem path_overlay (q : Path) {N R : PlaceSet} {o y z x : Owned}
         exact path_overlay q (kids i w a hw ha) (kids' i w c hw hc) (takes.child hc hb)
           (roomy.child hc hb) (fits.child hw hb) sa sb
       · obtain rfl : q = [] := Classical.byContradiction fun h => need (.inl h)
-        exact ⟨stands_nil _, by intro r j s e; cases r <;> cases e,
+        exact ⟨stands_nil _, tags_nil _ _ _,
           fun a b => absurd (.inr ⟨a, b⟩) need⟩
     refine ⟨Stands.join (p := [i]) (q := q) ?_ ?_, ?_, ?_⟩
     · intro r j s e
@@ -132,7 +153,7 @@ theorem Named.overlay {σ : StateSetting} (laws : StateLaws σ) {cs : List Chang
     {l : HeaderLoc} {pj : Bool} {ty el : σ.Ty} {T : SPath} {o y x : Owned}
     (ok : cs.any ChangedPlace.everyValue = false)
     (ends : DiffersAt (namedAt σ cs pj ty) (roomsAt σ cs pj ty) o y)
-    (fits : GrowthFits o x q) (ny : Named σ l pj y ty T el q) (nx : Named σ l pj x ty T el q) :
+    (fits : GrowthFits (roomsAt σ cs pj ty) o x q) (ny : Named σ l pj y ty T el q) (nx : Named σ l pj x ty T el q) :
     Named σ l pj (headerOverlay σ pj o x ty cs) ty T el q := by
   obtain ⟨takes, roomy⟩ := overlay_takes laws ok pj o x ty
   obtain ⟨st, tags, value⟩ := path_overlay q ends (overlay_differs pj o x ty cs) takes roomy fits ny.stands nx.stands
