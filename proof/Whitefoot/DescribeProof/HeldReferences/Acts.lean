@@ -104,8 +104,8 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
   | through ref place wk ver => exact none_ rfl (alive_through laws wS formed coded cover al taken output coverT)
   | declare x root y ver =>
     exact none_ rfl (alive_declare laws wS formed cover al taken output coverT
-      (fun t typed refers => tracked _ (kept.binds y rfl (by rw [typed]; exact refers))) coded)
-  | atomic root ver ty site => exact none_ rfl (alive_atomic laws wS formed cover al taken output coverT)
+      (fun t typed refers => tracked _ (kept.binds y rfl (by rw [typed]; exact refers))) coded).1
+  | atomic root ver ty site => exact none_ rfl (alive_atomic laws wS formed cover al taken output coverT).1
   | leave root =>
     exact none_ rfl (alive_leave wS formed coded cover al taken output coverT
       (perform_addsWF laws wf _ formed).2.wellFormed)
