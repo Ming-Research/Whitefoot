@@ -1577,6 +1577,7 @@ import Whitefoot.DescribeProof.Forms.Returning.ScopeEdges
 import Whitefoot.DescribeProof.Forms.Returning.ScopeHas
 import Whitefoot.DescribeProof.Forms.Returning.AtReturn
 import Whitefoot.DescribeProof.Forms.Returning.Back
+import Whitefoot.DescribeProof.Forms.Returning.Group
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
