@@ -111,6 +111,7 @@ one the member proves by itself: an obligation of the member [PAR-1], which its
 other obligations (`SoloMember.owesNothing`) leave out. It is judged on the code
 the member is judged on. -/
 def SourceSite.certificatesHold (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
+  (s.loops src).all (fun l => (l.judge prm src).isSome) &&
   (src.fn? s.fn).all fun f => s.solo.all fun m => (fnPositions f).all fun p =>
     let l : CertifiedAt := { f, loop := p, outer := s.outer ++ [m] }
     !m.region.isPrefixOf p || l.clause.isNone || l.verdict prm src == .holds

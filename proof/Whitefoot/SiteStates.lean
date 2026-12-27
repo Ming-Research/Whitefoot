@@ -595,9 +595,9 @@ def SrcCode.withholding {σ : StateSetting} (c : SrcCode σ) (w : Withheld) : Sr
         | .join j fork inputs => .join j fork (from_ inputs)
         | .header q as h => .header q (acts as) h
         | .continuation q as info after =>
-          .continuation q (acts as)
-            (if w.calls.contains q then info.withoutPosts else info)
-            (acts after)
+          -- A joined delivery (phase 5) owes the requirements at its start.
+          let owes := if q.phase == 5 then { q with phase := 0 } else q
+          .continuation q (acts as) (if w.calls.contains owes then info.withoutPosts else info) (acts after)
         | .invariant q as inv site => .invariant q (acts as) inv site)
       nexts := c.nexts.map fun (p, inputs) => (p, from_ inputs) }
 

@@ -1,0 +1,58 @@
+import Whitefoot.SiteTypes
+import Whitefoot.CarriedLimitProofs
+import Whitefoot.ChapterSettingProof.Parts
+
+/-! # The carried list used at an overlap site -/
+
+namespace Kernel.SiteTypes
+
+variable (d : SiteTypes) (inp : CarryInputs d.base) (t : MT)
+
+theorem sameTypes : SameTypes d.base :=
+  fun a b => (MT.same_iff a b).mp
+
+theorem covered (h : d.covers inp t = true) :
+    Closed d.base inp ∧ t ∈ inp.instances := by
+  have found : ∀ u : MT, (inp.instances.any fun v => v.same u) = true → u ∈ inp.instances := by
+    intro u hu
+    obtain ⟨v, hv, eq⟩ := List.any_eq_true.mp hu
+    exact (MT.same_iff v u).mp eq ▸ hv
+  obtain ⟨root, children⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨⟨?_, fun u => (MT.same_iff u u).mpr rfl⟩, found t root⟩
+  intro u hu s hs
+  exact found s.ty (List.all_eq_true.mp (List.all_eq_true.mp children u hu) s hs)
+
+/-- Every admitted list has exactly the order and contents of INV-2.
+The unpruned list appears only in the proof. -/
+theorem checked_list {xs : List (Lifted MT)} (h : d.checked inp t = some (.ok xs)) :
+    WithinCarryLimit d.base inp t ∧ xs = carried d.base inp t := by
+  unfold checked at h
+  split at h
+  · rename_i hc
+    obtain ⟨cl, mem⟩ := d.covered inp t hc
+    split at h
+    · cases h
+    · rename_i ok
+      cases h
+      exact ⟨(CarryLimit.carryLimitDecides d.base inp t d.sameTypes cl mem).1.mp ok,
+        CarryLimit.prunedListSame d.base inp t d.sameTypes cl mem⟩
+  · cases h
+
+/-- The failure identifies the first excess and retains its distinct ways. -/
+theorem checked_excess {r : CarryLimit.Refusal MT} (h : d.checked inp t = some (.error r)) :
+    CarryExcess d.base inp t r.item ∧ Ways d.base inp t r.item.owner r.ways ∧
+    r.paths.length = carryFactor * r.ways + 1 ∧ r.paths.Nodup := by
+  unfold checked at h
+  split at h
+  · rename_i hc
+    obtain ⟨cl, mem⟩ := d.covered inp t hc
+    split at h
+    · rename_i no
+      cases h
+      obtain ⟨excess, ways, count, distinct, _⟩ :=
+        (CarryLimit.carryLimitDecides d.base inp t d.sameTypes cl mem).2 _ no
+      exact ⟨excess, ways, count, distinct⟩
+    · cases h
+  · cases h
+
+end Kernel.SiteTypes

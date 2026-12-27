@@ -1,0 +1,115 @@
+import Whitefoot.SiteStates
+
+/-!
+# Type range facts at a loop launch
+
+An entry or a delivery adds one fact per REL-3 position. Keep the
+position beside the actual clause as read at launch. The binder stands
+for the value at that position, even after a write changes its root.
+-/
+
+namespace Kernel
+
+structure RangeOrigin where
+  source : FactSource
+  id : String
+  root : String
+  lifted : Lifted MT
+  written : Stated
+
+structure LaunchRange where
+  origin : RangeOrigin
+  rank : Nat
+  receiver : String
+  fact : Fact
+
+namespace LaunchRange
+
+/-- Enumerate before selecting ranges. A relation occupies a position
+in the same sequence. Use the substitutions L8 made at that boundary. -/
+def origins (src : Source) (f : SourceFn) (code : SrcCode (siteStateSetting src)) : List RangeOrigin :=
+  let σ := siteStateSetting src
+  let positions := fun (ctx : PlaceCtx σ.toRelSetting) kind =>
+    (invariantPositions σ.toRelSetting ctx).filter (·.2.2 == kind)
+  let entries := ((siteStateParams src).entry f).toList.flatMap fun sig =>
+    ((positions sig.ctx .requirement).zip (entryInvariants σ sig)).zipIdx.map fun ((p, body), i) =>
+      RangeOrigin.mk .entry s!"entry invariant {i}" p.1 p.2.1 body
+  entries ++ code.continuations.flatMap fun (_, _, info) =>
+    ((positions info.ctx .postcondition).zip info.carriedPosts).zipIdx.map fun ((p, body), i) =>
+      RangeOrigin.mk .call s!"{info.site} invariant {i}" p.1 p.2.1 body
+
+/-- Recover the declared rank from the active list. Require the entire
+mapped clause, including the guards and extra binders of a lifted fact. -/
+def capture (d : SiteTypes) (o : RangeOrigin) (g : Fact) : Option LaunchRange := do
+  let c := o.lifted
+  let live := (d.declared c.owner).zipIdx.filter fun (i, _) => !d.inactive c.owner i
+  let (i, rank) ← live[c.rank]?
+  guard (i.name == c.inv.name && i.binder == c.inv.binder && i.stated.same c.inv.stated)
+  let receiver ← g.stated.names.find? fun v =>
+    let value := fun x => if x == o.root then some v else none
+    g.stated.same (o.written.toValues { name := value, deref := value })
+  return { origin := o, rank, receiver, fact := g }
+
+/-- An absent or conditional fact grants nothing. If an actual plain
+fact has no reading, do not turn that into a failed derivation. -/
+def atLaunch (src : Source) (f : SourceFn) (code : SrcCode (siteStateSetting src))
+    (st : State (siteStateSetting src)) : Option (List LaunchRange) :=
+  let d := SiteTypes.read src
+  if d.table.all (fun tbl => tbl.all fun e => e.2.invariants.isEmpty) then some [] else
+    let pairs := (origins src f code).flatMap fun o =>
+      match o.lifted.inv with
+      | .rel .. => []
+      | .range .. =>
+        (st.facts.filter fun g => g.source == o.source && g.id == o.id && g.plain).map (o, ·)
+    pairs.mapM fun (o, g) => do
+      guard (g.stated.names.all st.isVal)
+      capture d o g
+
+/-- Check the bindings in the consuming state too. A saved association
+alone cannot show that this state's frame has the values of a fact. -/
+def present {σ : StateSetting} (st : State σ) (h : LaunchRange) : Bool :=
+  h.fact.plain && st.facts.any (·.same h.fact) && h.fact.stated.names.all fun x =>
+    st.isVal x && valueNamed st (.name (heldName x)) == some x
+
+/-- The path of a written selection, carrying its subscript terms in
+source order. One fresh index suffices since a type range already has
+at least one bound variable and INV-2 admits two in total. -/
+def selection (index : String) : Term → Option (String × SPath × List Term)
+  | .name x => some (x, [], [])
+  | .field t f => (selection index t).map fun (x, p, vs) => (x, p ++ [.field f], vs)
+  | .payload t v f => (selection index t).map fun (x, p, vs) => (x, p ++ [.payload v f], vs)
+  | .index t i => (selection index t).map fun (x, p, vs) => (x, p ++ [.index index], vs ++ [i])
+  | _ => none
+
+/-- Compare version reads, following copies and writes to other parts,
+without calling the derivation. The index stands for the very same term
+on both sides. -/
+def indices {σ : StateSetting} (st : State σ) (h : LaunchRange) (v : Term) : Option (List Term) := do
+  let (st, m) := st.valuesFor v.names
+  let index := st.unused "%apart index"
+  let (x, p, vs) ← selection index (v.toValues m [])
+  guard (st.isVal x && vs.length == h.origin.lifted.subscripts)
+  let (_, q, _) ← selection index (h.origin.lifted.partTerm (.name h.receiver))
+  let source := fun root path => st.readSource st.nodes.length (st.canon root) path
+  let (a, pa) := source x p
+  let (b, pb) := source h.receiver q
+  guard ((a == b && pa == pb) || (p.isEmpty && q.isEmpty && st.oneValue st.nodes.length x h.receiver))
+  let (_, _, args) ← selection index v
+  return args
+
+/-- Instantiate the actual fact, with its path binders before the
+written range values. The argument denoting the receiver was consumed
+by the identity check. -/
+def instanceOf {σ : StateSetting} (st : State σ) (h : LaunchRange) (owner : MT)
+    (binder : String) (c : RangeClause) (v : Term) (args : List Term) : Option Stated := do
+  let i := h.origin.lifted.inv
+  guard (owner.same h.origin.lifted.owner && binder == i.binder && i.stated.same (.range c))
+  guard (h.present st)
+  let subs ← h.indices st v
+  let saved := h.fact.stated.names.map fun x => (x, Term.name (heldName x))
+  let .range actual := h.fact.stated.substMany saved | none
+  (NamedFact.range actual).instanceAt? (subs ++ args)
+
+end LaunchRange
+
+end Kernel

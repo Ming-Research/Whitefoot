@@ -43,8 +43,9 @@ def read (src : Source) : SiteTypes :=
     let items := src.decls.map fun d => Tree.node "item" [d]
     let read := items.map (ReadRecords.readItem file)
     let record : Modules.RecordView := { items := read.map (·.1), uses := read.flatMap (·.2) }
-    let p : Modules.Program := { host := {}, stdRoot := ["std"], graphs := [],
-      main := .bundle [file], records := [(file, record)] }
+    let p : Modules.Program :=
+      { host := {}, stdRoot := ["std"], graphs := [],
+        main := .bundle [file], records := [(file, record)] }
     let inv := Inventory.ofProgram modules typing p
     let trees := fun f => if f == file then some (Tree.node "program" items) else none
     let table := if p.nominals.length == src.structs.length + src.enums.length &&
@@ -58,8 +59,9 @@ def read (src : Source) : SiteTypes :=
         if d.kind != .func then none else
           let sc := NameScope.of modules typing p bundleModule file d
           let mode := fun (x : Modules.Param) => (x.name, paramMT sc x)
-          some (d.name, ({ params := d.header.params.map mode, results := d.header.results.map mode,
-                          supplied := !d.body } : SiteSignature))
+          let sig : SiteSignature :=
+            { params := d.header.params.map mode, results := d.header.results.map mode, supplied := !d.body }
+          some (d.name, sig)
       | _ => none
     { inv, table, signatures }
 
@@ -116,7 +118,7 @@ inactive. A bad declaration is not an inactive instance. -/
 def inactive (d : SiteTypes) (t : MT) (i : TypeInvariant) : Bool :=
   match t with
   | .owned (.named id (_ :: _) cs fs) =>
-    let fails := fun (σ : RelSetting) (u : MT) (items : List TypeInvariant) (item : TypeInvariant) =>
+    let fails := fun (σ : RelSetting) (u : σ.Ty) (items : List TypeInvariant) (item : TypeInvariant) =>
       (typeInvariantFailure σ { binder := some (item.binder, u) } items item).isSome
     if !fails d.base t (d.declared t) i then false else
       let symbolic := { d.base with isInteger := fun
@@ -147,25 +149,29 @@ def inputs (d : SiteTypes) (tbl : InvariantTable) (ts : List Ty) : CarryInputs d
     (ts.map MT.owned) present
   { inp with declares := fun t => (inp.declares t).filter fun i => !d.inactive t i }
 
-/-- Validate the actual instances before using the pruned enumeration.
-A missing graph is an unread input. A refusal retains the excess witness. -/
-def graph? (d : SiteTypes) (t : Ty) : Option (CarryLimit.CarryGraph MT) := do
-  let tbl ← d.table
-  let ts := d.parts t
-  let inp := d.inputs tbl ts
-  guard (ts.contains t && ts.all fun u => (inp.steps (.owned u)).all fun s =>
-    inp.instances.any fun v => v.same s.ty)
-  return CarryLimit.carryGraph inp (.owned t)
+/-- Check the finite instance set before using the pruned enumeration.
+The test is over the very steps the graph uses, including run elements. -/
+def covers (d : SiteTypes) (inp : CarryInputs d.base) (root : MT) : Bool :=
+  let found := fun (t : MT) => inp.instances.any fun v => v.same t
+  found root && inp.instances.all fun u => (inp.steps u).all fun s => found s.ty
+
+/-- A missing graph is an unread input. A refusal retains the excess witness.
+Only the admitted branch asks the graph for its list. -/
+def checked (d : SiteTypes) (inp : CarryInputs d.base) (root : MT) :
+    Option (Except (CarryLimit.Refusal MT) (List (Lifted MT))) :=
+  if d.covers inp root then
+    let g := CarryLimit.carryGraph inp root
+    match (CarryLimit.carryLimitC g).val with
+    | some r => some (.error r)
+    | none => some (.ok (CarryLimit.carriedC g).val)
+  else none
 
 def carried? (d : SiteTypes) (t : MT) :
     Option (Except (CarryLimit.Refusal MT) (List (Lifted MT))) := do
   let tbl ← d.table
   if tbl.all (·.2.invariants.isEmpty) then return .ok []
   let some u := t.ownedTy? | return .ok []
-  let g ← d.graph? u
-  match (CarryLimit.carryLimitC g).val with
-  | some r => return .error r
-  | none => return .ok (CarryLimit.carriedC g).val
+  d.checked (d.inputs tbl (d.parts u)) t
 
 /-- The parameter itself and a reference's referent occupy distinct
 positions in REL-3. Only the latter carries its owned parts. -/
