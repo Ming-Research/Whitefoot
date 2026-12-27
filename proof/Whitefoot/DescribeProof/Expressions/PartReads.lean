@@ -217,6 +217,23 @@ theorem PartOf.selected {st : State σ} {v : SValuation} {W x : Owned} {ty last 
       some ⟨p.root, p.path ++ r⟩ :=
   selected_join first leads (selected_of_walk (ks := []) held part.walk) (part.owned held)
 
+/-- One step leads to a part of a value of its type that is an aggregate, as each value with
+fields or variants is. -/
+theorem part_one (laws : StateLaws σ) {st : State σ} {v : SValuation} {W : Owned} {ty last : σ.Ty} {step : SStep}
+    {o : ObservationStep} {i : Nat} (typed : σ.typed W ty = true) (aggregate : ∃ h t ps, W = .agg h t ps)
+    (written : SPath.canonical [step] st.canon = [step])
+    (at_ : Writes.stepAt (contentIndex (evalAll σ v st)) step = some o)
+    (leads : ObservationStep.part σ W ty o = some ([i], last)) :
+    ∃ x, W.at? [i] = some x ∧ PartOf σ st v W ty [step] [i] x last := by
+  obtain ⟨x, value⟩ := Option.isSome_iff_exists.1 (laws.part_present ty last W o [i] typed leads)
+  have walk : walkPath σ (contentIndex (evalAll σ v st)) W ty [step] = some ([i], last) := by
+    rw [DescribeProof.ReferencesSelect.walk_cons, at_, Option.bind_some, leads, Option.bind_some]
+    dsimp only
+    rw [value]
+    rfl
+  obtain ⟨_, _, _, rfl⟩ := aggregate
+  exact ⟨x, value, ⟨List.cons_ne_nil _ _, by rw [written]; exact walk, value, rfl, laws.parts _ _ _ _ _ _ _ typed walk value⟩⟩
+
 theorem unprojected {st : State σ} {root : String} (own : st.formal? root = none) : st.projectionOf root = none := by
   unfold State.projectionOf
   rw [own]
@@ -307,6 +324,25 @@ theorem formal_placed {st : State σ} {a : ArrivalAt σ} {v : SValuation} {root 
   exact eq_of_beq (show (placeUnder σ st v root path == some q) = true by
     simpa only [Option.isNone_some, Bool.false_or] using alike)
 
+/-- What a parameter captured leads along the longer path to the part. -/
+theorem formal_part {st : State σ} {a : ArrivalAt σ} {v : SValuation} {root : String} {path more : SPath} {p : Place}
+    {W x : Owned} {ty last : σ.Ty} {r : Path} (leads : formalPlace σ st v a root path = some p)
+    (held : ownedAt a.store p = some W) (type : st.versionType root path = some ty)
+    (part : PartOf σ st v W ty more r x last) :
+    formalPlace σ st v a root (path ++ more) = some ⟨p.root, p.path ++ r⟩ := by
+  obtain ⟨ver, base, at_, typed, leadsTy⟩ := versionType_spec type
+  unfold formalPlace at leads ⊢
+  obtain ⟨d, same, leads⟩ := Option.bind_eq_some_iff.1 leads
+  obtain ⟨ty0, type0, leads⟩ := Option.bind_eq_some_iff.1 leads
+  obtain ⟨h, captured, leads⟩ := Option.bind_eq_some_iff.1 leads
+  have same0 := type0
+  rw [at_, Option.bind_some, typed] at same0
+  cases same0
+  refine Option.bind_eq_some_iff.2 ⟨d, same, Option.bind_eq_some_iff.2 ⟨base, type0, Option.bind_eq_some_iff.2
+    ⟨h, captured, ?_⟩⟩⟩
+  rw [canonical_join]
+  exact part.selected held leads (by rw [pathTy_canonical]; exact leadsTy)
+
 /-- The part a path goes on to from a root's place found is at the place the longer path
 names, and, below a parameter's referent, at the one its capture leads to. -/
 theorem root_part {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {root : String}
@@ -331,18 +367,7 @@ theorem root_part {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : 
       (part.selected held first leadsTy') held part.value part.inside (walk_ne_nil part.walk part.canonical)
   | some d =>
     obtain ⟨leads, alike⟩ := below d formal
-    have longer : formalPlace σ st v a root (path ++ more) = some ⟨p.root, p.path ++ r⟩ := by
-      unfold formalPlace at leads ⊢
-      obtain ⟨d', same, leads⟩ := Option.bind_eq_some_iff.1 leads
-      obtain ⟨ty0, type0, leads⟩ := Option.bind_eq_some_iff.1 leads
-      obtain ⟨h, captured, leads⟩ := Option.bind_eq_some_iff.1 leads
-      have same0 := type0
-      rw [at_, Option.bind_some, typed] at same0
-      cases same0
-      refine Option.bind_eq_some_iff.2 ⟨d', same, Option.bind_eq_some_iff.2 ⟨base, type0, Option.bind_eq_some_iff.2
-        ⟨h, captured, ?_⟩⟩⟩
-      rw [canonical_join]
-      exact part.selected held leads leadsTy'
+    have longer := formal_part leads held type part
     exact ⟨formal_placed formal alike longer, fun _ _ => longer⟩
 
 /-! ## The place of a longer path through a reference -/
