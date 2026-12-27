@@ -131,4 +131,30 @@ private def pending : Owned := win false 0 3 4 2 [none, none, some (b8 5), some 
 #guard fitsTyExcept program pairT (node false 0 [none, some (b8 2)]) [[0]]
 #guard !fitsTyExcept program pairT (node false 1 [none, some (b8 2)]) [[0]]
 
+-- Box<Segments<Array<u8, 2>>> with lengths [0, 2, 0] [OP-13].
+-- Only the last byte of the second array awaits its result. The first
+-- array still starts at zero [WIN-1], and both arrays still have size 2.
+private def nestedT : Ty := Ty.prelude "Box" [Ty.prelude "Segments" [pair]]
+private def nested (first second : Owned) (bounds : List Int) : Owned :=
+  node true 0 [some (win false 0 3 2 0 [some first, some second]
+    [some (node false 0 (bounds.map fun n => some (.int 64 false n)))])]
+private def complete : Owned := win false 0 2 2 0 two
+private def missing : Owned := win false 0 2 2 0 [some (b8 1), none]
+private def lastByte : List Path := [[0, Layout.slots, 1, Layout.slots, 1]]
+
+#guard fitsTy program nestedT (nested complete complete [0, 0, 2, 2])
+#guard !fitsTy program nestedT (nested complete missing [0, 0, 2, 2])
+#guard fitsTyExcept program nestedT (nested complete missing [0, 0, 2, 2]) lastByte
+#guard !fitsTyExcept program nestedT (nested missing complete [0, 0, 2, 2]) lastByte
+#guard !fitsTyExcept program nestedT (nested (win false 0 2 2 1 two) missing [0, 0, 2, 2]) lastByte
+#guard !fitsTyExcept program nestedT (nested complete (win false 0 3 3 0 bytes3) [0, 0, 2, 2]) lastByte
+-- Only the final step decreases. The last boundary still equals the total.
+#guard !fitsTyExcept program nestedT (nested complete missing [0, 0, 3, 2]) lastByte
+
+-- A cleared ring retains its origin [OP-17]. Its constant capacity
+-- [TYPE-12] is independent of both the origin and the occupied length.
+private def fixedRing : Ty := Ty.prelude "Ring" [Ty.u8] [.lit 2]
+#guard fitsTy program fixedRing (win false 0 0 2 1 [none, none])
+#guard !fitsTy program fixedRing (win false 0 0 3 1 [none, none, none])
+
 end Kernel.ExactFit
