@@ -264,6 +264,38 @@ theorem Captured.passes (laws : StateLaws (R.setting src)) {info : CallInfo (R.s
   · rw [flags p (List.of_mem_zip mem).1]
     exact kinds (p.1, h) (zip_name (fun p : Part (R.setting src) => p.1) mem)
 
+/-! ## Operations performed by the calling row -/
+
+private theorem atoms_continue {Q : Type} {prm : RowParams} {source : Source} {act : ActId}
+    {scope : List (String × String)} {fuel : Nat} {ns : List Tree} {k l : List Held → Row Q}
+    (same : ∀ hs : List Held, hs.length = ns.length → k hs = l hs) :
+    withAtoms prm source act scope fuel ns k = withAtoms prm source act scope fuel ns l := by
+  induction ns generalizing k l with
+  | nil => exact same [] rfl
+  | cons n ns ih =>
+    simp only [withAtoms]
+    apply congrArg (withAtom (Q := Q) prm source act scope fuel n)
+    funext h
+    apply ih
+    intro hs len
+    exact same (h :: hs) (congrArg Nat.succ len)
+
+/-- A declared operation visits every operand. Removing the names after the
+argument walk gives the very list the operation takes [OP-17]. -/
+theorem operation_arguments {σ : StateSetting} {dc : DeclaredCall σ} {ck : List Tree}
+    {prm : RowParams} {source : Source} {e : Tree} (kids : e.kids = [.node "call" ck])
+    (resolved : resolveCall prm source (.node "call" ck) = .operation dc.callee)
+    (operands : InPlaceOperands dc ck) {Q : Type} (act : ActId) (scope : List (String × String))
+    (fuel : Nat) (k : Held → Row Q) :
+    withExpr prm source act scope fuel e k =
+      withArgs prm source act scope fuel dc.args (fun args =>
+        operated prm dc.callee (callTargs ck) (args.map (·.2)) k) := by
+  simp only [withExpr, kids, resolved, withArgs, ← operands.operands]
+  apply atoms_continue
+  intro hs len
+  have size : hs.length = (dc.args.map (·.1)).length := by rw [len, List.length_map, List.length_map]
+  rw [List.map_snd_zip (Nat.le_of_eq size)] <;> rfl
+
 /-- A row that computes an operation uses the values by position. Membership
 by name suffices exactly when the names are distinct and in the same order. -/
 private theorem ordered_values {ρ : RelSetting} {params : List (RootEntry ρ)} {args : List (String × Held)}
@@ -291,21 +323,20 @@ private theorem ordered_values {ρ : RelSetting} {params : List (RootEntry ρ)} 
 /-- When the row applies an operation in place, the same operand list works
 for every valuation of the arrival after the arguments. -/
 theorem Done.operands (laws : StateLaws (R.setting src)) {info : CallInfo (R.setting src)}
-    {as : List (String × Tree)} {ps : List (Part (R.setting src))} {b : ArrivalAt (R.setting src)}
+    {dc : DeclaredCall (R.setting src)} {ck : List Tree} {ps : List (Part (R.setting src))} {b : ArrivalAt (R.setting src)}
     {out : SValuation → Prop} {args : List (String × Held)} {fuel : Nat} {own : List RowEvent}
-    (done : Done R src m prior s f strand st0 inputs rd fuel as ps b out own args)
+    (done : Done R src m prior s f strand st0 inputs rd fuel dc.args ps b out own args)
     {value : String → Tree → Option (List (Act (R.setting src)) × String)} {nm : String → String}
-    (made : Made value nm info.ctx.params as ps)
+    (made : Made value nm info.ctx.params dc.args ps)
     (values : info.values = ps.filterMap fun p => if p.2.2.2 then none else some (p.1, p.2.2.1))
     (refs : info.refs = ps.filterMap fun p => if p.2.2.2 then some (p.1, p.2.2.1) else none)
     (formed : info.argumentsFormed (st0.applyAll (ps.flatMap (·.2.1))) = true)
-    (order : as.map (·.1) = info.ctx.params.map (·.1))
-    (plain : ∀ p ∈ info.ctx.params, (R.setting src).referent p.2 = none)
+    (ctx : info.ctx = dc.decl.ctx) (operands : InPlaceOperands dc ck)
     {ws : List Owned} (owned : ownedAll (args.map (·.2)) = some ws) :
     ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) b v →
       ∃ params, ReturnArgs (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) info v params ∧
         params.map (·.held) = ws.map Held.owned := by
-  have captured : Captured R src m prior s f st0 inputs rd as ps b out args := by
+  have captured : Captured R src m prior s f st0 inputs rd dc.args ps b out args := by
     refine ⟨done.along, done.entry, done.took, done.place, ?_⟩
     intro v holds covers
     obtain ⟨hs, eq, stands⟩ := done.stands v holds covers
@@ -313,7 +344,8 @@ theorem Done.operands (laws : StateLaws (R.setting src)) {info : CallInfo (R.set
   have flags : ∀ p ∈ ps, p.2.2.2 = false := by
     intro p hp
     obtain ⟨ty, mem, is⟩ := made.kind p hp
-    rw [is, show (R.setting src).referent ty = none from plain _ mem]
+    rw [ctx] at mem
+    rw [is, show (R.setting src).referent ty = none from operands.values _ mem]
     rfl
   have kinds : ∀ a ∈ args, a.2.targets.isSome = false := by
     intro a ha
@@ -325,9 +357,9 @@ theorem Done.operands (laws : StateLaws (R.setting src)) {info : CallInfo (R.set
     captured.passes laws made values refs formed (borrowed := []) flags kinds v holds covers
   refine ⟨params, ret, Eq.trans (ordered_values ?_ (List.nodup_cons.1 ret.2.1).2 passed) (ownedAll_eq owned)⟩
   obtain ⟨hs, eq, stands⟩ := done.stands v holds covers
-  have len : (as.map (·.1)).length = hs.length := by
+  have len : (dc.args.map (·.1)).length = hs.length := by
     rw [← made.names, (stands_each stands).1, List.length_map, List.length_map]
-  rw [eq, List.map_fst_zip (Nat.le_of_eq len), order, ← ret.1, List.map_map]
+  rw [eq, List.map_fst_zip (Nat.le_of_eq len), operands.order, ← ctx, ← ret.1, List.map_map]
   rfl
 
 end Row

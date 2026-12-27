@@ -1,3 +1,4 @@
+import Whitefoot.BodyPositions
 import Whitefoot.StateRows
 import Whitefoot.FirstCaseState
 import Whitefoot.SecondCaseState
@@ -46,6 +47,48 @@ writes. -/
 def rangesRead (sp : SourceStateParams σ) (d : Tree) : Bool :=
   d.prod != "fn_decl" || (sp.entry (readFn d)).all fun sig => decide (sig.ranges = writtenRanges d)
 
+mutual
+private theorem sameTree_eq : ∀ {x y : Tree}, Tree.same x y = true → x = y
+  | .leaf ⟨_, _, _, _⟩, .leaf ⟨_, _, _, _⟩, h => by
+    simp only [Tree.same, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := h
+    rfl
+  | .node _ _, .node _ _, h => by
+    rw [Tree.same] at h
+    obtain ⟨name, kids⟩ := Bool.and_eq_true_iff.mp h
+    rw [eq_of_beq name, sameTrees_eq kids]
+  | .leaf _, .node _ _, h | .node _ _, .leaf _, h => by cases h
+
+private theorem sameTrees_eq : ∀ {xs ys : List Tree}, Tree.sameList xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by
+    rw [Tree.sameList] at h
+    obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp h
+    rw [sameTree_eq head, sameTrees_eq tail]
+  | [], _ :: _, h | _ :: _, [], h => by cases h
+end
+
+/-- Compare with the entire source list, including any operand dropped by
+pairing it with too few parameter names. -/
+def InPlaceOperands.check (dc : DeclaredCall σ) (ck : List Tree) : Bool :=
+  Tree.sameList (dc.args.map (·.2)) ((callArgs ck).map (·.2)) &&
+    dc.args.map (·.1) == dc.decl.ctx.params.map (·.1) &&
+    dc.decl.ctx.params.all fun p => (σ.referent p.2).isNone
+
+theorem InPlaceOperands.of_check {dc : DeclaredCall σ} {ck : List Tree}
+    (ok : InPlaceOperands.check dc ck = true) : InPlaceOperands dc ck := by
+  simp only [InPlaceOperands.check, Bool.and_eq_true] at ok
+  exact ⟨sameTrees_eq ok.1.1, eq_of_beq ok.1.2,
+    fun p hp => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp ok.2 p hp)⟩
+
+/-- Only a call that applies an operation in its own row has this condition.
+`statementRead` depends on the position alone, including after a part move. -/
+def operandsAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) : Bool :=
+  (statementRead f { fn := f.name, pos }).all fun x =>
+    (rowExprs x.1).head?.all fun e =>
+      (declaredCall? prm sp src e).all fun dc =>
+        dc.enters || InPlaceOperands.check dc (e.kids.head?.map Tree.kids |>.getD [])
+
 /-- What the kernel decides of a program's rows: `names` are the parameters
 the rows read below, and `order` the functions, each after those it calls. -/
 structure RowReadFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (names order : List String) : Prop where
@@ -56,6 +99,7 @@ structure RowReadFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
     ((σ.rowWrites f.name).all fun w => regionPlaced sig w.1 w.2) &&
       names.all fun x => (σ.rowPaths f.name x).all (regionPlaced sig x)) = true
   ranges : (src.decls.all (rangesRead sp)) = true
+  operands : (src.fns.all fun f => (bodyPositions f.body).all (operandsAt prm sp src f)) = true
   calls : (src.fns.all fun f => (calledFns prm src f).all fun g =>
     decide (order.idxOf g < order.idxOf f.name)) = true
 
@@ -212,10 +256,17 @@ theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePara
       exact absurd hs (by simp)
     · simp only [rowExecuted, source, Option.all_none]
   inPlace := by
-    intro _ _ _ _ _ _ _ dc _ _ _ declared runs _
-    obtain ⟨_, _, resolved, declared⟩ := declaredCall_operation declared runs
-    obtain ⟨none_, formed, typed⟩ := operations _ _ _ resolved declared
-    exact ⟨none_, formed, typed _⟩
+    intro f hf pt stmt scope fuel e dc ck read first declared runs kids
+    obtain ⟨_, _, resolved, decl⟩ := declaredCall_operation declared runs
+    obtain ⟨none_, formed, typed⟩ := operations _ _ _ resolved decl
+    refine ⟨none_, formed, InPlaceOperands.of_check ?_, typed _⟩
+    have mapped := read
+    unfold statementRead at mapped
+    obtain ⟨pi, found, _⟩ := Option.map_eq_some_iff.mp mapped
+    have ok := List.all_eq_true.mp (List.all_eq_true.mp facts.operands f hf) pt.pos (mem_bodyPositions_of_info found)
+    have here : statementRead f { fn := f.name, pos := pt.pos } = some (stmt, scope, fuel) := read
+    simp only [operandsAt, here, Option.all_some, first, declared, runs, Bool.false_or, kids] at ok
+    exact ok
 
 end Facts
 
@@ -235,6 +286,7 @@ theorem firstCaseRowFacts : RowReadFacts firstCaseSource firstCaseParams (stateP
   known := by decide +kernel
   placed := by decide +kernel
   ranges := by decide +kernel
+  operands := by decide +kernel
   calls := by decide +kernel
 
 /-- The one operation a call of the first case resolves to is the host
@@ -293,6 +345,7 @@ theorem secondCaseRowFacts : RowReadFacts secondCaseSource secondCaseParams (sec
   known := by decide +kernel
   placed := by decide +kernel
   ranges := by decide +kernel
+  operands := by decide +kernel
   calls := by decide +kernel
 
 /-- A name no function of a source has is no function's declaration's. -/

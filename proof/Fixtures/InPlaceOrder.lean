@@ -1,3 +1,4 @@
+import Whitefoot.StateRowsProof
 import Fixtures.InPlaceMoments
 
 /-!
@@ -24,6 +25,7 @@ structure Comparison where
   row : Bool
   byParameter : Bool
   reportedGiven : Bool
+  operandsRead : Bool
   deriving BEq, Repr
 
 def compareAtCall (swap : Bool) : Option Comparison := do
@@ -70,13 +72,47 @@ def compareAtCall (swap : Bool) : Option Comparison := do
     declared := names
     row
     byParameter
-    reportedGiven := seen.given }
+    reportedGiven := seen.given
+    operandsRead := operandsAt prm sp src fn pt.pos }
 
 #eval InPlaceMoments.expect "comparison in declared order" (compareAtCall false)
-  (some ⟨[], true, true, ["a", "b"], ["a", "b"], true, true, true⟩)
+  (some ⟨[], true, true, ["a", "b"], ["a", "b"], true, true, true, true⟩)
 
 -- The existing formation checks look up each name separately.
 #eval InPlaceMoments.expect "comparison with the declaration reversed" (compareAtCall true)
-  (some ⟨[], true, true, ["a", "b"], ["b", "a"], true, false, false⟩)
+  (some ⟨[], true, true, ["a", "b"], ["b", "a"], true, false, false, false⟩)
+
+/-- Inspect the operand list before and after pairing with the declaration.
+The spelling with positional operands has no argument names in the tree. -/
+def operands (terms : String) (reference : Bool := false) :
+    Option (List (Option String) × List String × Bool) := do
+  let tree ← treeOf (program "" ["  below(" ++ terms ++ ");"])
+  let src := readSource tree
+  let prm := InPlaceResults.params
+  let reading := InPlaceResults.reading tree
+  let ref ← Fixture.refTy (.int .u64)
+  let sp := { reading with declared := fun name => (reading.declared name).map fun d =>
+    if reference && name == "<" then
+      { d with ctx := { d.ctx with params := d.ctx.params.map fun p => (p.1, ref) } }
+    else d }
+  let fn ← src.fn? "main"
+  let (stmt, _, _) ← statementRead fn { fn := "main", pos := [0] }
+  let e ← (rowExprs stmt).head?
+  let [.node "call" ck] := e.kids | none
+  let dc ← declaredCall? prm sp src e
+  guard (!dc.enters)
+  return ((callArgs ck).map (·.1), dc.args.map (·.1), operandsAt prm sp src fn [0])
+
+#eval InPlaceMoments.expect "an extra operand beyond the zip" (operands "a: 1_u64, b: 2_u64, c: 3_u64")
+  (some ([some "a", some "b", some "c"], ["a", "b"], false))
+
+#eval InPlaceMoments.expect "a missing operand" (operands "a: 1_u64")
+  (some ([some "a"], ["a"], false))
+
+#eval InPlaceMoments.expect "positional operands" (operands "1_u64, 2_u64")
+  (some ([none, none], ["a", "b"], true))
+
+#eval InPlaceMoments.expect "reference parameters of an operation" (operands "a: 1_u64, b: 2_u64" true)
+  (some ([some "a", some "b"], ["a", "b"], false))
 
 end InPlaceOrder
