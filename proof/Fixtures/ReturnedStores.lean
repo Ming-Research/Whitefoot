@@ -13,7 +13,7 @@ caller's roots (`BodyKept.kept`), before the control writes the results.
 namespace ReturnedStores
 
 open Kernel ArgumentRuns
-open Probe (v)
+open Probe (Pt v)
 open Probe.Calls (ent)
 open OwnFixture (u)
 open ViewsFixture (par rd wr refP fnName bnd callTo)
@@ -22,19 +22,22 @@ open ViewsFixture (par rd wr refP fnName bnd callTo)
 def parts (w : Place) : List Place :=
   [lenOfWindow w, w.below [Layout.cap], w.below [Layout.head]] ++ (List.range 8).map (slot w)
 
+def returning (x : Case) (steps : List Taken) (act : ActId) : Option (Nat × Strand Pt × Store) :=
+  steps.zipIdx.findSome? fun (t, i) => do
+    let (st, f) ← t.frame?
+    guard (f.act == act)
+    let .ok store _ (.ret _) := execRow st.reach (Code.rowAt x.rows f.point f.act) t.before.store [] | none
+    return (i, st, store)
+
 /-- Compare the window at every turn, then all the kept roots at the end.
 A missing call, missing return or failed store update gives no verdict. -/
-def compareRun (x : Case) (steps : List Taken) (omit : Place → Place → Bool) : Option (Bool × Bool) := do
+def compareRun (x : Case) (steps : List Taken) (skipPart : Place → Place → Bool) : Option (Bool × Bool) := do
   let h := Run.of steps
   let b ← h.begun.head?
   let w := v b.frame.act "a"
-  let (last, st, store) ← steps.zipIdx.findSome? fun (t, i) => do
-    let (st, f) ← t.frame?
-    guard (f.act == b.act)
-    let .ok store _ (.ret _) := execRow st.reach (Code.rowAt x.rows f.point f.act) t.before.store [] | none
-    return (i, st, store)
+  let (last, st, store) ← returning x steps b.act
   let written := (parts w).filter fun p =>
-    x.rowCovers h last b.act b.after.store true p && !omit w p
+    x.rowCovers h last b.act b.after.store true p && !skipPart w p
   let take := fun (s : Store) => written.foldlM (fun (t : Store) p => t.put p (s.get? p)) b.after.store
   let through ← ((h.machines.take (last + 1)).drop b.index).mapM fun m => do
     let taken ← take m.store
@@ -43,10 +46,11 @@ def compareRun (x : Case) (steps : List Taken) (omit : Place → Place → Bool)
   return (through.all id, BodyReturns.keptB st.id st.holding b.act store taken)
 
 /-- The control reads the same execution with one group of writes left out. -/
-def check (label : String) (x : Case) (omit : Place → Place → Bool) (atEnd : Bool := false) : IO Unit := do
+def check (label : String) (x : Case) (skipPart : Place → Place → Bool) (atEnd : Bool := false) : IO Unit := do
   let runs := x.runs
   StartedArguments.expect label (runs.map fun h => compareRun x h (fun _ _ => false)) [some (true, true)]
-  StartedArguments.expect (label ++ " with a narrower row") (runs.map fun h => compareRun x h omit) [some (false, atEnd)]
+  StartedArguments.expect (label ++ " with a narrower row") (runs.map fun h => compareRun x h skipPart)
+    [some (false, atEnd)]
 
 /-- Both calls write through the same reference. The nested call writes the
 slot the outer one just appended. `last` in the outer call's entry store would
@@ -57,8 +61,9 @@ def nestedLast : Case :=
     [into "w" fun w => appendTo w (goTo (1, 1)),
       into "w" fun w => call 2 [("w", .ref w)] (1, 2), leave]
   { x with
-    prog := x.prog ++ [{ name := fnName 2, boundary := bnd [refP "w" slots4.ty]
-        [ent .reads "w" [.measure "len"], writesLast],
+    prog := x.prog ++ [{
+      name := fnName 2
+      boundary := bnd [refP "w" slots4.ty] [ent .reads "w" [.measure "len"], writesLast]
       body := bodyOf [node [1] [rd (lenPath (par "w")), wr (partPath (par "w") .last)], finished] }]
     roots := x.roots ++ [[(.refParam "w", slots4.ty)]]
     code := x.code ++ [[into "w" fun w => .read (lenOfWindow w) fun n =>
@@ -82,7 +87,8 @@ def writeFirst (x : Case) (k : Nat) (row : EffRow) : Case :=
   let code := x.code.zipIdx.map fun (rows, i) =>
     if i == 1 then rows.set 1 (into "w" fun w => .write (slot w k) (.owned (u 9)) (goTo (1, 2))) else rows
   let prog := x.prog.zipIdx.map fun (f, i) =>
-    if i == 1 then { f with boundary := { f.boundary with row },
+    if i == 1 then { f with
+      boundary := { f.boundary with row }
       body := bodyOf [node [1] (row.map fun e => wr (par "w" e.steps)), node [2] [wr (elem "zero")], finished] }
     else f
   { x with code, prog }
@@ -91,5 +97,23 @@ def writeFirst (x : Case) (k : Nat) (row : EffRow) : Case :=
   (fun w p => p == slot w 7)
 #eval check "slots after remove_at" (writeFirst removesFirst 0 [ent .writes "w" [.part .filled], writesLen])
   (fun w p => p == slot w 1)
+
+/-- The callee enters an atomic statement and drops the last handle.
+The released object really did change. Counting it as still held, or
+changing the caller's binding beside it, must fail the comparison. -/
+def released (steps : List Taken) : Option (Bool × Bool × Bool) := do
+  let h := Run.of steps
+  let b ← h.begun.head?
+  let (last, st, store) ← returning guarded steps b.act
+  let o ← (h.opened guarded b.act last).head?
+  let old := b.after.store
+  guard ((old.root? (.state o)).isSome && (store.root? (.state o)).isNone)
+  let altered := old.setRoot (v b.frame.act "a").root (some (.owned (u 99)))
+  return (BodyReturns.keptB st.id st.holding b.act store old,
+    BodyReturns.keptB st.id (o :: st.holding) b.act store old,
+    BodyReturns.keptB st.id st.holding b.act store altered)
+
+#eval StartedArguments.expect "only the callee opened the released state"
+  (guarded.runs.map released) [some (true, false, false)]
 
 end ReturnedStores

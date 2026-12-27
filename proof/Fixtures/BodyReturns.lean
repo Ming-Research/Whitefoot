@@ -98,6 +98,8 @@ end Checks
 /-- What is seen of a call that ran a body.
 
 - `empty`: the destinations the caller's row left empty (`Control.vacated`).
+- `retained`: at those destinations outside the row the caller's arrival
+  still holds its old value, until the result is assigned.
 - `slots`: the hidden slots of the caller that hold a value when the callee ends.
 - `settled`: what the caller's state reads is untouched between the two stores.
 - `reads`: the two stores hold the same where each reference parameter leads,
@@ -107,6 +109,7 @@ end Checks
 structure Seen where
   pos : SPos
   empty : List Place
+  retained : Bool
   slots : List String
   clauses : List String
   settled : Bool
@@ -161,7 +164,8 @@ def seen (text : String) (after : ActId → Store → Store := fun _ s => s)
       let a := read k g
       let (a1, v1) ← takeActs (valued next f) st0 before a (valued k g)
       let st := st0.applyAll before
-      let taken ← ((callPlaces σ st info v1 a1.store).map (·.2)).foldlM (fun s p => s.put p (atEnd.store.get? p)) a1.store
+      let writes := (callPlaces σ st info v1 a1.store).map (·.2)
+      let taken ← writes.foldlM (fun s p => s.put p (atEnd.store.get? p)) a1.store
       let s2 := after g.act taken
       let a2 := { a1 with store := s2 }
       let v2 := placed ((renewed st v1 (valued next f)).supply [(info.result, some (.owned (packResults rs)))]) a2
@@ -171,6 +175,7 @@ def seen (text : String) (after : ActId → Store → Store := fun _ s => s)
       let held := fun (names : List String) => (passed.filter fun b => names.contains b.1).map (·.2)
       return {
         pos := g.point.pos, empty
+        retained := empty.all fun d => writes.any (·.overlaps d) || sameHeld (s2.get? d) (a1.store.get? d)
         slots := (s2.activationRoots g.act).filterMap fun
           | .binding _ x => if x.startsWith "#" then some x else none
           | _ => none
@@ -199,7 +204,7 @@ def moved : String := program tokenDecl ["  let k = 1_u64;", "  let t = Token(nu
 #eval StartedArguments.expect "the run of `moved`" (problems "moved" moved) []
 #eval StartedArguments.expect "`moved`" (seen moved) [
   { pos := [2], empty := [⟨other (binderName "t" [1]), []⟩], slots := [], clauses := [], settled := false, reads := true,
-    through := true, kept := true }]
+    through := true, kept := true, retained := true }]
 
 /-! ### `set x.f = g(move x.f, r)`, where `r` refers to `x`
 
@@ -213,7 +218,7 @@ def movedField : String := program holderDecl ["  let k = 7_u64;",
 
 #eval StartedArguments.expect "`movedField`" (seen movedField) [
   { pos := [3], empty := [⟨other (binderName "p" [2]), [1]⟩], slots := [], clauses := ["q"], settled := false,
-    reads := false, through := true, kept := true }]
+    reads := false, through := true, kept := true, retained := true }]
 
 /-! ### A copied target, and one behind a reference -/
 
@@ -257,6 +262,12 @@ def altered (x : String) (act : ActId) (s : Store) : Store :=
 -- The emptied target, compared as it was before the call.
 #eval StartedArguments.expect "the emptied target left filled"
   ([moved, movedField].map fun t => (seen t (emptied := fun _ => [])).map (·.kept)) [[false], [false]]
+
+-- Emptying the arrival too soon is invisible to `kept`, which empties it
+-- again. The comparison outside the call's writes catches it.
+#eval StartedArguments.expect "the arrival lost the moved value before assignment"
+  ((seen moved (after := fun act s => s.setRoot (.binding act (binderName "t" [1])) none)).map
+    fun r => (r.kept, r.retained)) [(true, false)]
 
 /-! ## A joined call -/
 
