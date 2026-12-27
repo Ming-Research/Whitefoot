@@ -243,8 +243,10 @@ theorem reading_root (reads : StateReading source prm sp bound) (hf : fn ∈ sou
         · exact in_scope here mem
       · split at listed
         · cases List.mem_singleton.1 listed
-          rcases List.mem_cons.1 mem with is | mem
-          · cases is
+          have mem : (x, r) ∈ boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos := mem
+          rcases List.mem_append.1 mem with bound | mem
+          · obtain ⟨_, _, is⟩ := List.mem_map.1 bound
+            cases is
             exact .inr ⟨_, _, rfl⟩
           · exact in_scope here mem
         · cases listed

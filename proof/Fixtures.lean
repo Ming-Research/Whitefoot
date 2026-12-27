@@ -218,9 +218,14 @@ import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
+import Fixtures.StatementsOnSeveral
+import Fixtures.SourceStatementsOnSeveral
+import Fixtures.CancellationBesideTesting
+import Fixtures.CancellationBesideCornersTesting
 import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
+import Fixtures.StatementsOnSeveralTesting
 import Fixtures.HandlePremises
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsForms
@@ -282,6 +287,10 @@ import Fixtures.SoloMembers
 import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
+import Fixtures.InPlaceEnds
+import Fixtures.InPlaceMoments
+import Fixtures.InPlaceResults
+import Fixtures.InPlaceResultsTesting
 import Fixtures.DeclaredPlacesTesting
 import Fixtures.DraftAgreement
 import Fixtures.DraftAgreementTesting
