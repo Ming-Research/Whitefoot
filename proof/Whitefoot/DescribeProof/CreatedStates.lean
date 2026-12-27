@@ -82,7 +82,7 @@ theorem Birth.row (birth : Birth R src env m m' s f o) (h : DescribePremises w p
   obtain rfl := Option.some.inj (look.symm.trans run.2.2.1)
   obtain ⟨_, stack⟩ := run.2.2.2.2.2
   obtain rfl := (List.cons.inj (frames.symm.trans stack)).1
-  exact ⟨st, store, evs, k, walk, v, d, next, run, row, id⟩
+  exact ⟨y, store, evs, k, walk, v, d, next, run, row, id⟩
 
 /-- At the machine just after creation the object has the type of the value
 the state gave its name, and meets what the type carries. -/
@@ -107,7 +107,7 @@ theorem Birth.meets (birth : Birth R src env m m' s f o) (h : DescribePremises w
     exact installed from_ run row
   refine fun _ => ⟨fun _ _ _ _ => ⟨v, get⟩, fun z there => ?_⟩
   cases get.symm.trans there
-  obtain ⟨b, out, along, ⟨after, edge⟩, same, utype, typed, value⟩ :=
+  obtain ⟨b, out, u, along, ⟨after, edge⟩, same, utype, typed, value⟩ :=
     ObjectRows.created_value H covered h.accepts h.reads h.laws h.sound h.validity expressions row listed
   obtain rfl := Option.some.inj (utype.symm.trans type)
   have formed := (RootTypes.formed_append (H.formed _ edge)).1
@@ -127,7 +127,8 @@ theorem Birth.meets (birth : Birth R src env m m' s f o) (h : DescribePremises w
     exact Option.isSome_iff_exists.2 ⟨_, ClauseReads.constants_stand reach hz⟩
   have final : ConstantsKept (R.setting src).toRelSetting m.store m'.store :=
     constants_kept (R := R) (src := src) (received := received) reach (reach.tail (s := .strand s) step)
-  refine ⟨typed, StateProof.invariantsMet_store (fun c t k' hk => (consts c t k' hk).trans (final c t k' hk)) ?_⟩
+  refine ⟨typed, StateProof.invariantsMet_store (s := b.store) (history := R.history src m'.trace)
+    (fun c t k' hk => (consts c t k' hk).trans (final c t k' hk)) ?_⟩
   refine ClauseReads.carried_met h.laws h.sound (fun c t k' hk => (h.reads.constants c t k' hk).1)
     wf covers folds stand (fun c t k' hk => (folds c t k' hk).1)
     (h.constantsSeen _ _ _ acts after edge rfl) ⟨value z admits covers, _, type, typed⟩ type (fun carries => ?_)

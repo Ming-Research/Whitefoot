@@ -20,33 +20,21 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {w : Witness R} {permits : HostPermits} {m m' : Machine SourcePt} {prior : List (Machine SourcePt)}
   {o : ObjId} {ty : (R.setting src).Ty} {own : R.BodyTy}
 
-/-- Consecutive positions counted from the start give an execution prefix. -/
-theorem adjacent {P : Type} {a b : Machine P} {j : Nat} : ∀ ms : List (Machine P),
-    (fromStart ms)[j]? = some a → (fromStart ms)[j+1]? = some b → ∃ rest, (b :: a :: rest) <:+ ms
-  | [], _, found => by simp [fromStart] at found
-  | x :: xs, first, second => by
-    have bound := (List.getElem?_eq_some_iff.1 second).1
-    simp only [fromStart, List.length_reverse, List.length_cons] at bound
-    by_cases lt : j + 1 < xs.length
-    · unfold fromStart at first second
-      rw [List.reverse_cons, List.getElem?_append_left (by rw [List.length_reverse]; omega)] at first second
-      obtain ⟨rest, sub⟩ := adjacent xs first second
-      exact ⟨rest, sub.trans (List.suffix_cons _ _)⟩
-    · have eq : j + 1 = xs.length := by omega
-      rw [eq] at second
-      obtain rfl := Option.some.inj (second.symm.trans (place_of (List.suffix_refl (x :: xs))))
-      cases xs with
-      | nil => simp at eq
-      | cons y rest =>
-        obtain rfl : j = rest.length := Nat.succ.inj eq
-        obtain rfl := Option.some.inj (first.symm.trans (place_of (List.suffix_cons x (y :: rest))))
-        exact ⟨rest, List.suffix_refl _⟩
-
+/-- Read the two consecutive machines of a creation from the execution
+prefix ending just after it. -/
 theorem birth_of {ms : List (Machine SourcePt)} {p : SourcePt} (made : R.MadeAt src env ms o p) :
     ∃ n n' later s f, (n' :: n :: later) <:+ ms ∧ Birth R src env n n' s f o ∧ f.point = p := by
-  obtain ⟨_, n, n', s, f, first, second, absent, present, step, ready, point⟩ := made
-  obtain ⟨later, sub⟩ := adjacent _ first second
-  exact ⟨n, n', later, s, f, sub, ⟨step, ready, absent, Option.isSome_iff_ne_none.1 present⟩, point⟩
+  obtain ⟨j, n, n', s, f, first, second, absent, present, step, ready, point⟩ := made
+  obtain ⟨more, before, eq, size⟩ := machine_at ms (j + 1) n' second
+  cases before with
+  | nil => simp at size
+  | cons prev later =>
+    have sub : (n' :: prev :: later) <:+ ms := ⟨more, eq.symm⟩
+    have atPrev := place_of ((List.suffix_cons _ _).trans sub)
+    rw [show later.length = j from Nat.succ.inj size] at atPrev
+    have same : prev = n := Option.some.inj (atPrev.symm.trans first)
+    subst prev
+    exact ⟨n, n', later, s, f, sub, ⟨step, ready, absent, Option.isSome_iff_ne_none.1 present⟩, point⟩
 
 /-- The type of a creation agrees with the one type at a beginning in
 the same execution. The beginning cannot predate creation. -/
@@ -168,7 +156,7 @@ theorem brought (h : DescribePremises w permits src env start received) (covered
       (fun n mem => waited n (List.mem_cons_of_mem _ mem)) meets i x ty get shared as_ formed
     refine preserved h covered free so there as_ prev ?_
     intro n later s f st acts root ver u site sub wait edge atomic
-    exact waited n (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self)) s f i (by rw [get]; rfl)
+    exact waited n (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self)) s f i (Option.isSome_iff_exists.2 ⟨x, get⟩)
       wait st acts edge root ver u site atomic
 
 end DescribeProof.ObjectStates
