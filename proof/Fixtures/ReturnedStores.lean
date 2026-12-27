@@ -200,5 +200,15 @@ example : ¬ WaysKept.HeadsKept pair (pair.emptied [token]) emptyRange := by
   have same := heads token token (ov_covers_refl token) (.inr (by decide))
   exact absurd same.present (by decide)
 
+/-! A version can fill a vacant slot. The shape includes both the tag
+and the number of slots, and the path must fit even when the two
+shapes are identical. -/
+private def vacant (tag : Nat) : Owned := .agg false tag (Parts.ofList [some (u 8), none])
+
+example : writesAlike (OwnFixture.strct [u 9, u 2]) (vacant 0) [1] = true := by decide
+example : writesAlike (OwnFixture.strct [u 9, u 2]) (vacant 1) [1] = false := by decide
+example : writesAlike (OwnFixture.strct [u 9]) (vacant 0) [0] = false := by decide
+example : writesAlike (vacant 0) (vacant 0) [2] = false := by decide
+
 end Beside
 end ReturnedStores
