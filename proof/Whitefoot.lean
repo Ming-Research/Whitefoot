@@ -1381,8 +1381,11 @@ import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.OwnProofs.MemberFrames
 import Whitefoot.OwnProofs.MemberRows
+import Whitefoot.OwnProofs.MemberControls
 import Whitefoot.OwnProofs.MemberStack
 import Whitefoot.OwnProofs.MemberMachines
+import Whitefoot.OwnProofs.MemberClock
+import Whitefoot.OwnProofs.MemberOrder
 import Whitefoot.TargetLayout
 import Whitefoot.StartTyped
 import Whitefoot.OwnTypes

@@ -3,7 +3,7 @@ import Fixtures.OwnershipCounterexamples
 import Whitefoot.MemberKinds
 import Whitefoot.OverlapCase
 import Whitefoot.OwnProofs.Common
-import Whitefoot.OwnProofs.MemberStack
+import Whitefoot.OwnProofs.MemberClock
 import Whitefoot.WalkTests
 
 /-!
@@ -226,7 +226,7 @@ private def layout : NodeMap SourcePt String where
   node pt :=
     if pt.returnsMember then none else
     match pt.fn, pt.pos with
-    | "main", [2] => some (0, if pt.caller.isSome then 1 else 0)
+    | "main", [2] => some (0, if pt.callAct?.isSome then 1 else 0)
     | "main", [3] => some (0, 2)
     | "main", [4] => some (0, 3)
     | "store", [0] => some (1, 0)
@@ -254,7 +254,7 @@ private def changed (d : Change) (child : ActId) : Control SourcePt → Control 
       match ms with
       | (p, (x, v) :: args) :: rest =>
         let first := match d with
-          | .ownFrame => ({ p with caller := some child }, (x, v) :: args)
+          | .ownFrame => ({ p with caller := some (.call child) }, (x, v) :: args)
           | .duplicate => (p, (x, v) :: (x, v) :: args)
           | .shadow => (p, (left, v) :: args)
           | .foreign => (p, (x, Held.ref (Place.binding child left)) :: args)
@@ -322,6 +322,20 @@ private def represented (pos : SPos) (j behind : Nat) (ending : Bool) (m : Machi
   let step := if ending then 1 else 0
   anyWithin overlapCaseCode {} (represented [2] (1 + step) 2 ending) 20 (Machine.start overlapCaseCode) &&
     anyWithin overlapCaseCode {} (represented [3] (2 + step) 1 ending) 20 (Machine.start overlapCaseCode)
+
+/-- The two-member launch needs four extra steps, a call none and
+each empty return one. The following statement resumes ordinary counting. -/
+private def countsAt (pos : SPos) (member ending : Bool) (extra : Nat) (m : Machine SourcePt) : Bool :=
+  match m.strand? [] with
+  | none => false
+  | some st =>
+    st.frames.head?.any fun f =>
+      f.point.fn == "main" && f.point.pos == pos && (f.act != f.readAct) == member &&
+      f.point.returnsMember == ending && InOrder.extraSteps overlapCaseCode m st == extra
+
+#guard [countsAt [2] false false 4, countsAt [2] true false 0, countsAt [2] true true 1,
+    countsAt [3] true false 0, countsAt [3] true true 1, countsAt [4] false false 0].all fun test =>
+  anyWithin overlapCaseCode {} test 20 (Machine.start overlapCaseCode)
 
 end Group
 
