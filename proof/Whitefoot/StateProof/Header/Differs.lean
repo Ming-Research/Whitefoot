@@ -187,8 +187,8 @@ theorem DiffersAt.at_ {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → 
     | nil => exact .inr (.inr ⟨.agg hp t ps, .agg hp t qs, by simp [Owned.at?], by simp [Owned.at?], .parts room one kids⟩)
     | cons i p =>
       rw [tagsTo_agg, at_cons (.agg hp t ps) i p, at_cons (.agg hp t qs) i p, at_part, at_part]
-      refine Classical.byCases (fun n => .inl ?_) fun n => ?_
-      · exact (by simpa [placesBelow] using closed [(some t, i)] (tagsTo (ps.get? i).join p) n)
+      by_cases n : N [(some t, i)]
+      · exact .inl (by simpa [placesBelow] using closed [(some t, i)] (tagsTo (ps.get? i).join p) n)
       · cases hu : (ps.get? i).join with
         | none =>
           rw [(one i n).1 hu]

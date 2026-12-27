@@ -46,7 +46,7 @@ def Case.loop (c : Case σ) : HeaderInfo :=
     writes := (if c.rebound then [("p", { path := [] })] else []) ++ (c.loc.changed { path := c.path }).toList
     summaries := if c.rebound then [("p", [c.loc])] else [] }
 def Case.atHeader (c : Case σ) : State σ := header σ (fun _ _ => false) c.entering c.loop
-def Case.body (c : Case σ) : List (Act σ) := 
+def Case.body (c : Case σ) : List (Act σ) :=
   [.through (if c.rebound then "H p summary" else "e") c.path (.value "nine") "put"]
 def Case.input (c : Case σ) : State σ := c.atHeader.applyAll c.body
 
@@ -315,7 +315,8 @@ def inside (before : Owned) : Case loose :=
 
 /-! ## A parameter the function's row says nothing of -/
 
-/-- The loop of `element`, where the row of its function is `row`. -/
+/-- The holder has a node of the run, and the loop writes the number of
+its first child. The function's row is `row`. -/
 def ofRow (row : List (String × RowRegion)) : Σ σ : StateSetting, Case σ :=
   let σ : StateSetting := { nodes with rowWrites := fun _ => row }
   let sig : EntrySig σ :=
@@ -327,11 +328,11 @@ def ofRow (row : List (String × RowRegion)) : Σ σ : StateSetting, Case σ :=
              (.interval .contiguous "i0" "i1" none) (lit 1),
            .refPart "e" "run" [.index "i0"] (T.ref T.pair), .declare "p" "p" "e" "p0"]
         loc := { root := "w^", steps := [kids, .run .range, any] }
-        path := [.field "f"], passed := .ref cell, run := .range (cell.below [1]).run [item 0 cell]
+        path := [.field "kids", .index "i0", .field "f"], passed := .ref cell, run := .range (cell.below [1]).run [item 0 cell]
         before := below 2 3 4, history := made }⟩
 
 /-- What `HeaderPartsFollow` asks at an arrival whose cell holds nothing. The
-write was at no place the location names, so its version has no content. -/
+holder's node has no children, so the write gives its version no content. -/
 def Case.followsEmpty (c : Case σ) (held : Held) : Bool × Bool :=
   let a := { c.arrival held c.before with store := storeOf [("w", c.passed), ("p", held)] }
   let v := c.valued held c.before
@@ -340,14 +341,14 @@ def Case.followsEmpty (c : Case σ) (held : Held) : Bool × Bool :=
       (checkCovers σ c.atHeader a w fun _ => "").problems.isEmpty,
     versionsFollow σ c.atHeader w a)
 
-def deeper : Held := reference (item 0 (item 1 cell))
+def childless : Held := reference (item 0 cell)
 
 #guard (ofRow [("w", { path := [] })]).2.formed
 -- Of a referent the row has an entry of, a version has a content where the
 -- store has one, and the header's keeps the entering one here.
-#guard (ofRow [("w", { path := [] })]).2.followsEmpty deeper == (false, false)
+#guard (ofRow [("w", { path := [] })]).2.followsEmpty childless == (false, false)
 -- Without an entry nothing compares them, so the header may list no write.
-#guard (ofRow []).2.followsEmpty deeper == (true, false)
+#guard (ofRow []).2.followsEmpty childless == (true, false)
 #guard let c := (ofRow []).2
   !c.formed && c.loop.unlisted c.entering c.input == ["w^"]
 
