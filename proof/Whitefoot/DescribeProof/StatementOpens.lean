@@ -189,14 +189,13 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts call owns, Closed acts → EdgesClosed (edge k q acts call owns) :=
     fun _ _ _ _ _ h => mkEdge_closed h
-  have hWith : ∀ est (k : Nat) q dc after holder, EdgesClosed (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder
+  have hWith : ∀ est (k : Nat) q dc after, EdgesClosed (callEdgeWith est k q dc after) := by
+    intro est k q dc after
     simp only [callEdgeWith]
     split
     · next made => exact mkEdge_closed (closed_rootless (call_rootless made))
     · exact edges_nil
-  have hCall : ∀ (k : Nat) q dc after holder, EdgesClosed (callEdge k q dc after holder) :=
-    fun k q dc after holder => hWith [] k q dc after holder
+  have hCall : ∀ (k : Nat) q dc after, EdgesClosed (callEdge k q dc after) := hWith []
   have hBranches : ∀ acts c, Closed acts → EdgesClosed (branches acts c) := fun _ _ h =>
     edges_append (hEdge _ _ _ _ _ (closed_append h (closed_one rfl))) (hEdge _ _ _ _ _ (closed_append h (closed_one rfl)))
   have hSteps : ∀ v m steps est, (steps, est) ∈ armSteps v m → ArmStep s pt.pos v m steps := fun v m steps est mem =>
@@ -227,14 +226,14 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
     split
     · exact hEnding _ _ _ h
     · exact edges_flat fun x hx => hEdge _ _ _ _ _ (closed_append h (hReturned x hx))
-  have hReturningCall : ∀ (k : Nat) dc after holder, EdgesClosed (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, EdgesClosed (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · next made => exact hEnding _ _ _ (closed_rootless (call_rootless made))
       · exact edges_nil
-    · exact edges_flat fun x hx => hCall _ _ _ _ _
+    · exact edges_flat fun x hx => hCall _ _ _ _
   have hObject : ∀ q e name holder after, Closed after → EdgesClosed (objectEdge q e name holder after) := by
     intro q e name holder after h
     simp only [objectEdge]
@@ -313,14 +312,14 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
       | exact edges_nil
       | exact hStart _ _
       | exact hApart _ rfl
-      | exact hCall _ _ _ _ _
-      | exact hReturningCall _ _ _ _
+      | exact hCall _ _ _ _
+      | exact hReturningCall _ _ _
       | (refine hEdge _ _ _ _ _ ?_)
       | (refine hBranches _ _ ?_)
       | (refine hReturning _ _ ?_)
       | (refine hObject _ _ _ _ _ ?_)
       | (refine edges_append ?_ ?_)
-      | exact edges_flat fun _ _ => hWith _ _ _ _ _ _
+      | exact edges_flat fun _ _ => hWith _ _ _ _ _
       | (refine hArms _ _ _ _ ?_ ?_ matched_closed)
       | exact hSucceeded _
       | exact hFailed _
