@@ -46,8 +46,9 @@ theorem bare_selectSteps : ∀ (steps : List Tree) (q : ResolvedPlace),
     rfl
   | s :: rest, q => by
     have offset : ∀ a, c.bare.offsetOf p a = c.offsetOf p a := fun _ => rfl
+    have field : ∀ t x, c.bare.fieldStep t x = c.fieldStep t x := fun _ _ => rfl
     unfold MemberCtx.selectSteps
-    simp only [bare_src, offset, bare_selectSteps rest]
+    simp only [field, offset, bare_selectSteps rest]
 
 theorem bare_readPlace : ∀ (fuel : Nat) (p : SPos) (t : Tree), c.bare.readPlace fuel p t = c.readPlace fuel p t
   | 0, _, _ => by
