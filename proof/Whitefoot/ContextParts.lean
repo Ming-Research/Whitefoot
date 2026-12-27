@@ -69,7 +69,10 @@ def CellsStandForThemselves : Prop :=
     ∀ (i : Nat) (cl : Cell), cells[i]? = some cl →
       ∀ (k : Nat) (u : FootAccess Q), u ∈ ((views f.point).member k).accesses → u.use.cell? = some i →
         ∃ q, u.place = some q ∧
-          ∀ x, denotesAt c env den m f.origin (m₀.counts f.origin).sites k q x → x = cl.cell
+          let R := denotesAt c env den m f.origin (m₀.counts f.origin).sites
+          (∀ x, R k q x → ∃ sub, cl.places.Part x sub) ∧
+          (cl.elements ≠ none → ∀ t w, R k q t → R.found k q t w →
+            ∀ x sub, cl.places.Part x sub → x.overlaps w = false)
 
 /-- A member waits, and reads or claims a one-word cell of others, only where
 its view says that it may. -/

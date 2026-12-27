@@ -1400,6 +1400,22 @@ private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (p
     ∀ x ∈ s.launchCells prm src pt act, x.cell.outsideCopies = true := by
   intro x hx
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+  suffices plain : ((y.referent? pt).getD
+      (Place.binding ((pt.inside.map fun w => w.home act y.root).getD act) y.root)).outsideCopies = true from plain
+  cases target : y.referent? pt
+  rotate_left
+  · rename_i p
+    unfold SiteCell.referent? at target
+    split at target
+    · split at target
+      · rename_i q selectors found
+        cases target
+        obtain ⟨a, ha, val⟩ := lookup_mem found
+        have plain := (refs_plain pt a ha).2
+        rw [val] at plain
+        exact plain _ List.mem_cons_self
+      · cases target
+    · cases target
   refine binding_plain ?_
   unfold SourceSite.cells at hy
   split at hy
@@ -1425,6 +1441,8 @@ private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (p
 private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     RowPlain (siteRow prm src s pt act) := by
   unfold siteRow
+  split
+  · exact .outside _
   split
   · exact .outside _
   · rename_i f fn

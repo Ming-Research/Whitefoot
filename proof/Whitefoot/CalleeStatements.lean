@@ -708,18 +708,20 @@ theorem body_statement {prm : RowParams} {src : Source} {J : Judges SitePlace} (
 /-! ## The steps under a call that touch the cell -/
 
 /-- What the places of the statement begun `b` of activation `a` of function `f`
-stand for, where the part `x` of what a parameter leads to has the place `cell`:
+stand for, where the part `x` of what a parameter leads to has the places `cells`:
 one that cannot reach that part stands for no place that overlaps the cell, and no word that a
 place is found through is of the cell, which holds an integer or a `Bool`. Of a
 binding the activation holds it is true, since the cell lies outside the
 activation; of another reference parameter it is OWN-7's to say at the call. Owed
 by #762 for the bindings and the words, and by #814 for the other parameters. -/
 structure CalleeApart (c : SiteCode) (f : SourceFn) (b : Begun) (y : StrandId) (a : ActId) (x : ParamPart)
-    (cell : Place) : Prop where
+    (cells : CellPlaces) : Prop where
   other : ∀ u ∈ (MemberCtx.of c.base.params c.base.source f [] (.statement [] [])).accesses, u.own = false →
-    ∀ q z, u.place = some q → x.shape.meets q.shape = false → b.stands y a q = some z → z.overlaps cell = false
+    ∀ q z, u.place = some q → x.shape.meets q.shape = false → b.stands y a q = some z →
+      ∀ cell sub, cells.Part cell sub → z.overlaps cell = false
   words : ∀ u ∈ (MemberCtx.of c.base.params c.base.source f [] (.statement [] [])).accesses, u.own = false →
-    ∀ q w, u.place = some q → (b.reading y a).words 0 q w → w.overlaps cell = false
+    ∀ q w, u.place = some q → (b.reading y a).words 0 q w →
+      ∀ cell sub, cells.Part cell sub → w.overlaps cell = false
 
 /-- Where each access of a step under a call is told of the statement the function
 executes, one that touches the cell its parameter leads to is of a statement that
@@ -730,8 +732,9 @@ theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
     (body : J.body = bodyUses c.base.params c.base.source) {g : String} {x : ParamPart} (accepts : J.Accepts g x) {f : SourceFn}
     (fn : c.base.source.fn? g = some f) {m : Machine SourcePt} {y : StrandId} {h : Frame SourcePt}
     {now : Option Begun} {a : Access} (covered : CalleeAccessCovered c m y h now a)
-    (runs : ∀ b, now = some b → b.point.fn = g) {cell : Place}
-    (apart : ∀ b, now = some b → CalleeApart c f b y h.act x cell)
+    (runs : ∀ b, now = some b → b.point.fn = g) {cells : CellPlaces}
+    (apart : ∀ b, now = some b → CalleeApart c f b y h.act x cells)
+    {cell : Place} {sub : Path} (part : cells.Part cell sub)
     (outside : h.act.holds cell.root = false) (dests : ∀ d ∈ h.dests, (m.standsFor d).overlaps cell = false)
     (touch : (m.standsFor a.place).overlaps cell = true) :
     ∃ b p s, now = some b ∧ (MemberCtx.body c.base.params c.base.source f x).stmt? p = some s ∧
@@ -767,10 +770,10 @@ theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
     · by_cases param : x.shape.meets q.shape = true
       · obtain ⟨s, stmt, made⟩ := body_statement body accepts fn position told' (.inr ⟨q, some_, param⟩)
         exact ⟨b, p, s, at_, stmt, where_, made⟩
-      · have no := (apart b at_).other u among notOwn q z some_ (Bool.eq_false_iff.mpr param) stands
+      · have no := (apart b at_).other u among notOwn q z some_ (Bool.eq_false_iff.mpr param) stands cell sub part
         rw [Place.covers_overlaps covers touch] at no
         cases no
-    · have no := (apart b at_).words u among notOwn q w some_ word
+    · have no := (apart b at_).words u among notOwn q w some_ word cell sub part
       rw [Place.covers_overlaps covers touch] at no
       cases no
 

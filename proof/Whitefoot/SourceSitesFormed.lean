@@ -47,7 +47,7 @@ private theorem runLength_taken (prm : RowParams) (src : Source) (f : SourceFn) 
   split
   · rename_i longer
     simp only [Bool.and_eq_true, beq_iff_eq] at longer
-    obtain ⟨⟨⟨⟨count, direct⟩, goes⟩, ok⟩, _⟩ := longer
+    obtain ⟨⟨⟨count, direct⟩, goes⟩, ok⟩ := longer
     refine .inr ⟨direct, ?_, ok⟩
     rw [← count, Nat.add_sub_cancel]
     exact goes
@@ -94,7 +94,7 @@ private theorem loopSite_derived {prm : RowParams} {src : Source} {f : SourceFn}
     · rename_i holds
       simp only [Bool.and_eq_true, beq_iff_eq] at holds
       obtain rfl := List.mem_singleton.mp h
-      refine ⟨holds.1.2, .inr ⟨?_, f, found, rfl, pi, info, holds.1.1.1.1, holds.1.1.1.2⟩⟩
+      refine ⟨holds.2, .inr ⟨?_, f, found, rfl, pi, info, holds.1.1.1, holds.1.1.2⟩⟩
       show loopForm pi.stmt ≠ .run
       unfold loopForm
       split <;> intro e <;> cases e

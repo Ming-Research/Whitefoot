@@ -388,6 +388,8 @@ theorem launch_begins {prm : RowParams} {source : Source} (names : ∀ f ∈ sou
   unfold siteRow
   split
   · exact begins_outside _
+  split
+  · exact begins_outside _
   · rename_i f fn
     split
     · split

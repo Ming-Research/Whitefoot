@@ -641,6 +641,9 @@ theorem run_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Source
     (good : c.Good pt) (form : s.form = .run) :
     RowFinishes (fun ctl => (siteOwing c.base.source).Keeps pt act ctl ∧ ctl.Onto c.Good)
       (siteRow c.base.params c.base.source s pt act) := by
+  by_cases missing : s.missingTarget c.base.params c.base.source pt = true
+  · rw [siteRow, if_pos missing]
+    exact .outside _
   have L := launching site good
   have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
   have at_ := List.find?_some site
@@ -664,7 +667,7 @@ theorem run_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Source
     rw [zero, at'] at there
     cases there
     exact other
-  simp only [siteRow, fn, form, launch]
+  simp only [siteRow, missing, ↓reduceIte, fn, form, launch]
   split
   rotate_left
   · exact readRefs_finishes _ (fun refs => .finish _ (relaunch_onward L refs (relaunch_site site form refs))) _ _
@@ -732,6 +735,9 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
     (form : s.form ≠ .run) :
     RowFinishes (fun ctl => (siteOwing c.base.source).Keeps pt act ctl ∧ ctl.Onto c.Good)
       (siteRow c.base.params c.base.source s pt act) := by
+  by_cases missing : s.missingTarget c.base.params c.base.source pt = true
+  · rw [siteRow, if_pos missing]
+    exact .outside _
   have L := launching site good
   have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
   have at_ := List.find?_some site
@@ -797,7 +803,7 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
   cases kind : s.form with
   | run => exact absurd kind form
   | loop | certified =>
-    simp only [siteRow, fn, kind]
+    simp only [siteRow, missing, ↓reduceIte, fn, kind]
     exact row
 
 /-! ## The rows of the code -/

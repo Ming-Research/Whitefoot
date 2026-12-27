@@ -889,7 +889,8 @@ def refsWalk : List String → Walk T Unit
 /-- The walk of the row that launches a site (`siteRow`). Only the step before
 the launch of a run, which reads the reference variables its members name,
 reads anything. -/
-def siteWalk (src : Source) (s : SourceSite) (pt : SourcePt) : Walk T Unit :=
+def siteWalk (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) : Walk T Unit :=
+  if s.missingTarget prm src pt then Walk.untyped else
   match src.fn? s.fn, s.form with
   | some f, .run => if s.ready f pt then pure () else refsWalk (usedRefs f s.positions)
   | _, _ => pure ()
@@ -919,7 +920,7 @@ member's own row reads what the source's row reads there, in another activation
 (`SiteCode.marking`), and a member's return reads nothing. -/
 def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.siteAt pt, pt.caller with
-  | some s, _ => siteWalk code.base.source s pt
+  | some s, _ => siteWalk code.base.params code.base.source s pt
   | none, none => plainWalk x tc code pt act
   | none, some (.call _) =>
     if code.inRun pt.fn pt.pos then

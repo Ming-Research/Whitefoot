@@ -381,6 +381,10 @@ theorem sourceSiteArguments : SourceSiteArguments := by
   unfold siteRow at run ⊢
   split at run
   · cases run
+  rename_i present
+  rw [if_neg present]
+  split at run
+  · cases run
   rename_i f hf
   simp only [form] at run ⊢
   split at run

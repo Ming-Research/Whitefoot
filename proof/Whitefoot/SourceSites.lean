@@ -95,12 +95,6 @@ def SourceSite.cells (prm : RowParams) (src : Source) (s : SourceSite) : List Si
   | some f => cellsOf prm src f s.outer s.serves s.solo
   | none => []
 
-/-- Whether each cell of a site is a whole binding, the only cells a launch gives
-copies of (`SourceSite.launchCells`). A site with another is none of a source's
-(`sitesOf`), though the judgment permits it (`sitePermitted`). -/
-def SourceSite.wholeCells (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
-  (s.cells prm src).all (·.shape.isBinding)
-
 /-- The views of a site's members, each with whether its obligations are
 proved; none when one of them has no view. -/
 def SourceSite.members (prm : RowParams) (src : Source) (s : SourceSite) : Option (List (Member SitePlace × Bool)) :=
@@ -149,7 +143,7 @@ def runLength (prm : RowParams) (src : Source) (f : SourceFn) (outer : List Solo
   (List.range (len - i + 1)).foldl (fun best count =>
     let s : SourceSite := { fn := f.name, first := b ++ [i], count, outer }
     if best + 1 == count && s.direct src && (following f.body (b ++ [i + best])).isSome &&
-        sitePermitted prm src s && s.wholeCells prm src then count
+        sitePermitted prm src s then count
     else best) 1
 
 /-- The runs of the block at `b` of `f`, which holds `len` statements: from
@@ -182,7 +176,7 @@ def loopSite (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
     let site : SourceSite := { fn := f.name, first := q, form := loopForm pi.stmt, outer }
     if pi.stmt.prod == "for_stmt" && (enterWith f.body q 0).isSome &&
         ((siteBindings src f).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
-        sitePermitted prm src site && site.wholeCells prm src then [site] else []
+        sitePermitted prm src site then [site] else []
   | none => []
 
 /-- The sites at and below the block at `b` of `f`, which lies in the members
@@ -324,12 +318,46 @@ def SourceSite.ready (s : SourceSite) (f : SourceFn) (pt : SourcePt) : Bool :=
   | some (.launch _ _ _) => true
   | _ => (usedRefs f s.positions).isEmpty
 
-/-- The cells a launch lists: each the binding of the activation that the
-strand names it in. -/
+/-- The saved target of a parameter. A range does not name a single base
+place. The launch does not read the binding or the target. -/
+def SiteCell.referent? (c : SiteCell) (pt : SourcePt) : Option Place :=
+  match c.shape.root with
+  | .refParam x =>
+    match pt.refs.lookup x with
+    | some (.ref p _) => some p
+    | _ => none
+  | _ => none
+
+/-- A run may have a step still to take before it has its references.
+At launch each cell below a parameter needs its saved target. -/
+def SourceSite.missingTarget (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) : Bool :=
+  if s.form == .run && (src.fn? s.fn).any (fun f => !s.ready f pt) then false
+  else (s.cells prm src).any fun c => c.shape.root != .binding c.root && (c.referent? pt).isNone
+
+/-- Steps in storage. A subscript passes through the slots aggregate of
+its array, at every dimension. -/
+def CellStep.inStore : CellStep → List (Option Nat)
+  | .field i => [some i]
+  | .at n => (Layout.slotPath n).map some
+  | .any => [some Layout.slots, none]
+
+/-- A projection by fields alone gives a single place. Even a literal
+subscript gives a family: in an unreachable branch it can be out of bounds,
+and the join visits only the parts a member contributed to. -/
+def SiteCell.launched (c : SiteCell) (pt : SourcePt) (act : ActId) : Cell :=
+  let base := (c.referent? pt).getD (Place.binding ((pt.inside.map fun w => w.home act c.root).getD act) c.root)
+  let indexed := c.shape.steps.any fun
+    | .field _ => false
+    | _ => true
+  let steps := c.shape.steps.flatMap CellStep.inStore
+  { cell := base.below (if indexed then [] else steps.filterMap id), family := c.family,
+    elements := if indexed then some { steps } else none }
+
+/-- The cells in the order of the view. The row rules out a missing
+referent before using the binding case of `launched`. -/
 def SourceSite.launchCells (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     List Cell :=
-  (s.cells prm src).map fun c =>
-    { cell := Place.binding ((pt.inside.map fun w => w.home act c.root).getD act) c.root, family := c.family }
+  (s.cells prm src).map fun c => c.launched pt act
 
 /-- Launch a site's members. A run launches its statements in source order,
 and the starter takes the final statement's normal edge once all members have
@@ -340,6 +368,7 @@ goes to the point that holds their values. A counted loop
 launches one member for each value of the range its header read, that value
 bound to the member's own binder, and the starter takes the loop's exit. -/
 def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+  if s.missingTarget prm src pt then .outside "a referent step of a value that is no reference" else
   match src.fn? s.fn with
   | none => .outside "a site in no function of the source"
   | some f =>

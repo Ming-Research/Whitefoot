@@ -77,6 +77,8 @@ cells they accumulate. -/
 theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     (∃ why, siteRow prm src s pt act = .outside why) ∨ RowFinishes Control.Straight (siteRow prm src s pt act) ∨
       ∃ ms next, s.Launches prm src pt act ms ∧ siteRow prm src s pt act = .finish (.overlap ms (s.launchCells prm src pt act) next) := by
+  by_cases missing : s.missingTarget prm src pt = true
+  · exact .inl ⟨"a referent step of a value that is no reference", by rw [siteRow, if_pos missing]⟩
   have loop : ∀ f, src.fn? s.fn = some f → s.form ≠ .run →
       (∃ why, siteRow prm src s pt act = .outside why) ∨
         ∃ ms next, s.Launches prm src pt act ms ∧ siteRow prm src s pt act = .finish (.overlap ms (s.launchCells prm src pt act) next) := by
@@ -86,7 +88,7 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
       refine .inl ⟨whyNormalExit, ?_⟩
       cases kind : s.form with
       | run => exact absurd kind form
-      | loop | certified => simp only [siteRow, fn, kind, info] <;>
+      | loop | certified => simp only [siteRow, missing, ↓reduceIte, fn, kind, info] <;>
         (first | rfl | (split <;> first | rfl | (exfalso; simp_all)))
     | some pi =>
       cases into : enterWith f.body s.first 0 with
@@ -94,7 +96,7 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
         refine .inl ⟨whyNormalExit, ?_⟩
         cases kind : s.form with
         | run => exact absurd kind form
-        | loop | certified => simp only [siteRow, fn, kind, info, into] <;>
+        | loop | certified => simp only [siteRow, missing, ↓reduceIte, fn, kind, info, into] <;>
         (first | rfl | (split <;> first | rfl | (exfalso; simp_all)))
       | some first =>
         by_cases launch : ∃ lower upper refs inside, pt.caller = some (.launch (some (lower, upper)) refs inside)
@@ -114,35 +116,35 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
           · obtain ⟨⟨firstPos, firstPhase⟩, passed⟩ := first
             cases kind : s.form with
             | run => exact absurd kind form
-            | loop | certified => simp only [siteRow, fn, kind, info, into, role]
+            | loop | certified => simp only [siteRow, missing, ↓reduceIte, fn, kind, info, into, role]
         · left
           refine ⟨whyNormalExit, ?_⟩
           cases kind : s.form with
           | run => exact absurd kind form
           | loop | certified =>
-            simp only [siteRow, fn, kind, info, into]
+            simp only [siteRow, missing, ↓reduceIte, fn, kind, info, into]
             split
             · rename_i role
               exact absurd ⟨_, _, _, _, role⟩ launch
             · rfl
   cases fn : src.fn? s.fn with
-  | none => exact .inl ⟨"a site in no function of the source", by simp only [siteRow, fn]⟩
+  | none => exact .inl ⟨"a site in no function of the source", by simp only [siteRow, missing, ↓reduceIte, fn]⟩
   | some f =>
     by_cases form : s.form = .run
     · cases ready : s.ready f pt with
       | false =>
         refine .inr (.inl ?_)
-        simp only [siteRow, fn, form, ready, Bool.false_eq_true, ↓reduceIte]
+        simp only [siteRow, missing, ↓reduceIte, fn, form, ready, Bool.false_eq_true]
         exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
       | true =>
         cases entries : s.positions.mapM (siteMember prm src s f pt.inside act pt.refs) with
-        | error why => exact .inl ⟨why, by simp only [siteRow, fn, form, ready, ↓reduceIte, entries]⟩
+        | error why => exact .inl ⟨why, by simp only [siteRow, missing, ↓reduceIte, fn, form, ready, entries]⟩
         | ok ms =>
           cases last : s.positions.getLast?.bind (fun p => (followingWith f.body p).map (p, ·)) with
-          | none => exact .inl ⟨whyNormalExit, by simp only [siteRow, fn, form, ready, ↓reduceIte, entries, last]⟩
+          | none => exact .inl ⟨whyNormalExit, by simp only [siteRow, missing, ↓reduceIte, fn, form, ready, entries, last]⟩
           | some x =>
             refine .inr (.inr ⟨ms, _, ⟨f, fn, ?_⟩,
-              by simp only [siteRow, fn, form, ready, ↓reduceIte, entries, last]; rfl⟩)
+              by simp only [siteRow, missing, ↓reduceIte, fn, form, ready, entries, last]; rfl⟩)
             simp only [form]
             exact entries
     · exact (loop f fn form).imp_right .inr
@@ -252,6 +254,8 @@ private theorem siteRow_first (prm : RowParams) (src : Source) (s : SourceSite) 
     RowFinishes (fun ctl => ctl.BeginsAt SourcePt.OfMember ∧
       (pt.inside ≠ none → ctl.StaysFirst SourcePt.OfMember)) (siteRow prm src s pt act) := by
   unfold siteRow
+  split
+  · exact .outside _
   split
   · exact .outside _
   · split
@@ -428,10 +432,8 @@ theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : 
   · rw [count i]
     simp [SourceSite.launchCells]
   · obtain ⟨x, at', eq⟩ : ∃ x, (s.cells c.code.base.params c.code.base.source)[i]? = some x ∧
-        ({ cell := Place.binding ((f.point.inside.map fun w => w.home f.act x.root).getD f.act) x.root,
-           family := x.family } : Cell) = cl := by
+        x.launched f.point f.act = cl := by
       simpa [SourceSite.launchCells, List.getElem?_map, Option.map_eq_some_iff] using h
-    have one : cl.places.elements = none := by rw [← eq]; rfl
     refine ⟨?_, fun k u hu cell => ?_⟩
     · subst cl
       obtain ⟨a, acc, same⟩ := agree i x at'
@@ -441,9 +443,15 @@ theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : 
       have kind := CellBy.family_kind (h := how) (fam := fam) family
       have same : how.Agrees a := same
       cases how <;> cases a <;> cases fam <;> first | exact True.intro | exact kind | exact same
-    · obtain ⟨q, place, same⟩ :=
+    · obtain ⟨q, place, parts, words⟩ :=
         denoted w m src reach free step m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
       refine ⟨q, place, ?_⟩
-      exact (Cell.namedBy_one (positions w m src reach free step) one).mpr same
+      by_cases one : cl.elements = none
+      · apply (Cell.namedBy_one (positions w m src reach free step) one).mpr
+        intro z hz
+        obtain ⟨sub, part⟩ := parts z hz
+        simp only [CellPlaces.Part, Cell.places, one] at part
+        exact part.1
+      · exact ⟨parts, words one⟩
 
 end Kernel

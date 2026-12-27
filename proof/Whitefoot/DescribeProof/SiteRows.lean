@@ -176,6 +176,8 @@ private theorem launch_of (calls : CallRuns c) (formed : SitesFormed c) {pt : So
   simp only [form] at sound
   have each := each f fn
   unfold siteRow at run
+  split at run
+  · cases run
   simp only [fn, form, outside] at run
   split at run
   rotate_left
@@ -361,9 +363,9 @@ theorem SourceRows.of_real (accepts : sourceRejections b.code.base.params b.code
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
     (real : RealizesProgram b env tc pr prog nodeOf val) : SourceRows b env := by
   have follow := sitesFollow_of_formed formed
-  refine ⟨fun {m s st f store events ctl} run _ row => .inl ⟨?_, ?_⟩, fun run called _ => ?_⟩
+  refine ⟨fun {m s st f store events ctl} run _ row => .inl ⟨?_, ?_⟩, fun run called row => ?_⟩
   · exact settled_mono (fun _ => uncalled_of_bare) (PlainPoints.rows_plain accepts formed follow texts once real
-      m s st f store events ctl run (.inl (plainPoints_running accepts formed follow texts once real run)) row)
+      m s st f store events ctl run (.inl (plainPoints_running accepts formed follow texts once real run (PlainPoints.targets_of_run row))) row)
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
     obtain ⟨fn, j, _, step, _⟩ := steps m s st f run
     rw [row] at step
@@ -371,7 +373,7 @@ theorem SourceRows.of_real (accepts : sourceRejections b.code.base.params b.code
     | overlap _ _ _ => exact (PlainPoints.overlap_unrealized step).elim
     | _ => exact True.intro
   · have role := called_role called
-    rw [plainPoints_running accepts formed follow texts once real run] at role
+    rw [plainPoints_running accepts formed follow texts once real run (PlainPoints.targets_of_run row)] at role
     cases role
 
 /-- Every execution of an accepted and realized program runs such rows. -/
