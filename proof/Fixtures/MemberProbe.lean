@@ -234,6 +234,14 @@ def programs : List Program := [
         "fn main() -> status: std::process::ExitStatus pure {", array "a" 6, "  pour(r: &a[2_u64..5_u64]);",
         "  return exit_status(code: 0_u8);", "}"]),
     watch := [("a", [0], cells [0, 0, 0, 1, 2, 0])], among := [([0], 1, .loop)] },
+  { name := "the original prefix and rebound suffix of a slice at a nonzero offset",
+    source := programOf ["alias exit_status = std::process::exit_status;",
+      "fn paint(r: &[u64]) -> result: unit writes(r) contract {", "  requires 4_u64 <= r^.len;", "} {",
+      "  let q = &r^[0_u64..2_u64];", "  set r = &r^[2_u64..4_u64];",
+      "  set q^[1_u64] = 3_u64;", "  set r^[0_u64] = 4_u64;", "  return unit;", "}",
+      "fn main() -> status: std::process::ExitStatus pure {", array "a" 6, "  paint(r: &a[1_u64..5_u64]);",
+      "  return exit_status(code: 0_u8);", "}"],
+    watch := [("a", [0], cells [0, 0, 3, 4, 0, 0])], among := [([2], 2, .run)] },
   { name := "two calls that read through a reference",
     source := given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
       ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]
