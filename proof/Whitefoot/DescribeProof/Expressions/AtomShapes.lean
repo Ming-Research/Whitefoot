@@ -273,7 +273,7 @@ theorem borrow_back (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     · cases e
     · cases e
     · cases e
-      cases is
+      exact absurd (show "borrow_expr" = "place" from is) (by decide)
     · cases e
       exact ⟨(written_prod atoms p).symm.trans is, rest⟩
   refine ⟨is.1, fun plain => ?_⟩

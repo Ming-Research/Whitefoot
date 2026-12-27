@@ -545,15 +545,15 @@ theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
       split at h
       · next hk =>
         cases h
-        simp only [hk]
+        simp only
       · next hk =>
         cases h
-        simp only [hk]
+        simp only
       · next hk =>
         split at h
         · next target =>
           cases h
-          simp only [hk, target]
+          simp only [target]
         · cases h
       · cases h
     show m.written a ∈ valueOperands prm src (m.written e)
