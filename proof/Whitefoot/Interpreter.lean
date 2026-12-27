@@ -831,7 +831,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .atomicBegin target header next =>
     if !st.reach.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
     else
-      match beginStatement m s target with
+      match beginStatements m s (header.held target) with
       | .ok m => .next (m.setStrand { st with mode := .atomic target header [] next }) eff
       | .error e => .stop (.stuck e)
   | .atomicEnd next =>
@@ -923,18 +923,21 @@ def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
 -- spec SHARE-3 8a040f393bd3b2a1
 -- spec SHARE-3 00281fad6c0fb3d0
 -- spec SHARE-3 5a52cd7654cdbef6
-/-- A step of a begun atomic statement on object `o` with header `h`, whose
-guard has read the one-word cells' values `seen` so far. Each word the guard
+/-- A step of a begun atomic statement whose target is object `o`, with header
+`h`, whose guard has read the one-word cells' values `seen` so far. The
+statement holds every object it names, `h.held o`: it waits while another
+strand holds any of them, its guard's test reads the states of all, and only
+the target's state may be written (`StrandReach.writeHolding`). Each word the guard
 reads is a read of its own, a shared effect, before the statement's point;
-the point is a step at which no other statement holds the object and the
-guard's test, on the object's state then and on the values read, is true:
-the statement takes effect there, a shared effect, and holds the object until
+the point is a step at which no other statement holds an object of these and the
+guard's test, on their states then and on the values read, is true: the
+statement takes effect there, one shared effect, and holds the objects until
 it completes. Between a word's read and the point another strand may claim
 the word; a test that is false then reads the words again, and one that is
 false with every word's claims unchanged waits, the strand stopping until a
 step of another strand changes the state its test reads or claims a word. A
 source's header names no word [SHARE-2], so its statement goes to the point at
-once and its false guard waits for a change of the object's state alone. -/
+once and its false guard waits for a change of its objects' states alone. -/
 def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
     (seen : List (Held × Nat)) (next : P) : StrandStep P :=
   let s := st.id
@@ -948,13 +951,13 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
         { st with mode := .atomic o h (seen ++ [(v, n)]) next }) [.shared]
     | _, _, _ => .stop (.stuck "a guard's word read of a place that is no live one-word cell's word")
   | none =>
-    if m.strands.any (fun x => x.id != s && x.holding.contains o) then .stop (.waits (.atomic o))
+    if (h.held o).any (fun i => m.strands.any fun x => x.id != s && x.holding.contains i) then .stop (.waits (.atomic o))
     else
-      match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+      match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
       | .error e => .stop (.stuck e)
       | .ok (true, reads) =>
-        .next ((m.emit s (.atomicEffect o :: reads.map EvKind.access)).setStrand
-          (Strand.goto { st with mode := .run, holding := [o], readOnly := h.readOnly } next)) [.shared]
+        .next ((m.emit s (h.effects o ++ reads.map EvKind.access)).setStrand
+          (Strand.goto { st with mode := .run, holding := h.held o, readOnly := h.readOnly } next)) [.shared]
       | .ok (false, _) =>
         let claimed := (h.words.zip seen).any fun (p, (_, n)) =>
           match p.root with
@@ -1594,13 +1597,13 @@ gives the source, a strand or one of the host's steps, that tries to step, is
 fair when each source that can step at some turn either steps or stops being
 able to at some later turn: weak fairness. A strand that does not wait, or
 whose host outcome has been produced or whose joined strand has completed,
-eventually takes its next step, and a begun atomic statement whose object
-stays free and whose guard stays true eventually takes effect: its strand can
+eventually takes its next step, and a begun atomic statement whose objects
+stay free and whose guard stays true eventually takes effect: its strand can
 then step (`atomicStep`).
 
 Weak fairness admits starvation. A begun statement that can take effect only
-while no other strand holds its object may lose that ability before each of
-its turns and never take effect: the contention case of
+while no other strand holds any of its objects may lose that ability before
+each of its turns and never take effect: the contention case of
 `Fixtures/Starvation.lean` has such an execution, which is fair
 (`contention_fair_not_starvationFree`). WAIT-2 promises that such a statement
 takes effect, and `StarvationFree` states that part of its promise.
@@ -1712,13 +1715,13 @@ def AtStatement (m : Machine P) (s : StrandId) (o : ObjId) (h : Atomic) (next : 
   ∃ st seen, m.strand? s = some st ∧ st.mode = .atomic o h seen next
 
 /-- The value at `m` of the guard of a statement on `o` with the header `h`:
-its test on the object's state and on the values the one-word cells it reads
-hold then; false where such a cell holds no value or the test is
-not defined. A header with no guard has the test that is true. -/
+its test on the states of all the objects the statement names (`h.held o`)
+and on the values the one-word cells it reads hold then; false where such a
+cell holds no value or the test is not defined. A header with no guard has the test that is true. -/
 def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
   match h.words.mapM m.store.get? with
   | some vs =>
-    match evalTest [o] (h.test vs) m.store [] with
+    match evalTest (h.held o) (h.test vs) m.store [] with
     | .ok (b, _) => b
     | .error _ => false
   | none => false
@@ -1727,9 +1730,9 @@ def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
 /-- An unbounded execution `ms` is free of starvation under `drivers` drivers
 when, while at most that many contexts compute for ever (`BoundedComputing`)
 and every statement's block ends (`BlocksEnd`), each atomic statement that has
-begun, and that has no guard or whose guard is true in its object's state and
-in the words its header names, none for a source's statement [SHARE-2], at
-every turn from some turn on, takes effect: at some later turn its strand is no
+begun, and that has no guard or whose guard is true in the states of the
+objects it names and in the words its header names, none for a source's
+statement [SHARE-2], at every turn from some turn on, takes effect: at some later turn its strand is no
 longer at that statement, unless the execution has ended [EXEC-8] or met
 exhaustion [SCOPE-3] by then.
 
