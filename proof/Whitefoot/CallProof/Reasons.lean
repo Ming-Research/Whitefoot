@@ -116,6 +116,16 @@ theorem begin_other {o : ObjId} (h : beginStatement m s o = .error why) : ¬ L6S
   repeat' split at h
   all_goals own_reason h
 
+theorem begins_other : ∀ {os : List ObjId} {m : Machine P}, beginStatements m s os = .error why → ¬ L6Stuck why
+  | [], _, h => by cases h
+  | _ :: _, _, h => by
+    simp only [beginStatements] at h
+    split at h
+    · rename_i w
+      cases h
+      exact begin_other w
+    · exact begins_other h
+
 theorem cell_other {r : StrandReach} {acts : List ActId} {c : CellPart}
     (h : reduceCell m s r acts c = .error why) : ¬ L6Stuck why := by
   unfold reduceCell at h
@@ -218,7 +228,7 @@ theorem control_reason {env : Env} {st : Strand P} {f : Frame P} {fs : List (Fra
           | exact create_other w
           | exact share_other w
           | exact close_other w
-          | exact begin_other w
+          | exact begins_other w
           | exact complete_other w)
       | own_reason h
 
@@ -300,7 +310,7 @@ theorem step_reason (h : stepStrand c env m s = .stop (.stuck why)) :
           (execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why ∨
             ∃ store evs rs, execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.ret rs) ∧
               dueOf st.resultTo fs f ≠ [] ∧ rs.length ≠ (dueOf st.resultTo fs f).length)) ∨
-        ∃ o a seen next vs, st.mode = .atomic o a seen next ∧ evalTest [o] (a.test vs) m.store [] = .error why) := by
+        ∃ o a seen next vs, st.mode = .atomic o a seen next ∧ evalTest (a.held o) (a.test vs) m.store [] = .error why) := by
   unfold stepStrand at h
   split at h
   · cases h

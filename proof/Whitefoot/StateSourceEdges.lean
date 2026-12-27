@@ -242,6 +242,48 @@ def listedValues (prm : RowParams) (src : Source) (pos : SPos) (scope : List (St
     let phase := if (partMove? scope (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1 else if i = 0 then 0 else 20 + 2 * i
     s!"{pos}.{phase} {if (objectOf prm src e).isSome then "object" else "value"}"
 
+/-- The bindings an atomic statement at a position makes, one for each handle
+it names, by source name and binding [SHARE-2]. -/
+def atomicBindings (s : Tree) (pos : SPos) : List (String × String) :=
+  (atomicTargets s).map fun t => (t.1, binderName t.1 (pos ++ [0]))
+
+/-- The reads of an atomic statement's guard, in the scope of its block: it
+names the statement's bindings, each a reference to a state that is a root of its own, and is typed
+at the first position of the statement's block [SHARE-2, STATE-3]. -/
+def guardReadsAt {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (s : Tree)
+    (rd : ActReads σ) : ActReads σ :=
+  let bound := boundIn s 0 (pos ++ [0])
+  { rd with
+    names := bound ++ rd.names,
+    referent := fun r => if bound.any (·.2 == r) then some (referentName r) else rd.referent r,
+    place := fun r => if bound.any (·.2 == r) then some { root := referentName r } else rd.place r,
+    exprTy := sp.exprTy f (pos ++ [0, 0]) }
+
+/-- The acts by which an atomic statement reads its handles, in the order
+written [SHARE-2]. `nm` names a value by its tag, the first handle's as a
+statement on one names it. -/
+def handleReads {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (nm : Nat → String → String) :
+    List (Tree × Nat) → Option (List (Act σ))
+  | [] => some []
+  | (target, i) :: rest => do
+    let (acts, q) ← placeActs rd (nm i "handle") fuel target
+    match q.root, q.through with
+    | some root, none => return acts ++ .read (nm i "handle") root q.path :: (← handleReads rd fuel nm rest)
+    | _, _ => none
+
+/-- The acts by which it takes the state of each object it names as a root of
+its own and binds a reference to it [STATE-3]. `handles` gives each handle's
+place, its binding by source name and binding, and its number. -/
+def stateBinds {σ : StateSetting} (sp : SourceStateParams σ) (rd : ActReads σ) (nm : Nat → String → String) :
+    List ((Tree × String × String) × Nat) → Option (List (Act σ))
+  | [] => some []
+  | ((target, x, binder), i) :: rest => do
+    let sty ← sp.stateOf (← rd.exprTy (.node "expr" [.node "atom" [target]]))
+    let rty ← sp.refOf sty
+    let state := referentName binder
+    return [.atomic state (nm i "state") sty (nm i "atomic"), .form (nm i "reference") state [] rty none,
+      .declare x binder (nm i "reference") (nm i "binding")] ++ (← stateBinds sp rd nm rest)
+
 -- spec SHARE-2 68d11f1e3039559a
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
 its steps, its operands read by `rd`. -/
@@ -441,17 +483,16 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   | _, 9 | _, 14 | "return_stmt", 13 | "let_stmt", 13 => returning 0 []
   | _, 12 =>
     -- The atomic statement completes on the leaving edge, and the root of
-    -- its state leaves scope [SHARE-2, SHARE-3].
-    match (atomicAround f.body pt.pos).bind fun a => (stmtAt f.body a).map fun s => (a, atomicTargets s.stmt) with
-    | some (a, [(x, _)]) =>
-      edge 0 (some ((pt.pos, 13), [])) [.leave (referentName (binderName x (a ++ [0])))] none []
+    -- each state it names leaves scope [SHARE-2, SHARE-3].
+    match (atomicAround f.body pt.pos).bind fun a => (stmtAt f.body a).map fun s => atomicBindings s.stmt a with
+    | some (b :: bs) => edge 0 (some ((pt.pos, 13), [])) ((b :: bs).map fun b => .leave (referentName b.2)) none []
     | _ => []
   | "atomic_stmt", 7 =>
-    -- The block's end completes the statement, and the root of the
-    -- statement's state leaves scope [SHARE-2].
-    match atomicTargets s with
-    | [(x, _)] => edge 0 (some ((pt.pos, 8), [])) [.leave (referentName (binderName x (pt.pos ++ [0])))] none []
-    | _ => []
+    -- The block's end completes the statement, and the root of
+    -- each state it names leaves scope [SHARE-2].
+    match atomicBindings s pt.pos with
+    | b :: bs => edge 0 (some ((pt.pos, 8), [])) ((b :: bs).map fun b => .leave (referentName b.2)) none []
+    | [] => []
   | "atomic_stmt", 8 => edge 0 next [] none []
   | "let_stmt", 0 =>
     let apart : Option (List (SymEdge σ)) :=
@@ -699,39 +740,23 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | none => []
   | "invariant_stmt", 0 => edge 0 next [] none []
   | "atomic_stmt", 0 =>
-    -- The statement reads its handle; at each arrival its object's state
-    -- is a root of its own, the statement's binding a reference to it; the
-    -- guard, read through that binding, holds on the edge into the block
-    -- [STATE-3, SHARE-2, SHARE-3].
-    match atomicTargets s, enterWith f.body pt.pos 0 with
-    | [(x, target)], some entry =>
-      let binder := binderName x (pt.pos ++ [0])
-      let state := referentName binder
-      let tys : Option (σ.Ty × σ.Ty) :=
-        (rd.exprTy (.node "expr" [.node "atom" [target]])).bind fun hty =>
-          (sp.stateOf hty).bind fun sty => (sp.refOf sty).map fun rty => (sty, rty)
-      -- The guard reads the binding, in scope at the block's first
-      -- position.
-      let inner : ActReads σ :=
-        { rd with
-          names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
-          place := fun r => if r == binder then some { root := state } else rd.place r,
-          exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }
-      let guard : Option (List (Act σ)) := match atomicGuard? s with
-        | some g => (exprActs prm sp src inner σ.truth fuel (nm "guard") g).map fun (gs, c) =>
-            gs ++ [.branch c true (nm "guard holds")]
-        | none => some []
-      match placeActs rd (nm "handle") fuel target, tys, guard with
-      | some (hacts, q), some (sty, rty), some gs =>
-        match q.root, q.through with
-        | some root, none =>
-          edge 0 (some entry)
-            (hacts ++ [.read (nm "handle") root q.path, .atomic state (nm "state") sty (nm "atomic"),
-              .form (nm "reference") state [] rty none, .declare x binder (nm "reference") (nm "binding")] ++ gs)
-            none [(nm "state", state)]
-        | _, _ => []
-      | _, _, _ => []
-    | _, _ => []
+    -- The statement reads its handles; at each arrival the state of each
+    -- object it names is a root of its own, the statement's binding a
+    -- reference to it; the guard, read through those bindings, holds on the
+    -- edge into the block [STATE-3, SHARE-2, SHARE-3].
+    let tag := fun (i : Nat) (t : String) => nm (if i = 0 then t else s!"{t} {i}")
+    let targets := (atomicTargets s).map (·.2)
+    let bound := atomicBindings s pt.pos
+    let guard : Option (List (Act σ)) := match atomicGuard? s with
+      | some g => (exprActs prm sp src (guardReadsAt sp f pt.pos s rd) σ.truth fuel (nm "guard") g).map fun (gs, c) =>
+          gs ++ [.branch c true (nm "guard holds")]
+      | none => some []
+    match bound, handleReads rd fuel tag targets.zipIdx, stateBinds sp rd tag (targets.zip bound).zipIdx, guard,
+      enterWith f.body pt.pos 0 with
+    | b :: bs, some reads, some binds, some gs, some entry =>
+      edge 0 (some entry) (reads ++ binds ++ gs) none
+        ((b :: bs).zipIdx.map fun (b, i) => (tag i "state", referentName b.2))
+    | _, _, _, _, _ => []
   | _, _ => []
 
 /-- The edge of one expression of a result list that makes a handle, as

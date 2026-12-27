@@ -174,7 +174,7 @@ theorem written_settled (t : Turn c env J V den m m' src) (lead : LeadingUse m m
       rcases Nat.lt_trichotomy k q with lt | eq | lt
       · exact .inr (w.to (own_before t lowk hk use hq (by rw [made]; rfl) lt))
       · exact eq ▸ w
-      · exact absurd made (first q d lowq lt hq u)
+      · exact absurd made (first q d lowq lt hq u).1
     · rw [write] at eq
       cases eq
 
@@ -370,9 +370,10 @@ theorem taken_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (w
       fun a => Bool.eq_false_iff.mpr fun b => put ⟨h, a, plain, b⟩
     obtain ⟨q, low, hq⟩ := step_index hd
     refine .inr ?_
-    rcases w with ⟨k, ⟨lowk, b, hk, use, other, _⟩, w⟩ | ⟨_, _, all⟩
-    · obtain ⟨r, b', lt, hr, kind⟩ := ending_last t.reach t.step lowk hk other low hq ends
-      exact ⟨r, b', hr, kind, .inr (w.to (own_before t lowk hk use hr (by rw [kind]; rfl) lt))⟩
+    rcases w with ⟨k, lead, w⟩ | ⟨_, _, all⟩
+    · have lt := ending_last t.reach t.step lead low hq ends
+      obtain ⟨lowk, b, hk, use, _⟩ := lead
+      exact ⟨q, d, hq, ends, .inr (w.to (own_before t lowk hk use hq (by rw [ends]; rfl) lt))⟩
     · exact ⟨q, d, hq, ends, .inr (all q d low hq (by rw [ends]; rfl))⟩
 
 /-! ## The premises along an execution -/
@@ -571,9 +572,9 @@ theorem first_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (l
       · exact .inl ⟨h, still, plain, w i lead⟩
       · exact taken_kept t runs (live_before t.reach t.step live there) live held plain takes
           (Nat.le_trans (start_size t.reach) lead.1) (.inl ⟨i, lead, .inl rfl⟩)
-    · obtain ⟨lowi, b, hi, use, other, _⟩ := lead
-      obtain ⟨r, d', lt, hr, kind⟩ := ending_last t.reach t.step lowi hi other lowq hq ends
-      exact .inr ⟨r, d', hr, kind, .inr (own_before t lowi hi use hr (by rw [kind]; rfl) lt)⟩
+    · have lt := ending_last t.reach t.step lead lowq hq ends
+      obtain ⟨lowi, b, hi, use, _⟩ := lead
+      exact .inr ⟨q, d, hq, ends, .inr (own_before t lowi hi use hq (by rw [ends]; rfl) lt)⟩
 
 theorem uses_kept : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
     m.trace.size < N → m.ended = none → UsesKept c env m := by
