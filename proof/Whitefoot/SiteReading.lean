@@ -29,12 +29,12 @@ this file does not resolve, and an effect entry with a path below its parameter,
 give an access with no place, which overlaps every place [PAR-1], so what is
 not read here is refused, never permitted.
 
-What the parts of the model this reads that are not built yet would give stands
-in here, each on the side that refuses more: a call's boundary reaches a
-one-word cell [TYPE-12] unless every parameter and result type of its callee is
-a scalar or a fixed array of scalars; only an `Array` has elements; a field is known by its name alone,
-where one struct of the source declares it; and a place holds a shared handle
-unless its type is known to hold none (all part L3, #762).
+A call boundary excludes one-word cells [TYPE-12] for known scalars and
+fixed arrays of scalars, or when the instantiated signature and its type
+arguments pass the cell checks in `boundaryNodesOf`. A typed field selection
+uses the declaration at the base's actual type. Effect paths and selections
+with no base type use a field name only where one struct declares it and
+it names no measure. Unresolved handle containment bars overlap.
 -/
 
 namespace Kernel

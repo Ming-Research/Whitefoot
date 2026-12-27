@@ -411,6 +411,19 @@ def forkLimit (depth : Nat) (hasInvariant : Bool) : Source :=
     "struct Fork" ++ toString (i + 1) ++ " {", s!"  left: Fork{i};", s!"  right: Fork{i};", "}"]
   typedLimit [byType] (leaf ++ forks) (", tree: Fork" ++ toString depth)
 
+/-- The two children share the count at every level. The first leaf
+of the right subtree is just beyond the join's allowance. -/
+#eval show IO Unit from do
+  let src := forkLimit 10 false
+  let σ := siteStateSetting src
+  let some t := ((SiteTypes.read src).params src "fill").lookup "tree"
+    | throw <| IO.userError "missing tree parameter"
+  let (count, seen) := σ.countParts σ.partDepth false t []
+  let last : SPath := [.field "left"] ++ List.replicate 9 (.field "right") ++ [.field "value"]
+  let next : SPath := [.field "right"] ++ List.replicate 9 (.field "left") ++ [.field "value"]
+  unless count == 1024 && seen.length == 12 && σ.boundsPart t last none && !σ.boundsPart t next none do
+    throw <| IO.userError s!"unexpected join counts {count}, {seen.length} distinct inputs"
+
 def forkPaths (src : Source) : Option (List (List Nat)) := do
   let l ← (certifiedOf src).head?
   let t ← (l.scope src).ctx.rootTy .localInvariant [] "tree"

@@ -88,20 +88,49 @@ def arguments : Term → List Term
   | .index t i => arguments t ++ [i]
   | _ => []
 
-/-- Compare version reads, following copies and writes to other parts,
-without calling the derivation. The index stands for the very same term
-on both sides. -/
+/-- Keep a literal visible to STATE-3's comparison of two offsets. A
+compound written index has no literal identity. Its fresh name can only
+match the same selection on the carried path. -/
+def offset {σ : StateSetting} (st : State σ) (fresh : String) : List Term → State σ × String
+  | [.lit bits signed z] =>
+    (st.addNode fresh (.val (.lit (.int bits signed z))) (σ.int bits signed), fresh)
+  | [.name i] => (st, st.canon i)
+  | _ => (st, fresh)
+
+/-- A copy can have a shorter written path than the path from the
+receiver. Recover the subscript from the source of that copy. Only a
+literal or a value bound in the consuming state may fill the binder. -/
+def recovered {σ : StateSetting} (st : State σ) (i : String) : Option Term :=
+  match st.termOf i with
+  | .name x => do
+    guard (st.isVal x && (((st.names.lookup (heldName x)).bind st.rootVer).bind st.valueOf == some x))
+    return .name (heldName x)
+  | t => some t
+
+/-- Compare the two complete reads after tracing copies and writes.
+INV-2 allows at most one path binder beside a range invariant. The
+written index, when present, retains its own definedness obligation. -/
 def indices {σ : StateSetting} (st : State σ) (h : LaunchRange) (v : Term) : Option (List Term) := do
   let (st, m) := st.valuesFor v.names
-  let index := st.unused "%apart index"
-  let (x, p, vs) ← selection index (v.toValues m [])
-  guard (st.isVal x && vs.length == h.origin.lifted.subscripts)
-  let (_, q, _) ← selection index (h.origin.lifted.partTerm (.name h.receiver))
+  let fresh := st.unused "%apart index"
+  let (x, path, vs) ← selection fresh (v.toValues m [])
+  guard (st.isVal x && decide (vs.length ≤ 1))
+  let (st, i) := offset st fresh vs
+  let p := path.canonical (fun _ => i)
   let source := fun root path => st.readSource st.nodes.length (st.canon root) path
   let (a, pa) := source x p
+  let (index, terms) ← match h.origin.lifted.subscripts, vs with
+    | 0, _ => some (i, [])
+    | 1, [_] => some (i, arguments v)
+    | 1, [] => do
+      let j ← pa.subscripts.getLast?
+      let t ← recovered st j
+      some (j, [t])
+    | _, _ => none
+  let (_, q, _) ← selection index (h.origin.lifted.partTerm (.name h.receiver))
   let (b, pb) := source h.receiver q
   guard ((a == b && pa == pb) || (p.isEmpty && q.isEmpty && st.oneValue st.nodes.length x h.receiver))
-  return arguments v
+  return terms
 
 /-- Read exactly the bindings installed by the certificate in both
 the entering state and the states for the pairs of accesses. -/

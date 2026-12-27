@@ -272,6 +272,12 @@ def named (captured : List LaunchRange) (products : List (String × List (String
       boundTo (st.applyRow (name ++ " value") r (args.map at_) ty) name (name ++ " value")
   let read := (l.ranges src).flatMap fun (c, fact) => ((heldRange st c.name fact).map (·.2)).getD []
   let read := read ++ captured.flatMap (·.fact.stated.names)
+  -- A copy of an element can still read an offset whose binding has changed.
+  let read := if captured.any (fun h => h.origin.lifted.subscripts != 0) then
+      read ++ st.nodes.flatMap fun n => match n.kind with
+        | .val (.read _ path) => path.subscripts.filter fun x => (st.litIndex x).isNone && st.isVal x
+        | _ => []
+    else read
   let st := read.eraseDups.foldl (init := st) fun st v => boundTo st (heldName v) v
   let st := boundTo (boundTo st a (sideTag false ++ binder)) b (sideTag true ++ binder)
   if captured.all (fun h => h.present st) then some st else none
