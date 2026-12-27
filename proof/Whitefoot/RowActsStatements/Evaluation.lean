@@ -139,9 +139,8 @@ theorem ledAlike.place {σ : StateSetting} {st : State σ} {v : SValuation} {a :
   exact eq_of_beq one
 
 /-- What the version of a parameter's referent `r` is to have for a path below it to be
-followed there: the parameter is valid at the arrival, and the version has a content, a
-value of its type or, for a range parameter, a list of values of the element type
-(`ReadBase`). -/
+followed there: the parameter is valid at the arrival, and the version has a content.
+For a range, `ReadBase` types each element that is present. -/
 def ReferentHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (r : String) : Prop :=
   formalValid st a r = true ∧ ∃ ver ty V, st.rootVer r = some ver ∧ st.tyOf ver = some ty ∧
     contentValue (evalAll σ v st) ver = some V ∧ ReadBase σ ty (some V) (st.projectionOf r).isSome
@@ -151,9 +150,22 @@ def ReferentsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arri
   ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ → path ≠ [] → (st.formal? r).isSome = true →
     ReferentHeld σ st v a r
 
+/-- Selecting a captured slot needs only the count. Continuing below it
+needs its element in the current version. #2199 supplies this at the cut
+where the offset has a value and selects a captured element. -/
+def ProjectedElementsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (later : List (Act σ)) : Prop :=
+  ∀ act ∈ later, ∀ r i rest, act.place? = some ⟨.root r, .index i :: rest⟩ → rest ≠ [] →
+    ∀ d, st.formal? r = some d → d.mode.isSome = true → formalValid st a r = true →
+    ∀ b es ks, a.capture d = some (.range b es ks) →
+    ∀ z p, contentIndex (evalAll σ v st) (st.canon i) = some z → 0 ≤ z → es[z.toNat]? = some p →
+    ∀ ver w, st.rootVer r = some ver → contentValue (evalAll σ v st) ver = some w →
+      (w.at? [z.toNat]).isSome = true
+
 /-- Along an edge of an activation, from the state before it and after some of its
 acts, the acts still to come are led below a parameter's referent as the store leads
-them (`ledAlike`), where the referents they go below are held (`ReferentsHeld`). A
+them (`ledAlike`). The version conditions come from #2199. The actual row prefix at the
+read gives existence of populated roots (#2122), even after an atomic entry. A
 program that is accepted has the bound of each subscript there derived, and a derivation
 says nothing of a referent that the contract does not name: where the bound is a
 requirement, the row need not read the referent [EFF-2], and what keeps the version's
@@ -166,6 +178,8 @@ def LeadsAlike (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m 
     ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
       ReferentsHeld (R.setting src) (st.applyAll pre) v a1 post →
+      ProjectedElementsHeld (R.setting src) (st.applyAll pre) v a1 post →
+      (∀ r, (a1.store.root? r).isSome = true → a1.store.rootExists r = true) →
       ledAlike (R.setting src) (st.applyAll pre) v a1 post = true
 
 /-- #2191. It takes from `ReferentsTyped` that the store holds a value of the referent's
