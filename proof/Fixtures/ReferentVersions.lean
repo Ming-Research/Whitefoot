@@ -61,6 +61,31 @@ def ownWritesB (st : State σ) (v : SValuation) (a : ArrivalAt σ) (r : String) 
     | _, _, _ => false
   | _, _ => true
 
+/-- Record a comparison only where a direct walk continues below a
+selected range element. Keep success distinct from no such walk. -/
+def selectedSlot (st : State σ) (v : SValuation) (a : ArrivalAt σ) (act : Act σ) : Option Bool := do
+  let some ⟨.root r, .index i :: rest⟩ := act.place? | none
+  guard (!rest.isEmpty)
+  let d ← st.formal? r
+  guard (d.mode.isSome && formalValid st a r)
+  let .range _ es _ ← a.capture d | none
+  let memo := evalAll σ v st
+  let z ← contentIndex memo (st.canon i)
+  guard (0 ≤ z)
+  let _ ← es[z.toNat]?
+  let ver ← st.rootVer r
+  let w ← contentValue memo ver
+  return (w.at? [z.toNat]).isSome
+
+section
+open LedAlike.Projected
+
+#guard (remaining []).filterMap (selectedSlot projected (valuation vacant) atRead) == []
+#guard (remaining [.field "lo"]).filterMap (selectedSlot projected (valuation vacant) atRead) == [false]
+#guard (remaining [.field "lo"]).filterMap (selectedSlot projected (valuation filled) atRead) == [true]
+
+end
+
 /-- What is seen of the parameters after some acts of an edge. -/
 structure Seen where
   /-- The referents an act to come goes below, by at least one step. -/
@@ -71,6 +96,8 @@ structure Seen where
   ended : List String
   /-- Those whose version has no content of its type. -/
   unheld : List String
+  /-- Whether each selected range element needed for a further step is present. -/
+  selected : List Bool
   /-- Those whose version is not the store where the row writes. -/
   unlike : List String
   /-- The same comparison with the machine before the return writes
@@ -97,6 +124,7 @@ def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Ac
   { below := formals.filter fun r => later.any (goesFrom r true)
     named
     ended := named.filter fun r => !formalValid st a r
+    selected := later.filterMap (selectedSlot st v a)
     unheld := formals.filter fun r => !contentB st v r
     unlike := formals.filter fun r => !ownWritesB st v a r
     through := later.zipIdx.filterMap fun (act, i) => match act with
@@ -182,7 +210,7 @@ def seen (fn text : String) : Except String (List (String × List Seen)) := do
 /-- Whether nothing fails of what is seen, and an act names a referent. -/
 def held (ss : List (String × List Seen)) : Bool :=
   ss.any (·.2.any fun s => !s.named.isEmpty) &&
-    ss.all (·.2.all fun s => s.ended.isEmpty && s.unheld.isEmpty && s.unlike.isEmpty)
+    ss.all (·.2.all fun s => s.ended.isEmpty && s.unheld.isEmpty && s.selected.all id && s.unlike.isEmpty)
 
 /-- What fails of a program: of its symbolic code and its run, which the state
 judgments accept, and of what is seen in `fn`. -/
@@ -262,6 +290,13 @@ def ranged := calling "" "x: &[u64], r: &[u64], i: u64"
   ["set x^[i] = 9_u64;", "let e = x^[i];", "let c = &r^[i];", "return e;"] runs
   "x: &v[0_u64..3_u64], r: &w[1_u64..3_u64], i: 1_u64"
 
+/-- An update below a captured slot followed by a walk through the same
+slot. The contract mentions only the length. -/
+def projectedField := calling pairDecl "x: &[Pair], i: u64"
+  "writes(x) contract {\n  requires i < x^.len;\n}"
+  ["set x^[i].left = 9_u64;", "let c = &x^[i].right;", "return x^[i].left;"]
+  (pair ++ ["  let v = array_filled::<Pair, 3>(value: s);"]) "x: &v[0_u64..3_u64], i: 1_u64"
+
 /-- `p` is given another reference. -/
 def reassigned := calling pairDecl "p: &Pair, q: &Pair" "reads(p), reads(q)"
   ["let a = p^.left;", "set p = q;", "let b = p^.left;", "let c = q^.right;", "return b;"] pair "p: &s, q: &t"
@@ -305,6 +340,8 @@ def copiedThenAssigned := calling pairDecl "p: &Pair, q: &Pair" "reads(p), reads
     report "inside, in a loop" "f" insideLoop ++ report "one arm, taken" "f" (oneArm 1) ++
     report "one arm, not taken" "f" (oneArm 2) ++ report "loop" "f" looped ++ report "payload loop" "f" payloadLoop ++
     report "tag loop" "f" tagLoop ++ report "passed" "f" passed ++ report "passed enum" "f" passedEnum ++
+    report "projected field" "f" projectedField (fun ss =>
+      held ss && ss.any (·.2.any fun s => !s.selected.isEmpty)) ++
     report "ranges" "f" ranged ++ report "reassigned" "f" reassigned ++
     report "updated" "f" updated (fun ss =>
       held ss && (ss.flatMap fun edge => edge.2.flatMap (·.beforeWriteback)) == ["p^"]) ++
@@ -323,7 +360,7 @@ valid itself. -/
 #eval show IO Unit from do
   let bad := report "copied, then assigned" "f" copiedThenAssigned fun ss =>
     (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
-      ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty && s.unlike.isEmpty)
+      ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty && s.selected.all id && s.unlike.isEmpty)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## What the source machine admits as an in-place operation
