@@ -110,7 +110,8 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
     · exact ⟨x, hx⟩
     · rw [refs] at look
       cases look
-  have names := original.1.trans (ctx0.trans ctx.symm)
+  have names := original.1
+  rw [ctx0, ← ctx] at names
   refine ⟨params, owned, fun v hv => ⟨names, ?_, fun e he => ⟨(original.2.2 e he).1, .inl ?_⟩⟩⟩
   · rw [contract, ← contract0]
     exact original.2.1
