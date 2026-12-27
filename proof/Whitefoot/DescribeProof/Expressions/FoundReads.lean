@@ -131,12 +131,8 @@ theorem _root_.Kernel.PlaceAt.Is.names {q : PlaceAt} {st : State σ} {a : Arriva
 
 theorem throughPlace_supply {st : State σ} {v : SValuation} {batch : List (String × Option Held)}
     (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
-    throughPlace σ st (v.supply batch) s ref t path = throughPlace σ st v s ref t path := by
-  have same := evalAll_supply v st batch fresh
-  have places : (v.supply batch).place = v.place := rfl
-  have holds : ∀ memo, RefTarget.selected (v.supply batch) memo t = RefTarget.selected v memo t := fun _ => rfl
-  unfold throughPlace placeAtPath
-  simp only [rangeAddress, heldWithin, same, places, holds]
+    throughPlace σ st (v.supply batch) s ref t path = throughPlace σ st v s ref t path :=
+  Writes.throughPlace_val (u := v.supply batch) (v := v) rfl rfl (evalAll_supply v st batch fresh) s ref t path
 
 /-- The read of a place its acts name is taken, and names what the store has there. -/
 theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)
