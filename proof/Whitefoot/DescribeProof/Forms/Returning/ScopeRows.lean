@@ -59,7 +59,7 @@ theorem refill_filter {is q : Tree → Bool} (off : ∀ k, is k = true → q k =
     rw [eq, List.filter_cons, List.filter_cons, refill_filter off ks es' fun e mem => none_ e (sub e mem)]
     rcases what with rfl | ⟨here, mem⟩
     · rfl
-    · rw [none_ k' mem, off k here]
+    · rw [none_ k' mem, off k here, ite_eq_right (by decide), ite_eq_right (by decide)]
 
 private def isExpr (t : Tree) : Bool := t.prod == "expr"
 
@@ -116,8 +116,8 @@ theorem refill_arms {ks es : List Tree} (all : ∀ e ∈ es, e.prod = "expr") :
 
 theorem refill_blocks (p : String) {ks es : List Tree} (all : ∀ e ∈ es, e.prod = "expr") :
     (formBlocks (.node p (refill isExpr ks es))).length = (formBlocks (.node p ks)).length := by
-  have found : (refill isExpr ks es).find? (fun k => k.prod == "if_stmt" || k.prod == "value_if") =
-      ks.find? fun k => k.prod == "if_stmt" || k.prod == "value_if" := by
+  have found : (refill isExpr ks es).find? (fun k : Tree => k.prod == "if_stmt" || k.prod == "value_if") =
+      ks.find? fun k : Tree => k.prod == "if_stmt" || k.prod == "value_if" := by
     refine refill_find (fun k h => ?_) ks es fun e mem => ?_
     · rw [expr_apart (by decide) k h, expr_apart (by decide) k h]
       rfl
@@ -126,14 +126,14 @@ theorem refill_blocks (p : String) {ks es : List Tree} (all : ∀ e ∈ es, e.pr
   have braced : (bracedBlocks (refill isExpr ks es)).length = (bracedBlocks ks).length := by
     rw [DeliveryProof.bracedBlocks_eq, DeliveryProof.bracedBlocks_eq]
     exact refill_braced ks es none none all rfl
-  have cond : (match (refill isExpr ks es).find? (fun k => k.prod == "if_stmt" || k.prod == "value_if") with
+  have cond : (match (refill isExpr ks es).find? (fun k : Tree => k.prod == "if_stmt" || k.prod == "value_if") with
         | some c => bracedBlocks (refill isExpr ks es) ++ [[c]]
         | none => bracedBlocks (refill isExpr ks es)).length =
-      (match ks.find? (fun k => k.prod == "if_stmt" || k.prod == "value_if") with
+      (match ks.find? (fun k : Tree => k.prod == "if_stmt" || k.prod == "value_if") with
         | some c => bracedBlocks ks ++ [[c]]
         | none => bracedBlocks ks).length := by
     rw [found]
-    cases ks.find? fun k => k.prod == "if_stmt" || k.prod == "value_if" with
+    cases ks.find? fun k : Tree => k.prod == "if_stmt" || k.prod == "value_if" with
     | none => exact braced
     | some c => rw [List.length_append, List.length_append, braced]
   have arms : ((refill isExpr ks es).filter (·.prod == "arm")).map (fun a => (bracedBlocks a.kids).headD []) =
@@ -384,7 +384,7 @@ private theorem after_stmt {s : Tree} (self : s.stmt.stmt = s.stmt) : bindsAfter
 
 /-- A row binds what its statement in the source does. -/
 theorem row_binds (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (hs : stmtAt f.body pos = some s0) :
-    SameBinds s0 (rowStmt f pos s0) := by
+    SameBinds s0 (RootTypes.rowStmt f pos s0) := by
   have bare := stmt_bare_at reads hf hs
   have self : s0.stmt.stmt = s0.stmt := stmt_same bare
   obtain ⟨after, arms, blocks, inside⟩ := after_stmt self
@@ -544,10 +544,10 @@ theorem value_if_blocks {ks : List Tree} (h : RootTypes.Derived (.node "value_if
     decide
   have skip : DeliveryProof.bbFrom none ([.leaf t] ++ (b3 ++ [])) = DeliveryProof.bbFrom none b3 := by
     simp [DeliveryProof.bbFrom, word]
-  show 2 ≤ (match (a ++ .leaf o :: (S ++ .leaf c :: ([.leaf t] ++ (b3 ++ [])))).find?
-      (fun k => k.prod == "if_stmt" || k.prod == "value_if") with
-    | some d => bracedBlocks (a ++ .leaf o :: (S ++ .leaf c :: ([.leaf t] ++ (b3 ++ [])))) ++ [[d]]
-    | none => bracedBlocks (a ++ .leaf o :: (S ++ .leaf c :: ([.leaf t] ++ (b3 ++ []))))).length
+  show 2 ≤ (match (a ++ Tree.leaf o :: (S ++ Tree.leaf c :: ([Tree.leaf t] ++ (b3 ++ [])))).find?
+      (fun k : Tree => k.prod == "if_stmt" || k.prod == "value_if") with
+    | some d => bracedBlocks (a ++ Tree.leaf o :: (S ++ Tree.leaf c :: ([Tree.leaf t] ++ (b3 ++ [])))) ++ [[d]]
+    | none => bracedBlocks (a ++ Tree.leaf o :: (S ++ Tree.leaf c :: ([Tree.leaf t] ++ (b3 ++ []))))).length
   rw [first, skip]
   obtain ⟨x, mem, h⟩ := DeliveryProof.inv_alt h3
   rcases List.mem_cons.1 mem with rfl | mem

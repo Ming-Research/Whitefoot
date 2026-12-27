@@ -106,8 +106,10 @@ theorem mem_before {b : SPos} {ss : List Tree} (block : blockAt f.body b = some 
         ⟨boundIn s k (q ++ [k]) ++ (keeps s q ++ scopeIn keeps f.body [] q env0), fun j => by
           rw [List.append_assoc]
           exact scope_inside keeps q f.body [] env0 at' blk j⟩
-      obtain ⟨env, is⟩ := inner _ _
-      exact ⟨env, fun j => congrArg (List.map (·.2)) (is j)⟩
+      obtain ⟨env, is⟩ := inner
+        (fun s q => if s.stmt.prod == "for_stmt" then (countedCaptures q).map fun x => (x, x) else [])
+        (f.params.reverse.map fun p => (p, p))
+      exact ⟨env, fun j => congrArg (List.map fun e : String × String => e.2) (is j)⟩
   obtain ⟨env, is⟩ := all
   have zero : before f b 0 = env.map (·.2) := by rw [is, RootTypes.lets_zero]
   rw [zero, is, List.mem_map, List.mem_map]

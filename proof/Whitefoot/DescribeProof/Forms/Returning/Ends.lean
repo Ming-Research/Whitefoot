@@ -90,7 +90,9 @@ theorem exit_end (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts :
   show _ ∈ (Formed.partOf R src g).exits
   obtain ⟨settled, exits⟩ := Formed.part_exits R src g
   obtain ⟨sig, entry, _⟩ := reads.entry g hg
-  rw [exits, Formed.fn_exits entry]
+  rw [exits]
+  unfold buildFn
+  rw [entry]
   exact List.mem_map.2 ⟨_, List.mem_filterMap.2 ⟨e, ending, made⟩, rfl⟩
 
 /-- The activation is at the end `y` once the acts of its edge are taken from
