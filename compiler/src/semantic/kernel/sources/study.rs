@@ -230,7 +230,9 @@ pub(super) fn record(f: &CheckedFunction, form: &IrFunction, names: &Names, mut 
                         }
                     }
                     events.push(format!("{class}{}:{}:{}:{}:{}:{}", call.callee.0, location(path),
-                        u8::from(call.formal_contract.is_some()), u8::from(f.waiting.calls.contains(path)),
+                        u8::from(call.formal_contract.is_some()), if f.waiting.calls.contains(path) {
+                            if names.supplied.contains(&call.callee) { 2 } else { 1 }
+                        } else { 0 },
                         call.site.0, proof.join(".")));
                 }
                 IrAnalysisInstruction::Hold { target: 0, .. } => events.push("a".to_string()),

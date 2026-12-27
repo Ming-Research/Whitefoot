@@ -16,7 +16,7 @@
                 }
                 let actuals = f.function_actuals.iter().map(|a| a.0).collect::<Vec<_>>();
                 rows.push_str(&format!("BODY {} {} {} {actuals:?} {:?}\n",
-                    crate::semantic::kernel::sources::study::key(f), f.name, f.waiting.waits, graph[id]));
+                    crate::semantic::kernel::sources::study::key(f), self.types.declarations.module_symbol_base(f.declaration, &f.name), f.waiting.waits, graph[id]));
             }
             let mut cycles = vec![];
             for component in strongly_connected_components(&graph) {
