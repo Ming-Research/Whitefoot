@@ -158,12 +158,12 @@ private def entrySlots (text : String) (path offsets : Path) : Except String (Bo
   let expected := offsets.map fun i => b.toPlace.below [Layout.slots, i]
   return (b.path == path && es == expected, es.all slot, slot b.toPlace)
 
-#eval expectRun "passing a slice of a run" (· == (true, true, true))
+#eval expectRun "passing a slice of a run" (· == (true, true, false))
   (entrySlots (argument [threes, "  let s = &v[0_u64..3_u64];"] "&s^[1_u64..3_u64]") [] [1, 2])
-#eval expectRun "passing a run of the second row" (· == (true, true, true))
+#eval expectRun "passing a run of the second row" (· == (true, true, false))
   (entrySlots (argument (grid ++ ["  let rows = &grid[0_u64..2_u64];"]) "&rows^[1_u64][0_u64..1_u64]")
     [Layout.slots, 1] [0])
-#eval expectRun "passing an empty run" (· == (true, true, true))
+#eval expectRun "passing an empty run" (· == (true, true, false))
   (entrySlots (argument [threes] "&v[1_u64..1_u64]") [] [])
 
 private def programs : List (String × String) := [

@@ -320,6 +320,35 @@ theorem live_selected (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
   obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content typed refers known
   exact ⟨tg, only, settled.at_⟩
 
+/-- The second and third clauses of `SelectsReferences`. A passed run has no first index
+from its projected root. Other targets carry that root's projection. -/
+theorem Tracked.selected {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop}
+    {ver : String} (tracked : Tracked σ st v s A ver) {h : Held} {t ty : σ.Ty}
+    (content : contentIn (evalAll σ v st) ver = some h) (typed : st.tyOf ver = some t)
+    (refers : σ.referent t = some ty) (known : st.placesKnown ver = true) :
+    SelectedSource σ st v s ver h ty ∧ RunInSlots σ st v ver h := by
+  obtain ⟨tg, only, settled⟩ := tracked h t ty content typed refers known
+  refine ⟨⟨tg, only, settled.at_⟩, ?_⟩
+  intro b es ks eq target mem q hq
+  rw [only, List.mem_singleton] at mem
+  subst target
+  unfold RefTarget.inSlot
+  split
+  next el r past =>
+    rcases settled.fixed.proj with ⟨_, empty, some_⟩ | proj
+    · obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 some_
+      unfold RefTarget.past RefTarget.start at past
+      dsimp only at past
+      rw [hc, empty] at past
+      cases content' : (some c : Option String).bind (contentIn (evalAll σ v st)) with
+      | none => rw [content'] at past; cases past
+      | some g => rw [content'] at past; cases g <;> cases past
+    · rw [← proj] at past
+      rcases (settled.fixed.slots b es ks eq q hq el r past).2 with none_ | slot
+      · rw [none_]; rfl
+      · rw [slot, Bool.or_true]
+  next => rfl
+
 end HeldReferences
 end DescribeProof
 end Kernel
