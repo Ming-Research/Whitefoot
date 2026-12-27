@@ -747,26 +747,25 @@ references formed of whole places, none of which the source assigns again
 acts form a reference below the root without the binding, and the row forms it through
 the binding, with the key sets the binding holds.
 
-It is said of a binding in scope, which has a version in the state: of any other name
-neither the state nor the run says what is stored there. And it is said where the
-parameter whose referent the root is holds a valid reference (`formalValid`), without
-which `rootKeys` counts no key set. A run says of each binding by itself whether it is
-valid (`ValidFrom`), not that where a copy is valid the parameter it was made from is. -/
+The prefix ends just before the binding read, where its version is present
+and the parameter supplying a formal root is valid. For a target evaluated
+after a call in this row, the prefix starts at the continuation (`EdgeFrom.called`)
+with the inputs and history left by the call. -/
 def KeepsRootKeys (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s act pt (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act (SPt.of pt) a inputs →
-    ∀ st acts pre post, (SPt.of pt, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      R.stateAt src (SPt.of pt) = some st → acts = pre ++ post →
+  ∀ s f st a inputs, EdgeFrom R src m prior s f st a inputs →
+    ∀ acts pre post, (SPt.of f.point, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      acts = pre ++ post →
     ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-    ∀ fn, (R.source src).fn? pt.fn = some fn → ∀ tree rd fuel q w,
-      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn pt →
+    ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ tree rd fuel q w,
+      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
     ∀ r root p h, rd.referent r = some root → a1.place r = some p →
       (R.setting src).refValid a1.history p.root = true → a1.store.get? p = some h →
       ((st.applyAll pre).rootVer r).isSome = true → formalValid (st.applyAll pre) a1 root = true →
       h.selectors = rootKeys (st.applyAll pre) a1 root
 
-/-- #2201, from what the states say of such a binding (`ReferentsKnown`, #2193). -/
+/-- #2201 proves the equality at both origins using the known referents of #2193. -/
 def RootKeysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsKnown → EveryDescribed KeepsRootKeys
