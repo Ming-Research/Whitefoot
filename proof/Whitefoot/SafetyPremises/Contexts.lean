@@ -29,7 +29,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   cover, including position words (`FootAccess.Covers`), read by `launchDenotes`.
   `rowCoveredFromStart` uses the store in which the callee first runs. For call
   members #2204 owes exclusion of outside writes and coverage at launch
-  (`S5-PREMISES/2184.md`).
+  (`S5-PREMISES/2184.md`). `CoveredIn` concerns taken members only.
+  L4's `EffectCover` stops at the first taken launch, so #2118 owes
+  the ownership facts for those members.
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).
@@ -37,8 +39,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
   and their types (#1225), the source says which functions wait (`WaitsFormed`,
   #762), no literal of the bodies holds a handle (#762) and the states'
-  contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
-  objects from that count.
+  contents fit (`StateContentsFit`, #1953). L4 gives this count through
+  the first taken launch and #2118 owes it thereafter. #827 proves the
+  liveness of held objects from that count.
 - `sites` and `views`: the reader's sites are of statements and counted loops
   of the source, none of which starts a context, and the view it gives of each
   has their members (#762). With them the launches fit their views

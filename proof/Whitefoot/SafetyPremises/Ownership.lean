@@ -33,7 +33,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
-  range base. The relation admits no overlapped run (#1890) or self-tail transfer
+  range base. Chapter 7 covers the prefix through the first launch that
+  takes a site's permission. The relation admits no self-tail transfer
   (#1889), no closing of a shared handle, no creation of a frozen object or a
   one-word cell (#1899) and no atomic statement that names a state beside its
   target (#2125), so it is false of a program that reaches one.
@@ -110,8 +111,10 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   where a guard reads them and where a row leaves them (`StatesFit`:
   `guardFit` and `openFit`, #1953).
 
-`OwnershipStepsProgress` gives from these that no row is stuck for a reason
-of chapter 7's. -/
+- `afterOverlap`: #2118 owes the ownership stops after the first taken
+  launch, including an undefined write by a reduction at the join.
+  `OwnershipStepsProgress` excludes the stops up to and including the
+  launch itself. -/
 structure OwnershipPremises : Prop where
   views : letI := R.bodyTypes src; ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src)
     (R.nodeStates src) w.views
@@ -119,6 +122,8 @@ structure OwnershipPremises : Prop where
     RealizesRest (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.started src start received) env →
     ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  afterOverlap : RaceFreeRuns (R.started src start received) env →
+    OwnershipStopsIn (R.started src start received) env MembersOverlapped
   counted : RaceFreeRuns (R.started src start received) env →
     RangesCounted (P := SourcePt) (R.started src start received) env
   constants : constantsHeld (R.cells src) (R.bodies src)

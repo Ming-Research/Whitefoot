@@ -1,4 +1,5 @@
 import Whitefoot.Attempts
+import Whitefoot.MemberKinds
 import Whitefoot.WaitingForm
 
 /-!
@@ -40,6 +41,13 @@ part excludes. -/
 def StopsExcluded (c : C) (env : Env) (owner : StopOwner) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (why : String), Reaches c env (Machine.start c) m →
     stepStrand c env m s = .stop (.stuck why) → stuckOwner why ≠ some owner
+
+/-- The ownership stops on one side of the first taken launch. The
+machine about to launch still satisfies `NoneTaken`. The other side
+includes any write by a reduction at the join (#2118). -/
+def OwnershipStopsIn (c : C) (env : Env) (part : Machine P → Prop) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (why : String), Reaches c env (Machine.start c) m → part m →
+    stepStrand c env m s = .stop (.stuck why) → stuckOwner why ≠ some .ownership
 
 end Runs
 
@@ -219,7 +227,8 @@ def stopSites : List StopEntry :=
    ⟨.hostCall, whyWriteUndefined, .hosts, .rules ["HOST-2", "OWN-17", "OP-12", "REF-2"]⟩,
    ⟨.hostResume, whyWriteUndefined, .hosts, .rules ["HOST-2", "WAIT-3", "OWN-17", "OP-12"]⟩,
    ⟨.input, whyWriteUndefined, .hosts, .rules ["EXEC-7", "OWN-17"]⟩,
-   ⟨.reduction, whyWriteUndefined, .unadmitted, .notTaken "the relation admits no overlapped member"⟩]
+   ⟨.reduction, whyWriteUndefined, .unadmitted,
+      .notTaken "at NoneTaken machines no launch has started a reduction to join (#2118 after a taken launch)"⟩]
 
 /-! ## The statements -/
 
@@ -302,10 +311,9 @@ def HostStopsExcluded : Prop :=
         ∃ m', produce m s st.writes k (R.env.inputs.hostOutcome st.origin k)
           ((writes.map st.reached).zip (R.env.inputs.hostWrites st.origin k)) = .ok m'
 
-/-- A realized run takes none of the steps that give the reasons of a close,
-of a self-tail transfer that is a control of its own, or of an undefined
-write by a reduction, since `controlMatches` admits
-no such control. Whatever admits one owes the exclusion of its reasons. -/
+/-- The control check excludes a close and a separate self-tail transfer.
+In order, members operate on the original places. Only a taken launch
+can leave cells to reduce at the join (#2118). -/
 def UnadmittedStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String), R.premises m → ¬ StopsAt R.code R.env m s why .unadmitted
@@ -319,11 +327,9 @@ def StateContentsFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C
   ∀ m : Machine P, Reaches R.code R.env (Machine.start R.code) m →
     StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m
 
-/-- Chapter 7 excludes its own stuck steps: in a race-free execution of code
-that realizes an accepted program, given what the other parts owe, no strand
-is stuck for a reason chapter 7's judgments exclude. This is the form the
-first safety theorem (part L14) takes it in, as it takes
-`CallStepsProgress` for chapter 9. -/
+/-- In a race-free realization, chapter 7 excludes its own stuck steps at
+each machine through the first launch that takes a site's permission.
+Part L14 takes the remaining steps separately from #2118. -/
 def OwnershipStepsProgress : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
@@ -337,6 +343,6 @@ def OwnershipStepsProgress : Prop :=
     programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
     RowsKeepHandleTypes R → literalsWithoutHandles R.prog = true →
-    StopsExcluded R.code R.env .ownership
+    OwnershipStopsIn R.code R.env NoneTaken
 
 end Kernel

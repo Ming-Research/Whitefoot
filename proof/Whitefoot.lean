@@ -1390,6 +1390,7 @@ import Whitefoot.OwnProofs.MemberStack
 import Whitefoot.OwnProofs.MemberMachines
 import Whitefoot.OwnProofs.MemberClock
 import Whitefoot.OwnProofs.MemberOrder
+import Whitefoot.OwnProofs.MemberLaunch
 import Whitefoot.TargetLayout
 import Whitefoot.StartTyped
 import Whitefoot.OwnTypes

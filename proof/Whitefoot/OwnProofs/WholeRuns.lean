@@ -351,10 +351,10 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded :=
   fun C P Ty _ _ R m s why premises =>
     SeqRun.unadmittedStopsExcluded C P Ty R.run m s why (run_premises.mpr premises)
 
-/-- No strand of a realized run is stuck for a reason of chapter 7's. -/
+/-- No strand is stuck for an ownership reason through the first taken launch. -/
 theorem ownershipStepsProgress : OwnershipStepsProgress :=
   fun C P Ty _ _ R real holds consts free attempt headers transfers named states results keep quiet walks starts
-      edges owners copies waiting contents rows plain m s why path =>
+      edges owners copies waiting contents rows plain m s why path _noneTaken =>
     SeqRun.ownershipStepsProgress C P Ty R.run (run_realizes.mpr real) (run_provesHolds.mpr holds) consts
       (fun m reach => free m (run_at.mp reach)) (run_attempts.mpr attempt) (run_headers.mpr headers) transfers named
       states results (run_rowsKeepHandles.mpr keep) (run_hostValues.mpr quiet) (run_exits.mpr walks)

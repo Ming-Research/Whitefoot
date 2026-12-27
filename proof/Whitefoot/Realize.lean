@@ -814,7 +814,9 @@ which the type cells are lawful, the state's answers are true
 formed (`ReferencesHeldAt`). The last is a conjunct of part L4's frame
 invariant, which is proved by induction over an execution with the answers
 true at each machine before it; so the induction that proves the answers of
-`rowApart` true takes this statement of one machine, not of all. -/
+`rowApart` true takes this statement of one machine, not of all.
+L4 supplies the frame invariant through the first taken launch.
+For later machines #2118 owes its reference and target facts. -/
 def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) :
     Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
@@ -831,7 +833,7 @@ def AnswersHoldAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realizatio
 
 /-- Owed by part L4's frame invariant (#814): at each running frame, the
 references the store holds are well formed for its activation
-(`heldWellFormed`). -/
+(`heldWellFormed`). After the first taken launch #2118 owes this fact. -/
 def ReferencesHeldAt [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P), RunningFrame c env m s st fr →
     heldWellFormed m.store fr.act = true
@@ -845,7 +847,8 @@ def Held.counted : Held → Prop
 holds has a count that is a `u64`. It is of every machine reached, one that has
 ended and one where every strand waits or owes releases among them, at which
 `ReferencesHeldAt` says nothing. A range takes its count from the words of a
-storage, so it rests on those being values of `u64` (#1879). -/
+storage, so it rests on those being values of `u64` (#1879). After the
+first taken launch #2118 owes the part that depends on L4's invariant. -/
 def RangesCounted [Code C P] (c : C) (env : Env) : Prop :=
   ∀ m : Machine P, Reaches c env (Machine.start c) m → ∀ p h, m.store.get? p = some h → h.counted
 
@@ -854,7 +857,8 @@ running frame's node names (`BodyView.pathsAt`) has its current target under
 its known prefix (`Loc.targetHeld`), as part L4's `targetsShared` says of the
 reference variable's own locations. `comparedTargetsHeld`
 (`ViewsProof/Targets.lean`) carries it to the paths a call compares, its
-callee's row and contract substituted. -/
+callee's row and contract substituted. After the first taken launch
+#2118 owes the target facts from L4. -/
 def CoverTargetsHeldAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)

@@ -40,7 +40,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     (free : RaceFreeRuns (R.started src start received) env) :
     ∀ m : Machine SourcePt, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
       ∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why) := by
-  have own : StopsExcluded (R.started src start received) env .ownership :=
+  have inOrder : OwnershipStopsIn (R.started src start received) env NoneTaken :=
     owned (Started SiteCode) SourcePt R.BodyTy (w.realized src env start received) (codeRealizes accepts h.ownership free)
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
@@ -48,6 +48,11 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
       (h.ownership.types free) h.ownership.literals
+  have own : StopsExcluded (R.started src start received) env .ownership := by
+    intro m s why reach
+    rcases memberKinds m with none_ | taken
+    · exact inOrder m s why reach none_
+    · exact h.ownership.afterOverlap free m s why reach taken
   have ctx : StopsExcluded (R.started src start received) env .contexts :=
     contextStopsExcluded accepts h.ownership choice h.contexts plain h.rows.texts h.rows.once free
   have reads := readsOfRuns eventReads accepts h free
