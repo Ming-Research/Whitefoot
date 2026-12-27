@@ -10,7 +10,8 @@ The statement of an overlap member is a call of a function of the source
 
 - no edge of it opens an atomic statement's state (`opens_call`), so the
   activation that reached the site keeps the places of the states it opened;
-- no join is at a member's point, which no edge goes to (`joinOf_member`).
+- no join is at a point with a role in a site, which no edge goes to
+  (`joinOf_role`, `joinOf_member`).
 -/
 
 namespace Kernel
@@ -282,11 +283,11 @@ private theorem keyed_same {α β : Type} {k : α → β} : ∀ {l : List α}, (
       · exact absurd (List.mem_map.2 ⟨a, ha', same⟩) nd.1
       · exact keyed_same nd.2 ha' hb' same
 
-/-- Neither the row at a member's statement nor the release of its results opens
-a state. -/
-theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s : SourceSite} {f : SourceFn}
-    {pt : SourcePt} {s0 : Tree} (fn : (R.source src).fn? pt.fn = some f) (phase : pt.phase = 0 ∨ pt.phase = 3)
-    (member : MemberStatement (R.params src) (R.source src) s f pt.pos s0) : (R.symbolic src).opens pt = [] := by
+/-- A point opens no state where no edge from it does. -/
+theorem opens_none {R : Reader} {src : SourceProgram} (reads : R.Reads src) {f : SourceFn} {pt : SourcePt}
+    (fn : (R.source src).fn? pt.fn = some f)
+    (closed : ∀ e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f pt, Closed e.acts) :
+    (R.symbolic src).opens pt = [] := by
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some fn
   have named : f.name = pt.fn := by
     have found := List.find?_some (p := fun g : SourceFn => g.name == pt.fn) fn
@@ -312,19 +313,25 @@ theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s :
       exact congrArg Prod.fst (Option.some.inj eq)
     rw [at_] at he gfn
     obtain rfl : f = g := keyed_same reads.functionKeys hf hg (named.trans gfn)
-    have listed : listStage? (R.params src) (R.source src) f.name s0.stmt pt.phase = none := by
-      simp [listStage?, member.kind]
-    simp only [symEdgesOf, member.at_, listed, member.whole] at he
-    have closed : Closed e.acts := by
-      rcases phase with phase | phase
-      · exact stmtEdges_closed phase member.kind e he
-      · exact release_closed phase member.kind e he
-    exact some_ (by simp [opens_closed closed])
+    exact some_ (by simp [opens_closed (closed e he)])
 
-/-- No join is at a point of a member read in the activation that reached its
-site. -/
-theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
-    (member : pt.callAct?.isSome = true) : (R.symbolic src).joinOf pt = none := by
+/-- Neither the row at a member's statement nor the release of its results opens
+a state. -/
+theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s : SourceSite} {f : SourceFn}
+    {pt : SourcePt} {s0 : Tree} (fn : (R.source src).fn? pt.fn = some f) (phase : pt.phase = 0 ∨ pt.phase = 3)
+    (member : MemberStatement (R.params src) (R.source src) s f pt.pos s0) : (R.symbolic src).opens pt = [] := by
+  refine opens_none reads fn fun e he => ?_
+  have listed : listStage? (R.params src) (R.source src) f.name s0.stmt pt.phase = none := by
+    simp [listStage?, member.kind]
+  simp only [symEdgesOf, member.at_, listed, member.whole] at he
+  rcases phase with phase | phase
+  · exact stmtEdges_closed phase member.kind e he
+  · exact release_closed phase member.kind e he
+
+/-- No join is at a point with a role in a site: no edge of the source goes to
+one. -/
+theorem joinOf_role {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
+    (role : pt.caller ≠ none) : (R.symbolic src).joinOf pt = none := by
   have joins : (R.symbolic src).joins = (R.source src).fns.flatMap fun f => (partOf R src f).joins := by
     change ((R.source src).fns.map (partOf R src)).flatMap (·.joins) = _
     rw [List.flatMap_map]
@@ -363,8 +370,15 @@ theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {
       exact (live_arrives _ _ _ g e he).2.2.1
     · cases goes
   have same : y.1 = pt := same
-  rw [← same, at_] at member
-  simp only [SourcePt.callAct?, target] at member
+  rw [← same, at_] at role
+  exact role target
+
+/-- No join is at a point of a member read in the activation that reached its
+site. -/
+theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
+    (member : pt.callAct?.isSome = true) : (R.symbolic src).joinOf pt = none := by
+  refine joinOf_role reads fun plain => ?_
+  simp only [SourcePt.callAct?, plain] at member
   cases member
 
 end SiteEdges

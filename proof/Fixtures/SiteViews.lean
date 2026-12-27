@@ -261,7 +261,8 @@ def formedB (c : SiteCode) : Bool :=
     | none => false
     | some f =>
       (s.solo.all fun m => (bodyPositions f.body).all fun p => !m.region.isPrefixOf p ||
-        (stmtAt f.body p).all fun t => (spawnBinding? t).isNone && (spawnStatement? t).isNone) &&
+        (stmtAt f.body p).all fun t =>
+          (spawnBinding? t).isNone && (spawnStatement? t).isNone && t.stmt.prod != "atomic_stmt") &&
       match s.form with
       | .run => decide (2 ≤ s.count) && !s.first.isEmpty &&
         (s.positions.all fun p => (siteMember c.base.params c.base.source s f none ([], 0) [] p).isOk) &&

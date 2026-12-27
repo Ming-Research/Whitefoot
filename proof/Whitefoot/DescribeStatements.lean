@@ -51,7 +51,9 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    loop's header lists of the writes to a referent the loop writes in part.
 7. `RunLaunchesTaken` (#2117), `LoopStepsTaken` (#2142) and `MemberInnerSteps`
    (#2141): the executions in which a member that is no call ran, read as the
-   source's statements have them.
+   source's statements have them. `DescribeProof/RunLaunches.lean` proves the
+   first from `LaunchNamesKept` (#2141), which says that the names the members
+   give the bindings read there leave the store and the history as they were.
 
 A member run in order is a statement of the activation that reached its site
 [PAR-1]: every piece reads it there (`PointReading`). The entry of a member runs
@@ -1887,7 +1889,8 @@ executions are described by is what the source's statements read of them
 The pieces above say nothing of them. The arrivals there are of three kinds,
 each with a statement of its own: at a run's launch (`RunLaunchesTaken`,
 #2117), at a step of a counted loop that is a site (`LoopStepsTaken`, #2142), and every
-other (`MemberInnerSteps`, #2141). -/
+other (`MemberInnerSteps`, #2141). What the first takes of the steps before the
+launch is `LaunchNamesKept` (#2141). -/
 
 namespace Reader
 
@@ -1929,13 +1932,61 @@ def EveryViewed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntrySt
       ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
         ViewedSoFar (R := R) src env start received m prior → S R src env start m prior
 
+namespace Reader
+
+variable (R : Reader)
+
+/-- The root of a place that a root of the state at a frame's point has in the
+frame's arrival. -/
+def ReadsRoot (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) (r : Root) : Prop :=
+  ∃ st, R.stateAt src (SPt.of f.point) = some st ∧
+    ∃ x ∈ st.roots, ∃ p, (R.reading src m prior s f).place x.1 = some p ∧ p.root = r
+
+/-- What the state at frame `f`'s point reads of a machine `m0` is read of the
+later machine `m` under the same names. The two are given as the source's
+statements have them, each under the names its own members give.
+
+- `roots`, `acts`: the store holds the same at the roots read, and has their
+  activations.
+- `history`: up to `m0` the history has no reference of the state's roots valid
+  under the later names that it has not under the earlier ones.
+- `later`: no event after `m0` binds a reference of those roots. -/
+structure NamesKept (src : SourceProgram) (m m0 : Machine SourcePt) (before : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) : Prop where
+  roots : ∀ r, R.ReadsRoot src m0 before s f r → m.store.root? r = m0.store.root? r
+  acts : ∀ a n, R.ReadsRoot src m0 before s f (.binding a n) → (a ∈ m.store.acts ↔ a ∈ m0.store.acts)
+  history : ∀ st, R.stateAt src (SPt.of f.point) = some st → ∀ x ∈ st.roots,
+    refValid (m.trace.toList.take m0.trace.size).toArray (.binding f.readAct x.1) = true →
+      refValid m0.trace (.binding f.readAct x.1) = true
+  later : ∀ st, R.stateAt src (SPt.of f.point) = some st → ∀ x ∈ st.roots,
+    ∀ e ∈ m.trace.toList.drop m0.trace.size, ∀ q ts b, e.kind = .refBind q ts b → q ≠ .binding f.readAct x.1
+
+end Reader
+
+/-- At a step of a run's launch, what the state at the run's first statement
+reads is under the names of the members that run after the step what it was
+under those of the members before it (`Reader.NamesKept`).
+
+It is what the steps of the members leave for the launch (#2141): that no
+reference the store holds names a reference variable the launch gives, or a
+local the member has not bound, and that the copy a member is given holds what
+the variable does until then. A row of a member reads the store under the same
+condition (`MemberAt.sourceRow_run`). -/
+def LaunchNamesKept : Prop :=
+  AcceptedCodeFormed → EveryViewed fun R src _ _ m prior => ∀ m0 before s f, prior = m0 :: before →
+    Ready (m0.asStatements (R.code src)) s f → (R.code src).launchesRun f.point = true →
+    m.strand? s ≠ m0.strand? s →
+      R.NamesKept src (m.asStatements (R.code src)) (m0.asStatements (R.code src))
+        (before.map (Machine.asStatements (R.code src))) s f
+
 /-- The launch of a run leaves the activation that reached it where it was: the
 strand goes on at the run's first statement, and what the state there reads is
 as it was before. The step before the launch that reads what the members are
-given is one of its launch. -/
+given is one of its launch. Proved in `DescribeProof/RunLaunches.lean`. -/
 def RunLaunchesTaken : Prop :=
-  AcceptedCodeFormed → EveryViewed fun R src _ _ m prior => ∀ s f, Ready (m.asStatements (R.code src)) s f →
-    Reader.StepFrom m prior s (R.code src).launchesRun →
+  LaunchNamesKept → AcceptedCodeFormed → EveryViewed fun R src _ _ m prior =>
+    ∀ s f, Ready (m.asStatements (R.code src)) s f → Reader.StepFrom m prior s (R.code src).launchesRun →
       R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f
 
 /-- A counted loop that is a site goes through its header as the source's does:
@@ -2031,7 +2082,7 @@ of theirs is stuck for a reason of an operation's. Proved in
 def PiecesDescribe : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → RowTakesActs → ObjectStatesKept → ClauseReadsAvailable →
     AcceptedOperationsDefined → EntriesAndReturns → JoinsAndHeaders → OthersAndAtomic →
-    StartedCallsPrecede → HeaderPartsFollow → SiteStepsTaken → RunLaunchesTaken → LoopStepsTaken →
+    StartedCallsPrecede → HeaderPartsFollow → SiteStepsTaken → LaunchNamesKept → RunLaunchesTaken → LoopStepsTaken →
     MemberInnerSteps →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed),

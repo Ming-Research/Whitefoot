@@ -301,13 +301,14 @@ private theorem permitted_quiet {prm : RowParams} {src : Source} {s : SourceSite
       simpa using this
     exact (memberOf_waits view).trans quiet
 
-/-- Each member of a permitted site starts no context at a statement of its
-own. -/
-private theorem permitted_startless {prm : RowParams} {src : Source} {s : SourceSite}
+/-- No statement of a member of a permitted site starts a context or is
+atomic. -/
+private theorem permitted_still {prm : RowParams} {src : Source} {s : SourceSite}
     (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
     (hm : m ∈ s.solo) {p : SPos} {t : Tree} (inside : m.region <+: p) (at' : stmtAt f.body p = some t) :
-    spawnBinding? t = none ∧ spawnStatement? t = none :=
-  waits_startless (c := MemberCtx.of prm src f s.outer m) (permitted_quiet ok fn hm) inside at'
+    (spawnBinding? t = none ∧ spawnStatement? t = none) ∧ t.stmt.prod ≠ "atomic_stmt" :=
+  ⟨waits_startless (c := MemberCtx.of prm src f s.outer m) (permitted_quiet ok fn hm) inside at',
+    waits_atomless (c := MemberCtx.of prm src f s.outer m) (permitted_quiet ok fn hm) inside at'⟩
 
 /-- A statement that has a view, and that leads to the next one of its site, is
 one the launch makes an entry of. -/
@@ -390,7 +391,7 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
         rw [views] at ok
         cases ok
       | some ms =>
-        refine ⟨f, fn, fun m hm p t inside at' => permitted_startless permitted fn hm inside at', ?_⟩
+        refine ⟨f, fn, fun m hm p t inside at' => permitted_still permitted fn hm inside at', ?_⟩
         simp only [form]
         have leads : s.positions.all (s.leadsOn f) = true := by
           unfold SourceSite.direct at direct
@@ -403,7 +404,7 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
           exact List.mem_map.mpr ⟨p, hp, rfl⟩)
         exact member_entry view (List.all_eq_true.mp leads p hp) inside act refs
   · have fn : base.source.fn? s.fn = some f := by rw [name]; exact found
-    refine ⟨f, fn, fun m hm p t inside at' => permitted_startless permitted fn hm inside at', ?_⟩
+    refine ⟨f, fn, fun m hm p t inside at' => permitted_still permitted fn hm inside at', ?_⟩
     cases kind' : s.form with
     | run => exact absurd kind' form
     | loop => exact ⟨pi, info, kind, body⟩

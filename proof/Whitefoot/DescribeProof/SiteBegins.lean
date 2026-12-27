@@ -59,7 +59,7 @@ theorem newest_last {m : Machine SourcePt} {before : List (Machine SourcePt)}
 /-- An arrival at a point of the statement the activation stood at, where no
 join is, by a step from a point that opens no state, keeps what its activation's record holds. -/
 theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: m0 :: before)) {arr : StepArrival SourcePt}
+    (nd : (m.strands.map (·.id)).Nodup) {arr : StepArrival SourcePt}
     (mem : arr ∈ stepArrivals m0 m) {r : ArrivalRecord SourcePt}
     (record : recordOf R src (m0 :: before) arr.strand arr.frame.readAct = some r)
     (stays : PointReading.statement arr.frame.point = PointReading.statement r.last)
@@ -67,7 +67,6 @@ theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourceP
     (apart : (R.symbolic src).joinOf arr.frame.point = none) :
     ∃ r', recordOf R src (m :: m0 :: before) arr.strand arr.frame.readAct = some r' ∧ r'.entry = r.entry ∧
       r'.took = r.took ∧ r'.opened = r.opened := by
-  have nd := strandIds_nodup (newest_reached ex)
   obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
     (opens := (R.symbolic src).opens) before m0
   have hw' : R.recordsOf src (m0 :: before) = some w := hw
@@ -215,7 +214,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
   have ready0 : Ready m0 arr.strand f0 := at_.ready
   obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
   have last := newest_last earlier ready0 record
-  obtain ⟨r', record', entry, took, opened⟩ := arrival_record ex mem (r := r) (by rw [← same]; exact record)
+  obtain ⟨r', record', entry, took, opened⟩ := arrival_record (strandIds_nodup reach) mem (r := r) (by rw [← same]; exact record)
     (by rw [last]; exact stays)
     (by rw [last]; exact closed) (SiteEdges.joinOf_member reads member)
   obtain ⟨entry, place, took⟩ := reading_kept record record' same entry took opened
@@ -224,7 +223,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
     (derives := R.derives src) (q := SPt.of f0.point) (a := R.reading src m0 before arr.strand f0)
     (a' := R.reading src m (m0 :: before) arr.strand arr.frame) (inputs := inputs)
     (fun state found => formed _ state found) entry place took at_.store (constants_kept reach0 reach)
-    fun x p found => by
+    fun _ _ x _ p found => by
       have near := placed_local (R := R) (src := src) (stores_local rows earlier) arr.strand f0 found
       rw [own, at_.home] at near
       exact near

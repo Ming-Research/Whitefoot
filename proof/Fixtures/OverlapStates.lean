@@ -715,6 +715,79 @@ def loopRefused (view : Machine SourcePt → Machine SourcePt) (between : Source
     let S := { subject tree with view, between }
     ((S.steps.filter (·.value.isNone)).map (·.here.frame.point.phase), S.run.problems.length)
 
+/-! ### What a launch leaves of the names -/
+
+/-- A launch of a run in an execution: its arrival, and how it goes on, by what
+the strand stands at after the step, and whether the site is in a member. -/
+structure LaunchSeen where
+  inside : Bool
+  to : String
+  deriving BEq, Repr
+
+/-- The launches of a run's sites, each with the parts of `Reader.NamesKept`
+that fail between the machine before the step and the one after it, as the
+subject reads the two. -/
+def Subject.launchNames {σ : StateSetting} (S : Subject σ) : List (LaunchSeen × List String) :=
+  let ms := inOrder S.code
+  let steps := fun (m : Machine SourcePt) (s : StrandId) => (m.strand? s).map (·.steps)
+  (S.run.visits.filter fun x => S.code.launchesRun x.frame.point).map fun x =>
+    match (ms.zip (ms.drop 1)).find? fun y => steps y.1 x.strand == steps x.raw x.strand,
+        S.state (SPt.of x.frame.point) with
+    | some (_, next), some st =>
+      let m := S.view next
+      let a := S.read x
+      let act := x.frame.readAct
+      let to := match ((next.strand? x.strand).bind (·.frames.head?)).bind (·.point.caller) with
+        | some (.call _) => "a call"
+        | some (.member _) => "a member"
+        | some (.launch ..) => "the references read"
+        | none => "no member"
+      let read := st.roots.filterMap fun r => (a.place r.1).map (·.root)
+      let roots := read.all fun r => sameHeld (m.store.root? r) (x.m.store.root? r)
+      let acts := read.all fun
+        | .binding b _ => m.store.acts.contains b == x.m.store.acts.contains b
+        | _ => true
+      let before := (m.trace.toList.take x.m.trace.size).toArray
+      let history := st.roots.all fun r =>
+        !refValid before (.binding act r.1) || refValid x.m.trace (.binding act r.1)
+      let later := (m.trace.toList.drop x.m.trace.size).all fun e => match e.kind with
+        | .refBind q _ _ => st.roots.all fun r => q != .binding act r.1
+        | _ => true
+      ({ inside := x.frame.point.inside.isSome, to },
+        [(roots, "roots"), (acts, "acts"), (history, "history"), (later, "later")].filterMap fun y =>
+          if y.1 then none else some y.2)
+    | _, _ => ({ inside := x.frame.point.inside.isSome, to := "nothing" }, ["no state or no step"])
+
+/-- The same, of the program a text spells, in a reading of its run. -/
+def launchNames (source : String) (view : Machine SourcePt → Machine SourcePt := Machine.asSource) :
+    List (LaunchSeen × List String) :=
+  match DeclaredPlaces.treeOf source with
+  | none => []
+  | some tree => { subject tree with view }.launchNames
+
+-- `LaunchNamesKept` holds at the launches of the programs above, of which there
+-- is one of each way a launch goes, outside a member and inside one. In each
+-- reading refused above, the part of it that the reading breaks fails.
+#eval show IO Unit from do
+  let sources := programs ++ [("a site at a join", joinText), ("a site in a member's callee", nestedText),
+    ("a reference to a local of an ended block", endedOutside), ("the same inside a member", endedInside)]
+  let seen := sources.map fun (what, source) => (what, launchNames source)
+  let bad := seen.flatMap fun (what, xs) => (xs.filter (!·.2.isEmpty)).map fun x => s!"{what}: {repr x}"
+  let all := seen.flatMap fun x => x.2.map (·.1)
+  let ways := [("a call", false), ("a call", true), ("a member", false), ("a member", true),
+    ("the references read", false), ("the references read", true)]
+  let absent := ways.filterMap fun (to, inside) =>
+    if all.contains { to, inside } then none else some s!"no launch goes to {to}, inside a member: {inside}"
+  let refused := fun (what source part : String) (view : Machine SourcePt → Machine SourcePt) =>
+    if (launchNames source view).any (·.2.contains part) then []
+    else [s!"{what}: {part} holds, {repr (launchNames source view)}"]
+  let bad := bad ++ absent ++
+    refused "names exchanged by scope alone" endedOutside "roots" (exchanging fun w own n =>
+      if w.outer.any fun e => e.1 == n || entryName e.1 == n then w.home own n else own) ++
+    refused "every name exchanged" localText "roots" (exchanging fun _ own _ => own) ++
+    refused "the launch's binding kept" throughText "later" keepsLaunch
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
 /-- Whether a reading of a program's run differs from the source, each time in
 one way at one of the bindings `names`, by their names in the source. -/
 def refusedFor (source what : String) (names : List String) (view : Machine SourcePt → Machine SourcePt) : List String :=

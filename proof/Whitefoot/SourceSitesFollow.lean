@@ -82,7 +82,7 @@ theorem sitesFollow_of_formed {c : SiteCode} (formed : SitesFormed c) : SitesFol
       obtain ⟨f', fn', quiet, _⟩ := formed s hs
       rw [name, fn] at fn'
       cases fn'
-      refine quiet (.statement s.first w.region) ?_ p t inside at'
+      refine (quiet (.statement s.first w.region) ?_ p t inside at').1
       unfold SourceSite.solo
       rw [form]
       exact List.mem_map.mpr ⟨_, here, rfl⟩
@@ -97,7 +97,7 @@ theorem sitesFollow_of_formed {c : SiteCode} (formed : SitesFormed c) : SitesFol
       obtain ⟨f', fn', quiet, _⟩ := formed s hs
       rw [name, fn] at fn'
       cases fn'
-      refine quiet (.iteration s.first) ?_ p t (by rw [← region] at inside; exact inside) at'
+      refine (quiet (.iteration s.first) ?_ p t (by rw [← region] at inside; exact inside) at').1
       unfold SourceSite.solo
       cases kind : s.form with
       | run => exact absurd kind form

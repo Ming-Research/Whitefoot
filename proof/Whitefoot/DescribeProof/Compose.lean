@@ -465,7 +465,7 @@ open DescribeProof in
 /-- The pieces give what part L8 owes of the executions that take no parallel
 group's permission. -/
 theorem piecesDescribe : PiecesDescribe := by
-  intro covered formed typed rows objects reads defined enters joins others started parts sites launched looped inner
+  intro covered formed typed rows objects reads defined enters joins others started parts sites names launched looped inner
     R w permits src env start received h
   have formed_ := formed R src h.accepts h.reads
   have known := codeKnown covered formed started h
@@ -487,7 +487,7 @@ theorem piecesDescribe : PiecesDescribe := by
     have rest := inner formed parts R w permits src env start received h free m prior so
     refine ⟨fun s f ready => ?_, rest.objects⟩
     by_cases launch : Reader.StepFrom m prior s (R.code src).launchesRun
-    · exact launched formed R w permits src env start received h free m prior so s f ready launch
+    · exact launched names formed R w permits src env start received h free m prior so s f ready launch
     · by_cases loop : Reader.StepFrom m prior s (R.code src).loopStep
       · exact looped formed parts R w permits src env start received h free m prior so s f ready loop
       · exact rest.strands s f ready launch loop
