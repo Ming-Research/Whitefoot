@@ -1468,6 +1468,7 @@ import Whitefoot.DescribeProof.Forms.Returning.ScopeWalk
 import Whitefoot.DescribeProof.Forms.Returning.ScopeNames
 import Whitefoot.DescribeProof.Forms.Returning.ScopeRows
 import Whitefoot.DescribeProof.Forms.Returning.ScopeFrom
+import Whitefoot.DescribeProof.Forms.Returning.ScopeDue
 import Whitefoot.DescribeProof.Forms.Returning.ScopeStates
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
