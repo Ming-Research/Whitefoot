@@ -34,7 +34,7 @@ theorem return_fields {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
     List.mem_filterMap.2 ⟨pos, here, by rw [stands]; rfl⟩, ?_⟩))
   simp only [kind, beq_self_eq_true, ↓reduceIte, exprs, decl, Option.map_some]
   split
-  · next eq => exact absurd (by rw [eq]; rfl) many
+  · next _ eq => exact absurd (by rw [eq]; rfl) many
   · exact List.mem_map.2 ⟨(e, r), pair, rfl⟩
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -64,10 +64,10 @@ theorem Here.list_packed (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src)
     (phase : f.point.phase = 17) (kind : s0.stmt.prod = "return_stmt") {es : List Tree}
     (exprs : s0.stmt.kids.filter (·.prod == "expr") = es) (many : es.length ≠ 1)
-    (nodes : ∀ i e, es[i]? = some e → ∃ x, (listNames (R.params src) (R.source src) fn f.point.pos)[i]? = some x ∧
+    (nodes : ∀ (i : Nat) e, es[i]? = some e → ∃ x, (listNames (R.params src) (R.source src) fn f.point.pos)[i]? = some x ∧
       SlotValue st0 inputs x ∧ st0.tyOf (st0.canon x) = (R.stateParams src).exprTy fn f.point.pos e)
     {ws : List Owned} (len : ws.length = es.length) (results : ws.length = fn.results.length)
-    (got : ∀ i w, ws[i]? = some w →
+    (got : ∀ (i : Nat) w, ws[i]? = some w →
       (R.reading src m prior s f).store.get? (listSlot f.readAct i) = some (.owned w))
     {ty : (R.setting src).Ty} (decl : ((R.stateParams src).declared fn.name).map (·.resultTy) = some ty) :
     (R.setting src).typed (.agg false 0 (Parts.ofList (ws.map some))) ty = true := by
