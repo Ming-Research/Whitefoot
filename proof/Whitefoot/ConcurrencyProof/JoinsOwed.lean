@@ -535,7 +535,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (keep hm (OwnStep.begin_strands (by assumption))) (.waiting rfl frames active (hf.same hk) hc))
+         exact set (keep hm (OwnStep.begins_strands (by assumption))) (.waiting rfl frames active (hf.same hk) hc))
   | atomicEnd next =>
     simp only [applyControl] at h
     split at h

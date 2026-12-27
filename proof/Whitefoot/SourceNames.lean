@@ -215,10 +215,6 @@ theorem atomicTargets {s : Tree} (h : s.Every Q) : ∀ p ∈ Kernel.atomicTarget
     · cases e
   · cases e
 
-theorem target {s t : Tree} {x : String} {r : List (String × Tree)} (h : s.Every Q)
-    (e : Kernel.atomicTargets s = (x, t) :: r) : Q x :=
-  atomicTargets h (x, t) (by rw [e]; exact List.mem_cons_self)
-
 theorem bindsIn {s : Tree} (h : s.Every Q) (k : Nat) : NamesOf Q (Kernel.bindsIn s k) := by
   intro x hx
   unfold Kernel.bindsIn at hx

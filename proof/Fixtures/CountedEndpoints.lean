@@ -36,39 +36,61 @@ def accesses {P : Type} : Row P → Store → List (Bool × Place)
 /-- A loop whose upper endpoint reads a binding. -/
 def counted : String := program "" ["  let n = 2_u64;", "  for (i in 0_u64..n) {", "    let t = i;", "  }"]
 
+def currentEntry (code : SourceCode) (f : Frame SourcePt) : Row SourcePt :=
+  Code.rowAt code f.point f.act
+
+/-- The former entry row specialized to `0_u64..n`. Writing the lower
+capture before reading `n` leaves both captures correct in this program. -/
+def oldEntry (_ : SourceCode) (f : Frame SourcePt) : Row SourcePt :=
+  let lower := Place.binding f.act (hiddenName "lower" [1])
+  let upper := Place.binding f.act (hiddenName "upper" [1])
+  let binder := Place.binding f.act (binderName "i" [1, 0])
+  .write lower (.owned (.int 64 false 0)) (.read (Place.binding f.act (binderName "n" [0])) fun u =>
+    match u with
+    | .owned (.int 64 false _) =>
+      .write upper u (.read lower fun b => .write binder b (.finish (.goto { f.point with phase := 2 })))
+    | _ => .outside "a counted loop endpoint that is no u64")
+
 /-- The accesses of the row at the loop's entry in the run, by the names of
 their bindings. -/
-def entered : List (List (Bool × String)) :=
+def entered (entry : SourceCode → Frame SourcePt → Row SourcePt) : List (List (Bool × String)) :=
   (treeOf counted).toList.flatMap fun tree =>
     let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
     (DeclaredPlaces.machines code).filterMap fun m => do
       let f ← StatementInstances.atPoint m
       guard (f.point.pos == [1] && f.point.phase == 0)
       let names := [binderName "n" [0], hiddenName "lower" [1], hiddenName "upper" [1], binderName "i" [1, 0]]
-      return (accesses (Code.rowAt code f.point f.act) m.store).map fun (write, p) =>
+      return (accesses (entry code f) m.store).map fun (write, p) =>
         (write, (names.find? fun x => Place.binding f.act x == p).getD "")
 
 -- The upper endpoint is read first, and then the three bindings are written,
 -- the last from the first.
-#guard entered == [[(false, binderName "n" [0]), (true, hiddenName "lower" [1]), (true, hiddenName "upper" [1]),
-  (false, hiddenName "lower" [1]), (true, binderName "i" [1, 0])]]
+def expected : List (List (Bool × String)) :=
+  [[(false, binderName "n" [0]), (true, hiddenName "lower" [1]), (true, hiddenName "upper" [1]),
+    (false, hiddenName "lower" [1]), (true, binderName "i" [1, 0])]]
+
+#guard entered currentEntry == expected
+#guard entered oldEntry != expected
+#guard entered oldEntry == [[(true, hiddenName "lower" [1]), (false, binderName "n" [0]),
+  (true, hiddenName "upper" [1]), (false, hiddenName "lower" [1]), (true, binderName "i" [1, 0])]]
 
 /-- Whether that row leaves 0 in the lower capture and `upper` in the upper
 one. -/
-def captured (upper : Int) : List Bool :=
+def captured (entry : SourceCode → Frame SourcePt → Row SourcePt) (upper : Int) : List Bool :=
   (treeOf counted).toList.flatMap fun tree =>
     let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
     (DeclaredPlaces.machines code).filterMap fun m => do
       let f ← StatementInstances.atPoint m
       guard (f.point.pos == [1] && f.point.phase == 0)
       let strand ← m.strand? []
-      let .ok store _ _ := execRow strand.reach (Code.rowAt code f.point f.act) m.store [] | none
+      let .ok store _ _ := execRow strand.reach (entry code f) m.store [] | none
       return [("lower", 0), ("upper", upper)].all fun (x, n) =>
         sameHeld (store.get? (Place.binding f.act (hiddenName x [1]))) (some (.owned (.int 64 false n)))
 
 -- The upper capture has the value `n` had.
-#guard captured 2 == [true]
-#guard captured 0 == [false]
+#guard captured currentEntry 2 == [true]
+#guard captured currentEntry 0 == [false]
+#guard captured oldEntry 2 == [true]
 
 /-! ## An operand that is moved and taken apart -/
 

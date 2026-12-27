@@ -748,6 +748,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     | (with_reducible apply RowFinishes.consume; intro)
     | (with_reducible apply RowFinishes.read; intro)
     | (with_reducible apply RowFinishes.of_withArgs; intro)
+    | (with_reducible apply RowFinishes.of_withHandles; intro)
     | (with_reducible apply RowFinishes.of_withPlace; intro)
     | (with_reducible apply RowFinishes.of_withAtom; intro)
     | (with_reducible apply RowFinishes.of_withExpr; intro)
