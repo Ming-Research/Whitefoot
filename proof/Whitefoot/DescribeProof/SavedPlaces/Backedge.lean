@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.HeaderParts
 import Whitefoot.StateProof.Header.Present
-import Whitefoot.StateProof.Header.ReturnedPlaces
+import Whitefoot.DescribeProof.SavedPlaces.Entering
 
 /-!
 # Places in the version on a further iteration [STATE-5]
@@ -64,5 +64,56 @@ theorem ordinary_named (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {
   obtain ⟨o, start, shapes⟩ := backedge_shapes laws wf wi formed kept next cover part first last typed finish
     (ownedAlike_refl (free := fun _ => false) x)
   exact ⟨o, start, n.of_shapes (shapes q (fun _ _ => rfl))⟩
+
+open StateProof.SavedInput StateProof.Iterations
+
+/-- A partial header version can retain the old node when the list
+is empty. Otherwise the header node takes its listed parts from the
+arrival. Both cases give the same overlay expression. -/
+theorem partial_value {S : State σ} {w : SValuation} {old name : String}
+    {pj : Bool} {ty : σ.Ty} {cs : List ChangedPlace} {o x : Owned}
+    (wf : S.WellFormed = true) (typed : S.tyOf old = some ty)
+    (start : contentValue (evalAll σ w S) old = some o)
+    (partial_ : cs.any ChangedPlace.whole = false)
+    (made : (name = old ∧ cs = []) ∨
+      ((⟨name, .ver (.header old cs pj), ty⟩ : SNode σ) ∈ S.nodes ∧ w.own name = some (.owned x))) :
+    contentValue (evalAll σ w S) name = some (headerOverlay σ pj o x ty cs) := by
+  rcases made with ⟨rfl, rfl⟩ | ⟨node, own⟩
+  · exact start
+  · rw [Writes.contentValue_eq, header_over wf w node (by simp [partial_]) start typed own]
+    rfl
+
+/-- For an ordinary root, coverage identifies the incoming version
+with the store. Ask for a content only after choosing a held place,
+so an empty range needs no occupied slot. -/
+theorem ordinary_held (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+    {a : ArrivalAt σ} {v : SValuation} {r old now : String} {ty : σ.Ty}
+    {locs : List HeaderLoc} {base : Option Place} {parent : Option Held}
+    {refTy : Option σ.Ty} {g : Held} {z : Option Owned}
+    (wf : E.WellFormed = true) (wi : I.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (next : I ∈ nexts) (cover : CoversUnder σ I a v) (part : h.takesPart r = true)
+    (first : E.rootVer r = some old) (last : I.rootVer r = some now) (typed : E.tyOf old = some ty)
+    (plain : I.formal? r = none)
+    (n : NamesHeld σ locs r (E.projectionOf r) base parent (some ty) refTy g
+      [contentValue (evalAll σ v I) now, ownedOf (rootContent I a r)])
+    (value : ∀ o x, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned x) →
+      z = some (headerOverlay σ (E.projectionOf r).isSome o x ty (h.placesOf r))) :
+    NamesHeld σ locs r (E.projectionOf r) base parent (some ty) refTy g [z] := by
+  intro p hp
+  obtain ⟨d, hd, root, mode, q, T, t, el, path, ht, he, all⟩ := n p hp
+  have eq : t = ty := (Option.some.inj ht).symm
+  subst t
+  refine ⟨d, hd, root, mode, q, T, ty, el, path, rfl, he, ?_⟩
+  intro c hc
+  rw [List.mem_singleton] at hc
+  subst c
+  obtain ⟨x, finish, named⟩ := all _ List.mem_cons_self
+  obtain ⟨o, start, overlay⟩ := ordinary_named laws wf wi formed kept next cover part first last typed finish named
+  obtain ⟨b, here, same, _⟩ := HeaderBinder.plain_agrees cover plain last
+  rw [Writes.contentValue_eq] at finish
+  refine ⟨_, value o x start ?_, overlay⟩
+  simp only [rootContent, plain, here, Option.bind_some, same]
+  exact CallWrites.owned_of_some finish
 
 end Kernel.DescribeProof.SavedPlaces
