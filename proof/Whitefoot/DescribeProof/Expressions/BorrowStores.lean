@@ -34,7 +34,7 @@ private theorem not_above (put : s.put p none = some s') (here : s'.placeExists 
   apply Nat.le_of_not_gt
   intro shorter
   have held := ((PlaceFrame.exists_iff s' q).mp here).2.1 p.path.length shorter
-  rw [root, parts, List.take_left] at held
+  rw [root, ← parts, List.take_left] at held
   simp only [Store.holds, StateProof.get?_put_self put, Option.isSome_none] at held
   cases held
 
