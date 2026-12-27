@@ -36,7 +36,9 @@ def atHeader : State tables := (header tables (fun _ _ => false) entering loop).
 /-- `grow(cell: w, capacity: c);`, the loop's body. -/
 def call : CallInfo tables :=
   { CallValues.calling "grow" T.pair "s" with refs := [("w", "&w")], values := [("c", "vc")] }
-def called : State tables := atHeader.applyAll [.read "vc" "c" []]
+def arguments (head : State tables) : State tables := head.readMeasures.applyAll [.read "vc" "c" []]
+def replay (op : CallInfo tables) (head : State tables) : State tables := callContinuation tables (arguments head) op
+def called : State tables := arguments (header tables (fun _ _ => false) entering loop)
 def input : State tables := callContinuation tables called call
 
 /-- The cell before the loop, and an arrival over the back edge whose cell
@@ -79,9 +81,11 @@ def follows (now head written : Owned) : Bool × Bool :=
 
 -- The iteration writes the capacity and nothing else that the header has to
 -- list, though the call gives the whole cell a version of its own.
-#guard Fixture.listsExactly loop entering input
-#guard ({ loop with writes := [("w^", { path := [.field "inner"], word := some "len" })] } : HeaderInfo).unlisted
-  entering input == ["w^"]
+#guard Fixture.listsExactly loop entering (replay call)
+#guard
+  let wrong := { loop with writes := [("w^", { path := [.field "inner"], word := some "len" })] }
+  let base := header tables (fun _ _ => false) entering wrong
+  (wrong.unlisted entering base, wrong.unlisted entering (replay call base)) == ([], ["w^"])
 
 /-! ## A ring's front row -/
 
@@ -100,13 +104,12 @@ def loop : HeaderInfo :=
 /-- `place_front(w: w, v: c);`, the loop's body. -/
 def call : CallInfo tables :=
   { CallValues.calling "place_front" (T.arr u64) "s" with refs := [("w", "&w")], values := [("v", "vc")] }
-def called : State tables :=
-  (header tables (fun _ _ => false) entering loop).readMeasures.applyAll [.read "vc" "c" []]
+def called : State tables := arguments (header tables (fun _ _ => false) entering loop)
 def input : State tables := callContinuation tables called call
 
 #guard entering.WellFormed && loop.formedIn entering [input] && call.formedIn called && input.WellFormed
 -- The row keeps the ring's capacity, which the header does not list.
-#guard Fixture.listsExactly loop entering input
+#guard Fixture.listsExactly loop entering (replay call)
 
 end Ring
 

@@ -1626,9 +1626,30 @@ def headerPartPrograms : List (String × List String) :=
    ("a part and then the whole", ["  let other = q^;", "  for (i in 0_u64..3_u64) {", "    set g^.pair.left = i;",
       "    set g^.pair = other;", "  }"])]
 
+/-- Change only the list at `q`, keeping the other headers and the original
+edges. Recompute every input before looking for a witness, so a missing
+predecessor cannot silently remove a back edge from the test. -/
+def omissionProblems {σ : StateSetting} (sym : SrcCode σ) (derives : State σ → Obligation → Bool)
+    (q e : SPt) (acts : List (Act σ)) (less : HeaderInfo) (root : String) : List String :=
+  let changed := { sym with table := sym.table.map fun (p, i) =>
+    (p, if p == q then .header e acts less else i) }
+  let states := statesOf changed derives
+  let inputs := (sym.nexts.lookup q).bind fun edges => edges.mapM fun (p, back) =>
+    (states.lookup p).map (·.applyAll back)
+  match states.lookup e, states.lookup q, inputs with
+  | some st, some head, some nexts =>
+    let entering := st.applyAll acts
+    let before := less.unlisted entering head
+    let after := nexts.map (less.unlisted entering)
+    if nexts.isEmpty then ["no back edge"]
+    else if !before.isEmpty then [s!"already missing at the header: {before}"]
+    else if after.any (·.contains root) then []
+    else [s!"no back edge reports {root}, got {after}"]
+  | _, _, _ => ["missing entry, header or back-edge input"]
+
 /-- Every original program passes. Removing all writes makes a version
-disagree with the store and fails formation. Also remove one place at a
-time, keeping the original back edge to test the list against its writes. -/
+disagree with the store and fails formation. For each single omission, a
+rebuilt input must expose a write the rebuilt header alone does not. -/
 def headerPartChecks : List (List String × Nat × Nat × Nat) :=
   headerPartPrograms.map fun (what, body) =>
     let text := headerPartProgram body
@@ -1640,15 +1661,11 @@ def headerPartChecks : List (List String × Nat × Nat × Nat) :=
       let sym := Fixture.srcCode src (Fixture.fnInfos tree src d) d
       let silent := { sym with table := sym.table.map fun (q, i) =>
         (q, match i with | .header e acts h => .header e acts { h with writes := [] } | i => i) }
-      let states := (statesOf sym Fixture.srcDerives).foldl
-        (fun (m : Std.HashMap SPt _) (q, st) => m.insert q st) {}
-      let inputs := Fixture.headerInputs sym (fun q => states[q]?)
-      let omissions := inputs.flatMap fun (q, _, h, entering, input) =>
-        (Fixture.withoutPlace h).map fun less =>
-          if (less.unlisted entering input).isEmpty then
-            let removed := h.writes.filter fun w => !less.writes.contains w
-            [s!"the header parts, {what} probe at {q.pos}: accepted after removing {repr removed}"]
-          else []
+      let omissions := sym.table.flatMap fun (q, i) => match i with
+        | .header e acts h => (Fixture.withoutPlace h).map fun (r, place, less) =>
+          (omissionProblems sym Fixture.srcDerives q e acts less r).map fun problem =>
+            s!"the header parts, {what} probe at {q.pos} without {r} {repr place}: {problem}"
+        | _ => []
       let case_ := Case.ofSym (Fixture.codeOf src) silent Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
       let drift := if (watchRun case_).2.cover.drifted.isEmpty then
         [s!"the header parts, {what} probe: headers that list no write have every version follow the store"]
@@ -1656,9 +1673,9 @@ def headerPartChecks : List (List String × Nat × Nat × Nat) :=
       let gaps := if (case_.premises ()).1.any fun p => (p.splitOn "the header does not list").length > 1 then []
         else [s!"the header parts, {what} probe: headers that list no write are taken to list what the inputs write"]
       let missing := if omissions.isEmpty then
-        [s!"the header parts, {what} probe: no place to remove from {repr (inputs.map fun x => x.2.2.1.writes)}"]
+        [s!"the header parts, {what} probe: no place to remove"]
         else omissions.flatten
-      (problems ++ drift ++ gaps ++ missing, (inputs.map (·.1)).eraseDups.length, inputs.length, omissions.length)
+      (problems ++ drift ++ gaps ++ missing, case_.headers, case_.listings, omissions.length)
     | _ => (problems, 0, 0, 0)
 
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
@@ -2301,7 +2318,7 @@ def main : IO UInt32 := do
     "transfer formed in the states before it, and each point's state well formed; " ++
     s!"{listings} inputs of {headers} loop headers judged against their lists of writes")
   IO.println (s!"states: {headerPartChecks.length} header probes, {(headerPartChecks.map (·.2.1)).sum} loop headers, " ++
-    s!"{(headerPartChecks.map (·.2.2.1)).sum} inputs, {(headerPartChecks.map (·.2.2.2)).sum} single omissions checked")
+    s!"{(headerPartChecks.map (·.2.2.1)).sum} inputs, {(headerPartChecks.map (·.2.2.2)).sum} single omissions checked with rebuilt inputs")
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
     s!"are read in, in {formationMs} ms")
   if formationJudged == 0 then

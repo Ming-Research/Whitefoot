@@ -288,16 +288,20 @@ def listGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (Stat
 /-- Omit each place no other entry covers. Test the shortened header:
 when the original lists a root whole, removing that entry makes the root
 one whose version must now be accounted for. -/
-def withoutPlace (h : HeaderInfo) : List HeaderInfo :=
-  h.writes.filterMap fun (r, c) =>
+def withoutPlace (h : HeaderInfo) : List (String × ChangedPlace × HeaderInfo) :=
+  h.writes.eraseDups.filterMap fun (r, c) =>
     let less := { h with writes := h.writes.filter (· != (r, c)) }
-    if less.takesPart r && !(less.placesOf r).any (·.takesIn c) then some less else none
+    if less.takesPart r && !(less.placesOf r).any (·.takesIn c) then some (r, c, less) else none
 
-/-- Whether a header lists what an input writes, and would not with any one of
-the places left out. -/
-def listsExactly {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : Bool :=
-  (h.unlisted entering input).isEmpty && !(withoutPlace h).isEmpty &&
-    (withoutPlace h).all fun less => !(less.unlisted entering input).isEmpty
+/-- Replay the body from each header. Using an input built with the original
+list would test the header node itself, even if the body did nothing. -/
+def listsExactly {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (body : State σ → State σ) : Bool :=
+  let build := header σ (fun _ _ => false) entering
+  let omissions := withoutPlace h
+  (h.unlisted entering (body (build h))).isEmpty && !omissions.isEmpty &&
+    omissions.all fun (r, _, less) =>
+      let base := build less
+      (less.unlisted entering base).isEmpty && (less.unlisted entering (body base)).contains r
 
 instance : Hashable SourcePt := ⟨fun p => hash (SPt.of p)⟩
 

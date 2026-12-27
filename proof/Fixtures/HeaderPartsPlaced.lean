@@ -73,7 +73,7 @@ def Case.valued (c : Case σ) (held : Held) (now : Owned) : SValuation :=
 
 def Case.formed (c : Case σ) : Bool :=
   c.entering.WellFormed && c.loop.formedIn c.entering [c.input] && c.atHeader.actsFormed c.body && c.input.WellFormed &&
-    Fixture.listsExactly c.loop c.entering c.input
+    Fixture.listsExactly c.loop c.entering (·.applyAll c.body)
 
 /-- What `HeaderPartsFollow` asks at an arrival over the back edge, whose
 iteration wrote `now` through a holder of `held`, and whether the header's
@@ -102,9 +102,9 @@ def reference (p : Place) : Held := .ref p
   let less := { h with writes := [] }
   let base := header nodes (fun _ _ => false) st less
   st.WellFormed && put.formedIn head && next.WellFormed && h.formedIn st [next] &&
-    h.keptByNexts st [next] && Fixture.listsExactly h st next &&
+    h.keptByNexts st [next] && Fixture.listsExactly h st (·.perform put) &&
     (less.unlisted st base, less.unlisted st (base.perform put)) == ([], ["x"]) &&
-    !Fixture.listsExactly h st head
+    !Fixture.listsExactly h st id
 
 /-! ## Below a run -/
 
