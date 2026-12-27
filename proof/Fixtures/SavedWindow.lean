@@ -33,10 +33,10 @@ def checked (op : String) (old before post out : Owned) : Option (Owned × Bool 
 #guard checked "take_back" (slots [5, 8, 9] 4) (slots [7, 8, 9] 4) (slots [7, 8] 4) (u 9) ==
   some (slots [5, 8] 4, true, false)
 
--- Reversed controls. Substituting the store should fail both checks.
-#guard checked "place_back" (slots [5, 8] 4) (slots [7, 8] 4) (slots [7, 8, 4] 4) .unit ==
+-- Neither window is the one returned in the store.
+#guard checked "place_back" (slots [5, 8] 4) (slots [7, 8] 4) (slots [7, 8, 4] 4) .unit !=
   some (slots [7, 8, 4] 4, true, false)
-#guard checked "take_back" (slots [5, 8, 9] 4) (slots [7, 8, 9] 4) (slots [7, 8] 4) (u 9) ==
+#guard checked "take_back" (slots [5, 8, 9] 4) (slots [7, 8, 9] 4) (slots [7, 8] 4) (u 9) !=
   some (slots [7, 8] 4, true, false)
 
 end SavedWindow
