@@ -1657,6 +1657,7 @@ import Whitefoot.DescribeProof.Expressions.OperationTaken
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.DescribeProof.Expressions.Arguments
+import Whitefoot.DescribeProof.Expressions.ArgumentStops
 import Whitefoot.DescribeProof.Expressions.CallCloses
 import Whitefoot.DescribeProof.Expressions.CallPoints
 import Whitefoot.DescribeProof.Expressions.CallRows
