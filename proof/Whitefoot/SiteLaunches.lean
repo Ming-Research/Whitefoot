@@ -139,16 +139,25 @@ def formedTargets (L : Ledger) (st : Store) (act : ActId) (q : ResolvedPlace) : 
     (({ toTargetPlace := q.toTargetPlace } : SitePlace).loc.select siteCells v st act
       fun t => headerTarget L st act t.2).map Sel.places
 
-/-- The reference variables declared outside a site's members that a member
-names, each with the places the members' views have for what it may refer to
-(`MemberCtx.placesAt`). -/
+/-- A statement run starts at its first statement. A counted loop launches
+after reading its bounds, at the node for `loopLaunchPhase`. -/
+def SourceSite.launchNode (s : SourceSite) : FlowNode :=
+  (s.first, if s.form == .run then 0 else 3)
+
+/-- Resolve an outer reference by its binding name, already known from the
+scope at launch. Its targets come from the same table as in `placesAt`. -/
+def MemberCtx.outerPlaces (ctx : MemberCtx) (n : FlowNode) (r : String) : List (Option ResolvedPlace) :=
+  (ctx.flow.targetsAt n r).map fun t =>
+    (t.bind ctx.fromOutside).map fun q => { toTargetPlace := q, ty := referentTy ctx.tys r }
+
+/-- The variables in scope before the members that a member uses, with the
+places each may refer to when the site launches. -/
 def SiteCode.outerReferences (c : SiteCode) (s : SourceSite) : List (String × List (Option ResolvedPlace)) :=
   match c.base.source.fn? s.fn, s.solo with
   | some f, m :: _ =>
     let ctx := MemberCtx.of c.base.params c.base.source f s.outer m
-    (usedRefs f s.positions).filterMap fun r =>
-      ((scopeAt f s.first).find? (·.2 == r)).map fun (x, _) =>
-        (r, ctx.placesAt s.first (.node "place" [.node "pbase" [wordLeaf x], .node "psuffix" [wordLeaf "^"]]))
+    ((usedRefs f s.positions).filter fun r => (scopeAt f s.first).any (·.2 == r)).map fun r =>
+      (r, ctx.outerPlaces s.launchNode r)
   | _, _ => []
 
 /-- Whether a reference variable holds, in a store, the places that one of the

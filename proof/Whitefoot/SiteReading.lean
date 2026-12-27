@@ -76,12 +76,16 @@ may refer to with offsets read at this member's boundary. -/
 structure MemberCtx extends FnReads where
   outer : List SoloMember
   member : SoloMember
+  /-- The function's table, shared with the ledger for all outside variables. -/
   flow : RefFlow
+  /-- Only a reference declared inside needs the member's choice of holder. -/
+  innerFlow : Thunk RefFlow
 
 def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember) :
     MemberCtx :=
-  let c := { FnReads.of prm src f with inner := declaredInside m f }
-  { toFnReads := c, outer, member := m, flow := .of c }
+  let fn := FnReads.of prm src f
+  let c := { fn with inner := declaredInside m f }
+  { toFnReads := c, outer, member := m, flow := .of fn, innerFlow := .mk fun _ => .of c }
 
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree : MT → Bool
@@ -143,13 +147,19 @@ def fromOutside (q : TargetPlace) : Option TargetPlace :=
       q.current.any (fun t => own t.loop) then none
   else some q
 
+/-- Outside references use exactly the table followed by the execution.
+An inside copy needs the last holder that was present at launch. -/
+def targetsAt (n : FlowNode) (r : String) : List (Option TargetPlace) :=
+  let w := if c.inner.contains r then c.innerFlow.get else c.flow
+  w.targetsAt n r
+
 /-- The places a `place` node at a position may name: one, or, through a
 reference variable, one for each target the variable may have there
-(`RefFlow.targets`), none standing for one this reading does not resolve. What
+(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. What
 a `match` or an atomic statement binds has none (#2208). -/
 def placesAt (p : SPos) (t : Tree) : List (Option ResolvedPlace) :=
   match through? c.f p t with
-  | some r => (c.flow.targets p r).map fun q => c.readFrom p t (q.bind c.fromOutside)
+  | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t (q.bind c.fromOutside)
   | none => [c.readFrom p t none]
 
 /-- A resolved place as a view names it. -/

@@ -554,15 +554,16 @@ def of (c : FnReads) : RefFlow :=
     let froms := nodes.map fun n => (n, steps.filterMap fun (m, i, tos) => if tos.contains n then some (m, i) else none)
     ⟨c, names, settle (fun whole => settle (pass c names froms whole) (nodes.length + 1) []) (nodes.length + 1) []⟩
 
-/-- What a variable may refer to where the statement at a position begins, once
-control has passed the header that leads to it. A table that does not close
-gives a target that is not read, and so does a statement the table has nothing
-for. -/
-def targets (w : RefFlow) (p : SPos) (r : String) : List (Option TargetPlace) :=
-  let n : FlowNode := (p, 0)
+/-- The targets at a node after crossing its header. A table that does not
+close or has no entry for the node gives an unresolved target. -/
+def targetsAt (w : RefFlow) (n : FlowNode) (r : String) : List (Option TargetPlace) :=
   let all := w.at_ n r
   if w.closed && !all.isEmpty then (all.map fun x => ((w.reads.stepAt w.names n).passed r all x).place).eraseDups
   else [none]
+
+/-- The targets when a statement begins. -/
+def targets (w : RefFlow) (p : SPos) (r : String) : List (Option TargetPlace) :=
+  w.targetsAt (p, 0) r
 
 end RefFlow
 
