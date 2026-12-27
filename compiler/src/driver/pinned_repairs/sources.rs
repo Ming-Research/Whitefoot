@@ -1544,8 +1544,6 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
-    // The guard is the only route: `requires bnot(x);` would write a `Bool`
-    // alone, which is no relation [REL-5].
     RepairPair {
         name: "source-truth-value-unproved.wf",
         rejected: br#"fn need(a: Bool, b: Bool) -> result: unit pure contract {
@@ -1568,11 +1566,29 @@ fn main() -> status: std::process::ExitStatus pure {
         sentences: &[
             "]: UndischargedRelation\n",
             "\n  place: Requirement\n",
-            "\n  instance: bnot(x)\n",
+            "\n  instance: x is False\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: guard `need(a: x, b: off)` with `if bnot(x) { ... }`, so that it is reached only where `bnot(x)` holds\n",
+            "\n  mechanical_fix: add `requires x is False;` to the function, so that each caller establishes it; or guard `need(a: x, b: off)` with `if bnot(x) { ... }`, so that it is reached only where `x is False` holds\n",
         ],
         repaired: &[
+            br#"fn need(a: Bool, b: Bool) -> result: unit pure contract {
+  requires a == b;
+} {
+  return unit;
+}
+
+fn probe(x: Bool) -> result: unit pure contract {
+  requires x is False;
+} {
+  let off = False();
+  need(a: x, b: off);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
             br#"fn need(a: Bool, b: Bool) -> result: unit pure contract {
   requires a == b;
 } {
@@ -1593,9 +1609,6 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
-    // The other route's `requires x is Red;` is no clause of the active
-    // grammar [GRAM-2], which the pinned programs are written in, so the
-    // pair carries out only the `match`.
     RepairPair {
         name: "source-variant-unproved.wf",
         rejected: br#"enum Color {
@@ -1628,6 +1641,29 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  mechanical_fix: add `requires x is Red;` to the function, so that each caller establishes it; or move `need(a: x, b: red)` into the arms of a `match` where `x is Red` holds, so that it is reached only there\n",
         ],
         repaired: &[
+            br#"enum Color {
+  Red();
+  Green();
+}
+
+fn need(a: Color, b: Color) -> result: unit pure contract {
+  requires a == b;
+} {
+  return unit;
+}
+
+fn probe(x: Color) -> result: unit pure contract {
+  requires x is Red;
+} {
+  let red = Color::Red();
+  need(a: x, b: red);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
             br#"enum Color {
   Red();
   Green();

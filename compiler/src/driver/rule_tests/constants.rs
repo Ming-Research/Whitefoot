@@ -241,12 +241,11 @@ fn a_requirement_below_a_constant_subscript_is_judged_at_the_call() {
     assert_refused(&[("another position", call("1_u64"))]);
 }
 
-/// [REL-5, DIAG-5] a goal that tests a `Bool` offers the guard alone, in a
-/// loop and over a call's result too: a contract or an invariant that stated
-/// it would write a `Bool` alone. The same program over integers offers the
-/// loop's invariant and the callee's `ensures` as well.
+/// [REL-5, DIAG-5] a condition tests the value, while a clause names its
+/// variant. A loop can state a fact about an outer binding, but a binding
+/// introduced by the loop body is out of scope at the header.
 #[test]
-fn a_truth_values_test_offers_no_relation_to_write() {
+fn a_truth_values_test_names_its_variant_in_a_relation() {
     let program = |ty: &str, picked: &str, fixed: &str| {
         format!(
             "fn need(a: {ty}, b: {ty}) -> result: unit pure contract {{\n  requires a == b;\n}} {{\n  return unit;\n}}\n\nfn pick(i: u64) -> result: {ty} pure {{\n  let picked = {picked};\n  return picked;\n}}\n\nfn probe(n: u64) -> result: unit pure {{\n  let fixed = {fixed};\n  for (i in 0_u64..n) {{\n    let x = pick(i: i);\n    need(a: x, b: fixed);\n  }}\n  return unit;\n}}\n"
@@ -258,12 +257,29 @@ fn a_truth_values_test_offers_no_relation_to_write() {
         "add an `ensures` to `pick`",
         "guard `need(a: x, b: fixed)`",
     ];
-    for (items, offered) in [
-        (program("Bool", "i < 3_u64", "False()"), [false, false, false, true]),
-        (program("u64", "i", "3_u64"), [false, true, true, true]),
-    ] {
+    for items in [program("Bool", "i < 3_u64", "False()"), program("u64", "i", "3_u64")] {
         let (accepted, said) = verdict_of(&items);
         assert!(!accepted && said.contains("\n  disposition: Unproved\n"), "{said}");
-        assert_eq!(routes.map(|route| said.contains(route)), offered, "{said}");
+        assert_eq!(routes.map(|route| said.contains(route)), [false, false, true, true], "{said}");
+        let outer = items.replace(
+            "  for (i in 0_u64..n) {\n    let x = pick(i: i);",
+            "  let x = pick(i: n);\n  for (i in 0_u64..n) {",
+        );
+        let (accepted, said) = verdict_of(&outer);
+        assert!(!accepted && said.contains("\n  disposition: Unproved\n"), "{said}");
+        assert_eq!(routes.map(|route| said.contains(route)), [false, true, true, true], "{said}");
     }
+
+    let need = "fn need(a: Bool, b: Bool) -> result: unit pure contract {\n  requires a == b;\n} {\n  return unit;\n}\n\n";
+    let items = format!("{need}fn probe(n: u64) -> result: unit pure {{\n  let x = True();\n  let on = True();\n  for (i in 0_u64..n) {{\n    need(a: x, b: on);\n    set x = True();\n  }}\n  return unit;\n}}\n");
+    let (accepted, said) = verdict_of(&items);
+    assert!(!accepted && said.contains("add an invariant that gives `x is True`") && said.contains("with `if x { ... }`"), "{said}");
+    let pick = format!("{need}fn pick() -> result: Bool pure {{\n  return True();\n}}\n\nfn probe() -> result: unit pure {{\n  let x = pick();\n  let on = True();\n  need(a: x, b: on);\n  return unit;\n}}\n");
+    let (accepted, said) = verdict_of(&pick);
+    assert!(!accepted && said.contains("add an `ensures` to `pick` that gives what `x is True` needs"), "{said}");
+    assert_accepted(&[
+        ("loop", items.replace("for (i in 0_u64..n)", "for (\n    i in 0_u64..n,\n    invariant ready: x is True\n  )")),
+        ("guard", items.replace("    need(a: x, b: on);", "    if x {\n      need(a: x, b: on);\n    }")),
+        ("result", pick.replace("result: Bool pure {", "result: Bool pure contract {\n  ensures result is True;\n} {")),
+    ]);
 }
