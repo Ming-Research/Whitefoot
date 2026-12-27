@@ -150,4 +150,53 @@ theorem not_given (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
   exact Bool.eq_false_iff.2 fun given_ => fresh_unknown (gives_fresh first given_
     (apart act (List.mem_append_right _ List.mem_cons_self))) still
 
+theorem known_offset {st : State σ} {v : SValuation} {i : String} {z : Int}
+    (value : offsetAt st v i = some z) : Known st i := by
+  cases h : contentIn (evalAll σ v st) (st.canon i) with
+  | none => simp [offsetAt, contentIndex, contentValue, h] at value
+  | some c => exact known_of_content h
+
+/-- Locate the actual check of a step within the prefix already
+taken. The rest of the edge can include further offsets. -/
+theorem checked_before (laws : StateLaws σ) {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    (listed : PartReadsListed derives (c.transfers derives)) (accepted : subscriptRejections c derives = [])
+    {p : SPt} {st : State σ} {done future post : List (Act σ)} {act : Act σ}
+    (transfer : (p, some st, (done ++ future) ++ act :: post) ∈ c.transfers derives)
+    {root : String} {front tail : SPath} {s : SStep}
+    (place : act.place? = some ⟨.root root, front ++ s :: tail⟩)
+    {a b : ArrivalAt σ} {prior out : SValuation → Prop} {w : SValuation}
+    (taken : ActsTaken σ st done a b prior out) (well : st.WellFormed = true)
+    (folds : StoresFold a) (formed : st.actsFormed (done ++ future) = true)
+    (held : out w) (covers : CoversUnder σ (st.applyAll done) b w)
+    (indexed : Indexed (st.applyAll done) w (front ++ [s]))
+    (named : ∀ x ∈ future, naming x = true)
+    (apart : ∀ i ∈ (front ++ [s]).subscripts, ∀ x ∈ future, ∀ r path what, x ≠ .through r path what i) :
+    ∃ pre rest, done = pre ++ rest ∧
+      (∀ x ∈ rest, ∀ i ∈ (front ++ [s]).subscripts, x.gives i = false) ∧
+      (st.applyAll pre).partListed derives root front s = true ∧
+      (∀ i, s = .index i → Bounded derives (st.applyAll pre) root front i) ∧
+      ∃ a₀ mid v, ActsTaken σ st pre a a₀ prior mid ∧ ActsTaken σ (st.applyAll pre) rest a₀ b mid out ∧
+        mid v ∧ CoversUnder σ (st.applyAll pre) a₀ v ∧ StoresFold a₀ ∧ a₀.entry = b.entry ∧
+        Earlier (st.applyAll pre) v (st.applyAll done) w := by
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have past : ∀ x ∈ future, ∀ i ∈ (front ++ [s]).subscripts, x.gives i = false := by
+    intro x mem i inside
+    obtain ⟨_, offset⟩ := indexed i inside
+    exact not_given laws (acts_wellFormed laws well formed.1) formed.2 named (known_offset offset)
+      (apart i inside) x mem
+  have names : (⟨.root root, front ++ s :: tail⟩ : ActPath).namesTo (front.length + 1) =
+      (front ++ [s]).subscripts := by
+    have eq : (front ++ s :: tail).take (front.length + 1) = front ++ [s] := by
+      rw [List.take_append]
+      simp
+    simp [ActPath.namesTo, eq]
+  have facts := step_checked listed accepted transfer place
+  dsimp only at facts
+  rw [names, evaluating_done past] at facts
+  obtain ⟨rest, split, later⟩ := evaluating_split (front ++ [s]).subscripts done
+  refine ⟨_, rest, split, later, facts.1, facts.2, ?_⟩
+  generalize evaluating (front ++ [s]).subscripts done = pre at split ⊢
+  subst done
+  exact earlier_cut laws taken well folds formed.1 held covers
+
 end Kernel.LedAlike
