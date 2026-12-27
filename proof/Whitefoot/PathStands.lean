@@ -1,3 +1,4 @@
+import Whitefoot.ArgumentPaths
 import Whitefoot.Interfaces
 import Whitefoot.Realizes
 import Whitefoot.State
@@ -46,6 +47,13 @@ def StandsFrom [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store)
     (y : Sel) : Prop :=
   stepsHeld tc val st x ts = true ∧ walkFrom tc val st (some x) ts = some y
 
+/-- What the steps select from `x` now, a range at their end cut at the present
+length (`Sel.rangeBelow`). -/
+def StateProof.PlacesSeen.SelectsNow [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store)
+    (x : Sel) (ts : List (StepR T)) (y : Sel) : Prop :=
+  StandsFrom tc val st x ts y ∨ ∃ front t lo hi z, ts = front ++ [.range t lo hi] ∧ StandsFrom tc val st x front z ∧
+    z.rangeBelow tc st t (val lo) (val hi) = some y
+
 /-! ## A place a call writes -/
 
 /-- Each measure a path takes is of one value, and of no range, whose length lies in no
@@ -61,11 +69,13 @@ def CallWritable (tc : TypeCells T) (rt : Root → Option T) (st : Store) (p : P
 
 /-- The path `ts` from the selection `x` leads to the place `p`, where a window's end
 stands for every slot a call's removals or appends reach (`stepsDuringCall`): the path
-stands so in the store, `p` lies at or under a place it selects, each measure it takes is
+stands up to a final range, which selects only the elements still in bounds. The place
+`p` lies at or under a place it selects, each measure it takes is
 of one value, `p` can be written by a call, and each value around `p` is there. -/
 structure CallReaches [DecidableEq T] (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (st : Store)
     (Fit : T → Owned → Prop) (x : Sel) (ts : List (StepR T)) (p : Place) : Prop where
-  stands : ∃ X, StandsFrom tc val st x (stepsDuringCall ts) X ∧ ∃ q ∈ X.places, q.covers p = true
+  stands : ∃ X, StateProof.PlacesSeen.SelectsNow tc val st x (stepsDuringCall ts) X ∧
+    ∃ q ∈ X.places, q.covers p = true
   variants : VariantsHeld tc val st x (stepsDuringCall ts)
   fits : FitsAlong tc val st Fit x (stepsDuringCall ts)
   measures : MeasuresOne tc val st x (stepsDuringCall ts)

@@ -4,7 +4,7 @@ import Whitefoot.EntryReturnStatements
 import Whitefoot.PathStands
 import Whitefoot.RegionReads
 import Whitefoot.StateProof.Edges
-import Whitefoot.StateProof.PlacesSeen
+import Whitefoot.StateProof.RowPlaces
 
 /-!
 # The places a call reaches along a written path [EFF-5, WIN-1]
@@ -42,7 +42,8 @@ def last : List (StepR T) := [.part "Slots<u64>" .last]
 
 theorem held : ownedAt st w = some (window 2 4) := by decide +kernel
 
-theorem shaped {val : Valuation} (steps : List (StepR T)) (one : ∃ s, steps = [s] ∧ (s.baseTy? = some "Slots<u64>" ∨ s.baseTy? = none)) :
+theorem shaped {val : Valuation} (steps : List (StepR T))
+    (one : ∃ s, steps = [s] ∧ (s.baseTy? = some "Slots<u64>" ∨ s.baseTy? = none)) :
     FitsAlong cells val st (RegionReads.Shaped cells) (.one w) steps := by
   obtain ⟨s, rfl, base⟩ := one
   refine ⟨fun q b a same is at_ => ?_, fun _ _ _ => trivial⟩
@@ -79,7 +80,7 @@ theorem around {path : Path} (each : ∀ n < path.length, (ownedAt st (w.below (
 
 /-- The first element, which a second removal takes. -/
 theorem reached : Reaches last (slot 0) where
-  stands := ⟨.elems w.run [slot 0, slot 1], ⟨by decide +kernel, by decide +kernel⟩, slot 0, List.mem_cons_self,
+  stands := ⟨.elems w.run [slot 0, slot 1], .inl ⟨by decide +kernel, by decide +kernel⟩, slot 0, List.mem_cons_self,
     by decide +kernel⟩
   variants := ⟨trivial, fun _ _ => trivial⟩
   fits := shaped _ ⟨_, rfl, .inl rfl⟩
@@ -93,7 +94,7 @@ theorem reached : Reaches last (slot 0) where
 
 /-- The length, by the path a row names it by. -/
 theorem measured : Reaches [.measure Layout.len] (w.below [Layout.len]) where
-  stands := ⟨.one (w.below [Layout.len]), ⟨by decide +kernel, by decide +kernel⟩, w.below [Layout.len],
+  stands := ⟨.one (w.below [Layout.len]), .inl ⟨by decide +kernel, by decide +kernel⟩, w.below [Layout.len],
     List.mem_cons_self, by decide +kernel⟩
   variants := ⟨trivial, fun _ _ => trivial⟩
   fits := shaped _ ⟨_, rfl, .inr rfl⟩
@@ -110,9 +111,12 @@ theorem outside {p : Place} (apart : (slot 0).covers p = false) (apart' : (slot 
     ¬ Reaches last p := by
   intro h
   obtain ⟨X, stands, q, mem, under⟩ := h.stands
-  have walk : walkFrom cells positions st (some (.one w)) (stepsDuringCall last) =
+  change StateProof.PlacesSeen.SelectsNow cells positions st (.one w) [.part "Slots<u64>" .filled] X at stands
+  obtain ⟨_, y, step, tail⟩ := StateProof.RowPlaces.selects_step stands (fun _ _ _ eq => by cases eq)
+  cases StateProof.RowPlaces.selects_end tail
+  have actual : selStep cells positions st (.one w) (.part "Slots<u64>" .filled) =
       some (.elems w.run [slot 0, slot 1]) := by decide +kernel
-  have eq := Option.some.inj (stands.2.symm.trans walk)
+  have eq := Option.some.inj (step.symm.trans actual)
   subst eq
   have mem : q = slot 0 ∨ q = slot 1 := by simpa [Sel.places] using mem
   rcases mem with rfl | rfl
@@ -137,7 +141,7 @@ abbrev InInterval (p : Place) : Prop :=
 /-- The state counts both filled slots and only support for the third index. -/
 theorem interval_places :
     ({ path := [], selection := .interval "lo" "hi" } : RowRegion).places StateProbe.stSetting
-      (fun x => if x == "lo" then some 0 else some 3) (.arr RelProbe.u64) (.ref w []) (ownedAt st w) =
+      (fun x => if x == "lo" then some 0 else some 3) (RelProbe.T.arr RelProbe.u64) (.ref w []) (ownedAt st w) =
       some [slot 0, slot 1] := by decide +kernel
 
 theorem past_end : stepsHeld cells bounds st (.one w) (stepsDuringCall interval) = false := by decide +kernel
@@ -160,22 +164,13 @@ theorem inside_interval : InInterval (slot 1) where
 theorem outside_interval : ¬ InInterval (slot 2) := by
   intro h
   obtain ⟨X, sel, q, mem, under⟩ := h.stands
-  rcases sel with full | ⟨front, t, l, r, z, eq, pre, cut⟩
-  · exact Bool.false_ne_true (past_end.symm.trans full.1)
-  · have len := congrArg List.length eq
-    change 1 = (front ++ [StepR.range t l r]).length at len
-    rw [List.length_append, List.length_singleton] at len
-    have nil : front = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst front
-    change ([.range "Slots<u64>" 0 1] : List (StepR T)) = [StepR.range t l r] at eq
-    cases eq
-    have same : Sel.one w = z := Option.some.inj pre.2
-    subst z
-    have actual : (Sel.one w).rangeBelow cells st "Slots<u64>" (bounds 0) (bounds 1) =
-        some (.elems w.run [slot 0, slot 1]) := by decide +kernel
-    cases Option.some.inj (cut.symm.trans actual)
-    have mem : q = slot 0 ∨ q = slot 1 := by simpa [Sel.places] using mem
-    rcases mem with rfl | rfl <;> exact absurd under (by decide +kernel)
+  change StateProof.PlacesSeen.SelectsNow cells bounds st (.one w) [.range "Slots<u64>" 0 1] X at sel
+  have actual : (Sel.one w).rangeBelow cells st "Slots<u64>" (bounds 0) (bounds 1) =
+      some (.elems w.run [slot 0, slot 1]) := by decide +kernel
+  have eq := Option.some.inj ((StateProof.RowPlaces.selects_range sel).symm.trans actual)
+  subst eq
+  have mem : q = slot 0 ∨ q = slot 1 := by simpa [Sel.places] using mem
+  rcases mem with rfl | rfl <;> exact absurd under (by decide +kernel)
 
 /-! ## The caller's written length entry -/
 

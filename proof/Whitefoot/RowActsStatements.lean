@@ -567,9 +567,10 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
   before the write.
 - `called`: so does each place a call of the row writes of the parameter's storage
   (`callPlaces`), where the arguments are evaluated, with the path read as the call
-  reaches it (`CallReaches`). The state finds the places of the matching written
-  entries of the caller's row, read so too (`CallWriteReached`). Every continuation
-  is included, for source, library and host functions alike.
+  reaches it (`CallReaches`), a final interval cut at the present length. The state
+  finds the places of the matching written entries of the caller's row, read so
+  too (`CallWriteReached`). Every continuation is included, for source, library
+  and host functions alike.
 - `owned`: what is written through a reference is an owned value, since no reference
   refers to a place for another [TYPE-8].
 - `rooted`: a state that an act declares a binding in has the parameters its

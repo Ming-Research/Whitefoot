@@ -9,8 +9,9 @@ A path a call writes begins with an entry of the caller's row [EFF-2]. The calle
 state reads that entry as the call reaches it (`RowRegion.reached`): a window's last
 element, or the slot after it, stands for every slot the call's removals or appends
 reach. A call may also write the length of a window, where the entry is that length.
-So `OwnEntry.written_attributed` has two more cases here: the entry's last step is
-widened (`stands_reached`), and the entry ends at a measure (`seen_length`).
+The entry can stop before a final interval or include the elements still in
+bounds (`selected_entry`). Its last step can also be widened (`stands_reached`)
+or name a measure (`seen_length`).
 -/
 
 namespace Kernel
@@ -194,7 +195,7 @@ there is at the word the path selects, where it is one the state finds. -/
 theorem seen_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : Seen σ tc Fit idx val t o ts) :
     (∃ m, StepR.measure m ∈ ts) → (∀ z, ObservationStep.index z ∈ o → ∃ k : Nat, z = (k : Int)) →
       ∀ {p : Place} {base : Path} {X : Sel} {e z : Place}, FitsAlong tc val st Fit (.one p) ts →
-      StandsFrom tc val st (.one p) ts X → VariantsHeld tc val st (.one p) ts → e ∈ X.places → e.covers z = true →
+      SelectsNow tc val st (.one p) ts X → VariantsHeld tc val st (.one p) ts → e ∈ X.places → e.covers z = true →
       (∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true) →
       (∀ x ∈ observePath σ idx o base t (ownedAt st p) false, x.backed = true) →
         ∃ x ∈ observePath σ idx o base t (ownedAt st p) false, x.support = false ∧
@@ -213,10 +214,10 @@ theorem seen_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     cases hm
   | @field t u f i o ts hf rest ih =>
     intro ends nat p base X e z fits stands vs he hc above backed
-    obtain ⟨y, hy, next⟩ := stands_step stands
+    obtain ⟨_, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have hy' : some (Sel.one (p.below [i])) = some y := hy
     cases hy'
-    have under := stands_under (seen_direct rest) next e he
+    have under := selects_under (seen_direct rest) next e he
     have there : (ownedAt st p).isSome = true :=
       above p [i] (List.cons_ne_nil _ _) (ov_covers_trans under hc)
     rw [observe_field idx f o base t u i _ hf, ite_eq_left there, ← part p i] at backed ⊢
@@ -228,7 +229,7 @@ theorem seen_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     exact eq
   | @payload t u vn f vs' v i o ts hv named hf rest ih =>
     intro ends nat p base X e z fits stands vs he hc above backed
-    obtain ⟨y, hy, next⟩ := stands_step stands
+    obtain ⟨_, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have hy' : some (Sel.one (p.below [i])) = some y := hy
     cases hy'
     have variant : tagHeld st (.one p) (.payload v i : StepR T) := vs.1
@@ -252,8 +253,7 @@ theorem seen_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     obtain ⟨k, hk⟩ := nat z' List.mem_cons_self
     have at_ : z' = ((val s : Nat) : Int) := by rw [reads k hk]; exact hk
     subst at_
-    obtain ⟨bound, shaped⟩ := stands_first stands
-    obtain ⟨y, hy, next⟩ := stands_step stands
+    obtain ⟨⟨bound, shaped⟩, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     obtain ⟨n, d, c, hd⟩ := shaped_words (show (Sel.one p).lenShaped tc st b = true from shaped)
     have sel : selStep tc val st (.one p) (.index b s) =
         some (.one (p.below (Layout.slotPath ((tc.subscript b).slot d c (val s))))) := by
@@ -262,7 +262,7 @@ theorem seen_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     have hy' := hy
     rw [sel] at hy'
     cases hy'
-    have under := stands_under (seen_direct rest) next e hm
+    have under := selects_under (seen_direct rest) next e hm
     obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1
       (above p (Layout.slotPath ((tc.subscript b).slot d c (val s))) (List.cons_ne_nil _ _) (ov_covers_trans under hc))
     obtain ⟨wn, wh, wc⟩ := words_of ha hd
@@ -282,10 +282,10 @@ theorem seen_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     exact eq
   | @measure t m k o hm _ =>
     intro _ _ p base X e z _ stands _ he _ _ backed
-    obtain ⟨y, hy, next⟩ := stands_step stands
+    obtain ⟨_, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have hy' : some (Sel.one (p.below [k])) = some y := hy
     cases hy'
-    cases stands_end next
+    cases selects_end next
     rw [List.mem_singleton.1 he]
     rw [step_measure] at backed ⊢
     have found := backed _ (List.mem_append_right _ (List.mem_singleton.2 rfl))
@@ -306,7 +306,7 @@ theorem seen_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
 theorem run_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : RunSeen σ tc Fit idx val t o ts)
     (ends : ∃ m, StepR.measure m ∈ ts) (nat : ∀ z, ObservationStep.index z ∈ o → ∃ k : Nat, z = (k : Int))
     {b : RunBase} {es ks : List Place} {X : Sel} {e z : Place} (fits : FitsAlong tc val st Fit (.elems b es) ts)
-    (stands : StandsFrom tc val st (.elems b es) ts X) (vs : VariantsHeld tc val st (.elems b es) ts)
+    (stands : SelectsNow tc val st (.elems b es) ts X) (vs : VariantsHeld tc val st (.elems b es) ts)
     (he : e ∈ X.places) (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true)
     (backed : ∀ x ∈ observePath σ idx o [] t (some (projectRange st es)) true, x.backed = true) :
@@ -327,8 +327,7 @@ theorem run_length {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
     obtain ⟨k, hk⟩ := nat z' List.mem_cons_self
     have at_ : z' = ((val s : Nat) : Int) := by rw [reads k hk]; exact hk
     subst at_
-    obtain ⟨bound, _⟩ := stands_first stands
-    obtain ⟨y, hy, next⟩ := stands_step stands
+    obtain ⟨⟨bound, _⟩, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have inside : val s < es.length := of_decide_eq_true (show decide (val s < es.length) = true from bound)
     have hes : es[val s]? = some es[val s] := List.getElem?_eq_getElem inside
     have sel : selStep tc val st (.elems b es) (.index c s) = some (.one es[val s]) := by
@@ -474,6 +473,68 @@ theorem measures_drop {x y : Sel} {ts : List (StepR T)} (h : MeasuresOne tc val 
   rw [List.foldl_append, walk] at hc
   exact hc
 
+/-- A strict prefix stops before the possible cut. The selected element lies
+under a place of the prefix, also when the range is taken of a captured run. -/
+theorem strict_prefix {x X : Sel} {ts : List (StepR T)} {k : Nat} (lt : k < ts.length)
+    (sel : SelectsNow tc val st x ts X) (nd : .deref ∉ ts) (one : MeasuresOne tc val st x ts)
+    {e : Place} (he : e ∈ X.places) :
+    ∃ Y, StandsFrom tc val st x (ts.take k) Y ∧ ∃ c ∈ Y.places, c.covers e = true := by
+  have cover_front : ∀ {us : List (StepR T)} {Z : Sel}, StandsFrom tc val st x us Z →
+      .deref ∉ us → MeasuresOne tc val st x us → ∀ q ∈ Z.places, q.covers e = true →
+      ∃ Y, StandsFrom tc val st x (us.take k) Y ∧ ∃ c ∈ Y.places, c.covers e = true := by
+    intro us Z full direct measures q hq cov
+    obtain ⟨Y, front, back⟩ := stands_take k full
+    obtain ⟨c, hc, above⟩ := stands_within back (fun hm => direct (List.mem_of_mem_drop hm))
+      (measures_drop measures k front.2) q hq
+    exact ⟨Y, front, c, hc, ov_covers_trans above cov⟩
+  rcases sel with full | ⟨front, t, l, h, z, rfl, pre, cut⟩
+  · exact cover_front full nd one e he (ov_covers_refl e)
+  · rw [List.length_append, List.length_singleton] at lt
+    rw [List.take_append_of_le_length (show k ≤ front.length by omega)]
+    have measures : MeasuresOne tc val st x front := by
+      intro i m hi
+      have index := (List.getElem?_eq_some_iff.1 hi).1
+      obtain ⟨q, hq⟩ := one i m (by rw [List.getElem?_append_left index]; exact hi)
+      rw [List.take_append_of_le_length index.le] at hq
+      exact ⟨q, hq⟩
+    have direct : .deref ∉ front := fun hm => nd (List.mem_append_left _ hm)
+    cases z with
+    | one p =>
+      exact cover_front pre direct measures p List.mem_cons_self
+        (below_under cut (q := p) (fun q hq => by rw [List.mem_singleton.1 hq]; exact ov_covers_refl p) e he)
+    | elems b es =>
+      simp only [Sel.rangeBelow] at cut
+      split at cut
+      · cases cut
+      · cases cut
+        exact cover_front pre direct measures e (List.mem_of_mem_drop (List.mem_of_mem_take he)) (ov_covers_refl e)
+
+/-- The matching row may name either the whole path, including its final
+interval, or a prefix whose last window part must itself be widened. -/
+theorem selected_entry {x X : Sel} {ts : List (StepR T)} (k : Nat)
+    (sel : SelectsNow tc val st x (stepsDuringCall ts) X)
+    (vs : VariantsHeld tc val st x (stepsDuringCall ts))
+    (fits : FitsAlong tc val st (Shaped tc) x (stepsDuringCall ts)) (nd : .deref ∉ ts)
+    (one : MeasuresOne tc val st x (stepsDuringCall ts)) {e : Place} (he : e ∈ X.places) :
+    ∃ Z, SelectsNow tc val st x (stepsDuringCall (ts.take k)) Z ∧
+      VariantsHeld tc val st x (stepsDuringCall (ts.take k)) ∧
+      FitsAlong tc val st (Shaped tc) x (stepsDuringCall (ts.take k)) ∧
+      ∃ c ∈ Z.places, c.covers e = true := by
+  by_cases long : ts.length ≤ k
+  · rw [List.take_of_length_le long]
+    exact ⟨X, sel, vs, fits, e, he, ov_covers_refl e⟩
+  have lt : k < (stepsDuringCall ts).length := by rw [duringCall_length]; omega
+  have direct : .deref ∉ stepsDuringCall ts := CallProof.reached_deref (Or.inr rfl) nd
+  obtain ⟨Y, front, c, hc, cov⟩ := strict_prefix lt sel direct one he
+  have vs := variants_take k vs
+  have fits := fits_take k fits
+  rcases ViewsProof.stepsDuringCall_take ts k with eq | eq
+  · rw [eq] at front vs fits
+    obtain ⟨Z, full, sub⟩ := stands_reached front
+    exact ⟨Z, .inl full, variants_reached vs, fits_reached fits, c, sub c hc, cov⟩
+  · rw [eq] at front vs fits
+    exact ⟨Y, .inl front, vs, fits, c, hc, cov⟩
+
 /-! ## The entry -/
 
 variable [TypeSys T] [ContractReads K]
@@ -490,7 +551,7 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
     (res : o.resolve c = some (.path ⟨.refParam d.parameter, ts.take k⟩)) (hd : S.formal? root = some d)
     (capture : a.capture d = some h) (rootVer : S.rootVer root = some ver) (hty : S.tyOf ver = some ty)
     (hmode : heldRange h = d.mode.isSome) {x X : Sel} (sel : h.sel? = some x)
-    (stands : StandsFrom tc val a.store x (stepsDuringCall ts) X)
+    (stands : SelectsNow tc val a.store x (stepsDuringCall ts) X)
     (vs : VariantsHeld tc val a.store x (stepsDuringCall ts))
     (fits : FitsAlong tc val a.store (Shaped tc) x (stepsDuringCall ts)) (nd : .deref ∉ ts)
     (one : MeasuresOne tc val a.store x (stepsDuringCall ts)) {e z : Place} (he : e ∈ X.places)
@@ -503,20 +564,7 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
     attributedWrite S a root z = true := by
   obtain ⟨row, mem, goes, whole, measured⟩ := listed.counted _ val read c _ entry res
   obtain ⟨ps, places⟩ := Option.isSome_iff_exists.1 (found row mem ⟨⟨c, entry, res⟩, goes, whole, measured⟩)
-  obtain ⟨Y, front, back⟩ := stands_take k stands
-  have ndd : .deref ∉ stepsDuringCall ts := CallProof.reached_deref (Or.inr rfl) nd
-  obtain ⟨c', hc', cov⟩ := stands_within back (fun hm => ndd (List.mem_of_mem_drop hm)) (measures_drop one k front.2) e he
-  obtain ⟨Z, stands', hc', vs', fits'⟩ : ∃ Z, StandsFrom tc val a.store x (stepsDuringCall (ts.take k)) Z ∧
-      c' ∈ Z.places ∧ VariantsHeld tc val a.store x (stepsDuringCall (ts.take k)) ∧
-      FitsAlong tc val a.store (Shaped tc) x (stepsDuringCall (ts.take k)) := by
-    have vs := variants_take k vs
-    have fits := fits_take k fits
-    rcases ViewsProof.stepsDuringCall_take ts k with eq | eq
-    · rw [eq] at front vs fits
-      obtain ⟨Z, stands', sub⟩ := stands_reached front
-      exact ⟨Z, stands', sub c' hc', variants_reached vs, fits_reached fits⟩
-    · rw [eq] at front vs fits
-      exact ⟨Y, front, hc', vs, fits⟩
+  obtain ⟨Z, stands', vs', fits', c', hc', cov⟩ := selected_entry k stands vs fits nd one he
   have goes' : Goes σ tc d (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) val ty t
       (row.reached.region (frozenIndex S a.entry (a.inputs d) d)) (stepsDuringCall (ts.take k)) := by
     rw [region_reached]

@@ -188,12 +188,69 @@ theorem stands_first {x z : Sel} {r : StepR T} {ts : List (StepR T)} (h : Stands
 theorem stands_end {x z : Sel} (h : StandsFrom tc val st x [] z) : x = z :=
   Option.some.inj (show some x = some z from h.2)
 
+theorem selects_end {x z : Sel} (h : SelectsNow tc val st x [] z) : x = z := by
+  rcases h with full | ⟨front, _, _, _, _, eq, _⟩
+  · exact stands_end full
+  · cases front <;> cases eq
+
+/-- Only a final range can be cut. All earlier steps still meet their bounds. -/
+theorem selects_step {x z : Sel} {r : StepR T} {ts : List (StepR T)} (h : SelectsNow tc val st x (r :: ts) z)
+    (other : ∀ t l u, r ≠ .range t l u) :
+    (x.stepBound tc val st r = true ∧ x.stepShaped tc val st r = true) ∧
+      ∃ y, selStep tc val st x r = some y ∧ SelectsNow tc val st y ts z := by
+  rcases h with full | ⟨front, t, l, u, w, eq, pre, cut⟩
+  · obtain ⟨y, hy, tail⟩ := stands_step full
+    exact ⟨stands_first full, y, hy, .inl tail⟩
+  · cases front with
+    | nil => exact absurd (List.cons.inj eq).1 (other t l u)
+    | cons a rest =>
+      rw [List.cons_append] at eq
+      obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      obtain ⟨y, hy, tail⟩ := stands_step pre
+      exact ⟨stands_first pre, y, hy, .inr ⟨rest, t, l, u, w, rfl, tail, cut⟩⟩
+
+theorem selects_under {c : Place} {ts : List (StepR T)} {y : Sel} (nd : .deref ∉ ts)
+    (h : SelectsNow tc val st (.one c) ts y) : ∀ e ∈ y.places, c.covers e = true := by
+  rcases h with full | ⟨front, _, _, _, _, rfl, pre, cut⟩
+  · exact stands_under nd full
+  · exact below_under cut (stands_under (fun hm => nd (List.mem_append_left _ hm)) pre)
+
+/-- For a range wholly in bounds, cutting it at the length gives the same places. -/
+theorem selects_range {x y : Sel} {b : T} {l h : Sym} (sel : SelectsNow tc val st x [.range b l h] y) :
+    x.rangeBelow tc st b (val l) (val h) = some y := by
+  rcases sel with full | ⟨front, t, lo, hi, w, eq, pre, cut⟩
+  · obtain ⟨z, step, tail⟩ := stands_step full
+    cases stands_end tail
+    cases x with
+    | elems => exact step
+    | one p =>
+      obtain ⟨bound, shaped⟩ := stands_first full
+      have shape : (Sel.one p).lenShaped tc st b = true :=
+        (Bool.and_eq_true_iff.1 (show ((Sel.one p).lenShaped tc st b && decide (val l ≤ val h)) = true from shaped)).1
+      obtain ⟨n, d, c, hd⟩ := shaped_words shape
+      have top : val h ≤ n := by
+        have ok : (wordAt st p Layout.len).any (fun n => decide (val h ≤ n)) = true := bound
+        rw [(ov_desc_words hd).1] at ok
+        exact of_decide_eq_true ok
+      have valid : (!tc.segmented b && decide (n ≤ c)) = true := by
+        simpa only [Sel.lenShaped, hd, Option.any_some] using shape
+      simp only [Sel.rangeBelow, hd, Option.bind_some, valid, ↓reduceIte, Nat.min_eq_left top]
+      simpa only [selStep, hd, Option.map_some] using step
+  · have len := congrArg List.length eq
+    simp only [List.length_append, List.length_singleton] at len
+    have nil : front = [] := List.eq_nil_of_length_eq_zero (by omega)
+    subst front
+    rw [List.nil_append] at eq
+    cases eq
+    cases stands_end pre
+    exact cut
+
 /-- Where a region goes the whole way of chapter 9's path from `p`, each place the
 path selects at or above `z` is one the region observes, no support of it. The
 values above `z` are there. -/
 theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : Seen σ tc Fit idx val t o ts) :
     Whole val o ts → ∀ {p : Place} {base : Path} {X : Sel} {e z : Place}, FitsAlong tc val st Fit (.one p) ts →
-      StandsFrom tc val st (.one p) ts X → VariantsHeld tc val st (.one p) ts → e ∈ X.places → e.covers z = true →
+      SelectsNow tc val st (.one p) ts X → VariantsHeld tc val st (.one p) ts → e ∈ X.places → e.covers z = true →
       (∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true) →
       (∀ x ∈ observePath σ idx o base t (ownedAt st p) false, x.typed = true) →
       (∀ x ∈ observePath σ idx o base t (ownedAt st p) false, x.backed = true) ∧
@@ -219,16 +276,16 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     intro whole p base X e z _ stands _ he _ _ _
     have none_ : o = [] := List.eq_nil_of_length_eq_zero whole.1
     subst none_
-    cases stands_end stands
+    cases selects_end stands
     obtain ⟨x, hx, plain, path⟩ := whole_part (σ := σ) (idx := idx) base t (ownedAt st p)
     exact ⟨whole_backed base t _, x, hx, plain, [], by rw [path, List.append_nil],
       by rw [below_nil]; exact (List.mem_singleton.1 he).symm⟩
   | @field t u f i o ts hf rest ih =>
     intro whole p base X e z fits stands vs he hc above typed
-    obtain ⟨y, hy, next⟩ := stands_step stands
+    obtain ⟨_, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have hy' : some (Sel.one (p.below [i])) = some y := hy
     cases hy'
-    have under := stands_under (seen_direct rest) next e he
+    have under := selects_under (seen_direct rest) next e he
     have there : (ownedAt st p).isSome = true :=
       above p [i] (List.cons_ne_nil _ _) (ov_covers_trans under hc)
     rw [observe_field idx f o base t u i _ hf, ite_eq_left there, ← part p i] at typed ⊢
@@ -240,7 +297,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     exact eq
   | @payload t u vn f vs' v i o ts hv named hf rest ih =>
     intro whole p base X e z fits stands vs he hc above typed
-    obtain ⟨y, hy, next⟩ := stands_step stands
+    obtain ⟨_, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have hy' : some (Sel.one (p.below [i])) = some y := hy
     cases hy'
     have variant : tagHeld st (.one p) (.payload v i : StepR T) := vs.1
@@ -267,8 +324,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     have at_ : z' = ((val s : Nat) : Int) :=
       whole.2.2.2 0 z' b s (by rw [List.getElem?_cons_zero]) (by rw [List.getElem?_cons_zero])
     subst at_
-    obtain ⟨bound, shaped⟩ := stands_first stands
-    obtain ⟨y, hy, next⟩ := stands_step stands
+    obtain ⟨⟨bound, shaped⟩, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     obtain ⟨n, d, c, hd⟩ := shaped_words (show (Sel.one p).lenShaped tc st b = true from shaped)
     have sel : selStep tc val st (.one p) (.index b s) =
         some (.one (p.below (Layout.slotPath ((tc.subscript b).slot d c (val s))))) := by
@@ -277,7 +333,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     have hy' := hy
     rw [sel] at hy'
     cases hy'
-    have under := stands_under (seen_direct rest) next e hm
+    have under := selects_under (seen_direct rest) next e hm
     obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1
       (above p (Layout.slotPath ((tc.subscript b).slot d c (val s))) (List.cons_ne_nil _ _) (ov_covers_trans under hc))
     obtain ⟨wn, wh, wc⟩ := words_of ha hd
@@ -307,25 +363,15 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     intro whole p base X e z fits stands _ hm hc above _
     have none_ := whole_one whole
     subst none_
-    obtain ⟨bound, shaped⟩ := stands_first stands
-    obtain ⟨y, hy, next⟩ := stands_step stands
-    have shaped' : ((Sel.one p).lenShaped tc st b && decide (val l ≤ val h)) = true := shaped
-    have shape := (Bool.and_eq_true_iff.1 shaped').1
-    obtain ⟨n, d, c, hd⟩ := shaped_words shape
-    have sel : selStep tc val st (.one p) (.range b l h) =
-        some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (val h)))) := by
-      simp only [selStep, hd, Option.map_some]
-    rw [sel] at hy
-    cases hy
-    cases stands_end next
+    obtain ⟨⟨n, d, c⟩, hd, cut⟩ := Option.bind_eq_some_iff.1 (selects_range stands)
+    have cut : (if !tc.segmented b && decide (n ≤ c) then
+        some (Sel.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n))))
+        else none) = some X := cut
+    split at cut <;> cases cut
     obtain ⟨j, hj, rfl⟩ := slot_of hm
     have within := mem_offsets.1 hj
     obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (above p _ (List.cons_ne_nil _ _) hc)
     obtain ⟨wn, wh, wc⟩ := words_of ha hd
-    have top : val h ≤ n := by
-      have bound' : (wordAt st p Layout.len).any (fun n => decide (val h ≤ n)) = true := bound
-      rw [wordAt_eq ha, wn] at bound'
-      exact of_decide_eq_true bound'
     have offs := interval_offsets (idx := idx) (val := val) (pos := fun x s => idx x = some ((val s : Nat) : Int))
       (fun _ _ e => e) hl hh
     rw [ha, observe_interval, offs]
@@ -347,8 +393,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     intro whole p base X e z fits stands _ hm hc above typed
     have none_ := whole_one whole
     subst none_
-    obtain ⟨_, shaped⟩ := stands_first stands
-    obtain ⟨y', hy, next⟩ := stands_step stands
+    obtain ⟨⟨_, shaped⟩, y', hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have shaped' : ((Sel.one p).lenShaped tc st b && decide (0 < tc.pageSize b)) = true := shaped
     obtain ⟨n, d, c, hd⟩ := shaped_words (Bool.and_eq_true_iff.1 shaped').1
     have sel : selStep tc val st (.one p) (.page b s) = some (.elems p.run (slotPlaces (tc.subscript b) p d c
@@ -356,7 +401,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
       simp only [selStep, hd, Option.map_some]
     rw [sel] at hy
     cases hy
-    cases stands_end next
+    cases selects_end next
     obtain ⟨j, hj, rfl⟩ := slot_of hm
     obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (above p _ (List.cons_ne_nil _ _) hc)
     obtain ⟨wn, wh, wc⟩ := words_of ha hd
@@ -368,8 +413,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     intro whole p base X e z fits stands _ hm hc above typed
     have none_ := whole_one whole
     subst none_
-    obtain ⟨bound, shaped⟩ := stands_first stands
-    obtain ⟨y', hy, next⟩ := stands_step stands
+    obtain ⟨⟨bound, shaped⟩, y', hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     cases ha : ownedAt st p with
     | none =>
       exfalso
@@ -408,7 +452,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
             simp only [selStep, got, hd, extent, Option.map_some]
           rw [sel] at hy
           cases hy
-          cases stands_end next
+          cases selects_end next
           obtain ⟨j, hj, rfl⟩ := slot_of hm
           have below : val s < n := by
             have bound' : (wordAt st p Layout.len).any (fun n => decide (val s < n)) = true := bound
@@ -426,15 +470,14 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     intro whole p base X e z fits stands _ hm hc above typed
     have none_ := whole_one whole
     subst none_
-    obtain ⟨_, shaped⟩ := stands_first stands
-    obtain ⟨y', hy, next⟩ := stands_step stands
+    obtain ⟨⟨_, shaped⟩, y', hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     obtain ⟨n, d, c, hd⟩ := shaped_words (show (Sel.one p).lenShaped tc st b = true from shaped)
     have sel : selStep tc val st (.one p) (.part b w) =
         some (.elems p.run (slotPlaces (tc.subscript b) p d c (partOffsets w n c))) := by
       simp only [selStep, hd, Option.map_some]
     rw [sel] at hy
     cases hy
-    cases stands_end next
+    cases selects_end next
     obtain ⟨j, hj, rfl⟩ := slot_of hm
     obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (above p _ (List.cons_ne_nil _ _) hc)
     obtain ⟨wn, wh, wc⟩ := words_of ha hd
@@ -449,7 +492,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
 a place. -/
 theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : RunSeen σ tc Fit idx val t o ts)
     (whole : Whole val o ts) {b : RunBase} {es ks : List Place} {X : Sel} {e z : Place}
-    (fits : FitsAlong tc val st Fit (.elems b es) ts) (stands : StandsFrom tc val st (.elems b es) ts X)
+    (fits : FitsAlong tc val st Fit (.elems b es) ts) (stands : SelectsNow tc val st (.elems b es) ts X)
     (vs : VariantsHeld tc val st (.elems b es) ts) (he : e ∈ X.places) (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true)
     (typed : ∀ x ∈ observePath σ idx o [] t (some (projectRange st es)) true, x.typed = true) :
@@ -469,7 +512,7 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
   | cut =>
     have none_ : o = [] := List.eq_nil_of_length_eq_zero whole.1
     subst none_
-    cases stands_end stands
+    cases selects_end stands
     cases hu : σ.element t with
     | none =>
       rw [elements_untyped idx [] t _ hu] at typed
@@ -499,8 +542,7 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
     have at_ : z' = ((val s : Nat) : Int) :=
       whole.2.2.2 0 z' c s (by rw [List.getElem?_cons_zero]) (by rw [List.getElem?_cons_zero])
     subst at_
-    obtain ⟨bound, _⟩ := stands_first stands
-    obtain ⟨y, hy, next⟩ := stands_step stands
+    obtain ⟨⟨bound, _⟩, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have inside : val s < es.length := of_decide_eq_true (show decide (val s < es.length) = true from bound)
     have hes : es[val s]? = some es[val s] := List.getElem?_eq_getElem inside
     have sel : selStep tc val st (.elems b es) (.index c s) = some (.one es[val s]) := by
@@ -530,18 +572,15 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
   | @interval u lo hi c l h o hu hl hh =>
     have none_ := whole_one whole
     subst none_
-    obtain ⟨bound, shaped⟩ := stands_first stands
-    obtain ⟨y, hy, next⟩ := stands_step stands
-    have top : val h ≤ es.length := of_decide_eq_true (show decide (val h ≤ es.length) = true from bound)
-    have hy' : (if b.keyed then none else some (Sel.elems b ((es.drop (val l)).take (val h - val l)))) = some y := hy
+    have hy : (if b.keyed then none else some (Sel.elems b ((es.drop (val l)).take (val h - val l)))) =
+        some X := selects_range stands
     cases keyed : b.keyed with
     | true =>
-      rw [keyed] at hy'
-      cases hy'
+      rw [keyed] at hy
+      cases hy
     | false =>
-      rw [keyed] at hy'
-      cases hy'
-      cases stands_end next
+      rw [keyed] at hy
+      cases hy
       have offs := interval_offsets (idx := idx) (val := val) (pos := fun x s => idx x = some ((val s : Nat) : Int))
         (fun _ _ e => e) hl hh
       rw [observe_interval, offs]
@@ -553,9 +592,15 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
       · rcases List.mem_cons.1 hx with hx | hx
         · rw [hx]
           exact ⟨rfl, fun h => absurd (show true = false from h) (by decide)⟩
-        · obtain ⟨i, hi, hx⟩ := List.mem_flatMap.1 hx
-          have := List.mem_range'_1.1 hi
-          have inside : i < es.length := by omega
+        · obtain ⟨i, _, hx⟩ := List.mem_flatMap.1 hx
+          by_cases inside : i < es.length
+          case neg =>
+            have past : ¬ (0 ≤ Int.ofNat i ∧ (Int.ofNat i).toNat < (projectRange st es).partCount) := by
+              rw [projectRange_count]
+              exact fun h => inside h.2
+            rw [observe_slot idx _ [] [] t u _ hu, ite_eq_right past] at hx
+            rw [List.mem_singleton.1 hx]
+            exact ⟨rfl, fun h => absurd (show true = false from h) (by decide)⟩
           rw [each i inside] at hx
           rcases List.mem_cons.1 hx with hx | hx
           · rw [hx]
@@ -578,7 +623,7 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         obtain ⟨x, hx, clear, path⟩ :=
           whole_part (σ := σ) (idx := idx) [val l + i] u ((projectRange st es).at? [val l + i])
         refine ⟨x, List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨val l + i, List.mem_range'_1.2 (by omega), ?_⟩), clear, ?_⟩
-        · rw [each _ (by omega)]
+        · rw [each _ (List.getElem?_eq_some_iff.1 eq).1]
           exact List.mem_cons_of_mem _ hx
         · rw [placed path eq, below_nil]
 
@@ -628,7 +673,7 @@ theorem row_covers {d : FormalReads} {row : RowRegion} {eval : Term → Option I
     {x X : Sel} {ts : List (StepR T)} {e z : Place}
     (goes : Goes σ tc d (fun x => eval (.name x)) val ty u (row.region eval) ts) (whole : Whole val (row.region eval) ts)
     (hmode : heldRange h = d.mode.isSome) (sel : h.sel? = some x) (fits : FitsAlong tc val st (Shaped tc) x ts)
-    (stands : StandsFrom tc val st x ts X) (vs : VariantsHeld tc val st x ts) (he : e ∈ X.places)
+    (stands : SelectsNow tc val st x ts X) (vs : VariantsHeld tc val st x ts) (he : e ∈ X.places)
     (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true)
     (typed : ∀ y ∈ observePath σ (fun x => eval (.name x)) (row.region eval) [] ty (captureContents st h) (heldRange h),

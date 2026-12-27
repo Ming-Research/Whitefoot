@@ -34,12 +34,6 @@ section Lies
 
 variable (tc : TypeCells T) (val : Valuation) (st : Store)
 
-/-- What the steps select from `x` now, a range at their end cut at the present
-length (`Sel.rangeBelow`). -/
-def SelectsNow [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : Sel) : Prop :=
-  StandsFrom tc val st x ts y ∨ ∃ front t lo hi z, ts = front ++ [.range t lo hi] ∧ StandsFrom tc val st x front z ∧
-    z.rangeBelow tc st t (val lo) (val hi) = some y
-
 /-- The place is where a beginning of the path ends, for a part that is
 support, or lies at or below what the whole path selects now. -/
 def LiesOn [DecidableEq T] (x : Sel) (ts : List (StepR T)) (support : Bool) (z : Place) : Prop :=
