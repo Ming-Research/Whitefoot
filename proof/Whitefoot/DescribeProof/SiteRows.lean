@@ -17,9 +17,9 @@ member's call it makes the call or returns.
 It holds of every execution of a code whose sites are of calls alone
 (`SourceRows.of_calls`), whatever its bodies are. Of a code with any other site
 it holds because a row that begins a site realizes no node (`plainPoints`), so
-no site is launched at all (`SourceRows.of_real`). A member that is no call runs
-its rows in an activation of its own, and what is said of an arrival there is
-#2117's, as is the second ground once a body has a node for a site.
+no site is launched at all (`SourceRows.of_real`). Once a body has a node for a
+site (#2143) the second ground is gone: `MemberFrames.lean` says of every member
+what stands below it, and `EveryViewed` what is said of the arrivals there.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.

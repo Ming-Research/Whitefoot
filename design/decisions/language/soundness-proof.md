@@ -823,9 +823,10 @@ In the Lean machine and symbolic code, a test's edge into a block that runs no s
 - rejected: an agent proposed finding the edge again from the store before the row; the architect rejected it for the owner, because a scope's releases come between leaving a point and arriving at the next, so records would change at steps that do not arrive.
 
 ### decision lean-members-in-order-are-read-in-the-activation-that-reached-their-site
-Part L8 reads a call launched outside any overlap member as an arrival, at its statement, of the activation that reached the site; run in order, the next such call goes on from the state it left.
+Part L8 reads each member of a run of statements in the activation that reached the site: the member's own bindings stand for that activation's in the store, the references and the trace.
 - rejected: an agent proposed keeping the meaning of an arrival and giving each member a symbolic code and state of its own; the architect rejected it for the owner, because one statement would have two states to prove equal and keep equal.
 - rejected: an agent proposed proving a step-by-step correspondence with the program without sites and carrying its conclusions over; the architect rejected it for the owner, because numbering and inputs differ, every chapter's premises would be converted, and it is the most work.
+- rejected: an agent proposed looking each variable up in the activation that holds it, with no renaming; the architect rejected it for the owner, because a loop's binder and a body's locals would change place at each iteration, and the state chapter's definitions of a step need one place.
 
 ### decision lean-members-are-given-outer-references-by-value
 At an overlap site the Lean model reads the outer reference variables its members use one step before the launch and hands each member their values, overlapped or run in order.

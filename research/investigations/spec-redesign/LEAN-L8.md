@@ -3208,8 +3208,16 @@ entry runs the statement's own row (`SiteCode.member_row`). The steps that only
 a site makes are `SiteStepsTaken`, proved in `DescribeProof/SiteReturns.lean`
 (#2024). Of a loop whose back edge follows a site's last member, the proof
 takes `HeaderPartsFollow` (#2128, open), which is of the symbolic code alone.
-Any other member runs its own rows in its own activation, and how this part
-reads it is #2117's.
+
+Any other member runs the rows of its statements in an activation of its own.
+This part reads it as the source has it, under the names of the activation that
+reached the site (`Machine.asStatements`), and the pieces above are stated of
+the executions whose members are calls. The arrivals of the others are divided
+into the launch of a run (`RunLaunchesTaken`, proved in
+`DescribeProof/RunLaunches.lean` from `LaunchNamesKept`), the steps of a counted
+loop (`LoopStepsTaken`, #2142, open) and every other (`MemberInnerSteps`, #2141,
+open). [LEAN-L8/2117.md](LEAN-L8/2117.md) records the reading and what it rests
+on.
 
 Members run in order add one fact to what other sources leave alone: whose
 activations a strand's frames read. A strand runs its own origin and that of
@@ -3269,7 +3277,8 @@ symbolic code, and at every machine the row condition of `CallsTake` and
 iterations of a counted loop ([LEAN-L12/2108.md](LEAN-L12/2108.md)); no row of
 the construct table (`sourceRowWith`, `Rows.lean`) makes one. The symbolic code
 has the states of a loop run in order. What it says of an iteration that runs as
-a member, or of any member that is no call, is #2117's.
+a member, or of any member that is no call, is said of the machine as the
+source's statements have it ([LEAN-L8/2117.md](LEAN-L8/2117.md)).
 
 SAFE-2 does not speak of an execution that overlaps members, and nothing
 covers an overlapped member's arrival: it may come before an earlier member has
