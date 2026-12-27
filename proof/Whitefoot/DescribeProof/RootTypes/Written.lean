@@ -384,7 +384,7 @@ theorem measured_same {prm : RowParams} {src : Source} {p b : Tree} {how : Measu
   · next last step =>
     split at named
     · next u w two =>
-      cases named
+      have is : last = s := congrArg Prod.snd (Option.some.inj named)
       have words : ∀ k ∈ last.kids, ∃ t, k = .leaf t := fun k hk => by
         rw [two] at hk
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
@@ -408,7 +408,7 @@ theorem measured_same {prm : RowParams} {src : Source} {p b : Tree} {how : Measu
       rw [same]
       dsimp only
       rw [two]
-      exact ⟨_, rfl⟩
+      exact ⟨_, congrArg (fun s => some (_, s)) is⟩
     · cases named
   · cases named
 
