@@ -17,28 +17,23 @@ section Source
 
 variable {R : Reader} {src : SourceProgram}
 
-/-- A row that ends in no overlap site is that of the source's statement. -/
-theorem source_ran {p : SourcePt} (caller : p.caller = none) {act : ActId} {r : StrandReach} {s store : Store}
-    {events : List RowEvent} {ctl : Control SourcePt} (noSite : ∀ ms cells next, ctl ≠ .overlap ms cells next)
-    (ran : execRow r (Code.rowAt (R.code src) p act) s [] = .ok store events ctl) :
-    execRow r (sourceRowOf (R.params src) (R.source src) posInfo p act) s [] = .ok store events ctl := by
-  change execRow r ((R.code src).rowAt p act) s [] = _ at ran
-  cases site : (R.code src).siteAt p with
-  | none => exact (congrArg (fun row => execRow r row s []) (SiteCode.rowAt_base site act)).symm.trans ran
-  | some z =>
-    have row : (R.code src).rowAt p act = siteRow (R.params src) (R.source src) z act := by
-      simp only [SiteCode.rowAt, site, caller]
-      rfl
-    rw [row] at ran
-    suffices is : ∃ ms cells next, ctl = .overlap ms cells next by
-      obtain ⟨ms, cells, next, is⟩ := is
-      exact absurd is (noSite ms cells next)
-    unfold siteRow at ran
-    repeat' split at ran
-    all_goals
-      simp only [execRow] at ran
-      cases ran
-    exact ⟨_, _, _, rfl⟩
+/-- A site can read its members' inputs without launching them yet. At a
+join's phase, however, the row outside a member is always the source's. -/
+theorem source_at_join {c : SiteCode} {p : SourcePt} (caller : p.caller = none) (five : p.phase = 5)
+    (act : ActId) : Code.rowAt c p act = sourceRowOf c.base.params c.base.source posInfo p act := by
+  have site : c.siteAt p = none := by
+    unfold SiteCode.siteAt
+    rw [List.find?_eq_none]
+    intro z _
+    cases z.form with
+    | run => simp [caller, five]
+    | loop | certified => simp [caller]
+  show c.rowAt p act = _
+  simp only [SiteCode.rowAt, site, caller]
+  unfold SiteCode.plainRow
+  split
+  · rfl
+  · simp [five, runLeavePhase]
 
 /-- What a row says of a call that it makes in place, among the values the
 call's arguments have. -/
@@ -89,9 +84,11 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     obtain ⟨_, _, found, _, _, _, callers, frames⟩ := id row.ready
     cases found.symm.trans row.running
     exact never_overlaps h free made reach ⟨row.ready, row.running, frames, row.row⟩
-  have ran := source_ran caller noSite row.row
   refine ⟨fun five => ?_, ?_, ?_⟩
   · rw [SPt.of_plain caller] at five
+    have ran := row.row
+    rw [source_at_join caller five] at ran
+    unfold sourceRowOf at ran
     obtain ⟨dest, next, is⟩ := sourceRow_joins five ran
     exact noJoin dest next is
   · cases c <;> first
@@ -100,7 +97,8 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
       | exact absurd rfl (noSite _ _ _)
   · rintro entry passed dest next walk rfl
     obtain ⟨_, _, _, before, info, _, _, _, ⟨no, _⟩ | ⟨_, starts⟩⟩ :=
-      EntryCalls.row_begins h.accepts h.reads caller state ran
+      EntryCalls.row_begins h.accepts h.reads caller state
+        (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.row)
     · cases no
     · exact (startedCallsPrecede acceptedCodeFormed R src h.accepts h.reads h.laws).alone _ _ _ starts call
 
