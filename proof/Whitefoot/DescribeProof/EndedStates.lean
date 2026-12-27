@@ -31,6 +31,23 @@ open Others Began AtomicPoints FormsProof ObjectRoots
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
+/-- The place supplied for the new root of an atomic act is a whole
+store root (the last conjunct of `ActTaken` for that act). This holds at
+the first point of the block and throughout it, even if its reference
+binding has since changed. -/
+theorem atomic_whole {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+    {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {b : SPos} {t target : Tree} {x : String}
+    (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body b = some t)
+    (kind : t.stmt.prod = "atomic_stmt") (mem : (x, target) ∈ atomicTargets t.stmt)
+    (inside : AtomicInside.Inside b (f.point.pos, f.point.phase)) {p : Place}
+    (placed : (R.reading src m prior s f).place (rootOf b x) = some p) : p.path = [] := by
+  obtain ⟨o, place, _⟩ := placed_inside h covered free so ready found stands kind mem inside
+  have eq : p = ⟨.state o, []⟩ := Option.some.inj (placed.symm.trans place)
+  cases eq
+  rfl
+
 /-- Every machine reached that has not ended keeps the count of its handles. -/
 theorem counted {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
