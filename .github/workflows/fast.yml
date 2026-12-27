@@ -710,15 +710,17 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
 
       # `room` is set where the build is divided and there are machines for it.
-      # The fast workflow holds at most 72 jobs with the parts of a check, which
-      # leaves the rest of GitHub's 120 to a check before a merge and to others
-      # (research/investigations/test-economy/lean-split-fast.md).
+      # Count the proposed parts against 81 fast jobs, or 84 for the engine's
+      # kernel switch (#480). Other jobs can still start independently, so this
+      # cannot reserve runners for the formal checks.
+      # See research/investigations/test-economy/lean-split-fast.md.
       - name: Divide the build and look for room
         id: room
         if: ${{ steps.size.outputs.large == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ steps.start.outputs.key }}
+          REQUEST_WORK: ${{ inputs.work }}
         run: |
           divide() {
             rm -f "$RUNNER_TEMP/split"
@@ -728,7 +730,11 @@ jobs:
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
           if [ "$parts" != '[]' ]; then
             : > "$RUNNER_TEMP/machines"
-            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 72 30 6 3; then
+            limit=81
+            if [[ "${GITHUB_ACTOR:-}" == 'ming-research-app[bot]' && "${REQUEST_WORK:-}" == '480' ]]; then
+              limit=84
+            fi
+            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" "$limit" 30 6 3; then
               machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
               if [ "$machines" != 6 ]; then divide "$machines"; fi
               echo "room=true" >> "$GITHUB_OUTPUT"
