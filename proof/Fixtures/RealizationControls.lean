@@ -351,6 +351,23 @@ private def represented (pos : SPos) (j behind : Nat) (ending : Bool) (m : Machi
   anyWithin overlapCaseCode {} (represented [2] (1 + step) 2 ending) 20 (Machine.start overlapCaseCode) &&
     anyWithin overlapCaseCode {} (represented [3] (2 + step) 1 ending) 20 (Machine.start overlapCaseCode)
 
+/-- Put a waiting caller below the starter. The member's resume saves
+only the frames that the projection removed, leaving this caller on
+the stack exactly once. -/
+private def waitingCaller (pos : SPos) (m : Machine SourcePt) : Bool := Id.run do
+  let some st := m.strand? [] | return false
+  let f :: rest := st.frames | return false
+  if f.point.pos != pos || f.point.returnsMember || f.act == f.readAct then return false
+  let caller : Frame SourcePt := { point := Code.entry overlapCaseCode, act := ([], 7), origin := [] }
+  let below := rest ++ [caller]
+  let [g, h] := InOrder.stack layout (f :: below) | return false
+  let some (a, hidden) := InOrder.saved f below | return false
+  return a == f.act && h.act == caller.act && hidden.length == rest.length &&
+    hidden.map Frame.act == (InOrder.behind g.point).map Frame.act
+
+#guard anyWithin overlapCaseCode {} (waitingCaller [2]) 20 (Machine.start overlapCaseCode)
+#guard anyWithin overlapCaseCode {} (waitingCaller [3]) 20 (Machine.start overlapCaseCode)
+
 /-- The two-member launch needs four extra steps, a call none and
 each empty return one. The following statement resumes ordinary counting. -/
 private def countsAt (pos : SPos) (member ending : Bool) (extra : Nat) (m : Machine SourcePt) : Bool :=
