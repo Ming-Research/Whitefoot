@@ -151,7 +151,9 @@ def Reader.RunAtRow (R : Reader) (src : SourceProgram) (prior : List (Machine So
 /-- What one step of a strand is of the edges of its point, but for a call.
 
 - `goes`: a row at a point that makes no call, after which the strand goes on
-  in the same activation, took an edge to the point it goes on at. Of a row
+  in the same activation, took an edge to the point it goes on at. The
+  execution must still be live. The final return of the entry function
+  keeps its frame but has only an exit, covered by `ends`. Of a row
   that ends scopes or leaves releases, the arrivals agree with
   `Reader.leftView`, and of any other with the machine after the step.
 - `enters`: a strand that waits at the guard of an atomic statement and whose
@@ -163,8 +165,8 @@ def Reader.RunAtRow (R : Reader) (src : SourceProgram) (prior : List (Machine So
 structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
-    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
-      st1.goesOn = some g → g.act = f.act →
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.ended = none → NoneTaken m1 →
+      m1.strand? s = some st1 → st1.goesOn = some g → g.act = f.act →
       ∀ strand store events c, m.strand? s = some strand →
         execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
         match c with
@@ -282,8 +284,8 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = group →
     ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
-    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
-      st1.goesOn = some g → g.act = f.act →
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.ended = none → NoneTaken m1 →
+      m1.strand? s = some st1 → st1.goesOn = some g → g.act = f.act →
       ∀ strand store events c, m.strand? s = some strand →
         execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
         match c with

@@ -73,7 +73,7 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
     · rw [stops]
       exact does_outside fun owner => absurd owner normalExit_apart
   exact {
-    goes := fun described s f ready group _ m1 st1 g step _ found on _ strand store events c at_ row => by
+    goes := fun described s f ready group _ m1 st1 g step _ _ found on _ strand store events c at_ row => by
       obtain ⟨fn, s0, st0, inputs, h, does⟩ := takes described s f ready group strand at_
       obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ := does.1 _ _ _ row
       obtain ⟨caller, slots⟩ := plain_landed h premises.reads group edge_
