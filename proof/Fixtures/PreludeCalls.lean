@@ -228,7 +228,7 @@ private def throughRange : Option Bool := do
 
 #guard throughRange == some true
 
-/-- The draft case `share-pos-map-clear-ends-held-handles`, including the
+/-- The case `share-pos-map-clear-ends-held-handles`, including the
 array field of the shared state. In
 both calls the original handle is closed while the cleared map is still
 live. The control without clear relies on ordinary destruction instead. -/

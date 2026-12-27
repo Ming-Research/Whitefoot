@@ -4,7 +4,7 @@ import Fixtures.AtomicArrivals
 # More runs in which references are bound, copied and ended
 
 Programs beside those of `SelectedReferences.lean` and `AtomicArrivals.lean`,
-judged by what the draft says of them.
+judged by what the specification says of them.
 
 - A reference into an atomic statement's state ends as the statement completes,
   its state being a root that leaves scope when the block ends by any edge

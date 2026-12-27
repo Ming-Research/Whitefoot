@@ -7,7 +7,7 @@ import Fixtures.DeclaredPlaces
 A loop's header is formed only where a further iteration reads the same roots
 as the entry did, and a body has to list what an invariant reads at a position
 `InvariantReadsListed` allows. Both conditions could be so strict that a program
-the draft accepts does not meet them, and the theorems about it would then say
+the specification accepts does not meet them, and the theorems about it would then say
 nothing. These programs leave blocks and loops in the ways GRAM-13 gives:
 `continue` and `break` of an outer loop, a block a call ends, an arm with
 binders, loops in loops and a loop that binds a reference again.

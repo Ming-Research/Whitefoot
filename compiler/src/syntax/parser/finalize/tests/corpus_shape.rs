@@ -84,7 +84,7 @@ fn forbidden_forms(source: &[u8]) -> Option<Forbidden> {
         return None;
     };
     let TerminalOutcome::Complete(classified) =
-        classify_terminals(&lexed, lexed.source_bundle().rule_set().grammar_hash(), limits.terminals)
+        classify_terminals(&lexed, crate::ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
     else {
         return None;
     };

@@ -3,7 +3,7 @@ import Whitefoot.TypeProof.Domains
 /-!
 # The statements of part L3
 
-The consequences chapter 6 of the draft states, and the agreement of each
+The consequences chapter 6 of the specification states, and the agreement of each
 computed property with its definition, each written as a closed `Prop`. Both
 bundle and multi-module inventories have fixed prelude and host declarations.
 `lake exe theorems` says which are proved.

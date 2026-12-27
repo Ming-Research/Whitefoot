@@ -94,10 +94,9 @@ impl<'a> Groups<'a> {
         let Some(permissions) = self.permissions else {
             return Vec::new();
         };
-        // The block and value of each recorded call, a guard function's call
-        // by the conditional call it stands for, found by the call
-        // instruction's source: an index for this one selection, since the
-        // active checker names a permission's sites by their source paths.
+        // The block and value of each recorded call, a guard function's call by the conditional
+        // call it stands for, found by the call instruction's source: an index for this one
+        // selection, since the checker names a permission's sites by their source paths.
         let call_results = function
             .sourced_calls()
             .into_iter()
