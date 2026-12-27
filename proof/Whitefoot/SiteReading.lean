@@ -572,8 +572,10 @@ def projectArgument (q : SitePlace) (steps : List CellStep) : SitePlace :=
     | .length => .measure Layout.len
     | .at n => .index arrayCell (.at (q.offsets.length + literals.idxOf n))
     | .any => .index arrayCell (.at (q.offsets.length + literals.length + i))
-  { q with place := ⟨q.place.root, q.place.steps ++ path⟩,
-    offsets := q.offsets ++ literals.map SiteOffset.lit, argument := some (q.place, q.offsets) }
+  { q with
+    place := ⟨q.place.root, q.place.steps ++ path⟩
+    offsets := q.offsets ++ literals.map SiteOffset.lit
+    argument := some (q.place, q.offsets) }
 
 /-- Mark the write with the part of the parameter it accumulates [PAR-4].
 When the argument is itself the cell the call needs no projection. -/
