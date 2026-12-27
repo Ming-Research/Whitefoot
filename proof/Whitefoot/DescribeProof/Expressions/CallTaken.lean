@@ -261,14 +261,18 @@ end Known
 
 theorem stores_same (t : Store) (events : List RowEvent) (c : Control SourcePt) :
     ArgumentStoresAgree t t events c := by
-  cases c <;> first | rfl | exact fun _ _ => rfl
+  cases c <;> first
+    | rfl
+    | exact fun _ _ => rfl
+    | exact ⟨fun _ _ => rfl, rfl, fun _ _ => rfl⟩
 
 /-- Reading an update's old value leaves it in the symbolic store, while
 a move empties the row's destination. -/
 theorem agrees_of_take {q : Place} {t store : Store} (same : SameOff q t store) {events : List RowEvent}
     {entry resume : SourcePt} {args : List (String × Held)} :
     ArgumentStoresAgree t store events (.call entry args [q] resume) :=
-  fun z off => same.holds z (off q List.mem_cons_self same.empty)
+  ⟨fun z off => same.holds z (off q List.mem_cons_self same.empty), same.acts,
+    fun z off => same.shape z (off q List.mem_cons_self same.empty)⟩
 
 /-- How a row that evaluates the arguments `as` first ends: each had a value, the
 acts before the call are taken to an arrival with a store agreeing where required, and

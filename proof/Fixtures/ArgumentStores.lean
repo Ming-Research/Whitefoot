@@ -32,7 +32,7 @@ example : ∀ q : Place, (∀ e ∈ RowEvent.accesses [], e.kind = .write → e.
 
 private theorem rejected : ¬ ArgumentStoresAgree changed full [] borrowed := by
   intro agrees
-  have eq := agrees x (by
+  have eq := agrees.1 x (by
     intro d mem empty
     obtain rfl := List.mem_singleton.mp mem
     cases empty)

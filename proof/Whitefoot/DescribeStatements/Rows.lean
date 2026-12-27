@@ -27,13 +27,18 @@ def Control.evaluatesArguments : Control SourcePt → Bool
   | _ => true
 
 /-- A start finishes in the argument store. A call into a body can take
-its destination [OP-12]. A declared operation can be followed by further
+its destination [OP-12], preserving the shape above it and the active
+activations. A declared operation can be followed by further
 evaluation in this row, including consumptions [EXEC-3]. -/
 def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
   match c with
   | .start .. => t = store
-  | .call _ _ dests _ => ∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.overlaps q = false) →
-      t.get? q = store.get? q
+  | .call _ _ dests _ =>
+      (∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.overlaps q = false) →
+        t.get? q = store.get? q) ∧
+      t.acts = store.acts ∧
+      ∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.covers q ≠ true) →
+        (t.get? q).map Held.shape = (store.get? q).map Held.shape
   | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.writes = true → x.place.overlaps q = false) →
       t.get? q = store.get? q
 

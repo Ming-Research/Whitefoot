@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Expressions.TakenApart
+import Whitefoot.OwnProofs.CopiedTarget
 import Whitefoot.OwnProofs.CutRowEvents
 import Whitefoot.OwnProofs.ExitBinderSet
 
@@ -234,6 +235,8 @@ off it and includes every place still present in `u`, even an empty one. -/
 structure SameOff (q : Place) (t u : Store) : Prop where
   empty : u.get? q = none
   holds : ∀ z, q.overlaps z = false → t.get? z = u.get? z
+  acts : t.acts = u.acts
+  shape : ∀ z, q.covers z ≠ true → (t.get? z).map Held.shape = (u.get? z).map Held.shape
   places : ∀ z, u.placeExists z = true → t.placeExists z = true
 
 /-- What a store holds above a part taken, before and after. -/
@@ -290,6 +293,11 @@ theorem SameOff.put {q p : Place} {s t s' t' : Store} (same : SameOff q s t) (ap
     (hs : s.put p none = some s') (ht : t.put p none = some t') : SameOff q s' t' where
   empty := (StateProof.get?_put_apart ht ((StateProof.overlaps_comm p q).trans apart)).trans same.empty
   holds := fun z off => put_same hs ht (same.holds z off)
+  acts := (PlaceFrame.put_acts hs).trans (same.acts.trans (PlaceFrame.put_acts ht).symm)
+  shape := fun z off => by
+    by_cases below : p.covers z = true
+    · rw [RowOwners.emptied hs below, RowOwners.emptied ht below]
+    · rw [PlaceFrame.put_held hs below, PlaceFrame.put_held ht below, same.shape z off]
   places := fun z there => by
     rw [PlaceFrame.put_exists_of_not_above hs (not_above_consumed ht there)]
     exact same.places z (before_consume ht there)
@@ -298,6 +306,8 @@ theorem SameOff.put {q p : Place} {s t s' t' : Store} (same : SameOff q s t) (ap
 theorem SameOff.of_put {q : Place} {s s' : Store} (h : s.put q none = some s') : SameOff q s s' where
   empty := StateProof.get?_put_self h
   holds := fun _ apart => (StateProof.get?_put_apart h apart).symm
+  acts := (PlaceFrame.put_acts h).symm
+  shape := fun _ off => (PlaceFrame.put_held h off).symm
   places := fun _ => before_consume h
 
 /-- An access a row makes from one of the stores, apart from `q`, is defined in
