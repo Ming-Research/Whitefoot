@@ -33,7 +33,8 @@ private theorem after_walk {r : StrandReach} {initial mid : Store} {own : List R
   simp only [List.nil_append, execRow] at part
   have held := (FrameStep.execRow_frame _ _ _ _ _ _ part bound).1
   rw [walk k [], List.nil_append] at ran
-  by_contra changed
+  apply Classical.byContradiction
+  intro changed
   obtain ⟨x, _, mem, writes, hits⟩ := (FrameStep.execRow_frame _ _ _ _ _ _ ran held).2.2 q (Ne.symm changed)
   have no := apart x (List.mem_filterMap.2 ⟨_, mem, rfl⟩) writes
   rw [hits] at no
@@ -65,7 +66,7 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
   have ends := CallShape.operation_end at_.one call kids resolved ended
   have first := CallShape.first_expression at_.one call (by
     intro kind
-    simp [stmtRow, Formed.early0, kind, execRow] at ended)
+    simp [stmtRow, leavePhase, kind, execRow] at ended)
   obtain ⟨_, _, operands, _⟩ := H.base.reads.rows.inPlace fn at_.mem f.point pi.stmt rd.names pi.fuel e dc ck
     stmt first declared runs kids
   have shape := CallShape.stmtRow_operates (mk := fun q _ => q) (info := posInfo)

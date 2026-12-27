@@ -131,7 +131,7 @@ private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
     refine ⟨live, { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers },
       ?_, going, pending, mode, callers, rfl⟩
     rw [eq, ExitOthers.commit_strand?]
-    refine FrameStep.strand?_setStrand_self _ (y := strand) (ExitOthers.strand_id row.running) ?_
+    refine FrameStep.strand?_setStrand_self _ (y := strand) (ExitOthers.strand_id (st := strand) row.running) ?_
     unfold Machine.strand?
     rw [Machine.afterRow_strands]
     exact row.running

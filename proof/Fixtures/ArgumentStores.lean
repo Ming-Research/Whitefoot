@@ -81,7 +81,7 @@ example (dest : Option Place) :
 example : ArgumentStoresAgree full (full.setRoot x.root none) (took x) (.goto resume) := by
   intro q apart
   have put : full.put x none = some (full.setRoot x.root none) := rfl
-  exact StateProof.get?_put_apart put (apart { kind := .consume, place := x, updateTarget := true }
-    List.mem_cons_self rfl)
+  exact (StateProof.get?_put_apart put (apart { kind := .consume, place := x, updateTarget := true }
+    List.mem_cons_self rfl)).symm
 
 end ArgumentStores
