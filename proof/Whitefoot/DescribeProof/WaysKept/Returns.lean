@@ -1,7 +1,10 @@
 import Whitefoot.DescribeProof.WaysKept.Callers
+import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.WaysKept.Operands
 import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.ClauseReads.Joined
+import Whitefoot.DescribeProof.ClauseReads.Return
+import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.StateRowsProof
 
@@ -176,6 +179,58 @@ theorem body_tags (h : DescribePremises w permits src env start received)
       rw [owned_below (written x hx) cover]
     exact here.trans ((head_tag ended).trans (head_tag (heads z at_ d above)).symm)
   · exact tag_unwritten returned fun x hx => Bool.eq_false_iff.2 fun cover => over ⟨x, hx, cover⟩
+
+/-- Either the call keeps every target and typed referent, or a body ran
+between the two arrivals. In both cases all tags strictly above places of
+the caller's still valid reference are unchanged. The body case retains
+the row and the return in the same execution prefix. -/
+theorem return_cases (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
+    {inputs args : SValuation → Prop} (ended : R.CallEnded src s act ms p q a a1 args a2)
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
+    (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
+    (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
+    (valid2 : (R.setting src).refValid a2.history (.binding act root) = true) :
+    (∀ z ∈ heldPlaces held, ∀ d : Place, d.covers z = true → d ≠ z → tagAt a2.store d = tagAt a1.store d) ∧
+    (((∀ t ty, targetAt (R.setting src) (st.applyAll before) v a1.store t held ty = true →
+          targetAt (R.setting src) (st.applyAll before) v a2.store t held ty = true) ∧
+      (∀ ty, ReferentThere (R.setting src) a1.store ty held → ReferentThere (R.setting src) a2.store ty held)) ∨
+      ∃ prior made earlier g strand store events entry passed dests resume top rs atEnd,
+        prior <:+ ms ∧ CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) ∧
+        SPt.of g.point = p ∧ a = R.reading src made earlier s g ∧
+        CalleeEnds R src prior s act earlier top rs atEnd ∧ R.CallLeaves src atEnd atEnd p q a1 args a2) := by
+  obtain ⟨prior, made, earlier, g, strand, store, events, c, atEnd, sub, row, rfl, rfl,
+    passedArgs, ends, leaves, given⟩ := ended
+  have know := FormalsApart.runsKnown covered formed h
+  cases ends with
+  | body entry passed dests resume top rs ends _ =>
+    have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+    rw [← Others.read_ready h free reach row.ready, row.own] at ends
+    obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
+    refine ⟨fun z hz d above ne => ?_, .inr ⟨prior, made, earlier, g, strand, store, events, entry, passed, dests,
+      resume, top, rs, atEnd, sub, row, rfl, rfl, ends, leaves⟩⟩
+    exact body_tags h free ex sub row ends (a := R.reading src made earlier s g) rfl taken
+      (wellFormed_iff.1 (know.states _ _ state)) acts
+      (call_operands h.reads into) admits covers returned leaves.1 (leaves.2 _ _ _ _ into state v admits covers)
+      mem place holds valid1 valid2 hz above ne
+  | joined =>
+    obtain ⟨targets, typed, tags⟩ := joined_keeps (held := held) h.reads into row returned
+    exact ⟨fun _ _ d _ _ => tags d, .inl ⟨targets, typed⟩⟩
+  | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
+    have call := ClauseReads.continuation_formed know.formed into state
+    have argsAt := given _ _ _ _ into state v admits covers
+    obtain ⟨targets, typed, tags⟩ :=
+      inPlace_keeps (held := held) (Bool.and_eq_true_iff.1 call).1 argsAt owned returned
+    exact ⟨fun _ _ d _ _ => tags d, .inl ⟨targets, typed⟩⟩
 
 end Body
 
