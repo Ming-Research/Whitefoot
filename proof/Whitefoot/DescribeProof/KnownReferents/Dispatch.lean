@@ -97,33 +97,37 @@ theorem matched_ok (I : Inputs F rd A) (input : Dispatch F rd A e) {refOf : σ.T
     simp only [place]
     refine Formed.gives_bind ((evaluations I fuel).place _ _ path) fun ⟨_, at_⟩ out => ?_
     dsimp only
+    cases hx : at_.through.or (if byRef then some v else none) with
+    | none =>
+      cases at_.root with
+      | none => exact Formed.gives_none
+      | some _ => exact Formed.gives_some ⟨.nil, .nil, fun _ h => by cases h⟩
+    | some y =>
+      cases root : at_.root with
+      | none => exact Formed.gives_some ⟨.nil, .nil, fun _ _ _ h => by cases h⟩
+      | some r =>
+        refine Formed.gives_some ⟨.nil, .nil, fun _ _ r' hr => ?_⟩
+        have found : at_.root = some r' := root.trans hr
+        cases h : at_.through with
+        | some z => exact out.2.through z h _ found
+        | none =>
+          cases on : byRef with
+          | true => exact out.2.root (strict on) _ found
+          | false => rw [h, on] at hx; cases hx
+  split
+  · next w p hk => exact good p false (I.move _ _ _ (input.read.atom hk) rfl) (fun _ => rfl)
+  · next p hk =>
     split
-    · exact Formed.gives_some ⟨.nil, .nil, fun _ h => by cases h⟩
-    · next root ref rootEq refEq =>
-      refine Formed.gives_some ⟨.nil, .nil, fun _ _ r hr => ?_⟩
-      have found := rootEq.trans hr
-      cases h : at_.through with
-      | some y => exact out.2.through y h r found
+    · cases through : scrutineeThrough? e with
+      | some t =>
+        rw [dispatchedExpr, through] at hk
+        have hk : [Tree.node "atom" [t]] = [.node "atom" [p]] := hk
+        cases hk
+        exact good _ false (input.through _ through) (fun _ => rfl)
       | none =>
-        cases on : byRef with
-        | true => exact out.2.root (strict on) r found
-        | false => rw [h, on] at refEq; cases refEq
-    · exact Formed.gives_none
-  cases through : scrutineeThrough? e with
-  | some p =>
-    rw [dispatchedExpr, through]
-    change Gives (if (p.prod == "place") = true then place p else some (.value tmp v)) (MatchOK F)
-    split
-    · exact good p false (input.through p through) (fun _ => rfl)
+        have off : byRef = false := by simp [byRef, through]
+        exact good p true (I.read _ _ (input.read.atom hk) rfl) (fun on => absurd (off.symm.trans on) (by decide))
     · exact Formed.gives_some held
-  | none =>
-    have off : byRef = false := by simp [byRef, through]
-    split
-    · next w p hk => exact good p false (I.move _ _ _ (input.read.atom hk) rfl) (fun _ => rfl)
-    · next p hk =>
-      split
-      · exact good p true (I.read _ _ (input.read.atom hk) rfl) (fun on => absurd (off.symm.trans on) (by decide))
-      · exact Formed.gives_some held
-    · exact Formed.gives_some held
+  · exact Formed.gives_some held
 
 end Kernel.DescribeProof.KnownReferents

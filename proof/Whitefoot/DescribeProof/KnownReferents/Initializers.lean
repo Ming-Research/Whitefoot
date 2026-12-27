@@ -37,7 +37,8 @@ theorem fixed_direct (d : Direct prm sp src f q s0 s rd) {p : Tree}
     have kind := found_prod right
     obtain ⟨ks, rfl⟩ := RootTypes.node_of kind (by decide)
     have found : ks.find? (·.prod == "expr") = some e := expr
-    simp [rowExprs, Tree.prod, Tree.kids, letRights, found]
+    simp [rowExprs, Tree.prod, Tree.kids, letRights]
+    exact found
   cases RootTypes.let_one is mem row
   unfold operandsOf at operand
   rw [atom] at operand
