@@ -345,6 +345,19 @@ theorem plain_withPlace (hs : ScopePlain scope) {n : Tree} {k : Place → Row P}
     RowPlain (withPlace prm src act scope fuel n k) :=
   (plain_operands prm src act hs fuel).2.1 n k hk
 
+private theorem plain_withHandles (hs : ScopePlain scope) {ps : List Tree} {k : List ObjId → Row P}
+    (hk : ∀ os, RowPlain (k os)) : RowPlain (withHandles prm src act scope fuel ps k) := by
+  induction ps generalizing k with
+  | nil =>
+    rw [withHandles]
+    exact hk []
+  | cons p ps ih =>
+    rw [withHandles]
+    refine plain_withPlace hs fun q hq => .read hq fun h _ => ?_
+    split
+    · exact ih fun os => hk (_ :: os)
+    · exact .outside _
+
 theorem plain_withAtoms (hs : ScopePlain scope) {ns : List Tree} {k : List Held → Row P}
     (hk : ∀ vs : List Held, (∀ v ∈ vs, v.Plain) → RowPlain (k vs)) :
     RowPlain (withAtoms prm src act scope fuel ns k) := by
@@ -841,8 +854,15 @@ private theorem filteredOf {n k : Tree} {q : Tree → Bool} {r : List Tree} (e :
 
 private theorem valueOf {s v : Tree} (e : valueForm? s = some v) (h : s.Clean) : v.Clean := value h e
 
-private theorem targetOf {s t : Tree} {x : String} {r : List (String × Tree)} (e : atomicTargets s = (x, t) :: r)
-    (h : s.Clean) : PlainName x := target h e
+/-- What an atomic statement writes: a reference to a state in each of its
+bindings. -/
+private theorem stateWrites {s : Tree} (h : s.Clean) {act : ActId} {pos : SPos} {os : List ObjId} :
+    ∀ w ∈ ((atomicTargets s).zip os).map fun t =>
+        (Place.binding act (binderName t.1.1 pos), Held.ref ⟨.state t.2, []⟩),
+      w.1.outsideCopies = true ∧ w.2.Plain := by
+  intro w hw
+  obtain ⟨⟨t, o⟩, ht, rfl⟩ := List.mem_map.mp hw
+  exact ⟨binding_plain (binder_plain (SourceNames.atomicTargets h t (List.of_mem_zip ht).1) _), ref_plain rfl⟩
 
 private theorem spawnedOf {s : Tree} {x : String} {ck : List Tree} (e : spawnBinding? s = some (x, ck))
     (h : s.Clean) : PlainName x := spawned h e
@@ -871,8 +891,7 @@ local macro "name_plain" : tactic => `(tactic|
     | (lightly first
         | exact letName (by assumption)
         | exact SourceNames.binder (by assumption) _
-        | exact enclosingInit_plain (by assumption) (by assumption)
-        | exact targetOf (by assumption) (by assumption))
+        | exact enclosingInit_plain (by assumption) (by assumption))
     | (rename_i h
        repeat' split at h
        all_goals first
@@ -987,6 +1006,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
            | with_reducible exact keptWrites (consValues (by value_plain) noValues)
            | exact armWrites hc rfl (through := none) destNone
            | exact armWrites hc rfl (through := some _) (destSome (by lightly assumption))
+           | exact stateWrites hc
            | exact partWrites hc
            | exact packedWrites (listDests hc))
     | (with_reducible refine .write ?_ ?_ ?_
@@ -1009,6 +1029,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
     | (with_reducible refine plain_withArgs hs ?_ ?_
        · exact spawn fns (by lightly assumption) (by tree_clean)
        intro _ _)
+    | (with_reducible refine plain_withHandles hs ?_; intro _)
     | (with_reducible refine plain_withPlace hs ?_; intro _ _)
     | (with_reducible refine plain_withAtom hs ?_; intro _ _)
     | (with_reducible refine plain_withExpr hs ?_; intro _ _)

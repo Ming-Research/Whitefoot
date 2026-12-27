@@ -86,7 +86,11 @@ def test : Test → Test
   | .outside why => .outside why
 
 def atomic (h : Atomic) : Atomic :=
-  { readOnly := h.readOnly, words := h.words.map (w.place own), test := fun vs => w.test own (h.test vs) }
+  { h with words := h.words.map (w.place own), test := fun vs => w.test own (h.test vs) }
+
+/-- Relocating the guard keeps all objects whose handles the row read. -/
+theorem atomic_held (h : Atomic) (target : ObjId) :
+    (w.atomic own h).held target = h.held target := rfl
 
 /-- A control of a row of the member. The entry of a callee is no point of the
 member: the callee runs as any call does. -/

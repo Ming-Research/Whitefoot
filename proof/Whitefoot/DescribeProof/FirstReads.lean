@@ -440,6 +440,16 @@ private theorem begins_place (hs : ScopeAt N act scope) {n : Tree} {k : Place �
     (hk : ∀ q : Place, N q.root → Begins N (k q)) : Begins N (withPlace prm src act scope fuel n k) :=
   (begins_operands prm src act hs fuel).2.1 n k hk
 
+private theorem begins_handles (hs : ScopeAt N act scope) {ps : List Tree} {k : List ObjId → Row P}
+    (hk : ∀ os, Begins N (k os)) : Begins N (withHandles prm src act scope fuel ps k) := by
+  cases ps with
+  | nil =>
+    rw [withHandles]
+    exact hk []
+  | cons p ps =>
+    rw [withHandles]
+    exact begins_place hs fun _ hq => begins_read hq
+
 private theorem begins_args (hs : ScopeAt N act scope) {as : List (String × Tree)}
     {k : List (String × Held) → Row P} (hk : ∀ args, Begins N (k args)) :
     Begins N (withArgs prm src act scope fuel as k) := begins_atoms hs fun _ => hk _
@@ -659,6 +669,7 @@ private theorem stmt_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine 
     | (with_reducible refine begins_atom hs ?_; intro _ _)
     | (with_reducible refine begins_expr hs ?_; intro _)
     | (with_reducible refine begins_exprs hs ?_; intro _)
+    | (with_reducible refine begins_handles hs ?_; intro _)
     | dsimp only
     | split
 

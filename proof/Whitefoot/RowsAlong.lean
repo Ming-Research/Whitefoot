@@ -269,6 +269,24 @@ theorem atoms_along (ns : List Tree) {k l : List Held → Row P}
     simp only [withAtoms]
     exact (operands_along names prm src scope fuel).1 _ _ _ fun h => ih fun hs => hk (h :: hs)
 
+/-- Changing binding names leaves each handle's object unchanged, in order. -/
+theorem handles_along (ps : List Tree) {k l : List ObjId → Row P}
+    (hk : ∀ os, Along f C (k os) (l os)) :
+    Along f C (withHandles prm src act scope fuel ps k) (withHandles prm src act' scope fuel ps l) := by
+  induction ps generalizing k l with
+  | nil => exact hk []
+  | cons p ps ih =>
+    simp only [withHandles]
+    refine (operands_along names prm src scope fuel).2.1 _ _ _ fun q => .read q fun h _ => ?_
+    cases h with
+    | ref _ _ => exact .outside _
+    | range _ _ _ => exact .outside _
+    | owned v =>
+      simp only [Held.renamed]
+      split
+      · exact ih fun os => hk (_ :: os)
+      · exact .outside _
+
 omit names in
 /-- Named arguments under their other names. -/
 theorem zip_renamed (xs : List String) (hs : List Held) :
@@ -426,6 +444,7 @@ inductive TestAlong (f : Root → Root) : Test → Test → Prop
 
 /-- An atomic statement's header, its places under their other names. -/
 structure HeaderAlong (f : Root → Root) (h h' : Atomic) : Prop where
+  beside : h'.beside = h.beside
   readOnly : h'.readOnly = h.readOnly
   words : h'.words = h.words.map (Place.renamed f)
   test : ∀ seen, TestAlong f (h.test seen) (h'.test (seen.map (Held.renamed f)))
@@ -652,8 +671,10 @@ theorem ownedAll_args (args : List (String × Held)) :
   rfl
 
 theorem header_along {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n) (prm : RowParams)
-    (src : Source) (pt : SourcePt) (pi : PosInfo) (x : String) (readOnly : Bool) :
-    HeaderAlong f (atomicHeader prm src pt act pi x readOnly) (atomicHeader prm src pt act' pi x readOnly) where
+    (src : Source) (pt : SourcePt) (pi : PosInfo) (readOnly : Bool) (beside : List ObjId) :
+    HeaderAlong f { atomicHeader prm src pt act pi readOnly with beside }
+      { atomicHeader prm src pt act' pi readOnly with beside } where
+  beside := rfl
   readOnly := rfl
   words := rfl
   test _ := by
@@ -852,13 +873,13 @@ private theorem releases_isEmpty (rel : List (Place × (Owned → List ObjId))) 
     (releasesRenamed f rel).isEmpty = rel.isEmpty := by
   cases rel <;> rfl
 
-private theorem write_state (map : RootMap f) (p : Place) (o : ObjId) {n n' : Row P} (h : Along f C n n') :
-    Along f C (.write p (.ref ⟨.state o, []⟩) n) (.write (p.renamed f) (.ref ⟨.state o, []⟩) n') := by
-  have at_ : (Held.ref ⟨.state o, []⟩).renamed f = .ref ⟨.state o, []⟩ := by
-    simp only [Held.renamed, Place.renamed, map.state, List.map_nil]
-  have w := RowAlong.write (D := fun _ _ => False) p (.ref ⟨.state o, []⟩) (ok := fun _ => True) trivial h
-  rw [at_] at w
-  exact w
+private theorem write_states (map : RootMap f) (ts : List ((String × Tree) × ObjId)) (pos : SPos)
+    (a : ActId) {n n' : Row P} (h : Along f C n n') :
+    Along f C
+      (writeAll (ts.map fun t => (Place.binding a (binderName t.1.1 pos), .ref ⟨.state t.2, []⟩)) n)
+      (writeAll (ts.map fun t => ((Place.binding a (binderName t.1.1 pos)).renamed f, .ref ⟨.state t.2, []⟩)) n') := by
+  refine writeAll_along ?_ h
+  simp only [List.map_map, Function.comp_def, Held.renamed, Place.renamed, map.state, List.map_nil]
 
 /-- Close that a list of a statement's row is that of the other activation's
 row under its places' other names. -/
@@ -916,9 +937,9 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | with_reducible exact tail_along names rd _ _ _
     | with_reducible exact apply_along _ _ _ _
     | (with_reducible refine propagate_along _ ?_ ?_ _ <;> intro _)
+    | with_reducible refine write_states map _ _ _ ?_
     | (with_reducible refine writeAll_along ?_ ?_
        · listed)
-    | with_reducible refine write_state map _ _ ?_
     | with_reducible refine .write _ _ trivial ?_
     | with_reducible refine write_owned _ _ ?_
     | with_reducible refine write_ref _ _ _ ?_
@@ -930,6 +951,7 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | with_reducible refine takeOne_along _ _ fun h => ?_
     | with_reducible refine take_along _ fun h => ?_
     | with_reducible refine .read _ fun h _ => ?_
+    | with_reducible refine handles_along names _ fun os => ?_
     | with_reducible refine args_along names _ fun args => ?_
     | with_reducible refine (operands_along names _ _ _ _).2.1 _ _ _ fun q => ?_
     | with_reducible refine (operands_along names _ _ _ _).1 _ _ _ fun h => ?_

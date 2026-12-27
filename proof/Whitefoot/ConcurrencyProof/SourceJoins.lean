@@ -895,9 +895,12 @@ theorem kept {c : Started SiteCode} (accepts : sourceRejections c.code.base.para
 /-- A point's phase fits the statement its row carries out, so a join point's
 row finds the start it joins; and acceptance leaves no start of a host
 function, which takes a reference where it waits, and no self-tail call inside
-an atomic block [WAIT-3, SHARE-2]. -/
+an atomic block; and where the rows read which states settle once as the
+judgment does, no atomic statement on two that may change more than once
+[WAIT-3, SHARE-2]. -/
 theorem rows_stand (accepts : sourceRejections c.base.params c.base.source ty = [])
-    (texts : ReaderTexts c.base.params c.base.source) (steady : Steady c.base.source pt) {f : SourceFn}
+    (texts : ReaderTexts c.base.params c.base.source)
+    (once : ty.SettlesAsRows c.base.params c.base.source) (steady : Steady c.base.source pt) {f : SourceFn}
     {pi : PosInfo} {s : Tree} (fn : c.base.source.fn? pt.fn = some f) (info : posInfo f pt.pos = some pi)
     (rows : s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) :
     RowStands c.base.params c.base.source f pt s := by
@@ -911,7 +914,7 @@ theorem rows_stand (accepts : sourceRejections c.base.params c.base.source ty = 
     exact rows
   have hf : f ∈ c.base.source.fns := List.mem_of_find?_eq_some fn
   have name : f.name = pt.fn := by simpa using List.find?_some fn
-  refine ⟨fun h => ?_, fits.whole, ?_, ?_⟩
+  refine ⟨fun h => ?_, fits.whole, ?_, ?_, ?_⟩
   · obtain ⟨t', ⟨x, ck⟩, there, start⟩ := fits.joins h
     rw [at'] at there
     cases there
@@ -939,16 +942,23 @@ theorem rows_stand (accepts : sourceRejections c.base.params c.base.source ty = 
   · intro prod e as one tail around
     rw [SourceTails.tail_outside accepts (fn_self fn) at' carried prod one tail] at around
     cases around
+  · intro kind ph
+    rcases rows with rfl | ⟨m, moves, rfl⟩
+    · have one := SourceTails.changing_one accepts hf at' (by rw [← stmt]; exact kind)
+      rw [name, ← stmt] at one
+      exact SourceTails.objects_one once one
+    · exact absurd kind (partMove_not_atomic moves)
 
 /-- The statement a point of an execution stands at, outside any member or in
 one it has not left, stands as an accepted source's does. -/
 theorem good_stands (accepts : sourceRejections c.base.params c.base.source ty = [])
-    (texts : ReaderTexts c.base.params c.base.source) (good : c.Good pt)
+    (texts : ReaderTexts c.base.params c.base.source)
+    (once : ty.SettlesAsRows c.base.params c.base.source) (good : c.Good pt)
     (here : pt.caller = none ∨ (∃ w, pt.caller = some (.member w)) ∧ pt.phase ≠ memberReturnPhase) (f : SourceFn)
     (pi : PosInfo) (s : Tree) (fn : c.base.source.fn? pt.fn = some f) (info : posInfo f pt.pos = some pi)
     (rows : s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) :
     RowStands c.base.params c.base.source f { pt with caller := none } s := by
-  refine rows_stand (pt := { pt with caller := none }) accepts texts ?_ fn info rows
+  refine rows_stand (pt := { pt with caller := none }) accepts texts once ?_ fn info rows
   rcases here with plain | ⟨⟨w, role⟩, on⟩
   · rw [plain_self plain]
     exact good_steady good plain
@@ -964,10 +974,11 @@ variable {c : Started SiteCode}
 
 theorem siteCode_rowsSettle (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
     (formed : SitesFormed c.code) (follow : SitesFollow c.code)
-    (texts : ReaderTexts c.code.base.params c.code.base.source) :
+    (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source) :
     RowsSettle c c.code.Good :=
   ⟨(entry_kept (c := c.code)).1, fun _ act good => settles_onto
-    (SiteCode.rowAt_ends (c := c.code) formed texts good.placed (good_stands (c := c.code) accepts texts good) act)
+    (SiteCode.rowAt_ends (c := c.code) formed texts good.placed (good_stands (c := c.code) accepts texts once good) act)
     ((rowAt_onward (c := c.code) accepts formed follow texts good).mono fun _ h => h.2)⟩
 
 variable {env : Env} {m : Machine SourcePt} {s : StrandId} {why : String}
@@ -978,17 +989,19 @@ no member that waits. -/
 theorem siteCode_stops (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
     (formed : SitesFormed c.code) (follow : SitesFollow c.code)
     (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
     (reach : Reaches c env (Machine.start c) m) (free : ¬ MemberWaits c m s)
     (h : stepStrand c env m s = .stop (.stuck why)) : Fine why :=
-  SourceStops.fine (siteCode_rowsSettle accepts formed follow texts) reach free h
+  SourceStops.fine (siteCode_rowsSettle accepts formed follow texts once) reach free h
 
 private theorem contextReasons (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
     (formed : SitesFormed c.code) (follow : SitesFollow c.code)
     (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
     (reach : Reaches c env (Machine.start c) m) (h : stepStrand c env m s = .stop (.stuck why))
     (owner : stuckOwner why = some .contexts) :
     (MemberWaits c m s ∧ why = whyMemberHost) ∨ why ∈ statementStops ∨ why ∈ guardStops := by
-  have settle := siteCode_rowsSettle accepts formed follow texts
+  have settle := siteCode_rowsSettle accepts formed follow texts once
   rcases SourceStops.stopped settle reach h with fine | stop
   · have text := context_text owner
     simp only [contextTexts, List.mem_append] at text
@@ -1007,22 +1020,24 @@ where it is no member that waits. -/
 theorem siteCode_contextStops (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
     (formed : SitesFormed c.code) (follow : SitesFollow c.code)
     (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
     (reach : Reaches c env (Machine.start c) m) (free : ¬ MemberWaits c m s)
     (h : stepStrand c env m s = .stop (.stuck why)) (owner : stuckOwner why = some .contexts) :
     why ∈ statementStops ∨ why ∈ guardStops :=
-  (contextReasons accepts formed follow texts reach h owner).resolve_left fun member => free member.1
+  (contextReasons accepts formed follow texts once reach h owner).resolve_left fun member => free member.1
 
 /-- WAIT-3: each context an accepted source starts is joined where the rows
 say, before its activation leaves, and has a result for the binding that waits
 for one; and no statement starts a host function. -/
 theorem siteCode_joinsDefined (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
     (formed : SitesFormed c.code) (follow : SitesFollow c.code)
-    (texts : ReaderTexts c.code.base.params c.code.base.source) :
+    (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source) :
     JoinsAreDefined c env := by
   intro _ m s why reach stuck join
   have owner : ∀ w ∈ joinStops, stuckOwner w = some .contexts := by decide +kernel
   have apart : ∀ w ∈ joinStops, w ≠ whyMemberHost ∧ w ∉ statementStops ∧ w ∉ guardStops := by decide +kernel
-  rcases contextReasons accepts formed follow texts reach stuck (owner why join) with ⟨_, member⟩ | statement | guard
+  rcases contextReasons accepts formed follow texts once reach stuck (owner why join) with ⟨_, member⟩ | statement | guard
   · exact (apart why join).1 member
   · exact (apart why join).2.1 statement
   · exact (apart why join).2.2 guard

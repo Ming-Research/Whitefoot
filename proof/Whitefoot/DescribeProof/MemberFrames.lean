@@ -387,7 +387,8 @@ variable {ty : SourceTyping} {env : Env}
 /-- The rows an execution of an accepted source's code runs keep `Linked`. -/
 theorem linked_keeps {b : Started SiteCode}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
-    (texts : ReaderTexts b.code.base.params b.code.base.source) :
+    (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source) :
     Keeps (Linked b.code) b env where
   same := by
     intro g g' below _ point h fn p base some_
@@ -396,7 +397,7 @@ theorem linked_keeps {b : Started SiteCode}
   entry := linked_free (memberOf_plain b.code.entry_caller)
   rows := by
     intro m s st f callers store events ctl running fr home linked row
-    have settle := siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts
+    have settle := siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts once
     have good : b.code.Good f.point := by
       obtain ⟨reach, _, found, _, _, _, frames⟩ := running
       exact (SourceStops.settled settle reach st (List.mem_of_find?_eq_some found)).1 f
@@ -424,14 +425,14 @@ theorem linked_keeps {b : Started SiteCode}
           simp only [SiteCode.rowAt, site, role]
         rw [at_] at row
         have ends := (plainRow_ends texts role (fun _ _ _ fn info rows =>
-          rows_stand accepts texts (good_steady good role) fn info rows) f.act).exec row
+          rows_stand accepts texts once (good_steady good role) fn info rows) f.act).exec row
         have free : ∀ q, Bare b.code q → BeginsAny (Linked b.code) q := fun q bare => linked_free (memberOf_bare bare)
         exact leads_of_settled ends straight free fun q bare _ _ _ g _ point => free q bare g _ point
       | some r =>
         cases r with
         | call a =>
           have called : f.point.callAct? = some a := by simp only [SourcePt.callAct?, role]
-          rcases call_row accepts texts good role row with rfl | ⟨entry, args, g, rfl, plain, _⟩
+          rcases call_row accepts texts once good role row with rfl | ⟨entry, args, g, rfl, plain, _⟩
           · exact True.intro
           · refine ⟨linked_free (memberOf_plain plain), linked_on linked ?_⟩
             have here : f.point.memberOf = some (f.point.fn, f.point.pos, a) := by
@@ -461,7 +462,7 @@ theorem linked_keeps {b : Started SiteCode}
               (K' := fun ctl => ∃ src, ctl = w.control f.act src ∧ src.Settled (Bare b.code))
               (fun src h => ⟨src, rfl, h⟩)
               (by decide +kernel) (plainRow_ends (pt := { f.point with caller := none }) texts rfl
-                (good_stands (pt := f.point) accepts texts good (.inr ⟨⟨w, role⟩, on⟩)) f.act)).exec row
+                (good_stands (pt := f.point) accepts texts once good (.inr ⟨⟨w, role⟩, on⟩)) f.act)).exec row
             subst eq
             exact member_leads from_ settled straight fun q => linked_on linked ((memberOf_next w q).trans here.symm)
         | launch _ _ _ =>
@@ -508,9 +509,10 @@ private theorem linked_callers {c : SiteCode} : ∀ {fs : List (Frame SourcePt)}
 site's permission taken holds of its strands' frames what `MemberFrames` says. -/
 theorem memberFrames_reached {ty : SourceTyping} {env : Env} {m : Machine SourcePt} {b : Started SiteCode}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
-    (texts : ReaderTexts b.code.base.params b.code.base.source) (reach : Reaches b env (Machine.start b) m)
+    (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source) (reach : Reaches b env (Machine.start b) m)
     (none_ : NoneTaken m) : MemberFrames b.code m := by
-  have good := goodFor (linked_keeps accepts formed texts) reach none_
+  have good := goodFor (linked_keeps accepts formed texts once) reach none_
   refine ⟨good.siteFrames fun _ => linked_callers, fun st hst above g below eq fn p base some_ => ?_,
     fun st hst above g below eq fn p base some_ => ?_⟩
   all_goals
