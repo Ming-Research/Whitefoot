@@ -1,5 +1,43 @@
 # What the new checker does not prove downstream, and why
 
+## At the v1.0 switch
+
+For the migrations of Firn, Halo and Snowghost and the parallelism review
+(#1716), [switch-proofs.tsv](switch-proofs.tsv) lists the missing proofs,
+decided conditions, unanswered steps and redundant certificate by function.
+[switch-permissions.tsv](switch-permissions.tsv) lists permissions that
+differ. Both are from run 52022337770 on `4f3b13f16b`, which added only
+the trial workflow and log printer to `2137ff44ed`. The program pins in
+`.github/measure-programs.pin` at that revision are Firn `97b419016c67`,
+Halo `555dac4f918a` and Snowghost `d807aa7831a5`.
+
+| Program | Records answered by both | Proofs left open | Conditions now decided true | Steps unanswered | Pairs lost / gained | Loops lost / gained |
+|---|---:|---:|---:|---:|---:|---:|
+| Firn | 19,019 | 27 | 2 | 0 | 2 / 716 | 0 / 25 |
+| Halo | 11,168 | 2 | 0 | 0 | 0 / 296 | 0 / 10 |
+| Snowghost | 25,638 | 2 | 9 | 11 | 3 / 1,214 | 0 / 33 |
+
+The study checks the old source with the former front end and compares
+recorded obligations and permissions where both checkers can judge them.
+The keys in the proofs file are the old syntax node, role and ordinal.
+Repeated explanations of one obligation are shown once. In Snowghost,
+`match_all` has both an open local invariant record and a redundant
+certificate for `winners_within`. The unanswered steps use retired syntax.
+See [Forms to rewrite at the switch](#forms-to-rewrite-at-the-switch) for
+source changes which this method cannot find. The comparison cannot predict
+what further failures will appear after rewriting a module.
+
+In the permissions file, old and new name the checker granting the permission.
+Sites are source lines, two lines for a pair, and the first line times the
+number of statements for a run. A run is listed when no single run of the
+other checker contains it. The corpus rows cover the losses and the newly
+permitted loops among cases judged by both checkers. The comparison found
+four pairs and two loops lost and forty loops gained in that corpus. These
+are permissions before lowering, measured on the original sources. In
+particular the lost pair inside `rows` is distinct from the loop itself.
+
+## Earlier investigation
+
 Question: for each obligation and loop permission of Firn, Halo and Snowghost
 that only the active checker grants, is the cause a fault of the new checker, a
 form the draft (`spec/next/`) drops, or a rule of the draft to change?
