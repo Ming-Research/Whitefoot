@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.WaysKept.Operands
 import Whitefoot.DescribeProof.WaysKept.Returned
+import Whitefoot.DescribeProof.ClauseReads.Joined
 
 /-!
 # What a call leaves of the ways of its caller's references (#2136)
@@ -10,7 +11,8 @@ what the machine in which it ended holds, and elsewhere what the arrival before
 it had. So the tag of a value above a place a reference holds is told by two
 readings: where a written place covers the value, by the machine that made the
 call and the one in which it ended, between which no such value changes its head
-while the reference stays valid (`called_heads`); elsewhere by `tag_unwritten`.
+while the reference stays valid (`called_heads`); elsewhere by `tag_unwritten`. A call that
+passes no reference, as each started one is, leaves the store (`joined_keeps`).
 -/
 
 namespace Kernel
@@ -52,6 +54,37 @@ theorem owned_below {s t : Store} {w d : Place} (same : t.get? w = s.get? w) (ab
     unfold ownedAt
     rw [same]
   rw [at_, StateProof.ownedAt_suffix, StateProof.ownedAt_suffix, here]
+
+/-! ## A call that passes no reference -/
+
+/-- A return of a call that passes no reference leaves each target, each value a
+reference refers to and each tag. -/
+theorem unwritten_keeps {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation} {a a' : ArrivalAt σ}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    (returned : CallReturned σ st info v a a' params result) (none_ : info.refs = []) {held : Held} :
+    (∀ (t : RefTarget) (ty : σ.Ty), targetAt σ st v a.store t held ty = true →
+        targetAt σ st v a'.store t held ty = true) ∧
+      (∀ ty : σ.Ty, ReferentThere σ a.store ty held → ReferentThere σ a'.store ty held) ∧
+      ∀ d : Place, tagAt a'.store d = tagAt a.store d := by
+  have same := returned_unwritten returned none_
+  exact ⟨fun t ty there => same.target.trans there, fun ty there => same.referent there, fun d => same.tag d⟩
+
+/-- So does the join of a started call, which passes values alone [WAIT-3]. -/
+theorem joined_keeps {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q : SPt}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {prior : List (Machine SourcePt)}
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {dest : Place} {next : SourcePt}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (row : CallRow R src prior s act made earlier g strand store events (.joinOne dest next))
+    {st : State (R.setting src)} {v : SValuation} {a a' : ArrivalAt (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (returned : CallReturned (R.setting src) st info v a a' params result) {held : Held} :
+    (∀ (t : RefTarget) (ty : (R.setting src).Ty), targetAt (R.setting src) st v a.store t held ty = true →
+        targetAt (R.setting src) st v a'.store t held ty = true) ∧
+      (∀ ty : (R.setting src).Ty, ReferentThere (R.setting src) a.store ty held →
+        ReferentThere (R.setting src) a'.store ty held) ∧
+      ∀ d : Place, tagAt a'.store d = tagAt a.store d :=
+  unwritten_keeps returned (ClauseReads.joined_passes_none reads into row.row)
 
 /-! ## A call that ran a body -/
 
