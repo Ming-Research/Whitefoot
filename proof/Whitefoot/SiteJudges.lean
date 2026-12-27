@@ -540,6 +540,27 @@ def contended (prm : RowParams) (src : Source) (serves : Serves) (ms : List Memb
     (w || w') && siteSeparate prm src none p q != .proved
   reach.zipIdx.any fun (as, i) => reach.zipIdx.any fun (bs, j) => (serves != .statements || i != j) && clash as bs
 
+/-- The union of bounds on the free coordinates of potentially shared
+writes. A write proved separate from all other members can stay ordinary,
+but it still goes through the same membership and pair checks as a read.
+A whole argument, a prefix or an unknown bound keeps the whole family.
+No proof that assumes different iterations is used to exclude a key. -/
+def sharedKeys (prm : RowParams) (src : Source) (serves : Serves) (ms : List MemberCtx)
+    (s : CellShape) : Option (List KeyRegion) := do
+  guard (s.steps.contains .any)
+  let reach := ms.map fun c => (c.accesses.filterMap fun a =>
+    a.place.bind fun q => if !a.own && s.meets q.shape then some (a.use.writes, q) else none).eraseDups
+  let targets := (ms.zip reach).zipIdx.flatMap fun ((c, accesses), i) =>
+    accesses.filterMap fun (writes, q) =>
+      if writes && reach.zipIdx.any (fun (others, j) =>
+          (serves != .statements || i != j) && others.any fun (_, r) => siteSeparate prm src none q r != .proved)
+      then some (c, q) else none
+  guard (!targets.isEmpty)
+  let regions ← targets.mapM fun (c, q) => do
+    guard (s.covers q.shape && q.argument.isNone)
+    keyBounds c.bound s.steps q.offsets
+  return regions.eraseDups
+
 /-- The cells the members `ms` accumulate [PAR-4]: of the places outside them
 that they assign or pass to a function, those they accumulate in one way
 (`cellHow`), shapes that meet taken as one. Each is judged by itself, so what
@@ -549,7 +570,9 @@ separate and need no copies. -/
 def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
     (ms : List SoloMember) : List SiteCell :=
   let members := ms.map fun m => MemberCtx.of prm src f outer m
-  (CellShape.joined (members.flatMap (·.candidates))).filterMap fun s =>
+  let shapes := CellShape.joined (members.flatMap (·.candidates))
+  let refined := shapes.map fun s => { s with keys := sharedKeys prm src serves members s }
+  refined.filterMap fun s =>
     (cellHow prm src serves members s).bind fun how =>
       if s.isBinding || contended prm src serves members s then
         how.family?.map fun family => { shape := s, how, family }

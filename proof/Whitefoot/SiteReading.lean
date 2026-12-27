@@ -109,6 +109,31 @@ def CellShape.whole (s : CellShape) : ResolvedPlace :=
 /-- The name the cells of this file give an `Array` (`siteCells`). -/
 def arrayCell : String := "array"
 
+/-- Bounds for one occurrence of an offset. The states are those of the
+member alone, at the original evaluation of the subscript. In particular
+there is no assumption that two uses are by distinct iterations. -/
+def siteBounds (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) :
+    SiteOffset → Option Itv :=
+  let states := Thunk.mk fun _ => statesOf (soloCode prm src f path) (siteDerives src)
+  fun o => match o with
+    | .lit n => some (Itv.single n)
+    | .value r p => do
+      let st ← states.get.lookup { fn := f.name, pos := p }
+      let ver ← st.rootVer r
+      let v ← st.valueOf ver
+      basisInterval st v .u64
+
+/-- The free coordinates of an access covered by a shape. Literal steps
+of the shape consume an offset but do not contribute to the machine key. -/
+def keyBounds (bound : SiteOffset → Option Itv) : List CellStep → List SiteOffset → Option KeyRegion
+  | [], [] => some []
+  | .field _ :: ss, os => keyBounds bound ss os
+  | .at _ :: ss, _ :: os => keyBounds bound ss os
+  | .any :: ss, o :: os => do
+    let b ← bound o
+    return b :: (← keyBounds bound ss os)
+  | _, _ => none
+
 /-- What the reading of a member's accesses takes: the member, those it lies in,
 the outermost first, the type of each binding of the function, the bindings
 that the member's own block, or a block inside it, declares, and the cells the
@@ -129,6 +154,7 @@ structure MemberCtx where
   lent : List String := []
   kept : List String := []
   held : List (Option HeldStates) := []
+  bound : SiteOffset → Option Itv := siteBounds prm src f (outer ++ [member])
 
 /-- What the statement at a position declares for the statements after it. -/
 def declaredBy (f : SourceFn) (p : SPos) : List String :=
@@ -320,18 +346,27 @@ def name (q : ResolvedPlace) : SitePlace :=
   if q.offsets.isEmpty then { place := q.place, fn, mayHold }
   else { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.outer ++ [c.member], mayHold }
 
+/-- An access stays ordinary only if every possible selection is outside
+every region. Prefixes and unclassified offsets still meet the cell. -/
+def outside (s : CellShape) (q : ResolvedPlace) : Bool :=
+  s.keys.isSome && s.covers q.shape && (keyBounds c.bound s.steps q.offsets).any s.excludesKeys
+
 /-- The number of the cell a place may lie in, or hold a place of, if any. -/
-def cellOf (q : ResolvedPlace) : Option Nat := c.cells.findIdx? (·.meets q.shape)
+def cellOf (q : ResolvedPlace) : Option Nat :=
+  c.cells.findIdx? fun s => s.meets q.shape && !c.outside s q
+
+def selected (s : CellShape) (q : ResolvedPlace) : Bool :=
+  s.keys.isNone || (keyBounds c.bound s.steps q.offsets).any s.containsKeys
 
 /-- The number of the cell a place is one of the places of, if any. -/
 def partOf (q : ResolvedPlace) : Option Nat :=
-  (c.cellOf q).filter fun i => (c.cells[i]?).any (·.covers q.shape)
+  (c.cellOf q).filter fun i => (c.cells[i]?).any fun s => s.covers q.shape && c.selected s q
 
 /-- The cell a place is one of the places of, or holds each place of below steps
 of these forms, by its number, with those steps, if any. -/
 def holdsCell (q : ResolvedPlace) : Option (Nat × List CellStep) :=
   (c.cellOf q).bind fun i => (c.cells[i]?).bind fun s =>
-    if q.shape.steps.length ≤ s.steps.length &&
+    if c.selected s q && q.shape.steps.length ≤ s.steps.length &&
         ({ s with steps := s.steps.take q.shape.steps.length } : CellShape).covers q.shape then
       some (i, s.steps.drop q.shape.steps.length)
     else none
@@ -732,7 +767,7 @@ def cellType (i : Nat) : Option CellTy := (c.cells[i]?).bind (·.ty)
 a whole that holds the cell, or of a place that a value of the cell selects. -/
 def heldBy (i : Nat) (σ : HeldState) (q : ResolvedPlace) : Option CellValue :=
   if q.offsets.any (·.isOf (σ.map (·.1))) then none
-  else if c.partOf q == some i then some (.old (q.offsets.map (·.still)))
+  else if c.partOf q == some i then some (.old q.offsets)
   else
     match q.place with
     | ⟨.binding x, []⟩ => some (σ.held x)
@@ -827,14 +862,26 @@ def changes (p : SPos) : List String :=
 def writesCell (i : Nat) (p : SPos) : Bool :=
   (c.stmt? p).any fun s => (c.plainAccesses p s).any fun a => a.use.writes && a.use.cell? == some i
 
-/-- What the temporaries hold of cell `i` after the statement at a position,
-where they held `σ` before it and it writes the cell or not (`written`): the
-write leaves nothing equal to the present value, whichever of the cell's places
-it is of, what the statement declares is new, the temporary it assigns holds the
-value, which is evaluated before the write, and a place whose offset has another
-value is no longer the one that was read (`changes`). -/
+/-- A saved value survives an intervening write only when the selected
+elements are apart on at least one axis. Use the offsets of the read where
+it occurred, and the full declared target of any call. -/
+def afterWrites (i : Nat) (p : SPos) (σ : HeldState) : HeldState :=
+  if σ.isEmpty then σ else
+  let writes := ((c.stmt? p).toList.flatMap (c.plainAccesses p)).filter fun a =>
+    a.use.writes && a.use.cell? == some i
+  σ.map fun (x, v) =>
+    let safe := (c.cells[i]?).any fun s =>
+      (keyBounds c.bound s.steps v.offsets).any fun old =>
+        !writes.isEmpty && writes.all fun a => a.place.any fun q =>
+          q.argument.isNone && s.covers q.shape &&
+          (keyBounds c.bound s.steps q.offsets).any (KeyRegion.apart old)
+    (x, if safe then v else .varied)
+
+/-- A declaration replaces the previous binding. The assigned value was
+evaluated before the write. An offset given a new value still invalidates
+the saved value even when the written element is apart. -/
 def after (i : Nat) (written : Bool) (p : SPos) (σ : HeldState) : HeldState :=
-  let rest : HeldState := (if written then σ.spoil else σ).filter fun x => !(declaredBy c.f p).contains x.1
+  let rest := (if written then c.afterWrites i p σ else σ).filter fun x => !(declaredBy c.f p).contains x.1
   let given := match (c.stmt? p).bind (c.assigned? p) with
     | some (q, e) => match c.keptAt q with
       | some x => rest.put x ((c.valueAt i σ p e).getD .varied)
@@ -993,7 +1040,7 @@ def accumulatesCell (p : SPos) (n : Tree) (i : Nat) : Option Accumulation :=
           match constant? c.prm c.src e, c.valueAt i σ p e with
           | some v, _ => (c.cellType i).map fun _ => { cell := i, how := some (.mark v), clean }
           | none, some (.result how at_) =>
-            if at_ == q.offsets.map (·.still) then some { cell := i, how := some how, clean } else none
+            if at_.map (·.still) == q.offsets.map (·.still) then some { cell := i, how := some how, clean } else none
           | _, _ => none
       else
         match c.keptAt q, c.valueAt i σ p e with
@@ -1237,17 +1284,17 @@ def candidates : List CellShape :=
 
 /-- The place of a cell's type an assignment gives a constant, with the
 constant. -/
-def markAt (p : SPos) (n : Tree) : Option (CellShape × Owned) :=
+def markAt (p : SPos) (n : Tree) : Option (ResolvedPlace × Owned) :=
   match n with
   | .node "set_stmt" (_ :: t :: rest) =>
     (rest.find? (·.prod == "expr")).bind fun e => (c.placeAt p t).bind fun q =>
-      if q.shape.ty.isSome then (constant? c.prm c.src e).map (q.shape, ·) else none
+      if q.shape.ty.isSome then (constant? c.prm c.src e).map (q, ·) else none
   | _ => none
 
 /-- The constants the member's statements give a place of a shape. -/
 def marksOf (s : CellShape) : List Owned :=
   (c.member.positions c.f).filterMap fun p =>
-    ((c.stmt? p).bind (c.markAt p)).bind fun (t, v) => if s.covers t then some v else none
+    ((c.stmt? p).bind (c.markAt p)).bind fun (q, v) => if s.covers q.shape && c.selected s q then some v else none
 
 /-- The member's view. -/
 def view : Member SitePlace :=

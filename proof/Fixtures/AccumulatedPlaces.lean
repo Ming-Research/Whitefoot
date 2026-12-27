@@ -240,9 +240,7 @@ structure Refused where
 
 def refused : List Refused := [
   { name := "an element read besides", source := histogramWith ["    set a[i] = h[0_u64];", addOne], first := [6] },
-  { name := "an element read besides that no iteration adds to, a limit of the model",
-    source := histogramWith ["    if k < 3_u64 {", "      let j = k + 1_u64;", "      set h[j] = h[j] +wrap 1_u64;",
-      "      set a[i] = h[0_u64];", "    }"], first := [6] },
+  -- The offset-one variant is now a required permission in IndexedMembers.
   { name := "two rows on elements through a parameter",
     source := referred ["    set h^[k] = h^[k] +wrap 1_u64;", "    set h^[k] = h^[k] *wrap 3_u64;"],
     fn := "count", first := [0] },

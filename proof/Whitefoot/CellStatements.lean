@@ -245,7 +245,7 @@ theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer 
         rw [List.map_cons, named _ _ made]
         exact ih.cons_cons r
   unfold cellsOf
-  refine List.Pairwise.sublist (kept _ ?_ _) (CellShape.apart_each _)
+  refine List.Pairwise.sublist (kept _ ?_ _) (List.pairwise_map.mpr (CellShape.apart_each _))
   intro r c made
   obtain ⟨how, _, made⟩ := Option.bind_eq_some_iff.mp made
   split at made

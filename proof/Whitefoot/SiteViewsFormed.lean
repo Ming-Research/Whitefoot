@@ -198,6 +198,7 @@ theorem cellOf_listed {q : ResolvedPlace} {i : Nat} (h : c.cellOf q = some i) :
   unfold MemberCtx.cellOf at h
   obtain ⟨lt, at', _⟩ := List.findIdx?_eq_some_iff_getElem.mp h
   refine ⟨c.cells[i], List.getElem?_eq_getElem lt, ?_⟩
+  have at' := ((Bool.and_eq_true _ _).mp at').1
   unfold CellShape.meets at at'
   exact (beq_iff_eq.mp ((Bool.and_eq_true _ _).mp at').1).symm
 

@@ -203,7 +203,8 @@ theorem cellOf_param {q : ResolvedPlace} (root : r.shape.meets q.shape = true) :
   unfold MemberCtx.cellOf
   rw [one]
   have meets : ({ r.shape with ty } : CellShape).meets q.shape = true := root
-  simp [meets]
+  have inside : c.outside { r.shape with ty } q = false := rfl
+  simp [meets, inside]
 
 theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
     Told N r [{ c.bare.access u q with defines := d }] [{ c.access u' q with defines := d' }] := by

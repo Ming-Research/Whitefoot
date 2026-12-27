@@ -113,15 +113,124 @@ def constant? (prm : RowParams) (src : Source) (e : Tree) : Option Owned :=
 
 /-! ## The places a cell stands for -/
 
+/-- Bounds at one access, in the order of the free subscripts of the
+cell. A union of these regions retains the correlations between the
+subscripts of each write, without enumerating the elements. -/
+abbrev KeyRegion := List Itv
+
+namespace KeyRegion
+
+def admits : KeyRegion → List Nat → Bool
+  | [], [] => true
+  | b :: bs, n :: ns => b.mem n && admits bs ns
+  | _, _ => false
+
+def includes : KeyRegion → KeyRegion → Bool
+  | [], [] => true
+  | b :: bs, a :: as => a.within b.lo b.hi && includes bs as
+  | _, _ => false
+
+def apart : KeyRegion → KeyRegion → Bool
+  | b :: bs, a :: as => decide (b.hi < a.lo ∨ a.hi < b.lo) || apart bs as
+  | _, _ => false
+
+theorem covered {bs as : KeyRegion} {ns : List Nat} (sub : includes bs as = true)
+    (hit : admits as ns = true) : admits bs ns = true := by
+  induction bs generalizing as ns with
+  | nil =>
+    cases as with
+    | nil => exact hit
+    | cons => cases sub
+  | cons b bs ih =>
+    cases as with
+    | nil => cases sub
+    | cons a as =>
+      cases ns with
+      | nil => cases hit
+      | cons n ns =>
+        simp only [includes, admits, Bool.and_eq_true] at sub hit ⊢
+        refine ⟨?_, ih sub.2 hit.2⟩
+        have h := sub.1
+        have k := hit.1
+        simp only [Itv.within, Itv.mem, Bool.and_eq_true, decide_eq_true_eq] at h k ⊢
+        omega
+
+theorem excluded {bs as : KeyRegion} {ns : List Nat} (sep : apart bs as = true)
+    (hit : admits as ns = true) : admits bs ns = false := by
+  induction bs generalizing as ns with
+  | nil => cases sep
+  | cons b bs ih =>
+    cases as with
+    | nil => cases sep
+    | cons a as =>
+      cases ns with
+      | nil => cases hit
+      | cons n ns =>
+        simp only [apart, Bool.or_eq_true, decide_eq_true_eq] at sep
+        simp only [admits, Bool.and_eq_true] at hit
+        rw [admits]
+        rcases sep with h | h
+        · have k := hit.1
+          have miss : b.mem n = false := by
+            simp only [Itv.mem, Bool.and_eq_true, decide_eq_true_eq] at k
+            simp only [Itv.mem, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+            omega
+          rw [miss, Bool.false_and]
+        · rw [ih h hit.2, Bool.and_false]
+
+end KeyRegion
+
 /-- The places a cell stands for: those below a root by steps of these forms,
 of a type a cell can have. -/
 structure CellShape where
   root : SRoot
   steps : List CellStep := []
   ty : Option CellTy := none
+  keys : Option (List KeyRegion) := none
   deriving DecidableEq, Repr
 
 namespace CellShape
+
+/-- This predicate is also the selection used by the machine, on the
+coordinates of the free steps only. -/
+def only (s : CellShape) (ns : List Nat) : Bool :=
+  s.keys.all fun regions => regions.any fun r => KeyRegion.admits r ns
+
+def containsKeys (s : CellShape) (a : KeyRegion) : Bool :=
+  s.keys.all fun regions => regions.any fun r => KeyRegion.includes r a
+
+def excludesKeys (s : CellShape) (a : KeyRegion) : Bool :=
+  s.keys.any fun regions => regions.all fun r => KeyRegion.apart r a
+
+theorem only_of_contains {s : CellShape} {a : KeyRegion} {ns : List Nat}
+    (sub : s.containsKeys a = true) (hit : KeyRegion.admits a ns = true) :
+    s.only ns = true := by
+  unfold containsKeys at sub
+  unfold only
+  cases e : s.keys with
+  | none => rfl
+  | some rs =>
+    rw [e, Option.all_some] at sub
+    rw [Option.all_some]
+    obtain ⟨r, mem, h⟩ := List.any_eq_true.mp sub
+    exact List.any_eq_true.mpr ⟨r, mem, KeyRegion.covered h hit⟩
+
+theorem not_only_of_excludes {s : CellShape} {a : KeyRegion} {ns : List Nat}
+    (sep : s.excludesKeys a = true) (hit : KeyRegion.admits a ns = true) :
+    s.only ns = false := by
+  unfold excludesKeys at sep
+  unfold only
+  cases e : s.keys with
+  | none => rw [e] at sep; cases sep
+  | some rs =>
+    rw [e, Option.any_some] at sep
+    rw [Option.all_some]
+    apply Bool.eq_false_iff.mpr
+    intro h
+    obtain ⟨r, mem, h⟩ := List.any_eq_true.mp h
+    have miss := KeyRegion.excluded (bs := r) (List.all_eq_true.mp sep r mem) hit
+    rw [miss] at h
+    cases h
 
 /-- Whether a place of one shape may lie in, or hold, a place of the other. -/
 def meets (s t : CellShape) : Bool := s.root == t.root && (s.steps.zip t.steps).all fun x => x.1.meets x.2
@@ -212,9 +321,6 @@ def held (σ : HeldState) (x : String) : CellValue := (σ.lookup x).getD .clean
 def put (σ : HeldState) (x : String) (v : CellValue) : HeldState :=
   let rest := σ.filter (·.1 != x)
   if v == .clean then rest else (x, v) :: rest
-
-/-- The state once the cell is written. -/
-def spoil (σ : HeldState) : HeldState := σ.map fun (x, _) => (x, .varied)
 
 /-- The state once these bindings have another value: what was read of a place
 that one of them selects is no longer that place's by its written offsets. -/

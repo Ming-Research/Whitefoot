@@ -342,6 +342,11 @@ def CellStep.inStore : CellStep → List (Option Nat)
   | .at n => (Layout.slotPath n).map some
   | .any => [some Layout.slots, none]
 
+/-- The source selection, with array indices translated to paths below
+the slots word. Only free indices are coordinates of the copy key. -/
+def CellShape.elements (s : CellShape) : Elements :=
+  { steps := s.steps.flatMap CellStep.inStore, only := s.only }
+
 /-- A projection by fields alone gives a single place. Even a literal
 subscript gives a family: in an unreachable branch it can be out of bounds,
 and the join visits only the parts a member contributed to. -/
@@ -352,7 +357,7 @@ def SiteCell.launched (c : SiteCell) (pt : SourcePt) (act : ActId) : Cell :=
     | _ => true
   let steps := c.shape.steps.flatMap CellStep.inStore
   { cell := base.below (if indexed then [] else steps.filterMap id), family := c.family,
-    elements := if indexed then some { steps } else none }
+    elements := if indexed then some c.shape.elements else none }
 
 /-- The cells in the order of the view. The row rules out a missing
 referent before using the binding case of `launched`. -/
@@ -514,7 +519,8 @@ def SiteCode.marks (c : SiteCode) (fn : String) (p : SPos) : Bool :=
     c.sites.any fun s => s.fn == fn && s.solo.any fun m =>
       m.region.isPrefixOf p &&
         let x := MemberCtx.of c.base.params c.base.source f s.outer m
-        ((x.stmt? p).bind (x.markAt p)).any fun (t, _) => (s.cells c.base.params c.base.source).any (·.shape.covers t)
+        ((x.stmt? p).bind (x.markAt p)).any fun (q, _) =>
+          (s.cells c.base.params c.base.source).any fun y => y.shape.covers q.shape && x.selected y.shape q
 
 /-- The code as a member runs it: an assignment that marks a cell displaces no
 value. A member's own copy of the cell holds none until the member marks it

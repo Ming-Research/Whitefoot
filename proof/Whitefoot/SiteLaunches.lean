@@ -333,6 +333,36 @@ theorem siteCode_launchWordsApart {c : Started SiteCode} {env : Env} (answers : 
 
 /-! ## The element a place names -/
 
+/-- The key selected by the source reader gives the machine's actual
+payload path. This also covers a field below the selected element. -/
+theorem familyBelow (base : Place) (s : CellShape) (k tail : Path)
+    (arity : k.length = Elements.free s.elements.steps) :
+    ({ toPlace := base, elements := some s.elements } : CellPlaces).below
+      (base.below (Elements.join s.elements.steps k ++ tail)) =
+      if s.only k then some (Elements.code k :: 0 :: tail) else none := by
+  have split_ := (Elements.split_iff s.elements.steps (Elements.join s.elements.steps k ++ tail) k tail).mpr
+    ⟨arity, rfl⟩
+  have only : s.elements.only k = s.only k := rfl
+  unfold CellPlaces.below
+  rw [if_pos (ov_covers_below base _)]
+  simp only [Place.below, List.drop_left, Elements.slot, split_, only]
+  cases s.only k <;> rfl
+
+theorem accumulatedBelow (base : Place) (s : CellShape) (k tail : Path) (a : KeyRegion)
+    (arity : k.length = Elements.free s.elements.steps)
+    (sub : s.containsKeys a = true) (hit : KeyRegion.admits a k = true) :
+    ({ toPlace := base, elements := some s.elements } : CellPlaces).below
+      (base.below (Elements.join s.elements.steps k ++ tail)) =
+      some (Elements.code k :: 0 :: tail) := by
+  simp only [familyBelow base s k tail arity, CellShape.only_of_contains sub hit, ↓reduceIte]
+
+theorem ordinaryOutside (base : Place) (s : CellShape) (k tail : Path) (a : KeyRegion)
+    (arity : k.length = Elements.free s.elements.steps)
+    (sep : s.excludesKeys a = true) (hit : KeyRegion.admits a k = true) :
+    ({ toPlace := base, elements := some s.elements } : CellPlaces).below
+      (base.below (Elements.join s.elements.steps k ++ tail)) = none := by
+  simp [familyBelow base s k tail arity, CellShape.not_only_of_excludes sep hit]
+
 /-- A length is a descriptor word, separate from the slot and all its fields. -/
 theorem arrayLengthApart (base : Place) (i : Nat) (rest : Path) :
     (base.below [Layout.len]).overlaps (base.below (Layout.slotPath i ++ rest)) = false ∧
@@ -418,6 +448,8 @@ theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : Act
   rfl
 
 -- The axioms the theorems depend on, printed where they are built.
+#print axioms accumulatedBelow
+#print axioms ordinaryOutside
 #print axioms arrayLengthApart
 #print axioms siteCode_launchesSeparate
 #print axioms siteCode_launchWordsApart
