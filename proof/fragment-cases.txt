@@ -1,6 +1,6 @@
-# The conformance cases in the proof model's fragment: each case the parser
-# reads to a program or to a rejection, one id per line. `lake exe conformance`
-# fails while this list and the parser disagree.
+# Single-file fixtures for the chapter 9 reading. Each id must be in the
+# manifest. The machine runs the accept and run cases. Chapter 9 judges
+# the programs the fragment reader forms, including rejections.
 accept-sysentry-command-no-inputs
 accept-sysname-near-lookalike
 blk0-neg-a-source-function-collides-with-a-kernel-row

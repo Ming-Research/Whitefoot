@@ -43,7 +43,7 @@ public fn tcp_listen(factory: &HandleFactory, address: &SocketAddress) -> result
 
 public fn tcp_accept(factory: &HandleFactory, listener: &TcpListener, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<AcceptedConnection, IoError> reads(cancel), writes(factory), writes(listener) waits doc "Accepts the next connection on listener and returns it with the address of its peer; DeadlinePassed or Cancelled reports that the wait ended with no connection accepted.";
 
-public fn tcp_connect(factory: &HandleFactory, address: &SocketAddress, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<TcpConnection, IoError> reads(cancel), reads(address), writes(factory) waits doc "Opens a TCP connection to address; DeadlinePassed or Cancelled reports that the wait ended with no connection opened.";
+public fn tcp_connect(factory: &HandleFactory, address: &SocketAddress, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<TcpConnection, IoError> reads(address), reads(cancel), writes(factory) waits doc "Opens a TCP connection to address; DeadlinePassed or Cancelled reports that the wait ended with no connection opened.";
 
 public fn receive_next(receive: &TcpReceive, destination: &[u8], start: u64, end: u64, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<u64, ReadStop> reads(cancel), writes(receive), writes(destination) waits contract {
   requires start <= end;
@@ -52,7 +52,7 @@ public fn receive_next(receive: &TcpReceive, destination: &[u8], start: u64, end
   ensures when Ok(value: next): next <= end;
 } doc "Receives bytes into destination from start toward end with one host receive; Ok carries the index after the last byte received, ReadEnd reports that the peer finished sending, and DeadlinePassed or Cancelled reports that the wait ended with no byte received.";
 
-public fn send_once(send: &TcpSend, source: &[u8], start: u64, end: u64, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<u64, IoError> reads(cancel), reads(source), writes(send) waits contract {
+public fn send_once(send: &TcpSend, source: &[u8], start: u64, end: u64, deadline: Option<Instant>, cancel: &CancelWatch) -> result: Result<u64, IoError> reads(source), reads(cancel), writes(send) waits contract {
   requires start <= end;
   requires end <= source^.len;
   ensures when Ok(value: next): start <= next;

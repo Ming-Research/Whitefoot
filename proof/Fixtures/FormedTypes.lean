@@ -7,7 +7,7 @@ import Whitefoot.ViewsProof.Formed
 `FormationsRead` asks for one type of chapter 7 for each source type, a run
 reference's element being the run's (`RunCells`). The cells here are chapter
 6's own and each type stands for itself, so such a reading exists. Each
-program with the type the draft gives its variable [TYPE-8, REF-4, OWN-13] has
+program with the type the specification gives its variable [TYPE-8, REF-4, OWN-13] has
 one, and the same program with another type has none.
 -/
 

@@ -175,7 +175,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     rw [source] at leave
     rw [row]
     by_cases header : (f.point.phase == 2 && (R.code src).isLoop f.point.fn f.point.pos) = true
-    · exact .inr (.inr ⟨beq_iff_eq.mp (Bool.and_eq_true.mp header).1, by
+    · exact .inr (.inr ⟨beq_iff_eq.mp (Bool.and_eq_true_iff.mp header).1, by
         simp only [SiteCode.plainRow, found, header, ↓reduceIte]⟩)
     · left
       show (R.code src).plainRow f.point f.act =
