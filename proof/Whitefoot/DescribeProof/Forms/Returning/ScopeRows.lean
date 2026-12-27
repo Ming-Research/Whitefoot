@@ -506,14 +506,14 @@ theorem row_binds (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
 
 /-! ## A value conditional -/
 
-theorem value_if_rhs {ks : List Tree} (h : Derived (.node "value_if" ks)) :
+theorem value_if_rhs {ks : List Tree} (h : RootTypes.Derived (.node "value_if" ks)) :
     Shapes (.seq (DeliveryProof.condPre ++ DeliveryProof.blockTail DeliveryProof.vifPost)) ks := by
   obtain ⟨pr, hp, shape⟩ := h
   rw [DeliveryProof.rhs_of DeliveryProof.chk_vif hp] at shape
   exact shape
 
 /-- A value conditional has a block for each way its test goes. -/
-theorem value_if_blocks {ks : List Tree} (h : Derived (.node "value_if" ks)) :
+theorem value_if_blocks {ks : List Tree} (h : RootTypes.Derived (.node "value_if" ks)) :
     2 ≤ (formBlocks (.node "value_if" ks)).length := by
   obtain ⟨a, b, rfl, ha, hb⟩ := DeliveryProof.inv_seqApp (value_if_rhs h)
   obtain ⟨o, S, c, rest, rfl, ho, hc, hS, hrest⟩ := DeliveryProof.inv_block hb
