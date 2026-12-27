@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Forms.Arms
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Writing
 

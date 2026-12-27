@@ -1425,7 +1425,6 @@ import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.DescribeProof.Forms.Arms
 import Whitefoot.DescribeProof.Forms.Following
 import Whitefoot.DescribeProof.Forms.Leaving
 import Whitefoot.DescribeProof.Forms.RowEnd
