@@ -16,7 +16,7 @@ open Kernel RelProbe StateProbe
 def setting (ring single : Bool) (rows : List RowRegion) : StateSetting :=
   { stSetting with
     toRelSetting := { RelProbe.setting with
-      variants := fun t => if single && t == T.insn then some ["Jump"] else tVariants t }
+      variants := fun (t : T) => if single && t == T.insn then some ["Jump"] else tVariants t }
     rangeCells := if ring then none else some StateCounter.arrayCells
     rowPaths := fun _ x => if x == "r" then rows else [] }
 
@@ -59,7 +59,8 @@ def casesOfParts : List (String × Bool) := [
   ("required tag", listed .insn u64 [payload] [] [.rel (tag ref)]),
   ("only one variant", listed .insn u64 [payload] [] [] (single := true)),
   ("unobserved tag", !listed .insn u64 [payload] [] []),
-  ("every position", item [.range { name := "tags", binders := [{ var := "b", lo := lit 0, hi := .measure ref "len" }],
+  ("every position", item [.range {
+    name := "tags", binders := [{ var := "b", lo := lit 0, hi := .measure ref "len" }],
     guards := [], concl := [tag (.index ref (n "b"))] }]),
   ("computed position", item [.rel (tag (.index ref (.add (n "i") (lit 1))))] .successor),
   ("different position", !item [.rel (tag (.index ref (n "k")))]),

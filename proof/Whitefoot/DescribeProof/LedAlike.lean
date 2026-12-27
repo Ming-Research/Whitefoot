@@ -168,7 +168,7 @@ theorem plain_path (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     obtain ⟨u, here, _⟩ := walk_present laws typedX walk
     have held : ownedAt a.store ⟨p.root, p.path ++ q⟩ = some u := by
       rw [ownedAt_suffix, actual, Option.bind_some, here]
-    have present := (rel_placeExists_of_root exists_ (ownedAt_get held)).1
+    have present := (rel_placeExists_of_root (p := ⟨p.root, p.path ++ q⟩) exists_ (ownedAt_get held)).1
     simp only [Option.bind_some, inside, ↓reduceIte, Option.filter, present]
 
 /-! ## A subscript that selects by its offset -/
