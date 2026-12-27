@@ -416,7 +416,7 @@ theorem due_rooted (laws : StateLaws σ) (P : RootTypes.Placed prm sp src f sett
   · -- A loop's header and the points after it.
     obtain ⟨e0, he0, passes, rest, info, shape, _⟩ := headerPart_whole found
     have headed : ∀ {x : SPt × List (Act σ)}, Parted (headerPt f q) "header" (headerPt f q, ([] : List (Act σ))) x →
-        x.2 = [] ∧ x.1.fn = f.name ∧ Toward prm sp src f x.1 e0.dst := by
+        x.2 = [] ∧ x.1.fn = f.name ∧ Formed.Toward prm sp src f x.1 e0.dst := by
       rintro x (⟨at', all, _⟩ | ⟨⟨n, at'⟩, all⟩)
       · exact ⟨still all, by rw [at'],
           .header _ e0 he0 (by rw [at']; exact passes) (by rw [at']; exact tagClass_header)⟩

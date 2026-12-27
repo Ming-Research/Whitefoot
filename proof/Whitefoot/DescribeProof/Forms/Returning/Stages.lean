@@ -121,7 +121,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       simp only [h.caller, h.fn_, info, stmt, stage]
       unfold listRow
       simp only [at_, scope, fuels, whole, no_call gives, no_instance gives f.point.fn none, object]
-      exact congrArg (fun c => withExpr (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
+      exact congrArg (fun c => withExpr (Q := SourcePt) (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
         (s0.stmt.tokens.length * 4 + 8) e fun v => .write (Place.binding f.readAct s!"#list{0}") v
           (.finish (.goto { fn := f.point.fn, pos := f.point.pos, phase := afterListed es.length 0, caller := c })))
         h.caller
@@ -154,6 +154,15 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       fun t more _ beside same => ?_
     have absent : ∀ r ∈ (st0.applyAll acts).roots, r.1 ≠ s!"#list{0}" := fun r mem is =>
       listed_off rootless off ⟨r, mem, is⟩
+    have valid : ValidAs m s f.readAct (acc ++ more) (st0.applyAll acts) b := by
+      intro r mem
+      refine (stood.valid r mem).trans (same (.binding f.readAct r.1) ?_).symm
+      intro x inside is
+      exact absent r mem ((Root.binding.inj is).2.trans (List.mem_singleton.1 inside))
+    have left : RowLeaves m s f.readAct (acc ++ more) t (st0.applyAll acts) b [] [s!"#list{0}"] [] :=
+      ⟨by rw [List.append_nil]; exact valid, beside, fun x mem => .inr (by
+        rw [List.mem_singleton.1 mem]
+        exact ⟨list_reserved 0, absent⟩), fun _ _ no => by cases no⟩
     refine does_finish ⟨_, List.mem_singleton.2 rfl, rfl, rfl, opens_none rootless.within.unopened, acts, [], [], [],
       [s!"#list{0}"], b, out, {
         acts := (List.append_nil _).symm
@@ -166,15 +175,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
         along
         places := fun r => (acts_keep premises.laws along.taken h.wellFormed formed along.admits).2.2 r
           (unplaced rootless r)
-        left := ⟨?_, beside, fun x mem => .inr (by
-          rw [List.mem_singleton.1 mem]
-          exact ⟨list_reserved 0, absent⟩), fun _ _ no => by cases no⟩ }⟩
-    intro r mem
-    show _ = Kernel.refValid (m.emit s ((acc ++ more ++ []).map RowEvent.toEvKind)).trace _
-    rw [List.append_nil]
-    exact ((stood.valid r mem).trans (same (.binding f.readAct r.1) fun x inside is => absent r mem (by
-      rw [(Root.binding.inj is).2]
-      exact List.mem_singleton.1 inside)).symm)
+        left }⟩
 
 end FormsProof
 
