@@ -612,9 +612,9 @@ private theorem stmt_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine 
     | dsimp only
     | split
 
-/-- The row at a join point and at an atomic statement's end evaluates
-nothing. -/
-private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine : pt.phase = 5 ∨ pt.phase = 7) :
+/-- A join, its final jump and an atomic statement's end evaluate nothing. -/
+private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    (fine : pt.phase = 5 ∨ pt.phase = 6 ∨ pt.phase = 7) :
     Begins N (stmtRow mk prm src posInfo pt act f pi) := by
   simp only [stmtRow]
   refine begins_ite begins_edge ?_
@@ -622,9 +622,9 @@ private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine
   all_goals first
     | with_reducible exact begins_finish _
     | (exfalso
-       rcases fine with fine | fine <;> first | omega | (simp_all; done))
+       rcases fine with fine | fine | fine <;> first | omega | (simp_all; done))
     | (split
-       · exact begins_finish _
+       · first | exact begins_finish _ | exact begins_edge
        · exact begins_outside _)
 
 end Statement
@@ -646,6 +646,35 @@ private theorem stage_none {prm : RowParams} {src : Source} {caller : String} {s
   all_goals first
     | rfl
     | omega
+
+/-- None of these rows reads an operand, even at a statement with
+a part move in its arguments. -/
+theorem phase_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : pt.caller = none)
+    (phase : pt.phase = 5 ∨ pt.phase = 6 ∨ pt.phase = 7) (act : ActId) :
+    Begins N (sourceRowOf prm src posInfo pt act) := by
+  unfold sourceRowOf
+  cases hf : src.fn? pt.fn with
+  | none =>
+    simp only [sourceRowWith, plain, hf]
+    exact begins_outside _
+  | some f =>
+    cases hi : posInfo f pt.pos with
+    | none =>
+      simp only [sourceRowWith, plain, hf, hi]
+      exact begins_outside _
+    | some pi =>
+      have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := stage_none (by omega) (by omega)
+      cases moves : partMove? pi.scope pi.stmt with
+      | none =>
+        simp only [sourceRowWith, plain, hf, hi, stage, moves]
+        exact joins_begins phase
+      | some m =>
+        have zero : pt.phase ≠ 0 := by omega
+        have other : pt.phase ≠ afterPartMove := by
+          have : afterPartMove = 11 := rfl
+          omega
+        simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero, ite_eq_right other]
+        exact joins_begins phase
 
 /-- The row at a point control comes to (`Fresh`) begins at no hidden binding
 of its activation. -/
@@ -723,16 +752,7 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
           · exact .inr ⟨.inr (.inl ⟨h, .inr is⟩), whole⟩
           · exact .inr ⟨.inr (.inr ⟨h, is⟩), bare _ is (.inr rfl)⟩
         rcases two with ends | ⟨evaluates, moves⟩
-        · cases moves : partMove? pi.scope pi.stmt with
-          | none =>
-            simp only [sourceRowWith, plain, hf, hi, stage, moves]
-            exact joins_begins ends
-          | some m =>
-            have other : pt.phase ≠ afterPartMove := by
-              have : afterPartMove = 11 := rfl
-              omega
-            simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero, ite_eq_right other]
-            exact joins_begins ends
+        · exact phase_begins (prm := prm) (src := src) plain (by omega) act
         · simp only [sourceRowWith, plain, hf, hi, stage, moves]
           exact stmt_begins evaluates scope counter
 

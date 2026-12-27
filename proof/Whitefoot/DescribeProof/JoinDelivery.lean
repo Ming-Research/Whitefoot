@@ -17,6 +17,40 @@ open FormsProof StrandLocal Arrivals _root_.Kernel.DescribeProof.Formed
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
+/-- The roots placed at this row are readable by the caller by
+`OthersKeep.apart`. For the places a reference selects, stack order
+already gives accessibility. It remains to account for held objects. -/
+theorem join_places (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (keep : OthersKeep R src env m prior) {s : StrandId} {g : Frame SourcePt} {strand : Strand SourcePt}
+    (ready : Ready m s g) (running : m.strand? s = some strand)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st)
+    {root : String}
+    (beside : ∀ r ∈ st.roots, ∀ p, (R.reading src m prior s g).place r.1 = some p →
+      r.1 ≠ root → p.root ≠ .binding g.readAct root)
+    (whole : ∀ r ∈ st.roots, ∀ p, (R.reading src m prior s g).place r.1 = some p →
+      ∀ v, m.store.get? p = some v → v.targets.isNone = false → p = .binding g.readAct r.1)
+    (held : ∀ x v, m.store.get? (Place.binding g.readAct x) = some v →
+      refValid m.trace (.binding g.readAct x) = true → ∀ q ∈ v.places, ExitFacts.stateHeld strand.holding q.root) :
+    JoinPlaces R src m prior s g (Readable s strand.holding) st root := by
+  have reach := newest_reached so.execution
+  have mine : g.readAct.1 = s := by
+    rw [Others.read_ready h free reach ready]
+    exact ready_own h free reach ready
+  obtain ⟨_, st', found, _, _, _, callers, frames⟩ := ready
+  rw [show st' = strand from Option.some.inj (found.symm.trans running)] at frames
+  have within := stores_within h free so.execution
+  have placed := placed_readable (R := R) (src := src) (s := s) (f := g) (state := st)
+    (holding := strand.holding) within mine fun o no => keep.apart s g strand callers o running frames no st state
+  have logged := ExitHistory.recordedAt (Others.owned_reached h free reach).1
+  refine ⟨?_, placed, placed_refs logged (SameOn.refl m.store) placed whole, ?_⟩
+  · intro new r mem p loc
+    exact FormalsApart.apart_of_root (beside r mem p loc (new r mem))
+  · intro x v there valid q mem
+    exact readable_of_accessible mine q.root (within m List.mem_cons_self g.readAct x v there q mem)
+      (held x v there valid q mem)
+
 /-- To continue after a join it suffices to take the one declaration at
 the store and history left by the wait. -/
 theorem join_goes_on (h : DescribePremises w permits src env start received)
@@ -30,10 +64,10 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
         CallRow R src prior s f.readAct made earlier g strand made.store []
           (.joinOne (.binding g.readAct (binderName x g.point.pos)) f.point) →
       ∀ st, R.stateAt src (SPt.of g.point) = some st →
-        JoinPlaces R src made earlier s g f (Readable s strand.holding) st (binderName x g.point.pos)) :
+        JoinPlaces R src made earlier s g (Readable s strand.holding) st (binderName x g.point.pos)) :
     JoinGoesOn R src m prior := by
   intro s f ready arrives made earlier g strand store events dest next row _
-  obtain ⟨closed, storedAtRow, noEvents, fn, hf, e, live, source, dst, acts, _, c, x, ver, st, inputs,
+  obtain ⟨closed, storedAtRow, noEvents, phases, fn, hf, e, live, source, dst, acts, _, c, x, ver, st, inputs,
     called, target, after, at_, follows, rd, fuel, expr, launch, name, site, args, read⟩ :=
     JoinEdges.join_arguments (f := f) h covered free so row
   subst store events dest
@@ -65,7 +99,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     exact ready_own h free reach ready
   obtain ⟨b, out, taken, alike, landed⟩ := join_declaration (prior := prior) h.accepts h.reads known h.validity
     logged row.own mine decl follows refs body given.typed kept.returned stored write
-    (places s f ready arrives made earlier g strand x row st at_.state)
+    (Others.ready_plain h free reach ready) phases (places s f ready arrives made earlier g strand x row st at_.state)
   have walk : walkLeaves e c.after = ([], c.after) := by rw [after]; rfl
   have way := call_way h free known parts so.execution ready arrives row closed moment hf live source dst called
     (st := st) (inputs := inputs) (args := inputs) (a1 := a) (a2 := a) (b := b) (out := out) (result := result)

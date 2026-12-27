@@ -101,7 +101,7 @@ resumes exactly at the destination of the edge. -/
 def TakesOne (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (act : ActId)
     (pos : SPos) (x : String) (row : Row SourcePt) (e : SymEdge σ) : Prop :=
   row = .finish (.joinOne (.binding act (binderName x pos)) e.dst) ∧
-  e.exit = none ∧ e.acts = [] ∧ e.passed = [] ∧
+  (e.dst.phase = 5 ∨ e.dst.phase = 6) ∧ e.exit = none ∧ e.acts = [] ∧ e.passed = [] ∧
   ∃ info ver rd fuel expr launch r s acts,
     e.call = some { info, after := [.declare x (binderName x pos) info.result ver] } ∧
     startCall prm sp src rd fuel expr launch r s = some (acts, info)
@@ -119,10 +119,16 @@ private theorem stmt_takes {pi : PosInfo} {a y b c : Tok} {kids : List Tree} {rd
   obtain ⟨stays, leaves, passed⟩ := chain_scope at_ binds block
   unfold mkEdge at mem
   simp only [Option.map_some, stays, Option.toList_some, List.mem_map, List.mem_singleton] at mem
-  generalize chainAfter pos (dueFrom f pos ss y.text) = q at mem row leaves passed
+  have phases : (chainAfter pos (dueFrom f pos ss y.text)).1.2 = 5 ∨
+      (chainAfter pos (dueFrom f pos ss y.text)).1.2 = 6 := by
+    generalize dueFrom f pos ss y.text = chain
+    match chain with
+    | _ :: _ :: _ => exact .inl rfl
+    | [] | [_] => exact .inr rfl
+  generalize chainAfter pos (dueFrom f pos ss y.text) = q at mem row leaves passed phases
   obtain ⟨⟨to, ph⟩, ps⟩ := q
   obtain ⟨_, rfl, rfl⟩ := mem
-  refine ⟨row, rfl, rfl, passed, info, ver, rd, fuel, _, _, r, s, acts, ?_, started⟩
+  refine ⟨row, phases, rfl, rfl, passed, info, ver, rd, fuel, _, _, r, s, acts, ?_, started⟩
   simp only [leaves, List.map_nil, List.append_nil]
 
 /-- Moving part of an argument changes the expression that names the

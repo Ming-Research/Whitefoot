@@ -36,6 +36,25 @@ structure TakenResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
       (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
         f.readAct) = true
 
+/-- Where a root holds a reference at its own binding, the machine
+records that binding even when the arrival agrees on only some roots. -/
+theorem placed_refs {σ : StateSetting} {S : State σ} {b : ArrivalAt σ} {act : ActId}
+    {store : Store} {t : History} {Z : Root → Prop}
+    (logged : ExitHistory.Logged store t) (same : SameOn Z b.store store)
+    (placed : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → Z p.root)
+    (whole : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → ∀ h, store.get? p = some h →
+      h.targets.isNone = false → p = .binding act r.1) :
+    RefsLast S act t b := by
+  intro r mem p place h held refers
+  have there : store.get? p = some h := (same.get? p.path (placed r mem p place)).trans held
+  obtain rfl := whole r mem p place h there refers
+  refine ⟨rfl, fun _ => ?_⟩
+  cases targets : h.targets with
+  | none => rw [targets] at refers; cases refers
+  | some ts =>
+    obtain ⟨i, _, last, _⟩ := logged (.binding act r.1) h ts there targets
+    exact ⟨i, last⟩
+
 /-- When the machine has performed the result writes, its own trace
 accounts for the last binding of each remaining reference. A leaving
 postponed to the walk is of a name no reference selected. -/
@@ -58,16 +77,7 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
         (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
           f.readAct) = true) :
     TakenResult R src m prior s f S gone b out := by
-  have refs : RefsLast S f.readAct m.trace b := by
-    intro r mem p place h held refers
-    have there : m.store.get? p = some h := (same.get? p.path (placed r mem p place)).trans held
-    obtain rfl := whole r mem p place h there refers
-    refine ⟨rfl, fun _ => ?_⟩
-    cases targets : h.targets with
-    | none => rw [targets] at refers; cases refers
-    | some ts =>
-      obtain ⟨i, _, last, _⟩ := logged (.binding f.readAct r.1) h ts there targets
-      exact ⟨i, last⟩
+  have refs : RefsLast S f.readAct m.trace b := placed_refs logged same placed whole
   have valid : Reader.validAt S f.readAct m.trace [] b = true :=
     leaves_first (fun _ _ => by rw [history]; exact (reads _ _).1)
       fun _ mem => absurd (mem_ended.mp mem).1 List.not_mem_nil

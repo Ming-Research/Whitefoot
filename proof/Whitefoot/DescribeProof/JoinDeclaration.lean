@@ -46,18 +46,28 @@ private theorem previous_ref {Z : Root → Prop} {u v : Store} {r : Root} {value
 variable {R : Reader} {src : SourceProgram} {m made : Machine SourcePt}
   {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
 
-/-- The caller's roots before the wait, and the slots the next row can
-read. The join takes the result directly into a binding. -/
+/-- The caller's roots and valid references before the wait. -/
 structure JoinPlaces (R : Reader) (src : SourceProgram) (made : Machine SourcePt) (earlier : List (Machine SourcePt))
-    (s : StrandId) (g f : Frame SourcePt) (Z : Root → Prop) (st : State (R.setting src)) (root : String) : Prop where
+    (s : StrandId) (g : Frame SourcePt) (Z : Root → Prop) (st : State (R.setting src)) (root : String) : Prop where
   fresh : (∀ r ∈ st.roots, r.1 ≠ root) →
     FreshPlacement st (R.reading src made earlier s g) (.binding g.readAct root)
   placed : ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p → Z p.root
   refs : RefsLast st g.readAct made.trace (R.reading src made earlier s g)
   within : ∀ x held, made.store.get? (Place.binding g.readAct x) = some held →
     refValid made.trace (.binding g.readAct x) = true → ∀ q ∈ held.places, Z q.root
-  slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act)
-    f.point f.readAct = []
+
+/-- The jump out of a join site and a further join both start without
+reading a hidden value. -/
+theorem join_slots (plain : f.point.caller = none) (phase : f.point.phase = 5 ∨ f.point.phase = 6) :
+    hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act)
+      f.point f.readAct = [] := by
+  refine SitePlaces.no_slots_early (by omega) ?_
+  show FirstReads.Begins _ ((R.code src).rowAt f.point f.act)
+  unfold SiteCode.rowAt
+  split
+  · exact FirstReads.phase_begins plain (by omega) _
+  · rw [plain]
+    exact SiteTargets.launch_begins
 
 theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known : CodeKnown R src)
     (trace : ReadsTrace (R.setting src) (R.history src)) (logged : ExitHistory.Logged m.store m.trace)
@@ -74,7 +84,8 @@ theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known 
     (same : SameOn (Readable s holding)
       (made.store.setRoot (.binding g.readAct (binderName x g.point.pos)) (some (.owned value))) m.store)
     (write : JoinWrite (Readable s holding) made.trace m.trace (Place.binding g.readAct (binderName x g.point.pos)))
-    (places : JoinPlaces R src made earlier s g f (Readable s holding) st (binderName x g.point.pos)) :
+    (plain : f.point.caller = none) (phase : f.point.phase = 5 ∨ f.point.phase = 6)
+    (places : JoinPlaces R src made earlier s g (Readable s holding) st (binderName x g.point.pos)) :
     let a := R.reading src made earlier s g
     let acts : List (Act (R.setting src)) := [.declare x (binderName x g.point.pos) info.result ver]
     let S := callContinuation (R.setting src) st info
@@ -147,7 +158,7 @@ theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known 
     exact follows_same wf quiet.2.wellFormed quiet.1.adds.nodes quiet.1.roots quiet.1.known keeps
       (follows st at_.state u hu before) cover
   · intro _ _ _
-    rw [places.slots]
+    rw [join_slots (R := R) (src := src) plain phase]
     rfl
 
 end Kernel.DescribeProof.Arrivals
