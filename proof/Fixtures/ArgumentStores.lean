@@ -1,0 +1,71 @@
+import Whitefoot.DescribeProof.Expressions.CallTaken
+
+/-!
+# The destination when a call passes its arguments (#2154)
+
+In `set x = f(r: &x);` the destination is also the referent. The row
+has not removed it. A put that changes it satisfies the old condition,
+which looked away from all destinations, but violates the store clause
+of `ArgumentsGiven`. In contrast a move can leave the destination empty,
+including when only one field is taken.
+-/
+
+namespace ArgumentStores
+
+open Kernel Kernel.DescribeProof Kernel.DescribeProof.CallTaken
+
+private def act : ActId := ([], 0)
+private def x : Place := .binding act "x"
+private def entry : SourcePt := { fn := "f", pos := [0] }
+private def resume : SourcePt := { fn := "main", pos := [1] }
+private def word (n : Int) : Held := .owned (.int 64 false n)
+private def full : Store := { acts := [act], roots := [(x.root, word 7)] }
+private def changed : Store := full.setRoot x.root (some (word 9))
+private def borrowed : Control SourcePt := .call entry (boundArgs ["r"] [("r", .ref x)]) [x] resume
+
+-- The old store clause with the actual destinations and no writes.
+example : ∀ q : Place, (∀ e ∈ RowEvent.accesses [], e.kind = .write → e.place.overlaps q = false) →
+    (∀ d ∈ [x], d.overlaps q = false) → changed.get? q = full.get? q := by
+  intro q _ off
+  have put : full.put x (some (word 9)) = some changed := rfl
+  exact StateProof.get?_put_apart put (off x List.mem_cons_self)
+
+private theorem rejected : ¬ Agrees changed full [] borrowed := by
+  intro agrees
+  have eq := agrees x (by
+    intro d mem empty
+    obtain rfl := List.mem_singleton.mp mem
+    cases empty)
+  exact (by decide +kernel : changed.get? x ≠ full.get? x) eq
+
+-- Project the actual statement so weakening it would break the check.
+example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt}
+    {st : State (R.setting src)} {acts : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a b : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
+    (bad : b.store = changed) :
+    ¬ ArgumentsGiven R src m s f st acts info a inputs full [] borrowed b values := by
+  intro given
+  apply rejected
+  rw [← bad]
+  exact given.2.2.2.2.1
+
+private def moved (p : Place) : Control SourcePt := .call entry [("old", word 7)] [p] resume
+private def took (p : Place) : List RowEvent :=
+  [.access { kind := .consume, place := p, updateTarget := true } (some (word 7))]
+
+example : Agrees full (full.setRoot x.root none) (took x) (moved x) :=
+  agrees_of_take (SameOff.of_put (s := full) (q := x) rfl)
+
+private def pair (fields : Parts) : Store :=
+  { acts := [act], roots := [(x.root, .owned (.agg false 0 fields))] }
+private def left : Parts := .full (.int 64 false 3) .nil
+private def before : Store := pair (.full (.int 64 false 7) left)
+private def after : Store := pair (.vacant left)
+private def field : Place := x.below [0]
+
+example : Agrees before after (took field) (moved field) :=
+  agrees_of_take (SameOff.of_put (s := before) (q := field) rfl)
+
+example : after.get? (x.below [1]) = some (word 3) := rfl
+
+end ArgumentStores

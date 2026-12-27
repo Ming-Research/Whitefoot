@@ -306,6 +306,8 @@ private theorem argument_names (pt : SourcePt) (x y : String)
     (eq : s!"{pt.pos}.{pt.phase} {s!"argument {x}"}" = s!"{pt.pos}.{pt.phase} {s!"argument {y}"}") : x = y := by
   have chars := congrArg String.toList eq
   simp only [String.toList_append, List.append_cancel_left_eq] at chars
+  change ("argument " ++ x).toList = ("argument " ++ y).toList at chars
+  rw [String.toList_append, String.toList_append, List.append_cancel_left_eq] at chars
   exact String.toList_injective chars
 
 theorem make_update {u : UpdateCall} {nm : String → String} {result site ver : String}
@@ -528,6 +530,8 @@ theorem stmtEdges_sited {s : Tree} :
     · cases h
   have hJoins : ∀ (k : Nat) q acts call owns, pt.phase = 5 →
       ∀ ed ∈ edge k q acts call owns, Sited prm sp src rd fuel s pt.phase ed := fun _ _ _ _ _ five => joining_sited five
+  have distinct : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y :=
+    argument_names pt
   have hUpdate : ∀ (k : Nat) q acts (info : CallInfo σ) after owns,
       (∃ dc, Making prm sp src s dc ∧ ReadBy prm src rd fuel s dc acts info) →
         Calling prm sp src rd fuel s (edge k q acts (some { info, after }) owns) :=
@@ -560,9 +564,9 @@ theorem stmtEdges_sited {s : Tree} :
       | (refine Calling.sited (calling_flat ?_) (by assumption)
          rintro ⟨⟨_, _⟩, _⟩
          exact hWith _ _ _ _ _ (by making))
-      | exact (hUpdate _ _ _ _ _ _ (make_update (by assumption)
+      | exact (hUpdate _ _ _ _ _ _ (make_update (nm := nm) (by assumption)
           (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption)
-          (by assumption) (argument_names pt))).sited
+          (by assumption) distinct)).sited
           (by assumption)
       | exact hStart _ _ (by assumption)
           (.alone (kind_of (by assumption) (by decide) (by decide)).1 (by assumption))
