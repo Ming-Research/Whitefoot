@@ -201,7 +201,8 @@ private theorem saved_present (h : R.StepFrom m s st m')
           obtain ⟨x, hx, rfl⟩ := List.mem_map.mp dest
           refine .inl ?_
           rw [stored]
-          exact written_held _ (List.pairwise_map.mp apart) wrote x hx
+          have roots := List.pairwise_map.mp apart
+          exact written_held _ roots wrote x hx
       · exact .inr (.inl ⟨X, above, g, k, now, frames, mem, dest⟩)
 
 /-- A place the call's strand awaits a value for from the host stays awaited
