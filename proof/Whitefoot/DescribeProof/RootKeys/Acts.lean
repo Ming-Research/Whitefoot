@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.KnownReferents.Transfers
 import Whitefoot.DescribeProof.Forms.Taken
+import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.StateProof.Edges
 
 /-!
@@ -28,7 +29,7 @@ def Carries (F : KnownReferents.Fixes) (st : State σ) (v : SValuation) : Prop :
   ∀ r R ver, F.refers r R → st.rootVer r = some ver →
     ∀ h, contentIn (evalAll σ v st) ver = some h → h.selectors = keys F st v R
 
-theorem ordinary (S : F.Sound) (wf : WF st) (g : Good F st) (hr : F.Whole r) : st.formal? r = none := by
+theorem ordinary (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (hr : F.Whole r) : st.formal? r = none := by
   rw [formal_known wf, g.known]
   cases found : F.known.lookup r with
   | none => rfl
@@ -37,7 +38,7 @@ theorem ordinary (S : F.Sound) (wf : WF st) (g : Good F st) (hr : F.Whole r) : s
 theorem version_has (wf : WF st) (hv : st.rootVer r = some ver) : st.has ver = true :=
   has_of_isVer (wf_rootVer wf.wellFormed _ (mem_of_lookup _ hv))
 
-theorem keys_eq (S : F.Sound) (wf : WF st) (g : Good F st) (cover : CoversUnder σ st a v)
+theorem keys_eq (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (cover : CoversUnder σ st a v)
     (hr : F.refers r R) (valid : formalValid st a R = true) : keys F st v R = rootKeys st a R := by
   unfold keys rootKeys rootSource
   unfold formalValid at valid
@@ -56,18 +57,52 @@ theorem keys_eq (S : F.Sound) (wf : WF st) (g : Good F st) (cover : CoversUnder 
     have live : σ.refValid a.history p.root = true := by simpa [found, place] using valid
     simp [ArrivalAt.capture, place, live, entry]
 
+/-- An ordinary binding's version reads the place assigned to it. -/
+theorem stored (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (cover : CoversUnder σ st a v)
+    (hr : F.Whole r) (hv : st.rootVer r = some ver) :
+    contentIn (evalAll σ v st) ver = (a.place r).bind a.store.get? := by
+  obtain ⟨p, place, agree⟩ := cover.2.2.2.1 (r, ver) (mem_of_lookup _ hv)
+  change a.place r = some p at place
+  change RootAgreement st _ _ _ r ver p at agree
+  unfold RootAgreement at agree
+  rw [ordinary S wf g hr] at agree
+  rw [place]
+  exact agree.1.symm
+
+/-- Two covered readings of the same store agree on all the references
+that both states name, including the parameters that supplied their keys.
+This applies to a join even when the valuations make different choices. -/
+theorem same_store (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (cover : CoversUnder σ st a v)
+    (wt : WF T) (gt : KnownReferents.Good F T) (after : CoversUnder σ T b w)
+    (places : b.place = a.place) (store : b.store = a.store)
+    (old : ∀ r, F.Whole r → (T.rootVer r).isSome = true → (st.rootVer r).isSome = true)
+    (held : Carries F st v) : Carries F T w := by
+  have equal : ∀ {y x z}, F.Whole y → st.rootVer y = some x → T.rootVer y = some z →
+      contentIn (evalAll σ w T) z = contentIn (evalAll σ v st) x := by
+    intro y x z whole hx hz
+    rw [stored S wt gt after whole hz, stored S wf g cover whole hx, places, store]
+  intro r R z hr hz h content
+  have whole : F.Whole r := ⟨R, hr⟩
+  obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 (old r whole (by rw [hz]; rfl))
+  rw [equal whole hx hz] at content
+  rw [held r R x hr hx h content]
+  unfold keys
+  cases found : F.known.lookup R with
+  | none => rfl
+  | some d =>
+    have passed := S.passes r R d hr (lookup_some_mem found)
+    rw [equal (S.whole _ passed) (g.passed _ passed) (gt.passed _ passed)]
+
 /-- The uses of an old version need just this equality, including across a
 transfer that retains only the entering nodes of a loop. -/
 def Kept (st : State σ) (v : SValuation) (T : State σ) (w : SValuation) : Prop :=
   ∀ x, st.has x = true → contentIn (evalAll σ w T) x = contentIn (evalAll σ v st) x
 
 theorem kept_of_sub (wf : WF st) (wt : WF T) (sub : ∀ n ∈ st.nodes, n ∈ T.nodes)
-    (keeps : KeepsInputs st v w) : Kept st v T w := by
-  intro x has
-  obtain ⟨n, hn, rfl⟩ := node_of_has has
-  rw [content_sub w wf.wellFormed wt.wellFormed sub n hn, ← keeps n hn]
+    (keeps : KeepsInputs st v w) : Kept st v T w :=
+  fun _ => FormsProof.content_carried wf.wellFormed wt.wellFormed sub keeps
 
-theorem keys_kept (S : F.Sound) (wf : WF st) (g : Good F st) (kept : Kept st v T w)
+theorem keys_kept (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (kept : Kept st v T w)
     (hr : F.refers r R) : keys F T w R = keys F st v R := by
   unfold keys
   cases found : F.known.lookup R with
@@ -76,7 +111,7 @@ theorem keys_kept (S : F.Sound) (wf : WF st) (g : Good F st) (kept : Kept st v T
     have hv := g.passed d.parameter (S.passes r R d hr (lookup_some_mem found))
     rw [kept _ (version_has wf hv)]
 
-theorem carry_old (S : F.Sound) (wf : WF st) (g : Good F st) (held : Carries F st v)
+theorem carry_old (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (held : Carries F st v)
     (kept : Kept st v T w) (hr : F.refers r R) (hv : st.rootVer r = some ver)
     {h : Held} (content : contentIn (evalAll σ w T) ver = some h) : h.selectors = keys F T w R := by
   rw [keys_kept S wf g kept hr]
@@ -95,7 +130,7 @@ theorem kept_act (laws : StateLaws σ) (wf : WF st) (formed : act.formedIn st = 
 def At (F : KnownReferents.Fixes) (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) : Prop :=
   ∀ v, prior v → CoversUnder σ st a v → Carries F st v
 
-theorem calm_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F st)
+theorem calm_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     (held : At F st a prior) (calm : Calm F act) (formed : act.formedIn st = true) :
     At F (st.perform act) b (FromAct st act a b prior) := by
   intro w from_ _ r R ver hr hv h content
@@ -111,7 +146,7 @@ theorem calm_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F 
     exact (lookup_filter_ne root r ne st.roots).symm.trans hv
 
 /-- A direct formation has the selectors required of it by the act. -/
-theorem formed_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F st)
+theorem formed_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     {name : String} {ty : σ.Ty} (hr : F.refers r R)
     (formed : (Act.form name R [] ty none).formedIn st = true)
     (from_ : FromAct st (.form name R [] ty none) a b prior w)
@@ -131,7 +166,7 @@ theorem formed_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F
   exact Option.some.inj selected
 
 /-- A whole read names the same value node as the reference it copies. -/
-theorem copied_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F st)
+theorem copied_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     (held : At F st a prior) {name y : String} (hy : F.refers y R)
     (formed : (Act.read name y [] : Act σ).formedIn st = true)
     (from_ : FromAct st (.read name y []) a b prior w) {h : Held}
@@ -156,7 +191,7 @@ theorem copied_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F
   exact held v hprior cover y R vy hy hv h content
 
 /-- A declaration installs its operand as a new version. -/
-theorem declare_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F st)
+theorem declare_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     (held : At F st a prior) {x name : String}
     (formed : (Act.declare x r name ver : Act σ).formedIn st = true)
     (made : ∀ v, prior v → ∀ R, F.refers r R → ∀ h, contentIn (evalAll σ v st) (st.canon name) = some h →
@@ -187,7 +222,7 @@ theorem declare_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good
   · rw [beq_eq_false_iff_ne.2 same, lookup_filter_ne r y same] at hz
     exact carry_old S wf g (held v hprior cover) kept hy hz content
 
-theorem pair_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F st)
+theorem pair_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     (held : At F st a prior) {d : Act σ} (calm : Calm F act) (pair : Pair F act d)
     (formed : act.formedIn st = true) (decl : d.formedIn (st.perform act) = true) :
     At F ((st.perform act).perform d) c (FromAct (st.perform act) d b c (FromAct st act a b prior)) := by
@@ -202,9 +237,9 @@ theorem pair_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F 
   · exact copied_keys laws S wf g held (via R hr) formed from_ content
 
 /-- A prefix may stop between the borrow or copy and its declaration. -/
-theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk : Walks F acts) :
+theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk : KnownReferents.Walks F acts) :
     ∀ {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop},
-      WF st → Good F st → At F st a prior → st.actsFormed acts = true →
+      WF st → KnownReferents.Good F st → At F st a prior → st.actsFormed acts = true →
       ∀ pre post, acts = pre ++ post → ActsTaken σ st pre a b prior out → At F (st.applyAll pre) b out := by
   induction walk with
   | nil =>
