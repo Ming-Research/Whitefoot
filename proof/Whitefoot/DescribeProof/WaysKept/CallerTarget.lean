@@ -31,7 +31,7 @@ theorem changed_argument (wf : WF st) (formed : info.formedIn st = true)
     refine ⟨e, he, row, writes, q, hq, ?_⟩
     cases eq : q.overlaps (p.below path) with
     | true => rfl
-    | false => exact Bool.false_ne_true ((ov_apart_of_covers eq over (ov_covers_refl _)).symm.trans overlap)
+    | false => exact (ov_apart_of_covers eq over (ov_covers_refl _)).symm.trans overlap
   have same := held_unwritten (p := p.below path) returned fun x hx =>
     Bool.eq_false_iff.mpr fun eq => hit ⟨x, hx, eq⟩
   have equal : ownedAt a.store (p.below path) = ownedAt a'.store (p.below path) := by
@@ -128,7 +128,8 @@ theorem body_target (h : DescribePremises w permits src env start received)
     refine Classical.byContradiction fun diff => ?_
     have len := (changed word (List.mem_append_right _ hw) diff).1
     have apart := h.laws.support_beside_len t c z word len word hw
-    simp [pathsApart, List.isPrefixOf_iff_prefix] at apart
+    have self : word.isPrefixOf word = true := List.isPrefixOf_iff_prefix.mpr ⟨[], List.append_nil _⟩
+    simp [pathsApart, self] at apart
   · by_cases same : ∀ word, (R.setting src).measurePath t c "len" = some word → c.at? word = d.at? word
     · exact .inl same
     refine Classical.byContradiction fun no => same fun word len => Classical.byContradiction fun diff => ?_
