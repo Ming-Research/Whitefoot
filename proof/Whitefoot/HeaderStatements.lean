@@ -59,11 +59,11 @@ def HeaderPlaced (σ : StateSetting) (entering input : State σ) (h : HeaderInfo
           | .range .. => ((t.choice.bind S.tyOf).bind σ.referent).bind σ.element
           | _ => (t.choice.bind S.tyOf).bind σ.referent) q = true
 
-/-- `P` at each arrival at a loop's header, on entering it and for a further
-iteration: of the state on entering the loop and the one the arrival comes
-from. -/
-structure AtHeaders (R : Reader) (src : SourceProgram)
+/-- The judgment on entry and the judgment at each further
+iteration. The latter can refer to the preceding visit to this header. -/
+structure HeaderVisits (R : Reader) (src : SourceProgram)
     (P : State (R.setting src) → State (R.setting src) → HeaderInfo → SValuation → ArrivalAt (R.setting src) → Prop)
+    (Q : SPt → State (R.setting src) → State (R.setting src) → HeaderInfo → SValuation → ArrivalAt (R.setting src) → Prop)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ q p acts h st (a a' : ArrivalAt (R.setting src)) inputs out,
@@ -79,7 +79,24 @@ structure AtHeaders (R : Reader) (src : SourceProgram)
     ActsTaken (R.setting src) st acts a a' inputs out →
     R.OnTheWay src m prior s f p a inputs q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
-      P (est.applyAll eacts) (st.applyAll acts) h v a'
+      Q q (est.applyAll eacts) (st.applyAll acts) h v a'
+
+/-- The same requirement on both edges. -/
+abbrev AtHeaders (R : Reader) (src : SourceProgram)
+    (P : State (R.setting src) → State (R.setting src) → HeaderInfo → SValuation → ArrivalAt (R.setting src) → Prop)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  HeaderVisits R src P (fun _ => P) m prior
+
+/-- The counter is a root on entry but is outside the comparison of
+listed writes. Use the preceding visit and the preservation conditions
+of `JoinsEnter.describes` to compare with the entering version. -/
+def FurtherPlaced (R : Reader) (src : SourceProgram) (q : SPt)
+    (E I : State (R.setting src)) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt (R.setting src)) : Prop :=
+  ∀ previous earlier, R.Run src q previous earlier →
+    UnwrittenKept (R.setting src) E h previous a →
+    (∀ u, earlier u → CoversUnder (R.setting src) (header (R.setting src) (R.derives src) E h) previous u →
+      KeepsInputs E u v) →
+    HeaderPlaced (R.setting src) E I h v a
 
 /-- #2198. A header makes the versions itself, so what is led alike in the state
 an edge leads from does not give it. The state's agreement with the store does
@@ -97,7 +114,7 @@ including below a parameter where that version may differ from the store.
 `HeadersLedAlike` concerns only plain locations. -/
 def SavedPlacesNamed : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed fun R src _ _ m prior => AtHeaders R src (HeaderPlaced (R.setting src)) m prior
+    EveryDescribed fun R src _ _ m prior => HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior
 
 /-- What the joins and the entered headers on a way take. `took`, `enters` and
 `apart` are the fields of `JoinsTake`; `describes` is what its `goesOn` says of

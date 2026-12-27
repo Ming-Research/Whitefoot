@@ -107,7 +107,7 @@ theorem joinsAndEntries : JoinsAndEntries := by
       (input_selects select types transfer state way.1 taken hv covers)
       (led.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv covers)
       (named.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv
-        covers)
+        covers previous earlier run unwritten keeps)
 
 /-- `JoinsAndHeaders` from what the parts leave open. -/
 theorem joinsAndHeaders_of (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
