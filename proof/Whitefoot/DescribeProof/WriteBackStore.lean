@@ -124,7 +124,7 @@ theorem store {s : StrandId} {holding : List ObjId} {callee : ActId} {u v t : St
     rcases vacant with rfl | rfl
     · cases hq
     obtain rfl := List.mem_singleton.mp hq
-    exact ov_overlaps_of_root eq.symm
+    exact ov_overlaps_of_root (Ne.symm eq)
   · rw [FrameStep.setRoot_acts, FrameStep.setRoot_acts, kept.act a x hx, emptied_acts]
 
 /-- A body call saves one destination for an update. Its return writes

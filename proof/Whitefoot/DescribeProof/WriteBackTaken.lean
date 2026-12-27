@@ -1,0 +1,48 @@
+import Whitefoot.DescribeProof.ResultDeclaration
+import Whitefoot.DescribeProof.WriteBackStore
+
+/-!
+# Taking the write of a returned value (part L8, #2187)
+
+The destination saved by the machine is common to all valuations. For
+each one, separation and the type of the value suffice for a direct
+write. A write through a reference also needs the target's observations
+typed, since the root can be a parameter's referent.
+-/
+
+namespace Kernel.DescribeProof.WriteBack
+
+open FormsProof StateProof StateProof.Extend OwnWriteTyped ResultDeclaration
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ}
+  {a1 a b : ArrivalAt σ} {args : SValuation → Prop} {result : RootEntry σ.toRelSetting}
+  {p : Place} {ver : String} {path : SPath}
+
+theorem direct (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (typed : ResultEntry σ info result) (put : a.store.put p (some result.held) = some b.store)
+    (same : a.sameBut b) {root : String} :
+    let S := callContinuation σ st info
+    let d : Act σ := .write root path (.value info.result) ver
+    let prior := FromCall st info a1 a result.held args
+    d.formedIn S = true → d.WritesTyped S → S.formal? root = none →
+    historyAfter S a b p (some result.held) (.write p) = true →
+    (∀ v, prior v → CoversUnder σ S a v →
+      placeUnder σ S v root path = some p ∧ WriteBackApart S v a d) →
+    ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
+  intro S d prior ok known own history resolves
+  apply taken_here
+  intro v hv cov
+  obtain ⟨goes, check⟩ := resolves v hv cov
+  obtain ⟨attributed, apart⟩ := check p goes
+  obtain ⟨content, value⟩ := result_value laws wf formed typed hv
+  have gives : WriteGives S (evalAll σ v S) (some result.held) (.value info.result) := ⟨content.symm, rfl⟩
+  have at_ : WrittenAt S v a p (some result.held) d := ⟨goes, gives⟩
+  have well := (callContinuation_wf laws (wellFormed_iff.mp wf) formed).2.wellFormed
+  have stored := write_typed_of_apart laws well (call_rooted laws wf formed) ok cov at_ (r0 := root) rfl
+    (a1 := b) put apart same.1 same.2.1
+    (direct_typed laws well cov own known at_ (by intro eq; cases eq) (by rintro _ eq; cases eq; exact value)
+      put same.2.1)
+  exact ⟨p, some result.held, by simp [formalValid, own], goes, gives, put, same, attributed, apart, stored,
+    history, by simp [leadsAlike, own]⟩
+
+end Kernel.DescribeProof.WriteBack

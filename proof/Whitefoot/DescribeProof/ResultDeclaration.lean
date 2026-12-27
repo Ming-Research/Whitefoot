@@ -75,6 +75,24 @@ theorem call_rooted (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : 
 
 variable {a b : ArrivalAt σ} {args : SValuation → Prop} {x root ver : String}
 
+/-- A result read by a declaration or an update has the value and
+type supplied by the call. -/
+theorem result_value (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    {a1 : ArrivalAt σ} {result : RootEntry σ.toRelSetting} (typed : ResultEntry σ info result)
+    {v : SValuation} (from_ : FromCall st info a1 a result.held args v) :
+    let S := callContinuation σ st info
+    contentIn (evalAll σ v S) (S.canon info.result) = some result.held ∧ ValueTyped S v info.result := by
+  obtain ⟨canon, ty⟩ := result_type laws wf formed
+  obtain ⟨_, _, value, held, good⟩ := typed
+  have content := from_.2.1
+  rw [← canon] at content
+  have stands : ValueTyped (callContinuation σ st info) v info.result := by
+    intro g t hg ht
+    rw [canon] at ht
+    rw [← Option.some.inj (ty.symm.trans ht), ← Option.some.inj (content.symm.trans hg), held]
+    exact typedHeld_of_typed laws good
+  exact ⟨content, stands⟩
+
 /-- The write that takes the result is the declaration in the continuation.
 Every valuation admitted by the call gives it the same value. -/
 theorem take_result (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
@@ -91,17 +109,9 @@ theorem take_result (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : 
     let prior := FromCall st info a1 a result.held args
     ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
   have after := (callContinuation_wf laws (wellFormed_iff.1 wf) formed).2.wellFormed
-  obtain ⟨canon, ty⟩ := result_type laws wf formed
-  obtain ⟨_, _, value, held, good⟩ := typed
   apply taken_here
   intro v from_ cover
-  have content := from_.2.1
-  rw [← canon] at content
-  have stands : ValueTyped (callContinuation σ st info) v info.result := by
-    intro g t hg ht
-    rw [canon] at ht
-    rw [← Option.some.inj (ty.symm.trans ht), ← Option.some.inj (content.symm.trans hg), held]
-    exact typedHeld_of_typed laws good
+  obtain ⟨content, stands⟩ := result_value laws wf formed typed from_
   have stored := OwnWriteTyped.declare_typed laws after decl cover (call_rooted laws wf formed)
     place content.symm stands put same.1 same.2.1 fresh
   refine ⟨Place.binding act root, by rw [same.2.1, place], ?_, same.1, same.2.2.1,
