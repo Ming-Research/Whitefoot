@@ -595,7 +595,7 @@ theorem BoundaryFacts.holds (F : BoundaryFacts d pre s trace prior) (own : ∀ y
       rw [rootq] at eq
       rcases List.mem_append.mp hz with hole | inside
       · obtain ⟨name, t', w', param, _, saved, target⟩ := EntryOccupancy.hole_parts hole
-        exact F.apart name t' y o ks w' z param binder bound saved (.inl target) eq
+        exact F.apart.1 name t' y o ks w' z param binder bound saved (.inl target) eq
       · obtain ⟨_, o', rfl, _⟩ := F.opened _ inside
         obtain rfl : o' = o := Root.state.inj eq
         exact opened inside
