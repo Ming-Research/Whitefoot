@@ -282,10 +282,17 @@ and projected Git trees, leaving the index and checkout untouched.
   the forms placement is given. It then preserves `Reader.EdgeTakenBy`
   in the forms and the work's relocation of `StartTyped.callerPlain`
   into `StartTyped.lean`. The merge does not export the latter path for
-  reapplication. The old header edits are available for review.
-- Repeating generation from `ffb1849141` yields identical files.
+  reapplication. The old header edits are available for review. Against
+  split main regenerated from `b2bd93f292`, Git reports two unrelated
+  conflicts in `ConcurrencyProof/CopiesUnnamed.lean` and `SourceCopies.lean`.
+- Repeating generation from `b2bd93f292` yields identical files and retains
+  the new cancellation-state reading and safety premises.
   Regenerating from #2122's updated source retains the new form declaration
   and the removal from the old safety proof. A missing revision, a missing
   boundary and a duplicated boundary each produce a diagnostic.
 - #2122 and #2161 still edit the same proof in `DescribeProof/Compose.lean`.
   The layout leaves that proof together.
+- Three review regressions exercise an attributed declaration at a boundary,
+  a longer `open` command, and a split module renamed on the main side.
+  The tool requires placement for the declaration, copies the whole scope
+  command and exports the clean merge under the new path.

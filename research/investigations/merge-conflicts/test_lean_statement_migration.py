@@ -81,7 +81,12 @@ def test_replay(scratch, target):
     boundary = scratch / "boundaries.json"
     boundary.write_text(json.dumps(adjustments))
     result = scratch / "forms"
-    assert "review moved comments" in command(0, "--boundaries", boundary, "migrate", FORMS, target, result)
+    notes = command(1, "--boundaries", boundary, "migrate", FORMS, target, result)
+    assert "review moved comments" in notes
+    assert {line for line in notes.splitlines() if " conflict:" in line} == {
+        "outside split conflict: proof/Whitefoot/ConcurrencyProof/CopiesUnnamed.lean",
+        "outside split conflict: proof/Whitefoot/SourceCopies.lean",
+    }
     assert b"def Reader.EdgeTakenBy " in (result / f"apply/{ROOT}/RowActsStatements/Forms.lean").read_bytes()
     assert b"theorem StartTyped.callerPlain" not in (result / f"apply/{ROOT}/SafetyProof/Start.lean").read_bytes()
     start_typed = f"{ROOT}/StartTyped.lean"
@@ -89,7 +94,7 @@ def test_replay(scratch, target):
     projected = [tree(rev, project(rev, overrides)[0], scratch)
                  for rev, overrides in ((ancestor, {}), (FORMS, adjustments["work"]))]
     status, merged, _ = git_merge(*projected, target)
-    assert status == 0 and b"theorem StartTyped.callerPlain" in blob(merged, start_typed)
+    assert status == 1 and b"theorem StartTyped.callerPlain" in blob(merged, start_typed)
     assert not (result / f"apply/{start_typed}").exists()
 
     base = git("merge-base", FORMS, COMPOSITION).stdout.decode().strip()
