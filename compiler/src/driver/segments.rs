@@ -4,7 +4,7 @@ use core::ops::Range;
 
 use crate::syntax::grammar::{LookaheadPredicate, Production, grammar_prefixes};
 use crate::syntax::terminal::{TerminalPredicate, is_identifier};
-use crate::{ByteOffset, ParsedBundle, RuleSet, SourceBundle, SourceInput, SyntaxCoordinate};
+use crate::{ByteOffset, ParsedBundle, SourceBundle, SourceInput, SyntaxCoordinate};
 
 use super::{CompilationFailure, CompilationFailureKind, CompilerLimits, derive_syntax};
 
@@ -21,7 +21,7 @@ fn leading_word(line: &[u8]) -> &[u8] {
     &line[..length]
 }
 
-fn starts_segment(rules: RuleSet, line: &[u8], graph: bool) -> bool {
+fn starts_segment(line: &[u8], graph: bool) -> bool {
     let word = leading_word(line);
     let productions: &[Production] = if graph {
         &[
@@ -33,17 +33,14 @@ fn starts_segment(rules: RuleSet, line: &[u8], graph: bool) -> bool {
         &[Production::Item]
     };
     productions.iter().any(|production| {
-        let mut words = production
-            .root(rules)
-            .into_iter()
-            .flat_map(|root| grammar_prefixes(root, false));
+        let mut words = grammar_prefixes(production.root(), false);
         words.any(|row| {
             row[0].is_some_and(|atom| match atom.predicate() {
                 LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) => {
                     word == terminal.spelling_bytes()
                 }
                 LookaheadPredicate::Terminal(TerminalPredicate::Identifier) => {
-                    is_identifier(rules, word)
+                    is_identifier(word)
                 }
                 _ => false,
             })
@@ -51,11 +48,11 @@ fn starts_segment(rules: RuleSet, line: &[u8], graph: bool) -> bool {
     })
 }
 
-fn ranges(rules: RuleSet, bytes: &[u8], graph: bool) -> Vec<Range<usize>> {
+fn ranges(bytes: &[u8], graph: bool) -> Vec<Range<usize>> {
     let mut starts = vec![0];
     let mut offset = 0;
     for line in bytes.split_inclusive(|byte| *byte == b'\n') {
-        if offset != 0 && starts_segment(rules, line, graph) {
+        if offset != 0 && starts_segment(line, graph) {
             starts.push(offset);
         }
         offset += line.len();
@@ -76,7 +73,7 @@ pub(super) fn aligns(bundle: &SourceBundle, parsed: &ParsedBundle, graph: bool) 
             if file.prelude().is_some() {
                 Vec::new()
             } else {
-                ranges(bundle.rule_set(), file.bytes(), graph)
+                ranges(file.bytes(), graph)
                     .into_iter()
                     .map(|range| range.start)
                     .collect()
@@ -104,14 +101,14 @@ pub(super) fn check(
         if file.prelude().is_some() {
             continue;
         }
-        for range in ranges(bundle.rule_set(), file.bytes(), graph) {
+        for range in ranges(file.bytes(), graph) {
             let input = SourceInput::from_host_path(
                 file.logical_path().as_str(),
                 file.display_path(),
                 &file.bytes()[range.clone()],
             );
             let segment =
-                SourceBundle::with_limits_under(&[input], limits.source, bundle.rule_set())
+                SourceBundle::with_limits(&[input], limits.source)
                     .map_err(CompilationFailure::source_envelope)?;
             if let Err(mut failure) = derive_syntax(&segment, limits, graph, graph) {
                 if failure.kind() != CompilationFailureKind::Source {
@@ -145,7 +142,7 @@ mod tests {
     use crate::driver::{
         CompilationFailureKind, CompilerLimits, DiagnosticFormat, canonical_syntax, derive_syntax,
     };
-    use crate::{RuleSet, SourceBundle, SourceInput};
+    use crate::{SourceBundle, SourceInput};
 
     #[test]
     fn complete_root_children_certify_source_and_graph_segments() {
@@ -322,23 +319,21 @@ mod tests {
             "program", "opaque", "nocopy", "nodrop",
         ] {
             assert!(
-                starts_segment(RuleSet::Active, format!("{keyword} ").as_bytes(), false),
+                starts_segment(format!("{keyword} ").as_bytes(), false),
                 "{keyword}"
             );
             assert!(!starts_segment(
-                RuleSet::Active,
                 format!(" {keyword} ").as_bytes(),
                 false
             ));
             assert!(!starts_segment(
-                RuleSet::Active,
                 format!("{keyword}_extra ").as_bytes(),
                 false
             ));
         }
         for text in ["doc ", "return ", "let ", "entry ", "package ", "fn0 "] {
             assert!(
-                !starts_segment(RuleSet::Active, text.as_bytes(), false),
+                !starts_segment(text.as_bytes(), false),
                 "{text}"
             );
         }
@@ -346,17 +341,17 @@ mod tests {
 
     #[test]
     fn prefix_empty_source_and_unfinished_quotes_keep_raw_boundaries() {
-        assert_eq!(ranges(RuleSet::Active, b"", false), vec![0..0]);
+        assert_eq!(ranges(b"", false), vec![0..0]);
         assert_eq!(
-            ranges(RuleSet::Active, b"\nfn a\nfn b\n", false),
+            ranges(b"\nfn a\nfn b\n", false),
             vec![0..1, 1..6, 6..11]
         );
         assert_eq!(
-            ranges(RuleSet::Active, b"doc \"unfinished\nfn b\n", false),
+            ranges(b"doc \"unfinished\nfn b\n", false),
             vec![0..16, 16..21]
         );
         assert_eq!(
-            ranges(RuleSet::Active, b"fn a\n  fn b\nfn c", false),
+            ranges(b"fn a\n  fn b\nfn c", false),
             vec![0..12, 12..16]
         );
     }
@@ -371,20 +366,19 @@ mod tests {
             "other::child:",
         ] {
             assert!(
-                starts_segment(RuleSet::Active, text.as_bytes(), true),
+                starts_segment(text.as_bytes(), true),
                 "{text}"
             );
         }
         for text in [" fn", "fn", "Upper", "0_name", "pkg_extra:"] {
             assert_eq!(
-                starts_segment(RuleSet::Active, text.as_bytes(), true),
+                starts_segment(text.as_bytes(), true),
                 text == "pkg_extra:",
                 "{text}"
             );
         }
         assert_eq!(
             ranges(
-                RuleSet::Active,
                 b"pkg: []; other: [];\nentry run = pkg;\n",
                 true
             ),

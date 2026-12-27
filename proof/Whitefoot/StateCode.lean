@@ -430,7 +430,7 @@ def intervalSource {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (t
     pure (Sel.one base, n)
   | some x =>
     match get x with
-    | some (.range b es _) => if b = base then some (Sel.elems b es, es.length) else none
+    | some (.range b es _) => if b.toPlace = base then some (Sel.elems b es, es.length) else none
     | _ => none
 
 /-- What a selector selects at a place, by the slot map and the stored

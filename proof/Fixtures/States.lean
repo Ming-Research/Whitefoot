@@ -1245,7 +1245,7 @@ def binder : List (Act stSetting) :=
 
 def second : St := first.applyAll (.atomic "obj" "obj2" u64 "second" :: binder)
 
-/-- The reading the draft left open: the second statement's state keeps the
+/-- The reading the specification left open: the second statement's state keeps the
 first statement's version. -/
 def stale : St := first.applyAll binder
 

@@ -1357,6 +1357,9 @@ impl<'s, 'f> Former<'s, 'f> {
             Node::Constant(constant) => {
                 self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
             }
+            Node::Identity { one, .. } => {
+                self.give(Literal::equal(&this, &Lin::constant(Num::from(i128::from(one)))), true);
+            }
             // A quotient or a remainder is no affine sum, so it is one value
             // of which nothing else is known [CONST-1].
             Node::DerivedConst(_) => {
