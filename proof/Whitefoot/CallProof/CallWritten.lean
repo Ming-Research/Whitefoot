@@ -15,9 +15,9 @@ the call that it lies under a place the call's written paths select, so the root
 is one a parameter of the callee refers to. `coveredUntilLeft` then puts it under
 an entry of the callee's row, read in the store the callee first runs in
 (`write_covered`): until the callee ends it writes no destination of its
-results (`left_gone`). So a place at such a root that no entry covers is, when
-the callee's last row has run, as it was when the callee began
-(`call_keeps_outside`).
+results (`left_gone`). At every earlier turn and after the callee's last row,
+each place apart from the row keeps its content and each place under no entry
+keeps its head (`CallTurns.beforeRow`, `CallTurns.keeps_outside`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L1's machine.
@@ -181,8 +181,8 @@ structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms 
   first : FirstRuns R.code R.env ms j w.call.act (j + 1)
   after : j < e
   last : e < p
-  under : ∀ i, j < i → i ≤ e → w.At (ms i)
-  spares : ∀ i, j < i → i < e → ∀ ev ∈ stepEvents (ms i) (ms (i + 1)), w.Spares ev
+  initial : w.At (ms (j + 1))
+  deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) w.call.strand w.call.depth
   numbered : ∀ d : ActId, d.1 = w.call.act.1 → d.2 < w.call.act.2 → FrameStep.Allocated (ms j) d
   counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i)
   refers : ∀ d, w.chosen d → RefersTo (ms (j + 1)).store w.call.act d.root ∧ ¬ CopyRoot d.root
@@ -194,6 +194,42 @@ structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms 
 /-- The places the callee's `writes` entries select where it first runs. -/
 def CallTurns.Covered (_ : CallTurns w prog r ms p j e) (d : Place) : Prop :=
   RowCovers R.code R.env prog r ms e w.call.act (ms (j + 1)).store true d
+
+/-- A step inside the call keeps its strand above the caller's depth. -/
+theorem CallTurns.more (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j < i) (lt : i < e) :
+    ReachesAbove R.code R.env w.call.strand w.call.depth (ms i) (ms (i + 1)) ∧
+    R.Reached (ms (i + 1)) ∧ (ms (i + 1)).ended = none := by
+  have ip : i + 1 < p := Nat.lt_of_le_of_lt lt F.last
+  obtain ⟨src, step⟩ := F.run.2 i (Nat.lt_trans lt F.last)
+  obtain ⟨_, next⟩ := F.run.2 _ ip
+  exact ⟨.step _ _ _ src step (F.deep _ (Nat.succ_lt_succ gt) lt) (.refl _),
+    F.reached.earlier (F.run.started (Nat.le_of_lt ip)) (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p)),
+    LateSteps.goingBefore next⟩
+
+/-- The callee stays on the stack and the older bindings' activations remain. -/
+theorem CallTurns.progress (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) :
+    i ≤ e → w.At (ms i) ∧ ∀ q, w.Old q → Standing q (ms (j + 1)).store → Standing q (ms i).store := by
+  change j + 1 ≤ i at gt
+  induction gt with
+  | refl => exact fun _ => ⟨F.initial, fun _ _ h => h⟩
+  | @step i gt ih =>
+    intro lt
+    obtain ⟨at_, stays⟩ := ih (Nat.le_of_succ_le lt)
+    obtain ⟨path, reach, live⟩ := F.more (i := i) gt lt
+    have start := F.run.started (Nat.le_of_lt (Nat.lt_trans (show i < e from lt) F.last))
+    exact ⟨(at_.steps start path reach (fun _ => live)).1, fun q old was =>
+      (at_.moves start path reach (fun _ => live) old (stays q old was)).1⟩
+
+theorem CallTurns.under (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (le : i ≤ e) : w.At (ms i) :=
+  (F.progress i gt le).1
+
+theorem CallTurns.spares (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (lt : i < e) :
+    ∀ ev ∈ stepEvents (ms i) (ms (i + 1)), w.Spares ev := by
+  obtain ⟨path, reach, live⟩ := F.more (i := i) gt lt
+  have start := F.run.started (Nat.le_of_lt (Nat.lt_trans lt F.last))
+  obtain ⟨_, new, grows, all⟩ := (F.under i gt (Nat.le_of_lt lt)).steps start path reach (fun _ => live)
+  rw [StepCounts.stepEvents_append (m := ms i) (n := ms (i + 1)) (new := new) (by rw [grows]; simp)]
+  exact all
 
 /-- The callee has a frame on the call's strand. -/
 theorem CallTurns.framed (F : CallTurns w prog r ms p j e) {t : Nat} (gt : j < t) (le : t ≤ e) {y : Strand P}
@@ -335,15 +371,16 @@ theorem CallTurns.step_under (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j
           simp at frames
         | cons f fs => exact ⟨f.act, rfl⟩
     obtain ⟨x, act⟩ := actor
-    exact ⟨a.place, F.write_covered gt (Nat.le_of_lt lt) ⟨listed, y, look, act⟩ writes old.1 old.2.1 ⟨d, hd, over⟩
-      fun eq => absurd eq (Nat.ne_of_lt lt), ov_covers_refl _⟩
+    exact F.write_covered gt (Nat.le_of_lt lt) ⟨listed, y, look, act⟩ writes old.1 old.2.1 ⟨d, hd, over⟩
+      fun eq => absurd eq (Nat.ne_of_lt lt)
   · exfalso
     have going : (ms i).ended = none := LateSteps.goingBefore step
     have readable := kept_readable under here going there (.inl old.1)
     have quiet : ∀ {new : List Event}, (ms (i + 1)).trace = (ms i).trace ++ new.toArray →
         (∀ e ∈ new, StrandLocal.EvApart (StrandLocal.Readable w.call.strand z.holding) e) → False := by
       intro new grows apart
-      rw [StepCounts.stepEvents_append (new := new) (by rw [grows]; simp)] at he
+      rw [StepCounts.stepEvents_append (m := ms i) (n := ms (i + 1)) (new := new)
+        (by rw [grows]; simp)] at he
       exact (apart ev he).2.1 a kind ne readable
     cases src with
     | strand s =>
@@ -363,26 +400,30 @@ theorem CallTurns.step_under (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j
       exact quiet grows fun e he => (apart e he).1
     | terminate => exact live rfl
 
-/-- **What the callee's row does not cover is kept.** From the store the callee
-first runs in to the one its last row leaves, a place at a root of before the
-call that no `writes` entry of the callee's row covers keeps its node. -/
+/-- Every intermediate store, including the one before the last row. -/
+theorem CallTurns.beforeRow (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (le : i ≤ e) :
+    KeptOutside F.Kept F.Covered (ms (j + 1)).store (ms i).store :=
+  outside_kept (Z := F.Kept) (D := F.Covered) (j := j + 1) (F.run.before (Nat.le_of_lt F.last))
+    (fun q hq n after upto => (F.progress n after upto).2 q hq.1 hq.2.2)
+    (fun _ after lt => F.step_under after lt) i gt le
+
+/-- At each old root, the edits through the last row lie under entries of the
+callee's row in the store it began in. -/
 theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j e)
-    (standing : ∀ i, j < i → i ≤ e → ∀ q, w.Old q → Standing q (ms (j + 1)).store → Standing q (ms i).store)
     {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (running : RunningFrame R.code R.env (ms e) w.call.strand st f) (is : f.act = w.call.act)
     (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
     (ran : R.result (ms e) st f = .ok store evs ctl) :
     KeptOutside F.Kept F.Covered (ms (j + 1)).store store := by
-  have kept : KeptOutside F.Kept F.Covered (ms (j + 1)).store (ms e).store :=
-    outside_kept (F.run.before (Nat.le_of_lt F.last))
-      (fun q hq i gt le => standing i gt le q hq.1 hq.2.2) (fun i gt lt _ => F.step_under gt lt) e F.after
-      (Nat.le_refl e)
+  have kept := F.beforeRow e F.after (Nat.le_refl e)
   have reach := F.run.started (Nat.le_of_lt F.last)
   have here : R.Reached (ms e) :=
     F.reached.earlier reach (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p))
   obtain ⟨_, _, look, owes, mode, fs, frames⟩ := id running
   have actor : st.actor = some f.act := running_actor running
-  refine (row_outside (point := f.point) ran kept fun k a now at_ _ writes old _ _ => ?_).1
+  have bound := (FrameStep.inv_reaches reach (FrameStep.inv_start R.code)).bound
+  refine row_outside (row := Code.rowAt R.code f.point f.act) (r := st.reach) ran bound kept ?_
+  intro k a at_ writes old
   have listed := row_listed reach step look ⟨owes, mode, frames, ran⟩ at_
   obtain ⟨ev, mem, same⟩ := List.mem_filterMap.mp (List.mem_of_getElem? at_)
   have kind : ev.toEvKind = .access a := by
@@ -393,8 +434,8 @@ theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j e)
   obtain ⟨d, hd, over, _⟩ := ((F.under e F.after (Nat.le_refl e)).row here run running ran mem
     (e := ⟨w.call.strand, ev.toEvKind, w.call.strand, false⟩) rfl).changes a kind
       (fun read => by simp [Access.writes, read] at writes) old.1
-  refine ⟨a.place, F.write_covered F.after (Nat.le_refl e) ⟨listed, st, look, actor⟩ writes old.1 old.2.1 ⟨d, hd, over⟩
-    fun _ st' f' store' evs' ctl' running' _ ran' => ?_, ov_covers_refl _⟩
+  refine F.write_covered F.after (Nat.le_refl e) ⟨listed, st, look, actor⟩ writes old.1 old.2.1 ⟨d, hd, over⟩
+    fun _ st' f' store' evs' ctl' running' _ ran' => ?_
   obtain rfl := Option.some.inj (look.symm.trans running'.2.2.1)
   obtain ⟨_, _, _, _, _, fs', frames'⟩ := running'
   obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans frames')
