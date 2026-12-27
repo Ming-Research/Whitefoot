@@ -59,17 +59,20 @@ fn judged(source: &str) -> (String, Vec<GroupRecord>) {
 }
 
 /// The concrete inventory's functions of a program of `items`, which the
-/// active checker accepts.
+/// checker accepts.
 fn concrete(items: &str) -> Vec<FunctionRecord> {
     let (outcome, groups) = judged(&format!("{items}{MAIN}"));
     assert_eq!(outcome, "accepted", "the fixture is accepted");
     concrete_of(groups)
 }
 
+/// The concrete inventory's functions, or the symbolic one's where its
+/// rejection ends the check before a concrete one is judged.
 fn concrete_of(groups: Vec<GroupRecord>) -> Vec<FunctionRecord> {
+    let reached = groups.iter().any(|group| group.concrete);
     groups
         .into_iter()
-        .filter(|group| group.concrete)
+        .filter(|group| group.concrete == reached)
         .flat_map(|group| group.functions)
         .collect()
 }

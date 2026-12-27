@@ -486,29 +486,13 @@ impl Checker<'_, '_> {
                     "write `use NAME(arguments);` naming a range fact and one term per bound variable",
                 );
             };
-            let usage = self.types.declarations.use_at(
-                check_context,
-                premise,
-                LexicalUseRole::InvariantFact,
-            )?;
-            let ResolvedTarget::Source { declaration, .. } = usage.target() else {
-                return Err(SemanticCompilerFailure::InvalidResolution.into());
-            };
-            // [RANGE-1] a use of a fact that states nothing at this concrete
-            // instance instantiates nothing, and one of a fact the new
-            // checker alone judges is that checker's: only what the step's
-            // values read is judged here.
-            if self.body.unformed_range_facts.contains(&declaration) {
+            let fact = self.lexical_fact(site, premise);
+            let Some((declaration, arity)) = fact.and_then(|fact| Some((fact, *facts.get(&fact)?))) else {
+                // The new checker alone judges a name the type lookup finds
+                // [PRF-2], or that no active form has: only what the step's
+                // values read is judged here.
                 self.judge_premise_reads(site, judged(premise))?;
                 continue;
-            }
-            let Some(arity) = facts.get(&declaration).copied() else {
-                return self.invalid_range(
-                    SemanticRule::Prf2,
-                    premise,
-                    "the named fact is not a range fact this loop may use",
-                    "name a range `requires` of this function or a range invariant of an enclosing counted loop",
-                );
             };
             let atoms = self
                 .types

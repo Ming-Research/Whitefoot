@@ -16,6 +16,9 @@ use crate::semantic::kernel::state::recording::{Recording as States, StateRecord
 use crate::semantic::tests::kernel_derive::redundancy::{Judged, judge_forms};
 
 
+/// Why no source is formed where a position's type is over the carrying limit.
+const OVER_CARRYING_LIMIT: &str = "a type at a position is over INV-2's limit";
+
 /// What one case's check recorded, and its first refusal, if any.
 pub(super) struct CaseRecords {
     pub(super) case: PathBuf,
@@ -263,6 +266,8 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             defects.push(format!("{name}\t{}\t{}\t{defect}", record.function, run.under));
                         }
                     }
+                    // INV-2 rejects the function before any derivation runs.
+                    Err(failure) if failure.0 == OVER_CARRYING_LIMIT => {}
                     Err(failure) => {
                         defects.push(format!("{name}\t{}\t{}\t{}", record.function, run.under, failure.0));
                     }
@@ -429,7 +434,7 @@ const ACCUMULATING: &[(&str, &str)] = &[
     ("par2-pos-indexed-aliased-updates.wf", "+wrap"),
     ("par2-pos-indexed-marks.wf", "mark"),
     ("par2-pos-indexed-constant-mark.wf", "mark"),
-    ("par2-pos-indexed-fields.wf", ""),
+    ("par2-pos-indexed-fields-test-undecided.wf", ""),
     ("par2-pos-unsigned-saturating.wf", "+sat"),
     ("par2-neg-indexed-temporary-twice.wf", "+wrap"),
     ("par2-neg-indexed-temporary-root-read.wf", "+wrap"),

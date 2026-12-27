@@ -222,49 +222,32 @@ impl<'unit> Checker<'_, 'unit> {
                     Decided::Inactive(_) => continue,
                 }
             } else {
-                let usage = self.types.declarations.use_at(
-                    check_context,
-                    premise,
-                    LexicalUseRole::InvariantFact,
-                )?;
-                let ResolvedTarget::Source { declaration, .. } = usage.target() else {
-                    return Err(SemanticCompilerFailure::InvalidResolution.into());
-                };
-                let instance = self
-                    .types
-                    .declarations
-                    .tree
-                    .first_child_with(premise, Production::AtomList)?
-                    .is_some();
-                if instance || self.body.range_facts.declares(declaration) {
-                    let shadow = if instance { self.shadow_premise(site, premise)? } else { None };
-                    let formed = self.check_local_range_use(
-                        context,
-                        premise_node,
-                        premise,
-                        declaration,
-                        bindings,
-                    );
-                    match self.local_part(judged(premise), shadow, formed, &mut stopped)? {
-                        Decided::Active(Some(instance)) => CheckedProofUseSource::Range(instance),
-                        // The fact has no active form, so nothing has judged
-                        // what the step's values read.
-                        Decided::Active(None) => {
-                            self.judge_premise_reads(site, judged(premise))?;
-                            continue;
-                        }
-                        Decided::Moves(_) => CheckedProofUseSource::Moved,
-                        Decided::Inactive(_) => continue,
-                    }
-                } else if self.body.inactive_invariants.contains(&declaration) {
+                let declaration = self
+                    .lexical_fact(site, premise)
+                    .filter(|declaration| self.body.range_facts.declares(*declaration));
+                let Some(declaration) = declaration else {
+                    // The fact has no active form, or the type lookup finds
+                    // the name [PRF-2], so nothing has judged what the step's
+                    // values read.
+                    self.judge_premise_reads(site, judged(premise))?;
                     continue;
-                } else if self.body.computed_invariants.contains(&declaration) {
-                    return self
-                        .types
-                        .declarations
-                        .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, premise);
-                } else {
-                    CheckedProofUseSource::Named(declaration)
+                };
+                let shadow = self.shadow_premise(site, premise)?;
+                let formed = self.check_local_range_use(
+                    context,
+                    premise_node,
+                    premise,
+                    declaration,
+                    bindings,
+                );
+                match self.local_part(judged(premise), shadow, formed, &mut stopped)? {
+                    Decided::Active(Some(instance)) => CheckedProofUseSource::Range(instance),
+                    Decided::Active(None) => {
+                        self.judge_premise_reads(site, judged(premise))?;
+                        continue;
+                    }
+                    Decided::Moves(_) => CheckedProofUseSource::Moved,
+                    Decided::Inactive(_) => continue,
                 }
             };
             uses.push(CheckedProofUse {
@@ -460,6 +443,13 @@ impl<'unit> Checker<'_, 'unit> {
     /// scope, the lexical lookup [PRF-2]: a range requirement of the
     /// function or a range invariant of an enclosing loop header.
     fn lexical_range_fact(&self, site: RelationSite<'_>, premise: NodeId) -> Option<crate::NodePath> {
+        let declaration = self.lexical_fact(site, premise)?;
+        let record = self.types.declarations.resolved.declaration(declaration)?;
+        (record.role() == crate::DeclarationRole::RangeFact).then(|| record.origin().node().clone())
+    }
+
+    /// The declaration a named step's name resolves to in its scope, if any.
+    pub(in super::super) fn lexical_fact(&self, site: RelationSite<'_>, premise: NodeId) -> Option<DeclarationId> {
         let usage = self
             .types
             .declarations
@@ -468,8 +458,7 @@ impl<'unit> Checker<'_, 'unit> {
         let ResolvedTarget::Source { declaration, .. } = usage.target() else {
             return None;
         };
-        let record = self.types.declarations.resolved.declaration(declaration)?;
-        (record.role() == crate::DeclarationRole::RangeFact).then(|| record.origin().node().clone())
+        Some(declaration)
     }
 
     /// A multiplied step's multiplicity, resolved as the draft reads it

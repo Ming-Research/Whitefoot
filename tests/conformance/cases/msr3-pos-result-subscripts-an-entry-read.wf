@@ -1,4 +1,4 @@
-fn clear(values: &Array<u8, 4>) -> at: u64 writes(values) contract {
+fn reset(values: &Array<u8, 4>) -> at: u64 writes(values) contract {
   ensures at < 4_u64;
   ensures entry(values^[at]) <= 255_u8;
 } {

@@ -19,7 +19,7 @@ const NOT_FORMED: &[Row] = &[
     ("cases/fn8-neg-requires-non-bool-check", "Requirement", 1),
     ("cases/type11-neg-clause-judged-as-requirement", "TypeInvariant", 1),
     // A range clause's bound variable as an operand of an operation table row.
-    ("next/cases/rel5-neg-range-bound-variable-conversion-operand", "Requirement", 1),
+    ("cases/rel5-neg-range-bound-variable-conversion-operand", "Requirement", 1),
     // A root its place does not admit.
     ("cases/inv1-neg-header-refers-to-body-local", "LoopHeaderInvariant", 1),
     // A route.
@@ -28,10 +28,10 @@ const NOT_FORMED: &[Row] = &[
     ("cases/fn9-neg-enum-foreign-variant", "Postcondition", 3),
     ("cases/fn9-neg-enum-missing-field", "Postcondition", 3),
     ("cases/fn9-neg-none-route", "Postcondition", 3),
-    ("next/cases/rel5-neg-a-route-binds-an-undeclared-second-field", "Postcondition", 3),
-    ("next/cases/rel5-neg-a-route-binds-another-results-name", "Postcondition", 3),
-    ("next/cases/rel5-neg-a-route-binds-one-field-twice", "Postcondition", 3),
-    ("next/cases/rel5-neg-a-route-binds-two-fields-to-one-name", "Postcondition", 3),
+    ("cases/rel5-neg-a-route-binds-an-undeclared-second-field", "Postcondition", 3),
+    ("cases/rel5-neg-a-route-binds-another-results-name", "Postcondition", 3),
+    ("cases/rel5-neg-a-route-binds-one-field-twice", "Postcondition", 3),
+    ("cases/rel5-neg-a-route-binds-two-fields-to-one-name", "Postcondition", 3),
     // The type that declares an invariant, and the invariant's name.
     ("cases/type11-neg-opaque-struct", "TypeInvariant", 4),
     ("cases/type11-neg-repeated-name", "TypeInvariant", 4),
@@ -43,9 +43,9 @@ const NOT_FORMED: &[Row] = &[
     ("cases/fn9-neg-no-selected-normal-exit", "Postcondition", 7),
     ("cases/fn9-neg-result-empty-forward", "Postcondition", 7),
     ("cases/fn9-neg-some-route-only-none-returns", "Postcondition", 7),
-    ("next/cases/rel5-neg-a-body-with-no-exit-owes-a-postcondition", "Postcondition", 7),
-    ("next/cases/rel5-neg-a-generic-postcondition-no-exit-selects", "Postcondition", 7),
-    ("next/cases/rel5-neg-every-joined-input-holds-another-variant", "Postcondition", 7),
+    ("cases/rel5-neg-a-body-with-no-exit-owes-a-postcondition", "Postcondition", 7),
+    ("cases/rel5-neg-a-generic-postcondition-no-exit-selects", "Postcondition", 7),
+    ("cases/rel5-neg-every-joined-input-holds-another-variant", "Postcondition", 7),
 ];
 
 /// The verdict of the case at `path` under `rules`.

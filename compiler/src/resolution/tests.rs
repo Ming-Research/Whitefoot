@@ -1651,7 +1651,7 @@ fn repeated_header_and_local_invariant_names_are_reported_by_type6() {
 }
 
 #[test]
-fn header_invariant_names_are_invisible_after_their_loop() {
+fn a_steps_name_that_no_scope_holds_is_left_to_the_type_lookup() {
     for source in [
         br#"fn probe(limit: u64) -> result: unit pure {
   for (
@@ -1681,18 +1681,13 @@ fn header_invariant_names_are_invisible_after_their_loop() {
         .as_slice(),
     ] {
         with_one_resolution(source, |outcome| {
-            let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-                panic!("a header invariant name must end with its loop: {outcome:?}");
+            let ResolutionOutcome::Complete(resolved) = outcome else {
+                panic!("the semantic stage judges the name: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Prf2);
-            assert!(matches!(
-                issue.kind(),
-                ResolutionIssueKind::InvisibleUse {
-                    role: LexicalUseRole::InvariantFact,
-                    mechanical_fix: Some(_),
-                    ..
-                }
-            ));
+            assert!(
+                resolved.lexical_uses().iter().all(|usage| usage.role() != LexicalUseRole::InvariantFact),
+                "a header invariant's name ends with its loop"
+            );
         });
     }
 }

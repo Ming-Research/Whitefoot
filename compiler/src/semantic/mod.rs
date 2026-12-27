@@ -50,7 +50,7 @@ pub(crate) use check::{
 pub(crate) use kernel::sources::own::withheld;
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
-    executable_runner_repair, header_invariant_scope_repair,
+    executable_runner_repair,
 };
 pub(crate) use entry::{EntryRejection, EntryRequest};
 

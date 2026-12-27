@@ -263,7 +263,6 @@ pub(super) fn resolve_uses_deferred(
         let universe = universe_classes(use_record.role);
         let mut candidates = Vec::new();
         let mut invisible = Vec::new();
-        let mut invisible_headers_only = true;
         let mut available = HashSet::new();
         for meta in index
             .with_spelling(&use_record.spelling)
@@ -321,13 +320,6 @@ pub(super) fn resolve_uses_deferred(
                         candidates.push(candidate_target(declarations, metas, meta, *class)?);
                     } else {
                         invisible.push(declaration.diagnostic_origin(*class));
-                        invisible_headers_only &= *class == DeclarationClass::Invariant
-                            && scopes.records.get(meta.scope.index()).is_some_and(|scope| {
-                                matches!(
-                                    scope.kind(),
-                                    crate::ScopeKind::LoopLabel | crate::ScopeKind::CountedRange
-                                )
-                            });
                     }
                 }
             }
@@ -403,6 +395,10 @@ pub(super) fn resolve_uses_deferred(
                 origin: use_record.origin.clone(),
                 target: *target,
             }),
+            // [PRF-2] The invariants the first written value's type declares
+            // may have the name; the semantic stage, which knows the type,
+            // judges a name that neither lookup finds.
+            [] if use_record.role == LexicalUseRole::InvariantFact => {}
             [] if !invisible.is_empty() && use_record.role != LexicalUseRole::BreakLabel => {
                 invisible.sort_by(|left, right| {
                     conflict_key(left, declarations).cmp(&conflict_key(right, declarations))
@@ -421,13 +417,7 @@ pub(super) fn resolve_uses_deferred(
                             {
                                 Some("write an in-scope named const or integer literal of the scrutinee's exact integer type".to_owned())
                             } else {
-                                (use_record.role == LexicalUseRole::InvariantFact
-                                    && invisible_headers_only)
-                                    .then(|| {
-                                        crate::semantic::header_invariant_scope_repair(
-                                            &use_record.spelling,
-                                            )
-                                    })
+                                None
                             },
                         },
                         unformed: None,

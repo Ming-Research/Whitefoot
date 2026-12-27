@@ -60,8 +60,8 @@ const EXCHANGE: &str = "ExchangeSeparation";
 /// whether they are proved.
 const CASES: &[(&str, &str, bool)] = &[
     // Two arguments of a call.
-    ("next/cases/own7-pos-inner-pair-below-unrelated-outer-indices", CALL, true),
-    ("next/cases/own7-neg-inner-pair-not-proved-below-unrelated-outer-indices", CALL, false),
+    ("cases/own7-pos-inner-pair-below-unrelated-outer-indices", CALL, true),
+    ("cases/own7-neg-inner-pair-not-proved-below-unrelated-outer-indices", CALL, false),
     ("cases/eff5-pos-paged-distinct-pages", CALL, true),
     // Two positions of one selection of a map's entries.
     ("cases/eff5-pos-one-selection-of-entries-passed-twice", CALL, true),
@@ -81,22 +81,22 @@ const CASES: &[(&str, &str, bool)] = &[
     // A reference a loop binds again.
     ("cases/ref2-neg-loop-rebound-index-alias-read-after-write", REFERENCE, false),
     ("cases/ref2-neg-bystander-loop-backedge", REFERENCE, false),
-    ("next/cases/ref2-neg-loop-cover-may-select-a-named-element", REFERENCE, false),
+    ("cases/ref2-neg-loop-cover-may-select-a-named-element", REFERENCE, false),
     // An element, a range or a page after a call that changes its window.
     ("cases/ref2-pos-slot-reference-after-user-length-ensures-in-order", REFERENCE, true),
-    ("next/cases/ref2-neg-slot-reference-after-user-without-length-ensures-in-order", REFERENCE, false),
+    ("cases/ref2-neg-slot-reference-after-user-without-length-ensures-in-order", REFERENCE, false),
     ("cases/ref2-pos-range-reference-after-user-length-ensures-in-order", REFERENCE, true),
     ("cases/ref2-neg-range-reference-after-user-pop", REFERENCE, false),
     ("cases/ref2-pos-page-reference-after-user-length-ensures-in-order", REFERENCE, true),
     ("cases/ref2-neg-page-reference-after-user-shrink", REFERENCE, false),
     ("cases/ref2-neg-second-page-reference-after-user-shrink", REFERENCE, false),
-    ("next/cases/ref2-pos-page-reference-from-two-formations-after-a-replacement", REFERENCE, true),
+    ("cases/ref2-pos-page-reference-from-two-formations-after-a-replacement", REFERENCE, true),
     ("cases/ref2-neg-page-reference-from-two-formations-after-shrink", REFERENCE, false),
     // The entries of a map after a write of a key set.
     ("cases/ref2-pos-entries-after-another-key-set-of-the-window-is-written", REFERENCE, true),
     ("cases/ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written", REFERENCE, false),
     ("cases/ref2-neg-entries-kept-from-the-round-before-while-this-rounds-index-differs", REFERENCE, false),
-    ("next/cases/ref2-pos-entries-formed-again-each-round-beside-another-key-set", REFERENCE, true),
+    ("cases/ref2-pos-entries-formed-again-each-round-beside-another-key-set", REFERENCE, true),
     ("cases/ref2-neg-entries-formed-again-each-round-beside-an-unproved-key-set", REFERENCE, false),
     // The two places of an exchange.
     ("cases/op11-pos-proved-separated-ancestors", EXCHANGE, true),

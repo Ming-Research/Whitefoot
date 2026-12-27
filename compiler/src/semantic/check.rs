@@ -70,7 +70,7 @@ pub(super) use nominal_instances::judged as object_judgments;
 pub(in crate::semantic) use expressions::calls::named_float_operation;
 pub(crate) use receipts::ProofReceipts;
 pub(crate) use repairs::{
-    executable_caller_repair, executable_runner_repair, header_invariant_scope_repair,
+    executable_caller_repair, executable_runner_repair,
     postcondition_selector_repair,
 };
 
