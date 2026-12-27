@@ -413,3 +413,102 @@ formal starts as grounds to lower the proposed limit. Prefer room for the
 six formal workflows together even if their peaks did not coincide. The
 comparison estimates allocation, without attributing a time gain to the
 different workloads of checks that did and did not divide.
+
+### Recorded jobs and decisions
+
+The engine's `timed` and `timed_jobs` by work and record position, for jobs
+on `github` created from December 26 at 23:10 through December 27 before
+05:45 UTC, gave 811 distinct runs. Use the 170 minutes on either side for
+overlap. Of Whitefoot's 221 fast `proof-start` jobs created in the two hours,
+50 checks had six parts and 10 had three. For the undivided checks whose
+`proof` ran at least 600 s, [run 52064960177](https://github.com/Ming-Research/Whitefoot/actions/runs/52064960177)
+read the 54 start logs. Seven were below threshold by work or estimate.
+The other 47 stopped at 72, reporting these counts before the new parts.
+
+| Fast jobs counted | 70 | 71 | 72 | 74 | 75 | 76 | 77 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Checks | 21 | 3 | 3 | 4 | 4 | 9 | 3 |
+
+These are lower bounds. The script stops listing when three no longer fit.
+The switch [at 03:39](https://github.com/Ming-Research/Whitefoot/actions/runs/52051821140/job/160944431852)
+waited 3 s, had 10,742 s of work left, reached 70, and ran its single
+`proof` for 3,628 s. Work is the sum used to select the starting build.
+It differs from the estimate of elapsed build time.
+
+The 123 Whitefoot `full` jobs created in the window waited a median 2 s,
+95th percentile 3 s, maximum 4 s. At most 21 ran at once. No other project
+or separate precheck contributed running jobs in this sample. These are
+the engine's records of concluded runs. They can miss external activity,
+cancelled runs and checks still open at collection.
+
+### Replaying 107 decisions
+
+Keep arrivals fixed. Start with the 26 fast runs spanning 02:00 and include
+every other recorded job as it arrives. Count Whitefoot's `fast.yml` including
+the first static checks. Reconsider the 60 divided checks and the 47 known
+refusals in order one second before each `proof-start` ended. A shorter
+single-machine job could also have been refused. The largest start wait in
+the sample was 4 s. Assume the recorded decisions to ask for room stand.
+
+Count jobs from creation through queue and execution, excluding the deciding
+job itself, at least one per other unfinished run. Add six for each other
+start still deciding or awaiting its first granted part. At 64 decisions
+this added jobs, at most 36. For simultaneous runner use count only from
+start to end, excluding the end, at one-second resolution.
+
+Keep the recorded jobs for an unchanged allocation. For a change use the
+earlier replay's build estimate (single job less 110 s, or longest part less
+65 s divided by 0.504 for six or 0.649 for three). From the first original
+part or single job's creation, allow 3 s queue per stage. All new parts take
+the longest part time, 65 s plus the estimate times the corresponding factor,
+then the join takes 162 s. A new single job takes the estimate plus 110 s.
+Move cleanup to proof completion and results to the last prerequisite,
+preserving their waits and lengths. Keep formal jobs in place. The last
+column samples total demand when formal jobs actually started.
+
+| Limit | Six / three / one | Fast p99 / peak | All peak | Peak at formal starts |
+| --- | ---: | ---: | ---: | ---: |
+| Recorded | 50 / 10 / 47 | 79 / 84 | 94 | 87 |
+| 72 | 45 / 12 / 50 | 75 / 79 | 93 | 90 |
+| 81 | 59 / 7 / 41 | 82 / 86 | 103 | 95 |
+| 81, switch 84 | 59 / 7 / 41 | 82 / 86 | 103 | 95 |
+| 84 | 61 / 9 / 37 | 84 / 88 | 105 | 95 |
+| 96 | 72 / 6 / 29 | 94 / 98 | 113 | 104 |
+
+These estimates do not reproduce the exact listing times or predict queue
+seconds. In particular the replay at 72 divides the 03:39 check. Moving
+every decision to ten seconds before the end gives 45 / 13 / 49 at 72
+and 59 / 6 / 42 at 81 with 84 for the switch. Giving every fast arrival an
+extra three seconds before its first job is visible, counted as seven,
+gives 46 / 7 / 54 and 58 / 6 / 43 respectively. Neither sensitivity puts
+the proposed policy over 120. The two switch checks in the window get the
+same allocations at 81 and 81/84 in these comparisons.
+
+### Choice and limits
+
+Use 81 with 84 for the switch. At 77 held, three fit at 81 and six at 84.
+The difference gives a switch check a chance at three more machines.
+Uniform 84 divides four more checks in the main replay but leaves only
+36 jobs at admission. At 96 only 24 remain. The six full workflows at
+`2f89f7b71f` can together ask for 35 by adding their separate maxima.
+Gate has 11 Linux jobs, proof eight parts and cache, sanitizers eight and
+reason, I/O hosts two and reason, map sanitizers two and design readiness
+one. Their short jobs may miss one another and path selection can skip work.
+Fast alone reached 86 in the proposed replay. Even 81 cannot guarantee 35
+free places. A single build, the first static check, other projects,
+prechecks and ahead checks can all start outside this admission decision.
+
+[Run 52065166750](https://github.com/Ming-Research/Whitefoot/actions/runs/52065166750)
+shows that the switch starts 52044411026, 52051821140 and 52058726613
+fetched remote heads including the switch's trial refs for the corresponding
+engine requests, then checked out the requested commits. Several older trial
+refs were present too. Use only the exact requested commit at a unique
+remote branch tip under `wf-try/work-480-26e0fade/call/` at checkout.
+The suffix carries no priority. No remote work branch or new API call is
+needed. A missing or ambiguous match gets 81. This recognizes the commit,
+not the sender. Distinguishing two requesters of the same commit would
+require the engine to supply the work identity.
+
+After the switch remove that match and its tests, leaving 81. To undo the
+increase restore 72 and the corresponding boundary expectations. Compare
+busy start decisions and formal waits again after deployment.
