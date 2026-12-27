@@ -102,6 +102,36 @@ def NamesHeld (σ : StateSetting) (locs : List HeaderLoc) (root : String) (proje
 variable {locs : List HeaderLoc} {root : String} {projection : Option String} {base : Option Place}
   {parent : Option Held} {ty refTy : Option σ.Ty} {g : Held} {cs : List (Option Owned)}
 
+/-- A write looks only at locations of its own root. Its source may
+have other alternatives, including ones from a join. -/
+theorem NamesHeld.within (laws : StateLaws σ) (ref : String) {c : Option Owned}
+    (n : NamesHeld σ locs root projection base parent ty refTy g cs) (hc : c ∈ cs) :
+    (⟨root, ref, projection, locs.filter (·.root == root)⟩ : RangeSource).within σ base parent
+      (some g) refTy ty c = true := by
+  let src : RangeSource := ⟨root, ref, projection, locs.filter (·.root == root)⟩
+  unfold RangeSource.within
+  refine Bool.or_eq_true.2 (.inr ?_)
+  rw [Option.any_some]
+  refine List.all_eq_true.2 fun p hp => ?_
+  obtain ⟨d, hd, dr, mode, q, T, t, el, path, ht, he, all⟩ := n p hp
+  obtain ⟨w, hw, named⟩ := all c hc
+  have addr : src.versionPath base parent p = some q := path
+  refine Bool.and_eq_true.2 ⟨List.any_eq_true.2 ⟨d, List.mem_filter.2 ⟨hd, beq_iff_eq.2 dr⟩,
+    Bool.and_eq_true.2 ⟨beq_iff_eq.2 mode, ?_⟩⟩, ?_⟩
+  · change src.placed σ d base parent ty c (placeType σ refTy g) p = true
+    unfold RangeSource.placed
+    rw [addr, ht, hw, he]
+    exact named.names_self laws
+  · change (src.versionPath base parent p).all (fun r => c.all (·.unmapped r)) = true
+    rw [addr, hw, Option.all_some, Option.all_some]
+    refine unmapped_iff.2 fun x r eq ne m hm => ?_
+    cases r with
+    | nil => exact ne rfl
+    | cons i rest =>
+      obtain ⟨_, _, _, e, _⟩ := named.stands x i rest eq
+      rw [Option.bind_some, hm] at e
+      cases e
+
 /-- Copies and joins may add alternatives, and only some of the contents
 may still be needed. Both operations preserve the witnesses. -/
 theorem NamesHeld.weaken {more : List HeaderLoc} {ds : List (Option Owned)}

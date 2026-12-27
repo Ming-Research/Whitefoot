@@ -92,9 +92,9 @@ def HeadersLedAlike : Prop :=
 
 /-- #2195. A header's formation asks that its locations take in those of each incoming
 reference (`HeaderInfo.describesInput`), which follow what it was taken of
-(`State.locationsOf`). It is to be proved along the references each was taken of,
-that each place it holds is one those locations name in the store, whose steps
-the header's version has too (`HeadersLedAlike` below a parameter). -/
+(`State.locationsOf`). The places must be named in the header version,
+including below a parameter where that version may differ from the store.
+`HeadersLedAlike` concerns only plain locations. -/
 def SavedPlacesNamed : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed fun R src _ _ m prior => AtHeaders R src (HeaderPlaced (R.setting src)) m prior

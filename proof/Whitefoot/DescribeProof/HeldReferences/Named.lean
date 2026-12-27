@@ -334,7 +334,7 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
           cases formal
         · exact own
       obtain ⟨r, at_⟩ : ∃ r, rangeAddress σ S u (S.rangeSource tg.root par) (below ++ path.canonical S.canon) = some (p, r) := by
-        rcases at_ with ⟨plain, _⟩ | ⟨_, r, at_⟩
+        rcases at_ with ⟨plain, _⟩ | ⟨_, _, r, at_⟩
         · rw [cap] at plain
           cases plain
         · rw [cap] at at_
@@ -370,7 +370,7 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       dsimp only at eq eqRaw
       subst eq eqRaw
       obtain ⟨r, at_⟩ : ∃ r, rangeAddress σ S u (S.rangeSource tg.root (S.canon ref)) (path.canonical S.canon) = some (p, r) := by
-        rcases at_ with ⟨plain, _⟩ | ⟨_, r, at_⟩
+        rcases at_ with ⟨plain, _⟩ | ⟨_, _, r, at_⟩
         · rw [cap] at plain
           simp at plain
         · rw [cap] at at_

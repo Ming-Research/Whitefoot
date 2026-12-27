@@ -29,6 +29,18 @@ def NamedReference (S : State σ) (v : SValuation) (a : ArrivalAt σ)
     NamesHeld σ (S.locationsOf x) root proj (v.place root) (proj.bind (contentIn memo))
       (S.tyOf ev) (S.tyOf x) g [contentValue memo ev, ownedOf (rootContent S a root)]
 
+/-- The write test reads the current version, even when it differs
+from the store. Use the witness for that content of the root. -/
+theorem NamedReference.heldWithin (laws : StateLaws σ) {ref root : String} {g : Held}
+    (n : NamedReference E v a (E.canon ref) root g)
+    (value : contentIn (evalAll σ v E) (E.canon ref) = some g) :
+    Kernel.heldWithin σ E v root ref = true := by
+  obtain ⟨ev, ver, named⟩ := n
+  unfold Kernel.heldWithin
+  dsimp only [State.writeSource, State.rangeSource]
+  rw [ver, Option.any_some, value]
+  exact named.within laws (E.canon ref) List.mem_cons_self
+
 /-- The assertion at a point of a run. Only a reference actually held
 at a valid binding is required here. -/
 def PlacesNamed (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
