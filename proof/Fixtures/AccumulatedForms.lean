@@ -54,7 +54,23 @@ structure Accepted where
 
 def sumTo (n : Int) : List Watched := [("s", [0], u64V n)]
 
+/-- Two branches forward the same parameter at each level. Only one branch
+runs, but the accumulation judgment must account for both. -/
+def branching : Source :=
+  let layer := fun (f g : String) => over f
+    ["  if v == 0_u64 {", s!"    {g}(p: p, v: 1_u64);", "  } else {", s!"    {g}(p: p, v: v);", "  }"]
+  calling (adder ++ layer "inner" "add" ++ layer "outer" "inner") ["    outer(p: &s, v: i);"]
+
+/-- Repeated paths to the same update need only one way of accumulating. -/
+def branchingProblem : List String :=
+  let j := siteJudges DerivedSites.params branching [] []
+  match j.bodyAcc (j.callees.length + 1) [] "outer" "p" with
+  | some [.op "+wrap u64"] => []
+  | some ways => [s!"branching: expected one +wrap u64 summary, got {ways.length} entries"]
+  | none => ["branching: the forwarding body was refused"]
+
 def accepted : List Accepted := [
+  { name := "two levels of branching calls", source := branching, watch := sumTo 17 },
   { name := "a call that adds", source := calling adder ["    add(p: &s, v: i);"], watch := sumTo 16 },
   { name := "a callee whose temporary is initialized by False",
     source := mainWith ["fn collect(p: &Bool, v: Bool) -> result: unit writes(p) {",
@@ -286,7 +302,7 @@ def controls : List (String × Bool) := [
     stopsAt unreadDifference [2] (byRow "+wrap") [2, 0, 0] (run := true))]
 
 def problems : List String :=
-  accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
+  branchingProblem ++ accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
     (if SiteCertificates.outcome certified == [("PAR-3: write sum, write sum", false)] then []
       else [s!"a call in a certified loop: {SiteCertificates.outcome certified}"]) ++
     controls.filterMap fun (what, ok) => if ok then none else some s!"not so: {what}"
