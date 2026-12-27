@@ -64,6 +64,21 @@ def recorded (r : String) (through : Bool) : List Place :=
 #guard recorded "p" true == keys && recorded "v" true == keys && recorded "i" false == []
 #guard (List.range 8).map formed == (List.replicate 7 (some keys)) ++ [some []]
 
+/-- A map may take a borrowed byte run as a key. Contrast a direct
+borrow in an arithmetic operand. Only the reading of operands is
+tested here, independently of typing the second statement. -/
+def operandScopes : Option (Bool × Bool × Bool) := do
+  let program := "fn pick(state: &ConcurrentHashMap<u8>, names: Array<u8, 2>) -> result: u64 reads(state) {\n" ++
+    "  let slot = &state^[&names[0_u64..1_u64]];\n  let bad = &names + 1_u64;\n  return 0_u64;\n}\n"
+  let .derived tree _ := judgeRecord .source (bytesOf program) | none
+  let src := readSource tree
+  let f ← src.fn? "pick"
+  let atPos := fun pos => ((typedExprs f).filter (·.1 == pos)).map (·.2)
+  return ((atPos [0]).any fun e => (borrowedRun e).isSome,
+    (atPos [0]).all (borrowsPlain Fixture.params src), (atPos [1]).all (borrowsPlain Fixture.params src))
+
+#guard operandScopes == some (true, true, false)
+
 end Rows
 
 /-! ## Borrowing the length of selected entries [MSR-1, REF-2]
