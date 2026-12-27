@@ -152,12 +152,27 @@ variable {name x : String} {pos : SPos} {caller : Option ActId} {a y b c : Tok} 
 
 theorem early5 : (leavePhase 0 ≤ 5) = False := eq_false (by decide)
 
-/-- The edge of a join makes the call the binding statement started. -/
-theorem joined_edge (form : formOf (letCall a y b ck c) = none) (marked : hasLeaf ck "spawn" = true) {e : SymEdge σ}
+/-- At one join site, control passes to the next start due there or
+to phase six of the last one. -/
+def chainAfter (pos : SPos) (chain : List Nat) : Arrival :=
+  match chain with
+  | _ :: j :: _ => ((pos.dropLast ++ [j], 5), [])
+  | _ => ((pos, 6), [])
+
+def dueFrom (f : SourceFn) (pos : SPos) (ss : List Tree) (x : String) : List Nat :=
+  let i := pos.getLast?.getD 0
+  let key := siteKey ss (joinSiteOf f.body pos.dropLast ss i x)
+  (joinsAt f.body pos.dropLast ss key).dropWhile (· != i)
+
+/-- The join takes the result by one declaration before any scope ends. -/
+theorem join_step (form : formOf (letCall a y b ck c) = none) (marked : hasLeaf ck "spawn" = true) {e : SymEdge σ}
     (he : e ∈ stmtEdges prm sp src f ⟨name, pos, 5, caller⟩ (letCall a y b ck c) rd fuel) :
-    e.exit = none ∧ ∃ call acts r s, e.call = some call ∧
+    ∃ ss acts info r s ver, blockAt f.body pos.dropLast = some ss ∧
       startCall prm sp src rd fuel (.node "expr" [.node "call" ck]) (fun tag : String => s!"{pos}.0 {tag}") r s =
-        some (acts, call.info) := by
+        some (acts, info) ∧
+      e ∈ mkEdge f ⟨name, pos, 5, caller⟩ [] 0 (some (chainAfter pos (dueFrom f pos ss y.text))) []
+        (some { info, after := [.declare y.text (binderName y.text pos) info.result ver] })
+        [(info.result, binderName y.text pos)] := by
   have own := letCall_binding form marked
   have kind : (letCall a y b ck c).prod = "let_stmt" := rfl
   have test : testKind? (letCall a y b ck c) = none := by
@@ -170,10 +185,19 @@ theorem joined_edge (form : formOf (letCall a y b ck c) = none) (marked : hasLea
     simp only [stmtEdges, early5, test, kind, own, block, Option.getD_none, ↓reduceIte] at he
     split at he
     · rename_i started
-      unfold mkEdge at he
-      obtain ⟨⟨⟨to, phase⟩, passed⟩, _, rfl⟩ := List.mem_map.1 he
-      exact ⟨rfl, _, _, _, _, rfl, started⟩
+      exact ⟨ss, _, _, _, _, s!"{pos}.{5} {"version"}", rfl, started, he⟩
     · cases he
+
+/-- The edge of a join makes the call the binding statement started. -/
+theorem joined_edge (form : formOf (letCall a y b ck c) = none) (marked : hasLeaf ck "spawn" = true) {e : SymEdge σ}
+    (he : e ∈ stmtEdges prm sp src f ⟨name, pos, 5, caller⟩ (letCall a y b ck c) rd fuel) :
+    e.exit = none ∧ ∃ call acts r s, e.call = some call ∧
+      startCall prm sp src rd fuel (.node "expr" [.node "call" ck]) (fun tag : String => s!"{pos}.0 {tag}") r s =
+        some (acts, call.info) := by
+  obtain ⟨ss, acts, info, r, s, ver, _, started, mem⟩ := join_step form marked he
+  unfold mkEdge at mem
+  obtain ⟨⟨⟨to, phase⟩, passed⟩, _, rfl⟩ := List.mem_map.1 mem
+  exact ⟨rfl, _, acts, r, s, rfl, started⟩
 
 /-- The row that starts the call has an edge with its start. -/
 theorem started_edge (form : formOf (letCall a y b ck c) = none) (marked : hasLeaf ck "spawn" = true)

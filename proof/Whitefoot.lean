@@ -1562,6 +1562,8 @@ import Whitefoot.DescribeProof.StartEdges
 import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.DescribeProof.StartsPrecede
 import Whitefoot.DescribeProof.JoinEdges
+import Whitefoot.DescribeProof.JoinTarget
+import Whitefoot.DescribeProof.JoinArguments
 import Whitefoot.DescribeProof.JoinStarts
 import Whitefoot.DescribeProof.JoinStore
 import Whitefoot.DescribeProof.ChildReturn

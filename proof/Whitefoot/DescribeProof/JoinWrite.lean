@@ -67,7 +67,7 @@ theorem join_writes {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C 
   · show SameOn _ _ n.store
     rw [stored]
     rw [Machine.emit_store, Place.binding, Store.put_root] at put
-    rw [← Option.some.inj put] at drops
+    rw [← Option.some.inj put] at drops ⊢
     exact (sameOn_setRoot same _ _).trans drops
   · obtain ⟨wait, previous, quiet⟩ := waited
     obtain ⟨joins, joined, kinds⟩ := emit_appends z s ([t].map EvKind.join)
@@ -123,8 +123,8 @@ theorem JoinWrite.history {σ : StateSetting} {hist : Array Event → σ.History
     (within : ∀ x held, a.store.get? (Place.binding act x) = some held →
       refValid t (.binding act x) = true → ∀ q ∈ held.places, Z q.root)
     (v : Owned) : historyAfter st a b p (some (.owned v)) (.write p) = true := by
-  unfold historyAfter
-  refine Bool.and_eq_true.mpr ⟨?_, Bool.or_eq_true.mpr (.inr rfl)⟩
+  rw [historyAfter, Bool.and_eq_true, Bool.or_eq_true]
+  refine ⟨?_, .inr rfl⟩
   simp only [validAfter, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true, beq_iff_eq]
   intro x mem q at_
   right

@@ -67,7 +67,7 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
     | none => rw [targets] at refers; cases refers
     | some ts =>
       obtain ⟨i, _, last, _⟩ := logged (.binding f.readAct r.1) h ts there targets
-      exact ⟨i, by rw [targets]; exact last⟩
+      exact ⟨i, last⟩
   have valid : Reader.validAt S f.readAct m.trace [] b = true :=
     leaves_first (fun _ _ => by rw [history]; exact (reads _ _).1)
       fun _ mem => absurd (mem_ended.mp mem).1 List.not_mem_nil
