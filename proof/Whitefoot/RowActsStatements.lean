@@ -10,7 +10,7 @@ the two orders form by form, and `LEAN-L8/1911.md` says how each part is to be
 proved.
 
 - `ExpressionsTakeActs`: one walk, from an arrival part of the way along an edge
-  (#2181, #2182), and the walk of a call's arguments (#2154).
+  (#2200, #2182), and the walk of a call's arguments (#2154).
 - `ReferencesSelect` (`DescribeStatements.lean`, #2161): one reference.
 - `ReferentsLedAlike` (#2191): that a subscript below a parameter's referent leads to
   one slot in the version and in the store.
@@ -276,7 +276,7 @@ structure KeepsComplete (s t : Store) : Prop where
   kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
   leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
 
-/-! ## Evaluation (#2181, #2182, #2154) -/
+/-! ## Evaluation (#2200, #2182, #2154) -/
 
 /-- Each walk takes its acts. A walk of a strand's row is one the row came to
 stand before, with the records `acc` (`RowPrefix`), and the complete values the

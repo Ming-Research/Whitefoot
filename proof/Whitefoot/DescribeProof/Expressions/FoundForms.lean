@@ -34,7 +34,8 @@ theorem reference_added (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     (reference : ∀ w, h ≠ .owned w)
     (gives : nodeContent σ v (evalAll σ v st) st.tyOf ⟨name, .val sv, ty⟩ = some h) :
     NewNodesTaken σ st v act ∧
-      contentIn (evalAll σ v (st.perform act)) ((st.perform act).canon name) = some h ∧ typedHeld σ h ty = true := by
+      contentIn (evalAll σ v (st.perform act)) ((st.perform act).canon name) = some h ∧
+      (st.perform act).isVal ((st.perform act).canon name) = true := by
   have next : (st.perform act).WellFormed = true :=
     wellFormed_iff.2 (perform_addsWF laws (wellFormed_iff.1 well) _ formed).2
   have new := (fresh_parts fresh).1
@@ -65,7 +66,8 @@ theorem reference_added (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     rw [evalNode_val rfl, nodeContent_congr v _ (fun y inside => content_cases v well next sub (.inl (older y inside)))
       (fun y inside => tyOf_cases well next sub (.inl (older y inside))), gives] at at_
     exact at_.trans (filter_some_of inRange)
-  refine ⟨fun n inside unseen => ?_, by rw [self]; exact content, typed⟩
+  refine ⟨fun n inside unseen => ?_, by rw [self]; exact content,
+    by rw [self]; exact isVal_of_node (wf_parts next).1 mem rfl⟩
   rw [performs, nodes] at inside
   rcases List.mem_cons.1 inside with rfl | old
   · rw [performs]
@@ -190,7 +192,9 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
       ∃ V, (st.rootVer root).bind (contentValue (evalAll σ v st)) = some V) :
     ActTaken σ st v a a (.form name root path ty none) ∧
       ∃ ks, contentIn (evalAll σ v (st.perform (.form name root path ty none)))
-        ((st.perform (.form name root path ty none)).canon name) = some (.ref p ks) := by
+        ((st.perform (.form name root path ty none)).canon name) = some (.ref p ks) ∧
+        (st.perform (.form name root path ty none)).isVal ((st.perform (.form name root path ty none)).canon name) =
+          true := by
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
   obtain ⟨⟨fresh, leads⟩, _⟩ := formed'
@@ -214,14 +218,14 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
       obtain ⟨V, value⟩ := whole (List.map_eq_nil_iff.1 empty) none_
       rw [at_, Option.bind_some] at value
       exact ⟨V, base, value, typed⟩) place name
-    obtain ⟨nodes, content, _⟩ := reference_added (v := v) (h := .ref p ks) laws well performs formed fresh refers
+    obtain ⟨nodes, content, isVal⟩ := reference_added (v := v) (h := .ref p ks) laws well performs formed fresh refers
       (fun _ eq => by cases eq) (by
         unfold nodeContent
         dsimp only
         have chosen : target.selected v (evalAll σ v st) = true := rfl
         rw [List.find?_cons_of_pos chosen]
         exact given_)
-    exact ⟨⟨rfl, nodes, valid, alike, rfl⟩, ks, content⟩
+    exact ⟨⟨rfl, nodes, valid, alike, rfl⟩, ks, content, isVal⟩
 
 /-! ## Below another reference's referent -/
 
@@ -263,7 +267,9 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V) :
     ActTaken σ st v a a (.refPart name ref path ty) ∧
       ∃ ks, contentIn (evalAll σ v (st.perform (.refPart name ref path ty)))
-        ((st.perform (.refPart name ref path ty)).canon name) = some (.ref p ks) := by
+        ((st.perform (.refPart name ref path ty)).canon name) = some (.ref p ks) ∧
+        (st.perform (.refPart name ref path ty)).isVal ((st.perform (.refPart name ref path ty)).canon name) =
+          true := by
   have mem : t ∈ st.targetsOf st.nodes.length ref :=
     (List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl : t ∈ _)).1
   have formed' := formed
@@ -359,7 +365,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
         rw [capture]
         exact fallback _ (by rw [capture]; simp) (by rw [capture]; rfl) (by rw [capture]; rfl)⟩
   obtain ⟨ks, given_⟩ := leads
-  obtain ⟨nodes, content, _⟩ := reference_added (v := v) (h := .ref p ks)
+  obtain ⟨nodes, content, isVal⟩ := reference_added (v := v) (h := .ref p ks)
     (sv := .ref ((st.targetsOf st.nodes.length ref).filterMap (st.partTarget (st.canon ref) (path.canonical st.canon))))
     laws well rfl formed fresh refers (fun _ eq => by cases eq) (by
       unfold nodeContent
@@ -369,7 +375,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       · unfold State.partTarget at made
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
         cases x.capture <;> rfl)
-  exact ⟨⟨rfl, nodes, valid, t, p, one, place⟩, ks, content⟩
+  exact ⟨⟨rfl, nodes, valid, t, p, one, place⟩, ks, content, isVal⟩
 
 end FormsProof
 
