@@ -189,7 +189,6 @@ impl State<'_> {
     /// The one place `naming` names, as a root and a path below it; `None`
     /// where it names several or none known, or where a loop changes which
     /// one it is.
-    #[cfg(test)]
     pub(super) fn single_path(&mut self, naming: &Naming) -> Result<Option<(IrRootId, Path)>, StateFailure> {
         let Some(target) = self.single_target(naming)? else {
             return Ok(None);

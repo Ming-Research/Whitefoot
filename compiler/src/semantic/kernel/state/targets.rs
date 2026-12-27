@@ -704,7 +704,6 @@ impl State<'_> {
 
     /// The one place `naming` names; `None` where it names several, or none
     /// known.
-    #[cfg(test)]
     pub(super) fn single_target(&mut self, naming: &Naming) -> Result<Option<Target>, StateFailure> {
         let Some(targets) = self.targets(naming)? else {
             return Ok(None);
