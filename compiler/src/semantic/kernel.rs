@@ -15,10 +15,6 @@ pub(crate) mod meeting;
 pub(crate) mod number;
 pub(crate) mod permission;
 pub(crate) mod property;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the certificates' and effect-row entries' deletions serve the request that deletes redundant source, which only the compiler's tests reach")
-)]
 pub(crate) mod redundancy;
 pub(crate) mod relation;
 #[cfg(test)]

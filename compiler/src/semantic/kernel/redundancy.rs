@@ -19,7 +19,9 @@
 
 use std::collections::BTreeSet;
 
+#[cfg(test)]
 use super::certificate::Outcome as Certificate;
+#[cfg(test)]
 use super::certificate::rejection::{Condition as CertificateCondition, Prf1, Rejection};
 use super::state::{Point, State, StateFailure, successors};
 use crate::NodePath;
@@ -31,6 +33,7 @@ use crate::semantic::model::CheckedFunction;
 use crate::semantic::obligations::ObligationSubject;
 use crate::syntax::kept_branch::Left;
 
+#[cfg(test)]
 /// Which instance of its declaration a body is [FN-2, OP-5].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Instance {
@@ -43,6 +46,7 @@ pub(crate) enum Instance {
     Concrete,
 }
 
+#[cfg(test)]
 /// Why a redundancy judgment was not posed.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum NotPosed {
@@ -60,6 +64,7 @@ pub(crate) enum NotPosed {
     Unsupported,
 }
 
+#[cfg(test)]
 /// A judgment, or why it was not posed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Posed<T> {
@@ -92,9 +97,11 @@ pub(crate) struct Condition {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Decided {
     /// A condition decided to this truth.
+    #[cfg(test)]
     Truth(bool),
     /// A certificate's target, which its basis decides in the entering
     /// state.
+    #[cfg(test)]
     Target,
     /// An effect-row entry, covered by the named entry or exhibited by no
     /// access.
@@ -275,6 +282,7 @@ pub(crate) fn repair(
     })
 }
 
+#[cfg(test)]
 /// [PRF-1] the redundancy of the certificate of the local invariant at `invariant`, read from the
 /// certificate check's `verdict`, which judges it in PRF-1's order: a redundant rejection deletes
 /// the certificate; a rejection at a condition the order names first
