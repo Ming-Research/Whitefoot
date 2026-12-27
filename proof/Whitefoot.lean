@@ -1430,6 +1430,9 @@ import Whitefoot.DescribeProof.HeldReferences.Opened
 import Whitefoot.DescribeProof.HeldReferences.Resolved
 import Whitefoot.DescribeProof.HeldReferences.Formed
 import Whitefoot.DescribeProof.HeldReferences.Parts
+import Whitefoot.DescribeProof.HeldReferences.Made
+import Whitefoot.DescribeProof.HeldReferences.Given
+import Whitefoot.DescribeProof.HeldReferences.Named
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Chain

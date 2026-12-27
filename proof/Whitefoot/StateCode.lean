@@ -2084,6 +2084,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   part_slots : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
     (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el) →
     (σ.element el).isSome = true → σ.slotsPath el ≠ []
+  /-- No part of a value is a reference: a field, a payload field and an element are of
+  value types [TYPE-8] (L3). -/
+  part_no_referent : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
+    (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el) → σ.referent el = none
   /-- A selector admitted on a range uses the ordered capture and
   positions. The elements it names cannot depend on the selected values. -/
   projection_row_slots : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
