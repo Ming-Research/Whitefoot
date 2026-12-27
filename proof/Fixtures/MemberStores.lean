@@ -10,7 +10,8 @@ the value the store holds on the way to the selected place.
 
 namespace ArgumentRuns.MemberStores
 
-open Kernel Probe (Pt v)
+open Kernel
+open Probe (Pt v)
 open OwnFixture (cells u empty full)
 
 def root := v ([], 0) "a"
