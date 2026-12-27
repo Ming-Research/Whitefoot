@@ -2,7 +2,6 @@ import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.StateProof.Alike
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Measures
 

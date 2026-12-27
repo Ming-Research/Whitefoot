@@ -1489,16 +1489,7 @@ import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
-import Whitefoot.DescribeProof.EntryRecords
-import Whitefoot.DescribeProof.HeaderCounters
-import Whitefoot.DescribeProof.RootsFrom
-import Whitefoot.DescribeProof.FormalsApart
-import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.OwnWriteHistory
-import Whitefoot.DescribeProof.OwnWriteTaken
-import Whitefoot.DescribeProof.OwnWriteTyped
-import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
