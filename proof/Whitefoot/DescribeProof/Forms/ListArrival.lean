@@ -26,7 +26,7 @@ private def DirectAt (fn : SourceFn) (pos : SPos) (phase : Nat) : Prop :=
 private theorem small {pos : SPos} {phase : Nat} (lt : phase < 20) : DirectAt fn pos phase :=
   fun _ _ _ le => absurd le (Nat.not_le_of_gt lt)
 
-private theorem ordinary {pos : SPos} {phase : Nat} (land : Lands fn.body pt pos phase) :
+private theorem ordinary {pos : SPos} {phase : Nat} (land : RootTypes.Lands fn.body pt pos phase) :
     DirectAt fn pos phase := by
   intro s stands ret late
   exact (land.2.1 late (by simp [prodAt, stands, ret])).elim
@@ -43,7 +43,7 @@ private theorem listed {rd : ActReads σ} {fuel : Nat}
     cases eq
     unfold throughCompletion
     split
-    · exact small (by decide)
+    · exact small (phase := 12) (by decide)
     · change DirectAt fn pt.pos (afterListed es.length i)
       unfold afterListed
       split
@@ -78,10 +78,11 @@ private theorem listed {rd : ActReads σ} {fuel : Nat}
           cases eq
           unfold throughCompletion
           split
-          · exact small (by decide)
+          · exact small (phase := 12) (by decide)
           · change DirectAt fn pt.pos (20 + 2 * i + 1)
             intro s found _ _
-            obtain rfl := Option.some.inj (found.symm.trans stands)
+            have same := Option.some.inj (found.symm.trans stands)
+            subst s
             have exprs := (stage (s0 := s0) (pt := { pt with fn := fn.name }) at_).2.1
             refine ⟨by omega, fun _ => ⟨a, ?_, ?_⟩⟩
             · rw [exprs, show (20 + 2 * i + 1 - 20) / 2 = i by omega]
@@ -109,7 +110,7 @@ private theorem lands_direct (prm : RowParams) (sp : SourceStateParams σ) (src 
         · split
           · intro edge mem _
             cases List.mem_singleton.1 mem
-            exact small (by decide)
+            exact small (phase := afterPartMove) (by decide)
           · exact to_nil
         · split
           · intro edge mem live
