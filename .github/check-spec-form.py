@@ -939,12 +939,8 @@ FIXTURE_APPENDIX = "\n".join(
 
 
 def write_fixture(root, core=FIXTURE_CORE, appendix=FIXTURE_APPENDIX):
-    (root / CORE.parent).mkdir(parents=True)
     (root / CORE).write_text(core)
     (root / APPENDIX).write_text(appendix)
-    (root / LIBRARY / "clock").mkdir(parents=True)
-    (root / LIBRARY / "modules.wfg").write_text(FIXTURE_GRAPH)
-    (root / LIBRARY / "clock/module.wfm").write_text(FIXTURE_RECORD)
 
 
 def core_with(old, new):
@@ -1088,6 +1084,10 @@ def self_test():
     failures = []
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
+        (root / CORE.parent).mkdir(parents=True)
+        (root / LIBRARY / "clock").mkdir(parents=True)
+        (root / LIBRARY / "modules.wfg").write_text(FIXTURE_GRAPH)
+        (root / LIBRARY / "clock/module.wfm").write_text(FIXTURE_RECORD)
         write_fixture(root)
         errors, _ = check(root, [{"id": "test", "expect": {"kind": "reject", "rule": "NEW-1"}}])
         failures.extend(f"good fixture: {error}" for error in errors)
