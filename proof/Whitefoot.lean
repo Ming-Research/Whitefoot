@@ -1582,6 +1582,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Later
 import Whitefoot.DescribeProof.Forms.Returning.Waiting
 import Whitefoot.DescribeProof.Forms.Returning.Nine
 import Whitefoot.DescribeProof.Forms.Returning.ExitKind
+import Whitefoot.DescribeProof.Forms.Returning.LateRows
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
