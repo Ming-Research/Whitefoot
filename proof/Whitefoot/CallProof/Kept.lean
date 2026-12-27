@@ -214,10 +214,10 @@ end
 
 section
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
-  {env : Env} {e : EntryCall T} {ms : Nat → Machine P} {p : Nat} {J : Judges Q} {R : LaunchReading P Q T}
+  {env : Env} {e : EntryCall T} {ms : Nat → Machine P} {p : Nat} {J : Judges Q} {R : RunReading P Q T}
 
 /-- The premises of `ArgumentsStillSelect` at turn `p` of an execution. -/
-structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : LaunchReading P Q T) (env : Env)
+structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
     (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop where
   laid : Laid prog c r env
   consts : ConstArgsUnwritten prog
