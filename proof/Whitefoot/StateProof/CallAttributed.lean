@@ -495,7 +495,7 @@ theorem strict_prefix {x X : Sel} {ts : List (StepR T)} {k : Nat} (lt : k < ts.l
       intro i m hi
       have index := (List.getElem?_eq_some_iff.1 hi).1
       obtain ⟨q, hq⟩ := one i m (by rw [List.getElem?_append_left index]; exact hi)
-      rw [List.take_append_of_le_length index.le] at hq
+      rw [List.take_append_of_le_length (Nat.le_of_lt index)] at hq
       exact ⟨q, hq⟩
     have direct : .deref ∉ front := fun hm => nd (List.mem_append_left _ hm)
     cases z with
