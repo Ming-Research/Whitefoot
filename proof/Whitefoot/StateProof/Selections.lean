@@ -1811,7 +1811,7 @@ theorem address_slot {src : RangeSource} {c : String} (hs : src.projection = som
     (hu : V.at? k = some u) :
     ∃ x rest z q0 c' r ty', path = .index x :: rest ∧ idx x = some z ∧ 0 ≤ z ∧ es[z.toNat]? = some q0 ∧
       V.at? [z.toNat] = some c' ∧ walkPath σ idx c' el rest = some (r, ty') ∧ c'.at? r = some u ∧
-      q = ⟨q0.root, q0.path ++ r⟩ := by
+      k = [z.toNat] ++ r ∧ q = ⟨q0.root, q0.path ++ r⟩ := by
   cases path with
   | nil => simp [RangeSource.address, RangeSource.elementAddress] at h
   | cons step rest =>
@@ -1835,7 +1835,7 @@ theorem address_slot {src : RangeSource} {c : String} (hs : src.projection = som
                 | false =>
                   simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg, option_failure] at h
               obtain ⟨rfl, rfl⟩ := h1
-              exact ⟨x, [], z, q0, u, [], el, rfl, hz, h0, hq, hu, rfl, by simp [Owned.at?],
+              exact ⟨x, [], z, q0, u, [], el, rfl, hz, h0, hq, hu, rfl, by simp [Owned.at?], rfl,
                 by rw [List.append_nil]⟩
             | cons t rest =>
               cases hc : V.at? [z.toNat] with
@@ -1849,7 +1849,7 @@ theorem address_slot {src : RangeSource} {c : String} (hs : src.projection = som
                     simpa [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] using h
                   obtain ⟨rfl, rfl⟩ := h1
                   rw [List.singleton_append, at_cons, hc] at hu
-                  exact ⟨x, t :: rest, z, q0, c', r, ty', rfl, hz, h0, hq, hc, hw, hu, rfl⟩
+                  exact ⟨x, t :: rest, z, q0, c', r, ty', rfl, hz, h0, hq, hc, hw, hu, rfl, rfl⟩
         · simp [RangeSource.address, RangeSource.elementAddress, hz, h0, guard, option_failure] at h
 
 /-- Two typed versions that one observation cannot tell apart both hold the
@@ -1897,7 +1897,7 @@ theorem slot_held {s : State σ} {v : SValuation} {entry S : Store} {root ver re
   rw [hh] at hparent
   cases hparent
   obtain rfl : V = V' := Option.some.inj (hV.symm.trans hV')
-  obtain ⟨x, rest, z, q0, c, r, ty', rfl, hz, h0, hq, hc, hwalk, hat, rfl⟩ :=
+  obtain ⟨x, rest, z, q0, c, r, ty', rfl, hz, h0, hq, hc, hwalk, hat, _, rfl⟩ :=
     address_slot rfl (versionOf_apart hver hf hh) hr hel haddr hu
   have hP : (projectRange S es).at? [z.toNat] = ownedAt S q0 := by
     rw [projectRange_get, hq]
@@ -2825,7 +2825,7 @@ theorem saved_place {t s : State σ} {v : SValuation} {entry S : Store} {root ve
         hread hcanon hh hr hsel hu0
       rw [hV] at hV'
       cases hV'
-      obtain ⟨x, rest, z, e', c, r', ty', _, _, _, he', hc, _, hat', hq0⟩ := address_slot rfl hap hr hel haddr hat
+      obtain ⟨x, rest, z, e', c, r', ty', _, _, _, he', hc, _, hat', _, hq0⟩ := address_slot rfl hap hr hel haddr hat
       subst hq0
       have hlt : z.toNat = i := by
         refine placesApart_index hap he' hei (q := ⟨e'.root, e'.path ++ r' ++ m⟩) ?_ ?_
