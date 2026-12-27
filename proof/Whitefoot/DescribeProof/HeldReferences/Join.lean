@@ -51,6 +51,30 @@ theorem target_unnamed {S : State σ} {j : String} (fresh : S.namesJoin j = fals
         rw [free, target_unnamed fresh n y u hm, Bool.false_or]
       · cases mem
 
+/-- Setting the new join input leaves the selected alternatives of
+each old reference unchanged, including its choice at an older header. -/
+theorem selected_atJoin {S J : State σ} (wS : S.WellFormed = true) (wJ : J.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ J.nodes) {j : String} (fresh : S.namesJoin j = false)
+    (i : Nat) (v : SValuation) (a : ArrivalAt σ) {x : String} (has : S.has x = true) :
+    (J.targetsOf J.nodes.length x).filter
+      (RefTarget.selected (v.atJoin S a j i) (evalAll σ (v.atJoin S a j i) J)) =
+      (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) := by
+  have keeps := Identities.keeps_atJoin fresh v a i
+  have ok := targetsOf_ok (wellFormed_iff.1 wS) S.nodes.length x
+  rw [targets_in wS wJ sub has]
+  refine List.filter_congr fun u hu => ?_
+  have cond : (v.atJoin S a j i).holds u.cond = v.holds u.cond :=
+    holds_retook v j (some i) u.cond (target_unnamed fresh _ _ _ hu)
+  unfold RefTarget.selected
+  rw [cond]
+  cases choice : u.choice with
+  | none => rfl
+  | some c =>
+    have named : S.has c = true := choice_has (ok u hu) c (by rw [choice]; exact List.mem_cons_self)
+    change (_ && (contentIn (evalAll σ (v.atJoin S a j i) J) c).isSome) =
+      (_ && (contentIn (evalAll σ v S) c).isSome)
+    rw [content_kept wS wJ sub keeps named]
+
 /-- A previous reference still selects the same target when the new
 join's input number is set. Its root must have a version of the same
 type in the new state. -/
@@ -74,19 +98,7 @@ theorem tracked_atJoin {S J : State σ} (wS : S.WellFormed = true) (wJ : J.WellF
   have alike := target_alike wS wS wJ (fun _ h => h) sub (fun _ => rfl) formal keeps (ok tg mem)
     (fun _ => rfl) (roots tg h ty content settled.at_) settled.at_
   refine ⟨tg, ?_, settled_move alike settled⟩
-  rw [targets_in wS wJ sub has]
-  refine Eq.trans (List.filter_congr fun u hu => ?_) one
-  have cond : (v.atJoin S a j i).holds u.cond = v.holds u.cond :=
-    holds_retook v j (some i) u.cond (target_unnamed fresh _ _ _ hu)
-  unfold RefTarget.selected
-  rw [cond]
-  cases choice : u.choice with
-  | none => rfl
-  | some c =>
-    have named : S.has c = true := choice_has (ok u hu) c (by rw [choice]; exact List.mem_cons_self)
-    change (_ && (contentIn (evalAll σ (v.atJoin S a j i) J) c).isSome) =
-      (_ && (contentIn (evalAll σ v S) c).isSome)
-    rw [content_kept wS wJ sub keeps named]
+  exact (selected_atJoin wS wJ sub fresh i v a has).trans one
 
 /-- The new condition distinguishes inputs but reads no part of the store. -/
 theorem settled_cond {S : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {tg : RefTarget}
