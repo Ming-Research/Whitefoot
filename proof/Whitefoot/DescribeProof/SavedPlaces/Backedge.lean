@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.CallWrites.Roots
 import Whitefoot.StateProof.Header.NamedOverlay
 import Whitefoot.StateProof.Header.Present
 import Whitefoot.DescribeProof.SavedPlaces.Entering
