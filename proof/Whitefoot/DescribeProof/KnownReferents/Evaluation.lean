@@ -113,11 +113,11 @@ theorem run_walks (ih : Evaluations F rd A fuel) (name : String) (run : RunBorro
   have first := (ha.append (ih.atom _ _ loOK _ hl)).append (ih.atom _ _ hiOK _ hu)
   dsimp only at h
   split at h
-  · next r path hr _ =>
-    obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
+  · obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
     cases form
     cases h
-    exact ⟨first.append (walks_one (source r path hr)), source⟩
+    refine ⟨first.append (walks_one (source _ _ ?_)), source⟩
+    assumption
   · split at h
     · obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
       cases form
@@ -172,7 +172,7 @@ theorem place_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : S
       obtain ⟨⟨bs, path⟩, tail, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
       obtain ⟨first, out⟩ := ih.run _ _ _ (within.of_run hb) _ run
-      refine ⟨first.append (ih.steps _ _ _ more _ tail), fun _ _ e => by cases e, fun rp e => ?_⟩
+      refine ⟨first.append (ih.steps _ _ _ more _ tail), fun _ _ e => (by cases e), fun rp e => ?_⟩
       obtain ⟨⟨root, path⟩, got, eq⟩ := Option.map_eq_some_iff.1 e
       cases eq
       exact out root path got

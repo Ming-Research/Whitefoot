@@ -45,8 +45,8 @@ theorem Seen.place (h : Seen f q p) (is : p.prod = "place") : (q, placeExpr p) �
 /-- Reading a moved part in the first row uses the place itself, with no
 move marker. -/
 inductive Operand (f : SourceFn) (q : SPos) (m : PartMove) : Tree → Prop
-  | atom {a} : a.prod = "atom" → Seen f q (m.written a) → Operand f q m a
-  | part {p} : p.prod = "place" → Seen f q (m.written p) → Operand f q m (.node "atom" [p])
+  | atom {a : Tree} : a.prod = "atom" → Seen f q (m.written a) → Operand f q m a
+  | part {p : Tree} : p.prod = "place" → Seen f q (m.written p) → Operand f q m (.node "atom" [p])
 
 /-- The names of a row include its temporary bindings. Both ways of looking
 up a referent avoid fixed bindings, also inside an atomic guard. -/
