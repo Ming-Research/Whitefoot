@@ -400,3 +400,16 @@ conclusion. No run in the snapshot was still choosing its start. It made 36
 requests (its jobs, the allowance, 2 listings and 32 runs): more than the 22
 estimated above for an average moment, at about the replay's most of 33 runs.
 With the limit of 72 the listing stops once no size fits.
+
+## More room in a busy period (2026-12-27, item 2211)
+
+Can more large fast checks divide without adding pressure on the formal jobs?
+Use the recorded arrivals from 02:00 to 04:00 UTC on December 27, including
+the switch at 03:39, with jobs already in flight. Compare 72, 81 with 84
+for the switch, 84 and 96. Count six, three and one, the jobs outstanding
+including divisions yet to appear, and simultaneous runner demand alongside
+the recorded formal jobs and their waits. Treat a new excess over 120 at
+formal starts as grounds to lower the proposed limit. Prefer room for the
+six formal workflows together even if their peaks did not coincide. The
+comparison estimates allocation, without attributing a time gain to the
+different workloads of checks that did and did not divide.
