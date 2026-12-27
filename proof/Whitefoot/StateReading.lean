@@ -178,8 +178,9 @@ structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop whe
 
 /-! ## The condition -/
 
-/-- A type carrying an invariant is a struct type [INV-2]. Its value is
-an aggregate and the type is no reference type. -/
+/-- A struct declares an invariant. An enclosing type can carry it through
+an owned part, such as an array element or an enum payload [INV-2].
+Each carrier has no referent and its typed values are aggregates. -/
 def StructCarriers (σ : StateSetting) : Prop :=
   ∀ t : σ.Ty, σ.carries t ≠ [] → σ.referent t = none ∧
     ∀ w, σ.typed w t = true → ∃ heap tag parts, w = .agg heap tag parts
@@ -222,10 +223,10 @@ named constants hold at the start of an execution.
   what the rows return (`RowsRead`, `StateRows.lean`).
 - `references`, `states`: a reference to a type refers to that type, and the
   type of an object's state is given of a handle's type alone [SHARE-1].
-- `carried`: the types carry an invariant only where a struct declares one,
-  and each struct's invariants read [INV-2].
-- `carriers`: a type that carries an invariant is a struct's, so it refers to
-  nothing and each of its values is an aggregate [INV-2, TYPE-2].
+- `carried`: the reader reads every declaration's invariants. If no struct
+  declares an invariant, no type carries one [INV-2].
+- `carriers`: a type carrying an invariant of its own or of an owned part
+  has no referent and each of its typed values is an aggregate [INV-2, TYPE-2].
 - `headers`, `locals`: a loop's header has the invariants it writes, and a
   statement is a local invariant exactly where it is written as one, each
   measure they name read as one by the types the program gives the names in
