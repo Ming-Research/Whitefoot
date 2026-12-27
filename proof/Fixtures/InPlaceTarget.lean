@@ -49,6 +49,6 @@ def inspectIndex (index : String) : Option IndexAccess := do
   (some ⟨[], true, true, false, false⟩)
 
 #eval InPlaceMoments.expect "offset without an assignment" (inspectIndex "move i")
-  (some ⟨[], true, true, false, false⟩)
+  (some ⟨[], true, false, false, true⟩)
 
 end InPlaceTarget

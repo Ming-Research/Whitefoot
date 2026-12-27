@@ -127,6 +127,7 @@ import Fixtures.Lowering
 import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
+import Fixtures.LaunchArguments
 import Fixtures.LaunchPlaces
 import Fixtures.OwnershipProbes
 import Fixtures.PageReferenceTesting
