@@ -232,7 +232,8 @@ theorem constructed_typed (reads : StateReading src prm sp bound) (hf : f ∈ sr
         some (tag, ns.map m.written) := by
       show (match resolveCall prm src (.node "call" (ck.map m.written)) with
         | .construction tag fields =>
-          (fields.mapM fun x => ((callArgs (ck.map m.written)).find? fun p => p.1 == some x).map Prod.snd).map (tag, ·)
+          (fields.mapM fun x => ((callArgs (ck.map m.written)).find? fun p : Option String × Tree => p.1 == some x).map
+            Prod.snd).map (tag, ·)
         | _ => none) = _
       rw [resolves]
       show (fields.mapM fun x => ((callArgs (ck.map m.written)).find? (·.1 == some x)).map (·.2)).map (tag, ·) = _
@@ -340,7 +341,24 @@ theorem exprActs_construction {σ : StateSetting} {prm : RowParams} {sp : Source
               some values ∧ acts = ps.flatMap (·.1) ++ [.construct name tag values ty]) := by
   unfold exprActs at gives
   dsimp only at gives
-  rw [kids] at gives
+  split at gives
+  · next is =>
+    rw [kids] at is
+    simp at is
+  · next is =>
+    rw [kids] at is
+    simp at is
+  · next is =>
+    rw [kids] at is
+    simp at is
+  rotate_left
+  · cases gives
+  next ck' is =>
+  have same : ck' = ck := by
+    rw [kids] at is
+    cases is
+    rfl
+  subst same
   rw [target] at gives
   cases fields with
   | nil =>
