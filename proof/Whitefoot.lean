@@ -622,6 +622,7 @@ import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseWhole
 import Whitefoot.MemberRows
 import Whitefoot.MemberRowsProof
+import Whitefoot.SiteCells
 import Whitefoot.SiteJudges
 import Whitefoot.SiteReading
 import Whitefoot.SiteStates
@@ -672,6 +673,15 @@ import Whitefoot.ConcurrencyProof.HandlesFaithful
 import Whitefoot.ConcurrencyProof.HandleBridges
 import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.ConcurrencyProof.SourceMembers
+import Whitefoot.ConcurrencyProof.VariedStore
+import Whitefoot.ConcurrencyProof.OperandRows
+import Whitefoot.ConcurrencyProof.AccumulatingRow
+import Whitefoot.ConcurrencyProof.CellRows
+import Whitefoot.ConcurrencyProof.VariedStep
+import Whitefoot.ConcurrencyProof.CellSteps
+import Whitefoot.ConcurrencyProof.CellRuns
+import Whitefoot.ConcurrencyProof.CellLaws
+import Whitefoot.ConcurrencyProof.MemberAccumulates
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable
@@ -964,6 +974,7 @@ import Whitefoot.OpProof.FactsOther
 import Whitefoot.OpProof.Values
 import Whitefoot.OpProof.Rounding
 import Whitefoot.OpProof.Accumulate
+import Whitefoot.OpProof.AccumulateOperands
 import Whitefoot.OpProof.WindowFacts
 import Whitefoot.PartUpdates
 import Whitefoot.OpProof.Windows
@@ -1402,6 +1413,8 @@ import Whitefoot.RegionReads
 import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
+import Whitefoot.StatementCover
+import Whitefoot.CellStatements
 import Whitefoot.SourceSiblings
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
