@@ -322,11 +322,6 @@ impl Checker<'_, '_> {
                     ),
                     step => below(step)?,
                 }),
-                ContractReadStep::FormalPath(place) => {
-                    for step in self.types.captured_places.formal(*place) {
-                        steps.push(below(step)?);
-                    }
-                }
                 ContractReadStep::Projected(projection) => {
                     let (ordinal, place, ty, page) = match *projection {
                         GoalProjection::FormalPlaceSubscript { ordinal, place, ty } => {
@@ -480,9 +475,6 @@ impl Checker<'_, '_> {
                     }),
                 }),
                 ContractReadStep::Captured(step) => path.push(*step),
-                ContractReadStep::FormalPath(place) => {
-                    path.extend(self.types.captured_places.formal(*place));
-                }
                 ContractReadStep::Projected(
                     projection @ (GoalProjection::FormalPlaceSubscript { ordinal, place, .. }
                     | GoalProjection::FormalPlacePage { ordinal, place, .. }),

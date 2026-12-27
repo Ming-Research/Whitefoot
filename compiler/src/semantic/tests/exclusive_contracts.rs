@@ -146,13 +146,13 @@ fn entry_former_rejects_body_and_read_only_parameter() {
         "return unit;",
         "let size = entry(values)^.len;\n  return unit;",
     );
-    assert_rule(body.as_bytes(), SemanticRule::Msr3);
+    assert_rule(body.as_bytes(), SemanticRule::Rel5);
     // A projected former must retain the same position judgment, rather
     // than acquire an executable-value path while fixing its type walk.
     assert_rule(
         body.replace("entry(values)^.len", "entry(values^.len)")
             .as_bytes(),
-        SemanticRule::Msr3,
+        SemanticRule::Rel5,
     );
     // A reference parameter whose row declares no write of the path has no
     // exit state, so `entry` names nothing it could be distinguished from.

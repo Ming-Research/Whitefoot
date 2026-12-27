@@ -2974,9 +2974,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::SharedUnlock { object, wrote } => {
                 self.emit_shared_unlock(result, *object, *wrote)
             }
-            IrOperation::ConcurrentHashMapNew { nominal, capacity } => {
-                self.emit_keyed_table_new(result, ty, *nominal, *capacity)
-            }
             IrOperation::AtomicGroupTarget {
                 record,
                 index,
@@ -3015,9 +3012,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 limit,
                 set,
             } => self.emit_keyed_table_scan_within(result, [*table, *cursor, *count, *limit, *set]),
-            IrOperation::ConcurrentHashMapClear { table } => {
-                self.emit_keyed_table_clear(result, *table)
-            }
             IrOperation::TableLockEntry {
                 record,
                 table,
@@ -3080,9 +3074,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::TableHeldEntries {
                 table, set, write, ..
             } => self.emit_table_held_entries(result, ty, *table, *set, *write),
-            IrOperation::EntriesOfHold { hold, set, .. } => {
-                self.emit_entries_of_hold(result, ty, *hold, *set)
-            }
             IrOperation::EntriesSlot { entries, offset } => {
                 self.emit_entries_slot(result, ty, *entries, *offset)
             }
@@ -3100,23 +3091,12 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::TableHoldBegin { record, table } => {
                 self.emit_table_hold_begin(result, *record, *table)
             }
-            IrOperation::TableHoldKey { record, key } => {
-                self.emit_table_hold_key(result, *record, *key)
-            }
-            IrOperation::TableHoldKeys { record, set } => {
-                self.emit_table_hold_keys(result, *record, *set)
-            }
             IrOperation::TableHoldWhole { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_whole")
             }
             IrOperation::TableHoldTake { record, first } => {
                 self.emit_table_hold_take(result, *record, *first)
             }
-            IrOperation::TableHoldSlot {
-                nominal,
-                record,
-                position,
-            } => self.emit_table_hold_slot(result, *nominal, *record, *position),
             IrOperation::TableHoldRelease { nominal, record, wrote } => {
                 self.emit_table_hold_release(result, *nominal, *record, *wrote)
             }

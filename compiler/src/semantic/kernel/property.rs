@@ -308,6 +308,13 @@ impl Table {
             .find(|cells| cells.module == module && cells.name == name)
     }
 
+    /// Whether a host module's table says a value of its struct `name` changes
+    /// by itself [PRE-2].
+    pub(crate) fn changes_by_itself(&self, module: &str, name: &str) -> bool {
+        self.host_cells_of(module, name)
+            .is_some_and(|cells| cells.changes == Changes::Yes)
+    }
+
     fn names_host_struct(&self, module: &str, name: &str) -> bool {
         self.host_row_names
             .iter()
@@ -568,12 +575,6 @@ impl<V: Types> Resolver<'_, V> {
                 Verdict::Holds => {}
                 Verdict::Fails => return Some(false),
                 Verdict::ByParts => pending.extend(self.proper_parts(&kind, row)),
-                Verdict::ByState => {
-                    let Kind::Prelude { arguments, .. } = &kind else {
-                        return None;
-                    };
-                    pending.extend(arguments.first());
-                }
             }
         }
         Some(true)
@@ -777,8 +778,6 @@ enum Verdict {
     Fails,
     /// As every proper owned part.
     ByParts,
-    /// As the state a handle names.
-    ByState,
 }
 
 impl From<bool> for Verdict {

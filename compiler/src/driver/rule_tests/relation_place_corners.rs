@@ -422,7 +422,7 @@ fn a_named_steps_value_that_reads_a_reference_whole_has_the_relations_repair() {
         for value in formed {
             let found = text(&program(bound, &body(value)));
             let judged = found.contains("[PRF-1]") || found.contains("[REL-6]");
-            if found != "accepted" && (!judged || found.contains("InvalidRangeClause")) {
+            if found != "accepted" && !judged {
                 wrong.push(format!("{bound}, {place}, {value}: {found}"));
             }
         }

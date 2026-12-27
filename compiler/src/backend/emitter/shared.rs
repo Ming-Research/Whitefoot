@@ -83,8 +83,6 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
             | IrOperation::TableEntrySlot { record, .. }
             | IrOperation::TableUnlockEntry { record, .. }
             | IrOperation::TableHoldBegin { record, .. }
-            | IrOperation::TableHoldKey { record, .. }
-            | IrOperation::TableHoldKeys { record, .. }
             | IrOperation::AtomicGroupTarget { record, .. }
             | IrOperation::AtomicGroupTake { record }
             | IrOperation::AtomicGroupAcquire { record }
@@ -92,9 +90,7 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
             | IrOperation::TableHoldRead { record }
             | IrOperation::TableHoldWhole { record }
             | IrOperation::TableHoldTake { record, .. }
-            | IrOperation::TableHoldSlot { record, .. }
             | IrOperation::TableHoldRelease { record, .. }
-            | IrOperation::EntriesOfHold { hold: record, .. }
             | IrOperation::WatchBegin { record }
             | IrOperation::WatchObject { record, .. }
             | IrOperation::WatchTable { record, .. }
@@ -337,33 +333,6 @@ impl FunctionEmitter<'_, '_> {
         writeln!(self.output, "  call void @{entry}({arguments})")
             .map_err(|_| BackendFailure::TextEmission)?;
         self.emit_constant(result, IrType::Unit, IrConstant::Unit)
-    }
-
-    /// [SHARE-1] a new table whose nodes keep a slot of its entry type, of
-    /// that type's size and alignment.
-    pub(super) fn emit_keyed_table_new(
-        &mut self,
-        result: IrValueId,
-        ty: IrType,
-        nominal: IrNominalId,
-        capacity: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if ty != IrType::Nominal(nominal) {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let IrType::Nominal(map) = self.shared_state(nominal)? else {
-            return Err(BackendFailure::InvalidIr);
-        };
-        let entry = self.checked_entry(map)?;
-        let entry_type = self.output.type_name(self.program, entry)?;
-        self.names(&["wf__shared_map_new"]);
-        writeln!(
-            self.output,
-            "  {} = call ptr @wf__shared_map_new(i64 ptrtoint (ptr getelementptr ({entry_type}, ptr null, i64 1) to i64), i64 ptrtoint (ptr getelementptr ({{ i8, {entry_type} }}, ptr null, i64 0, i32 1) to i64), i64 {})",
-            self.value_name(result),
-            self.value_name(capacity)
-        )
-        .map_err(|_| BackendFailure::TextEmission)
     }
 
     /// How many entries of the table hold `Some`; under the statement's
@@ -654,27 +623,6 @@ impl FunctionEmitter<'_, '_> {
         }
     }
 
-    /// Empties a table: the runtime settles the statement's own entries,
-    /// reading each tag as a hold's release does, and hands the old entries
-    /// to the table's drop helper once the hold is given up.
-    pub(super) fn emit_keyed_table_clear(
-        &mut self,
-        result: IrValueId,
-        table: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        let Some(IrType::Nominal(nominal)) = self.value_type(table) else {
-            return Err(BackendFailure::InvalidIr);
-        };
-        let tag_bytes = self.entry_tag_width(nominal)?.div_ceil(8);
-        let release = super::cleanup::drop_helper_symbol(self.nominal(nominal)?);
-        self.names(&[release.as_str()]);
-        let arguments = format!(
-            "ptr {}, i64 0, i32 {tag_bytes}, i64 0, ptr @{release}",
-            self.value_name(table)
-        );
-        self.emit_unit_call(result, "wf__keyed_table_clear", &arguments)
-    }
-
     pub(super) fn emit_table_held_entry(
         &mut self,
         result: IrValueId,
@@ -730,21 +678,6 @@ impl FunctionEmitter<'_, '_> {
             &format!("%{bare}.position"),
             set,
         )
-    }
-
-    /// The entries a statement's header takes, whose hold is given the keys
-    /// of `set` alone.
-    pub(super) fn emit_entries_of_hold(
-        &mut self,
-        result: IrValueId,
-        ty: IrType,
-        hold: IrRecord,
-        set: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if hold.kind() != IrRecordKind::TableHold {
-            return Err(BackendFailure::InvalidIr);
-        }
-        self.emit_entries_reference(result, ty, &record_name(hold), "0", set)
     }
 
     /// The reference of the entries `set` names, held at `base` from
@@ -941,52 +874,6 @@ impl FunctionEmitter<'_, '_> {
         self.emit_unit_call(result, "wf__table_hold_begin", &arguments)
     }
 
-    /// Adds one key to a hold and defines its position.
-    pub(super) fn emit_table_hold_key(
-        &mut self,
-        result: IrValueId,
-        record: IrRecord,
-        key: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if record.kind() != IrRecordKind::TableHold {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let bare = self.bare(result);
-        self.key_parts(&bare, key)?;
-        self.names(&["wf__table_hold_key"]);
-        writeln!(
-            self.output,
-            "  {} = call i64 @wf__table_hold_key(ptr {}, ptr %{bare}.key, i64 %{bare}.length)",
-            self.value_name(result),
-            record_name(record),
-        )
-        .map_err(|_| BackendFailure::TextEmission)
-    }
-
-    /// Adds every key of a set to a hold and defines the first one's
-    /// position.
-    pub(super) fn emit_table_hold_keys(
-        &mut self,
-        result: IrValueId,
-        record: IrRecord,
-        set: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if record.kind() != IrRecordKind::TableHold
-            || self.value_type(set) != Some(IrType::Address(IrAddressed::KeySet))
-        {
-            return Err(BackendFailure::InvalidIr);
-        }
-        self.names(&["wf__table_hold_keys"]);
-        writeln!(
-            self.output,
-            "  {} = call i64 @wf__table_hold_keys(ptr {}, ptr {})",
-            self.value_name(result),
-            record_name(record),
-            self.value_name(set),
-        )
-        .map_err(|_| BackendFailure::TextEmission)
-    }
-
     /// A call of a hold's own entry that takes only the record.
     pub(super) fn emit_table_hold_call(
         &mut self,
@@ -1014,29 +901,6 @@ impl FunctionEmitter<'_, '_> {
         let flags = u32::from(first) * crate::backend::TABLE_FIRST;
         let arguments = format!("ptr {}, i32 {flags}, ptr {HANDLE}", record_name(record));
         self.emit_parking_call(result, "wf__table_hold_take", &arguments, "hold", true, Parked::Word)
-    }
-
-    /// The address of the entry added at a position of a taken hold.
-    pub(super) fn emit_table_hold_slot(
-        &mut self,
-        result: IrValueId,
-        nominal: IrNominalId,
-        record: IrRecord,
-        position: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        self.checked_entry(nominal)?;
-        if record.kind() != IrRecordKind::TableHold {
-            return Err(BackendFailure::InvalidIr);
-        }
-        self.names(&["wf__table_hold_slot"]);
-        writeln!(
-            self.output,
-            "  {} = call ptr @wf__table_hold_slot(ptr {}, i64 {})",
-            self.value_name(result),
-            record_name(record),
-            self.value_name(position),
-        )
-        .map_err(|_| BackendFailure::TextEmission)
     }
 
     /// Gives up a hold, waking the map's guards when `wrote`: the runtime

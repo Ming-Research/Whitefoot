@@ -47,7 +47,6 @@ impl Checker<'_, '_> {
             binder: None,
         };
         let steps = self.types.declarations.tree.children_with(node, Production::ProofUse)?;
-        let certified = !steps.is_empty();
         match self.form_relation(site, node, None)? {
             Relation::Stated { .. } => {
                 for step in steps {
@@ -60,7 +59,7 @@ impl Checker<'_, '_> {
                 self.body.inactive_invariants.insert(declaration);
             }
         }
-        let proof = CheckedSourceProof { node_path, declaration, name, certified };
+        let proof = CheckedSourceProof { node_path, declaration, name };
         Ok(Checker::continuing_statement(CheckedStatement::Proof(proof), EffectSet::NONE))
     }
 

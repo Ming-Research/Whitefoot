@@ -959,16 +959,6 @@ pub(crate) struct BuiltinPreludeDeclarationRecord {
 /// Numbered rule owning one resolver rejection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResolutionRule {
-    /// Reserved declaration name.
-    Form3,
-    /// Generic numeric suffix.
-    Form5,
-    /// A misplaced or repeated heap declaration.
-    Gram2,
-    /// Match-binder freshness.
-    Gram10,
-    /// Integer arm constant lookup.
-    Gram12,
     /// Type or place lookup.
     Type5,
     /// Namespace collision, constructor, or label lookup.
@@ -979,18 +969,8 @@ pub enum ResolutionRule {
     Const2,
     /// Reference-parameter-rooted state-effect lookup.
     Eff1,
-    /// Operation-family or callee lookup.
-    Op1,
     /// Contract lookup.
     Fn3,
-    /// Function binding lookup.
-    Fn4,
-    /// Requires-block structural admission.
-    Fn8,
-    /// Ensures-block structural and selector admission.
-    Fn9,
-    /// Invariant declaration names and proof-only target-value lookup.
-    Inv1,
     /// Finite source-certificate relation-value lookup.
     Prf1,
     /// A module's shared declaration inventory.
@@ -1003,55 +983,41 @@ pub enum ResolutionRule {
     Mod6,
     /// Interface and implementation correspondence.
     Mod7,
-    /// A module program's heap declaration spelling.
-    Mod9,
     /// The standard library's own qualifier.
     Mod10,
-    /// The family an operation's spelling names, under the draft.
+    /// The family an operation's spelling names.
     Op7,
-    /// The range fact a certificate step names, under the draft.
+    /// The range fact a certificate step names.
     Prf2,
-    /// How a relation is formed, under the draft.
+    /// How a relation is formed.
     Rel5,
-    /// The place of the alias header, under the draft.
+    /// The place of the alias header.
     Mod12,
-    /// What a public signature may name, under the draft.
+    /// What a public signature may name.
     Mod14,
-    /// A definition that repeats its interface declaration, under the draft.
+    /// A definition that repeats its interface declaration.
     Mod15,
-    /// Where a heap declaration may stand, under the draft.
+    /// Where a heap declaration may stand.
     Prog4,
 }
 
 impl ResolutionRule {
-    /// Returns the exact numbered rule spelling from the specification the unit
-    /// is judged under.
+    /// Returns the exact numbered rule spelling of the specification.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
-            Self::Form3 => "FORM-3",
-            Self::Form5 => "FORM-5",
-            Self::Gram2 => "GRAM-2",
-            Self::Gram10 => "GRAM-10",
-            Self::Gram12 => "GRAM-12",
             Self::Type5 => "TYPE-5",
             Self::Type6 => "TYPE-6",
             Self::Const1 => "CONST-1",
             Self::Const2 => "CONST-2",
             Self::Eff1 => "EFF-1",
-            Self::Op1 => "OP-1",
             Self::Fn3 => "FN-3",
-            Self::Fn4 => "FN-4",
-            Self::Fn8 => "FN-8",
-            Self::Fn9 => "FN-9",
-            Self::Inv1 => "INV-1",
             Self::Prf1 => "PRF-1",
             Self::Mod3 => "MOD-3",
             Self::Mod4 => "MOD-4",
             Self::Mod5 => "MOD-5",
             Self::Mod6 => "MOD-6",
             Self::Mod7 => "MOD-7",
-            Self::Mod9 => "MOD-9",
             Self::Mod10 => "MOD-10",
             Self::Op7 => "OP-7",
             Self::Prf2 => "PRF-2",

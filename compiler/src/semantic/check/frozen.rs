@@ -75,7 +75,8 @@ impl TypeContext<'_> {
             Ok(types
                 .host_opaque_template(id)?
                 .is_some_and(|host| {
-                    crate::library::is_self_changing_host_handle(host.module, host.name)
+                    super::super::kernel::property::TABLE
+                        .changes_by_itself(&host.module.join("/"), host.name)
                 }))
         })
     }

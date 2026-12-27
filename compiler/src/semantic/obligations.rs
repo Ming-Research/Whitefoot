@@ -63,28 +63,31 @@ pub(crate) enum ObligationSubject {
     /// [OP-5] the source redundancy of one `if` or `value_if` condition,
     /// recorded at its complete condition `expr`.
     Condition,
-    /// One [ENT-6] obligation of a fixed family at the site: an [OP-4]
-    /// subscript, an [OP-2] exact integer operation, an [OP-6] exact
+    /// One obligation of a fixed family at the site: an [OP-4]
+    /// subscript, an [OP-17] exact integer operation or
     /// conversion, one of a [REF-4] formation's two conjuncts, or a
     /// submitted separation [EFF-5, OP-11, REF-2].
     Source {
         family: ObligationFamily,
         conjunct: u8,
     },
-    /// One instantiated callee requirement at the call [FN-8, OP-14].
+    /// One instantiated callee requirement at the call [REL-3].
     CallRequirement {
         callee: FunctionId,
         requires_clause: NodePath,
-        /// [TYPE-11] the requirement's subject ordinal.
+        /// [REL-3] the requirement's subject ordinal.
         subject: Option<u32>,
-        /// [TYPE-11] the variant field of the subject a routed requirement
+        /// [REL-3] the variant field of the subject a routed requirement
         /// is taken over: one type invariant reached through two payloads of
         /// one argument is two requirements.
         route: Option<PayloadRoute>,
     },
+    /// One type invariant of the struct a construction forms, owed after its
+    /// operands [REL-3].
+    Construction { type_invariant: NodePath },
     /// One type invariant of an atomic statement's state, owed at the
     /// record's site: a statement that leaves the block, or the atomic
-    /// statement itself where the block falls through [TYPE-11, SHARE-2].
+    /// statement itself where the block falls through [REL-3, SHARE-2].
     /// Each edge owes the statement's one obligation.
     AtomicExit {
         statement: NodePath,
@@ -93,18 +96,18 @@ pub(crate) enum ObligationSubject {
         target: u32,
         type_invariant: NodePath,
     },
-    /// One source-written loop invariant's induction [INV-1].
+    /// One source-written loop invariant's induction [REL-3].
     LoopInvariant {
         inputs: Vec<LoopInductionInput>,
     },
-    /// One local invariant, proved by AUTO or by its written certificate
-    /// [INV-1, PRF-1].
+    /// One local invariant, derived, or proved by its written certificate
+    /// [REL-3, PRF-1].
     SourceProof,
-    /// One ensures relation, proved at every selected normal exit [FN-9].
+    /// One ensures relation, proved at every selected normal exit [REL-6].
     Postcondition { relation_ordinal: u32 },
 }
 
-/// How control reaches the next header of a loop [INV-1].
+/// How control reaches the next header of a loop [REL-3].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum LoopInductionRoute {
     Fallthrough,
@@ -112,7 +115,7 @@ pub(crate) enum LoopInductionRoute {
 }
 
 /// One edge into the next header of a loop, at which its invariants are
-/// owed again [INV-1].
+/// owed again [REL-3].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct LoopInductionInput {
     pub(crate) site: NodePath,

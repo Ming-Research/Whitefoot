@@ -92,8 +92,7 @@ fn record_key(kind: &str, of: &[u8; 32]) -> Vec<u8> {
 }
 
 /// The text of a call's view of `callee`. The writes its body exhibits shape
-/// only the words of a rejection's repair [DIAG-1], and the transports follow
-/// from the modes and the writes.
+/// only the words of a rejection's repair [DIAG-1].
 fn row_text(callee: &EntailmentCallee) -> String {
     let EntailmentCallee {
         storage_row,
@@ -104,7 +103,6 @@ fn row_text(callee: &EntailmentCallee) -> String {
         parameter_writes,
         parameter_reads,
         parameter_exhibited_writes: _,
-        parameter_transports: _,
     } = callee;
     format!(
         "{storage_row:?} {given_result:?}\n{parameter_declarations:?}\n\

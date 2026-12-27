@@ -500,6 +500,9 @@ impl DeclarationInventory<'_> {
         Ok(None)
     }
 
+    /// The rule that refuses a read in a proof whose result no join has
+    /// delivered: its relation's formation [REL-5], or its step's [PRF-1];
+    /// none for an executable read.
     fn proof_read_rule(
         &self,
         read: NodeId,
@@ -508,21 +511,9 @@ impl DeclarationInventory<'_> {
         let mut current = read;
         while current != wrapper {
             match self.tree.production(current)? {
-                Production::ProofUse => {
-                    let range = self
-                        .tree
-                        .first_child_with(current, Production::AtomList)?
-                        .is_some();
-                    return Ok(Some(if range {
-                        SemanticRule::Prf2
-                    } else {
-                        SemanticRule::Prf1
-                    }));
-                }
-                Production::RangeClause => return Ok(Some(SemanticRule::Range1)),
-                Production::ApartClause => return Ok(Some(SemanticRule::Par3)),
-                Production::HeaderInvariant | Production::InvariantStmt => {
-                    return Ok(Some(SemanticRule::Inv1));
+                Production::ProofUse => return Ok(Some(SemanticRule::Prf1)),
+                Production::HeaderInvariant | Production::InvariantStmt | Production::ApartClause => {
+                    return Ok(Some(SemanticRule::Rel5));
                 }
                 _ => {
                     current = self

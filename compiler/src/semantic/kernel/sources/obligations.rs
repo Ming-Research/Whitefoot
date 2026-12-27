@@ -20,7 +20,7 @@ use crate::semantic::kernel::invariant::identity;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedMeasure};
-use crate::semantic::{RelationPlace, SemanticRule};
+use crate::semantic::RelationPlace;
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::postcondition::CheckedPostcondition;
 
@@ -285,11 +285,7 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
             ObligationFamily::ExchangeSeparation(_) => RecordKind::ExchangeSeparation,
             ObligationFamily::ReferencePreservation(_) => RecordKind::ReferencePreservation,
         },
-        // [TYPE-11] a construction's type invariants are requirements the
-        // function owes itself.
-        ObligationSubject::CallRequirement {
-            callee, subject: None, ..
-        } if record.rule == SemanticRule::Type11 && *callee == function.id => RecordKind::Construction,
+        ObligationSubject::Construction { .. } => RecordKind::Construction,
         ObligationSubject::AtomicExit { .. } => RecordKind::AtomicExit,
         ObligationSubject::CallRequirement { subject: None, .. } => RecordKind::CallRequirement,
         ObligationSubject::CallRequirement { subject: Some(_), .. } => RecordKind::CarriedRequirement,
@@ -392,6 +388,7 @@ fn formed_keys(context: &Context<'_>) -> Result<Vec<ObligationKey>, StateFailure
                 }
                 ObligationSubject::Condition
                 | ObligationSubject::LoopInvariant { .. }
+                | ObligationSubject::Construction { .. }
                 | ObligationSubject::AtomicExit { .. }
                 | ObligationSubject::SourceProof => (path_text(&record.site), record.rule.id().to_owned(), 0),
             };

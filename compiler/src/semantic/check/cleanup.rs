@@ -208,8 +208,6 @@ impl<'unit> TypeContext<'unit> {
             CheckedExpression::Constant(_)
             | CheckedExpression::NamedConstant { .. }
             | CheckedExpression::Binding { .. }
-            | CheckedExpression::ArrayMeasure { .. }
-            | CheckedExpression::BufferMeasure { .. }
             | CheckedExpression::ContainerMeasure { .. }
             | CheckedExpression::RangeMeasure { .. }
             | CheckedExpression::BorrowAddressed { .. }

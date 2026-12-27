@@ -76,8 +76,6 @@ pub(crate) struct CheckedSourceProof {
     pub(crate) node_path: NodePath,
     pub(crate) declaration: DeclarationId,
     pub(crate) name: String,
-    /// Whether a certificate is written after it [PRF-1].
-    pub(crate) certified: bool,
 }
 
 /// The checked source production that owns a value initializer. These forms
@@ -2077,11 +2075,6 @@ pub(crate) enum CheckedExpression {
         operand_type: CheckedType,
         arguments: Vec<CheckedExpression>,
     },
-    ArrayMeasure {
-        measure: CheckedMeasure,
-        root: CheckedArrayRoot,
-        length: CheckedConst,
-    },
     ArrayIndex {
         carrier: NodePath,
         root: CheckedArrayRoot,
@@ -2100,10 +2093,6 @@ pub(crate) enum CheckedExpression {
         binding: BindingId,
         path: Vec<CheckedPlaceStep>,
         cleanup: Vec<CheckedOwnedTakeCleanup>,
-    },
-    BufferMeasure {
-        measure: CheckedMeasure,
-        root: CheckedBufferRoot,
     },
     /// [REF-4] `&x[lo..hi]`: one range reference over an indexable place or
     /// over another range reference, under the obligations `lo <= hi` and
@@ -2265,8 +2254,6 @@ impl CheckedExpression {
         match self {
             Self::Constant(_)
             | Self::NamedConstant { .. }
-            | Self::ArrayMeasure { .. }
-            | Self::BufferMeasure { .. }
             | Self::ContainerMeasure { .. }
             | Self::RangeMeasure { .. } => None,
             Self::UserCall { call, .. } => Some(call),
@@ -2311,10 +2298,8 @@ impl CheckedExpression {
                 ..
             } => operation.result_type(*operand_type),
             Self::BooleanOperation { .. } | Self::ValueEquality { .. } => CheckedType::Bool,
-            Self::ArrayMeasure { .. } => CheckedType::Integer(IntegerType::U64),
             Self::ArrayIndex { element_type, .. } => *element_type,
-            Self::BufferMeasure { .. }
-            | Self::ContainerMeasure { .. }
+            Self::ContainerMeasure { .. }
             | Self::RangeMeasure { .. }
             | Self::RangeElementMeasure { .. } => CheckedType::Integer(IntegerType::U64),
             Self::BufferIndex { root, .. } => root.element_type,

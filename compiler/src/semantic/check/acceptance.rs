@@ -149,14 +149,14 @@ impl<'unit> TypeContext<'unit> {
         Ok(repairs::lost_header_relation(note, line, &calls, &clauses))
     }
 
-    /// The rejection under `rule` of a postcondition no exit selects, at its
+    /// [REL-5] the rejection of a postcondition no exit selects, at its
     /// `selector`.
     pub(super) fn no_selected_exit(
         &self,
         selector: &NodePath,
     ) -> Result<SemanticIssue, CheckStop> {
         let issue = SemanticIssue {
-            rule: SemanticRule::Fn9,
+            rule: SemanticRule::Rel5,
             location: self.declarations.source_location(selector)?,
             kind: SemanticIssueKind::NoSelectedNormalExit {
                 residual: "no selected normal exit",

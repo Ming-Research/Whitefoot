@@ -159,7 +159,7 @@ fn judge_form(kept: &KeptForm, instance: Instance, judged: &mut Judged) -> Resul
             if proved && answered.is_some_and(|answer| answer.contradictory == Some(true)) {
                 judged.contradictory_successes.push(format!("{name}: {}", proof.name));
             }
-            if !proof.certified {
+            if context.contracts.certificate(kept.function.id, &proof.node_path).is_none() {
                 if !proved {
                     judged.unproved.push(format!("{name}: {}", proof.name));
                 }

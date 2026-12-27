@@ -129,8 +129,7 @@ fn routed(route: Option<PayloadRoute>) -> Vec<Step> {
         .collect()
 }
 
-/// The identity of `record`, one the active checker forms for a type's
-/// invariant, with the node it is an obligation of; `None` for any other
+/// The identity of `record`, one of a type's invariant, with the node it is an obligation of; `None` for any other
 /// record, and for one whose invariant `contracts` does not hold.
 pub(crate) fn of_record(
     function: &CheckedFunction,
@@ -152,13 +151,9 @@ pub(crate) fn of_record(
             requires_clause,
             Some(&record.site),
         ),
-        // [TYPE-11] a construction owes its own function its invariants.
-        ObligationSubject::CallRequirement {
-            callee,
-            requires_clause,
-            subject: None,
-            ..
-        } if *callee == function.id => (Position::Formed, Vec::new(), requires_clause, Some(&record.site)),
+        ObligationSubject::Construction { type_invariant } => {
+            (Position::Formed, Vec::new(), type_invariant, Some(&record.site))
+        }
         ObligationSubject::AtomicExit {
             statement,
             target,

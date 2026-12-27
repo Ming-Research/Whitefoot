@@ -33,6 +33,7 @@ pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Ve
             ObligationSubject::Condition
             | ObligationSubject::Source { .. }
             | ObligationSubject::CallRequirement { .. }
+            | ObligationSubject::Construction { .. }
             | ObligationSubject::AtomicExit { .. }
             | ObligationSubject::LoopInvariant { .. }
             | ObligationSubject::SourceProof => sites.entry(&record.site).or_default().push(index),

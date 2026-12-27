@@ -142,9 +142,6 @@ macro_rules! operation_operands {
             | IrOperation::SharedAcquire { object: value }
             | IrOperation::SharedTake { object: value }
             | IrOperation::SharedUnlock { object: value, .. }
-            | IrOperation::ConcurrentHashMapNew {
-                capacity: value, ..
-            }
             | IrOperation::MapNew {
                 capacity: value, ..
             }
@@ -153,16 +150,9 @@ macro_rules! operation_operands {
             | IrOperation::MapClear { table: value }
             | IrOperation::AtomicGroupTarget { object: value, .. }
             | IrOperation::ConcurrentHashMapCount { table: value }
-            | IrOperation::ConcurrentHashMapClear { table: value }
             | IrOperation::TableHoldBegin { table: value, .. }
-            | IrOperation::TableHoldKey { key: value, .. }
-            | IrOperation::TableHoldKeys { set: value, .. }
-            | IrOperation::TableHoldSlot {
-                position: value, ..
-            }
             | IrOperation::KeySetNew { capacity: value }
             | IrOperation::KeySetBytes { set: value }
-            | IrOperation::EntriesOfHold { set: value, .. }
             | IrOperation::EntriesCount { entries: value }
             | IrOperation::EntriesSet { entries: value }
             | IrOperation::WatchTable { table: value, .. } => vec![$value(value)],

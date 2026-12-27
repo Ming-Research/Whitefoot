@@ -90,18 +90,12 @@ pub enum SemanticRule {
     Give1,
     /// Exact declared-order construction fields.
     Gram8,
-    /// Exact declared-order match binders.
-    Gram10,
-    /// Exact declared-order named user-call arguments.
-    Gram11,
     /// Integer-match arm forms and values.
     Gram12,
     /// Composite-type formation and element eligibility.
     Type2,
     /// Cross-module access to a declaration's field [MOD-5].
     Mod5,
-    /// A public signature naming an unpublished field [MOD-6].
-    Mod6,
     /// Spawns: their position and their callee's conditions.
     Wait3,
     /// Frozen objects: a type argument's parts and consuming uses of a path
@@ -110,9 +104,6 @@ pub enum SemanticRule {
     /// Atomic statements: the target's type, and a guard or block free of
     /// waiting calls, nested atomic statements and guard writes.
     Share2,
-    /// Type invariants: their formation over a struct's own fields and the
-    /// publicity of that struct's fields [TYPE-11].
-    Type11,
     /// Exact mode/type agreement.
     Type5,
     /// Constructor/variant owner agreement.
@@ -167,20 +158,10 @@ pub enum SemanticRule {
     /// move out of a window slot or array element, and an assignment over a
     /// linear owned place.
     Win3,
-    /// The one heap: total allocation, and the no-heap declaration's refusal
-    /// of `Box`, the runtime-capacity shapes, and the allocating rows.
-    Stor8,
-    /// Operation-table row selection.
-    Op1,
-    /// Exact integer arithmetic semantics and the constant-operand-class
-    /// overflow-obligation discharge.
-    Op2,
     /// Subscript base class, bounds-obligation discharge, and offset typing.
     Op4,
     /// Exact `own Bool` explicit-check condition.
     Op5,
-    /// Exact conversion-pair result classification.
-    Op6,
     /// The window operations: the admitted argument set of the
     /// compiler-owned window parameter, and which boundary each operation
     /// moves.
@@ -205,19 +186,10 @@ pub enum SemanticRule {
     Fn5,
     /// Structural finiteness of function and nominal instantiation cycles.
     Fn6,
-    /// Finite atomic function requirement goal.
-    Fn8,
-    /// Ordinary coherent held-reference origin and stability contract.
-    Hold1,
-    /// Verified narrow normal-return relation.
-    Fn9,
     /// Guaranteed direct self-tail call and activation replacement.
     Fn10,
     /// A waiting call outside the body of a waiting function.
     Wait1,
-    /// Contract vocabulary, the result ordinal, the routes, and where the
-    /// relations land.
-    Call4,
     /// Effect-row canonicality.
     Eff1,
     /// Exact exhibited-versus-declared effect row.
@@ -231,29 +203,13 @@ pub enum SemanticRule {
     Err2,
     /// Exact Result propagation and same-error forwarding.
     Err3,
-    /// Counted endpoint admission to the closed term-or-constant vocabulary.
-    Ent2,
     /// Borrowing a measure without a field declaration.
     Msr1,
-    /// One denotation per operand position, keyed on the parameter's mode.
-    Msr3,
     /// Publication: where a declared relation is instantiated, where it is
     /// established, and that a published relation set is consistent.
     Call6,
-    /// Proof-only loop invariant formation.
-    Inv1,
     /// Finite source-written affine proof formation and checking.
     Prf1,
-    /// Range clause formation [RANGE-1].
-    Range1,
-    /// A range fact owed and not established, at a call, a loop entry, a
-    /// back edge or an exit, or a range postcondition no exit selects
-    /// [RANGE-3].
-    Range3,
-    /// A `use` step that instantiates no range fact [RANGE-4].
-    Range4,
-    /// A counted loop's cross-iteration certificate [RANGE-5].
-    Range5,
     /// A relation the draft's rules do not form [REL-5].
     Rel5,
     /// A relation instance owed at a site and not derived [REL-6].
@@ -306,18 +262,14 @@ impl SemanticRule {
             Self::Gram6 => "GRAM-6",
             Self::Give1 => "GIVE-1",
             Self::Gram8 => "GRAM-8",
-            Self::Gram10 => "GRAM-10",
-            Self::Gram11 => "GRAM-11",
             Self::Gram12 => "GRAM-12",
             Self::Type2 => "TYPE-2",
             Self::Mod5 => "MOD-5",
-            Self::Mod6 => "MOD-6",
             Self::Type5 => "TYPE-5",
             Self::Type6 => "TYPE-6",
             Self::Type8 => "TYPE-8",
             Self::Type9 => "TYPE-9",
             Self::Type10 => "TYPE-10",
-            Self::Type11 => "TYPE-11",
             Self::Type7 => "TYPE-7",
             Self::Set1 => "SET-1",
             Self::Const1 => "CONST-1",
@@ -331,12 +283,8 @@ impl SemanticRule {
             Self::Liv1 => "LIV-1",
             Self::Prov6 => "PROV-6",
             Self::Win3 => "WIN-3",
-            Self::Stor8 => "STOR-8",
-            Self::Op1 => "OP-1",
-            Self::Op2 => "OP-2",
             Self::Op4 => "OP-4",
             Self::Op5 => "OP-5",
-            Self::Op6 => "OP-6",
             Self::Op10 => "OP-10",
             Self::Op11 => "OP-11",
             Self::Op12 => "OP-12",
@@ -347,30 +295,19 @@ impl SemanticRule {
             Self::Fn4 => "FN-4",
             Self::Fn5 => "FN-5",
             Self::Fn6 => "FN-6",
-            Self::Fn8 => "FN-8",
-            Self::Hold1 => "HOLD-1",
-            Self::Fn9 => "FN-9",
             Self::Fn10 => "FN-10",
             Self::Wait1 => "WAIT-1",
             Self::Wait3 => "WAIT-3",
             Self::Share1 => "SHARE-1",
             Self::Share2 => "SHARE-2",
-            Self::Call4 => "CALL-4",
             Self::Eff1 => "EFF-1",
             Self::Eff2 => "EFF-2",
             Self::Eff5 => "EFF-5",
             Self::Err2 => "ERR-2",
             Self::Err3 => "ERR-3",
-            Self::Ent2 => "ENT-2",
             Self::Msr1 => "MSR-1",
-            Self::Msr3 => "MSR-3",
             Self::Call6 => "CALL-6",
-            Self::Inv1 => "INV-1",
             Self::Prf1 => "PRF-1",
-            Self::Range1 => "RANGE-1",
-            Self::Range3 => "RANGE-3",
-            Self::Range4 => "RANGE-4",
-            Self::Range5 => "RANGE-5",
             Self::Rel5 => "REL-5",
             Self::Rel6 => "REL-6",
             Self::Op17 => "OP-17",
@@ -393,7 +330,7 @@ impl SemanticRule {
 
     /// The first rule in the specification's definition order.
     #[cfg(test)]
-    pub(crate) const FIRST: Self = Self::Stor8;
+    pub(crate) const FIRST: Self = Self::Form5;
 
     /// The rule defined immediately after this one among the citable rules,
     /// or `None` for the last.
@@ -408,7 +345,6 @@ impl SemanticRule {
     #[cfg(test)]
     pub(crate) const fn next_in_definition_order(self) -> Option<Self> {
         Some(match self {
-            Self::Stor8 => Self::Form5,
             Self::Form5 => Self::Form7,
             Self::Form7 => Self::Gram6,
             Self::Gram6 => Self::Give1,
@@ -418,8 +354,7 @@ impl SemanticRule {
             Self::Gram12 => Self::Gram14,
             Self::Gram14 => Self::Prog5,
             Self::Prog5 => Self::Mod5,
-            Self::Mod5 => Self::Mod6,
-            Self::Mod6 => Self::Mod14,
+            Self::Mod5 => Self::Mod14,
             Self::Mod14 => Self::Type2,
             Self::Type2 => Self::Type8,
             Self::Type8 => Self::Type9,
@@ -467,8 +402,7 @@ impl SemanticRule {
             Self::Eff2 => Self::Eff5,
             Self::Eff5 => Self::Err2,
             Self::Err2 => Self::Err3,
-            Self::Err3 => Self::Msr3,
-            Self::Msr3 => Self::Rel5,
+            Self::Err3 => Self::Rel5,
             Self::Rel5 => Self::Rel6,
             Self::Rel6 => Self::Call6,
             Self::Call6 => Self::Prf1,
@@ -478,24 +412,7 @@ impl SemanticRule {
             Self::Par3 => Self::Wait3,
             Self::Wait3 => Self::Share1,
             Self::Share1 => Self::Share2,
-            // The rules of the superseded checker follow no rule.
-            Self::Share2
-            | Self::Gram10
-            | Self::Gram11
-            | Self::Type11
-            | Self::Op1
-            | Self::Op2
-            | Self::Op6
-            | Self::Fn8
-            | Self::Hold1
-            | Self::Fn9
-            | Self::Call4
-            | Self::Ent2
-            | Self::Inv1
-            | Self::Range1
-            | Self::Range3
-            | Self::Range4
-            | Self::Range5 => return None,
+            Self::Share2 => return None,
         })
     }
 
@@ -510,95 +427,74 @@ impl SemanticRule {
     #[must_use]
     pub const fn definition_rank(self) -> usize {
         match self {
-            Self::Stor8 => 0,
-            Self::Form5 => 1,
-            Self::Form7 => 2,
-            Self::Gram6 => 3,
-            Self::Give1 => 4,
-            Self::Give2 => 5,
-            Self::Gram8 => 6,
-            Self::Gram12 => 7,
-            Self::Gram14 => 8,
-            Self::Prog5 => 9,
-            Self::Mod5 => 10,
-            Self::Mod6 => 11,
-            Self::Mod14 => 12,
-            Self::Type2 => 13,
-            Self::Type8 => 14,
-            Self::Type9 => 15,
-            Self::Msr1 => 16,
-            Self::Type10 => 17,
-            Self::Type7 => 18,
-            Self::Type5 => 19,
-            Self::Set1 => 20,
-            Self::Type6 => 21,
-            Self::Const1 => 22,
-            Self::Const2 => 23,
-            Self::Fn2 => 24,
-            Self::Fn3 => 25,
-            Self::Fn4 => 26,
-            Self::Fn5 => 27,
-            Self::Fn6 => 28,
-            Self::Fn12 => 29,
-            Self::Own1 => 30,
-            Self::Own16 => 31,
-            Self::Own17 => 32,
-            Self::Own11 => 33,
-            Self::Liv1 => 34,
-            Self::Prov6 => 35,
-            Self::Prov7 => 36,
-            Self::Win3 => 37,
-            Self::Win4 => 38,
-            Self::Ref1 => 39,
-            Self::Ref2 => 40,
-            Self::Ref3 => 41,
-            Self::Ref4 => 42,
-            Self::Op17 => 43,
-            Self::Op7 => 44,
-            Self::Op4 => 45,
-            Self::Op5 => 46,
-            Self::Op10 => 47,
-            Self::Op11 => 48,
-            Self::Op12 => 49,
-            Self::Op14 => 50,
-            Self::Fn1 => 51,
-            Self::Fn11 => 52,
-            Self::Fn10 => 53,
-            Self::Wait1 => 54,
-            Self::Eff1 => 55,
-            Self::Eff2 => 56,
-            Self::Eff5 => 57,
-            Self::Err2 => 58,
-            Self::Err3 => 59,
-            Self::Msr3 => 60,
-            Self::Rel5 => 61,
-            Self::Rel6 => 62,
-            Self::Call6 => 63,
-            Self::Prf1 => 64,
-            Self::Prf2 => 65,
-            Self::Inv2 => 66,
-            Self::Par3 => 67,
-            Self::Wait3 => 68,
-            Self::Share1 => 69,
-            Self::Share2 => 70,
-            // Each rule of the superseded checker ranks as the rule that now
-            // states its condition.
-            Self::Gram10 => 7,
-            Self::Gram11 => 7,
-            Self::Type11 => 17,
-            Self::Op1 => 44,
-            Self::Op2 => 45,
-            Self::Op6 => 46,
-            Self::Fn8 => 62,
-            Self::Hold1 => 62,
-            Self::Fn9 => 62,
-            Self::Call4 => 53,
-            Self::Ent2 => 61,
-            Self::Inv1 => 66,
-            Self::Range1 => 67,
-            Self::Range3 => 67,
-            Self::Range4 => 67,
-            Self::Range5 => 67,
+            Self::Form5 => 0,
+            Self::Form7 => 1,
+            Self::Gram6 => 2,
+            Self::Give1 => 3,
+            Self::Give2 => 4,
+            Self::Gram8 => 5,
+            Self::Gram12 => 6,
+            Self::Gram14 => 7,
+            Self::Prog5 => 8,
+            Self::Mod5 => 9,
+            Self::Mod14 => 10,
+            Self::Type2 => 11,
+            Self::Type8 => 12,
+            Self::Type9 => 13,
+            Self::Msr1 => 14,
+            Self::Type10 => 15,
+            Self::Type7 => 16,
+            Self::Type5 => 17,
+            Self::Set1 => 18,
+            Self::Type6 => 19,
+            Self::Const1 => 20,
+            Self::Const2 => 21,
+            Self::Fn2 => 22,
+            Self::Fn3 => 23,
+            Self::Fn4 => 24,
+            Self::Fn5 => 25,
+            Self::Fn6 => 26,
+            Self::Fn12 => 27,
+            Self::Own1 => 28,
+            Self::Own16 => 29,
+            Self::Own17 => 30,
+            Self::Own11 => 31,
+            Self::Liv1 => 32,
+            Self::Prov6 => 33,
+            Self::Prov7 => 34,
+            Self::Win3 => 35,
+            Self::Win4 => 36,
+            Self::Ref1 => 37,
+            Self::Ref2 => 38,
+            Self::Ref3 => 39,
+            Self::Ref4 => 40,
+            Self::Op17 => 41,
+            Self::Op7 => 42,
+            Self::Op4 => 43,
+            Self::Op5 => 44,
+            Self::Op10 => 45,
+            Self::Op11 => 46,
+            Self::Op12 => 47,
+            Self::Op14 => 48,
+            Self::Fn1 => 49,
+            Self::Fn11 => 50,
+            Self::Fn10 => 51,
+            Self::Wait1 => 52,
+            Self::Eff1 => 53,
+            Self::Eff2 => 54,
+            Self::Eff5 => 55,
+            Self::Err2 => 56,
+            Self::Err3 => 57,
+            Self::Rel5 => 58,
+            Self::Rel6 => 59,
+            Self::Call6 => 60,
+            Self::Prf1 => 61,
+            Self::Prf2 => 62,
+            Self::Inv2 => 63,
+            Self::Par3 => 64,
+            Self::Wait3 => 65,
+            Self::Share1 => 66,
+            Self::Share2 => 67,
         }
     }
 }
@@ -695,68 +591,8 @@ pub struct ExpansionApplication {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExpansionRoutes(pub Vec<Vec<u32>>);
 
-/// One non-discharged static source obligation disposition [ENT-6].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StaticObligationDisposition {
-    /// The closed state derives the canonical goal or normalization false.
-    Refuted,
-    /// The closed state derives neither a successful nor a refuting route.
-    Unproved,
-}
-
-/// Which INV-1 induction obligation a source loop invariant failed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LoopInvariantProofObligation {
-    /// The invariant did not follow from the loop preheader facts at the first
-    /// loop header.
-    Base,
-    /// Some reachable normal body fallthrough did not preserve the invariant
-    /// at the next loop header. A counted loop includes its hidden unit binder
-    /// update in this transition.
-    Backedge,
-}
-
-/// The first failed part of one erased local invariant certificate.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SourceProofObligation {
-    /// Zero-based `use` occurrence in source order.
-    Premise(u32),
-    /// The written weighted sum plus the fixed direct residual rule did not
-    /// establish the invariant target.
-    Combination,
-    /// AUTO already established the target, so the entire written `use` block
-    /// is forbidden redundant proof text in this specification version.
-    RedundantUseBlock,
-    /// Two normalized `use` relations are identical; one explicitly scaled
-    /// use must express their combined contribution.
-    RepeatedUse { first: u32, repeated: u32 },
-    /// The source list exceeds the fixed structural use capacity.
-    UseCapacity { maximum: u32, actual: u32 },
-    /// A written proof-domain factor or source-order accumulated certificate
-    /// exceeded the admitted i128 arithmetic.
-    CertificateArithmeticOverflow,
-    /// The accumulated certificate exceeded a fixed affine shape capacity.
-    CertificateFormationCapacity,
-    /// A nonpositive factor reached the certificate core. Canonical source
-    /// checking normally rejects this before entailment.
-    InvalidUseFactor { use_index: u32 },
-    /// A term multiplicity left the certificate sum with a product of two
-    /// values that no admitted exact multiplication in scope equals, so the
-    /// sum never reduced to an affine inequality.
-    NonlinearCertificateSum,
-}
-
-/// One non-discharged [FN-8] ordinary-call goal disposition.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CallRequirementDisposition {
-    /// The entering state derives the goal's exact negative sign.
-    Refuted,
-    /// The entering state derives neither exact sign.
-    Unproved,
-}
-
 /// What the one derivation found of a goal it does not derive [DER-1,
-/// DER-2], under the draft's rules [`crate::RuleSet::Draft`].
+/// DER-2].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DerivedDisposition {
     /// The state with the goal is contradictory.
@@ -771,23 +607,6 @@ pub enum DerivedDisposition {
     /// The rejected form adds no fact the state does not already give
     /// [DER-3], and the repair deletes it.
     Redundant,
-}
-
-/// The deterministic [FN-8] ordinary-call rejection payload.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UndischargedCallRequirementDetail {
-    /// The resolved concrete, possibly generic, callee instance.
-    pub concrete_callee: String,
-    /// The callee requirement occurrence's `requires_clause` node and its
-    /// complete source extent.
-    pub requires_clause: SemanticLocation,
-    /// Stable structural rendering of the complete instantiated typed goal.
-    pub instantiated_goal: String,
-    /// The exact non-discharged disposition.
-    pub disposition: CallRequirementDisposition,
-    /// The repair [DIAG-1], selected by the disposition and by what the
-    /// goal's terms are.
-    pub mechanical_fix: String,
 }
 
 /// How a written form fails a condition of [REL-5].
@@ -806,35 +625,6 @@ pub enum RelationPlace {
     LoopHeaderInvariant,
     /// A local `invariant` statement.
     LocalInvariant,
-}
-
-/// One non-discharged [FN-9] relation disposition.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PostconditionProofDisposition {
-    Refuted,
-    Unproved,
-}
-
-/// The deterministic [FN-9] selected-return rejection payload.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UndischargedPostconditionDetail {
-    /// The concrete, possibly generic, function instance.
-    pub concrete_function: String,
-    /// The unique postcondition occurrence's block node and its complete
-    /// source extent.
-    pub postcondition: SemanticLocation,
-    /// The fixed relation occurrence ordinal (zero in this version).
-    pub conjunct: u32,
-    /// Exact admitted selector identity and its complete source extent.
-    pub selector: SemanticLocation,
-    /// The instantiated normalized relation at the selected exit.
-    pub relation: String,
-    /// The expanded written clause with the selected return substituted.
-    pub clause: String,
-    /// The exact non-discharged disposition.
-    pub disposition: PostconditionProofDisposition,
-    /// The repair [DIAG-1], selected by the disposition.
-    pub mechanical_fix: String,
 }
 
 /// Structured reason for one semantic rejection.
@@ -1280,8 +1070,6 @@ pub enum SemanticIssueKind {
         /// The first non-equality part, in declaration order, and its repair.
         mechanical_fix: String,
     },
-    /// A contract predicate is not exactly `own Bool`.
-    InvalidPredicateCondition,
     /// [OP-5] the fixed automatic derivation decides an `if` or `value_if`
     /// condition: every fact the selected branch would establish is already
     /// derivable, so the test and its dead branch are a redundant source form.
@@ -1307,52 +1095,6 @@ pub enum SemanticIssueKind {
     InvalidConditionalForm {
         /// Exact mechanical repair selected by GRAM-6.
         mechanical_fix: &'static str,
-    },
-    /// A subscript's bounds obligation is not derivable from the closed fact
-    /// state at its node [OP-4, ENT-6].
-    UndischargedBoundsObligation {
-        /// The exact ENT-6 residual rendering: offset atom, ` < `, base
-        /// place, `.len`.
-        residual: String,
-        /// The exact non-discharged disposition [MSR-4].
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the disposition and by what the
-        /// residual's terms are.
-        mechanical_fix: String,
-    },
-    /// A release selected the empty-run graph but the current facts do not
-    /// prove that the run has no initialized elements [PROV-6, ENT-6].
-    UndischargedEmptyRunRelease {
-        /// The exact remaining relation, `len_of(P) <= 0_u64`.
-        residual: String,
-        /// The exact non-discharged disposition [OP-14].
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the disposition.
-        mechanical_fix: String,
-    },
-    /// One proof-required exact integer operation's canonical `.defined`
-    /// goal is not derivable from the closed fact state [OP-2, ENT-6].
-    UndischargedIntegerDomainObligation {
-        /// The exact canonical `.defined` predicate for this occurrence.
-        residual: String,
-        /// The exact non-discharged disposition.
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the disposition and by what the
-        /// goal's terms are.
-        mechanical_fix: String,
-    },
-    /// One exact numeric conversion lacks its OP-6 domain proof.
-    UndischargedConversionDomainObligation {
-        residual: String,
-        disposition: StaticObligationDisposition,
-        mechanical_fix: String,
-    },
-    /// One range-reference formation conjunct — `lo <= hi` or `hi <= x.len`
-    /// — lacks a [REF-4] proof.
-    UndischargedRangeFormationObligation {
-        residual: String,
-        disposition: StaticObligationDisposition,
-        mechanical_fix: String,
     },
     /// Two compared positions have no source proof of the separation their
     /// family needs [OWN-7, WIN-2]: two index or range steps, an index
@@ -1391,15 +1133,6 @@ pub enum SemanticIssueKind {
         effect: String,
         mechanical_fix: &'static str,
     },
-    /// The complete instantiated requirement at an ordinary call is refuted
-    /// or unproved in the caller's pre-transfer state [FN-8].
-    UndischargedCallRequirement(Box<UndischargedCallRequirementDetail>),
-    /// A counted endpoint produced `own u64` but was not itself one preceding
-    /// ENT-2 term or constant.
-    InvalidCountedEndpoint {
-        /// The exact restructuring required by ENT-2.
-        mechanical_fix: &'static str,
-    },
     /// An unlabeled continue has no enclosing structural loop target [TYPE-6].
     ContinueOutsideLoop {
         /// The source-level repair for the missing target.
@@ -1408,23 +1141,6 @@ pub enum SemanticIssueKind {
     /// An unlabeled break has no enclosing structural loop target [TYPE-6].
     BreakOutsideLoop {
         /// The source-level repair for the missing target.
-        mechanical_fix: &'static str,
-    },
-    /// A range clause, a `use` step or a cross-iteration certificate outside
-    /// its formation rule [RANGE-1, RANGE-4, RANGE-5].
-    InvalidRangeClause {
-        reason: &'static str,
-        mechanical_fix: &'static str,
-    },
-    /// A range fact owed where it is not established [RANGE-3].
-    UndischargedRangeFact {
-        /// The owed fact's name.
-        fact: String,
-        /// Where it is owed: a call, a loop entry or back edge, a return or
-        /// a propagated error exit.
-        site: &'static str,
-        /// The first instance case the fixed derivation did not establish.
-        missing: String,
         mechanical_fix: &'static str,
     },
     /// Two iterations of a counted loop whose certificate does not separate
@@ -1445,29 +1161,12 @@ pub enum SemanticIssueKind {
         join: SemanticLocation,
         mechanical_fix: &'static str,
     },
-    /// A header or local invariant violates INV-1 name or target formation.
-    InvalidInvariant {
-        reason: &'static str,
-        mechanical_fix: &'static str,
-    },
     /// A struct's type invariant outside [TYPE-11]'s admission.
     InvalidTypeInvariant {
         /// Which admission condition failed.
         reason: &'static str,
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
-    },
-    /// A construction whose field operands do not establish one of its
-    /// struct's type invariants [TYPE-11].
-    UndischargedTypeInvariant {
-        /// The `type_invariant` the construction owes.
-        type_invariant: SemanticLocation,
-        /// The invariant over the operands, in the constructing body's terms.
-        instantiated_goal: String,
-        /// Whether the operands refute it or leave it unproved.
-        disposition: CallRequirementDisposition,
-        /// The repair [DIAG-1].
-        mechanical_fix: String,
     },
     /// A relation the draft's rules do not form [REL-5].
     RelationNotFormed {
@@ -1565,48 +1264,6 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
-    /// A well-formed source loop invariant failed one of INV-1's two mandatory
-    /// induction judgments in the source fact context.
-    UndischargedLoopInvariant {
-        /// Source spelling of the invariant name.
-        name: String,
-        /// The failed induction obligation, selected in proof order.
-        obligation: LoopInvariantProofObligation,
-        /// Source route and line of the failing incoming edge.
-        incoming_edge: String,
-        /// The exact source-language relation the failed incoming edge had to
-        /// establish. A counted-loop backedge renders the hidden next binder
-        /// as `i + 1_u64`; no checker-private term identity is exposed.
-        required_relation: String,
-        /// The failed judgment's disposition [MSR-4].
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the obligation and disposition.
-        mechanical_fix: String,
-    },
-    /// A well-formed blockless local invariant target is not established by
-    /// the specification-defined AUTO family in its entering context.
-    UndischargedLocalInvariant {
-        /// Source spelling of the invariant name.
-        name: String,
-        /// The target's disposition [MSR-4].
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the disposition.
-        mechanical_fix: String,
-    },
-    /// A `proof_use` relation or certificate factor violates the closed
-    /// PRF-1 source form.
-    InvalidSourceProof {
-        reason: &'static str,
-        mechanical_fix: &'static str,
-    },
-    /// A well-formed local invariant failed in the source fact context.
-    /// Written uses are independent entering-context premises; their explicit
-    /// weighted sum may establish a target weakened by the fixed direct rule.
-    UndischargedSourceProof {
-        name: String,
-        obligation: SourceProofObligation,
-        mechanical_fix: String,
-    },
     /// A return expression disagrees with the written function result.
     ReturnMismatch,
     /// A waiting call outside the body of a waiting function [WAIT-1].
@@ -1633,12 +1290,6 @@ pub enum SemanticIssueKind {
         mechanical_fix: &'static str,
     },
     TableEntriesNotBorrowed {
-        mechanical_fix: &'static str,
-    },
-    AtomicKeyNotBytes {
-        /// The key's value.
-        found: String,
-        /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
     /// An entry binding whose index atom reads through the statement's
@@ -1727,10 +1378,6 @@ pub enum SemanticIssueKind {
     UnreachableStatement,
     /// The function body can reach its closing brace.
     FunctionFallthrough,
-    /// A requirement entry uses a construct outside the admitted FN-8 goal subset.
-    InvalidRequires,
-    /// Structural callable requirement failed with ordinary repair guidance.
-    InvalidHeldContract { reason: String, mechanical_fix: String },
     /// An ensures selector does not match the concrete result class FN-9 admits.
     InvalidPostconditionSelector {
         /// The admitted result data and routes, and how to remove this clause.
@@ -1762,10 +1409,6 @@ pub enum SemanticIssueKind {
         /// The admitted selector candidate's exact origin.
         selector: crate::SourceOrigin,
     },
-    /// An ensures entry uses a construct outside FN-9's proof-only ANF subset.
-    InvalidPostconditionClause,
-    /// The alpha-expanded final condition is not one output-bearing L0 relation.
-    InvalidPostconditionRelation,
     /// [MSR-3] entry is proof-only and directly names an exclusive formal.
     InvalidEntryFormer {
         /// The restructuring this occurrence needs.
@@ -1783,8 +1426,6 @@ pub enum SemanticIssueKind {
         /// The restructuring this contract needs.
         mechanical_fix: &'static str,
     },
-    /// A selected Result exit is not a direct canonical `Ok(value: atom)` or `Err(error: atom)`.
-    InvalidPostconditionReturn,
     /// One concrete postcondition has no selected normal exit [FN-9,
     /// RANGE-3].
     NoSelectedNormalExit {
@@ -1793,9 +1434,6 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
-    /// A selected normal return's complete instantiated FN-9 relation is
-    /// refuted or unproved after entry-image stability and ordinary kills.
-    UndischargedPostcondition(Box<UndischargedPostconditionDetail>),
     /// Named user-call arguments differ from the parameter list.
     InvalidNamedArguments {
         /// Callee spelling at the call site.
@@ -2069,8 +1707,6 @@ pub enum UnsupportedSemanticFeature {
     ReferenceFormation,
     /// Composite types or values outside the implemented nominal-data family.
     CompositeValues,
-    /// A recursive nominal layout whose finite representation is not selected.
-    RecursiveNominalLayout,
     /// An ownership-state join not yet covered by the selected finite rule.
     OwnershipJoin,
     /// A relation or a route of the draft's rules that the active formation
@@ -2078,23 +1714,6 @@ pub enum UnsupportedSemanticFeature {
     RelationForm,
     /// An OP-1 family outside the implemented scalar and nominal-tag families.
     OperationFamily,
-    /// A range derivation whose exact arithmetic [RANGE-3] leaves the
-    /// checker's 128-bit integers. It names no rule: the specified
-    /// arithmetic has no bound, so reaching here is a checker gap.
-    RangeArithmetic,
-    /// A selected ordinary goal whose site the range walk cannot represent or
-    /// reach, or a goal the ordinary judgment left out because a bound that only
-    /// the range walk proves guards it. Goals outside RANGE-2's range-term shape
-    /// keep their ordinary verdict.
-    RangeOrdinaryGoal,
-    /// A live operation in the range walk has no operand intervals from the
-    /// preceding ordinary judgment [RANGE-2, ENT-3.S7].
-    RangeOperationIntervals,
-    /// A range judgment that left a fact unproved after a loop header forgot
-    /// everything, because the loop nest was deeper, or the header's
-    /// written set took more walks to settle, than the checker follows;
-    /// RANGE-2 forgets only what the body can write.
-    RangeLoopNesting,
     /// A call's retained formal row has an unresolved index capture, or a
     /// query needs a reference frame the range walk cannot version precisely,
     /// or a contract names a position whose value at the call this checker

@@ -8,15 +8,6 @@ use crate::diagnostic_repairs::described;
 pub(super) enum PlaceProjection {
     Place(PlaceStep),
     Selected(PlaceSelector),
-    FormalSubscript(u32),
-    FormalPage(u32),
-    /// A subscript the caller spelled from its checked offset expression,
-    /// such as one inside a storage root, where the offset is no captured
-    /// value; it selects an element of the given type.
-    Subscript {
-        offset: String,
-        element: CheckedType,
-    },
 }
 
 /// One step of a place, each value it selects by already spelled.
@@ -114,27 +105,6 @@ pub(super) fn render_place_projections<N: PlaceNames>(
             }
             PlaceProjection::Place(step) => PlaceSelector::of(names, *step)?,
             PlaceProjection::Selected(step) => step.clone(),
-            PlaceProjection::FormalSubscript(ordinal) => {
-                rendered.push_str(&format!("[{}]", described(&format!("parameter #{ordinal}"))));
-                ty = names.element(ty, range)?;
-                range = false;
-                continue;
-            }
-            PlaceProjection::FormalPage(ordinal) => {
-                rendered.push_str(&format!(
-                    ".pages[{}]",
-                    described(&format!("parameter #{ordinal}"))
-                ));
-                ty = names.element(ty, range)?;
-                range = true;
-                continue;
-            }
-            PlaceProjection::Subscript { offset, element } => {
-                rendered.push_str(&format!("[{offset}]"));
-                ty = Some(*element);
-                range = false;
-                continue;
-            }
         };
         match step {
             PlaceSelector::Descendant(target) => {

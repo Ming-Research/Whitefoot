@@ -77,7 +77,7 @@ fn each(programs: &[(&str, &str, Want)]) {
             }
             (Err(failure), Want::NotAccepted) => {
                 failure.kind() == CompilationFailureKind::Unsupported
-                    || matches!(failure.rule_id(), Some("REL-6" | "TYPE-11" | "RANGE-3" | "FN-8" | "FN-9"))
+                    || failure.rule_id() == Some("REL-6")
             }
             _ => false,
         };

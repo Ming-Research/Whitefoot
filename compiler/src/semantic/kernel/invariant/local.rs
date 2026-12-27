@@ -21,7 +21,7 @@ use super::super::sources::{Certified, Claim, Goal, Slot, Unsupported, Walk, pay
 use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{Point, State, StateFailure};
 use crate::NodePath;
-use crate::semantic::{RelationPlace, SemanticRule};
+use crate::semantic::RelationPlace;
 
 /// Answers the local invariant record `record` owed at `point`, and adds
 /// its relation from the next point where it is derived.
@@ -93,10 +93,7 @@ pub(crate) fn record(
         relation: None,
         stated: None,
     };
-    // [INV-1, PRF-1] a local invariant with a written `use` block is a
-    // certificate. Its record is not PRF-1's where every step names a fact
-    // only the draft's checker forms.
-    let written = entry.rule == SemanticRule::Prf1 || walk.context.contracts.certificate(function.id, &entry.site).is_some();
+    let written = walk.context.contracts.certificate(function.id, &entry.site).is_some();
     let (outcome, payload) = if written {
         match certified(walk, state, derivation, point, record, (&entry.site, contract), &formed)? {
             Some(answered) => answered,

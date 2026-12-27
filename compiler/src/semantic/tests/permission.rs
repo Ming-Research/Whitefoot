@@ -275,7 +275,6 @@ pub(super) fn signatures_of(
         .iter()
         .map(|function| super::super::overlap::storage::CalleeBoundary {
             name: function.name.clone(),
-            decision_cell: false,
             parameter_declarations: function
                 .parameters
                 .iter()
@@ -287,7 +286,6 @@ pub(super) fn signatures_of(
                 .map(|parameter| parameter.mode)
                 .collect(),
             parameter_releases: vec![false; function.parameters.len()],
-            reads: function.declared_state_reads.clone(),
             writes: function.declared_state_writes.clone(),
         })
         .collect()

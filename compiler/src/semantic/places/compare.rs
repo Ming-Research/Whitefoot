@@ -10,7 +10,7 @@ use super::{
     CapturedRange, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle,
     StepSeparation, UnprovedSeparations, WindowPart, separation, steps_provably_same,
 };
-use crate::semantic::model::{BindingId, CheckedCallSeparationPositions, CheckedMeasure};
+use crate::semantic::model::{BindingId, CheckedCallSeparationPositions};
 use crate::semantic::place_graph::{Fold, Meets, Next};
 use crate::semantic::storage_depth::Selected;
 use crate::syntax::NodeId;

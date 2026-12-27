@@ -743,7 +743,7 @@ impl CompilationFailure {
     }
 
     /// Returns the kind name this record's summary line prints, such as
-    /// `UndischargedBoundsObligation`: absent for a stop that prints none.
+    /// `UnprovedObligation`: absent for a stop that prints none.
     #[must_use]
     pub fn kind_name(&self) -> Option<&str> {
         self.record.kind()

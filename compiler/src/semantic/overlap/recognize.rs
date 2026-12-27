@@ -169,16 +169,14 @@ pub(in crate::semantic) fn named_binding(expression: &CheckedExpression) -> Opti
         CheckedExpression::BorrowAddressed { root, .. }
         | CheckedExpression::ContainerMeasure { root, .. }
         | CheckedExpression::ReadStorage { root, .. } => root.binding(),
-        CheckedExpression::BufferMeasure { root, .. }
-        | CheckedExpression::BufferIndex { root, .. } => Some(root.binding),
+        CheckedExpression::BufferIndex { root, .. } => Some(root.binding),
         CheckedExpression::RangeMeasure { root, .. } => Some(root.binding),
         CheckedExpression::RangeElementMeasure { place, .. }
         | CheckedExpression::RangeIndex { place, .. }
         | CheckedExpression::BorrowRangeIndex { place, .. } => Some(place.root.binding),
         CheckedExpression::BorrowSegment { root, .. } => root.binding(),
         CheckedExpression::RangeOf { source, .. } => source.binding(),
-        CheckedExpression::ArrayMeasure { root, .. }
-        | CheckedExpression::ArrayIndex { root, .. } => match root {
+        CheckedExpression::ArrayIndex { root, .. } => match root {
             CheckedArrayRoot::Binding { binding, .. } => Some(*binding),
             CheckedArrayRoot::Constant(_) => None,
         },
@@ -257,18 +255,6 @@ pub(in crate::semantic) fn same_update_atom(left: &CheckedExpression, right: &Ch
             },
         ) => am == bm && a.root == b.root && same_update_path(&a.path, &b.path),
         (
-            CheckedExpression::ArrayMeasure {
-                measure: am,
-                root: a,
-                ..
-            },
-            CheckedExpression::ArrayMeasure {
-                measure: bm,
-                root: b,
-                ..
-            },
-        ) => am == bm && a == b,
-        (
             CheckedExpression::RangeMeasure {
                 measure: am,
                 root: a,
@@ -278,16 +264,6 @@ pub(in crate::semantic) fn same_update_atom(left: &CheckedExpression, right: &Ch
                 root: b,
             },
         ) => am == bm && a == b,
-        (
-            CheckedExpression::BufferMeasure {
-                measure: am,
-                root: a,
-            },
-            CheckedExpression::BufferMeasure {
-                measure: bm,
-                root: b,
-            },
-        ) => am == bm && a.binding == b.binding && same_update_path(&a.path, &b.path),
         (
             CheckedExpression::RangeElementMeasure {
                 measure: am,

@@ -7,67 +7,10 @@ use super::model::{
 };
 use crate::NodePath;
 
-/// The transport one call selects for one declared parameter [CALL-1,
-/// CALL-2, CALL-3, CALL-5].
-///
-/// [CALL-5] fixes the selector: the callee's declared parameter mode and
-/// type, and its declared contract, and nothing else. The argument
-/// expression's shape, the callee's name, and every summary derived from the
-/// callee's body are not selectors, so this value is computed once per
-/// declared parameter and is the same at every call site of it.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum CallTransport {
-    /// [CALL-1] A reference parameter whose declared row carries no `writes`
-    /// of any path rooted at it. [EFF-2]'s both-ways check then lets no
-    /// `writes` occurrence project from this parameter: it contributes no
-    /// write, and a fact supported by the actual dies only through another
-    /// argument's projected write.
-    ReadOnlyReference,
-    /// [CALL-2] A value delivered at an `own` parameter. An affine or linear
-    /// actual is a consuming use, which kills every fact whose support
-    /// contains that actual's root [ENT-5](c); a copy actual is a duplicate
-    /// and kills nothing. Either way the result carries exactly the callee's
-    /// declared relations.
-    Value,
-    /// [CALL-3] A range reference parameter `&[T]` [REF-4]: a projected
-    /// write reaches the range's storage, which for an element type with
-    /// descriptor storage of its own includes that element's measures, and
-    /// reaches no measure of the origin place itself nor of the range
-    /// reference.
-    ViewedRange,
-    /// [CALL-5] No transport is selected, so a projected write kills
-    /// conservatively: an ordinary descriptor-storage-overlapping [ENT-5]
-    /// event [MSR-2].
-    #[default]
-    Conservative,
-}
-
-impl CallTransport {
-    /// The transport a declared parameter selects, read from its declared
-    /// reference kind and from whether its own declared row writes any path
-    /// rooted at it [CALL-5].
-    ///
-    /// [CALL-1] is keyed on the row rather than on a mode, because v0.60 has
-    /// one reference kind and no shared/unique spelling: a reference the row
-    /// only reads keeps every fact, and a reference the row writes kills
-    /// conservatively. `&[T]` is [CALL-3]'s range reference whatever its row
-    /// carries, its own rule classifying how far such a write reaches.
-    pub(crate) const fn of_declaration(mode: CheckedMode, row_writes_here: bool) -> Self {
-        match mode {
-            CheckedMode::Range | CheckedMode::Run => Self::ViewedRange,
-            CheckedMode::Own => Self::Value,
-            CheckedMode::Reference if !row_writes_here => Self::ReadOnlyReference,
-            CheckedMode::Reference => Self::Conservative,
-        }
-    }
-}
-
 /// Kill-relevant [EFF-2] projection of one callee signature: for each
 /// parameter, whether the callee's declared effect row writes the region that
 /// parameter carries, so a call kills exactly the facts whose support
-/// overlaps that actual's resolved place [ENT-5](b), and which transport
-/// [CALL-5] selects for that parameter, which is what fixes how far such a
-/// write reaches [CALL-1, CALL-2, CALL-3].
+/// overlaps that actual's resolved place [ENT-5](b).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntailmentCallee {
     /// The prelude storage row this callee is [OP-10, OP-11], whose Result
@@ -93,7 +36,6 @@ pub(crate) struct EntailmentCallee {
     /// [EFF-2], which a row narrowed to the body's writes would declare;
     /// `None` for a body-less row, whose declared row is all there is.
     pub(crate) parameter_exhibited_writes: Option<Vec<Vec<Vec<super::model::CheckedEffectStep>>>>,
-    pub(crate) parameter_transports: Vec<CallTransport>,
 }
 
 impl EntailmentCallee {
@@ -133,10 +75,7 @@ impl EntailmentCallee {
 
     /// Derives the projection from one callee's parameter modes, declared
     /// types, and declared `writes` regions. A row with no `writes` kills
-    /// nothing; a written region reached only through a `&uniq` actual kills
-    /// through exactly that actual, and the transport that parameter's
-    /// declaration selects fixes whether such a write reaches the origin's
-    /// descriptor storage or only a viewed range's element storage.
+    /// nothing.
     pub(crate) fn from_signature(
         parameters: impl Iterator<Item = (crate::DeclarationId, CheckedMode, CheckedType)>,
         writes: &[super::model::CheckedStatePath],
@@ -172,13 +111,6 @@ impl EntailmentCallee {
                         .filter(|path| path.root == *declaration)
                         .map(|path| path.steps.clone())
                         .collect()
-                })
-                .collect(),
-            parameter_transports: parameters
-                .iter()
-                .map(|(declaration, mode, _)| {
-                    let writes_here = writes.iter().any(|path| path.root == *declaration);
-                    CallTransport::of_declaration(*mode, writes_here)
                 })
                 .collect(),
             parameter_types: parameters.iter().map(|(_, _, ty)| *ty).collect(),

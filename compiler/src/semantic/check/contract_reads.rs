@@ -34,8 +34,6 @@ pub(super) enum ContractReadStep {
     Captured(PlaceStep),
     /// A projected parameter offset is substituted as one ordinary goal datum.
     Projected(GoalProjection),
-    /// The selector's own relative read path, independent of its indexed base.
-    FormalPath(crate::semantic::places::FormalOffsetId),
     /// A position given by a longer path or by arithmetic, kept until its
     /// substitution at a call.
     Computed(ContractPosition),
@@ -954,11 +952,6 @@ impl TypeContext<'_> {
             match step {
                 ContractReadStep::Row(step) => steps.push(row_call_step(signature, *step)?),
                 ContractReadStep::Captured(step) => steps.push(captured_call_step(*step)?),
-                ContractReadStep::FormalPath(place) => {
-                    for step in self.captured_places.formal(*place) {
-                        steps.push(captured_call_step(step)?);
-                    }
-                }
                 ContractReadStep::Projected(projection) => {
                     let (ordinal, place, ty, page) = match projection {
                         GoalProjection::FormalPlaceSubscript { ordinal, place, ty } => {

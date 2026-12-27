@@ -59,7 +59,6 @@ impl GoalExpression {
         let Self::Datum(datum) = &mut self else {
             return None;
         };
-        let prior_type = datum.ty();
         let projections = datum.projections_mut();
         // [ENT-2] extending a page referent selects storage below it; its
         // page step no longer identifies the borrow's captured extent.
@@ -67,12 +66,6 @@ impl GoalExpression {
             *offset = offset.goal_identity();
         }
         projections.push(projection);
-        if let Some(admission) = datum.admission_mut() {
-            if admission.written.is_none() && admission.root_type.is_none() {
-                admission.root_type = Some(prior_type);
-            }
-            admission.projections.push(projection);
-        }
         datum.set_ty(ty);
         Some(self)
     }
@@ -93,7 +86,6 @@ pub(crate) enum GoalDatum {
         declaration: DeclarationId,
         projections: Vec<GoalProjection>,
         ty: CheckedType,
-        admission: GoalAdmission,
     },
     /// One caller place after lexical resolution. Borrow and reborrow actuals
     /// use their ultimate referent root rather than the temporary holder.
@@ -101,7 +93,6 @@ pub(crate) enum GoalDatum {
         root: BindingId,
         projections: Vec<GoalProjection>,
         ty: CheckedType,
-        admission: GoalAdmission,
     },
     /// One already-evaluated value that source cannot safely name again.
     ///
@@ -120,13 +111,6 @@ pub(crate) enum GoalDatum {
 }
 
 impl GoalDatum {
-    pub(crate) fn admission_mut(&mut self) -> Option<&mut GoalAdmission> {
-        match self {
-            Self::Place { admission, .. } | Self::NamedConst { admission, .. } => Some(admission),
-            _ => None,
-        }
-    }
-
     pub(crate) const fn ty(&self) -> CheckedType {
         match self {
             Self::Parameter { ty, .. }
@@ -158,54 +142,6 @@ impl GoalDatum {
     }
 }
 
-/// Written-place provenance for L0 admission at the complete projected
-/// endpoint [ENT-2]. A default annotation denotes only its current admitted
-/// endpoint; extending it records the prior type and every appended step.
-/// This annotation is outside exact goal identity [FN-8]; admission views
-/// compare its contents separately before sharing numeric metadata.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct GoalAdmission {
-    pub(crate) written: Option<Box<CheckedSetTarget>>,
-    pub(crate) root_type: Option<CheckedType>,
-    pub(crate) root_is_range: bool,
-    pub(crate) projections: Vec<GoalProjection>,
-}
-
-impl GoalAdmission {
-    pub(crate) fn written(target: CheckedSetTarget) -> Self {
-        Self {
-            written: Some(Box::new(target)),
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn plain(ty: CheckedType) -> Self {
-        Self {
-            root_type: Some(ty),
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn plain_range(ty: CheckedType) -> Self {
-        Self {
-            root_is_range: true,
-            ..Self::plain(ty)
-        }
-    }
-}
-
-impl PartialEq for GoalAdmission {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-impl Eq for GoalAdmission {}
-
-impl std::hash::Hash for GoalAdmission {
-    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
-}
-
 /// Structural identity for an already-evaluated, occurrence-local value.
 ///
 /// Call actuals remain distinguishable from proof-obligation operands so
@@ -213,7 +149,6 @@ impl std::hash::Hash for GoalAdmission {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum EvaluatedValueOccurrence {
     CallArgument { call: NodePath, argument: u32 },
-    ObligationOperand { site: NodePath, operand: u32 },
 }
 
 /// Ordered projection identity within one formal or named-constant datum.
@@ -263,11 +198,6 @@ pub(crate) enum GoalProjection {
     FormalSubscript {
         ordinal: u32,
     },
-    /// A page selection whose offset names a value parameter, instantiated
-    /// like `FormalSubscript` while retaining the distinct [REF-4] page path.
-    FormalPage {
-        ordinal: u32,
-    },
     /// A clause (a) offset retaining its parameter ordinal and complete
     /// typed projection until substitution at a call or body entry.
     FormalPlaceSubscript {
@@ -299,7 +229,7 @@ impl GoalProjection {
             Self::FormalSubscript { .. } | Self::FormalPlaceSubscript { .. } => {
                 PlaceStep::Index(CapturedValue::unknown())
             }
-            Self::FormalPage { .. } | Self::FormalPlacePage { .. } => {
+            Self::FormalPlacePage { .. } => {
                 PlaceStep::Page(CapturedValue::unknown())
             }
         }
@@ -435,31 +365,6 @@ pub(crate) enum GoalOperation {
         source: CheckedNumericType,
         destination: CheckedNumericType,
     },
-    Boolean(CheckedBooleanOperation),
-    ValueEquality {
-        equal: bool,
-        operand_type: CheckedType,
-    },
-    ArrayMeasure {
-        measure: CheckedMeasure,
-        element: CheckedElement,
-        length: CheckedConst,
-    },
-    /// One array element value whose own OP-4 obligation has already been
-    /// discharged before this expression is used as a proof operand.
-    ArrayIndex {
-        element: CheckedElement,
-        length: CheckedConst,
-    },
-    BufferMeasure {
-        measure: CheckedMeasure,
-        element: CheckedElement,
-    },
-    /// One buffer element value whose own OP-4 obligation has already been
-    /// discharged before this expression is used as a proof operand.
-    BufferIndex {
-        element: CheckedElement,
-    },
     /// One [MSR-1] measure of a storage shape [TYPE-9]. The measured kind is
     /// part of the row identity because the measure table gives each its own
     /// row, and the written constant is what a fixed-capacity row carries
@@ -473,65 +378,4 @@ pub(crate) enum GoalOperation {
         /// shape stores the corresponding measure and has none here.
         constant: Option<CheckedConst>,
     },
-    /// One run element value whose own [OP-4] obligation has already been
-    /// discharged before this expression is used as a proof operand.
-    RunIndex {
-        measured: MeasuredKind,
-        element: CheckedElement,
-        constant: Option<CheckedConst>,
-    },
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::semantic::model::IntegerType;
-    use crate::semantic::places::{CaptureId, CapturedTerm, CapturedValue};
-
-    #[test]
-    fn range_of_arrays_keeps_run_kind_when_appending_element_projection() {
-        let array = CheckedType::Array {
-            element: CheckedElement(0),
-            length: CheckedConst::Value(1),
-        };
-        let offset = GoalProjection::Subscript(CapturedValue::new(
-            CaptureId::source(0),
-            CapturedTerm::Literal(0),
-        ));
-        let base = |admission| {
-            GoalExpression::Datum(GoalDatum::Place {
-                root: BindingId(0),
-                projections: Vec::new(),
-                ty: array,
-                admission,
-            })
-        };
-        let range = base(GoalAdmission::plain_range(array))
-            .with_projection(offset, array)
-            .unwrap();
-        let own = base(GoalAdmission::default())
-            .with_projection(offset, CheckedType::Integer(IntegerType::U8))
-            .unwrap();
-        let GoalExpression::Datum(range) = range else {
-            unreachable!()
-        };
-        let GoalExpression::Datum(own) = own else {
-            unreachable!()
-        };
-        let (
-            GoalDatum::Place {
-                admission: range, ..
-            },
-            GoalDatum::Place { admission: own, .. },
-        ) = (range, own)
-        else {
-            unreachable!()
-        };
-        assert_eq!(range.root_type, Some(array));
-        assert!(range.root_is_range);
-        assert_eq!(range.projections, vec![offset]);
-        assert_eq!(own.root_type, Some(array));
-        assert!(!own.root_is_range);
-        assert_eq!(own.projections, vec![offset]);
-    }
 }

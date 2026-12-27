@@ -75,11 +75,11 @@ fn a_specification_with_crlf_line_ends_builds_the_same_table() {
     );
 }
 
-/// The built table is the draft's: every form has its row, appendix B's row
+/// The built table is the specification's: every form has its row, appendix B's row
 /// lists the 23 host structs, and its module tables give the four
 /// self-changing ones.
 #[test]
-fn the_built_table_is_the_drafts() {
+fn the_built_table_is_the_specifications() {
     assert_eq!(TABLE.rows.len(), 34);
     assert_eq!(TABLE.host_row_names.len(), 23);
     let changing = TABLE
@@ -99,6 +99,16 @@ fn the_built_table_is_the_drafts() {
         changing,
         ["time::Clock", "time::WallClock", "io::HandleFactory", "process::MemoryMeter"]
     );
+    // Each is a fieldless opaque struct its host module's record declares.
+    for handle in &changing {
+        let (module, name) = handle.split_once("::").expect("a module and a name");
+        let path = format!("std/{module}/module.wfm");
+        let (_, text) = crate::library::RECORDS
+            .iter()
+            .find(|(record, _)| *record == path)
+            .expect("every host module is carried");
+        assert!(text.contains(&format!("public opaque nocopy struct {name} {{\n}}\n")), "{path}: {name}");
+    }
     let entries = TABLE.row(Form::Entries).expect("a row");
     assert_eq!(entries.cells.layout, [Layout::Pair(24, 8)]);
     assert_eq!(entries.cells.measures, [Measure::LenExact]);

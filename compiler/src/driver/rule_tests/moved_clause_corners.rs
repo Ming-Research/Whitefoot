@@ -507,7 +507,7 @@ fn a_false_moved_clause_is_rejected_wherever_it_is_owed() {
 /// parameter the row writes, through a definition too.
 #[test]
 fn an_entry_former_stands_only_where_a_postcondition_reads_it() {
-    const ENTRY: Expect = Reject(&["MSR-3", "REL-5"]);
+    const ENTRY: Expect = Reject(&["REL-5"]);
     let written = |clauses: &str, body: &str| {
         probe(
             "n: &u64, m: &u64",

@@ -872,7 +872,6 @@ impl<'a> SnapshotFacts<'a> {
                 | IrOperation::ConstructStruct { .. }
                 | IrOperation::ConstructEnum { .. }
                 | IrOperation::ContainerMeasure { .. }
-                | IrOperation::EntriesOfHold { .. }
                 | IrOperation::EntriesSlot { .. }
                 | IrOperation::EntriesCount { .. }
                 | IrOperation::EntriesSet { .. }

@@ -857,12 +857,6 @@ impl<'s, 'f> Updates<'s, 'f> {
             CheckedExpression::RangeElementMeasure { place, .. } => self
                 .places
                 .resolve(PlaceRoot::Binding(place.root.binding), &place.place_path()),
-            CheckedExpression::ArrayMeasure {
-                root: CheckedArrayRoot::Binding { binding, fields },
-                ..
-            } => self
-                .places
-                .resolve(PlaceRoot::Binding(*binding), &field_steps(fields)),
             _ => return false,
         };
         !measured.is_empty()

@@ -36,16 +36,14 @@ use super::CompositionIssue;
 use crate::source::SourceBundle;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{
-    CallRequirementDisposition, CanonicalIssue, ContractShapeIssue, DeclarationClass,
+    CanonicalIssue, ContractShapeIssue, DeclarationClass,
     DeclarationConflict, DeclarationDomain, DeclarationOrigin, DerivedDisposition,
     ExpansionApplication, ExpansionRoutes, ExpectedTerminals, GraphIssue, GraphIssueKind,
-    LexicalUseRole, LookaheadPredicate, LoopInvariantProofObligation, NonExhaustiveMatchSite,
-    PostconditionProofDisposition, RelationPlace, RelationRefusal, ReservedDeclarationRole,
+    LexicalUseRole, LookaheadPredicate, NonExhaustiveMatchSite,
+    RelationPlace, RelationRefusal, ReservedDeclarationRole,
     ReservedNameClass, ResolutionIssue, ResolutionIssueKind, SemanticIssue, SemanticIssueKind,
     SemanticLocation, SemanticUnsupported, SourceIssue, SourceIssueKind, SourceOrigin,
-    SourceProofObligation, StaticObligationDisposition, SyntaxCoordinate, SyntaxIssue,
-    SyntaxRepair, TerminalIssue, UndischargedCallRequirementDetail,
-    UndischargedPostconditionDetail, Unformed, UnsupportedSemanticFeature,
+    SyntaxCoordinate, SyntaxIssue, SyntaxRepair, TerminalIssue, Unformed, UnsupportedSemanticFeature,
 };
 
 /// How a caller asks for compiler stops to be printed.
@@ -753,16 +751,10 @@ pub(super) trait Report {
     }
 }
 
-/// A payload structure whose fields flatten into the record that holds it.
-trait FieldList {
-    fn fields(&self, fields: &mut Fields<'_>);
-}
-
 /// Lists every variant of one payload enum with its fields.
 ///
 /// `Variant { a, b }` adds fields `a` and `b`; `Variant(name)` adds its one
-/// value as field `name`; `Variant[detail]` flattens a detail structure's
-/// fields into the record. The match has no wildcard and the patterns have no
+/// value as field `name`. The match has no wildcard and the patterns have no
 /// rest, so the listing cannot fall behind the enum. It evaluates to the
 /// variant name.
 macro_rules! report_variants {
@@ -770,15 +762,13 @@ macro_rules! report_variants {
      $( $variant:ident
         $( { $($field:ident $(: $how:ident)?),* $(,)? } )?
         $( ( $single:ident ) )?
-        $( [ $flat:ident ] )?
      ; )*
     ) => {
         match $value {
             $(
-                $enum::$variant $( { $($field),* } )? $( ( $single ) )? $( ( $flat ) )? => {
+                $enum::$variant $( { $($field),* } )? $( ( $single ) )? => {
                     $( $( report_field!($fields, $field $(, $how)?); )* )?
                     $( $fields.field(stringify!($single), $single); )?
-                    $( FieldList::fields(&**$flat, $fields); )?
                     stringify!($variant)
                 }
             )*
@@ -795,7 +785,6 @@ macro_rules! report_kind_fn {
      $( $variant:ident
         $( { $($field:ident $(: $how:ident)?),* $(,)? } )?
         $( ( $single:ident ) )?
-        $( [ $flat:ident ] )?
      ; )*
     ) => {
         /// The variant names this classification's records print.
@@ -806,7 +795,6 @@ macro_rules! report_kind_fn {
                 $( $variant
                     $( { $($field $(: $how)?),* } )?
                     $( ( $single ) )?
-                    $( [ $flat ] )?
                 ; )*
             )
         }
@@ -1149,7 +1137,6 @@ macro_rules! variant_names {
 }
 
 variant_names! {
-    CallRequirementDisposition { Refuted, Unproved }
     ContractShapeIssue { MissingClause }
     DerivedDisposition { Refuted, Unproved, OverAtoms, OverInstances, Redundant }
     DeclarationClass {
@@ -1164,8 +1151,6 @@ variant_names! {
         OperationCallee, FunctionBinding, GenericNumericSuffix, InvariantValue, ProofValue,
         InvariantFact,
     }
-    LoopInvariantProofObligation { Base, Backedge }
-    PostconditionProofDisposition { Refuted, Unproved }
     RelationPlace {
         Requirement, Postcondition, TypeInvariant, LoopHeaderInvariant, LocalInvariant,
     }
@@ -1183,66 +1168,14 @@ variant_names! {
         InvalidUtf8, UnexpectedByte, MissingLabelName, UnterminatedText, InvalidTextByte,
         InvalidTextEscape, InvalidSourceByte, CommentPrefix,
     }
-    StaticObligationDisposition { Refuted, Unproved }
     UnsupportedSemanticFeature {
         Generics, PreludeNominalValues, ReferenceFormation, CompositeValues, RelationForm,
-        RecursiveNominalLayout, OwnershipJoin, OperationFamily,
-        RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
-        RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
+        OwnershipJoin, OperationFamily,
+        RangeCallFootprint, PageLengthPostcondition,
         ContractConsistency,
         UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedClause, UnjudgedObligation,
         UnjudgedSeparationCertificate,
         UnjudgedBinding,
-    }
-}
-
-/// A failed certificate part: its variant, with the use ordinals or
-/// capacities it carries as fields.
-impl FieldValue for SourceProofObligation {
-    fn value(&self, bundle: &SourceBundle) -> Option<Value> {
-        let mut fields = Fields {
-            bundle,
-            detail: Vec::new(),
-        };
-        let name = report_variants!(SourceProofObligation, self, fields;
-            Premise(use_index);
-            Combination;
-            RedundantUseBlock;
-            RepeatedUse { first, repeated };
-            UseCapacity { maximum, actual };
-            CertificateArithmeticOverflow;
-            CertificateFormationCapacity;
-            InvalidUseFactor { use_index };
-            NonlinearCertificateSum;
-        );
-        Some(Value::Variant(name, fields.detail))
-    }
-}
-
-impl FieldList for UndischargedCallRequirementDetail {
-    fn fields(&self, fields: &mut Fields<'_>) {
-        list_fields!(self, fields; UndischargedCallRequirementDetail {
-            concrete_callee: source,
-            requires_clause,
-            instantiated_goal: source,
-            disposition,
-            mechanical_fix,
-        });
-    }
-}
-
-impl FieldList for UndischargedPostconditionDetail {
-    fn fields(&self, fields: &mut Fields<'_>) {
-        list_fields!(self, fields; UndischargedPostconditionDetail {
-            concrete_function: source,
-            postcondition,
-            conjunct,
-            selector,
-            relation: source,
-            clause: source,
-            disposition,
-            mechanical_fix,
-        });
     }
 }
 
@@ -1366,27 +1299,16 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     MoveOuterBindingInLoop { binding, mechanical_fix };
     InvalidOperation { operation, operand_types, mechanical_fix };
     InvalidEqualityType { mechanical_fix };
-    InvalidPredicateCondition;
     RedundantCondition { residual, decided, disposition, facts, mechanical_fix, repair: unprinted };
     InvalidConditionalForm { mechanical_fix };
-    UndischargedBoundsObligation { residual: source, disposition, mechanical_fix };
-    UndischargedEmptyRunRelease { residual: source, disposition, mechanical_fix };
-    UndischargedIntegerDomainObligation { residual: source, disposition, mechanical_fix };
-    UndischargedConversionDomainObligation { residual: source, disposition, mechanical_fix };
-    UndischargedRangeFormationObligation { residual: source, disposition, mechanical_fix };
     UndischargedCallSeparation { residual: separation, mechanical_fix };
     OverlappingCallEffects { first, second, mechanical_fix };
     UnpassedContractRead { unnamed, written, mechanical_fix };
     AtomicUpdateReachesTargetPrefix { target, effect, mechanical_fix };
-    UndischargedCallRequirement[detail];
-    InvalidCountedEndpoint { mechanical_fix };
     BreakOutsideLoop { mechanical_fix };
     ContinueOutsideLoop { mechanical_fix };
-    InvalidRangeClause { reason, mechanical_fix };
-    UndischargedRangeFact { fact, site, missing, mechanical_fix };
     UndischargedApart { pair, disposition, mechanical_fix };
     PendingSpawnResult { binding, declared_at, join, mechanical_fix };
-    InvalidInvariant { reason, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
     CarriedInvariantOverLimit { carrying: source, declaring: source, type_invariant, path, steps, allowed_paths, mechanical_fix };
     TypeInvariantWritableField { field, mechanical_fix };
@@ -1394,18 +1316,12 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     UnprovedObligation { obligation: source, disposition, mechanical_fix };
     RejectedCertificate { step, condition, binding, declared_at, join, goal, residual, disposition, mechanical_fix };
     UndischargedRelation { place, clause, instance: source, atom: source, disposition, mechanical_fix };
-    UndischargedTypeInvariant { type_invariant, instantiated_goal: source, disposition, mechanical_fix };
-    UndischargedLoopInvariant { name, obligation, incoming_edge, required_relation: source, disposition, mechanical_fix };
-    UndischargedLocalInvariant { name, disposition, mechanical_fix };
-    InvalidSourceProof { reason, mechanical_fix };
-    UndischargedSourceProof { name, obligation, mechanical_fix };
     ReturnMismatch;
     WaitingCallOutsideWaitingFunction { callee, context, mechanical_fix };
     AtomicTargetNotShared { found, mechanical_fix };
     WaitInsideAtomic { construct, mechanical_fix };
     TableOffsetNotKey { mechanical_fix };
     TableEntriesNotBorrowed { mechanical_fix };
-    AtomicKeyNotBytes { found, mechanical_fix };
     AtomicKeyReadsTheState { mechanical_fix };
     AtomicBindingUnused { binding, mechanical_fix };
     AtomicGuardWrites { mechanical_fix };
@@ -1417,20 +1333,14 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     ExpansionBeyondLimit { declaration, allowance, applications, routes, mechanical_fix };
     UnreachableStatement;
     FunctionFallthrough;
-    InvalidRequires;
-    InvalidHeldContract { reason, mechanical_fix };
     InvalidPostconditionSelector { mechanical_fix };
     AmbiguousResultRoute { mechanical_fix };
     InvalidPostconditionFields { required_fields };
     PostconditionCandidateNotFresh { spelling, conflicts };
     PostconditionLocalShadowsResult { spelling, selector };
-    InvalidPostconditionClause;
-    InvalidPostconditionRelation;
     InvalidEntryFormer { mechanical_fix };
     ContradictoryPublishedRelations { relations, route, mechanical_fix };
-    InvalidPostconditionReturn;
     NoSelectedNormalExit { residual, mechanical_fix };
-    UndischargedPostcondition[detail];
     InvalidNamedArguments { callee, declared_parameters };
     DuplicateFieldLabel { label };
     InvalidConstructionFields { constructor, declared_fields };

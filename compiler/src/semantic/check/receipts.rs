@@ -760,7 +760,7 @@ mod tests {
             &mut |item| (item < 10).then(|| format!("item{item}")),
         )?;
         let named = text.named_since(0).to_vec();
-        Some((text.into_text(), named))
+        Some((text.text, named))
     }
 
     /// Program-wide identities take their stable spelling, local ones their
@@ -808,7 +808,7 @@ mod tests {
         )
         .expect("every identity is spelled");
         assert_eq!(
-            text.into_text(),
+            text.text,
             "Origin { coordinate: SyntaxCoordinate, capture: Source(node88), \
              page: PageExtent(node88), erased: ContractRead { call: NodeId(node88), position: 2 }, \
              constructor: Source(DeclarationId(decl4)) }"
@@ -840,7 +840,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            text.into_text(),
+            text.text,
             "[Place(CapturedPlaceId(numbered 0)), Formal(FormalOffsetId(numbered 1)), \
              SupersededPlace(CapturedPlaceId(numbered 2)), Place(CapturedPlaceId(numbered 0))]"
         );
@@ -858,7 +858,7 @@ mod tests {
         )
         .expect("every identity is spelled");
         assert_eq!(
-            text.into_text(),
+            text.text,
             "[FunctionId(shared), FunctionId(shared#1), FunctionId(shared)]"
         );
     }

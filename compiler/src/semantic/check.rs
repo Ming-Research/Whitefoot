@@ -1425,7 +1425,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .map(|signature| {
                 Ok(CalleeBoundary {
                     name: signature.name.clone(),
-                    decision_cell: self.types.decision_cell_boundary(signature.id)?,
                     parameter_declarations: signature
                         .parameters
                         .iter()
@@ -1443,7 +1442,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                             self.types.may_release_storage(parameter.ty, parameter.mode)
                         })
                         .collect::<Result<Vec<_>, CheckStop>>()?,
-                    reads: signature.declared_effects.reads.clone(),
                     writes: signature.declared_effects.writes.clone(),
                 })
             })
@@ -2427,8 +2425,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             CheckedExpression::Constant(_)
             | CheckedExpression::NamedConstant { .. }
             | CheckedExpression::Binding { .. }
-            | CheckedExpression::ArrayMeasure { .. }
-            | CheckedExpression::BufferMeasure { .. }
             | CheckedExpression::ContainerMeasure { .. }
             | CheckedExpression::BorrowAddressed { .. }
             | CheckedExpression::DerefAddressed { .. }

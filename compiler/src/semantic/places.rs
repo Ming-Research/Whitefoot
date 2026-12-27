@@ -1718,9 +1718,7 @@ pub(crate) fn named_place(expression: &CheckedExpression) -> Option<NamedPlace> 
         | CheckedExpression::Reinterpret { .. }
         | CheckedExpression::BooleanOperation { .. }
         | CheckedExpression::ValueEquality { .. }
-        | CheckedExpression::ArrayMeasure { .. }
         | CheckedExpression::ArrayIndex { .. }
-        | CheckedExpression::BufferMeasure { .. }
         | CheckedExpression::RangeMeasure { .. }
         | CheckedExpression::RangeElementMeasure { .. }
         | CheckedExpression::RangeIndex { .. }
@@ -3041,7 +3039,6 @@ mod tests {
                 root: BindingId(0),
                 projections: vec![GoalProjection::Page(offset)],
                 ty,
-                admission: Default::default(),
             })
         };
         assert_ne!(goal(literal(0, 0)), goal(literal(1, 0)));

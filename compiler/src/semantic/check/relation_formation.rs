@@ -73,14 +73,9 @@ fn admits_row(row: &GoalOperation) -> bool {
             source,
             destination,
         } => source.converts_totally_to(*destination),
-        GoalOperation::ArrayIndex { .. } | GoalOperation::BufferIndex { .. } | GoalOperation::RunIndex { .. } => false,
         GoalOperation::Float { .. }
         | GoalOperation::NumericConversion { .. }
         | GoalOperation::Reinterpret { .. }
-        | GoalOperation::Boolean(_)
-        | GoalOperation::ValueEquality { .. }
-        | GoalOperation::ArrayMeasure { .. }
-        | GoalOperation::BufferMeasure { .. }
         | GoalOperation::ContainerMeasure { .. } => true,
     }
 }
@@ -1612,12 +1607,15 @@ impl Env for Environment<'_, '_> {
         // A call of a function or a constructor is no value of a relation
         // [REL-2]: a function states its result through its `ensures`.
         let no_value = Unanswered::Refused(Refusal::NotAValue);
+        if tree.is_constructor_call(call).map_err(|_| Unanswered::Malformed)? {
+            return Err(no_value);
+        }
         let callee = tree
             .first_child_with(call, Production::Callee)
             .ok()
             .flatten()
             .ok_or(Unanswered::Malformed)?;
-        let roles = [LexicalUseRole::IdentifierCallee, LexicalUseRole::OperationCallee, LexicalUseRole::Construct];
+        let roles = [LexicalUseRole::IdentifierCallee, LexicalUseRole::OperationCallee];
         let usage = self
             .types
             .declarations
