@@ -375,10 +375,21 @@ by answers to its questions. -/
 def separatedBy (answers : Query String → Bool) (p q : SitePlace) : Bool :=
   judgeLoc siteCells answers (p.loc.mapSyms (siteSide false)) (q.loc.mapSyms (siteSide true)) == .disjoint
 
+/-- The substituted effect row still names the argument [PAR-1]. A
+projection used to identify a cell must never separate two declared accesses. -/
+def SitePlace.declared (p : SitePlace) : SitePlace :=
+  match p.argument with
+  | none => p
+  | some (q, os) => { p with place := q, offsets := os, argument := none }
+
+def declaredApart (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace) : Bool :=
+  (p.argument.isNone && q.argument.isNone) ||
+    separatedBy (siteAnswers prm src ask p.declared q.declared) p.declared q.declared
+
 /-- Whether the one derivation separates two places [OWN-7, PAR-1], with the
 relations of a certificate where one is given [PAR-3]. -/
 def siteSeparate (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace) : Derived :=
-  if separatedBy (siteAnswers prm src ask p q) p q then .proved else .unproved
+  if separatedBy (siteAnswers prm src ask p q) p q && declaredApart prm src ask p q then .proved else .unproved
 
 /-! ## Certificates -/
 

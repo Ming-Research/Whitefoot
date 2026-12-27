@@ -295,6 +295,9 @@ def refused : List Refused := [
     source := histogramWith ["    hit(h: &h, k: k);", "    set a[i] = h[0_u64];"] hit, first := [6] },
   -- Through a call [PAR-4] restricts reads of the entire referent. The
   -- sibling read in the direct loop above is outside the accumulated cell.
+  { name := "the call writes the whole struct by its declared row beside a read of a sibling",
+    source := tally ["    note(s: &s, v: i);", "    let o = s.other;"]
+      (onTally ["  set s^.count = s^.count +wrap v;"]), first := [1] },
   { name := "a struct passed to a call that adds to a field and reads another",
     source := tally ["    note(s: &s, v: i);"] (onTally ["  set s^.count = s^.count +wrap s^.other;"]), first := [1] },
   { name := "an array passed to a call that adds to one element and reads another",

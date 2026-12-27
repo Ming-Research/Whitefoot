@@ -68,7 +68,7 @@ structure Holds (K : FootAccess SitePlace → Prop) : Prop where
   plain : ∀ a, a.use.cell? = none → K a
   access : ∀ (u : Use) (q : ResolvedPlace) (d : Bool), u.cell? = none → K { c.access u q with defines := d }
   call : ∀ (u : Use) (q : ResolvedPlace) (i : Nat) (g : String) (x : ParamPart), u.cell? = none → c.cellOf q = some i →
-    K { c.access u q with use := .callWrite i g x }
+    K (c.callAccess u q i g x)
 
 variable {c}
 
@@ -257,9 +257,24 @@ theorem access {u : Use} (plain : u.cell? = none) (q : ResolvedPlace) :
 theorem holds : EachAccess.Holds c (CellTold c.cells) where
   plain := fun _ h => of_none h
   access := fun _ q _ plain => access c plain q
-  call := fun u q i _ _ _ of j hj => by
+  call := fun u q i g x _ of j hj => by
+    change some i = some j at hj
     cases hj
-    exact access_place c of u
+    obtain ⟨s, w, listed, place, root, whole⟩ := access_place c of u
+    unfold MemberCtx.callAccess
+    dsimp only
+    split
+    · exact ⟨s, w, listed, place, root, whole⟩
+    · rename_i projected
+      refine ⟨s, MemberCtx.projectArgument w x.steps, listed, ?_, root, fun empty => ?_⟩
+      · rw [place]; rfl
+      · have all : c.ofWhole q = true := by
+          unfold MemberCtx.ofWhole
+          rw [of]
+          show (c.cells[i]?).any (·.steps.isEmpty) = true
+          rw [listed, Option.any_some, empty]
+          rfl
+        simp [all] at projected
 
 /-- A read told of a cell listed is of its root whole. -/
 theorem otherRead {i : Nat} {s : CellShape} (listed : c.cells[i]? = some s) : CellTold c.cells (c.otherRead i s) := by

@@ -70,6 +70,9 @@ structure SitePlace where
   fn : String := ""
   path : List SoloMember := []
   mayHold : Bool := false
+  /-- For an accumulating call through a container, the actual argument
+  the declared row names, before selecting the part accumulated. -/
+  argument : Option (RPlace String × List SiteOffset) := none
   deriving DecidableEq, Repr
 
 /-- A binding as a place, of a type that holds no shared handle. -/
@@ -546,6 +549,29 @@ def passedThrough (p : SPos) (args : List (String × Tree)) : List (FootAccess S
     | [.node "borrow_expr" [_, t]] => if c.passes p a then c.throughRead p t else []
     | _ => []
 
+/-- The places a call accumulates below the argument it receives. An
+index computed by the callee takes a symbol beyond the caller's offsets:
+`SiteValue` allows it any value. Literal subscripts are fixed. The argument
+itself is retained for the overlap judgment of the declared row. -/
+def projectArgument (q : SitePlace) (steps : List CellStep) : SitePlace :=
+  let literals := steps.filterMap fun
+    | .at n => some n
+    | _ => none
+  let path := steps.zipIdx.map fun (step, i) =>
+    match step with
+    | .field f => StepR.field f
+    | .at n => .index arrayCell (.at (q.offsets.length + literals.idxOf n))
+    | .any => .index arrayCell (.at (q.offsets.length + literals.length + i))
+  { q with place := ⟨q.place.root, q.place.steps ++ path⟩,
+    offsets := q.offsets ++ literals.map SiteOffset.lit, argument := some (q.place, q.offsets) }
+
+/-- Mark the write with the part of the parameter it accumulates [PAR-4].
+When the argument is itself the cell the call needs no projection. -/
+def callAccess (u : Use) (q : ResolvedPlace) (i : Nat) (g : String) (x : ParamPart) : FootAccess SitePlace :=
+  let a := c.access u q
+  { a with use := .callWrite i g x, place :=
+      if c.ofWhole q || x.steps.isEmpty then a.place else a.place.map (projectArgument · x.steps) }
+
 /-- The callee's effect row with each entry's reference parameter replaced by
 the place its actual refers to [EFF-5]; an entry whose actual refers to no
 resolved place, or whose path selects below the parameter, has no place. A
@@ -565,7 +591,7 @@ def calleeRow (p : SPos) (name : String) (args : List (String × Tree)) : List (
           match c.cellOf q with
           | some i =>
             if e.writes && (args.lookup e.param).any (c.passes p) then
-              { c.access u q with use := .callWrite i name ⟨e.param, ((c.holdsCell q).map (·.2)).getD []⟩ }
+              c.callAccess u q i name ⟨e.param, ((c.holdsCell q).map (·.2)).getD []⟩
             else c.access u q
           | none => c.access u q
         | none => { use := u, place := none }

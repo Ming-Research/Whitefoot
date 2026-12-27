@@ -230,8 +230,7 @@ theorem siteCode_separatesAsOwn7 (c : SiteCode) (env : Env) : SeparatesAsOwn7 c 
   unfold siteSeparate at says
   split at says
   · rename_i apart
-    unfold separatedBy at apart
-    exact beq_iff_eq.mp apart
+    exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp apart).1
   · cases says
 
 /-- This reading answers that two places are apart where the row keeps them
