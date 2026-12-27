@@ -1083,12 +1083,11 @@ theorem mergedTypes_refused :
       simp at same)
   exact absurd (holds_rel (met () List.mem_cons_self)) (by decide +kernel)
 
-/-- That map breaks the condition on the values too: 200 is a `u8` and no `i8`. -/
+/-- With no invariants on either type, the same map still fails the
+condition on values alone. The unsigned byte 200 is no signed byte. -/
 theorem mergedTypes_values :
-    ¬ ∀ (t u : MT) (s : String),
-      sharedType (fun | .owned (.int w _) => if w == 8 then some "u8" else none | _ => none) t = some s →
-      sharedType (fun | .owned (.int w _) => if w == 8 then some "u8" else none | _ => none) u = some s →
-      ∀ w : Owned, typedHeld carryingSetting (.owned w) t = true → typedHeld carryingSetting (.owned w) u = true := by
+    ¬ TypedValuesMatch lendingSetting
+      (sharedType fun | .owned (.int w _) => if w == 8 then some "u8" else none | _ => none) := by
   intro same
   exact absurd (same (MT.owned (.int 8 false)) (MT.owned (.int 8 true)) "u8" rfl rfl (.int 8 false 200)
     (by decide +kernel)) (by decide +kernel)

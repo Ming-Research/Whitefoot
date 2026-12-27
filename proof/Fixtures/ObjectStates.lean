@@ -48,4 +48,99 @@ example : meets { live with strands := [{ id := [], frames := [], holding := [([
   intro unheld
   exact (unheld _ List.mem_cons_self List.mem_cons_self).elim
 
+/-! ## What the reader must give -/
+
+/-- The entry has one shared byte. A typing satisfying the trusted base
+exists in both cases (`shared_startFormed`). The witness must use one
+under which the byte still meets its type. -/
+def startAtType (t : String) : Prop :=
+  StartedStatesMeet (σ := carryingSetting) (sharedType carriedType) #[] {} (sharedStart 4) (fun _ => some t)
+
+example : startAtType "u8" := by
+  refine ⟨fun _ => "u8", fun _ _ _ => rfl, ?_⟩
+  intro i x get _ ty same
+  match i, get with
+  | 0, get =>
+    obtain rfl := Option.some.inj get
+    obtain rfl := sharedType_byte same
+    exact ⟨by decide +kernel, fun c _ => decideStated_holds (by cases c; decide +kernel)⟩
+  | i + 1, get => simp [sharedStart] at get
+
+example : ¬ startAtType "Shared" := by
+  intro ⟨objectTy, given, met⟩
+  have wrong := (met 0 _ rfl rfl sharedByte ((sharedType_handle _).trans (given 0 _ rfl))).1
+  exact absurd wrong (by decide +kernel)
+
+/-- The waiting statement opens the byte, not its handle. -/
+def opens : List (Act carryingSetting) :=
+  [.atomic "state" "version" (MT.owned (.int 8 false)) "guard"]
+
+example : Reader.OpenedAs (sharedType carriedType) opens "u8" := by
+  intro root ver ty site mem
+  cases List.mem_singleton.mp mem
+  rfl
+
+example : ¬ Reader.OpenedAs (sharedType carriedType) opens "Shared" := by
+  intro agree
+  exact absurd (agree "state" "version" (MT.owned (.int 8 false)) "guard" List.mem_cons_self) (by decide +kernel)
+
+/-- A result slot has no declared handle binding. The event must give
+the type of the value in the symbolic state at creation. -/
+def made : State carryingSetting :=
+  { nodes := [⟨"v", .val (.lit (.int 8 false 4)), MT.owned (.int 8 false)⟩] }
+
+def creates (t : String) : Node String :=
+  { evs := [.share "#list1" (.leaf (.lit (.int 8 false 4))) t] }
+
+example : CreationTypesAgree (sharedType carriedType) made "v" (creates "u8") := by
+  intro ty y from_ own type event
+  change some (MT.owned (.int 8 false)) = some ty at type
+  change some (Ev.share "#list1" (.leaf (.lit (.int 8 false 4))) "u8") = some (.share y from_ own) at event
+  cases type
+  cases event
+  rfl
+
+example : ¬ CreationTypesAgree (sharedType carriedType) made "v" (creates "u16") := by
+  intro agree
+  exact absurd (agree (MT.owned (.int 8 false)) "#list1" (.leaf (.lit (.int 8 false 4))) "u16" rfl rfl)
+    (by decide +kernel)
+
+/-- Only the spelling of the local changes. -/
+def withLimit : StateSetting :=
+  { lendingSetting with toRelSetting := { lendingSetting.toRelSetting with
+      constant := fun x => if x == "limit" then some (MT.owned (.int 8 false), some 4) else none } }
+
+def localName (x : String) : State withLimit := { names := [(x, "cell")] }
+
+example : ConstantsVisible (localName "other") := by
+  intro x known
+  by_cases eq : x = "limit"
+  · subst x
+    rfl
+  · simp [withLimit, eq] at known
+
+example : ¬ ConstantsVisible (localName "limit") := by
+  intro visible
+  cases visible "limit" rfl
+
+/-- The small integer setting used to probe the judgment alone permits
+invariants on bytes. A reading of a source must exclude such a carrier. -/
+example : ¬ StructCarriers carryingSetting := by
+  intro shape
+  obtain ⟨_, _, _, eq⟩ := (shape (MT.owned (.int 8 false)) (by decide +kernel)).2
+    (.int 8 false 4) (by decide +kernel)
+  cases eq
+
+def aggregateSetting : StateSetting :=
+  { carryingSetting with typed := fun w _ => match w with | .agg .. => true | _ => false }
+
+example : StructCarriers aggregateSetting := by
+  intro t carries
+  obtain ⟨c, mem⟩ := List.exists_mem_of_ne_nil _ carries
+  obtain rfl := carrying_byte (u := t) (c := c) mem
+  refine ⟨rfl, ?_⟩
+  intro w typed
+  cases w <;> try cases typed
+  exact ⟨_, _, _, rfl⟩
+
 end Kernel.SafetyControls.ObjectStates

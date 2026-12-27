@@ -223,7 +223,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
         · cases same
           exact so
         · exact soFar_before so shorter
-      intro st0 acts root ver ty1 site transfer act
+      intro st0 acts transfer root ver ty1 site act
       obtain ⟨_, _, own1, _, one1, type1, _⟩ := begun_type h covered free so1 look mode frames transfer act
       obtain ⟨x1, get1⟩ := Option.isSome_iff_exists.1 brought
       rw [type1, ← one1.one (objectTy i1) (.inl ⟨i1, x1, rfl, get1, gives i1 x1 get1⟩)]
@@ -250,7 +250,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ := owned.1
       exact all.1
     obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ := creates n s st f store es k walk v d next run row
-    have type1 := h.created f.point acts x st0 ty1 g j b node y from_ t listed H.state typed point body at_ last
+    have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     have path : Reaches (R.started src start received) env n' made := by
       rcases Nat.lt_or_ge later.length earlier.length with lt | le
       · exact reaches_between earlier made (execution_suffix _ made earlier so.execution sub)

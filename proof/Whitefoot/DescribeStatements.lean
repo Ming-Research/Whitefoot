@@ -774,14 +774,19 @@ def WaitsOn (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (o : ObjI
   ∃ st callers header seen next, m.strand? s = some st ∧ st.pending = [] ∧
     st.mode = .atomic o header seen next ∧ st.frames = f :: callers
 
+/-- At a wait, each act that opens a state gives it the object's type.
+The type map is the same one used at creation. -/
+def OpenedAs {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (acts : List (Act σ)) (own : T) : Prop :=
+  ∀ root ver ty site, Act.atomic root ver ty site ∈ acts → ownType ty = some own
+
 /-- At each machine of `ms` where a strand waits at an atomic statement on an
 object of the start, the state's type there is one that chapter 7's type for
 the object, `objectTy`, is given for. -/
 def WaitedAs (src : SourceProgram) (start : EntryStart) (ms : List (Machine SourcePt)) (objectTy : Nat → R.BodyTy) :
     Prop :=
   ∀ m ∈ ms, ∀ s f i, (start.objects[i]?).isSome = true → WaitsOn m s f ([], i) →
-    ∀ st0 acts root ver ty site, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      Act.atomic root ver ty site ∈ acts → R.ownType src ty = some (objectTy i)
+    ∀ st0 acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      OpenedAs (R.ownType src) acts (objectTy i)
 
 /-- Each shared object no strand holds has a state of its type that satisfies
 the invariants the type carries (`StateMeets`), at every type of the setting
@@ -1182,6 +1187,24 @@ def EntriesRead (w : Witness R) (src : SourceProgram) (env : Env) (start : Entry
               (entryFrame (R.setting src) sig (R.reading src m prior s f)).roots m.store ∧
             ∃ rt, RegionReads.ParametersTyped (R.cells src) rt m.store f.act body.params
 
+/-- The typing of the objects brought at entry agrees with the witness
+on every object present at entry, and the values meet that typing. -/
+def StartedStatesMeet {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (history : σ.History)
+    (store : Store) (start : EntryStart) (object : Nat → Option T) : Prop :=
+  ∃ objectTy : Nat → T, (∀ i x, start.objects[i]? = some x → object i = some (objectTy i)) ∧
+    StatesMeet (σ := σ) ownType history store start objectTy
+
+/-- The state types the value a row hands to the creation event. Even
+when the destination is a hidden slot, the event gives the content type. -/
+def CreationTypesAgree {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T)
+    (st : State σ) (x : String) (node : Node T) : Prop :=
+  ∀ ty y from_ own, st.tyOf (st.canon x) = some ty → node.evs.getLast? = some (.share y from_ own) →
+    ownType ty = some own
+
+/-- No binding in scope hides a named constant used by a type invariant [TYPE-6]. -/
+def ConstantsVisible {σ : StateSetting} (st : State σ) : Prop :=
+  ∀ x, (σ.constant x).isSome = true → st.names.lookup x = none
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -1230,19 +1253,15 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
-  started : ∃ objectTy : Nat → R.BodyTy,
-    (∀ i x, start.objects[i]? = some x → w.nodeOf.object i = some (objectTy i)) ∧
-      StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
-        (R.startOf src start).store start objectTy
+  started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
+    (R.startOf src start).store start w.nodeOf.object
   created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
-    (ty : (R.setting src).Ty) (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (y : String)
-    (from_ : Src R.BodyTy) (own : R.BodyTy),
+    (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy),
     (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
-      (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty →
       w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b → b.nodes[n]? = some node →
-      node.evs.getLast? = some (.share y from_ own) → R.ownType src ty = some own
+      CreationTypesAgree (R.ownType src) (st.applyAll acts) x node
   constantsSeen : ∀ p st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-    acts = pre ++ post → ∀ x, ((R.setting src).constant x).isSome = true → (st.applyAll pre).names.lookup x = none
+    acts = pre ++ post → ConstantsVisible (st.applyAll pre)
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)

@@ -80,7 +80,7 @@ theorem creation_type (h : DescribePremises w permits src env start received)
   have step := (stepBy_started (R.started src start received) env n s).trans birth.step
   obtain rfl := one.one t (.inr ⟨n, n', s, z, f, store, evs, k, walk, v, d, next, g, j, b, node, y, from_, run, row,
     point, body, atNode, last, id, step, path⟩)
-  exact h.created f.point acts x st ty g j b node y from_ _ listed at_ type point body atNode last
+  exact h.created f.point acts x st g j b node listed at_ point body atNode ty y from_ _ type last
 
 /-- A previously recorded object either stays unheld or is handed back.
 In the latter case use the type at the statement's own wait. -/
@@ -169,7 +169,7 @@ theorem brought (h : DescribePremises w permits src env start received) (covered
     refine preserved h covered free so there as_ prev ?_
     intro n later s f st acts root ver u site sub wait edge atomic
     exact waited n (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self)) s f i (by rw [get]; rfl)
-      wait st acts root ver u site edge atomic
+      wait st acts edge root ver u site atomic
 
 end DescribeProof.ObjectStates
 

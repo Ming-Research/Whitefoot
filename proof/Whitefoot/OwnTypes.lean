@@ -28,6 +28,12 @@ def InvariantsMet (σ : StateSetting) (history : σ.History) (store : Store) (ro
         roots := [{ name := (σ.carriedClause c).1, root, held := .owned w, ty }] }
       (σ.carriedClause c).2
 
+/-- The values accepted at two types agree when chapter 7 gives them
+the same type. The order of the types is arbitrary. -/
+def TypedValuesMatch (σ : StateSetting) (ownType : σ.Ty → Option Ty) : Prop :=
+  ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → ownType u = some s →
+    ∀ w : Owned, typedHeld σ (.owned w) t = true → typedHeld σ (.owned w) u = true
+
 /-- The map `ownType` gives a type of the setting chapter 7's type for it.
 
 - `invariants`: types it gives one type have the same invariants, so a value
@@ -43,8 +49,7 @@ structure TypesMatch (sp : SourceStateParams σ) (tc : TypeCells Ty) (ownType : 
   invariants : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → ownType u = some s →
     ∀ (history : σ.History) (store : Store) (root : Root) (w : Owned),
       InvariantsMet σ history store root w t → InvariantsMet σ history store root w u
-  typed : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → ownType u = some s →
-    ∀ w : Owned, typedHeld σ (.owned w) t = true → typedHeld σ (.owned w) u = true
+  typed : TypedValuesMatch σ ownType
   states : ∀ (t u : σ.Ty) (h : Ty), ownType t = some h → sp.stateOf t = some u →
     ∃ s, ownType u = some s ∧ tc.state h = some s
   fields : ∀ (t u : σ.Ty) (s : Ty) (name : String) (i : Nat), ownType t = some s → σ.field t name = some (i, u) →

@@ -178,6 +178,12 @@ structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop whe
 
 /-! ## The condition -/
 
+/-- A type carrying an invariant is a struct type [INV-2]. Its value is
+an aggregate and the type is no reference type. -/
+def StructCarriers (σ : StateSetting) : Prop :=
+  ∀ t : σ.Ty, σ.carries t ≠ [] → σ.referent t = none ∧
+    ∀ w, σ.typed w t = true → ∃ heap tag parts, w = .agg heap tag parts
+
 /-- The parameters and the setting of a symbolic code are read from the
 source and the operation table the rows run. `bound` is what the store's
 named constants hold at the start of an execution.
@@ -282,8 +288,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o
   carried : (∀ d ∈ src.decls, (writtenInvariants d).isSome = true) ∧
     ((∀ d ∈ src.decls, writtenInvariants d = some []) → ∀ t : σ.Ty, σ.carries t = [])
-  carriers : ∀ t : σ.Ty, σ.carries t ≠ [] → σ.referent t = none ∧
-    ∀ w, σ.typed w t = true → ∃ heap tag parts, w = .agg heap tag parts
+  carriers : StructCarriers σ
   headers : HeadersRead src prm sp
   locals : LocalsRead src prm sp
   separations : SeparationsRead src prm sp
