@@ -554,9 +554,45 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
     fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode hground env hrun,
     hcreate env, capturesKept_const hcap, hcells⟩
 
+omit [DecidableEq Ty] in
+/-- A table without frozen handle types cannot give a frozen root a type,
+even at a store between two accesses. -/
+theorem FrozenContentsFit.of_no_handles {env : Env} {m : Machine P}
+    (none_ : ∀ t, tc.frozenType t = none) : FrozenContentsFit c env tc prog nodeOf m := by
+  have fit : ∀ (rt : Root → Option Ty) (s : Store), FrozenFits tc rt s := by
+    intro rt s hs o T found
+    exfalso
+    refine RowEdit.reachTy_induction (fun _ _ => False) ?_ (fun _ _ h => h.elim) found
+    intro _ _ _ t _ _ _ object
+    rw [none_ t] at object
+    cases object
+  exact ⟨fun _ _ _ => fit _ _, fun _ _ _ _ _ _ _ => fit _ _⟩
+
+omit [DecidableEq Ty] in
+/-- A host termination leaves each strand and its store unchanged. No frame
+can run after it, so only the types of the stored frozen values are needed. -/
+theorem frozen_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
+    {leaf : α → Machine P → Bool} {n : Nat} {a : α} {env : Env} {m : Machine P}
+    (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
+    (hfree : ∀ x, node x = true → envFree c x = true)
+    (fit : ∀ x, node x = true → FrozenContentsFit c env tc prog nodeOf x)
+    (reach : Reaches c env (Machine.start c) m) : FrozenContentsFit c env tc prog nodeOf m := by
+  rcases reaches_empty hw hfree (reaches_unordered reach) with here | ⟨x, before, stop⟩
+  · exact fit m (walk_reaches hw here)
+  obtain ⟨ended, _, strands, store, _⟩ := terminate_shape stop
+  constructor
+  · intro s st h
+    unfold Machine.strand? at h
+    rw [strands] at h
+    rw [store]
+    exact (fit x (walk_reaches hw before)).1 s st h
+  · intro _ _ _ run
+    rw [run.2.1] at ended
+    cases ended
+
 /-- A walk of every interleaving that carries the creations of its path gives
 the facts of `MachineFacts` at every machine an execution reaches, where it
-checks at each machine the running frames and that the objects atomic
+checks at each machine the frozen contents, the running frames and that the objects atomic
 statements hold or have begun on live, and at each end that every begin on
 the path was at its object's creation type. -/
 theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → Machine P → Bool} {n : Nat}
@@ -568,6 +604,7 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
       envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
     (hlive : ∀ x, node x = true → statementObjectsLiveB x = true)
     (hok : ∀ a x, leaf a x = true → a.ok = true) {env : Env} {m : Machine P}
+    (fit : ∀ x, node x = true → FrozenContentsFit c env tc prog nodeOf x)
     (reach : Reaches c env (Machine.start c) m) : MachineFacts c env tc pr prog nodeOf m := by
   have hfree : ∀ x, node x = true → envFree c x = true := fun x h => (hnode x h).1
   have rows : ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), RunningFrame c env m s st f →
@@ -588,9 +625,10 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hall st mem)).1
   refine ⟨statementObjectsLive_of_walk hw hfree hlive env m reach,
     fun s st f fn j run point => (rows s st f fn j run point).1,
-    ⟨fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
+    ⟨⟨fun live st mem => (Bool.and_eq_true_iff.mp (states live st mem)).1,
       fun s st f fn j run point => (rows s st f fn j run point).2⟩,
-    fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt⟩, sorry⟩
+    fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt⟩⟩,
+    frozen_of_walk hw hfree fit reach⟩
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture
   exact capture
@@ -613,6 +651,7 @@ theorem runPremises_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     (hleaf : ∀ b x, leaf b x = true → racesE x.trace.toList = false)
     (hpr : ∀ fn j q, pr fn j q = false)
     (hconst : constantsHeld tc prog (Machine.start c).store = true)
+    (fit : ∀ env x, node x = true → FrozenContentsFit c env tc prog nodeOf x)
     (env : Env) (m : Machine P) (hr : Reaches c env (Machine.start c) m) :
     RunPremises c env tc pr prog nodeOf (fun _ _ => v) m := by
   have hfree : ∀ x, node x = true → envFree c x = true := fun x h => (hnode x h).1
@@ -629,7 +668,7 @@ theorem runPremises_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     have := racesE_of_races hn
     rw [hclean] at this
     cases this
-  refine ⟨hreal env, ?_, hr, ?_, ?_, hconst, fun _ start _ => machineFacts_of_walk hins hw hnode hlive hok start⟩
+  refine ⟨hreal env, ?_, hr, ?_, ?_, hconst, fun _ start _ => machineFacts_of_walk hins hw hnode hlive hok (fit env) start⟩
   · intro _ _ _ _ fn j _ _ _ _ q hq
     rw [hpr fn j q] at hq
     cases hq

@@ -151,10 +151,11 @@ theorem selects_typed {t : Ty} {v : Held} {ts : List Place} {z : Sel} {r : Root}
       obtain ⟨_, address, _⟩ := Option.bind_eq_some_iff.mp base
       exact rooted_type address
 
-/-- An argument is placed: a part of its type or a descriptor word. -/
-theorem arg_placed {x : String} {t : Ty} {z : Sel} (h : argPlaced tc s rt b x t z = true) :
+/-- Outside a frozen value an argument selects a part of its type or a descriptor word. -/
+theorem arg_placed {x : String} {t : Ty} {z : Sel} (outside : z.storage.root.isFrozen = false)
+    (h : argPlaced tc s rt b x t z = true) :
     RowEdit.selectionPlaced tc s rt t z = true := by
-  rcases Bool.or_eq_true_iff.mp h with typed | word
+  rcases (Bool.or_eq_true_iff.mp h).resolve_left (Bool.eq_false_iff.mp outside) with typed | word
   · exact placed_of_typed typed
   · exact (Bool.and_eq_true_iff.mp word).2
 
@@ -632,10 +633,13 @@ theorem Keeps.kept (reach : R.Reached m) (wf : rangesWellFormed u = true) (refs 
     obtain ⟨ts, targets⟩ := sel_targets sel
     have before := refs.back _ x' ts (Creation.argument_machine i) root targets
     have typed := typesAt i x t param x' z before sel
+    cases outside : z.storage.root.isFrozen with
+    | true => exact Bool.or_eq_true_iff.mpr (.inl outside)
+    | false =>
     have sels := sel_selects targets sel
     have named : Named R u g (selRoot z) := ⟨_, x', ts, before, targets, .inl sels,
       fn, j, b, a, point, body, state, .inr ⟨i, x, t, param, rfl⟩⟩
-    rw [arg_moved (types _ named (selects_typed targets sel (arg_placed typed) sels)) (same _ named)]
+    rw [arg_moved (types _ named (selects_typed targets sel (arg_placed outside typed) sels)) (same _ named)]
     exact typed
 
 /-- A frame keeps its shared targets where a plain value is put at a typed

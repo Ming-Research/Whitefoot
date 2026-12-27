@@ -106,6 +106,7 @@ theorem past {r : SRoot} {front rest : List (StepR Ty)} (nd : .deref ∉ rest)
     obtain ⟨x, hx⟩ := inner z hz
     exact (step_congr step fun q hq => by subst hq; rw [show q.root = .frozen x from hx]; exact frozen x).2
 
+omit [DecidableEq Ty] in
 /-- A path that holds with one place and no base selects that place. -/
 theorem one_of_path {p : RPlace Ty} {q : Place} (h : locHolds tc val s act (.path p) [q] none = true) :
     concretize tc val s act p = some (.one q) := by

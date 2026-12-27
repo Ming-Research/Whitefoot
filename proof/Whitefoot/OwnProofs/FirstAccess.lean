@@ -436,21 +436,6 @@ structure Named (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop where
 theorem Named.fit (n : Named c a p) (ready : placeReady c a p) (parts : namesPart p = false) : Fit c a p :=
   ⟨ready, parts, n.direct, n.root, n.syms⟩
 
-/-- A place a leaf may consume through no referent step takes no step into a
-frozen value [SHARE-1]. -/
-theorem consumed_outside (root : ∀ y, p.root ≠ .state y) (h : consumeRejection c p = none) :
-    .content ∉ p.steps := by
-  intro mem
-  have hit : p.steps.any StepR.isContent = true := List.any_eq_true.mpr ⟨_, mem, rfl⟩
-  unfold consumeRejection at h
-  split at h
-  · rename_i eq
-    exact root _ eq
-  · cases h
-  · split at h
-    · cases h
-    · simp [hit] at h
-
 theorem leaf_first {l : Leaf Ty} (used : Used c a l) (named : ∀ p sp, l = .use p sp → Named c a p)
     (h : (leafAccesses kw c a l).head? = some sa) : First c a sa := by
   cases l with
@@ -462,8 +447,8 @@ theorem leaf_first {l : Leaf Ty} (used : Used c a l) (named : ∀ p sp, l = .use
     cases sp with
     | bare => exact read_first fit ready.2 (n.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩) h
     | move =>
-      refine place_first fit ready.2 (by simp) (.inl ?_) (fun _ _ => consumed_outside (fun y hy => by
-        rcases n.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at hy <;> cases hy) (consumes rfl)) h
+      refine place_first fit ready.2 (by simp) (.inl ?_) (fun _ _ => (RowTail.consumed_owner (fun y hy => by
+        rcases n.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at hy <;> cases hy) (consumes rfl)).2) h
       rcases n.root with root | ⟨x, hx⟩
       · exact root
       · have := consumes rfl
@@ -1164,7 +1149,8 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
                 have start := start_root through start
                 rw [hx] at start
                 obtain rfl : Sel.one (Place.binding d.f.act x) = z := Option.some.inj start
-                have out := RowTail.fold_under (R := .binding d.f.act x) _ _ _ rfl direct
+                have out := RowTail.fold_under (R := .binding d.f.act x) p.steps
+                  (.one (Place.binding d.f.act x)) _ rfl direct
                   (stays direct fun rd => nonread (kind.trans rd)) walk
                 rw [RowTail.under_places out inside] at frozen
                 cases frozen

@@ -416,6 +416,7 @@ theorem RowRun.typesAfter_extend (d : RowRun C P Ty) (s : Store) (prior : List R
     d.typesAfter s prior (p.extend ss) = d.typesAfter s prior p :=
   RowEdit.writtenTy_extend _ _ _ _ _ _ _ _ _ nd nc
 
+omit [DecidableEq Ty] in
 /-- `RowRun.typesAfter_of` of the types themselves. -/
 theorem RowEdit.writtenTy_of {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
     {refs : List (String × Option Sel)} {prior : String → Option (List Place)} {p : RPlace Ty} {r : Root}

@@ -1631,9 +1631,8 @@ storage's element type through its slots; none where `v` has no such part.
 A storage's descriptor words have none, for a typed position must tell a part
 of a value, which a row may write, from a word of the same type, which it may
 only read [TYPE-2]: a reference to a word is typed as one (`wordTyped`). A
-primitive has no parts and a handle's are reached
-through its object, never by a place path [TYPE-12], so no step leaves a
-primitive or a handle type, as no physical route does (`RowEdit.route`). -/
+physical route stays within one root, so it ends at a primitive or a handle
+[TYPE-12]. A content step starts a new route at the object's root. -/
 def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
   | t, _, [] => some t
   | t, v, [i] =>
@@ -1671,13 +1670,19 @@ def Sparse.handlePaths : Nat → Sparse → List Path
   | i, .cell gap ps r => (Parts.handlePaths 0 ps).map ((i + gap) :: ·) ++ Sparse.handlePaths (i + gap + 1) r
 end
 
+/-- The type of the value a frozen handle of type `t` names [SHARE-1]. -/
+def TypeCells.frozenType (tc : TypeCells Ty) (t : Ty) : Option Ty :=
+  match tc.object t with
+  | some (.frozen, u) => if tc.handle t then some u else none
+  | _ => none
+
 /-- The object of each handle of a frozen object that a value of type `t` is or
 holds at a part of such a handle's type, with the type of the value it names
 [SHARE-1]. -/
 def frozenHandles (tc : TypeCells Ty) (t : Ty) (v : Owned) : List (ObjId × Ty) :=
   v.handlePaths.filterMap fun l =>
-    match v.at? l, (typeAtPath tc t v l).bind tc.object with
-    | some (.handle o), some (.frozen, u) => some (o, u)
+    match v.at? l, (typeAtPath tc t v l).bind tc.frozenType with
+    | some (.handle o), some u => some (o, u)
     | _, _ => none
 
 /-- The type of the value of frozen object `o`, found from the objects `hs`
@@ -1727,10 +1732,7 @@ def stepTy (tc : TypeCells Ty) (t : Ty) : StepR Ty → Option Ty
   | .segment _ _ => some t
   | .page _ _ => some t
   | .measure _ => some tc.word
-  | .content =>
-    match tc.object t with
-    | some (.frozen, u) => some u
-    | _ => none
+  | .content => tc.frozenType t
 
 /-- The type at the end of steps from a place of type `t`. -/
 def stepsTy (tc : TypeCells Ty) (t : Ty) (s : List (StepR Ty)) : Option Ty :=

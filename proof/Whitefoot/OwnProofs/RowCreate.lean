@@ -415,7 +415,7 @@ theorem argument_machine (i : Nat) : machineName (tempName "arg" i) = true :=
 
 omit [DecidableEq Ty] in
 theorem declared_name (hn : namesFormed prog = true) (hb : prog[fn]? = some b)
-    (hd : b.decl? name = some (ty, .own)) : machineName name = false := by
+    {mode : BindMode} (hd : b.decl? name = some (ty, mode)) : machineName name = false := by
   have hs := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b (List.mem_of_getElem? hb))).2
   obtain ⟨p, hp, _⟩ := Option.map_eq_some_iff.mp hd
   have hm : name ∈ (b.params ++ b.locals).map Prod.fst :=

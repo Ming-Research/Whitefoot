@@ -61,7 +61,7 @@ def readsFrozen : Script := ⟨[
 reference to a part of the frozen value. -/
 def readsThroughReference : Script := ⟨[
   [ fun a => .finish (.create .frozen Owned.handles (.agg false 0 (.full (u8 3) (.full (u8 7) .nil))) (v a "f") (0, 1)),
-    fun a => .read (v a "f") (handleOf fun o => .write (v a "r") (.ref ⟨.frozen o, [1]⟩) (.finish (.goto (0, 2)))),
+    fun a => .read (v a "f") (handleOf fun o => .write (v a "r") (.ref ⟨.frozen o, [1]⟩ [v a "f"]) (.finish (.goto (0, 2)))),
     fun a => .read (v a "r") fun r =>
       match r with
       | .ref p _ => .read p fun x => .write (v a "x") x (.finish (.goto (0, 3)))
@@ -96,5 +96,74 @@ def readsBinding : Script := ⟨[
 #guard [readsFrozen, readsThroughReference, readsNested, readsBinding].all fun c => exitOf (run c) == some 0
 #guard [readsFrozen, readsThroughReference, readsNested].all fun c => (contentAt c 8 (Machine.start c)).isSome
 #guard (contentAt readsBinding 8 (Machine.start readsBinding)).isNone
+
+/-! ## Two handles with one value
+
+Here `f.inner.child.inner` and `g.inner.child.inner` name one byte. A
+reference into it depends on the handle at its own binding. The handle in
+the link is itself in a frozen value and needs no second selector. -/
+
+private def cells : TypeCells String :=
+  { OwnFixture.cells with
+    handle := fun t => t == "Frozen<Link>" || t == "Frozen<u8>" || t == "Shared<u8>"
+    object := fun t => match t with
+      | "Frozen<Link>" => some (.frozen, "Link")
+      | "Frozen<u8>" => some (.frozen, "u8")
+      | "Shared<u8>" => some (.shared, "u8")
+      | _ => none
+    fields := fun t => if t == "Link" then ["Frozen<u8>"] else [] }
+
+private def ctx : Ctx String :=
+  { tc := cells, node := 0, pr := fun _ _ => false
+    body := { locals := [("f", "Frozen<Link>", .own), ("g", "Frozen<Link>", .own), ("r", "u8", .ref)] } }
+
+private def act : ActId := ([], 0)
+private def link : ObjId := ([], 1)
+private def child : ObjId := ([], 2)
+private def other : ObjId := ([], 3)
+private def byte (o : ObjId) : Place := ⟨.frozen o, []⟩
+private def store : Store :=
+  { acts := [act]
+    roots := [(.binding act "f", .owned (.handle link)), (.binding act "g", .owned (.handle link)),
+      (.frozen link, .owned (.agg false 0 (.full (.handle child) .nil))),
+      (.frozen child, .owned (u8 7)), (.frozen other, .owned (u8 7))] }
+
+private def declared : Root → Option String
+  | .binding _ "f" | .binding _ "g" => some "Frozen<Link>"
+  | _ => none
+
+private def via (x : String) : RPlace String := ⟨.binding x, [.content, .field 0, .content]⟩
+private def cursor : Loc String := .cover (wholeOf "f") (0, "r") [] { content := true }
+
+#guard judge cells (fun _ => false) (via "f") (via "g") == .disjoint
+#guard [via "f", via "g"].all fun p =>
+  (concretize cells Sym.own store act p).any fun z => z.places == [byte child]
+#guard (byte child).overlaps (byte child)
+#guard Query.holds cells Sym.own store act (.apart (via "f") (via "g"))
+#guard !(Query.holds cells Sym.own store act (.apart (wholeOf "f") (wholeOf "f")))
+
+#guard formedSelectors cells ctx.body Sym.own store act (via "f") == [Place.binding act "f"]
+#guard sourceTyped ctx Sym.own store store declared act [] (fun _ => none) (via "f") "u8"
+#guard !(sourceTyped ctx Sym.own store store declared act [] (fun _ => none) (via "f") "u64")
+#guard (stepTy cells "Shared<u8>" .content).isNone && (stepTy cells "Link" .content).isNone
+#guard (RowEdit.reachTy cells store declared [] (.frozen child)).isNone
+
+private def readAt (l : Loc String) (o : ObjId) : Bool :=
+  let a : Access := { kind := .read, place := byte o }
+  let sa : SAccess String := ⟨.read, [l], false, some (via "f"), none⟩
+  accessMatches cells Sym.own store store act [] a sa &&
+    accessesHeld ctx Sym.own store (fun _ => some store) (fun _ => declared) act
+      [.access a (store.get? a.place)] [sa]
+
+-- Equal bytes in a different object cannot witness the read, even under a cover.
+#guard [Loc.path (via "f"), cursor].all fun l => readAt l child && !readAt l other
+#guard [Loc.path (via "f"), cursor].all fun l =>
+  let r : Holder String := { name := "r", targets := [l] }
+  r.endedBy ctx (.write (bindingLoc "f")) && r.endedBy ctx (.consume (bindingLoc "f")) &&
+    !r.endedBy ctx (.write (bindingLoc "g"))
+
+#guard (consumeRejection ctx (via "f")).map (·.rule) == some "SHARE-1"
+#guard writesFrozen [] {} (.assign (via "f") (.leaf (.lit (u8 0))))
+#guard !(writesFrozen [] {} (.read (via "f")))
 
 end Probe.FrozenContents

@@ -59,8 +59,8 @@ theorem projection_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {
         (show u.root? b.root = s.root? b.root by rw [hb]; exact root)).trans value⟩
   · have atX : (RowTail.anchor x).root = R := RowTail.under_anchor hx
     have side : x.storage.root = R := by cases x <;> exact atX
-    rw [RowTail.parentFits_congr (by rw [atX]; exact root), RowEdit.parentFits_root (by rw [side]; exact types)]
-    exact h.fits
+    exact (RowTail.parentFits_congr (z := x) (s := u) (u := s) (by rw [atX]; exact root)).trans
+      ((RowEdit.parentFits_root (z := x) (rt' := rt') (rt := rt) (by rw [side]; exact types)).trans h.fits)
 
 theorem walk_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {x y : Sel} {ss : List (StepR Ty)}
     (h : CallReplay.Walk tc val s rt x ss y) (stays : .content ∉ ss) :
@@ -100,7 +100,7 @@ theorem word_base {w : Nat} (fresh : RowEdit.fresh c val entry s rt act refs (b.
         split at last
         · simp only [Option.some.injEq] at last
           subst last
-          exact .inr ⟨by rw [List.mem_singleton.mp mem]; exact measure_length parent, q, es, hz, by rw [List.mem_singleton.mp mem]⟩
+          exact .inr ⟨by rw [List.mem_singleton.mp mem]; exact measure_length parent, q, es, hz, by rw [List.mem_singleton.mp mem]; rfl⟩
         · cases last
     · cases last
   · cases last

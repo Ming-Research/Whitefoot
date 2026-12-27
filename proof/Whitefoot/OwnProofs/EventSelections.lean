@@ -439,7 +439,7 @@ theorem access_chosen (I : Inside d pre post e) {G : TargetMap}
     obtain ⟨T, top⟩ := (RowShape.edit_placed (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2 nm ty).rooted
     have types := types_since (d := d) (gone := []) (by simp) fun R _ => same R
     exact ⟨x, (reaches_of_fresh I same named.root valid fresh).chosen entry valid within
-      (Option.isSome_iff_exists.mpr ⟨T, by rw [← types, ← RowEdit.writtenTy_of nf]; exact top⟩), within⟩
+      (Option.isSome_iff_exists.mpr ⟨T, by rw [RowEdit.writtenTy_of nf] at top; rwa [← types]⟩), within⟩
   · cases held
 
 /-- An access at a place itself is in a frozen value as what the place starts

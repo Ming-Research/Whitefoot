@@ -139,8 +139,7 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
       (fun _ => content_good (law d) d.contents ⟨_, rfl⟩) _ no
       (fun z hz over => start.2 z hz over (typed address)) first rooted
     have walk := (walk q (List.mem_singleton_self q)).resolve_right (by
-      rw [typed (RowEdit.storage_facts base).1]
-      simp)
+      exact Bool.eq_false_iff.mp (typed (RowEdit.storage_facts base).1))
     have origin : OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) b acc.place.root := by
       obtain ⟨y, hy, over⟩ := fresh_reach _ z direct first q (Sel.places_reach (List.mem_singleton_self q))
         (by rw [← (ov_covers_iff.mp above).1]; exact nf)

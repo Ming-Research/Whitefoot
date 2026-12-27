@@ -551,7 +551,7 @@ theorem walk_way (law : LawfulCells tc) {W : Place} {gone : List Place} (beside 
     ∀ d ∈ z.places, (d.covers W = true → Way tc s rt gone W d) ∨ RowEdit.lengthPlace tc s rt d = true := by
   refine FormedFit.steps (G := fun d => d.covers W = true → Way tc s rt gone W d)
     (fun {q a z} parent bound shape sel no way d hd above =>
-      way_step law beside (fun o over => content o (by rw [← (ov_covers_iff.mp over).1]; exact rooted)) parent bound
+      way_step law beside (fun o over => content o (by rw [(ov_covers_iff.mp over).1] at rooted; exact rooted)) parent bound
         shape sel no hd above way) ss z0 h no ?_
   intro d hd
   refine .inl fun above => ?_

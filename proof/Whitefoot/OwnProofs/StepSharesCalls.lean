@@ -171,7 +171,9 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
           have now : argPlaced R.tc (commit m1 e).store (R.rootTy st.frames (commit m1 e).store) cb x t z = true := by
             rw [types]
             exact (arg_moved rfl (unread _ free)).trans typed
-          exact (arg_moved (tall _ (selects_typed targets sel (arg_placed now) selects)) rfl).trans now) (by
+          cases side : z.storage.root.isFrozen with
+          | true => exact Bool.or_eq_true_iff.mpr (.inl side)
+          | false => exact (arg_moved (tall _ (selects_typed targets sel (arg_placed side now) selects)) rfl).trans now) (by
         rw [stored, calleeAct]
         have free : ∀ x v, (Root.binding A x, v) ∉ store.roots := by
           intro x v old

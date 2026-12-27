@@ -769,6 +769,7 @@ theorem crossed_first {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId} 
     rw [List.getElem?_take_of_lt gt]
     exact here
 
+omit [DecidableEq Ty] in
 /-- The handle a place crosses in one store, it crosses in another where the
 place starts the same and each place the first store leads it to by a prefix of
 its steps the other leads it to. -/
@@ -1062,6 +1063,17 @@ theorem consume_none {c : Ctx Ty} {p : RPlace Ty} (h : consumeRejection c p = no
     | refParam x => rw [hr] at h; simp at h
     | constant x => rw [hr] at h; simp at h
 
+/-- A consumption outside an opened state takes from an owned binding
+without entering a frozen value [OWN-15, SHARE-1]. -/
+theorem consumed_owner {c : Ctx Ty} {p : RPlace Ty} (root : ∀ z, p.root ≠ .state z)
+    (ok : consumeRejection c p = none) : (∃ y, ownRoot c p = some y) ∧ .content ∉ p.steps := by
+  obtain ⟨y, owner⟩ := (consume_none ok).resolve_right fun ⟨z, hz⟩ => root z hz
+  refine ⟨⟨y, owner⟩, fun mem => ?_⟩
+  have hit : p.steps.any StepR.isContent = true := List.any_eq_true.mpr ⟨_, mem, rfl⟩
+  unfold consumeRejection at ok
+  rw [owner] at ok
+  cases hs : p.steps.any StepR.isSlot <;> simp [hs, hit] at ok
+
 /-- A formation the analysis accepts reads through a valid holder. -/
 theorem formation_holder {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
     (h : formationRejection c st p = none) :
@@ -1262,7 +1274,7 @@ theorem args_clean (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} 
 theorem moved_owner (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : Option String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) {p : RPlace Ty}
-    (mem : Arg.own (.use p .move) ∈ args) : ∃ y, ownRoot d.context p = some y := by
+    (mem : Arg.own (.use p .move) ∈ args) : (∃ y, ownRoot d.context p = some y) ∧ .content ∉ p.steps := by
   have clean := args_clean d hsplit
   have callMem : Ev.call fn args writes dest true ∈ d.node.evs := by
     rw [hsplit]
@@ -1271,9 +1283,7 @@ theorem moved_owner (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
   obtain ⟨xs, ys, hxs⟩ := List.append_of_mem mem
   rw [hxs] at clean
   obtain ⟨_, _, _, leaf⟩ := argsFrom_split d.context xs _ ys _ [] clean
-  rcases consume_none (useLeaf_move_clean leaf) with owner | ⟨z, hz⟩
-  · exact owner
-  · exact absurd hz (place_not_state d.toRowRun callMem places z)
+  exact consumed_owner (place_not_state d.toRowRun callMem places) (useLeaf_move_clean leaf)
 
 /-- The holder of a self-call's reference argument is valid at the event's input. -/
 theorem holder_valid (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
@@ -1342,14 +1352,14 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
           · exact .inl (kind.trans (RowEditEvents.allRead_resolveAccesses _ _ _ _ hin))
           · right
             obtain ⟨sel, resolved, placed, _⟩ := operand q (by rw [hsa])
-            obtain ⟨y, owner⟩ := moved_owner d hsplit hargs
+            obtain ⟨⟨y, owner⟩, nc⟩ := moved_owner d hsplit hargs
             obtain ⟨_, own, nd⟩ := ownRoot_some owner
             obtain ⟨written, start⟩ := own_start owner
               (formationStore d.m.store x.before d.f.act q.root) d.f.act (boundSoFar d.f.act x.prior)
             have walk := (resolve_split _ d.context _ _ _ q).symm.trans resolved
             rw [written, start] at walk
             have inside := fold_under (R := .binding d.f.act y) q.steps (.one (Place.binding d.f.act y)) sel
-              rfl nd sorry walk
+              rfl nd nc walk
             exact ⟨y, .inl (RowEditEvents.isOwn_decl own), under_places inside placed⟩
   · obtain ⟨j, _, hj⟩ := List.mem_map.mp tmp
     rw [← hj] at locs
@@ -1774,7 +1784,6 @@ theorem rowTailSelections : RowTailSelections := by
       · refine List.mem_append_left _ ?_
         suffices same : pathSelectors source d.f.act (fun _ => none) p = pathSelectors s d.f.act (fun _ => none) p from
           same ▸ own
-        clear * - nd A1
         rcases p with ⟨root, steps⟩
         cases root with
         | binding r =>

@@ -2482,7 +2482,7 @@ private theorem CheckedCall.argumentPlaced {G : TargetMap}
   have atNow : argPlaced d.R.tc now (d.R.rootTy d.st.frames now) cb name t z = true := by
     refine Bool.or_eq_true_iff.mpr (.inr ?_)
     cases written : cb.writesParam name with
-    | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp [written], placed⟩))
+    | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp, placed⟩))
     | true =>
       refine Bool.or_eq_true_iff.mpr (.inl ?_)
       cases z with
@@ -3766,7 +3766,7 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
           (full.follow law addrE over addrZ (slotsReady_parent (wordPath_ne path) present)).1.fits
       · subst same
         rcases Bool.or_eq_true_iff.mp typedE with typed | isWord
-        · have addrE := CallFill.address_of_typed ncq (RowEdit.address_some rfl addrZ) typed
+        · have addrE := CallFill.address_of_typed ncq (RowEdit.address_some (q := z) rfl addrZ) typed
           rw [RowEdit.wordPos_untyped word] at addrE
           cases addrE
         · rw [wordTyped_ty isWord] at fitE

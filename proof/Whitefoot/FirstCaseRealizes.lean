@@ -128,7 +128,8 @@ theorem firstCase_premises (env : Env) (m : Machine SourcePt)
       (fun _ _ => firstCaseValues) m :=
   runPremises_of_walk firstCase_realizes firstCaseIns_eq firstCase_typedWalk firstCaseNode_realized
     firstCaseNode_live (fun _ _ h => (Bool.and_eq_true_iff.mp h).1)
-    (fun _ _ h => by simpa using (Bool.and_eq_true_iff.mp h).2) (fun _ _ _ => rfl) firstCase_consts env m hr
+    (fun _ _ h => by simpa using (Bool.and_eq_true_iff.mp h).2) (fun _ _ _ => rfl) firstCase_consts
+    (fun _ _ _ => FrozenContentsFit.of_no_handles fun _ => rfl) env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstCaseRun (env : Env) : Realized SourceCodeK SourcePt String :=

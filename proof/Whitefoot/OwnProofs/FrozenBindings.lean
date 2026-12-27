@@ -295,7 +295,7 @@ omit [DecidableEq Ty] in
 theorem content_selects {tc : TypeCells Ty} {t : Ty} (handle : tc.handle t = true)
     (enters : (stepTy tc t (.content : StepR Ty)).isSome = true) : tc.selects t = true := by
   unfold TypeCells.selects
-  simp only [stepTy] at enters
+  simp only [stepTy, TypeCells.frozenType] at enters
   split at enters
   · rename_i eq
     simp [handle, eq]

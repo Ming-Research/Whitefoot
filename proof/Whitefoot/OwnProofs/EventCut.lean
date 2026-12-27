@@ -825,13 +825,13 @@ theorem frozen_kept (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.poi
     exact RowEdit.frozen_root ((RowEdit.prefix_frozen d.path).trans (RowEdit.prefix_frozen path₁).symm) o
   have held : ∀ p : Place, p.root = q.root → d.store.holds p = s₁.holds p := fun p hp => by
     unfold Store.holds
-    rw [RowTail.get_congr (q := p) (by rw [hp]; exact same)]
+    rw [RowTail.get_congr (s := d.store) (u := s₁) (p := p) (by rw [hp]; exact same)]
   refine ⟨?_, (held q rfl).trans full⟩
   have exists_ : d.store.rootExists q.root = s₁.rootExists q.root := by rw [root]; rfl
   have get : ∀ p : Place, p.root = q.root → d.store.get? p = s₁.get? p := fun p hp =>
     RowTail.get_congr (by rw [hp]; exact same)
   rw [← there]
-  simp only [Store.placeExists, exists_, Store.holds, get _ rfl, fun n => get ⟨q.root, q.path.take n⟩ rfl,
+  simp only [Store.placeExists, exists_, Store.holds, fun n => get ⟨q.root, q.path.take n⟩ rfl,
     get ⟨q.root, q.path.dropLast⟩ rfl]
 
 /-- Inside an event, the place of a byte of a map's key is there, for an access
@@ -954,7 +954,7 @@ theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
   · exact ⟨there x, held x (RowTail.holder_some through).1 (O.restricts.valid x (ready.1 x through))⟩
   · rcases locs.resolve_left (Bool.eq_false_iff.mp nl) with inside | ⟨l, placed, write, under, stores⟩
     · refine .inl fun ⟨T, ty⟩ => ?_
-      rw [← (ov_covers_iff.mp above).1, Realized.unfrozen_of_type ty] at inside
+      rw [(ov_covers_iff.mp above).1, Realized.unfrozen_of_type ty] at inside
       cases inside
     obtain ⟨g, mem, valid, name, w, root, sel, _⟩ := holder_at path₁ B (refs x (RowTail.holder_some through).1)
       (O.restricts.valid x (ready.1 x through)) hz

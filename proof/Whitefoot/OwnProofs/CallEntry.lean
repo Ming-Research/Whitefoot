@@ -2105,7 +2105,6 @@ private theorem ArgumentPoint.propagate {target : Sel}
   rw [show p.take p.steps.length = p by simp [RPlace.take]]
   exact finish
 
-omit [DecidableEq Ty] in
 /-- What a written path selects shares its base. -/
 private theorem ArgumentPoint.sibs {u : Ty} (h : ArgumentPoint c val store act p u sel)
     (wf : rangesWellFormed store = true) : SibsO (some sel) := by
@@ -2835,7 +2834,7 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
       ArgumentWalk d.context val s d.f.act p v ∧ CallReplay.LengthsHeld d.R.tc val s rt d.f.act p ∧
       RowEdit.fresh d.context val s s rt d.f.act [] p = some z ∧
       ∀ k ∈ v.selectors, k ∈ formedSelectors d.R.tc d.b val s d.f.act p := by
-  have nd := RowBinding.fresh_suffix fresh
+  have suffix := RowBinding.fresh_suffix fresh
   obtain ⟨y, held, _⟩ := arg.walk.concrete
   have last := arg.formed.trans held
   have result : z = y ∧ resolveFormation d.context val s d.f.act [] p = some y ∧
@@ -2878,7 +2877,7 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
         show k ∈ ((s.root? (.binding d.f.act g.name)).map Held.selectors).getD []
         rw [before]
         exact own
-  · exact List.mem_append_right _ (RowTail.crossed_back nd atCall atCut
+  · exact List.mem_append_right _ (RowTail.crossed_back suffix atCall atCut
       (fun front rest q cut => back front (.content :: rest) q cut) crossed)
 
 private theorem no_referent {xs : List (StepR Ty)} (hn : (!xs.contains .deref) = true) :
@@ -3398,6 +3397,7 @@ theorem ArgumentOrigin.ready {p : RPlace Ty} (origin : ArgumentOrigin c.body sa 
       simp [holderOf, Body.isRef, hd]
     simp [writtenSteps, hh, nd, found, hv]
 
+omit [DecidableEq Ty] in
 /-- An argument starts outside every frozen value, or at what a valid reference
 holds. -/
 theorem ArgumentOrigin.starts {p : RPlace Ty} (origin : ArgumentOrigin c.body sa p) {st : Store} {act : ActId}

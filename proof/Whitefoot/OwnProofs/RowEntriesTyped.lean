@@ -275,7 +275,7 @@ theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b 
         exact List.all_eq_true.mpr fun q hq =>
           RowEdit.typedAt_frozen closed ((ov_place_frozen sibs (sel := .elems base es) hq).trans side)
   | false =>
-  have placed := (Bool.or_eq_true_iff.mp placed).resolve_left (by rw [side]; exact Bool.false_ne_true)
+  have placed := (Bool.or_eq_true_iff.mp placed).resolve_left (Bool.eq_false_iff.mp side)
   cases v with
   | owned o => simp [Held.sel?] at held
   | ref q =>

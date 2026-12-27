@@ -277,7 +277,7 @@ theorem RowDone.tailArgumentPlaced (d : RowDone C P Ty) {pre post : List (Ev Ty)
   have placed := placed.resolve_left (by rw [side]; exact Bool.false_ne_true)
   refine Bool.or_eq_true_iff.mpr (.inr ?_)
   cases written : d.b.writesParam x with
-  | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp [written], placed⟩))
+  | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp, placed⟩))
   | true =>
     refine Bool.or_eq_true_iff.mpr (.inl ?_)
     cases sel with

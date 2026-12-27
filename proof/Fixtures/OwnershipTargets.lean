@@ -2319,7 +2319,7 @@ private def successiveBindings : Option (List Bool) := do
     return held.selects sel && root == .binding f.act "r" && targets == sel.places &&
       support == ⟨sel.base?, []⟩ &&
       (after.root? root).any (·.selects sel) &&
-      check pre.refs p t && check (boundSoFar f.act x.prior) p t &&
+      check pre.refs pre.selectors p t && check (boundSoFar f.act x.prior) (boundSelectors f.act x.prior) p t &&
       (resolveFormation c Sym.own x.before f.act (boundSoFar f.act x.prior) p).any held.selects
 
 #eval expectEq "successive bindings agree at formation, in the write record and at the next boundary"
@@ -2621,8 +2621,8 @@ private def pairFormation (L : Lowered) : Option (List Bool) := do
   let captured := captureSelection c Sym.own f.act pre (some now) binding "r"
   let source := resolveFormation c Sym.own now f.act (boundSoFar f.act atBind.prior) p
   let check := sourceTyped c Sym.own m.store now (frameTypes L st.frames now) f.act
-  guard (check pre.refs p "u64" == typed now &&
-    check (boundSoFar f.act atBind.prior) p "u64" == typed now)
+  guard (check pre.refs pre.selectors p "u64" == typed now &&
+    check (boundSoFar f.act atBind.prior) (boundSelectors f.act atBind.prior) p "u64" == typed now)
   return [captured.any (fun (_, sel, _) => (Held.ref field).selects sel),
     source.any (fun sel => (Held.ref field).selects sel),
     targetsShared cells Sym.own atBind.after (frameTypes L st.frames atBind.after) c.body f.act G out,

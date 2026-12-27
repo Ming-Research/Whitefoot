@@ -381,7 +381,6 @@ theorem contents {row : Row P} {s : Store} {es : List RowEvent}
   rw [Nat.add_zero, more, there] at here
   simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at here
   have same := congrArg (fun l => (RowEvent.accesses l).length) here.2.1
-  dsimp only at same
   omega
 
 /-- The row that makes the accesses made at the boundary and ends there. -/

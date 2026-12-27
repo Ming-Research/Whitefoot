@@ -74,7 +74,7 @@ theorem holder_good (closed : RowEdit.ClosedTypes rt) (agree : frameAgrees tc va
     ∃ v sel, s.root? (.binding act z.name) = some v ∧ v.sel? = some sel ∧ v.targets = some sel.places ∧
       ∀ d ∈ sel.places, s.placeExists d = true ∧ s.holds d = true ∧ Sound tc s rt [] d := by
   obtain ⟨v, ts, root, targets, _, exist, _, fits⟩ := holder_of_frameAgrees agree mem valid
-  rcases (SharesKept.holder_of_frame shared mem valid).1 with
+  rcases RowShares.witness_of_shared shared.1 mem valid with
     ⟨held, known, inside, ref⟩ | ⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩
   · obtain rfl : held = v := Option.some.inj (known.symm.trans root)
     obtain ⟨t, decl⟩ := RowTail.isRef_decl ref

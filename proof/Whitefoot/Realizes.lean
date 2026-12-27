@@ -2504,8 +2504,8 @@ def addressTy (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Pla
 /-- The object of the handle of a frozen object at place `q`, with the type its
 type names for the value. -/
 def handleHead (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Option (ObjId × Ty) :=
-  match s.get? q, (addressTy tc s rt q).bind tc.object with
-  | some (.owned (.handle x)), some (.frozen, u) => some (x, u)
+  match s.get? q, (addressTy tc s rt q).bind tc.frozenType with
+  | some (.owned (.handle x)), some u => some (x, u)
   | _, _ => none
 
 /-- The types of roots `rt` gives, and those of the frozen values reached from
@@ -2518,6 +2518,54 @@ frozen values, which no access of a row changes. -/
 def reachTy (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (hs : List Place) : Root → Option Ty
   | .frozen o => contentTy tc s (s.frozenRoots.length + 1) (hs.filterMap (handleHead tc s rt)) o
   | r => rt r
+
+omit [DecidableEq Ty] in
+/-- A frozen root's type has every property of the recorded handles' object
+types that following a handle in a frozen value preserves. The property can
+relate both the object and its type to a creation on the execution's path. -/
+theorem reachTy_induction {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {hs : List Place} {o : ObjId} {T : Ty} (A : ObjId → Ty → Prop)
+    (first : ∀ q ∈ hs, ∀ x t u, s.get? q = some (.owned (.handle x)) →
+      addressTy tc s rt q = some t → tc.frozenType t = some u → A x u)
+    (next : ∀ x t, A x t → ∀ v, s.root? (.frozen x) = some (.owned v) →
+      ∀ l y e u, v.at? l = some (.handle y) → typeAtPath tc t v l = some e →
+        tc.frozenType e = some u → A y u)
+    (found : reachTy tc s rt hs (.frozen o) = some T) : A o T := by
+  have follow : ∀ (n : Nat) (xs : List (ObjId × Ty)), (∀ p ∈ xs, A p.1 p.2) → contentTy tc s n xs o = some T → A o T := by
+    intro n
+    induction n with
+    | zero => intro _ _ eq; cases eq
+    | succ n ih =>
+      intro xs valid eq
+      rw [contentTy] at eq
+      obtain ⟨left, ⟨x, t⟩, right, parts, hit, _⟩ := List.findSome?_eq_some_iff.mp eq
+      have start : A x t := valid (x, t) (by rw [parts]; simp)
+      dsimp only at hit
+      split at hit
+      · rename_i same
+        obtain rfl := eq_of_beq same
+        obtain rfl := Option.some.inj hit
+        exact start
+      split at hit
+      · rename_i v root
+        refine ih _ (fun p hp => ?_) hit
+        obtain ⟨l, _, entry⟩ := List.mem_filterMap.mp hp
+        split at entry
+        · rename_i y u get typed
+          obtain rfl := Option.some.inj entry
+          obtain ⟨e, loc, object⟩ := Option.bind_eq_some_iff.mp typed
+          exact next x t start v root l y e u get loc object
+        · cases entry
+      · cases hit
+  refine follow (s.frozenRoots.length + 1) (hs.filterMap (handleHead tc s rt)) (fun p hp => ?_) found
+  obtain ⟨q, hq, entry⟩ := List.mem_filterMap.mp hp
+  unfold handleHead at entry
+  split at entry
+  · rename_i x u get typed
+    obtain rfl := Option.some.inj entry
+    obtain ⟨t, loc, object⟩ := Option.bind_eq_some_iff.mp typed
+    exact first q hq x t u get loc object
+  · cases entry
 
 /-- The types of roots a written place is judged at (`reachTy`): the declared
 ones, and those of the frozen values reached from the key sets and handles of

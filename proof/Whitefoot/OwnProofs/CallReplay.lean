@@ -448,7 +448,7 @@ theorem parentFits_before [DecidableEq Ty] (put : s.put d none = some u)
     cases a with
     | measure i => exact length_before put h
     | content | deref => cases h
-    | _ => exact slotBase_before (x := .elems b es) put h
+    | _ => simp only [RowEdit.parentFits] at h ⊢; exact slotBase_before put h
   | one q =>
     cases a with
     | deref => cases h
@@ -480,7 +480,7 @@ theorem parentFits_before [DecidableEq Ty] (put : s.put d none = some u)
       · rename_i o get
         rw [handle_kept put get, get]
       · cases value
-    | _ => exact slotBase_before (x := .one q) put h
+    | _ => simp only [RowEdit.parentFits] at h ⊢; exact slotBase_before put h
 
 theorem Projection.before [DecidableEq Ty] (law : LawfulCells tc) (take : Clear tc rt s u d)
     (h : Projection tc val u rt x a y) : Projection tc val s rt x a y := by
