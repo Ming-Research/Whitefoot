@@ -844,6 +844,48 @@ fn emitted_program(
     (module.into_string(), ledger)
 }
 
+/// [MOD-8, OP-4, PAR-2] Only the constant changes. With stride two the
+/// offsets are distinct and at most 126. Zero aliases every write and
+/// three puts the last write at 189, beyond the 128 elements.
+#[test]
+fn a_stride_edit_revokes_permission_then_invalidates_the_bound() {
+    let source = |stride| {
+        let body = AFFINE_INDEX_MAP.replace("step * 2_u64", "step * stride");
+        format!("const stride: u64 = {stride}_u64;\n\n{body}")
+    };
+    let directory = CacheDirectory::new("stride-edits");
+    let cache = directory.open();
+    let split = |stride| {
+        let (module, _) = emitted_program("stride", "stride.wf", &source(stride), OverlapLowering::On, Some(&cache));
+        module.contains("@wf__par_split_")
+    };
+    assert!(split(2));
+    assert!(!split(0));
+    let invalid = source(3);
+    let inputs = [SourceInput::new("stride.wf", invalid.as_bytes())];
+    let error = driver::check_with_cache(&inputs, CompilerLimits::default(), &cache)
+        .expect_err("the last write is out of bounds");
+    assert_eq!(error.rule_id(), Some("OP-4"), "{error}");
+    let (used, _) = cache.receipt_counts();
+    assert!(split(2));
+    assert!(cache.receipt_counts().0 > used);
+}
+
+/// [REL-5, MOD-8] A cached proof cannot supply the omitted variant test.
+#[test]
+fn dropping_a_truth_variant_invalidates_an_admitted_contract() {
+    let directory = CacheDirectory::new("truth-edit");
+    let cache = directory.open();
+    let check = |suffix: &str| {
+        let source = format!("fn admit(flag: Bool) -> result: unit pure contract {{\n  requires flag{suffix};\n}} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");
+        driver::check_with_cache(&[SourceInput::new("flag.wf", source.as_bytes())], CompilerLimits::default(), &cache)
+    };
+    check(" is True").expect("the variant test is a relation");
+    let error = check("").expect_err("a bare truth value is not a relation");
+    assert_eq!(error.rule_id(), Some("REL-5"), "{error}");
+    check(" is True").expect("restoring the test restores the contract");
+}
+
 /// [MOD-8, PAR-1, PAR-2] an analysis and its key do not depend on the
 /// overlap lowering, so receipts a compile without overlap recorded serve a
 /// compile with it: the overlap compile analyzes nothing afresh and emits
