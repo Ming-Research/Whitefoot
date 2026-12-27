@@ -25,7 +25,7 @@ def packing {σ : StateSetting} (fn : SourceFn) (name : String) (parts : List (L
 section Edges
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
-  {name : String} {pos : SPos} {caller : Option ActId} {s : Tree} {es : List Tree} {rd : ActReads σ} {fuel : Nat}
+  {name : String} {pos : SPos} {caller : Option SiteCaller} {s : Tree} {es : List Tree} {rd : ActReads σ} {fuel : Nat}
 
 theorem several_edges (kind : s.prod = "return_stmt") (listed : s.kids.filter (·.prod == "expr") = es)
     (several : ∀ e, es ≠ [e]) {parts : List (List (Act σ) × String)}

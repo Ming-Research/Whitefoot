@@ -70,7 +70,7 @@ theorem no_tail {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ
 section Edges
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
-  {name : String} {pos : SPos} {caller : Option ActId} {s e : Tree} {rd : ActReads σ} {fuel : Nat}
+  {name : String} {pos : SPos} {caller : Option SiteCaller} {s e : Tree} {rd : ActReads σ} {fuel : Nat}
 
 theorem one_edges (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
     (declared : declaredCall? prm sp src e = none) (object : objectOf prm src e = none)

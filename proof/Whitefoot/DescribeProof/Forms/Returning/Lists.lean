@@ -58,7 +58,7 @@ theorem listed_off {σ : StateSetting} {st : State σ} {acts : List (Act σ)} (r
 section Edges
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
-  {name : String} {pos : SPos} {caller : Option ActId} {s : Tree} {es : List Tree} {rd : ActReads σ} {fuel : Nat}
+  {name : String} {pos : SPos} {caller : Option SiteCaller} {s : Tree} {es : List Tree} {rd : ActReads σ} {fuel : Nat}
 
 /-- The act that makes one value of those the slots hold. -/
 def listing (prm : RowParams) (src : Source) (fn : SourceFn) (pos : SPos) (ty : σ.Ty) : Act σ :=

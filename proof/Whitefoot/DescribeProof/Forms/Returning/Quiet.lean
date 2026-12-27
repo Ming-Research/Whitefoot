@@ -104,7 +104,7 @@ theorem later_quiet {p q : Nat} (stands : stmtAt fn.body pos = some s0) (kind : 
 
 /-- The one edge to another point of the same statement, on which no root
 leaves. -/
-theorem mkEdge_here {σ : StateSetting} {name : String} {caller : Option ActId} {p q k : Nat} {acts : List (Act σ)}
+theorem mkEdge_here {σ : StateSetting} {name : String} {caller : Option SiteCaller} {p q k : Nat} {acts : List (Act σ)}
     {owns : List (String × String)} (stands : stmtAt fn.body pos = some s0)
     (quiet : leavingRootsBy posInfo fn pos p pos q [] = []) :
     mkEdge fn ⟨name, pos, p, caller⟩ [] k (some ((pos, q), [])) acts none owns =
@@ -119,7 +119,7 @@ end Scopes
 section Edges
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
-  {name : String} {pos : SPos} {caller : Option ActId} {s : Tree} {rd : ActReads σ} {fuel : Nat}
+  {name : String} {pos : SPos} {caller : Option SiteCaller} {s : Tree} {rd : ActReads σ} {fuel : Nat}
 
 theorem past_edges (kind : (testKind? s).getD s.prod = "return_stmt" ∨ (testKind? s).getD s.prod = "let_stmt") :
     stmtEdges prm sp src fn ⟨name, pos, 13, caller⟩ s rd fuel =
@@ -159,7 +159,7 @@ section Rows
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
-  {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {pos : SPos} {caller : Option ActId}
+  {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {pos : SPos} {caller : Option SiteCaller}
   {acc : List RowEvent}
 
 /-- Past the completion of the block it leaves, a return or a propagated

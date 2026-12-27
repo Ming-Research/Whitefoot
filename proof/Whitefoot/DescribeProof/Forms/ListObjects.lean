@@ -155,7 +155,7 @@ theorem object_finished {w : Witness R} {permits : HostPermits} {env : Env}
     obtain ⟨tail, mem⟩ := onEdge
     have formed := here.formed _ mem
     rw [actsFormed_append, Bool.and_eq_true, actsFormed_append, Bool.and_eq_true] at formed
-    have own : (Act.own x ty).formedIn (st0.applyAll acts) = true := (Bool.and_eq_true.1 formed.1.2).1
+    have own : (Act.own x ty).formedIn (st0.applyAll acts) = true := (Bool.and_eq_true_iff.1 formed.1.2).1
     rw [State.applyAll_append]
     exact own_known own holds
 

@@ -25,7 +25,7 @@ open DescribeProof DescribeProof.Formed StateProof StateProof.Growing
 section Edges
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
-  {name : String} {pos : SPos} {caller : Option ActId} {s e : Tree} {rd : ActReads σ} {fuel : Nat}
+  {name : String} {pos : SPos} {caller : Option SiteCaller} {s e : Tree} {rd : ActReads σ} {fuel : Nat}
 
 /-- The binding only the acts have. -/
 abbrev outcomeName (pos : SPos) : String := binderName "%outcome" pos

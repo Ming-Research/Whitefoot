@@ -25,7 +25,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- What the slots are to hold is the same once bindings have left scope. -/
 theorem slots_leave {σ : StateSetting} {gone : List (Act σ)} (all : Formed.AllLeave gone) (S : State σ) (v : SValuation)
-    (b : ArrivalAt σ) (act : ActId) (xs : List (String × String × Option Nat)) :
+    (b : ArrivalAt σ) (act : ActId) (xs : List (String × String × Option (Nat × Nat))) :
     slotsAgree σ (S.applyAll gone) v b act xs = slotsAgree σ S v b act xs := by
   obtain ⟨nodes, aliases⟩ := Formed.leaves_state all S
   have canon : (S.applyAll gone).canon = S.canon := by
