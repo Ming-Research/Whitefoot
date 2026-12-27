@@ -1,4 +1,5 @@
 import Fixtures.DeclaredPlaces
+import Fixtures.LeavingAtomic
 import Whitefoot.StateAcceptance
 
 /-!
@@ -47,11 +48,12 @@ private def matchSide (scrut : String) (near far : List String) := [s!"match {sc
   near.map ("    " ++ ·) ++ ["  }", "  Far(span: s) => {"] ++ far.map ("    " ++ ·) ++ ["  }", "}"]
 
 /-- A program with the values its `main` holds at some moment: the binding, its
-statement and the value. -/
+statement and the value, and the parameters it runs with. -/
 structure Trial where
   what : String
   holds : List (String × Nat × Int)
   text : String
+  prm : RowParams := params
 
 private def slices : List Trial := [
   { what := "a slice of a slice, kept", holds := [("e", 3, 1), ("o", 4, 9), ("u", 5, 9), ("t", 6, 1)]
@@ -133,7 +135,8 @@ private def flows : List Trial := [
       loop 2 "i" ["let t = 5_u64;", "if i == 0_u64 {", "  set x = &t;", "}", "set x^ = 9_u64;", "set x = &b;"] ++ readWords) },
   { what := "the state of an atomic statement", holds := [("e", 5, 9), ("o", 6, 2)]
     text := waits (words ++ ["let cell = shared_new::<u64>(value: 3_u64);", "atomic value = &cell {", "  let x = &a;"] ++
-      lines (loop 2 "i" ["set x^ = 9_u64;", "set x = &value^;"]) ++ ["}"] ++ readWords) } ]
+      lines (loop 2 "i" ["set x^ = 9_u64;", "set x = &value^;"]) ++ ["}"] ++ readWords)
+    prm := LeavingAtomic.withVariants [("main", binderName "cell" [3])] } ]
 
 private def variants : List Trial := [
   { what := "payloads of two variants", holds := [("e", 4, 9), ("k", 1, 9)]
@@ -179,13 +182,13 @@ private def lessOne {σ : StateSetting} (c : SrcCode σ) : List (String × SrcCo
     | _ => []
 
 private def Trial.failures (t : Trial) (controlled : Bool := true) : List String :=
-  problems t.what t.text ++ unfinished t.what t.text ++
+  problems t.what t.text none t.prm ++ unfinished t.what t.text t.prm ++
     (t.holds.filterMap fun (x, at_, n) =>
-      if endHolds t.text x [at_] n then none else some s!"{t.what}: {x} never holds {n}") ++
+      if endHolds t.text x [at_] n t.prm then none else some s!"{t.what}: {x} never holds {n}") ++
     match treeOf t.text with
     | none => []
     | some tree =>
-      let c := symOf tree
+      let c := symOf tree none t.prm
       let less := lessOne c
       (if less.isEmpty then [s!"{t.what}: no header has a summary"] else []) ++
         if controlled then less.filterMap fun (what, c') =>

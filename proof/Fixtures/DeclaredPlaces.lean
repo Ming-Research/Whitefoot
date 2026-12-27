@@ -319,9 +319,9 @@ private def delivers (x : String) := program choiceDecl ["  let m = choose(count
   "    }", "  }", "  let y = x;"]
 #guard (scopeEnds (delivers "b")).contains ["b", "a"]
 
-def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
+def endHolds (text x : String) (pos : SPos) (n : Int) (prm : RowParams := params) : Bool :=
   (treeOf text).any fun tree =>
-    (machines { source := readSource tree, params }).any fun m =>
+    (machines { source := readSource tree, params := prm }).any fun m =>
       match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
       | some (.owned (.int 64 false z)) => z == n
       | _ => false
