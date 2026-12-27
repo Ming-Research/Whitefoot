@@ -14,7 +14,7 @@ namespace Kernel.FormsProof
 
 open DescribeProof
 open DescribeProof.Formed (liveEdges live_edge edge_at)
-open DescribeProof.RootTypes (Placed chainOf_none chainOf_some takenName rowStmt evalPhase)
+open DescribeProof.RootTypes (chainOf_none chainOf_some takenName evalPhase)
 
 namespace SlotOrigin
 
@@ -29,7 +29,7 @@ def Supplies (x : String) (e : SymEdge σ) : Prop :=
 
 /-- With no intervening header or invariant the last step starts at the
 source itself or at the separate point for the call's continuation. -/
-theorem supplied (P : Placed prm sp src fn settled code derives) (entry : sp.entry fn = some sig)
+theorem supplied (P : RootTypes.Placed prm sp src fn settled code derives) (entry : sp.entry fn = some sig)
     {e : SymEdge σ} (he : e ∈ liveEdges prm sp src fn) (gives : Supplies x e) :
     SlotOrigin code x (.step (chainOf fn (sp.localInvariant fn) e).2.2.1.1
       (chainOf fn (sp.localInvariant fn) e).2.2.1.2) := by
@@ -54,7 +54,7 @@ theorem supplied (P : Placed prm sp src fn settled code derives) (entry : sp.ent
 
 /-- The predecessor is determined by the point, including whether a
 part move delayed evaluation to the second row. -/
-theorem at_one (P : Placed prm sp src fn settled code derives) (entry : sp.entry fn = some sig)
+theorem at_one (P : RootTypes.Placed prm sp src fn settled code derives) (entry : sp.entry fn = some sig)
     (caller : pt.caller = none) (one : pt.phase = 1) {i : Into σ SPt}
     (mem : (SPt.of pt, i) ∈ (buildFn prm sp src fn settled).table)
     (back : ∀ e ∈ liveEdges prm sp src fn, e.dst = pt →
@@ -68,7 +68,7 @@ theorem at_one (P : Placed prm sp src fn settled code derives) (entry : sp.entry
     cases one
   · rw [(back e he dst).2.2.1] at headed
     cases headed
-  · rcases RootTypes.joined_shape found with ⟨e, he, dst, _, shape⟩ |
+  · rcases RootTypes.joined_shape prm sp src fn found with ⟨e, he, dst, _, shape⟩ |
         ⟨_, _, _, _, _, e, he, e', he', dst, dst', apart⟩
     · rw [(Prod.mk.inj (same.symm.trans shape)).2]
       exact supplied P entry he (back e he dst).2.2
@@ -103,7 +103,7 @@ theorem Here.result_value (h : Here R src m prior s f strand fn s0 st0 inputs)
 Their continuations name that result even after a part move. -/
 theorem Here.taken_value (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (one : f.point.phase = 1) (taking : RootTypes.Taking (rowStmt fn f.point.pos s0)) :
+    (one : f.point.phase = 1) (taking : RootTypes.Taking (RootTypes.rowStmt fn f.point.pos s0)) :
     SlotValue st0 inputs (takenName f.point.pos) := by
   refine h.result_value accepts reads laws one ?_
   intro e he dst

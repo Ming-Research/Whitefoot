@@ -13,7 +13,7 @@ namespace Kernel.FormsProof
 
 open DescribeProof
 open DescribeProof.Formed (prodAt live_edge edge_at stays_here)
-open DescribeProof.RootTypes (rowStmt evalPhase takenName)
+open DescribeProof.RootTypes (evalPhase takenName)
 
 namespace SlotOrigin
 
@@ -103,7 +103,7 @@ private theorem with_leaves {e : SymEdge σ} {x : String} (h : Supplies x e) (le
 
 theorem set_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) (live : e.exit = none)
     (one : e.dst.phase = 1) (hs : stmtAt fn.body e.dst.pos = some s0)
-    (kind : s0.stmt.prod = "set_stmt") (update : updateOf prm src (rowStmt fn e.dst.pos s0) = none) :
+    (kind : s0.stmt.prod = "set_stmt") (update : updateOf prm src (RootTypes.rowStmt fn e.dst.pos s0) = none) :
     e.dst.pos = pt.pos ∧ pt.phase = evalPhase fn pt.pos ∧ Supplies (takenName pt.pos) e := by
   rcases (RootTypes.symEdges_land prm sp src e he live).result one with bad | bad | ⟨same, first⟩
   · simp [prodAt, hs, kind] at bad
@@ -146,7 +146,7 @@ theorem Here.set_value {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src)
     (reads : R.Reads src) (laws : StateLaws (R.setting src)) (one : f.point.phase = 1)
     (kind : s0.stmt.prod = "set_stmt")
-    (update : updateOf (R.params src) (R.source src) (rowStmt fn f.point.pos s0) = none) :
+    (update : updateOf (R.params src) (R.source src) (RootTypes.rowStmt fn f.point.pos s0) = none) :
     SlotValue st0 inputs (takenName f.point.pos) := by
   refine h.result_value accepts reads laws one ?_
   intro e he dst

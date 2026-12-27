@@ -58,28 +58,58 @@ theorem Here.slot_typed (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨v, hold, covers⟩ := h.admits
   exact typed v hold covers value ty (h.slot_content mem got v hold covers) type
 
-/-- The result consumed by a match, a propagation or an assignment.
-The edge fixes the type for all inputs. Slot agreement fixes the content
-for those inputs under which the state covers this arrival. -/
-theorem Here.result_slot (h : Here R src m prior s f strand fn s0 st0 inputs)
+/-- Phase 1 has neither a pending return nor any earlier element of
+a result list. The read or consumption that starts the row therefore
+determines the only possible slot. -/
+private theorem result_names {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ}
+    {row : Row SourcePt} {pt : SourcePt} {act : ActId} {slot x : String}
+    (one : pt.phase = 1) (mem : (slot, x, none) ∈ hiddenSlots prm source c row pt act) :
+    slot = hiddenName "result" pt.pos ∧ x = RootTypes.takenName pt.pos := by
+  unfold hiddenSlots at mem
+  dsimp only at mem
+  rcases List.mem_append.1 mem with mem | mem
+  · rcases List.mem_append.1 mem with mem | mem
+    · cases row <;> first
+        | (cases mem; done)
+        | (split at mem
+           · have eq := List.mem_singleton.1 mem
+             exact ⟨(Prod.mk.inj eq).1, (Prod.mk.inj (Prod.mk.inj eq).2).1⟩
+           · cases mem)
+    · rw [one, ite_eq_right (by decide)] at mem
+      cases mem
+  · split at mem
+    · split at mem
+      · rw [one, ite_eq_right (by decide)] at mem
+        simp at mem
+      · cases mem
+    · cases mem
+
+/-- The whole value used by a match, a propagation or an assignment
+at phase 1 has the type of the symbolic name supplied by its first row.
+The statement is the one after any part move. An assignment that updates
+in place has a different continuation. -/
+theorem Here.slot_value_typed (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (one : f.point.phase = 1)
     (kind : RootTypes.Taking (RootTypes.rowStmt fn f.point.pos s0) ∨
       (s0.stmt.prod = "set_stmt" ∧
         updateOf (R.params src) (R.source src) (RootTypes.rowStmt fn f.point.pos s0) = none))
-    (mem : (hiddenName "result" f.point.pos, RootTypes.takenName f.point.pos, none) ∈
-      hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act)
-        f.point f.readAct)
-    {value : Held} (got : (R.reading src m prior s f).store.get?
-      (Place.binding f.readAct (hiddenName "result" f.point.pos)) = some value)
+    {slot x : String}
+    (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
+    {value : Held} (got : (R.reading src m prior s f).store.get? (Place.binding f.readAct slot) = some value)
     (v : SValuation) (hold : inputs v) (covers : CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
-    contentIn (evalAll (R.setting src) v st0) (st0.canon (RootTypes.takenName f.point.pos)) = some value ∧
-      ValueTyped st0 v (RootTypes.takenName f.point.pos) := by
+    ValueTyped st0 v x := by
+  obtain ⟨_, rfl⟩ := result_names one mem
   have source : SlotValue st0 inputs (RootTypes.takenName f.point.pos) := by
     rcases kind with taking | ⟨assigned, update⟩
     · exact h.taken_value accepts reads laws one taking
     · exact h.set_value accepts reads laws one assigned update
   obtain ⟨_, _, typed⟩ := source v hold
-  exact ⟨h.slot_content mem got v hold covers, typed⟩
+  have content : contentIn (evalAll (R.setting src) v st0)
+      (st0.canon (RootTypes.takenName f.point.pos)) = some value := h.slot_content mem got v hold covers
+  intro actual ty found type
+  cases content.symm.trans found
+  exact typed _ ty content type
 
 end Kernel.FormsProof
