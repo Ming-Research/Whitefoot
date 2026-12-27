@@ -824,6 +824,7 @@ import Whitefoot.OwnProofs.CallReturn
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.UnmadeObjects
+import Whitefoot.OwnProofs.UnmadeBindings
 import Whitefoot.OwnProofs.StackWrites
 import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowTailSelections
@@ -1520,6 +1521,7 @@ import Whitefoot.DescribeProof.Forms.Owned
 import Whitefoot.DescribeProof.Forms.Placed
 import Whitefoot.DescribeProof.Forms.Made
 import Whitefoot.DescribeProof.Forms.ObjectEnd
+import Whitefoot.DescribeProof.Forms.HandleSlot
 import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.HeldOffsets
 import Whitefoot.DescribeProof.Forms.ListStages
