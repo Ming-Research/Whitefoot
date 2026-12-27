@@ -926,6 +926,37 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : 
       cases same
       exact ht
 
+/-- Each record of a transfer copies the complete selection of one
+argument temporary, including any base and key sets. -/
+theorem transfer_record {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {frames : List (Frame P)} {val : Valuation} {st : Store}
+    {act : ActId} {before : Nat → Option Store} {st0 : AState Ty} {node : Node Ty} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} {f n : Nat}
+    (hx : stepActs c fn prog nodeOf frames val st act before st0 node store evs ctl = true)
+    (hl : stepLeaves c prog val st act before st0 node store evs ctl = true)
+    (single : node.evs = [.transfer f n]) {root : Root} {ts : List Place} {base : RefSupport}
+    (hm : RowEvent.refBind root ts base ∈ evs) :
+    ∃ y i v, root = .binding act y ∧ st.root? (.binding act (tempName "arg" i)) = some v ∧
+      v.targets = some ts ∧ v.support = base := by
+  simp only [stepActs, Bool.and_eq_true] at hx
+  have matched := hx.1.2
+  rw [single] at matched
+  have recs := (stepLeaves_parts hl).refBindsMatch
+  unfold refBindsMatch at recs
+  simp only [Bool.and_eq_true] at recs
+  have matchRec := recs.2
+  rw [single, transfer_captures] at matchRec
+  rcases matchRefRecords_origin matchRec hm with ⟨_, empty, _⟩ | ht
+  · cases empty
+  rcases Bool.or_eq_true_iff.mp ht with tr | atm
+  · obtain ⟨y, hr, acc, hacc, read, v, hg, hv, hbase⟩ := copied tr
+    obtain ⟨sa, hsa, now, hmt⟩ := matched_static matched acc hacc
+    obtain ⟨i, hi⟩ := transfer_source hsa hmt read
+    rw [hi] at hg
+    exact ⟨y, i, v, hr, hg, hv, hbase⟩
+  · obtain ⟨_, _, _, last, _⟩ := atomicBindMatches_root atm
+    cases last
+
 /-- A running row installs only references its store admits. A self
 transfer's node forms none and copies what its argument temporaries held on
 entry. -/
@@ -953,31 +984,13 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
   | true =>
     have formed := nodeFormed_of_programFormed h.1.2.1 hat
     have single := SelfTransfer.singleton h.1.2.2.2.1 hb hnd formed htr
-    have acts := hx
-    simp only [stepActs, Bool.and_eq_true] at acts
-    have matched := acts.1.2
-    rw [single] at matched
-    have recs := (stepLeaves_parts hl).refBindsMatch
-    unfold refBindsMatch at recs
-    simp only [Bool.and_eq_true] at recs
-    have matchRec := recs.2
-    rw [single, transfer_captures] at matchRec
     refine simple_row res' refs (claims_plain hx) ?_
     intro root ts base hm
-    rcases matchRefRecords_origin matchRec hm with ⟨_, hb', _⟩ | ht
-    · cases hb'
-    · rcases Bool.or_eq_true_iff.mp ht with tr | atm
-      · obtain ⟨y, hr, acc, hacc, read, v, hg, hv, hbase⟩ := copied tr
-        obtain ⟨sa, hsa, now, hmt⟩ := matched_static matched acc hacc
-        obtain ⟨i, hi⟩ := transfer_source hsa hmt read
-        rw [hi] at hg
-        have lookup : m.store.root? (.binding f.act (tempName "arg" i)) = some v := hg
-        obtain ⟨a, x, eq, tg, keys, strict⟩ := refs _ _ (ov_root?_mem lookup) ts hv
-        obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
-        rw [← hbase]
-        exact ⟨f.act, y, hr, tg, keys, fun _ => strict (by simp [Creation.argument_name])⟩
-      · obtain ⟨y, _, _, _, hr⟩ := atomicBindMatches_root atm
-        exact ⟨f.act, y, hr, atomic_targets atm⟩
+    obtain ⟨y, i, v, hr, lookup, hv, hbase⟩ := transfer_record hx hl single hm
+    obtain ⟨a, x, eq, tg, keys, strict⟩ := refs _ _ (ov_root?_mem lookup) ts hv
+    obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
+    rw [← hbase]
+    exact ⟨f.act, y, hr, tg, keys, fun _ => strict (by simp [Creation.argument_name])⟩
 
 /-! ## What a call or a start passes -/
 

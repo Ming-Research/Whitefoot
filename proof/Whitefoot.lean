@@ -1643,6 +1643,7 @@ import Whitefoot.DescribeProof.JoinStore
 import Whitefoot.DescribeProof.ChildReturn
 import Whitefoot.DescribeProof.JoinWait
 import Whitefoot.DescribeProof.JoinWrite
+import Whitefoot.DescribeProof.BindingRows
 import Whitefoot.DescribeProof.BindingSteps
 import Whitefoot.DescribeProof.BoundStates
 import Whitefoot.DescribeProof.JoinDeclaration

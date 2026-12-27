@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.BindingRows
 import Whitefoot.DescribeProof.JoinArguments
 import Whitefoot.DescribeProof.JoinDeclaration
 
@@ -27,9 +28,27 @@ def PlacedAtRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       (∃ x, p.root = .binding f.readAct x) ∨ (∃ v, m.store.get? p = some v ∧ v.targets.isNone = false) →
       p = Place.binding f.readAct r.1
 
+/-- At a ready row, even a reference known valid only from the trace
+can select states only of objects the strand holds. -/
+theorem ready_held (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {s : StrandId} {g : Frame SourcePt} {strand : Strand SourcePt}
+    (ready : Ready m s g) (running : m.strand? s = some strand) (x : String) (v : Held)
+    (there : m.store.get? (Place.binding g.readAct x) = some v)
+    (valid : refValid m.trace (.binding g.readAct x) = true) :
+    ∀ q ∈ v.places, ExitFacts.stateHeld strand.holding q.root := by
+  rw [Others.read_ready h free reach ready] at there valid
+  have own := ready_own h free reach ready
+  obtain ⟨live, st, found, _, pending, mode, stack⟩ := ready
+  obtain rfl := Option.some.inj (found.symm.trans running)
+  exact BoundStates.running (R := w.realized src env start received) (f := g) (name := x)
+    (fun _ h' => (Others.owned_reached h free h'.2.2.1).2)
+    (Others.owned_reached h free reach).1 ⟨reach, live, found, pending, mode, stack⟩ own there valid
+
 /-- The roots placed at this row are readable by the caller by
 `OthersKeep.apart`. For the places a reference selects, stack order
-already gives accessibility. It remains to account for held objects. -/
+gives accessibility and the binding history gives the held objects. -/
 theorem join_places (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -37,15 +56,14 @@ theorem join_places (h : DescribePremises w permits src env start received)
     (ready : Ready m s g) (running : m.strand? s = some strand)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st)
     {root : String}
-    (locate : PlacedAtRow R src m prior)
-    (held : ∀ x v, m.store.get? (Place.binding g.readAct x) = some v →
-      refValid m.trace (.binding g.readAct x) = true → ∀ q ∈ v.places, ExitFacts.stateHeld strand.holding q.root) :
+    (locate : PlacedAtRow R src m prior) :
     JoinPlaces R src m prior s g (Readable s strand.holding) st root := by
   have locates := locate s g ready st state
   have reach := newest_reached so.execution
   have mine : g.readAct.1 = s := by
     rw [Others.read_ready h free reach ready]
     exact ready_own h free reach ready
+  have held := ready_held h free reach ready running
   obtain ⟨_, st', found, _, _, _, callers, frames⟩ := ready
   rw [show st' = strand from Option.some.inj (found.symm.trans running)] at frames
   have within := stores_within h free so.execution
@@ -72,10 +90,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
     (joins : JoinReachesStart R src env start m prior) (gives : JoinGives R src m prior)
     (keeps : ∀ n later, (n :: later) <:+ prior → OthersKeep R src env n later)
-    (places : ∀ n later, (n :: later) <:+ prior → PlacedAtRow R src n later)
-    (held : ∀ n later, (n :: later) <:+ prior → ∀ s g, Ready n s g →
-      ∀ strand, n.strand? s = some strand → ∀ x v, n.store.get? (Place.binding g.readAct x) = some v →
-      refValid n.trace (.binding g.readAct x) = true → ∀ q ∈ v.places, ExitFacts.stateHeld strand.holding q.root) :
+    (places : ∀ n later, (n :: later) <:+ prior → PlacedAtRow R src n later) :
     JoinGoesOn R src m prior := by
   intro s f ready arrives made earlier g strand store events dest next row _
   obtain ⟨closed, storedAtRow, noEvents, phases, fn, hf, e, live, source, dst, acts, _, c, x, ver, st, inputs,
@@ -112,7 +127,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     logged row.own mine decl follows refs body given.typed kept.returned stored write
     (Others.ready_plain h free reach ready) phases
     (join_places h free (soFar_before so row.before) (keeps _ _ row.before) row.ready row.running at_.state
-      (places _ _ row.before) (held _ _ row.before s g row.ready strand row.running))
+      (places _ _ row.before))
   have walk : walkLeaves e c.after = ([], c.after) := by rw [after]; rfl
   have way := call_way h free known parts so.execution ready arrives row closed moment hf live source dst called
     (st := st) (inputs := inputs) (args := inputs) (a1 := a) (a2 := a) (b := b) (out := out) (result := result)

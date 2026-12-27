@@ -31,18 +31,19 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) {calle
 
 /-- The row of a node whose one event accesses nothing leaves the store and the
 trace as they were. -/
-theorem event_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (stands : e.standsAlone = true)
-    (nothing : nodeAccesses d.widths d.context d.input [e] = []) : d.store = d.m.store ∧ d.events = [] := by
-  have only : d.node.evs = [e] := StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) stands
-  have acts := d.toRowWhole.stepChecks.1
+theorem event_silent (row : RowWhole C P Ty) {e : Ev Ty} (last : row.node.evs.getLast? = some e)
+    (stands : e.standsAlone = true) (nothing : nodeAccesses row.widths row.context row.input [e] = []) :
+    row.store = row.m.store ∧ row.events = [] := by
+  have only : row.node.evs = [e] := StateLanding.alone row (Ev.mem_of_getLast? last) stands
+  have acts := row.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have access := acts.1.2
   rw [only, nothing] at access
-  have quiet : RowEvent.accesses d.events = [] := by
-    cases accs : RowEvent.accesses d.events with
+  have quiet : RowEvent.accesses row.events = [] := by
+    cases accs : RowEvent.accesses row.events with
     | nil => rfl
     | cons a as => simp [accs, accessesMatch] at access
-  exact silent_row d.result quiet
+  exact silent_row row.result quiet
 
 /-! ## The end of an atomic statement -/
 
@@ -88,7 +89,7 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
       have matched := acts.2
       rw [ctl] at matched
       obtain ⟨x, last⟩ := HoldingChanges.controlMatches_atomicEnd matched
-      exact (event_silent d last rfl rfl).1
+      exact (event_silent d.toRowWhole last rfl rfl).1
     have logged : ExitHistory.Logged (rowMachine d).store (rowMachine d).trace := by
       rw [Machine.afterRow_store]
       exact ExitHistory.recordedAfter d.reached d.running d.ran
@@ -129,7 +130,7 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
 as they were. -/
 theorem join_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (join : e = .join ∨ ∃ x, e = .joinOne x) :
     d.store = d.m.store ∧ d.events = [] := by
-  rcases join with rfl | ⟨x, rfl⟩ <;> exact event_silent d last rfl rfl
+  rcases join with rfl | ⟨x, rfl⟩ <;> exact event_silent d.toRowWhole last rfl rfl
 
 theorem join_agrees (others : OtherStrandsAgree) (h : d.R.StepFrom d.m d.strand d.st m')
     (frames : d.st.frames = d.f :: callers) (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers)

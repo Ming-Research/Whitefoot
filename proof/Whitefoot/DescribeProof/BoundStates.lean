@@ -65,13 +65,15 @@ theorem source_held {x : RowAccess d} {pre post : List (Ev Ty)} {e : Ev Ty}
 
 /-- Ordinary binding records use only states already held. The beginning
 of an atomic statement and argument temporaries have their own records. -/
-theorem row_held (plain : d.node.beginsAtomic = false) {name : String}
+theorem row_held {name : String}
     (user : ∀ i, name ≠ tempName "arg" i) {ts : List Place} {support : RefSupport}
     (mem : RowEvent.refBind (.binding d.f.act name) ts support ∈ d.events)
-    {o : ObjId} (uses : UsesState ts support o) : o ∈ d.st.holding := by
+    {o : ObjId} (uses : UsesState ts support o) :
+    o ∈ d.st.holding ∨ ∃ h g, d.node.evs.getLast? = some (.atomicBegin name h g) := by
   revert mem
   refine execRow_induction d.st.reach d.start d.m.store d.store d.events d.ctl d.result
-    (fun _ acc => RowEvent.refBind (.binding d.f.act name) ts support ∈ acc → o ∈ d.st.holding)
+    (fun _ acc => RowEvent.refBind (.binding d.f.act name) ts support ∈ acc →
+      o ∈ d.st.holding ∨ ∃ h g, d.node.evs.getLast? = some (.atomicBegin name h g))
     (fun h => absurd h List.not_mem_nil) ?_
   intro row u acc a added next t path step rest ih record
   rcases List.mem_append.mp record with old | new
@@ -80,11 +82,10 @@ theorem row_held (plain : d.node.beginsAtomic = false) {name : String}
     transfer | atomic | ⟨pre, e, post, i, y, split, slot, _, source⟩
   · rw [d.nonargument_not_transfer user] at transfer
     cases transfer
-  · obtain ⟨_, _, _, last, _⟩ := atomicBindMatches_root atomic
-    have begins : d.node.beginsAtomic = true := List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩
-    rw [plain] at begins
-    cases begins
-  · exact source_held d split slot source uses
+  · obtain ⟨x, h, g, last, eq⟩ := atomicBindMatches_root atomic
+    obtain rfl := (Root.binding.inj eq).2
+    exact .inr ⟨h, g, last⟩
+  · exact .inl (source_held d split slot source uses)
 
 /-- A trace counts a reference that selects the object, even if its
 analysis holder is no longer valid. -/
