@@ -58,8 +58,8 @@ theorem within_more (f : SourceFn) : ∀ (n : Nat) (q : SPos) (r : String) (p : 
             rw [ref] at h
             exact h
           | true =>
-            rw [ref, if_pos rfl] at h
-            rw [if_pos rfl]
+            rw [ref, ite_eq_left rfl] at h
+            rw [ite_eq_left rfl]
             obtain ⟨pair, got, h⟩ := Option.bind_eq_some_iff.1 h
             obtain ⟨above, earlier, rfl⟩ := Option.map_eq_some_iff.1 got
             simp only [ih _ _ _ earlier, Option.map_some, Option.bind_some]

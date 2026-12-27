@@ -12,7 +12,7 @@ binding (`place_clear`).
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (Own Derived FromLet FromArm found_prod node_of stmt_derived root_of)
+open RootTypes (Own FromLet FromArm found_prod node_of stmt_derived root_of)
 open DeliveryProof (production_mem kid_ref)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -22,7 +22,7 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 theorem arm_production : ∀ pr ∈ grammar, "arm" ∈ DeliveryProof.refsE pr.rhs →
     pr.name = "match_stmt" ∨ pr.name = "value_match" := by decide +kernel
 
-theorem arm_parent (d : Derived s) {a : Tree} (ha : a ∈ s.kids) (arm : a.prod = "arm") :
+theorem arm_parent (d : RootTypes.Derived s) {a : Tree} (ha : a ∈ s.kids) (arm : a.prod = "arm") :
     s.prod = "match_stmt" ∨ s.prod = "value_match" := by
   cases s with
   | leaf _ => cases ha
@@ -57,7 +57,7 @@ theorem arm_typed (hs : stmtAt f.body pos = some s) {a : Tree} (ha : a ∈ armsO
     exact RootTypes.own_expr reads hf (mem_bodyPositions hs) hs (by rw [is]; decide) (by rw [is]; decide)
       own (found_prod h)
   | none =>
-    have bare := RootTypes.stmt_bare (StatementNodes.down_stmtAt (RootTypes.each_down Derived)
+    have bare := RootTypes.stmt_bare (StatementNodes.down_stmtAt (RootTypes.each_down RootTypes.Derived)
       (RootTypes.body_derived reads hf) hs)
     rw [RootTypes.arms_kids bare] at ha
     unfold RootTypes.matched at ha
@@ -124,8 +124,8 @@ theorem let_through (hs : stmtAt f.body pos = some s) (h : FromLet s.stmt pos r 
     unfold throughReferent
     generalize he : (Tree.node "place" [base, .node "psuffix" [wordLeaf "^"]]).kids = ks
     split
-    · next x steps eq =>
-      have tail : [Tree.node "psuffix" [wordLeaf "^"]] = steps := (List.cons.inj (he.trans eq)).2
+    · next x steps =>
+      have tail : [Tree.node "psuffix" [wordLeaf "^"]] = steps := (List.cons.inj he).2
       subst steps
       cases (scopeAt f pos).lookup x.text with
       | none => rfl
