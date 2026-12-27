@@ -105,17 +105,51 @@ def MembersCallAt [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realizat
     MemberBegins c env ms n j s₀ st₀ g y key → t < n → BeginsAt c env (ms t) s st fr (ms (t + 1)) act →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b → (b.node i).callSite? ≠ none
 
-/-- Owed by #2158 [SHARE-2, WAIT-1, PAR-1]: no activation under a member of a
-run whose permission was taken runs a node at which its function has a state
-open. An atomic statement is a waiting step [WAIT-1], and a member that
-contains one has no permission, whatever the others do [PAR-1]
-(`Member.barred`). -/
-def MembersOpenNoStateAt [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (n : Nat) :
+/-- Owed by the reading of a program (#762) [SHARE-2, WAIT-1]: a function with a
+state open at a node its entry reaches waits. A state's `opened` lists the
+atomic statements of the whole function, and an atomic statement is a waiting
+step. Where the node is one of chapter 7's it follows from the agreement of the
+two views (`CallProof.opensWait_of_views`). -/
+def OpensOnlyWhereWaiting (prog : Prog T K) (r : Realization T P) : Prop :=
+  ∀ (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (a : String), prog.fn? fn = some f → f.body = some b →
+    i ∈ reachableVertices b → (r.states fn i).opened.contains a = true → f.boundary.waits = true
+
+/-- Owed by the reading of a program (#762) [WAIT-1, PAR-1]: where a member's
+own frame calls a function that waits, the view of the run says of the member
+that it may wait, and lists another member beside it. -/
+def MembersWaitAsViewedAt [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (R : RunReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop :=
+  ∀ (j t : Nat) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (y : StrandId) (key : MemberKey)
+    (act : ActId) (fn : String) (i : Nat) (f callee : Fn T K) (b : BodyView T) (site : CallSite),
+    MemberBegins c env ms n j s₀ st₀ g y key → t < n → BeginsAt c env (ms t) s st fr (ms (t + 1)) act →
+    fr.act = (y, 0) → AtNode prog r fr.point fn i f b → (b.node i).callSite? = some site →
+    prog.fn? site.callee = some callee → callee.boundary.waits = true →
+    (∃ xs, R.views g.point = .run xs ∧ 2 ≤ xs.length) ∧ ((R.views g.point).member key.index).mayWait = true
+
+/-- No activation begun below a member of a run whose permission was taken runs
+a node at which its function has a state open [SHARE-2, WAIT-1, PAR-1]. An
+atomic statement is a waiting step, and a member that contains one has no
+permission, whatever the others do (`Member.barred`). It says nothing of the
+member's own frame, which stands in the function that launched the run and may
+open a state elsewhere. `CallProof.calleesOpenNoState` proves it. -/
+def CalleesOpenNoStateAt [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (n : Nat) :
     Prop :=
   ∀ (j t : Nat) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (y : StrandId) (key : MemberKey)
     (fn : String) (i : Nat) (a : String), MemberBegins c env ms n j s₀ st₀ g y key → t ≤ n →
-    RunningFrame c env (ms t) s st fr → BegunFrom c env ms n (y, 0) fr.act → r.site fr.point = some (fn, i) →
-    (r.states fn i).opened.contains a = false
+    RunningFrame c env (ms t) s st fr → BegunFrom c env ms n (y, 0) fr.act → fr.act ≠ (y, 0) →
+    r.site fr.point = some (fn, i) → (r.states fn i).opened.contains a = false
+
+/-- Owed by #2118, which changes how a member's frame reads what its starter
+holds [SHARE-2, PAR-1]: no path that a node of a member's own frame contributes
+starts at a state. A group inside an atomic statement whose member names the
+opened state does not meet it: the member's activation holds no such binding,
+so the path selects nothing there. -/
+def MembersPassNoStateAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (ms : Nat → Machine P) (n : Nat) : Prop :=
+  ∀ (j t : Nat) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (y : StrandId) (key : MemberKey)
+    (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (x : PathAccess) (a : String),
+    MemberBegins c env ms n j s₀ st₀ g y key → t ≤ n → RunningFrame c env (ms t) s st fr → fr.act = (y, 0) →
+    AtNode prog r fr.point fn i f b → x ∈ nodeContributes prog b i → x.path.root ≠ .state a
 
 /-- What a reading `R` of a program's sites gives of an execution up to its
 turn `n`, for judges `J`: each launch of a run whose permission is taken was
@@ -130,6 +164,8 @@ structure RunsRead [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c :
   judged : ∀ j, j < n → LaunchesJudgedTrulyAt c env prog r J R (ms j)
   listed : MembersListedAt c env prog r R ms n
   calls : MembersCallAt c env prog r ms n
-  opened : MembersOpenNoStateAt c env r ms n
+  waits : MembersWaitAsViewedAt c env prog r R ms n
+  opens : OpensOnlyWhereWaiting prog r
+  passes : MembersPassNoStateAt c env prog r ms n
 
 end Kernel
