@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.AccumulatedPlaces
 import Whitefoot.StatementCover
 
 /-! # The statement each access of a member belongs to, along executions
@@ -176,6 +176,8 @@ inductive Later where
   deriving BEq
 
 def shown : List (String × Source × Later) := [
+  ("an iteration passes its computed element to a call",
+    AccumulatedPlaces.histogram ["    add(p: &h[k], v: i);"] AccumulatedForms.adder, .outside),
   ("the old value of a sum is released", summing [] [add], .some),
   ("two statements of an iteration, each a member", summing [array "a" 4] [add, "    set a[i] = i;"], .some),
   ("one mark", summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], .any),

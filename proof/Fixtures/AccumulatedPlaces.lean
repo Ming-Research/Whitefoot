@@ -318,6 +318,15 @@ def refused : List Refused := [
 
 /-! ## The sites -/
 
+/-- If the call takes a container, the part it accumulates is the part
+below the argument. A field of a struct is not the whole struct. -/
+def callsPlaced (s : SourceSite) (src : Source) : Bool :=
+  let cs := s.cells DerivedSites.params src
+  (s.members DerivedSites.params src).any fun ms => ms.all fun (m, _) => m.accesses.all fun u =>
+    match u.use with
+    | .callWrite i _ _ => (cs[i]?).any fun c => u.place.any fun q => c.shape.covers q.shape
+    | _ => true
+
 /-- What is wrong with the site of an accepted program. -/
 def Accepted.problem (a : Accepted) : Option String :=
   let s : SourceSite := { fn := a.fn, first := a.first, form := .loop }
@@ -327,7 +336,9 @@ def Accepted.problem (a : Accepted) : Option String :=
     some s!"{a.name}: no site, its obligations are proved: {proved}"
   else
     let got := (s.cells DerivedSites.params a.source).map fun c => (told c, c.how.key)
-    if got == a.cells then none else some s!"{a.name}: {got}"
+    if got != a.cells then some s!"{a.name}: {got}"
+    else if !callsPlaced s a.source then some s!"{a.name}: call does not name a part of its cell"
+    else none
 
 def Refused.problem (r : Refused) : Option String :=
   let s : SourceSite := { fn := r.fn, first := r.first, form := .loop }
@@ -400,6 +411,45 @@ def Accepted.runs (a : Accepted) : List String :=
   let c := p.code
   if !a.launched c MemberProbe.fuel (Machine.start c) then [s!"{a.name}: missing or wrong launch"]
   else MemberProbe.wrong p
+
+/-! ## The same programs with a wrong list of cells -/
+
+/-- Only the loop is made a site. The choice of cells is independent of
+the reader under test. -/
+def forceBins (src : Source) (first : Nat) (path : Path) (elements : Option Elements) : Forced :=
+  { code := ⟨MemberProbe.codeOf src, [{ fn := "main", first := [first], form := .loop }]⟩,
+    cells := (byRow "+wrap").family?.toList.map fun family =>
+      { cell := (Place.binding ([], 0) (binderName "h" [0])).below path, family, elements } }
+
+/-- An extra read of bin zero into an output array. With the wide family
+it sees the copy's identity. In the second program the read is disjoint
+from all actual writes, and bin zero initially holds five. -/
+def seesCopy (apart : Bool) : Bool :=
+  let body := if apart then
+    ["    if k < 3_u64 {", "      let j = k + 1_u64;", "      set h[j] = h[j] +wrap 1_u64;",
+     "      set a[i] = h[0_u64];", "    }"]
+    else ["    set a[i] = h[0_u64];", addOne]
+  let init := if apart then ["  set h[0_u64] = 5_u64;"] else []
+  let src := mainOf (subscripts ++ [array "a" 4] ++ init ++ guarded body)
+  let c := forceBins src (6 + init.length) [] (some { steps := [some Layout.slots, none] })
+  let seen := fun env vs => (ends c env [Place.binding ([], 0) (binderName "a" [5])]).all fun e =>
+    e.any fun (got, m) => m.ended.isSome && got == [some (MemberProbe.cells vs)]
+  seen {} (if apart then [5, 5, 5, 5] else [0, 1, 1, 1]) && seen MemberProbe.taking [0, 0, 0, 0]
+
+/-- If a fixed subscript were a single place, the join would try to
+read the ninth slot even though no member reached the write. -/
+def joinsAbsent : Bool :=
+  let c := forceBins absent 5 (Layout.slotPath 9) none
+  (ends c {} []).all (fun e => e.any (·.2.ended.isSome)) &&
+    (ends c MemberProbe.taking []).all fun e => e.any fun (_, m) =>
+      match stepStrand c MemberProbe.taking.unordered m [] with
+      | .stop (.stuck why) => why == "a reduced cell that holds no value"
+      | _ => false
+
+#eval show IO Unit from do
+  unless seesCopy false do throw <| IO.userError "an extra read sees the member's copy"
+  unless seesCopy true do throw <| IO.userError "a disjoint read sees the member's copy"
+  unless joinsAbsent do throw <| IO.userError "the join of a nonexistent single cell must stop"
 
 #eval show IO Unit from do
   let problems := accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
