@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.DescribeProof.EntryWay
+import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.Transfers
 
 /-!

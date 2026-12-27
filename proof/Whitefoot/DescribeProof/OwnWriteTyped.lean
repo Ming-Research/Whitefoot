@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.OwnWriteTaken
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.WritesFollow

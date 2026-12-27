@@ -551,6 +551,12 @@ theorem backed (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.root ≠ .co
     have edit : RowKept.Edit _ _ _ := .inr ⟨_, wrote⟩
     exact (edit.head (by rw [away _ mem plain]; exact Bool.false_ne_true)).backed live
 
+/-- The writes begin and end no activation. -/
+theorem acts (h : Written ps s t) : t.acts = s.acts := by
+  induction h with
+  | refl => rfl
+  | put _ _ wrote _ ih => exact ih.trans (FrameStep.put_acts wrote)
+
 end Written
 
 section Steps
@@ -572,6 +578,14 @@ omit [Code C P] [DecidableEq Ty] in
 theorem one_written {n n' : Machine P} {holding : List ObjId} {p : Place} {v : Held}
     (h : lifecycleWrite n s holding p v = .ok n') (mem : p ∈ ps) : Written ps n.store n'.store :=
   .put mem (write_root h) (StoreSame.lifecycleWrite_put h) (.refl _)
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The place the machine writes holds a value then. -/
+theorem holds_written {n n' : Machine P} {holding : List ObjId} {p : Place} {v : Held}
+    (h : lifecycleWrite n s holding p v = .ok n') : n'.store.holds p = true := by
+  unfold Store.holds
+  rw [StateProof.get?_put_self (StoreSame.lifecycleWrite_put h)]
+  rfl
 
 omit [Code C P] [DecidableEq Ty] in
 theorem pairs_written {holding : List ObjId} : ∀ (pairs : List (Place × Held)) {n n' : Machine P},
@@ -630,6 +644,38 @@ theorem call_written {env : Env} {f : Frame P} {callers : List (Frame P)} {name 
           rw [Strand.reached_nil hred]
           exact List.mem_cons_self))
       · cases h
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The place a host call names for its outcome holds a value after its step,
+where it does not wait. -/
+theorem call_holds {env : Env} {f : Frame P} {callers : List (Frame P)} {name : String} {args : List Owned}
+    {dest : Place} {writes : List Place} {n : P} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m st f callers (.host name args false dest writes n) accs eff = .next m₂ e)
+    (hred : st.redirect = []) : m₂.store.holds dest = true := by
+  simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at h
+  split at h
+  · cases h
+  · split at h
+    · rename_i m4 h2
+      cases h
+      rw [setStrand_store]
+      have now := holds_written h2
+      rw [Strand.reached_nil hred] at now
+      exact now
+    · cases h
+
+omit [DecidableEq Ty] in
+/-- The place a host call names for its outcome holds a value once its strand
+has taken it. -/
+theorem resume_holds {c : C} {env : Env} {e : List Effect} {k : Nat} {dest : Place} {writes : List Place}
+    {next : P} {produced : Option Held} (hend : m.ended = none) (hs : m.strand? s = some st)
+    (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
+    (hm : st.mode = .host k dest writes next produced) (hred : st.redirect = [])
+    (h : stepStrand c env m s = .next m₂ e) : m₂.store.holds dest = true := by
+  obtain ⟨v, m₁, _, hw, rfl⟩ := HostCalls.resume_step hend hs hc hx hp hm h
+  have now := holds_written hw
+  rw [Strand.reached_nil hred] at now
+  exact now
 
 omit [DecidableEq Ty] in
 /-- A strand that takes the outcome of its host call writes at the place the
