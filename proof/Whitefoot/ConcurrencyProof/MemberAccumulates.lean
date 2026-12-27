@@ -57,7 +57,7 @@ theorem constant_of_binary {prm : RowParams} {src : Source} {e : Tree} {z : Stri
     · cases h
   · cases h
 
-/-- A statement that gives a binding no constant marks none. -/
+/-- A statement that gives a binding no constant marks no cell. -/
 theorem unmarked {c : SiteCode} {fn : String} {pos : SPos} {f : SourceFn} {pi : PosInfo} {x : String} {e : Tree}
     (fn_ : c.base.source.fn? fn = some f) (info : posInfo f pos = some pi) (set_ : wholeSet? pi.stmt = some (x, e))
     (computed : constant? c.base.params c.base.source e = none) : c.marks fn pos = false := by
@@ -77,14 +77,23 @@ theorem unmarked {c : SiteCode} {fn : String} {pos : SPos} {f : SourceFn} {pi : 
       rw [stands] at at_
       exact (Option.some.inj at_).symm
     subst same
-    unfold MemberCtx.markAt at wrote
-    obtain ⟨⟨x', e'⟩, set', wrote⟩ := Option.bind_eq_some_iff.mp wrote
-    cases set'.symm.trans set_
-    obtain ⟨_, _, wrote⟩ := Option.bind_eq_some_iff.mp wrote
-    obtain ⟨_, _, wrote⟩ := Option.bind_eq_some_iff.mp wrote
-    have wrote : (constant? c.base.params c.base.source e).map _ = some z := wrote
-    rw [computed] at wrote
-    cases wrote
+    have set_ : wholeSet? s0.stmt = some (x, e) := set_
+    unfold wholeSet? at set_
+    split at set_
+    · rename_i rest stmt
+      obtain ⟨e', found, same⟩ := Option.map_eq_some_iff.mp set_
+      cases same
+      unfold MemberCtx.markAt at wrote
+      rw [stmt] at wrote
+      obtain ⟨e'', found', wrote⟩ := Option.bind_eq_some_iff.mp wrote
+      cases found.symm.trans found'
+      obtain ⟨q, _, wrote⟩ := Option.bind_eq_some_iff.mp wrote
+      split at wrote
+      · have wrote : (constant? c.base.params c.base.source e).map _ = some z := wrote
+        rw [computed] at wrote
+        cases wrote
+      · cases wrote
+    · cases set_
 
 /-! ## The row -/
 

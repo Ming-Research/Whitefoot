@@ -171,7 +171,7 @@ a measure, which `reached` says its writes may change, and whose `forward`
 passes the referent on to `mark`. -/
 def markingJudges (reached : Bool) (second : String := "k") : Judges Path' :=
   { (pathJudges) with
-    body := fun
+    body := fun f x => match f, x.param with
       | "mark", "p" => [.measureRead reached, .oldRead true, .mark "k" true]
       | "forward", "p" => [.call "mark" "p"]
       | "both", "p" => [.mark second true, .call "mark" "p"]

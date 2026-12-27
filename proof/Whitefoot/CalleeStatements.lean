@@ -26,9 +26,9 @@ namespace MemberCtx
 /-! ## The reading with no cell -/
 
 /-- The reading of the same statements with no cell. -/
-def bare (c : MemberCtx) : MemberCtx := { c with cells := [], through := false, kept := [], held := [] }
+def bare (c : MemberCtx) : MemberCtx := { c with cells := [], lent := [], kept := [], held := [] }
 
-theorem calleeCtx_bare (prm : RowParams) (src : Source) (g : SourceFn) (r : String) :
+theorem calleeCtx_bare (prm : RowParams) (src : Source) (g : SourceFn) (r : ParamPart) :
     MemberCtx.of prm src g [] (.statement [] []) = (MemberCtx.body prm src g r).bare := rfl
 
 section Bare
@@ -46,8 +46,9 @@ theorem bare_selectSteps : ∀ (steps : List Tree) (q : ResolvedPlace),
     rfl
   | s :: rest, q => by
     have offset : ∀ a, c.bare.offsetOf p a = c.offsetOf p a := fun _ => rfl
+    have field : ∀ t x, c.bare.fieldStep t x = c.fieldStep t x := fun _ _ => rfl
     unfold MemberCtx.selectSteps
-    simp only [bare_src, offset, bare_selectSteps rest]
+    simp only [field, offset, bare_selectSteps rest]
 
 theorem bare_readPlace : ∀ (fuel : Nat) (p : SPos) (t : Tree), c.bare.readPlace fuel p t = c.readPlace fuel p t
   | 0, _, _ => by
@@ -62,36 +63,37 @@ theorem bare_readPlace : ∀ (fuel : Nat) (p : SPos) (t : Tree), c.bare.readPlac
 
 theorem bare_placeAt (t : Tree) : c.bare.placeAt p t = c.placeAt p t := bare_readPlace c _ p t
 
-theorem bare_cellOf (q : ResolvedPlace) : c.bare.cellOf q = none := by
-  unfold MemberCtx.cellOf
-  split <;> rfl
+theorem bare_cellOf (q : ResolvedPlace) : c.bare.cellOf q = none := rfl
 
 theorem bare_passes (a : Tree) : c.bare.passes p a = false := by
+  have none_ : c.bare.holdsCell = fun _ => none := rfl
   unfold MemberCtx.passes
-  split
-  · rename_i t _
-    have none_ : c.bare.isCell = fun _ => none := funext fun r => bare_cellOf c _
-    rw [none_]
-    cases c.bare.wholeAt p t <;> rfl
-  · rfl
-  · rfl
+  rw [none_]
+  cases c.bare.referredPlace p a <;> rfl
 
 theorem bare_referredPlace (a : Tree) : c.bare.referredPlace p a = c.referredPlace p a := by
   unfold MemberCtx.referredPlace
   simp only [bare_placeAt]
 
+/-- The shape of a place as a view names it is the place's, but for its type. -/
+theorem name_shape (s : CellShape) (q : ResolvedPlace) : s.meets (c.name q).shape = s.meets q.shape := by
+  unfold MemberCtx.name
+  dsimp only
+  split
+  · rename_i none_
+    have none_ : q.offsets = [] := List.isEmpty_iff.mp none_
+    unfold SitePlace.shape ResolvedPlace.shape CellShape.meets cellShapeOf
+    rw [none_]
+  · rfl
+
 /-- The place an access of the reading names. -/
-theorem access_root {u : Use} {q : ResolvedPlace} {w : SitePlace} (h : (c.access u q).place = some w) :
-    w.place.root = q.place.root := by
-  have named : ∀ z : ResolvedPlace, (c.name z).place = z.place := by
-    intro z
-    unfold MemberCtx.name
-    dsimp only
-    repeat' split
-    all_goals rfl
+theorem access_shape {u : Use} {q : ResolvedPlace} {w : SitePlace} (h : (c.bare.access u q).place = some w)
+    (s : CellShape) : s.meets w.shape = s.meets q.shape := by
+  have whole : c.bare.ofWhole q = false := rfl
   unfold MemberCtx.access at h
+  rw [whole] at h
   cases h
-  split <;> exact congrArg (·.root) (named _)
+  exact name_shape c.bare s q
 
 /-- A call's arguments that pass no cell on are all evaluated. -/
 theorem evaluatedKids_all {kids : List Tree}
@@ -101,7 +103,8 @@ theorem evaluatedKids_all {kids : List Tree}
   refine (List.map_congr_left (g := id) fun k hk => ?_).trans (List.map_id _)
   split
   · rename_i fs
-    refine congrArg (Tree.node "fieldinit_list") (List.filter_eq_self.mpr fun f hf => ?_)
+    refine congrArg (Tree.node "fieldinit_list")
+      ((List.map_congr_left (g := id) fun f hf => ?_).trans (List.map_id _))
     split
     · rename_i z x y a
       rw [none_ fs hk z x y a hf]
@@ -124,15 +127,16 @@ inductive Passes (c : MemberCtx) (p : SPos) : Tree → Prop
   | within {prod : String} {kids : List Tree} {k : Tree} : Under kids k → isNested prod k = false → Passes c p k →
       Passes c p (.node prod kids)
 
-/-- For each access of `l` with no place `l'` has one, and for each below the
-parameter `r` it has one of the cell, or `N` holds. -/
-def Told (N : Prop) (r : String) (l l' : List (FootAccess SitePlace)) : Prop :=
+/-- For each access of `l` with no place `l'` has one, and for each that may reach
+the part `r` of what a reference parameter leads to it has one of the cell, or `N`
+holds. -/
+def Told (N : Prop) (r : ParamPart) (l l' : List (FootAccess SitePlace)) : Prop :=
   ∀ a ∈ l, (a.place = none → N ∨ ∃ b ∈ l', b.place = none) ∧
-    ∀ q, a.place = some q → q.place.root = .refParam r → N ∨ ∃ b ∈ l', b.use.cell? = some 0
+    ∀ q, a.place = some q → r.shape.meets q.shape = true → N ∨ ∃ b ∈ l', b.use.cell? = some 0
 
 namespace Told
 
-variable {N N' : Prop} {r : String} {l l' k k' : List (FootAccess SitePlace)}
+variable {N N' : Prop} {r : ParamPart} {l l' k k' : List (FootAccess SitePlace)}
 
 theorem of (h : N) : Told N r l l' := fun _ _ => ⟨fun _ => .inl h, fun _ _ _ => .inl h⟩
 
@@ -190,14 +194,16 @@ end Told
 
 section Tell
 
-variable {c : MemberCtx} {r : String} {N : Prop} (one : c.cells = [r]) (through : c.through = true) (p : SPos)
+variable {c : MemberCtx} {r : ParamPart} {N : Prop} {ty : Option CellTy}
+  (one : c.cells = [{ r.shape with ty }]) (p : SPos)
 
-include one through
+include one
 
-theorem cellOf_param {q : ResolvedPlace} (root : q.place.root = .refParam r) : c.cellOf q = some 0 := by
+theorem cellOf_param {q : ResolvedPlace} (root : r.shape.meets q.shape = true) : c.cellOf q = some 0 := by
   unfold MemberCtx.cellOf
-  rw [root]
-  simp [one, through]
+  rw [one]
+  have meets : ({ r.shape with ty } : CellShape).meets q.shape = true := root
+  simp [meets]
 
 theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
     Told N r [{ c.bare.access u q with defines := d }] [{ c.access u' q with defines := d' }] := by
@@ -205,10 +211,10 @@ theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
   rw [List.mem_singleton.mp ha]
   refine ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun w hw root => ?_⟩
   have at_ : (c.bare.access u q).place = some w := hw
-  rw [access_root c.bare at_] at root
+  rw [access_shape c at_] at root
   refine .inr ⟨_, List.mem_singleton.mpr rfl, ?_⟩
   show (((c.cellOf q).map fun i => otherUse i u').getD u').cell? = some 0
-  rw [cellOf_param one through root]
+  rw [cellOf_param one root]
   show (otherUse 0 u').cell? = some 0
   unfold otherUse
   split <;> rfl
@@ -222,19 +228,19 @@ theorem placeAccess_told (u : Use) (t : Tree) : Told N r (c.bare.placeAccess p u
     rcases List.mem_cons.mp ha with rfl | ha
     · rfl
     · rw [List.mem_singleton.mp ha]
-  | some q => exact access_told one through u u q false false
+  | some q => exact access_told one u u q false false
 
-omit one through in
+omit one in
 theorem binding_off (l' : List (FootAccess SitePlace)) (u : Use) (n : String) (ty : Option MT) (d : Bool) :
     Told N r [{ c.bare.access u { place := ⟨.binding n, []⟩, ty } with defines := d }] l' := by
   intro a ha
   rw [List.mem_singleton.mp ha]
   refine ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun q hq => ?_⟩
   have at_ : (c.bare.access u { place := ⟨.binding n, []⟩, ty }).place = some q := hq
-  rw [access_root c.bare at_]
-  exact fun no => by cases no
+  rw [access_shape c at_]
+  exact fun no => by simp [CellShape.meets, ParamPart.shape, ResolvedPlace.shape, cellShapeOf] at no
 
-omit one through in
+omit one in
 theorem throughRead_at (c : MemberCtx) {t s : Tree} {x : Tok} {rest : List Tree}
     (at_ : t.kids = .node "pbase" [.leaf x] :: s :: rest) :
     c.throughRead p t = if isReferentStep s then
@@ -246,7 +252,7 @@ theorem throughRead_at (c : MemberCtx) {t s : Tree} {x : Tok} {rest : List Tree}
   rw [at_]
   rfl
 
-omit one through in
+omit one in
 theorem throughRead_off (c : MemberCtx) {t : Tree}
     (no : ¬∃ x s rest, t.kids = .node "pbase" [.leaf x] :: s :: rest) : c.throughRead p t = [] := by
   unfold MemberCtx.throughRead
@@ -255,7 +261,7 @@ theorem throughRead_off (c : MemberCtx) {t : Tree}
     exact absurd ⟨x, s, rest, at_⟩ no
   · rfl
 
-omit one through in
+omit one in
 theorem throughRead_told (t : Tree) : Told N r (c.bare.throughRead p t) (c.throughRead p t) := by
   by_cases at_ : ∃ x s rest, t.kids = .node "pbase" [.leaf x] :: s :: rest
   · obtain ⟨x, s, rest, at_⟩ := at_
@@ -272,7 +278,7 @@ theorem throughRead_told (t : Tree) : Told N r (c.bare.throughRead p t) (c.throu
   · rw [throughRead_off p c.bare at_]
     exact Told.nil
 
-omit one through in
+omit one in
 theorem borrowAccess_told (t : Tree) : Told N r (c.bare.borrowAccess p t) (c.borrowAccess p t) := by
   unfold MemberCtx.borrowAccess
   rw [bare_placeAt]
@@ -283,7 +289,17 @@ theorem borrowAccess_told (t : Tree) : Told N r (c.bare.borrowAccess p t) (c.bor
     rw [bare_cellOf]
     exact Told.nil
 
-omit one through in
+omit one in
+theorem passedThrough_told (args : List (String × Tree)) :
+    Told N r (c.bare.passedThrough p args) (c.passedThrough p args) := by
+  refine Told.flatMap fun x _ => ?_
+  dsimp only
+  split
+  · rw [bare_passes]
+    exact Told.nil
+  · exact Told.nil
+
+omit one in
 theorem dependencyReads_told (g : SourceFn) (args : List (String × Tree)) :
     Told N r (c.bare.dependencyReads p g args) (c.dependencyReads p g args) := by
   have equal : c.bare.dependencyReads p g args = c.dependencyReads p g args := by
@@ -315,8 +331,8 @@ theorem calleeRow_told (name : String) (args : List (String × Tree)) :
       dsimp only
       rw [bare_cellOf]
       dsimp only
-      by_cases root : q.place.root = .refParam r
-      · rw [cellOf_param one through root]
+      by_cases root : r.shape.meets q.shape = true
+      · rw [cellOf_param one root]
         dsimp only
         by_cases pass : (e.writes && (args.lookup e.param).any (c.passes p)) = true
         · rw [ite_eq_left pass]
@@ -324,14 +340,14 @@ theorem calleeRow_told (name : String) (args : List (String × Tree)) :
           rw [List.mem_singleton.mp ha]
           exact ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun _ _ _ => .inr ⟨_, List.mem_singleton.mpr rfl, rfl⟩⟩
         · rw [ite_eq_right pass]
-          exact access_told one through _ _ q false false
+          exact access_told one _ _ q false false
       · intro a ha
         rw [List.mem_singleton.mp ha]
         refine ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun w hw root' => ?_⟩
-        rw [access_root c.bare hw] at root'
+        rw [access_shape c hw] at root'
         exact absurd root' root
 
-omit one through in
+omit one in
 theorem declares_told (u : AccessKind) : Told N r (c.bare.declares p u) (c.declares p u) := by
   unfold MemberCtx.declares
   have names : declaredBy c.bare.f p = declaredBy c.f p := rfl
@@ -340,7 +356,7 @@ theorem declares_told (u : AccessKind) : Told N r (c.bare.declares p u) (c.decla
   | nil => exact Told.kind u
   | cons n ns => exact Told.map fun x => binding_off _ (footUse u) x _ _
 
-omit one through in
+omit one in
 /-- What is told of an atom that is a place and borrows none. -/
 theorem atom_place (c : MemberCtx) (fuel : Nat) {q : String} {ks : List Tree}
     (no : ¬∃ u t, q = "borrow_expr" ∧ ks = [u, t]) :
@@ -363,7 +379,7 @@ theorem atom_place (c : MemberCtx) (fuel : Nat) {q : String} {ks : List Tree}
   cases same
   rfl
 
-omit one through in
+omit one in
 /-- An atom of a form the grammar does not give is told as a write of no place. -/
 theorem atom_odd (c : MemberCtx) (fuel : Nat) {kids : List Tree} (single : ∀ k, kids ≠ [k])
     (moved : ∀ x t, kids ≠ [.leaf x, t]) :
@@ -411,7 +427,7 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
       rw [atom_place p c.bare fuel no, atom_place p c fuel no]
       by_cases place : ((Tree.node q ks).prod == "place") = true
       · rw [ite_eq_left place, ite_eq_left place]
-        exact (Told.kindsAt fun u => placeAccess_told one through p _ _).append
+        exact (Told.kindsAt fun u => placeAccess_told one p _ _).append
           (evaluated (.node q ks) fun k hk => .inr ⟨_, List.mem_singleton.mpr rfl, .inl hk⟩)
       · rw [ite_eq_right place, ite_eq_right place]
         exact Told.unresolved
@@ -443,7 +459,7 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
             (evaluated k₂ fun k hk => .inr ⟨k₂, by simp, .inl hk⟩)
           by_cases single : (k₂.kids.length == 1) = true
           · rw [ite_eq_left single, ite_eq_left single]
-            exact placeAccess_told one through p _ _
+            exact placeAccess_told one p _ _
           · rw [ite_eq_right single, ite_eq_right single]
             exact Told.kind u
         | node q ks => exact absurd ⟨eq_of_beq atom, fun _ h => by simp at h, fun _ _ h => by simp at h⟩ odd
@@ -472,7 +488,7 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
           dsimp only
           cases c.src.fn? name with
           | none => exact Told.unresolved
-          | some g => exact (calleeRow_told one through p name _).append (dependencyReads_told p g _)
+          | some g => exact ((calleeRow_told one p name _).append (dependencyReads_told p g _)).append (passedThrough_told p _)
         | _ => exact Told.nil
       · cases resolveCall c.prm c.src (.node prod kids) with
         | function name =>
@@ -486,7 +502,7 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
       rcases kids with _ | ⟨k, _ | ⟨t, rest⟩⟩
       · exact Told.unresolved
       · exact Told.unresolved
-      · refine Told.append (Told.append (Told.kindsAt fun u => placeAccess_told one through p _ _) ?_) ?_
+      · refine Told.append (Told.append (Told.kindsAt fun u => placeAccess_told one p _ _) ?_) ?_
         · exact evaluated t fun k hk => .inr ⟨t, by simp, .inl hk⟩
         · exact visit rest fun k hk => .inl (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
     rw [ite_eq_right set_, ite_eq_right set_]
@@ -506,7 +522,7 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
     | none => exact visit kids fun k hk => .inl hk
     | some _ => exact Told.append (Told.kindsAt fun u => Told.kind u) (visit kids fun k hk => .inl hk)
 
-omit one through in
+omit one in
 theorem tell_all_kept {a : FootAccess SitePlace} : ∀ (ys : List Accumulation) (l : List (FootAccess SitePlace)),
     a ∈ l → ∃ b ∈ ys.foldl (fun l y => l.map y.tell) l, b.use.cell? = a.use.cell? ∧ b.place = a.place
   | [], _, h => ⟨a, h, rfl, rfl⟩
@@ -524,7 +540,7 @@ theorem bare_told {s : Tree} (stmt : c.stmt? p = some s) :
   intro a told
   have told : a ∈ c.bare.plainAccesses p s ++ [] := told
   rw [List.append_nil] at told
-  have each := treeAccesses_told one through p _ s a told
+  have each := treeAccesses_told one p _ s a told
   exact ⟨fun none_ => (each.1 none_).imp id fun ⟨b, hb, e⟩ =>
       (tell_all_kept (c.accumulates p s) _ hb).elim fun b' ⟨hb', _, place⟩ =>
         ⟨b', List.mem_append_left _ hb', place.trans e⟩,
@@ -538,9 +554,9 @@ end MemberCtx
 
 /-! ## What the judgment accepts of a body -/
 
-/-- The judgment accepts what the body of the function `g` does with what its
-reference parameter `x` leads to. -/
-def Judges.Accepts {Q : Type} (J : Judges Q) (g x : String) : Prop :=
+/-- The judgment accepts what the body of the function `g` does with the part `x`
+of what a reference parameter leads to. -/
+def Judges.Accepts {Q : Type} (J : Judges Q) (g : String) (x : ParamPart) : Prop :=
   ∃ fuel seen ways, J.bodyAcc fuel seen g x = some ways
 
 /-- What a body does with the referent is accepted use by use. -/
@@ -552,7 +568,7 @@ def BodyUse.accumulates {Q : Type} (J : Judges Q) : BodyUse → Prop
   | .other => False
   | .call g y => J.Accepts g y
 
-theorem Judges.Accepts.uses {Q : Type} {J : Judges Q} {g x : String} (h : J.Accepts g x) :
+theorem Judges.Accepts.uses {Q : Type} {J : Judges Q} {g : String} {x : ParamPart} (h : J.Accepts g x) :
     ∀ u ∈ J.body g x, u.accumulates J := by
   obtain ⟨fuel, seen, ways, h⟩ := h
   intro u hu
@@ -575,7 +591,7 @@ theorem Judges.Accepts.uses {Q : Type} {J : Judges Q} {g x : String} (h : J.Acce
 
 /-- Where a cell is accepted, so is what each call that writes it does. -/
 theorem cellAcc_accepts {Q : Type} {J : Judges Q} {serves : Serves} {uses : List Use} {i : Nat} {w : AccBy}
-    (h : J.cellAcc serves uses i = some w) {g x : String} (call : Use.callWrite i g x ∈ uses) : J.Accepts g x := by
+    (h : J.cellAcc serves uses i = some w) {g : String} {x : ParamPart} (call : Use.callWrite i g x ∈ uses) : J.Accepts g x := by
   unfold Judges.cellAcc at h
   dsimp only at h
   split at h
@@ -596,8 +612,8 @@ theorem cellAcc_accepts {Q : Type} {J : Judges Q} {serves : Serves} {uses : List
 /-- What a source's judges accept of a body: its function is one of the source,
 and each access its reading tells of the cell accumulates it. -/
 theorem Judges.Accepts.body {prm : RowParams} {src : Source} {J : Judges SitePlace} (body : J.body = bodyUses prm src)
-    {g x : String} (h : J.Accepts g x) :
-    ∃ f, src.fn? g = some f ∧ x ∈ f.refParams ∧
+    {g : String} {x : ParamPart} (h : J.Accepts g x) :
+    ∃ f, src.fn? g = some f ∧ x.param ∈ f.refParams ∧
       ∀ a ∈ (MemberCtx.body prm src f x).view.accesses, a.place ≠ none ∧
         (a.use.cell? ≠ none → a.use.accumulates = true) ∧ ∀ i f' y, a.use = .callWrite i f' y → J.Accepts f' y := by
   have uses := h.uses
@@ -614,19 +630,14 @@ theorem Judges.Accepts.body {prm : RowParams} {src : Source} {J : Judges SitePla
     · exact False.elim (uses .other List.mem_cons_self)
     rename_i follows
     refine ⟨f, rfl, ?_, fun a ha => ?_⟩
-    · cases among : f.refParams.contains x with
+    · cases among : f.refParams.contains x.param with
       | true => simpa using among
       | false =>
         rw [among] at follows
         exact absurd rfl follows
-    have use : ∀ u, (match a.place, a.use with
-        | none, _ => some .other
-        | _, .opWrite _ row old clean => some (.op row old clean)
-        | _, .cellRead _ old => some (.oldRead old)
-        | _, .callWrite _ h y => some (.call h y)
-        | _, .markWrite .. => some .other
-        | _, _ => none : Option BodyUse) = some u → u.accumulates J :=
+    have use : ∀ u, BodyUse.ofAccess x.param a = some u → u.accumulates J :=
       fun u made => uses u (List.mem_filterMap.mpr ⟨a, ha, made⟩)
+    unfold BodyUse.ofAccess at use
     cases place : a.place with
     | none =>
       rw [place] at use
@@ -657,10 +668,10 @@ accumulates the cell or keeps its value in a temporary, or makes a call that wri
 it, which is accepted too, or gives it to a call. An access with no place is told
 of a statement of the last kind alone. -/
 theorem body_statement {prm : RowParams} {src : Source} {J : Judges SitePlace} (body : J.body = bodyUses prm src)
-    {g x : String} (accepts : J.Accepts g x) {f : SourceFn} (fn : src.fn? g = some f) {p : SPos}
+    {g : String} {x : ParamPart} (accepts : J.Accepts g x) {f : SourceFn} (fn : src.fn? g = some f) {p : SPos}
     (at_ : p ∈ (MemberCtx.body prm src f x).member.positions f) {a : FootAccess SitePlace}
     (told : a ∈ (MemberCtx.of prm src f [] (.statement [] [])).statementAccesses p)
-    (at_place : a.place = none ∨ ∃ q, a.place = some q ∧ q.place.root = .refParam x) :
+    (at_place : a.place = none ∨ ∃ q, a.place = some q ∧ x.shape.meets q.shape = true) :
     ∃ s, (MemberCtx.body prm src f x).stmt? p = some s ∧
       ((∃ y ∈ (MemberCtx.body prm src f x).accumulates p s, y.cell = 0) ∨
         (∃ b ∈ (MemberCtx.body prm src f x).statementAccesses p, ∃ h z, b.use = .callWrite 0 h z ∧ J.Accepts h z) ∨
@@ -678,7 +689,7 @@ theorem body_statement {prm : RowParams} {src : Source} {J : Judges SitePlace} (
     rw [stmt]
     exact List.mem_singleton.mpr rfl
   | some s =>
-    have told := MemberCtx.bare_told (c := MemberCtx.body prm src f x) (r := x) rfl rfl p stmt a told
+    have told := MemberCtx.bare_told (c := MemberCtx.body prm src f x) (r := x) rfl p stmt a told
     have made : MemberCtx.Passes (MemberCtx.body prm src f x) p s ∨
         ∃ b ∈ (MemberCtx.body prm src f x).statementAccesses p, b.use.cell? = some 0 := by
       rcases at_place with none_ | ⟨q, place, root⟩
@@ -697,16 +708,16 @@ theorem body_statement {prm : RowParams} {src : Source} {J : Judges SitePlace} (
 /-! ## The steps under a call that touch the cell -/
 
 /-- What the places of the statement begun `b` of activation `a` of function `f`
-stand for, where the parameter `x` leads to the place `cell`: one that is no part
-of that parameter stands for no place that overlaps the cell, and no word that a
+stand for, where the part `x` of what a parameter leads to has the place `cell`:
+one that cannot reach that part stands for no place that overlaps the cell, and no word that a
 place is found through is of the cell, which holds an integer or a `Bool`. Of a
 binding the activation holds it is true, since the cell lies outside the
 activation; of another reference parameter it is OWN-7's to say at the call. Owed
 by #762 for the bindings and the words, and by #814 for the other parameters. -/
-structure CalleeApart (c : SiteCode) (f : SourceFn) (b : Begun) (y : StrandId) (a : ActId) (x : String)
+structure CalleeApart (c : SiteCode) (f : SourceFn) (b : Begun) (y : StrandId) (a : ActId) (x : ParamPart)
     (cell : Place) : Prop where
   other : ∀ u ∈ (MemberCtx.of c.base.params c.base.source f [] (.statement [] [])).accesses, u.own = false →
-    ∀ q z, u.place = some q → q.place.root ≠ .refParam x → b.stands y a q = some z → z.overlaps cell = false
+    ∀ q z, u.place = some q → x.shape.meets q.shape = false → b.stands y a q = some z → z.overlaps cell = false
   words : ∀ u ∈ (MemberCtx.of c.base.params c.base.source f [] (.statement [] [])).accesses, u.own = false →
     ∀ q w, u.place = some q → (b.reading y a).words 0 q w → w.overlaps cell = false
 
@@ -716,7 +727,7 @@ accumulates the cell or keeps its value in a temporary, or makes a call that wri
 it or is given it. An access of the activation's own storage, or of a place its
 results go to, touches no cell. -/
 theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
-    (body : J.body = bodyUses c.base.params c.base.source) {g x : String} (accepts : J.Accepts g x) {f : SourceFn}
+    (body : J.body = bodyUses c.base.params c.base.source) {g : String} {x : ParamPart} (accepts : J.Accepts g x) {f : SourceFn}
     (fn : c.base.source.fn? g = some f) {m : Machine SourcePt} {y : StrandId} {h : Frame SourcePt}
     {now : Option Begun} {a : Access} (covered : CalleeAccessCovered c m y h now a)
     (runs : ∀ b, now = some b → b.point.fn = g) {cell : Place}
@@ -753,10 +764,10 @@ theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
     rcases place with none_ | ⟨q, z, some_, stands, covers⟩ | ⟨_, q, w, some_, word, covers, _⟩
     · obtain ⟨s, stmt, made⟩ := body_statement body accepts fn position told' (.inl none_)
       exact ⟨b, p, s, at_, stmt, where_, made⟩
-    · by_cases param : q.place.root = .refParam x
+    · by_cases param : x.shape.meets q.shape = true
       · obtain ⟨s, stmt, made⟩ := body_statement body accepts fn position told' (.inr ⟨q, some_, param⟩)
         exact ⟨b, p, s, at_, stmt, where_, made⟩
-      · have no := (apart b at_).other u among notOwn q z some_ param stands
+      · have no := (apart b at_).other u among notOwn q z some_ (Bool.eq_false_iff.mpr param) stands
         rw [Place.covers_overlaps covers touch] at no
         cases no
     · have no := (apart b at_).words u among notOwn q w some_ word

@@ -95,6 +95,12 @@ def SourceSite.cells (prm : RowParams) (src : Source) (s : SourceSite) : List Si
   | some f => cellsOf prm src f s.outer s.serves s.solo
   | none => []
 
+/-- Whether each cell of a site is a whole binding, the only cells a launch gives
+copies of (`SourceSite.launchCells`). A site with another is none of a source's
+(`sitesOf`), though the judgment permits it (`sitePermitted`). -/
+def SourceSite.wholeCells (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
+  (s.cells prm src).all (·.shape.isBinding)
+
 /-- The views of a site's members, each with whether its obligations are
 proved; none when one of them has no view. -/
 def SourceSite.members (prm : RowParams) (src : Source) (s : SourceSite) : Option (List (Member SitePlace × Bool)) :=
@@ -143,7 +149,7 @@ def runLength (prm : RowParams) (src : Source) (f : SourceFn) (outer : List Solo
   (List.range (len - i + 1)).foldl (fun best count =>
     let s : SourceSite := { fn := f.name, first := b ++ [i], count, outer }
     if best + 1 == count && s.direct src && (following f.body (b ++ [i + best])).isSome &&
-        sitePermitted prm src s then count
+        sitePermitted prm src s && s.wholeCells prm src then count
     else best) 1
 
 /-- The runs of the block at `b` of `f`, which holds `len` statements: from
@@ -175,8 +181,8 @@ def loopSite (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
   | some pi =>
     let site : SourceSite := { fn := f.name, first := q, form := loopForm pi.stmt, outer }
     if pi.stmt.prod == "for_stmt" && (enterWith f.body q 0).isSome &&
-        ((secondCaseBindings src f).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
-        sitePermitted prm src site then [site] else []
+        ((siteBindings src f).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
+        sitePermitted prm src site && site.wholeCells prm src then [site] else []
   | none => []
 
 /-- The sites at and below the block at `b` of `f`, which lies in the members
@@ -478,7 +484,7 @@ def SiteCode.marks (c : SiteCode) (fn : String) (p : SPos) : Bool :=
     c.sites.any fun s => s.fn == fn && s.solo.any fun m =>
       m.region.isPrefixOf p &&
         let x := MemberCtx.of c.base.params c.base.source f s.outer m
-        ((x.stmt? p).bind (x.markAt p)).any fun (r, _) => (s.cells c.base.params c.base.source).any (·.root == r)
+        ((x.stmt? p).bind (x.markAt p)).any fun (t, _) => (s.cells c.base.params c.base.source).any (·.shape.covers t)
 
 /-- The code as a member runs it: an assignment that marks a cell displaces no
 value. A member's own copy of the cell holds none until the member marks it

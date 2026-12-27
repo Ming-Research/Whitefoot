@@ -1,9 +1,10 @@
 import Whitefoot.OpTable
 import Whitefoot.Permission
+import Whitefoot.Places
 import Whitefoot.SiteStates
 
 /-!
-# The writes that accumulate a binding (PAR-4)
+# The writes that accumulate a cell (PAR-4)
 
 [PAR-4] lets the members of an overlap site write one cell where each write
 accumulates it: by one row of the operation table that has an accumulation
@@ -13,12 +14,13 @@ types such a cell has, an integer type or `Bool`, the ways it is accumulated
 (`CellBy`), the forms of an expression that is one operation over two atoms or a
 constant, and what a member's temporary may hold of a cell (`CellValue`).
 
-It names, too, the reference variables a function's statements use
-(`isReference`), since what one leads to may be such a binding.
+A cell is told by the places it stands for (`CellShape`): a binding or what a
+reference parameter leads to, a field or an element of one, or, where members
+compute the subscript, the same part of every element. One number stands for all
+the places of a shape, since [PAR-4] asks of each of them the same.
 
-An accumulation of a part of a binding, and one through a reference variable, are
-not read, so members that make them are refused (#2150,
-`research/investigations/spec-redesign/LEAN-L12/2115.md`).
+The file names, too, the reference variables a function's statements use
+(`isReference`), since what one leads to may be such a cell.
 -/
 
 namespace Kernel
@@ -109,18 +111,91 @@ def constant? (prm : RowParams) (src : Source) (e : Tree) : Option Owned :=
     | _, _ => none
   | _ => none
 
+/-! ## The places a cell stands for -/
+
+/-- The places a cell stands for: those below a root by steps of these forms,
+of a type a cell can have. -/
+structure CellShape where
+  root : SRoot
+  steps : List CellStep := []
+  ty : Option CellTy := none
+  deriving DecidableEq, Repr
+
+namespace CellShape
+
+/-- Whether a place of one shape may lie in, or hold, a place of the other. -/
+def meets (s t : CellShape) : Bool := s.root == t.root && (s.steps.zip t.steps).all fun x => x.1.meets x.2
+
+/-- Whether every place of the second shape is one of the first. -/
+def covers (s t : CellShape) : Bool :=
+  s.root == t.root && s.steps.length == t.steps.length && (s.steps.zip t.steps).all fun x => x.1.covers x.2
+
+/-- A shape that covers two of as many steps that meet. -/
+def join (s t : CellShape) : CellShape := { s with steps := (s.steps.zip t.steps).map fun x => x.1.join x.2 }
+
+/-- Whether the shape is one whole binding. -/
+def isBinding (s : CellShape) : Bool :=
+  s.steps.isEmpty && match s.root with
+    | .binding _ => true
+    | _ => false
+
+/-- A list of shapes with one more, each that meets it joined with it. -/
+def add (s : CellShape) : List CellShape → List CellShape
+  | [] => [s]
+  | t :: rest => if t.steps.length == s.steps.length && t.meets s then add (t.join s) rest else t :: add s rest
+
+/-- The shapes that meet no later one of the list. -/
+def apart : List CellShape → List CellShape
+  | [] => []
+  | s :: rest => if rest.any s.meets then apart rest else s :: apart rest
+
+/-- Shapes no two of which meet that cover the ones given, as many of them as
+have a type. A join may meet a shape that its parts did not, so the list is gone
+through once for each. -/
+def joined (shapes : List CellShape) : List CellShape :=
+  apart ((List.range shapes.length).foldl (fun l _ => l.foldl (fun acc s => add s acc) []) shapes)
+
+end CellShape
+
+/-- The shape of a part of what a reference parameter leads to. -/
+def ParamPart.shape (x : ParamPart) : CellShape := { root := .refParam x.param, steps := x.steps }
+
 /-! ## What a temporary holds of a cell -/
 
+/-- What an element's offset is: a literal, or the value the binding `root`
+holds where the statement at `here` begins. -/
+inductive SiteOffset where
+  | lit (n : Nat)
+  | value (root : String) (here : SPos)
+  deriving DecidableEq, Repr
+
+/-- An offset without the statement that evaluates it: two of one binding are
+equal where nothing gave the binding another value between the two. -/
+def SiteOffset.still : SiteOffset → SiteOffset
+  | .lit n => .lit n
+  | .value r _ => .value r []
+
+/-- Whether an offset is the value of one of these bindings. -/
+def SiteOffset.isOf (names : List String) : SiteOffset → Bool
+  | .lit _ => false
+  | .value r _ => names.contains r
+
 /-- What a binding of a member holds of one cell: nothing that depends on it,
-the cell's present value, the result of a row over the present value and an
-operand that does not depend on the cell, or a value that depends on it in
-another way, as the present value does once the cell is written. -/
+the present value of the cell's place at the offsets `at_`, the result of a row
+over that value and an operand that does not depend on the cell, or a value that
+depends on it in another way, as the present value does once the cell is
+written or an offset has another value. -/
 inductive CellValue where
   | clean
-  | old
-  | result (how : CellBy)
+  | old (at_ : List SiteOffset)
+  | result (how : CellBy) (at_ : List SiteOffset)
   | varied
   deriving DecidableEq
+
+/-- The offsets of the place whose value it depends on. -/
+def CellValue.offsets : CellValue → List SiteOffset
+  | .old at_ | .result _ at_ => at_
+  | _ => []
 
 /-- What each binding holds of one cell, those that hold nothing of it left
 out. -/
@@ -141,6 +216,11 @@ def put (σ : HeldState) (x : String) (v : CellValue) : HeldState :=
 /-- The state once the cell is written. -/
 def spoil (σ : HeldState) : HeldState := σ.map fun (x, _) => (x, .varied)
 
+/-- The state once these bindings have another value: what was read of a place
+that one of them selects is no longer that place's by its written offsets. -/
+def moved (σ : HeldState) (names : List String) : HeldState :=
+  σ.map fun (x, v) => (x, if v.offsets.any (·.isOf names) then .varied else v)
+
 /-- The state where two paths arrive. -/
 def meet (σ τ : HeldState) : HeldState :=
   ((σ ++ τ).map (·.1)).eraseDups.filterMap fun x =>
@@ -149,12 +229,18 @@ def meet (σ τ : HeldState) : HeldState :=
 
 end HeldState
 
-/-- A cell of a site: the binding, by its name on the machine, how the site's
-members accumulate it, and the family the machine reduces it by. -/
+/-- A cell of a site: the places it stands for, their root a binding by its name
+on the machine, how the site's members accumulate it, and the family the machine
+reduces it by. -/
 structure SiteCell where
-  root : String
+  shape : CellShape
   how : CellBy
   family : Family
+
+/-- The name of the binding or the parameter a cell's places lie below. -/
+def SiteCell.root (c : SiteCell) : String :=
+  match c.shape.root with
+  | .binding x | .refParam x | .constant x | .state x => x
 
 /-! ## Reference variables -/
 

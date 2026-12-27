@@ -6,9 +6,8 @@ Each accepted program holds a loop whose iterations add to a binding in a called
 function, or keep its old value or their result in a temporary first. The loop
 is a site with the cells listed, and the program ends as its source does, in
 order and taken. Each refused one differs in what [PAR-4] rests on, and its loop
-is no site, though the obligations of its members are proved, but for a borrowed
-field, which the states do not read. The entries marked #2150 and #2157 are
-limits of the model: the draft permits them.
+is no site, though the obligations of its members are proved. The entry marked
+#2157 is a limit of the model: the draft permits it.
 
 The controls run refused programs with the binding made a cell by hand: one ends
 otherwise than in order, and in the others a member stops where it reads its
@@ -31,11 +30,6 @@ def over (name : String) (body : List String) (result : String := "unit") (value
 /-- Four iterations of `body` after `let s = 10;`, with the functions `others`. -/
 def calling (others body : List String) (after : List String := []) : Source :=
   mainWith others ("  let s = 10_u64;" :: times 4 body ++ after)
-
-/-- A loop over the reference parameter `p`, called once. -/
-def throughParameter : Source :=
-  mainWith (["fn total(p: &u64) -> result: unit writes(p) {"] ++ times 4 ["    set p^ = p^ +wrap i;"] ++
-    ["  return unit;", "}"]) ["  let s = 10_u64;", "  total(p: &s);"]
 
 /-- Two conditionals side by side, each with the statements `body`, whose
 subtractions from `s` its value at the launch, ten, allows. -/
@@ -109,9 +103,6 @@ structure Refused where
   fn : String := "main"
   first : SPos := [1]
   run : Bool := false
-  /-- Whether the states of the members prove their obligations, so that they are
-  not what refuses the program. -/
-  proved : Bool := true
 
 /-- An array of four elements after `s`, and a loop at the third statement. -/
 def withArray (n : Nat) (body : List String) : Source := mainOf ("  let s = 10_u64;" :: array "a" n :: times 4 body)
@@ -145,13 +136,6 @@ def refused : List Refused := [
       ["    ping(p: &s, v: i);"] },
   { name := "two adjacent calls",
     source := mainWith adder ["  let s = 10_u64;", "  add(p: &s, v: 1_u64);", "  add(p: &s, v: 1_u64);"], run := true },
-  { name := "a loop that writes through its parameter (#2150)", source := throughParameter, fn := "total", first := [0] },
-  { name := "a call that adds to one element (#2150)",
-    source := mainWith adder (array "h" 4 :: times 4 ["    add(p: &h[1_u64], v: i);"]) },
-  { name := "a call that adds to one field (#2150)",
-    source := mainWith (["struct Pair {", "  left: u64;", "  right: u64;", "}"] ++ adder)
-      ("  let h = Pair(left: 1_u64, right: 2_u64);" :: times 4 ["    add(p: &h.left, v: i);"]),
-    proved := false },
   { name := "a temporary read after the write", source := readAfter, first := [2] },
   { name := "in a condition",
     source := calling [] ["    let t = s;", "    if t < 100_u64 {", "      set s = t +wrap 1_u64;", "    }"] },
@@ -194,7 +178,8 @@ def Accepted.problem (a : Accepted) : Option String :=
     let got := (s.cells DerivedSites.params a.source).map fun c => (c.root, c.how.key)
     if got == a.cells.map (fun (x, i, key) => cell x i key) then none else some s!"{a.name}: {reprStr got}"
 
-/-- Whether the obligations of a refused program's members are proved. -/
+/-- Whether the obligations of a refused program's members are proved, so that
+they are not what refuses it. -/
 def Refused.provesAll (r : Refused) : Bool :=
   let ms : List SoloMember :=
     if r.run then ({ fn := r.fn, first := r.first, count := 2 } : SourceSite).solo else [.iteration r.first]
@@ -202,7 +187,7 @@ def Refused.provesAll (r : Refused) : Bool :=
 
 def Refused.problem (r : Refused) : Option String :=
   if (siteAt r.source r.fn r.first r.run).isSome then some s!"{r.name}: a site"
-  else if r.provesAll != r.proved then some s!"{r.name}: the obligations are proved: {r.provesAll}"
+  else if !r.provesAll then some s!"{r.name}: the obligations are not proved"
   else none
 
 /-- A program with an accumulation by a call in a certified loop: the

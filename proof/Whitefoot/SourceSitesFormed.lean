@@ -47,7 +47,7 @@ private theorem runLength_taken (prm : RowParams) (src : Source) (f : SourceFn) 
   split
   · rename_i longer
     simp only [Bool.and_eq_true, beq_iff_eq] at longer
-    obtain ⟨⟨⟨count, direct⟩, goes⟩, ok⟩ := longer
+    obtain ⟨⟨⟨⟨count, direct⟩, goes⟩, ok⟩, _⟩ := longer
     refine .inr ⟨direct, ?_, ok⟩
     rw [← count, Nat.add_sub_cancel]
     exact goes
@@ -94,7 +94,7 @@ private theorem loopSite_derived {prm : RowParams} {src : Source} {f : SourceFn}
     · rename_i holds
       simp only [Bool.and_eq_true, beq_iff_eq] at holds
       obtain rfl := List.mem_singleton.mp h
-      refine ⟨holds.2, .inr ⟨?_, f, found, rfl, pi, info, holds.1.1.1, holds.1.1.2⟩⟩
+      refine ⟨holds.1.2, .inr ⟨?_, f, found, rfl, pi, info, holds.1.1.1.1, holds.1.1.1.2⟩⟩
       show loopForm pi.stmt ≠ .run
       unfold loopForm
       split <;> intro e <;> cases e
@@ -259,7 +259,7 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
 
 /-- A member's view waits where the member does. -/
 private theorem memberOf_waits {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {v : Member SitePlace × Bool}
+    {m : SoloMember} {cells : List CellShape} {v : Member SitePlace × Bool}
     (h : memberOf prm src f outer m cells = some v) :
     (MemberCtx.of prm src f outer m cells).waits = v.1.mayWait := by
   unfold memberOf at h
@@ -279,7 +279,7 @@ private theorem permitted_startless {prm : RowParams} {src : Source} {s : Source
   rw [fn] at ok
   dsimp only at ok
   cases views : s.solo.mapM (fun m => memberOf prm src f s.outer m
-      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root))) with
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.shape))) with
   | none =>
     rw [views] at ok
     cases ok
@@ -295,7 +295,7 @@ private theorem permitted_startless {prm : RowParams} {src : Source} {s : Source
 /-- A statement that has a view, and that leads to the next one of its site, is
 one the launch makes an entry of. -/
 private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {first p : SPos}
-    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List String}
+    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List CellShape}
     (h : memberOf prm src f outer (.statement first p) cells = some m) (leads : s.leadsOn f p = true)
     (inside : Option MemberAt)
     (caller : ActId) (refs : List (String × Held)) : ∃ e, siteMember prm src s f inside caller refs p = .ok e := by
@@ -335,7 +335,7 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
       rw [fn] at ok
       dsimp only at ok
       cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
-          ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root))) with
+          ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.shape))) with
       | none =>
         rw [views] at ok
         cases ok

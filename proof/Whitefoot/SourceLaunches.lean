@@ -379,8 +379,10 @@ theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite
     dsimp only at h
     obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
     obtain ⟨how, _, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨_, family, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact family
+    split at h
+    · obtain ⟨_, family, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact family
+    · cases h
   · cases h
 
 /-- Each launch of a source's code fits the view of the place it is made
@@ -435,7 +437,7 @@ theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : 
       obtain ⟨a, acc, same⟩ := agree i x at'
       have family := SourceSite.cells_family (List.mem_of_getElem? at')
       rw [acc]
-      obtain ⟨root, how, fam⟩ := x
+      obtain ⟨shape, how, fam⟩ := x
       have kind := CellBy.family_kind (h := how) (fam := fam) family
       have same : how.Agrees a := same
       cases how <;> cases a <;> cases fam <;> first | exact True.intro | exact kind | exact same

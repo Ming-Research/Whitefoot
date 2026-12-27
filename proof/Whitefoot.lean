@@ -626,6 +626,7 @@ import Whitefoot.SiteCells
 import Whitefoot.SiteJudges
 import Whitefoot.SiteReading
 import Whitefoot.SiteStates
+import Whitefoot.SiteTypes
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
