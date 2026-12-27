@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Forms.Arms
+import Whitefoot.DescribeProof.Forms.Grown
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.SyntaxProof.DeliveryTrees
 
