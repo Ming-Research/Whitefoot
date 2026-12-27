@@ -3,15 +3,18 @@
 How a program reaches its host: the host modules' values and functions, the invocation's inputs, host order, resource cleanup, host bytes and error text.
 
 ### decision host-access-is-ordinary-values-and-functions
-Host functions follow the ordinary call rules and declare `waits` when they may suspend their context. They access program state only through their arguments within the declared effect row. Their outcomes and writes are inputs to the execution constrained only by their contracts and the histories permitted by appendix B. Returned handles are ordinary owned values.
-- rejected: an agent proposed a type property and a built-in bound for snapshot export; the owner rejected it, because a single host operation would then require its own core typing rule and proof obligations.
-- rejected: an agent proposed a separate snapshot export capability outside the safety guarantee; the owner rejected it, because an accepted program must retain the safety guarantee across host calls.
+Host functions follow ordinary call rules, declare `waits` if they may suspend, access program state only through arguments within their effect rows and return handles as ordinary owned values.
 - rejected: an agent proposed raw syscall numbers and integer descriptors in source; the owner rejected it, because they expose forgeable identity and unchecked host access outside the ordinary ownership boundary.
 - rejected: an agent proposed ambient mutable host access absent from a function's parameters; the owner rejected it, because it hides channels of state between functions that the declared effect row cannot describe.
 - rejected: an agent proposed one permanently retained Process object borrowed by every operation; the owner rejected it, because it serializes unrelated state, while an explicit shared operand stands for only the state its operations share.
 - rejected: an agent proposed a literal WASI source contract; the owner rejected it, because it imports a path, buffering and asynchronous interface designed for components across languages, instead of choosing those obligations for Whitefoot's values.
 - replaced: A set of compiler qualification tables, semantic operation identities, target-specific source guarantees and completion-policy classes was on main; the owner changed it, because a linked body must implement its ordinary declaration, and its origin grants no extra rule.
 - rejected: an agent proposed classing a host function's suspension by where the operation is implemented; the owner rejected it, because a special category made to repair one resource interface would become a permanent second ownership and proof model.
+
+### decision host-outcomes-follow-contracts-and-permitted-histories
+Host outcomes and writes through arguments are execution inputs constrained only by the function's contract and the histories appendix B permits.
+- rejected: an agent proposed a type property and a built-in bound for snapshot export; the owner rejected it, because a single host operation would then require its own core typing rule and proof obligations.
+- rejected: an agent proposed a separate snapshot export capability outside the safety guarantee; the owner rejected it, because an accepted program must retain the safety guarantee across host calls.
 
 ### decision generic-host-functions-follow-generic-rules
 Host functions may declare type parameters under the ordinary generic rules.
