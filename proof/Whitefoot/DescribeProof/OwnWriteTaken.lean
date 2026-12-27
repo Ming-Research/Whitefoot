@@ -104,6 +104,16 @@ theorem unreferred (wf : st.WellFormed = true) (sep : Separate st a) {r : String
     rw [sep.named r d known, referentBinding_referentName] at own
     cases own
 
+theorem declared_new {σ : StateSetting} {S : State σ} {y root x ver : String}
+    (formed : (Act.declare y root x ver : Act σ).formedIn S = true) :
+    ∀ r ∈ S.roots, r.1 ≠ root := by
+  have fresh : (S.fresh ver && S.placementFresh root && S.readsVal x) = true := formed
+  simp only [Bool.and_eq_true] at fresh
+  have gone : S.roots.lookup root = none := (placementFresh_parts fresh.1.2).1
+  intro r mem e
+  have off := List.lookup_eq_none_iff.mp gone r mem
+  simp [e] at off
+
 /-- A new binding of the function's own has a place no root of the state overlaps. -/
 theorem declared_fresh (reach : ParametersReach R w src m prior s f body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
@@ -176,13 +186,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     obtain ⟨own, at_p, value, some_⟩ := at_
     have place_ := (value_place placed own).symm.trans at_p
     cases place_
-    have new : ∀ r ∈ st.roots, r.1 ≠ root := by
-      have fresh : (st.fresh ver && st.placementFresh root && st.readsVal x) = true := formed
-      simp only [Bool.and_eq_true] at fresh
-      have gone : st.roots.lookup root = none := (placementFresh_parts fresh.1.2).1
-      intro r mem e
-      have off := List.lookup_eq_none_iff.mp gone r mem
-      simp [e] at off
+    have new := declared_new formed
     refine ⟨Place.binding f.readAct root, by rw [place]; exact at_p, by rw [← value]; exact put, entry, took,
       fun r _ => by rw [place],
       kept_constants put rfl, declared_fresh K.reach outside placed own new at_p, typed, ?_, rfl⟩

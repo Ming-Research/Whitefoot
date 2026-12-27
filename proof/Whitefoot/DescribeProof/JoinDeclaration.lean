@@ -1,0 +1,153 @@
+import Whitefoot.DescribeProof.CallWay
+import Whitefoot.DescribeProof.JoinStore
+import Whitefoot.DescribeProof.JoinWrite
+import Whitefoot.DescribeProof.ResultDeclaration
+
+/-!
+# Declaring the result at the end of a wait (part L8, #2187)
+
+The arrival keeps the store from the start of the wait except at the
+result binding. Other strands can have changed the machine's store.
+Agreement on the caller's readable roots suffices for the declaration,
+including every place a still valid reference selects.
+-/
+
+namespace Kernel.DescribeProof.Arrivals
+
+open StateProof StateProof.Extend FormsProof StrandLocal ResultDeclaration
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ}
+
+/-- As a started call passes only values and enters a source function,
+its continuation adds nodes and facts but changes no version. -/
+theorem join_quiet (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (refs : info.refs = []) (body : σ.rowOp info.callee = none) : QuietWF st (callContinuation σ st info) := by
+  have q := callContinuation_quiet laws (wellFormed_iff.1 wf) formed
+  have same : callValued σ st info = st := by
+    simp [callValued, body, callWritten, InPlaceCalls.writes_none refs]
+  rw [same] at q
+  exact q
+
+/-- A reference the caller still holds was already there before the
+owned result was written. -/
+private theorem previous_ref {Z : Root → Prop} {u v : Store} {r : Root} {value : Owned}
+    (same : SameOn Z (u.setRoot r (some (.owned value))) v)
+    {p : Place} (reads : Z p.root) {h : Held} (there : v.get? p = some h)
+    (refers : h.targets.isNone = false) : u.get? p = some h := by
+  have before : (u.setRoot r (some (.owned value))).get? p = some h := (same.get? p.path reads).symm.trans there
+  by_cases eq : p.root = r
+  · have held := (OwnWriteHistory.holds_whole before refers).2
+    rw [eq, Store.root?_setRoot_self] at held
+    cases held
+    cases refers
+  · rw [Store.get?_setRoot_other _ _ eq] at before
+    exact before
+
+variable {R : Reader} {src : SourceProgram} {m made : Machine SourcePt}
+  {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
+
+/-- The caller's roots before the wait, and the slots the next row can
+read. The join takes the result directly into a binding. -/
+structure JoinPlaces (R : Reader) (src : SourceProgram) (made : Machine SourcePt) (earlier : List (Machine SourcePt))
+    (s : StrandId) (g f : Frame SourcePt) (Z : Root → Prop) (st : State (R.setting src)) (root : String) : Prop where
+  fresh : (∀ r ∈ st.roots, r.1 ≠ root) →
+    FreshPlacement st (R.reading src made earlier s g) (.binding g.readAct root)
+  placed : ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p → Z p.root
+  refs : RefsLast st g.readAct made.trace (R.reading src made earlier s g)
+  within : ∀ x held, made.store.get? (Place.binding g.readAct x) = some held →
+    refValid made.trace (.binding g.readAct x) = true → ∀ q ∈ held.places, Z q.root
+  slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act)
+    f.point f.readAct = []
+
+theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known : CodeKnown R src)
+    (trace : ReadsTrace (R.setting src) (R.history src)) (logged : ExitHistory.Logged m.store m.trace)
+    (own : g.readAct = f.readAct) (mine : g.readAct.1 = s)
+    {x ver : String} {q : SPt} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    {inputs : SValuation → Prop}
+    (at_ : ArgumentsAt R src made earlier s g q [] info
+      [.declare x (binderName x g.point.pos) info.result ver] st inputs (R.reading src made earlier s g) inputs)
+    (follows : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
+      (R.reading src made earlier s g) inputs)
+    (refs : info.refs = []) (body : (R.setting src).rowOp info.callee = none)
+    {result : RootEntry (R.setting src).toRelSetting} (typed : ResultEntry (R.setting src) info result)
+    {value : Owned} (held : result.held = .owned value) {holding : List ObjId}
+    (same : SameOn (Readable s holding)
+      (made.store.setRoot (.binding g.readAct (binderName x g.point.pos)) (some (.owned value))) m.store)
+    (write : JoinWrite (Readable s holding) made.trace m.trace (Place.binding g.readAct (binderName x g.point.pos)))
+    (places : JoinPlaces R src made earlier s g f (Readable s holding) st (binderName x g.point.pos)) :
+    let a := R.reading src made earlier s g
+    let acts : List (Act (R.setting src)) := [.declare x (binderName x g.point.pos) info.result ver]
+    let S := callContinuation (R.setting src) st info
+    ∃ b out, ActsTaken (R.setting src) S acts a b (FromCall st info a a result.held inputs) out ∧
+      a.sameBut b ∧ TakenResult R src m prior s f (S.applyAll acts).readMeasures [] b out := by
+  intro a acts S
+  let root := binderName x g.point.pos
+  let d : Act (R.setting src) := .declare x root info.result ver
+  let p := Place.binding g.readAct root
+  let b : ArrivalAt (R.setting src) :=
+    { a with store := made.store.setRoot p.root (some (.owned value)), history := R.history src m.trace }
+  have wf := known.states _ _ at_.state
+  obtain ⟨_, _, formed, decl⟩ := continuation_formed accepts reads known at_
+  have decl : (Act.declare x root info.result ver : Act (R.setting src)).formedIn S = true :=
+    (Bool.and_eq_true_iff.1 decl).1
+  have quiet : QuietWF st S := join_quiet known.laws wf formed refs body
+  have fresh : FreshPlacement S a p := by
+    have new := OwnWriteTaken.declared_new decl
+    rw [quiet.1.roots] at new
+    unfold FreshPlacement
+    rw [quiet.1.roots]
+    exact places.fresh new
+  have history : historyAfter S a b p (some result.held) (.write p) = true := by
+    have last : RefsLast S g.readAct made.trace a := by
+      unfold RefsLast
+      rw [quiet.1.roots]
+      exact places.refs
+    rw [held]
+    exact write.history trace rfl rfl last (fun _ => mine) places.within value
+  have put : a.store.put p (some result.held) = some b.store := by rw [held]; rfl
+  have alike : a.sameBut b := ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants put rfl⟩
+  have taken := take_result (args := inputs) (a1 := a) known.laws wf formed decl typed
+    (reading_place (binder_own x g.point.pos)) fresh put alike history
+  let out := FromAct S d a b (FromCall st info a a result.held inputs)
+  refine ⟨b, out, taken, alike, ?_⟩
+  have roots : (S.perform d).readMeasures.roots = (root, ver) :: st.roots.filter (·.1 != root) := by
+    obtain ⟨_, _, _, roots, _⟩ := declare_state decl
+    rw [(readMeasures_kept _).roots, roots, quiet.1.roots]
+  have placed : ∀ r ∈ (S.perform d).readMeasures.roots, ∀ z, b.place r.1 = some z → Readable s holding z.root := by
+    rw [roots]
+    intro r mem z hz
+    rcases List.mem_cons.1 mem with rfl | old
+    · have loc : a.place root = some p := reading_place (binder_own _ _)
+      obtain rfl := Option.some.inj (loc.symm.trans hz)
+      exact mine
+    · exact places.placed r (List.mem_filter.1 old).1 z hz
+  refine taken_result (S := (S.perform d).readMeasures) (gone := []) (out := out) (b := b)
+    trace rfl logged same (fun _ => trivial) placed ?_ ?_ (fun _ h => absurd h List.not_mem_nil) ?_ ?_
+  · intro r mem z hz h there refers
+    have old := previous_ref same (placed r mem z hz) there refers
+    rw [roots] at mem
+    rw [← own]
+    rcases List.mem_cons.1 mem with rfl | oldMem
+    · have loc : a.place root = some p := reading_place (binder_own _ _)
+      obtain rfl := Option.some.inj (loc.symm.trans hz)
+      rfl
+    · exact (places.refs r (List.mem_filter.1 oldMem).1 z hz h old refers).1
+  · rw [← own]
+    intro name h there valid z hz
+    have refers : h.targets.isNone = false := by
+      cases h with
+      | owned _ => cases hz
+      | ref | range => rfl
+    have old := previous_ref same (p := Place.binding g.readAct name) mine there refers
+    have was := write.before (r := .binding g.readAct name) mine valid
+    exact places.within name h old was z (List.mem_append_left _ (by cases h <;> exact hz))
+  · intro u hu cov
+    refine declaration_follows known.laws quiet.2.wellFormed decl ?_ hu cov
+    rintro v ⟨⟨u, hu, before, keeps⟩, _⟩ cover
+    exact follows_same wf quiet.2.wellFormed quiet.1.adds.nodes quiet.1.roots quiet.1.known keeps
+      (follows st at_.state u hu before) cover
+  · intro _ _ _
+    rw [places.slots]
+    rfl
+
+end Kernel.DescribeProof.Arrivals

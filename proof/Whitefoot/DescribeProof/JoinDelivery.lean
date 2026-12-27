@@ -1,6 +1,5 @@
 import Whitefoot.DescribeProof.JoinArguments
-import Whitefoot.DescribeProof.JoinStore
-import Whitefoot.DescribeProof.JoinWrite
+import Whitefoot.DescribeProof.JoinDeclaration
 
 /-!
 # Delivering the value of a started call (part L8, #2187)
@@ -26,24 +25,12 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
     (joins : JoinReachesStart R src env start m prior) (gives : JoinGives R src m prior)
-    (take : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
-      ∀ (made : Machine SourcePt) earlier (g : Frame SourcePt) strand x ver,
+    (places : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+      ∀ (made : Machine SourcePt) earlier (g : Frame SourcePt) strand x,
         CallRow R src prior s f.readAct made earlier g strand made.store []
           (.joinOne (.binding g.readAct (binderName x g.point.pos)) f.point) →
-      ∀ q (info : CallInfo (R.setting src)) st inputs,
-        let a := R.reading src made earlier s g
-        let root := binderName x g.point.pos
-        let acts : List (Act (R.setting src)) := [.declare x root info.result ver]
-        let S := callContinuation (R.setting src) st info
-        ArgumentsAt R src made earlier s g q [] info acts st inputs a inputs →
-        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point) a inputs →
-        info.refs = [] →
-        ∀ params result value, ResultGiven R src info a a params result → result.held = .owned value →
-          SameOn (Readable s strand.holding) (made.store.setRoot (.binding g.readAct root) (some (.owned value)))
-            m.store →
-          JoinWrite (Readable s strand.holding) made.trace m.trace (Place.binding g.readAct root) →
-          ∃ b out, ActsTaken (R.setting src) S acts a b (FromCall st info a a result.held inputs) out ∧
-            a.sameBut b ∧ TakenResult R src m prior s f (S.applyAll acts).readMeasures [] b out) :
+      ∀ st, R.stateAt src (SPt.of g.point) = some st →
+        JoinPlaces R src made earlier s g f (Readable s strand.holding) st (binderName x g.point.pos)) :
     JoinGoesOn R src m prior := by
   intro s f ready arrives made earlier g strand store events dest next row _
   obtain ⟨closed, storedAtRow, noEvents, fn, hf, e, live, source, dst, acts, _, c, x, ver, st, inputs,
@@ -69,9 +56,16 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
   obtain ⟨stored, write⟩ := join_writes step pend mode frames holds found place value same waited
   have decl := at_
   rw [after] at decl
-  obtain ⟨b, out, taken, alike, landed⟩ := take s f ready arrives made earlier g strand x ver row
-    e.callPoint c.info st inputs decl follows (JoinStore.declared read).2.1 params result (packResults rs)
-    given kept.returned stored write
+  obtain ⟨_, refs, callee, mem, named⟩ := JoinStore.declared read
+  have body : (R.setting src).rowOp c.info.callee = none := by rw [named, h.reads.rows.source callee mem]
+  have reach := newest_reached so.execution
+  have logged := ExitHistory.recordedAt (Others.owned_reached h free reach).1
+  have mine : g.readAct.1 = s := by
+    rw [row.own, Others.read_ready h free reach ready]
+    exact ready_own h free reach ready
+  obtain ⟨b, out, taken, alike, landed⟩ := join_declaration (prior := prior) h.accepts h.reads known h.validity
+    logged row.own mine decl follows refs body given.typed kept.returned stored write
+    (places s f ready arrives made earlier g strand x row st at_.state)
   have walk : walkLeaves e c.after = ([], c.after) := by rw [after]; rfl
   have way := call_way h free known parts so.execution ready arrives row closed moment hf live source dst called
     (st := st) (inputs := inputs) (args := inputs) (a1 := a) (a2 := a) (b := b) (out := out) (result := result)

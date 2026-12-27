@@ -90,6 +90,35 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
     · exact constants k
     · exact placed r (leaves_roots all r mem) p place
 
+/-- The state at the continuation includes the acts that receive the
+result. Formation checks those acts against the state after the call. -/
+theorem continuation_formed (accepts : R.Accepts src) (reads : R.Reads src) (known : CodeKnown R src)
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a args) :
+    R.stateAt src q = some ((callContinuation (R.setting src) (st.applyAll before) info).applyAll after).readMeasures ∧
+      st.actsFormed before = true ∧ info.formedIn (st.applyAll before) = true ∧
+      (callContinuation (R.setting src) (st.applyAll before) info).actsFormed after = true := by
+  have state : R.stateAt src q =
+      some ((callContinuation (R.setting src) (st.applyAll before) info).applyAll after).readMeasures := by
+    rcases stated_or_stays accepts reads q with ⟨T, there⟩ | loop
+    · obtain ⟨rule, madeRule, eq⟩ := Option.map_eq_some_iff.1 (state_made known.formed.1 there)
+      have base := at_.state
+      unfold Reader.stateAt at base
+      rw [at_.into] at madeRule
+      simp only [transferRule, base, Option.map_some, Option.some.injEq] at madeRule
+      subst madeRule
+      subst eq
+      exact there
+    · rw [at_.into] at loop
+      cases loop
+  obtain ⟨_, _, formed⟩ := formed_nexts known.formed state
+  have base := at_.state
+  unfold Reader.stateAt at base
+  rw [at_.into] at formed
+  simp only [Into.formedIn, base, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
+  exact ⟨state, formed.1.1, formed.1.2, formed.2⟩
+
 /-- From either kind of return the walk starts at the point of the call,
 after the acts taking the result. Its last arrival agrees with the reading of
 the frame, including the input chosen at a join. -/
@@ -118,18 +147,7 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     WayOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 result := by
   let S := ((callContinuation (R.setting src) (st.applyAll e.acts) c.info).applyAll (walkLeaves e c.after).2).readMeasures
   have stays := stated_or_stays h.accepts h.reads
-  have state : R.stateAt src e.callPoint = some S := by
-    rcases stays e.callPoint with ⟨T, there⟩ | loop
-    · obtain ⟨rule, madeRule, eq⟩ := Option.map_eq_some_iff.1 (state_made known.formed.1 there)
-      have before := at_.state
-      unfold Reader.stateAt at before
-      rw [at_.into] at madeRule
-      simp only [transferRule, before, Option.map_some, Option.some.injEq] at madeRule
-      subst madeRule
-      subst eq
-      exact there
-    · rw [at_.into] at loop
-      cases loop
+  have state : R.stateAt src e.callPoint = some S := (continuation_formed h.accepts h.reads known at_).1
   have route := (call_route h.accepts h.reads hf live called).2
   rw [source, dst] at route
   obtain ⟨gone, perm, legs⟩ := route_legs route [] (walkLeaves e c.after).1 rfl

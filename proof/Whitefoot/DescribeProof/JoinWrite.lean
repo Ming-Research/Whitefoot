@@ -93,6 +93,12 @@ private theorem valid_back {xs : List Event} (away : ∀ e ∈ xs, EvApart Z e) 
     (valid : refValid (t ++ xs.toArray) r = true) : refValid t r = true :=
   (valid_since xs t (fun e he q ts b kind eq => (away e he).1 q ts b kind (by rw [eq]; exact reads)) valid).1
 
+theorem JoinWrite.before (write : JoinWrite Z t t' p) (reads : Z r)
+    (valid : refValid t' r = true) : refValid t r = true := by
+  obtain ⟨before, after, e, rfl, kind, prior, later⟩ := write
+  have quiet : Unbinding e := fun _ _ _ eq => by rw [kind] at eq; cases eq
+  exact valid_back prior reads (valid_before (last_unbinding quiet) (valid_back later reads valid))
+
 theorem JoinWrite.valid (write : JoinWrite Z t t' p) (reads : Z r)
     (last : refValid t r = true → ∃ i, lastBind t r = some (i, h.targets.getD [], h.support))
     (within : refValid t r = true → ∀ q ∈ h.places, Z q.root) :
