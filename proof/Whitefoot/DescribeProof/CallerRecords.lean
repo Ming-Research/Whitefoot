@@ -710,7 +710,8 @@ is opened. -/
 theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
-    ∃ r, (R.recordsOf src (m :: prior)).bind (·.get (s, f.readAct)) = some r ∧ r.opened = [] ∧ r.took = [] := by
+    ∃ r, (R.recordsOf src (m :: prior)).bind (·.get (s, f.readAct)) = some r ∧ r.opened = [] ∧ r.took = [] ∧
+      r.entry = m.store := by
   have nd := strandIds_nodup (newest_reached ex)
   obtain ⟨a, ha, rfl, rfl, _⟩ := arrives
   cases prior with
@@ -721,7 +722,7 @@ theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     have e : R.recordsOf src [m] = _ := recordsAt_one (joinOf := (R.symbolic src).joinOf)
       (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) m
     rw [e, Option.bind_some, into_get_self _ [] (startArrivals_strands nd) ha, step_get_self]
-    exact ⟨_, rfl, rfl, rfl⟩
+    exact ⟨_, rfl, rfl, rfl, rfl⟩
   | cons m0 before =>
     obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
       (opens := (R.symbolic src).opens) before m0
@@ -740,7 +741,7 @@ theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
       exact ha
     have e : R.recordsOf src (m :: m0 :: before) = _ := recordsAt_cons (m := m) hw
     rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) ha, step_get_self, none_]
-    exact ⟨_, rfl, rfl, rfl⟩
+    exact ⟨_, rfl, rfl, rfl, rfl⟩
 
 /-- The first arrival of an activation reads its entry. -/
 theorem first_reading {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -758,7 +759,7 @@ theorem first_took {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
     (R.reading src m prior s f).took = R.tookBefore src prior s f.readAct := by
-  obtain ⟨r, hr, _, none_⟩ := first_record ex arrives first
+  obtain ⟨r, hr, _, none_, _⟩ := first_record ex arrives first
   have before : (R.recordsOf src prior).bind (·.get (s, f.readAct)) = none := by
     cases prior with
     | nil => simp [Reader.recordsOf, arrivalRecords, fromStart]
