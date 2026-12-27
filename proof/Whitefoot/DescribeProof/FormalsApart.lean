@@ -301,7 +301,8 @@ theorem step_apart (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_2 => cases made
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
-      replace joined : joinFormed j fs sts = true := (Bool.and_eq_true_iff.1 joined).1
+      replace joined : joinFormed j fs sts = true :=
+        (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 joined).1).1
       rw [Option.some.injEq] at made
       subst made
       have formedEach : ∀ y ∈ inputs, ∀ s, stateAt c derives y.1 = some s → s.actsFormed y.2 = true := by
