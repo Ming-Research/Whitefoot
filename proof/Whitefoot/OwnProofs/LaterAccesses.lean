@@ -11,7 +11,7 @@ holds, and each kind of event has its own proof that what its earlier accesses
 emptied or wrote leaves the later ones what they use: an exchange
 (`ExchangeEvents`), an end take (`PopEvents`), an in-place update
 (`UpdateEvents`), an assignment (`PlaceWrites`), and the events that write
-whole bindings only (`BindingEvents`).
+whole bindings only (`EventPlaces`).
 -/
 
 namespace Kernel
@@ -70,8 +70,8 @@ theorem laterAccessesDefined : LaterAccessesDefined := by
       | pop b x => exact pop_goes I eq count T
       | update p f args ws => exact update_goes I eq count T
       | _ =>
-        exact binding_event I (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
-          (fun _ _ h => by cases h) eq count (T.handles I eq count)
+        exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+          (fun _ _ h => by cases h) eq (T.handles I eq count)
     simpa only [Row.StartsDefined, starts] using goes
 
 end Kernel

@@ -855,17 +855,23 @@ section Row
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-theorem decl_not_machine (d : RowRun C P Ty) {y : String} {m : Ty × BindMode} (h : d.b.decl? y = some m) :
-    machineName y = false := by
-  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-  have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
+omit [DecidableEq Ty] in
+/-- A declared name is none of the machine's. -/
+theorem declared_name {prog : OwnProgram Ty} (names : namesFormed prog = true) {b : Body Ty} (mem : b ∈ prog) {y : String}
+    {m : Ty × BindMode} (h : b.decl? y = some m) : machineName y = false := by
+  have body := List.all_eq_true.mp names b mem
   unfold Body.decl? at h
   obtain ⟨e, found, _⟩ := Option.map_eq_some_iff.mp h
   have same : e.1 = y := by simpa using List.find?_some found
-  have inList : y ∈ (d.b.params ++ d.b.locals).map (·.1) :=
+  have inList : y ∈ (b.params ++ b.locals).map (·.1) :=
     List.mem_map.mpr ⟨e, List.mem_of_find?_eq_some found, same⟩
   simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 y
     (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl inList))))
+
+theorem decl_not_machine (d : RowRun C P Ty) {y : String} {m : Ty × BindMode} (h : d.b.decl? y = some m) :
+    machineName y = false := by
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
+  exact declared_name names (List.mem_of_getElem? d.body) h
 
 theorem ref_not_written (d : RowRun C P Ty) {y : String} {t : Ty} (h : d.b.decl? y = some (t, .ref)) :
     ¬ Written d.b y := by

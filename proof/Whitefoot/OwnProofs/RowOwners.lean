@@ -2536,17 +2536,17 @@ theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes releasing :
 
 /-- The analysis's state on entry to an ordinary node, and what the program's
 form says of each of the node's events. -/
-theorem node_facts {C P : Type} [Code C P] {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    {input : AState Ty} (real : R.realizes)
-    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some input) :
-    RInv (ctxAt R.tc (R.pr fn) b j) input ∧
-      ∀ e ∈ node.evs, e.isTransfer = false → EvOk (ctxAt R.tc (R.pr fn) b j) R.prog fn e := by
-  obtain ⟨hacc, hform, _, htyped, _, _, _, _, hnames, _⟩ := real
-  have ins := Realized.ins_of_stateAt body state
+theorem state_facts {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {fn j : Nat}
+    {b : Body Ty} {node : Node Ty} {input : AState Ty} (hacc : accepted tc pr prog = true)
+    (hform : programFormed tc pr prog = true) (htyped : callsTyped tc prog = true) (hnames : namesFormed prog = true)
+    (body : prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (ins : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some input)) :
+    RInv (ctxAt tc (pr fn) b j) input ∧
+      ∀ e ∈ node.evs, e.isTransfer = false → EvOk (ctxAt tc (pr fn) b j) prog fn e := by
   obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp atNode
   obtain ⟨ex, hp⟩ := Joins.final_pass hacc hform body
   have eqi := Option.some.inj (Option.some.inj ((hp.atNode hj).before.symm.trans ins))
-  have hNF : LiveTargets.NodesFormed R.tc (R.pr fn) R.prog fn b := by
+  have hNF : LiveTargets.NodesFormed tc (pr fn) prog fn b := by
     intro k hk e he
     obtain ⟨nd, hnd⟩ : ∃ nd, b.nodes[k]? = some nd := ⟨_, List.getElem?_eq_getElem hk⟩
     rw [hnd, Option.getD_some] at he
@@ -2563,6 +2563,14 @@ theorem node_facts {C P : Type} [Code C P] {R : SeqRun C P Ty} {fn j : Nat} {b :
   refine ⟨⟨href e he, hproj e he, (callsTyped_at htyped body (List.mem_of_getElem? atNode) he).1⟩,
     hvals e he, ?_⟩
   exact hnt
+
+/-- The same of a node of a realized program. -/
+theorem node_facts {C P : Type} [Code C P] {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {input : AState Ty} (real : R.realizes)
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some input) :
+    RInv (ctxAt R.tc (R.pr fn) b j) input ∧
+      ∀ e ∈ node.evs, e.isTransfer = false → EvOk (ctxAt R.tc (R.pr fn) b j) R.prog fn e :=
+  state_facts real.1 real.2.1 real.2.2.2.1 real.2.2.2.2.2.2.2.2.1 body atNode (Realized.ins_of_stateAt body state)
 
 /-- The same of a row's node. -/
 theorem row_facts {C P : Type} [Code C P] (d : RowRun C P Ty) :

@@ -1355,7 +1355,8 @@ import Whitefoot.OwnProofs.EventCut
 import Whitefoot.OwnProofs.AccessAdmission
 import Whitefoot.OwnProofs.EntryWrites
 import Whitefoot.OwnProofs.EventAccesses
-import Whitefoot.OwnProofs.BindingEvents
+import Whitefoot.OwnProofs.EventPlaces
+import Whitefoot.OwnProofs.EventStores
 import Whitefoot.OwnProofs.PlaceWrites
 import Whitefoot.OwnProofs.EventSelections
 import Whitefoot.OwnProofs.TakenPlaces
@@ -1363,7 +1364,10 @@ import Whitefoot.OwnProofs.ExchangeEvents
 import Whitefoot.OwnProofs.PopEvents
 import Whitefoot.OwnProofs.UpdateEvents
 import Whitefoot.OwnProofs.LaterAccesses
+import Whitefoot.OwnProofs.EventReadsTyped
 import Whitefoot.OwnProofs.ReadsTyped
+import Whitefoot.OwnProofs.ReferenceKinds
+import Whitefoot.OwnProofs.ReferenceTracking
 import Whitefoot.OwnProofs.LeftNode
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
