@@ -235,6 +235,7 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       (∀ r ∈ rs, a.place r = some (Place.binding f.readAct r)) →
       owedConsumes strand.reach [] rel = pre ++ rs.map (consumed f.readAct) →
       ∃ b out, Along R src m prior s f st0 inputs (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) b out ∧
+        ActsTaken (R.setting src) (st0.applyAll done) (rs.map fun r => Act.write r [] .consumed (ver r)) a b held out ∧
         b.place = a.place ∧ b.store = a.store.emptied (rs.map (Place.binding f.readAct)) ∧
         ValidAs m s f.readAct (events ++ owedConsumes strand.reach [] rel)
           (st0.applyAll (done ++ rs.map fun r => Act.write r [] .consumed (ver r))) b
@@ -242,7 +243,7 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
     have owes : owedConsumes strand.reach [] rel = pre := by
       rw [owes]
       exact List.append_nil _
-    refine ⟨a, held, ?_, rfl, rfl, ?_⟩
+    refine ⟨a, held, ?_, .nil _ _ _, rfl, rfl, ?_⟩
     · rw [List.map_nil, List.append_nil]
       exact along
     · rw [List.map_nil, List.append_nil, owes]
@@ -288,14 +289,17 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       rfl
     rw [state, List.append_assoc] at valid'
     rw [state, ← store] at kept
-    obtain ⟨c, out', along', placed', store', valid''⟩ := releases_taken writes ready at_ formed ran ver rs
+    obtain ⟨c, out', along', tail, placed', store', valid''⟩ := releases_taken writes ready at_ formed ran ver rs
       (along.step taken fun _ => placed) edge valid' kept (fun x mem => own x (List.mem_cons_of_mem _ mem))
       (fun x mem => by rw [placed]; exact places x (List.mem_cons_of_mem _ mem))
       (owes.trans (List.append_assoc pre [consumed f.readAct r] (rs.map (consumed f.readAct))).symm)
     rw [shape]
-    refine ⟨c, out', along', placed'.trans placed, ?_, valid''⟩
-    rw [store', store]
-    rfl
+    refine ⟨c, out', along', ?_, placed'.trans placed, ?_, valid''⟩
+    · rw [State.applyAll_append] at tail
+      rw [List.map_cons, ← is]
+      exact taken.append tail
+    · rw [store', store]
+      rfl
 
 end Taken
 
@@ -509,7 +513,9 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     (names : ∀ x ∈ scope, referentBinding x = none)
     (stays : ∀ x ∈ scope, HasRoot (st0.applyAll done) x → ∀ st1,
       R.stateAt src (SPt.of next) = some st1 → (st1.rootVer x).isSome = true) :
-    ∃ b out, Going R src m prior s f st0 inputs strand.reach e t acc (.scopeExit (slots ++ scope) rel next)
+    ∃ b out, ActsTaken (R.setting src) (st0.applyAll done)
+      (rs.map fun r => Act.write r [] .consumed (ver r)) a b held out ∧
+      Going R src m prior s f st0 inputs strand.reach e t acc (.scopeExit (slots ++ scope) rel next)
       (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) (slots ++ scope) [] [] aside b out := by
   have state : st0.applyAll (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) =
       (st0.applyAll done).applyAll (rs.map fun r => Act.write r [] .consumed (ver r)) := State.applyAll_append _ _ _
@@ -546,7 +552,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     exact (valid r mem).trans same.symm
   have keeps : KeepsReferences (st0.applyAll done) f.readAct t a.store := fun r mem h there _ =>
     (beside.root (.binding f.readAct r.1) fun x hx is => off x hx ⟨r, mem, (Root.binding.inj is).2⟩).trans there
-  obtain ⟨b, out, along', placed, store, valid'⟩ := releases_taken writes ready at_ formed ran ver rs along edge
+  obtain ⟨b, out, along', tail, placed, store, valid'⟩ := releases_taken writes ready at_ formed ran ver rs along edge
     before keeps (fun r mem => names r (inScope r mem))
     (fun r mem => by
       rw [places]
@@ -564,7 +570,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
       rw [each.places, isRs] at there
       obtain ⟨n, hn, eq⟩ := List.mem_map.1 there
       exact ⟨n, by rw [← eq]; rfl, (consumes_roots ver n rs (st0.applyAll done)).2 (rooted n hn)⟩
-  refine ⟨b, out, {
+  refine ⟨b, out, tail, {
     acts := by rw [acts]; exact (List.append_nil _).symm
     early := fun root mem => ?_
     leaves := fun pre root post eq => ?_
@@ -683,7 +689,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
   have made : e.acts = [] ++ rs.map fun r => Act.write r [] .consumed (ver r) := by
     rw [isE]
     rfl
-  obtain ⟨b, out, going⟩ := releases_go (done := []) (aside := []) row.writes row.ready row.at_ row.plain row.formed each
+  obtain ⟨b, out, _, going⟩ := releases_go (done := []) (aside := []) row.writes row.ready row.at_ row.plain row.formed each
     isRel isRs ran made (by rw [isE])
     (releases_listed (row.listed e (by rw [edges]; exact List.mem_singleton.2 rfl)) DescribeProof.Formed.within_nil made)
     (fun _ h => by cases h) (fun _ _ _ eq => by simp at eq) begun.along (fun r => by rw [begun.along.begins]) begun.stood.valid (.refl _)

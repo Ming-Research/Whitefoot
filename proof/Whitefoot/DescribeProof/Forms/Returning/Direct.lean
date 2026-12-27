@@ -543,7 +543,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       · exact made.unopened act mem
       · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
         rfl
-    obtain ⟨b, out, going⟩ := releases_go (aside := aside) (ver := ver) row.writes row.ready row.at_
+    obtain ⟨b, out, _, going⟩ := releases_go (aside := aside) (ver := ver) row.writes row.ready row.at_
       row.plain row.formed each rfl isRs ran acts_ (by rw [isE]) first
       made.early made.leaves along places (valid' more same) (total beside) (fun x mem => off x (List.mem_append_left _ mem))
       (fun x mem => off x (List.mem_append_right _ (within_slots x mem)))
