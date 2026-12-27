@@ -153,7 +153,8 @@ theorem body_declaration {R : Reader} {src : SourceProgram}
         p = Place.binding act r.1))
     (within : ∀ y h, atEnd.store.get? (Place.binding act y) = some h →
       refValid atEnd.trace (.binding act y) = true → ∀ q ∈ h.places, KeptRoot s holding callee q.root) :
-    let b := { a with store := a.store.setRoot (.binding act root) (some (.owned (packResults rs))),
+    let b := { a with
+      store := a.store.setRoot (.binding act root) (some (.owned (packResults rs)))
       history := R.history src m.trace }
     let S := callContinuation (R.setting src) st info
     let d : Act (R.setting src) := .declare x root info.result ver
@@ -189,7 +190,7 @@ theorem body_declaration {R : Reader} {src : SourceProgram}
     | some xs =>
       obtain ⟨i, _, bound, _⟩ := logged (.binding act r.1) h xs old ts
       exact ⟨i, bound⟩
-  have write := body_write (holding := holding) (p := .binding act root) events
+  have write := body_write (M := M) (callee := callee) (holding := holding) (p := .binding act root) events
   obtain ⟨alike, taken⟩ := Arrivals.declare_return (a1 := a1) (args := args) trace laws wf formed decl typed held
     place fresh history write last mine (by
       intro r mem h there
