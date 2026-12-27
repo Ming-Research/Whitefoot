@@ -1,5 +1,9 @@
 import Whitefoot.DescribeStatements.References
 
+/-!
+`ClauseReadStatements.lean` divides the availability of reads at entries, returns, headers and invariants.
+-/
+
 namespace Kernel
 
 variable {R : Reader}

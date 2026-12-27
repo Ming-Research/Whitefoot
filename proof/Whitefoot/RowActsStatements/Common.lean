@@ -8,7 +8,9 @@ The row and its symbolic edge each walk expressions, places and guards and
 make writes. `LEAN-L8/1881.md` compares their orders. The parts distinguish
 what a walk or write does from the order in which a statement's form uses it.
 A walk reads the expressions and places at the positions where they are typed
-(`typedExprs`, `Walked`); `PlaceAt.InUse` identifies a place still in use.
+(`typedExprs`, `Walked`). `PlaceAt.InUse` identifies a place still in use.
+`DescribeProof/Rows.lean` uses the walk and write statements to prove
+`RowTakesActs` and combines the two form statements into `FormsTakeActs`.
 -/
 
 namespace Kernel

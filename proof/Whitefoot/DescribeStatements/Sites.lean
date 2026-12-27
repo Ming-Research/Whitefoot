@@ -1,5 +1,12 @@
 import Whitefoot.DescribeStatements.Headers
 
+/-!
+The site step begins the members from the activation that
+reached the site and carries the member return to its next point.
+`DescribeProof/SiteReturns.lean` uses `HeaderPartsFollow` where a site
+precedes a loop header.
+-/
+
 namespace Kernel
 
 variable {R : Reader}

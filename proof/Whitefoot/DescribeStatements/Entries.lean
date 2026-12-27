@@ -2,7 +2,10 @@ import Whitefoot.DescribeStatements.ClauseReads
 import Whitefoot.DescribeStatements.Headers
 
 /-!
-See `research/investigations/spec-redesign/LEAN-L8/Entry.md`, `BodyReturn.md` and `InPlaceCall.md` for the division of the call proofs.
+An activation begins at an entry and resumes a call at its
+continuation. `DescribeProof/Entries.lean` assembles these from the entry
+and call statements. See `research/investigations/spec-redesign/LEAN-L8/Entry.md`,
+`BodyReturn.md` and `InPlaceCall.md` for their assignments.
 -/
 
 namespace Kernel

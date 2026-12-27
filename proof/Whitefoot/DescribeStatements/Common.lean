@@ -13,7 +13,10 @@ import Whitefoot.WriteActs
 A way of one machine step passes symbolic points where no machine stands.
 `SymChain` gives the way, `Settles` relates its last arrival to the machine,
 and `Moment` gives the trace and store it reads. Each piece speaks of the
-way that begins at the last pass of its point (`Begins`, `StartsFrom`).
+way that begins at the activation's entry, at its last row, or at the return
+of the call that row made (`Begins`, `StartsFrom`). For one step, that way
+passes no machine point (`StepWay`). Its arrivals count the scope ends and
+owner releases that have already taken effect there (`ValidIn`).
 `DescribeProof/Compose.lean` composes the pieces by induction over machines.
 -/
 

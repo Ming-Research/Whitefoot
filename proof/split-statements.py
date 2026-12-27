@@ -101,17 +101,42 @@ DOCS = {
 A way of one machine step passes symbolic points where no machine stands.
 `SymChain` gives the way, `Settles` relates its last arrival to the machine,
 and `Moment` gives the trace and store it reads. Each piece speaks of the
-way that begins at the last pass of its point (`Begins`, `StartsFrom`).
+way that begins at the activation's entry, at its last row, or at the return
+of the call that row made (`Begins`, `StartsFrom`). For one step, that way
+passes no machine point (`StepWay`). Its arrivals count the scope ends and
+owner releases that have already taken effect there (`ValidIn`).
 `DescribeProof/Compose.lean` composes the pieces by induction over machines.""",
-    (D, "Rows"): "See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md` for the division of the row proofs.",
-    (D, "Entries"): "See `research/investigations/spec-redesign/LEAN-L8/Entry.md`, `BodyReturn.md` and `InPlaceCall.md` for the division of the call proofs.",
+    (D, "Premises"): """`DescribePremises.ownership` supplies the chapter 7 answers.
+Description and those answers are proved together by induction over machines
+(#1967). A piece can use the answers through the newest machine it describes.""",
+    (D, "Formed"): "The symbolic code of an accepted program is formed. `DescribeProof/Formed.lean` proves this piece.",
+    (D, "Rows"): """An executed row is a symbolic run over its edge's acts, possibly
+up to an undefined operation. A member run in order executes the source
+statement's row (`SiteCode.member_row`). The row that begins a site evaluates
+no arguments. See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md`
+and `RowForms.md` for the division of this piece.""",
+    (D, "Entries"): """An activation begins at an entry and resumes a call at its
+continuation. `DescribeProof/Entries.lean` assembles these from the entry
+and call statements. See `research/investigations/spec-redesign/LEAN-L8/Entry.md`,
+`BodyReturn.md` and `InPlaceCall.md` for their assignments.""",
+    (D, "Others"): """Other sources preserve what the state reads. `DescribeProof/Others.lean`
+proves the `others` clause apart from the placement of hidden slots. For
+members run in order, `SiteFramesStand` records whose frames a strand reads.""",
+    (D, "Sites"): """The site step begins the members from the activation that
+reached the site and carries the member return to its next point.
+`DescribeProof/SiteReturns.lean` uses `HeaderPartsFollow` where a site
+precedes a loop header.""",
+    (D, "Operations"): "Acceptance excludes each undefined operation site. `DescribeProof/Operations.lean` proves this statement (#2002).",
+    (D, "ClauseReads"): "`ClauseReadStatements.lean` divides the availability of reads at entries, returns, headers and invariants.",
     (R, "Common"): """# The walks and writes of a row (part L8)
 
 The row and its symbolic edge each walk expressions, places and guards and
 make writes. `LEAN-L8/1881.md` compares their orders. The parts distinguish
 what a walk or write does from the order in which a statement's form uses it.
 A walk reads the expressions and places at the positions where they are typed
-(`typedExprs`, `Walked`); `PlaceAt.InUse` identifies a place still in use.""",
+(`typedExprs`, `Walked`). `PlaceAt.InUse` identifies a place still in use.
+`DescribeProof/Rows.lean` uses the walk and write statements to prove
+`RowTakesActs` and combines the two form statements into `FormsTakeActs`.""",
     (R, "Evaluation"): "See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md` for evaluation assignments.",
     (R, "Forms"): "See `research/investigations/spec-redesign/LEAN-L8/RowForms.md` for the division at the step that takes an edge.",
     (P, "Common"): """# The safety proof's readings (part L14)
@@ -131,9 +156,15 @@ CALL_PREMISES = "/-- Chapter 7's callees are the functions the symbolic code nam
 ENTRY_READS = "/-- What an activation that a row entered finds at its first arrival"
 START_SCOPE = "open ReadyArrivalsProof"
 STATE_ASSIGNMENTS = re.compile(
-    r"  value `?\(`WriteGives`, .*? about a call\); and that each value whose measure a relation of the state reads has",
+    r"  value \(`WriteGives`, [^;\n]*\n"
+    r"  about a call\); and that each value whose measure a relation of the state reads has",
     re.DOTALL,
 )
+STATE_ORDERED = re.compile(
+    r"  order \(part L8, #1881 from the statements of its pieces,.*?\)\. That each of its steps is formed is a condition",
+    re.DOTALL,
+)
+EXIT_SOURCES = re.compile(r"\(`ExitSources`, #\d+\)")
 STATE_ACCOUNT = """  value (`WriteGives`), as the accounts of row evaluation, body returns and
   in-place calls in `research/investigations/spec-redesign/LEAN-L8/` explain;
   and that each value whose measure a relation of the state reads has"""
@@ -166,8 +197,35 @@ def imports(names):
     return "".join(f"import {name}\n" for name in names)
 
 
-def split(module, source, adjustments):
+def check_insertions(module, lines, base, adjustments):
+    """Require a placement for a new declaration at a shared old boundary."""
+    cut_offsets = {}
+    for _, anchor in BOUNDARIES[module][1:]:
+        if anchor in adjustments:
+            continue
+        boundary = find(base, anchor)
+        at = boundary
+        while at and not base[at - 1].strip():
+            at -= 1
+        cut_offsets.update(dict.fromkeys(range(at, boundary + 1), anchor))
+    changes = difflib.SequenceMatcher(a=base, b=lines, autojunk=False)
+    for kind, lo, _, new_lo, new_hi in changes.get_opcodes():
+        if kind != "insert" or lo not in cut_offsets:
+            continue
+        inserted = "".join(lines[new_lo:new_hi])
+        if not re.search(r"^(def|abbrev|theorem|structure|inductive|instance|mutual)\b", inserted, re.M):
+            continue
+        anchor = cut_offsets[lo]
+        if module == D and anchor == BOUNDARIES[D][1][1]:
+            if inserted.lstrip().startswith((CALL_PREMISES, ENTRY_READS)):
+                continue
+        raise ValueError(f"ambiguous insertion before {anchor!r}; specify a work boundary")
+
+
+def split(module, source, adjustments, base=None):
     lines = source.splitlines(keepends=True)
+    if base is not None:
+        check_insertions(module, lines, base.splitlines(keepends=True), adjustments)
     start = find(lines, "namespace Kernel")
     end = find(lines, "end Kernel")
     if start >= end or any(line.strip() for line in lines[end + 1:]):
@@ -181,7 +239,9 @@ def split(module, source, adjustments):
         raise ValueError("expected a complete module header")
 
     cuts = BOUNDARIES[module].copy()
-    if module == D and any(line.startswith(CALL_PREMISES) for line in lines):
+    if module == D and cuts[1][1] not in adjustments and any(
+        line.startswith(CALL_PREMISES) for line in lines
+    ):
         ordinary_cut = find(lines, cuts[1][1])
         call_cut = find(lines, CALL_PREMISES)
         if any(line.startswith(ENTRY_READS) for line in lines[call_cut:ordinary_cut]):
@@ -226,21 +286,29 @@ def split(module, source, adjustments):
         content.append("end Kernel")
         text = "\n\n".join(filter(None, content)) + "\n"
         if module == P and part == "States":
-            assignment = STATE_ASSIGNMENTS.search(text)
-            if assignment:
-                header += "\nStatePremises.inOrder\n" + assignment[0] + "\n"
-                text = STATE_ASSIGNMENTS.sub(lambda _: STATE_ACCOUNT, text, count=1)
+            for field, pattern, replacement in (
+                ("ordered", STATE_ORDERED,
+                 "  order (part L8, from `DescribeStatements/Composition.lean`).\n"
+                 "  That each of its steps is formed is a condition"),
+                ("inOrder", STATE_ASSIGNMENTS, STATE_ACCOUNT),
+                ("inOrder", EXIT_SOURCES, "(`ExitSources`, see the body return account)"),
+            ):
+                assignment = pattern.search(text)
+                if assignment:
+                    header += f"\nStatePremises.{field}\n{assignment[0]}\n"
+                    text = pattern.sub(lambda _: replacement, text, count=1)
         parts[part] = text
     return parts, header
 
 
-def project(revision, overrides):
+def project(revision, overrides, base=None):
     files, headers = {}, {}
     root = blob(revision, f"{ROOT}.lean")
     for module in MODULES:
         path = f"{ROOT}/{module}.lean"
         try:
-            parts, headers[path] = split(module, blob(revision, path).decode(), overrides.pop(module, {}))
+            before = blob(base, path).decode() if base else None
+            parts, headers[path] = split(module, blob(revision, path).decode(), overrides.pop(module, {}), before)
         except ValueError as error:
             raise ValueError(f"{revision}:{path}: {error}") from error
         names = [f"Whitefoot.{module}.{part}" for part in parts]
@@ -279,7 +347,7 @@ def migrate(branch, main, output, adjustments):
     if len(base) != 1:
         raise ValueError("migration requires a single common ancestor")
     base_files, base_headers = project(base[0], adjustments.get("base", {}))
-    work_files, work_headers = project(branch, adjustments.get("work", {}))
+    work_files, work_headers = project(branch, adjustments.get("work", {}), base=base[0])
     for module in MODULES:
         entry = blob(main, f"{ROOT}/{module}.lean")
         if not entry or any(not line.startswith(b"import ") for line in entry.splitlines()):
@@ -300,6 +368,18 @@ def migrate(branch, main, output, adjustments):
             metadata, path = record.split(b"\t", 1)
             _, oid, stage = metadata.decode().split()
             conflicts.setdefault(os.fsdecode(path), {})[stage] = oid
+    messages = []
+    for count in records:
+        if not count:
+            break
+        names = [os.fsdecode(next(records)) for _ in range(int(count))]
+        kind, message = next(records).decode(), next(records).decode()
+        messages.append({"paths": names, "kind": kind, "message": message})
+    unresolved = set(conflicts)
+    for message in messages:
+        if message["kind"].startswith("CONFLICT"):
+            unresolved.update(message["paths"])
+
     paths = sorted(set(work_files) | set(base_files))
     added_or_modified = []
     removed = []
@@ -308,25 +388,19 @@ def migrate(branch, main, output, adjustments):
     output.mkdir()
     for status, name in zip(changes, changes):
         path = os.fsdecode(name)
-        if path in conflicts:
-            if status != b"D":
-                write(output, f"conflicts/result/{path}", blob(merged, path))
+        if path in unresolved:
+            continue
         elif status == b"D":
             removed.append(path)
         else:
             write(output, f"apply/{path}", blob(merged, path))
             added_or_modified.append(path)
-    for path, stages in sorted(conflicts.items()):
+    for path in sorted(unresolved):
         print(f"{'split path' if path in paths else 'outside split'} conflict: {path}")
-        for stage, oid in stages.items():
+        if path in paths and git("cat-file", "-t", f"{merged}:{path}", statuses=(0, 128)).returncode == 0:
+            write(output, f"conflicts/result/{path}", blob(merged, path))
+        for stage, oid in conflicts.get(path, {}).items():
             write(output, f"conflicts/{stage}/{path}", git("cat-file", "blob", oid).stdout)
-    messages = []
-    for count in records:
-        if not count:
-            break
-        names = [os.fsdecode(next(records)) for _ in range(int(count))]
-        kind, message = next(records).decode(), next(records).decode()
-        messages.append({"paths": names, "kind": kind, "message": message})
     write(output, "merge-messages.json", (json.dumps(messages, indent=2) + "\n").encode())
     for name, values in (("apply.txt", added_or_modified), ("remove.txt", removed)):
         write(output, name, "".join(f"{path}\n" for path in values).encode())
@@ -334,7 +408,7 @@ def migrate(branch, main, output, adjustments):
         diff = "".join(difflib.unified_diff(base_headers[path].splitlines(keepends=True),
                                             work_headers[path].splitlines(keepends=True), path, path))
         if diff:
-            print(f"review moved header: {path}")
+            print(f"review moved comments: {path}")
             write(output, f"headers/{path}.diff", diff.encode())
     return result.returncode
 
@@ -353,14 +427,18 @@ def main():
     args = parser.parse_args()
     try:
         adjustments = json.loads(args.boundaries.read_text()) if args.boundaries else {}
+        if args.output.exists():
+            raise ValueError(f"output already exists: {args.output}")
         if args.command == "migrate":
             branch = object_id("rev-parse", "--verify", f"{args.branch}^{{commit}}")
             target = object_id("rev-parse", "--verify", f"{args.main}^{{commit}}")
             return migrate(branch, target, args.output, adjustments)
-        files, _ = project(args.revision, adjustments.get("source", {}))
+        files, headers = project(args.revision, adjustments.get("source", {}))
         args.output.mkdir()
         for path, content in files.items():
             write(args.output, path, content)
+        for path, header in headers.items():
+            write(args.output, f"old-comments/{path}.txt", header.encode())
     except (OSError, ValueError) as error:
         parser.exit(2, f"{error}\n")
     return 0

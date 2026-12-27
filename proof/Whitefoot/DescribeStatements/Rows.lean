@@ -1,7 +1,11 @@
 import Whitefoot.DescribeStatements.Others
 
 /-!
-See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md` for the division of the row proofs.
+An executed row is a symbolic run over its edge's acts, possibly
+up to an undefined operation. A member run in order executes the source
+statement's row (`SiteCode.member_row`). The row that begins a site evaluates
+no arguments. See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md`
+and `RowForms.md` for the division of this piece.
 -/
 
 namespace Kernel

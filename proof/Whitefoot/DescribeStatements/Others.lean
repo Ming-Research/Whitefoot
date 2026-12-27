@@ -1,5 +1,11 @@
 import Whitefoot.DescribeStatements.Formed
 
+/-!
+Other sources preserve what the state reads. `DescribeProof/Others.lean`
+proves the `others` clause apart from the placement of hidden slots. For
+members run in order, `SiteFramesStand` records whose frames a strand reads.
+-/
+
 namespace Kernel
 
 variable {R : Reader}

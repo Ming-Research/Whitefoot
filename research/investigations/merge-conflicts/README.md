@@ -207,3 +207,85 @@ results. The merged text has distinct bullets for `EntryRealized` and
 to its own note. The diffs of #2030 and #2165 from `ffb1849141` both
 change `S5-PREMISES/2180.md` as well as their own notes. Corrections
 need to identify the older sentence from the correcting item's note.
+
+### Migrating a branch based on the old layout
+
+Use Python 3.9 or newer and Git with `git merge-tree --write-tree --merge-base`
+accepting tree objects. The trial used Git 2.54.0. Save the pre-merge work
+tip and take the tool from the split main commit so it also works while the
+regular merge is conflicted.
+
+```sh
+git show main:proof/split-statements.py > "$TMPDIR/split-statements.py"
+python3 "$TMPDIR/split-statements.py" migrate HEAD main "$TMPDIR/wf-2057-preview"
+```
+
+Use a fresh output directory. The preview updates neither the checkout
+nor the index. An exit of 0 is a clean Git merge, 1 indicates unresolved
+conflicts, and 2 indicates invalid input or a Git command failure. Review
+the paths in `apply.txt` and copy their counterparts under `apply/` into
+the usual merge. Apply the deletions in `remove.txt`. Git may have called
+some old paths conflicts simply because main replaced them with import
+entries. Resolve those paths to the import entries and include the
+listed split paths. Keep ordinary Git resolutions for paths outside the
+split. Review the regular merge as well as the preview before committing.
+
+For a genuine conflict, look at `merge-messages.json` and `conflicts/`.
+Stages 1, 2 and 3 are the ancestor, the projected work and split main.
+`conflicts/result/` carries the conflicted result for split paths. A rename
+can name more than one path; resolve them together. `headers/` contains
+diffs of comments that moved out of the old headers or the shared state
+comment. Carry a change of ownership into the work's own numbered note,
+naming the document, heading and statement it corrects. Review old diffs
+to `S5-PREMISES.md`, `LEAN-L4.md`, `LEAN-L8.md` and other items' notes the
+same way, including field comments whose assignment went into a block note.
+
+A boundary error names the module and the old anchor. Choose the start of
+the destination range by a unique line prefix that includes any attached
+doc comment. A prefix equal to the original explicitly assigns a new
+insertion just before the boundary to the preceding range. For example,
+#2122 added definitions of forms before `ArrivalsReached`, so its override
+keeps them with the forms:
+
+```json
+{
+  "work": {
+    "RowActsStatements": {
+      "/-- `FormsTake.arrives` alone:": "/-- `FormsTake.arrives` alone:"
+    }
+  }
+}
+```
+
+Pass that file as `--boundaries boundaries.json` before `migrate`. Use
+`base` for an ancestor-specific anchor and `source` for regeneration.
+To regenerate after a change to unsplit main, run
+`python3 proof/split-statements.py generate <unsplit-main> <fresh-directory>`.
+The output's `proof/` holds the generated files. Review `old-comments/`
+for commentary that needs to move into a block. The tool and this migration
+section serve the pre-split works and can be removed once they migrate.
+
+### Trial results
+
+The migration trial is
+`python3 -I research/investigations/merge-conflicts/test_lean_statement_migration.py`.
+It needs the exact work commits named in the script. It replays the original
+and projected Git trees, leaving the index and checkout untouched.
+
+- #2030 (`a320c424db`) and #2165 (`48668984f8`), with base `ffb1849141`.
+  Before projection, Git conflicts on the original statement file. After
+  projection, both new imports, all six helpers and both sets of premise
+  fields survive. The independent conflict in `DescribeProof/Entries.lean`
+  remains. Migrating #2165 onto the split alone reports its separate
+  `LEAN-L8.md` conflict.
+- #2122 (`baafb3ca1e`). The tool rejects the ambiguous insertion until
+  the forms placement is given. It then preserves `Reader.EdgeTakenBy`
+  in the forms and the work's relocation of `StartTyped.callerPlain`
+  into `StartTyped.lean`. The merge does not export the latter path for
+  reapplication. The old header edits are available for review.
+- Repeating generation from `ffb1849141` yields identical files.
+  Regenerating from #2122's updated source retains the new form declaration
+  and the removal from the old safety proof. A missing revision, a missing
+  boundary and a duplicated boundary each produce a diagnostic.
+- #2122 and #2161 still edit the same proof in `DescribeProof/Compose.lean`.
+  The layout leaves that proof together.

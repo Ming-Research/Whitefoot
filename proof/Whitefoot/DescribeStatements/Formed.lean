@@ -1,5 +1,9 @@
 import Whitefoot.DescribeStatements.Premises
 
+/-!
+The symbolic code of an accepted program is formed. `DescribeProof/Formed.lean` proves this piece.
+-/
+
 namespace Kernel
 
 variable {R : Reader}

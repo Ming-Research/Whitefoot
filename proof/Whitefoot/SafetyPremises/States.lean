@@ -59,8 +59,8 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   records (`FrameSources`): #2088 owes it at the frames of a run, and
   `inOrder` says who owes it elsewhere.
 - `ordered`: the symbolic code read from the source lists its points in an
-  order (part L8, #1881 from the statements of its pieces, #1910 to #1912,
-  #2020, #2021, #2011 and #2024). That each of its steps is formed is a condition
+  order (part L8, from `DescribeStatements/Composition.lean`).
+  That each of its steps is formed is a condition
   of acceptance (`unformedSteps`).
 - `inOrder`: the executions that take no parallel group's permission, whose
   members, if any, are read as the statements they are of the activation that
@@ -68,7 +68,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   derivation asks of an arrival is among them: that each reference the clauses
   of a loop's header or of an invariant statement read through points where the
   state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
-  exit's clauses read through (`ExitSources`, #2189); that each write leaves a
+  exit's clauses read through (`ExitSources`, see the body return account); that each write leaves a
   value (`WriteGives`), as the accounts of row evaluation, body returns and
   in-place calls in `research/investigations/spec-redesign/LEAN-L8/` explain;
   and that each value whose measure a relation of the state reads has

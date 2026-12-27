@@ -1,5 +1,9 @@
 import Whitefoot.DescribeStatements.Formed
 
+/-!
+Acceptance excludes each undefined operation site. `DescribeProof/Operations.lean` proves this statement (#2002).
+-/
+
 namespace Kernel
 
 variable {R : Reader}

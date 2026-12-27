@@ -1,5 +1,11 @@
 import Whitefoot.DescribeStatements.Common
 
+/-!
+`DescribePremises.ownership` supplies the chapter 7 answers.
+Description and those answers are proved together by induction over machines
+(#1967). A piece can use the answers through the newest machine it describes.
+-/
+
 namespace Kernel
 
 variable {R : Reader}
