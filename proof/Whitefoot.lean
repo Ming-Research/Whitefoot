@@ -1030,6 +1030,7 @@ import Whitefoot.CallProof.RowPaths
 import Whitefoot.CallProof.RowSources
 import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallProof.RowCovered
+import Whitefoot.CallProof.MemberTrace
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
 import Whitefoot.CallProof.RowNodes
