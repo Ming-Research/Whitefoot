@@ -1,0 +1,53 @@
+name: Lean statement migration trial
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install exact Git trial objects
+        shell: bash
+        run: |
+          git --version
+          git config user.name 'Whitefoot migration trial'
+          git config user.email 'migration-trial@example.invalid'
+          git show 34620cb1205b4773267add1f6573bb7e02fae36f:proof/lean-migration-trial.pack |
+            git index-pack --stdin --fix-thin
+      - name: Reproduce the old scope scanner crash
+        shell: bash
+        run: |
+          old_tool="$RUNNER_TEMP/old-split-statements.py"
+          git show 9241ceb67973949119ea97cb0c3f39a5a1de07ac:proof/split-statements.py > "$old_tool"
+          WF_2057_TEST_TOOL="$old_tool" python3 -I - <<'PY'
+          import pathlib
+          import runpy
+          import tempfile
+
+          tests = runpy.run_path("proof/test-split-statements.py")
+          with tempfile.TemporaryDirectory() as directory:
+              try:
+                  tests["test_scope_command_identifiers"](pathlib.Path(directory))
+              except AssertionError as error:
+                  assert "returncode=1" in str(error), error
+                  assert "IndexError: pop from empty list" in str(error), error
+                  print("The old scope scanner returned 1 with IndexError: pop from empty list")
+              else:
+                  raise AssertionError("expected the old scope scanner to fail")
+          PY
+      - name: Verify migration and declaration scopes
+        shell: bash
+        run: |
+          exit_code=0
+          python3 -I proof/test-split-statements.py || exit_code=$?
+          printf 'python3 -I proof/test-split-statements.py: exit %s\n' "$exit_code"
+          exit "$exit_code"
