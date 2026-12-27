@@ -118,10 +118,24 @@ meets its bound and after. -/
   (cases.map fun x => (x.1, ["Accepted", "CoverPositionsKeptAt"]))
 #eval expectEq "the elements a range still has" (cases.map fun x => (x.1, held x.2 standsBelow))
   (cases.map fun x => (x.1, [(true, true), (false, true)]))
-/- The slot past the length is what `w` selects now, so the statement would be
-false of the offsets up to the range's upper end. -/
+/- The slot past the length is what `w` selects now, so with the offsets up to the
+range's upper end the statement would be false of these programs. That is why it
+cuts the range at the present length. -/
 #eval expectEq "the offsets up to the upper end" (cases.map fun x => (x.1, held x.2 whole))
   (cases.map fun x => (x.1, [(true, true), (false, false)]))
+
+/-! ## A range whose elements are the other parameter's
+
+`w[one]` is the first element of `x[one..j]`, before the removal and after it. -/
+
+def shared : List (String × Case) :=
+  [("the last element taken beside `w[one]`", beside slots4 takesLast [ent .writes "w" [.index "one"]] takeFrom),
+    ("the first element taken beside `w[one]`", beside ring4 takesFirst [ent .writes "w" [.index "one"]] takeFront)]
+
+/- `RowRangesApartOn` is false of both, also where the range no longer meets its
+bound and `RowApartOn` says nothing of it. -/
+#eval expectEq "a range that holds an element of `w`" (shared.map fun x => (x.1, held x.2 standsBelow))
+  (shared.map fun x => (x.1, [(true, false), (false, false)]))
 
 /-! ## Calls that are refused -/
 
