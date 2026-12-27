@@ -1,4 +1,5 @@
-import Whitefoot.DescribeProof.Returns.Compared
+import Whitefoot.DescribeProof.Returns.Signature
+import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.DescribeProof.InPlaceReturns
 
@@ -11,6 +12,88 @@ survive the body. Availability supplies a value at each of its targets.
 -/
 
 namespace Kernel.DescribeProof.Returns
+
+/-- Keep the continuation's own witnesses for the argument evaluation. -/
+theorem continuation_arguments {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    {k : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (passes : RowPassesArguments R src env start made earlier)
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    (at_ : ArgumentsAt R src made earlier s g k before info after st inputs a1 args)
+    (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args) :
+    CallEdges.Given (R.stateParams src) before info ∧
+    (SPt.of g.point, before, info) ∈ (R.symbolic src).owedCalls ∧
+    ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store passed a1 args ∧
+    (st.applyAll before).WellFormed = true ∧ StoresFold a1 ∧
+    ∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v := by
+  have five := (InPlaceCalls.row_in_place h covered free so row (by intros _ _ eq; cases eq)
+    ⟨k, before, info, after, at_.into⟩).1
+  obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
+  have gives := passes (so.before _ row.before) s g strand row.ready row.running st before info inputs at_.state
+    owed at_.traced store events _ passed row.row rfl a1 args given
+  have transfer := EntryRows.owed_transfer h.reads owed at_.state
+  obtain ⟨well, folds, someValue⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
+    (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
+  exact ⟨declared, owed, gives, well, folds, someValue⟩
+
+/-- Use the actual continuation even if another outgoing edge at this
+point also describes a call. The event names the same callee for both. -/
+theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    {k : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (passes : RowPassesArguments R src env start made earlier)
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    (at_ : ArgumentsAt R src made earlier s g k before info after st inputs a1 args)
+    (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args)
+    {next : Machine SourcePt} {f : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (next :: made :: earlier))
+    (apart : EntryComparedApart R src env start next (made :: earlier))
+    (bound : EntryRows.Bound next store f.act passed)
+    (ready : Ready next s f) (arrives : Reader.Arrives (next :: made :: earlier) s f)
+    (first : R.lastPoint src (made :: earlier) s f = none) (point : f.point = entry) :
+    comparedApart (R.setting src) info.sig store (parameters f.act info passed) = true := by
+  letI := R.bodyTypes src
+  obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
+    continuation_arguments h covered free so passes row at_ given
+  have reach := newest_reached (execution_tail ex).2
+  have plain := Others.ready_plain h free reach row.ready
+  have begins : EntryCalls.Gives R src g.point false entry :=
+    EntryCalls.row_begins h.accepts h.reads plain at_.state
+      (EntryRows.source_begins (ph := 0) plain (by exact fun no => no) row.row)
+  obtain ⟨fn, mem, atEntry, _⟩ := begins
+  obtain ⟨owned, run⟩ := Others.owned_reached h free reach
+  obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready
+  obtain rfl := Option.some.inj (row.running.symm.trans found)
+  have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env
+      made s strand g := ⟨reach, live, row.running, pending, mode, rest, stack⟩
+  obtain ⟨i, j, b, node, ev, fa, ws, _, _, here, body, atNode, last, called, enter, _⟩ :=
+    ClauseReads.call_sides h owned run running stack row.row
+  obtain ⟨_, _, name, entryNameEq⟩ := h.callees.functions entry fa 0 enter
+  have callee : info.callee = fn.name := by
+    have actual := h.callees.calls g.point i j b node ev fa ws here body atNode last called k before info after at_.into
+    exact actual.trans (name.symm.trans (entryNameEq.symm.trans
+      ((congrArg SourcePt.fn atEntry).trans (Formed.entry_point fn).1)))
+  exact source_compared (fn := fn) (strand := strand) (g := g) (events := events)
+    (c := .call entry passed dests resume) (inputs := inputs) h free ex apart bound
+    ⟨row.ready, row.running, row.row, mem, .inl ⟨dests, resume, by rw [atEntry]⟩,
+      at_.state, at_.traced, owed, declared, callee, given, well, folds, someValue⟩
+    gives ready arrives first (point.trans atEntry)
 
 /-- Use the calling row, even when the callee has no source entry point. -/
 theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -40,14 +123,8 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
     ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
       SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held ty ∧
         TargetKept (R.setting src) (st.applyAll before) v r := by
-  have five := (InPlaceCalls.row_in_place h covered free so row (by intros _ _ eq; cases eq)
-    ⟨k, before, info, after, at_.into⟩).1
-  obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
-  have gives := passes (so.before _ row.before) s g strand row.ready row.running st before info inputs at_.state
-    owed at_.traced store events _ passed row.row rfl a1 args given
-  have transfer := EntryRows.owed_transfer h.reads owed at_.state
-  obtain ⟨well, folds, someValue⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
-    (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
+  obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
+    continuation_arguments h covered free so passes row at_ given
   refine ⟨InPlaceCalls.accesses_none declared, well, folds, someValue, ?_,
     fun v hv cov => EntryRows.passed_selection h selects at_.state owed at_.traced
     at_.taken gives hv cov (values v hv cov)⟩
