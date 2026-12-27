@@ -20,9 +20,9 @@ namespace Kernel.DescribeProof.AtomicPoints
 open StateProof StateProof.Growing StateProof.ValueActs
 open StateProof.Extend hiding Plain
 open _root_.Kernel.DescribeProof.Formed (liveEdges Good symEdges_fine same_of_nodup_map tagClass_empty entryLoop
-  stmtAt_length)
+  prodAt stmtAt_length)
 open RootTypes (Gives AllWanted Does At EdgeKeeps WalkOk Want Clean Reached goneAt leaving rootTyOf_leaving base_all
-  part_placed walk_ok map_read entry_formed)
+  part_placed walk_ok entry_formed)
 open Opening (opening Closed)
 
 variable {σ : StateSetting} {f : SourceFn}
@@ -108,7 +108,7 @@ theorem gone_lets {r : String} {e : SymEdge σ} (h : Lets r e) : r ∈ goneBy e 
   obtain ⟨left, acts, mem⟩ := h.acts
   have is : e.call = none ∧ ∃ left, e.acts = leaving left := ⟨h.call, left, acts⟩
   unfold goneBy
-  rw [dif_pos is, leaving_inj (is.2.choose_spec.symm.trans acts)]
+  rw [dite_eq_left is, leaving_inj (is.2.choose_spec.symm.trans acts)]
   exact mem
 
 theorem gone_acts {r : String} {e : SymEdge σ} (h : r ∈ goneBy e) :
@@ -137,7 +137,7 @@ theorem does_other {passes : Prop} {W W' : String → σ.Ty → Prop} {gone gone
       obtain ⟨c1, c2, rfl, h1, h2⟩ := List.map_eq_append_iff.1 same.symm
       obtain rfl := leaving_inj (σ := σ) (l := c2) (l' := rest) h2
       have h1 : leaving c1 = core := h1
-      rw [← h1, rootTyOf_leaving, if_pos ((List.mem_append.1 mem).resolve_right there)]
+      rw [← h1, rootTyOf_leaving, ite_eq_left ((List.mem_append.1 mem).resolve_right there)]
 
 /-! ## Headers -/
 
@@ -216,7 +216,7 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
   have opens : ∀ e ∈ liveEdges prm sp src f, ∀ act ∈ e.acts, ∀ t r ty, Gives t act r ty →
       OnlyWhere f (fun a => Open f.body a e.src.pos e.src.phase ∨ a = e.src.pos ∧ e.src.phase = 0) r := by
     intro e he act mem t r ty g
-    have at_ := (Formed.live_at he).1
+    have at_ := (Formed.live_at _ _ _ _ he).1
     by_cases first : prodAt f.body e.src.pos = some "atomic_stmt" ∧ e.src.phase = 0
     · obtain ⟨s0, stands, kind⟩ := Option.map_eq_some_iff.1 first.1
       obtain ⟨_, _, x, target, targets, all⟩ := symEdges_first stands first.2 kind e at_
@@ -228,7 +228,7 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
       OnlyWhere f (fun a => Open f.body a e.src.pos e.src.phase ∨ a = e.src.pos ∧ e.src.phase = 0) r → r ∉ goneBy e →
         OnlyWhere f (Open f.body · e.dst.pos e.dst.phase) r := by
     intro e he r way off root
-    have at_ := (Formed.live_at he).1
+    have at_ := (Formed.live_at _ _ _ _ he).1
     have live := (Formed.live_edge he).2
     rcases way root with param | ⟨a, is, open_⟩
     · exact .inl param
@@ -264,7 +264,7 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
            binder := fun e he q o b own headed opened counted => ?_ }
   · exact absurd (List.prefix_nil.1 around.2.1) (ne_nil_of_odd is.atomic.odd)
   · have old := O.edge e he st hst (known e he st hst)
-    have closed := (symEdges_inside prm sp src flat e (Formed.live_at he).1).2
+    have closed := (symEdges_inside prm sp src flat e (Formed.live_at _ _ _ _ he).1).2
     refine ⟨fun called => does_other (old.acts called) (opens e he) fun r hr => (gone_acts hr).2,
       fun _ _ _ => wanted_of (opens e he) _, fun call called hf hi => does_other (old.after call called hf hi)
         (fun act mem t r ty g => own_nowhere (gives_own (closed call called act mem) g)) fun r hr => ?_⟩
@@ -288,14 +288,14 @@ theorem root_open (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (
     (has : st.rootVer r = some ver) (ref : referentBinding r ≠ none) :
     (∃ x ∈ f.params, r = referentName x) ∨ ∃ b, RootAt f b r ∧ Open f.body b pt.pos pt.phase := by
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
-  obtain ⟨rootTy, pageTy, map⟩ := map_read reads hf
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
   have O := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry (entry_formed P entry) counts
   have known : ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f, ∀ st,
       stateAt (R.symbolic src) (R.derives src) (SPt.of e.src) = some st →
       At (Want (R.params src) (R.stateParams src) (R.source src) f)
         (Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase st := by
     intro e he st hst
-    obtain ⟨_, efn, ecaller⟩ := Formed.live_at he
+    obtain ⟨_, efn, ecaller⟩ := Formed.live_at _ _ _ _ he
     rw [SPt.of_plain ecaller] at hst
     exact (base_all laws P entry O _ st hst efn).1 (.inl tagClass_empty) st hst
   have W := open_walk reads laws hf (not_nested accepts.contexts hf) entry (entry_formed P entry) O known
