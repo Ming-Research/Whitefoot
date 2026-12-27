@@ -57,7 +57,7 @@ are of one loop-header summary, whose current target is the window. -/
 def summarized (i j k : Nat) : Realization FTy Nat :=
   { realization i j k with
     states := fun _ _ => { answers with
-      resolve := fun p => (answers.resolve p).map fun l => .cover ⟨l.known.root, []⟩ (0, "h") l.known.steps false }
+      resolve := fun p => (answers.resolve p).map fun l => .cover ⟨l.known.root, []⟩ (0, "h") l.known.steps {} }
     targets := fun _ _ _ => some (.one (pl "w")) }
 
 /-- What the step passes. -/

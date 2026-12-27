@@ -4555,27 +4555,6 @@ structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option T
 
 /-! ## The types of the objects handles name -/
 
-mutual
-/-- The paths of the handles a value is or holds, in the order `Owned.handles`
-gives them. -/
-def Owned.handlePaths : Owned → List Path
-  | .handle _ => [[]]
-  | .agg _ _ ps => Parts.handlePaths 0 ps
-  | .keyed s => Sparse.handlePaths 0 s
-  | _ => []
-
-/-- The paths of the handles parts hold, the first part being part `i`. -/
-def Parts.handlePaths : Nat → Parts → List Path
-  | _, .nil => []
-  | i, .vacant r => Parts.handlePaths (i + 1) r
-  | i, .full v r => (Owned.handlePaths v).map (i :: ·) ++ Parts.handlePaths (i + 1) r
-
-/-- The paths of the handles a map's entries hold, counted from index `i`. -/
-def Sparse.handlePaths : Nat → Sparse → List Path
-  | _, .nil _ => []
-  | i, .cell gap ps r => (Parts.handlePaths 0 ps).map ((i + gap) :: ·) ++ Sparse.handlePaths (i + gap + 1) r
-end
-
 /-- The object of each handle a value of type `t` is or holds at a part of a
 handle type, with the type of the state that type names. Where the handle
 names an object of another type, its own creation says so and not this list. -/

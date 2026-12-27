@@ -133,7 +133,9 @@ theorem firstCase_premises (env : Env) (m : Machine SourcePt)
     (fun _ _ _ => FrozenContentsFit.of_no_handles fun t => by
       change firstCaseCells.frozenType t = none
       simp only [TypeCells.frozenType, firstCaseCells]
-      split <;> first | rfl | split <;> rfl) env m hr
+      by_cases h : (t == "Shared<u64>") = true
+      · simp [h]
+      · by_cases k : (t == "Shared<u8>") = true <;> simp [h, k]) env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstCaseRun (env : Env) : Realized SourceCodeK SourcePt String :=

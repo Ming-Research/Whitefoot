@@ -514,7 +514,7 @@ theorem StackBelow.first {n : Nat} {above : Frame P} (stack : StackBelow R m.sto
 waiting frame's row covers by writes alone: down the waiting frames, such a
 write would be covered by a write of the frame below (`coverHeld`), and the
 first frame writes only in the caller's storage (`StackBelow.first`). -/
-private theorem writesUncovered (bad : Root → Prop)
+private theorem writesExcludedRoot (bad : Root → Prop)
     (uncovered : ∀ act opened (writes : List Place) (q : Place), bad q.root →
       coverHeld act opened writes q = writes.any (·.covers q))
     (binding : ∀ a x, ¬ bad (.binding a x)) {frames : List (Frame P)} :
@@ -558,7 +558,7 @@ theorem writesNotConstant {frames : List (Frame P)}
     (fa ja : Nat) (ba : Body Ty) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some ba) :
     ∀ q ∈ writeEntryPlaces m.store ba above.act, ∀ c, q.root ≠ .constant c := by
   intro q hq c root
-  refine writesUncovered (fun r => ∃ c, r = .constant c) ?_ (by simp) callers holes above k agree stack fa ja ba
+  refine writesExcludedRoot (fun r => ∃ c, r = .constant c) ?_ (by simp) callers holes above k agree stack fa ja ba
     point body q hq ⟨c, root⟩
   rintro act opened writes q ⟨c, root⟩
   simp [coverHeld, root]
@@ -570,8 +570,8 @@ theorem writesNotFrozen {frames : List (Frame P)}
     (fa ja : Nat) (ba : Body Ty) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some ba) :
     ∀ q ∈ writeEntryPlaces m.store ba above.act, q.root.isFrozen = false := by
   intro q hq
-  refine Bool.not_eq_true _ ▸ writesUncovered (fun r => r.isFrozen = true) ?_ (by simp [Root.isFrozen]) callers holes above k agree
-    stack fa ja ba point body q hq
+  refine (Bool.not_eq_true' _).mp (writesExcludedRoot (fun r => r.isFrozen = true) ?_ (by simp [Root.isFrozen]) callers holes above k agree
+    stack fa ja ba point body q hq)
   intro act opened writes q root
   cases e : q.root with
   | frozen o => simp [coverHeld, e]

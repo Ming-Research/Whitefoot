@@ -352,7 +352,7 @@ theorem controlMatches_input {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgr
 consumes the handle at that event's operand and delivers to its binding
 [EXEC-2]. -/
 theorem controlMatches_close {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {handle dest : Place} {n : P}
     (h : controlMatches c fn prog nodeOf val st0 evs store act (.close handle dest n) = true) :
     ∃ x y, evs.getLast? = some (.close x y) ∧ handle = Place.binding act y ∧ dest = Place.binding act x ∧

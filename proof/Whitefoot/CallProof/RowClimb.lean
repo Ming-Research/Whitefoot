@@ -104,7 +104,7 @@ theorem entry_root [DecidableEq T] {o : OverlapAt T} {e : Entry} {ts : List (Ste
 /-- What a loop-header summary's current target selects lies under the roots of
 what its known prefix starts at. -/
 theorem target_roots [DecidableEq T] {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel}
-    {k : RPlace T} {t : Nat × String} {ss : List (StepR T)} {measured : Bool}
+    {k : RPlace T} {t : Nat × String} {ss : List (StepR T)} {measured : Crossed}
     (held : (Loc.cover k t ss measured).heldAt tc val m act targets = true)
     (target : (Loc.cover k t ss measured).targetHeld tc val m act targets = true) {u : Sel} (hu : targets t = some u) :
     ∃ v, rootSel m act k.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → u.RootsIn ok := by

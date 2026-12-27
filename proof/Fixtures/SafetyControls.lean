@@ -894,7 +894,7 @@ example : ¬ StartFormed sharedCells none (sharedStart 5) (sharedMeets 5) := by
   have names := startValue_shared (typed.caller "k" _ List.mem_cons_self).1
     (x := ⟨.shared, 1, .int 8 false 5, releaseWalk sharedCells "u8"⟩) rfl rfl
   have type : objectTy 0 = "u8" := by
-    have names : (if callerTy "k" == "Shared" then some "u8" else none) = some (objectTy 0) := names
+    simp only [TypeCells.state, sharedCells] at names
     split at names
     · exact (Option.some.inj names).symm
     · cases names

@@ -44,13 +44,18 @@ theorem binding_kept {binders : List String} {s : Store} {act : ActId} {x : Stri
 variable {T K C P : Type}
 
 theorem inStorage_steps {ss : List (StepR T)} (h : ss.all StepR.inStorage = true) :
-    ss.any StepR.isMeasure = false ∧ ∀ s ∈ ss, s ≠ .deref := by
+    ss.any StepR.isMeasure = false ∧ ss.any StepR.isContent = false ∧ ∀ s ∈ ss, s ≠ .deref := by
   have each := List.all_eq_true.mp h
-  refine ⟨Bool.eq_false_iff.mpr fun crosses => ?_, fun s hs e => ?_⟩
+  refine ⟨Bool.eq_false_iff.mpr fun crosses => ?_, Bool.eq_false_iff.mpr fun crosses => ?_, fun s hs e => ?_⟩
   · obtain ⟨s, hs, measure⟩ := List.any_eq_true.mp crosses
     have ok := each s hs
     cases s <;> first
       | exact Bool.noConfusion (show false = true from measure)
+      | exact Bool.noConfusion (show false = true from ok)
+  · obtain ⟨s, hs, content⟩ := List.any_eq_true.mp crosses
+    have ok := each s hs
+    cases s <;> first
+      | exact Bool.noConfusion (show false = true from content)
       | exact Bool.noConfusion (show false = true from ok)
   · have ok := each s hs
     rw [e] at ok
@@ -73,16 +78,17 @@ theorem written_stored {l : Loc T} {d : Place} (only : l.storageOnly = true)
     have only : p.steps.all StepR.inStorage = true := only
     refine ⟨Bool.and_eq_true_iff.mpr ⟨List.any_eq_true.mpr ⟨d, named, ov_covers_refl d⟩, ?_⟩,
       List.contains_iff_mem.mpr named⟩
-    exact (Bool.not_eq_true' _).mpr (takesLength_plain _ (inStorage_steps only).1)
+    obtain ⟨nm, nc, _⟩ := inStorage_steps only
+    exact (Bool.not_eq_true' _).mpr (leavesStorage_plain _ nm nc)
   | cover a t suffix measured =>
-    have only : (!measured && (a.steps ++ suffix).all StepR.inStorage) = true := only
+    have only : (!measured.measure && !measured.content && (a.steps ++ suffix).all StepR.inStorage) = true := only
     have steps := (Bool.and_eq_true_iff.mp only).2
     rw [List.all_append] at steps
-    obtain ⟨noMeasure, noDeref⟩ := inStorage_steps (Bool.and_eq_true_iff.mp steps).2
+    obtain ⟨noMeasure, noContent, noDeref⟩ := inStorage_steps (Bool.and_eq_true_iff.mp steps).2
     have below : d ∈ ovPlaces (suffix.foldl (ovStep tc val st) (targets t)) := by
       rw [← places_eq]
       exact named
-    obtain ⟨y, hy, covers⟩ := ov_fold_stored suffix noDeref (targets t) (takesLength_plain _ noMeasure) d below
+    obtain ⟨y, hy, covers⟩ := ov_fold_stored suffix noDeref (targets t) (leavesStorage_plain _ noMeasure noContent) d below
     have held : (((targets t).map Sel.places).getD []).all
       ((Loc.cover a t suffix measured).stored tc val st act) = true := held
     have here := List.all_eq_true.mp held y (by rw [places_eq]; exact hy)
@@ -91,14 +97,14 @@ theorem written_stored {l : Loc T} {d : Place} (only : l.storageOnly = true)
     have over := ov_covers_trans hzy covers
     refine ⟨Bool.and_eq_true_iff.mpr ⟨List.any_eq_true.mpr ⟨z, hz, over⟩, plain⟩, ?_⟩
     have hz : z ∈ ((concretize tc val st act a).map Sel.places).getD [] := hz
-    show (concretize tc val st act a).any (·.holds d) = true
+    show (concretize tc val st act a).any (fun x => x.holds d || x.reach.any (Place.enters st · d)) = true
     cases selected : concretize tc val st act a with
     | none =>
       rw [selected] at hz
       cases hz
     | some x =>
       rw [selected] at hz
-      exact Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨z, hz, over⟩))
+      exact Bool.or_eq_true_iff.mpr (.inl (Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨z, hz, over⟩))))
 
 /-- Such a location, of a place the activation was passed, is rooted at a
 reference parameter. -/
@@ -116,12 +122,12 @@ theorem written_param {l : Loc T} {d : Place} {binders : List String} (resolved 
 descendant, names a place over one the path is written at. -/
 theorem written_cuts {o : OverlapAt T} {a : CodePath} {l : Loc T} {d : Place} (steps : o.stepwise a = true)
     (res : o.resolve a = some l) (stored : l.stored o.tc val st act d = true)
-    (selects : concretizesB o.tc val st act l d = true) :
+    (selects : concretizesB o.tc val st act l d = true) (nf : d.root.isFrozen = false) :
     ∀ n ≤ (anchorSteps a.steps).length,
       ∃ q ∈ o.places val st act targets { a with steps := a.steps.take n }, q.covers d = true := by
   intro n len
   obtain ⟨_, resolved, cuts⟩ := ViewsProof.stepwise_at steps res
-  obtain ⟨z, hz, covers⟩ := accessedPrefix (write := true) resolved selects (fun _ => stored) n
+  obtain ⟨z, hz, covers⟩ := accessedPrefix (write := true) resolved selects (fun _ => stored) nf n
   refine ⟨z, ?_, covers⟩
   unfold OverlapAt.places OverlapAt.selected
   rw [cuts n len]
@@ -284,7 +290,7 @@ theorem written_by_node {c : C} {env : Env} {prog : Prog T K} {r : Realization T
     obtain ⟨z, root⟩ := written_param resolved selects (fun z e => by
       rw [yroot, e] at opened
       exact List.contains_iff_mem.mp opened) passed
-    exact ⟨bound, y, contributed, write, ⟨z, yroot.trans root⟩, written_cuts steps res stored selects⟩
+    exact ⟨bound, y, contributed, write, ⟨z, yroot.trans root⟩, written_cuts steps res stored selects passed.unfrozen⟩
 
 /-- The places a call's control writes after its row lie under what the
 calling body exhibits [EFF-2, OP-12, HOST-3]. -/

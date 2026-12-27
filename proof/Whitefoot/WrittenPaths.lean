@@ -34,16 +34,16 @@ def controlWritten (prog : Prog T K) (b : BodyView T) (i : Nat) : List CodePath 
   | _ => []
 
 /-- Whether a step goes on in the storage of the place it steps from: it names
-no measure and follows no referent. -/
+no measure and follows no referent or frozen handle. -/
 def StepR.inStorage : StepR T → Bool
-  | .measure _ | .deref => false
+  | .measure _ | .deref | .content => false
   | _ => true
 
 /-- Whether every step of a location, the ones a loop-header summary stands for
 included, goes on in the storage of the location's root. -/
 def Loc.storageOnly : Loc T → Bool
   | .path p => p.steps.all StepR.inStorage
-  | .cover a _ suffix measured => !measured && (a.steps ++ suffix).all StepR.inStorage
+  | .cover a _ suffix crossed => !crossed.measure && !crossed.content && (a.steps ++ suffix).all StepR.inStorage
 
 /-- Whether a path a control writes, where it resolves, does so as such a path
 must. It resolves step by step (`OverlapAt.stepwise`). At a root in the state
