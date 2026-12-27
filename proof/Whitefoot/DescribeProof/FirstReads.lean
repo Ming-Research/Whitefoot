@@ -766,6 +766,26 @@ private theorem stage_none {prm : RowParams} {src : Source} {caller : String} {s
     | rfl
     | omega
 
+/-- The counted loop's binder is a source binding, distinct from the hidden
+result slot both at an ordinary header and at the header of a site. -/
+theorem counter_apart {f : SourceFn} (own : FnNamesOf Unhashed f) {pt : SourcePt} {pi : PosInfo}
+    (hi : posInfo f pt.pos = some pi) (act : ActId) :
+    (Place.binding act (loopBinder pi.stmt pt.pos)).root ≠ .binding act (hiddenName "result" pt.pos) := by
+  obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+  intro same
+  have same : Root.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0])) =
+    .binding act (hiddenName "result" pt.pos) := same
+  injection same with _ same
+  have clean : pi.stmt.Every Unhashed := by
+    rw [← eq]
+    exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
+  refine hidden_hashed "result" pt.pos ?_
+  rw [← same]
+  refine BinderClosed.binder ?_ _
+  cases binds : bindsIn pi.stmt 0 with
+  | nil => exact (by decide +kernel : "".toList.head? ≠ some '#')
+  | cons x xs => exact SourceNames.bindsIn clean 0 x (by rw [binds]; exact List.mem_cons_self)
+
 /-- The row at a point control comes to (`Fresh`) begins at no hidden binding
 of its activation. -/
 theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns, FnNamesOf Unhashed f) {pt : SourcePt}
@@ -785,27 +805,13 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
     | some pi =>
       have fine := fresh f pi hf hi
       have own := names f (List.mem_of_find?_eq_some hf)
-      obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+      have counter := counter_apart (pt := pt) own hi act
+      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp hi
       have scope : ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act pi.scope := by
         intro y r found_ same
         cases same
         rw [← eq] at found_
         exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt own pt.pos).lookup found_)
-      have counter : (Place.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0]))).root ≠
-          .binding act (hiddenName "result" pt.pos) := by
-        intro same
-        have same : Root.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0])) =
-          .binding act (hiddenName "result" pt.pos) := same
-        injection same with _ same
-        have clean : pi.stmt.Every Unhashed := by
-          rw [← eq]
-          exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
-        refine hidden_hashed "result" pt.pos ?_
-        rw [← same]
-        refine BinderClosed.binder ?_ _
-        cases binds : bindsIn pi.stmt 0 with
-        | nil => exact (by decide +kernel : "".toList.head? ≠ some '#')
-        | cons x xs => exact SourceNames.bindsIn clean 0 x (by rw [binds]; exact List.mem_cons_self)
       by_cases zero : pt.phase = 0
       · cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
         | some found =>
