@@ -504,6 +504,27 @@ theorem row_binds (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
           show (formBlocks _).length = (formBlocks _).length
           rw [none_ _ (prod.trans call), none_ _ call]
 
+/-- A row's `let` has the parts of its statement in the source in their places:
+its words and its binder lists as they are, and each other part with its
+production. -/
+theorem row_let (is : s0.stmt.prod = "let_stmt") : ∃ g : Tree → Tree,
+    (RootTypes.rowStmt f pos s0).kids = s0.stmt.kids.map g ∧ (∀ t, g (.leaf t) = .leaf t) ∧
+      (∀ k, (g k).prod = k.prod) ∧ ∀ k, k.prod = "fieldbind_list" → g k = k := by
+  cases moves : partMove? (scopeAt f pos) s0.stmt with
+  | none => exact ⟨id, by rw [rowStmt_none moves, List.map_id], fun _ => rfl, fun _ => rfl, fun _ _ => rfl⟩
+  | some m =>
+    obtain ⟨es, eq⟩ : ∃ es, m.stmt = .node s0.stmt.prod (withRowExprs s0.stmt es).kids := by
+      unfold partMove? at moves
+      split at moves
+      · cases moves
+      · cases moves
+        exact ⟨_, rfl⟩
+    refine ⟨placed es, ?_, placed_leaf es, placed_prod es, fun k is => placed_list is⟩
+    rw [rowStmt_some moves, eq]
+    show (withRowExprs s0.stmt es).kids = _
+    unfold withRowExprs
+    rw [is] <;> rfl
+
 /-! ## A value conditional -/
 
 theorem value_if_rhs {ks : List Tree} (h : RootTypes.Derived (.node "value_if" ks)) :

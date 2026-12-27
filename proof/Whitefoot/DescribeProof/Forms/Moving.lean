@@ -352,7 +352,7 @@ theorem does_ahead_declare (row : AtReads R src env entryStart m prior s f st0 s
       cases more with
       | cons _ _ _ _ _ _ _ _ here done_ =>
         cases done_
-        obtain ⟨batch, _, p, place', put', _, _, _, _, fresh, _, hist, _⟩ := here v holds covers
+        obtain ⟨batch, _, p, place', put', _, _, _, _, fresh, _, hist⟩ := here v holds covers
         rw [placed, at_] at place'
         cases place'
         rw [store] at put'

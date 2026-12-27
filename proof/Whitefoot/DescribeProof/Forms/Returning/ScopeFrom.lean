@@ -231,7 +231,7 @@ theorem leaving_inner {phase : Nat} {a : SPos} (around : atomicAround f.body pos
   unfold leavingScope
   rw [ite_eq_right (by rcases low with rfl | rfl | rfl | rfl | rfl <;> decide)]
   unfold pointScopeBy
-  rw [ite_eq_right (by unfold leavePhase; omega), is, around]
+  rw [ite_eq_right (by unfold leavePhase; omega), is, ite_eq_left rfl, around]
   dsimp only
   rw [info]
   rcases low with rfl | rfl | rfl | rfl | rfl

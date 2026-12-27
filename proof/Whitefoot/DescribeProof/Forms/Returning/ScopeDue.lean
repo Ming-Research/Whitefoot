@@ -15,7 +15,7 @@ statement whose value it is (`Past`).
 
 For each way an edge goes on, a lemma says that a binding due where the edge
 arrives does not leave on it, and is due where the edge starts or is one the
-edge binds (`flow_next`, `flow_enter`, `flow_own`, `flow_jump`).
+edge binds (`flow_next`, `flow_enter`, `flow_later`, `flow_jump`).
 -/
 
 namespace Kernel.DescribeProof.Scope
@@ -191,7 +191,7 @@ theorem value_if_no_arm :
 /-! ## Where a jump goes on -/
 
 /-- A statement inside its atomic block is no point the block's end leads to. -/
-theorem own_stays {p : Nat} (stands : stmtAt f.body pos = some s0) : leavesAtomic f.body pos pos p = false := by
+theorem here_stays {p : Nat} (stands : stmtAt f.body pos = some s0) : leavesAtomic f.body pos pos p = false := by
   unfold leavesAtomic
   cases around : atomicAround f.body pos with
   | none => rfl
@@ -210,7 +210,7 @@ theorem own_stays {p : Nat} (stands : stmtAt f.body pos = some s0) : leavesAtomi
 /-- An edge to a later point of the statement goes there. -/
 theorem through_own {p : Nat} {passed : List Passed} (stands : stmtAt f.body pos = some s0) :
     throughCompletion f.body pos phase ((pos, p), passed) = ((pos, p), passed) :=
-  through_stays (own_stays stands)
+  through_stays (here_stays stands)
 
 /-- What encloses a statement is outside the atomic block around it, or the
 statement is inside an atomic block that holds the other. -/
@@ -273,7 +273,8 @@ def Reach (f : SourceFn) (z : String) (pos : SPos) (t : Arrival) : Prop :=
 
 theorem before_reach {u : Arrival} {t : Tree} {b : SPos} {fuel i : Nat} {here : Bool}
     (stands : stmtAt f.body pos = some s0) (outer : q ∈ enclosing pos) (at_ : stmtAt f.body q = some t)
-    (kind : t.stmt.prod ≠ "atomic_stmt") (from_ : b = q.dropLast ∨ ∃ n, b = q ++ [n]) (h : resumeCore f.body fuel here b i = some u)
+    (kind : t.stmt.prod ≠ "atomic_stmt") (from_ : b = q.dropLast ∨ ∃ n, b = q ++ [n])
+    (h : resumeCore f.body fuel here b i = some u)
     (mem : z ∈ rootsBefore f q) : Reach f z pos u := by
   obtain ⟨r, ne, shape, odd⟩ := mem_enclosing outer
   refine ⟨?_, fun leaves a around => ?_⟩
@@ -686,6 +687,33 @@ theorem flow_end {est : List String} {p : Nat} {passed : List Passed} (stands : 
     rw [ite_eq_right (by unfold afterPartMove; omega)]
     exact ⟨end_outward stands to is out mem, .inr (.inr no),
       owed_same (by omega) (by omega) (by omega) (by omega) owes⟩
+
+omit reads hf in
+/-- An edge of the points that join the activation's calls and end it. -/
+theorem flow_late {est : List String} {p : Nat} {passed : List Passed} (stands : stmtAt f.body pos = some s0)
+    (from_ : phase = 9 ∨ phase = 14) (to : p = 4 ∨ p = 9) :
+    Flows f z pos phase est (some ((pos, p), passed)) False := by
+  intro a h due
+  cases h
+  rw [through_own stands] at due ⊢
+  have settled : Settled f z pos p := by
+    rcases due with h | ⟨_, _, h | h | h | h⟩
+    · rwa [ite_eq_right (by unfold afterPartMove; omega)] at h
+    · have := h.1
+      omega
+    · have := h.1
+      omega
+    · have := h.1
+      omega
+    · have := h.1
+      omega
+  refine ⟨not_leaving settled.1, .inl (.inl ?_)⟩
+  obtain ⟨mem, no, owes⟩ := settled
+  rw [ite_eq_right (by unfold afterPartMove; omega)]
+  exact ⟨end_outward stands (by rcases to with e | e <;> rw [e] <;> decide)
+    (by rcases from_ with e | e <;> rw [e] <;> decide) (by omega) mem,
+    .inr (.inr ((no.resolve_left (by omega)).resolve_left (by omega))),
+    owed_same (by omega) (by omega) (by omega) (by omega) owes⟩
 
 /-- A binding in scope at the header of a counted loop, or once an atomic
 statement's block runs, is due at the statement's points past its start. -/

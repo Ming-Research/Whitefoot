@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.DescribeProof.RootTypes.Placed
 import Whitefoot.DescribeProof.Forms.Returning.Roots
