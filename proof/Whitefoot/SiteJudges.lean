@@ -552,6 +552,10 @@ def sharedKeys (prm : RowParams) (src : Source) (serves : Serves) (ms : List Mem
   guard (s.steps.contains .any)
   let reach := ms.map fun c => (c.accesses.filterMap fun a =>
     a.place.bind fun q => if !a.own && s.meets q.shape then some (a.use.writes, q) else none).eraseDups
+  -- A single access has no other use to exclude. Keep an unrestricted
+  -- accumulation whenever the complete flow already validates it.
+  guard (reach.flatten.length > 1)
+  guard (cellHow prm src serves ms s).isNone
   let targets := (ms.zip reach).zipIdx.flatMap fun ((c, accesses), i) =>
     accesses.filterMap fun (writes, q) =>
       if writes && reach.zipIdx.any (fun (others, j) =>

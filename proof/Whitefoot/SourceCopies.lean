@@ -1283,7 +1283,8 @@ private theorem selectSteps_root {c : MemberCtx} {p : SPos} : ∀ (steps : List 
           rfl
         · cases h
       · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
-        exact selectSteps_root rest _ z h
+        have same := selectSteps_root rest _ z h
+        exact same
     · split at h
       · have same := selectSteps_root rest _ z h
         exact same
@@ -1428,6 +1429,8 @@ private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (p
   rename_i f fn
   have hf := fnOf rd.source fn
   unfold cellsOf at hy
+  have hy := (List.mem_filter.mp hy).1
+  unfold eligibleCells at hy
   dsimp only at hy
   obtain ⟨r, mem, hy⟩ := List.mem_filterMap.mp hy
   obtain ⟨r, mem, rfl⟩ := List.mem_map.mp mem

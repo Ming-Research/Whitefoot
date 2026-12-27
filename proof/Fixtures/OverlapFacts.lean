@@ -46,7 +46,8 @@ theorem machines_execution {c : SiteCode} {env : Env} :
       exact machines_execution n (m' :: m :: rest) (Execution.cons_strand hs h)
     · exact h
 
-theorem overlapped_execution : Execution storedCode overlapTaken overlapped := machines_execution _ _ rfl
+theorem overlapped_execution : Execution storedCode overlapTaken overlapped :=
+  machines_execution (c := storedCode) (env := overlapTaken) 40 [Machine.start storedCode] rfl
 
 theorem noneTaken_iff {ms : List (Machine SourcePt)} :
     OverlapStatesProbe.noneTaken ms = true ↔ ∀ m ∈ ms, NoneTaken m := by

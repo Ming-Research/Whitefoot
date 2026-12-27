@@ -720,6 +720,27 @@ theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
   exact read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
 
+private theorem realized_node {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation}
+    {b : OwnProgram T} {nodes : NodeMap SourcePt T} {pr : Nat → Nat → Query T → Bool}
+    {fn j : Nat} {t : Store} {a : ActId} {before : Nat → Option Store}
+    {fs : List (Frame SourcePt)} {result : RowResult SourcePt}
+    (h : stepRealizes tc v b nodes pr fn j t a before fs result = true) :
+    ∃ ctx state node, nodeAt? tc b pr fn j = some (ctx, state, node) := by
+  cases e : nodeAt? tc b pr fn j with
+  | none => simp only [stepRealizes, e, stepRealizesAt, Bool.false_eq_true] at h
+  | some triple =>
+    obtain ⟨ctx, state, node⟩ := triple
+    exact ⟨ctx, state, node, rfl⟩
+
+private theorem targets_of_walk {T : Type} [DecidableEq T] {x : SourceTypes T} {tc : TypeCells T}
+    {c : SiteCode} {pt : SourcePt} {act : ActId} {tape : Tape T}
+    (typed : (codeWalk x tc c pt act).sound tape = true) :
+    ∀ z, c.siteAt pt = some z → ¬ z.missingTarget c.base.params c.base.source pt = true := by
+  intro z site missing
+  simp only [codeWalk, site, siteWalk, missing, ↓reduceIte] at typed
+  have impossible : false = true := typed
+  cases impossible
+
 /-- The frame a strand executes a row of next stands at a point without a caller. -/
 theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
@@ -728,20 +749,13 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨live, st, found, _, pending, mode, rest⟩ := ready
   have run : RunningFrame (R.started src start received) env m s st f := ⟨reach, live, found, pending, mode, rest⟩
   have real := codeRealizes h.accepts h.ownership free
-  refine plainPoints_running (sourceJudged h.accepts) h.contexts.sites
+  refine plainPoints_running (c := R.started src start received) (ty := R.typing src)
+    (s := s) (st := st) (f := f) (sourceJudged h.accepts) h.contexts.sites
     (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once real run ?_
-  intro z site missing
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
-  obtain ⟨fn, j, named, step, _⟩ := steps m s st f run
-  unfold stepRealizes stepRealizesAt at step
-  split at step
-  · cases step
-  · rename_i ctx state node atNode
-    have typed := h.rows.typed.rows f.point f.act fn j ctx state node (fun _ => 0) named atNode
-    change (R.code src).siteAt f.point = some z at site
-    change z.missingTarget (R.code src).base.params (R.code src).base.source f.point = true at missing
-    simp only [codeWalk, site, siteWalk, missing, ↓reduceIte] at typed
-    cases typed
+  obtain ⟨fn, j, named, step⟩ := realizes_at real run
+  obtain ⟨ctx, state, node, atNode⟩ := realized_node step
+  have typed := h.rows.typed.rows f.point f.act fn j ctx state node (fun _ => 0) named atNode
+  exact targets_of_walk (c := R.code src) (pt := f.point) (act := f.act) typed
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}

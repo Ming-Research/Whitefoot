@@ -114,14 +114,16 @@ member alone, at the original evaluation of the subscript. In particular
 there is no assumption that two uses are by distinct iterations. -/
 def siteBounds (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) :
     SiteOffset → Option Itv :=
-  let states := Thunk.mk fun _ => statesOf (soloCode prm src f path) (siteDerives src)
+  let bounds := Thunk.mk fun _ =>
+    (statesOf (soloCode prm src f path) (siteDerives src)).map fun (pt, st) =>
+      (pt, Thunk.mk fun _ => st.roots.map fun (r, ver) =>
+        (r, Thunk.mk fun _ => (st.valueOf ver).bind fun v => basisInterval st v .u64))
   fun o => match o with
     | .lit n => some (Itv.single n)
     | .value r p => do
-      let st ← states.get.lookup { fn := f.name, pos := p }
-      let ver ← st.rootVer r
-      let v ← st.valueOf ver
-      basisInterval st v .u64
+      let atPoint ← bounds.get.lookup { fn := f.name, pos := p }
+      let interval ← atPoint.get.lookup r
+      interval.get
 
 /-- The free coordinates of an access covered by a shape. Literal steps
 of the shape consume an offset but do not contribute to the machine key. -/

@@ -154,8 +154,12 @@ def wrong (p : Program) : List String :=
               (if p.loopCheck.all (·.recorded takes m) then []
                 else [s!"{p.name}, {what}, schedule {i}: wrong loop members"]) ++
               (if alike vs m && m.members.any (·.2.taken) == takes then []
-                else [s!"{p.name}, {what}, schedule {i}: ends otherwise, stopped at {reprStr (m.strands.map fun st =>
-                  (st.id, st.frames.map (·.point)))}"])) ++
+                else
+                  let diff := fun (s t : Store) => s.roots.filter fun x => t.root? x.1 != some x.2
+                  let stopped := m.strands.map fun st => (st.id, st.frames.map (·.point))
+                  [s!"{p.name}, {what}, schedule {i}: ends otherwise, values {reprStr vs}, " ++
+                    s!"store differences {reprStr (diff m.store ref.store)} vs {reprStr (diff ref.store m.store)}, " ++
+                    s!"race {racesE m.trace.toList}, stopped at {reprStr stopped}"])) ++
       if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 60 first start then []
       else [s!"{p.name}: some schedule ends otherwise"]
 

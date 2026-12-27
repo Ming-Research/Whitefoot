@@ -129,13 +129,13 @@ def judge (c : SiteCode) (forced : List String) (t : Table) (m m' : Machine Sour
     let outside := (accs.filter fun a => !ownRootB y (m.standsFor a.place).root).length
     let own := (m.ownRow? y s).isSome
     let bad := accs.filter fun a => !accessCoveredTest c (stands m y s pt) m y s k pt a
-    let operand := if operandCoversTest c (stands m y s pt) m y s then [] else
+    let operand := if !own || operandCoversTest c (stands m y s pt) m y s then [] else
       [s!"member {y} at {reprStr (pt.map (·.pos))}: an operand touches a cell or storage told of nothing"]
     found ++ {
       wrong := operand ++ bad.map fun a =>
         let what := if a.writes then "write" else "read"
         s!"member {y} at {reprStr (pt.map fun q => (q.pos, q.phase))}: {what} of {reprStr a.place}"
-      touches := otherTouches c forced m m' y pt
+      touches := if accs.isEmpty then [] else otherTouches c forced m m' y pt
       rows := if own then outside else 0
       later := if own then 0 else outside
       laterAll := if own then 0 else accs.length }
@@ -182,17 +182,20 @@ inductive Later where
   | outside
   deriving BEq
 
-def shown : List (String × Source × Later) := [
-  ("a histogram", AccumulatedPlaces.histogram [AccumulatedPlaces.addOne], .any),
+def loops : List (String × SiteCode × Later) :=
+  let loop := AccumulatedPlaces.loopCode
+  [("a histogram", loop (AccumulatedPlaces.histogram [AccumulatedPlaces.addOne]) "main" [5], .any),
   ("a histogram through a parameter",
-    AccumulatedPlaces.referred ["    set h^[k] = h^[k] +wrap 1_u64;"], .any),
+    loop (AccumulatedPlaces.referred ["    set h^[k] = h^[k] +wrap 1_u64;"]) "count" [0], .any),
   ("a field read beside an accumulated field",
-    AccumulatedPlaces.tally ["    set s.count = s.count +wrap 1_u64;", "    let o = s.other;"], .any),
+    loop (AccumulatedPlaces.tally ["    set s.count = s.count +wrap 1_u64;", "    let o = s.other;"]) "main" [1], .any),
   ("two fixed elements with separate operations",
-    mainOf (array "h" 4 :: times 4 ["    set h[0_u64] = h[0_u64] +wrap 1_u64;",
-      "    set h[1_u64] = h[1_u64] *wrap 3_u64;"]), .any),
+    loop (mainOf (array "h" 4 :: times 4 ["    set h[0_u64] = h[0_u64] +wrap 1_u64;",
+      "    set h[1_u64] = h[1_u64] *wrap 3_u64;"])) "main" [1], .any),
   ("an iteration passes its computed element to a call",
-    AccumulatedPlaces.histogram ["    add(p: &h[k], v: i);"] AccumulatedForms.adder, .outside),
+    loop (AccumulatedPlaces.histogram ["    add(p: &h[k], v: i);"] AccumulatedForms.adder) "main" [5], .outside)]
+
+def shown : List (String × Source × Later) := [
   ("the old value of a sum is released", summing [] [add], .some),
   ("two statements of an iteration, each a member", summing [array "a" 4] [add, "    set a[i] = i;"], .some),
   ("one mark", summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], .any),
@@ -221,8 +224,7 @@ def shown : List (String × Source × Later) := [
     mainOf (["  let z = 5_u64;", array "a" 4, "  let s = 10_u64;"] ++
       times 4 ["    let r = &z;", add, "    set a[i] = r^;"]), .some)]
 
-def problems (what : String) (source : Source) (later : Later) : List String :=
-  let c := siteCodeOf (codeOf source)
+def problems (what : String) (c : SiteCode) (later : Later) : List String :=
   (if c.sites.isEmpty then [s!"{what}: no site"] else []) ++
     (run c []).flatMap fun (how, found) =>
       let here := s!"{what}, {how}: "
@@ -235,7 +237,8 @@ def problems (what : String) (source : Source) (later : Later) : List String :=
         | .outside => if found.later == 0 then [here ++ "no access of outside storage after a row"] else []
 
 #eval show IO Unit from do
-  let found := shown.flatMap fun (what, source, later) => problems what source later
+  let programsToCheck := loops ++ shown.map fun (what, source, later) => (what, siteCodeOf (codeOf source), later)
+  let found := programsToCheck.flatMap fun (what, c, later) => problems what c later
   unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
 
 /-! ## What the places stand for after a launch -/

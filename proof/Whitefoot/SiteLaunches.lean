@@ -344,7 +344,7 @@ theorem familyBelow (base : Place) (s : CellShape) (k tail : Path)
     ⟨arity, rfl⟩
   have only : s.elements.only k = s.only k := rfl
   unfold CellPlaces.below
-  rw [if_pos (ov_covers_below base _)]
+  rw [ite_eq_left (ov_covers_below base _)]
   simp only [Place.below, List.drop_left, Elements.slot, split_, only]
   cases s.only k <;> rfl
 
