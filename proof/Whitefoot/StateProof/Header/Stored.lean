@@ -190,7 +190,7 @@ theorem stored_tracks (laws : StateLaws σ) {r : String} {projection : Option St
     Tracks v memo (namedAt σ cs projection.isSome ty) (roomsAt σ cs projection.isSome ty) o d
       (nodeContent σ v memo types ⟨name, .ver (.stored old call k t), ty⟩) := by
   simp only [Ver.differing] at checked
-  obtain ⟨conditions, checked⟩ := checked_some checked
+  obtain ⟨conditions, passed⟩ := checked_some checked
   simp only [Bool.and_eq_true, beq_iff_eq] at conditions
   obtain ⟨⟨⟨⟨⟨_, proj⟩, op⟩, operand⟩, first⟩, rows⟩ := conditions
   subst projection
@@ -220,9 +220,9 @@ theorem stored_tracks (laws : StateLaws σ) {r : String} {projection : Option St
     cases contentValue memo old with
     | none => rfl
     | some a => rw [Option.bind_some, no]; rfl
-  split at checked
+  split at passed
   · next knownOld =>
-    cases checked
+    cases passed
     have prior := (prev _ _ knownOld).2
     cases active : t.target.selected v memo with
     | false => rw [skip active]; exact prior
@@ -233,7 +233,7 @@ theorem stored_tracks (laws : StateLaws σ) {r : String} {projection : Option St
       · rw [same]
         exact prior
   · next src before due knownOld =>
-    split at checked
+    split at passed
     · next eq =>
       obtain ⟨hs, hb, less⟩ := eq
       subst src before
@@ -241,15 +241,15 @@ theorem stored_tracks (laws : StateLaws σ) {r : String} {projection : Option St
       cases active : t.target.selected v memo with
       | false =>
         rw [skip active]
-        exact stored_off active prior checked
+        exact stored_off active prior passed
       | true =>
         rcases stored_selected (name := name) laws ok op param arg mem listed active typed start
             ⟨prior.1, fun _ e => nomatch e⟩ with yes | ⟨no, _⟩
         · exact tracks_listed yes d
         · rw [less] at no
           cases no
-    · cases checked
-  · cases checked
+    · cases passed
+  · cases passed
 
 end HeaderPlaces
 end StateProof
