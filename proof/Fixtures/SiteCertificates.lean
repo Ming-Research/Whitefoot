@@ -285,6 +285,12 @@ def changedLimit (n : String) : Source :=
 def savedLimit : Source :=
   typedLimit ["use small(saved, q);"] (first := ["  let saved = b;", "  set b.limit = 0_u64;"])
 
+def elementLimit (copy : Bool) (write : List String := []) : Source :=
+  let value := if copy then "saved" else "b[0_u64]"
+  let save := if copy then ["  let saved = b[0_u64];"] else []
+  typedLimit ["use small(" ++ value ++ ", q);"] (first := save ++ write)
+    (receiver := "b[0_u64]") (owner := "Array<Bounds, 2>")
+
 /-- A call returning a fresh value with the same invariant. Only a
 delivery before launch can supply a step, and only for that value. -/
 def freshLimit (before : Bool) : Source :=
@@ -365,6 +371,9 @@ def savedRoot (src : Source) : Option Bool := do
     ("proved again", changedLimit "4_u64", [false], "1"),
     ("broken", changedLimit "0_u64", [false], "not derived"),
     ("copy", savedLimit, [true], "1"),
+    ("element copy", elementLimit true, [true], "1"),
+    ("other element", elementLimit false ["  set b[1_u64].limit = 0_u64;"], [true], "1"),
+    ("same element", elementLimit false ["  set b[0_u64].limit = 0_u64;"], [false], "not derived"),
     ("sibling", boxLimit [byPart] ["  set b.other = 0_u64;"], [true], "1"),
     ("conditional", typedLimit [byType] (first := ["  if mark < 8_u64 {", "    set b.limit = 0_u64;", "  }"]),
       [false], "not derived"),
@@ -582,6 +591,11 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("the container does not declare its field's invariant", boxLimit [byType], [("PRF-2", false)]),
   ("a written part with no new proof", boxLimit [byPart] ["  set b.inner.limit = 0_u64;"], [("PRF-1", false)]),
   ("a copy retains the range fact", savedLimit, [("holds", true)]),
+  ("a copied element retains its path binder", elementLimit true, [("holds", true)]),
+  ("a distinct literal index preserves the element",
+    elementLimit false ["  set b[1_u64].limit = 0_u64;"], [("holds", true)]),
+  ("a write changes the selected element",
+    elementLimit false ["  set b[0_u64].limit = 0_u64;"], [("PRF-1", false)]),
   ("a new value loses it", changedLimit "0_u64", [("PRF-1", false)]),
   ("a newly proved step cannot justify a read at a different value", changedLimit "4_u64",
     [("PAR-3: write a[i], read a[mark]", false)]),
