@@ -212,7 +212,7 @@ theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x ta
     exact slot_absent premises here i r' mem'
   refine ⟨fun u evs ctl ran => ?_, does.2⟩
   obtain ⟨rfl, b, out, h, along, put, left, says⟩ := does.ok ran
-  refine ⟨fun _ eq => nomatch eq, fun _ _ _ eq => nomatch eq, ?_⟩
+  refine ⟨fun _ eq => (nomatch eq), fun _ _ _ eq => (nomatch eq), ?_⟩
   intro m1 st1 g step found on
   refine jump_finished premises free reach row.writes others here ran step along onEdge rootless left
     (spent _ _ _ ran) member made dst rfl noCall noExit noState ?_ found on
