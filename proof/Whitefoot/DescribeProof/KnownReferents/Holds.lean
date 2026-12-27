@@ -10,7 +10,8 @@ The source fixes for some bindings what they refer to (`Fixes`). In a state that
 says so too (`Good`) such a binding has the version the source gives it where it
 binds it, and that version is a reference to the whole of the root, so
 `State.refersWhole` holds of it (`Good.whole`). An act that gives such a binding
-no version, forms no reference to one and lets none leave keeps this (`Calm`),
+no version, forms no reference to one and keeps the parameters in scope
+preserves this (`Calm`),
 and so does the formation or the copy of a reference with the binding it is for
 (`Pair`). So it holds after each part of a list of such acts (`Walks.good`).
 -/
@@ -174,11 +175,12 @@ theorem Good.whole (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {r 
 /-! ## The acts -/
 
 /-- An act that gives no binding whose referent the source fixes a version, forms
-no reference to one, and lets neither one nor a parameter's referent leave. -/
+no reference to one, and lets neither a kept parameter nor a parameter's referent leave. -/
 def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
   | .form _ root .. | .formRange _ _ root .. | .write root .. | .declare _ root .. => ¬ F.Whole root
-  | .atomic root .. | .leave root => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
+  | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
+  | .leave root => ¬ F.passed root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | _ => True
 
 theorem calm_forms {a : Act σ} (h : Calm F a) : FormsIn (fun r => ¬ F.Whole r) a := by
@@ -222,7 +224,7 @@ theorem known_stays {st : State σ} (g : Good F st) {root : String} (off : ∀ e
   exact bne_iff_ne.2 (off e (g.known ▸ he))
 
 theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st) {a : Act σ} (calm : Calm F a)
-    (hf : a.formedIn st = true) : Same F st (st.perform a) := by
+    (hf : a.formedIn st = true) (plain : Formed.lets a = false) : Same F st (st.perform a) := by
   have nodes : NodesKept st (st.perform a) := (RootTypes.keeps_act hl w hf).nodes
   cases hq : a.quiet with
   | true => exact same_quiet (perform_quiet hl w a hf hq).1
@@ -288,15 +290,25 @@ theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st
       · refine (HeaderSummary.rootVer_of_roots grown.roots r).trans ?_
         have ne : r ≠ root := fun e => off (e ▸ hr)
         exact (setRoot_rootVer_ne _ _ ne).trans (addNode_rootVer _ _ _ _ _)
-    | leave root =>
-      obtain ⟨off, away⟩ : ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root := calm
-      refine ⟨nodes, known_stays g away, fun r hr => ?_⟩
-      exact lookup_filter_ne root r (fun e => off (e ▸ hr)) st.roots
+    | leave root => cases plain
     | _ => simp [Act.quiet] at hq
 
 theorem calm_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {a : Act σ}
-    (calm : Calm F a) (hf : a.formedIn st = true) : Good F (st.perform a) :=
-  g.same S (calm_same hl w g calm hf) ((stores_act g.clear a (calm_forms calm)).clear g.clear)
+    (calm : Calm F a) (hf : a.formedIn st = true) : Good F (st.perform a) := by
+  have clear := (stores_act g.clear a (calm_forms calm)).clear g.clear
+  cases plain : Formed.lets a with
+  | false => exact g.same S (calm_same hl w g calm hf plain) clear
+  | true =>
+    obtain ⟨root, rfl⟩ : ∃ root, a = .leave root := by
+      cases a <;> simp [Formed.lets] at plain ⊢
+    obtain ⟨off, away⟩ : ¬ F.passed root ∧ ∀ e ∈ F.known, e.1 ≠ root := calm
+    refine ⟨(known_stays g away).trans g.known, clear, fun r R ver hr hv => ?_, fun y hy => ?_⟩
+    · have mem : (r, ver) ∈ st.roots.filter (·.1 != root) := mem_of_lookup _ hv
+      have ne : r ≠ root := bne_iff_ne.1 (List.mem_filter.1 mem).2
+      have same : (st.leave root).rootVer r = st.rootVer r := lookup_filter_ne root r ne st.roots
+      exact g.held r R ver hr (same.symm.trans hv)
+    · have ne : y ≠ root := fun e => off (e ▸ hy)
+      exact (lookup_filter_ne root y ne st.roots).trans (g.passed y hy)
 
 /-! ## A binding takes its reference -/
 
