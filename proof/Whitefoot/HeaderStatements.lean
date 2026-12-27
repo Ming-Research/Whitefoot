@@ -57,7 +57,7 @@ the reference holds is `ReferencesSelect`'s, which takes `KeepsWays` of the
 runs (#2136). -/
 def JoinsAndEntries : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
-    EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed fun R src _ m prior => JoinsEnter R src m prior
+    EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed fun R src _ _ m prior => JoinsEnter R src m prior
 
 /-- What a loop's further iteration keeps of an arrival at its header before
 it: every part the loop does not change (`UnwrittenKept`), the counted binder's
@@ -86,6 +86,6 @@ does not list stays. `HeaderPartsFollow` gives this of a referent the loop
 writes in part. -/
 def LoopsGoOn : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → HeaderPartsFollow →
-    EveryDescribed fun R src _ m prior => IterationKeeps R src m prior
+    EveryDescribed fun R src _ _ m prior => IterationKeeps R src m prior
 
 end Kernel

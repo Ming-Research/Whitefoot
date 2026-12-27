@@ -304,7 +304,7 @@ theorem past_led (laws : StateLaws σ) {st : State σ} {v : SValuation} {s : Sto
       simp [Place.below]
     rw [eq, each] at here
     cases here
-    exact sunk_led laws (sunk bt r0 (each r0)) way
+    exact sunk_led laws (sunk _ r0 (each r0)) way
   · rw [none_] at here
     cases here
 

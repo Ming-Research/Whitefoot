@@ -63,7 +63,7 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     intro x mem
     rw [List.mem_singleton.1 mem]
     exact placed.1
-  have refl : (some ty : Option σ.Ty).any (σ.sameTy ty) = true := laws.same_ty_refl ty
+  have selfTy : (some ty : Option σ.Ty).any (σ.sameTy ty) = true := laws.same_ty_refl ty
   have same : ∀ {v' p' baseTy' parent'}, v.place tg'.root = some p' → st.rootVer tg'.root = some v' →
       st.tyOf v' = some baseTy' → parentIn (evalAll σ v st) (st.projectionOf tg'.root) p' = some parent' →
       p' = p ∧ v' = ver ∧ baseTy' = baseTy ∧ parent' = parent := by
@@ -88,7 +88,7 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     have fullTy : pathTy σ baseTy tg'.path = some ty := by
       rw [path, RootTypes.pathTy_append, typed0]
       exact typed
-    refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inl ⟨plain', by rw [fullTy]; exact refl, full⟩), places, words, ?_, ?_,
+    refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inl ⟨plain', by rw [fullTy]; exact selfTy, full⟩), places, words, ?_, ?_,
       ⟨.inr own', nofun, nofun, ?_, nofun, ?_⟩⟩
     · intro _ p' v' baseTy' parent' h1 h2 h3 h4 y mem above
       obtain ⟨rfl, rfl, rfl, rfl⟩ := same h1 h2 h3 h4
@@ -140,7 +140,7 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
       subst eq
       exact was.fixed.source par below b es ks' cap hg
     refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inr (.inr ⟨par, below ++ more, sourceTy, g, cap', hrt, hg,
-      by rw [fullTy]; exact refl, full, ?_⟩)), places, words, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_⟩⟩
+      by rw [fullTy]; exact selfTy, full, ?_⟩)), places, words, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_⟩⟩
     · rcases rest with ⟨b, es, ks', eq, run, ne⟩ | ⟨q', ks', eq, ⟨q2, known2, over2⟩, inside⟩
       · refine .inl ⟨b, es, ks', eq, runThere_alike root path (fun x h => by rw [cap']; exact h) run, fun e => ne ?_⟩
         obtain ⟨y, mem, above⟩ := source_covers sel0
@@ -189,7 +189,7 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
   have hb' : parentIn (evalAll σ v st) (st.projectionOf tg'.root) p = some parent := by rw [root]; exact hb
   have stand' := stand_of cover hp' hr' hty hb'
   have own' : tg'.projection = st.projectionOf tg'.root := by rw [proj, root]
-  have refl : (some ty : Option σ.Ty).any (σ.sameTy ty) = true := laws.same_ty_refl ty
+  have selfTy : (some ty : Option σ.Ty).any (σ.sameTy ty) = true := laws.same_ty_refl ty
   obtain ⟨y0, mem0, led⟩ := source_typed laws sel typed
   have placed := placed_led (was.places y0 mem0) led
   obtain ⟨q1, known, above1⟩ := way_above stand way
@@ -204,7 +204,7 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
         covers_through (run_covers (fun x h => (way.2.each x h).1) mem0) (ledFrom_covers led)⟩
   obtain ⟨z, isAnchor, overZ⟩ := anchor
   have over1 := above1 z isAnchor
-  refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inr (.inr ⟨ref, more, ty0, h, cap, hrt, hg, by rw [typed]; exact refl,
+  refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inr (.inr ⟨ref, more, ty0, h, cap, hrt, hg, by rw [typed]; exact selfTy,
     sel, ?_⟩)), ?_, ?_, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_⟩⟩
   · cases h with
     | owned _ => exact way.elim
@@ -272,8 +272,7 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
           led el r here
 
 /-- Some of the elements of a run are settled as the run is. -/
-theorem shorter_settled {st : State σ} {v : SValuation} {a : ArrivalAt σ}
-    (cover : CoversUnder σ st a v) {s : Store} {A : Place → σ.Ty → Prop} {tg tg' : RefTarget} {b : RunBase}
+theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {tg tg' : RefTarget} {b : RunBase}
     {es es' ks0 : List Place} (ks : List Place) {ty : σ.Ty} {mode : RangeMode} {lo hi ref : String}
     (was : Settled σ st v s A tg (.range b es' ks0) ty) (some_ : es.Sublist es') (apart : placesApart es = true)
     (root : tg'.root = tg.root) (path : tg'.path = tg.path) (cap : tg'.capture = .interval mode lo hi (some ref))

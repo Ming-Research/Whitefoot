@@ -537,7 +537,7 @@ theorem sourceAt_below (hpar : ParentAt proj p parent) (hin : parentIn memo proj
       rcases selected_covers h3 with ⟨_, _, he, _⟩ | ⟨_, _, _, e, he, hm, hc⟩
       · cases he
       · cases he
-        obtain ⟨h9, _, h10⟩ := h8 e hm
+        obtain ⟨h9, h10⟩ := h8 e hm
         exact ⟨g, h5, ⟨q0, h6, covers_trans h7 (covers_trans h9 hc)⟩, fun r => versionPath_below hc (h10 r)⟩
     · rcases selected_covers h3 with ⟨_, _, he, hc⟩ | ⟨_, _, _, _, he, _⟩
       · cases he
@@ -571,17 +571,18 @@ theorem sourceAt_saved (hl : StateLaws σ) (hpar : ParentAt proj p parent) (hin 
     obtain rfl := parents h3
     rw [path] at h4
     obtain ⟨q1, h8, h9⟩ := known_prefix hl same hpar h4
-    refine ⟨by rw [run]; exact h0, h1, h2, _, hin', ⟨q1, h8, covers_trans h9 h5⟩, h6, fun q hq => ?_⟩
-    obtain ⟨h10, h11, h12⟩ := h7 q hq
-    refine ⟨h10, h11.imp (fun he => ?_) id, ?_⟩
-    · rw [path] at he
+    refine ⟨by rw [run]; exact h0, h1, h2, _, hin', ⟨q1, h8, covers_trans h9 h5⟩, fun apart => h6 ?_, fun q hq => ?_⟩
+    · refine apart.imp (fun hne he => ?_) id
+      rw [path] at he
       have h13 := (List.append_eq_nil_iff.1 he).1
       subst h13
-      generalize t'.path = H at same ⊢
+      generalize t'.path = H at same hne
       cases same
-      rfl
-    · rw [root]
-      exact h12
+      exact hne rfl
+    · obtain ⟨h10, h11⟩ := h7 q hq
+      refine ⟨h10, ?_⟩
+      rw [root]
+      exact h11
 
 /-- A header's plain target of a plain target of the same shape gives the same
 place. -/
@@ -659,26 +660,30 @@ theorem targetAt_of {st : State σ} {v : SValuation} {ver : String}
       rw [hm]
       rfl
     have h8 := known h5
-    have h9 : ((st.projectionOf t.root).isSome || (ownedAt S b).isSome) = true := by
-      cases hc : st.projectionOf t.root with
-      | some _ => rfl
-      | none =>
-        obtain ⟨u, hu⟩ := h6 hc
-        rw [hu]
+    have h9 : (t.path.isEmpty && (st.projectionOf t.root).isSome || (ownedAt S b).isSome) = true := by
+      by_cases apart : t.path ≠ [] ∨ st.projectionOf t.root = none
+      · obtain ⟨u, hu⟩ := h6 apart
+        rw [hu, Option.isSome_some, Bool.or_true]
+      · have he : t.path = [] := Decidable.not_not.1 fun hne => apart (.inl hne)
+        have hc : (st.projectionOf t.root).isSome = true := by
+          cases hc : st.projectionOf t.root with
+          | some _ => rfl
+          | none => exact absurd (.inr hc) apart
+        rw [he, hc]
         rfl
-    have h10 : (es.all fun q => (b : Place).covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
+    have h10 : (es.all fun q => (b : Place).covers q &&
         ((⟨t.root, st.canon "", st.projectionOf t.root⟩ : RangeSource).versionPath (some p) (some x) q).isSome) =
           true := by
       refine List.all_eq_true.2 fun q hq => ?_
-      obtain ⟨h11, h12, h13⟩ := h7 q hq
-      rw [h11, h13]
-      rcases h12 with h12 | h12 <;> simp [h12]
+      obtain ⟨h11, h12⟩ := h7 q hq
+      rw [h11, h12]
+      rfl
     have h14 : (t.capture.isRun && (decide es.Nodup && (σ.element ty).isSome &&
         (if t.path.isEmpty then some p
           else selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy x t.path).any
             (fun q => t.capture.leadsTo q b) &&
-        ((st.projectionOf t.root).isSome || (ownedAt S b).isSome) &&
-        es.all fun q => (b : Place).covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
+        (t.path.isEmpty && (st.projectionOf t.root).isSome || (ownedAt S b).isSome) &&
+        es.all fun q => (b : Place).covers q &&
           ((⟨t.root, st.canon "", st.projectionOf t.root⟩ : RangeSource).versionPath (some p) (some x) q).isSome)) =
         true := by
       rw [hleads, h1, h3, h8, h9, h10, decide_eq_true h2]

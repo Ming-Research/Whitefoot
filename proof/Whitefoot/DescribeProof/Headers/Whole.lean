@@ -12,10 +12,11 @@ namespace Kernel
 
 theorem joinsAndHeaders_of_parts (ways : WaysKept) (references : ReferencesSelect) (parts : HeaderPartsFollow)
     (joins : JoinsAndEntries) (loops : LoopsGoOn) : JoinsAndHeaders := by
-  intro covered formed typed others rows R w permits src env h free m prior so
-  have entry := joins covered formed typed others rows (ways covered formed typed) references R w permits src env h
-    free m prior so
-  have further := loops covered formed typed others rows parts R w permits src env h free m prior so
+  intro covered formed typed others rows R w permits src env start received h free m prior so
+  have entry := joins covered formed typed others rows (ways covered formed typed) references R w permits src env
+    start received h free m prior so
+  have further := loops covered formed typed others rows parts R w permits src env start received
+    h free m prior so
   refine ⟨entry.took, entry.enters, ?_, entry.apart⟩
   intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
   obtain ⟨previous, earlier, run, unwritten, binder, counts, took, keeps⟩ :=

@@ -16,7 +16,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env}
 
 /-- What formation says of the transfer into a point whose rule is not the
 default. -/
-theorem point_formed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env) {q : SPt}
+theorem point_formed {w : Witness R} {permits : HostPermits} {start : EntryStart}
+    {received : start.Formed} (h : DescribePremises w permits src env start received) {q : SPt}
     {i : Into (R.setting src) SPt} (into : SymCode.into (R.symbolic src) q = i) (other : i ≠ .step q []) :
     ∃ nexts, nexts = (SymCode.nextInputs (R.symbolic src) q).filterMap
         (fun (x : SPt × List (Act (R.setting src))) =>
@@ -29,7 +30,8 @@ theorem point_formed {w : Witness R} {permits : HostPermits} (h : DescribePremis
   rw [into, Bool.and_eq_true] at formed
   exact ⟨_, rfl, formed.2⟩
 
-theorem invariant_apart {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env) {q p : SPt}
+theorem invariant_apart {w : Witness R} {permits : HostPermits} {start : EntryStart}
+    {received : start.Formed} (h : DescribePremises w permits src env start received) {q p : SPt}
     {acts : List (Act (R.setting src))} {inv : LocalInvariant} {site : String} {st : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .invariant p acts inv site) (state : R.stateAt src p = some st) :
     (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true := by
@@ -41,7 +43,8 @@ theorem invariant_apart {w : Witness R} {permits : HostPermits} (h : DescribePre
 /-- What formation says of a header beside `header_formed`: the bindings its
 relations read are no constants in its values, and its summaries describe each
 of its inputs. -/
-theorem header_judged {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env) {q e : SPt}
+theorem header_judged {w : Witness R} {permits : HostPermits} {start : EntryStart}
+    {received : start.Formed} (h : DescribePremises w permits src env start received) {q e : SPt}
     {eacts : List (Act (R.setting src))} {i : HeaderInfo} {est : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est) :
     (headerValues (R.setting src) (R.derives src) (est.applyAll eacts) i).bindingsApart

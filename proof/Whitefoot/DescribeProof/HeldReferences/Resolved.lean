@@ -48,12 +48,13 @@ theorem runThere_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
       RunThere σ st v s tg p baseTy parent b es ty := by
   constructor
   · intro h
-    simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, List.all_eq_true, List.isEmpty_iff] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, List.all_eq_true] at h
     obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-    exact ⟨h1, h2, (Option.any_eq_true _ _).1 h3, h4, h5⟩
+    exact ⟨h1, h2, (Option.any_eq_true _ _).1 h3, h4.imp (fun z => ⟨List.isEmpty_iff.1 z.1, z.2⟩) id, h5⟩
   · intro h
-    simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, List.all_eq_true, List.isEmpty_iff]
-    exact ⟨⟨⟨⟨h.nodup, h.element⟩, (Option.any_eq_true _ _).2 h.leads⟩, h.array⟩, h.each⟩
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, List.all_eq_true]
+    exact ⟨⟨⟨⟨h.nodup, h.element⟩, (Option.any_eq_true _ _).2 h.leads⟩,
+      h.array.imp (fun z => ⟨List.isEmpty_iff.2 z.1, z.2⟩) id⟩, h.each⟩
 
 /-- What `targetAt` asks of what a reference to the type `ty` holds, where the target's root
 has the place `p`, its version the type `baseTy`, and its paths start from `parent`. -/
@@ -194,10 +195,11 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
             unfold targetAt
             dsimp only [Id.run, pure, bind]
             simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved]
-          rw [one, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, Option.any_eq_true]
+          rw [one, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq]
           constructor
           · rintro ⟨⟨z1, z2⟩, z3, z4⟩
-            exact .inr (.inr ⟨par, way, sourceTy, _, rfl, hrt, hg, z1, z2, .inr ⟨q', ks', rfl, z3, z4⟩⟩)
+            exact .inr (.inr ⟨par, way, sourceTy, _, rfl, hrt, hg, z1, z2,
+              .inr ⟨q', ks', rfl, (Option.any_eq_true _ _).1 z3, z4⟩⟩)
           · intro z
             obtain ⟨ty', g', z1, z2, z3, z4, z5⟩ := other z
             rw [hrt] at z1
@@ -207,7 +209,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
             rcases z5 with ⟨_, _, _, z5, _⟩ | ⟨_, _, z5, z6, z7⟩
             · cases z5
             · cases z5
-              exact ⟨⟨z3, z4⟩, z6, z7⟩
+              exact ⟨⟨z3, z4⟩, (Option.any_eq_true _ _).2 z6, z7⟩
         | range b es ks' =>
           have one : targetAt σ st v s tg (.ref q ks) ty = true ↔ ((pathTy σ sourceTy way).any (σ.sameTy ty) &&
               selectedPlace σ s (contentIndex (evalAll σ v st)) sourceTy (.range b es ks') way == some q &&
