@@ -64,4 +64,18 @@ theorem Paths.keysAt (D : Paths R src (sourceFixes (R.stateParams src)))
   rw [stored_at cover localName hv, there]
   exact get
 
+/-- Specialize the invariant at the frame of a row. The validity of
+the binding itself is supplied by the walk but is not needed for the
+equality once its version and content are known. -/
+theorem Paths.keeps (D : Paths R src (sourceFixes (R.stateParams src)))
+    {m : Machine SourcePt} {ms : List (Machine SourcePt)} {env : Env} {start : EntryStart}
+    (stands : ∀ s act p a inputs, R.Standing src m ms s act p a inputs →
+      ∀ st, R.stateAt src p = some st → ∀ v, inputs v → CoversUnder (R.setting src) st a v →
+        ByFunction R src (sourceFixes (R.stateParams src)) p st v a) :
+    KeepsRootKeys R src env start m ms := by
+  intro s frame st a inputs origin acts pre post mem eq b out taken v admit cover f found
+    tree rd fuel q w listed r root place h refers there _ get present valid
+  exact D.keysAt (fun _ standing => here_iff.mpr (stands _ _ _ _ _ standing)) origin mem eq taken admit cover
+    found listed refers there get present valid
+
 end Kernel.DescribeProof.RootKeys

@@ -4,7 +4,7 @@ import Whitefoot.RowActsStatements
 /-!
 # The key sets of a reference whose root the source knows, along real runs
 
-`KeepsRootKeys` (`Whitefoot/RowActsStatements.lean`) says that a binding whose root the
+`KeepsRootKeys` (`Whitefoot/RowActsStatements/Evaluation.lean`) says that a binding whose root the
 source knows (`referentAt`) holds a reference with the key sets the root is reached
 under (`rootKeys`). It is decided here at each point the runs of whole programs pass, of
 every such binding the state has: copies of a parameter, of a run and of a parameter
