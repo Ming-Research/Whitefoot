@@ -16277,7 +16277,7 @@ its site and its text. `stopSites` gives each with its rules, and
 
 | group | reasons and sites | state |
 |---|---|---|
-| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [four statements](#the-rows-stops-in-four-parts-1934) |
+| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [three statements](#the-rows-stops-in-four-parts-1934) |
 | handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
 | releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's or a self-tail call's place that does not admit its consumption; release work left in an activation a self-tail call replaced; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, [#1895](LEAN-L4/1895.md)) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
