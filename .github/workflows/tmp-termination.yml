@@ -5,45 +5,159 @@ on:
 permissions:
   contents: read
 jobs:
-  firn:
+  probe:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [firn, current]
     env:
       CARGO_PROFILE_GATE_LTO: 'off'
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Identify Firn and its Halo binding
+          ref: ${{ matrix.mode == 'firn' && '2137ff44edd2aa7f81d1d39cd039ffb60cd56b09' || github.sha }}
+      - name: Source of the script loop
+        if: matrix.mode == 'firn'
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
         run: |
-          read -r name url pin < <(grep '^firn-test ' .github/measure-programs.pin)
-          git clone -q --depth 1 "$url" "$RUNNER_TEMP/latest"
-          git -C "$RUNNER_TEMP/latest" fetch -q --depth 1 origin "$pin"
-          git -C "$RUNNER_TEMP/latest" worktree add -q --detach "$RUNNER_TEMP/pin" "$pin"
-          for rev in pin latest; do
-            cd "$RUNNER_TEMP/$rev"
-            git log -1 --format='%H %s'
-            git submodule update -q --init --depth 1 deps/halo-wf
-            git submodule status deps/halo-wf
-            head -6 whitefoot.pin
-          done
-          git diff "$pin" HEAD --stat -- firn/scripting deps/halo-wf
-          cd "$RUNNER_TEMP/pin"
-          grep -nE 'atomic|^fn |budget|184467|resume|wrote|yield|write' firn/scripting/entry.wf
-          git -C deps/halo-wf grep -n -E 'charge_budget|18446744073709551615' -- lib/halo/vm | head -45
-          git grep -n -Ei 'script kill|while true do|script timeout' -- '*test*' | cut -c1-200 | head -24
-      - name: Build the switched compiler
+          sh .github/host-toolchain.sh start
+          d=$(python3 -B .github/measure-firn.py source firn-test)
+          echo "FIRN=$d" >> "$GITHUB_ENV"
+          cd "$d"
+          grep '^firn-test ' "$GITHUB_WORKSPACE/.github/measure-programs.pin"
+          nl -ba firn/scripting/entry.wf | sed -n '295,310p;351,368p;510,541p;584,602p;675,702p'
+          cd deps/halo-wf/lib/halo/vm
+          nl -ba state.wf | sed -n '752,770p'
+          grep -nE 'budget|184467' module.wfm | head -16
+          nl -ba handlers.wf | sed -n '2149,2172p'
+      - name: Inspect completed concrete inventories
         run: |
+          cat > "$RUNNER_TEMP/observe" <<'RS'
+                  {
+                      use super::calls::{collect_statement_calls, strongly_connected_components};
+                      let mut graph = vec![Vec::new(); functions.len()];
+                      let mut bodies = 0;
+                      for f in executable_functions.iter().map(|id| &functions[id.0 as usize]) {
+                          let Some(body) = &f.body else { continue };
+                          bodies += 1;
+                          let mut calls = vec![];
+                          collect_statement_calls(f.id, body, &mut calls);
+                          for c in calls {
+                              graph[f.id.0 as usize].push(c.callee.0 as usize);
+                              if ["eval","apply","visit_client","count","drain","halve","resume","answer_call_entries"].contains(&f.name.as_str()) {
+                                  eprintln!("EDGE {} {} -> {} {} actuals {:?}", f.id.0, f.name, c.callee.0, functions[c.callee.0 as usize].name, f.function_actuals);
+                              }
+                          }
+                      }
+                      let mut cycles = vec![];
+                      for component in strongly_connected_components(&graph) {
+                          if component.len() > 1 || graph[component[0]].contains(&component[0]) {
+                              cycles.push((component.len(), functions[component[0]].name.clone()));
+                          }
+                      }
+                      eprintln!("GRAPH bodies {bodies} cycles {cycles:?}");
+                  }
+          RS
+          sed -i '/let executable_nominals = self.types.view.nominals.clone();/r '"$RUNNER_TEMP/observe" compiler/src/semantic/check.rs
           cargo fetch --locked --manifest-path compiler/Cargo.toml
           perl .github/run-check.pl trial cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
-      - name: Check modules and entry
+      - name: Explicit value comparisons
+        if: matrix.mode == 'current'
         run: |
-          root=$PWD
-          for rev in pin latest; do
-            cd "$RUNNER_TEMP/$rev"
+          cat > "$RUNNER_TEMP/finite.wf" <<'WF'
+          fn scan(n: u64) -> result: u64 pure {
+            let at = 0_u64;
+            loop @scan (
+              invariant bounded: at <= n
+            ) {
+              if at >= n {
+                break @scan;
+              }
+              let before = at;
+              set at = at + 1_u64;
+              invariant descent: n - at < n - before;
+              continue @scan;
+            }
+            return at;
+          }
+
+          fn halve(n: u64) -> result: u64 pure {
+            if n <= 1_u64 {
+              return 0_u64;
+            }
+            let rest = n / 2_u64;
+            invariant smaller: rest < n;
+            return halve(n: rest);
+          }
+
+          fn apply<fn visit(n: u64) -> result: unit pure>(n: u64) -> result: unit pure {
+            visit(n: n);
+            return unit;
+          }
+
+          fn visit_client(n: u64) -> result: unit pure {
+            if n == 0_u64 {
+              return unit;
+            }
+            let rest = n - 1_u64;
+            apply::<fn visit_client>(n: rest);
+            return unit;
+          }
+          WF
+          sed 's/at + 1_u64/at + 0_u64/' "$RUNNER_TEMP/finite.wf" > "$RUNNER_TEMP/stuck.wf"
+          sed 's@let rest = n / 2_u64;@let rest = n;@' "$RUNNER_TEMP/finite.wf" > "$RUNNER_TEMP/reset.wf"
+          sed '/^  apply::/d' "$RUNNER_TEMP/finite.wf" > "$RUNNER_TEMP/acyclic.wf"
+          for file in tests/programs/{recursive_tree,tail_list}.wf "$RUNNER_TEMP"/{finite,acyclic,stuck,reset}.wf; do
             status=0
-            perl "$root/.github/run-check.pl" trial "$root/compiler/target/gate/whitefootc" --graph firn/modules.wfg --check-modules --report --cache "$RUNNER_TEMP/cache-$rev" > "$RUNNER_TEMP/report" || status=$?
-            echo "$rev exit $status"
-            grep '^{' "$RUNNER_TEMP/report" | jq -sr 'group_by(.verdict)[] | [.[0].verdict,length] | @tsv'
-            grep '^{' "$RUNNER_TEMP/report" | jq -r 'select(.verdict!="accepted") | [.module // .entry,.rule,.tasks[0].function,.tasks[0].line] | @tsv'
-            grep '^{' "$RUNNER_TEMP/report" | jq -se --argjson status "$status" 'any(.[]; .module) and any(.[]; .entry) and all(.[]; .verdict == "accepted" or (.verdict == "rejected" and .rule != null)) and (if any(.[]; .verdict == "rejected") then $status == 1 else $status == 0 end)'
+            perl .github/run-check.pl trial compiler/target/gate/whitefootc --check "$file" || status=$?
+            echo "$file exit $status"
           done
+      - name: Build unmodified Firn
+        if: matrix.mode == 'firn'
+        run: |
+          sh .github/host-toolchain.sh wait
+          sudo sysctl -w kernel.core_pattern=core
+          perl .github/run-check.pl trial compiler/target/gate/whitefootc --graph "$FIRN/firn/modules.wfg" --entry firn -o "$RUNNER_TEMP/firn"
+      - name: Observe independent clients
+        if: matrix.mode == 'firn'
+        run: |
+          cd "$RUNNER_TEMP"
+          WF_DRIVERS=2 perl "$GITHUB_WORKSPACE/.github/run-check.pl" trial python3 -u - <<'PY'
+          import socket, subprocess, time
+          def request(s,*args):
+              s.sendall(('*%d\r\n'%len(args)+''.join('$%d\r\n%s\r\n'%(len(a),a) for a in args)).encode())
+          def read(s):
+              try: return s.recv(512)
+              except TimeoutError: return 'pending'
+          def connect():
+              return socket.create_connection(('127.0.0.1',16379),0.5)
+          for name,code in [('done',"redis.call('SET',KEYS[1],'v'); return 7"),('before','while true do end'),('after',"redis.call('SET',KEYS[1],'v'); while true do end"),('global',"redis.call('SET','x','v'); while true do end")]:
+              with subprocess.Popen(['./firn','--port','16379'],start_new_session=True) as p:
+                  try:
+                      for attempt in range(100):
+                          try:
+                              a=connect()
+                              break
+                          except OSError:
+                              assert p.poll() is None
+                              time.sleep(0.02)
+                      with a,connect() as b,connect() as c:
+                          request(b,'PING')
+                          assert read(b)==b'+PONG\r\n'
+                          request(a,'EVAL',code,*(['0'] if name=='global' else ['1','x']))
+                          reply=read(a)
+                          request(b,'GET','x')
+                          got=read(b)
+                          request(c,'SCRIPT','KILL')
+                          killed=read(c)
+                          print(name,'EVAL',reply,'GET',got,'KILL',killed,'alive',p.poll() is None)
+                          if name=='done': assert reply==b':7\r\n' and got==b'$1\r\nv\r\n'
+                          if name=='before': print('after kill',read(a))
+                  finally:
+                      p.kill()
+                      p.wait()
+          PY
