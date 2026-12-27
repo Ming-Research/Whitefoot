@@ -265,7 +265,8 @@ caller's own arguments and of this call. `PlaceApart` compares the length a
 window part or a page of another root lies by, and so does EFF-5, since an
 accepted row names that length, and the measures a row writes are lengths alone
 (`rowLengths`). It is one statement for a call that ran a body, a started call
-at its join and a call made in place.
+at its join, a call made in place and a call of the host, whose places are those
+the host wrote (`CallEnds.host`).
 
 The place an act after the call writes the result to is no place of the call's
 row. It lies under what the caller's own row declares too, and is apart from

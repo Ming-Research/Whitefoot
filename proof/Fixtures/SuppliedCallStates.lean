@@ -110,7 +110,7 @@ def Prog.setting (p : Prog) : StateSetting := p.input.chapterSetting
 def Prog.tyOf (p : Prog) (ts : List String) : Option Ty :=
   let known : List (String × Ty) :=
     [("u8", u8), ("u64", u64), ("unit", .unit), ("Bool", Ty.bool), ("Box<u8>", boxed u8), ("Slots<u8,1>", slots1),
-     ("Shared<u8>", shared u8)] ++ p.own.map fun (n, _) => (n, ownTy n)
+     ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.own.map fun (n, _) => (n, ownTy n)
   (known.lookup (String.join ts)).orElse fun _ =>
     if ts.contains "::" then some (.named (.host (String.join ts)) [] [] []) else none
 
@@ -341,6 +341,41 @@ def placing (n : Nat) : Prog :=
     picks := ("slots_new", [u8], [.lit 1]) :: List.replicate n ("place_back", [slots1, u8], [])
     tys := owned ["w"] slots1, env := ends 0 3 }
 
+/-- A host call whose outcome is propagated [ERR-3], as a success and as a
+failure. -/
+private def attempted : String := "fn shut(f: &u8, d: u8) -> r: Result<u8, u8> writes(f) waits {
+  let u = propagate std::probe::attempt(into: f, n: d);
+  return std::probe::attempt(into: f, n: u);
+}
+
+fn code_of(r: Result<u8, u8>) -> v: u8 pure {
+  match r {
+    Ok(value: a) => {
+      return a;
+    }
+    Err(error: b) => {
+      return b *wrap 10_u8;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let x = 0_u8;
+  let first = shut(f: &x, d: 1_u8);
+  let second = shut(f: &x, d: 2_u8);
+  let c = code_of(r: first);
+  let e = code_of(r: second);
+  let s = c +wrap e;
+  return std::process::exit_status(code: s);
+}
+"
+
+/-- A host call as a condition, once false and once true. -/
+private def asked : String := FirstCaseCorners.textOf (mainOf ["  let n = 0_u8;",
+  "  if std::probe::below(value: 1_u8, by: 2_u8) {", "    set n = 10_u8;", "  } else {", "    set n = 20_u8;", "  }",
+  "  if std::probe::below(value: 2_u8, by: 1_u8) {", "    set n = n +wrap 1_u8;", "  } else {",
+  "    set n = n +wrap 2_u8;", "  }", exits "n"])
+
 private def pairOwn : List (String × Decl) := [("pair results", record [("boxed", boxed u8), ("plain", u8)])]
 private def boxNews (n : Nat) : List Pick := List.replicate n ("box_new", [u8], [])
 
@@ -358,6 +393,11 @@ def forms : List Prog := [
     tys := owned ["x", "y", "a", "b", "c", "s"] u8 },
   { what := "results taken back out of hidden bindings", text := takenBack, picks := takenBackPicks, env := takenBackEnv
     own := pairOwn, tys := owned ["x", "y"] (boxed u8) ++ owned ["b", "v", "n", "m", "s"] u8 },
+  { what := "a propagated host outcome", text := attempted, env := ends 0 65 [okV 4, okV 5, errV 6] [.owned (codeV 50)]
+    tys := ("f", .ref (.one u8)) :: owned ["x", "d", "u", "a", "b", "c", "e", "s"] u8 ++
+      owned ["r", "first", "second"] (Ty.prelude "Result" [u8, u8]) },
+  { what := "a host call as a condition", text := asked, env := ends 0 21 [.agg false 0 .nil, .agg false 1 .nil]
+    tys := owned ["n"] u8 },
   { what := "a discarded result", text := discarding, picks := boxNews 1, env := ends 0 3 },
   { what := "in-place updates by host functions", text := updating, env := updatingEnv
     own := [("Ticket", { record [("value", u8)] with modifier := .nocopy }), ("Pair", record [("low", u8), ("high", u8)])]

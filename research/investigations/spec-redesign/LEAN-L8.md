@@ -204,8 +204,8 @@ read premise of `DerivesSound`.
   but for what parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
   piece and the rows that hold in place of that table's. The premises at an
   entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
-  from the open statements of #2162, #2165, #2176, #2178, #2179, #2187, #2189,
-  #2192 and #1995
+  from the open statements of #2162, #2165, #2176, #2178, #2179, #2187, #2189
+  and #2192
   ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
@@ -531,7 +531,7 @@ Three assumptions that these statements share are stronger since #1205:
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
   acts gives it for a row's writes (#2181, #2182, #2154, #2025), and the steps about a call
-  for theirs (#2187, #1995).
+  for theirs (#2187, #2192).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
@@ -2384,9 +2384,9 @@ program's executions supplies the `SymRun`, and with it `writesAlike` and `shown
 every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
-`EntriesAndReturns` states it of both kinds of call: one that runs a body
-(#2179, #2187 and #2189, open), and one a row makes in place, of an operation table's
-row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
+`EntriesAndReturns` states it of each kind of call: one that runs a body
+(#2179, #2187 and #2189, open), one a row makes in place, of an operation table's
+row for one, and one of the host (`HostCallDescribed`; #2192 for both, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
 its parts are #2010, #2025, #2026, #2161, #2181, #2182 and #2154) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
