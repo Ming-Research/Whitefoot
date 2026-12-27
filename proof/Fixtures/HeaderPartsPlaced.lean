@@ -222,7 +222,7 @@ def call : CallInfo trees :=
 
 /-- Choose one arm, optionally replace the enum with the opposite variant,
 then use the same element for a direct write and a call writing the node. -/
-def check (arm : Nat) (replace : Bool) : Bool × Bool × Bool × Bool :=
+def check (arm : Nat) (replace : Bool) : Nat × Bool × Bool × Bool × Bool :=
   let variant := if replace then arm else 1 - arm
   let st := if replace then selected.applyAll
     [.own "replacement" T.insn, .write "w^" [] (.value "replacement") "switched"] else selected
@@ -243,13 +243,16 @@ def check (arm : Nat) (replace : Bool) : Bool × Bool × Bool × Bool :=
   let written := st.perform (.through "item" path (.value "nine") "write")
   let called := callWritten trees st call
   let after := fun (s : State trees) => (s.rootVer "w^").bind (contentValue (evalAll trees v s))
-  (ts.any (fun t => (throughPlace trees st v a.store "item" t path).isSome),
+  (ts.length, ts.any (fun t => (throughPlace trees st v a.store "item" t path).isSome),
    ts.any (fun t => (rowPlaces trees st v a.store "item" t { path := [] }).isSome),
-   after written == some (tree variant 9), after called == some (tree variant 9))
+   if replace then (after written).isSome else after written == some (tree variant 9),
+   if replace then (after called).isSome else after called == some (tree variant 9))
 
 #guard joinFormed "choice" fork [fork, other] && selected.WellFormed
-#guard [0, 1].all fun i => check i false == (true, true, true, true)
-#guard [0, 1].all fun i => check i true == (true, true, true, true)
+#guard ["Branch", "Jump"].all fun tag =>
+  (selected.locations (fun _ => none) "item").any fun l => l.path == [.payload tag "t"]
+#guard [0, 1].all fun i => check i false == (1, true, true, true, true)
+#guard [0, 1].all fun i => check i true == (1, false, false, false, false)
 
 end JoinedPayload
 

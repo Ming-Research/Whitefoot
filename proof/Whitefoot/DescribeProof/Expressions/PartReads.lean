@@ -577,7 +577,7 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       rw [version, long, Option.bind_some]
       simp only [Option.any_some, inside, ↓reduceIte, Option.map_some]
   have within : (t.capture == .plain ||
-      heldWithin σ st v t.root (t.capture.source (st.canon ref))) = true := by
+      heldWithin σ st v t (t.capture.source (st.canon ref))) = true := by
     rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, _⟩
     · exact Bool.or_eq_true_iff.2 (.inl plain)
     · exact Bool.or_eq_true_iff.2 (.inr inside)

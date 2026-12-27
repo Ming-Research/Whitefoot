@@ -34,7 +34,7 @@ def joinLoc (ls : List HeaderLoc) (l : HeaderLoc) : List HeaderLoc :=
 /-- The locations of a reference value of the state. -/
 def State.locations {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) (x : String) :
     List HeaderLoc :=
-  (st.locationsIn (fun t _ => t.choice.bind known) (st.nodes.length + 1) x []).1
+  (st.locationsIn (fun _ => true) (fun t _ => t.choice.bind known) (st.nodes.length + 1) x []).1
 
 /-- The location a header gives one of its choices. -/
 def HeaderInfo.locOf (h : HeaderInfo) (choice : String) : Option HeaderLoc :=

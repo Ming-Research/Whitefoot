@@ -436,11 +436,11 @@ private theorem fold_targets {α : Type} {f g : α → RefTarget → α} {ts : L
 
 /-- Both searches have enough fuel for every older parent. They agree on
 the memo table as well as on the locations returned for this reference. -/
-private theorem locations_later (h : Later S T v w) (saved : RefTarget → HeaderLoc → Option HeaderLoc)
+private theorem locations_later (h : Later S T v w) (keep : RefTarget → Bool) (saved : RefTarget → HeaderLoc → Option HeaderLoc)
     (n m : Nat) (pre : List (SNode σ)) (node : SNode σ) (older : List (SNode σ))
     (nodes : S.nodes = pre ++ node :: older) (hn : older.length < n) (hm : older.length < m)
     (seen : List (String × List HeaderLoc)) :
-    T.locationsIn saved n node.name seen = S.locationsIn saved m node.name seen := by
+    T.locationsIn keep saved n node.name seen = S.locationsIn keep saved m node.name seen := by
   induction n generalizing m pre node older seen with
   | zero => omega
   | succ n ih =>
@@ -459,9 +459,9 @@ private theorem locations_later (h : Later S T v w) (saved : RefTarget → Heade
           (ls, (node.name, ls) :: cache)) (fold_targets _ ?_)
         rintro ⟨ls, cache⟩ t mem
         have recurse : ∀ p, t.capture.parent? = some p →
-            T.locationsIn saved n p cache = S.locationsIn saved m p cache := by
+            T.locationsIn keep saved n p cache = S.locationsIn keep saved m p cache := by
           intro p parent
-          obtain ⟨k, hk, rfl⟩ := parent_older h.before nodes mem parent
+          obtain ⟨k, hk, rfl⟩ := parent_older h.before nodes (List.mem_filter.1 mem).1 parent
           obtain ⟨before, after, split_⟩ := List.append_of_mem hk
           have short : after.length < older.length := by rw [split_, List.length_append, List.length_cons]; omega
           exact ih m (pre ++ node :: before) k after (by simp [nodes, split_]) (by omega) (by omega) cache
@@ -478,25 +478,25 @@ private theorem locations_later (h : Later S T v w) (saved : RefTarget → Heade
             simp only [Capture.parent?, eq]
         | _ => rfl
 
-theorem heldWithin_later (h : Later S T v w) {x : String} (has_ : S.has x = true) (root : String) :
-    heldWithin σ T w root x = heldWithin σ S v root x := by
-  have locs : T.locationsOf x = S.locationsOf x := by
+theorem heldWithin_later (h : Later S T v w) {x : String} (has_ : S.has x = true) (t : RefTarget) :
+    heldWithin σ T w t x = heldWithin σ S v t x := by
+  have locs : T.locationsOf t x = S.locationsOf t x := by
     obtain ⟨node, mem, rfl⟩ := node_of_has has_
     obtain ⟨pre, older, nodes⟩ := List.append_of_mem mem
     have long := nodes_length_le h
     have short : older.length < S.nodes.length := by rw [nodes]; simp; omega
     unfold State.locationsOf
-    exact congrArg Prod.fst (locations_later h (fun _ l => some l) (T.nodes.length + 1)
+    exact congrArg Prod.fst (locations_later h (State.onTargetPath t) (fun _ l => some l) (T.nodes.length + 1)
       (S.nodes.length + 1) pre node older nodes (by omega) (by omega) [])
-  have parent : (S.projectionOf root).bind (contentIn (evalAll σ w T)) =
-      (S.projectionOf root).bind (contentIn (evalAll σ v S)) := by
-    cases here : S.projectionOf root with
+  have parent : (S.projectionOf t.root).bind (contentIn (evalAll σ w T)) =
+      (S.projectionOf t.root).bind (contentIn (evalAll σ v S)) := by
+    cases here : S.projectionOf t.root with
     | none => rfl
     | some c => exact h.content (h.capture here)
   unfold heldWithin State.writeSource State.rangeSource
   dsimp only
   rw [h.self has_, canon_of_has h.before has_, locs, h.quiet.projectionOf, h.quiet.rootVer]
-  cases ver : S.rootVer root with
+  cases ver : S.rootVer t.root with
   | none => rfl
   | some k =>
     simp only [Option.any_some, h.place, parent, h.content has_, h.type has_,

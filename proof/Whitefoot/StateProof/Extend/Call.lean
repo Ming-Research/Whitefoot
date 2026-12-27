@@ -191,7 +191,7 @@ theorem tableTarget_spec {st : State σ} {info : CallInfo σ} {op : String} {t :
     (h : t ∈ (tableCall st info op).targets) :
     ∃ p r before, (p, r) ∈ info.refs ∧ t.target ∈ st.targetsOf st.nodes.length (st.canon r) ∧
       st.rootVer t.target.root = some before ∧
-        t = ⟨t.target, st.writeSource st.locationsOf t.target.root (st.canon r), before⟩ := by
+        t = ⟨t.target, st.writeSource (st.locationsOf t.target) t.target.root (st.canon r), before⟩ := by
   obtain ⟨o, ho, ht⟩ := List.mem_flatMap.1 h
   obtain ⟨x, _, hx⟩ := List.mem_filterMap.1 ho
   cases hr : info.refs.lookup x with

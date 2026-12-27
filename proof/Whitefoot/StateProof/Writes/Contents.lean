@@ -256,11 +256,11 @@ def Leaves (u : SValuation) (memo : List (String × Option Held)) (name : String
 
 /-- The locations of a reference name what it holds in the current version of
 the root. -/
-theorem heldWithin_at {st : State σ} {v : SValuation} {root ref ver : String}
-    (h : heldWithin σ st v root ref = true) (hr : st.rootVer root = some ver) :
-    (st.writeSource st.locationsOf root ref).within σ (v.place root)
-      ((st.rangeSource root ref).projection.bind (contentIn (evalAll σ v st)))
-      (contentIn (evalAll σ v st) (st.rangeSource root ref).ref) (st.tyOf (st.rangeSource root ref).ref)
+theorem heldWithin_at {st : State σ} {v : SValuation} {t : RefTarget} {ref ver : String}
+    (h : heldWithin σ st v t ref = true) (hr : st.rootVer t.root = some ver) :
+    (st.writeSource (st.locationsOf t) t.root ref).within σ (v.place t.root)
+      ((st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ v st)))
+      (contentIn (evalAll σ v st) (st.rangeSource t.root ref).ref) (st.tyOf (st.rangeSource t.root ref).ref)
       (st.tyOf ver) (contentValue (evalAll σ v st) ver) = true := by
   unfold heldWithin at h
   rw [hr] at h

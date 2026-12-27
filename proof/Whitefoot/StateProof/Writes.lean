@@ -785,7 +785,7 @@ version names. -/
 theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
     {p : Place} (h : throughPlace σ st v s ref t path = some p) :
     (t.capture == .plain) = true ∧ placeAtPath σ st v t.root (t.path ++ path.canonical st.canon) = some p ∨
-      (t.capture == .plain) = false ∧ heldWithin σ st v t.root (t.capture.source (st.canon ref)) = true ∧
+      (t.capture == .plain) = false ∧ heldWithin σ st v t (t.capture.source (st.canon ref)) = true ∧
         ∃ q, rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
           (t.capture.below ++ path.canonical st.canon) = some (p, q) := by
   unfold throughPlace at h
@@ -957,10 +957,10 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
         cases t.capture <;> first
           | exact hself
           | rfl
-      have hcl : st.writeSource st.locationsOf t.root (t.capture.source (st.canon ref)) =
-          st.writeSource st.locationsOf t.root (t.capture.source ref) := by
+      have hcl : st.writeSource (st.locationsOf t) t.root (t.capture.source (st.canon ref)) =
+          st.writeSource (st.locationsOf t) t.root (t.capture.source ref) := by
         cases t.capture <;> first
-          | (show st.writeSource st.locationsOf t.root (st.canon ref) = st.writeSource st.locationsOf t.root ref
+          | (show st.writeSource (st.locationsOf t) t.root (st.canon ref) = st.writeSource (st.locationsOf t) t.root ref
              unfold State.writeSource
              rw [hself, canon_of_has hw hrefh])
           | rfl

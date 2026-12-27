@@ -67,7 +67,7 @@ theorem rowPlaces_spec {st : State σ} {u : SValuation} {s : Store} {ref : Strin
 /-- An entry has places only through a reference whose locations name what it
 holds. -/
 theorem rowPlaces_within {st : State σ} {u : SValuation} {s : Store} {ref : String} {t : RefTarget} {row : RowRegion}
-    {ps : List Place} (h : rowPlaces σ st u s ref t row = some ps) : heldWithin σ st u t.root ref = true := by
+    {ps : List Place} (h : rowPlaces σ st u s ref t row = some ps) : heldWithin σ st u t ref = true := by
   unfold rowPlaces at h
   dsimp only at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -136,7 +136,7 @@ theorem region_content {st S : State σ} {u : SValuation} (hw : WF st) (C : Same
     (href : st.has (st.canon ref) = true) (hrow : ∀ p ∈ row.positions, st.has p = true)
     (hb : st.rootVer t.root = some before) (h : rowPlaces σ st u s ref t row = some ps) :
     nodeContent σ u (evalAll σ u S) S.tyOf
-      ⟨name, .ver (.region old before (st.writeSource st.locationsOf t.root ref) row), ty⟩ =
+      ⟨name, .ver (.region old before (st.writeSource (st.locationsOf t) t.root ref) row), ty⟩ =
       (ownedOf (u.own name)).elim (u.own name) fun post => ((contentValue (evalAll σ u S) old).bind fun o =>
         ps.foldlM (fun (acc : Owned) z => (pathOf st u t.root ref z).map (takeShared post acc)) o).map Held.owned := by
   obtain ⟨c, ty', w, _, target, hc, hty, hv, _, hsel, hpl, _⟩ := rowPlaces_spec h
@@ -156,12 +156,12 @@ theorem region_content {st S : State σ} {u : SValuation} (hw : WF st) (C : Same
   rw [show (st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u st)) =
       (st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)) from hpar.symm,
     ← C.content _ hrefh, ← C.types _ hrefh, ← C.types _ hbh, ← C.value hbh] at hin
-  show (if (st.writeSource st.locationsOf t.root ref).within σ (u.place t.root)
+  show (if (st.writeSource (st.locationsOf t) t.root ref).within σ (u.place t.root)
       ((st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)))
       (contentIn (evalAll σ u S) (st.rangeSource t.root ref).ref) (S.tyOf (st.rangeSource t.root ref).ref)
       (S.tyOf before) (contentValue (evalAll σ u S) before) = true then _ else none) = _
   rw [ite_eq_left hin]
-  show (st.writeSource st.locationsOf t.root ref).applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ u S) x))
+  show (st.writeSource (st.locationsOf t) t.root ref).applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ u S) x))
     (u.place t.root) ((st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)))
     (contentIn (evalAll σ u S) (st.rangeSource t.root ref).ref) (S.tyOf (st.rangeSource t.root ref).ref)
     (contentValue (evalAll σ u S) before) (contentValue (evalAll σ u S) old) (u.own name) = _
@@ -414,7 +414,7 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
         have h1 := (formed.names pre.length hlt).1.new
         rw [R.inv.rooted.adds.kept.has hh] at h1
         cases h1
-    have h2 := hin _ hm hn o' _ (S.writeSource st.locationsOf t.root e.1) e.2 rfl
+    have h2 := hin _ hm hn o' _ (S.writeSource (st.locationsOf t) t.root e.1) e.2 rfl
     exact h2
   -- The version the entry gives its root.
   obtain ⟨o, ho, hto, hB⟩ := R.ver t.root old hr
@@ -426,8 +426,8 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
   have hbty : S'.tyOf before = some ty := (C.types before hbS).trans (hto.symm.trans hty)
   have hregion : throughVersion e.1 (e.2.path ++ e.2.suffix) .effect
       { locs := st.locationsOf, entry := some (e.2, st.roots) } S t old =
-      .region old before (st.writeSource st.locationsOf t.root e.1) e.2 := by
-    show Ver.region old ((st.rootVer t.root).getD old) (S.writeSource st.locationsOf t.root e.1) e.2 = _
+      .region old before (st.writeSource (st.locationsOf t) t.root e.1) e.2 := by
+    show Ver.region old ((st.rootVer t.root).getD old) (S.writeSource (st.locationsOf t) t.root e.1) e.2 = _
     rw [R.inv.rooted.writeSource, hb]
     rfl
   have hroot : ∀ r x, PathsOf st u s e r x → r = t.root := by

@@ -187,9 +187,10 @@ def selectedPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
 /-- Whether the locations of a reference name the places it holds in the
 current content of the root (`RangeSource.within`). A valid reference is
 within them: a write that would lead it elsewhere ends it. -/
-def heldWithin (σ : StateSetting) (st : State σ) (v : SValuation) (root ref : String) : Bool :=
+def heldWithin (σ : StateSetting) (st : State σ) (v : SValuation) (t : RefTarget) (ref : String) : Bool :=
+  let root := t.root
   let memo := evalAll σ v st
-  let src := st.writeSource st.locationsOf root ref
+  let src := st.writeSource (st.locationsOf t) root ref
   (st.rootVer root).any fun ver =>
     src.within σ (v.place root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref)
       (st.tyOf ver) (contentValue memo ver)
@@ -209,7 +210,7 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   let q ← if t.capture == .plain then placeAtPath σ st v t.root (t.path ++ path)
     else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).map Prod.fst
   guard (p = q)
-  guard (t.capture == .plain || heldWithin σ st v t.root (t.capture.source r))
+  guard (t.capture == .plain || heldWithin σ st v t (t.capture.source r))
   return p
 
 /-- What the store holds of a root in the coordinates of its versions: the
@@ -244,7 +245,7 @@ def rowPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
   let ps ← resolve (captureContents s h)
   guard (resolve (some target) = some ps)
   guard (ps.all fun p => (src.versionPath base parent p).any (writesAlike w stored))
-  guard (heldWithin σ st v t.root ref)
+  guard (heldWithin σ st v t ref)
   return ps
 
 /-- What a write leaves at its place under a valuation: the written value,

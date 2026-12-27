@@ -186,9 +186,9 @@ theorem write_wf {st : State σ} (w : WF st) {root ver : String} {place : SPath}
 def throughVersion (ref : String) (place : SPath) (wk : WriteKind) (region : State.ThroughSource) (st : State σ)
     (t : RefTarget) (old : String) : Ver :=
   match region.entry with
-  | some (row, roots) => Ver.region old ((roots.lookup t.root).getD old) (st.writeSource region.locs t.root ref) row
+  | some (row, roots) => Ver.region old ((roots.lookup t.root).getD old) (st.writeSource (region.locs t) t.root ref) row
   | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) wk
-    else Ver.slots old (st.writeSource region.locs t.root (t.capture.source ref)) (t.capture.below ++ place) wk
+    else Ver.slots old (st.writeSource (region.locs t) t.root (t.capture.source ref)) (t.capture.below ++ place) wk
 
 /-- One target's part of a write through a reference: the version that holds
 its new content, and the version that chooses between it and the old one. -/
