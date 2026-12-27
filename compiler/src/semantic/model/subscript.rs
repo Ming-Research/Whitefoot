@@ -24,7 +24,7 @@ pub(crate) struct CheckedPlaceSubscript {
     pub(crate) obligation: NodePath,
     pub(crate) target_domain: CheckedTargetDomainObligation,
     /// [REF-1] the immutable value this index expression produced when the
-    /// place was formed, which is what [OWN-7] and [ENT-5] read. Where the
+    /// place was formed, which is what [OWN-7] and [STATE-3] read. Where the
     /// offset is a key set it identifies this formation's selection instead
     /// [SHARE-2].
     pub(crate) captured: CapturedValue,
@@ -92,10 +92,9 @@ impl CheckedSegmentSource {
 }
 
 impl CheckedExpression {
-    /// Whether this expression forms a reference and the formation reads the
-    /// place the reference names, because a subscript written in that place
-    /// has a base with a `head` [REF-1]. The effect row [EFF-2] and the new
-    /// checker's accesses [PAR-1] both ask this.
+    /// Whether this expression forms a reference and the formation reads the place the reference
+    /// names, because a subscript written in that place has a base with a `head` [REF-1]. The
+    /// effect row [EFF-2] and the checker's accesses [PAR-1] both ask this.
     pub(crate) fn formation_reads_place(&self) -> bool {
         match self {
             Self::BorrowAddressed { root, .. } => selects_by_head(&root.path),

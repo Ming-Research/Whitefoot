@@ -7,91 +7,17 @@ use super::model::{
 };
 use crate::NodePath;
 
-/// The transport one call selects for one declared parameter [CALL-1,
-/// CALL-2, CALL-3, CALL-5].
-///
-/// [CALL-5] fixes the selector: the callee's declared parameter mode and
-/// type, and its declared contract, and nothing else. The argument
-/// expression's shape, the callee's name, and every summary derived from the
-/// callee's body are not selectors, so this value is computed once per
-/// declared parameter and is the same at every call site of it.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum CallTransport {
-    /// [CALL-1] A reference parameter whose declared row carries no `writes`
-    /// of any path rooted at it. [EFF-2]'s both-ways check then lets no
-    /// `writes` occurrence project from this parameter: it contributes no
-    /// write, and a fact supported by the actual dies only through another
-    /// argument's projected write.
-    ReadOnlyReference,
-    /// [CALL-2] A value delivered at an `own` parameter. An affine or linear
-    /// actual is a consuming use, which kills every fact whose support
-    /// contains that actual's root [ENT-5](c); a copy actual is a duplicate
-    /// and kills nothing. Either way the result carries exactly the callee's
-    /// declared relations.
-    Value,
-    /// [CALL-3] A range reference parameter `&[T]` [REF-4]: a projected
-    /// write reaches the range's storage, which for an element type with
-    /// descriptor storage of its own includes that element's measures, and
-    /// reaches no measure of the origin place itself nor of the range
-    /// reference.
-    ViewedRange,
-    /// [CALL-5] No transport is selected, so a projected write kills
-    /// conservatively: an ordinary descriptor-storage-overlapping [ENT-5]
-    /// event [MSR-2].
-    #[default]
-    Conservative,
-}
-
-impl CallTransport {
-    /// The transport a declared parameter selects, read from its declared
-    /// reference kind and from whether its own declared row writes any path
-    /// rooted at it [CALL-5].
-    ///
-    /// [CALL-1] is keyed on the row rather than on a mode, because v0.60 has
-    /// one reference kind and no shared/unique spelling: a reference the row
-    /// only reads keeps every fact, and a reference the row writes kills
-    /// conservatively. `&[T]` is [CALL-3]'s range reference whatever its row
-    /// carries, its own rule classifying how far such a write reaches.
-    pub(crate) const fn of_declaration(mode: CheckedMode, row_writes_here: bool) -> Self {
-        match mode {
-            CheckedMode::Range | CheckedMode::Run => Self::ViewedRange,
-            CheckedMode::Own => Self::Value,
-            CheckedMode::Reference if !row_writes_here => Self::ReadOnlyReference,
-            CheckedMode::Reference => Self::Conservative,
-        }
-    }
-
-    /// Whether a write projected through this transport reaches element
-    /// storage only, so it kills the measures of the written elements and
-    /// none of the origin place's own [CALL-3, MSR-2].
-    pub(crate) const fn writes_element_storage(self) -> bool {
-        matches!(self, Self::ViewedRange)
-    }
-}
-
 /// Kill-relevant [EFF-2] projection of one callee signature: for each
 /// parameter, whether the callee's declared effect row writes the region that
 /// parameter carries, so a call kills exactly the facts whose support
-/// overlaps that actual's resolved place [ENT-5](b), and which transport
-/// [CALL-5] selects for that parameter, which is what fixes how far such a
-/// write reaches [CALL-1, CALL-2, CALL-3].
+/// overlaps that actual's resolved place [STATE-3](b).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntailmentCallee {
-    /// Whether a call to this callee makes its caller take part in the range
-    /// judgment: the callee states a range requirement or owes a range
-    /// postcondition.
-    pub(crate) range_boundary: bool,
-    /// Whether the callee states a range requirement, which the range
-    /// judgment discharges at each call to it [RANGE-3], or a requirement
-    /// only the draft's formation forms, which the new checker does; a range
-    /// postcondition is owed at the callee's own exits and supplies facts at
-    /// the call.
-    pub(crate) range_requirements: bool,
     /// The prelude storage row this callee is [OP-10, OP-11], whose Result
     /// value cell the state reads in place of the declared row.
     pub(crate) storage_row: Option<super::kernel::state::StorageRow>,
-    /// What the draft says of this callee's result beyond its contract, where
-    /// it is a prelude function it says so of [OP-13, STATE-2].
+    /// What the specification says of this callee's result beyond its contract, where it is a
+    /// prelude function it says so of [OP-13, STATE-2].
     pub(crate) given_result: Option<super::kernel::state::GivenResult>,
     pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
     pub(crate) parameter_modes: Vec<CheckedMode>,
@@ -110,13 +36,12 @@ pub(crate) struct EntailmentCallee {
     /// [EFF-2], which a row narrowed to the body's writes would declare;
     /// `None` for a body-less row, whose declared row is all there is.
     pub(crate) parameter_exhibited_writes: Option<Vec<Vec<Vec<super::model::CheckedEffectStep>>>>,
-    pub(crate) parameter_transports: Vec<CallTransport>,
 }
 
 impl EntailmentCallee {
-    /// The callee row of one signature, and the prelude storage row its name
-    /// and declaration select, or what the draft gives of its result, which
-    /// `is_prelude` decides only for the name of such a callee.
+    /// The callee row of one signature, and the prelude storage row its name and declaration
+    /// select, or what the specification gives of its result, which `is_prelude` decides only for
+    /// the name of such a callee.
     pub(crate) fn of_signature<Failure>(
         parameters: impl Iterator<Item = (crate::DeclarationId, CheckedMode, CheckedType)>,
         writes: &[super::model::CheckedStatePath],
@@ -148,18 +73,9 @@ impl EntailmentCallee {
         self
     }
 
-    /// Canonical prelude grow/grow_paged relocation [ENT-5].
-    pub(crate) fn relocation(&self) -> bool {
-        self.storage_row
-            .is_some_and(super::kernel::state::StorageRow::relocates)
-    }
-
     /// Derives the projection from one callee's parameter modes, declared
     /// types, and declared `writes` regions. A row with no `writes` kills
-    /// nothing; a written region reached only through a `&uniq` actual kills
-    /// through exactly that actual, and the transport that parameter's
-    /// declaration selects fixes whether such a write reaches the origin's
-    /// descriptor storage or only a viewed range's element storage.
+    /// nothing.
     pub(crate) fn from_signature(
         parameters: impl Iterator<Item = (crate::DeclarationId, CheckedMode, CheckedType)>,
         writes: &[super::model::CheckedStatePath],
@@ -179,8 +95,6 @@ impl EntailmentCallee {
                 .collect()
         };
         Self {
-            range_boundary: false,
-            range_requirements: false,
             storage_row: None,
             given_result: None,
             parameter_reads: None,
@@ -197,13 +111,6 @@ impl EntailmentCallee {
                         .filter(|path| path.root == *declaration)
                         .map(|path| path.steps.clone())
                         .collect()
-                })
-                .collect(),
-            parameter_transports: parameters
-                .iter()
-                .map(|(declaration, mode, _)| {
-                    let writes_here = writes.iter().any(|path| path.root == *declaration);
-                    CallTransport::of_declaration(*mode, writes_here)
                 })
                 .collect(),
             parameter_types: parameters.iter().map(|(_, _, ty)| *ty).collect(),
@@ -249,7 +156,7 @@ impl crate::ir::IrAnalysisCall {
 }
 
 /// One checked concrete ordinary-user-call occurrence collected by the same
-/// structural walk that builds the FN-9 SCC graph.
+/// structural walk that builds the REL-3 SCC graph.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ConcreteCallOccurrence {
     pub(crate) caller: FunctionId,
@@ -322,10 +229,7 @@ pub(crate) fn collect_statement_calls(
                 body,
                 ..
             } => {
-                for key in targets
-                    .iter()
-                    .flat_map(crate::semantic::CheckedTarget::expressions)
-                {
+                for key in targets.iter().map(|target| target.handle.as_ref()) {
                     collect_expression_calls(caller, key, calls);
                 }
                 if let Some(guard) = guard {
@@ -379,7 +283,7 @@ pub(crate) fn strongly_connected_components(graph: &[Vec<usize>]) -> Vec<Vec<usi
         fn visit(&mut self, root: usize) {
             self.discover(root);
             // Retain the recursive walk's successor order and postorder,
-            // without tying an FN-9 call chain to the native stack depth.
+            // without tying an REL-3 call chain to the native stack depth.
             let mut pending = vec![(root, 0)];
             while let Some((node, next_successor)) = pending.last_mut() {
                 let node = *node;
@@ -488,10 +392,7 @@ pub(crate) fn for_each_call(statements: &[super::model::CheckedStatement], visit
                 body,
                 ..
             } => {
-                for target in targets
-                    .iter()
-                    .flat_map(crate::semantic::CheckedTarget::expressions)
-                {
+                for target in targets.iter().map(|target| target.handle.as_ref()) {
                     expression(target, visit);
                 }
                 if let Some(guard) = guard {

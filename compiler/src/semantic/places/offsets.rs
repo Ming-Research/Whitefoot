@@ -1,4 +1,4 @@
-//! Interned proof paths of projected integer offsets [ENT-2, ENT-5].
+//! Interned proof paths of projected integer offsets [STATE-1, STATE-3].
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -24,7 +24,7 @@ struct Entries {
     formal_ids: HashMap<Vec<PlaceStep>, FormalOffsetId>,
 }
 
-/// Structural proof paths share IDs, as ENT-2 requires.
+/// Structural proof paths share IDs, as STATE-1 requires.
 /// Parallel analyses may intern substitutions, so insertion holds a short lock.
 #[derive(Default)]
 pub(crate) struct CapturedPlaceTable {

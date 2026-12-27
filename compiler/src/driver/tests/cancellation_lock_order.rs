@@ -6,13 +6,13 @@
 
 use super::module_inputs;
 use crate::driver::{
-    ModuleEntry, compile_selected, composition_inputs, draft_rules::FrontEnd, entry_selection,
-    require_module_verdicts, with_library_records_under,
+    ModuleEntry, compile_selected, composition_inputs, entry_selection,
+    require_module_verdicts, with_library_records,
 };
-use crate::{CompilerLimits, LOCK_LEDGER_PREFIX, OverlapLowering, RuleSet, SourceInput};
+use crate::{CompilerLimits, LOCK_LEDGER_PREFIX, OverlapLowering, SourceInput};
 
-/// `source`, a program of one file, compiled under the draft's rules as the
-/// module `pkg::zoo`, whose interface is `interface`.
+/// `source`, a program of one file, compiled as the module `pkg::zoo`, whose interface is
+/// `interface`.
 fn compile_in_a_late_module(source: &str, interface: &str, overlap: OverlapLowering) -> String {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_graph(
@@ -28,14 +28,14 @@ fn compile_in_a_late_module(source: &str, interface: &str, overlap: OverlapLower
         ("zoo/main.wf", source.as_bytes()),
     ];
     let inputs = module_inputs(&graph, &records);
-    let inputs = with_library_records_under(&graph, &inputs, RuleSet::Draft);
+    let inputs = with_library_records(&graph, &inputs);
     let selection = entry_selection(&graph, ModuleEntry::Named("app")).expect("the entry exists");
     let (modules, selected) = composition_inputs(&graph, &inputs, selection.module);
-    let front = FrontEnd::under(RuleSet::Draft);
+    let front = None;
     require_module_verdicts(&graph, &inputs, &modules, limits, front)
-        .unwrap_or_else(|failure| panic!("the draft accepts each module: {failure}"));
+        .unwrap_or_else(|failure| panic!("each module is accepted: {failure}"));
     compile_selected(&selected, Some(graph.modules()), limits, overlap, &selection, front)
-        .unwrap_or_else(|failure| panic!("the draft's program compiles: {failure}"))
+        .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
         .module
         .into_string()
 }
@@ -56,7 +56,7 @@ fn locks<'text>(text: &'text str, function: &str) -> Vec<&'text str> {
 /// lost from a count.
 #[test]
 fn a_cancellation_locked_before_an_objects_parts_keeps_them_on_every_way_out() {
-    let source = include_str!("../../../../tests/programs/next/cancellation_beside_parts.wf");
+    let source = include_str!("../../../../tests/programs/cancellation_beside_parts.wf");
     let interface = "public fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n";
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
         let text = compile_in_a_late_module(source, interface, overlap);

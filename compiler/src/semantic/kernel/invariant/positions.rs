@@ -130,7 +130,7 @@ pub(crate) struct Handed {
 }
 
 /// The results a function hands back as one value of `ty`, in result order:
-/// each field where that value is a result list [CALL-4], and otherwise the
+/// each field where that value is a result list [REL-3], and otherwise the
 /// value itself.
 pub(crate) fn results(types: Types<'_>, ty: CheckedType) -> Vec<Handed> {
     match listed_results(types, ty) {
