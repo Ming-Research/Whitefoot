@@ -71,6 +71,8 @@ def branchingProblem : List String :=
 
 def accepted : List Accepted := [
   { name := "two levels of branching calls", source := branching, watch := sumTo 17 },
+  { name := "an unused result with an independent amount",
+    source := calling [] ["    let t = s +wrap i;", "    set s = s +wrap i;"], watch := sumTo 16 },
   { name := "a call that adds", source := calling adder ["    add(p: &s, v: i);"], watch := sumTo 16 },
   { name := "a callee whose temporary is initialized by False",
     source := mainWith ["fn collect(p: &Bool, v: Bool) -> result: unit writes(p) {",
@@ -173,6 +175,10 @@ def copiedRefCases : List Refused := [
     source := twiceThroughCopy ["  set p^ = p^ +wrap q^;"] },
   { name := "a kept sum through a copied reference",
     source := twiceThroughCopy ["  let t = p^ +wrap q^;", "  set p^ = t;"] },
+  { name := "a scalar copied through a reference",
+    source := twiceThroughCopy ["  let t = q^;", "  set p^ = p^ +wrap t;"] },
+  { name := "the copied reference as the first operand",
+    source := twiceThroughCopy ["  set p^ = q^ +wrap p^;"] },
   { name := "a copied reference forwarded to a doubling callee",
     source := twiceThroughCopy ["  set p^ = p^ +wrap q^;"] true }]
 
@@ -187,6 +193,9 @@ def refused : List Refused := copiedRefCases ++ [
     source := calling (over "taken" ["  let t = p^;", "  set p^ = p^ +wrap v;"] "u64" "t") ["    let x = taken(p: &s, v: i);"] },
   { name := "a callee that adds it to itself",
     source := calling (over "twofold" ["  set p^ = p^ +wrap p^;"]) ["    twofold(p: &s, v: i);"] },
+  { name := "a valid update followed by a duplicated operand",
+    source := calling (over "again" ["  set p^ = p^ +wrap v;", "  set p^ = p^ +wrap p^;"])
+      ["    again(p: &s, v: i);"] },
   { name := "a callee that writes its value over it",
     source := calling (over "put" ["  set p^ = v;"]) ["    put(p: &s, v: i);"] },
   { name := "a callee that writes one constant over it (#2157)",
