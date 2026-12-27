@@ -186,3 +186,79 @@ def handwritten (zs : List Int) : Option Bool :=
 #guard handwritten [] == some false
 
 end LedAlike
+
+/-! ## Two independent requirements at a read
+
+These are states constructed to distinguish hypotheses, with no claim
+that the symbolic code of an accepted program reaches either bad state.
+The run captures one pair. Its entry snapshot and the store both have
+the pair. The contract observes only the length. -/
+
+namespace LedAlike.Projected
+
+open Kernel RelProbe StateProbe
+
+def formal : FormalReads :=
+  { StateCounter.ExitParameterContent.range with
+    requirements := [{ scope := [], root := "p", selection := some false,
+      term := .measure (.deref (.name "p")) "len" }] }
+
+def projected : St :=
+  { nodes := [{ name := "i", kind := .val (.lit (u 0)), ty := u64 },
+              { name := "now", kind := .ver .base, ty := T.projection .pair },
+              { name := "entry s", kind := .ver .base, ty := T.projection .pair },
+              { name := "entry p", kind := .ver (.value "cap"), ty := T.ref (.projection .pair) },
+              { name := "cap", kind := .val .own, ty := T.ref (.projection .pair) }],
+    roots := [("s", "now")], known := [("s", formal)] }
+
+def slot : Place := (pl "xs").below [Layout.slots, 0]
+def capture : Held := .range (pl "xs").run [slot]
+def filled : Owned := .agg false 0 (.full (pairV 1 2 3) .nil)
+def vacant : Owned := .agg false 0 (.vacant .nil)
+
+def atRead : ArrivalAt stSetting :=
+  let a := arrive [("p", capture), ("xs", .owned (.fullArray [pairV 1 2 3]))] [] [("s", "xs")]
+  let live := { a.store with acts := [act0] }
+  { a with store := live, entry := live, history := ([rootOf "p"] : List Root) }
+
+def valuation (w : Owned) : SValuation :=
+  witness atRead [("entry s", filled), ("now", w)] [("cap", capture)]
+
+def agrees (w : Owned) (s : Store) : Bool :=
+  formalAgreement projected formal (evalAll stSetting (valuation w) projected)
+    atRead.entry s "s" "now" (pl "xs")
+
+def leads (w : Owned) (s : Store) (tail : SPath) : Bool :=
+  ledAlike stSetting projected (valuation w) { atRead with store := s }
+    [.form "ref" "s" (.index "i" :: tail) (T.ref (if tail.isEmpty then .pair else u64)) none]
+
+-- ReadBase only types children that are present.
+example : ReferentHeld stSetting projected (valuation vacant) atRead "s" := by
+  refine ⟨rfl, "now", T.projection .pair, vacant, rfl, rfl, rfl, ?_⟩
+  change ReadBase stSetting (T.projection .pair) (some vacant) true
+  refine ⟨T.pair, vacant, rfl, rfl, ?_⟩
+  intro i x atSlot
+  cases i <;> cases atSlot
+
+#guard vacant.partCount == filled.partCount && agrees vacant atRead.store
+#guard leads vacant atRead.store [] && !leads vacant atRead.store [.field "lo"]
+#guard atRead.store.placeExists slot && agrees filled atRead.store && leads filled atRead.store [.field "lo"]
+
+-- Removing only the activation leaves the pair readable but removes
+-- the place from the result of the existence filter.
+def withoutActivation : Store := { atRead.store with acts := [] }
+
+example : ReferentThere stSetting withoutActivation (T.projection .pair) capture := by
+  refine ⟨filled, rfl, by simp, ?_, T.pair, rfl, ?_⟩
+  · intro p mem
+    obtain rfl := List.mem_singleton.mp mem
+    rfl
+  · intro p mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨pairV 1 2 3, rfl, rfl⟩
+
+#guard ownedAt withoutActivation slot == some (pairV 1 2 3)
+#guard agrees filled withoutActivation && !withoutActivation.placeExists slot
+#guard !leads filled withoutActivation [] && !leads filled withoutActivation [.field "lo"]
+
+end LedAlike.Projected
