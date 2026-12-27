@@ -30,7 +30,7 @@ theorem drop_kept (same : SameOn (KeptRoot s holding callee) u v) :
     rw [FrameStep.mem_drop, and_iff_left ne]
     exact (same.act a x hx).symm
 
-private theorem emptied_acts : ∀ (ps : List Place) (u : Store), (u.emptied ps).acts = u.acts
+theorem emptied_acts : ∀ (ps : List Place) (u : Store), (u.emptied ps).acts = u.acts
   | [], _ => rfl
   | p :: ps, u => by
     change (((u.put p none).getD u).emptied ps).acts = _
