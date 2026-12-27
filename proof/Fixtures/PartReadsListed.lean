@@ -47,7 +47,21 @@ def payload : SStep := .payload "Jump" "t"
 def item (reqs : List Stated) (offset := Offset.direct) : Bool :=
   listed (.arr .insn) u64 [.index "j", payload] [] reqs (offset := offset)
 
+/-- A read of an aggregate parameter is not an integer operand of
+an entry position. A name missing from the frozen frame has no value
+there either. -/
+def entryOperand (ty : T) (present : Bool) : Bool :=
+  let σ := setting false false []
+  let sig : EntrySig σ := { fn := "f", ctx := {}, params := [("i", ty, false)],
+                             contract := { params := ["i"], result := "result", requires := [], ensures := [] } }
+  let st := (stateAtEntry σ sig).applyAll [.read "a" "i" []]
+  let d := formalReads σ sig "r"
+  ((n "i").atEntry { d with params := if present then d.params else [] } st).isSome
+
 def casesOfParts : List (String × Bool) := [
+  ("integer entry operand", entryOperand u64 true),
+  ("aggregate entry operand", !entryOperand .pair true),
+  ("absent entry operand", !entryOperand u64 false),
   ("ring element", ring u64 [{ path := [.index "i"] }]),
   ("copied offset", ring u64 [{ path := [.index "i"] }] .copied),
   ("field of a ring element", listed (.arr .pair) u64 [.index "j", .field "lo"]
