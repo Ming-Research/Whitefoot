@@ -215,7 +215,8 @@ theorem Selects.mark {v : Owned}
   rw [set_selected prod place expr first call object inst]
   obtain ⟨n, fuel⟩ : ∃ n, pi.fuel = n + 1 := ⟨pi.fuel - 1, by omega⟩
   rw [fuel, runs, withPlace]
-  simp only [Tree.kids, found, assignedAt, vacant]
-  exact path n (by omega) _
+  simp only [Tree.kids, found]
+  have selected := path n (by omega) (assignedAt prm src info mk pt act f pi (.owned v))
+  simpa only [assignedAt, vacant] using selected
 
 end Kernel.Varied
