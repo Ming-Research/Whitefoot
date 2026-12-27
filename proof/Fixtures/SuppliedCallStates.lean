@@ -62,8 +62,11 @@ structure Prog where
   through : List (String × List String) := []
   /-- Source writes limited to parts of a parameter. -/
   parts : List (String × List (String × RowRegion)) := []
+  /-- Layout information for source operations such as reading a measure. -/
+  typed : RowParams → RowParams := id
 
-def Prog.linked (p : Prog) : Option Linked := link p.text p.picks p.handles p.env (own := p.own)
+def Prog.linked (p : Prog) : Option Linked :=
+  link p.text p.picks p.handles p.env (typed := p.typed) (own := p.own)
 
 def Prog.spec? (p : Prog) (name : String) : Option Specialization := do
   let ((n, ts, cs), _) ← p.picks.zipIdx.find? fun ((n, _, _), i) => s!"{n}#{i}" == name
@@ -116,7 +119,7 @@ def Prog.setting (p : Prog) : StateSetting := p.input.chapterSetting
 def Prog.tyOf (p : Prog) (ts : List String) : Option Ty :=
   let known : List (String × Ty) :=
     [("u8", u8), ("u64", u64), ("unit", .unit), ("Bool", Ty.bool), ("Box<u8>", boxed u8), ("Slots<u8,1>", slots1),
-     ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.own.map fun (n, _) => (n, ownTy n)
+     ("Slots<u64,4>", Ty.prelude "Slots" [u64] [.lit 4]), ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.own.map fun (n, _) => (n, ownTy n)
   (known.lookup (String.join ts)).orElse fun _ =>
     if ts.contains "::" then some (.named (.host (String.join ts)) [] [] []) else none
 
@@ -179,7 +182,9 @@ def Prog.placeTy (p : Prog) (place : Tree) : Option MT :=
           | _ => none
         else
           match s.kids with
-          | [.leaf _, .leaf f] => (p.input.field t f.text).map (·.2)
+          | [.leaf _, .leaf f] =>
+            if (p.input.measureCell t f.text).isSome then some (.owned u64)
+            else (p.input.field t f.text).map (·.2)
           | _ => none
   | _ => none
 

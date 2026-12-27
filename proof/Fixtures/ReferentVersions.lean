@@ -417,12 +417,12 @@ private def takingStates : SuppliedCallStates.Prog :=
     tys := [("w", .owned win), ("p", .ref (.one win)), ("x", .owned elem), ("y", .owned elem)]
     parts := [("f", [("p", { path := [], selection := .window "last" }),
                      ("p", { path := [], selection := .measure "len" })])]
+    typed := fun prm => { prm with
+      measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [Layout.len]) else none }
     env := SuppliedCallStates.ends 0 7 }
 
 #eval FirstCaseCorners.expectNone takingStates.what <|
-  CallForms.checkEnd takingStates.text takingStates.picks 7
-    (typed := fun prm => { prm with
-      measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [Layout.len]) else none })
+  CallForms.checkEnd takingStates.text takingStates.picks 7 (typed := takingStates.typed)
 
 #eval SuppliedCallStates.report "linked window return" [takingStates]
 
