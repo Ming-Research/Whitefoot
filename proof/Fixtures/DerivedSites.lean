@@ -425,9 +425,15 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
 #guard writesUnplaced (taking "host_one") "main" [2]
 #guard !writesUnplaced (taking "one") "main" [2]
 
--- Both calls resolve the write, including the one whose iterations conflict.
-#guard !writesUnplaced (putAt "i") "main" [1, 0, 0]
-#guard !writesUnplaced (putAt "0_u64") "main" [1, 0, 0]
+/-- The single write of the iteration, including the case where it conflicts. -/
+def putOffsets (src : Source) : Option (List SiteOffset) := do
+  let f ← src.fn? "main"
+  let (m, _) ← memberOf params src f [] (.iteration [1])
+  let [a] := m.accesses.filter (·.use == .write) | none
+  return (← a.place).offsets
+
+#guard putOffsets (putAt "i") matches some [.value _ [1, 0, 0]]
+#guard putOffsets (putAt "0_u64") == some [.lit 0]
 
 -- What is below a parameter that is a run, by the parameter's name or through a
 -- reference formed below it.
