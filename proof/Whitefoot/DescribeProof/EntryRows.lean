@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.EntryCalls
+import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.Transfers
@@ -284,6 +285,15 @@ theorem never_tails {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨_, _, _, state⟩ := ready_state h covered described row.ready
   exact EntryCalls.row_begins h.accepts h.reads caller state
     (source_begins (ph := 0) caller (by exact fun no => no) row.ran)
+
+theorem noTransfer_before {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) :
+    EntryRecords.NoTransfer R src entryStart received prior :=
+  fun n later sub => never_tails h covered free
+    (execution_suffix (m :: prior) n later so.execution (sub.trans (List.suffix_cons _ _))) (so.before _ sub)
 
 theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {made : Machine SourcePt}

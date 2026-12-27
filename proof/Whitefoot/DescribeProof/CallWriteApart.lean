@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.StateProof.CallAttributed
@@ -260,7 +261,8 @@ theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
   intro frames reach covered formed _ _ _ _ _ _ R w permits src env start received h free m prior so
     s f _ _ made earlier g strand store events c row q before info after st inputs a1 args atArgs v hv cover z hz
   have soMade := soFar_before so row.before
-  have outside := EntryRecords.reading_outside h free soMade.execution row.ready
+  have noTail := EntryRows.noTransfer_before h covered free soMade
+  have outside := EntryRecords.reading_outside h free noTail soMade.execution row.ready
   obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free soMade.execution soMade.inOrder row.ready
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free made earlier soMade s g row.ready
     i j node.node body fn b n o node.code node.view
