@@ -61,7 +61,7 @@ A missing qualified name lists the accessible declarations of the named module i
 - rejected: an agent proposed an edit-distance heuristic; the owner rejected it, because it has no ground in the specification, while a list of real names lets the writer pick one in one repair round.
 
 ### decision define-hoist-only-in-definitions
-A GRAM-9 or Boolean-conjunction repair that splits a contract expression into earlier `define` bindings is offered only inside a definition initializer whose operations FN-8 admits.
+A GRAM-9 or Boolean-conjunction repair that splits a contract expression into earlier `define` bindings is offered only inside a definition initializer whose operations REL-2 admits.
 - rejected: an agent proposed offering the hoist in every contract block; the owner rejected it, because definitions precede every clause [GRAM-2] and cannot name result data, routed payloads or range binders, so the hoist would fail to compile in requires and ensures clauses.
 
 ### decision reserved-spelling-repair

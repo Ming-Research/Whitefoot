@@ -1,0 +1,97 @@
+# Checking work at the switch
+
+Run [52064000154](https://github.com/Ming-Research/Whitefoot/actions/runs/52064000154/job/160983315071),
+job `counted`, measured the compiler of `0f88ac5a33`. The job succeeded.
+The run also tried other checks, of which the static job failed.
+
+## Programs and method
+
+In trial commit `0474855ed6`, `.github/tmp-programs.rs` generates the inputs,
+`.github/tmp-count.sh` measures them and `.github/workflows/tmp-switch.yml`
+gives the build and machine. Use the counted job alone to repeat this part.
+Each row uses a fresh process running `whitefootc --check` on one input.
+The compiler used the gate profile with LTO off on hosted Linux.
+The first invocation gave wall seconds and maximum resident KiB from
+`/usr/bin/time`. The second ran under Callgrind and gave instructions
+executed (Ir) for the whole process. Both gave the same exit status.
+There is one reading of each kind per program. Times are for scale.
+The entry alone costs 280 million instructions, so small ratios of totals
+can hide large ratios in individual steps. No baseline was subtracted.
+
+| Program | What one more level adds |
+| --- | --- |
+| base | Entry only |
+| padded | A choice between references to fields and a write beside them before a read of the innermost field (O6199) |
+| copies | One more struct of two copies of the previous type and a conditional copy of one field by value (O6199) |
+| recur | A choice of two fields on the way to the reference handed to a recursive call (O6255) |
+| join | A nested struct selected at a join (O6290) |
+| mixed | One more input made of constants in the chain of choices (O6314) |
+| loops | A counted loop filling an array of its own (O6666) |
+| split | A choice of references before a loop reads through the result and writes beside the tree (O7055) |
+| beside | The same choice with the destination in the other field of the selected leaf (O7055) |
+
+The sources are the generators in `semantic/tests/kernel_derive/read_values.rs`
+and `joined_values.rs` (two fields of a parameter), `semantic/tests/suggested_rows.rs`
+(`stamp` with the exact effect row and no intervening read), the three
+generators in `790408dfa:compiler/src/driver/tests/growth_probe.rs` and
+the two bodies of `a_split_loop_lists_no_path_of_a_joined_reference` in
+`lowering/rewrite/tests.rs`. The recursive input measures checking a
+correct row. It does not time building a suggestion for a missing one.
+
+## Readings
+
+The `copies` goal `invariant same: x <= 1_u64;` is rejected at REL-6.
+A parameter's selected field need not satisfy that bound. The other
+programs are accepted. The ratio compares each total with the previous
+row for that program, including where the size increases by two or four.
+
+| Program | Levels | Ir | Ratio | Seconds | KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base | 0 | 280036611 |  | 0.02 | 19652 |
+| beside | 4 | 334061433 |  | 0.03 | 20520 |
+| beside | 5 | 347276828 | 1.04 | 0.03 | 20696 |
+| beside | 6 | 362779024 | 1.04 | 0.03 | 20764 |
+| copies | 4 | 283161567 |  | 0.02 | 20456 |
+| copies | 6 | 304805711 | 1.08 | 0.02 | 20568 |
+| copies | 8 | 363052187 | 1.19 | 0.03 | 22868 |
+| copies | 12 | 624396577 | 1.72 | 0.05 | 32536 |
+| copies | 14 | 1354893107 | 2.17 | 0.12 | 56548 |
+| copies | 16 | 3894174551 | 2.87 | 0.40 | 145948 |
+| join | 6 | 295330274 |  | 0.02 | 20052 |
+| join | 7 | 298429395 | 1.01 | 0.02 | 20364 |
+| join | 8 | 301972241 | 1.01 | 0.02 | 20348 |
+| loops | 8 | 825624812 |  | 0.07 | 21576 |
+| loops | 9 | 1015070098 | 1.23 | 0.09 | 22032 |
+| loops | 10 | 1242965020 | 1.22 | 0.10 | 22308 |
+| mixed | 3 | 304604830 |  | 0.02 | 20264 |
+| mixed | 4 | 329419265 | 1.08 | 0.03 | 20276 |
+| mixed | 5 | 378663048 | 1.15 | 0.03 | 20988 |
+| padded | 4 | 342088345 |  | 0.03 | 20812 |
+| padded | 5 | 367267767 | 1.07 | 0.03 | 20848 |
+| padded | 6 | 406583766 | 1.11 | 0.03 | 22100 |
+| padded | 7 | 475099318 | 1.17 | 0.04 | 21792 |
+| recur | 7 | 365065836 |  | 0.03 | 21328 |
+| recur | 8 | 389376820 | 1.07 | 0.03 | 22100 |
+| recur | 9 | 424527587 | 1.09 | 0.04 | 23284 |
+| recur | 11 | 585823747 | 1.38 | 0.05 | 34084 |
+| split | 4 | 331977770 |  | 0.03 | 20588 |
+| split | 5 | 344450003 | 1.04 | 0.03 | 20724 |
+| split | 6 | 358986282 | 1.04 | 0.03 | 21112 |
+
+The earlier [measurements](README.md) found 57 and 65 seconds at
+eight and five declarations and 86 seconds at ten loops. The whole checks
+here took 0.02, 0.03 and 0.10 seconds. At six levels the two split-loop
+checks took 0.03 seconds each, against the reported 24.4 seconds in
+51903717681. At nine levels the recursive program used 23,284 KiB,
+against the reported 1.4 GB in 51342050355. The older runs measured
+different builds, sometimes inside a test process. These observations do
+not give a same-machine speed ratio.
+
+The old [path study](../shared-reference-targets/README.md#what-still-grows-with-the-paths)
+counted only the formation of the selected value for `copies`.
+That count slows its growth above the atom limit. The whole check here
+still costs 2.88 times as much at 16 levels as at 14, and its memory
+grows from 56,548 to 145,948 KiB. At 16 levels, two hash write functions
+alone account for 18.45% and 13.60% of Ir. Those costs alone cannot
+identify which part asks for the hashes. The increments for `padded`,
+`mixed` and `recur` also grow across these sizes.
