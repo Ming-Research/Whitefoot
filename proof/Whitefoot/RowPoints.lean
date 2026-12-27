@@ -274,7 +274,7 @@ theorem controlOn {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : 
     · split at h
       · rename_i hb
         cases h
-        refine On.set (on.keep (OwnStep.begin_strands hb))
+        refine On.set (on.keep (OwnStep.begins_strands hb))
           ⟨?_, goes next (mem_next List.mem_cons_self), f, fs, frames, may⟩
         show ∀ g ∈ st.frames, Arrives c g.point
         rw [frames]
@@ -578,6 +578,16 @@ theorem begin_other {o : ObjId} (h : beginStatement m s o = .error why) : Others
     | (cases h; done)
     | (cases h; decide +kernel)
 
+theorem begins_other : ∀ {os : List ObjId} {m : Machine P}, beginStatements m s os = .error why → OthersReason why
+  | [], _, h => by cases h
+  | _ :: _, _, h => by
+    simp only [beginStatements] at h
+    split at h
+    · rename_i he
+      cases h
+      exact begin_other he
+    · exact begins_other h
+
 theorem release_other {w : Owned → List ObjId} {p : Place} (h : release w m s p = .error why) :
     OthersReason why := by
   simp only [release] at h
@@ -653,7 +663,7 @@ theorem control_other {env : Env} {st : Strand P} {f : Frame P} {callers : List 
          | exact create_other (by assumption)
          | exact share_other (by assumption)
          | exact close_other (by assumption)
-         | exact begin_other (by assumption)
+         | exact begins_other (by assumption)
          | exact complete_other (by assumption))
 
 theorem pending_other {st : Strand P} {p : Pending} (h : pendingStep m st p = .stop (.stuck why)) :
@@ -682,8 +692,8 @@ theorem stop_source (h : stepStrand c env m s = .stop (.stuck why)) (own : ¬ Ot
       ((x.mode = .run ∧ ∃ f fs, x.frames = f :: fs ∧
           execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) ∨
         ∃ o hd seen next, x.mode = .atomic o hd seen next ∧ hd.words.length ≤ seen.length ∧
-          m.strands.any (fun y => y.id != x.id && y.holding.contains o) = false ∧
-          evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .error why) := by
+          (hd.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false ∧
+          evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .error why) := by
   cases live : m.ended with
   | some v => simp [stepStrand, live] at h
   | none =>
@@ -775,9 +785,9 @@ theorem stops_at [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId} {
       Arrives c f.point ∧
       ((x.mode = .run ∧ execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) ∨
         ∃ o hd seen next, x.mode = .atomic o hd seen next ∧ hd.words.length ≤ seen.length ∧
-          m.strands.any (fun y => y.id != x.id && y.holding.contains o) = false ∧
+          (hd.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false ∧
           (Code.rowAt c f.point f.act).MayFinish (.atomicBegin o hd next) ∧
-          evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .error why) := by
+          evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .error why) := by
   obtain ⟨x, running, look, live, none', stuck⟩ := RowPoints.stop_source h own
   obtain ⟨placed, mode⟩ := RowPoints.placed_reaches reach x (List.mem_of_find?_eq_some look)
   rcases stuck with ⟨run, f, fs, frames, row⟩ | ⟨o, hd, seen, next, waits, all, others, test⟩

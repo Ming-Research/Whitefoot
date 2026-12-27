@@ -171,7 +171,8 @@ theorem arrives_created (writes : WritesTake R src env entryStart m prior) (read
     (valid : ValidAs m s f.readAct evs (st0.applyAll done) a)
     (refs : RefsLast (st0.applyAll done) f.readAct (m.emit s (evs.map RowEvent.toEvKind)).trace a)
     (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
-      ExitFacts.rootsOf ts v.support (· ≠ .state o)) {d : Place} (place : a.place root = some d) {after : Store}
+      ExitFacts.rootsOf ts v.support (· ≠ .state o))
+    (binding : referentBinding root = none) {d : Place} (place : a.place root = some d) {after : Store}
     (put : a.store.put d (some (.owned (.handle o))) = some after) {g : StrandId}
     (trace : m'.trace = Creation.createdTrace (m.emit s (evs.map RowEvent.toEvKind)).trace s g o d) :
     ∃ a1 out, Along R src m prior s f st0 inputs (done ++ [.own name ty, .declare y root name ver]) a1 out ∧
@@ -181,7 +182,7 @@ theorem arrives_created (writes : WritesTake R src env entryStart m prior) (read
       (m.emit s (evs.map RowEvent.toEvKind)).trace :=
     fun r mem q at_ held there refers => refs.bound r mem q at_ held there refers
   obtain ⟨a1, out, along1, stored, places, hist⟩ := taken_object writes ready at_ along edge formed typed
-    valid.validWith place put (H := R.history src m'.trace) fun a1 _ _ now =>
+    valid.validWith binding place put (H := R.history src m'.trace) fun a1 _ _ now =>
       historyAfter_same (a := a)
         (b := { a with history := R.history src (m.emit s (evs.map RowEvent.toEvKind)).trace }) rfl rfl
         (valid_same reads valid refs rfl)
@@ -199,7 +200,7 @@ theorem arrives_shared (writes : WritesTake R src env entryStart m prior) (ready
     (typed : typedHeld (R.setting src) (.owned (.handle o)) ty = true)
     (valid : ValidAs m s f.readAct evs (st0.applyAll done) a)
     (refs : RefsLast (st0.applyAll done) f.readAct (m.emit s (evs.map RowEvent.toEvKind)).trace a)
-    {d : Place} (place : a.place root = some d)
+    (binding : referentBinding root = none) {d : Place} (place : a.place root = some d)
     (put : a.store.put d (some (.owned (.handle o))) = some m'.store) {g : StrandId}
     (trace : m'.trace = Creation.appendEvents (Creation.appendEvents (m.emit s (evs.map RowEvent.toEvKind)).trace
       s g [.share o]) s g [Creation.written d]) :
@@ -210,7 +211,7 @@ theorem arrives_shared (writes : WritesTake R src env entryStart m prior) (ready
       (m.emit s (evs.map RowEvent.toEvKind)).trace :=
     fun r mem q at_ held there refers => refs.bound r mem q at_ held there refers
   obtain ⟨a1, out, along1, stored, places, hist⟩ := taken_object writes ready at_ along edge formed typed
-    valid.validWith place put (H := R.history src m'.trace) fun a1 _ _ now =>
+    valid.validWith binding place put (H := R.history src m'.trace) fun a1 _ _ now =>
       historyAfter_same (a := a)
         (b := { a with history := R.history src (m.emit s (evs.map RowEvent.toEvKind)).trace }) rfl rfl
         (valid_same reads valid refs rfl)

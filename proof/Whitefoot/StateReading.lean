@@ -1,3 +1,4 @@
+import Whitefoot.Arrivals
 import Whitefoot.StateRows
 import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
@@ -242,7 +243,14 @@ named constants hold at the start of an execution.
   parameter (`ArgumentsWritten`), so a row that pairs the two leaves no
   argument out [GRAM-8]. It speaks of source functions alone, and not of a
   prelude function or one a host module supplies. #2169 proves it of each
-  accepted program. -/
+  accepted program.
+- `integers`: an integer's value is of its own type alone, so that a clause
+  given a literal for a name reads what the literal's node holds [TYPE-1].
+- `unmeasured`: an integer's type has no measure [TYPE-12].
+- `parameters`: a parameter's name is an IDENT, so it is no referent's name and
+  none a statement declares (`referentBinding`, `declaredInBody`) [FORM-3].
+- `required`: each type invariant that a function's entry takes as a
+  requirement is one that a call of the function owes [REL-3]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
@@ -294,6 +302,13 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
   counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
   arguments : ArgumentsWritten src prm
+  integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
+    ty = σ.int bits signed
+  unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned), σ.measure (σ.int bits signed) m w = none
+  parameters : ∀ f ∈ src.fns, ∀ x ∈ f.params, referentBinding x = none ∧ declaredInBody x = false
+  required : ∀ f ∈ src.fns, ∀ sig d, sp.entry f = some sig → sp.declared f.name = some d → ∀ x c,
+    (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx →
+      (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting d.ctx
 
 end Types
 

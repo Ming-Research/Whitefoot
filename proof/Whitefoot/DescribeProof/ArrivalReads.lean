@@ -260,21 +260,28 @@ section Opened
 
 variable {R : Reader} {src : SourceProgram}
 
+/-- The row at this point, if it begins an atomic statement, names a
+single handle. This follows from the realization of the executed row. -/
+def SingleAt (src : Source) (p : SourcePt) : Prop :=
+  ∀ fn, src.fn? p.fn = some fn → ∀ s0, stmtAt fn.body p.pos = some s0 →
+    s0.stmt.prod = "atomic_stmt" → p.phase = 0 → ∃ x target, atomicTargets s0.stmt = [(x, target)]
+
 /-- The code records at a point the roots each edge of the point opens, and those
 are none, or the root of the object of the atomic statement whose first row is
 there. -/
 theorem opens_same (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 : Tree} (stands : stmtAt f.body p.pos = some s0)
-    {e : SymEdge (R.setting src)}
+    (single : SingleAt (R.source src) p) {e : SymEdge (R.setting src)}
     (edge : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f p) :
     (R.symbolic src).opens p = e.opens ∧
       (e.opens = [] ∨ s0.stmt.prod = "atomic_stmt" ∧ p.phase = 0 ∧
         ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧ e.opens = [Opening.openedAt p.pos x]) := by
   by_cases first : s0.stmt.prod = "atomic_stmt" ∧ p.phase = 0
   · obtain ⟨kind, phase⟩ := first
-    obtain ⟨x, target, targets, opens⟩ := Opening.opens_at accepts reads caller state hf named stands phase kind
-    obtain ⟨⟨x', target', targets', opens'⟩, _⟩ := Opening.atomic_opens stands phase kind e edge
+    have one := single f (by rw [named]; exact Formed.found_fn reads hf) s0 stands kind phase
+    obtain ⟨x, target, targets, opens⟩ := Opening.opens_at accepts reads caller state hf named stands phase kind one
+    obtain ⟨⟨x', target', targets', opens'⟩, _⟩ := Opening.atomic_opens stands phase kind one e edge
     obtain ⟨same, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
     subst same
     exact ⟨opens.trans opens'.symm, .inr ⟨kind, phase, x, target, targets, opens'⟩⟩

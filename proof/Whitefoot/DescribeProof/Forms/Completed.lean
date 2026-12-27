@@ -178,7 +178,7 @@ theorem completed_taken {w : Witness R} {permits : HostPermits}
       has_of_mem (show x ∈ (st0.applyAll done).nodes from mem)
     rw [known] at gone
     cases gone
-  exact ⟨_, _, object_taken (Z := fun _ => True) (fun _ _ => by exact (reads _ _).1) (along.step taken)
+  exact ⟨_, _, object_taken (Z := fun _ => True) (fun _ _ => by exact (reads _ _).1) (along.step taken fun _ => rfl)
     places (by rw [store]; exact .refl _) (fun _ => trivial) (fun _ _ _ _ => trivial)
     (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
     ⟨st1, callers, f.children, found, mode, owes, going⟩, rfl, store⟩

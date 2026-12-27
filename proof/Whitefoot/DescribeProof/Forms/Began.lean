@@ -7,8 +7,9 @@ import Whitefoot.OwnProofs.ExitHoldWait
 /-!
 # How an activation comes into the block of an atomic statement (part L8, #2123)
 
-The row of an atomic statement binds the reference to the state of the object it
-begins on (`atomicRow_binds`), and the strand then waits (`begins_after`). Until it
+The row of an atomic statement binds the reference to the state of its
+target when the header names no object beside it (`atomicRow_binds`,
+`binds_ran`), and the strand then waits (`begins_after`). Until it
 comes to the block, what it can read stays the same (`begin_since`): a step of the
 wait writes nothing, and the other sources write elsewhere.
 
@@ -28,16 +29,20 @@ open CallProof Others StrandLocal
 
 section Rows
 
-/-- A row that ends by a write and a control `Q` relates. -/
+/-- A row that ends by a write and a control `Q` relates, or begins a
+statement naming another object beside the target. -/
 inductive Binds {P : Type} (Q : Place → Held → Control P → Prop) : Row P → Prop
   | read (p : Place) (k : Held → Row P) : (∀ h, Binds Q (k h)) → Binds Q (.read p k)
   | consume (p : Place) {mark : Bool} (k : Held → Row P) : (∀ h, Binds Q (k h)) → Binds Q (.consume p k mark)
   | write (p : Place) (v : Held) (c : Control P) : Q p v c → Binds Q (.write p v (.finish c))
+  | several (writes : List (Place × Held)) (o : ObjId) (hd : Atomic) (n : P) :
+      hd.beside ≠ [] → Binds Q (writeAll writes (.finish (.atomicBegin o hd n)))
   | outside (why : String) : Binds Q (.outside why)
 
 theorem binds_ran {P : Type} {Q : Place → Held → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
     {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
       {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
+      (∀ o hd n, ctl = .atomicBegin o hd n → hd.beside = []) →
       ∃ p v, Q p v ctl ∧ ∃ s1 : Store, s1.put p (some v) = some s' := by
   induction h with
   | read p k _ ih =>
@@ -52,8 +57,13 @@ theorem binds_ran {P : Type} {Q : Place → Held → Control P → Prop} {r : St
     split at ran
     · exact ih _ ran
     · cases ran
+  | several writes o hd n many =>
+    intro s acc s' evs ctl ran alone
+    have ends : RowFinishes (fun c => c = .atomicBegin o hd n) (writeAll writes (.finish (.atomicBegin o hd n))) :=
+      .of_writeAll (.finish _ rfl)
+    exact absurd (alone o hd n (own_execRow_finishes r ends ran)) many
   | write p v c q =>
-    intro s acc s' evs ctl ran
+    intro s acc s' evs ctl ran _
     simp only [execRow] at ran
     split at ran
     · rename_i put
@@ -80,8 +90,23 @@ theorem bindsRow {P : Type} (Q : Place → Held → Control P → Prop) :
 
 variable {prm : RowParams} {src : Source} {act : ActId} {p : SourcePt} {f : SourceFn} {t : Tree}
 
-/-- The row of an atomic statement binds the reference to the state of the object it
-begins on. -/
+/-- Each handle read contributes exactly one object, including another
+handle for an object already named. -/
+private theorem binds_handles {P : Type} {Q : Place → Held → Control P → Prop}
+    {scope : List (String × String)} {fuel : Nat} {ps : List Tree} {k : List ObjId → Row P}
+    (hk : ∀ os : List ObjId, os.length = ps.length → Binds Q (k os)) :
+    Binds Q (withHandles prm src act scope fuel ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk [] rfl
+  | cons p ps ih =>
+    rw [withHandles]
+    refine ((bindsRow _).operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q =>
+      .read _ _ fun h => ?_
+    split
+    · exact ih fun os len => hk (_ :: os) (congrArg Nat.succ len)
+    · exact .outside _
+
+/-- A begin with nothing beside the target writes just its binding. -/
 theorem atomicRow_binds (fn : src.fn? p.fn = some f) (plain : p.caller = none) (at' : stmtAt f.body p.pos = some t)
     (kind : t.stmt.prod = "atomic_stmt") (phase : p.phase = 0) :
     Binds (fun q v ctl => ∃ x target, atomicTargets t.stmt = [(x, target)] ∧
@@ -97,13 +122,31 @@ theorem atomicRow_binds (fn : src.fn? p.fn = some f) (plain : p.caller = none) (
   simp only [sourceRowOf, sourceRowWith, plain, fn, hi, stage, moves]
   simp only [stmtRow, early0, phase, kind', ↓reduceIte]
   split
-  · rename_i x target readOnly entry targets _ _
-    refine ((bindsRow _).operands prm src act pi.scope pi.fuel).2.1 _ _ (fun _ => .outside "") fun q =>
-      .read _ _ fun h => ?_
+  · exact .outside _
+  · exact .outside _
+  · rename_i k ro entry _ _
+    refine binds_handles fun os len => ?_
+    rw [List.length_map] at len
     split
-    · exact .write _ _ _ ⟨x, target, by rw [← stmt]; exact targets, rfl, _, _, _, rfl, rfl⟩
+    · rename_i o found
+      cases os with
+      | nil => simp at found
+      | cons a rest =>
+        cases rest with
+        | cons b bs =>
+          refine .several _ _ _ _ ?_
+          change (a :: b :: bs).eraseIdx k ≠ []
+          cases k <;> exact List.cons_ne_nil _ _
+        | nil =>
+          cases k with
+          | succ k => simp at found
+          | zero =>
+            change some a = some o at found
+            obtain rfl := Option.some.inj found
+            obtain ⟨⟨x, target⟩, targets⟩ := List.length_eq_one_iff.mp len.symm
+            rw [targets]
+            exact .write _ _ _ ⟨x, target, by rw [← stmt]; exact targets, rfl, _, _, _, rfl, rfl⟩
     · exact .outside _
-  all_goals exact .outside _
 
 end Rows
 
@@ -190,9 +233,10 @@ theorem begin_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n
     · subst mine
       obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
       obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
+      have alone := (reached_strands owned.1 owned.2.2.1).held_alone found mode1
       obtain ⟨X, strands, id_, _, _, _, open_, _, which⟩ :=
-        Strands.atomic_strands live0 found going room pend1 mode1 frames1 raw
-      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 raw
+        Strands.atomic_strands live0 found going room pend1 mode1 frames1 alone raw
+      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 alone raw
       have there : (commit N es).strand? s = some X := by
         show Strands.strandAt N.strands s = some X
         rw [strands]

@@ -235,7 +235,7 @@ theorem created_taken {w : Witness R} {permits : HostPermits}
     (typed : ∀ o, typedHeld (R.setting src) (.owned (.handle o)) ty = true)
     (valid : ValidAs m s f.readAct evs (st0.applyAll done) a)
     (refs : RefsLast (st0.applyAll done) f.readAct (m.emit s (evs.map RowEvent.toEvKind)).trace a)
-    (place : a.place root = some d) {walk : Owned → List ObjId} {v : Owned}
+    (binding : referentBinding root = none) (place : a.place root = some d) {walk : Owned → List ObjId} {v : Owned}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok a.store evs (.create .shared walk v d n))
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
@@ -252,7 +252,7 @@ theorem created_taken {w : Witness R} {permits : HostPermits}
     fun _ _ _ there targets => StackOrder.unmade_after hfrom.1 (made_absent (f := f) hfrom) run row
       (fun _ _ e => nomatch e) there targets
   obtain ⟨a1, out, along1, same, history, stored⟩ := arrives_created writes ready at_ along edge formed reads (typed _)
-    valid refs unnamed place put trace
+    valid refs unnamed binding place put trace
   have apart := apart_placed (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
     along.state)
   have placed := made_placed (a := a) (o := (f.origin, (m.counts f.origin).creations)) (name := name) (y := y)
@@ -282,7 +282,7 @@ theorem shared_taken {w : Witness R} {permits : HostPermits}
     (typed : ∀ o, typedHeld (R.setting src) (.owned (.handle o)) ty = true)
     (valid : ValidAs m s f.readAct evs (st0.applyAll done) a)
     (refs : RefsLast (st0.applyAll done) f.readAct (m.emit s (evs.map RowEvent.toEvKind)).trace a)
-    (place : a.place root = some d) {o : ObjId}
+    (binding : referentBinding root = none) (place : a.place root = some d) {o : ObjId}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok a.store evs (.share o d n))
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ a1 out, ObjectTaken R src m prior s f st0 inputs m1 n
@@ -294,7 +294,7 @@ theorem shared_taken {w : Witness R} {permits : HostPermits}
   rw [afterRow_events] at trace
   have later := ends_shared rfl trace
   obtain ⟨a1, out, along1, same, history, stored⟩ := arrives_shared writes ready at_ along edge formed reads (typed _)
-    valid refs place put trace
+    valid refs binding place put trace
   refine ⟨a1, out, object_taken (Z := fun _ => True) (fun _ _ => by rw [history]; exact (reads _ _).1) along1
     (fun r => (congrFun same r).trans (places r)) (by rw [stored]; exact .refl _) (fun _ => trivial)
     (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)

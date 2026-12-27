@@ -75,18 +75,25 @@ theorem binding_since {w : Witness R} {permits : HostPermits}
     (code : Code.rowAt (R.code src) g.point g.act =
       sourceRowOf (R.params src) (R.source src) posInfo g.point g.act)
     {fn : SourceFn} (found : (R.source src).fn? g.point.fn = some fn) (caller : g.point.caller = none) {t : Tree}
-    (stands : stmtAt fn.body g.point.pos = some t) (kind : t.stmt.prod = "atomic_stmt") (phase : g.point.phase = 0)
-    {x : String} {target : Tree} (targets : atomicTargets t.stmt = [(x, target)]) :
-    ∃ o, referredPlace m.store g.act (openedAt g.point.pos x).2 = some ⟨.state o, []⟩ := by
+    (stands : stmtAt fn.body g.point.pos = some t) (kind : t.stmt.prod = "atomic_stmt") (phase : g.point.phase = 0) :
+    ∃ x target o, atomicTargets t.stmt = [(x, target)] ∧
+      referredPlace m.store g.act (openedAt g.point.pos x).2 = some ⟨.state o, []⟩ := by
   have good : ∀ n, Reaches (R.started src entryStart received) env
       (Machine.start (R.started src entryStart received)) n →
       (w.realized src env entryStart received).Reached n ∧
     (w.realized src env entryStart received).AgreedRun n := fun n reach => owned_reached h free reach
   have made_ := newest_reached (execution_suffix (m :: prior) made earlier ex (left.1.trans (List.suffix_cons m prior)))
-  obtain ⟨p, v, ⟨x', target', targets', rfl, o, hd, n, rfl, rfl⟩, s1, put⟩ :=
-    binds_ran plain (atomicRow_binds found caller stands kind phase) row
-  obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
-  refine ⟨o, ?_⟩
+  -- The realization of this run rules out a second binding. Syntax alone does not.
+  have alone : ∀ o hd next, ctl = .atomicBegin o hd next → hd.beside = [] := by
+    rintro o hd next rfl
+    rw [← code] at row
+    obtain ⟨_, st, _, found1, _, _, mode, _⟩ := begins_after left.2.1 running row step
+    have reached := newest_reached (execution_suffix (m :: prior) n1 (made :: earlier) ex sub)
+    have shape := reached_strands (codeRealizes h.accepts h.ownership free) reached
+    exact (shape.2.2 st (List.mem_of_find?_eq_some found1)).alone _ _ _ _ mode
+  obtain ⟨p, v, ⟨x, target, targets, rfl, o, hd, n, rfl, rfl⟩, s1, put⟩ :=
+    binds_ran plain (atomicRow_binds found caller stands kind phase) row alone
+  refine ⟨x, target, o, targets, ?_⟩
   have own : g.act.1 = s := by
     obtain ⟨_, z, hz, _, _, _, callers, frames⟩ := id left.2.1
     have ids := ExitHistory.frame_ids (good made made_).1 left.2.1.1 (List.mem_of_find?_eq_some hz) g
@@ -155,19 +162,20 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) :
     ∀ (N : Nat) (prior : List (Machine SourcePt)) (m : Machine SourcePt), prior.length ≤ N →
       DescribedSoFar (R := R) src env entryStart received m prior → R.Described src env entryStart (m :: prior) →
-      ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → ∀ (fn : SourceFn) (c : SPos) (t : Tree) (x : String)
-        (target : Tree), (R.source src).fn? f.point.fn = some fn → stmtAt fn.body c = some t →
-          t.stmt.prod = "atomic_stmt" → atomicTargets t.stmt = [(x, target)] → Inside c (f.point.pos, f.point.phase) →
-          ∃ r o, recordOf R src (m :: prior) s f.readAct = some r ∧
+      ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → ∀ (fn : SourceFn) (c : SPos) (t : Tree),
+        (R.source src).fn? f.point.fn = some fn → stmtAt fn.body c = some t →
+          t.stmt.prod = "atomic_stmt" → Inside c (f.point.pos, f.point.phase) →
+          ∃ x target r o, atomicTargets t.stmt = [(x, target)] ∧
+            recordOf R src (m :: prior) s f.readAct = some r ∧
             r.opened.lookup (openedAt c x).1 = some ⟨.state o, []⟩ := by
   intro N
   induction N with
   | zero =>
-    intro prior m size so described s f ready fn c t x target found stands kind _ inside
+    intro prior m size so described s f ready fn c t found stands kind inside
     obtain ⟨m0, before, _, rfl, _⟩ := recorded_inside h covered free so described ready found stands kind inside
     simp at size
   | succ N ih =>
-    intro prior m size so described s f ready fn c t x target found stands kind targets inside
+    intro prior m size so described s f ready fn c t found stands kind inside
     have atomic : prodAt fn.body c = some "atomic_stmt" := by
       unfold prodAt
       rw [stands, Option.map_some, kind]
@@ -176,9 +184,9 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
     have size : before.length ≤ N := by simpa using size
     rcases same_or_arrives so.execution ready with ⟨m0', before', eq, ready0, same⟩ | launches | arrives
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-      obtain ⟨r, o, record, place⟩ := ih before m0 size (soFar_before so (List.suffix_refl _))
-        (so.before _ (List.suffix_refl _)) s f ready0 fn c t x target found stands kind targets inside
-      exact ⟨r, o, (recordOf_same so.execution same f.readAct).trans record, place⟩
+      obtain ⟨x, target, r, o, targets, record, place⟩ := ih before m0 size (soFar_before so (List.suffix_refl _))
+        (so.before _ (List.suffix_refl _)) s f ready0 fn c t found stands kind inside
+      exact ⟨x, target, r, o, targets, (recordOf_same so.execution same f.readAct).trans record, place⟩
     · obtain ⟨_, _, _, _, _, launch⟩ := launches
       rw [H.caller] at launch
       cases launch
@@ -204,18 +212,18 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
       obtain rfl : fn1 = fn := by
         rw [sameFn, G.fn_] at found
         exact Option.some.inj found
-      have before_ : Inside c (g.point.pos, g.point.phase) → ∃ o,
-          r0.opened.lookup (openedAt c x).1 = some ⟨.state o, []⟩ := by
+      have before_ : Inside c (g.point.pos, g.point.phase) → ∃ x target o,
+          atomicTargets t.stmt = [(x, target)] ∧ r0.opened.lookup (openedAt c x).1 = some ⟨.state o, []⟩ := by
         intro in_
         have short : earlier.length ≤ N := by
           have := left.1.length_le
           simp only [List.length_cons] at this
           omega
-        obtain ⟨r1, o, record1, place⟩ := ih earlier made short soMade describedMade s g left.2.1 fn1 c t x target
-          G.fn_ stands kind targets in_
+        obtain ⟨x, target, r1, o, targets, record1, place⟩ := ih earlier made short soMade describedMade s g left.2.1 fn1 c t
+          G.fn_ stands kind in_
         rw [left.2.2.1] at record1
         obtain rfl := Option.some.inj (record1.symm.trans recordMade)
-        exact ⟨o, place⟩
+        exact ⟨x, target, o, targets, place⟩
       have stmtPoint : PointReading.statement r0.last = g.point := by
         rw [← last]
         exact (SourcePt.reading_plain G.caller).2.1
@@ -227,9 +235,6 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
           unfold prodAt at this
           rw [G.stands, Option.map_some] at this
           exact Option.some.inj this
-        obtain ⟨x', target', targets', opens⟩ :=
-          opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands first.2 kindG
-        rw [opens] at opened
         obtain ⟨code, row⟩ : Code.rowAt (R.code src) g.point g.act =
             sourceRowOf (R.params src) (R.source src) posInfo g.point g.act ∧
               execRow strand1.reach (sourceRowOf (R.params src) (R.source src) posInfo g.point g.act) made.store [] =
@@ -238,23 +243,26 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
           · exact ⟨code, by rw [← code]; exact row⟩
           · rw [code] at row
             cases row
-        obtain ⟨o, refers⟩ := binding_since h free so.execution ready.1 left sub step running G.reach_plain row code
-          G.fn_ G.caller G.stands kindG first.2 targets'
+        obtain ⟨x', target', o, targets', refers⟩ := binding_since h free so.execution ready.1 left sub step
+          running G.reach_plain row code G.fn_ G.caller G.stands kindG first.2
+        obtain ⟨x0, target0, targets0, opens⟩ :=
+          opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands first.2 kindG ⟨x', target', targets'⟩
+        have sameX : x0 = x' := (Prod.mk.inj (List.cons.inj (targets0.symm.trans targets')).1).1
+        rw [sameX] at opens
+        rw [opens] at opened
         rw [ownG] at refers
-        have look := opened_one (r := (openedAt g.point.pos x').1) refers r0.opened (openedAt c x).1
         have here : r.opened = openedAfter m.store f.readAct [openedAt g.point.pos x'] r0.opened := opened
-        by_cases key : (openedAt c x).1 = (openedAt g.point.pos x').1
-        · rw [ite_eq_left key] at look
-          exact ⟨r, o, record, here ▸ look⟩
-        · rw [ite_eq_right key] at look
-          rcases goes.inside c atomic inside with in_ | ⟨_, same⟩
-          · obtain ⟨o', place⟩ := before_ in_
-            exact ⟨r, o', record, here ▸ look.trans place⟩
-          · have same : g.point.pos = c := same
-            subst same
-            obtain rfl := Option.some.inj (stands.symm.trans G.stands)
-            obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
-            exact absurd rfl key
+        rcases goes.inside c atomic inside with in_ | ⟨_, same⟩
+        · obtain ⟨x, target, o', targets, place⟩ := before_ in_
+          have look := opened_one (r := (openedAt g.point.pos x').1) refers r0.opened (openedAt c x).1
+          split at look
+          · exact ⟨x, target, r, o, targets, record, by rw [here]; exact look⟩
+          · exact ⟨x, target, r, o', targets, record, by rw [here]; exact look.trans place⟩
+        · have same : g.point.pos = c := same
+          subst c
+          obtain rfl := Option.some.inj (stands.symm.trans G.stands)
+          refine ⟨x', target', r, o, targets', record, ?_⟩
+          rw [here, opened_one refers, if_pos rfl]
       · have away : prodAt fn1.body g.point.pos = some "atomic_stmt" → g.point.phase ≠ 0 :=
           fun at' zero => first ⟨at', zero⟩
         rw [opens_away h.reads G.mem G.named away] at opened
@@ -270,8 +278,8 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
           · exact .inr ⟨rfl, .inr eight⟩
           · obtain rfl := Option.some.inj (stands.symm.trans G.stands)
             exact absurd (no_second stands kind eleven) (G.listed h.accepts h.reads).1
-        obtain ⟨o, place⟩ := before_ in_
-        exact ⟨r, o, record, by rw [opened]; exact place⟩
+        obtain ⟨x, target, o, targets, place⟩ := before_ in_
+        exact ⟨x, target, r, o, targets, record, by rw [opened]; exact place⟩
 
 /-- Inside the block of an atomic statement the reading places the root of the
 statement's object at the state of an object. -/
@@ -280,15 +288,16 @@ theorem placed_inside {w : Witness R} {permits : HostPermits}
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    {fn : SourceFn} {c : SPos} {t : Tree} {x : String} {target : Tree}
+    {fn : SourceFn} {c : SPos} {t : Tree}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body c = some t)
-    (kind : t.stmt.prod = "atomic_stmt") (targets : atomicTargets t.stmt = [(x, target)])
+    (kind : t.stmt.prod = "atomic_stmt")
     (inside : Inside c (f.point.pos, f.point.phase)) :
-    ∃ o, (R.reading src m prior s f).place (openedAt c x).1 = some ⟨.state o, []⟩ := by
-  obtain ⟨r, o, record, place⟩ := opened_inside h covered free prior.length prior m (Nat.le_refl _) so described s f
-    ready fn c t x target found stands kind targets inside
+    ∃ x target o, atomicTargets t.stmt = [(x, target)] ∧
+      (R.reading src m prior s f).place (openedAt c x).1 = some ⟨.state o, []⟩ := by
+  obtain ⟨x, target, r, o, targets, record, place⟩ := opened_inside h covered free prior.length prior m (Nat.le_refl _)
+    so described s f ready fn c t found stands kind inside
   have record : (R.recordsOf src (m :: prior)).bind (·.get (recordKey s f)) = some r := record
-  refine ⟨o, ?_⟩
+  refine ⟨x, target, o, targets, ?_⟩
   unfold Reader.reading arrivalRead
   dsimp only
   rw [record]

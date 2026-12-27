@@ -371,6 +371,28 @@ theorem type_kept (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State
     rw [canon, ← name]
     exact tyOf_of_mem (wf_parts wf').1 (extends_.1.1 n mem)
 
+/-- So a name of a value of its type is one still. -/
+theorem valued_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (rootless : DescribeProof.Formed.Rootless acts) {x : String} {h : Held}
+    (value : ∀ v, prior v → CoversUnder σ st a v →
+      contentIn (evalAll σ v st) (st.canon x) = some h ∧ ValueTyped st v x) :
+    ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
+      contentIn (evalAll σ w (st.applyAll acts)) ((st.applyAll acts).canon x) = some h ∧
+        ValueTyped (st.applyAll acts) w x := by
+  intro w holds covers
+  have after := rootless_kept laws taken wf formed rootless (fun v o c => (value v o c).1) w holds covers
+  refine ⟨after, fun h' t content type => ?_⟩
+  rw [after] at content
+  cases content
+  obtain ⟨⟨v, before, covers'⟩, _⟩ := acts_back taken ⟨w, holds, covers⟩
+  obtain ⟨here, typed⟩ := value v before covers'
+  obtain ⟨t', type'⟩ := tyOf_of_node (node_of_content here)
+  have kept := type_kept laws wf formed rootless type'
+  rw [type] at kept
+  cases kept
+  exact typed h t here type'
+
 end FormsProof
 
 end Kernel

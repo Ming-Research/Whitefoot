@@ -281,10 +281,10 @@ theorem bound_goes {y root ver : String}
     rfl
   rcases control with ⟨walk, v, rfl⟩ | ⟨o, rfl⟩
   · obtain ⟨a1, out1, taken, same, put, ends⟩ := created_taken h free reach others writes h.validity H.ready H.at_ along
-      edge rootless places formed making.typed valid refs place ran step
+      edge rootless places formed making.typed valid refs own place ran step
     exact ⟨fun _ _ _ is => (nomatch is), goes a1 out1 taken same put ends fun _ _ _ _ _ is => nomatch is⟩
   · obtain ⟨a1, out1, taken, same, put, ends⟩ := shared_taken h free reach writes h.validity H.ready H.at_ along edge
-      places formed making.typed valid refs place ran step
+      places formed making.typed valid refs own place ran step
     exact ⟨fun _ _ _ is => (nomatch is), goes a1 out1 taken same put ends fun _ _ _ _ _ is => nomatch is⟩
 
 omit making in

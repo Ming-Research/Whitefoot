@@ -209,6 +209,30 @@ def NameHolds (c : SrcCode σ) (derives : State σ → Obligation → Bool) (q :
 
 variable {c : SrcCode σ} {derives : State σ → Obligation → Bool}
 
+/-- The basis of a join does not leave out the input by which a covered arrival
+came. -/
+theorem input_possible (laws : StateLaws σ) {j : String} {fs : State σ} {sts : List (State σ)}
+    (joined : joinFormed j fs sts = true) (wfs : ∀ s ∈ sts, s.WellFormed = true) {i : Nat} {s : State σ}
+    (place : sts[i]? = some s) {b : ArrivalAt σ} {v : SValuation}
+    (covers : CoversUnder σ (join σ j fs sts).readMeasures b v) (took : b.took j = some i) :
+    basisContradictory σ s = false := by
+  have joinedWF := ((transfersExtend σ (fun _ _ => false) laws).2.2.2.2.2.2 j fs sts joined wfs).1
+  have chooses : v.choosesIn (join σ j fs sts) :=
+    choosesIn_of_extends (StateProof.measuresCover laws joinedWF).2.1.1 trivial covers.2.2.1
+  have some_ : sts ≠ [] := by
+    intro none_
+    rw [none_] at place
+    simp at place
+  obtain ⟨k, hk, chose⟩ := chooses _ (JoinStages.join_head (j := j) (fork := fs) some_) rfl
+  obtain ⟨⟨k', t⟩, hm, hk'⟩ := List.mem_map.1 hk
+  obtain ⟨here, off⟩ := JoinStages.mem_joinRemaining.1 hm
+  have mine : v.took j = some i := (congrFun covers.1 j).trans took
+  have hk' : k' = k := hk'
+  have same : k = i := Option.some.inj (chose.symm.trans mine)
+  rw [hk', same, place] at here
+  cases here
+  exact off
+
 /-- What the transfer from `p` into a point makes of the arrival `a'` and the
 valuations `out` that the acts `acts` of its edge leave, from the state `st` at
 `p`: `SymStep` without those acts taken. -/
@@ -324,25 +348,9 @@ theorem arriving_back (laws : StateLaws σ) (formed : CodeFormed σ c derives)
       -- The basis does not leave this input out: the covered arrival took it.
       have possible : basisContradictory σ (st.applyAll acts) = false := by
         rcases possible with plain | ⟨v, covers⟩ | possible
-        case inl => exact absurd into (plain _ _ _)
-        case inr.inr => exact possible
-        have chooses : v.choosesIn (join σ j fs sts) :=
-          choosesIn_of_extends (StateProof.measuresCover laws joinedWF).2.1.1 trivial covers.2.2.1
-        have some_ : sts ≠ [] := by
-          intro none_
-          rw [none_] at place
-          simp at place
-        obtain ⟨k, hk, took⟩ := chooses _ (JoinStages.join_head (j := j) (fork := fs) some_) rfl
-        obtain ⟨⟨k', s⟩, hm, hk'⟩ := List.mem_map.1 hk
-        obtain ⟨hs', off⟩ := JoinStages.mem_joinRemaining.1 hm
-        have mine : v.took j = some i := by
-          rw [covers.1]
-          simp
-        have hk' : k' = k := hk'
-        have same : k = i := Option.some.inj (took.symm.trans mine)
-        rw [hk', same, place] at hs'
-        cases hs'
-        exact off
+        · exact absurd into (plain _ _ _)
+        · exact input_possible laws joined wfs place covers (by simp)
+        · exact possible
       have unnamed : (st.applyAll acts).namesJoin j = false := by
         have formed_ := joined
         simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed_

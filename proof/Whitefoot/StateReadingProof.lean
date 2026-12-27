@@ -73,10 +73,12 @@ section Facts
 variable {σ : StateSetting} [DecidableEq σ.Ty]
 
 /-- Whether an entry has a function's name, its parameters and which of them
-are references. -/
+are references, and each parameter's name is neither a referent's nor one a
+statement declares. -/
 def entryRead (sp : SourceStateParams σ) (f : SourceFn) : Bool :=
   (sp.entry f).any fun sig => sig.fn == f.name && sig.params.map (·.1) == f.params &&
-    sig.params.all fun p => p.2.2 == f.refParams.contains p.1
+    (sig.params.all fun p => p.2.2 == f.refParams.contains p.1) &&
+    f.params.all fun x => (referentBinding x).isNone && !declaredInBody x
 
 /-- Whether a call of a function reads its entry's parameters, and its
 result's type once. -/
@@ -158,7 +160,11 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     (carries : ∀ t : σ.Ty, σ.carries t = []) (headers : ∀ f pos, sp.headerInvariants f pos = [])
     (locals : ∀ f pos, sp.localInvariant f pos = none) (separations : ∀ f pos, sp.separation f pos = none)
     (constants : ∀ x, σ.constant x = none)
-    (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true) :
+    (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true)
+    (integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
+      ty = σ.int bits signed)
+    (unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned),
+      σ.measure (σ.int bits signed) m w = none) :
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
@@ -181,7 +187,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     | some sig =>
       rw [he] at h
       simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-      exact ⟨sig, rfl, h.1.1, h.1.2, h.2⟩
+      exact ⟨sig, rfl, h.1.1.1, h.1.1.2, h.1.2⟩
   contract := contract
   declared := by
     intro f hf d hd
@@ -243,6 +249,56 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     have h := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp facts.arguments f hf) x hx) e he
     simp only [argumentsRead, kids, callee, found, Option.all_some, beq_iff_eq] at h
     exact h
+  integers := integers
+  unmeasured := unmeasured
+  parameters := by
+    intro f hf x hx
+    have h := List.all_eq_true.mp facts.entries f hf
+    unfold entryRead at h
+    cases he : sp.entry f with
+    | none => rw [he] at h; exact absurd h (by simp)
+    | some sig =>
+      rw [he] at h
+      simp only [Option.any_some, Bool.and_eq_true, List.all_eq_true] at h
+      have own := h.2 x hx
+      simp only [Bool.not_eq_true', Option.isNone_iff_eq_none] at own
+      exact own
+  required := by
+    intro f _ sig d _ _ x c h
+    -- No type carries an invariant, so there is no position of a requirement.
+    unfold invariantPositions at h
+    dsimp only at h
+    exfalso
+    rcases List.mem_append.1 h with h | h
+    · split at h
+      · cases h
+      · obtain ⟨⟨_, ty⟩, _, h⟩ := List.mem_flatMap.1 h
+        obtain ⟨_, h, _⟩ := List.mem_map.1 h
+        rcases List.mem_append.1 h with h | h
+        · have h : _ ∈ σ.carries ty := h
+          rw [carries ty] at h
+          cases h
+        · cases hr : σ.toRelSetting.referent ty with
+          | none =>
+            rw [hr] at h
+            cases h
+          | some t =>
+            rw [hr] at h
+            have h : _ ∈ σ.carries t := h
+            rw [carries t] at h
+            cases h
+    · split at h
+      · cases h
+      · rcases List.mem_append.1 h with h | h
+        · obtain ⟨⟨_, _⟩, _, h⟩ := List.mem_flatMap.1 h
+          obtain ⟨_, _, same⟩ := List.mem_map.1 h
+          cases same
+        · obtain ⟨⟨_, _⟩, _, h⟩ := List.mem_flatMap.1 h
+          dsimp only at h
+          split at h
+          · obtain ⟨_, _, same⟩ := List.mem_map.1 h
+            cases same
+          · cases h
 
 end Facts
 
@@ -273,6 +329,38 @@ theorem mtTyped_u64 {z : Int} (h : inRange 64 false z = true) :
   simp [inRange] at h
   simp [mtTyped, MT.range]
   omega
+
+/-- An integer is a value of its own type alone. -/
+theorem mtTyped_integer {bits : Nat} {signed : Bool} {z : Int} {t : MT}
+    (h : mtTyped (.int bits signed z) t = true) : t = .owned (.int bits signed) := by
+  unfold mtTyped at h
+  split at h
+  · rename_i b s z' t u heq
+    cases heq
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, _⟩ := h
+    rfl
+  · rename_i heq
+    cases heq
+  · rename_i heq
+    cases heq
+  · rename_i heq
+    cases heq
+  · rename_i heq
+    cases heq
+  · exact absurd h (by simp)
+
+theorem secondCaseTyped_integer {bits : Nat} {signed : Bool} {z : Int} {t : MT}
+    (h : secondCaseTyped (.int bits signed z) t = true) : t = .owned (.int bits signed) := by
+  unfold secondCaseTyped at h
+  split at h
+  · exact absurd h (by simp [Owned.arraySlots])
+  · exact mtTyped_integer h
+
+theorem secondCase_unmeasured {bits : Nat} {signed : Bool} {m : String} {w : Owned} :
+    secondCaseRelSetting.measure (.owned (.int bits signed)) m w = none := by
+  show (if (m == "len") = true then (lengthOf? (.owned (.int bits signed)) w).map Int.ofNat else none) = none
+  split <;> rfl
 
 theorem ownedTy_some {t : MT} {u : Ty} (h : t.ownedTy? = some u) : t = .owned u := by
   cases t with
@@ -485,6 +573,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
@@ -603,6 +692,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ _ _ _ => secondCaseTyped_integer) (fun _ _ _ _ => secondCase_unmeasured)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, secondCaseQueries, ?_⟩

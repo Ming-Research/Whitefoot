@@ -180,14 +180,15 @@ theorem taken_object (writes : WritesTake R src env entryStart m prior) (ready :
     (edge : OnEdge R src f st0 (done ++ [.own name ty, .declare y root name ver]))
     (formed : (Act.own name ty).formedIn (st0.applyAll done) = true) {h : Held}
     (typed : typedHeld (R.setting src) h ty = true) {acc : List RowEvent}
-    (valid : ValidWith m s f.readAct acc (st0.applyAll done) a) {p : Place} (place : a.place root = some p)
+    (valid : ValidWith m s f.readAct acc (st0.applyAll done) a) (binding : referentBinding root = none)
+    {p : Place} (place : a.place root = some p)
     {store : Store} (put : a.store.put p (some h) = some store) {H : (R.setting src).History}
     (after : ∀ a1 : ArrivalAt (R.setting src), a1.store = store → a1.place = a.place → a1.history = H →
       historyAfter (st0.applyAll done) a a1 p (some h) (.write p) = true) :
     ∃ a1 out, Along R src m prior s f st0 inputs (done ++ [.own name ty, .declare y root name ver]) a1 out ∧
       a1.store = store ∧ a1.place = a.place ∧ a1.history = H := by
   have own := taken_own formed typed a held
-  have along1 := along.step own
+  have along1 := along.step own fun _ => rfl
   have state1 : st0.applyAll (done ++ [.own name ty]) = (st0.applyAll done).perform (.own name ty) := by
     rw [State.applyAll_append]
     rfl
@@ -202,10 +203,19 @@ theorem taken_object (writes : WritesTake R src env entryStart m prior) (ready :
     intro v from_
     rw [state1]
     exact own_known formed from_
+  have type : (st0.applyAll (done ++ [.own name ty])).tyOf
+      ((st0.applyAll (done ++ [.own name ty])).canon name) = some ty := by
+    rw [state1]
+    have fresh : (st0.applyAll done).fresh name = true := formed
+    change ((st0.applyAll done).addValue name .own ty).tyOf
+      (((st0.applyAll done).addValue name .own ty).canon name) = some ty
+    rw [addValue_canon_self (Option.isNone_iff_eq_none.1 (fresh_parts fresh).2.1)]
+    exact Extend.addValue_tyOf (fresh_parts fresh).1 _ _
   have row := along1.inRow (acts := [.declare y root name ver]) valid1 (by simpa using edge)
   obtain ⟨a1, out, taken, stored, places, _⟩ := writes.takes s f strand ready at_ _ _ a _ acc row trivial p (some h)
     store
-    (fun v from_ _ => ⟨place, (content v from_).symm⟩) (fun wrong => nomatch wrong) put
+    (fun v from_ _ => ⟨⟨binding, place, (content v from_).symm, rfl⟩, (valued_at (content v from_) type typed).2⟩)
+    (fun wrong => nomatch wrong) put
   obtain ⟨out', taken'⟩ := declared_with (H := H) taken fun v q from_ _ at1 => by
     rw [places, place] at at1
     cases at1
@@ -215,7 +225,7 @@ theorem taken_object (writes : WritesTake R src env entryStart m prior) (ready :
     rw [roots]
     exact right
   refine ⟨{ a1 with history := H }, out', ?_, stored, places, rfl⟩
-  have whole := along1.step taken'
+  have whole := along1.step taken' fun _ => places
   rw [List.append_assoc] at whole
   exact whole
 

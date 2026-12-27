@@ -151,7 +151,7 @@ theorem created_kept {w : Witness R} {permits : HostPermits}
       exact before r' mem' p ((places r'.1).symm.trans (by rw [eq]; exact there))
     refine object_taken
       (Z := fun r => r ≠ .state (f.origin, (m.counts f.origin).creations) ∧ r ≠ .binding f.act x)
-      (fun r mem => ?_) (along.step (taken_own formed (typed _) a held)) places
+      (fun r mem => ?_) (along.step (taken_own formed (typed _) a held) fun _ => rfl) places
       ((sameOn_fewer (sameOn_put put) fun _ z => z.2).trans (sameOn_fewer kept fun _ z => z.1))
       (fun _ => ⟨(fun wrong => nomatch wrong), (fun wrong => nomatch wrong)⟩)
       (fun r mem p there => ?_) (fun r v ts there targets => ?_)
@@ -194,7 +194,7 @@ theorem shared_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
   obtain ⟨put, trace, found⟩ := share_leaves hfrom run frames row
   refine ⟨object_taken (Z := (· ≠ .binding f.act x)) (fun r mem => ?_)
-    (along.step (taken_own formed (typed _) a held)) places (sameOn_put put) (fun _ wrong => nomatch wrong)
+    (along.step (taken_own formed (typed _) a held) fun _ => rfl) places (sameOn_put put) (fun _ wrong => nomatch wrong)
     (fun r mem p there => ?_) apart.held ⟨_, callers, f.children, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩, ?_,
     ends_shared (afterRow_events ..).symm trace⟩
   · rw [slot_roots] at mem

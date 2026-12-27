@@ -472,33 +472,32 @@ theorem quiet_ending (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.pro
 /-- What the edge of a statement that leaves a block is, where it has one. -/
 theorem leaving_edges {s : Tree} {rd : ActReads σ} {fuel : Nat} (stands : stmtAt fn.body pos = some s0)
     (some_ : stmtEdges prm sp src fn ⟨name, pos, 12, caller⟩ s rd fuel ≠ []) :
-    ∃ c t x target, atomicAround fn.body pos = some c ∧ stmtAt fn.body c = some t ∧
-      atomicTargets t.stmt = [(x, target)] ∧
-      stmtEdges prm sp src fn ⟨name, pos, 12, caller⟩ s rd fuel =
-        [completing name pos 12 13 caller (referentName (binderName x (c ++ [0])))] := by
-  simp only [stmtEdges, early12, ↓reduceIte] at some_ ⊢
-  split at some_
-  · rename_i c x target found
-    obtain ⟨c', around, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨t, at_, eq⟩ := Option.map_eq_some_iff.1 found
-    obtain ⟨rfl, targets⟩ := Prod.mk.inj eq
-    exact ⟨c', t, x, target, around, at_, targets, mkEdge_completing stands quiet_leaving⟩
-  · exact absurd rfl some_
+    ∃ c t, atomicAround fn.body pos = some c ∧ stmtAt fn.body c = some t ∧
+      ∀ x target, atomicTargets t.stmt = [(x, target)] →
+        stmtEdges prm sp src fn ⟨name, pos, 12, caller⟩ s rd fuel =
+          [completing name pos 12 13 caller (referentName (binderName x (c ++ [0])))] := by
+  cases around : atomicAround fn.body pos with
+  | none => simp [stmtEdges, early12, around] at some_
+  | some c =>
+    cases at_ : stmtAt fn.body c with
+    | none => simp [stmtEdges, early12, around, at_] at some_
+    | some t =>
+      refine ⟨c, t, rfl, at_, fun x target targets => ?_⟩
+      simp only [stmtEdges, early12, ↓reduceIte, around, Option.bind_some, at_, Option.map_some,
+        atomicBindings, targets, List.map_cons, List.map_nil]
+      exact mkEdge_completing stands quiet_leaving
 
-/-- What the edge of a block's end is. -/
+/-- What the edge of a block's end is for the binding its first row opened. -/
 theorem ending_edges {s : Tree} {rd : ActReads σ} {fuel : Nat} (stands : stmtAt fn.body pos = some s0)
-    (kind : s0.stmt.prod = "atomic_stmt") (same : s = s0.stmt)
-    (some_ : stmtEdges prm sp src fn ⟨name, pos, 7, caller⟩ s rd fuel ≠ []) :
-    ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧
-      stmtEdges prm sp src fn ⟨name, pos, 7, caller⟩ s rd fuel =
-        [completing name pos 7 8 caller (referentName (binderName x (pos ++ [0])))] := by
+    (kind : s0.stmt.prod = "atomic_stmt") (same : s = s0.stmt) {x : String} {target : Tree}
+    (targets : atomicTargets s0.stmt = [(x, target)]) :
+    stmtEdges prm sp src fn ⟨name, pos, 7, caller⟩ s rd fuel =
+      [completing name pos 7 8 caller (referentName (binderName x (pos ++ [0])))] := by
   subst same
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
-  simp only [stmtEdges, early7, test, kind, Option.getD_none, ↓reduceIte] at some_ ⊢
-  split at some_
-  · rename_i x target found
-    exact ⟨x, target, found, mkEdge_completing stands (quiet_ending stands kind)⟩
-  · exact absurd rfl some_
+  simp only [stmtEdges, early7, test, kind, Option.getD_none, ↓reduceIte, atomicBindings, targets,
+    List.map_cons, List.map_nil]
+  exact mkEdge_completing stands (quiet_ending stands kind)
 
 end Made
 
@@ -638,8 +637,10 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
     have stands : stmtAt fn.body pos = some s0 := by simpa [eq] using H.stands
     have fn_ : (R.source src).fn? name = some fn := by simpa [eq] using H.fn_
     have named : name = fn.name := by simpa [eq] using H.named
-    rw [edges, eq] at some_
-    obtain ⟨x, target, targets, one⟩ := ending_edges stands kind (whole kind) some_
+    obtain ⟨x, target, o, targets, place⟩ := placed_inside h covered free so described H.ready H.fn_ H.stands kind
+      (.inr ⟨rfl, .inl phase⟩)
+    have one := ending_edges (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (rd := rd)
+      (fuel := fuel) (name := name) (caller := none) stands kind (whole kind) targets
     have mem : completing name pos 7 8 none (referentName (binderName x (pos ++ [0]))) ∈
         symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
       rw [edges, eq, one]
@@ -647,8 +648,6 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
     have row : Code.rowAt (R.code src) f.point f.act = .finish (.atomicEnd { fn := name, pos, phase := 8 }) := by
       rw [row, eq]
       simp only [stmtRow, early7, whole kind, kind, ↓reduceIte]
-    obtain ⟨o, place⟩ := placed_inside h covered free so described H.ready H.fn_ H.stands kind targets
-      (.inr ⟨rfl, .inl phase⟩)
     have pos_ : f.point.pos = pos := by rw [eq]
     rw [pos_] at place
     refine ⟨ends row, completed_edge h free reach validity others H
@@ -669,12 +668,15 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
     have fn_ : (R.source src).fn? name = some fn := by simpa [eq] using H.fn_
     have named : name = fn.name := by simpa [eq] using H.named
     rw [edges, eq] at some_
-    obtain ⟨z, t0, x, target, around, at_, targets, one⟩ := leaving_edges stands some_
+    obtain ⟨z, t0, around, at_, edgeOf⟩ := leaving_edges stands some_
     obtain ⟨atomic, under⟩ := DescribeProof.Formed.around_under stands around
     have kind : t0.stmt.prod = "atomic_stmt" := by
       unfold DescribeProof.Formed.prodAt at atomic
       rw [at_, Option.map_some] at atomic
       exact Option.some.inj atomic
+    obtain ⟨x, target, o, targets, place⟩ := placed_inside h covered free so described H.ready H.fn_ at_ kind
+      (.inl (by rw [eq]; exact under))
+    have one := edgeOf x target targets
     have mem : completing name pos 12 13 none (referentName (binderName x (z ++ [0]))) ∈
         symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
       rw [edges, eq, one]
@@ -682,8 +684,6 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
     have row : Code.rowAt (R.code src) f.point f.act = .finish (.atomicEnd { fn := name, pos, phase := 13 }) := by
       rw [row, eq]
       simp only [stmtRow, early12, ↓reduceIte]
-    obtain ⟨o, place⟩ := placed_inside h covered free so described H.ready H.fn_ at_ kind targets
-      (.inl (by rw [eq]; exact under))
     obtain ⟨T, state⟩ := H.goes_on h.accepts h.reads mem rfl
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 13 } f.act) :=
       unread_coded rfl (unread_row (sp := R.stateParams src) rfl fn_ stands rfl

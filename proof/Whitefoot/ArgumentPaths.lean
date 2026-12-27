@@ -242,6 +242,39 @@ def RowApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String → Pr
     q.Stands o.tc val now act y →
     (∀ x, p.Stands o.tc val now act x → x.Apart y) ∧ ∀ k z, (p.take k).Stands o.tc val now act z → y.clears z
 
+/-- What a range from `lo` up to `hi` of a selection holds below the
+selection's present length, whether `hi` is at or below that length or past it.
+Where a window lost elements since the range was accepted, the range no longer
+meets its bound (`Sel.stepBound`), and these are the elements of it that are
+still there. -/
+def Sel.rangeBelow (tc : TypeCells T) (st : Store) (t : T) (lo hi : Nat) : Sel → Option Sel
+  | .one q => (descriptor st q).bind fun (n, h, c) =>
+      if !tc.segmented t && decide (n ≤ c) then
+        some (.elems q.run (slotPlaces (tc.subscript t) q h c (offsets lo (min hi n))))
+      else none
+  | .elems b es => if b.keyed then none else some (.elems b ((es.drop lo).take (hi - lo)))
+
+/-- A place that ends in a range selects `x` below the present length: the
+steps before the range meet their bounds and shapes (`RPlace.Stands`), and `x`
+is what the range holds there (`Sel.rangeBelow`). -/
+def RPlace.StandsBelow [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (p : RPlace T) (x : Sel) : Prop :=
+  ∃ front t lo hi z, p.steps = front ++ [.range t lo hi] ∧ (⟨p.root, front⟩ : RPlace T).Stands tc val st act z ∧
+    z.rangeBelow tc st t (val lo) (val hi) = some x
+
+/-- What a node's answer that two places of different roots are apart
+(`rowApart`) says of a range whose upper end the window's length may have
+passed, of which `RowApartOn` says nothing: what the range holds below the
+present length is apart from what the other place selects, and clears the
+storage of every part of the other's path that meets its bounds, also where the
+whole path does not. The other may be such a range too. -/
+def RowRangesApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
+    (val : Valuation) (now : Store) (act : ActId) : Prop :=
+  ∀ (p q : RPlace T) (x : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
+    p.StandsBelow o.tc val now act x →
+    (∀ y, (q.Stands o.tc val now act y ∨ q.StandsBelow o.tc val now act y) → x.Apart y) ∧
+      ∀ k z, (q.take k).Stands o.tc val now act z → x.clears z
+
 /-- Answers that `pr` gives and that are true of store `st`, those whether two
 places are apart left aside, from which OWN-7's judgment separates two
 locations. A verdict stands on the answers it uses, so it stands where another
@@ -297,7 +330,7 @@ def startFrame [Code C P] (c : C) : Frame P :=
   (((Machine.start c : Machine P).strands.head?).bind (·.frames.head?)).getD
     { point := Code.entry c, act := ([], 0), origin := [] }
 
-/-- Owed by the reading of a program (#2081): what place resolution [REF-1] and
+/-- Owed by the reading of a program (#2170): what place resolution [REF-1] and
 the reading's names give of the paths chapter 9 compares, at the points of a
 function's body its entry reaches.
 

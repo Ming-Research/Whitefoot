@@ -84,7 +84,8 @@ theorem good_still (h : s.actsFormed acts = true → AllWanted C s acts) : Good 
 theorem good_rootless (h : Rootless acts) : Good p C s acts :=
   good_of h.plain fun _ => silent_wanted (rootless_silent h)
 
-theorem good_leave (r : String) : Good p C s [Act.leave r] := ⟨[], [r], rfl, fun _ => plain_nil, fun _ => trivial⟩
+theorem good_leaves {α : Type} (l : List α) (F : α → String) : Good p C s (l.map fun x => Act.leave (F x)) :=
+  ⟨[], l.map F, by simp [leaving, Function.comp_def], fun _ => plain_nil, fun _ => trivial⟩
 
 /-- Acts that evaluate, then acts that write. -/
 theorem good_after {core : List (Act σ)} {rest : List String} (quiet : Rootless acts) (plain : Plain core)
