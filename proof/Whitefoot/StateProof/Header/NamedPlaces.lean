@@ -1,0 +1,427 @@
+import Whitefoot.StateProof.Header.Places
+import Whitefoot.StateProof.Header.Observed
+
+/-!
+# One place a header's location names (REF-1, STATE-5, #2195)
+
+`HeaderLoc.names` lists the places of a content a location names. This file
+follows one of them.
+
+- `Stands`: every part above the place is a sequence that has the next one.
+- `Named`: a path of steps the location stands for leads to the place. Below a
+  known prefix the steps after it (`T`) are given, so that two contents can be
+  said to name a place alike.
+- `Named.names`: a location that takes in the one a place is named by names it.
+- `Named.child`, `Named.slice`, `Named.taken`: the parts of what a location
+  names are named by the locations `State.locationsIn` gives them.
+- `Named.mixed`: a content that mixes two that name a place alike names it.
+-/
+
+namespace Kernel
+namespace StateProof
+namespace NamedPlaces
+
+open HeaderPlaces
+
+variable {σ : StateSetting}
+
+/-! ## The parts above a place -/
+
+/-- Each value above the place is a sequence that has the next part of the
+path, so none is a map. -/
+def Stands (w : Option Owned) (q : Path) : Prop :=
+  ∀ r i s, q = r ++ i :: s → ∃ hp t ps, (w.bind fun a => a.at? r) = some (.agg hp t ps) ∧ i < ps.length
+
+theorem stands_nil (w : Option Owned) : Stands w [] := by
+  intro r i s eq
+  cases r <;> cases eq
+
+theorem Stands.below {w : Option Owned} {p q : Path} (h : Stands w (p ++ q)) :
+    Stands (w.bind fun a => a.at? p) q := by
+  intro r i s eq
+  obtain ⟨hp, t, ps, at_, lt⟩ := h (p ++ r) i s (by rw [eq, List.append_assoc])
+  rw [bind_at_append] at at_
+  exact ⟨hp, t, ps, at_, lt⟩
+
+theorem Stands.above {w : Option Owned} {p q : Path} (h : Stands w (p ++ q)) : Stands w p := by
+  intro r i s eq
+  exact h r i (s ++ q) (by rw [eq, List.append_assoc, List.cons_append])
+
+theorem Stands.join {w : Option Owned} {p q : Path} (h : Stands w p) (h' : Stands (w.bind fun a => a.at? p) q) :
+    Stands w (p ++ q) := by
+  intro r i s eq
+  rcases List.append_eq_append_iff.1 eq with ⟨m, rfl, rfl⟩ | ⟨m, rfl, eq'⟩
+  · obtain ⟨hp, t, ps, at_, lt⟩ := h' m i s rfl
+    rw [← bind_at_append] at at_
+    exact ⟨hp, t, ps, at_, lt⟩
+  · cases m with
+    | nil =>
+      obtain ⟨hp, t, ps, at_, lt⟩ := h' [] i s eq'.symm
+      rw [← bind_at_append, List.append_nil, List.append_nil] at at_
+      exact ⟨hp, t, ps, at_, lt⟩
+    | cons j m =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj eq'
+      exact h r i m rfl
+
+/-! ## A content that mixes two -/
+
+theorem omix_at {a b c : Option Owned} (h : OMix a b c) (q : Path) :
+    OMix (a.bind fun x => x.at? q) (b.bind fun x => x.at? q) (c.bind fun x => x.at? q) := by
+  rcases h with rfl | rfl | ⟨u, v, w, rfl, rfl, rfl, m⟩
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact m.at q
+
+theorem header_agg {hp : Bool} {t : Nat} {ps : Parts} {z : Owned} (h : SameHeader (.agg hp t ps) z) :
+    ∃ hp' qs, z = .agg hp' t qs ∧ ps.length = qs.length := by
+  obtain ⟨tag, count⟩ := h
+  cases z with
+  | agg hp' t' qs =>
+    obtain rfl : t = t' := Option.some.inj tag
+    exact ⟨hp', qs, rfl, count⟩
+  | _ => cases tag
+
+theorem Stands.mixed {a b c : Option Owned} {q : Path} (m : OMix a b c) (ha : Stands a q) (hb : Stands b q) :
+    Stands c q := by
+  intro r i s eq
+  obtain ⟨hp, t, ps, ea, la⟩ := ha r i s eq
+  obtain ⟨hp', t', ps', eb, lb⟩ := hb r i s eq
+  rcases omix_at m r with e | e | ⟨u, v, w, eu, ev, ew, mix⟩
+  · exact ⟨hp, t, ps, e.trans ea, la⟩
+  · exact ⟨hp', t', ps', e.trans eb, lb⟩
+  · obtain rfl : u = .agg hp t ps := Option.some.inj (eu.symm.trans ea)
+    obtain rfl : v = .agg hp' t' ps' := Option.some.inj (ev.symm.trans eb)
+    rcases mix.header with h | h
+    · obtain ⟨k, ys, rfl, len⟩ := header_agg h
+      exact ⟨k, t, ys, ew, len ▸ la⟩
+    · obtain ⟨k, ys, rfl, len⟩ := header_agg h
+      exact ⟨k, t', ys, ew, len ▸ lb⟩
+
+/-- What a path names in two contents it names in one that mixes them. -/
+theorem wild_mixed : ∀ (P : SPath) {projected : Bool} {a b c : Option Owned} {ty : σ.Ty} {x : Path × σ.Ty},
+    OMix a b c → Stands c x.1 → x ∈ wildParts σ projected a ty P → x ∈ wildParts σ projected b ty P →
+      x ∈ wildParts σ projected c ty P
+  | [], _, _, _, _, _, _, _, _, ha, _ => by
+    rw [wildParts] at ha ⊢
+    exact ha
+  | .field f :: P, projected, a, b, c, ty, x, m, st, ha, hb => by
+    rw [wildParts] at ha hb ⊢
+    cases hf : σ.field ty f with
+    | none =>
+      rw [hf] at ha
+      cases ha
+    | some r =>
+      obtain ⟨i, el⟩ := r
+      rw [hf] at ha hb
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ha
+      obtain ⟨z, hz, eq⟩ := List.mem_map.1 hb
+      obtain rfl : z = y := by
+        obtain ⟨h1, h2⟩ := Prod.mk.inj eq
+        exact Prod.ext (List.cons.inj h1).2 h2
+      exact List.mem_map.2 ⟨z, wild_mixed P (omix_at m [i]) (Stands.below (p := [i]) st) hy hz, rfl⟩
+  | .payload vn f :: P, projected, a, b, c, ty, x, m, st, ha, hb => by
+    obtain ⟨vs, i, el, hv, hf, hc, y, hy, rfl⟩ := payload_mem ha
+    obtain ⟨vs', i', el', hv', hf', hc', z, hz, eq⟩ := payload_mem hb
+    obtain rfl : vs = vs' := Option.some.inj (hv.symm.trans hv')
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hf.symm.trans hf'))
+    obtain rfl : y = z := by
+      obtain ⟨h1, h2⟩ := Prod.mk.inj eq
+      exact Prod.ext (List.cons.inj h1).2 h2
+    have tag : c.bind Owned.tag? = a.bind Owned.tag? ∨ c.bind Owned.tag? = b.bind Owned.tag? := by
+      rcases m with rfl | rfl | ⟨u, v, w, rfl, rfl, rfl, mix⟩
+      · exact .inl rfl
+      · exact .inr rfl
+      · exact mix.header.imp (fun h => h.1.symm) fun h => h.1.symm
+    have hc'' : ((c.bind Owned.tag?).isSome && indexIn vn vs == c.bind Owned.tag?) = true := by
+      rcases tag with e | e
+      · rw [e]
+        exact hc
+      · rw [e]
+        exact hc'
+    rw [wildParts_payload hv hf hc'']
+    exact List.mem_map.2 ⟨y, wild_mixed P (omix_at m [i]) (Stands.below (p := [i]) st) hy hz, rfl⟩
+  | .index s :: P, projected, a, b, c, ty, x, m, st, ha, hb => by
+    rw [wildParts] at ha hb ⊢
+    cases he : σ.element ty with
+    | none =>
+      rw [he] at ha
+      cases ha
+    | some el =>
+      rw [he] at ha hb
+      cases hsa : a.bind (·.at? (slotsBelow σ projected ty)) with
+      | none =>
+        rw [hsa] at ha
+        cases ha
+      | some sa =>
+        cases hsb : b.bind (·.at? (slotsBelow σ projected ty)) with
+        | none =>
+          rw [hsb] at hb
+          cases hb
+        | some sb =>
+          rw [hsa] at ha
+          rw [hsb] at hb
+          obtain ⟨k, _, ha⟩ := List.mem_flatMap.1 ha
+          obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ha
+          obtain ⟨k', _, hb⟩ := List.mem_flatMap.1 hb
+          obtain ⟨z, hz, eq⟩ := List.mem_map.1 hb
+          obtain ⟨h1, h2⟩ := Prod.mk.inj eq
+          obtain ⟨rfl, h3⟩ := List.cons.inj (List.append_cancel_left h1)
+          obtain rfl : z = y := Prod.ext h3 h2
+          have mid := omix_at m (slotsBelow σ projected ty)
+          obtain ⟨hp, t, ps, at_, lt⟩ := st (slotsBelow σ projected ty) k' z.1 rfl
+          have ea : (a.bind fun x => x.at? (slotsBelow σ projected ty)) = some sa := hsa
+          have eb : (b.bind fun x => x.at? (slotsBelow σ projected ty)) = some sb := hsb
+          rw [ea, eb, at_] at mid
+          have st' := Stands.below (p := slotsBelow σ projected ty) st
+          rw [at_] at st'
+          have hsc : c.bind (·.at? (slotsBelow σ projected ty)) = some (.agg hp t ps) := at_
+          rw [hsc]
+          exact List.mem_flatMap.2 ⟨k', List.mem_range.2 lt,
+            List.mem_map.2 ⟨z, wild_mixed P (omix_at mid [k']) (Stands.below (p := [k']) st') hy hz, rfl⟩⟩
+
+/-! ## The steps of a path -/
+
+/-- A step with its subscript any one. -/
+def star : SStep → SStep
+  | .index _ => .index "*"
+  | s => s
+
+theorem storage_shape : ∀ p : SPath, shapeStorage p.shape = p.map star
+  | [] => rfl
+  | s :: p => by
+    have rest := storage_shape p
+    unfold shapeStorage SPath.shape at rest ⊢
+    cases s <;> simp [star, rest]
+
+theorem storage_append (a b : List ShapeStep) : shapeStorage (a ++ b) = shapeStorage a ++ shapeStorage b :=
+  List.filterMap_append ..
+
+theorem storage_runs (cs : List RangeStep) : shapeStorage (cs.map .run) = [] := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    unfold shapeStorage at ih ⊢
+    simpa using ih
+
+/-- A subscript stands for any, whatever its name. -/
+theorem wild_star : ∀ (P : SPath) (projected : Bool) (o : Option Owned) (ty : σ.Ty),
+    wildParts σ projected o ty (P.map star) = wildParts σ projected o ty P
+  | [], _, _, _ => rfl
+  | .field f :: P, projected, o, ty => by
+    show wildParts σ projected o ty (.field f :: P.map star) = _
+    rw [wildParts, wildParts]
+    simp only [wild_star P]
+  | .payload vn f :: P, projected, o, ty => by
+    show wildParts σ projected o ty (.payload vn f :: P.map star) = _
+    rw [wildParts, wildParts]
+    simp only [wild_star P]
+  | .index s :: P, projected, o, ty => by
+    show wildParts σ projected o ty (.index "*" :: P.map star) = _
+    rw [wildParts, wildParts]
+    simp only [wild_star P]
+
+/-- What the rest of a path names from a part of its start, the whole names. -/
+theorem wild_join : ∀ (a : SPath) {b : SPath} {projected : Bool} {o : Option Owned} {ty : σ.Ty} {y z : Path × σ.Ty},
+    y ∈ wildParts σ projected o ty a →
+    z ∈ wildParts σ (projected && a.isEmpty) (o.bind fun w => w.at? y.1) y.2 b →
+      (y.1 ++ z.1, z.2) ∈ wildParts σ projected o ty (a ++ b)
+  | [], b, projected, o, ty, y, z, hy, hz => by
+    rw [wildParts, List.mem_singleton] at hy
+    subst hy
+    rw [List.isEmpty_nil, Bool.and_true] at hz
+    have hz : z ∈ wildParts σ projected (o.bind fun w => w.at? []) ty b := hz
+    rw [Writes.bind_at_nil] at hz
+    exact hz
+  | s :: a, b, projected, o, ty, y, z, hy, hz => by
+    obtain ⟨u, hu, v, hv, rfl⟩ := wildParts_cons.1 hy
+    rw [List.isEmpty_cons, Bool.and_false] at hz
+    have hz : z ∈ wildParts σ false (o.bind fun w => w.at? (u.1 ++ v.1)) v.2 b := hz
+    rw [bind_at_append] at hz
+    refine wildParts_cons.2 ⟨u, hu, (v.1 ++ z.1, z.2), wild_join a hv (by rw [Bool.false_and]; exact hz), ?_⟩
+    show (u.1 ++ v.1 ++ z.1, z.2) = (u.1 ++ (v.1 ++ z.1), z.2)
+    rw [List.append_assoc]
+
+/-! ## The places of a location -/
+
+/-- The step from a run to one of its elements. -/
+def lastOf (m : Option RangeMode) : SPath := if m.isSome then [.index "*"] else []
+
+/-- The steps to a place of the location, `T` those after a known prefix. -/
+def trail (l : HeaderLoc) (T : SPath) : SPath :=
+  l.storage ++ ((if l.cover then T ++ shapeStorage l.suffix else []) ++ lastOf l.mode)
+
+/-- The location names the place `q` of the content `w` along `T`: its steps
+lead there, to the type `el`. Of a run the place is one of its elements, which
+may be vacant. -/
+structure Named (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty : σ.Ty) (T : SPath) (el : σ.Ty)
+    (q : Path) : Prop where
+  along : (q, el) ∈ wildParts σ projected (some w) ty (trail l T)
+  stands : Stands (some w) q
+  value : l.mode = none → (w.at? q).isSome = true
+
+/-- A content that mixes two that name a place alike names it. -/
+theorem Named.mixed {l : HeaderLoc} {projected : Bool} {a b c : Owned} {ty el : σ.Ty} {T : SPath} {q : Path}
+    (m : Mix a b c) (ha : Named σ l projected a ty T el q) (hb : Named σ l projected b ty T el q) :
+    Named σ l projected c ty T el q := by
+  have om : OMix (some a) (some b) (some c) := .inr (.inr ⟨a, b, c, rfl, rfl, rfl, m⟩)
+  have stands := Stands.mixed om ha.stands hb.stands
+  refine ⟨wild_mixed _ om stands ha.along hb.along, stands, fun one => ?_⟩
+  rcases m.at q with e | e | ⟨_, _, w, _, _, e, _⟩
+  · rw [e]
+    exact ha.value one
+  · rw [e]
+    exact hb.value one
+  · rw [e]
+    rfl
+
+/-- A location that takes in the one that names a place names it. -/
+theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {w : Owned} {ty el at_ : σ.Ty}
+    {T : SPath} {q : Path} (takes : l.takesIn d = true) (n : Named σ d projected w ty T el q)
+    (same : σ.sameTy el at_ = true) : l.names σ projected w ty at_ q = true := by
+  unfold HeaderLoc.takesIn at takes
+  rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at takes
+  obtain ⟨⟨_, mode⟩, takes⟩ := takes
+  have found : ∀ L : List (Path × σ.Ty), (q, el) ∈ L → (L.any fun x => x.1 == q && σ.sameTy x.2 at_) = true :=
+    fun L mem => List.any_eq_true.2 ⟨(q, el), mem, by rw [same, beq_self_eq_true]; rfl⟩
+  have along := n.along
+  unfold HeaderLoc.names
+  by_cases cover : l.cover = true
+  · rw [ite_eq_left cover] at takes
+    dsimp only
+    rw [ite_eq_left cover]
+    obtain ⟨X, steps⟩ := List.isPrefixOf_iff_prefix.1 takes
+    have storage : d.storage = l.storage ++ shapeStorage X := by
+      unfold HeaderLoc.storage
+      rw [← steps, storage_append]
+    refine found _ (List.mem_flatMap.2 ?_)
+    cases m : l.mode with
+    | none =>
+      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 (n.value (mode ▸ m))
+      have path : trail d T = l.storage ++
+          (shapeStorage X ++ (if d.cover then T ++ shapeStorage d.suffix else [])) := by
+        unfold trail lastOf
+        rw [← mode, m, storage]
+        simp [List.append_assoc]
+      rw [path] at along
+      refine ⟨(q, v, el), below_listed laws along hv, List.mem_map.2 ⟨([], el), by simp [wildParts], ?_⟩⟩
+      simp
+    | some k =>
+      have path : trail d T = (l.storage ++
+          (shapeStorage X ++ (if d.cover then T ++ shapeStorage d.suffix else []))) ++ [.index "*"] := by
+        unfold trail lastOf
+        rw [← mode, m, storage]
+        simp [List.append_assoc]
+      rw [path] at along
+      obtain ⟨y, hy, z, hz, eq⟩ := wildParts_append _ along
+      have eq : (q, el) = (y.1 ++ z.1, z.2) := eq
+      have flag := stepsTo_isEmpty (wildParts_steps _ _ _ _ y hy)
+      cases hv : w.at? y.1 with
+      | none =>
+        have e : ((some w).bind fun a => a.at? y.1) = none := hv
+        rw [e, wildParts] at hz
+        cases he : σ.element y.2 with
+        | none =>
+          rw [he] at hz
+          cases hz
+        | some _ =>
+          rw [he] at hz
+          cases hz
+      | some v =>
+        have e : ((some w).bind fun a => a.at? y.1) = some v := hv
+        rw [e, ← flag] at hz
+        exact ⟨(y.1, v, y.2), below_listed laws hy hv, List.mem_map.2 ⟨z, hz, eq.symm⟩⟩
+  · rw [ite_eq_right cover, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at takes
+    dsimp only
+    rw [ite_eq_right cover]
+    refine found _ ?_
+    have path : trail d T = l.storage ++ lastOf l.mode := by
+      unfold trail HeaderLoc.storage
+      rw [takes.1, takes.2, mode]
+      simp
+    rw [path] at along
+    exact along
+
+/-! ## Parts of what a location names -/
+
+/-- The location of a place below an element of a run, or below a saved
+reference (`State.locationsIn`). -/
+def childLoc (l : HeaderLoc) (way : SPath) : HeaderLoc :=
+  if l.cover then { l with suffix := l.suffix ++ way.shape, mode := none }
+  else { l with steps := l.steps ++ way.shape, mode := none }
+
+/-- The location of a run taken of what the location names. -/
+def runLoc (l : HeaderLoc) (steps : List RangeStep) (mode : Option RangeMode) : HeaderLoc :=
+  if l.cover then { l with mode } else { l with steps := l.steps ++ steps.map .run, mode }
+
+/-- A subscript of the way selects the element of the run the location names,
+and the way below one place starts there. -/
+def Way (l : HeaderLoc) (way rest : SPath) : Prop :=
+  (l.mode.isSome = true ∧ ∃ x, way = .index x :: rest) ∨ (l.mode = none ∧ way = rest)
+
+theorem trail_child {l : HeaderLoc} {way rest : SPath} (h : Way l way rest) (T : SPath) :
+    trail (childLoc l way) T = trail l T ++ rest.map star := by
+  have last : way.map star = lastOf l.mode ++ rest.map star := by
+    rcases h with ⟨run, x, rfl⟩ | ⟨one, rfl⟩
+    · simp [lastOf, run, star]
+    · simp [lastOf, one]
+  unfold trail childLoc
+  by_cases cover : l.cover = true
+  · simp [cover, HeaderLoc.storage, storage_append, storage_shape, last, lastOf, List.append_assoc]
+  · simp [cover, HeaderLoc.storage, storage_append, storage_shape, last, lastOf, List.append_assoc]
+
+theorem trail_run (l : HeaderLoc) (steps : List RangeStep) (m : RangeMode) (T : SPath) :
+    trail (runLoc l steps (some m)) T = trail { l with mode := none } T ++ [.index "*"] := by
+  unfold trail runLoc
+  by_cases cover : l.cover = true
+  · simp [cover, HeaderLoc.storage, lastOf, List.append_assoc]
+  · simp [cover, HeaderLoc.storage, storage_append, storage_runs, lastOf]
+
+/-- A part below what a location names is named by the part's location. -/
+theorem Named.child {l : HeaderLoc} {projected : Bool} {w : Owned} {ty el el' : σ.Ty} {T way rest : SPath}
+    {q r : Path} (n : Named σ l projected w ty T el q) (h : Way l way rest)
+    (steps : (r, el') ∈ wildParts σ (projected && q.isEmpty) (w.at? q) el rest) (stands : Stands (w.at? q) r)
+    (value : (w.at? (q ++ r)).isSome = true) : Named σ (childLoc l way) projected w ty T el' (q ++ r) := by
+  refine ⟨?_, Stands.join n.stands stands, fun _ => value⟩
+  rw [trail_child h]
+  refine wild_join (trail l T) (y := (q, el)) (z := (r, el')) n.along ?_
+  rw [wild_star, ← stepsTo_isEmpty (wildParts_steps _ _ _ _ _ n.along)]
+  exact steps
+
+/-- The elements of a run taken of a run are among its own. -/
+theorem Named.slice {l : HeaderLoc} {projected : Bool} {w : Owned} {ty el : σ.Ty} {T : SPath} {q : Path}
+    (n : Named σ l projected w ty T el q) (run : l.mode.isSome = true) (steps : List RangeStep) (m : RangeMode) :
+    Named σ (runLoc l steps (some m)) projected w ty T el q := by
+  refine ⟨?_, n.stands, fun none_ => ?_⟩
+  · have same : trail l T = trail { l with mode := none } T ++ [.index "*"] := by
+      unfold trail lastOf
+      simp [run, HeaderLoc.storage]
+    rw [trail_run, ← same]
+    exact n.along
+  · unfold runLoc at none_
+    split at none_ <;> cases none_
+
+/-- The slots of a place a location names are named by the location of a run
+taken of it. -/
+theorem Named.taken {l : HeaderLoc} {projected : Bool} {w s : Owned} {ty el e : σ.Ty} {T : SPath} {q : Path} {k : Nat}
+    (n : Named σ l projected w ty T el q) (one : l.mode = none) (element : σ.element el = some e)
+    (slots : (w.at? q).bind (·.at? (slotsBelow σ (projected && q.isEmpty) el)) = some s) (listed : k ∈ s.partNumbers)
+    (stands : Stands (w.at? q) (slotsBelow σ (projected && q.isEmpty) el ++ [k])) (steps : List RangeStep)
+    (m : RangeMode) :
+    Named σ (runLoc l steps (some m)) projected w ty T e (q ++ (slotsBelow σ (projected && q.isEmpty) el ++ [k])) := by
+  refine ⟨?_, Stands.join n.stands stands, fun none_ => ?_⟩
+  · have same : ({ l with mode := none } : HeaderLoc) = l := by
+      cases l
+      cases one
+      rfl
+    rw [trail_run, same]
+    refine wild_join (trail l T) (y := (q, el)) (z := (_, e)) n.along ?_
+    rw [← stepsTo_isEmpty (wildParts_steps _ _ _ _ _ n.along)]
+    show _ ∈ wildParts σ (projected && q.isEmpty) (w.at? q) el [.index "*"]
+    rw [wildParts, element, slots]
+    exact List.mem_flatMap.2 ⟨k, listed, by simp [wildParts]⟩
+  · unfold runLoc at none_
+    split at none_ <;> cases none_
+
+end NamedPlaces
+end StateProof
+end Kernel
