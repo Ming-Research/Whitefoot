@@ -177,7 +177,7 @@ theorem launch_view (run : RunTo c env ms n) {views : P → SiteView Q} {j : Nat
 member and an access of another, each outside the storage its member creates:
 their places are apart. -/
 theorem run_separate {J : Judges Q} {xs : List (Member Q)} {i i' : Nat} {a b : FootAccess Q} {q q' : Q}
-    (permits : (SiteView.run xs).permits J = true) (none_ : ∀ cell, J.accOf .statements xs cell = none)
+    (permits : (SiteView.run xs).permits J = true) (none_ : a.use.cell? = none)
     (hi : i < xs.length) (hi' : i' < xs.length) (ne : i ≠ i') (ha : a ∈ ((SiteView.run xs).member i).accesses)
     (hb : b ∈ ((SiteView.run xs).member i').accesses) (own : a.own = false) (own' : b.own = false)
     (write : a.use.writes = true) (place : a.place = some q) (place' : b.place = some q') :
@@ -188,11 +188,7 @@ theorem run_separate {J : Judges Q} {xs : List (Member Q)} {i i' : Nat} {a b : F
   simp [SiteView.member, List.getD, hi, hi'] at ha hb
   have pair := ok.2 a ha b hb
   have acc : accumulatingPair (J.accOf .statements xs) a.use b.use = false := by
-    unfold accumulatingPair
-    split
-    · rw [none_]
-      exact Bool.and_false _
-    · rfl
+    simp [accumulatingPair, none_]
   simpa [pairOk, own, own', write, acc, place, place'] using pair
 
 end CallProof

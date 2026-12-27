@@ -66,17 +66,16 @@ section
 variable {code : Started SiteCode} {path : Nat → Machine SourcePt} {parent : Strand SourcePt}
   {frame : Frame SourcePt} {entries : List (SourcePt × List (String × Held))} {pc : SourcePt}
 
-/-- For source sites the row finishes immediately and there are no cell
-copies. Outside the new bindings the store agrees with the launch store. -/
+/-- For source sites the row finishes immediately and copies are
+installed alongside the arguments. Outside the new bindings the store agrees with the launch store. -/
 theorem MemberLaunch.installed (L : MemberLaunch code env path p j parent frame entries cells pc y k) :
-    Launch.Installed (path j) (path (j + 1)) frame.origin true entries [] (path j).store := by
+    Launch.Installed (path j) (path (j + 1)) frame.origin true entries (Launch.copies cells) (path j).store := by
   obtain ⟨fs, store, evs, ready⟩ := L.running
   have row := ready.row
-  obtain ⟨_, _, _, none, finish⟩ := SiteCode.launch_row (c := code.code) row
-  subst cells
+  obtain ⟨_, _, _, _, finish⟩ := SiteCode.launch_row (c := code.code) row
   change execRow parent.reach (Code.rowAt code.code frame.point frame.act) (path j).store [] = _ at row
   rw [finish] at row
-  change RowResult.ok (path j).store [] (.overlap entries [] pc) = _ at row
+  change RowResult.ok (path j).store [] (.overlap entries cells pc) = _ at row
   cases row
   have ok := Launch.reachedValid L.begins.begins.running.1
   have left := Launch.takenExact ready L.choice L.begins.begins.step
@@ -84,10 +83,10 @@ theorem MemberLaunch.installed (L : MemberLaunch code env path p j parent frame 
   exact (Launch.takenLaunch ok ready L.choice L.begins.begins.step lookup rfl).1
 
 theorem MemberLaunch.argument (L : MemberLaunch code env path p j parent frame entries cells pc y k)
-    (name : String) :
+    (name : String) (apart : ∀ arg ∈ Launch.copies cells, arg.1 ≠ name) :
     (path (j + 1)).store.root? (.binding (y, 0) name) =
       (bindArgs {} (y, 0) (entries[k.index]'L.index).2).root? (.binding (y, 0) name) := by
-  have h := L.installed.argsAll k.index _ (List.getElem?_eq_getElem L.index) name (by simp)
+  have h := L.installed.argsAll k.index _ (List.getElem?_eq_getElem L.index) name apart
   have id_ := L.id
   subst y
   exact h

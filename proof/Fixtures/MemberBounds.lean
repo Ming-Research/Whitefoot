@@ -196,7 +196,7 @@ example {Q : Type} {c : Started SiteCode} {env : Env} {prog : Prog T K}
     (_taken : env.overlap g.origin (m.counts g.origin).sites = true) (node : AtNode prog r g.point fn i f b)
     (form : ∀ s, c.code.siteAt g.point = some s → s.form = .run) :
     (∃ xs, R.views g.point = .run xs ∧ xs.length = members.length ∧
-      ∀ cell, J.accOf .statements xs cell = none) ∧
+      ∀ cell, (J.accOf .statements xs cell).isSome = decide (cell < cells.length)) ∧
     R.states g.point = (r.states fn i).withRow f.boundary := by
   obtain ⟨_, _, row⟩ := site.2.2.2.2
   obtain ⟨s, here, _⟩ := SiteCode.launch_row (c := c.code) row

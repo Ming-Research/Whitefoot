@@ -78,20 +78,21 @@ theorem runViewAt {c : Started SiteCode} {J : Judges Q} {R : RunReading SourcePt
     (read : ViewsHaveTheirMembers c.code J R.views)
     (site : AtSite c m st g members cells next)
     (formAt : ∀ s, c.code.siteAt g.point = some s → s.form = .run) :
-    ∃ xs, R.views g.point = .run xs ∧ xs.length = members.length ∧ ∀ cell, J.accOf .statements xs cell = none := by
+    ∃ xs, R.views g.point = .run xs ∧ xs.length = members.length ∧
+      ∀ cell, (J.accOf .statements xs cell).isSome = decide (cell < cells.length) := by
   obtain ⟨_, _, _, _, _, _, row⟩ := site
-  obtain ⟨s, here, ⟨_, _, entries⟩, _⟩ := SiteCode.launch_row (c := c.code) row
+  obtain ⟨s, here, ⟨_, _, entries⟩, listed, _⟩ := SiteCode.launch_row (c := c.code) row
   have form := formAt s here
-  obtain ⟨viewed, plain⟩ := read g.point s here
+  obtain ⟨viewed, count, _⟩ := read g.point s here
   unfold SourceSite.HasView at viewed
   simp only [form] at viewed entries
   obtain ⟨xs, view, length⟩ := viewed
   refine ⟨xs, view, ?_, fun cell => ?_⟩
   · rw [length, mapM_ok_length entries]
     simp [SourceSite.positions]
-  · have noCell := plain cell
-    rw [view] at noCell
-    exact noCell
+  · have atCell := count cell
+    rw [view] at atCell
+    simpa [SiteView.acc, listed, SourceSite.launchCells] using atCell
 
 /-- A run launched from a point of a source's code has the view of its
 statements, and the state of the node there. -/
@@ -101,12 +102,12 @@ theorem runsViewedAt [DecidableEq T] [TypeSys T] [ContractReads K] {c : Started 
     (runs : ∀ pt s fn i f b, c.code.siteAt pt = some s → AtNode prog r pt fn i f b → s.form = .run)
     (states : ∀ pt s fn i f b, c.code.siteAt pt = some s → AtNode prog r pt fn i f b →
       R.states pt = (r.states fn i).withRow f.boundary) :
-    RunsViewedAt c env prog r J R m := by
+    RunsViewedAt c env prog r R m := by
   intro _ st g members cells next fn i f b _ site _ node
   obtain ⟨_, _, row⟩ := site.2.2.2.2
   obtain ⟨s, here, _⟩ := SiteCode.launch_row (c := c.code) row
-  exact ⟨runViewAt (R := R) read site (fun s h => runs g.point s fn i f b h node),
-    states g.point s fn i f b here node⟩
+  obtain ⟨xs, view, count, _⟩ := runViewAt (R := R) read site (fun s h => runs g.point s fn i f b h node)
+  exact ⟨⟨xs, view, count⟩, states g.point s fn i f b here node⟩
 
 /-- What the judges separate at a launch of a source's code, OWN-7's judgment
 separates there. -/
