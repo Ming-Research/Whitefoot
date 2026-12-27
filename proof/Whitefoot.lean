@@ -1510,6 +1510,7 @@ import Whitefoot.DescribeProof.Forms.Made
 import Whitefoot.DescribeProof.Forms.ObjectEnd
 import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.HeldOffsets
+import Whitefoot.DescribeProof.Forms.ListStages
 import Whitefoot.DescribeProof.Forms.Holes
 import Whitefoot.DescribeProof.Forms.Eaten
 import Whitefoot.DescribeProof.Forms.Moving
