@@ -360,6 +360,7 @@ import Fixtures.RunSlots
 import Fixtures.SavedPlaces
 import Fixtures.SavedStorage
 import Fixtures.OlderVersionRuns
+import Fixtures.SavedWindow
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
