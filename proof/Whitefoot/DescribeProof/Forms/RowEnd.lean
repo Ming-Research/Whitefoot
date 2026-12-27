@@ -316,7 +316,7 @@ theorem end_refs {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {
     intro _ _ _ kind
     cases kind
 
-private theorem release_places (rel : List (Place × (Owned → List ObjId))) :
+theorem release_places (rel : List (Place × (Owned → List ObjId))) :
     ((rel.map fun x => Pending.release (x.1.redirectBy []) x.2).filterMap fun
       | .release p _ => some p
       | _ => none) = rel.map (·.1) := by
