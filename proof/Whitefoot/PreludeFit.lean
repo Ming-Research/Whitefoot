@@ -142,7 +142,7 @@ theorem emptyMap_node (v : Ty) (capacity : Nat)
     nodeOf (actualCells inv lengths) (Ty.prelude "ConcurrentHashMap" [v]) (.emptyMap capacity) = true ∧
     (decide (0 ≤ (capacity : Int)) &&
       (actualCells inv lengths).scalar (actualCells inv lengths).word (.int 64 false capacity)) = true := by
-  refine ⟨map_node v _, Bool.and_eq_true_iff.mpr ⟨decide_eq_true (Int.ofNat_nonneg capacity), ?_⟩⟩
+  refine ⟨map_node v _, Bool.and_eq_true_iff.mpr ⟨decide_eq_true (Int.natCast_nonneg capacity), ?_⟩⟩
   change ((actualCells inv lengths).primitive Ty.u64 &&
     (actualCells inv lengths).scalar Ty.u64 (u64V capacity)) = true at operand
   exact (Bool.and_eq_true_iff.mp operand).2
