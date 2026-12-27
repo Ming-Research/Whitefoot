@@ -44,19 +44,9 @@ namespace Kernel
 
 /-! ## A walk of a row -/
 
-/-- How a walk ends: it gives a value, with the store and the events by then,
-or the row stops in it. -/
-inductive WalkEnd (α : Type) where
-  | gives (store : Store) (events : List RowEvent) (x : α)
-  | stops (why : String)
-
-/-- A part `W` of a row, which goes on with the value it finds, ends as `e`
-says from the store `s`, whatever the row does after it. -/
-def Walks {α Q : Type} (r : StrandReach) (s : Store) (W : (α → Row Q) → Row Q) : WalkEnd α → Prop
-  | .gives s' events x => ∀ k acc, execRow r (W k) s acc = execRow r (k x) s' (acc ++ events)
-  | .stops why => ∀ k acc, execRow r (W k) s acc = .stuck why
-
-/-- The same of a guard's test, which writes nothing [SHARE-3]. -/
+/-- A guard's test `W`, which goes on with the value it finds, ends as the walk's
+end says from the store `s`, as a part of a row does (`Walks`). It writes
+nothing [SHARE-3]. -/
 def TestWalks {α : Type} (holding : List ObjId) (s : Store) (W : (α → Row Bool) → Row Bool) : WalkEnd α → Prop
   | .gives s' _ x => s' = s ∧
       ∀ k acc, ∃ acc', evalTest holding (rowTest (W k)) s acc = evalTest holding (rowTest (k x)) s acc'
@@ -186,17 +176,46 @@ end Taken
 
 /-! ## Part of the way along an edge -/
 
+/-- From where the acts of an edge of the point of frame `f` are taken: the
+state `st0` there, the arrival and the valuations.
+
+- `point`: the frame's point, at the reading of the newest machine.
+- `called`: after the call the frame's row makes in place, at the call's
+  continuation. The acts that evaluate its arguments lead to `a1`, where the
+  call's evaluation leaves the row (`CalledInPlace`), and the arrival after the
+  call is that one with the history the evaluation's records leave. The acts
+  that follow are the row's own still: it takes the result, and may read more
+  places before it writes. -/
+inductive EdgeFrom (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) :
+    State (R.setting src) → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
+  | point (st0 : State (R.setting src)) (inputs : SValuation → Prop) :
+      R.stateAt src (SPt.of f.point) = some st0 →
+      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
+      EdgeFrom R src m prior s f st0 (R.reading src m prior s f) inputs
+  | called (q : SPt) (before after : List (Act (R.setting src))) (info : CallInfo (R.setting src))
+      (st : State (R.setting src)) (inputs args : SValuation → Prop) (a1 : ArrivalAt (R.setting src))
+      (targs : List String) (own : List RowEvent) (r : Owned) :
+      SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after →
+      R.stateAt src (SPt.of f.point) = some st →
+      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
+      ActsTaken (R.setting src) st before (R.reading src m prior s f) a1 inputs args →
+      CalledInPlace R src m s f info.callee targs a1.store own r → ValidAs m s f.readAct own (st.applyAll before) a1 →
+      EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info)
+        { a1 with history := R.history src (m.afterRow s a1.store own).trace }
+        (FromCall (st.applyAll before) info a1 { a1 with history := R.history src (m.afterRow s a1.store own).trace }
+          (.owned r) args)
+
 /-- The arrival `a`, in the state `st`, is part of the way along an edge from
 the point of frame `f`, `acts` being what the edge does next: the acts before
-them are taken from the reading of the newest machine. -/
+them are taken from where the edge's acts are (`EdgeFrom`). -/
 def OnEdge (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (acts : List (Act (R.setting src))) (st : State (R.setting src))
     (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
-  ∃ st0 before after inputs,
+  ∃ st0 a0 before after inputs,
     (SPt.of f.point, some st0, before ++ acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) ∧
-      R.stateAt src (SPt.of f.point) = some st0 ∧ st = st0.applyAll before ∧
-      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      ActsTaken (R.setting src) st0 before (R.reading src m prior s f) a inputs held
+      st = st0.applyAll before ∧ EdgeFrom R src m prior s f st0 a0 inputs ∧
+      ActsTaken (R.setting src) st0 before a0 a inputs held
 
 /-- Whether each reference of the state's roots that is valid after the trace
 `t` is valid at the arrival. -/
@@ -208,13 +227,6 @@ the strand's row is valid at the arrival. -/
 def ValidWith {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act : ActId) (acc : List RowEvent)
     (st : State σ) (a : ArrivalAt σ) : Prop :=
   keepsValid st act (m.emit s (acc.map RowEvent.toEvKind)).trace a = true
-
-/-- The references of the state's roots that are valid at the arrival are
-exactly those valid after the records `acc` of the strand's row. -/
-def ValidAs {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act : ActId) (acc : List RowEvent)
-    (st : State σ) (a : ArrivalAt σ) : Prop :=
-  ∀ r ∈ st.roots, σ.refValid a.history (.binding act r.1) =
-    Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act r.1)
 
 /-- What a part of the row with the events `events`, begun after the records
 `acc`, leaves of validity. Its acts lead from the arrival `a` in the state `st`

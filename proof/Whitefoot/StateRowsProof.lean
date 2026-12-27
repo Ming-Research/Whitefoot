@@ -1,6 +1,7 @@
 import Whitefoot.StateRows
 import Whitefoot.FirstCaseState
 import Whitefoot.SecondCaseState
+import Whitefoot.StateTypesProof
 
 /-!
 # The rows the readings of the two whole programs give are their sources'
@@ -119,6 +120,26 @@ theorem of_not_fn {d : Tree} {b : Bool} (h : (d.prod != "fn_decl" || b) = true) 
     b = true := by
   simpa [hd] using h
 
+/-- A declared call that enters no body is the row's of the operation its
+callee resolves to, which the setting declares. -/
+theorem declaredCall_operation {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {e : Tree}
+    {dc : DeclaredCall σ} (h : declaredCall? prm sp src e = some dc) (runs : dc.enters = false) :
+    ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .operation dc.callee ∧
+      sp.declared dc.callee = some dc.decl := by
+  unfold declaredCall? at h
+  split at h
+  · obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    cases runs
+  · split at h
+    · split at h
+      · cases h
+      · split at h
+        · rename_i ck kids _ _ row resolved
+          obtain ⟨d, declared, rfl⟩ := Option.map_eq_some_iff.mp h
+          exact ⟨ck, kids, resolved, declared⟩
+        · cases h
+    · cases h
+
 /-- What the kernel decides, and what holds of a setting at every name, make
 the rows of a program without recursion true. -/
 theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {names order : List String}
@@ -126,7 +147,11 @@ theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePara
     (elsewhere : ∀ fn x, x ∉ names → σ.rowPaths fn x = [])
     (source : ∀ fn, σ.rowOp fn = none) (component : ∀ fn, σ.component fn = [fn])
     (carries : ∀ t : σ.Ty, σ.carries t = [])
-    (promises : ∀ name d, sp.declared name = some d → src.fn? name = none → d.contract.ensures = []) :
+    (promises : ∀ name d, sp.declared name = some d → src.fn? name = none → d.contract.ensures = [])
+    (operations : ∀ call row d, resolveCall prm src call = .operation row → sp.declared row = some d →
+      src.fn? row = none ∧ (d.sig row).formed = true ∧
+        ∀ (targs : List String) (ws : List Owned) (r : Owned), TypedAs σ (d.ctx.params.map (·.2)) ws →
+          prm.operation row targs ws = .ok r → σ.typed r d.resultTy = true) :
     RowsRead src prm sp where
   writes := fun d hd hp => of_decide_eq_true (of_not_fn (List.all_eq_true.mp facts.writes d hd) hp)
   reads := by
@@ -186,8 +211,20 @@ theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePara
       rw [invariantPositions_none carries] at hs
       exact absurd hs (by simp)
     · simp only [rowExecuted, source, Option.all_none]
+  inPlace := by
+    intro _ _ _ _ _ _ _ dc _ _ _ declared runs _
+    obtain ⟨_, _, resolved, declared⟩ := declaredCall_operation declared runs
+    obtain ⟨none_, formed, typed⟩ := operations _ _ _ resolved declared
+    exact ⟨none_, formed, typed _⟩
 
 end Facts
+
+/-- The operation table has no row of the host function's name. -/
+theorem table_exit (targs : List String) (ws : List Owned) (r : Owned) :
+    tableOperation "std::process::exit_status" targs ws ≠ .ok r := by
+  unfold tableOperation
+  rw [spelled_exit]
+  exact fun h => nomatch h
 
 /-! ## The first case -/
 
@@ -200,17 +237,52 @@ theorem firstCaseRowFacts : RowReadFacts firstCaseSource firstCaseParams (stateP
   ranges := by decide +kernel
   calls := by decide +kernel
 
+/-- The one operation a call of the first case resolves to is the host
+function's. -/
+theorem firstCase_resolves {call : Tree} {row : String}
+    (h : resolveCall firstCaseParams firstCaseSource call = .operation row) : row = "std::process::exit_status" := by
+  unfold resolveCall at h
+  split at h
+  · unfold firstCaseParams at h
+    dsimp only at h
+    split at h
+    · split at h
+      · cases h
+      · split at h <;> cases h
+    · cases h
+      rfl
+    · cases h
+  · cases h
+
+theorem firstCase_exit_formed : ((firstCaseDeclared firstCaseSource "std::process::exit_status").all fun d =>
+    (d.sig "std::process::exit_status").formed) = true := by decide +kernel
+
 theorem firstCaseRows_read : RowsRead firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) := by
-  refine RowsRead.of_facts firstCaseRowFacts (fun _ _ _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) ?_
-  intro name d hd hn
-  have hd' : firstCaseDeclared firstCaseSource name = some d := hd
-  unfold firstCaseDeclared at hd'
-  by_cases h : (name == "std::process::exit_status") = true
-  · rw [ite_eq_left h] at hd'
+  refine RowsRead.of_facts firstCaseRowFacts (fun _ _ _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) ?_ ?_
+  · intro name d hd hn
+    have hd' : firstCaseDeclared firstCaseSource name = some d := hd
+    unfold firstCaseDeclared at hd'
+    by_cases h : (name == "std::process::exit_status") = true
+    · rw [ite_eq_left h] at hd'
+      cases hd'
+      rfl
+    · rw [ite_eq_right h, hn] at hd'
+      exact absurd hd' (by simp)
+  · intro call row d resolved hd
+    cases firstCase_resolves resolved
+    have hd' : firstCaseDeclared firstCaseSource "std::process::exit_status" = some d := hd
+    have formed := firstCase_exit_formed
+    rw [hd'] at formed
+    refine ⟨by decide +kernel, formed, fun targs ws r operands h => ?_⟩
     cases hd'
-    rfl
-  · rw [ite_eq_right h, hn] at hd'
-    exact absurd hd' (by simp)
+    obtain ⟨a, rfl, ha⟩ := typedAs_one (σ := firstCaseStateSetting) (t := MT.owned (.int 8 false)) operands
+    obtain ⟨z, rfl⟩ := mtTyped_int (bits := 8) (signed := false) ha
+    cases targs with
+    | nil =>
+      have e : (Except.ok (exitStatusValue z) : Except String Owned) = .ok r := h
+      cases e
+      exact exitStatus_typed z
+    | cons t ts => exact absurd h (table_exit (t :: ts) [.int 8 false z] r)
 
 /-! ## The second case -/
 
@@ -234,8 +306,35 @@ theorem secondCaseDecl_none {tree : Tree} {name : String} (h : (readSource tree)
   unfold Source.fn? at h
   exact List.find?_eq_none.mp h _ hf hn
 
+/-- The operations a call of the second case resolves to are the prelude's
+`array_filled`, which no declaration names, and the host function's. -/
+theorem secondCase_resolves {call : Tree} {row : String}
+    (h : resolveCall secondCaseParams secondCaseSource call = .operation row) :
+    row = "array_filled" ∨ row = "std::process::exit_status" := by
+  unfold resolveCall at h
+  split at h
+  · unfold secondCaseParams at h
+    dsimp only at h
+    split at h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+          exact .inl rfl
+        · cases h
+    · cases h
+      exact .inr rfl
+    · cases h
+  · cases h
+
+theorem secondCase_filled_undeclared : (secondCaseDeclared secondCaseSource "array_filled").isNone = true := by
+  decide +kernel
+
+theorem secondCase_exit_formed : ((secondCaseDeclared secondCaseSource "std::process::exit_status").all fun d =>
+    (d.sig "std::process::exit_status").formed) = true := by decide +kernel
+
 theorem secondCaseRows_read : RowsRead secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) := by
-  refine RowsRead.of_facts secondCaseRowFacts ?_ (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) ?_
+  refine RowsRead.of_facts secondCaseRowFacts ?_ (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) ?_ ?_
   · intro fn x hx
     have other : (x == "values") = false := beq_eq_false_iff_ne.mpr fun e => hx (e ▸ List.mem_singleton.mpr rfl)
     show (if (fn == "total" && x == "values") = true then [secondCaseWhole] else []) = []
@@ -254,5 +353,23 @@ theorem secondCaseRows_read : RowsRead secondCaseSource secondCaseParams (second
         rw [undeclared, Option.bind_none]
       rw [ite_eq_right h, none_] at hd'
       exact absurd hd' (by simp)
+  · intro call row d resolved hd
+    have hd' : secondCaseDeclared secondCaseSource row = some d := hd
+    rcases secondCase_resolves resolved with rfl | rfl
+    · have undeclared := secondCase_filled_undeclared
+      rw [hd'] at undeclared
+      cases undeclared
+    have formed := secondCase_exit_formed
+    rw [hd'] at formed
+    refine ⟨by decide +kernel, formed, fun targs ws r operands h => ?_⟩
+    cases hd'
+    obtain ⟨a, rfl, ha⟩ := typedAs_one (σ := secondCaseStateSetting) (t := MT.owned (.int 8 false)) operands
+    obtain ⟨z, rfl⟩ := mtTyped_int (bits := 8) (signed := false) ha
+    cases targs with
+    | nil =>
+      have e : (Except.ok (exitStatusValue z) : Except String Owned) = .ok r := h
+      cases e
+      exact exitStatus_typed z
+    | cons t ts => exact absurd h (table_exit (t :: ts) [.int 8 false z] r)
 
 end Kernel
