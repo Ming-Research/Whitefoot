@@ -417,6 +417,30 @@ def takesThenReads : Case :=
     [into "w" fun w => takeFrom w (goTo (1, 1)), readSlot 0 (1, 2), leave]
     (some ("zero", 0))
 
+/-- `f(w)` removes the first of four elements as `remove_at` does, the three
+above it moving down one slot, then reads the new first one. -/
+def removesFirst : Case :=
+  oneArg "Slots<u64>" (window 4 8) [ent .reads "w" [], ent .writes "w" [.part .filled], writesLen]
+    [node [1] [wr (partPath (par "w") .filled), wr (lenPath (par "w"))], node [2] [rd (elem "zero")], finished]
+    [into "w" fun w => .consume (slot w 0) fun _ => down w 1 (down w 2 (down w 3
+        (.write (lenOfWindow w) (.owned (u 3)) (goTo (1, 1))))), readSlot 0 (1, 2), leave]
+    (some ("zero", 0))
+where
+  down (w : Place) (k : Nat) (next : Row Pt) : Row Pt := .consume (slot w k) fun h => .write (slot w (k - 1)) h next
+
+/-- `f(w)` takes the first element of a ring whose head is at slot 6 of 8, under
+`take_front`'s row, then reads the new first one, in slot 7. `moved` leaves the
+head there and the length at 3. -/
+def takesFront (moved : Place → Row Pt → Row Pt) : Case :=
+  oneArg ring4.ty ring4.held [writesAll] [node [1] [wr (par "w")], node [2] [rd (elem "zero")], finished]
+    [into "w" fun w => .consume (slot w 6) fun _ => moved w (goTo (1, 1)), readSlot 7 (1, 2), leave]
+    (some ("zero", 0))
+
+/-- The window is written as a whole, or its two words alone. -/
+def takesFrontWhole : Case := takesFront fun w => .write w (.owned (window 3 8 7))
+def takesFrontByWords : Case := takesFront fun w next =>
+  .write (w.below [Layout.head]) (.owned (u 7)) (.write (lenOfWindow w) (.owned (u 3)) next)
+
 /-- `f(w)` appends, then reads `w[j]`, the element it appended, whose position is
 the length `f` began with. The row's `w` states the read: EFF-5 refuses a call
 whose row reads `w[j]` and writes `w[next]`, since `j` is not below the length. -/
@@ -531,6 +555,8 @@ stay among them. The build's own `place_back` is apart: it reads the whole
 window (`suppliedAppend`). -/
 def covering : List (String × Case) :=
   kept.filter (·.1 != "a supplied append") ++ [("a supplied append within its row", suppliedWithin)] ++ [("a removal, then a read", takesThenReads),
+    ("a removal of the first element, then a read", removesFirst),
+    ("the first element of a ring taken, then a read", takesFrontWhole),
     ("an append, then a read of the element", appendsThenReads slots4 4),
     ("the same on a ring", appendsThenReads ring4 2), ("an append in a loop", appendsInLoop),
     ("a removal, then an append", takesThenAppends), ("a payload of a new variant", replacesVariant),
@@ -557,6 +583,12 @@ value throughout, so the premise holds of these. `RunsViewedAt`, which only
 the length, and its row names those two alone [PRE-1]. #2094 narrows the reads. -/
 #eval expectEq "the build's own place_back" suppliedAppend.unmet
   [["RowCoveredFromStart", "NodesCoverAccesses", "SuppliedKeepsRow"]]
+
+/- `take_front`'s row writes the whole window. Code that writes the ring's `head`
+and `len` alone keeps to that row and meets every statement, but not
+`CrossingSlotsTouched`, by which a `head` changes with the whole window alone. -/
+#eval expectEq "a ring's head moved by a write of the word"
+  (takesFrontByWords.unmet.map (·.filter (· != "CoverPositionsKeptAt"))) [["CrossingSlotsTouched"]]
 
 /-! ### The places no caller passed -/
 
