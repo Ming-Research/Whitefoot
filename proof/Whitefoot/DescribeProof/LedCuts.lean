@@ -82,7 +82,7 @@ theorem evaluating_split (names : List String) (acts : List (Act σ)) :
     | false =>
       obtain ⟨rest, split, none_⟩ := ih
       have eq : evaluating names (init ++ [last]) = evaluating names init := by
-        simp [evaluating, List.dropWhile_cons, gives]
+        simp [evaluating, gives]
       refine ⟨rest ++ [last], by rw [eq, ← List.append_assoc, ← split], ?_⟩
       intro act mem n inside
       rcases List.mem_append.1 mem with earlier_ | one
@@ -102,5 +102,52 @@ theorem evaluating_done {names : List String} {done future : List (Act σ)}
     rfl
   unfold evaluating
   rw [List.reverse_append, List.dropWhile_append_of_pos none_]
+
+/-- Over acts of an expression, a known name retains its canonical
+node. An alias can be present even when there is no node of that name. -/
+theorem canon_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
+    (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
+    (named : ∀ act ∈ acts, naming act = true) {i : String} (known : Known st i) :
+    (st.applyAll acts).canon i = st.canon i ∧ Known (st.applyAll acts) i := by
+  induction acts generalizing st with
+  | nil => exact ⟨rfl, known⟩
+  | cons act acts ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨extends_, wf⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act well formed.1
+    have alias_ := act_names laws well formed.1 (named act List.mem_cons_self) known
+    have next : Known (st.perform act) i := by
+      unfold Known
+      rw [alias_]
+      exact known.imp_left (has_of_sub extends_.1.1)
+    obtain ⟨eq, last⟩ := ih wf formed.2 (fun a h => named a (List.mem_cons_of_mem _ h)) next
+    refine ⟨eq.trans ?_, last⟩
+    unfold State.canon
+    rw [alias_]
+
+/-- A through-write uses its version name as a stem for the versions
+of its alternatives. Its formation checks those suffixed names. -/
+theorem gives_fresh {st : State σ} {act : Act σ} (formed : act.formedIn st = true)
+    {i : String} (gives : act.gives i = true) (apart : ∀ r path w, act ≠ .through r path w i) :
+    st.fresh i = true := by
+  cases act <;> simp only [Act.gives, Bool.or_eq_true, beq_iff_eq] at gives
+  all_goals try contradiction
+  all_goals simp only [Act.formedIn, Bool.and_eq_true, and_assoc] at formed
+  all_goals first
+    | (rcases gives with rfl | rfl <;> first | exact formed.1 | exact formed.2.1)
+    | (obtain rfl := gives; first | exact formed | exact formed.1 | exact absurd rfl (apart _ _ _))
+
+/-- No later act can give a name already in use. -/
+theorem not_given (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
+    (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
+    (named : ∀ act ∈ acts, naming act = true) {i : String} (known : Known st i)
+    (apart : ∀ act ∈ acts, ∀ r path w, act ≠ .through r path w i) :
+    ∀ act ∈ acts, act.gives i = false := by
+  intro act mem
+  obtain ⟨pre, post, rfl⟩ := List.append_of_mem mem
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have first : act.formedIn (st.applyAll pre) = true := (Bool.and_eq_true.1 formed.2).1
+  have still := (canon_kept laws well formed.1 (fun a h => named a (List.mem_append_left _ h)) known).2
+  exact Bool.eq_false_iff.2 fun given_ => fresh_unknown (gives_fresh first given_
+    (apart act (List.mem_append_right _ List.mem_cons_self))) still
 
 end Kernel.LedAlike
