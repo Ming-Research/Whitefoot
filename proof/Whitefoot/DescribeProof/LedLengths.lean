@@ -24,8 +24,9 @@ theorem path_indices {st check : State σ} {v : SValuation} {path : SPath}
     ∃ idx, IndexAgrees check (frozenIndex st entry (evalAll σ v st) d) idx ∧
       ∀ i ∈ path.subscripts, idx i = offsetAt st v i := by
   refine ⟨fun i => if i ∈ path.subscripts then offsetAt st v i else matchIndex check (evalAll σ v st) i,
-    ?_, fun i mem => if_pos mem⟩
+    ?_, fun i mem => ite_eq_left mem⟩
   intro i t matches_ z value
+  dsimp only
   split
   · next mem =>
     obtain ⟨k, offset⟩ := offsets i mem
@@ -59,10 +60,10 @@ theorem known_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuatio
   have offsets := walk_indexed _ X el _ walkX
   obtain ⟨idx, index, same⟩ := path_indices (v := v) well a.entry d nodes (by
     cases start with
-    | plain .. => exact offsets
-    | run _ _ offset _ _ _ _ _ =>
+    | plain _ _ _ => exact offsets
+    | @run _ _ _ name _ _ _ _ _ _ _ offset _ _ _ _ _ =>
       intro i mem
-      change i ∈ _ :: front.subscripts at mem
+      change i ∈ name :: front.subscripts at mem
       rcases List.mem_cons.1 mem with rfl | rest
       · exact ⟨_, offset⟩
       · exact offsets i rest)
@@ -165,7 +166,7 @@ theorem slot_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuation
   have leads : pathTy σ ty (first ++ front) = some u := by
     have rest := Writes.walk_type walkX
     cases start with
-    | plain .. => exact rest
+    | plain _ _ _ => exact rest
     | run _ _ _ _ _ elTy _ _ => simp only [List.singleton_append, pathTy, elTy, Option.bind_some, rest]
   obtain ⟨n, len, _⟩ := laws.measure_present u "len" x typedX (laws.element_len u t element)
   obtain ⟨read, known⟩ := known_at_walk (m := "len") (n := n) laws well covers formal at_ typed value
