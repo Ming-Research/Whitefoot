@@ -138,17 +138,17 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
   have hGiven : ∀ (k : Nat) q acts (c : SymCall σ) owns, DeclaredInfo sp c.info →
       Declares sp (edge k q acts (some c) owns) :=
     fun _ _ _ _ _ h => declares_mk fun _ eq => by cases eq; exact h
-  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after holder, sp.declared dc.callee = some dc.decl →
-      Declares sp (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder declared
+  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after, sp.declared dc.callee = some dc.decl →
+      Declares sp (callEdgeWith est k q dc after) := by
+    intro est k q dc after declared
     simp only [callEdgeWith]
     split
     · rename_i given
       exact declares_mk fun _ eq => by cases eq; exact given_declared given declared
     · exact declares_nil
-  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after holder, sp.declared dc.callee = some dc.decl →
-      Declares sp (callEdge k q dc after holder) :=
-    fun k q dc after holder declared => hWith [] k q dc after holder declared
+  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after, sp.declared dc.callee = some dc.decl →
+      Declares sp (callEdge k q dc after) :=
+    hWith []
   have hBranches : ∀ acts c, Declares sp (branches acts c) :=
     fun _ _ => declares_append (hEdge _ _ _ _) (hEdge _ _ _ _)
   have hArms : ∀ acts after v m, Declares sp (armEdges acts after v m) := by
@@ -171,9 +171,9 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
     · refine declares_flat fun x _ => ?_
       obtain ⟨_, _⟩ := x
       exact hEdge _ _ _ _
-  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after holder, sp.declared dc.callee = some dc.decl →
-      Declares sp (returningCall k dc after holder) := by
-    intro k dc after holder declared
+  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after, sp.declared dc.callee = some dc.decl →
+      Declares sp (returningCall k dc after) := by
+    intro k dc after declared
     simp only [returningCall]
     split
     · split
@@ -182,7 +182,7 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
       · exact declares_nil
     · refine declares_flat fun x _ => ?_
       obtain ⟨_, _⟩ := x
-      exact hCall _ _ _ _ _ declared
+      exact hCall _ _ _ _ declared
   have hObject : ∀ q e name holder after, Declares sp (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
@@ -230,15 +230,15 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
       | exact hObject _ _ _ _ _
       | exact hStart _ _
       | exact hApart _ rfl
-      | exact hCall _ _ _ _ _ (declared_call (by assumption))
-      | exact hCall _ _ _ _ _ (declared_bind (by assumption))
-      | exact hReturningCall _ _ _ _ (declared_call (by assumption))
+      | exact hCall _ _ _ _ (declared_call (by assumption))
+      | exact hCall _ _ _ _ (declared_bind (by assumption))
+      | exact hReturningCall _ _ _ (declared_call (by assumption))
       | exact hGiven _ _ _ _ _ (update_declared (by assumption) (declared_call (by assumption)))
       | exact hGiven _ _ _ _ _ (start_declared (by assumption))
       | (refine declares_append ?_ ?_)
       | (refine declares_flat fun x _ => ?_
          obtain ⟨⟨_, _⟩, _⟩ := x
-         exact hWith _ _ _ _ _ _ (declared_call (by assumption)))
+         exact hWith _ _ _ _ _ (declared_call (by assumption)))
       | split
       | (dsimp only)
 

@@ -199,7 +199,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
     exact equations.parameter entered listed
   have agree := agreed decl declared (entry_formed h.reads code hf entered)
-  have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.callSig f.name).params := by
+  have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.sig f.name).params := by
     rw [ctx] at param
     exact List.mem_map.2 ⟨_, param, rfl⟩
   obtain ⟨p, hp, pname⟩ : ∃ p ∈ boundary.params, p.name = u.root := by
