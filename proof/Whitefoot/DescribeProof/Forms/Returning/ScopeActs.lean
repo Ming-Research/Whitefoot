@@ -609,7 +609,7 @@ theorem arm_acts {t : Tree} {v : String} {m : Option (Matched σ)} {pattern : Tr
     (h : ((steps, est), k) ∈ ((((armsOf t).mapM pattern).bind fun pats => (armsOf t).zipIdx.mapM fun (a, k) =>
       let blk := pos ++ [k]
       let fact : Act σ := .arm v pats k (A k)
-      match m, armBinders a with
+      match (generalizing := false) m, armBinders a with
       | none, _ :: _ => none
       | none, [] => some (fact :: after, [])
       | some m, _ => (bindPayloads m (N k) blk a after).map fun binds =>

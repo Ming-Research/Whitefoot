@@ -298,7 +298,8 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
         (z ∈ (boundIn s0 k (pt.pos ++ [k])).map (·.2) → Binds z steps) := by
     intro kind after v m off holds steps est k mem
     obtain ⟨plain, still, expr, count, words⟩ := aMatch kind
-    obtain ⟨lt, offs, all⟩ := arm_acts (z := z) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
+    obtain ⟨lt, offs, all⟩ := arm_acts (z := z) (pos := pt.pos) (v := v)
+      (pattern := armPattern) (A := fun k => nm s!"arm {k}")
       (N := fun k tag => nm s!"arm {k} {tag}") B.self (by rw [B.prod]; exact plain) (by rw [B.prod]; exact still)
       words off holds mem
     refine ⟨offs, fun _ => by rw [← count]; exact lt, fun inside => ?_⟩
@@ -383,9 +384,11 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     intro v
     simp only [failed]
     refine off_cons nofun ?_
-    split
-    · exact off_cons nofun (off_cons nofun (off_cons (off_machine reads hf real (by decide) _) (off_one nofun)))
-    · exact off_nil
+    cases failure with
+    | none => exact off_nil
+    | some pair =>
+      obtain ⟨ty, k⟩ := pair
+      exact off_cons nofun (off_cons nofun (off_cons (off_machine reads hf real (by decide) _) (off_one nofun)))
   have hListed : ∀ acts, listed = some acts → Off z acts ∧ (z ∈ own f pt.pos → Binds z acts) := by
     intro acts made
     simp only [listed] at made
