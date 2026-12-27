@@ -143,7 +143,35 @@ def leading : Source :=
 #guard (certifiedOf leading).any fun l => (l.state secondCaseParams leading).any fun st =>
   !st.facts.any (·.source == .invariant)
 
+-- [PRF-2] The two values are substituted in order. Only the lower-then-higher
+-- instance has a true guard and bounds both iterations by transitivity.
+private def orderedBound (args : String) : Source :=
+  fill [s!"use small({args});"] (guarded "i" ++ ["if words < 64_u64 {", "  let seen = a^[words];", "}"])
+    (clause := ["  requires forall small(k in 0_u64..count, j in 0_u64..count) when k < j: j < words;"])
+
+-- [PRF-2] Reassigning words cannot move the bound in the requirement.
+-- With count = 2 and incoming words = 2, iteration one writes the new
+-- element read by iteration zero.
+private def savedBound (x : String) : Source :=
+  let read := if x == "saved" then ["if saved < 64_u64 {", "  let seen = a^[saved];", "}"]
+              else ["let seen = a^[words];"]
+  fill ["use small(q);"] (guarded "i" ++ read)
+    (first := ["  let saved = words;", "  set words = 1_u64;"])
+    (clause := ["  requires count <= 2_u64;", "  requires forall small(k in 0_u64..count): k < words;"])
+
+-- [PAR-1, PAR-2] A shared choice is common to both iterations. A choice
+-- on the binder can take opposite arms even at the same branch point.
+private def splitAccess (test : String) : Source :=
+  fill [] [s!"if {test} {{", "  if i == 0_u64 {", "    set a^[0_u64] = i;", "  }",
+    "} else {", "  let seen = a^[0_u64];", "}"] (range := "2_u64")
+
 def expected : List (String × Source × List (String × Bool)) := [
+  ("ordered range arguments", orderedBound "p, q", [("holds", true)]),
+  ("inactive reversed range arguments", orderedBound "q, p", [("PAR-3: write a[i], read a[words]", false)]),
+  ("the requirement bounds the saved value", savedBound "saved", [("holds", true)]),
+  ("the requirement cannot bound the new value", savedBound "words", [("PAR-3: read a[words], write a[i]", false)]),
+  ("opposite arms on a shared input", splitAccess "words == 1_u64", [("holds", true)]),
+  ("opposite arms on separate binders", splitAccess "i < words", [("PAR-3: write a[0], read a[0]", false)]),
   ("a wrapping sum made only in iteration zero cannot separate two writes after the join",
     fill [] ["if i == 0_u64 {", "  let t = i +wrap 1_u64;", "  let u = t;", "}", "set a^[0_u64] = i;"]
       (range := "2_u64"), [("PAR-3: write a[0], write a[0]", false)]),
