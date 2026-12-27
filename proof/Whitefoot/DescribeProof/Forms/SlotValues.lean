@@ -45,14 +45,18 @@ theorem along (value : SlotValue st inputs x) (wf : WF st) (more : AddsWF st T)
 theorem acts (laws : StateLaws σ) {xs : List (Act σ)} (taken : ActsTaken σ st xs a b inputs out)
     (wf : WF st) (formed : st.actsFormed xs = true) (value : SlotValue st inputs x) :
     SlotValue (st.applyAll xs) out x := by
-  induction taken with
-  | nil => exact value
-  | cons st act xs a b c prior next _ _ ih =>
+  induction xs generalizing st a inputs with
+  | nil =>
+    cases taken
+    exact value
+  | cons act xs ih =>
+    obtain ⟨mid, held, one, rest⟩ := taken_split [act] (ys := xs) taken
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have more := perform_addsWF laws wf act formed.1
-    refine ih more.2 formed.2 (value.along wf more (keepsNames_act laws wf.wellFormed formed.1) ?_)
+    refine ih (st := st.perform act) rest more.2 formed.2
+      (value.along wf more (keepsNames_act laws wf.wellFormed formed.1) ?_)
     intro w hw
-    obtain ⟨v, hv, _, kept⟩ := fromAct_keeps hw
+    obtain ⟨v, hv, _, kept⟩ := fromAct_keeps (from_one one w hw)
     exact ⟨v, hv, kept⟩
 
 theorem measures (laws : StateLaws σ) (wf : WF st) (read : Measured st T)
@@ -119,15 +123,16 @@ theorem made (laws : StateLaws σ) (wf : WF st) {ty : σ.Ty} {xs : List (Act σ)
     (mem : Act.own x ty ∈ xs) : SlotValue (st.applyAll xs) out x := by
   obtain ⟨pre, post, rfl⟩ := List.append_of_mem mem
   obtain ⟨_, _, _, rest⟩ := taken_split pre taken
+  obtain ⟨_, _, one, after⟩ := taken_split [.own x ty] (ys := post) rest
   rw [actsFormed_append, Bool.and_eq_true] at formed
   obtain ⟨before, tail⟩ := formed
   have there := applyAll_wf laws wf before
   rw [State.actsFormed, Bool.and_eq_true] at tail
   rw [State.applyAll_append]
   change SlotValue (((st.applyAll pre).perform (.own x ty)).applyAll post) out x
-  cases rest with
-  | cons _ _ _ _ _ _ _ _ _ after =>
-    exact acts laws after (perform_wf laws there tail.1) tail.2 (own laws there tail.1)
+  refine acts laws after (perform_wf laws there tail.1) tail.2 ?_
+  intro w hw
+  exact own laws there tail.1 w (from_one one w hw)
 
 end SlotValue
 
