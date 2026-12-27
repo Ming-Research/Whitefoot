@@ -85,7 +85,7 @@ theorem at_origin {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     (given : held w) (cover : CoversUnder (R.setting src) T a w) :
     AtFormals T w (P a.store) := by
   cases origin with
-  | point S inputs state stands => exact point S inputs state stands w given cover
+  | point _ _ state stands => exact point _ _ state stands w given cover
   | called q before after info S inputs args a1 targs own r into state stands taken _ _ refs =>
     obtain ⟨edge, formed, call⟩ := call_transfer know accepts into state
     obtain ⟨⟨u, hu, cov, keeps⟩, _⟩ := given
