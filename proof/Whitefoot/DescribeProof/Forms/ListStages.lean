@@ -118,18 +118,15 @@ theorem to_slots {c : SrcCode σ} {row : Row SourcePt}
     omega
   unfold hiddenSlots
   dsimp only
-  have first : (match row with
-      | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
-      | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
-      | _ => []) = [] := by
-    cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
-  rw [first, no, found, Option.bind_some, stands]
+  rw [no, found, Option.bind_some, stands]
   simp only [Option.map_some, ret, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, exprs, listed_length,
-    List.nil_append]
+    List.append_nil]
   unfold slotsAgree
   refine List.all_eq_true.2 fun z mem => ?_
+  rcases List.mem_append.1 mem with result | mem
+  · exfalso
+    apply List.ne_nil_of_mem result
+    cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
   obtain ⟨⟨x, j⟩, there, rfl⟩ := List.mem_map.1 mem
   have at_ : ((listedValues prm src pt.pos (scopeAt fn pt.pos) es).take (count es.length pt.phase))[j]? =
       some x := List.mem_zipIdx_iff_getElem?.1 there
@@ -264,6 +261,6 @@ theorem after {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {pri
   obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) at_
   refine to_slots here.fn_ here.stands ret exprs (by change 17 ≤ ph; omega) ?_ values
   rw [here.own]
-  exact next_begins reads here.mem here.fn_ here.named here.caller here.stands at_ late f.act
+  exact next_begins (pt := { f.point with phase := ph }) reads here.mem here.fn_ here.named here.caller here.stands at_ late f.act
 
 end Kernel.FormsProof.ListStage
