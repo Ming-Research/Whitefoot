@@ -1499,6 +1499,9 @@ import Whitefoot.DescribeProof.Forms.CounterTest
 import Whitefoot.DescribeProof.Forms.Resumed
 import Whitefoot.DescribeProof.Forms.Slots
 import Whitefoot.DescribeProof.Forms.SlotValues
+import Whitefoot.DescribeProof.Forms.ResultOrigin
+import Whitefoot.DescribeProof.Forms.SetOrigin
+import Whitefoot.DescribeProof.Forms.SlotReads
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.Forms.Stores
 import Whitefoot.DescribeProof.Forms.Unreferred

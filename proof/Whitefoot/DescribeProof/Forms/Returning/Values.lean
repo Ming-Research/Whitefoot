@@ -1,4 +1,4 @@
-import Whitefoot.CoverCheck
+import Whitefoot.DescribeProof.Forms.SlotReads
 import Whitefoot.DescribeProof.ClauseReads.InPlace
 import Whitefoot.DescribeProof.Forms.Returning.Ends
 import Whitefoot.DescribeProof.Forms.Returning.Releasing
@@ -254,51 +254,11 @@ theorem slot_listed {σ : StateSetting} {prm : RowParams} {source : Source} {c :
   rw [name, pos]
   simp
 
-/-- The first read or consumption of a call's result identifies its whole
-value by the name assigned on the first row. -/
-theorem result_slot_listed {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ}
-    {row : Row SourcePt} {pt : SourcePt} {act : ActId} {copy : Bool} {k : Held → Row SourcePt}
-    (take : row = takeOne (Place.binding act (hiddenName "result" pt.pos)) (some copy) k) :
-    (hiddenName "result" pt.pos, s!"{pt.pos}.0 result", none) ∈ hiddenSlots prm source c row pt act := by
-  unfold hiddenSlots
-  dsimp only
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  cases copy <;> simp [take, takeOne]
-
 section Back
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
   {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {st0 : State (R.setting src)}
   {inputs : SValuation → Prop}
-
-/-- Every occupied slot has the content its symbolic name records, under every
-valuation of the run. A slot can hold the whole value or one part of it. -/
-theorem Here.slot_content (h : Here R src m prior s f strand fn s0 st0 inputs)
-    {slot x : String} {part : Option (Nat × Nat)}
-    (mem : (slot, x, part) ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
-    {value : Held} (got : (R.reading src m prior s f).store.get? (Place.binding f.readAct slot) = some value)
-    (v : SValuation) (hold : inputs v) (covers : CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
-    slotContent (evalAll (R.setting src) v st0) (st0.canon x) part = some value := by
-  have agree := h.slots st0 h.state v hold covers
-  unfold slotsAgree at agree
-  have one := List.all_eq_true.1 agree _ mem
-  dsimp only at one
-  rw [got] at one
-  exact (sameHeld_eq one).symm
-
-/-- For a whole value, the type of the recorded content suffices to type
-the slot. One valuation admitted at this point witnesses the comparison. -/
-theorem Here.slot_typed (h : Here R src m prior s f strand fn s0 st0 inputs)
-    {slot x : String}
-    (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
-    (typed : ∀ v, inputs v → CoversUnder (R.setting src) st0 (R.reading src m prior s f) v → ValueTyped st0 v x)
-    {ty : (R.setting src).Ty} (type : st0.tyOf (st0.canon x) = some ty)
-    {value : Held} (got : (R.reading src m prior s f).store.get? (Place.binding f.readAct slot) = some value) :
-    typedHeld (R.setting src) value ty = true := by
-  obtain ⟨v, hold, covers⟩ := h.admits
-  exact typed v hold covers value ty (h.slot_content mem got v hold covers) type
 
 /-- **The row that gives back the values a return kept ends the activation as
 the symbolic code does.**
