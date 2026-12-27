@@ -3233,11 +3233,12 @@ whether a host call passes its event's arguments (`hostPassed`) under the
 same judgment, an update's first its target's value, and names the places its
 row lets the host write, each of which holds a value of its type
 (`hostWritesMatch`) [HOST-2]. A host call that ends
-the execution writes nothing. A self-tail transfer passes its call event's
-arguments, judged in the state before that event, and each reference
-parameter's entry target is the reference it takes [FN-10]. Any other control passes nothing; that a step's
-control is the one its node's last event gives, a call's included, is
-`controlMatches`'s. An update saves
+the execution writes nothing. A self-tail transfer checks argument shapes
+and references in the state before the call event, and each reference
+parameter's entry target is the reference it takes [FN-10]. `tailValuesMatch`
+checks owned values against literals and the row's reads. Any other control
+passes nothing. `controlMatches` checks that the node's last event gives the
+step's control, a call's included. An update saves
 exactly the place selected at the call (`updateMatches`), and its callee takes
 the target's value as its first, value parameter [OP-12].
 Different variants can share a field number, so check each newly selected
@@ -3592,6 +3593,31 @@ def leafValues (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat →
   | n, l :: ls =>
     leafValue kw c st before accs n l :: leafValues kw c st before accs (n + (leafAccesses kw c st l).length) ls
 
+/-- Each owned parameter takes its own operand's value [FN-10]. Count the
+accesses of reference arguments too, in the order of `evAccesses`. The
+references and the entry targets after the parameters are checked by
+`callArgsMatch`. -/
+def tailOperandsMatch (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store)
+    (accs : List Access) : Nat → List (Arg Ty) → List (String × Held) → Bool
+  | _, [], _ => true
+  | _, _ :: _, [] => false
+  | n, .own l :: args, (_, h) :: rest =>
+    leafValue kw c st before accs n l == some h &&
+      tailOperandsMatch kw c st before accs (n + (leafAccesses kw c st l).length) args rest
+  | n, .ref p :: args, _ :: rest =>
+    tailOperandsMatch kw c st before accs (n + (resolveAccesses kw c st p).length) args rest
+
+/-- Start at the first access of the self-tail call. A move has already
+emptied its source by the end of the row, so `leafValue` reads the snapshot
+just before the access that supplied the argument. -/
+def tailValuesMatch {P : Type} (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store)
+    (accs : List Access) (st0 : AState Ty) (evs : List (Ev Ty)) : Control P → Bool
+  | .tail _ bindings _ =>
+    (tailCallArgs c st0 evs).any fun (st, args) =>
+      let pre := evs.takeWhile fun e => !e.isTailCall
+      tailOperandsMatch kw c st before accs (nodeAccesses kw c st0 pre).length args bindings
+  | _ => true
+
 /-- Whether `w` is the value source `s` gives from its operands' values
 `vs` [SET-1, EXEC-1]: an operand's own value; an aggregate of the operands'
 values, with the source's tag and heap flag; or, for an operation chapter 7
@@ -3730,9 +3756,10 @@ the references it writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
 (`boundRefsHeld`) with the key sets its holder records (`boundSelectorsCovered`),
 the values it leaves, passes and returns
-are of their types' shapes (`callArgsMatch`, `fitsAfter`, `pendingFit`, `retFits`), judged
-against the state after the node's events, and each access that writes leaves the value its event
-gives it (`writesMatchSources`). The state a statement has open is no part of it: whether it fits its
+are of their types' shapes (`callArgsMatch`, `fitsAfter`, `pendingFit`, `retFits`),
+each self-tail transfer passes the owned values its operands give (`tailValuesMatch`), and
+each access that writes leaves the value its event gives it (`writesMatchSources`).
+The state a statement has open is no part of it: whether it fits its
 type is a fact of the machines passed (`ContentsFit.openFit`). -/
 def stepLeaves {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (st : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
@@ -3745,6 +3772,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) 
     boundSelectorsCovered c.tc val st store act (capturesThrough c val act before st0 node.evs).input
       captures &&
     callArgsMatch c prog val store act st0 node.evs evs ctl &&
+    tailValuesMatch (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl &&
     fitsAfter c store act st0 node.evs ctl.pendingDest &&
     retFits c ctl &&
     pendingFit c store st0 node.evs ctl.pendingDest &&

@@ -154,8 +154,8 @@ def updateAfterTails : Lowered :=
 
 /-- The clauses of the relation the first step at `pt` fails. The step's
 control is judged by `controlMatches`, whose releases `releasesMatch`
-compares, and what it passes by `callArgsMatch`, one of the clauses of
-`stepLeaves`. -/
+compares. `stepLeaves` checks argument shapes and references with
+`callArgsMatch` and owned operand values with `tailValuesMatch`. -/
 def refusedBy (L : Lowered) (pt : Pt) : Option (List String) := do
   let (m, f, .ok store es ctl) ← stepAt L pt | none
   let (st, _) ← rootFrame m
@@ -173,6 +173,7 @@ def refusedBy (L : Lowered) (pt : Pt) : Option (List String) := do
     ("controlMatches", controlMatches c pt.1 L.prog { node := some } Sym.own a node.evs store f.act ctl),
     ("releasesMatch", releases),
     ("callArgsMatch", callArgsMatch c L.prog Sym.own store f.act a node.evs es ctl),
+    ("tailValuesMatch", tailValuesMatch (keyWidths Sym.own) c before (RowEvent.accesses es) a node.evs ctl),
     ("stepLeaves", stepLeaves c L.prog Sym.own m.store f.act before a node store es ctl),
     ("rowSources", rowSources c L.prog Sym.own m.store roots f.act before ⟨a, 0, 0, []⟩ node.evs)]
   return clauses.filterMap fun (name, ok) => if ok then none else some name
@@ -208,7 +209,26 @@ def releasing (g : List (Place × (Owned → List ObjId)) → List (Place × (Ow
   ([changed (tailBinds fun x v => if x == "more" then .owned (u 5) else v),
     changed (tailBinds fun x v => if x == "more" then v else .ref (first "outer")),
     changed (tailBinds fun x v => if x == entryName "r" then .ref (first "outer") else v)].map (refusedBy · (1, 3)))
-  (List.replicate 3 (some ["callArgsMatch", "stepLeaves"]))
+  [some ["callArgsMatch", "tailValuesMatch", "stepLeaves"],
+   some ["callArgsMatch", "stepLeaves"], some ["callArgsMatch", "stepLeaves"]]
+
+#eval expectEq "the other truth value fits the parameter but differs from the literal"
+  (refusedBy (changed (tailBinds fun x v => if x == "more" then .owned (bool true) else v)) (1, 3))
+  (some ["tailValuesMatch", "stepLeaves"])
+
+/-- The call comes after a read of the old `z` (0). It passes a reference,
+then a pair, then the first field of that pair (2) through `r` as the new
+`z`. All three arguments have accesses before the read that supplies 2. -/
+private def readBeforeTail : Lowered :=
+  { captureArgs with prog := captureArgs.prog.modify 1 fun b =>
+      { b with nodes := b.nodes.modify 2 fun n => { n with evs := .read (B "z") :: n.evs } } }
+
+#eval expectEq "a copy after earlier events and a reference argument"
+  (refusedBy readBeforeTail (1, 2)) (some [])
+#eval expectEq "the earlier read cannot supply the copied argument"
+  (refusedBy { readBeforeTail with patch := [((1, 2), patchRow (fun _ v => v)
+    (tailBinds fun x v => if x == "z" then .owned (u 0) else v))] } (1, 2))
+  (some ["tailValuesMatch", "stepLeaves"])
 
 #eval expectEq "a release left out, one too many, and the two in the other order"
   ([releasing (·.drop 1), releasing (· ++ [(first "more", fun _ => [])]), releasing List.reverse].map
@@ -223,14 +243,13 @@ def releasing (g : List (Place × (Owned → List ObjId)) → List (Place × (Ow
       | c => c].map (refusedBy · (1, 3)))
   (List.replicate 2 (some ["controlMatches"]))
 
--- A node without a self-tail call has no transfer, and no arguments one
--- could pass, which both clauses that read them find.
+-- A node without a self-tail call has no transfer and no arguments to pass.
 #eval expectEq "a transfer at another node"
   (refusedBy { nestedScopes with patch := [((1, 5), patchRow (fun _ v => v) fun
       | .scopeExit _ rel _ => .tail (1, 0)
           (("more", .owned (bool false)) :: ["r", entryName "r"].map fun x => (x, .ref (Place.binding ([], 0) "y"))) rel
       | c => c)] } (1, 5))
-  (some ["controlMatches", "callArgsMatch", "stepLeaves"])
+  (some ["controlMatches", "callArgsMatch", "tailValuesMatch", "stepLeaves"])
 
 /-! ## Programs whose form is refused -/
 
