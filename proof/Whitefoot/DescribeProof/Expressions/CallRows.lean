@@ -1,0 +1,191 @@
+import Whitefoot.DescribeProof.Expressions.Arguments
+import Whitefoot.DescribeProof.Expressions.OwnNames
+import Whitefoot.DescribeProof.Expressions.OperandTrees
+import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.DescribeProof.Transfers
+
+/-!
+# A row that evaluates a call's arguments first (part L8, #2154)
+
+The row of a call or a start begins with its arguments, and what is after them
+is a function of their values. Nothing is taken from the store before the first
+argument, so the row and the arrival of its acts walk the same store. Either
+each argument has a value, and the acts before the call are taken to an arrival
+with the row's store (`arguments_done`), or an argument stops the row, for a
+reason of an operation's only where an act of that argument is an undefined site
+of the edge.
+
+`arguments_given` is of a row that ends right after its arguments, as that of a
+call into a body or of a start does: the values it passes are what the names of
+the call stand for.
+-/
+
+namespace Kernel.DescribeProof.Arguments
+
+open StateProof
+
+/-! ## The arguments are typed atoms -/
+
+section Typed
+
+open RootTypes
+
+variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
+  {bound : List (String × Owned)} {fn : SourceFn} {q : SPos}
+
+/-- Each argument that a call the reading types writes is an atom, and the
+reading types it. -/
+theorem call_typed (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) {pt : SourcePt} {tree : Tree}
+    {rd : ActReads σ} {fuel : Nat} {written : Tree → Tree}
+    (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) {e : Tree} {ck : List Tree}
+    (kids : e.kids = [.node "call" ck]) (mem : (q, written e) ∈ typedExprs fn) :
+    ∀ n ∈ (callArgs ck).map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn := by
+  obtain ⟨m, atoms, back, _, _⟩ := reading_written reads hf listed
+  rw [back] at mem
+  have is : e.prod = "expr" := (written_prod atoms e).symm.trans (typed_prod _ mem)
+  obtain ⟨ks, rfl⟩ := node_of is (by decide)
+  have kids : ks = [.node "call" ck] := kids
+  subst kids
+  have node : m.written (.node "expr" [.node "call" ck]) = .node "expr" [.node "call" (ck.map m.written)] := by
+    rw [written_node (by decide) (by decide), List.map_cons, List.map_nil, written_node (by decide) (by decide)]
+  rw [node] at mem
+  intro n hn
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
+  obtain ⟨atom, typed⟩ := operands_typed reads hf mem (m.written x.2) (by
+    show m.written x.2 ∈ (callArgs (ck.map m.written)).map (·.2)
+    rw [args_back atoms, List.map_map]
+    exact List.mem_map.2 ⟨x, hx, rfl⟩)
+  refine ⟨(written_prod atoms x.2).symm.trans atom, ?_⟩
+  rw [back, written_expr]
+  exact typed
+
+end Typed
+
+/-! ## The arguments of a row -/
+
+section Row
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
+  {permits : HostPermits} {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+  {prior : List (Machine SourcePt)} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
+  {written : Tree → Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
+  {h : DescribePremises w permits src env start received} {free : RaceFreeRuns (R.started src start received) env}
+  {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
+  {ready : Ready m s f} {found : m.strand? s = some strand} {plain : strand.reach.redirect = []}
+  {writes : WritesTake R src env start m prior}
+
+/-- What is after the arguments of a row, from the arrival `b` their acts are
+taken to: the row has `b`'s store there, the records `own` and the values
+`args`, and the names of the arguments stand for these. -/
+structure Done (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (strand : Strand SourcePt) (st0 : State (R.setting src))
+    (inputs : SValuation → Prop) (rd : ActReads (R.setting src)) (fuel : Nat) (as : List (String × Tree))
+    (ps : List (Part (R.setting src))) (b : ArrivalAt (R.setting src)) (out : SValuation → Prop)
+    (own : List RowEvent) (args : List (String × Held)) : Prop where
+  along : FormsProof.Along R src m prior s f st0 inputs (ps.flatMap (·.2.1)) b out
+  walk : Walks (Q := SourcePt) strand.reach m.store
+    (withArgs (R.params src) (R.source src) f.readAct rd.names fuel as) (.gives b.store own args)
+  valid : ValidAs m s f.readAct own (st0.applyAll (ps.flatMap (·.2.1))) b
+  entry : b.entry = (R.reading src m prior s f).entry
+  took : b.took = (R.reading src m prior s f).took
+  place : b.place = (R.reading src m prior s f).place
+  stands : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) b v →
+    ∃ hs, args = (as.map (·.1)).zip hs ∧
+      OperandsStand rd (st0.applyAll (ps.flatMap (·.2.1))) v (as.map (·.2)) (ps.map (·.2.2.1)) hs
+
+/-- A row that begins with a call's arguments does what is after them, or stops
+at one: for a reason of an operation's only where the edge has an undefined
+site there. -/
+theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
+    (is : K = rowWalking h free reach ready found plain writes True)
+    (given : OperandPremises env start received m prior s f K fn rd q written)
+    (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {as : List (String × Tree)}
+    {ps : List (Part (R.setting src))} (made : PartsOf rd fuel' (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
+    (typed : ∀ n ∈ as.map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (along : FormsProof.Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs)
+    (edge : FormsProof.OnEdge R src f st0 (ps.flatMap (·.2.1))) {fin : List (String × Held) → Row SourcePt}
+    (row : Code.rowAt (R.code src) f.point f.act =
+      withArgs (R.params src) (R.source src) f.readAct rd.names fuel as fin)
+    {Post : Store → List RowEvent → Control SourcePt → Prop}
+    (rest : ∀ b out own args, Done R src m prior s f strand st0 inputs rd fuel as ps b out own args →
+      FormsProof.Does strand.reach Post (R.SiteReached src) (fin args) b.store own) :
+    FormsProof.Does strand.reach Post (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  subst is
+  have acts : (ps.map fun p => (p.2.1, p.2.2.1)).flatMap (·.1) = ps.flatMap (·.2.1) := by
+    rw [List.flatMap_map]
+  have rootless : Formed.Rootless (ps.flatMap (·.2.1)) := by
+    rw [← acts]
+    exact made.rootless
+  have edge' := edge
+  obtain ⟨after, transfer⟩ := edge
+  have on : EdgeOf R src m prior s f (ps.flatMap (·.2.1) ++ []) st0 (R.reading src m prior s f) inputs :=
+    ⟨⟨st0, [], after, inputs, by simpa using transfer, along.state, rfl, along.stands, .nil _ _ _⟩,
+      fun _ _ _ _ => .inl rfl⟩
+  obtain ⟨tree, n, listed⟩ := given.reads
+  have placed : NamesPlaced rd.names f.readAct st0 (R.reading src m prior s f) inputs := fun _ _ _ x r scope =>
+    FormsProof.reading_place (on.on.named h.accepts h.reads h.laws given.fn_ listed scope).2.1
+  have valid : ValidAs m s f.readAct [] st0 (R.reading src m prior s f) :=
+    (FormsProof.Stood.start (R := R) (src := src) (m := m) (s := s) (f := f) (st0 := st0) (strand := strand)
+      (prior := prior) h.validity).valid
+  have stands : RowAt R src m s f strand True
+      (withArgs (R.params src) (R.source src) f.readAct rd.names fuel as fin) [] st0 (R.reading src m prior s f) := by
+    refine ⟨⟨m.store, ?_, FormsProof.keepsComplete_refl _, fun _ => rfl⟩, valid.validWith⟩
+    rw [row]
+    exact .entry
+  have walked := arguments_evaluated given atoms (fuel := fuel) (later := []) (k := fin) made typed on placed stands
+  rw [row]
+  cases walked with
+  | stops why walk undefined =>
+    have walk : Walks strand.reach m.store
+      (withArgs (R.params src) (R.source src) f.readAct rd.names fuel as) (.stops why) := walk
+    refine FormsProof.does_walk walk (fun _ _ _ eq => by cases eq) fun why' eq owner => ?_
+    exact (FormsProof.walked along rootless edge' (fun ne => absurd rfl ne) undefined).2 why' eq owner
+  | gives own x y b out walk taken left value _ _ =>
+    have walk : Walks strand.reach m.store
+      (withArgs (R.params src) (R.source src) f.readAct rd.names fuel as) (.gives b.store own x) := walk
+    have left : ValidOn m s f.readAct [] own st0 (R.reading src m prior s f) (st0.applyAll (ps.flatMap (·.2.1))) b :=
+      left
+    obtain ⟨_, _, some_⟩ := transfer_covers given.covered R src h.accepts h.reads h.laws h.sound transfer along.state
+      (FormsProof.standing_run along.stands) taken
+    obtain ⟨_, entry, took, _⟩ := FormsProof.acts_back taken some_
+    have place := FormsProof.places_stay taken rootless some_
+    refine FormsProof.does_walk walk (fun t' events x' eq => ?_) fun _ eq => by cases eq
+    cases eq
+    exact rest b out own x ⟨along.step taken fun _ => place, walk, left.2 valid, entry, took, place, value⟩
+
+/-! ## A row that ends right after its arguments -/
+
+theorem zip_name {α β γ : Type} (g : α → β) {xs : List α} {hs : List γ} {x : α} {y : γ} (mem : (x, y) ∈ xs.zip hs) :
+    (g x, y) ∈ (xs.map g).zip hs := by
+  rw [List.zip_map_left]
+  exact List.mem_map.2 ⟨(x, y), mem, rfl⟩
+
+/-- Where each value is of the kind its parameter asks, the values the row has
+for the arguments are those the call's names stand for in the frame it returns
+to. -/
+theorem Done.passes (laws : StateLaws (R.setting src)) {info : CallInfo (R.setting src)} {fuel : Nat}
+    {as : List (String × Tree)} {ps : List (Part (R.setting src))} {b : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} {own : List RowEvent} {args : List (String × Held)}
+    (done : Done R src m prior s f strand st0 inputs rd fuel as ps b out own args)
+    {value : String → Tree → Option (List (Act (R.setting src)) × String)} {nm : String → String}
+    (made : Made value nm info.ctx.params as ps)
+    (values : info.values = ps.filterMap fun p => if p.2.2.2 then none else some (p.1, p.2.2.1))
+    (refs : info.refs = ps.filterMap fun p => if p.2.2.2 then some (p.1, p.2.2.1) else none)
+    (formed : info.argumentsFormed (st0.applyAll (ps.flatMap (·.2.1))) = true) {borrowed : List String}
+    (flags : ∀ p ∈ ps, p.2.2.2 = borrowed.contains p.1)
+    (kinds : ∀ b ∈ args, b.2.targets.isSome = borrowed.contains b.1) :
+    ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) b v →
+      ∃ params, ReturnArgs (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) info v params ∧
+        ∀ e ∈ params, (e.name, e.held) ∈ args := by
+  intro v holds covers
+  obtain ⟨hs, rfl, stands⟩ := done.stands v holds covers
+  obtain ⟨len, each⟩ := stands_each stands
+  rw [← made.names] at kinds ⊢
+  refine return_args laws values refs formed (by rw [len, List.length_map]) (fun p h mem => ?_) fun p h mem => ?_
+  · exact each p.2.2.1 h (zip_name (fun p : Part (R.setting src) => p.2.2.1) mem)
+  · rw [flags p (List.of_mem_zip mem).1]
+    exact kinds (p.1, h) (zip_name (fun p : Part (R.setting src) => p.1) mem)
+
+end Row
+
+end Kernel.DescribeProof.Arguments
