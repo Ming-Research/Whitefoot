@@ -171,6 +171,21 @@ def ofElement (hi : Nat) : String :=
     | .slice .. => true
     | _ => false
 
+-- Both inequalities follow from the construction. Only the second
+-- clause changes its root, which [REL-3, REL-5] check for each clause.
+private def secondRoot (external : Bool) : Judged :=
+  let rhs : Term := if external then .name "a" else .field (.name "q") "left"
+  { what := if external then "second clause reads a parameter" else "two distinct binders"
+    text := fnProgram "make(a: u64) -> r: u64 pure" []
+      ["let p = Pair(left: a, right: a);", "return a;"] pairOnly
+    invariants := [
+      (.named ["Pair"], "p", .rel (.cmp .le (.field (.name "p") "left") (.field (.name "p") "right"))),
+      (.named ["Pair"], "q", .rel (.cmp .le (.field (.name "q") "right") rhs))]
+    refused := { typeInvariant := if external then 1 else 0 } }
+
+#eval FirstCaseCorners.expectNone "each carried relation has its own scope"
+  ([false, true].flatMap fun external => (secondRoot external).problems)
+
 def functions : List Judged :=
   withAndWithout "a division by a divisor that may be zero" "half(a: u64, b: u64) -> r: u64 pure"
     ["requires b >= 1_u64"] ["return a / b;"] { row := 1 } ++
