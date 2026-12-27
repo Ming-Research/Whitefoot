@@ -481,8 +481,7 @@ theorem edgesReachArrivals
       rfl
     have edge := stepsMade.goes describedMade s g left.2.1 nocall n1 st1 f
       ((stepBy_started (R.started src entryStart received) env made s).symm.trans step) none1 found1 goesOn act1
-      strand store
-      events ctl running row
+      strand store events ctl running row
     have begun : ∀ u, (R.symbolic src).opens g.point = [u] →
         ∃ o, st1.holding = [o] ∧ referredPlace m.store f.readAct u.2 = some ⟨.state o, []⟩ := by
       intro u one
@@ -526,20 +525,17 @@ theorem edgesReachArrivals
     | tail => cases goes
     | endExecution => cases goes
     | call =>
-      exact absurd
-        (calling R w permits src env entryStart received h free made reachMade s g strand store events _ left.2.1 running
-          row True.intro) nocall
+      exact absurd (calling R w permits src env entryStart received h free made reachMade s g strand store events _
+        left.2.1 running row True.intro) nocall
     | joinOne =>
-      exact absurd
-        (calling R w permits src env entryStart received h free made reachMade s g strand store events _ left.2.1
-          running row True.intro) nocall
+      exact absurd (calling R w permits src env entryStart received h free made reachMade s g strand store events _
+        left.2.1 running row True.intro) nocall
     | host _ _ waits =>
       cases waits with
       | false => exact absurd rfl once
       | true =>
-        exact absurd
-          (calling R w permits src env entryStart received h free made reachMade s g strand store events _ left.2.1
-            running row rfl) nocall
+        exact absurd (calling R w permits src env entryStart received h free made reachMade s g strand store events _
+          left.2.1 running row rfl) nocall
     | overlap =>
       obtain ⟨liveMade, y, foundY, _, owes, runs, callers, frames⟩ := left.2.1
       obtain rfl := Option.some.inj (running.symm.trans foundY)
@@ -570,9 +566,8 @@ theorem edgesReachArrivals
       obtain ⟨stored, st1, callers, found1, going1, pend1, mode1, frames1⟩ :=
         Began.begins_after left.2.1 running row step
       obtain ⟨z, rest, stz, seen, rfl, subZ, _, foundZ, _, pendZ, modeZ, framesZ, _, stepZ, storeZ, same, st2, found2,
-        holds2, mode2, pend2, frames2⟩ := guard_entered (R := w.realized src env entryStart
-            received) good found1 going1 pend1 mode1 frames1
-          ex sub1 ready quiet
+        holds2, mode2, pend2, frames2⟩ := guard_entered (R := w.realized src env entryStart received) good
+          found1 going1 pend1 mode1 frames1 ex sub1 ready quiet
       obtain rfl : stm = st2 := Option.some.inj (foundM.symm.trans found2)
       have frame : f = { g with point := next } := (List.cons.inj (framesM.symm.trans frames2)).1
       have goesOn : stm.goesOn = some f := by
@@ -600,8 +595,7 @@ theorem edgesReachArrivals
               omega)
           obtain ⟨⟨st', found', going', pend', which⟩, _⟩ :=
             Began.begin_since (R := w.realized src env entryStart received) good found1 going1 pend1 mode1 frames1
-                between x
-              (execution_suffix (m :: z :: rest) x between ex subX)
+              between x (execution_suffix (m :: z :: rest) x between ex subX)
               (List.suffix_of_suffix_length_le sub1 subX (by simp only [List.length_cons]; omega))
               (RootsLive.runs_before ex live subX)
               fun n rest' sub size k eq => quiet n rest' (sub.trans ((List.suffix_cons _ _).trans before)) size k eq
