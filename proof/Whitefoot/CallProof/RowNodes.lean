@@ -334,7 +334,7 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
       | returned q mem vs ret adm =>
         cases ret
         exact .inl ⟨⟨_, (kept R.run t le y hy).dests fr hh q mem j s₀ st₀ g after begins, ov_covers_refl _⟩,
-          t, s₁, y, fr, _, _, _, run, rfl, ran.row, .inl ⟨_, rfl⟩, .inr ⟨rfl, since⟩⟩
+          t, s₁, y, fr, _, _, _, run, rfl, mine, ran.row, .inl ⟨_, rfl⟩, .inr ⟨rfl, since⟩⟩
       | discarded vs ret => exact (passed.not_own rfl .self).elim
       | created kind walk v dest next is =>
         subst is

@@ -167,7 +167,7 @@ variable {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {ms : Nat �
 that ends it, all its own accesses: it returned, or handed over to another
 activation. -/
 def Leaves (c : C) (env : Env) (ms : Nat → Machine P) (t n : Nat) (A : ActId) : Prop :=
-  ∃ q s st f store evs ctl, RunningFrame c env (ms q) s st f ∧ f.act = A ∧
+  ∃ q s st f store evs ctl, RunningFrame c env (ms q) s st f ∧ f.act = A ∧ stepBy c env (ms q) s = some (ms (q + 1)) ∧
     execRow st.reach (Code.rowAt c f.point f.act) (ms q).store [] = .ok store evs ctl ∧
     ((∃ vs, ctl = .ret vs) ∨ ∃ entry args rel, ctl = .tail entry args rel) ∧
     (q < t ∨ q = t ∧ (RowEvent.accesses evs).length ≤ n)
@@ -175,8 +175,8 @@ def Leaves (c : C) (env : Env) (ms : Nat → Machine P) (t n : Nat) (A : ActId) 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem Leaves.later {t' n' t n : Nat} {A : ActId} (h : Leaves c env ms t' n' A) (le : Precedes t' n' t n) :
     Leaves c env ms t n A := by
-  obtain ⟨q, s, st, f, store, evs, ctl, run, is, ran, ends, at_⟩ := h
-  refine ⟨q, s, st, f, store, evs, ctl, run, is, ran, ends, ?_⟩
+  obtain ⟨q, s, st, f, store, evs, ctl, run, is, step, ran, ends, at_⟩ := h
+  refine ⟨q, s, st, f, store, evs, ctl, run, is, step, ran, ends, ?_⟩
   unfold Precedes at le
   omega
 

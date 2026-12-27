@@ -595,6 +595,18 @@ theorem accesses_row (evs : List RowEvent) : (evs.map RowEvent.toEvKind).filterM
   funext ev
   cases ev <;> rfl
 
+/-- The accesses of the events a step appends are those of the step. -/
+theorem step_accesses {es : List Event} (tr : n.trace.toList = m.trace.toList ++ es) :
+    accessesOf es = (stepAccesses m n).map Prod.snd := by
+  have step : stepEvents m n = es := by
+    unfold stepEvents
+    rw [tr, List.drop_left' (by simp)]
+  unfold accessesOf stepAccesses
+  rw [step, List.map_filterMap]
+  congr 1
+  funext e
+  cases h : e.kind <;> simp [access?]
+
 /-- The accesses a step appends, in order. -/
 theorem access_at {es : List Event} (tr : n.trace.toList = m.trace.toList ++ es)
     (here : (stepAccesses m n)[k]? = some (s, a)) :
@@ -602,13 +614,7 @@ theorem access_at {es : List Event} (tr : n.trace.toList = m.trace.toList ++ es)
   have step : stepEvents m n = es := by
     unfold stepEvents
     rw [tr, List.drop_left' (by simp)]
-  have pairs : accessesOf es = (stepAccesses m n).map Prod.snd := by
-    unfold accessesOf stepAccesses
-    rw [step, List.map_filterMap]
-    congr 1
-    funext e
-    cases h : e.kind <;> simp [access?]
-  refine ⟨by rw [pairs, List.getElem?_map, here]; rfl, ?_⟩
+  refine ⟨by rw [step_accesses tr, List.getElem?_map, here]; rfl, ?_⟩
   have mem := List.mem_of_getElem? here
   unfold stepAccesses at mem
   rw [step] at mem
@@ -763,6 +769,41 @@ theorem cause (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m
     · obtain ⟨x, look, adds⟩ := produced_accesses step
       exact ⟨x, look, late_cause adds here⟩
     · cases step
+
+/-- The accesses of a step that runs a row begin with those of the row. -/
+theorem row_listed (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
+    (look : m.strand? s = some x) {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
+    {ctl : Control P} (ran : StepUses.Ran c m x f fs store evs ctl) (here : (RowEvent.accesses evs)[k]? = some a) :
+    (stepAccesses m n)[k]? = some (s, a) := by
+  have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
+  obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
+  obtain ⟨es₁, tr₁, kinds⟩ := StepUses.row_lists recs x.id store evs (RowEvent.accesses evs)
+  obtain ⟨es₂, tr₂, _⟩ := control_accesses control
+  have tr : n.trace.toList = m.trace.toList ++ (es₁ ++ es₂) := by
+    have rowed : (ReplaySteps.rowMachine m x.id store evs).trace.toList = m.trace.toList ++ es₁ := tr₁
+    rw [done]
+    show m₂.trace.toList = _
+    rw [tr₂, rowed, List.append_assoc]
+  have first : accessesOf es₁ = RowEvent.accesses evs := by
+    unfold accessesOf
+    rw [← accesses_row, ← kinds, List.filterMap_map]
+    rfl
+  have less := (List.getElem?_eq_some_iff.mp here).1
+  have at_ : (accessesOf (es₁ ++ es₂))[k]? = some a := by
+    have split : accessesOf (es₁ ++ es₂) = accessesOf es₁ ++ accessesOf es₂ := List.filterMap_append
+    rw [split, first, List.getElem?_append_left less]
+    exact here
+  rw [step_accesses tr, List.getElem?_map] at at_
+  cases found : (stepAccesses m n)[k]? with
+  | none =>
+    rw [found] at at_
+    cases at_
+  | some z =>
+    obtain ⟨s', a'⟩ := z
+    rw [found] at at_
+    obtain rfl : a' = a := Option.some.inj at_
+    obtain rfl : s = s' := (cause (src := .strand s) reach step found).1
+    rfl
 
 end
 end Kernel.CallProof
