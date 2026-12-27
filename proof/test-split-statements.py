@@ -364,6 +364,27 @@ def test_open_scope_across_blocks(scratch):
     assert "open Nat\ndef migrationScopeProbe : Nat := succ 0" in parts["Forms"]
 
 
+def test_scope_command_identifiers(scratch):
+    path = f"{DESCRIBE}.lean"
+    source = blob(LAYOUT_BASE, path)
+    anchor = b"/-! ## What a statement's row leaves for a later one of its rows"
+    probe = b"def migrationProbe (end' : Nat) : Nat :=\n  end'\n"
+    edited = source.replace(anchor, probe + b"\n" + anchor, 1)
+    broken = source.replace(anchor, b"end\n\n" + anchor, 1)
+    work = object_id("commit-tree", tree(LAYOUT_BASE, {path: edited}, scratch),
+                     "-p", LAYOUT_BASE, "-m", "Use an identifier beginning with end")
+    malformed = object_id("commit-tree", tree(LAYOUT_BASE, {path: broken}, scratch),
+                          "-p", LAYOUT_BASE, "-m", "Close a Lean scope twice")
+    for verb, targets, prefix in (("generate", (), ""), ("migrate", ("HEAD",), "apply")):
+        output = scratch / f"identifier-{verb}"
+        command(0, verb, work, *targets, output)
+        assert probe in (output / prefix / f"{DESCRIBE}/Common.lean").read_bytes()
+        failed = scratch / f"unbalanced-{verb}"
+        notes = command(2, verb, malformed, *targets, failed)
+        assert path in notes and "unmatched 'end' on line " in notes
+        assert not failed.exists()
+
+
 def main():
     status = git("status", "--porcelain").stdout
     index = index_hash()
@@ -379,6 +400,7 @@ def main():
         test_split_conflicts(scratch)
         test_existing_split_destination(scratch)
         test_open_scope_across_blocks(scratch)
+        test_scope_command_identifiers(scratch)
     assert git("status", "--porcelain").stdout == status
     assert index_hash() == index
     print("Original index and worktree status are preserved")

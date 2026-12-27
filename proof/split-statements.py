@@ -224,7 +224,11 @@ def check_insertions(module, lines, base, adjustments):
 
 def check_open_scopes(source, lines, cuts, offsets, shared_until):
     """Check that file-local opens do not cross into another generated module."""
-    commands = re.compile(r'/-|--[^\n]*|"(?:[^"\\]|\\.)*"|^[ \t]*(open|namespace|section|mutual|end)\b', re.M)
+    commands = re.compile(
+        r'/-|--[^\n]*|"(?:[^"\\]|\\.)*"'
+        r'|^[ \t]*(open|namespace|section|mutual|end)(?=[ \t\r\n]|/-|--|$)',
+        re.M,
+    )
     comments = re.compile(r"/-|-/")
     crossings = iter(right for i, right in enumerate(offsets[1:-1]) if cuts[i][0] != cuts[i + 1][0])
     boundary = next(crossings, len(lines))
@@ -247,9 +251,17 @@ def check_open_scopes(source, lines, cuts, offsets, shared_until):
             if token[1] in ("namespace", "section", "mutual"):
                 scopes.append(None)
             elif token[1] == "end":
+                if not scopes:
+                    raise ValueError(f"unmatched 'end' on line {line + 1}")
                 scopes.pop()
             elif line >= shared_until:
+                if not scopes:
+                    raise ValueError(f"'open' outside a recognized scope on line {line + 1}")
                 scopes[-1] = line
+    if depth:
+        raise ValueError("unterminated Lean block comment")
+    if scopes:
+        raise ValueError("unterminated Lean scope")
 
 
 def split(module, source, adjustments, base=None):
