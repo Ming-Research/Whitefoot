@@ -211,4 +211,102 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
   rw [steps]
   exact spent fuel
 
+
+open DescribeProof.RootTypes
+
+/-- Replacing a call's operands does not change whether it makes a handle. -/
+private theorem no_original_object {prm : RowParams} {src : Source} {ops : List Tree}
+    (none_ : objectOf prm src (withOperands e ops) = none) : objectOf prm src e = none := by
+  unfold objectOf
+  split
+  · next ck kids =>
+    have replaced : (withOperands e ops).kids = [.node "call" (ck.map (withArguments ops))] := by
+      unfold withOperands
+      rw [kids]
+      rfl
+    unfold objectOf at none_
+    simp only [replaced, call_leaf, call_resolved] at none_
+    split
+    · rfl
+    · next plain =>
+      rw [ite_eq_right plain] at none_
+      split
+      · next resolved => rw [resolved] at none_; cases none_
+      · rfl
+  · rfl
+
+/-- Read the type at the expression in the source, and the result
+name at the point that actually evaluates it. -/
+theorem ordinary_source {rd : ActReads (R.setting program)}
+    (here : Here R program m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts program) (reads : R.Reads program) (laws : StateLaws (R.setting program))
+    (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e)
+    (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
+      f.point.pos s0.stmt e second stmt rd written value gone)
+    (object : objectOf (R.params program) (R.source program) value = none) :
+    (f.point.pos, written value) ∈ typedExprs fn ∧
+    (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)[i]? =
+      some (stageName f.point "value") := by
+  obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) stageAt
+  have mem := List.mem_of_getElem? item
+  rw [← exprs] at mem
+  have inside : e ∈ rowExprs s0.stmt := by simp only [rowExprs, ret]; exact mem
+  have root := root_of (stmt_derived reads here.mem here.stands)
+  have W := row_written root inside
+  have own : Own s0.stmt e := (Own.self (t := s0.stmt) (by rw [ret]; decide)).kid root
+    (List.mem_filter.1 mem).1 (by rw [W.prod]; decide)
+  obtain ⟨named, free⟩ := row_named inside
+  have typed := Listed.typed_at (here.listed accepts reads).2.2 here.stands
+    (e := e) (by rw [Listed.no_guard named (no_when root.derived free)]; exact Listed.trees_expr own W.prod)
+  have name := value_name here accepts reads laws stageAt item form
+  suffices written value = e ∧ objectOf (R.params program) (R.source program) e = none by
+    rw [this.1]
+    rw [this.2] at name
+    exact ⟨typed, name⟩
+  cases form with
+  | direct => exact ⟨rfl, object⟩
+  | held move moves later =>
+    have kids : RowKids e (.node "return_stmt" [e]) := .returns _ (by simp [W.prod])
+    obtain ⟨ops, shape, _, back, _⟩ := moved_written moves kids.rows W
+    have moved : RowKids (withOperands e ops) move.stmt := by
+      rw [shape]
+      refine kids.moved W.prod fun c eq => ?_
+      rw [eq]
+      exact withOperands_one c ops
+    rw [moved.rows] at object ⊢
+    exact ⟨back, no_original_object (ops := ops) object⟩
+
+/-- A malformed object arity would leave the point without an edge. -/
+theorem object_arity {rd : ActReads (R.setting program)} {op : ObjectOp} {args : List Tree}
+    (here : Here R program m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts program) (reads : R.Reads program)
+    (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e)
+    (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
+      f.point.pos s0.stmt e second stmt rd written value gone)
+    (object : objectOf (R.params program) (R.source program) value = some (op, args)) :
+    ∃ a, args = [a] := by
+  have nonempty := (here.listed accepts reads).1
+  have edges : symEdgesOf (R.params program) (R.stateParams program) (R.source program) fn f.point =
+      listEdges (R.params program) (R.stateParams program) (R.source program) fn f.point
+        (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
+        (s0.stmt.tokens.length * 4 + 8) es i second := by
+    unfold symEdgesOf
+    simp only [here.stands, ← here.named, stageAt]
+    rfl
+  rw [edges] at nonempty
+  cases args with
+  | nil =>
+    cases form with
+    | direct none_ => simp [listEdges, item, none_, object] at nonempty
+    | held move moves later => simp [listEdges, item, moves, later, object] at nonempty
+  | cons a tail =>
+    cases tail with
+    | nil => exact ⟨a, rfl⟩
+    | cons b rest =>
+      cases form with
+      | direct none_ => simp [listEdges, item, none_, object] at nonempty
+      | held move moves later => simp [listEdges, item, moves, later, object] at nonempty
+
 end Kernel.FormsProof.ListStage
