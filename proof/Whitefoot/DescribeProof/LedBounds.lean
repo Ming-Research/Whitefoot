@@ -19,7 +19,6 @@ namespace Kernel
 namespace LedAlike
 
 open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend StateProof.Bounds StateProof.Iterations
-open FormsProof (rootPart measured_private)
 
 variable {σ : StateSetting}
 
@@ -215,53 +214,8 @@ theorem asked_bound (laws : StateLaws σ) {derives : State σ → Obligation →
 
 /-! ## The bound of a subscript below a root -/
 
-/-- The part of a root's version, as the value a private name of it stands for has it. -/
-theorem private_content {st W : State σ} (well : st.WellFormed = true) (wellW : W.WellFormed = true)
-    (sub : ∀ n ∈ st.nodes, n ∈ W.nodes) {v : SValuation} {root ver : String} {path : SPath}
-    (at_ : st.rootVer root = some ver) (subs : path.subscripts.all st.readsVal = true) {n : SNode σ}
-    (kind : n.kind = .val (rootPart st root path ver)) :
-    nodeContent σ v (evalAll σ v W) W.tyOf n =
-      nodeContent σ v (evalAll σ v st) st.tyOf ⟨"", .val (rootPart st root path ver), n.ty⟩ := by
-  have each : ∀ y ∈ n.reads, st.has y = true := by
-    intro y inside
-    unfold SNode.reads at inside
-    rw [kind] at inside
-    have hasVer : st.has ver = true := StateProof.has_of_isVer (root_isVer (wellFormed_iff.1 well) at_)
-    have subs := subscripts_has subs
-    unfold rootPart at inside
-    cases projection : st.projectionOf root with
-    | none =>
-      rw [projection] at inside
-      have listed : y ∈ ver :: SPath.subscripts (path.canonical st.canon) := inside
-      rcases List.mem_cons.1 listed with rfl | listed
-      · exact hasVer
-      · exact subs y listed
-    | some ref =>
-      rw [projection] at inside
-      have hasRef : st.has ref = true :=
-        StateProof.has_of_isVal (projectionOf_isVal (wellFormed_iff.1 well) projection)
-      have source : st.rangeSource root ref = ⟨root, ref, some ref⟩ := by
-        unfold State.rangeSource
-        rw [projection, canon_of_has well hasRef]
-      dsimp only at inside
-      rw [source] at inside
-      have listed : y ∈ ver :: ref :: ref :: SPath.subscripts (path.canonical st.canon) := inside
-      simp only [List.mem_cons] at listed
-      rcases listed with same | same | same | listed
-      · rw [same]; exact hasVer
-      · rw [same]; exact hasRef
-      · rw [same]; exact hasRef
-      · exact subs y listed
-  rw [nodeContent_congr v n (fun y inside => content_cases v well wellW sub (.inl (each y inside)))
-    (fun y inside => tyOf_cases well wellW sub (.inl (each y inside)))]
-  obtain ⟨nm, k, t⟩ := n
-  cases kind
-  unfold rootPart
-  cases st.projectionOf root <;> rfl
-
-/-- The bound of a subscript of the place at `path` holds of the length of any value of the
-place's type, where the state reads the place of no version; and where it knows the length,
-of the length of what the version has there. -/
+/-- An unobserved length is the length of a fresh value. The derived
+bound therefore holds for any value of the base type. -/
 theorem below_length (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
     {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
     (folds : StoresFold a) {root ver i : String} {path : SPath} {base ty : σ.Ty} {z n : Int} {b : Nat} {g : Bool}
@@ -269,8 +223,7 @@ theorem below_length (laws : StateLaws σ) {derives : State σ → Obligation �
     (offset : OperandHolds σ st v i (.owned (.int b g z))) (at_ : st.rootVer root = some ver)
     (typeVer : st.tyOf ver = some base) (pathType : pathTy σ base path = some ty)
     (unread : st.versionRead root path = false) (fits : σ.typed U ty = true) (long : σ.measure ty "len" U = some n)
-    (held : st.measureKnown root path "len" = true →
-      nodeContent σ v (evalAll σ v st) st.tyOf ⟨"", .val (rootPart st root path ver), ty⟩ = some (.owned U))
+    (known : st.measureKnown root path "len" ≠ true)
     {view : State σ} {len : Term}
     (is_ : ((st.bindMeasured ⟨.root root, path⟩ "len").bind fun (V, t, u) => boundLength σ V t u) = some (view, len))
     (asked : askRel derives (view.bindOperand "the offset" "the offset's version" i).1
@@ -292,50 +245,36 @@ theorem below_length (laws : StateLaws σ) {derives : State σ → Obligation �
       node.ty = ty ∧ (∀ w, node.kind ≠ .val (.lit w)) ∧
       contentIn (evalAll σ u (st.readMeasured (st.unused "the base read") root path "len")) node.name =
         some (.owned U) ∧ evalAll σ u st = evalAll σ v st := by
-    cases known : st.measureKnown root path "len" with
-    | true =>
-      obtain ⟨node, mem, called, ofType, kind⟩ := measured_private laws well (x := st.unused "the base read")
-        xname.new xname.free at_ type' unread known
-      have content := (holds1_of_node (v := v) readW mem kind (by
-        rw [private_content well readW named.spec.sub at_ subs kind, ofType]
-        exact held known) (by rw [ofType]; exact inRange)).content
-      refine ⟨v, node, readSpec_covers laws well readW named.spec ?_ covers, mem, called, ofType, fun w is_ => ?_,
-        content, rfl⟩
-      · rw [← called, content]
-        rfl
-      · rw [kind] at is_
-        unfold rootPart at is_
-        split at is_ <;> cases is_
-    | false =>
-      have read : st.readMeasured (st.unused "the base read") root path "len" =
-          st.readPlace (st.unused "the base read") root path := by
-        unfold State.readMeasured
-        rw [ite_eq_left (by rw [known]; simp)]
-      have found := readPlace_found laws (readable_of_wf well) xname.new xname.free at_ type'
-      rw [← read] at found
-      obtain ⟨node, mem, called, ofType, _, found⟩ := found
-      obtain ⟨_, own, kind⟩ : st.versionRead root path = false ∧ node.name = st.unused "the base read" ∧
-          node.kind = .val .own := by
-        rcases found with own | ⟨known', _⟩
-        · exact own
-        · rw [unread] at known'
-          cases known'
-      let batch : List (String × Option Held) := [(st.unused "the base read", some (.owned U))]
-      have fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none := by
-        intro n inside
-        have apart : n.name ≠ st.unused "the base read" := not_named xname.new inside
-        simp [batch, List.lookup, beq_false_of_ne apart]
-      have given_ : (v.supply batch).own (st.unused "the base read") = some (.owned U) :=
-        supply_own v (by simp [batch, List.lookup])
-      have content := (holds1_of_node (v := v.supply batch) readW mem kind (by
-        rw [own_content _ _ _ kind, own]
-        exact given_) (by rw [ofType]; exact inRange)).content
-      refine ⟨v.supply batch, node, readSpec_covers laws well readW named.spec ?_ (coversUnder_supply batch fresh covers),
-        mem, called, ofType, fun w is_ => ?_, content, evalAll_supply v st batch fresh⟩
-      · rw [← called, content]
-        rfl
-      · rw [kind] at is_
-        cases is_
+    have unknown : st.measureKnown root path "len" = false := by simpa using known
+    have read : st.readMeasured (st.unused "the base read") root path "len" =
+        st.readPlace (st.unused "the base read") root path := by
+      unfold State.readMeasured
+      rw [ite_eq_left (by rw [unknown]; simp)]
+    have found := readPlace_found laws (readable_of_wf well) xname.new xname.free at_ type'
+    rw [← read] at found
+    obtain ⟨node, mem, called, ofType, _, found⟩ := found
+    obtain ⟨_, own, kind⟩ : st.versionRead root path = false ∧ node.name = st.unused "the base read" ∧
+        node.kind = .val .own := by
+      rcases found with own | ⟨known', _⟩
+      · exact own
+      · rw [unread] at known'
+        cases known'
+    let batch : List (String × Option Held) := [(st.unused "the base read", some (.owned U))]
+    have fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none := by
+      intro n inside
+      have apart : n.name ≠ st.unused "the base read" := not_named xname.new inside
+      simp [batch, List.lookup, beq_false_of_ne apart]
+    have given_ : (v.supply batch).own (st.unused "the base read") = some (.owned U) :=
+      supply_own v (by simp [batch, List.lookup])
+    have content := (holds1_of_node (v := v.supply batch) readW mem kind (by
+      rw [own_content _ _ _ kind, own]
+      exact given_) (by rw [ofType]; exact inRange)).content
+    refine ⟨v.supply batch, node, readSpec_covers laws well readW named.spec ?_ (coversUnder_supply batch fresh covers),
+      mem, called, ofType, fun w is_ => ?_, content, evalAll_supply v st batch fresh⟩
+    · rw [← called, content]
+      rfl
+    · rw [kind] at is_
+      cases is_
   have view_ : st.bindMeasured ⟨.root root, path⟩ "len" =
       some (((st.readMeasured (st.unused "the base read") root path "len").bindOperand "the base" "the base's version"
         (st.unused "the base read")).1, ((st.readMeasured (st.unused "the base read") root path "len").bindOperand
@@ -418,10 +357,10 @@ theorem step_checked {c : SrcCode σ} {derives : State σ → Obligation → Boo
       DescribeProof.subscript_at (front := front) (tl := tail) accepted transfer place
     exact ⟨view, len, made, asked⟩
 
-/-- A subscript whose bound is derived selects one slot in the value `V` the version has at
-its base and in the value `X` the store has there. The offset is below the length of both:
-the bound is of any value where the state does not know the length (`below_length`), and
-where it does the two have one length. -/
+/-- The state that checked the offset may precede the cut where the two
+values are compared. If the length is observed, equal lengths give equal
+slots even when both are absent. Otherwise the bound holds for either
+typed value, regardless of the version at the check. -/
 theorem slot_bounded (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
     {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
     (folds : StoresFold a) {root ver i : String} {path : SPath} {base ty el : σ.Ty} {z : Int} {b : Nat} {g : Bool}
@@ -431,7 +370,6 @@ theorem slot_bounded (laws : StateLaws σ) {derives : State σ → Obligation �
     (plain : slotIsOffset σ ty = true) (single : σ.selectsElement ty = true) (typedV : σ.typed V ty = true)
     (typedX : σ.typed X ty = true) (read : st.versionRead root path = true → V = X)
     (known : st.measureKnown root path "len" = true → σ.measure ty "len" V = σ.measure ty "len" X)
-    (part : nodeContent σ v (evalAll σ v st) st.tyOf ⟨"", .val (rootPart st root path ver), ty⟩ = some (.owned V))
     (bounded : Bounded derives st root path i) : σ.slot ty V z = σ.slot ty X z := by
   by_cases reads : st.versionRead root path = true
   · rw [read reads]
@@ -441,19 +379,18 @@ theorem slot_bounded (laws : StateLaws σ) {derives : State σ → Obligation �
   have measured := laws.element_len ty el element
   obtain ⟨n, lenV, _⟩ := laws.measure_present ty "len" V typedV measured
   obtain ⟨n', lenX, _⟩ := laws.measure_present ty "len" X typedX measured
-  have low : z < n := below_length laws sound well covers folds subs offset at_ typeVer pathType unread typedV lenV
-    (fun _ => part) is_ asked
-  have low' : z < n' := by
-    cases same : st.measureKnown root path "len" with
-    | true =>
-      have eq := known same
-      rw [lenV, lenX] at eq
-      cases eq
-      exact low
-    | false =>
-      exact below_length laws sound well covers folds subs offset at_ typeVer pathType unread typedX lenX
-        (fun known' => by rw [same] at known'; cases known') is_ asked
-  exact slot_offset laws element plain single typedV typedX lenV lenX low low'
+  by_cases same : st.measureKnown root path "len" = true
+  · have len := (known same).symm.trans lenV
+    by_cases low : z < n
+    · exact slot_offset laws element plain single typedV typedX lenV len low low
+    rw [(laws.slot_outside ty el V z element fun _ eq inside => by
+      cases lenV.symm.trans eq
+      exact low inside.2).1, (laws.slot_outside ty el X z element fun _ eq inside => by
+      cases len.symm.trans eq
+      exact low inside.2).1]
+  exact slot_offset laws element plain single typedV typedX lenV lenX
+    (below_length laws sound well covers folds subs offset at_ typeVer pathType unread typedV lenV same is_ asked)
+    (below_length laws sound well covers folds subs offset at_ typeVer pathType unread typedX lenX same is_ asked)
 
 end LedAlike
 
