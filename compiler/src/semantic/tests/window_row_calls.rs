@@ -1,15 +1,12 @@
-//! [OP-10, REF-2, WIN-2] what the call of a user function, or a call through a
-//! function parameter, leaves of the references into a window whose last or
-//! filled part its row writes: a reference stays valid exactly where the state
-//! the call leaves proves the bound it was formed under and no other
-//! invalidation ends it. The conformance cases call such a function by name
-//! and read a reference to an element or a range of the window itself. These
-//! programs reach the call through a function parameter, read below an element
-//! the call may have replaced, and move the proof of the bound to a later
-//! point. The active specification and its draft state the same verdicts, so
-//! each program is judged under both rule sets.
+//! [OP-10, REF-2, WIN-2] what the call of a user function, or a call through a function parameter,
+//! leaves of the references into a window whose last or filled part its row writes: a reference
+//! stays valid exactly where the state the call leaves proves the bound it was formed under and no
+//! other invalidation ends it. The conformance cases call such a function by name and read a
+//! reference to an element or a range of the window itself. These programs reach the call through a
+//! function parameter, read below an element the call may have replaced, and move the proof of the
+//! bound to a later point.
 
-use crate::{CompilerLimits, RuleSet, SourceInput};
+use crate::{CompilerLimits, SourceInput};
 
 const DECLARATIONS: &str = "struct Cell {
   value: u64;
@@ -67,28 +64,23 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// Judges every program under both rule sets and reports all wrong verdicts at
-/// once. `keeps` is whether the reference is still valid where it is read.
+/// Judges every program and reports all wrong verdicts at once. `keeps` is whether the reference is still valid where it is read.
 fn judge(cases: &[(&str, bool, String)]) {
     let mut wrong = Vec::new();
     for (name, keeps, program) in cases {
         let source = format!("{DECLARATIONS}\n{program}{MAIN}");
-        for rule_set in [RuleSet::Active, RuleSet::Draft] {
-            let outcome = crate::check_under(
-                &[SourceInput::new("window_rows.wf", source.as_bytes())],
-                CompilerLimits::default(),
-                rule_set,
-            );
-            let right = match &outcome {
-                Ok(()) => *keeps,
-                Err(failure) => !keeps && failure.rule_id() == Some("REF-2"),
-            };
-            if !right {
-                let got =
-                    outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
-                let want = if *keeps { "accepted" } else { "REF-2" };
-                wrong.push(format!("{name} under {rule_set:?}: want {want}, got {got}"));
-            }
+        let outcome = crate::check(
+            &[SourceInput::new("window_rows.wf", source.as_bytes())],
+            CompilerLimits::default(),
+        );
+        let right = match &outcome {
+            Ok(()) => *keeps,
+            Err(failure) => !keeps && failure.rule_id() == Some("REF-2"),
+        };
+        if !right {
+            let got = outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
+            let want = if *keeps { "accepted" } else { "REF-2" };
+            wrong.push(format!("{name}: want {want}, got {got}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

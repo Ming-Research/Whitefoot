@@ -381,7 +381,7 @@ struct Run<'p> {
     points: bool,
     /// Every two reads that are an item, where closed items are tried too.
     closed: Option<Vec<(AtomId, AtomId)>>,
-    /// What a count of the levels asks for beside the rule.
+    /// What a test asks for beside the rule.
     #[cfg(test)]
     counted: counted::Counted,
 }
@@ -826,10 +826,6 @@ impl<'p> Run<'p> {
                 return Ok(());
             }
             if self.follow && self.has_open_end(branch) {
-                #[cfg(test)]
-                {
-                    self.counted.ended |= depth == 0;
-                }
                 return Ok(());
             }
             trying = if self.try_items(branch, trying, depth)? { 1 } else { trying + 1 };
@@ -940,13 +936,8 @@ impl<'p> Run<'p> {
     fn items(&self, branch: &Branch<'p>, first: bool) -> Vec<Item> {
         let problem = self.problem;
         let mut items = Vec::new();
-        #[cfg(test)]
-        let joins = self.counted.joins;
-        #[cfg(not(test))]
-        let joins = false;
         for (index, choice) in problem.choices.iter().enumerate() {
-            let tried = choice.join.is_none() || (joins && branch.is_near(choice));
-            if tried && (!branch.decided[index] || self.closed.is_some()) {
+            if choice.join.is_none() && (!branch.decided[index] || self.closed.is_some()) {
                 items.push(Item {
                     source: Source::Choice(index),
                     cases: choice.alternatives.clone(),
@@ -1192,4 +1183,4 @@ impl Separated {
 #[cfg(test)]
 mod counted;
 #[cfg(test)]
-pub(crate) use counted::{AtLevel, take_pairs_compared};
+pub(crate) use counted::take_pairs_compared;

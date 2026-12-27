@@ -134,7 +134,7 @@ ended. -/
 theorem returnsReadThere : ReturnsReadThere := by
   intro _ formed _ _ _ R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
-  exact ClauseReads.returnReads_of_passed h.reads h.laws code so.execution
+  exact ClauseReads.returnReads_of_passed h.reads h.laws code so.execution so.calls
     (ClauseReads.passed_at_return h code free so.execution)
 
 end Kernel
