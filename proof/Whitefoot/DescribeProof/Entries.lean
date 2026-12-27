@@ -10,7 +10,8 @@ import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
 take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`,
-`EntryArgumentsApart` and `StartedCallsPrecede`, with `returnedReferencesValid`.
+`EntryArgumentsApart` and `StartedCallsPrecede`. It uses `returnedReferencesValid`
+for the references a return reads through.
 `entriesAndReturns_of_passed` (`EntryArguments.lean`) gives it the proofs of
 `EntriesDescribed` and `EntryArgumentsApart`, which import this file. The
 first arrival of an activation reads the machine it arrives in
