@@ -1508,6 +1508,7 @@ import Whitefoot.DescribeProof.ObjectRoots
 import Whitefoot.DescribeProof.EndedStates
 import Whitefoot.DescribeProof.ListedActs
 import Whitefoot.DescribeProof.ObjectRows
+import Whitefoot.DescribeProof.ObjectSites
 import Whitefoot.DescribeProof.ObjectsMade
 import Whitefoot.DescribeProof.GuardedStates
 import Whitefoot.DescribeProof.Others.Begun

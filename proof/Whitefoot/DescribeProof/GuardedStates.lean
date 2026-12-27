@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.EndedStates
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.ListedActs
-import Whitefoot.DescribeProof.ObjectRows
+import Whitefoot.DescribeProof.ObjectSites
 import Whitefoot.DescribeProof.Others.Begun
 import Whitefoot.DescribeProof.UnheldStates
 import Whitefoot.OwnProofs.AtomicBegins

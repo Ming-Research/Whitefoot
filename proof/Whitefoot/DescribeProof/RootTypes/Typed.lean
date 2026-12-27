@@ -853,12 +853,18 @@ theorem expr_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) :
     rw [e, h]
 
 /-- The acts of an expression whose written tree the reading types leave its
-name a value of the type the reading gives it, where the roots have the types
-of the bindings. -/
+name a value of the type the reading gives it, which it gives one, where the
+roots have the types of the bindings. -/
+theorem walk_valued {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) {fuel : Nat} {name x : String}
+    {acts : List (Act σ)} (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, x)) {st : State σ} (wf : WF st)
+    (hf' : st.actsFormed acts = true) (rooted : Rooted rd (nameTy sp f q m rootTy) st) :
+    ∃ u, valueTy (st.applyAll acts) x = some u ∧ rd.exprTy e = some u :=
+  expr_value laws h wf hf' rooted (expr_typed reads laws hf map w mem)
+
 theorem walk_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) {fuel : Nat} {name x : String}
     {acts : List (Act σ)} (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, x)) {st : State σ} (wf : WF st)
     (hf' : st.actsFormed acts = true) (rooted : Rooted rd (nameTy sp f q m rootTy) st) : TypedAfter rd st acts e x := by
-  obtain ⟨u, value, typed⟩ := expr_value laws h wf hf' rooted (expr_typed reads laws hf map w mem)
+  obtain ⟨u, value, typed⟩ := walk_valued reads laws hf map w mem h wf hf' rooted
   intro t ht
   rw [typed] at ht
   cases ht

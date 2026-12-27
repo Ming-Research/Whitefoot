@@ -3,14 +3,15 @@ import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
-# The row that makes an object is one the code lists (#2011)
+# The rows and the edges that make an object (#2011)
 
 A row makes an object where it evaluates a call of a prelude function that makes
-one (`sourceRow_created`). The edges of that point then evaluate the call's
-argument and name the object, a value of its own (`symEdges_made`), and the
-symbolic code lists the argument's value among its objects, at a type
-(`created_listed`) [SHARE-1]. A result list's expression has a row and an edge
-of its own, so an object made in one is listed too.
+one. Such a row is the evaluation of the call's one argument and then the
+making of the object with its value (`stmtRow_single`, `listRow_whole`,
+`listRow_second`), and each edge of that row evaluates the same argument and
+names the object, a value of its own (`stmtEdges_made`, `listEdges_whole`,
+`listEdges_second`) [SHARE-1]. `ObjectSites.lean` says which expression a point
+evaluates.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code.
@@ -179,16 +180,48 @@ section Rows
 variable {prm : RowParams} {src : Source} {info : PosLookup} {pt : SourcePt} {act : ActId} {f : SourceFn}
   {pi : PosInfo}
 
-/-- A row's end that makes an object evaluates the statement's expression that
-makes one. -/
-def Created (prm : RowParams) (src : Source) (s : Tree) : Control SourcePt → Prop
-  | .create .. => ∃ e, RowCall s e ∧ Makes prm src e
-  | _ => True
-
 /-- The row's end makes no object. -/
 def Uncreated : Control SourcePt → Prop
   | .create .. => False
   | _ => True
+
+/-- The row makes no object, or it evaluates the one argument of an expression
+of which `P` holds and does the object operation with its value. -/
+def Single (prm : RowParams) (src : Source) (P : Tree → Prop) (act : ActId) (scope : List (String × String))
+    (fuel : Nat) (row : Row SourcePt) : Prop :=
+  RowFinishes Uncreated row ∨ ∃ e op a d n, P e ∧ objectOf prm src e = some (op, [a]) ∧
+    row = withAtom prm src act scope fuel a fun h => op.apply h d n
+
+section Single
+
+variable {P : Tree → Prop} {scope : List (String × String)} {fuel : Nat} {row : Row SourcePt}
+
+theorem Single.quiet (h : RowFinishes Uncreated row) : Single prm src P act scope fuel row := .inl h
+
+theorem Single.makes {e a : Tree} {op : ObjectOp} {as : List Tree} {d : Place} {n : SourcePt}
+    (object : objectOf prm src e = some (op, as)) (one : as = [a]) (at_ : P e) :
+    Single prm src P act scope fuel (withAtom prm src act scope fuel a fun h => op.apply h d n) := by
+  subst one
+  exact .inr ⟨e, op, a, d, n, at_, object, rfl⟩
+
+theorem Single.of_ite {c : Prop} [Decidable c] {x y : Row SourcePt} (one : c → Single prm src P act scope fuel x)
+    (two : ¬ c → Single prm src P act scope fuel y) : Single prm src P act scope fuel (if c then x else y) := by
+  by_cases h : c
+  · rw [ite_eq_left h]
+    exact one h
+  · rw [ite_eq_right h]
+    exact two h
+
+theorem Single.mono {P' : Tree → Prop} (h : Single prm src P act scope fuel row) (f : ∀ e, P e → P' e) :
+    Single prm src P' act scope fuel row :=
+  h.imp id fun ⟨e, op, a, d, n, at_, rest⟩ => ⟨e, op, a, d, n, f e at_, rest⟩
+
+end Single
+
+theorem edge_uncreated {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
+    {target : Option Arrival} :
+    RowFinishes Uncreated (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
+  RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
 
 theorem updateRow_ends {Q : Control SourcePt → Prop} {scope : List (String × String)} {fuel : Nat} {u : UpdateCall}
     {resume : Option SourcePt} (call : ∀ q args dests r, Q (.call q args dests r)) :
@@ -221,50 +254,52 @@ local macro "row_evaluates" : tactic => `(tactic| first
   | exact .alone (by assumption) (by assumption)
   | exact .returned (by assumption) (by assumption))
 
+/-- One step of a row that makes no object. -/
+local macro "row_quiet" : tactic => `(tactic| first
+  | with_reducible exact .outside _
+  | with_reducible exact edge_uncreated
+  | with_reducible exact .finish _ True.intro
+  | with_reducible apply RowFinishes.write
+  | with_reducible apply RowFinishes.of_writeAll
+  | (with_reducible apply RowFinishes.consume; intro)
+  | (with_reducible apply RowFinishes.read; intro)
+  | (with_reducible apply RowFinishes.of_withArgs; intro)
+  | (with_reducible apply RowFinishes.of_withPlace; intro)
+  | (with_reducible apply RowFinishes.of_withAtom; intro)
+  | (with_reducible apply RowFinishes.of_withExpr; intro)
+  | (with_reducible apply RowFinishes.of_withExprs; intro)
+  | (with_reducible apply RowFinishes.of_takeHeld; intro)
+  | (with_reducible apply RowFinishes.of_takeOne; intro)
+  | (with_reducible apply RowFinishes.of_propagateCont <;> intro)
+  | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
+     exact callRow_ends_at fun _ _ _ _ _ _ => True.intro)
+  | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
+     exact RowFinishes.of_targetRow (fun _ _ _ _ => True.intro) (fun _ _ _ _ _ _ => True.intro)
+       fun _ _ _ _ => True.intro)
+  | (with_reducible show RowFinishes _ (targetUpdateRow _ _ _ _ _ _ _ _)
+     exact RowFinishes.of_targetUpdateRow (fun _ _ _ _ => True.intro) (fun _ _ _ _ _ _ => True.intro)
+       fun _ _ _ _ => True.intro)
+  | (with_reducible show RowFinishes _ (startTargetRow _ _ _ _ _ _ _ _ _ _)
+     exact RowFinishes.of_startTargetRow fun _ _ _ _ _ => True.intro)
+  | (with_reducible show RowFinishes _ (tailRow _ _ _ _ _ _ _ _ _ _)
+     exact RowFinishes.of_tailRow fun _ _ => True.intro)
+  | (with_reducible show RowFinishes _ (updateRow _ _ _ _ _ _ _ _)
+     exact updateRow_ends fun _ _ _ _ => True.intro)
+  | exact .finish _ True.intro)
+
 set_option maxHeartbeats 8000000 in
-/-- A row of a statement makes an object only by an expression it evaluates that
-makes one. -/
-theorem stmtRow_created :
-    RowFinishes (Created prm src pi.stmt) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
-  have jump : ∀ {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
-      {target : Option Arrival}, RowFinishes (Created prm src pi.stmt)
-        (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
-    RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
+/-- A row of a statement makes an object only with the argument of an expression
+it evaluates that makes one. -/
+theorem stmtRow_single :
+    Single prm src (RowCall pi.stmt) act pi.scope pi.fuel (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   simp only [stmtRow]
-  refine RowFinishes.of_ite (fun _ => jump) (fun _ => ?_)
+  refine Single.of_ite (fun _ => .quiet edge_uncreated) (fun _ => ?_)
   repeat' first
-    | with_reducible exact .outside _
-    | with_reducible exact jump
-    | with_reducible exact .finish _ True.intro
-    | with_reducible apply RowFinishes.write
-    | with_reducible apply RowFinishes.of_writeAll
-    | (with_reducible apply RowFinishes.consume; intro)
-    | (with_reducible apply RowFinishes.read; intro)
-    | (with_reducible apply RowFinishes.of_withArgs; intro)
-    | (with_reducible apply RowFinishes.of_withPlace; intro)
-    | (with_reducible apply RowFinishes.of_withAtom; intro)
-    | (with_reducible apply RowFinishes.of_withExpr; intro)
-    | (with_reducible apply RowFinishes.of_withExprs; intro)
-    | (with_reducible apply RowFinishes.of_takeHeld; intro)
-    | (with_reducible apply RowFinishes.of_takeOne; intro)
-    | (with_reducible apply RowFinishes.of_propagateCont <;> intro)
-    | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
-       exact callRow_ends_at fun _ _ _ _ _ _ => True.intro)
-    | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
-       exact RowFinishes.of_targetRow (fun _ _ _ _ => True.intro) (fun _ _ _ _ _ _ => True.intro)
-         fun _ _ _ _ => True.intro)
-    | (with_reducible show RowFinishes _ (targetUpdateRow _ _ _ _ _ _ _ _)
-       exact RowFinishes.of_targetUpdateRow (fun _ _ _ _ => True.intro) (fun _ _ _ _ _ _ => True.intro)
-         fun _ _ _ _ => True.intro)
-    | (with_reducible show RowFinishes _ (startTargetRow _ _ _ _ _ _ _ _ _ _)
-       exact RowFinishes.of_startTargetRow fun _ _ _ _ _ => True.intro)
-    | (with_reducible show RowFinishes _ (tailRow _ _ _ _ _ _ _ _ _ _)
-       exact RowFinishes.of_tailRow fun _ _ => True.intro)
-    | (with_reducible show RowFinishes _ (updateRow _ _ _ _ _ _ _ _)
-       exact updateRow_ends fun _ _ _ _ => True.intro)
-    | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
-       exact finishes_apply (fun _ _ _ => ⟨_, by row_evaluates, makes_of (by assumption)⟩) fun _ => True.intro)
-    | exact .finish _ True.intro
+    | (with_reducible show Single _ _ _ _ _ _ (withAtom _ _ _ _ _ _ fun h => ObjectOp.apply _ h _ _)
+       exact Single.makes (by assumption) (by first | rfl | assumption) (by row_evaluates))
+    | row_quiet
+    | (with_reducible refine Single.quiet ?_
+       row_quiet)
     | dsimp only
     | split
 
@@ -327,130 +362,51 @@ theorem holdRow_uncreated {m : PartMove} {second : Nat} :
       simp only [holdAll]
       exact RowFinishes.of_withAtom fun v => .write _ v _ ih
 
-/-- The row of a result list's stage makes an object only by the expression whose
-value it makes. -/
-def ListCreated (prm : RowParams) (src : Source) (scope : List (String × String)) (es : List Tree) (i : Nat)
-    (second : Bool) : Control SourcePt → Prop
-  | .create .. => ∃ e, listedExpr scope es i second = some e ∧ Makes prm src e
-  | _ => True
+section Listed
 
-theorem listRow_created {es : List Tree} {i : Nat} {second : Bool} :
-    RowFinishes (ListCreated prm src pi.scope es i second) (listRow (fun q _ => q) prm src pt act pi es i second) := by
+variable {es : List Tree} {i : Nat} {second : Bool} {e : Tree} (there : es[i]? = some e)
+include there
+
+/-- The row of a result list's stage makes an object only with the argument of
+the expression whose value it makes. -/
+theorem listRow_whole (whole : partMove? pi.scope (.node "return_stmt" [e]) = none) :
+    Single prm src (· = e) act pi.scope pi.fuel (listRow (fun q _ => q) prm src pt act pi es i second) := by
   unfold listRow
+  simp only [there, whole]
   split
-  · exact .outside _
-  · rename_i e there
-    have value : ∀ (scope : List (String × String)) (e' : Tree) (next : SourcePt),
-        listedExpr pi.scope es i second = some e' → RowFinishes (ListCreated prm src pi.scope es i second)
-          (match callOf prm src e' with
-          | some (g, as) => callRow (fun q _ => q) prm src act scope pi.fuel g as [listSlot act i] (some next)
-          | none =>
-            match instanceOf? prm src pt.fn none e' with
-            | some (t, as) => targetRow (fun q _ => q) prm src act scope pi.fuel t as (listSlot act i) (some next)
-            | none =>
-              match objectOf prm src e' with
-              | some (op, [a]) => withAtom prm src act scope pi.fuel a fun h => op.apply h (listSlot act i) next
-              | some _ => .outside "an object's creation or share with other than one argument"
-              | none => withExpr prm src act scope pi.fuel e' fun h =>
-                  .write (listSlot act i) h (.finish (.goto next))) := by
-      intro scope e' next listed
-      split
-      · exact callRow_ends_at fun _ _ _ _ _ _ => True.intro
-      · split
-        · exact RowFinishes.of_targetRow (fun _ _ _ _ => True.intro) (fun _ _ _ _ _ _ => True.intro)
-            fun _ _ _ _ => True.intro
-        · split
-          · rename_i object
-            exact RowFinishes.of_withAtom fun h =>
-              finishes_apply (fun _ _ _ => ⟨e', listed, makes_of object⟩) fun _ => True.intro
-          · exact .outside _
-          · exact RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ True.intro)
-    dsimp only
-    split
-    · rename_i whole
-      exact value pi.scope e _ (by simp only [listedExpr, there, Option.bind_some, whole])
-    · rename_i m whole
-      split
-      · rename_i second_
-        exact value _ _ _ (by simp only [listedExpr, there, Option.bind_some, whole, second_, ↓reduceIte])
-      · exact holdRow_uncreated.mono fun c h => by
-          cases c <;> first | exact True.intro | exact h.elim
+  · exact .quiet (callRow_ends_at fun _ _ _ _ _ _ => True.intro)
+  · split
+    · exact .quiet (RowFinishes.of_targetRow (fun _ _ _ _ => True.intro) (fun _ _ _ _ _ _ => True.intro)
+        fun _ _ _ _ => True.intro)
+    · split
+      · next object => exact .makes object rfl rfl
+      · exact .quiet (.outside _)
+      · exact .quiet (RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ True.intro))
 
-/-- Where the row at the point `p` of the statement `s0` evaluates `e`: the
-statement's first row, or a stage of its result list. -/
-def At (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 e : Tree) : Prop :=
-  (listStage? prm src f.name s0.stmt p.phase = none ∧ ∃ s, Rowed f p s0 s ∧ RowCall s e) ∨
-    ∃ es i second, listStage? prm src f.name s0.stmt p.phase = some (es, i, second) ∧
-      listedExpr (scopeAt f p.pos) es i second = some e
+/-- So does the second row of a stage whose expression moves a part. -/
+theorem listRow_second {m : PartMove} (moved : partMove? pi.scope (.node "return_stmt" [e]) = some m) :
+    Single prm src (· = (rowExprs m.stmt).headD e) act (m.names pt.pos ++ pi.scope) pi.fuel
+      (listRow (fun q _ => q) prm src pt act pi es i true) := by
+  unfold listRow
+  simp only [there, moved, ↓reduceIte]
+  split
+  · exact .quiet (callRow_ends_at fun _ _ _ _ _ _ => True.intro)
+  · split
+    · exact .quiet (RowFinishes.of_targetRow (fun _ _ _ _ => True.intro) (fun _ _ _ _ _ _ => True.intro)
+        fun _ _ _ _ => True.intro)
+    · split
+      · next object => exact .makes object rfl rfl
+      · exact .quiet (.outside _)
+      · exact .quiet (RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ True.intro))
 
-/-- The row at a point with an edge makes an object only by an expression it
-evaluates that makes one. -/
-theorem sourceRow_created {p : SourcePt} {s0 : Tree} (caller : p.caller = none) (fn_ : src.fn? p.fn = some f)
-    (named : p.fn = f.name) (stands : stmtAt f.body p.pos = some s0)
-    (phase : listStage? prm src f.name s0.stmt p.phase = none → p.phase = 0 ∨ laterAt s0.stmt.prod p.phase = true ∨
-      p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true) :
-    RowFinishes (fun c => match c with
-      | .create .. => ∃ e, At prm src f p s0 e ∧ Makes prm src e
-      | _ => True) (sourceRowOf prm src posInfo p act) := by
-  obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt f p.pos := by
-    unfold posInfo
-    rw [stands]
-    exact ⟨_, rfl, rfl, rfl⟩
-  have quiet : ∀ c, Uncreated c → (match c with
-      | .create .. => ∃ e, At prm src f p s0 e ∧ Makes prm src e
-      | _ => True) := by
-    intro c h
-    cases c <;> first | exact True.intro | exact h.elim
-  unfold sourceRowOf sourceRowWith
-  simp only [caller, fn_, info]
-  cases stage : listStage? prm src p.fn pi.stmt p.phase with
-  | some x =>
-    obtain ⟨es, i, second⟩ := x
-    dsimp only
-    refine listRow_created.mono fun c h => ?_
-    cases c with
-    | create kind walk v dest next =>
-      obtain ⟨e, listed, makes⟩ := h
-      rw [sc] at listed
-      rw [st, named] at stage
-      exact ⟨e, .inr ⟨es, i, second, stage, listed⟩, makes⟩
-    | _ => exact True.intro
-  | none =>
-    dsimp only
-    rw [st, named] at stage
-    have phase := phase stage
-    have made : ∀ s, Rowed f p s0 s → ∀ c, Created prm src s c → (match c with
-        | .create .. => ∃ e, At prm src f p s0 e ∧ Makes prm src e
-        | _ => True) := by
-      intro s rowed c h
-      cases c with
-      | create kind walk v dest next =>
-        obtain ⟨e, at_, makes⟩ := h
-        exact ⟨e, .inl ⟨stage, s, rowed, at_⟩, makes⟩
-      | _ => exact True.intro
-    cases moved : partMove? pi.scope pi.stmt with
-    | none =>
-      dsimp only
-      have moved' := moved
-      rw [sc, st] at moved'
-      rcases phase with zero | later | ⟨_, moves⟩
-      · exact stmtRow_created.mono (made _ (.inl ⟨zero, moved', st⟩))
-      · exact (stmtRow_uncreated (by rw [st]; exact later)).mono quiet
-      · rw [moved'] at moves
-        cases moves
-    | some m =>
-      dsimp only
-      have moved' := moved
-      rw [sc, st] at moved'
-      refine RowFinishes.of_ite (fun _ => holdRow_uncreated.mono quiet) fun notZero => ?_
-      rcases phase with zero | later | ⟨eleven, _⟩
-      · exact absurd zero notZero
-      · have other : p.phase ≠ afterPartMove := fun h => later_eleven (h ▸ later)
-        refine (stmtRow_uncreated ?_).mono quiet
-        show laterAt m.stmt.prod (if p.phase = afterPartMove then 0 else p.phase) = true
-        rw [ite_eq_right other, Formed.partMove_prod moved']
-        exact later
-      · exact stmtRow_created.mono (made _ (.inr ⟨eleven, m, moved', rfl⟩))
+/-- The first of its two rows makes none. -/
+theorem listRow_first {m : PartMove} (moved : partMove? pi.scope (.node "return_stmt" [e]) = some m) :
+    RowFinishes Uncreated (listRow (fun q _ => q) prm src pt act pi es i false) := by
+  unfold listRow
+  simp only [there, moved, Bool.false_eq_true, ↓reduceIte]
+  exact holdRow_uncreated
+
+end Listed
 
 end Rows
 
@@ -460,10 +416,10 @@ section Edges
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn} {pt : SourcePt}
 
-/-- The edge evaluates an object's argument, then gives the object a name, and
-says which value the argument has. -/
-structure Made (ed : SymEdge σ) : Prop where
-  acts : ∃ acts v name ty rest rd fuel nm a, ed.object = some (acts, v) ∧ ed.acts = acts ++ Act.own name ty :: rest ∧
+/-- The edge evaluates an object's argument, the atom `a`, then gives the object
+a name, and says which value the argument has. -/
+structure Made (rd : ActReads σ) (fuel : Nat) (a : Tree) (ed : SymEdge σ) : Prop where
+  acts : ∃ acts v name ty rest nm, ed.object = some (acts, v) ∧ ed.acts = acts ++ Act.own name ty :: rest ∧
     atomActs rd nm fuel a = some (acts, v)
   call : ed.call = none
   exit : ed.exit = none
@@ -472,13 +428,13 @@ theorem made_edge {est : List String} {k : Nat} {q : Option Arrival} {acts after
     {ty : σ.Ty} {owns : List (String × String)} {rd : ActReads σ} {fuel : Nat} {a : Tree}
     (value : atomActs rd nm fuel a = some (acts, v)) :
     ∀ ed ∈ (mkEdge f pt est k q (acts ++ [Act.own name ty] ++ after) none owns).map
-      (fun x : SymEdge σ => { x with object := some (acts, v) }), Made ed := by
+      (fun x : SymEdge σ => { x with object := some (acts, v) }), Made rd fuel a ed := by
   intro ed mem
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
   unfold mkEdge at hx
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, _, rfl⟩ := List.mem_map.1 hx
   let leaves : List (Act σ) := (leavingRootsBy posInfo f pt.pos pt.phase pos phase est).map Act.leave
-  refine ⟨⟨acts, v, name, ty, after ++ leaves, rd, fuel, nm, a, rfl, ?_, value⟩, rfl, rfl⟩
+  refine ⟨⟨acts, v, name, ty, after ++ leaves, nm, rfl, ?_, value⟩, rfl, rfl⟩
   show acts ++ [Act.own name ty] ++ after ++ leaves = acts ++ Act.own name ty :: (after ++ leaves)
   simp only [List.append_assoc, List.cons_append, List.nil_append]
 
@@ -557,10 +513,12 @@ theorem call_exprs {s e : Tree} (h : RowCall s e) (kind : s.prod = "return_stmt"
 
 set_option maxHeartbeats 16000000 in
 /-- Where the first row of a statement evaluates an expression that makes an
-object, each edge of the statement makes it. -/
-theorem stmtEdges_made {s e : Tree} {rd : ActReads σ} {fuel : Nat} (zero : pt.phase = 0)
-    (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1) (at_ : RowCall s e) (makes : Makes prm src e) :
-    ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel, Made ed := by
+object, each edge of the statement makes it with the same argument. -/
+theorem stmtEdges_made {s e a : Tree} {op : ObjectOp} {rd : ActReads σ} {fuel : Nat} (zero : pt.phase = 0)
+    (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1) (at_ : RowCall s e)
+    (object : objectOf prm src e = some (op, [a])) :
+    ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel, Made rd fuel a ed := by
+  have makes : Makes prm src e := makes_of object
   have only : ∀ {e'}, RowCall s e' → Makes prm src e' := fun h => by
     rw [← rowCall_same one at_ h]
     exact makes
@@ -602,15 +560,16 @@ theorem stmtEdges_made {s e : Tree} {rd : ActReads σ} {fuel : Nat} (zero : pt.p
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
     form i moved fields apart values
-  have hNil : ∀ ed ∈ ([] : List (SymEdge σ)), Made ed := fun _ h => by cases h
-  have hObject : ∀ q e name holder after, ∀ ed ∈ objectEdge q e name holder after, Made ed := by
-    intro q e name holder after
-    simp only [objectEdge]
+  have hNil : ∀ ed ∈ ([] : List (SymEdge σ)), Made rd fuel a ed := fun _ h => by cases h
+  have hObject : ∀ q e' name holder after, RowCall s e' → ∀ ed ∈ objectEdge q e' name holder after,
+      Made rd fuel a ed := by
+    intro q e' name holder after call
+    have same : objectOf prm src e' = some (op, [a]) := by
+      rw [← rowCall_same one at_ call]
+      exact object
+    simp only [objectEdge, same]
     split
-    · split
-      · rename_i value _
-        exact made_edge value
-      · exact hNil
+    · next value _ => exact made_edge value
     · exact hNil
   have hApart : (testKind? s).getD s.prod = "let_stmt" → apart = none := by
     intro kind
@@ -628,7 +587,7 @@ theorem stmtEdges_made {s e : Tree} {rd : ActReads σ} {fuel : Nat} (zero : pt.p
       | exact hNil
       | exact absurd (noPhase (by assumption)) (by decide)
       | exact absurd (kinds (by assumption) (by decide) (by decide)) (by decide)
-      | exact hObject _ _ _ _ _
+      | exact hObject _ _ _ _ _ (by edge_evaluates)
       | exact absurd (hApart (by assumption)) (Option.some_ne_none _)
       | exact (noCall (by assumption) (by edge_evaluates)).elim
       | exact (noStart (by assumption) (by edge_evaluates)).elim
@@ -639,167 +598,37 @@ theorem stmtEdges_made {s e : Tree} {rd : ActReads σ} {fuel : Nat} (zero : pt.p
       | split
       | (dsimp only)
 
-theorem listEdges_made {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat} {second : Bool} {e : Tree}
-    (listed : listedExpr rd.names es i second = some e) (makes : Makes prm src e) :
-    ∀ ed ∈ listEdges prm sp src f pt rd fuel es i second, Made ed := by
+section Listed
+
+variable {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat} {second : Bool} {e a : Tree} {op : ObjectOp}
+  (there : es[i]? = some e)
+include there
+
+/-- So does each edge of a result list's stage. -/
+theorem listEdges_whole (whole : partMove? rd.names (.node "return_stmt" [e]) = none)
+    (object : objectOf prm src e = some (op, [a])) :
+    ∀ ed ∈ listEdges prm sp src f pt rd fuel es i second, Made rd fuel a ed := by
   unfold listEdges
-  extract_lets nm value
-  have hNil : ∀ ed ∈ ([] : List (SymEdge σ)), Made ed := fun _ h => by cases h
-  have hValue : ∀ rd leaves, ∀ ed ∈ value rd e leaves, Made ed := by
-    intro rd leaves
-    simp only [value]
-    split
-    · split
-      · rename_i given _
-        exact made_edge given
-      · exact hNil
-    · exact hNil
-    · rename_i none_
-      unfold Makes at makes
-      rw [none_] at makes
-      cases makes
-  unfold listedExpr at listed
-  obtain ⟨e0, there, listed⟩ := Option.bind_eq_some_iff.1 listed
-  simp only [there]
-  cases moved : partMove? rd.names (.node "return_stmt" [e0]) with
-  | none =>
-    simp only [moved, Option.some.injEq] at listed
-    subst listed
-    exact hValue _ _
-  | some m =>
-    simp only [moved] at listed
-    split at listed
-    · rename_i second_
-      rw [Option.some.injEq] at listed
-      simp only [second_, ↓reduceIte, listed]
-      exact hValue _ _
-    · cases listed
+  simp only [there, whole, object]
+  split
+  · next value _ => exact made_edge value
+  · intro _ h
+    cases h
 
-theorem stage_phase {caller : String} {s : Tree} {ph : Nat} {x : List Tree × Nat × Bool}
-    (h : listStage? prm src caller s ph = some x) : ph = 0 ∨ 20 ≤ ph := by
-  unfold listStage? at h
-  split at h
-  · dsimp only at h
-    split at h
-    · split at h
-      · exact .inl (by assumption)
-      · split at h
-        · exact .inr (by assumption)
-        · cases h
-    · cases h
-  · cases h
+/-- And each edge of the second row of a stage whose expression moves a part. -/
+theorem listEdges_second {m : PartMove} (moved : partMove? rd.names (.node "return_stmt" [e]) = some m)
+    (object : objectOf prm src ((rowExprs m.stmt).headD e) = some (op, [a])) :
+    ∀ ed ∈ listEdges prm sp src f pt rd fuel es i true,
+      Made { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } fuel a ed := by
+  unfold listEdges
+  simp only [there, moved, object, ↓reduceIte]
+  split
+  · next value _ => exact made_edge value
+  · intro _ h
+    cases h
 
-/-- Where the row at a point evaluates an expression that makes an object, each
-edge from the point makes it. -/
-theorem symEdges_made {s0 e : Tree} (derived : Each RootTypes.Derived s0.stmt)
-    (stands : stmtAt f.body pt.pos = some s0) (at_ : At prm src f pt s0 e) (makes : Makes prm src e) :
-    ∀ ed ∈ symEdgesOf prm sp src f pt, Made ed := by
-  unfold symEdgesOf
-  simp only [stands]
-  rcases at_ with ⟨stage, s, rowed, call⟩ | ⟨es, i, second, stage, listed⟩
-  · have one := rowed_side derived rowed
-    simp only [stage]
-    rcases rowed with ⟨zero, moved, rfl⟩ | ⟨eleven, m, moved, rfl⟩
-    · simp only [moved]
-      exact stmtEdges_made zero one call makes
-    · have later : (pt.phase == 0) = false := by rw [eleven]; rfl
-      have second : (pt.phase == afterPartMove) = true := by rw [eleven]; rfl
-      simp only [moved, later, second, Bool.false_eq_true, ↓reduceIte]
-      intro ed mem
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
-      obtain ⟨⟨acts, v, name, ty, rest, rd, fuel, nm, a, object, eq, value⟩, called, exit⟩ :=
-        stmtEdges_made (pt := { pt with phase := 0 }) rfl one call makes x hx
-      simp only [called]
-      refine ⟨⟨acts, v, name, ty, rest ++ (m.names pt.pos).map fun (_, r) => .leave r, rd, fuel, nm, a, object, ?_,
-        value⟩, rfl, exit⟩
-      rw [eq]
-      exact List.append_assoc acts (Act.own name ty :: rest) _
-  · simp only [stage]
-    exact listEdges_made listed makes
+end Listed
 
 end Edges
-
-/-! ## The code's list -/
-
-section Source
-
-open _root_.Kernel.DescribeProof.Formed (liveEdges partOf)
-
-variable {R : Reader} {src : SourceProgram}
-
-theorem part_objects (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) :
-    (partOf R src f).objects = (liveEdges (R.params src) (R.stateParams src) (R.source src) f).filterMap
-      fun e => e.object.map (SPt.of e.src, ·) := by
-  obtain ⟨sig, entry, _⟩ := reads.entry f hf
-  have built : ∀ settled, (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).objects =
-      (liveEdges (R.params src) (R.stateParams src) (R.source src) f).filterMap
-        fun e => e.object.map (SPt.of e.src, ·) := by
-    intro settled
-    unfold buildFn
-    rw [entry]
-    rfl
-  unfold partOf settledFn
-  dsimp only
-  split
-  · exact built _
-  · split
-    · exact built _
-    · exact built _
-
-theorem symbolic_objects (R : Reader) (src : SourceProgram) :
-    (R.symbolic src).objects = (R.source src).fns.flatMap fun f => (partOf R src f).objects := by
-  change ((R.source src).fns.map (partOf R src)).flatMap (·.objects) = _
-  rw [List.flatMap_map]
-
-variable {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn}
-  {s0 : Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
-
-/-- The code lists the object a row makes, with the acts that evaluate what it is
-made with, a value with a type. -/
-theorem created_listed (H : FormsProof.Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src)
-    (reads : R.Reads src) (laws : StateLaws (R.setting src)) {reach : StrandReach} {store : Store}
-    {evs : List RowEvent} {kind : ObjKind} {walk : Owned → List ObjId} {v : Owned} {dest : Place} {next : SourcePt}
-    (ran : execRow reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
-      .ok store evs (.create kind walk v dest next)) :
-    ∃ acts x ty, (SPt.of f.point, acts, x) ∈ (R.symbolic src).objects ∧
-      (st0.applyAll acts).tyOf ((st0.applyAll acts).canon x) = some ty := by
-  obtain ⟨g, hg, named, t0, stands, e, he, from_⟩ := Formed.point_edge accepts reads H.caller H.state
-  obtain rfl : g = fn := Formed.same_of_nodup_map reads.functionKeys g hg fn H.mem (named.symm.trans H.named)
-  have own := (Formed.edge_from he).1
-  rw [from_] at own
-  have ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo f.point f.act) m.store [] =
-      .ok store evs (.create kind walk v dest next) := by
-    rcases H.row with row | row
-    · rw [← row]
-      exact ran
-    · rw [row] at ran
-      cases ran
-  obtain ⟨x, at_, makes⟩ : ∃ x, At (R.params src) (R.source src) g f.point s0 x ∧ Makes (R.params src) (R.source src) x :=
-    own_execRow_finishes reach (sourceRow_created H.caller H.fn_ H.named H.stands fun stage =>
-      CallEdges.symEdges_later (sp := R.stateParams src) H.stands (List.ne_nil_of_mem own) stage) ran
-  have made := symEdges_made (sp := R.stateParams src) (RootTypes.stmt_derived reads H.mem H.stands) H.stands at_ makes
-    e own
-  obtain ⟨acts, y, name, ty, rest, rd, fuel, nm, a, object, eq, value⟩ := made.acts
-  have live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g := by
-    refine he.resolve_right fun ending => ?_
-    have ends := (List.mem_filter.1 ending).1
-    rw [Formed.fnEdges_eq] at ends
-    have ends := (List.mem_filter.1 ends).2
-    rw [made.exit] at ends
-    cases ends
-  obtain ⟨taken, begins, transfer⟩ := (H.listed accepts reads).2.1 e own
-  obtain ⟨after, taken_⟩ := begins.1 acts _ eq (Formed.atom_rootless value).plain
-  have formed := H.formed _ transfer
-  rw [taken_] at formed
-  obtain ⟨ty', typed⟩ := atom_typed laws value (StateProof.Extend.wellFormed_iff.1 H.wellFormed)
-    (RootTypes.formed_append formed).1
-  refine ⟨acts, y, ty', ?_, typed⟩
-  rw [symbolic_objects]
-  refine List.mem_flatMap.2 ⟨g, hg, ?_⟩
-  rw [part_objects reads hg]
-  exact List.mem_filterMap.2 ⟨e, live, by rw [object, from_]; rfl⟩
-
-end Source
 
 end Kernel.DescribeProof.ObjectRows
