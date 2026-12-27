@@ -57,6 +57,16 @@ variable (t) in
 /-- The row's store once those consumptions are made. -/
 abbrev rowStore (owed : List RowEvent) : Store := t.emptied ((RowEvent.accesses owed).map (·.place))
 
+variable (R src s f st0 out e made a m1) in
+/-- The successor reads its slots after the outstanding releases. The
+valuation covers the arrival just before the trailing scope exits, as
+in the last comparison of `Reader.EdgeTakenBy`. -/
+def EdgeSlots : Prop :=
+  ∀ st1, m1.strand? s = some st1 → ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
+    slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store.emptied st1.owedPlaces } f.readAct
+      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+        f.readAct) = true
+
 variable (R src m s f st0 t events e made own extra roots aside a out) in
 /-- What the end of an edge asks besides the row and the acts before the roots
 that leave (`Going`), where `owed` are the consumptions the strand owes and `m1`
@@ -91,10 +101,7 @@ structure Closes (m1 : Machine SourcePt) (owed : List RowEvent) : Prop where
   follows : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
     versionsFollow (R.setting src) (st0.applyAll made) v a = true
   next : ∃ T, R.stateAt src (SPt.of e.dst) = some T ∧ ∀ x ∈ T.roots, ∃ y ∈ (st0.applyAll e.acts).roots, y.1 = x.1
-  slots : ∀ st1, m1.strand? s = some st1 → ∀ v, out v →
-    slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store.emptied st1.owedPlaces } f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
-        f.readAct) = true
+  slots : EdgeSlots R src s f st0 out e made a m1
   gives : R.StartGives src m s f (st0.applyAll e.acts) out
 
 variable {fn : SourceFn}
@@ -177,7 +184,7 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
   · have kept := end_follows covers (closes.follows v holds covers) beside
       (fun x mem => List.mem_append_left roots mem) left.apart ended closes.places closes.formal
     rw [← eq] at kept
-    exact ⟨kept, closes.slots _ found v holds⟩
+    exact ⟨kept, closes.slots _ found v holds covers⟩
 
 /-- The consumptions the state at the next point says the strand owes
 (`Reader.leftView`) are those the state after the edge does. -/

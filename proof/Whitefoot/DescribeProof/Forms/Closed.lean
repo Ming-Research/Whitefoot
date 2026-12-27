@@ -105,9 +105,9 @@ theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs)
   · rw [none_] at alike
     exact alike.empty
 
-/-- What `Closes` asks holds at an edge the row went on by, where no hidden slot
-is listed at the point it leads to. -/
-theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
+/-- Close an edge that opens no object state, given the comparison
+for the slots the next row reads. -/
+theorem edge_closes_with_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
@@ -115,8 +115,7 @@ theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (noCall : e.call = none)
     (noExit : e.exit = none) (away : prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0)
-    (slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
-      f.act = [])
+    (slots : EdgeSlots R src s f st0 out e made a m1)
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
     Closes R src m s f st0 out e t events made own extra roots aside a m1
       (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c) := by
@@ -152,7 +151,7 @@ theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
       (fun act mem => closed_no_effect (shut act mem)) (fun act mem cross => ?_)
       going.leaves
     next := edge_next h accepts reads laws code edge_ noCall noExit going.acts early
-    slots := fun _ _ _ _ => ?_
+    slots := slots
     gives := quiet_starts h.at_ row going.leads _ }
   · rcases List.mem_append.1 mem with mem | mem
     · rcases going.hidden x mem with ⟨no, _⟩ | ⟨⟨y, hy, eq⟩, _⟩
@@ -172,8 +171,26 @@ theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
       | exact ⟨_, rfl⟩
       | (cases cross; done)
       | (cases own; done)
-  · rw [h.own, slots]
-    rfl
+
+/-- What `Closes` asks holds at an edge the row went on by, where no hidden slot
+is listed at the point it leads to. -/
+theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (kept : OthersKeep R src env m prior) (writes : WritesTake R src env entryStart m prior)
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
+    (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (noCall : e.call = none)
+    (noExit : e.exit = none) (away : prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0)
+    (slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+      f.act = [])
+    (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
+    Closes R src m s f st0 out e t events made own extra roots aside a m1
+      (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c) := by
+  refine edge_closes_with_slots h premises free reach kept writes row edge_ noCall noExit away ?_ going
+  intro _ _ _ _ _
+  rw [h.own, slots]
+  rfl
 
 end Closed
 
