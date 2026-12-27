@@ -1552,7 +1552,9 @@ import Whitefoot.DescribeProof.Expressions.LaterReads
 import Whitefoot.DescribeProof.Expressions.LaterUses
 import Whitefoot.DescribeProof.Expressions.PartReads
 import Whitefoot.DescribeProof.Expressions.LedPlaces
+import Whitefoot.DescribeProof.ReferentVersions.Apart
 import Whitefoot.DescribeProof.ReferentVersions.Entry
+import Whitefoot.DescribeProof.ReferentVersions.Carry
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews

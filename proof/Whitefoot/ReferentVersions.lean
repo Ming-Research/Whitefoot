@@ -30,7 +30,7 @@ within the row leaves the row's remaining acts (`EdgeFrom.called`). -/
 def VersionStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (p : SPt) (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
   (R.stateAt src p = some st ∧ ∃ s act, R.Standing src m prior s act p a inputs) ∨
-    ∃ s (f : Frame SourcePt), SPt.of f.point = p ∧ EdgeFrom R src m prior s f st a inputs
+    ∃ s, ∃ f : Frame SourcePt, SPt.of f.point = p ∧ EdgeFrom R src m prior s f st a inputs
 
 /-- An indirect read can select a target whose root no later act
 names explicitly. It only needs `ReadBase`. Walking a direct path below

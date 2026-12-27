@@ -2,6 +2,7 @@ import Fixtures.CallPremisesTesting
 import Fixtures.Calls
 import Fixtures.OwnershipCases
 import Whitefoot.ViewsAgree
+import Whitefoot.DescribeProof.ReferentVersions.Apart
 
 /-!
 # A parameter's window over a table row's call, and the programs refused (#2199)
@@ -147,6 +148,35 @@ end StateCounter
 namespace ReferentVersionsTesting
 
 open Kernel OwnFixture
+
+/-! ## The physical places below two cut entries
+
+The frame saves `p = &s.slots` and `q = &s`. The two writes are apart
+for `q.count` (field 1). Changing that one field to `q.slots` (field 0)
+makes the store a counterexample, including below the window. -/
+
+private def savedAt : ActId := ([], 1)
+
+private def outer : Place := Place.binding ([], 0) "s"
+
+private def saved : Store :=
+  { roots := [(.binding savedAt (entryName "p"), .ref (outer.below [0])),
+              (.binding savedAt (entryName "q"), .ref outer)] }
+
+private def fieldsOf (i : Nat) : Body String :=
+  { params := [("p", "Slots<u64>", .ref), ("q", "Stack", .ref)],
+    row := [rowWrites "p", rowWrites "q" [.field i]] }
+
+example : ParameterWritesApart saved (fieldsOf 1) savedAt :=
+  parameterWritesApart (by decide)
+
+example : ¬ ParameterWritesApart saved (fieldsOf 0) savedAt := by
+  intro apart
+  have same := apart (rowWrites "p") (by simp [fieldsOf]) rfl
+    (rowWrites "q" [.field 0]) (by simp [fieldsOf]) (by decide)
+    (outer.below [0, Layout.slots, 0]) (outer.below [0])
+    ⟨outer.below [0], by decide, by decide⟩ ⟨outer.below [0], by decide, by decide⟩
+  exact absurd same (by decide)
 
 /-! ## One element kept over a taking through another parameter
 
