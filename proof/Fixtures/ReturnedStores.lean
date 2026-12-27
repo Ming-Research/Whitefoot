@@ -250,4 +250,29 @@ example : (pair.root? count.root).map Held.shape ≠
   cases eq
 
 end Beside
+
+/-! The spelling of a suffix alone cannot recover the write. A field
+called `next` and the next free slot have identical tokens. In an
+interval, both bounds must come from the value arguments even if the
+reference argument has another name in the caller. -/
+namespace Substitution
+
+private def fieldNext : RowRegion := { path := [.field "next"] }
+private def slotNext : RowRegion := { path := [], selection := .window "next" }
+
+example : fieldNext.rowTokens = slotNext.rowTokens := by decide
+example : writtenAs slotNext [.part .next] = true := by decide
+example : writtenAs fieldNext [.part .next] = false := by decide
+
+private def interval : String × RowRegion := ("to", { path := [], selection := .interval "l" "h" })
+
+example {σ : StateSetting} (info : CallInfo σ) :
+    ({ info with refs := [("to", "w")], values := [("l", "i"), ("h", "j")] } : CallInfo σ).actualWrite
+      id interval = some ("w", { path := [], selection := .interval "i" "j" }) := by rfl
+
+example {σ : StateSetting} (info : CallInfo σ) :
+    ({ info with refs := [("to", "w")], values := [("l", "i")] } : CallInfo σ).actualWrite
+      id interval = none := by rfl
+
+end Substitution
 end ReturnedStores
