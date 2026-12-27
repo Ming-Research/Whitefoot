@@ -146,6 +146,12 @@ def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
     words ++ [s!"  set x = {callee}();", "  set y = 1_u64;", "  return y;", "}"])
 
+/-- Each iteration passes the element at `index` to a helper that writes it. -/
+def putAt (index : String) : Source :=
+  programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
+    "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 [s!"    put(s: &a[{index}], v: i);"] ++
+    ["  let x = a[0_u64];", "  return x;", "}"])
+
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
@@ -402,10 +408,8 @@ def expected : List (String × Source × List Listed) := [
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
   ("a call of a function with no source body (#2166)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
-  ("the binder's element, written by a call (#2167)",
-    programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
-      "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 ["    put(s: &a[i], v: i);"] ++
-      ["  let x = a[0_u64];", "  return x;", "}"]), []),
+  ("the binder's element, written by a call", putAt "i", [([1], 1, .loop)]),
+  ("one element written by every call", putAt "0_u64", []),
   ("a declaration by a conditional", conditional "y", [lets, ([2], 2, .run)]),
   ("the same beside an assignment of what the condition reads", conditional "x", [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
@@ -420,6 +424,10 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
 -- A call of a function with no source body (#2166).
 #guard writesUnplaced (taking "host_one") "main" [2]
 #guard !writesUnplaced (taking "one") "main" [2]
+
+-- Both calls resolve the write, including the one whose iterations conflict.
+#guard !writesUnplaced (putAt "i") "main" [1, 0, 0]
+#guard !writesUnplaced (putAt "0_u64") "main" [1, 0, 0]
 
 -- What is below a parameter that is a run, by the parameter's name or through a
 -- reference formed below it.
